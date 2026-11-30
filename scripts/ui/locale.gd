@@ -134,7 +134,13 @@ const RU := {
 	"Edit rejected.":"Изменение отклонено.",
 	"Edit acknowledgement timed out.":"Истекло время подтверждения изменения.",
 	"Shared build ended.":"Совместная постройка завершена.",
-	"Shared copy saved.":"Общая копия сохранена."
+	"Shared copy saved.":"Общая копия сохранена.",
+	"Network race":"Сетевая гонка",
+	"Standings":"Таблица участников",
+	"Race requires two players.":"Для гонки нужны два игрока.",
+	"Place %d/%d | Gates %d/%d | %.1f s":"Место %d/%d | Точки %d/%d | %.1f с",
+	"Race ended":"Гонка завершена",
+	"DNF":"Не финишировал"
 }
 
 static func text(key: String, language: String) -> String:

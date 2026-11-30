@@ -6,6 +6,10 @@ const Assembly = preload("res://scripts/simulation/assembly.gd")
 const Ground = preload("res://scripts/simulation/test_ground.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const NetworkRace = preload("res://scripts/network/network_race.gd")
+const TrackWorld = preload("res://scripts/simulation/track_world.gd")
+var race: Node3D
+var mode := "sandbox"
 const SnapshotBuffer = preload("res://scripts/network/snapshot_buffer.gd")
 var buffer = SnapshotBuffer.new()
 var authoritative := false
@@ -53,12 +57,20 @@ static func eligible(design: Dictionary) -> bool:
 			return false
 	return true
 
-func setup(roster: Dictionary, is_host: bool) -> bool:
+func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own_id: int = 1) -> bool:
 	authoritative = is_host
+	mode = game_mode
 	for entry in roster.values():
 		if not eligible(entry["design"]):
 			return false
-	if authoritative:
+	if mode in ["circuit","sprint"]:
+		TrackWorld.create(self,mode)
+		if not authoritative:
+			for child in get_children():
+				if child is StaticBody3D:
+					child.collision_layer=0
+					child.collision_mask=0
+	elif authoritative:
 		Ground.solid(self,Vector3(0,-0.5,20),Vector3(140,1,140),Color(0.36,0.49,0.40),0,"asphalt")
 		for x in [-24,0,24]:
 			Ground.solid(self,Vector3(x,0.35,30),Vector3(3,0.7,4),Color(0.66,0.51,0.30),0,"gravel")
@@ -76,7 +88,7 @@ func setup(roster: Dictionary, is_host: bool) -> bool:
 		var id: int = ids[i]
 		var model = Blueprint.new()
 		model.decode(roster[id]["design"])
-		var spawn: Vector3 = SPAWN_POINTS[i]
+		var spawn: Vector3 = SPAWN_POINTS[i] if mode=="sandbox" else Vector3(-5.5 if i%2==0 else 5.5,1.6,-2.0-float(i/2)*24.0)
 		var plan := Connections.plan(model)
 		root_indices[id] = plan["root"]
 		link_counts[id] = plan["links"].size()
@@ -92,6 +104,9 @@ func setup(roster: Dictionary, is_host: bool) -> bool:
 			if not car.setup(model,spawn):
 				return false
 			cars[id] = car
+			if mode!="sandbox":
+				for cluster in car.bodies:
+					cluster.freeze=true
 			body = car.driver
 		else:
 			var replica := Node3D.new()
@@ -138,6 +153,10 @@ func setup(roster: Dictionary, is_host: bool) -> bool:
 		commands[id] = {"seq":-1,"time":-10000,"throttle":0.0,"steer":0.0,"brake":true}
 		speeds[id] = 0.0
 		integrity[id] = 1.0
+	if mode!="sandbox":
+		race=NetworkRace.new()
+		add_child(race)
+		race.setup(mode,roster,authoritative,own_id)
 	return true
 
 func body_for(id: int) -> Node3D:
@@ -146,6 +165,8 @@ func body_for(id: int) -> Node3D:
 	return cars[id].driver if authoritative else replica_groups[id][root_indices[id]]
 
 func remove_player(id: int) -> void:
+	if is_instance_valid(race):
+		race.disconnect_player(id)
 	buffer.remove(id)
 	if cars.has(id):
 		cars[id].queue_free()
@@ -175,13 +196,15 @@ func step_host(delta: float, now: int) -> void:
 		var command: Dictionary = commands[id]
 		var body: VehicleBody3D = car.driver
 		car.step_damage(delta)
-		if now-int(command["time"])>INPUT_TIMEOUT or car.combat_disabled() or body.global_position.y < -8.0:
+		if (is_instance_valid(race) and race.blocked(id)) or now-int(command["time"])>INPUT_TIMEOUT or car.combat_disabled() or body.global_position.y < -8.0:
 			car.apply_input(0,0,true,delta)
 		else:
 			car.apply_input(command["throttle"],command["steer"],command["brake"],delta)
 		speeds[id] = body.linear_velocity.length()
 		integrity[id] = car.damage.total_ratio()
 		link_states[id] = encode_links(car)
+	if is_instance_valid(race):
+		race.tick(delta,cars)
 
 func encode_links(car) -> Array:
 	var result: Array = []
@@ -335,7 +358,7 @@ func interpolate(delta: float) -> void:
 			node.global_transform = node.global_transform.interpolate_with(da.interpolate_with(db,alpha),weight)
 
 func action(id: int, command: String, now: int) -> bool:
-	if not authoritative or not cars.has(id) or now-int(last_action.get(id,-10000))<ACTION_INTERVAL:
+	if not authoritative or not cars.has(id) or (is_instance_valid(race) and race.blocked(id)) or now-int(last_action.get(id,-10000))<ACTION_INTERVAL:
 		return false
 	if command not in ["hitch","select","up","down","power","switch_select","switch_toggle","channel","signal"]:
 		return false

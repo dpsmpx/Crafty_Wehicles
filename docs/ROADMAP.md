@@ -92,3 +92,6 @@ Added LAN room discovery, selected-room join, direct IP fallback, RTT/jitter/mis
 
 ### Shared construction
 Added authoritative collaborative blueprint editor, reliable operation proposals and canonical revision snapshots, conflict rejection/retry, mirrored edits, logic configuration, host undo/redo, late join, isolated workspace and explicit local copy. Pending CI. Next: network racing and combat, co-op freight, network stress and Android UI tests.
+
+### Network racing
+Added two race tracks for 2–4 players, shared countdown, host-only checkpoint and finish calculation, standings, DNF, session result display and loopback integration test. Pending CI. Next: network weapon replication, PvP/team modes, co-op cargo, persisted multiplayer records and stress testing.

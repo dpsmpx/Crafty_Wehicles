@@ -1566,6 +1566,10 @@ func show_network_dialog() -> void:
 	contents.add_child(play)
 	button(play,"Start network drive",func(): network.start_drive())
 	button(play,"Start shared build",func(): network.start_build(model))
+	var competitions := HBoxContainer.new()
+	contents.add_child(competitions)
+	button(competitions,"Circuit race",func(): network.start_drive("circuit"))
+	button(competitions,"Sprint race",func(): network.start_drive("sprint"))
 	var hint := Label.new()
 	var addresses: PackedStringArray = []
 	for ip in IP.get_local_addresses():
@@ -1606,7 +1610,7 @@ func network_drive_changed() -> void:
 		network_driving = true
 		driving = true
 		clear_mode()
-		status.text = l("Network sandbox")
+		status.text = l("Network sandbox") if network.drive.mode=="sandbox" else l("Network race")
 		var top := row()
 		button(top,"Leave drive",func():
 			if network.state=="Hosting":
@@ -1616,6 +1620,8 @@ func network_drive_changed() -> void:
 		)
 		telemetry = Label.new()
 		top.add_child(telemetry)
+		if is_instance_valid(network.drive.race):
+			button(top,"Standings",show_network_standings)
 		var mechanisms := row()
 		for item in [["Hitch","hitch"],["Mechanism","select"],["Move -","down"],["Move +","up"],["Power switch","power"],["Select switch","switch_select"],["Toggle switch","switch_toggle"],["Signal","signal"]]:
 			var command: String = item[1]
@@ -1662,6 +1668,8 @@ func update_network_camera(delta: float) -> void:
 	camera.position = camera.position.lerp(target-forward.normalized()*9+Vector3.UP*4,1.0-exp(-6.0*delta))
 	camera.look_at(target)
 	telemetry.text = l("Players %d | %.1f km/h | Integrity %d%%") % [network.drive.cars.size(),float(network.drive.speeds.get(id,0))*3.6,roundi(float(network.drive.integrity.get(id,1))*100)]
+	if is_instance_valid(network.drive.race):
+		status.text=l("Network race")+" | "+network.drive.race.summary(settings.locale)
 	var links: Array = network.drive.link_states.get(id,[])
 	var intact := 0
 	for link in links:
@@ -1747,3 +1755,14 @@ func load_shared_copy() -> void:
 		status.text = l("Blueprint loaded.")
 	else:
 		status.text = l("No valid blueprint found.")
+
+func show_network_standings() -> void:
+	if not is_instance_valid(network.drive) or not is_instance_valid(network.drive.race):
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title=l("Standings")
+	dialog.dialog_text=network.drive.race.standings(settings.locale)
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(480,300))

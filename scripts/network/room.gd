@@ -32,6 +32,8 @@ var input_sequence := 0
 var input_elapsed := 0.0
 var snapshot_elapsed := 0.0
 var snapshot_tick := 0
+var race_elapsed := 0.0
+var race_final_sent := false
 var api: SceneMultiplayer
 var transport: ENetMultiplayerPeer
 var state := "Offline"
@@ -278,24 +280,26 @@ func room_snapshot(revision: int, payload: String) -> void:
 func shared_design(id: int) -> Dictionary:
 	return players.get(id,{}).get("design",{}).duplicate(true)
 
-func start_drive() -> bool:
-	if state!="Hosting" or is_instance_valid(drive) or building():
+func start_drive(mode: String = "sandbox") -> bool:
+	if state!="Hosting" or is_instance_valid(drive) or building() or mode not in ["sandbox","circuit","sprint"]:
 		return false
+	if mode!="sandbox" and players.size()<2:
+		return reject("Race requires two players.")
 	for entry in players.values():
 		if not DriveWorld.eligible(entry["design"]):
 			return reject("All players need a compact valid vehicle.")
 	epoch += 1
-	if not create_drive(epoch):
+	if not create_drive(epoch,mode):
 		return reject("Could not start driving.")
 	for id in players:
 		if id!=1:
-			begin_drive.rpc_id(id,epoch)
+			begin_drive.rpc_id(id,epoch,mode)
 	return true
 
-func create_drive(token: int) -> bool:
+func create_drive(token: int, mode: String = "sandbox") -> bool:
 	var session := DriveWorld.new()
 	add_child(session)
-	if not session.setup(players,state=="Hosting"):
+	if not session.setup(players,state=="Hosting",mode,local_id()):
 		remove_child(session)
 		session.queue_free()
 		return false
@@ -305,13 +309,15 @@ func create_drive(token: int) -> bool:
 	input_elapsed = 0.0
 	snapshot_elapsed = 0.0
 	snapshot_tick = 0
+	race_elapsed = 0.0
+	race_final_sent = false
 	drive_changed.emit()
 	return true
 
 @rpc("authority","call_remote","reliable")
-func begin_drive(token: int) -> void:
-	if state=="Joined" and not is_instance_valid(drive) and token>drive_epoch:
-		create_drive(token)
+func begin_drive(token: int, mode: String) -> void:
+	if state=="Joined" and not is_instance_valid(drive) and token>drive_epoch and mode in ["sandbox","circuit","sprint"]:
+		create_drive(token,mode)
 
 func stop_drive() -> void:
 	if state!="Hosting" or not is_instance_valid(drive):
@@ -361,6 +367,15 @@ func _physics_process(delta: float) -> void:
 		return
 	if state=="Hosting":
 		drive.step_host(delta,Time.get_ticks_msec())
+		if is_instance_valid(drive.race) and not race_final_sent:
+			race_elapsed+=delta
+			if race_elapsed>=0.25 or drive.race.ended:
+				race_elapsed=0
+				var result: Dictionary=drive.race.snapshot()
+				for id in players:
+					if id!=1:
+						race_snapshot.rpc_id(id,drive_epoch,result)
+				race_final_sent=drive.race.ended
 		snapshot_elapsed += delta
 		if snapshot_elapsed>=1.0/15.0:
 			snapshot_elapsed = 0.0
@@ -540,3 +555,8 @@ func build_rejected(token: int, message: String) -> void:
 		build_waiting = false
 		build_message = message
 		build_changed.emit()
+
+@rpc("authority","call_remote","reliable")
+func race_snapshot(token: int, result: Dictionary) -> void:
+	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.race):
+		drive.race.receive(result)
