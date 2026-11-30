@@ -73,6 +73,15 @@ static func part(kind: String) -> Node3D:
 			var fitting := box(Vector3(0.44,0.44,0.26), Color(0.78,0.82,0.85))
 			fitting.position.z = 0.48
 			node.add_child(fitting)
+		if kind == "gripper":
+			for x in [-0.30,0.30]:
+				var jaw := box(Vector3(0.15,0.28,0.48), Color(0.78,0.72,0.56))
+				jaw.position = Vector3(x,0.0,0.48)
+				node.add_child(jaw)
+		if kind == "winch":
+			var drum := cylinder(0.25,0.65, Color(0.85,0.70,0.36))
+			drum.position.y = 0.37
+			node.add_child(drum)
 		if kind == "battery":
 			for x in [-0.22,0.22]:
 				var terminal := box(Vector3(0.14,0.13,0.17), Color(0.9,0.77,0.34) if x > 0 else Color(0.18,0.23,0.25))

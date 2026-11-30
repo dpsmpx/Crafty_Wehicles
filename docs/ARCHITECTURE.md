@@ -32,3 +32,6 @@ Energy owns finite charge by stable part ID, derived connected components of adj
 
 ### Actuator links
 The articulation tree supports hitch, servo and piston edges. An actuator base and opposed head define the split; the base must be nearer the cab. Up to eight total links (four hitches), wheel-less mechanism clusters allowed. Hinge axis is base local Y; slider travel is base local Z, with equal/opposite bounded forces. Each actuator consumes its base circuit's energy, scaling drive by supply and durability. Target and measured pose are runtime-only. Manual hitch control excludes mechanisms; destroyed endpoints release constraints. No power crosses an articulated joint.
+
+### Logistics runtime
+Logistics owns a separate rigid cargo body, mission checkpoints, and a selected equipment port defined by stable part ID. The assembly invokes equipment within the energy tick before surplus recharge. Gripper uses a locked 6DOF constraint; winch uses bounded unilateral spring-damper tension and power-limited cable length adjustment. Acquisition checks reach, facing and unobstructed ray to cargo. Destroyed equipment releases its attachment. Delivery uses crate world position and requires release plus stationary dwell at the final zone. One crate and one attachment keep the initial physical budget bounded. No blueprint mutation.

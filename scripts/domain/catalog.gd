@@ -29,7 +29,9 @@ const TYPES = {
 	"lamp": {"mass": 6.0, "color": Color(0.72,0.69,0.39), "electric": true, "draw": 2.0, "name": "Lamp"},
 	"servo": {"mass": 42.0, "color": Color(0.35,0.53,0.70), "electric": true, "draw": 8.0, "actuator": "servo", "name": "Servo"},
 	"piston": {"mass": 45.0, "color": Color(0.46,0.58,0.68), "electric": true, "draw": 10.0, "actuator": "piston", "name": "Piston"},
-	"actuator_head": {"mass": 18.0, "color": Color(0.57,0.65,0.68), "name": "Actuator head"}
+	"actuator_head": {"mass": 18.0, "color": Color(0.57,0.65,0.68), "name": "Actuator head"},
+	"gripper": {"mass": 24.0, "color": Color(0.66,0.52,0.30), "electric": true, "equipment": "gripper", "draw": 6.0, "name": "Gripper"},
+	"winch": {"mass": 28.0, "color": Color(0.45,0.52,0.58), "electric": true, "equipment": "winch", "draw": 9.0, "name": "Winch"}
 }
 
 static func is_wheel(kind: String) -> bool:

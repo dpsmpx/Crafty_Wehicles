@@ -12,6 +12,7 @@ const Factory = preload("res://scripts/simulation/vehicle_factory.gd")
 var bodies: Array[VehicleBody3D] = []
 var joints: Array[Joint3D] = []
 var actuator_index := 0
+var equipment_tick: Callable
 var driver: VehicleBody3D
 var damage = Damage.new()
 var energy = Energy.new()
@@ -294,6 +295,8 @@ func step_energy(throttle: float, delta: float) -> void:
 				mat.emission_energy_multiplier = fraction * 1.8
 		body.set_meta("drive_power", 0.0 if body == driver and combat_disabled() else power)
 	step_actuators(delta)
+	if equipment_tick.is_valid():
+		equipment_tick.call(delta)
 	energy.end_tick()
 
 func make_joint(link: Dictionary, position: Vector3) -> Joint3D:

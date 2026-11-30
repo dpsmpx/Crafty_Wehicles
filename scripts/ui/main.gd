@@ -1,6 +1,7 @@
 extends Node3D
 
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const Logistics = preload("res://scripts/simulation/logistics.gd")
 const Battle = preload("res://scripts/simulation/battle.gd")
 const Assembly = preload("res://scripts/simulation/assembly.gd")
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
@@ -46,6 +47,7 @@ var camera: Camera3D
 var vehicle: VehicleBody3D
 var assembly: Node3D
 var battle: Node3D
+var logistics: Node3D
 var panel: VBoxContainer
 var status: Label
 var telemetry: Label
@@ -100,6 +102,7 @@ func clear_mode() -> void:
 	vehicle = null
 	assembly = null
 	battle = null
+	logistics = null
 	challenge = null
 	if is_instance_valid(world):
 		remove_child(world)
@@ -213,6 +216,9 @@ func show_editor() -> void:
 	button(modes, "Sandbox", func(): selected_mode = "sandbox"; update_status())
 	button(modes, "Electric demo", electric_demo)
 	button(modes, "Lift demo", lift_demo)
+	var freight_row := row()
+	button(freight_row, "Freight", func(): selected_mode = "freight"; update_status())
+	button(freight_row, "Freight demo", freight_demo)
 	var catalog := row()
 	var keys: Array = Catalog.TYPES.keys()
 	button(catalog, "‹", func(): change_catalog(-1))
@@ -307,14 +313,14 @@ func start_test() -> void:
 	if not error.is_empty():
 		status.text = l(error)
 		return
-	var required := "weapon" if selected_mode in ["battle", "arena"] else ("cargo" if selected_mode == "cargo" else "")
+	var required := "weapon" if selected_mode in ["battle", "arena"] else ("cargo" if selected_mode == "cargo" else ("equipment" if selected_mode == "freight" else ""))
 	if not required.is_empty():
 		var found := false
 		for part in model.parts.values():
 			if Catalog.TYPES[part["kind"]].get(required, false):
 				found = true
 		if not found:
-			status.text = l("Add a %s module first.") % l("Weapon" if required == "weapon" else "Cargo")
+			status.text = l("Add a %s module first.") % l("Weapon" if required == "weapon" else ("Equipment" if required == "equipment" else "Cargo"))
 			return
 	driving = true
 	clear_mode()
@@ -339,6 +345,12 @@ func start_test() -> void:
 		if part["kind"] == "switch":
 			button(top, "Power switch", toggle_power)
 			break
+	if is_instance_valid(logistics):
+		var freight_controls := row()
+		button(freight_controls, "Equipment", func(): logistics.select_next())
+		button(freight_controls, "Attach / release", func(): logistics.toggle())
+		button(freight_controls, "Reel in", func(): logistics.adjust_length(-1))
+		button(freight_controls, "Pay out", func(): logistics.adjust_length(1))
 	telemetry = Label.new()
 	telemetry.add_theme_font_size_override("font_size", 22)
 	top.add_child(telemetry)
@@ -375,6 +387,10 @@ func start_test() -> void:
 func spawn_vehicle() -> void:
 	held.clear()
 	touches.clear()
+	if is_instance_valid(logistics):
+		world.remove_child(logistics)
+		logistics.queue_free()
+		logistics = null
 	if is_instance_valid(assembly):
 		world.remove_child(assembly)
 		assembly.queue_free()
@@ -397,6 +413,11 @@ func spawn_vehicle() -> void:
 		status.text = l("Assembly failed.")
 		return
 	vehicle = assembly.driver
+	if selected_mode == "freight":
+		logistics = Logistics.new()
+		world.add_child(logistics)
+		logistics.language = settings.locale
+		logistics.setup(assembly)
 	if selected_mode == "arena":
 		battle = Battle.new()
 		world.add_child(battle)
@@ -429,7 +450,9 @@ func _physics_process(_delta: float) -> void:
 	var firing := active("fire") or Input.is_physical_key_pressed(KEY_F)
 	if not pads.is_empty():
 		firing = firing or Input.is_joy_button_pressed(pads[0], JOY_BUTTON_RIGHT_SHOULDER)
-	if is_instance_valid(battle):
+	if is_instance_valid(logistics):
+		logistics.tick(_delta)
+	elif is_instance_valid(battle):
 		battle.tick(_delta, firing)
 	else:
 		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly)
@@ -447,7 +470,7 @@ func _process(delta: float) -> void:
 		var desired := target - forward * 9.0 + Vector3.UP * 4.0
 		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
 		camera.look_at(target)
-		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), (battle.summary() if is_instance_valid(battle) else challenge.summary()) + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
+		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), (logistics.summary() if is_instance_valid(logistics) else (battle.summary() if is_instance_valid(battle) else challenge.summary())) + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
 		if assembly.energy.has_electric():
 			telemetry.text += " | " + l("Energy") + " %d%%" % roundi(assembly.energy.storage_ratio() * 100.0)
 		if not assembly.actuators().is_empty():
@@ -758,4 +781,15 @@ func lift_demo() -> void:
 	model.add(Vector3i(-1,1,0), "generator")
 	history.record(before, model.encode())
 	selected_mode = "sandbox"
+	redraw()
+
+func freight_demo() -> void:
+	var before: Dictionary = model.encode()
+	model.starter()
+	model.add(Vector3i(0,1,1), "gripper")
+	model.add(Vector3i(1,1,1), "winch")
+	model.add(Vector3i(-1,1,1), "battery")
+	model.add(Vector3i(-1,1,0), "generator")
+	history.record(before, model.encode())
+	selected_mode = "freight"
 	redraw()

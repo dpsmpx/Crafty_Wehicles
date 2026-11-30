@@ -50,3 +50,6 @@ Added source for electrical components and circuit partition, batteries/generato
 
 ### Powered mechanisms
 Added oriented servo/piston ports, powered hinge and slider, separate moving assemblies, target adjustment, lift template, damage release and physical movement tests. Pending CI. Remaining grippers, winches, loose cargo, sensor/logic control, individual saved channels and tuning.
+
+### Loose freight
+Added independent cargo body, gripper and winch, energy-aware attachment/reeling, freight mission, checkpoint/unload validation, integrity, controls and template. Verification pending. Remaining multi-crate transport, fastening to platforms, richer routes, sensors, automation and saved control channels.
