@@ -41,7 +41,16 @@ const TYPES = {
 	"logic_not": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "not", "draw": 0.5, "name": "NOT gate"},
 	"logic_compare": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "compare", "draw": 0.5, "name": "Comparator"},
 	"logic_timer": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "timer", "draw": 0.5, "name": "Timer"},
-	"logic_input": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "input", "draw": 0.5, "name": "Input controller"}
+	"logic_input": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "input", "draw": 0.5, "name": "Input controller"},
+	"light_block":{"mass":12.0,"durability":45.0,"color":Color(0.63,0.72,0.74),"name":"Light block"},
+	"reinforced_block":{"mass":38.0,"durability":125.0,"color":Color(0.30,0.37,0.42),"name":"Reinforced block"},
+	"beam_5":{"mass":89.0,"size":Vector3i(1,1,5),"color":Color(0.24,0.50,0.60),"name":"Beam 5"},
+	"crossbeam_3":{"mass":52.0,"size":Vector3i(3,1,1),"color":Color(0.32,0.53,0.58),"name":"Crossbeam 3"},
+	"motor_light":{"mass":26.0,"power":420.0,"color":Color(0.72,0.43,0.24),"name":"Light motor"},
+	"motor_heavy":{"mass":85.0,"power":1250.0,"color":Color(0.53,0.24,0.15),"name":"Heavy motor"},
+	"wheel_offroad_drive":{"mass":15.0,"wheel":true,"drive":true,"offroad":true,"color":Color(0.18,0.18,0.15),"name":"Off-road drive wheel"},
+	"wheel_offroad_steer":{"mass":15.0,"wheel":true,"steer":true,"offroad":true,"color":Color(0.18,0.18,0.15),"name":"Off-road steering wheel"},
+	"wheel_offroad_free":{"mass":15.0,"wheel":true,"offroad":true,"color":Color(0.18,0.18,0.15),"name":"Off-road free wheel"}
 }
 
 static func is_wheel(kind: String) -> bool:
@@ -72,6 +81,8 @@ static func collision_size(kind: String) -> Vector3:
 
 static func durability(kind: String) -> float:
 	var spec: Dictionary = TYPES[kind]
+	if spec.has("durability"):
+		return float(spec["durability"])
 	if spec.get("armor", 0) > 0:
 		return float(spec["armor"]) + 80.0
 	if spec.get("cargo", false):
@@ -86,3 +97,14 @@ static func durability(kind: String) -> float:
 
 static func damage_multiplier(kind: String) -> float:
 	return 0.55 if TYPES[kind].get("armor", 0) > 0 else 1.0
+
+static func wheel_profile(kind: String) -> Dictionary:
+	if not is_wheel(kind):
+		return {}
+	var offroad: bool=TYPES[kind].get("offroad",false)
+	return {"radius":0.49,"rest":0.38 if offroad else 0.30,"travel":0.34 if offroad else 0.24,"stiffness":23.0 if offroad else 30.0,"max_force":9000.0 if offroad else 8000.0,"compression":0.95 if offroad else 0.85,"relaxation":1.0 if offroad else 0.88}
+
+static func surface_grip(kind: String,surface: String,base: float) -> float:
+	if not TYPES[kind].get("offroad",false):
+		return base
+	return base*float({"asphalt":0.88,"grass":1.12,"gravel":1.18,"mud":1.35,"ice":1.0}.get(surface,1.0))

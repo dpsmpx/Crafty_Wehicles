@@ -58,6 +58,13 @@ static func part(kind: String,paint: int=0) -> Node3D:
 		node.add_child(cylinder(0.24, 0.73, Paint.body_color(Color(0.75,0.79,0.79),paint)))
 		# Contrasting spoke makes wheel orientation/rotation visible.
 		node.add_child(box(Vector3(0.75, 0.13, 0.12), Color(0.24, 0.42, 0.5)))
+		if Catalog.TYPES[kind].get("offroad",false):
+			for i in range(8):
+				var angle:=float(i)*TAU/8.0
+				var tread:=box(Vector3(0.72,0.09,0.16),Color(0.11,0.12,0.10))
+				tread.position=Vector3(0,cos(angle)*0.45,sin(angle)*0.45)
+				tread.rotation.x=angle
+				node.add_child(tread)
 	else:
 		node.add_child(box(Vector3(0.96, 0.70, 0.96), color))
 		var cap := box(Vector3(0.69, 0.10, 0.66), color.lightened(0.20))

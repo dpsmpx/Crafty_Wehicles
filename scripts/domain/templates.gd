@@ -149,13 +149,20 @@ static func create(id: String):
 			if not model.add(Vector3i(1,1,-1),"motor"):
 				return null
 		"rover":
-			if not model.add(Vector3i(-2,0,0),"wheel_drive"):
+			for x in [-2,2]:
+				if not model.remove(Vector3i(x,0,1)) or not model.add(Vector3i(x,0,1),"wheel_offroad_steer"):
+					return null
+				if not model.remove(Vector3i(x,0,-1)) or not model.add(Vector3i(x,0,-1),"wheel_offroad_drive"):
+					return null
+			if not model.add(Vector3i(-2,0,0),"wheel_offroad_drive"):
 				return null
-			if not model.add(Vector3i(2,0,0),"wheel_drive"):
+			if not model.add(Vector3i(2,0,0),"wheel_offroad_drive"):
 				return null
 			if not model.add(Vector3i(1,1,-1),"motor"):
 				return null
 		"hauler":
+			if not model.remove(Vector3i(0,1,-1)) or not model.add(Vector3i(0,1,-1),"motor_heavy"):
+				return null
 			if not model.add(Vector3i(0,0,-2),"coupler",2):
 				return null
 			if not model.add(Vector3i(0,0,-3),"trailer_hitch"):

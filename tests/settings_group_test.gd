@@ -15,7 +15,7 @@ func _initialize() -> void:
 	var settings = Settings.new()
 	var path := "user://test_settings.cfg"
 	settings.locale = "ru"
-	settings.favorite_parts=["block","servo"]
+	settings.favorite_parts.assign(["block","servo"])
 	settings.fps = 30
 	settings.shadows = false
 	settings.graphics_profile="auto"

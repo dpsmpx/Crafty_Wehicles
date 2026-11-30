@@ -1,4 +1,5 @@
 extends RefCounted
+const Catalog=preload("res://scripts/domain/catalog.gd")
 
 const PROFILES := {
 	"asphalt":{"grip":2.5,"drag":0.0,"name":"Asphalt"},
@@ -29,11 +30,12 @@ static func update(body: VehicleBody3D) -> void:
 		if not PROFILES.has(id):
 			id = "asphalt"
 		var spec := profile(id)
-		wheel.wheel_friction_slip = float(spec["grip"])
+		var grip:=Catalog.surface_grip(entry["kind"],id,float(spec["grip"]))
+		wheel.wheel_friction_slip=grip
 		drag += float(spec["drag"])
 		contacted += 1
-		if float(spec["grip"]) < lowest:
-			lowest = spec["grip"]
+		if grip<lowest:
+			lowest=grip
 			dominant = id
 	body.set_meta("surface",dominant)
 	body.set_meta("surface_contacts",contacted)

@@ -10,7 +10,8 @@ const TIERS := {
 	"rapid":4,"heavy_pulse":4,"turret":4,"servo":4,"piston":4,"actuator_head":4,
 	"gripper":5,"winch":5,
 	"sensor_distance":6,"sensor_speed":6,"sensor_tilt":6,"sensor_position":6,
-	"logic_and":7,"logic_or":7,"logic_not":7,"logic_compare":7,"logic_timer":7,"logic_input":7
+	"logic_and":7,"logic_or":7,"logic_not":7,"logic_compare":7,"logic_timer":7,"logic_input":7,
+	"light_block":1,"reinforced_block":3,"beam_5":2,"crossbeam_3":1,"motor_light":1,"motor_heavy":3,"wheel_offroad_drive":2,"wheel_offroad_steer":2,"wheel_offroad_free":2
 }
 static func required(kind: String) -> int:
 	return int(TIERS.get(kind, 999))

@@ -40,14 +40,15 @@ static func create(blueprint) -> VehicleBody3D:
 			wheel.position = Vector3(cell)
 			wheel.use_as_traction = spec.get("drive", false)
 			wheel.use_as_steering = spec.get("steer", false)
-			wheel.wheel_radius = 0.49
-			wheel.wheel_rest_length = 0.30
-			wheel.suspension_travel = 0.24
-			wheel.suspension_stiffness = 30.0
-			wheel.suspension_max_force = 8000.0
-			wheel.wheel_friction_slip = 2.5
-			wheel.damping_compression = 0.85
-			wheel.damping_relaxation = 0.88
+			var suspension:=Catalog.wheel_profile(part["kind"])
+			wheel.wheel_radius=suspension["radius"]
+			wheel.wheel_rest_length=suspension["rest"]
+			wheel.suspension_travel=suspension["travel"]
+			wheel.suspension_stiffness=suspension["stiffness"]
+			wheel.suspension_max_force=suspension["max_force"]
+			wheel.wheel_friction_slip=Catalog.surface_grip(part["kind"],"asphalt",2.5)
+			wheel.damping_compression=suspension["compression"]
+			wheel.damping_relaxation=suspension["relaxation"]
 			wheel.add_child(visual)
 			body.add_child(wheel)
 			entry["wheel"] = wheel

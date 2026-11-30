@@ -32,87 +32,89 @@ jobs:
           godot --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/import.log; then exit 1; fi
       - name: Domain tests
-        run: godot --headless --path . --script res://tests/domain_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/domain_test.gd
       - name: Settings and group tests
-        run: godot --headless --path . --script res://tests/settings_group_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/settings_group_test.gd
       - name: Spatial construction tests
-        run: godot --headless --path . --script res://tests/spatial_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/spatial_test.gd
       - name: Editor tests
-        run: godot --headless --path . --script res://tests/editor_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/editor_test.gd
       - name: Challenge tests
-        run: godot --headless --path . --script res://tests/challenge_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/challenge_test.gd
       - name: Articulated assembly tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/assembly_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/assembly_test.gd
       - name: Damage and hitch tests
-        run: godot --headless --path . --script res://tests/damage_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/damage_test.gd
       - name: Combat tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/combat_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/combat_test.gd
       - name: Energy network tests
-        run: godot --headless --path . --script res://tests/energy_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/energy_test.gd
       - name: Powered actuator tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/actuator_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/actuator_test.gd
       - name: Loose cargo and equipment tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/logistics_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/logistics_test.gd
       - name: Automation logic tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/logic_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/logic_test.gd
       - name: Extended automation tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/automation_extended_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/automation_extended_test.gd
       - name: Track and results tests
-        run: godot --headless --path . --script res://tests/track_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/track_test.gd
       - name: Career and physical surface tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/career_surface_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/career_surface_test.gd
       - name: Multi cargo and platform tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/convoy_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/convoy_test.gd
       - name: Race and mission results tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/race_mission_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/race_mission_test.gd
       - name: Audio runtime and settings tests
-        run: godot --headless --path . --script res://tests/audio_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/audio_test.gd
       - name: Tutorial and workspace tests
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/tutorial_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/tutorial_test.gd
       - name: ENet room and protocol tests
-        run: godot --headless --path . --script res://tests/network_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_test.gd
       - name: Authoritative network driving tests
-        run: godot --headless --path . --script res://tests/network_drive_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_drive_test.gd
       - name: Network articulated vehicles tests
-        run: godot --headless --path . --script res://tests/network_articulated_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_articulated_test.gd
       - name: LAN discovery and network quality tests
-        run: godot --headless --path . --script res://tests/network_quality_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_quality_test.gd
       - name: Shared construction tests
-        run: godot --headless --path . --script res://tests/shared_build_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/shared_build_test.gd
       - name: Authoritative network race tests
-        run: godot --headless --path . --script res://tests/network_race_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_race_test.gd
       - name: Persistent network results tests
-        run: godot --headless --path . --script res://tests/network_results_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_results_test.gd
       - name: Network battle tests
-        run: godot --headless --path . --script res://tests/network_battle_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_battle_test.gd
       - name: Four-player teams and capture tests
-        run: godot --headless --path . --script res://tests/network_team_capture_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_team_capture_test.gd
       - name: Cooperative network freight tests
-        run: godot --headless --path . --script res://tests/network_freight_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_freight_test.gd
       - name: Four-player maximum blueprint and snapshot stress test
-        run: godot --headless --path . --script res://tests/network_stress_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/network_stress_test.gd
       - name: Adaptive graphics and diagnostics tests
-        run: godot --headless --path . --script res://tests/quality_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/quality_test.gd
       - name: Responsive mobile layout tests
-        run: godot --headless --path . --script res://tests/mobile_layout_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/mobile_layout_test.gd
       - name: Instanced rendering and geometry isolation tests
-        run: godot --headless --path . --script res://tests/part_batch_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/part_batch_test.gd
       - name: Vehicle template library and assembly tests
-        run: godot --headless --path . --script res://tests/templates_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/templates_test.gd
       - name: Engineering maps, elevation and precision stopping tests
-        run: godot --headless --path . --script res://tests/engineering_tracks_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/engineering_tracks_test.gd
       - name: User blueprint library and JSON exchange tests
-        run: godot --headless --path . --script res://tests/user_library_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/user_library_test.gd
       - name: Draft recovery and device diagnostics tests
-        run: godot --headless --path . --script res://tests/device_acceptance_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/device_acceptance_test.gd
       - name: Paint serialization, rendering and migration tests
-        run: godot --headless --path . --script res://tests/paint_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/paint_test.gd
       - name: Catalog search, favorites and component preview tests
-        run: godot --headless --path . --script res://tests/catalog_browser_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/catalog_browser_test.gd
       - name: Weapon group, heat and battery tests
-        run: godot --headless --path . --script res://tests/weapon_groups_test.gd
+        run: bash tools/ci/run-godot-test.sh --script res://tests/weapon_groups_test.gd
+      - name: Expanded structure, motors and wheel suspension tests
+        run: bash tools/ci/run-godot-test.sh --script res://tests/expanded_parts_test.gd
       - name: Gameplay smoke test
-        run: godot --headless --path . --fixed-fps 60 --script res://tests/session_test.gd
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/session_test.gd
   android:
     needs: test
     runs-on: ubuntu-24.04

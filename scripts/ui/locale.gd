@@ -322,7 +322,18 @@ const RU := {
 	"No weapon power":"Нет питания оружия",
 	"Select a weapon module.":"Выберите оружейный модуль.",
 	"Require battery power":"Питание от аккумулятора",
-	"Powered modules need a connected charged battery. All modules heat up when firing and cool automatically.":"Модулям с питанием нужен подключённый заряженный аккумулятор. При стрельбе оружие нагревается и автоматически охлаждается."
+	"Powered modules need a connected charged battery. All modules heat up when firing and cool automatically.":"Модулям с питанием нужен подключённый заряженный аккумулятор. При стрельбе оружие нагревается и автоматически охлаждается.",
+	"Light block":"Лёгкий блок",
+	"Reinforced block":"Усиленный блок",
+	"Beam 5":"Балка 5",
+	"Crossbeam 3":"Поперечина 3",
+	"Light motor":"Лёгкий двигатель",
+	"Heavy motor":"Тяжёлый двигатель",
+	"Off-road drive wheel":"Внедорожное ведущее колесо",
+	"Off-road steering wheel":"Внедорожное рулевое колесо",
+	"Off-road free wheel":"Внедорожное свободное колесо",
+	"Suspension travel %.2f m | stiffness %.0f":"Ход подвески %.2f м | жёсткость %.0f",
+	"Off-road grip profile":"Внедорожный профиль сцепления"
 }
 
 static func text(key: String, language: String) -> String:

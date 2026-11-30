@@ -17,7 +17,7 @@ static func category(kind: String) -> String:
 		return "cargo"
 	if spec.get("weapon",false) or spec.has("armor"):
 		return "combat"
-	if Catalog.is_wheel(kind) or kind in ["cab","motor","electric_motor"]:
+	if Catalog.is_wheel(kind) or kind=="cab" or spec.has("power"):
 		return "drive"
 	if spec.get("electric",false):
 		return "power"
@@ -83,6 +83,10 @@ static func details(kind: String,language: String) -> String:
 	if data.has("armor"):
 		lines.append(Locale.text("Incoming damage × %.2f",language)%data["damage_multiplier"])
 	if data.get("wheel",false):
+		var suspension:=Catalog.wheel_profile(kind)
+		lines.append(Locale.text("Suspension travel %.2f m | stiffness %.0f",language)%[suspension["travel"],suspension["stiffness"]])
+		if Catalog.TYPES[kind].get("offroad",false):
+			lines.append(Locale.text("Off-road grip profile",language))
 		lines.append(Locale.text("Driven wheel" if data.get("drive",false) else ("Steering wheel" if data.get("steer",false) else "Free rolling wheel"),language))
 	if data.get("electric",false):
 		lines.append(Locale.text("Electrical component",language))

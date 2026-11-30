@@ -56,12 +56,16 @@ func run_test()->void:
 	target.driver.global_position=Vector3(0,3,8)
 	for i in range(4):
 		await physics_frame
+	check(client.submit_action("weapon_group"),"remote group request")
+	check(await until(func():return client.drive.battle.entries[id]["group"]==1),"group selection synchronized")
+	check(client.drive.battle.entries[id]["group_ammo"]==8,"group ammo synchronized")
 	var hp:float=target.damage.total_ratio()
 	for i in range(30):
 		client.submit_input(0,0,true,1.0/60.0,true)
 		await physics_frame
 	check(battle.weapons.shots>0 and battle.weapons.hits>0 and target.damage.total_ratio()<hp,"remote fire hits host physical target")
 	check(await until(func():return client.drive.battle.entries[id]["ammo"]<8),"ammo synchronized")
+	check(client.drive.battle.entries[id]["group"]==1 and client.drive.battle.entries[id]["group_ammo"]<8,"selected group ammo replicated")
 	check(await until(func():return client.drive.battle.last_shot_tick>=0),"shot traces received")
 	client.submit_input(0,0,true,0.1,false)
 	check(client.submit_action("reload"),"reload request")
