@@ -1,0 +1,55 @@
+extends RefCounted
+
+const Catalog = preload("res://scripts/domain/catalog.gd")
+const Visuals = preload("res://scripts/ui/part_visuals.gd")
+
+static func create(blueprint: RefCounted) -> VehicleBody3D:
+	var body := VehicleBody3D.new()
+	var total_mass := 0.0
+	var total_power := 0.0
+	var weighted_center := Vector3.ZERO
+	for cell in blueprint.parts:
+		var part: Dictionary = blueprint.parts[cell]
+		var spec: Dictionary = Catalog.TYPES[part["kind"]]
+		var part_mass: float = spec["mass"]
+		total_mass += part_mass
+		total_power += float(spec.get("power", 0.0))
+		weighted_center += Vector3(cell) * part_mass
+		var visual: Node3D = Visuals.part(part["kind"])
+		if Catalog.is_wheel(part["kind"]):
+			var wheel := VehicleWheel3D.new()
+			wheel.position = Vector3(cell)
+			wheel.use_as_traction = spec.get("drive", false)
+			wheel.use_as_steering = spec.get("steer", false)
+			wheel.wheel_radius = 0.49
+			wheel.wheel_rest_length = 0.30
+			wheel.suspension_travel = 0.24
+			wheel.suspension_stiffness = 30.0
+			wheel.suspension_max_force = 8000.0
+			wheel.wheel_friction_slip = 2.5
+			wheel.damping_compression = 0.85
+			wheel.damping_relaxation = 0.88
+			wheel.add_child(visual)
+			body.add_child(wheel)
+		else:
+			var collision := CollisionShape3D.new()
+			var shape := BoxShape3D.new()
+			shape.size = Vector3(0.96, 0.70, 0.96)
+			collision.shape = shape
+			collision.position = Vector3(cell)
+			body.add_child(collision)
+			visual.position = Vector3(cell)
+			visual.rotation.y = float(part["yaw"]) * PI / 2.0
+			body.add_child(visual)
+	body.mass = maxf(total_mass, 1.0)
+	body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	body.center_of_mass = weighted_center / body.mass
+	body.linear_damp = 0.12
+	body.angular_damp = 0.35
+	body.set_meta("drive_power", total_power)
+	return body
+
+static func apply_input(body: VehicleBody3D, throttle: float, steer: float, braking: bool) -> void:
+	body.engine_force = clampf(throttle, -1.0, 1.0) * float(body.get_meta("drive_power", 0.0)) if not braking else 0.0
+	body.steering = move_toward(body.steering, clampf(steer, -1.0, 1.0) * 0.48, 0.055)
+	body.brake = 35.0 if braking else 0.0

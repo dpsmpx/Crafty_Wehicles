@@ -1,0 +1,53 @@
+extends RefCounted
+
+const Catalog = preload("res://scripts/domain/catalog.gd")
+
+static func material(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.85
+	return m
+
+static func box(size: Vector3, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	node.mesh = mesh
+	node.material_override = material(color)
+	return node
+
+static func cylinder(radius: float, width: float, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = width
+	mesh.radial_segments = 16
+	mesh.rings = 1
+	node.mesh = mesh
+	node.material_override = material(color)
+	node.rotation.z = PI / 2.0
+	return node
+
+static func part(kind: String) -> Node3D:
+	var node := Node3D.new()
+	var color: Color = Catalog.TYPES[kind]["color"]
+	if Catalog.is_wheel(kind):
+		node.add_child(cylinder(0.49, 0.70, color))
+		node.add_child(cylinder(0.24, 0.73, Color(0.75, 0.79, 0.79)))
+		# Contrasting spoke makes wheel orientation/rotation visible.
+		node.add_child(box(Vector3(0.75, 0.13, 0.12), Color(0.24, 0.42, 0.5)))
+	else:
+		node.add_child(box(Vector3(0.96, 0.70, 0.96), color))
+		var cap := box(Vector3(0.69, 0.10, 0.66), color.lightened(0.20))
+		cap.position.y = 0.39
+		node.add_child(cap)
+		var marker := box(Vector3(0.36, 0.10, 0.12), Color(0.85, 0.9, 0.9))
+		marker.position = Vector3(0, 0.45, 0.29)
+		node.add_child(marker)
+		if kind == "cab":
+			var window := box(Vector3(0.78, 0.32, 0.69), Color(0.10, 0.26, 0.34))
+			window.position.y = 0.21
+			window.position.z = 0.16
+			node.add_child(window)
+	return node
