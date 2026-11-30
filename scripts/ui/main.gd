@@ -510,7 +510,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var other_index: int = editor_touches.keys()[0] if editor_touches.keys()[0] != event.index else editor_touches.keys()[1]
 			var other: Vector2 = editor_touches[other_index]
 			var previous := old.distance_to(other)
-			var current := event.position.distance_to(other)
+			var current: float = event.position.distance_to(other)
 			if previous > 8 and current > 8:
 				zoom = clampf(zoom * previous / current, 5, 30)
 				update_editor_camera()
