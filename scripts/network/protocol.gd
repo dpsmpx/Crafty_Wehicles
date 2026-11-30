@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
-const VERSION := 1
+const VERSION := 2
 const DEFAULT_PORT := 26740
 const MAX_PLAYERS := 4
 const MAX_BLUEPRINT_BYTES := 32768

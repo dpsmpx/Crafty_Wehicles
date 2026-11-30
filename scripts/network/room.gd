@@ -1,7 +1,16 @@
 extends Node
 
+const DriveWorld = preload("res://scripts/network/drive_world.gd")
 const Protocol = preload("res://scripts/network/protocol.gd")
 signal changed
+signal drive_changed
+var drive: Node3D
+var epoch := 0
+var drive_epoch := 0
+var input_sequence := 0
+var input_elapsed := 0.0
+var snapshot_elapsed := 0.0
+var snapshot_tick := 0
 var api: SceneMultiplayer
 var transport: ENetMultiplayerPeer
 var state := "Offline"
@@ -65,6 +74,7 @@ func reject(message: String) -> bool:
 	return false
 
 func close_room() -> void:
+	end_drive()
 	state = "Offline"
 	if is_instance_valid(transport):
 		transport.close()
@@ -76,6 +86,7 @@ func close_room() -> void:
 	last_publish.clear()
 	room_revision = 0
 	received_revision = -1
+	drive_epoch = 0
 	error_text = ""
 	changed.emit()
 
@@ -92,6 +103,8 @@ func peer_left(id: int) -> void:
 	pending.erase(id)
 	last_publish.erase(id)
 	if players.erase(id):
+		if is_instance_valid(drive):
+			drive.remove_player(id)
 		broadcast_room()
 
 func connected() -> void:
@@ -124,7 +137,7 @@ func hello(version: int, display_name: String) -> void:
 	var id := api.get_remote_sender_id()
 	if not pending.has(id):
 		return
-	if version!=Protocol.VERSION or display_name.length()>128 or players.size()>=Protocol.MAX_PLAYERS:
+	if is_instance_valid(drive) or version!=Protocol.VERSION or display_name.length()>128 or players.size()>=Protocol.MAX_PLAYERS:
 		denied.rpc_id(id,"Incompatible protocol or full room.")
 		pending.erase(id)
 		# Client closes after receiving the denial; otherwise timeout/peer cleanup.
@@ -141,6 +154,8 @@ func denied(message: String) -> void:
 		reject(message)
 
 func publish(model) -> bool:
+	if is_instance_valid(drive):
+		return reject("Stop driving before sharing.")
 	if state not in ["Hosting","Joined"]:
 		return reject("Join a room first.")
 	var id := local_id()
@@ -162,7 +177,7 @@ func propose(expected_revision: int, payload: String) -> void:
 		accept_design(id,expected_revision,payload)
 
 func accept_design(id: int, expected_revision: int, payload: String) -> bool:
-	if state!="Hosting" or not players.has(id):
+	if state!="Hosting" or is_instance_valid(drive) or not players.has(id):
 		return false
 	var now := Time.get_ticks_msec()
 	if now-int(last_publish.get(id,-10000))<PUBLISH_MS:
@@ -205,6 +220,10 @@ func room_snapshot(revision: int, payload: String) -> void:
 	var roster := Protocol.decode_room(payload)
 	if roster.is_empty() or not roster.has(api.get_unique_id()):
 		return
+	if is_instance_valid(drive):
+		for id in drive.cars.keys():
+			if not roster.has(id):
+				drive.remove_player(id)
 	players = roster
 	received_revision = revision
 	state = "Joined"
@@ -213,3 +232,97 @@ func room_snapshot(revision: int, payload: String) -> void:
 
 func shared_design(id: int) -> Dictionary:
 	return players.get(id,{}).get("design",{}).duplicate(true)
+
+func start_drive() -> bool:
+	if state!="Hosting" or is_instance_valid(drive):
+		return false
+	for entry in players.values():
+		if not DriveWorld.eligible(entry["design"]):
+			return reject("All players need a compact valid vehicle.")
+	epoch += 1
+	if not create_drive(epoch):
+		return reject("Could not start driving.")
+	for id in players:
+		if id!=1:
+			begin_drive.rpc_id(id,epoch)
+	return true
+
+func create_drive(token: int) -> bool:
+	var session := DriveWorld.new()
+	add_child(session)
+	if not session.setup(players,state=="Hosting"):
+		remove_child(session)
+		session.queue_free()
+		return false
+	drive = session
+	drive_epoch = token
+	input_sequence = 0
+	input_elapsed = 0.0
+	snapshot_elapsed = 0.0
+	snapshot_tick = 0
+	drive_changed.emit()
+	return true
+
+@rpc("authority","call_remote","reliable")
+func begin_drive(token: int) -> void:
+	if state=="Joined" and not is_instance_valid(drive) and token>drive_epoch:
+		create_drive(token)
+
+func stop_drive() -> void:
+	if state!="Hosting" or not is_instance_valid(drive):
+		return
+	for id in players:
+		if id!=1:
+			finish_drive.rpc_id(id,drive_epoch)
+	end_drive()
+
+@rpc("authority","call_remote","reliable")
+func finish_drive(token: int) -> void:
+	if token==drive_epoch:
+		end_drive()
+
+func end_drive() -> void:
+	if is_instance_valid(drive):
+		remove_child(drive)
+		drive.queue_free()
+		drive = null
+		drive_changed.emit()
+
+func submit_input(throttle: float, steer: float, brake: bool, delta: float) -> void:
+	if not is_instance_valid(drive):
+		return
+	input_elapsed += delta
+	if state=="Joined" and input_elapsed<0.05:
+		return
+	input_elapsed = 0.0
+	input_sequence += 1
+	if state=="Hosting":
+		drive.accept_input(1,input_sequence,throttle,steer,brake,Time.get_ticks_msec(),true)
+	elif state=="Joined":
+		drive_input.rpc_id(1,drive_epoch,input_sequence,throttle,steer,brake)
+
+@rpc("any_peer","call_remote","unreliable_ordered")
+func drive_input(token: int, seq: int, throttle: float, steer: float, brake: bool) -> void:
+	if state=="Hosting" and is_instance_valid(drive) and token==drive_epoch:
+		drive.accept_input(api.get_remote_sender_id(),seq,throttle,steer,brake,Time.get_ticks_msec())
+
+@rpc("authority","call_remote","unreliable_ordered")
+func drive_snapshot(token: int, tick: int, rows: Array) -> void:
+	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch:
+		drive.receive_snapshot(tick,rows)
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid(drive):
+		return
+	if state=="Hosting":
+		drive.step_host(delta,Time.get_ticks_msec())
+		snapshot_elapsed += delta
+		if snapshot_elapsed>=1.0/15.0:
+			snapshot_elapsed = 0.0
+			snapshot_tick += 1
+			var rows: Array = drive.snapshot()
+			for id in players:
+				if id!=1:
+					drive_snapshot.rpc_id(id,drive_epoch,snapshot_tick,rows)
+	else:
+		drive.interpolate(delta)

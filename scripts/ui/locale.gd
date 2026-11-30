@@ -106,7 +106,16 @@ const RU := {
 	"Connection timed out.":"Истекло время подключения.",
 	"Incompatible protocol or full room.":"Несовместимый протокол или комната заполнена.",
 	"Join a room first.":"Сначала подключитесь к комнате.",
-	"No shared blueprint.":"Нет опубликованного чертежа."
+	"No shared blueprint.":"Нет опубликованного чертежа.",
+	"Share compact vehicles, then the host starts network driving.":"Опубликуйте компактные машины, затем хост запускает поездку.",
+	"Start network drive":"Запустить поездку",
+	"Network sandbox":"Сетевая песочница",
+	"Leave drive":"Выйти из поездки",
+	"Network drive ended.":"Сетевая поездка завершена.",
+	"All players need a compact valid vehicle.":"Каждому игроку нужна исправная компактная машина.",
+	"Could not start driving.":"Не удалось запустить поездку.",
+	"Stop driving before sharing.":"Завершите поездку перед публикацией.",
+	"Players %d | %.1f km/h | Integrity %d%%":"Игроков %d | %.1f км/ч | Прочность %d%%"
 }
 
 static func text(key: String, language: String) -> String:

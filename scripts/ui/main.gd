@@ -38,6 +38,8 @@ var settings = Settings.new()
 var network: Node
 var network_status: Label
 var network_players: OptionButton
+var network_dialog: AcceptDialog
+var network_driving := false
 var tutorial = Tutorial.new()
 var tutorial_backup: Dictionary = {}
 var tutorial_hint: Label
@@ -98,6 +100,7 @@ func _ready() -> void:
 	network.name = "NetworkRoom"
 	add_child(network)
 	network.changed.connect(refresh_network_dialog)
+	network.drive_changed.connect(network_drive_changed,CONNECT_DEFERRED)
 	tutorial.load_progress()
 	results.load_results()
 	career_results.load_results(Career.PATH)
@@ -385,6 +388,8 @@ func load_design() -> void:
 		status.text = l("No valid blueprint found.")
 
 func start_test() -> void:
+	if network.state!="Offline":
+		network.close_room()
 	if tutorial.active():
 		if not tutorial.build_ready(model):
 			status.text = l("Complete the construction task first.")
@@ -580,7 +585,7 @@ func active(id: String) -> bool:
 	return held.has(id) or touches.values().has(id)
 
 func _physics_process(_delta: float) -> void:
-	if not driving or not is_instance_valid(vehicle):
+	if not driving or (not network_driving and not is_instance_valid(vehicle)):
 		return
 	var throttle := float(active("gas") or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)) - float(active("reverse") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN))
 	var steer := float(active("left") or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)) - float(active("right") or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT))
@@ -595,6 +600,9 @@ func _physics_process(_delta: float) -> void:
 		if absf(triggers) > 0.10:
 			throttle = triggers
 		braking = braking or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
+	if network_driving:
+		network.submit_input(throttle,steer,braking,_delta)
+		return
 	assembly.step_damage(_delta)
 	if is_instance_valid(race) and (race.waiting() or race.finished or race.failed):
 		assembly.apply_input(0,0,true,_delta)
@@ -641,6 +649,9 @@ func _physics_process(_delta: float) -> void:
 func _process(delta: float) -> void:
 	if is_instance_valid(audio):
 		audio.update(delta)
+	if network_driving:
+		update_network_camera(delta)
+		return
 	if driving and is_instance_valid(vehicle):
 		var forward := vehicle.global_basis.z
 		forward.y = 0
@@ -1361,6 +1372,8 @@ func show_lessons() -> void:
 	dialog.popup_centered(Vector2i(600,420))
 
 func begin_lesson(index: int) -> void:
+	if network.state!="Offline":
+		network.close_room()
 	if index<0 or index>=Tutorial.LESSONS.size():
 		return
 	if not tutorial.active():
@@ -1430,11 +1443,12 @@ func show_network_dialog() -> void:
 		return
 	var dialog := AcceptDialog.new()
 	dialog.title = l("Multiplayer")
+	network_dialog = dialog
 	var contents := VBoxContainer.new()
 	contents.custom_minimum_size = Vector2(620,400)
 	dialog.add_child(contents)
 	var description := Label.new()
-	description.text = l("Blueprint sharing room. Driving multiplayer is not available yet.")
+	description.text = l("Share compact vehicles, then the host starts network driving.")
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	contents.add_child(description)
 	var display_name := LineEdit.new()
@@ -1480,6 +1494,9 @@ func show_network_dialog() -> void:
 			redraw()
 			network_status.text = l("Blueprint loaded.")
 	)
+	var play := HBoxContainer.new()
+	contents.add_child(play)
+	button(play,"Start network drive",func(): network.start_drive())
 	var hint := Label.new()
 	var addresses: PackedStringArray = []
 	for ip in IP.get_local_addresses():
@@ -1492,7 +1509,7 @@ func show_network_dialog() -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	refresh_network_dialog()
-	dialog.popup_centered(Vector2i(660,480))
+	dialog.popup_centered(Vector2i(700,540))
 
 func refresh_network_dialog() -> void:
 	if not is_instance_valid(network_status) or not is_instance_valid(network_players):
@@ -1507,3 +1524,66 @@ func refresh_network_dialog() -> void:
 		network_players.add_item("%s #%d · r%d" % [entry["name"],id,entry["revision"]],id)
 		if id == selected_id:
 			network_players.select(network_players.item_count-1)
+
+func network_drive_changed() -> void:
+	if is_instance_valid(network.drive):
+		if network_driving:
+			return
+		if is_instance_valid(network_dialog):
+			network_dialog.hide()
+			network_dialog.queue_free()
+		network_driving = true
+		driving = true
+		clear_mode()
+		status.text = l("Network sandbox")
+		var top := row()
+		button(top,"Leave drive",func():
+			if network.state=="Hosting":
+				network.stop_drive()
+			else:
+				network.close_room()
+		)
+		telemetry = Label.new()
+		top.add_child(telemetry)
+		var controls := HBoxContainer.new()
+		controls.name = "DriveControls"
+		get_node("HUD").add_child(controls)
+		controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		controls.offset_left = 16
+		controls.offset_right = -16
+		controls.offset_top = -106
+		controls.offset_bottom = -16
+		controls.alignment = BoxContainer.ALIGNMENT_CENTER
+		for item in [["left","LEFT"],["right","RIGHT"],["reverse","REVERSE"],["brake","BRAKE"],["gas","GAS"]]:
+			var id: String = item[0]
+			var control := Button.new()
+			control.text = l(item[1])
+			control.custom_minimum_size = Vector2(132,80)*settings.button_size
+			control.focus_mode = Control.FOCUS_NONE
+			control.button_down.connect(func():
+				if not OS.has_feature("mobile"):
+					held[id] = true
+			)
+			control.button_up.connect(func(): held.erase(id))
+			controls.add_child(control)
+			drive_buttons[id] = control
+	elif network_driving:
+		network_driving = false
+		show_editor()
+		status.text = l("Network drive ended.")
+
+func update_network_camera(delta: float) -> void:
+	if not is_instance_valid(network.drive):
+		return
+	var id: int = network.local_id()
+	var body: Node3D = network.drive.body_for(id)
+	if not is_instance_valid(body):
+		return
+	var forward := body.global_basis.z
+	forward.y = 0
+	if forward.length_squared()<0.01:
+		forward = Vector3.BACK
+	var target := body.global_position+Vector3.UP
+	camera.position = camera.position.lerp(target-forward.normalized()*9+Vector3.UP*4,1.0-exp(-6.0*delta))
+	camera.look_at(target)
+	telemetry.text = l("Players %d | %.1f km/h | Integrity %d%%") % [network.drive.cars.size(),float(network.drive.speeds.get(id,0))*3.6,roundi(float(network.drive.integrity.get(id,1))*100)]

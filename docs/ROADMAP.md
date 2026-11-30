@@ -80,3 +80,6 @@ Added six guided exercises covering construction/driving, trailers, electricity,
 
 ### 0.0.5 room foundation
 Added ENet direct-IP host/client, protocol version handshake, room roster, validated blueprint publication with owner revision and size/rate limits, explicit local copying, RU/EN room dialog, Android Internet permission and real loopback integration test. Pending CI. Next: authoritative vehicle simulation, input/snapshot protocol, interpolation, LAN discovery, cooperative editor and game modes.
+
+### Network driving
+Added shared sandbox with host physics and client visual replicas, bounded input and snapshot streams, damage visibility, driving UI and real ENet integration test. Pending CI. Next: articulated vehicles, LAN discovery, cooperative editor, network modes, network performance and device tests.
