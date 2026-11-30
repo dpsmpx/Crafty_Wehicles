@@ -1,5 +1,6 @@
 extends Node3D
 
+var weapon_group:=0
 const Browser=preload("res://scripts/domain/catalog_browser.gd")
 var part_browser: AcceptDialog
 const Paint=preload("res://scripts/domain/paint.gd")
@@ -339,6 +340,7 @@ func show_editor() -> void:
 	button(tools,"Mirror",func(): symmetry=not symmetry; update_status())
 	button(tools,"Copy part",copy_part)
 	button(tools,"Paint",show_paint_dialog)
+	button(tools,"Weapon setup",show_weapon_setup)
 	button(tools,"Logic settings",edit_logic)
 	button(tools,"Logic board",show_logic_board)
 	if shared_editing:
@@ -571,10 +573,12 @@ func start_test() -> void:
 	var inputs := [["left","LEFT"],["right","RIGHT"],["reverse","REVERSE"],["brake","BRAKE"],["gas","GAS"]]
 	if selected_mode in ["battle","arena"]:
 		button(top,"Reload",reload_weapons)
+		button(top,"Weapon group",func(): weapon_group=(weapon_group+1)%5)
 		inputs.append(["fire","FIRE"])
 	create_drive_controls(inputs)
 
 func spawn_vehicle() -> void:
+	weapon_group=0
 	audio.reset_vehicles()
 	audio_progress = -1
 	audio_outcome = ""
@@ -705,11 +709,11 @@ func _physics_process(_delta: float) -> void:
 			var integrity: float = logistics.integrity/100.0 if selected_mode == "freight" else convoy_integrity()
 			record_mission(selected_mode,logistics.elapsed,integrity)
 	elif is_instance_valid(battle):
-		battle.tick(_delta, firing)
+		battle.tick(_delta, firing,weapon_group)
 		if battle.finished:
 			record_mission("arena",battle.elapsed,assembly.damage.total_ratio())
 	else:
-		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly)
+		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly,weapon_group)
 		if challenge.finished and selected_mode in ["battle","cargo"]:
 			record_mission(selected_mode,challenge.elapsed,challenge.cargo_integrity if selected_mode == "cargo" else assembly.damage.total_ratio())
 	if tutorial.active():
@@ -1024,9 +1028,9 @@ func battle_demo() -> void:
 
 func reload_weapons() -> void:
 	if is_instance_valid(battle):
-		battle.reload()
+		battle.reload(weapon_group)
 	elif is_instance_valid(challenge) and is_instance_valid(challenge.range_weapons):
-		challenge.range_weapons.reload_all(assembly)
+		challenge.range_weapons.reload_all(assembly,weapon_group)
 
 func change_catalog(direction: int) -> void:
 	var pages := ceili(float(Catalog.TYPES.size()) / PAGE_SIZE)
@@ -1169,8 +1173,8 @@ func mode_summary() -> String:
 	if is_instance_valid(logistics):
 		return logistics.summary()
 	if is_instance_valid(battle):
-		return battle.summary()
-	return challenge.summary()
+		return battle.summary()+weapon_status(battle.weapons)
+	return challenge.summary()+weapon_status(challenge.range_weapons)
 
 func select_track_dialog() -> void:
 	var dialog := AcceptDialog.new()
@@ -1584,6 +1588,7 @@ func network_drive_changed() -> void:
 			button(top,"Standings",show_network_standings)
 		if is_instance_valid(network.drive.battle):
 			button(top,"Reload",func(): network.submit_action("reload"))
+			button(top,"Weapon group",func(): network.submit_action("weapon_group"))
 		var mechanisms := row()
 		for item in [["Hitch","hitch"],["Mechanism","select"],["Move -","down"],["Move +","up"],["Power switch","power"],["Select switch","switch_select"],["Toggle switch","switch_toggle"],["Signal","signal"]]:
 			var command: String = item[1]
@@ -2598,3 +2603,59 @@ func show_part_catalog() -> void:
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(890,575))
 	refresh.call()
+
+func weapon_status(weapons: Node3D) -> String:
+	if not is_instance_valid(weapons):
+		return ""
+	var info: Dictionary=weapons.group_status(assembly,weapon_group)
+	return " | "+l("Weapon group %s | %d/%d | Heat %d%%")%[l("All weapons") if weapon_group==0 else str(weapon_group),info["ammo"],info["reserve"],roundi(float(info["heat"])*100)]+(" | "+l("Cooling") if info["overheated"] else "")+(" | "+l("No weapon power") if info["power_blocked"] else "")
+
+func show_weapon_setup() -> void:
+	if driving or not model.has_cell(cursor):
+		status.text=l("Select a weapon module.")
+		return
+	var anchor: Vector3i=model.anchor_at(cursor)
+	var part: Dictionary=model.parts[anchor]
+	if not Catalog.TYPES[part["kind"]].get("weapon",false):
+		status.text=l("Select a weapon module.")
+		return
+	var original: Dictionary=part.get("weapon_config",Blueprint.WeaponConfig.DEFAULT)
+	var edit_model=model
+	var id: int=part["id"]
+	var shared:=shared_editing
+	var token: int=network.build_token
+	var revision: int=network.build_revision
+	var dialog:=ConfirmationDialog.new()
+	dialog.title=l("Weapon setup")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(490,240)
+	dialog.add_child(contents)
+	var groups:=OptionButton.new()
+	for i in range(1,5):
+		groups.add_item(l("Weapon group")+" "+str(i),i)
+	groups.select(original["group"]-1)
+	contents.add_child(groups)
+	var powered:=CheckButton.new()
+	powered.text=l("Require battery power")
+	powered.button_pressed=original["powered"]
+	contents.add_child(powered)
+	var note:=Label.new()
+	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note.text=l("Powered modules need a connected charged battery. All modules heat up when firing and cool automatically.")
+	contents.add_child(note)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		if not driving and shared_editing==shared and model==edit_model and model.parts.has(anchor) and model.parts[anchor]["id"]==id:
+			var config: Dictionary={"group":groups.get_selected_id(),"powered":powered.button_pressed}
+			if shared:
+				if network.build_token==token:
+					network.submit_build({"type":"weapon_config","cell":[anchor.x,anchor.y,anchor.z],"part":id,"config":config},revision)
+			else:
+				var before: Dictionary=model.encode()
+				if model.configure_weapon(anchor,config):
+					history.record(before,model.encode())
+					redraw()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(550,320))

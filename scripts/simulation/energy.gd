@@ -55,7 +55,7 @@ func rebuild(bodies: Array) -> void:
 		for id in parts:
 			surviving[id] = true
 		for id in parts:
-			if membership.has(id) or not conductive(parts[id]["kind"], id):
+			if membership.has(id) or not conductive(parts[id]["kind"], id,parts[id]):
 				continue
 			var index := networks.size()
 			var pending: Array[int] = [id]
@@ -65,7 +65,7 @@ func rebuild(bodies: Array) -> void:
 				var current: int = pending.pop_back()
 				nodes.append(current)
 				for neighbor in graph.get(current, []):
-					if parts.has(neighbor) and not membership.has(neighbor) and conductive(parts[neighbor]["kind"], neighbor):
+					if parts.has(neighbor) and not membership.has(neighbor) and conductive(parts[neighbor]["kind"], neighbor,parts[neighbor]):
 						membership[neighbor] = index
 						pending.append(neighbor)
 			nodes.sort()
@@ -76,8 +76,8 @@ func rebuild(bodies: Array) -> void:
 			capacities.erase(id)
 	dirty = false
 
-func conductive(kind: String, id: int) -> bool:
-	return Catalog.TYPES[kind].get("electric", false) and (kind != "switch" or switch_closed(id))
+func conductive(kind: String, id: int, entry: Dictionary = {}) -> bool:
+	return (Catalog.TYPES[kind].get("electric",false) or (Catalog.TYPES[kind].get("weapon",false) and entry.get("weapon_config",{}).get("powered",false))) and (kind != "switch" or switch_closed(id))
 
 func begin_tick(bodies: Array, damage, delta: float) -> void:
 	if dirty:
@@ -137,3 +137,30 @@ func storage_ratio() -> float:
 
 func has_electric() -> bool:
 	return not networks.is_empty() or not charge.is_empty()
+
+# Called after end_tick. Generation has already charged the batteries.
+# All-or-nothing withdrawal; a failed shot never consumes partial charge.
+func spend_stored(id: int, amount: float, bodies: Array) -> bool:
+	if not is_finite(amount) or amount<=0:
+		return false
+	if dirty:
+		rebuild(bodies)
+	if not membership.has(id):
+		return false
+	var circuit: Dictionary=networks[membership[id]]
+	var batteries: Array[int]=[]
+	var total:=0.0
+	for part in circuit["ids"]:
+		if charge.has(part):
+			batteries.append(part)
+			total+=float(charge[part])
+	if total+0.000001<amount:
+		return false
+	var remaining:=amount
+	for battery in batteries:
+		var take:=minf(remaining,float(charge[battery]))
+		charge[battery]-=take
+		remaining-=take
+		if remaining<=0.000001:
+			break
+	return true

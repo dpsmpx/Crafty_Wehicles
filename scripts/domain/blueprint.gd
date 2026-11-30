@@ -5,7 +5,8 @@ const Orientation = preload("res://scripts/domain/orientation.gd")
 const Connections = preload("res://scripts/domain/connections.gd")
 const LogicConfig = preload("res://scripts/domain/logic_config.gd")
 const Paint=preload("res://scripts/domain/paint.gd")
-const SCHEMA = 4
+const WeaponConfig=preload("res://scripts/domain/weapon_config.gd")
+const SCHEMA = 5
 const LIMIT = 128
 const DIRECTIONS = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]
 var parts: Dictionary = {}
@@ -181,6 +182,14 @@ func decode(payload: Variant) -> bool:
 				return false
 			candidate_occupied[point] = cell
 		candidate[cell] = {"id": int(id), "kind": kind, "yaw": int(yaw)}
+		if row.has("weapon_config"):
+			if not Catalog.TYPES[kind].get("weapon",false):
+				return false
+			var weapon_config:=WeaponConfig.normalize(row["weapon_config"])
+			if weapon_config.is_empty():
+				return false
+			if weapon_config!=WeaponConfig.DEFAULT:
+				candidate[cell]["weapon_config"]=weapon_config
 		if row.has("paint"):
 			if not Paint.valid(row["paint"]):
 				return false
@@ -223,4 +232,19 @@ func paint_part(cell: Vector3i,index: int) -> bool:
 		parts[anchor].erase("paint")
 	else:
 		parts[anchor]["paint"]=index
+	return true
+
+func configure_weapon(cell: Vector3i, config: Dictionary) -> bool:
+	if not has_cell(cell):
+		return false
+	var anchor:=anchor_at(cell)
+	if not Catalog.TYPES[parts[anchor]["kind"]].get("weapon",false):
+		return false
+	var normalized:=WeaponConfig.normalize(config)
+	if normalized.is_empty():
+		return false
+	if normalized==WeaponConfig.DEFAULT:
+		parts[anchor].erase("weapon_config")
+	else:
+		parts[anchor]["weapon_config"]=normalized
 	return true

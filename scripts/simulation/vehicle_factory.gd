@@ -32,7 +32,7 @@ static func create(blueprint) -> VehicleBody3D:
 			cargo_centers.append(center)
 		var visual: Node3D = Node3D.new() if PartBatch.runtime_batchable(part["kind"]) else Visuals.part(part["kind"],part.get("paint",0))
 		var id: int = part["id"]
-		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null, "logic": part.get("logic", {}).duplicate(true),"paint":part.get("paint",0)}
+		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null, "logic": part.get("logic", {}).duplicate(true),"paint":part.get("paint",0),"weapon_config":part.get("weapon_config",{}).duplicate(true)}
 		anchors[cell] = id
 		runtime_parts[id] = entry
 		if Catalog.is_wheel(part["kind"]):

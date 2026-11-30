@@ -42,7 +42,7 @@ func setup(roster: Dictionary, cars: Dictionary, host: bool, team_mode: bool, ca
 			if part["kind"]=="turret":
 				turrets[int(part["id"])]=true
 		turret_ids[id]=turrets
-		entries[id]={"name":roster[id]["name"],"team":i%2+1 if teams else 0,"alive":true,"ammo":0,"reserve":0,"turrets":{}}
+		entries[id]={"name":roster[id]["name"],"team":i%2+1 if teams else 0,"alive":true,"ammo":0,"reserve":0,"turrets":{},"group":0,"heat":0.0,"overheated":false,"power_blocked":false,"group_ammo":0,"group_reserve":0}
 		if host:
 			weapons.register_assembly(cars[id])
 			for body in cars[id].bodies:
@@ -66,6 +66,11 @@ func refresh_ammo(id: int, car: Node3D) -> void:
 	entries[id]["ammo"]=loaded
 	entries[id]["reserve"]=reserve
 	entries[id]["turrets"]=angles
+	var info: Dictionary=weapons.group_status(car,entries[id]["group"])
+	for key in ["heat","overheated","power_blocked"]:
+		entries[id][key]=info[key]
+	entries[id]["group_ammo"]=info["ammo"]
+	entries[id]["group_reserve"]=info["reserve"]
 
 func collect_shot(start: Vector3, finish: Vector3) -> void:
 	if shot_events.size()<MAX_EVENTS:
@@ -138,14 +143,14 @@ func tick(delta: float, cars: Dictionary, commands: Dictionary, now: int) -> voi
 			continue
 		var command: Dictionary=commands[id]
 		var trigger: bool=command.get("fire",false) and now-int(command["time"])<=600
-		weapons.fire_assembly(cars[id],opponents_for(id,cars),[],aim_for(id,cars),delta,trigger)
+		weapons.fire_assembly(cars[id],opponents_for(id,cars),[],aim_for(id,cars),delta,trigger,entries[id]["group"])
 		refresh_ammo(id,cars[id])
 	revision+=1
 
 func reload(id: int,cars: Dictionary) -> bool:
 	if not authoritative or blocked(id) or not cars.has(id):
 		return false
-	weapons.reload_all(cars[id])
+	weapons.reload_all(cars[id],entries[id]["group"])
 	return true
 
 func disconnect_player(id: int,cars: Dictionary) -> void:
@@ -187,6 +192,10 @@ func receive(data: Dictionary, visuals: Dictionary) -> bool:
 		if row.get("name")!=entries[id]["name"] or row.get("team")!=entries[id]["team"] or not row.get("alive") is bool or (not entries[id]["alive"] and row["alive"]):
 			return false
 		if not row.get("ammo") is int or row["ammo"]<0 or row["ammo"]>2304 or not row.get("reserve") is int or row["reserve"]<0 or row["reserve"]>9216:
+			return false
+		if not row.get("group") is int or row["group"]<0 or row["group"]>4 or not number_in(row.get("heat"),0,1) or not row.get("overheated") is bool or not row.get("power_blocked") is bool:
+			return false
+		if not row.get("group_ammo") is int or row["group_ammo"]<0 or row["group_ammo"]>row["ammo"] or not row.get("group_reserve") is int or row["group_reserve"]<0 or row["group_reserve"]>row["reserve"]:
 			return false
 		var angles: Variant=row.get("turrets")
 		if not angles is Dictionary or angles.size()>128:
@@ -237,6 +246,11 @@ func summary(id: int, language: String) -> String:
 	for entry in entries.values():
 		living+=int(entry["alive"])
 	var result:=Locale.text("Alive %d/%d | Ammo %d / %d | %.0f s",language)%[living,entries.size(),own.get("ammo",0),own.get("reserve",0),maxf(0,LIMIT-elapsed)]
+	result+=" | "+Locale.text("Weapon group %s | %d/%d | Heat %d%%",language)%[Locale.text("All weapons",language) if own.get("group",0)==0 else str(own["group"]),own.get("group_ammo",0),own.get("group_reserve",0),roundi(float(own.get("heat",0))*100)]
+	if own.get("overheated",false):
+		result+=" | "+Locale.text("Cooling",language)
+	if own.get("power_blocked",false):
+		result+=" | "+Locale.text("No weapon power",language)
 	if teams:
 		result+=" | "+Locale.text("Team %d",language)%own.get("team",0)
 	if is_instance_valid(capture):
@@ -248,3 +262,11 @@ func summary(id: int, language: String) -> String:
 	elif not own.get("alive",false):
 		result+=" | "+Locale.text("Eliminated",language)
 	return result
+
+func cycle_group(id: int,cars: Dictionary) -> bool:
+	if not authoritative or blocked(id) or not cars.has(id):
+		return false
+	entries[id]["group"]=(int(entries[id]["group"])+1)%5
+	refresh_ammo(id,cars[id])
+	revision+=1
+	return true

@@ -47,7 +47,7 @@ func aim_point() -> Vector3:
 			best = distance
 	return point
 
-func tick(delta: float, firing: bool) -> void:
+func tick(delta: float, firing: bool, group: int=0) -> void:
 	if finished or failed:
 		return
 	elapsed += delta
@@ -61,7 +61,7 @@ func tick(delta: float, firing: bool) -> void:
 	if live.is_empty():
 		finished = true
 		return
-	weapons.fire_assembly(player, live, [], aim_point(), delta, firing)
+	weapons.fire_assembly(player, live, [], aim_point(), delta, firing,group)
 	for enemy in enemies:
 		if not live.has(enemy):
 			enemy.apply_input(0, 0, true)
@@ -76,8 +76,8 @@ func tick(delta: float, firing: bool) -> void:
 		enemy.apply_input(throttle, steer, distance < 6.0)
 		weapons.fire_assembly(enemy, [player], [], target, delta, elapsed > 2.0 and distance < 35.0)
 
-func reload() -> void:
-	weapons.reload_all(player)
+func reload(group: int=0) -> void:
+	weapons.reload_all(player,group)
 
 func summary() -> String:
 	var result := Locale.text(" | VICTORY", language) if finished else (Locale.text(" | DEFEAT", language) if failed else "")

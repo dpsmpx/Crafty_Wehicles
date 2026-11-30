@@ -313,7 +313,16 @@ const RU := {
 	"Configurable logic channels":"Настраиваемые логические каналы",
 	"Articulated trailer connection":"Шарнирная сцепка прицепа",
 	"Automatic turret tracking":"Автоматическое наведение башни",
-	"Powered mechanism":"Механизм с электроприводом"
+	"Powered mechanism":"Механизм с электроприводом",
+	"Weapon setup":"Настройка вооружения",
+	"Weapon group":"Группа оружия",
+	"All weapons":"Все",
+	"Weapon group %s | %d/%d | Heat %d%%":"Группа %s | %d/%d | Нагрев %d%%",
+	"Cooling":"Охлаждение",
+	"No weapon power":"Нет питания оружия",
+	"Select a weapon module.":"Выберите оружейный модуль.",
+	"Require battery power":"Питание от аккумулятора",
+	"Powered modules need a connected charged battery. All modules heat up when firing and cool automatically.":"Модулям с питанием нужен подключённый заряженный аккумулятор. При стрельбе оружие нагревается и автоматически охлаждается."
 }
 
 static func text(key: String, language: String) -> String:

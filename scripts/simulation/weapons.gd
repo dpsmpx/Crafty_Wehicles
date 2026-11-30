@@ -1,5 +1,6 @@
 extends Node3D
 
+const Config=preload("res://scripts/domain/weapon_config.gd")
 const GameAudio = preload("res://scripts/audio/game_audio.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
@@ -16,11 +17,15 @@ func register_assembly(assembly) -> void:
 		for mount in body.get_meta("weapon_mounts", []):
 			var spec: Dictionary = Catalog.TYPES[mount["kind"]]
 			var key := str(body.get_instance_id()) + ":" + str(mount["id"])
-			states[key] = {"body": body, "id": mount["id"], "magazine": int(spec["magazine"]), "reserve": int(spec["reserve"]), "cooldown": 0.0, "reload": 0.0, "angle": 0.0, "kind": mount["kind"]}
+			states[key] = {"body": body, "id": mount["id"], "magazine": int(spec["magazine"]), "reserve": int(spec["reserve"]), "cooldown": 0.0, "reload": 0.0, "angle": 0.0, "kind": mount["kind"],"config":body.get_meta("runtime_parts")[mount["id"]].get("weapon_config",Config.DEFAULT).duplicate(true),"heat":0.0,"overheated":false,"power_blocked":false}
 
 func advance(delta: float) -> void:
 	for state in states.values():
 		state["cooldown"] = maxf(0.0, float(state["cooldown"]) - delta)
+		state["heat"]=maxf(0.0,float(state["heat"])-float(Config.COOL.get(state["kind"],0.3))*delta)
+		if state["heat"]<=0.35:
+			state["overheated"]=false
+		state["power_blocked"]=false
 		if state["reload"] > 0.0:
 			state["reload"] = maxf(0.0, float(state["reload"]) - delta)
 			if state["reload"] <= 0.0:
@@ -40,12 +45,12 @@ func request_reload(state: Dictionary) -> void:
 		state["reload"] = spec["reload"]
 		GameAudio.emit_at(self,"reload",state["body"].global_position,0.55)
 
-func reload_all(assembly) -> void:
+func reload_all(assembly, group: int=0) -> void:
 	for state in states.values():
-		if assembly.bodies.has(state["body"]):
+		if assembly.bodies.has(state["body"]) and (group==0 or state["config"]["group"]==group) and state["body"].get_meta("runtime_parts",{}).has(state["id"]):
 			request_reload(state)
 
-func fire_assembly(assembly, opponents: Array, targets: Array, aim: Vector3, delta: float, trigger: bool) -> Array:
+func fire_assembly(assembly, opponents: Array, targets: Array, aim: Vector3, delta: float, trigger: bool, group: int=0) -> Array:
 	var destroyed: Array = []
 	var exclusions: Array[RID] = []
 	for body in assembly.bodies:
@@ -72,11 +77,17 @@ func fire_assembly(assembly, opponents: Array, targets: Array, aim: Vector3, del
 				var visual: Node3D = entry["visual"]
 				if visual.has_node("TurretHead"):
 					visual.get_node("TurretHead").rotation.y = state["angle"]
-			if not trigger or not can_aim or state["cooldown"] > 0 or state["reload"] > 0:
+			if not trigger or not can_aim or state["cooldown"] > 0 or state["reload"] > 0 or state["overheated"] or (group!=0 and state["config"]["group"]!=group):
 				continue
 			if state["magazine"] <= 0:
 				request_reload(state)
 				continue
+			if state["config"]["powered"] and not assembly.energy.spend_stored(mount["id"],float(Config.ENERGY.get(mount["kind"],5.0)),assembly.bodies):
+				state["power_blocked"]=true
+				continue
+			state["heat"]=minf(1.0,float(state["heat"])+float(Config.HEAT.get(mount["kind"],0.2)))
+			if state["heat"]>=1.0:
+				state["overheated"]=true
 			state["magazine"] -= 1
 			state["cooldown"] = spec["cooldown"]
 			shots += 1
@@ -130,3 +141,20 @@ func ammo_summary(assembly) -> String:
 			loaded += int(state["magazine"])
 			reserve += int(state["reserve"])
 	return "%d / %d" % [loaded, reserve]
+
+func group_status(assembly,group: int=0) -> Dictionary:
+	var heat:=0.0
+	var overheated:=false
+	var blocked:=false
+	var loaded:=0
+	var reserve:=0
+	for state in states.values():
+		var body: VehicleBody3D=state["body"]
+		if not assembly.bodies.has(body) or not body.get_meta("runtime_parts",{}).has(state["id"]) or (group!=0 and state["config"]["group"]!=group):
+			continue
+		heat=maxf(heat,float(state["heat"]))
+		overheated=overheated or state["overheated"]
+		blocked=blocked or state["power_blocked"]
+		loaded+=int(state["magazine"])
+		reserve+=int(state["reserve"])
+	return {"heat":heat,"overheated":overheated,"power_blocked":blocked,"ammo":loaded,"reserve":reserve}

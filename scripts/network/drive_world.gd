@@ -427,6 +427,11 @@ func action(id: int, command: String, now: int) -> bool:
 			return false
 		last_action[id]=now
 		return freight.action(id,command)
+	if command=="weapon_group":
+		if not is_instance_valid(battle):
+			return false
+		last_action[id]=now
+		return battle.cycle_group(id,cars)
 	if command=="reload":
 		if not is_instance_valid(battle):
 			return false

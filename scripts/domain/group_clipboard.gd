@@ -10,7 +10,7 @@ func copy_box(model, a: Vector3i, b: Vector3i) -> int:
 	for cell in model.parts:
 		if cell.x >= lo.x and cell.x <= hi.x and cell.y >= lo.y and cell.y <= hi.y and cell.z >= lo.z and cell.z <= hi.z:
 			var data: Dictionary = model.parts[cell]
-			entries.append({"offset": cell - lo, "kind": data["kind"], "yaw": data["yaw"], "logic": data.get("logic", {}).duplicate(true), "paint":data.get("paint",0)})
+			entries.append({"offset": cell - lo, "kind": data["kind"], "yaw": data["yaw"], "logic": data.get("logic", {}).duplicate(true), "paint":data.get("paint",0),"weapon_config":data.get("weapon_config",{}).duplicate(true)})
 	return entries.size()
 
 func paste(model, origin: Vector3i) -> bool:
@@ -23,6 +23,8 @@ func paste(model, origin: Vector3i) -> bool:
 		if not candidate.add(origin + item["offset"], item["kind"], item["yaw"]):
 			return false
 		if not candidate.paint_part(origin+item["offset"],item.get("paint",0)):
+			return false
+		if not item.get("weapon_config",{}).is_empty() and not candidate.configure_weapon(origin+item["offset"],item["weapon_config"]):
 			return false
 		if not item["logic"].is_empty():
 			if not candidate.configure_logic(origin + item["offset"], item["logic"]):

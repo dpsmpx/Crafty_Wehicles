@@ -43,7 +43,7 @@ func setup(id: String) -> void:
 			add_child(marker)
 			checkpoint_visuals.append(marker)
 
-func tick(delta: float, body: VehicleBody3D, firing: bool, carriers: Array = [], integrity: float = 1.0, assembly: Node3D = null) -> void:
+func tick(delta: float, body: VehicleBody3D, firing: bool, carriers: Array = [], integrity: float = 1.0, assembly: Node3D = null, group: int=0) -> void:
 	if finished or failed:
 		return
 	elapsed += delta
@@ -63,7 +63,7 @@ func tick(delta: float, body: VehicleBody3D, firing: bool, carriers: Array = [],
 		var aim: Vector3 = body.global_position + body.global_basis.z * 30
 		if not targets.is_empty():
 			aim = targets[0].global_position
-		for target in range_weapons.fire_assembly(assembly, [], targets, aim, delta, firing):
+		for target in range_weapons.fire_assembly(assembly, [], targets, aim, delta, firing,group):
 			targets.erase(target)
 			remove_child(target)
 			target.queue_free()
