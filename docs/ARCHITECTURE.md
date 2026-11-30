@@ -26,3 +26,6 @@ DamageState owns health keyed by blueprint part ID. VehicleFactory exposes part 
 
 ### Combat runtime
 Weapons tracks per-body/per-part magazine, reserve, cooldown, reload and turret yaw; uses live weapon mounts, bounded transient traces and damage queues. Battle owns AI assemblies and objective state, with the player's assembly external to it. Range and arena share the runtime; source blueprints remain unchanged. Turret aiming is horizontal auto-tracking; fixed weapons respect placement orientation. AI uses simple steering pursuit. Hit mapping currently uses nearest runtime footprint; wheel ray collisions are not separate shapes yet.
+
+### Electrical runtime
+Energy owns finite charge by stable part ID, derived connected components of adjacent conductive modules per rigid body, transient per-tick generation, deterministic allocation (motors before lamps, ascending IDs) and surplus recharge. Switch changes and detached modules invalidate topology. Conventional propulsion remains independent. Physical modules and their electrical runtime do not alter source blueprints. Current generator supply is abstract unlimited fuel; batteries start charged at each test. All switches toggle together and electrical ports are all-face. Future mechanisms consume through the same energy API.

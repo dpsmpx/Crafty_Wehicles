@@ -44,3 +44,6 @@ Runtime durability, damaged engine power, detached parts, breakable/manual hitch
 
 ### Combat progress
 Added shared weapon runtime, finite magazines/reserve, manual/automatic reload, three new weapons including auto-tracking turret, traces, AI arena, vehicle hit routing, victory/defeat and battle template. Pending verification. Remaining AI navigation, weapon groups, heat/energy, projectile variants, multiplayer and balance.
+
+### Energy progress
+Added source for electrical components and circuit partition, batteries/generators, energy-limited motor, switch, lamp, damage-aware topology, electric template and catalog pagination. Verification pending. Remaining directional ports, individual control groups, powered mechanisms, logic/sensors, energy weapons and charging logistics.

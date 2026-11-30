@@ -20,7 +20,13 @@ const TYPES = {
 	"trailer_hitch": {"mass": 18.0, "color": Color(0.65, 0.48, 0.24), "coupler": true, "name": "Trailer hitch"},
 	"rapid": {"mass": 22.0, "color": Color(0.27, 0.46, 0.56), "weapon": true, "damage": 9, "cooldown": 0.15, "range": 32.0, "magazine": 18, "reserve": 72, "reload": 1.8, "name": "Rapid"},
 	"heavy_pulse": {"mass": 65.0, "color": Color(0.56, 0.25, 0.34), "weapon": true, "damage": 55, "cooldown": 1.2, "range": 55.0, "magazine": 3, "reserve": 15, "reload": 2.5, "name": "Heavy pulse"},
-	"turret": {"mass": 48.0, "color": Color(0.48, 0.35, 0.63), "weapon": true, "turret": true, "damage": 18, "cooldown": 0.55, "range": 40.0, "magazine": 10, "reserve": 40, "reload": 1.7, "name": "Turret"}
+	"turret": {"mass": 48.0, "color": Color(0.48, 0.35, 0.63), "weapon": true, "turret": true, "damage": 18, "cooldown": 0.55, "range": 40.0, "magazine": 10, "reserve": 40, "reload": 1.7, "name": "Turret"},
+	"battery": {"mass": 32.0, "color": Color(0.24,0.64,0.40), "electric": true, "capacity": 120.0, "name": "Battery"},
+	"generator": {"mass": 38.0, "color": Color(0.68,0.50,0.22), "electric": true, "generation": 12.0, "name": "Generator"},
+	"wire": {"mass": 4.0, "color": Color(0.78,0.39,0.18), "electric": true, "name": "Wire"},
+	"switch": {"mass": 8.0, "color": Color(0.35,0.42,0.48), "electric": true, "name": "Switch"},
+	"electric_motor": {"mass": 34.0, "color": Color(0.21,0.56,0.62), "electric": true, "power": 850.0, "draw": 20.0, "name": "Electric motor"},
+	"lamp": {"mass": 6.0, "color": Color(0.72,0.69,0.39), "electric": true, "draw": 2.0, "name": "Lamp"}
 }
 
 static func is_wheel(kind: String) -> bool:

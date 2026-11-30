@@ -5,6 +5,7 @@ const Connections = preload("res://scripts/domain/connections.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const Energy = preload("res://scripts/simulation/energy.gd")
 const Damage = preload("res://scripts/simulation/damage_state.gd")
 const Factory = preload("res://scripts/simulation/vehicle_factory.gd")
 
@@ -12,6 +13,7 @@ var bodies: Array[VehicleBody3D] = []
 var joints: Array[PinJoint3D] = []
 var driver: VehicleBody3D
 var damage = Damage.new()
+var energy = Energy.new()
 var link_states: Array[Dictionary] = []
 var debris: Array[RigidBody3D] = []
 var prior_velocity: Dictionary = {}
@@ -53,9 +55,11 @@ func setup(model, spawn: Vector3) -> bool:
 		joint.node_b = joint.get_path_to(bodies[link["b"]])
 		joints.append(joint)
 		link_states.append({"a": bodies[link["a"]], "b": bodies[link["b"]], "part_a": link["part_a"], "part_b": link["part_b"], "pivot": link["pivot"], "joint": joint, "broken": false, "manual": false})
+	energy.setup(bodies)
 	return true
 
-func apply_input(throttle: float, steer: float, braking: bool) -> void:
+func apply_input(throttle: float, steer: float, braking: bool, delta: float = 1.0 / 60.0) -> void:
+	step_energy(throttle if not braking else 0.0, delta)
 	Factory.apply_input(driver, throttle, steer, braking)
 	for body in bodies:
 		if body != driver:
@@ -160,6 +164,7 @@ func detach_parts(body: VehicleBody3D, ids: Array[int]) -> void:
 					body.remove_child(node)
 					node.queue_free()
 		parts.erase(id)
+	energy.invalidate()
 	Factory.refresh(body, damage)
 
 func spawn_fragment(source: VehicleBody3D, entry: Dictionary) -> void:
@@ -257,3 +262,33 @@ func combat_disabled() -> bool:
 		if entry["kind"] == "cab":
 			return false
 	return true
+
+func step_energy(throttle: float, delta: float) -> void:
+	energy.begin_tick(bodies, damage, delta)
+	for body in bodies:
+		var parts: Dictionary = body.get_meta("runtime_parts", {})
+		var power := 0.0
+		var ids: Array = parts.keys()
+		ids.sort()
+		for id in ids:
+			var entry: Dictionary = parts[id]
+			var spec: Dictionary = Catalog.TYPES[entry["kind"]]
+			if entry["kind"] == "electric_motor":
+				var demand := float(spec["draw"]) * absf(throttle) * delta
+				var fraction: float = energy.consume(id, demand)
+				power += float(spec["power"]) * damage.ratio(id) * fraction
+			elif not spec.get("electric", false):
+				power += float(spec.get("power", 0.0)) * damage.ratio(id)
+		for id in ids:
+			var entry: Dictionary = parts[id]
+			if entry["kind"] != "lamp":
+				continue
+			var fraction: float = energy.consume(id, float(Catalog.TYPES["lamp"]["draw"]) * delta)
+			var visual: Node3D = entry["visual"]
+			if visual.has_node("LampGlow"):
+				var glow: MeshInstance3D = visual.get_node("LampGlow")
+				var mat: StandardMaterial3D = glow.material_override
+				mat.emission_enabled = fraction > 0.01
+				mat.emission_energy_multiplier = fraction * 1.8
+		body.set_meta("drive_power", 0.0 if body == driver and combat_disabled() else power)
+	energy.end_tick()

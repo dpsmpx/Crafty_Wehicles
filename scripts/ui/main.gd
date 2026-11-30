@@ -23,6 +23,8 @@ var clipboard = Clipboard.new()
 var group_anchor := Vector3i.ZERO
 var group_active := false
 var extras_open := false
+var catalog_page := 0
+const PAGE_SIZE := 6
 var model = Blueprint.new()
 var history = History.new()
 var symmetry := false
@@ -209,14 +211,18 @@ func show_editor() -> void:
 	button(modes, "Battle demo", battle_demo)
 	button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
 	button(modes, "Sandbox", func(): selected_mode = "sandbox"; update_status())
+	button(modes, "Electric demo", electric_demo)
 	var catalog := row()
-	var index := 0
-	for id in Catalog.TYPES:
-		if index > 0 and index % 6 == 0:
-			catalog = row()
-		index += 1
-		var part_id: String = id
-		button(catalog, Catalog.TYPES[id]["name"], func(): kind = part_id; update_status())
+	var keys: Array = Catalog.TYPES.keys()
+	button(catalog, "‹", func(): change_catalog(-1))
+	var first := catalog_page * PAGE_SIZE
+	for index in range(first, mini(first + PAGE_SIZE, keys.size())):
+		var part_id: String = keys[index]
+		button(catalog, Catalog.TYPES[part_id]["name"], func(): kind = part_id; update_status())
+	button(catalog, "›", func(): change_catalog(1))
+	var page := Label.new()
+	page.text = "%d/%d" % [catalog_page + 1, ceili(float(keys.size()) / PAGE_SIZE)]
+	catalog.add_child(page)
 	var edits := row()
 	button(edits, "Place", place)
 	button(edits, "Delete", delete_part)
@@ -321,6 +327,10 @@ func start_test() -> void:
 	button(top, "Reset", spawn_vehicle)
 	if not assembly.link_states.is_empty():
 		button(top, "Hitch", toggle_hitch)
+	for part in model.parts.values():
+		if part["kind"] == "switch":
+			button(top, "Power switch", toggle_power)
+			break
 	telemetry = Label.new()
 	telemetry.add_theme_font_size_override("font_size", 22)
 	top.add_child(telemetry)
@@ -407,7 +417,7 @@ func _physics_process(_delta: float) -> void:
 			throttle = triggers
 		braking = braking or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
 	assembly.step_damage(_delta)
-	assembly.apply_input(throttle, steer, braking)
+	assembly.apply_input(throttle, steer, braking, _delta)
 	var firing := active("fire") or Input.is_physical_key_pressed(KEY_F)
 	if not pads.is_empty():
 		firing = firing or Input.is_joy_button_pressed(pads[0], JOY_BUTTON_RIGHT_SHOULDER)
@@ -430,6 +440,8 @@ func _process(delta: float) -> void:
 		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
 		camera.look_at(target)
 		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), (battle.summary() if is_instance_valid(battle) else challenge.summary()) + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
+		if assembly.energy.has_electric():
+			telemetry.text += " | " + l("Energy") + " %d%%" % roundi(assembly.energy.storage_ratio() * 100.0)
 
 func _input(event: InputEvent) -> void:
 	if not driving:
@@ -698,3 +710,27 @@ func reload_weapons() -> void:
 		battle.reload()
 	elif is_instance_valid(challenge) and is_instance_valid(challenge.range_weapons):
 		challenge.range_weapons.reload_all(assembly)
+
+func change_catalog(direction: int) -> void:
+	var pages := ceili(float(Catalog.TYPES.size()) / PAGE_SIZE)
+	catalog_page = posmod(catalog_page + direction, pages)
+	show_editor()
+
+func toggle_power() -> void:
+	if is_instance_valid(assembly):
+		assembly.energy.toggle_switches()
+		status.text = l("Power switch") + ": " + l("ON" if assembly.energy.enabled else "OFF")
+
+func electric_demo() -> void:
+	var before: Dictionary = model.encode()
+	model.starter()
+	model.remove(Vector3i(0,1,-1))
+	model.add(Vector3i(0,1,-1), "electric_motor")
+	model.add(Vector3i(-1,1,-1), "switch")
+	model.add(Vector3i(-1,1,0), "battery")
+	model.add(Vector3i(-1,1,1), "generator")
+	model.add(Vector3i(0,1,1), "wire")
+	model.add(Vector3i(1,1,1), "lamp")
+	history.record(before, model.encode())
+	selected_mode = "sandbox"
+	redraw()

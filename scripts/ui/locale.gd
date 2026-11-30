@@ -25,7 +25,7 @@ const RU := {
 	" | COMPLETE": " | ГОТОВО", " | DELIVERED": " | ДОСТАВЛЕНО",
 	"%.1f km/h | %d FPS | %s": "%.1f км/ч | %d FPS | %s",
 	"%s | WASD / arrows / gamepad / touch | F to fire": "%s | WASD / геймпад / экран | F — огонь",
-	"BUILD | %s | %s | %s | %d/24 | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s": "СБОРКА | %s | %s | %s | %d° | %d/%d | Слот %d | Симметрия %s | %d FPS | Тени %s",
+	"BUILD | %s | %s | %s | %d/24 | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s": "СБОРКА | %s | %s | %s | %d/24 | %d/%d | Слот %d | Симметрия %s | %d FPS | Тени %s",
 	"Sensitivity": "Чувств.", "Buttons": "Кнопки", "Settings save failed.": "Не удалось сохранить настройки.",
 	"Group start": "Группа: начало", "Group copy": "Группа: копия", "Group paste": "Вставить", "Group clear": "Снять",
 	"Group start set.": "Начало области задано.", "Group copied: %d": "Скопировано деталей: %d",
@@ -45,7 +45,8 @@ const RU := {
 	"Hitch": "Сцепка", "Hitch changed.": "Состояние сцепки изменено.", "Hitch unavailable: align and stop.": "Совместите сцепки и остановитесь.",
 	"Integrity": "Прочность", " | CARGO LOST": " | ГРУЗ ПОТЕРЯН",
 	"Delivery %d/%d | %.1f s | Cargo %d%%%s": "Доставка %d/%d | %.1f с | Груз %d%%%s",
-	"Rapid": "Скорострельный", "Heavy pulse": "Тяжёлый импульс", "Turret": "Башня", "Weapon": "Оружие", "Ammo": "Боезапас", "Reload": "Перезарядка", "Range": "Полигон", "Battle demo": "Боевая машина", "ARENA": "АРЕНА", " | VICTORY": " | ПОБЕДА", " | DEFEAT": " | ПОРАЖЕНИЕ", "Enemies %d/%d | Ammo %s%s": "Противники %d/%d | Боезапас %s%s"
+	"Rapid": "Скорострельный", "Heavy pulse": "Тяжёлый импульс", "Turret": "Башня", "Weapon": "Оружие", "Ammo": "Боезапас", "Reload": "Перезарядка", "Range": "Полигон", "Battle demo": "Боевая машина", "ARENA": "АРЕНА", " | VICTORY": " | ПОБЕДА", " | DEFEAT": " | ПОРАЖЕНИЕ", "Enemies %d/%d | Ammo %s%s": "Противники %d/%d | Боезапас %s%s",
+	"Battery": "Аккумулятор", "Generator": "Генератор", "Wire": "Провод", "Switch": "Выключатель", "Electric motor": "Электромотор", "Lamp": "Лампа", "Electric demo": "Электромобиль", "Energy": "Заряд", "Power switch": "Питание"
 }
 
 static func text(key: String, language: String) -> String:

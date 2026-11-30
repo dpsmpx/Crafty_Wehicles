@@ -69,6 +69,22 @@ static func part(kind: String) -> Node3D:
 				emitter.scale = Vector3(0.7, 0.7, 1.3)
 			elif kind == "heavy_pulse":
 				emitter.scale = Vector3(1.5, 1.2, 1.2)
+		if kind == "battery":
+			for x in [-0.22,0.22]:
+				var terminal := box(Vector3(0.14,0.13,0.17), Color(0.9,0.77,0.34) if x > 0 else Color(0.18,0.23,0.25))
+				terminal.position = Vector3(x,0.49,0)
+				node.add_child(terminal)
+		if kind == "wire":
+			var strip := box(Vector3(0.20,0.12,0.94), Color(0.95,0.62,0.23))
+			strip.position.y = 0.46
+			node.add_child(strip)
+		if kind == "lamp":
+			var glow := box(Vector3(0.63,0.16,0.63), Color(1.0,0.88,0.42))
+			glow.name = "LampGlow"
+			glow.position.y = 0.46
+			var mat: StandardMaterial3D = glow.material_override
+			mat.emission = Color(1.0,0.78,0.30)
+			node.add_child(glow)
 		if kind == "cargo":
 			for x in [-0.28, 0.28]:
 				var strap := box(Vector3(0.10, 0.79, 0.98), Color(0.30, 0.24, 0.15))
