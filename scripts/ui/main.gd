@@ -1,5 +1,10 @@
 extends Node3D
 
+const Quality = preload("res://scripts/ui/quality.gd")
+var quality = Quality.new()
+var performance_label: Label
+var performance_elapsed := 0.0
+var local_hud_elapsed := 0.0
 const NetworkResults = preload("res://scripts/persistence/network_results.gd")
 const NetworkRoom = preload("res://scripts/network/room.gd")
 const NetworkProtocol = preload("res://scripts/network/protocol.gd")
@@ -142,9 +147,12 @@ func _ready() -> void:
 	audio.configure(settings)
 	model.starter()
 	Engine.max_fps = settings.fps
+	configure_quality()
 	show_editor()
+	create_performance_hud()
 
 func clear_mode() -> void:
+	local_hud_elapsed=1.0
 	if is_instance_valid(audio):
 		audio.reset_vehicles()
 	held.clear()
@@ -274,7 +282,7 @@ func show_editor() -> void:
 		button(history_row, "Copy part", copy_part)
 		button(history_row, "Slot", cycle_slot)
 		button(history_row, "30/60 FPS", toggle_fps)
-		button(history_row, "Shadows", toggle_shadows)
+		button(history_row, "Graphics", show_graphics_settings)
 		button(history_row, "RU/EN", toggle_language)
 		button(history_row, "Tools", toggle_extras)
 		button(history_row,"Lessons",show_lessons)
@@ -485,6 +493,7 @@ func start_test() -> void:
 	button(top, "Build", show_editor)
 	button(top, "Reset", spawn_vehicle)
 	button(top,"Audio",show_audio_settings)
+	button(top,"Graphics",show_graphics_settings)
 	for link in assembly.link_states:
 		if link["type"] == "hitch":
 			button(top, "Hitch", toggle_hitch)
@@ -696,6 +705,7 @@ func _physics_process(_delta: float) -> void:
 		spawn_vehicle()
 
 func _process(delta: float) -> void:
+	update_performance(delta)
 	if is_instance_valid(audio):
 		audio.update(delta)
 	if network_driving:
@@ -711,6 +721,10 @@ func _process(delta: float) -> void:
 		var desired := target - forward * 9.0 + Vector3.UP * 4.0
 		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
 		camera.look_at(target)
+		local_hud_elapsed+=delta
+		if local_hud_elapsed<0.2:
+			return
+		local_hud_elapsed=0.0
 		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), mode_summary() + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
 		if assembly.energy.has_electric():
 			telemetry.text += " | " + l("Energy") + " %d%%" % roundi(assembly.energy.storage_ratio() * 100.0)
@@ -747,6 +761,7 @@ func track_touch(index: int, point: Vector2) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		quality.reset_samples()
 		held.clear()
 		touches.clear()
 		editor_touches.clear()
@@ -898,12 +913,12 @@ func cycle_slot() -> void:
 
 func toggle_fps() -> void:
 	settings.fps = 30 if settings.fps != 30 else 60
-	Engine.max_fps = settings.fps
+	configure_quality()
 	persist_settings()
 
 func toggle_shadows() -> void:
 	settings.shadows = not settings.shadows
-	light_node.shadow_enabled = settings.shadows
+	configure_quality()
 	persist_settings()
 
 func toggle_language() -> void:
@@ -1629,6 +1644,7 @@ func network_drive_changed() -> void:
 		clear_mode()
 		status.text = l("Network sandbox") if network.drive.mode=="sandbox" else (l("Network battle") if is_instance_valid(network.drive.battle) else l("Network race"))
 		var top := row()
+		button(top,"Graphics",show_graphics_settings)
 		button(top,"Leave drive",func():
 			if network.state=="Hosting":
 				network.stop_drive()
@@ -1857,3 +1873,110 @@ func show_network_records() -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(700,500))
+
+func configure_quality() -> void:
+	Engine.max_fps=settings.fps
+	quality.configure(settings.graphics_profile,settings.fps,settings.shadows)
+	if is_instance_valid(light_node):
+		quality.apply(get_viewport(),light_node)
+	if is_instance_valid(performance_label):
+		performance_label.visible=settings.performance_hud
+
+func create_performance_hud() -> void:
+	var layer:=CanvasLayer.new()
+	layer.name="PerformanceHUD"
+	layer.layer=2
+	add_child(layer)
+	performance_label=Label.new()
+	layer.add_child(performance_label)
+	performance_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	performance_label.offset_left=-420
+	performance_label.offset_right=-12
+	performance_label.offset_top=-190
+	performance_label.offset_bottom=-112
+	performance_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	performance_label.add_theme_font_size_override("font_size",16)
+	performance_label.add_theme_color_override("font_shadow_color",Color.BLACK)
+	performance_label.add_theme_constant_override("shadow_offset_x",1)
+	performance_label.add_theme_constant_override("shadow_offset_y",2)
+	performance_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	performance_label.visible=settings.performance_hud
+
+func update_performance(delta: float) -> void:
+	if DisplayServer.get_name()!="headless" and quality.observe(delta):
+		quality.apply(get_viewport(),light_node)
+	if not is_instance_valid(performance_label) or not settings.performance_hud:
+		return
+	performance_elapsed+=delta
+	if performance_elapsed<0.5:
+		return
+	performance_elapsed=0
+	var data: Dictionary=quality.report()
+	performance_label.text=l("Quality: %s · 3D %d%% · %.1f FPS")%[l(data["tier"]),roundi(data["scale"]*100),data["fps"]]
+	performance_label.text+="\n"+l("Frame max %.1f ms | CPU %.2f / %.2f ms")%[data["worst_frame_ms"],data["process_ms"],data["physics_ms"]]
+	performance_label.text+="\n"+l("Draws %d | Objects %d | Active bodies %d")%[data["draw_calls"],data["objects"],data["active_bodies"]]
+	if network_driving and network.state=="Hosting":
+		performance_label.text+="\n"+l("Host script %.2f ms | Snapshot peak %d B")%[network.physics_cost_us/1000.0,network.snapshot_peak_bytes]
+
+func show_graphics_settings() -> void:
+	var dialog:=AcceptDialog.new()
+	dialog.title=l("Graphics")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(580,310)
+	dialog.add_child(contents)
+	var profile_label:=Label.new()
+	profile_label.text=l("Graphics profile")
+	contents.add_child(profile_label)
+	var profile:=OptionButton.new()
+	profile.custom_minimum_size.y=50
+	for key in Quality.PROFILES:
+		profile.add_item(l(key))
+	profile.select(Quality.PROFILES.find(settings.graphics_profile))
+	contents.add_child(profile)
+	var fps_label:=Label.new()
+	fps_label.text=l("Target FPS")
+	contents.add_child(fps_label)
+	var rate:=OptionButton.new()
+	rate.add_item("30 FPS",30)
+	rate.add_item("60 FPS",60)
+	rate.select(0 if settings.fps==30 else 1)
+	rate.custom_minimum_size.y=50
+	contents.add_child(rate)
+	var shadow:=CheckButton.new()
+	shadow.text=l("Shadows")
+	shadow.button_pressed=settings.shadows
+	contents.add_child(shadow)
+	var overlay:=CheckButton.new()
+	overlay.text=l("Performance monitor")
+	overlay.button_pressed=settings.performance_hud
+	contents.add_child(overlay)
+	var hint:=Label.new()
+	hint.text=l("Auto changes visual quality only. Physics stays at 60 Hz. Performance readings are diagnostic, not GPU timings.")
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	contents.add_child(hint)
+	profile.item_selected.connect(func(index: int):
+		settings.graphics_profile=Quality.PROFILES[index]
+		configure_quality()
+	)
+	rate.item_selected.connect(func(index: int):
+		settings.fps=rate.get_item_id(index)
+		configure_quality()
+	)
+	shadow.toggled.connect(func(value: bool):
+		settings.shadows=value
+		configure_quality()
+	)
+	overlay.toggled.connect(func(value: bool):
+		settings.performance_hud=value
+		performance_label.visible=value
+	)
+	var save:=func():
+		if not settings.save_settings():
+			status.text=l("Settings save failed.")
+		elif not driving:
+			update_status()
+		dialog.queue_free()
+	add_child(dialog)
+	dialog.confirmed.connect(save)
+	dialog.canceled.connect(save)
+	dialog.popup_centered(Vector2i(640,420))

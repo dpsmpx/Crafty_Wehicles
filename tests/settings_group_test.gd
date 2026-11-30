@@ -17,12 +17,15 @@ func _initialize() -> void:
 	settings.locale = "ru"
 	settings.fps = 30
 	settings.shadows = false
+	settings.graphics_profile="auto"
+	settings.performance_hud=true
 	settings.slot = 2
 	settings.sensitivity = 1.5
 	settings.button_size = 1.2
 	check(settings.save_settings(path), "save settings")
 	var restored = Settings.new()
 	restored.load_settings(path)
+	check(restored.graphics_profile=="auto" and restored.performance_hud,"graphics settings roundtrip")
 	check(restored.locale == "ru" and restored.fps == 30 and not restored.shadows and restored.slot == 2 and is_equal_approx(restored.sensitivity, 1.5) and is_equal_approx(restored.button_size, 1.2), "settings roundtrip")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	check(Locale.text("Battle", "ru") == "Бой" and Locale.text("Battle", "en") == "Battle", "locale fallback")

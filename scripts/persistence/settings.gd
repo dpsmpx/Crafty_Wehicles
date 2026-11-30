@@ -4,6 +4,8 @@ const PATH := "user://settings.cfg"
 var locale := "en"
 var fps := 60
 var shadows := true
+var graphics_profile := "high"
+var performance_hud := false
 var slot := 0
 var sensitivity := 1.0
 var button_size := 1.0
@@ -33,6 +35,12 @@ func load_settings(path: String = PATH) -> void:
 	var rate = cfg.get_value("graphics", "fps", 60)
 	if rate is int and rate in [30, 60]:
 		fps = rate
+	var profile: Variant=cfg.get_value("graphics","profile","high")
+	if profile is String and profile in ["low","balanced","high","auto"]:
+		graphics_profile=profile
+	var overlay: Variant=cfg.get_value("graphics","performance_hud",false)
+	if overlay is bool:
+		performance_hud=overlay
 	var shadow_value = cfg.get_value("graphics", "shadows", true)
 	if shadow_value is bool:
 		shadows = shadow_value
@@ -56,6 +64,8 @@ func save_settings(path: String = PATH) -> bool:
 	cfg.set_value("ui", "slot", slot)
 	cfg.set_value("graphics", "fps", fps)
 	cfg.set_value("graphics", "shadows", shadows)
+	cfg.set_value("graphics","profile",graphics_profile)
+	cfg.set_value("graphics","performance_hud",performance_hud)
 	cfg.set_value("controls", "sensitivity", sensitivity)
 	cfg.set_value("controls", "button_size", button_size)
 	var temp := path + ".tmp"

@@ -113,3 +113,6 @@ Added battle and cooperative mission records, validated independent local counte
 
 ### Alpha performance baseline
 Permanent signing verified by CI 46426012637. Added compact binary physical snapshots, network payload instrumentation, throttled HUD, shared primitive mesh resources and four-peer maximum-size blueprint stress test. Pending CI. Next Android performance profiles, responsive controls, measured device profiling, additional stress and content.
+
+### Adaptive graphics and diagnostics
+CI 46427298024 passed with 53.8% smaller serialized stress snapshots. Added fixed and adaptive graphics quality, 30/60 target, preserved 60 Hz physics, persistent settings, performance overlay and manual controls. Pending CI. Next responsive editor/drive layouts, content and Android device acceptance.

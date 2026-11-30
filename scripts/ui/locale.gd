@@ -160,7 +160,20 @@ const RU := {
 	"Sessions %d | Wins %d | Losses %d | Draws %d":"Матчи %d | Победы %d | Поражения %d | Ничьи %d",
 	"Best win time %.2f s":"Лучшее время победы %.2f с",
 	"Best cargo integrity %d%%":"Лучшая целостность груза %d%%",
-	"Snapshot %d B":"Снимок %d Б"
+	"Snapshot %d B":"Снимок %d Б",
+	"Graphics":"Графика",
+	"Graphics profile":"Профиль графики",
+	"Target FPS":"Целевой FPS",
+	"low":"Низкий",
+	"balanced":"Сбалансированный",
+	"high":"Высокий",
+	"auto":"Авто",
+	"Performance monitor":"Монитор производительности",
+	"Quality: %s · 3D %d%% · %.1f FPS":"Качество: %s · 3D %d%% · %.1f FPS",
+	"Frame max %.1f ms | CPU %.2f / %.2f ms":"Макс. кадр %.1f мс | CPU %.2f / %.2f мс",
+	"Draws %d | Objects %d | Active bodies %d":"Вызовы %d | Объекты %d | Тела %d",
+	"Host script %.2f ms | Snapshot peak %d B":"Логика хоста %.2f мс | Пик снимка %d Б",
+	"Auto changes visual quality only. Physics stays at 60 Hz. Performance readings are diagnostic, not GPU timings.":"Авто меняет только графику. Физика остаётся 60 Гц. Показатели диагностические, не время GPU."
 }
 
 static func text(key: String, language: String) -> String:
