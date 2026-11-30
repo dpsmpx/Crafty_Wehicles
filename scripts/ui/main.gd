@@ -1,5 +1,6 @@
 extends Node3D
 
+const Paint=preload("res://scripts/domain/paint.gd")
 const Recovery=preload("res://scripts/persistence/recovery.gd")
 const DeviceReport=preload("res://scripts/ui/device_report.gd")
 var recovery=Recovery.new()
@@ -331,6 +332,7 @@ func show_editor() -> void:
 	var tools:=row("tools")
 	button(tools,"Mirror",func(): symmetry=not symmetry; update_status())
 	button(tools,"Copy part",copy_part)
+	button(tools,"Paint",show_paint_dialog)
 	button(tools,"Logic settings",edit_logic)
 	button(tools,"Logic board",show_logic_board)
 	if shared_editing:
@@ -423,7 +425,7 @@ func redraw() -> void:
 	var records: Dictionary={}
 	for cell in model.parts:
 		var data: Dictionary=model.parts[cell]
-		records[data["id"]]={"kind":data["kind"],"pose":Transform3D(Orientation.basis(data["yaw"]),Vector3(cell))}
+		records[data["id"]]={"kind":data["kind"],"paint":data.get("paint",0),"pose":Transform3D(Orientation.basis(data["yaw"]),Vector3(cell))}
 	preview.sync(records)
 	cursor_node.position=Vector3(cursor)
 	update_status()
@@ -2379,3 +2381,53 @@ func show_device_report() -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(800,480))
+
+func show_paint_dialog() -> void:
+	if driving or not model.has_cell(cursor):
+		status.text=l("Select a part to paint.")
+		return
+	var anchor: Vector3i=model.anchor_at(cursor)
+	var selected: Dictionary=model.parts[anchor]
+	var id: int=selected["id"]
+	var edit_model=model
+	var revision: int=network.build_revision
+	var token: int=network.build_token
+	var shared:=shared_editing
+	var mirror:=symmetry
+	var dialog:=ConfirmationDialog.new()
+	dialog.title=l("Paint")+" — "+l(Catalog.TYPES[selected["kind"]]["name"])
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(470,280)
+	dialog.add_child(contents)
+	var choice:=OptionButton.new()
+	for i in range(Paint.NAMES.size()):
+		choice.add_item(l(Paint.NAMES[i]),i)
+	choice.select(int(selected.get("paint",0)))
+	choice.custom_minimum_size.y=55
+	contents.add_child(choice)
+	var swatch:=ColorRect.new()
+	swatch.custom_minimum_size.y=95
+	swatch.color=Paint.body_color(Catalog.TYPES[selected["kind"]]["color"],choice.selected)
+	contents.add_child(swatch)
+	choice.item_selected.connect(func(index: int):
+		swatch.color=Paint.body_color(Catalog.TYPES[selected["kind"]]["color"],index)
+	)
+	var hint:=Label.new()
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	hint.text=l("Paint changes appearance only. Mirror mode paints both matching anchors.")
+	contents.add_child(hint)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		if not driving and shared_editing==shared and model==edit_model and model.parts.has(anchor) and model.parts[anchor]["id"]==id:
+			if shared:
+				if network.build_token==token:
+					network.submit_build({"type":"paint","cell":[anchor.x,anchor.y,anchor.z],"part":id,"paint":choice.selected,"mirror":mirror},revision)
+			else:
+				var before: Dictionary=model.encode()
+				if Commands.paint(model,anchor,choice.selected,mirror):
+					history.record(before,model.encode())
+					redraw()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(530,360))

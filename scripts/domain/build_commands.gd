@@ -53,3 +53,14 @@ static func rotate(model, cell: Vector3i, mirror: bool, axis: Vector3 = Vector3.
 			var mirrored_axis := Vector3(-axis.x, axis.y, axis.z)
 			row["yaw"] = Orientation.turn(row["yaw"], mirrored_axis, -1)
 	return model.decode(payload)
+
+static func paint(model,cell: Vector3i,index: int,mirror: bool) -> bool:
+	if not model.has_cell(cell) or not Blueprint.Paint.valid(index):
+		return false
+	var anchor: Vector3i=model.anchor_at(cell)
+	var changed:=false
+	for target in cells(anchor,mirror):
+		if model.parts.has(target) and int(model.parts[target].get("paint",0))!=index:
+			model.paint_part(target,index)
+			changed=true
+	return changed

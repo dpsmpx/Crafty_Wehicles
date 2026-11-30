@@ -193,7 +193,7 @@ func spawn_fragment(source: VehicleBody3D, entry: Dictionary) -> void:
 	box.size = Catalog.collision_size(entry["kind"])
 	shape.shape = box
 	fragment.add_child(shape)
-	var mesh := Visuals.part(entry["kind"])
+	var mesh := Visuals.part(entry["kind"],entry.get("paint",0))
 	mesh.position = -Catalog.local_center(entry["kind"])
 	fragment.add_child(mesh)
 	add_child(fragment)

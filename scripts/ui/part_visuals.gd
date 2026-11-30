@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Paint=preload("res://scripts/domain/paint.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const MESH_CACHE_LIMIT := 256
 static var box_cache: Dictionary = {}
@@ -41,9 +42,9 @@ static func cylinder(radius: float, width: float, color: Color) -> MeshInstance3
 	node.rotation.z = PI / 2.0
 	return node
 
-static func part(kind: String) -> Node3D:
+static func part(kind: String,paint: int=0) -> Node3D:
 	var node := Node3D.new()
-	var color: Color = Catalog.TYPES[kind]["color"]
+	var color: Color = Paint.body_color(Catalog.TYPES[kind]["color"],paint)
 	if Catalog.size_of(kind) != Vector3i.ONE:
 		var block := box(Catalog.collision_size(kind), color)
 		block.position = Catalog.local_center(kind)
@@ -53,8 +54,8 @@ static func part(kind: String) -> Node3D:
 			stud.position = Vector3(point) + Vector3.UP * 0.39
 			node.add_child(stud)
 	elif Catalog.is_wheel(kind):
-		node.add_child(cylinder(0.49, 0.70, color))
-		node.add_child(cylinder(0.24, 0.73, Color(0.75, 0.79, 0.79)))
+		node.add_child(cylinder(0.49, 0.70, Catalog.TYPES[kind]["color"]))
+		node.add_child(cylinder(0.24, 0.73, Paint.body_color(Color(0.75,0.79,0.79),paint)))
 		# Contrasting spoke makes wheel orientation/rotation visible.
 		node.add_child(box(Vector3(0.75, 0.13, 0.12), Color(0.24, 0.42, 0.5)))
 	else:

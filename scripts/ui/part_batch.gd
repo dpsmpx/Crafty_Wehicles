@@ -11,14 +11,15 @@ var rebuild_count:=0
 static func runtime_batchable(kind: String) -> bool:
 	return not Catalog.is_wheel(kind) and kind!="lamp" and not Catalog.TYPES[kind].get("weapon",false)
 
-static func describe(kind: String) -> Array:
-	if not templates.has(kind):
-		var root:=Visuals.part(kind)
+static func describe(kind: String,paint: int=0) -> Array:
+	var key:=kind+":"+str(paint)
+	if not templates.has(key):
+		var root:=Visuals.part(kind,paint)
 		var items: Array=[]
 		collect(root,Transform3D.IDENTITY,items)
 		root.free()
-		templates[kind]=items
-	return templates[kind]
+		templates[key]=items
+	return templates[key]
 
 static func collect(node: Node3D, parent_pose: Transform3D, items: Array) -> void:
 	var pose:=parent_pose*node.transform
@@ -39,7 +40,7 @@ func sync(records: Dictionary) -> void:
 	for id in ids:
 		var entry: Dictionary=records[id]
 		var base: Transform3D=entry["pose"]
-		for primitive in describe(entry["kind"]):
+		for primitive in describe(entry["kind"],entry.get("paint",0)):
 			var mesh: Mesh=primitive["mesh"]
 			var color: Color=primitive["color"]
 			var key: String=str(mesh.get_instance_id())+":"+str(color)+":"+str(primitive["shadow"])

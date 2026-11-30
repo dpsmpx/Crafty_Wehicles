@@ -33,6 +33,7 @@ var link_counts: Dictionary = {}
 var debris_nodes: Dictionary = {}
 var debris_targets: Dictionary = {}
 var part_kinds: Dictionary = {}
+var part_paints: Dictionary = {}
 var last_action: Dictionary = {}
 const MAX_GROUPS := 5
 const MAX_WHEELS := 16
@@ -105,9 +106,12 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 		link_counts[id] = plan["links"].size()
 		link_states[id] = []
 		var kinds: Dictionary = {}
+		var paints: Dictionary={}
 		for part in model.parts.values():
 			kinds[part["id"]] = part["kind"]
+			paints[part["id"]]=part.get("paint",0)
 		part_kinds[id] = kinds
+		part_paints[id]=paints
 		var body: Node3D
 		if authoritative:
 			var car := Assembly.new()
@@ -139,14 +143,14 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 				var records: Dictionary={}
 				for cell in group:
 					var part: Dictionary = model.parts[cell]
-					var node: Node3D=Node3D.new() if PartBatch.runtime_batchable(part["kind"]) else Visuals.part(part["kind"])
+					var node: Node3D=Node3D.new() if PartBatch.runtime_batchable(part["kind"]) else Visuals.part(part["kind"],part.get("paint",0))
 					node.position = Vector3(cell)
 					node.basis = Orientation.basis(part["yaw"])
 					cluster.add_child(node)
 					parts[part["id"]] = node
 					allowed[part["id"]] = true
 					if PartBatch.runtime_batchable(part["kind"]):
-						records[part["id"]]={"kind":part["kind"],"pose":node.transform}
+						records[part["id"]]={"kind":part["kind"],"paint":part.get("paint",0),"pose":node.transform}
 					if Catalog.is_wheel(part["kind"]):
 						wheels[part["id"]] = node
 				var batch:=PartBatch.new()
@@ -211,7 +215,7 @@ func remove_player(id: int) -> void:
 	commands.erase(id)
 	for node in debris_nodes.get(id,{}).values():
 		node.queue_free()
-	for table in [replica_batch_records,replica_groups,root_indices,wheel_nodes,wheel_targets,group_parts,link_states,link_counts,debris_nodes,debris_targets,part_kinds,last_action]:
+	for table in [replica_batch_records,replica_groups,root_indices,wheel_nodes,wheel_targets,group_parts,link_states,link_counts,debris_nodes,debris_targets,part_kinds,part_paints,last_action]:
 		table.erase(id)
 	targets.erase(id)
 	last_surviving.erase(id)
@@ -370,7 +374,7 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 			if not debris_nodes[id].has(part):
 				var wrapper := Node3D.new()
 				var kind: String = part_kinds[id][part]
-				var mesh := Visuals.part(kind)
+				var mesh := Visuals.part(kind,part_paints[id].get(part,0))
 				mesh.position = -Catalog.local_center(kind)
 				wrapper.add_child(mesh)
 				add_child(wrapper)

@@ -261,7 +261,19 @@ const RU := {
 	"No completed measurement.":"Нет завершённого измерения.",
 	"Start measurement":"Начать измерение",
 	"Measurement started. Play for 20 seconds.":"Измерение начато. Играйте 20 секунд.",
-	"Report copied.":"Отчёт скопирован."
+	"Report copied.":"Отчёт скопирован.",
+	"Paint":"Покраска",
+	"Select a part to paint.":"Выберите деталь для покраски.",
+	"Factory color":"Заводской цвет",
+	"Red paint":"Красный",
+	"Blue paint":"Синий",
+	"Green paint":"Зелёный",
+	"Yellow paint":"Жёлтый",
+	"Orange paint":"Оранжевый",
+	"White paint":"Белый",
+	"Graphite paint":"Графитовый",
+	"Violet paint":"Фиолетовый",
+	"Paint changes appearance only. Mirror mode paints both matching anchors.":"Покраска меняет только внешний вид. Симметрия окрашивает обе соответствующие детали."
 }
 
 static func text(key: String, language: String) -> String:

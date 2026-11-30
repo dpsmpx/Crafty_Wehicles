@@ -4,7 +4,8 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const Connections = preload("res://scripts/domain/connections.gd")
 const LogicConfig = preload("res://scripts/domain/logic_config.gd")
-const SCHEMA = 3
+const Paint=preload("res://scripts/domain/paint.gd")
+const SCHEMA = 4
 const LIMIT = 128
 const DIRECTIONS = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]
 var parts: Dictionary = {}
@@ -180,6 +181,11 @@ func decode(payload: Variant) -> bool:
 				return false
 			candidate_occupied[point] = cell
 		candidate[cell] = {"id": int(id), "kind": kind, "yaw": int(yaw)}
+		if row.has("paint"):
+			if not Paint.valid(row["paint"]):
+				return false
+			if int(row["paint"])!=0:
+				candidate[cell]["paint"]=int(row["paint"])
 		if row.has("logic"):
 			if not LogicConfig.supported(kind):
 				return false
@@ -207,4 +213,14 @@ func configure_logic(cell: Vector3i, config: Dictionary) -> bool:
 	if normalized.is_empty():
 		return false
 	parts[anchor]["logic"] = normalized
+	return true
+
+func paint_part(cell: Vector3i,index: int) -> bool:
+	if not has_cell(cell) or not Paint.valid(index):
+		return false
+	var anchor:=anchor_at(cell)
+	if index==0:
+		parts[anchor].erase("paint")
+	else:
+		parts[anchor]["paint"]=index
 	return true

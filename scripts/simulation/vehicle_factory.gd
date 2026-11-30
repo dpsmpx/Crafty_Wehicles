@@ -30,9 +30,9 @@ static func create(blueprint) -> VehicleBody3D:
 		weighted_center += center * part_mass
 		if spec.get("cargo", false):
 			cargo_centers.append(center)
-		var visual: Node3D = Node3D.new() if PartBatch.runtime_batchable(part["kind"]) else Visuals.part(part["kind"])
+		var visual: Node3D = Node3D.new() if PartBatch.runtime_batchable(part["kind"]) else Visuals.part(part["kind"],part.get("paint",0))
 		var id: int = part["id"]
-		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null, "logic": part.get("logic", {}).duplicate(true)}
+		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null, "logic": part.get("logic", {}).duplicate(true),"paint":part.get("paint",0)}
 		anchors[cell] = id
 		runtime_parts[id] = entry
 		if Catalog.is_wheel(part["kind"]):
@@ -133,5 +133,5 @@ static func refresh_batch(body: VehicleBody3D) -> void:
 	for id in body.get_meta("runtime_parts",{}):
 		var entry: Dictionary=body.get_meta("runtime_parts")[id]
 		if PartBatch.runtime_batchable(entry["kind"]):
-			records[id]={"kind":entry["kind"],"pose":Transform3D(Orientation.basis(entry["yaw"]),Vector3(entry["cell"]))}
+			records[id]={"kind":entry["kind"],"paint":entry.get("paint",0),"pose":Transform3D(Orientation.basis(entry["yaw"]),Vector3(entry["cell"]))}
 	batch.sync(records)
