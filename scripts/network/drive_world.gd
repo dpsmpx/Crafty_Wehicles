@@ -4,6 +4,7 @@ const Blueprint = preload("res://scripts/domain/blueprint.gd")
 const Connections = preload("res://scripts/domain/connections.gd")
 const Assembly = preload("res://scripts/simulation/assembly.gd")
 const Ground = preload("res://scripts/simulation/test_ground.gd")
+const PartBatch=preload("res://scripts/ui/part_batch.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const NetworkFreight = preload("res://scripts/network/network_freight.gd")
@@ -26,6 +27,7 @@ var root_indices: Dictionary = {}
 var wheel_nodes: Dictionary = {}
 var wheel_targets: Dictionary = {}
 var group_parts: Dictionary = {}
+var replica_batch_records: Dictionary = {}
 var link_states: Dictionary = {}
 var link_counts: Dictionary = {}
 var debris_nodes: Dictionary = {}
@@ -126,6 +128,7 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 			var parts: Dictionary = {}
 			var wheels: Dictionary = {}
 			var ownership: Dictionary = {}
+			var all_records: Array[Dictionary]=[]
 			for group in plan["groups"]:
 				var cluster := Node3D.new()
 				replica.add_child(cluster)
@@ -133,17 +136,26 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 				groups.append(cluster)
 				poses.append(cluster.transform)
 				var allowed: Dictionary = {}
+				var records: Dictionary={}
 				for cell in group:
 					var part: Dictionary = model.parts[cell]
-					var node := Visuals.part(part["kind"])
+					var node: Node3D=Node3D.new() if PartBatch.runtime_batchable(part["kind"]) else Visuals.part(part["kind"])
 					node.position = Vector3(cell)
 					node.basis = Orientation.basis(part["yaw"])
 					cluster.add_child(node)
 					parts[part["id"]] = node
 					allowed[part["id"]] = true
+					if PartBatch.runtime_batchable(part["kind"]):
+						records[part["id"]]={"kind":part["kind"],"pose":node.transform}
 					if Catalog.is_wheel(part["kind"]):
 						wheels[part["id"]] = node
+				var batch:=PartBatch.new()
+				batch.name="StaticVisualBatch"
+				cluster.add_child(batch)
+				batch.sync(records)
+				all_records.append(records)
 				ownership[groups.size()-1] = allowed
+			replica_batch_records[id]=all_records
 			visuals[id] = parts
 			replica_groups[id] = groups
 			targets[id] = poses
@@ -199,7 +211,7 @@ func remove_player(id: int) -> void:
 	commands.erase(id)
 	for node in debris_nodes.get(id,{}).values():
 		node.queue_free()
-	for table in [replica_groups,root_indices,wheel_nodes,wheel_targets,group_parts,link_states,link_counts,debris_nodes,debris_targets,part_kinds,last_action]:
+	for table in [replica_batch_records,replica_groups,root_indices,wheel_nodes,wheel_targets,group_parts,link_states,link_counts,debris_nodes,debris_targets,part_kinds,last_action]:
 		table.erase(id)
 	targets.erase(id)
 	last_surviving.erase(id)
@@ -342,6 +354,13 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 				var alive: bool=entry["parts"].has(part)
 				if node.visible!=alive:
 					node.visible=alive
+			for i in range(replica_groups[id].size()):
+				var records: Dictionary={}
+				for part in replica_batch_records[id][i]:
+					if entry["parts"].has(part):
+						records[part]=replica_batch_records[id][i][part]
+				var batch: Node3D=replica_groups[id][i].get_node("StaticVisualBatch")
+				batch.sync(records)
 			last_surviving[id]=entry["parts"]
 		for part in debris_nodes[id].keys():
 			if not entry["debris"].has(part):

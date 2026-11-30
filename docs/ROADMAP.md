@@ -119,3 +119,6 @@ CI 46427298024 passed with 53.8% smaller serialized stress snapshots. Added fixe
 
 ### Responsive mobile interface
 Four editor tabs and pinned essential controls, horizontal toolbar scrolling, retained scene while paging catalog, responsive touch control presets and live settings in all driving modes. Pending CI. Next rendering draw-call batching, additional content and Android acceptance.
+
+### Instanced rendering
+Added static geometry batching in editor, host physical clusters and client replicas, change-only batch rebuild, preserved dynamic parts, damage updates and explicit bounds. Fixed cursor mesh mutation. Pending CI. Next template library, content and engineering challenges, Android profiling and alpha acceptance.

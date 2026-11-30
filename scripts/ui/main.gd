@@ -34,6 +34,7 @@ const LogicConfig = preload("res://scripts/domain/logic_config.gd")
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Store = preload("res://scripts/persistence/blueprint_store.gd")
+const PartBatch = preload("res://scripts/ui/part_batch.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Factory = preload("res://scripts/simulation/vehicle_factory.gd")
 const Ground = preload("res://scripts/simulation/test_ground.gd")
@@ -257,14 +258,16 @@ func show_editor() -> void:
 	var grid := MeshInstance3D.new()
 	grid.mesh = grid_mesh
 	world.add_child(grid)
-	preview = Node3D.new()
+	preview = PartBatch.new()
 	world.add_child(preview)
 	cursor_node = Visuals.box(Vector3(1.02, 1.02, 1.02), Color(0.9, 0.85, 0.25, 0.32))
+	cursor_node.mesh=cursor_node.mesh.duplicate()
 	var mat: StandardMaterial3D = cursor_node.material_override
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	cursor_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(cursor_node)
 	mirror_cursor = Visuals.box(Vector3(1.02, 1.02, 1.02), Color(0.3, 0.8, 0.9, 0.30))
+	mirror_cursor.mesh=mirror_cursor.mesh.duplicate()
 	var mirror_mat: StandardMaterial3D = mirror_cursor.material_override
 	mirror_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mirror_cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -401,16 +404,12 @@ func rotate_part(axis: Vector3 = Vector3.UP) -> void:
 		update_status()
 
 func redraw() -> void:
-	for child in preview.get_children():
-		preview.remove_child(child)
-		child.queue_free()
+	var records: Dictionary={}
 	for cell in model.parts:
-		var data: Dictionary = model.parts[cell]
-		var visual: Node3D = Visuals.part(data["kind"])
-		visual.position = Vector3(cell)
-		visual.basis = Orientation.basis(data["yaw"])
-		preview.add_child(visual)
-	cursor_node.position = Vector3(cursor)
+		var data: Dictionary=model.parts[cell]
+		records[data["id"]]={"kind":data["kind"],"pose":Transform3D(Orientation.basis(data["yaw"]),Vector3(cell))}
+	preview.sync(records)
+	cursor_node.position=Vector3(cursor)
 	update_status()
 
 func update_status() -> void:

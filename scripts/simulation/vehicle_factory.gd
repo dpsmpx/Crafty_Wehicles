@@ -2,6 +2,7 @@ extends RefCounted
 
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const PartBatch=preload("res://scripts/ui/part_batch.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 
 static func create(blueprint) -> VehicleBody3D:
@@ -29,7 +30,7 @@ static func create(blueprint) -> VehicleBody3D:
 		weighted_center += center * part_mass
 		if spec.get("cargo", false):
 			cargo_centers.append(center)
-		var visual: Node3D = Visuals.part(part["kind"])
+		var visual: Node3D = Node3D.new() if PartBatch.runtime_batchable(part["kind"]) else Visuals.part(part["kind"])
 		var id: int = part["id"]
 		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null, "logic": part.get("logic", {}).duplicate(true)}
 		anchors[cell] = id
@@ -71,6 +72,10 @@ static func create(blueprint) -> VehicleBody3D:
 	body.set_meta("cargo_mass", cargo_mass)
 	body.set_meta("cargo_centers", cargo_centers)
 	body.set_meta("runtime_parts", runtime_parts)
+	var batch:=PartBatch.new()
+	batch.name="StaticVisualBatch"
+	body.add_child(batch)
+	refresh_batch(body)
 	var adjacency: Dictionary = {}
 	for cell in blueprint.parts:
 		var id: int = anchors[cell]
@@ -90,6 +95,7 @@ static func apply_input(body: VehicleBody3D, throttle: float, steer: float, brak
 
 # Recompute aggregate properties from surviving runtime modules only.
 static func refresh(body: VehicleBody3D, damage) -> void:
+	refresh_batch(body)
 	var parts: Dictionary = body.get_meta("runtime_parts", {})
 	var total_mass := 0.0
 	var weighted := Vector3.ZERO
@@ -118,3 +124,14 @@ static func refresh(body: VehicleBody3D, damage) -> void:
 	body.set_meta("cargo_mass", cargo)
 	body.set_meta("cargo_centers", centers)
 	body.set_meta("weapon_mounts", mounts if cab_alive else [])
+
+static func refresh_batch(body: VehicleBody3D) -> void:
+	var batch: Node3D=body.get_node_or_null("StaticVisualBatch")
+	if not is_instance_valid(batch):
+		return
+	var records: Dictionary={}
+	for id in body.get_meta("runtime_parts",{}):
+		var entry: Dictionary=body.get_meta("runtime_parts")[id]
+		if PartBatch.runtime_batchable(entry["kind"]):
+			records[id]={"kind":entry["kind"],"pose":Transform3D(Orientation.basis(entry["yaw"]),Vector3(entry["cell"]))}
+	batch.sync(records)
