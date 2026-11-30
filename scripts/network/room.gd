@@ -599,7 +599,7 @@ func battle_snapshot(token: int, data: Dictionary) -> void:
 	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.battle):
 		drive.battle.receive(data,drive.visuals)
 
-@rpc("authority","call_remote","unreliable_ordered",1)
+@rpc("authority","call_remote","unreliable")
 func battle_events(token: int, tick: int, events: Array) -> void:
 	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.battle):
 		drive.battle.receive_events(tick,events)

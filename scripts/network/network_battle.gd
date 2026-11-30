@@ -223,7 +223,7 @@ func summary(id: int, language: String) -> String:
 		result+=" | "+Locale.text("Team %d",language)%own.get("team",0)
 	if ended:
 		var draw:=winner==0 and winning_team==0
-		var won:=winner==id or (teams and winning_team==own.get("team",0))
+		var won: bool =winner==id or (teams and winning_team==own.get("team",0))
 		result+=" | "+Locale.text("Draw" if draw else ("Victory" if won else "Defeat"),language)
 	elif not own.get("alive",false):
 		result+=" | "+Locale.text("Eliminated",language)
