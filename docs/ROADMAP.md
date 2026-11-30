@@ -26,3 +26,6 @@ Undo/redo, команды и история, 24 ориентации, много
 Онлайн-каталог, новые карты и детали, продвинутая механика/логика, водный/воздушный транспорт с отдельными backend-модулями, выделенные серверы, модерация.
 ## 1.0.0 — релиз
 Завершённые основные режимы, стабильные сохранения и сеть, оптимизация, проверка устройств, документация, лицензии, публикация.
+
+### 0.0.2 progress (source, verification pending)
+Bounded undo/redo; X-axis symmetry; copy selected part; ghost preview and collision feedback; 3 local save slots; camera orbit and pinch; FPS and shadow toggles. Remaining: persistent settings, 24 orientations, multiselect, full library/import/export, RU/EN and device usability verification.

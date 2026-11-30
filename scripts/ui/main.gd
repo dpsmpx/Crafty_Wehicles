@@ -9,7 +9,21 @@ const Ground = preload("res://scripts/simulation/test_ground.gd")
 
 const Challenge = preload("res://scripts/simulation/challenge.gd")
 
+const History = preload("res://scripts/domain/edit_history.gd")
+const Commands = preload("res://scripts/domain/build_commands.gd")
+
 var model = Blueprint.new()
+var history = History.new()
+var symmetry := false
+var slot := 0
+var light_node: DirectionalLight3D
+var ghost: Node3D
+var ghost_key := ""
+var mirror_cursor: MeshInstance3D
+var pitch := 0.60
+var editor_touches: Dictionary = {}
+var editor_origins: Dictionary = {}
+var gesture_used := false
 var selected_mode := "sandbox"
 var challenge: Node3D
 var world: Node3D
@@ -40,6 +54,7 @@ func _ready() -> void:
 	env.environment.ambient_light_energy = 0.75
 	add_child(env)
 	var light := DirectionalLight3D.new()
+	light_node = light
 	light.rotation_degrees = Vector3(-48, -35, 0)
 	light.light_energy = 1.15
 	light.shadow_enabled = true
@@ -49,12 +64,18 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current = true
 	model.starter()
+	Engine.max_fps = 60
 	show_editor()
 
 func clear_mode() -> void:
 	held.clear()
 	touches.clear()
 	drive_buttons.clear()
+	editor_touches.clear()
+	editor_origins.clear()
+	gesture_used = false
+	ghost = null
+	ghost_key = ""
 	if has_node("HUD/DriveControls"):
 		var old_controls := get_node("HUD/DriveControls")
 		old_controls.get_parent().remove_child(old_controls)
@@ -129,16 +150,29 @@ func show_editor() -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	cursor_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(cursor_node)
+	mirror_cursor = Visuals.box(Vector3(1.02, 1.02, 1.02), Color(0.3, 0.8, 0.9, 0.30))
+	var mirror_mat: StandardMaterial3D = mirror_cursor.material_override
+	mirror_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mirror_cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(mirror_cursor)
 	var tools := row()
 	button(tools, "Test", start_test)
 	button(tools, "Save", save_design)
 	button(tools, "Load", load_design)
-	button(tools, "Starter", func(): model.starter(); redraw())
-	button(tools, "Empty", func(): model.clear(); redraw())
+	button(tools, "Starter", func(): replace_design(true))
+	button(tools, "Empty", func(): replace_design(false))
 	button(tools, "Orbit -", func(): orbit -= 0.35; update_editor_camera())
 	button(tools, "Orbit +", func(): orbit += 0.35; update_editor_camera())
 	button(tools, "Zoom -", func(): zoom = minf(30, zoom + 2); update_editor_camera())
 	button(tools, "Zoom +", func(): zoom = maxf(5, zoom - 2); update_editor_camera())
+	var history_row := row()
+	button(history_row, "Undo", undo_edit)
+	button(history_row, "Redo", redo_edit)
+	button(history_row, "Mirror", func(): symmetry = not symmetry; update_status())
+	button(history_row, "Copy part", copy_part)
+	button(history_row, "Slot", func(): slot = (slot + 1) % 3; update_status())
+	button(history_row, "30/60 FPS", func(): Engine.max_fps = 30 if Engine.max_fps != 30 else 60; update_status())
+	button(history_row, "Shadows", func(): light_node.shadow_enabled = not light_node.shadow_enabled; update_status())
 	var modes := row()
 	button(modes, "Battle", func(): selected_mode = "battle"; update_status())
 	button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
@@ -153,7 +187,7 @@ func show_editor() -> void:
 		button(catalog, Catalog.TYPES[id]["name"], func(): kind = part_id; update_status())
 	var edits := row()
 	button(edits, "Place", place)
-	button(edits, "Delete", func(): model.remove(cursor); redraw())
+	button(edits, "Delete", delete_part)
 	button(edits, "Rotate", rotate_part)
 	button(edits, "X-", func(): move_cursor(Vector3i.LEFT))
 	button(edits, "X+", func(): move_cursor(Vector3i.RIGHT))
@@ -172,13 +206,17 @@ func move_cursor(direction: Vector3i) -> void:
 		update_editor_camera()
 
 func place() -> void:
-	if model.add(cursor, kind, yaw):
+	var before: Dictionary = model.encode()
+	if Commands.place(model, cursor, kind, yaw, symmetry):
+		history.record(before, model.encode())
 		redraw()
 	else:
 		status.text = "Cannot place: occupied cell or construction limit."
 
 func rotate_part() -> void:
-	if model.rotate(cursor):
+	var before: Dictionary = model.encode()
+	if Commands.rotate(model, cursor, symmetry):
+		history.record(before, model.encode())
 		redraw()
 	else:
 		yaw = (yaw + 1) % 4
@@ -198,18 +236,21 @@ func redraw() -> void:
 	update_status()
 
 func update_status() -> void:
-	status.text = "BUILD | %s | %s | %s | %d° | %d/%d" % [selected_mode.to_upper(), Catalog.TYPES[kind]["name"], str(cursor), yaw * 90, model.parts.size(), Blueprint.LIMIT]
+	status.text = "BUILD | %s | %s | %s | %d° | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s" % [selected_mode.to_upper(), Catalog.TYPES[kind]["name"], str(cursor), yaw * 90, model.parts.size(), Blueprint.LIMIT, slot + 1, "ON" if symmetry else "OFF", Engine.max_fps, "ON" if light_node.shadow_enabled else "OFF"]
+	update_ghost()
 
 func update_editor_camera() -> void:
 	var target := Vector3(cursor) * 0.55
-	camera.position = target + Vector3(sin(orbit) * zoom, zoom * 0.70, -cos(orbit) * zoom)
+	camera.position = target + Vector3(sin(orbit) * cos(pitch), sin(pitch), -cos(orbit) * cos(pitch)) * zoom
 	camera.look_at(target)
 
 func save_design() -> void:
-	status.text = "Blueprint saved." if Store.save_blueprint(model) else "Save failed."
+	status.text = "Blueprint saved." if Store.save_blueprint(model, slot) else "Save failed."
 
 func load_design() -> void:
-	if Store.load_blueprint(model):
+	var before: Dictionary = model.encode()
+	if Store.load_blueprint(model, slot):
+		history.record(before, model.encode())
 		redraw()
 		status.text = "Blueprint loaded."
 	else:
@@ -350,17 +391,126 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		held.clear()
 		touches.clear()
+		editor_touches.clear()
+		editor_origins.clear()
+		gesture_used = false
+
+func delete_part() -> void:
+	var before: Dictionary = model.encode()
+	if Commands.remove(model, cursor, symmetry):
+		history.record(before, model.encode())
+		redraw()
+
+func replace_design(starter: bool) -> void:
+	var before: Dictionary = model.encode()
+	if starter:
+		model.starter()
+	else:
+		model.clear()
+	history.record(before, model.encode())
+	redraw()
+
+func undo_edit() -> void:
+	if history.undo(model):
+		redraw()
+
+func redo_edit() -> void:
+	if history.redo(model):
+		redraw()
+
+func copy_part() -> void:
+	if not model.parts.has(cursor):
+		return
+	var data: Dictionary = model.parts[cursor]
+	kind = data["kind"]
+	yaw = data["yaw"]
+	update_status()
+
+func update_ghost() -> void:
+	if driving or not is_instance_valid(world) or not is_instance_valid(cursor_node):
+		return
+	var allowed: bool = Commands.can_place(model, cursor, kind, symmetry)
+	var cursor_mat: StandardMaterial3D = cursor_node.material_override
+	cursor_mat.albedo_color = Color(0.25, 0.9, 0.55, 0.24) if allowed else Color(0.95, 0.32, 0.22, 0.32)
+	mirror_cursor.visible = symmetry and cursor.x != 0
+	mirror_cursor.position = Vector3(-cursor.x, cursor.y, cursor.z)
+	var mirror_mat: StandardMaterial3D = mirror_cursor.material_override
+	mirror_mat.albedo_color = cursor_mat.albedo_color
+	if ghost_key != kind or not is_instance_valid(ghost):
+		if is_instance_valid(ghost):
+			world.remove_child(ghost)
+			ghost.queue_free()
+		ghost = Visuals.part(kind)
+		for child in ghost.get_children():
+			if child is MeshInstance3D:
+				var mat: StandardMaterial3D = child.material_override.duplicate()
+				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				var color := mat.albedo_color
+				color.a = 0.48
+				mat.albedo_color = color
+				child.material_override = mat
+				child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world.add_child(ghost)
+		ghost_key = kind
+	ghost.visible = allowed
+	ghost.position = Vector3(cursor)
+	ghost.rotation.y = float(yaw) * PI / 2.0
+
+func select_at(point: Vector2) -> void:
+	var origin := camera.project_ray_origin(point)
+	var direction := camera.project_ray_normal(point)
+	var hit: Variant = Plane(Vector3.UP, float(cursor.y)).intersects_ray(origin, direction)
+	if hit is Vector3:
+		var cell := Vector3i(roundi(hit.x), cursor.y, roundi(hit.z))
+		if Blueprint.in_bounds(cell):
+			cursor = cell
+			cursor_node.position = Vector3(cursor)
+			update_status()
+
+func orbit_by(relative: Vector2) -> void:
+	orbit -= relative.x * 0.008
+	pitch = clampf(pitch + relative.y * 0.007, 0.12, 1.38)
+	update_editor_camera()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if driving or not is_instance_valid(cursor_node):
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		var origin := camera.project_ray_origin(event.position)
-		var direction := camera.project_ray_normal(event.position)
-		var hit: Variant = Plane(Vector3.UP, float(cursor.y)).intersects_ray(origin, direction)
-		if hit is Vector3:
-			var cell := Vector3i(roundi(hit.x), cursor.y, roundi(hit.z))
-			if Blueprint.in_bounds(cell):
-				cursor = cell
-				cursor_node.position = Vector3(cursor)
-				update_status()
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT and not OS.has_feature("mobile"):
+			select_at(event.position)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom = maxf(5.0, zoom - 1.0)
+			update_editor_camera()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom = minf(30.0, zoom + 1.0)
+			update_editor_camera()
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		orbit_by(event.relative)
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			if editor_touches.is_empty():
+				gesture_used = false
+			editor_touches[event.index] = event.position
+			editor_origins[event.index] = event.position
+			if editor_touches.size() > 1:
+				gesture_used = true
+		elif editor_touches.has(event.index):
+			if not gesture_used and editor_touches.size() == 1 and event.position.distance_to(editor_origins[event.index]) < 12:
+				select_at(event.position)
+			editor_touches.erase(event.index)
+			editor_origins.erase(event.index)
+	elif event is InputEventScreenDrag and editor_touches.has(event.index):
+		var old: Vector2 = editor_touches[event.index]
+		editor_touches[event.index] = event.position
+		if editor_touches.size() == 1:
+			if gesture_used or event.position.distance_to(editor_origins[event.index]) > 12:
+				gesture_used = true
+				orbit_by(event.position - old)
+		elif editor_touches.size() == 2:
+			var other_index: int = editor_touches.keys()[0] if editor_touches.keys()[0] != event.index else editor_touches.keys()[1]
+			var other: Vector2 = editor_touches[other_index]
+			var previous := old.distance_to(other)
+			var current := event.position.distance_to(other)
+			if previous > 8 and current > 8:
+				zoom = clampf(zoom * previous / current, 5, 30)
+				update_editor_camera()

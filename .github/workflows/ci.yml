@@ -33,6 +33,8 @@ jobs:
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/import.log; then exit 1; fi
       - name: Domain tests
         run: godot --headless --path . --script res://tests/domain_test.gd
+      - name: Editor tests
+        run: godot --headless --path . --script res://tests/editor_test.gd
       - name: Challenge tests
         run: godot --headless --path . --script res://tests/challenge_test.gd
       - name: Gameplay smoke test
