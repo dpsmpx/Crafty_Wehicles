@@ -1,4 +1,6 @@
 extends Node3D
+const CapturePoints = preload("res://scripts/network/capture_points.gd")
+var capture: Node3D
 const Weapons = preload("res://scripts/simulation/weapons.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Locale = preload("res://scripts/ui/locale.gd")
@@ -20,9 +22,13 @@ var shot_events: Array = []
 var turret_ids: Dictionary = {}
 var last_shot_tick := -1
 
-func setup(roster: Dictionary, cars: Dictionary, host: bool, team_mode: bool) -> void:
+func setup(roster: Dictionary, cars: Dictionary, host: bool, team_mode: bool, capture_mode: bool = false) -> void:
 	authoritative=host
 	teams=team_mode
+	if capture_mode:
+		capture=CapturePoints.new()
+		add_child(capture)
+		capture.setup()
 	weapons=Weapons.new()
 	add_child(weapons)
 	if host:
@@ -114,12 +120,17 @@ func tick(delta: float, cars: Dictionary, commands: Dictionary, now: int) -> voi
 		if entries[id]["alive"]:
 			living.append(id)
 			remaining_teams[entries[id]["team"]]=true
-	if (teams and remaining_teams.size()<=1) or (not teams and living.size()<=1) or elapsed>=LIMIT:
+	if is_instance_valid(capture):
+		capture.tick(delta,cars,entries)
+	var capture_done: bool=is_instance_valid(capture) and capture.reached()
+	if (teams and remaining_teams.size()<=1) or (not teams and living.size()<=1) or elapsed>=LIMIT or capture_done:
 		ended=true
 		if teams and remaining_teams.size()==1:
 			winning_team=remaining_teams.keys()[0]
 		elif not teams and living.size()==1:
 			winner=living[0]
+		elif is_instance_valid(capture) and remaining_teams.size()==2:
+			winning_team=capture.leading()
 		revision+=1
 		return
 	for id in cars:
@@ -147,7 +158,7 @@ func disconnect_player(id: int,cars: Dictionary) -> void:
 		revision+=1
 
 func snapshot() -> Dictionary:
-	return {"revision":revision,"countdown":countdown,"elapsed":elapsed,"ended":ended,"winner":winner,"winning_team":winning_team,"entries":entries.duplicate(true)}
+	return {"revision":revision,"countdown":countdown,"elapsed":elapsed,"ended":ended,"winner":winner,"winning_team":winning_team,"entries":entries.duplicate(true),"capture":capture.snapshot() if is_instance_valid(capture) else {}}
 
 static func number_in(value: Variant, low: float, high: float) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value)>=low and float(value)<=high
@@ -159,6 +170,11 @@ func receive(data: Dictionary, visuals: Dictionary) -> bool:
 	var next_winner: Variant=data.get("winner")
 	var next_team: Variant=data.get("winning_team")
 	if not rows is Dictionary or rows.size()!=entries.size() or not next_winner is int or not next_team is int or not number_in(data.get("countdown"),0,countdown) or not number_in(data.get("elapsed"),elapsed,LIMIT):
+		return false
+	if is_instance_valid(capture):
+		if not capture.validate(data.get("capture")):
+			return false
+	elif data.get("capture")!={}:
 		return false
 	if next_winner!=0 and (teams or not entries.has(next_winner)) or next_team!=0 and (not teams or next_team not in [1,2]):
 		return false
@@ -193,6 +209,8 @@ func receive(data: Dictionary, visuals: Dictionary) -> bool:
 	winner=next_winner
 	winning_team=next_team
 	entries=rows.duplicate(true)
+	if is_instance_valid(capture):
+		capture.receive(data["capture"])
 	for id in visuals:
 		for part in entries[id]["turrets"]:
 			if visuals[id].has(part) and visuals[id][part].has_node("TurretHead"):
@@ -221,6 +239,8 @@ func summary(id: int, language: String) -> String:
 	var result:=Locale.text("Alive %d/%d | Ammo %d / %d | %.0f s",language)%[living,entries.size(),own.get("ammo",0),own.get("reserve",0),maxf(0,LIMIT-elapsed)]
 	if teams:
 		result+=" | "+Locale.text("Team %d",language)%own.get("team",0)
+	if is_instance_valid(capture):
+		result+=" | "+Locale.text("Points %d : %d / %d",language)%[capture.scores[0],capture.scores[1],CapturePoints.GOAL]
 	if ended:
 		var draw:=winner==0 and winning_team==0
 		var won: bool =winner==id or (teams and winning_team==own.get("team",0))

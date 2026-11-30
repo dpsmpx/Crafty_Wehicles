@@ -154,7 +154,8 @@ const RU := {
 	"Draw":"Ничья",
 	"Victory":"Победа",
 	"Defeat":"Поражение",
-	"Eliminated":"Выбыли"
+	"Eliminated":"Выбыли",
+	"Capture points":"Захват точек", "Points %d : %d / %d":"Очки %d : %d / %d"
 }
 
 static func text(key: String, language: String) -> String:

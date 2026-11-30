@@ -285,9 +285,9 @@ func shared_design(id: int) -> Dictionary:
 	return players.get(id,{}).get("design",{}).duplicate(true)
 
 func start_drive(mode: String = "sandbox") -> bool:
-	if state!="Hosting" or is_instance_valid(drive) or building() or mode not in ["sandbox","circuit","sprint","pvp","teams"]:
+	if state!="Hosting" or is_instance_valid(drive) or building() or mode not in ["sandbox","circuit","sprint","pvp","teams","capture"]:
 		return false
-	if mode=="teams" and players.size()!=4:
+	if mode in ["teams","capture"] and players.size()!=4:
 		return reject("Teams require four players.")
 	if mode!="sandbox" and players.size()<2:
 		return reject("Competition requires two players.")
@@ -325,7 +325,7 @@ func create_drive(token: int, mode: String = "sandbox") -> bool:
 
 @rpc("authority","call_remote","reliable")
 func begin_drive(token: int, mode: String) -> void:
-	if state=="Joined" and not is_instance_valid(drive) and token>drive_epoch and mode in ["sandbox","circuit","sprint","pvp","teams"]:
+	if state=="Joined" and not is_instance_valid(drive) and token>drive_epoch and mode in ["sandbox","circuit","sprint","pvp","teams","capture"]:
 		create_drive(token,mode)
 
 func stop_drive() -> void:

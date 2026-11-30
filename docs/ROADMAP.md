@@ -101,3 +101,6 @@ Added local race attempt/finish/win counts, best time/place, independent storage
 
 ### Network combat
 Added PvP and team elimination sessions, host-owned weapons and damage, bounded visual shot replication, ammo and turret telemetry, reload, countdown, terminal winner/draw, ENet PvP tests. Pending CI. Remaining team-specific verification, capture points, co-op freight, network records, stress and device tests.
+
+### Team capture mode
+Added three capturable zones, team scores, contested and retake behavior, score/time/end conditions, team-colored labels, validated replication and four-player ENet test. Pending CI. Next co-op freight, persistent battle results, stress and mobile optimization.

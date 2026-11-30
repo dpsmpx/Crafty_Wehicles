@@ -90,7 +90,7 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 		var id: int = ids[i]
 		var model = Blueprint.new()
 		model.decode(roster[id]["design"])
-		var spawn: Vector3 = SPAWN_POINTS[i] if mode in ["sandbox","pvp","teams"] else Vector3(-5.5 if i%2==0 else 5.5,1.6,-2.0-float(i/2)*24.0)
+		var spawn: Vector3 = SPAWN_POINTS[i] if mode in ["sandbox","pvp","teams","capture"] else Vector3(-5.5 if i%2==0 else 5.5,1.6,-2.0-float(i/2)*24.0)
 		var plan := Connections.plan(model)
 		root_indices[id] = plan["root"]
 		link_counts[id] = plan["links"].size()
@@ -159,10 +159,14 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 		race=NetworkRace.new()
 		add_child(race)
 		race.setup(mode,roster,authoritative,own_id)
-	elif mode in ["pvp","teams"]:
+	elif mode in ["pvp","teams","capture"]:
 		battle=NetworkBattle.new()
 		add_child(battle)
-		battle.setup(roster,cars,authoritative,mode=="teams")
+		battle.setup(roster,cars,authoritative,mode!="pvp",mode=="capture")
+		if mode!="pvp":
+			for id in cars:
+				var label: Label3D=body_for(id).get_child(body_for(id).get_child_count()-1)
+				label.modulate=Color(0.25,0.60,0.95) if battle.entries[id]["team"]==1 else Color(0.94,0.48,0.23)
 	return true
 
 func body_for(id: int) -> Node3D:

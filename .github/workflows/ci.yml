@@ -85,6 +85,8 @@ jobs:
         run: godot --headless --path . --script res://tests/network_results_test.gd
       - name: Network battle tests
         run: godot --headless --path . --script res://tests/network_battle_test.gd
+      - name: Four-player teams and capture tests
+        run: godot --headless --path . --script res://tests/network_team_capture_test.gd
       - name: Gameplay smoke test
         run: godot --headless --path . --fixed-fps 60 --script res://tests/session_test.gd
   android:

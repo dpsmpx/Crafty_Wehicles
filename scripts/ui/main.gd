@@ -1582,6 +1582,7 @@ func show_network_dialog() -> void:
 	contents.add_child(combat_modes)
 	button(combat_modes,"PvP",func(): network.start_drive("pvp"))
 	button(combat_modes,"Team battle",func(): network.start_drive("teams"))
+	button(combat_modes,"Capture points",func(): network.start_drive("capture"))
 	var hint := Label.new()
 	var addresses: PackedStringArray = []
 	for ip in IP.get_local_addresses():
@@ -1688,7 +1689,7 @@ func update_network_camera(delta: float) -> void:
 	if is_instance_valid(network.drive.race):
 		status.text=l("Network race")+" | "+network.drive.race.summary(settings.locale)
 	if is_instance_valid(network.drive.battle):
-		status.text=l("Network battle")+" | "+network.drive.battle.summary(id,settings.locale)
+		status.text=l("Capture points" if network.drive.mode=="capture" else "Network battle")+" | "+network.drive.battle.summary(id,settings.locale)
 	var links: Array = network.drive.link_states.get(id,[])
 	var intact := 0
 	for link in links:
