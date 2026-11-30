@@ -326,3 +326,18 @@ func _physics_process(delta: float) -> void:
 					drive_snapshot.rpc_id(id,drive_epoch,snapshot_tick,rows)
 	else:
 		drive.interpolate(delta)
+
+func submit_action(command: String) -> bool:
+	if not is_instance_valid(drive):
+		return false
+	if state=="Hosting":
+		return drive.action(1,command,Time.get_ticks_msec())
+	if state=="Joined":
+		drive_action.rpc_id(1,drive_epoch,command)
+		return true
+	return false
+
+@rpc("any_peer","call_remote","reliable")
+func drive_action(token: int, command: String) -> void:
+	if state=="Hosting" and is_instance_valid(drive) and token==drive_epoch and command.length()<=20:
+		drive.action(api.get_remote_sender_id(),command,Time.get_ticks_msec())

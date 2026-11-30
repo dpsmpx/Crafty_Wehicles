@@ -1545,6 +1545,10 @@ func network_drive_changed() -> void:
 		)
 		telemetry = Label.new()
 		top.add_child(telemetry)
+		var mechanisms := row()
+		for item in [["Hitch","hitch"],["Mechanism","select"],["Move -","down"],["Move +","up"],["Power switch","power"],["Select switch","switch_select"],["Toggle switch","switch_toggle"],["Signal","signal"]]:
+			var command: String = item[1]
+			button(mechanisms,item[0],func(): network.submit_action(command))
 		var controls := HBoxContainer.new()
 		controls.name = "DriveControls"
 		get_node("HUD").add_child(controls)
@@ -1587,3 +1591,10 @@ func update_network_camera(delta: float) -> void:
 	camera.position = camera.position.lerp(target-forward.normalized()*9+Vector3.UP*4,1.0-exp(-6.0*delta))
 	camera.look_at(target)
 	telemetry.text = l("Players %d | %.1f km/h | Integrity %d%%") % [network.drive.cars.size(),float(network.drive.speeds.get(id,0))*3.6,roundi(float(network.drive.integrity.get(id,1))*100)]
+	var links: Array = network.drive.link_states.get(id,[])
+	var intact := 0
+	for link in links:
+		if not link["broken"]:
+			intact += 1
+	if not links.is_empty():
+		telemetry.text += " | "+l("Links %d/%d") % [intact,links.size()]

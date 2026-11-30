@@ -10,6 +10,22 @@ var authoritative := false
 var cars: Dictionary = {}
 var commands: Dictionary = {}
 var targets: Dictionary = {}
+var replica_groups: Dictionary = {}
+var root_indices: Dictionary = {}
+var wheel_nodes: Dictionary = {}
+var wheel_targets: Dictionary = {}
+var group_parts: Dictionary = {}
+var link_states: Dictionary = {}
+var link_counts: Dictionary = {}
+var debris_nodes: Dictionary = {}
+var debris_targets: Dictionary = {}
+var part_kinds: Dictionary = {}
+var last_action: Dictionary = {}
+const MAX_GROUPS := 5
+const MAX_WHEELS := 16
+const MAX_SYNC_DEBRIS := 8
+const ACTION_INTERVAL := 120
+const Catalog = preload("res://scripts/domain/catalog.gd")
 var visuals: Dictionary = {}
 var speeds: Dictionary = {}
 var integrity: Dictionary = {}
@@ -22,10 +38,16 @@ static func eligible(design: Dictionary) -> bool:
 	var model = Blueprint.new()
 	if not model.decode(design) or not model.drive_error().is_empty():
 		return false
-	if Connections.plan(model)["groups"].size()!=1:
+	if Connections.plan(model)["groups"].size()>MAX_GROUPS:
+		return false
+	var wheels := 0
+	for part in model.parts.values():
+		if Catalog.is_wheel(part["kind"]):
+			wheels += 1
+	if wheels>MAX_WHEELS:
 		return false
 	for cell in model.occupied:
-		if absi(cell.x)>4 or absi(cell.z)>5 or cell.y>6:
+		if absi(cell.x)>4 or absi(cell.z)>10 or cell.y>8:
 			return false
 	return true
 
@@ -53,6 +75,14 @@ func setup(roster: Dictionary, is_host: bool) -> bool:
 		var model = Blueprint.new()
 		model.decode(roster[id]["design"])
 		var spawn: Vector3 = SPAWN_POINTS[i]
+		var plan := Connections.plan(model)
+		root_indices[id] = plan["root"]
+		link_counts[id] = plan["links"].size()
+		link_states[id] = []
+		var kinds: Dictionary = {}
+		for part in model.parts.values():
+			kinds[part["id"]] = part["kind"]
+		part_kinds[id] = kinds
 		var body: Node3D
 		if authoritative:
 			var car := Assembly.new()
@@ -62,20 +92,41 @@ func setup(roster: Dictionary, is_host: bool) -> bool:
 			cars[id] = car
 			body = car.driver
 		else:
-			body = Node3D.new()
-			add_child(body)
-			body.position = spawn
+			var replica := Node3D.new()
+			add_child(replica)
+			cars[id] = replica
+			var groups: Array[Node3D] = []
+			var poses: Array[Transform3D] = []
 			var parts: Dictionary = {}
-			for cell in model.parts:
-				var part: Dictionary = model.parts[cell]
-				var node := Visuals.part(part["kind"])
-				node.position = Vector3(cell)
-				node.basis = Orientation.basis(part["yaw"])
-				body.add_child(node)
-				parts[part["id"]] = node
+			var wheels: Dictionary = {}
+			var ownership: Dictionary = {}
+			for group in plan["groups"]:
+				var cluster := Node3D.new()
+				replica.add_child(cluster)
+				cluster.position = spawn
+				groups.append(cluster)
+				poses.append(cluster.transform)
+				var allowed: Dictionary = {}
+				for cell in group:
+					var part: Dictionary = model.parts[cell]
+					var node := Visuals.part(part["kind"])
+					node.position = Vector3(cell)
+					node.basis = Orientation.basis(part["yaw"])
+					cluster.add_child(node)
+					parts[part["id"]] = node
+					allowed[part["id"]] = true
+					if Catalog.is_wheel(part["kind"]):
+						wheels[part["id"]] = node
+				ownership[groups.size()-1] = allowed
 			visuals[id] = parts
-			cars[id] = body
-			targets[id] = body.transform
+			replica_groups[id] = groups
+			targets[id] = poses
+			wheel_nodes[id] = wheels
+			wheel_targets[id] = {}
+			group_parts[id] = ownership
+			debris_nodes[id] = {}
+			debris_targets[id] = {}
+			body = groups[plan["root"]]
 		var label := Label3D.new()
 		label.text = roster[id]["name"]
 		label.position.y = 2.7
@@ -90,13 +141,17 @@ func setup(roster: Dictionary, is_host: bool) -> bool:
 func body_for(id: int) -> Node3D:
 	if not cars.has(id):
 		return null
-	return cars[id].driver if authoritative else cars[id]
+	return cars[id].driver if authoritative else replica_groups[id][root_indices[id]]
 
 func remove_player(id: int) -> void:
 	if cars.has(id):
 		cars[id].queue_free()
 		cars.erase(id)
 	commands.erase(id)
+	for node in debris_nodes.get(id,{}).values():
+		node.queue_free()
+	for table in [replica_groups,root_indices,wheel_nodes,wheel_targets,group_parts,link_states,link_counts,debris_nodes,debris_targets,part_kinds,last_action]:
+		table.erase(id)
 	targets.erase(id)
 	visuals.erase(id)
 	speeds.erase(id)
@@ -123,14 +178,48 @@ func step_host(delta: float, now: int) -> void:
 			car.apply_input(command["throttle"],command["steer"],command["brake"],delta)
 		speeds[id] = body.linear_velocity.length()
 		integrity[id] = car.damage.total_ratio()
+		link_states[id] = encode_links(car)
+
+func encode_links(car) -> Array:
+	var result: Array = []
+	for link in car.link_states:
+		result.append({"broken":link["broken"],"position":float(link["position"]),"target":float(link["target"])})
+	return result
+
+func pose(node: Node3D) -> Array:
+	return [node.global_position,node.global_basis.get_rotation_quaternion()]
 
 func snapshot() -> Array:
 	var rows: Array = []
 	for id in cars:
-		var body: VehicleBody3D = cars[id].driver
-		var surviving: Array = body.get_meta("runtime_parts",{}).keys()
-		rows.append({"id":id,"position":body.global_position,"rotation":body.global_basis.get_rotation_quaternion(),"velocity":body.linear_velocity,"health":integrity[id],"parts":surviving})
+		var car: Node3D = cars[id]
+		var groups: Array = []
+		for body in car.bodies:
+			var surviving: Array = body.get_meta("runtime_parts",{}).keys()
+			var wheels: Array = []
+			for part in body.get_meta("runtime_parts",{}).values():
+				var wheel: VehicleWheel3D = part["wheel"]
+				if is_instance_valid(wheel):
+					wheels.append([part["id"],wheel.position,wheel.basis.get_rotation_quaternion()])
+			groups.append({"pose":pose(body),"parts":surviving,"wheels":wheels})
+		var fragments: Array = []
+		for i in range(mini(car.debris.size(),MAX_SYNC_DEBRIS)):
+			var fragment: RigidBody3D = car.debris[i]
+			if is_instance_valid(fragment):
+				fragments.append([int(fragment.get_meta("part_id")),fragment.global_position,fragment.global_basis.get_rotation_quaternion()])
+		rows.append({"id":id,"groups":groups,"velocity":car.driver.linear_velocity,"health":integrity[id],"links":encode_links(car),"debris":fragments})
 	return rows
+
+static func valid_pose(value: Variant, max_position: float = 100000.0) -> bool:
+	if not value is Array or value.size()!=2:
+		return false
+	var pos: Variant = value[0]
+	var rot: Variant = value[1]
+	return pos is Vector3 and pos.is_finite() and pos.length()<=max_position and rot is Quaternion and rot.is_finite() and absf(rot.length()-1.0)<=0.02
+
+static func transform_of(value: Array) -> Transform3D:
+	var q: Quaternion = value[1]
+	return Transform3D(Basis(q.normalized()),value[0])
 
 func receive_snapshot(tick: int, rows: Array) -> bool:
 	if authoritative or tick<=last_tick or rows.size()>4:
@@ -140,35 +229,116 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 		if not row is Dictionary:
 			return false
 		var id: Variant = row.get("id")
-		var pos: Variant = row.get("position")
-		var rot: Variant = row.get("rotation")
 		var vel: Variant = row.get("velocity")
 		var hp: Variant = row.get("health")
-		var parts: Variant = row.get("parts")
-		if not id is int or not cars.has(id) or staged.has(id) or not pos is Vector3 or not pos.is_finite() or pos.length()>100000 or not rot is Quaternion or not rot.is_finite() or absf(rot.length()-1)>0.02 or not vel is Vector3 or not vel.is_finite() or vel.length()>1000:
+		var groups: Variant = row.get("groups")
+		var links: Variant = row.get("links")
+		var fragments: Variant = row.get("debris")
+		if not id is int or not cars.has(id) or staged.has(id) or not vel is Vector3 or not vel.is_finite() or vel.length()>1000:
 			return false
-		if not (hp is float or hp is int) or not is_finite(float(hp)) or hp<0 or hp>1 or not parts is Array or parts.size()>128:
+		if not (hp is float or hp is int) or not is_finite(float(hp)) or hp<0 or hp>1 or not groups is Array or groups.size()!=replica_groups[id].size() or not links is Array or links.size()!=link_counts[id] or not fragments is Array or fragments.size()>MAX_SYNC_DEBRIS:
 			return false
 		var surviving: Dictionary = {}
-		for part in parts:
-			if not part is int or not visuals[id].has(part) or surviving.has(part):
+		var poses: Array[Transform3D] = []
+		var wheels: Dictionary = {}
+		for i in range(groups.size()):
+			var group: Variant = groups[i]
+			if not group is Dictionary or not valid_pose(group.get("pose")):
 				return false
-			surviving[part] = true
-		staged[id] = {"transform":Transform3D(Basis(rot.normalized()),pos),"speed":vel.length(),"health":float(hp),"parts":surviving}
+			var parts: Variant = group.get("parts")
+			var wheel_rows: Variant = group.get("wheels")
+			if not parts is Array or parts.size()>128 or not wheel_rows is Array or wheel_rows.size()>MAX_WHEELS:
+				return false
+			for part in parts:
+				if not part is int or not group_parts[id][i].has(part) or surviving.has(part):
+					return false
+				surviving[part] = true
+			for wheel in wheel_rows:
+				if not wheel is Array or wheel.size()!=3 or not wheel[0] is int or not surviving.has(wheel[0]) or not group_parts[id][i].has(wheel[0]) or not wheel_nodes[id].has(wheel[0]) or wheels.has(wheel[0]) or not valid_pose([wheel[1],wheel[2]],32.0):
+					return false
+				wheels[wheel[0]] = transform_of([wheel[1],wheel[2]])
+			poses.append(transform_of(group["pose"]))
+		for link in links:
+			if not link is Dictionary or not link.get("broken") is bool:
+				return false
+			for field in ["position","target"]:
+				var value: Variant = link.get(field)
+				if not (value is float or value is int) or not is_finite(float(value)) or absf(float(value))>100000:
+					return false
+		var debris: Dictionary = {}
+		for fragment in fragments:
+			if not fragment is Array or fragment.size()!=3 or not fragment[0] is int or not part_kinds[id].has(fragment[0]) or surviving.has(fragment[0]) or debris.has(fragment[0]) or not valid_pose([fragment[1],fragment[2]]):
+				return false
+			debris[fragment[0]] = transform_of([fragment[1],fragment[2]])
+		staged[id] = {"poses":poses,"speed":vel.length(),"health":float(hp),"parts":surviving,"wheels":wheels,"links":links,"debris":debris}
 	last_tick = tick
 	for id in staged:
 		var entry: Dictionary = staged[id]
-		targets[id] = entry["transform"]
+		targets[id] = entry["poses"]
 		speeds[id] = entry["speed"]
 		integrity[id] = entry["health"]
+		link_states[id] = entry["links"]
+		wheel_targets[id] = entry["wheels"]
 		for part in visuals[id]:
 			visuals[id][part].visible = entry["parts"].has(part)
+		for part in debris_nodes[id].keys():
+			if not entry["debris"].has(part):
+				debris_nodes[id][part].queue_free()
+				debris_nodes[id].erase(part)
+		for part in entry["debris"]:
+			if not debris_nodes[id].has(part):
+				var wrapper := Node3D.new()
+				var kind: String = part_kinds[id][part]
+				var mesh := Visuals.part(kind)
+				mesh.position = -Catalog.local_center(kind)
+				wrapper.add_child(mesh)
+				add_child(wrapper)
+				wrapper.global_transform = entry["debris"][part]
+				debris_nodes[id][part] = wrapper
+		debris_targets[id] = entry["debris"]
 	return true
 
 func interpolate(delta: float) -> void:
 	if authoritative:
 		return
+	var weight := 1.0-exp(-12.0*delta)
 	for id in targets:
-		var body: Node3D = cars[id]
-		var target: Transform3D = targets[id]
-		body.transform = body.transform.interpolate_with(target,1.0-exp(-12.0*delta))
+		for i in range(replica_groups[id].size()):
+			var body: Node3D = replica_groups[id][i]
+			body.transform = body.transform.interpolate_with(targets[id][i],weight)
+		for part in wheel_targets[id]:
+			var node: Node3D = wheel_nodes[id][part]
+			node.transform = node.transform.interpolate_with(wheel_targets[id][part],weight)
+		for part in debris_targets[id]:
+			var node: Node3D = debris_nodes[id][part]
+			node.global_transform = node.global_transform.interpolate_with(debris_targets[id][part],weight)
+
+func action(id: int, command: String, now: int) -> bool:
+	if not authoritative or not cars.has(id) or now-int(last_action.get(id,-10000))<ACTION_INTERVAL:
+		return false
+	if command not in ["hitch","select","up","down","power","switch_select","switch_toggle","channel","signal"]:
+		return false
+	var car: Node3D = cars[id]
+	if car.combat_disabled():
+		return false
+	last_action[id] = now
+	match command:
+		"hitch":
+			return car.toggle_hitch()
+		"select":
+			car.select_actuator(1)
+		"up":
+			car.adjust_actuator(1)
+		"down":
+			car.adjust_actuator(-1)
+		"power":
+			car.energy.toggle_switches()
+		"switch_select":
+			car.select_switch()
+		"switch_toggle":
+			car.toggle_selected_switch()
+		"channel":
+			car.set_meta("network_channel",int(car.get_meta("network_channel",1))%16+1)
+		"signal":
+			car.automation.toggle_input(int(car.get_meta("network_channel",1)))
+	return true

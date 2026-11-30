@@ -187,6 +187,7 @@ func spawn_fragment(source: VehicleBody3D, entry: Dictionary) -> void:
 	var local_basis := source.global_basis * orientation
 	var point := source.to_global(local_center)
 	fragment.mass = entry["mass"]
+	fragment.set_meta("part_id",entry["id"])
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Catalog.collision_size(entry["kind"])

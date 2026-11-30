@@ -83,3 +83,6 @@ Added ENet direct-IP host/client, protocol version handshake, room roster, valid
 
 ### Network driving
 Added shared sandbox with host physics and client visual replicas, bounded input and snapshot streams, damage visibility, driving UI and real ENet integration test. Pending CI. Next: articulated vehicles, LAN discovery, cooperative editor, network modes, network performance and device tests.
+
+### Network articulated vehicles
+Added host jointed assemblies and client group replicas, wheel transforms, link state and bounded debris replication, remote hitch, actuator and electrical commands. Pending CI. Next: LAN discovery, collaborative editor, competitive and cooperative network modes, latency testing.

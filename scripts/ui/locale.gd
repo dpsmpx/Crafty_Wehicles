@@ -115,7 +115,8 @@ const RU := {
 	"All players need a compact valid vehicle.":"Каждому игроку нужна исправная компактная машина.",
 	"Could not start driving.":"Не удалось запустить поездку.",
 	"Stop driving before sharing.":"Завершите поездку перед публикацией.",
-	"Players %d | %.1f km/h | Integrity %d%%":"Игроков %d | %.1f км/ч | Прочность %d%%"
+	"Players %d | %.1f km/h | Integrity %d%%":"Игроков %d | %.1f км/ч | Прочность %d%%",
+	"Links %d/%d":"Соединения %d/%d"
 }
 
 static func text(key: String, language: String) -> String:
