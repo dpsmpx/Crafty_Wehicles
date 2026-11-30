@@ -82,7 +82,31 @@ const RU := {
 	"Next lesson":"Следующий урок",
 	"Lesson complete.":"Урок пройден.",
 	"Construction ready. Press Test.":"Конструкция готова. Нажмите «Тест».",
-	"Turn Power switch off and hold Gas to verify power loss.":"Отключите питание и удерживайте газ, чтобы проверить отключение тяги."
+	"Turn Power switch off and hold Gas to verify power loss.":"Отключите питание и удерживайте газ, чтобы проверить отключение тяги.",
+	"Multiplayer":"Сеть",
+	"Blueprint sharing room. Driving multiplayer is not available yet.":"Комната обмена чертежами. Сетевые поездки пока недоступны.",
+	"Player name":"Имя игрока",
+	"Host IP":"IP хоста",
+	"Host":"Создать",
+	"Join":"Подключиться",
+	"Disconnect":"Отключиться",
+	"Share blueprint":"Поделиться чертежом",
+	"Copy selected blueprint":"Копировать чертёж",
+	"Local IP: %s":"Локальный IP: %s",
+	"Offline":"Не в сети",
+	"Hosting":"Хост",
+	"Connecting":"Подключение",
+	"Joined":"В комнате",
+	"Invalid port.":"Неверный порт.",
+	"Invalid IP or port.":"Неверный IP или порт.",
+	"Could not start host.":"Не удалось создать комнату.",
+	"Could not connect.":"Не удалось подключиться.",
+	"Connection failed.":"Ошибка подключения.",
+	"Host disconnected.":"Хост отключился.",
+	"Connection timed out.":"Истекло время подключения.",
+	"Incompatible protocol or full room.":"Несовместимый протокол или комната заполнена.",
+	"Join a room first.":"Сначала подключитесь к комнате.",
+	"No shared blueprint.":"Нет опубликованного чертежа."
 }
 
 static func text(key: String, language: String) -> String:

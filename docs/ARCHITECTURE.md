@@ -59,3 +59,6 @@ Sounds generates original mono 22.05 kHz PCM resources once per session and cach
 
 ### Tutorial workspace
 Tutorial prepares a separate model/history/clipboard, checks a specific construction requirement and valid assembly, observes real runtime state for completion, and persists only lesson IDs. Main retains original workspace references and restores them on exit. Career locks are bypassed only inside temporary lessons, mission rewards and saving/importing/exporting are disabled. No user design overwrite. Lessons can be replayed in any order.
+
+### Network foundation (protocol 1)
+Room owns an isolated SceneMultiplayer/ENet peer; no network dependency for offline play. Host admits up to 3 clients after version handshake, owns roster and each participant's blueprint revision, validates JSON through schema 3 model decoder, limits publication to 32 KiB and one accepted attempt per 500 ms, and sends reliable full snapshots only to admitted peers. Clients cannot set other participants' designs; sender identity comes from RPC metadata. Explicit copying creates a local undoable edit, not remote mutation. Numeric IP and UDP port only, trusted LAN/direct connections initially; no authentication, encryption, NAT traversal, discovery or network physics. Android export requests INTERNET.

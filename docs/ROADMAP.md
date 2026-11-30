@@ -77,3 +77,6 @@ Added cached synthesized PCM sounds, spatial vehicle/weapon/impact/mechanism/equ
 
 ### Interactive lessons
 Added six guided exercises covering construction/driving, trailers, electricity, powered mechanisms, logic and freight; actual build/runtime checks, isolated workspace, saved completion and RU/EN guidance. Pending verification. Next: mobile UI optimization, network protocol, multiplayer.
+
+### 0.0.5 room foundation
+Added ENet direct-IP host/client, protocol version handshake, room roster, validated blueprint publication with owner revision and size/rate limits, explicit local copying, RU/EN room dialog, Android Internet permission and real loopback integration test. Pending CI. Next: authoritative vehicle simulation, input/snapshot protocol, interpolation, LAN discovery, cooperative editor and game modes.

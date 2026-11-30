@@ -1,5 +1,7 @@
 extends Node3D
 
+const NetworkRoom = preload("res://scripts/network/room.gd")
+const NetworkProtocol = preload("res://scripts/network/protocol.gd")
 const Tutorial = preload("res://scripts/domain/tutorial.gd")
 const GameAudio = preload("res://scripts/audio/game_audio.gd")
 const Race = preload("res://scripts/simulation/race.gd")
@@ -33,6 +35,9 @@ const Settings = preload("res://scripts/persistence/settings.gd")
 const Locale = preload("res://scripts/ui/locale.gd")
 const Clipboard = preload("res://scripts/domain/group_clipboard.gd")
 var settings = Settings.new()
+var network: Node
+var network_status: Label
+var network_players: OptionButton
 var tutorial = Tutorial.new()
 var tutorial_backup: Dictionary = {}
 var tutorial_hint: Label
@@ -89,6 +94,10 @@ var drive_buttons: Dictionary = {}
 
 func _ready() -> void:
 	settings.load_settings()
+	network = NetworkRoom.new()
+	network.name = "NetworkRoom"
+	add_child(network)
+	network.changed.connect(refresh_network_dialog)
 	tutorial.load_progress()
 	results.load_results()
 	career_results.load_results(Career.PATH)
@@ -248,6 +257,7 @@ func show_editor() -> void:
 		button(extras, "Buttons", cycle_buttons)
 		button(extras, "Results", show_results)
 		button(extras,"Audio",show_audio_settings)
+		button(extras,"Multiplayer",show_network_dialog)
 	var modes := row()
 	button(modes, "Range", func(): selected_mode = "battle"; update_status())
 	button(modes, "Battle", func(): selected_mode = "arena"; update_status())
@@ -1414,3 +1424,86 @@ func refresh_tutorial_hint() -> void:
 	if driving and tutorial.lesson == 2 and tutorial.stage == 0:
 		message = l("Turn Power switch off and hold Gas to verify power loss.")
 	tutorial_hint.text = "%d/%d · %s: %s" % [tutorial.lesson+1,Tutorial.LESSONS.size(),l(data["title"]),message]
+
+func show_network_dialog() -> void:
+	if tutorial.active() or driving:
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title = l("Multiplayer")
+	var contents := VBoxContainer.new()
+	contents.custom_minimum_size = Vector2(620,400)
+	dialog.add_child(contents)
+	var description := Label.new()
+	description.text = l("Blueprint sharing room. Driving multiplayer is not available yet.")
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	contents.add_child(description)
+	var display_name := LineEdit.new()
+	display_name.placeholder_text = l("Player name")
+	display_name.max_length = 24
+	display_name.text = network.local_name
+	contents.add_child(display_name)
+	var address := LineEdit.new()
+	address.placeholder_text = l("Host IP")
+	address.text = "127.0.0.1"
+	address.max_length = 64
+	contents.add_child(address)
+	var port := SpinBox.new()
+	port.min_value = 1024
+	port.max_value = 65535
+	port.value = NetworkProtocol.DEFAULT_PORT
+	contents.add_child(port)
+	var actions := HBoxContainer.new()
+	contents.add_child(actions)
+	button(actions,"Host",func(): network.host(int(port.value),display_name.text))
+	button(actions,"Join",func(): network.join(address.text.strip_edges(),int(port.value),display_name.text))
+	button(actions,"Disconnect",func(): network.close_room())
+	network_status = Label.new()
+	network_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	contents.add_child(network_status)
+	network_players = OptionButton.new()
+	network_players.custom_minimum_size.y = 48
+	contents.add_child(network_players)
+	var sharing := HBoxContainer.new()
+	contents.add_child(sharing)
+	button(sharing,"Share blueprint",func(): network.publish(model))
+	button(sharing,"Copy selected blueprint",func():
+		if network_players.selected<0:
+			return
+		var id := network_players.get_selected_id()
+		var payload: Dictionary = network.shared_design(id)
+		if payload.is_empty():
+			network_status.text = l("No shared blueprint.")
+			return
+		var before: Dictionary = model.encode()
+		if model.decode(payload):
+			history.record(before,model.encode())
+			redraw()
+			network_status.text = l("Blueprint loaded.")
+	)
+	var hint := Label.new()
+	var addresses: PackedStringArray = []
+	for ip in IP.get_local_addresses():
+		if ip.is_valid_ip_address() and not ip.contains(":") and not ip.begins_with("127."):
+			addresses.append(ip)
+	hint.text = l("Local IP: %s") % (", ".join(addresses) if not addresses.is_empty() else "—")
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	contents.add_child(hint)
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	refresh_network_dialog()
+	dialog.popup_centered(Vector2i(660,480))
+
+func refresh_network_dialog() -> void:
+	if not is_instance_valid(network_status) or not is_instance_valid(network_players):
+		return
+	network_status.text = l(network.state)+" | %d/%d" % [network.players.size(),NetworkProtocol.MAX_PLAYERS]
+	if not network.error_text.is_empty():
+		network_status.text += " | "+l(network.error_text)
+	var selected_id := network_players.get_selected_id() if network_players.selected>=0 else -1
+	network_players.clear()
+	for id in network.players:
+		var entry: Dictionary = network.players[id]
+		network_players.add_item("%s #%d · r%d" % [entry["name"],id,entry["revision"]],id)
+		if id == selected_id:
+			network_players.select(network_players.item_count-1)
