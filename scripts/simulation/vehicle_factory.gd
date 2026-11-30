@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Catalog = preload("res://scripts/domain/catalog.gd")
+const Orientation = preload("res://scripts/domain/orientation.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 
 static func create(blueprint) -> VehicleBody3D:
@@ -20,7 +21,9 @@ static func create(blueprint) -> VehicleBody3D:
 		if spec.get("cargo", false):
 			cargo_mass += part_mass
 		total_power += float(spec.get("power", 0.0))
-		weighted_center += Vector3(cell) * part_mass
+		var orientation := Orientation.basis(part["yaw"])
+		var center := Vector3(cell) + orientation * Catalog.local_center(part["kind"])
+		weighted_center += center * part_mass
 		var visual: Node3D = Visuals.part(part["kind"])
 		if Catalog.is_wheel(part["kind"]):
 			var wheel := VehicleWheel3D.new()
@@ -40,12 +43,12 @@ static func create(blueprint) -> VehicleBody3D:
 		else:
 			var collision := CollisionShape3D.new()
 			var shape := BoxShape3D.new()
-			shape.size = Vector3(0.96, 0.70, 0.96)
+			shape.size = Catalog.collision_size(part["kind"])
 			collision.shape = shape
-			collision.position = Vector3(cell)
+			collision.transform = Transform3D(orientation, center)
 			body.add_child(collision)
 			visual.position = Vector3(cell)
-			visual.rotation.y = float(part["yaw"]) * PI / 2.0
+			visual.basis = orientation
 			body.add_child(visual)
 	body.mass = maxf(total_mass, 1.0)
 	body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM

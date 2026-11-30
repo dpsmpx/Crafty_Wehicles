@@ -1,5 +1,6 @@
 extends Node3D
 
+const Orientation = preload("res://scripts/domain/orientation.gd")
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Store = preload("res://scripts/persistence/blueprint_store.gd")
@@ -202,7 +203,7 @@ func show_editor() -> void:
 	var catalog := row()
 	var index := 0
 	for id in Catalog.TYPES:
-		if index == 6:
+		if index > 0 and index % 6 == 0:
 			catalog = row()
 		index += 1
 		var part_id: String = id
@@ -210,7 +211,9 @@ func show_editor() -> void:
 	var edits := row()
 	button(edits, "Place", place)
 	button(edits, "Delete", delete_part)
-	button(edits, "Rotate", rotate_part)
+	button(edits, "Rotate Y", func(): rotate_part(Vector3.UP))
+	button(edits, "Rotate X", func(): rotate_part(Vector3.RIGHT))
+	button(edits, "Rotate Z", func(): rotate_part(Vector3.BACK))
 	button(edits, "X-", func(): move_cursor(Vector3i.LEFT))
 	button(edits, "X+", func(): move_cursor(Vector3i.RIGHT))
 	button(edits, "Z-", func(): move_cursor(Vector3i.FORWARD))
@@ -235,13 +238,16 @@ func place() -> void:
 	else:
 		status.text = l("Cannot place: occupied cell or construction limit.")
 
-func rotate_part() -> void:
+func rotate_part(axis: Vector3 = Vector3.UP) -> void:
 	var before: Dictionary = model.encode()
-	if Commands.rotate(model, cursor, symmetry):
-		history.record(before, model.encode())
-		redraw()
+	if model.has_cell(cursor):
+		if Commands.rotate(model, cursor, symmetry, axis):
+			history.record(before, model.encode())
+			redraw()
+		else:
+			status.text = l("Rotation blocked.")
 	else:
-		yaw = (yaw + 1) % 4
+		yaw = Orientation.turn(yaw, axis)
 		update_status()
 
 func redraw() -> void:
@@ -252,13 +258,13 @@ func redraw() -> void:
 		var data: Dictionary = model.parts[cell]
 		var visual: Node3D = Visuals.part(data["kind"])
 		visual.position = Vector3(cell)
-		visual.rotation.y = float(data["yaw"]) * PI / 2.0
+		visual.basis = Orientation.basis(data["yaw"])
 		preview.add_child(visual)
 	cursor_node.position = Vector3(cursor)
 	update_status()
 
 func update_status() -> void:
-	status.text = l("BUILD | %s | %s | %s | %d° | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s") % [l(selected_mode.to_upper()), l(Catalog.TYPES[kind]["name"]), str(cursor), yaw * 90, model.parts.size(), Blueprint.LIMIT, slot + 1, l("ON" if symmetry else "OFF"), Engine.max_fps, l("ON" if light_node.shadow_enabled else "OFF")]
+	status.text = l("BUILD | %s | %s | %s | %d/24 | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s") % [l(selected_mode.to_upper()), l(Catalog.TYPES[kind]["name"]), str(cursor), yaw + 1, model.parts.size(), Blueprint.LIMIT, slot + 1, l("ON" if symmetry else "OFF"), Engine.max_fps, l("ON" if light_node.shadow_enabled else "OFF")]
 	if group_active:
 		status.text += " | " + str(group_anchor)
 	update_ghost()
@@ -444,9 +450,9 @@ func redo_edit() -> void:
 		redraw()
 
 func copy_part() -> void:
-	if not model.parts.has(cursor):
+	if not model.has_cell(cursor):
 		return
-	var data: Dictionary = model.parts[cursor]
+	var data: Dictionary = model.parts[model.anchor_at(cursor)]
 	kind = data["kind"]
 	yaw = data["yaw"]
 	update_status()
@@ -454,11 +460,18 @@ func copy_part() -> void:
 func update_ghost() -> void:
 	if driving or not is_instance_valid(world) or not is_instance_valid(cursor_node):
 		return
-	var allowed: bool = Commands.can_place(model, cursor, kind, symmetry)
+	var allowed: bool = Commands.can_place(model, cursor, kind, symmetry, yaw)
 	var cursor_mat: StandardMaterial3D = cursor_node.material_override
+	var orientation := Orientation.basis(yaw)
+	var mesh: BoxMesh = cursor_node.mesh
+	mesh.size = Vector3(Catalog.size_of(kind)) + Vector3.ONE * 0.02
+	cursor_node.transform = Transform3D(orientation, Vector3(cursor) + orientation * Catalog.local_center(kind))
 	cursor_mat.albedo_color = Color(0.25, 0.9, 0.55, 0.24) if allowed else Color(0.95, 0.32, 0.22, 0.32)
 	mirror_cursor.visible = symmetry and cursor.x != 0
-	mirror_cursor.position = Vector3(-cursor.x, cursor.y, cursor.z)
+	var mirrored_orientation := Orientation.basis(Orientation.mirrored(yaw))
+	var mirror_mesh: BoxMesh = mirror_cursor.mesh
+	mirror_mesh.size = mesh.size
+	mirror_cursor.transform = Transform3D(mirrored_orientation, Vector3(-cursor.x, cursor.y, cursor.z) + mirrored_orientation * Catalog.local_center(kind))
 	var mirror_mat: StandardMaterial3D = mirror_cursor.material_override
 	mirror_mat.albedo_color = cursor_mat.albedo_color
 	if ghost_key != kind or not is_instance_valid(ghost):
@@ -479,7 +492,7 @@ func update_ghost() -> void:
 		ghost_key = kind
 	ghost.visible = allowed
 	ghost.position = Vector3(cursor)
-	ghost.rotation.y = float(yaw) * PI / 2.0
+	ghost.basis = Orientation.basis(yaw)
 
 func select_at(point: Vector2) -> void:
 	var origin := camera.project_ray_origin(point)

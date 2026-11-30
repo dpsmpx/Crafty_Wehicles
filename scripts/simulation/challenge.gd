@@ -1,6 +1,7 @@
 extends Node3D
 
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
+const Orientation = preload("res://scripts/domain/orientation.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 
 const Locale = preload("res://scripts/ui/locale.gd")
@@ -53,8 +54,9 @@ func fire(body: VehicleBody3D) -> void:
 		var spec: Dictionary = Catalog.TYPES[mount["kind"]]
 		cooldown = maxf(cooldown, float(spec["cooldown"]))
 		var cell: Vector3 = Vector3(mount["cell"])
-		var facing := Vector3.BACK.rotated(Vector3.UP, float(mount["yaw"]) * PI / 2)
-		var origin := body.to_global(cell + Vector3.UP * 0.60)
+		var rotation := Orientation.basis(mount["yaw"])
+		var facing := rotation.z
+		var origin := body.to_global(cell + rotation.y * 0.60)
 		var direction := (body.global_basis * facing).normalized()
 		var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * float(spec["range"]))
 		query.exclude = [body.get_rid()]

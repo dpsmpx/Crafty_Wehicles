@@ -1,34 +1,81 @@
 extends RefCounted
 
 const Catalog = preload("res://scripts/domain/catalog.gd")
-const SCHEMA = 1
+const Orientation = preload("res://scripts/domain/orientation.gd")
+const SCHEMA = 2
 const LIMIT = 128
 const DIRECTIONS = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]
 var parts: Dictionary = {}
 var next_id: int = 1
+var occupied: Dictionary = {}
 
 static func in_bounds(cell: Vector3i) -> bool:
 	return absi(cell.x) <= 16 and absi(cell.z) <= 16 and cell.y >= 0 and cell.y <= 16
 
+static func footprint(cell: Vector3i, kind: String, yaw: int) -> Array[Vector3i]:
+	var result: Array[Vector3i] = []
+	var rotation := Orientation.basis(yaw)
+	for offset in Catalog.offsets(kind):
+		result.append(cell + Vector3i((rotation * Vector3(offset)).round()))
+	return result
+
+func anchor_at(cell: Vector3i) -> Vector3i:
+	return occupied.get(cell, cell)
+
+func has_cell(cell: Vector3i) -> bool:
+	return occupied.has(cell)
+
 func add(cell: Vector3i, kind: String, yaw: int = 0) -> bool:
-	if not in_bounds(cell) or parts.has(cell) or parts.size() >= LIMIT or not Catalog.TYPES.has(kind) or yaw < 0 or yaw > 3:
+	if parts.size() >= LIMIT or not Catalog.TYPES.has(kind) or yaw < 0 or yaw >= 24 or next_id > 100000000:
 		return false
+	var cells := footprint(cell, kind, yaw)
+	for point in cells:
+		if not in_bounds(point) or occupied.has(point):
+			return false
 	parts[cell] = {"id": next_id, "kind": kind, "yaw": yaw}
+	for point in cells:
+		occupied[point] = cell
 	next_id += 1
 	return true
 
 func remove(cell: Vector3i) -> bool:
-	return parts.erase(cell)
-
-func rotate(cell: Vector3i) -> bool:
-	if not parts.has(cell):
+	if not occupied.has(cell):
 		return false
-	parts[cell]["yaw"] = (int(parts[cell]["yaw"]) + 1) % 4
-	return true
+	var anchor := anchor_at(cell)
+	var part: Dictionary = parts[anchor]
+	for point in footprint(anchor, part["kind"], part["yaw"]):
+		occupied.erase(point)
+	return parts.erase(anchor)
+
+func rotate(cell: Vector3i, axis: Vector3 = Vector3.UP) -> bool:
+	if not occupied.has(cell):
+		return false
+	var anchor := anchor_at(cell)
+	var payload := encode()
+	for row in payload["parts"]:
+		if row["cell"] == [anchor.x, anchor.y, anchor.z]:
+			row["yaw"] = Orientation.turn(row["yaw"], axis)
+			break
+	return decode(payload)
 
 func clear() -> void:
 	parts.clear()
+	occupied.clear()
 	next_id = 1
+
+# Face contacts: each touching pair of occupied cells contributes an edge.
+# The wheel backend treats wheels as leaves; explicit port types come later.
+func neighbors(anchor: Vector3i) -> Array[Vector3i]:
+	var result: Array[Vector3i] = []
+	var part: Dictionary = parts[anchor]
+	for point in footprint(anchor, part["kind"], part["yaw"]):
+		for direction in DIRECTIONS:
+			var adjacent: Vector3i = point + direction
+			if occupied.has(adjacent):
+				var other: Vector3i = occupied[adjacent]
+				if other != anchor and not result.has(other):
+					result.append(other)
+	return result
 
 func starter() -> void:
 	clear()
@@ -55,12 +102,11 @@ func drive_error() -> String:
 			root = cell
 		if Catalog.is_wheel(kind):
 			wheel_count += 1
-			if int(parts[cell]["yaw"]) % 2 != 0:
+			if int(parts[cell]["yaw"]) not in [0, 2]:
 				return "Wheels must face along the vehicle axis in this version."
 			var attached := false
-			for direction in DIRECTIONS:
-				var neighbor: Vector3i = cell + direction
-				if parts.has(neighbor) and not Catalog.is_wheel(parts[neighbor]["kind"]):
+			for neighbor in neighbors(cell):
+				if not Catalog.is_wheel(parts[neighbor]["kind"]):
 					attached = true
 			if not attached:
 				return "Each wheel needs a solid adjacent part."
@@ -79,9 +125,8 @@ func drive_error() -> String:
 		# Wheels are leaf mechanisms, not structural bridges.
 		if Catalog.is_wheel(parts[cell]["kind"]):
 			continue
-		for direction in DIRECTIONS:
-			var neighbor: Vector3i = cell + direction
-			if parts.has(neighbor) and not visited.has(neighbor):
+		for neighbor in neighbors(cell):
+			if not visited.has(neighbor):
 				visited[neighbor] = true
 				queue.append(neighbor)
 	if visited.size() != parts.size():
@@ -94,7 +139,7 @@ func encode() -> Dictionary:
 		var part: Dictionary = parts[cell].duplicate()
 		part["cell"] = [cell.x, cell.y, cell.z]
 		entries.append(part)
-	return {"schema": SCHEMA, "parts": entries}
+	return {"schema": SCHEMA, "parts": entries, "next_id": next_id}
 
 static func integer_in(value: Variant, low: int, high: int) -> bool:
 	if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
@@ -104,12 +149,14 @@ static func integer_in(value: Variant, low: int, high: int) -> bool:
 
 # Validate entire payload before replacing a live blueprint.
 func decode(payload: Variant) -> bool:
-	if not payload is Dictionary or not integer_in(payload.get("schema"), SCHEMA, SCHEMA):
+	if not payload is Dictionary or not integer_in(payload.get("schema"), 1, SCHEMA):
 		return false
 	var entries: Variant = payload.get("parts")
 	if not entries is Array or entries.size() > LIMIT:
 		return false
 	var candidate: Dictionary = {}
+	var candidate_occupied: Dictionary = {}
+	var max_orientation := 3 if int(payload["schema"]) == 1 else 23
 	var ids: Dictionary = {}
 	var max_id := 0
 	for row in entries:
@@ -121,14 +168,22 @@ func decode(payload: Variant) -> bool:
 		var id: Variant = row.get("id")
 		if not coords is Array or coords.size() != 3 or not kind is String or not Catalog.TYPES.has(kind):
 			return false
-		if not integer_in(coords[0], -16, 16) or not integer_in(coords[1], 0, 16) or not integer_in(coords[2], -16, 16) or not integer_in(yaw, 0, 3) or not integer_in(id, 1, 100000000):
+		if not integer_in(coords[0], -16, 16) or not integer_in(coords[1], 0, 16) or not integer_in(coords[2], -16, 16) or not integer_in(yaw, 0, max_orientation) or not integer_in(id, 1, 100000000):
 			return false
 		var cell := Vector3i(int(coords[0]), int(coords[1]), int(coords[2]))
 		if candidate.has(cell) or ids.has(int(id)):
 			return false
+		for point in footprint(cell, kind, int(yaw)):
+			if not in_bounds(point) or candidate_occupied.has(point):
+				return false
+			candidate_occupied[point] = cell
 		candidate[cell] = {"id": int(id), "kind": kind, "yaw": int(yaw)}
 		ids[int(id)] = true
 		max_id = maxi(max_id, int(id))
+	var sequence: Variant = payload.get("next_id", max_id + 1)
+	if not integer_in(sequence, max_id + 1, 100000001):
+		return false
 	parts = candidate
-	next_id = max_id + 1
+	occupied = candidate_occupied
+	next_id = int(sequence)
 	return true

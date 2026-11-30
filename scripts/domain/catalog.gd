@@ -11,8 +11,36 @@ const TYPES = {
 	"armor": {"mass": 65.0, "color": Color(0.37, 0.43, 0.38), "armor": 100, "name": "Armor"},
 	"pulse": {"mass": 28.0, "color": Color(0.53, 0.28, 0.67), "weapon": true, "damage": 25, "cooldown": 0.45, "range": 45.0, "name": "Pulse"},
 	"cargo": {"mass": 100.0, "color": Color(0.83, 0.55, 0.20), "cargo": true, "name": "Cargo"},
-	"coupler": {"mass": 16.0, "color": Color(0.53, 0.58, 0.61), "coupler": true, "name": "Coupler"}
+	"coupler": {"mass": 16.0, "color": Color(0.53, 0.58, 0.61), "coupler": true, "name": "Coupler"},
+	"beam_2": {"mass": 40.0, "color": Color(0.24, 0.50, 0.60), "size": Vector3i(1, 1, 2), "name": "Beam 2"},
+	"beam_3": {"mass": 57.0, "color": Color(0.24, 0.50, 0.60), "size": Vector3i(1, 1, 3), "name": "Beam 3"},
+	"platform": {"mass": 72.0, "color": Color(0.40, 0.48, 0.52), "size": Vector3i(3, 1, 2), "name": "Platform"},
+	"pillar": {"mass": 36.0, "color": Color(0.35, 0.56, 0.63), "size": Vector3i(1, 2, 1), "name": "Pillar"},
+	"armor_long": {"mass": 110.0, "color": Color(0.37, 0.43, 0.38), "armor": 180, "size": Vector3i(1, 1, 2), "name": "Long armor"}
 }
 
 static func is_wheel(kind: String) -> bool:
 	return TYPES.has(kind) and TYPES[kind].get("wheel", false)
+
+# Local X is centered (odd widths); local Y/Z extend from the anchor.
+# This makes reflection across X exact for all current footprints.
+static func size_of(kind: String) -> Vector3i:
+	return TYPES[kind].get("size", Vector3i.ONE)
+
+static func offsets(kind: String) -> Array[Vector3i]:
+	var size := size_of(kind)
+	var result: Array[Vector3i] = []
+	var half_width := (size.x - 1) >> 1
+	for x in range(-half_width, half_width + 1):
+		for y in range(size.y):
+			for z in range(size.z):
+				result.append(Vector3i(x, y, z))
+	return result
+
+static func local_center(kind: String) -> Vector3:
+	var size := size_of(kind)
+	return Vector3(0, (size.y - 1) * 0.5, (size.z - 1) * 0.5)
+
+static func collision_size(kind: String) -> Vector3:
+	var size := Vector3(size_of(kind))
+	return size - Vector3(0.04, 0.30, 0.04)

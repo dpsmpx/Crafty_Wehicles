@@ -32,7 +32,15 @@ static func cylinder(radius: float, width: float, color: Color) -> MeshInstance3
 static func part(kind: String) -> Node3D:
 	var node := Node3D.new()
 	var color: Color = Catalog.TYPES[kind]["color"]
-	if Catalog.is_wheel(kind):
+	if Catalog.size_of(kind) != Vector3i.ONE:
+		var block := box(Catalog.collision_size(kind), color)
+		block.position = Catalog.local_center(kind)
+		node.add_child(block)
+		for point in Catalog.offsets(kind):
+			var stud := box(Vector3(0.62, 0.10, 0.62), color.lightened(0.20))
+			stud.position = Vector3(point) + Vector3.UP * 0.39
+			node.add_child(stud)
+	elif Catalog.is_wheel(kind):
 		node.add_child(cylinder(0.49, 0.70, color))
 		node.add_child(cylinder(0.24, 0.73, Color(0.75, 0.79, 0.79)))
 		# Contrasting spoke makes wheel orientation/rotation visible.

@@ -35,6 +35,8 @@ jobs:
         run: godot --headless --path . --script res://tests/domain_test.gd
       - name: Settings and group tests
         run: godot --headless --path . --script res://tests/settings_group_test.gd
+      - name: Spatial construction tests
+        run: godot --headless --path . --script res://tests/spatial_test.gd
       - name: Editor tests
         run: godot --headless --path . --script res://tests/editor_test.gd
       - name: Challenge tests

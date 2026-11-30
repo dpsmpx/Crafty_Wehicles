@@ -32,3 +32,6 @@ Bounded undo/redo; X-axis symmetry; copy selected part; ghost preview and collis
 
 ### Next progress
 Previous CI 46395268218: green, debug APK exported and signature verified. Added persistent settings, RU/EN for current UI, group selection/copy/paste, app-local JSON exchange. Pending new CI, mobile file picker/share, advanced placement, 24 orientations and physical device acceptance.
+
+### Spatial construction progress
+Added source for 24 cube rotations, 5 multicell structural parts, occupancy and transactional placement, face-contact graph, schema migration and physical shapes. Verification pending. Remaining typed ports, configurable connections, wheel backend extension, profiling, physical trailers and damage.

@@ -16,10 +16,10 @@ func copy_box(model, a: Vector3i, b: Vector3i) -> int:
 func paste(model, origin: Vector3i) -> bool:
 	if entries.is_empty() or model.parts.size() + entries.size() > Blueprint.LIMIT:
 		return false
+	var candidate = Blueprint.new()
+	if not candidate.decode(model.encode()):
+		return false
 	for item in entries:
-		var target: Vector3i = origin + item["offset"]
-		if not Blueprint.in_bounds(target) or model.parts.has(target):
+		if not candidate.add(origin + item["offset"], item["kind"], item["yaw"]):
 			return false
-	for item in entries:
-		model.add(origin + item["offset"], item["kind"], item["yaw"])
-	return true
+	return model.decode(candidate.encode())

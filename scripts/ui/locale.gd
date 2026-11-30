@@ -25,13 +25,15 @@ const RU := {
 	" | COMPLETE": " | ГОТОВО", " | DELIVERED": " | ДОСТАВЛЕНО",
 	"%.1f km/h | %d FPS | %s": "%.1f км/ч | %d FPS | %s",
 	"%s | WASD / arrows / gamepad / touch | F to fire": "%s | WASD / геймпад / экран | F — огонь",
-	"BUILD | %s | %s | %s | %d° | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s": "СБОРКА | %s | %s | %s | %d° | %d/%d | Слот %d | Симметрия %s | %d FPS | Тени %s",
+	"BUILD | %s | %s | %s | %d/24 | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s": "СБОРКА | %s | %s | %s | %d° | %d/%d | Слот %d | Симметрия %s | %d FPS | Тени %s",
 	"Sensitivity": "Чувств.", "Buttons": "Кнопки", "Settings save failed.": "Не удалось сохранить настройки.",
 	"Group start": "Группа: начало", "Group copy": "Группа: копия", "Group paste": "Вставить", "Group clear": "Снять",
 	"Group start set.": "Начало области задано.", "Group copied: %d": "Скопировано деталей: %d",
 	"Group paste blocked.": "Вставка невозможна: занято или вне границ.", "No group copied.": "Нет скопированной группы.",
 	"Export": "Экспорт", "Import": "Импорт", "Exported to %s": "Экспортировано: %s", "Import failed.": "Ошибка импорта.",
-	"Settings": "Настройки", "Tools": "Инструменты"
+	"Settings": "Настройки", "Tools": "Инструменты",
+	"Rotate X": "Поворот X", "Rotate Y": "Поворот Y", "Rotate Z": "Поворот Z", "Rotation blocked.": "Поворот невозможен.",
+	"Beam 2": "Балка 2", "Beam 3": "Балка 3", "Platform": "Платформа", "Pillar": "Стойка", "Long armor": "Длинная броня"
 }
 
 static func text(key: String, language: String) -> String:
