@@ -72,7 +72,7 @@ func tick(delta: float, body: VehicleBody3D, condition: float, disabled: bool) -
 	var minimum: float=rule.get("min_y",-10.0)
 	var maximum: float=rule.get("max_y",5.0)
 	var hold: float=rule.get("hold",0.0)
-	if body.global_position.y>maximum or body.global_position.y<minimum or distance>radius:
+	if body.global_position.y>maximum or body.global_position.y<minimum or distance>radius or (rule.has("min_y") and actual_distance>radius):
 		gate_hold=0.0
 		return
 	if hold>0:
