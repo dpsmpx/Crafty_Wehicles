@@ -98,3 +98,6 @@ Added two race tracks for 2–4 players, shared countdown, host-only checkpoint 
 
 ### Persistent network race records
 Added local race attempt/finish/win counts, best time/place, independent storage and UI, once-per-session terminal event and validation tests. Pending CI. Next network weapons and PvP, teams, co-op freight, performance and real devices.
+
+### Network combat
+Added PvP and team elimination sessions, host-owned weapons and damage, bounded visual shot replication, ammo and turret telemetry, reload, countdown, terminal winner/draw, ENet PvP tests. Pending CI. Remaining team-specific verification, capture points, co-op freight, network records, stress and device tests.

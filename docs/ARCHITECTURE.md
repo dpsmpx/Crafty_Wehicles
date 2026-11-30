@@ -80,3 +80,6 @@ Drive sessions negotiate sandbox/circuit/sprint at reliable start. Race uses exi
 
 ### Local multiplayer achievements
 Room emits a local terminal race result at most once per session after authoritative completion or accepted final snapshot. NetworkResults validates and atomically persists per-track counters and bests in a separate config file; no offline medals or public ranking. Client terminal snapshots cannot regress checkpoint progress or clock and cannot modify already-ended results. Sessions abandoned before final results are not counted. Protocol remains 6 (no wire change).
+
+### Protocol 7: multiplayer combat
+NetworkBattle reuses Weapons on host, consumes trigger bit in existing sequenced input stream and reliable reload commands. Only server ray intersections can cause damage. Team mode uses deterministic peer-ID alternating teams and excludes friendly assemblies from damage targets (friendly physical bodies still block rays). Clients receive reliable bounded battle state and separate unreliable cosmetic traces. Three-second start lock, 180-second limit, last survivor/team wins or draw. Clients never report hits, damage, ammunition or winner. Eliminated players cannot fire; no respawn. No global rating or battle persistence yet.

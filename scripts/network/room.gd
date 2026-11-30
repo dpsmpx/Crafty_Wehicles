@@ -35,6 +35,8 @@ var snapshot_elapsed := 0.0
 var snapshot_tick := 0
 var race_elapsed := 0.0
 var race_final_sent := false
+var battle_elapsed := 0.0
+var battle_final_sent := false
 var race_record_emitted := false
 var api: SceneMultiplayer
 var transport: ENetMultiplayerPeer
@@ -283,10 +285,12 @@ func shared_design(id: int) -> Dictionary:
 	return players.get(id,{}).get("design",{}).duplicate(true)
 
 func start_drive(mode: String = "sandbox") -> bool:
-	if state!="Hosting" or is_instance_valid(drive) or building() or mode not in ["sandbox","circuit","sprint"]:
+	if state!="Hosting" or is_instance_valid(drive) or building() or mode not in ["sandbox","circuit","sprint","pvp","teams"]:
 		return false
+	if mode=="teams" and players.size()!=4:
+		return reject("Teams require four players.")
 	if mode!="sandbox" and players.size()<2:
-		return reject("Race requires two players.")
+		return reject("Competition requires two players.")
 	for entry in players.values():
 		if not DriveWorld.eligible(entry["design"]):
 			return reject("All players need a compact valid vehicle.")
@@ -314,12 +318,14 @@ func create_drive(token: int, mode: String = "sandbox") -> bool:
 	race_elapsed = 0.0
 	race_final_sent = false
 	race_record_emitted = false
+	battle_elapsed = 0.0
+	battle_final_sent = false
 	drive_changed.emit()
 	return true
 
 @rpc("authority","call_remote","reliable")
 func begin_drive(token: int, mode: String) -> void:
-	if state=="Joined" and not is_instance_valid(drive) and token>drive_epoch and mode in ["sandbox","circuit","sprint"]:
+	if state=="Joined" and not is_instance_valid(drive) and token>drive_epoch and mode in ["sandbox","circuit","sprint","pvp","teams"]:
 		create_drive(token,mode)
 
 func stop_drive() -> void:
@@ -342,7 +348,7 @@ func end_drive() -> void:
 		drive = null
 		drive_changed.emit()
 
-func submit_input(throttle: float, steer: float, brake: bool, delta: float) -> void:
+func submit_input(throttle: float, steer: float, brake: bool, delta: float, fire: bool = false) -> void:
 	if not is_instance_valid(drive):
 		return
 	input_elapsed += delta
@@ -351,14 +357,14 @@ func submit_input(throttle: float, steer: float, brake: bool, delta: float) -> v
 	input_elapsed = 0.0
 	input_sequence += 1
 	if state=="Hosting":
-		drive.accept_input(1,input_sequence,throttle,steer,brake,Time.get_ticks_msec(),true)
+		drive.accept_input(1,input_sequence,throttle,steer,brake,Time.get_ticks_msec(),true,fire)
 	elif state=="Joined":
-		drive_input.rpc_id(1,drive_epoch,input_sequence,throttle,steer,brake)
+		drive_input.rpc_id(1,drive_epoch,input_sequence,throttle,steer,brake,fire)
 
 @rpc("any_peer","call_remote","unreliable_ordered")
-func drive_input(token: int, seq: int, throttle: float, steer: float, brake: bool) -> void:
+func drive_input(token: int, seq: int, throttle: float, steer: float, brake: bool, fire: bool) -> void:
 	if state=="Hosting" and is_instance_valid(drive) and token==drive_epoch:
-		drive.accept_input(api.get_remote_sender_id(),seq,throttle,steer,brake,Time.get_ticks_msec())
+		drive.accept_input(api.get_remote_sender_id(),seq,throttle,steer,brake,Time.get_ticks_msec(),false,fire)
 
 @rpc("authority","call_remote","unreliable_ordered")
 func drive_snapshot(token: int, tick: int, rows: Array) -> void:
@@ -381,14 +387,26 @@ func _physics_process(delta: float) -> void:
 				race_final_sent=drive.race.ended
 				if race_final_sent:
 					emit_race_result()
+		if is_instance_valid(drive.battle) and not battle_final_sent:
+			battle_elapsed+=delta
+			if battle_elapsed>=0.25 or drive.battle.ended:
+				battle_elapsed=0
+				var state_data: Dictionary=drive.battle.snapshot()
+				for id in players:
+					if id!=1:
+						battle_snapshot.rpc_id(id,drive_epoch,state_data)
+				battle_final_sent=drive.battle.ended
 		snapshot_elapsed += delta
 		if snapshot_elapsed>=1.0/15.0:
 			snapshot_elapsed = 0.0
 			snapshot_tick += 1
 			var rows: Array = drive.snapshot()
+			var events: Array=drive.battle.take_events() if is_instance_valid(drive.battle) else []
 			for id in players:
 				if id!=1:
 					drive_snapshot.rpc_id(id,drive_epoch,snapshot_tick,rows)
+					if not events.is_empty():
+						battle_events.rpc_id(id,drive_epoch,snapshot_tick,events)
 	else:
 		drive.interpolate(delta)
 
@@ -575,3 +593,13 @@ func emit_race_result() -> void:
 		return
 	race_record_emitted = true
 	race_completed.emit(drive.race.track,own.duplicate(true),drive.race.entries.size())
+
+@rpc("authority","call_remote","reliable")
+func battle_snapshot(token: int, data: Dictionary) -> void:
+	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.battle):
+		drive.battle.receive(data,drive.visuals)
+
+@rpc("authority","call_remote","unreliable_ordered",1)
+func battle_events(token: int, tick: int, events: Array) -> void:
+	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.battle):
+		drive.battle.receive_events(tick,events)

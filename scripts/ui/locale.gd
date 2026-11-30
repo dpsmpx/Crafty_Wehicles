@@ -144,7 +144,17 @@ const RU := {
 	"Network records":"Сетевые рекорды",
 	"Races %d | Finishes %d | Wins %d":"Гонки %d | Финиши %d | Победы %d",
 	"Best place %d | Best time %.2f s":"Лучшее место %d | Лучшее время %.2f с",
-	"Local records from completed host sessions; not a global leaderboard.":"Локальные результаты завершённых сессий хоста, не глобальный рейтинг."
+	"Local records from completed host sessions; not a global leaderboard.":"Локальные результаты завершённых сессий хоста, не глобальный рейтинг.",
+	"Network battle":"Сетевое сражение",
+	"Team battle":"Командный бой",
+	"Teams require four players.":"Для командного боя нужны четыре игрока.",
+	"Competition requires two players.":"Для соревнования нужны минимум два игрока.",
+	"Alive %d/%d | Ammo %d / %d | %.0f s":"В строю %d/%d | Боезапас %d / %d | %.0f с",
+	"Team %d":"Команда %d",
+	"Draw":"Ничья",
+	"Victory":"Победа",
+	"Defeat":"Поражение",
+	"Eliminated":"Выбыли"
 }
 
 static func text(key: String, language: String) -> String:

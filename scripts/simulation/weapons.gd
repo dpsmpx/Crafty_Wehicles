@@ -4,6 +4,7 @@ const GameAudio = preload("res://scripts/audio/game_audio.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
+signal shot_trace(start: Vector3, finish: Vector3)
 var states: Dictionary = {}
 var traces: Array[Dictionary] = []
 var shots := 0
@@ -102,6 +103,7 @@ func fire_assembly(assembly, opponents: Array, targets: Array, aim: Vector3, del
 					else:
 						var mesh: MeshInstance3D = target.get_child(1)
 						mesh.material_override = Visuals.material(Color(0.85, 0.29, 0.30).darkened(1.0 - float(hp) / 75.0))
+			shot_trace.emit(origin,end)
 			trace(origin, end)
 			if state["magazine"] <= 0:
 				request_reload(state)

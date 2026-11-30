@@ -645,7 +645,10 @@ func _physics_process(_delta: float) -> void:
 			throttle = triggers
 		braking = braking or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
 	if network_driving:
-		network.submit_input(throttle,steer,braking,_delta)
+		var trigger := active("fire") or Input.is_physical_key_pressed(KEY_F)
+		if not pads.is_empty():
+			trigger = trigger or Input.is_joy_button_pressed(pads[0],JOY_BUTTON_RIGHT_SHOULDER)
+		network.submit_input(throttle,steer,braking,_delta,trigger)
 		return
 	assembly.step_damage(_delta)
 	if is_instance_valid(race) and (race.waiting() or race.finished or race.failed):
@@ -1575,6 +1578,10 @@ func show_network_dialog() -> void:
 	button(competitions,"Circuit race",func(): network.start_drive("circuit"))
 	button(competitions,"Sprint race",func(): network.start_drive("sprint"))
 	button(competitions,"Network records",show_network_records)
+	var combat_modes := HBoxContainer.new()
+	contents.add_child(combat_modes)
+	button(combat_modes,"PvP",func(): network.start_drive("pvp"))
+	button(combat_modes,"Team battle",func(): network.start_drive("teams"))
 	var hint := Label.new()
 	var addresses: PackedStringArray = []
 	for ip in IP.get_local_addresses():
@@ -1615,7 +1622,7 @@ func network_drive_changed() -> void:
 		network_driving = true
 		driving = true
 		clear_mode()
-		status.text = l("Network sandbox") if network.drive.mode=="sandbox" else l("Network race")
+		status.text = l("Network sandbox") if network.drive.mode=="sandbox" else (l("Network battle") if is_instance_valid(network.drive.battle) else l("Network race"))
 		var top := row()
 		button(top,"Leave drive",func():
 			if network.state=="Hosting":
@@ -1627,6 +1634,8 @@ func network_drive_changed() -> void:
 		top.add_child(telemetry)
 		if is_instance_valid(network.drive.race):
 			button(top,"Standings",show_network_standings)
+		if is_instance_valid(network.drive.battle):
+			button(top,"Reload",func(): network.submit_action("reload"))
 		var mechanisms := row()
 		for item in [["Hitch","hitch"],["Mechanism","select"],["Move -","down"],["Move +","up"],["Power switch","power"],["Select switch","switch_select"],["Toggle switch","switch_toggle"],["Signal","signal"]]:
 			var command: String = item[1]
@@ -1640,11 +1649,14 @@ func network_drive_changed() -> void:
 		controls.offset_top = -106
 		controls.offset_bottom = -16
 		controls.alignment = BoxContainer.ALIGNMENT_CENTER
-		for item in [["left","LEFT"],["right","RIGHT"],["reverse","REVERSE"],["brake","BRAKE"],["gas","GAS"]]:
+		var inputs := [["left","LEFT"],["right","RIGHT"],["reverse","REVERSE"],["brake","BRAKE"],["gas","GAS"]]
+		if is_instance_valid(network.drive.battle):
+			inputs.append(["fire","FIRE"])
+		for item in inputs:
 			var id: String = item[0]
 			var control := Button.new()
 			control.text = l(item[1])
-			control.custom_minimum_size = Vector2(132,80)*settings.button_size
+			control.custom_minimum_size = Vector2(110 if is_instance_valid(network.drive.battle) else 132,80)*settings.button_size
 			control.focus_mode = Control.FOCUS_NONE
 			control.button_down.connect(func():
 				if not OS.has_feature("mobile"):
@@ -1675,6 +1687,8 @@ func update_network_camera(delta: float) -> void:
 	telemetry.text = l("Players %d | %.1f km/h | Integrity %d%%") % [network.drive.cars.size(),float(network.drive.speeds.get(id,0))*3.6,roundi(float(network.drive.integrity.get(id,1))*100)]
 	if is_instance_valid(network.drive.race):
 		status.text=l("Network race")+" | "+network.drive.race.summary(settings.locale)
+	if is_instance_valid(network.drive.battle):
+		status.text=l("Network battle")+" | "+network.drive.battle.summary(id,settings.locale)
 	var links: Array = network.drive.link_states.get(id,[])
 	var intact := 0
 	for link in links:

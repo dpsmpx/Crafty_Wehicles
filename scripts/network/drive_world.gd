@@ -6,6 +6,8 @@ const Assembly = preload("res://scripts/simulation/assembly.gd")
 const Ground = preload("res://scripts/simulation/test_ground.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const NetworkBattle = preload("res://scripts/network/network_battle.gd")
+var battle: Node3D
 const NetworkRace = preload("res://scripts/network/network_race.gd")
 const TrackWorld = preload("res://scripts/simulation/track_world.gd")
 var race: Node3D
@@ -88,7 +90,7 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 		var id: int = ids[i]
 		var model = Blueprint.new()
 		model.decode(roster[id]["design"])
-		var spawn: Vector3 = SPAWN_POINTS[i] if mode=="sandbox" else Vector3(-5.5 if i%2==0 else 5.5,1.6,-2.0-float(i/2)*24.0)
+		var spawn: Vector3 = SPAWN_POINTS[i] if mode in ["sandbox","pvp","teams"] else Vector3(-5.5 if i%2==0 else 5.5,1.6,-2.0-float(i/2)*24.0)
 		var plan := Connections.plan(model)
 		root_indices[id] = plan["root"]
 		link_counts[id] = plan["links"].size()
@@ -153,10 +155,14 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 		commands[id] = {"seq":-1,"time":-10000,"throttle":0.0,"steer":0.0,"brake":true}
 		speeds[id] = 0.0
 		integrity[id] = 1.0
-	if mode!="sandbox":
+	if mode in ["circuit","sprint"]:
 		race=NetworkRace.new()
 		add_child(race)
 		race.setup(mode,roster,authoritative,own_id)
+	elif mode in ["pvp","teams"]:
+		battle=NetworkBattle.new()
+		add_child(battle)
+		battle.setup(roster,cars,authoritative,mode=="teams")
 	return true
 
 func body_for(id: int) -> Node3D:
@@ -165,6 +171,8 @@ func body_for(id: int) -> Node3D:
 	return cars[id].driver if authoritative else replica_groups[id][root_indices[id]]
 
 func remove_player(id: int) -> void:
+	if is_instance_valid(battle):
+		battle.disconnect_player(id,cars)
 	if is_instance_valid(race):
 		race.disconnect_player(id)
 	buffer.remove(id)
@@ -181,13 +189,13 @@ func remove_player(id: int) -> void:
 	speeds.erase(id)
 	integrity.erase(id)
 
-func accept_input(id: int, seq: int, throttle: float, steer: float, brake: bool, now: int, local: bool = false) -> bool:
+func accept_input(id: int, seq: int, throttle: float, steer: float, brake: bool, now: int, local: bool = false, fire: bool = false) -> bool:
 	if not authoritative or not commands.has(id) or seq<0 or seq>2147483647 or not is_finite(throttle) or not is_finite(steer) or absf(throttle)>1 or absf(steer)>1:
 		return false
 	var old: Dictionary = commands[id]
 	if seq<=int(old["seq"]) or (not local and now-int(old["time"])<INPUT_INTERVAL):
 		return false
-	commands[id] = {"seq":seq,"time":now,"throttle":throttle,"steer":steer,"brake":brake}
+	commands[id] = {"seq":seq,"time":now,"throttle":throttle,"steer":steer,"brake":brake,"fire":fire}
 	return true
 
 func step_host(delta: float, now: int) -> void:
@@ -196,7 +204,7 @@ func step_host(delta: float, now: int) -> void:
 		var command: Dictionary = commands[id]
 		var body: VehicleBody3D = car.driver
 		car.step_damage(delta)
-		if (is_instance_valid(race) and race.blocked(id)) or now-int(command["time"])>INPUT_TIMEOUT or car.combat_disabled() or body.global_position.y < -8.0:
+		if (is_instance_valid(battle) and battle.blocked(id)) or (is_instance_valid(race) and race.blocked(id)) or now-int(command["time"])>INPUT_TIMEOUT or car.combat_disabled() or body.global_position.y < -8.0:
 			car.apply_input(0,0,true,delta)
 		else:
 			car.apply_input(command["throttle"],command["steer"],command["brake"],delta)
@@ -205,6 +213,8 @@ func step_host(delta: float, now: int) -> void:
 		link_states[id] = encode_links(car)
 	if is_instance_valid(race):
 		race.tick(delta,cars)
+	if is_instance_valid(battle):
+		battle.tick(delta,cars,commands,now)
 
 func encode_links(car) -> Array:
 	var result: Array = []
@@ -326,6 +336,8 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 	return true
 
 func interpolate(delta: float) -> void:
+	if is_instance_valid(battle):
+		battle.weapons.advance(delta)
 	if authoritative:
 		return
 	var sample: Dictionary = buffer.advance(delta)
@@ -358,8 +370,13 @@ func interpolate(delta: float) -> void:
 			node.global_transform = node.global_transform.interpolate_with(da.interpolate_with(db,alpha),weight)
 
 func action(id: int, command: String, now: int) -> bool:
-	if not authoritative or not cars.has(id) or (is_instance_valid(race) and race.blocked(id)) or now-int(last_action.get(id,-10000))<ACTION_INTERVAL:
+	if not authoritative or not cars.has(id) or (is_instance_valid(battle) and battle.blocked(id)) or (is_instance_valid(race) and race.blocked(id)) or now-int(last_action.get(id,-10000))<ACTION_INTERVAL:
 		return false
+	if command=="reload":
+		if not is_instance_valid(battle):
+			return false
+		last_action[id]=now
+		return battle.reload(id,cars)
 	if command not in ["hitch","select","up","down","power","switch_select","switch_toggle","channel","signal"]:
 		return false
 	var car: Node3D = cars[id]
