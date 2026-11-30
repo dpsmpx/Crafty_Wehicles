@@ -111,7 +111,7 @@ func snapshot() -> Dictionary:
 	return {"revision":revision,"countdown":countdown,"elapsed":elapsed,"ended":ended,"entries":entries.duplicate(true)}
 
 func receive(data: Dictionary) -> bool:
-	if authoritative or not data.get("revision") is int or int(data["revision"])<=received or not data.get("ended") is bool:
+	if authoritative or ended or not data.get("revision") is int or int(data["revision"])<=received or not data.get("ended") is bool:
 		return false
 	var clock: Variant = data.get("elapsed")
 	var start: Variant = data.get("countdown")
@@ -119,6 +119,9 @@ func receive(data: Dictionary) -> bool:
 	if not number_in(clock,0,float(spec["limit"])+1) or not number_in(start,0,START_DELAY) or not rows is Dictionary or rows.size()!=names.size():
 		return false
 	var places: Dictionary = {}
+	var active := false
+	if float(clock)<elapsed or float(start)>countdown:
+		return false
 	for id in rows:
 		if not names.has(id) or not rows[id] is Dictionary:
 			return false
@@ -130,10 +133,18 @@ func receive(data: Dictionary) -> bool:
 			return false
 		if (state=="finished" and (place==0 or index!=spec["points"].size())) or (state=="racing" and index==spec["points"].size()) or (state=="dnf" and place!=0) or (data["ended"] and state=="racing"):
 			return false
+		var prior: Dictionary = entries[id]
+		if index<int(prior["index"]) or (prior["state"]!="racing" and state!=prior["state"]):
+			return false
+		if state=="finished" and (float(entry["time"])<=0 or float(entry["time"])>float(clock)+0.01):
+			return false
+		active = active or state=="racing"
 		if place>0:
 			if places.has(place):
 				return false
 			places[place]=true
+	if data["ended"]==active:
+		return false
 	received=data["revision"]
 	countdown=float(start)
 	elapsed=float(clock)

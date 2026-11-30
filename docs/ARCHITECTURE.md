@@ -77,3 +77,6 @@ Host owns SharedBuild and serializes bounded JSON operation proposals using expe
 
 ### Protocol 6: network racing
 Drive sessions negotiate sandbox/circuit/sprint at reliable start. Race uses existing TrackRun per admitted participant on host, freezes assemblies during a three-second countdown, and ranks by ordered checkpoint progress and finish order. Clients receive validated reliable race state at 4 Hz and a terminal snapshot; local markers and standings are presentation only. Disconnects retain DNF in the race roster. No client checkpoint claims; no career rewards. Results remain in session memory. Start positions use staggered grid with clearance for compact vehicles, subject to physical tuning.
+
+### Local multiplayer achievements
+Room emits a local terminal race result at most once per session after authoritative completion or accepted final snapshot. NetworkResults validates and atomically persists per-track counters and bests in a separate config file; no offline medals or public ranking. Client terminal snapshots cannot regress checkpoint progress or clock and cannot modify already-ended results. Sessions abandoned before final results are not counted. Protocol remains 6 (no wire change).

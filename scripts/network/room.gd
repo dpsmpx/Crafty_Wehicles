@@ -8,6 +8,7 @@ signal changed
 signal drive_changed
 signal discovery_changed
 signal build_changed
+signal race_completed(track: String, result: Dictionary, participants: int)
 var shared_build = null
 var build_token := 0
 var build_revision := 0
@@ -34,6 +35,7 @@ var snapshot_elapsed := 0.0
 var snapshot_tick := 0
 var race_elapsed := 0.0
 var race_final_sent := false
+var race_record_emitted := false
 var api: SceneMultiplayer
 var transport: ENetMultiplayerPeer
 var state := "Offline"
@@ -311,6 +313,7 @@ func create_drive(token: int, mode: String = "sandbox") -> bool:
 	snapshot_tick = 0
 	race_elapsed = 0.0
 	race_final_sent = false
+	race_record_emitted = false
 	drive_changed.emit()
 	return true
 
@@ -376,6 +379,8 @@ func _physics_process(delta: float) -> void:
 					if id!=1:
 						race_snapshot.rpc_id(id,drive_epoch,result)
 				race_final_sent=drive.race.ended
+				if race_final_sent:
+					emit_race_result()
 		snapshot_elapsed += delta
 		if snapshot_elapsed>=1.0/15.0:
 			snapshot_elapsed = 0.0
@@ -559,4 +564,14 @@ func build_rejected(token: int, message: String) -> void:
 @rpc("authority","call_remote","reliable")
 func race_snapshot(token: int, result: Dictionary) -> void:
 	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.race):
-		drive.race.receive(result)
+		if drive.race.receive(result) and drive.race.ended:
+			emit_race_result()
+
+func emit_race_result() -> void:
+	if race_record_emitted or not is_instance_valid(drive) or not is_instance_valid(drive.race) or not drive.race.ended:
+		return
+	var own: Dictionary = drive.race.entries.get(local_id(),{})
+	if own.is_empty() or own.get("state") not in ["finished","dnf"]:
+		return
+	race_record_emitted = true
+	race_completed.emit(drive.race.track,own.duplicate(true),drive.race.entries.size())

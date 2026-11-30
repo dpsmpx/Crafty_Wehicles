@@ -81,6 +81,8 @@ jobs:
         run: godot --headless --path . --script res://tests/shared_build_test.gd
       - name: Authoritative network race tests
         run: godot --headless --path . --script res://tests/network_race_test.gd
+      - name: Persistent network results tests
+        run: godot --headless --path . --script res://tests/network_results_test.gd
       - name: Gameplay smoke test
         run: godot --headless --path . --fixed-fps 60 --script res://tests/session_test.gd
   android:

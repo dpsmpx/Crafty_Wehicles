@@ -95,3 +95,6 @@ Added authoritative collaborative blueprint editor, reliable operation proposals
 
 ### Network racing
 Added two race tracks for 2–4 players, shared countdown, host-only checkpoint and finish calculation, standings, DNF, session result display and loopback integration test. Pending CI. Next: network weapon replication, PvP/team modes, co-op cargo, persisted multiplayer records and stress testing.
+
+### Persistent network race records
+Added local race attempt/finish/win counts, best time/place, independent storage and UI, once-per-session terminal event and validation tests. Pending CI. Next network weapons and PvP, teams, co-op freight, performance and real devices.

@@ -1,5 +1,6 @@
 extends Node3D
 
+const NetworkResults = preload("res://scripts/persistence/network_results.gd")
 const NetworkRoom = preload("res://scripts/network/room.gd")
 const NetworkProtocol = preload("res://scripts/network/protocol.gd")
 const Tutorial = preload("res://scripts/domain/tutorial.gd")
@@ -36,6 +37,7 @@ const Locale = preload("res://scripts/ui/locale.gd")
 const Clipboard = preload("res://scripts/domain/group_clipboard.gd")
 var settings = Settings.new()
 var network: Node
+var network_results = NetworkResults.new()
 var network_status: Label
 var network_players: OptionButton
 var lan_rooms: OptionButton
@@ -109,6 +111,8 @@ func _ready() -> void:
 	network.discovery_changed.connect(refresh_lan_dialog)
 	network.drive_changed.connect(network_drive_changed,CONNECT_DEFERRED)
 	network.build_changed.connect(shared_build_changed,CONNECT_DEFERRED)
+	network.race_completed.connect(record_network_result)
+	network_results.load_results()
 	tutorial.load_progress()
 	results.load_results()
 	career_results.load_results(Career.PATH)
@@ -1570,6 +1574,7 @@ func show_network_dialog() -> void:
 	contents.add_child(competitions)
 	button(competitions,"Circuit race",func(): network.start_drive("circuit"))
 	button(competitions,"Sprint race",func(): network.start_drive("sprint"))
+	button(competitions,"Network records",show_network_records)
 	var hint := Label.new()
 	var addresses: PackedStringArray = []
 	for ip in IP.get_local_addresses():
@@ -1766,3 +1771,36 @@ func show_network_standings() -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(480,300))
+
+func record_network_result(track: String, result: Dictionary, participants: int) -> void:
+	if network_results.submit(track,result,participants):
+		if not network_results.save_results():
+			status.text = l("Results save failed.")
+
+func show_network_records() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = l("Network records")
+	var contents := VBoxContainer.new()
+	contents.custom_minimum_size = Vector2(640,220)
+	dialog.add_child(contents)
+	for id in ["circuit","sprint"]:
+		var label := Label.new()
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var record: Dictionary = network_results.records.get(id,{})
+		label.text = l(Tracks.TRACKS[id]["name"])+" — "
+		if record.is_empty():
+			label.text += l("No record")
+		else:
+			label.text += l("Races %d | Finishes %d | Wins %d") % [record["attempts"],record["finished"],record["wins"]]
+			if record["finished"]>0:
+				label.text += "\n"+l("Best place %d | Best time %.2f s") % [record["place"],record["best"]]
+		label.custom_minimum_size.y=80
+		contents.add_child(label)
+	var note := Label.new()
+	note.text = l("Local records from completed host sessions; not a global leaderboard.")
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	contents.add_child(note)
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(680,300))

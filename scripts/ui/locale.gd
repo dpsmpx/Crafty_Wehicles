@@ -140,7 +140,11 @@ const RU := {
 	"Race requires two players.":"Для гонки нужны два игрока.",
 	"Place %d/%d | Gates %d/%d | %.1f s":"Место %d/%d | Точки %d/%d | %.1f с",
 	"Race ended":"Гонка завершена",
-	"DNF":"Не финишировал"
+	"DNF":"Не финишировал",
+	"Network records":"Сетевые рекорды",
+	"Races %d | Finishes %d | Wins %d":"Гонки %d | Финиши %d | Победы %d",
+	"Best place %d | Best time %.2f s":"Лучшее место %d | Лучшее время %.2f с",
+	"Local records from completed host sessions; not a global leaderboard.":"Локальные результаты завершённых сессий хоста, не глобальный рейтинг."
 }
 
 static func text(key: String, language: String) -> String:

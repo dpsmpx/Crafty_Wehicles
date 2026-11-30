@@ -28,6 +28,10 @@ func run_test()->void:
 	if not await until(func():return client.state=="Joined"):
 		quit(1)
 		return
+	var host_records: Array=[]
+	var client_records: Array=[]
+	host.race_completed.connect(func(track,result,count): host_records.append([track,result,count]))
+	client.race_completed.connect(func(track,result,count): client_records.append([track,result,count]))
 	var model=Blueprint.new()
 	model.starter()
 	host.publish(model)
@@ -63,6 +67,12 @@ func run_test()->void:
 	check(race.ended and race.entries[1]["place"]==2,"authoritative finishing order")
 	check(await until(func():return client.drive.race.ended),"reliable final result")
 	check(client.drive.race.entries==race.entries,"same standings")
+	check(host_records.size()==1 and client_records.size()==1,"completion event on both peers")
+	host.emit_race_result()
+	client.emit_race_result()
+	check(host_records.size()==1 and client_records.size()==1,"no duplicate result")
+	if client_records.size()==1:
+		check(client_records[0][0]=="sprint" and client_records[0][1]["place"]==1 and client_records[0][2]==2,"local final record")
 	var revision:int=client.drive.race.received
 	check(not client.drive.race.receive({"revision":revision+1,"ended":true,"elapsed":0,"countdown":0,"entries":{}}),"invalid result rejected")
 	check(client.drive.race.received==revision,"invalid result atomic")
