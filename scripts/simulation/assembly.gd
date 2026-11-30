@@ -1,5 +1,6 @@
 extends Node3D
 
+const GameAudio = preload("res://scripts/audio/game_audio.gd")
 const Surface = preload("res://scripts/simulation/surface.gd")
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
 const Connections = preload("res://scripts/domain/connections.gd")
@@ -108,6 +109,7 @@ func hit_part(body: VehicleBody3D, id: int, amount: float) -> void:
 	if not parts.has(id):
 		return
 	if damage.hit(id, amount):
+		GameAudio.emit_at(self,"break",body.to_global(parts[id]["center"]),0.8)
 		detach_parts(body, disconnected_after(body, id))
 	else:
 		Factory.refresh(body, damage)
@@ -203,6 +205,7 @@ func spawn_fragment(source: VehicleBody3D, entry: Dictionary) -> void:
 func break_link(link: Dictionary, manual: bool) -> void:
 	if link["broken"]:
 		return
+	GameAudio.emit_at(self,"release" if manual else "break",link["a"].to_global(link["pivot"]),0.7)
 	var joint: Joint3D = link["joint"]
 	if is_instance_valid(joint):
 		joints.erase(joint)
@@ -258,6 +261,7 @@ func step_damage(delta: float) -> void:
 			var id := nearest_part(body, point)
 			if id >= 0:
 				hit_part(body, id, (change.length() - 7.0) * 9.0)
+			GameAudio.emit_at(self,"impact",point,clampf(change.length()/15.0,0.25,1.0))
 			impact_cooldown[body] = 0.4
 	for link in link_states:
 		if link["broken"]:

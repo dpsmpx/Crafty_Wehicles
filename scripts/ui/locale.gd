@@ -54,7 +54,8 @@ const RU := {
 	"TRACK": "ИСПЫТАНИЕ", "Trials / races": "Гонки / испытания", "Circuit": "Кольцевая трасса", "Sprint": "Спринт", "Quarry": "Карьер", "Time trial": "Гонка на время", "Engineering trial": "Инженерное испытание", "Career medals: %d/%d": "Медали карьеры: %d/%d", "No record": "Нет результата", "Finished": "Финиш", "Failed": "Неудача", "Ready": "Готовность", "%s %d/%d | %.1f s": "%s %d/%d | %.1f с", "Results save failed.": "Не удалось сохранить результат.",
 	"Career": "Карьера", "Creative": "Творческий", "Creative medals: %d/%d": "Медали песочницы: %d/%d", "Parts: %d/%d": "Детали: %d/%d", "Locked part: %s": "Деталь закрыта: %s", "Track locked.": "Трасса закрыта.", "Templates available in Creative.": "Шаблоны доступны в творческом режиме.", "Marsh": "Болото", "Asphalt": "Асфальт", "Grass": "Трава", "Gravel": "Гравий", "Mud": "Грязь", "Ice": "Лёд",
 	"Convoy": "Колонна", "CONVOY": "КОЛОННА", "Convoy demo": "Грузовой автопоезд", "Select cargo": "Выбор груза", "Secure / release": "Закрепить / снять", "Cargo secured.": "Груз закреплён на платформе.", "Align cargo over a free platform.": "Совместите груз со свободной платформой.", "Add a platform or cargo equipment.": "Добавьте платформу или грузовое оборудование.", "Cargo %d/%d | Delivered %d/%d | %.0f s": "Груз %d/%d | Доставлено %d/%d | %.0f с",
-	"RACE":"ГОНКА","AI race":"Гонка с ИИ","Start in %d":"Старт через %d","Place %d/%d":"Место %d/%d","Results":"Результаты","Circuit race":"Кольцевая гонка","Sprint race":"Гонка-спринт"
+	"RACE":"ГОНКА","AI race":"Гонка с ИИ","Start in %d":"Старт через %d","Place %d/%d":"Место %d/%d","Results":"Результаты","Circuit race":"Кольцевая гонка","Sprint race":"Гонка-спринт",
+	"Audio":"Звук","Master volume":"Общая громкость","Engine volume":"Двигатели","Effects volume":"Эффекты","Mute":"Без звука"
 }
 
 static func text(key: String, language: String) -> String:

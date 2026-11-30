@@ -8,6 +8,10 @@ var slot := 0
 var sensitivity := 1.0
 var button_size := 1.0
 var career := false
+var master_volume := 0.8
+var engine_volume := 0.65
+var effects_volume := 0.8
+var audio_muted := false
 
 func load_settings(path: String = PATH) -> void:
 	var cfg := ConfigFile.new()
@@ -16,6 +20,13 @@ func load_settings(path: String = PATH) -> void:
 	var career_value: Variant = cfg.get_value("ui","career",false)
 	if career_value is bool:
 		career = career_value
+	for key in ["master_volume","engine_volume","effects_volume"]:
+		var value: Variant = cfg.get_value("audio",key,get(key))
+		if (value is float or value is int) and is_finite(float(value)):
+			set(key,clampf(float(value),0.0,1.0))
+	var mute: Variant = cfg.get_value("audio","muted",false)
+	if mute is bool:
+		audio_muted = mute
 	var lang = cfg.get_value("ui", "locale", "en")
 	if lang is String and lang in ["en", "ru"]:
 		locale = lang
@@ -37,6 +48,9 @@ func load_settings(path: String = PATH) -> void:
 
 func save_settings(path: String = PATH) -> bool:
 	var cfg := ConfigFile.new()
+	for key in ["master_volume","engine_volume","effects_volume"]:
+		cfg.set_value("audio",key,get(key))
+	cfg.set_value("audio","muted",audio_muted)
 	cfg.set_value("ui", "locale", locale)
 	cfg.set_value("ui","career",career)
 	cfg.set_value("ui", "slot", slot)

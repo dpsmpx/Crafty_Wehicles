@@ -1,5 +1,6 @@
 extends Node3D
 
+const GameAudio = preload("res://scripts/audio/game_audio.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
@@ -149,9 +150,12 @@ func connect_cargo(item: Dictionary) -> void:
 		cable = Visuals.box(Vector3(0.045,0.045,1), Color(0.88,0.71,0.34))
 		cable.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(cable)
+	GameAudio.emit_at(self,"attach",crate.global_position,0.6)
 	message = "Cargo attached."
 
 func release() -> void:
+	if not active.is_empty() and is_instance_valid(crate):
+		GameAudio.emit_at(self,"release",crate.global_position,0.6)
 	if is_instance_valid(joint):
 		remove_child(joint)
 		joint.queue_free()
@@ -249,6 +253,7 @@ func tick(delta: float) -> void:
 			return
 	markers[index].material_override = Visuals.material(Color(0.23,0.39,0.30))
 	index += 1
+	GameAudio.emit_at(self,"checkpoint",crate.global_position,0.65)
 	if index == checkpoints.size():
 		finished = true
 	else:

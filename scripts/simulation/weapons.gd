@@ -1,5 +1,6 @@
 extends Node3D
 
+const GameAudio = preload("res://scripts/audio/game_audio.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
@@ -36,6 +37,7 @@ func request_reload(state: Dictionary) -> void:
 	var spec: Dictionary = Catalog.TYPES[state["kind"]]
 	if state["reload"] <= 0 and state["reserve"] > 0 and state["magazine"] < spec["magazine"]:
 		state["reload"] = spec["reload"]
+		GameAudio.emit_at(self,"reload",state["body"].global_position,0.55)
 
 func reload_all(assembly) -> void:
 	for state in states.values():
@@ -77,12 +79,14 @@ func fire_assembly(assembly, opponents: Array, targets: Array, aim: Vector3, del
 			state["magazine"] -= 1
 			state["cooldown"] = spec["cooldown"]
 			shots += 1
+			GameAudio.emit_at(self,"shot",origin,clampf(float(spec["damage"])/45.0,0.3,1.0))
 			var end := origin + facing.normalized() * float(spec["range"])
 			var query := PhysicsRayQueryParameters3D.create(origin, end)
 			query.exclude = exclusions
 			var result := get_world_3d().direct_space_state.intersect_ray(query)
 			if not result.is_empty():
 				end = result["position"]
+				GameAudio.emit_at(self,"impact",end,0.55)
 				var target = result.get("collider")
 				for enemy in opponents:
 					if enemy.bodies.has(target):

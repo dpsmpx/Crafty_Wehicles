@@ -71,3 +71,6 @@ Added two-crate convoy, per-cargo health and route progress, independent gripper
 
 ### Competitive races and mission records
 Added AI races on circuit/sprint, synchronized start, two physical cars, progress ranking/finish order, mission medals and persistence, unified results view. Pending verification. Remaining AI path tuning, audio, tutorials, career balancing and multiplayer.
+
+### Audio
+Added cached synthesized PCM sounds, spatial vehicle/weapon/impact/mechanism/equipment audio, bounded sources and rate limits, volume controls, persistent settings and tests. Pending verification. Next: tutorial missions, UI/mobile optimization, networking and multiplayer.

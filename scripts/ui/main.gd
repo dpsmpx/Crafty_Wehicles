@@ -1,5 +1,6 @@
 extends Node3D
 
+const GameAudio = preload("res://scripts/audio/game_audio.gd")
 const Race = preload("res://scripts/simulation/race.gd")
 const Missions = preload("res://scripts/domain/missions.gd")
 const Career = preload("res://scripts/domain/career.gd")
@@ -31,6 +32,9 @@ const Settings = preload("res://scripts/persistence/settings.gd")
 const Locale = preload("res://scripts/ui/locale.gd")
 const Clipboard = preload("res://scripts/domain/group_clipboard.gd")
 var settings = Settings.new()
+var audio: Node3D
+var audio_progress := -1
+var audio_outcome := ""
 var clipboard = Clipboard.new()
 var group_anchor := Vector3i.ZERO
 var group_active := false
@@ -102,11 +106,16 @@ func _ready() -> void:
 	camera.fov = 65
 	add_child(camera)
 	camera.current = true
+	audio = GameAudio.new()
+	add_child(audio)
+	audio.configure(settings)
 	model.starter()
 	Engine.max_fps = settings.fps
 	show_editor()
 
 func clear_mode() -> void:
+	if is_instance_valid(audio):
+		audio.reset_vehicles()
 	held.clear()
 	touches.clear()
 	drive_buttons.clear()
@@ -232,6 +241,7 @@ func show_editor() -> void:
 		button(extras, "Sensitivity", cycle_sensitivity)
 		button(extras, "Buttons", cycle_buttons)
 		button(extras, "Results", show_results)
+		button(extras,"Audio",show_audio_settings)
 	var modes := row()
 	button(modes, "Range", func(): selected_mode = "battle"; update_status())
 	button(modes, "Battle", func(): selected_mode = "arena"; update_status())
@@ -394,6 +404,7 @@ func start_test() -> void:
 	var top := row()
 	button(top, "Build", show_editor)
 	button(top, "Reset", spawn_vehicle)
+	button(top,"Audio",show_audio_settings)
 	for link in assembly.link_states:
 		if link["type"] == "hitch":
 			button(top, "Hitch", toggle_hitch)
@@ -457,6 +468,9 @@ func start_test() -> void:
 	# The toolbar is separate from the drive row so the latter can be removed on exit.
 
 func spawn_vehicle() -> void:
+	audio.reset_vehicles()
+	audio_progress = -1
+	audio_outcome = ""
 	held.clear()
 	touches.clear()
 	mission_recorded = false
@@ -519,6 +533,14 @@ func spawn_vehicle() -> void:
 		world.add_child(battle)
 		battle.language = settings.locale
 		battle.setup(assembly)
+	audio.register_vehicle(assembly)
+	if is_instance_valid(race):
+		for item in race.participants:
+			if item["id"] != 0:
+				audio.register_vehicle(item["assembly"])
+	if is_instance_valid(battle):
+		for enemy in battle.enemies:
+			audio.register_vehicle(enemy)
 	camera.position = vehicle.position + Vector3(0, 5, -9)
 	camera.look_at(vehicle.position + Vector3.UP)
 
@@ -575,10 +597,13 @@ func _physics_process(_delta: float) -> void:
 		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly)
 		if challenge.finished and selected_mode in ["battle","cargo"]:
 			record_mission(selected_mode,challenge.elapsed,challenge.cargo_integrity if selected_mode == "cargo" else assembly.damage.total_ratio())
+	update_audio_feedback()
 	if vehicle.position.y < -15.0 and not is_instance_valid(track_run) and not is_instance_valid(race) and selected_mode != "convoy":
 		spawn_vehicle()
 
 func _process(delta: float) -> void:
+	if is_instance_valid(audio):
+		audio.update(delta)
 	if driving and is_instance_valid(vehicle):
 		var forward := vehicle.global_basis.z
 		forward.y = 0
@@ -1211,3 +1236,58 @@ func show_results() -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(800,530))
+
+func update_audio_feedback() -> void:
+	var run: Node3D = race.player_run if is_instance_valid(race) else track_run
+	if not is_instance_valid(run):
+		run = logistics if is_instance_valid(logistics) else (battle if is_instance_valid(battle) else challenge)
+	if not is_instance_valid(run):
+		return
+	var progress: int = -1
+	if "index" in run:
+		progress = int(run.index)
+	elif "checkpoint_index" in run:
+		progress = int(run.checkpoint_index)
+	if progress > audio_progress and audio_progress >= 0 and not is_instance_valid(logistics):
+		audio.event("checkpoint",vehicle.global_position,0.7)
+	audio_progress = progress
+	var outcome := "finish" if run.get("finished")==true else ("fail" if run.get("failed")==true else "")
+	if not outcome.is_empty() and audio_outcome.is_empty():
+		audio.event(outcome,vehicle.global_position,1.0)
+	audio_outcome = outcome
+
+func show_audio_settings() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = l("Audio")
+	var contents := VBoxContainer.new()
+	contents.custom_minimum_size = Vector2(440,260)
+	dialog.add_child(contents)
+	for field in [["master_volume","Master volume"],["engine_volume","Engine volume"],["effects_volume","Effects volume"]]:
+		var key: String = field[0]
+		var label := Label.new()
+		label.text = l(field[1])+" %d%%" % roundi(float(settings.get(key))*100)
+		contents.add_child(label)
+		var slider := HSlider.new()
+		slider.min_value = 0
+		slider.max_value = 1
+		slider.step = 0.05
+		slider.value = settings.get(key)
+		slider.custom_minimum_size.y = 42
+		slider.value_changed.connect(func(value: float):
+			settings.set(key,value)
+			label.text = l(field[1])+" %d%%" % roundi(value*100)
+			audio.configure(settings)
+		)
+		contents.add_child(slider)
+	var mute := CheckButton.new()
+	mute.text = l("Mute")
+	mute.button_pressed = settings.audio_muted
+	mute.toggled.connect(func(value: bool):
+		settings.audio_muted = value
+		audio.configure(settings)
+	)
+	contents.add_child(mute)
+	add_child(dialog)
+	dialog.confirmed.connect(func(): persist_settings(); dialog.queue_free())
+	dialog.canceled.connect(func(): persist_settings(); dialog.queue_free())
+	dialog.popup_centered(Vector2i(480,340))
