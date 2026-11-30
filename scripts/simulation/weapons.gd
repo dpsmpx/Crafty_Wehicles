@@ -17,7 +17,7 @@ func register_assembly(assembly) -> void:
 		for mount in body.get_meta("weapon_mounts", []):
 			var spec: Dictionary = Catalog.TYPES[mount["kind"]]
 			var key := str(body.get_instance_id()) + ":" + str(mount["id"])
-			states[key] = {"body": body, "id": mount["id"], "magazine": int(spec["magazine"]), "reserve": int(spec["reserve"]), "cooldown": 0.0, "reload": 0.0, "angle": 0.0, "kind": mount["kind"],"config":body.get_meta("runtime_parts")[mount["id"]].get("weapon_config",Config.DEFAULT).duplicate(true),"heat":0.0,"overheated":false,"power_blocked":false}
+			states[key] = {"body": body, "id": mount["id"], "magazine": int(spec["magazine"]), "reserve": int(spec["reserve"]), "cooldown": 0.0, "reload": 0.0, "angle": 0.0, "kind": mount["kind"],"config":Config.normalize(body.get_meta("runtime_parts")[mount["id"]].get("weapon_config",{})),"heat":0.0,"overheated":false,"power_blocked":false}
 
 func advance(delta: float) -> void:
 	for state in states.values():
