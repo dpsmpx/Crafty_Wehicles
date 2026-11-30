@@ -31,7 +31,7 @@ static func create(blueprint) -> VehicleBody3D:
 			cargo_centers.append(center)
 		var visual: Node3D = Visuals.part(part["kind"])
 		var id: int = part["id"]
-		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null}
+		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null, "logic": part.get("logic", {}).duplicate(true)}
 		anchors[cell] = id
 		runtime_parts[id] = entry
 		if Catalog.is_wheel(part["kind"]):

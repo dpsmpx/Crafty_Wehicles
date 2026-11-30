@@ -53,3 +53,6 @@ Added oriented servo/piston ports, powered hinge and slider, separate moving ass
 
 ### Loose freight
 Added independent cargo body, gripper and winch, energy-aware attachment/reeling, freight mission, checkpoint/unload validation, integrity, controls and template. Verification pending. Remaining multi-crate transport, fastening to platforms, richer routes, sensors, automation and saved control channels.
+
+### Automation
+Added 10 logic/sensor parts, bounded channel runtime, timers/comparators, configuration dialog, schema 3, manual signals and actuator/lamp automation. Verification pending. Remaining visual graph editor, more output targets, individually configured switches, multi-cargo and mode expansion.

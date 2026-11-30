@@ -31,7 +31,17 @@ const TYPES = {
 	"piston": {"mass": 45.0, "color": Color(0.46,0.58,0.68), "electric": true, "draw": 10.0, "actuator": "piston", "name": "Piston"},
 	"actuator_head": {"mass": 18.0, "color": Color(0.57,0.65,0.68), "name": "Actuator head"},
 	"gripper": {"mass": 24.0, "color": Color(0.66,0.52,0.30), "electric": true, "equipment": "gripper", "draw": 6.0, "name": "Gripper"},
-	"winch": {"mass": 28.0, "color": Color(0.45,0.52,0.58), "electric": true, "equipment": "winch", "draw": 9.0, "name": "Winch"}
+	"winch": {"mass": 28.0, "color": Color(0.45,0.52,0.58), "electric": true, "equipment": "winch", "draw": 9.0, "name": "Winch"},
+	"sensor_distance": {"mass": 5.0, "color": Color(0.28,0.65,0.69), "electric": true, "logic": "distance", "draw": 0.5, "name": "Distance sensor"},
+	"sensor_speed": {"mass": 5.0, "color": Color(0.28,0.65,0.69), "electric": true, "logic": "speed", "draw": 0.5, "name": "Speed sensor"},
+	"sensor_tilt": {"mass": 5.0, "color": Color(0.28,0.65,0.69), "electric": true, "logic": "tilt", "draw": 0.5, "name": "Tilt sensor"},
+	"sensor_position": {"mass": 5.0, "color": Color(0.28,0.65,0.69), "electric": true, "logic": "position", "draw": 0.5, "name": "Position sensor"},
+	"logic_and": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "and", "draw": 0.5, "name": "AND gate"},
+	"logic_or": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "or", "draw": 0.5, "name": "OR gate"},
+	"logic_not": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "not", "draw": 0.5, "name": "NOT gate"},
+	"logic_compare": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "compare", "draw": 0.5, "name": "Comparator"},
+	"logic_timer": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "timer", "draw": 0.5, "name": "Timer"},
+	"logic_input": {"mass": 5.0, "color": Color(0.46,0.40,0.68), "electric": true, "logic": "input", "draw": 0.5, "name": "Input controller"}
 }
 
 static func is_wheel(kind: String) -> bool:

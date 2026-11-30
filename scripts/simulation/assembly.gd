@@ -5,6 +5,7 @@ const Connections = preload("res://scripts/domain/connections.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const LogicRuntime = preload("res://scripts/simulation/logic_runtime.gd")
 const Energy = preload("res://scripts/simulation/energy.gd")
 const Damage = preload("res://scripts/simulation/damage_state.gd")
 const Factory = preload("res://scripts/simulation/vehicle_factory.gd")
@@ -16,6 +17,7 @@ var equipment_tick: Callable
 var driver: VehicleBody3D
 var damage = Damage.new()
 var energy = Energy.new()
+var automation = LogicRuntime.new()
 var link_states: Array[Dictionary] = []
 var debris: Array[RigidBody3D] = []
 var prior_velocity: Dictionary = {}
@@ -55,6 +57,10 @@ func setup(model, spawn: Vector3) -> bool:
 		link_states.append(state)
 		joints.append(joint)
 	energy.setup(bodies)
+	for body in bodies:
+		for entry in body.get_meta("runtime_parts", {}).values():
+			if not entry.get("logic", {}).is_empty():
+				automation.configured = true
 	return true
 
 func apply_input(throttle: float, steer: float, braking: bool, delta: float = 1.0 / 60.0) -> void:
@@ -268,6 +274,7 @@ func combat_disabled() -> bool:
 
 func step_energy(throttle: float, delta: float) -> void:
 	energy.begin_tick(bodies, damage, delta)
+	automation.tick(self, delta)
 	for body in bodies:
 		var parts: Dictionary = body.get_meta("runtime_parts", {})
 		var power := 0.0
@@ -286,7 +293,7 @@ func step_energy(throttle: float, delta: float) -> void:
 			var entry: Dictionary = parts[id]
 			if entry["kind"] != "lamp":
 				continue
-			var fraction: float = energy.consume(id, float(Catalog.TYPES["lamp"]["draw"]) * delta)
+			var fraction: float = energy.consume(id, float(Catalog.TYPES["lamp"]["draw"]) * delta) if automation.lamp_enabled(entry) else 0.0
 			var visual: Node3D = entry["visual"]
 			if visual.has_node("LampGlow"):
 				var glow: MeshInstance3D = visual.get_node("LampGlow")

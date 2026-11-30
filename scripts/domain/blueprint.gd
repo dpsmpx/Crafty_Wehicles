@@ -3,7 +3,8 @@ extends RefCounted
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const Connections = preload("res://scripts/domain/connections.gd")
-const SCHEMA = 2
+const LogicConfig = preload("res://scripts/domain/logic_config.gd")
+const SCHEMA = 3
 const LIMIT = 128
 const DIRECTIONS = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]
 var parts: Dictionary = {}
@@ -137,7 +138,7 @@ func drive_error() -> String:
 func encode() -> Dictionary:
 	var entries: Array = []
 	for cell in parts:
-		var part: Dictionary = parts[cell].duplicate()
+		var part: Dictionary = parts[cell].duplicate(true)
 		part["cell"] = [cell.x, cell.y, cell.z]
 		entries.append(part)
 	return {"schema": SCHEMA, "parts": entries, "next_id": next_id}
@@ -179,6 +180,13 @@ func decode(payload: Variant) -> bool:
 				return false
 			candidate_occupied[point] = cell
 		candidate[cell] = {"id": int(id), "kind": kind, "yaw": int(yaw)}
+		if row.has("logic"):
+			if not LogicConfig.supported(kind):
+				return false
+			var config := LogicConfig.normalize(row["logic"])
+			if config.is_empty():
+				return false
+			candidate[cell]["logic"] = config
 		ids[int(id)] = true
 		max_id = maxi(max_id, int(id))
 	var sequence: Variant = payload.get("next_id", max_id + 1)
@@ -187,4 +195,16 @@ func decode(payload: Variant) -> bool:
 	parts = candidate
 	occupied = candidate_occupied
 	next_id = int(sequence)
+	return true
+
+func configure_logic(cell: Vector3i, config: Dictionary) -> bool:
+	if not has_cell(cell):
+		return false
+	var anchor := anchor_at(cell)
+	if not LogicConfig.supported(parts[anchor]["kind"]):
+		return false
+	var normalized := LogicConfig.normalize(config)
+	if normalized.is_empty():
+		return false
+	parts[anchor]["logic"] = normalized
 	return true

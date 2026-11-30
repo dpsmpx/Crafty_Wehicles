@@ -10,7 +10,7 @@ func copy_box(model, a: Vector3i, b: Vector3i) -> int:
 	for cell in model.parts:
 		if cell.x >= lo.x and cell.x <= hi.x and cell.y >= lo.y and cell.y <= hi.y and cell.z >= lo.z and cell.z <= hi.z:
 			var data: Dictionary = model.parts[cell]
-			entries.append({"offset": cell - lo, "kind": data["kind"], "yaw": data["yaw"]})
+			entries.append({"offset": cell - lo, "kind": data["kind"], "yaw": data["yaw"], "logic": data.get("logic", {}).duplicate(true)})
 	return entries.size()
 
 func paste(model, origin: Vector3i) -> bool:
@@ -22,4 +22,7 @@ func paste(model, origin: Vector3i) -> bool:
 	for item in entries:
 		if not candidate.add(origin + item["offset"], item["kind"], item["yaw"]):
 			return false
+		if not item["logic"].is_empty():
+			if not candidate.configure_logic(origin + item["offset"], item["logic"]):
+				return false
 	return model.decode(candidate.encode())

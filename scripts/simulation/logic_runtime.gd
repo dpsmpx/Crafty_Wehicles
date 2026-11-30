@@ -1,0 +1,108 @@
+extends RefCounted
+
+const Catalog = preload("res://scripts/domain/catalog.gd")
+const Orientation = preload("res://scripts/domain/orientation.gd")
+const Config = preload("res://scripts/domain/logic_config.gd")
+var enabled := true
+var channels: Dictionary = {}
+var manual: Dictionary = {}
+var timers: Dictionary = {}
+var sensor_cache: Dictionary = {}
+var sensor_clock := 0.0
+var configured := false
+
+func toggle_input(channel: int) -> void:
+	if channel >= 1 and channel <= Config.CHANNELS:
+		manual[channel] = 0.0 if manual.get(channel, 0.0) > 0.5 else 1.0
+
+func read(channel: int) -> float:
+	return float(channels.get(channel, 0.0)) if channel > 0 else 0.0
+
+func sample_distance(body: VehicleBody3D, entry: Dictionary, assembly) -> float:
+	var facing := Orientation.basis(entry["yaw"]).z
+	var origin := body.to_global(Vector3(entry["cell"]) + facing * 0.55)
+	var end := origin + body.global_basis * facing * 10.0
+	var query := PhysicsRayQueryParameters3D.create(origin, end)
+	var exclude: Array[RID] = []
+	for own in assembly.bodies:
+		exclude.append(own.get_rid())
+	query.exclude = exclude
+	var hit := body.get_world_3d().direct_space_state.intersect_ray(query)
+	return 0.0 if hit.is_empty() else clampf(1.0 - origin.distance_to(hit["position"]) / 10.0, 0.0, 1.0)
+
+func position_signal(channel: int, assembly) -> float:
+	if channel == 0:
+		return 0.0
+	for link in assembly.actuators():
+		var parts: Dictionary = link["a"].get_meta("runtime_parts", {})
+		var entry: Dictionary = parts.get(link["part_a"], {})
+		if not link["broken"] and int(entry.get("logic", {}).get("a", 0)) == channel:
+			return clampf(absf(float(link["position"])) / (PI / 2.0 if link["type"] == "servo" else 1.0), 0.0, 1.0)
+	return 0.0
+
+func tick(assembly, delta: float) -> void:
+	var next: Dictionary = {}
+	sensor_clock += delta
+	var sample := sensor_clock >= 0.1
+	if sample:
+		sensor_clock = 0.0
+	for body in assembly.bodies:
+		var parts: Dictionary = body.get_meta("runtime_parts", {})
+		var ids: Array = parts.keys()
+		ids.sort()
+		for id in ids:
+			var entry: Dictionary = parts[id]
+			var config: Dictionary = entry.get("logic", {})
+			if config.is_empty():
+				continue
+			configured = true
+			var operation: String = Catalog.TYPES[entry["kind"]].get("logic", "")
+			var output: int = config["out"]
+			if operation.is_empty() or output == 0 or not enabled:
+				continue
+			var power: float = assembly.energy.consume(id, float(Catalog.TYPES[entry["kind"]]["draw"]) * delta)
+			if power < 0.99:
+				timers.erase(id)
+				continue
+			var a := read(config["a"])
+			var b := read(config["b"])
+			var value := 0.0
+			match operation:
+				"input":
+					value = float(manual.get(config["a"], 0.0))
+				"distance":
+					if sample or not sensor_cache.has(id):
+						sensor_cache[id] = sample_distance(body, entry, assembly)
+					value = sensor_cache[id]
+				"speed":
+					value = clampf(body.linear_velocity.length() / 20.0, 0.0, 1.0)
+				"tilt":
+					value = clampf(acos(clampf(body.global_basis.y.normalized().dot(Vector3.UP), -1, 1)) / (PI / 2.0), 0.0, 1.0)
+				"position":
+					value = position_signal(config["a"], assembly)
+				"and":
+					value = float(a >= 0.5 and b >= 0.5)
+				"or":
+					value = float(a >= 0.5 or b >= 0.5)
+				"not":
+					value = float(a < 0.5)
+				"compare":
+					value = float(a >= float(config["threshold"]))
+				"timer":
+					timers[id] = float(timers.get(id, 0.0)) + delta if a >= 0.5 else 0.0
+					value = float(timers[id] >= maxf(0.1, float(config["threshold"]) * 10.0))
+			next[output] = maxf(float(next.get(output, 0.0)), value)
+	channels = next
+	if not enabled:
+		timers.clear()
+		return
+	for link in assembly.actuators():
+		var parts: Dictionary = link["a"].get_meta("runtime_parts", {})
+		var entry: Dictionary = parts.get(link["part_a"], {})
+		var input: int = entry.get("logic", {}).get("a", 0)
+		if input > 0 and not link["broken"]:
+			link["target"] = read(input) * (PI / 2.0 if link["type"] == "servo" else 1.0)
+
+func lamp_enabled(entry: Dictionary) -> bool:
+	var channel: int = entry.get("logic", {}).get("a", 0)
+	return not enabled or channel == 0 or read(channel) >= 0.5

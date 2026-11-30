@@ -4,6 +4,7 @@ const Orientation = preload("res://scripts/domain/orientation.gd")
 const Logistics = preload("res://scripts/simulation/logistics.gd")
 const Battle = preload("res://scripts/simulation/battle.gd")
 const Assembly = preload("res://scripts/simulation/assembly.gd")
+const LogicConfig = preload("res://scripts/domain/logic_config.gd")
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Store = preload("res://scripts/persistence/blueprint_store.gd")
@@ -25,6 +26,7 @@ var group_anchor := Vector3i.ZERO
 var group_active := false
 var extras_open := false
 var catalog_page := 0
+var manual_channel := 1
 const PAGE_SIZE := 6
 var model = Blueprint.new()
 var history = History.new()
@@ -219,6 +221,8 @@ func show_editor() -> void:
 	var freight_row := row()
 	button(freight_row, "Freight", func(): selected_mode = "freight"; update_status())
 	button(freight_row, "Freight demo", freight_demo)
+	button(freight_row, "Logic demo", logic_demo)
+	button(freight_row, "Logic settings", edit_logic)
 	var catalog := row()
 	var keys: Array = Catalog.TYPES.keys()
 	button(catalog, "‹", func(): change_catalog(-1))
@@ -351,6 +355,11 @@ func start_test() -> void:
 		button(freight_controls, "Attach / release", func(): logistics.toggle())
 		button(freight_controls, "Reel in", func(): logistics.adjust_length(-1))
 		button(freight_controls, "Pay out", func(): logistics.adjust_length(1))
+	if assembly.automation.configured:
+		var logic_controls := row()
+		button(logic_controls, "Automation", func(): assembly.automation.enabled = not assembly.automation.enabled)
+		button(logic_controls, "Channel", func(): manual_channel = manual_channel % LogicConfig.CHANNELS + 1)
+		button(logic_controls, "Signal", func(): assembly.automation.toggle_input(manual_channel))
 	telemetry = Label.new()
 	telemetry.add_theme_font_size_override("font_size", 22)
 	top.add_child(telemetry)
@@ -475,6 +484,8 @@ func _process(delta: float) -> void:
 			telemetry.text += " | " + l("Energy") + " %d%%" % roundi(assembly.energy.storage_ratio() * 100.0)
 		if not assembly.actuators().is_empty():
 			telemetry.text += " | " + assembly.actuator_summary()
+		if assembly.automation.configured:
+			telemetry.text += " | " + l("Automation") + ": " + l("ON" if assembly.automation.enabled else "OFF") + " | CH %d: %.2f" % [manual_channel, assembly.automation.read(manual_channel)]
 
 func _input(event: InputEvent) -> void:
 	if not driving:
@@ -792,4 +803,64 @@ func freight_demo() -> void:
 	model.add(Vector3i(-1,1,0), "generator")
 	history.record(before, model.encode())
 	selected_mode = "freight"
+	redraw()
+
+func edit_logic() -> void:
+	if not model.has_cell(cursor):
+		status.text = l("Select a logic component.")
+		return
+	var cell: Vector3i = model.anchor_at(cursor)
+	var part: Dictionary = model.parts[cell]
+	if not LogicConfig.supported(part["kind"]):
+		status.text = l("Select a logic component.")
+		return
+	var config: Dictionary = part.get("logic", LogicConfig.defaults())
+	var dialog := ConfirmationDialog.new()
+	dialog.title = l("Logic settings") + " — " + l(Catalog.TYPES[part["kind"]]["name"])
+	var form := VBoxContainer.new()
+	dialog.add_child(form)
+	var controls: Dictionary = {}
+	for key in ["a", "b", "out", "threshold"]:
+		var label := Label.new()
+		label.text = l({"a":"Input A / control channel", "b":"Input B", "out":"Output channel", "threshold":"Threshold / timer fraction"}[key])
+		form.add_child(label)
+		var spin := SpinBox.new()
+		spin.min_value = 0
+		spin.max_value = 1 if key == "threshold" else LogicConfig.CHANNELS
+		spin.step = 0.05 if key == "threshold" else 1
+		spin.value = config[key]
+		spin.custom_minimum_size = Vector2(320, 40)
+		form.add_child(spin)
+		controls[key] = spin
+	var hint := Label.new()
+	hint.text = l("Channel 0: disconnected. Timer: fraction × 10 s.")
+	form.add_child(hint)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		var before: Dictionary = model.encode()
+		var updated := {"a": int(controls["a"].value), "b": int(controls["b"].value), "out": int(controls["out"].value), "threshold": controls["threshold"].value}
+		if model.configure_logic(cell, updated):
+			history.record(before, model.encode())
+			redraw()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(480, 390))
+
+func logic_demo() -> void:
+	var before: Dictionary = model.encode()
+	model.starter()
+	var up := Orientation.turn(0, Vector3.RIGHT, -1)
+	var down := Orientation.turn(0, Vector3.RIGHT, 1)
+	model.add(Vector3i(0,1,1), "piston", up)
+	model.add(Vector3i(0,2,1), "actuator_head", down)
+	model.add(Vector3i(0,3,1), "block")
+	model.add(Vector3i(-1,1,1), "battery")
+	model.add(Vector3i(-1,1,0), "logic_input")
+	model.add(Vector3i(-1,1,-1), "logic_timer")
+	model.configure_logic(Vector3i(-1,1,0), {"a":1,"out":1})
+	model.configure_logic(Vector3i(-1,1,-1), {"a":1,"out":2,"threshold":0.2})
+	model.configure_logic(Vector3i(0,1,1), {"a":2})
+	history.record(before, model.encode())
+	selected_mode = "sandbox"
 	redraw()
