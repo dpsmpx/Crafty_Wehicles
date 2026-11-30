@@ -116,7 +116,13 @@ const RU := {
 	"Could not start driving.":"Не удалось запустить поездку.",
 	"Stop driving before sharing.":"Завершите поездку перед публикацией.",
 	"Players %d | %.1f km/h | Integrity %d%%":"Игроков %d | %.1f км/ч | Прочность %d%%",
-	"Links %d/%d":"Соединения %d/%d"
+	"Links %d/%d":"Соединения %d/%d",
+	"Find LAN rooms":"Поиск LAN",
+	"Join selected":"Войти в выбранную",
+	"LAN discovery unavailable; direct IP still works.":"Поиск LAN недоступен; подключение по IP работает отдельно.",
+	"Searching LAN…":"Поиск локальных комнат…",
+	"LAN rooms: %d":"Комнат LAN: %d",
+	"RTT %s ms · jitter %.0f ms · missed %.1f%%":"RTT %s мс · джиттер %.0f мс · пропуски %.1f%%"
 }
 
 static func text(key: String, language: String) -> String:

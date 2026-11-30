@@ -6,6 +6,8 @@ const Assembly = preload("res://scripts/simulation/assembly.gd")
 const Ground = preload("res://scripts/simulation/test_ground.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const SnapshotBuffer = preload("res://scripts/network/snapshot_buffer.gd")
+var buffer = SnapshotBuffer.new()
 var authoritative := false
 var cars: Dictionary = {}
 var commands: Dictionary = {}
@@ -144,6 +146,7 @@ func body_for(id: int) -> Node3D:
 	return cars[id].driver if authoritative else replica_groups[id][root_indices[id]]
 
 func remove_player(id: int) -> void:
+	buffer.remove(id)
 	if cars.has(id):
 		cars[id].queue_free()
 		cars.erase(id)
@@ -270,8 +273,9 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 			if not fragment is Array or fragment.size()!=3 or not fragment[0] is int or not part_kinds[id].has(fragment[0]) or surviving.has(fragment[0]) or debris.has(fragment[0]) or not valid_pose([fragment[1],fragment[2]]):
 				return false
 			debris[fragment[0]] = transform_of([fragment[1],fragment[2]])
-		staged[id] = {"poses":poses,"speed":vel.length(),"health":float(hp),"parts":surviving,"wheels":wheels,"links":links,"debris":debris}
+		staged[id] = {"poses":poses,"velocity":vel,"speed":vel.length(),"health":float(hp),"parts":surviving,"wheels":wheels,"links":links,"debris":debris}
 	last_tick = tick
+	buffer.push(tick,staged,Time.get_ticks_msec())
 	for id in staged:
 		var entry: Dictionary = staged[id]
 		targets[id] = entry["poses"]
@@ -301,17 +305,34 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 func interpolate(delta: float) -> void:
 	if authoritative:
 		return
-	var weight := 1.0-exp(-12.0*delta)
+	var sample: Dictionary = buffer.advance(delta)
+	if sample.is_empty():
+		return
+	var weight := 1.0-exp(-20.0*delta)
+	var alpha: float = sample["alpha"]
 	for id in targets:
+		var b: Dictionary = sample["b"].get(id,{})
+		if b.is_empty():
+			continue
+		var a: Dictionary = sample["a"].get(id,b)
 		for i in range(replica_groups[id].size()):
 			var body: Node3D = replica_groups[id][i]
-			body.transform = body.transform.interpolate_with(targets[id][i],weight)
-		for part in wheel_targets[id]:
+			var pa: Transform3D = a["poses"][i]
+			var pb: Transform3D = b["poses"][i]
+			var target := pa.interpolate_with(pb,alpha)
+			# Extrapolate the entire assembly by cab velocity for at most 100 ms,
+			# preserving its last relative articulation. Freeze after that.
+			target.origin += Vector3(b["velocity"])*float(sample["extra"])
+			body.transform = body.transform.interpolate_with(target,weight)
+		for part in b["wheels"]:
 			var node: Node3D = wheel_nodes[id][part]
-			node.transform = node.transform.interpolate_with(wheel_targets[id][part],weight)
+			var wa: Transform3D = a["wheels"].get(part,b["wheels"][part])
+			node.transform = node.transform.interpolate_with(wa.interpolate_with(b["wheels"][part],alpha),weight)
 		for part in debris_targets[id]:
 			var node: Node3D = debris_nodes[id][part]
-			node.global_transform = node.global_transform.interpolate_with(debris_targets[id][part],weight)
+			var db: Transform3D = b["debris"].get(part,debris_targets[id][part])
+			var da: Transform3D = a["debris"].get(part,db)
+			node.global_transform = node.global_transform.interpolate_with(da.interpolate_with(db,alpha),weight)
 
 func action(id: int, command: String, now: int) -> bool:
 	if not authoritative or not cars.has(id) or now-int(last_action.get(id,-10000))<ACTION_INTERVAL:

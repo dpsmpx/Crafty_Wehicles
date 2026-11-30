@@ -38,6 +38,8 @@ var settings = Settings.new()
 var network: Node
 var network_status: Label
 var network_players: OptionButton
+var lan_rooms: OptionButton
+var lan_status: Label
 var network_dialog: AcceptDialog
 var network_driving := false
 var tutorial = Tutorial.new()
@@ -100,6 +102,7 @@ func _ready() -> void:
 	network.name = "NetworkRoom"
 	add_child(network)
 	network.changed.connect(refresh_network_dialog)
+	network.discovery_changed.connect(refresh_lan_dialog)
 	network.drive_changed.connect(network_drive_changed,CONNECT_DEFERRED)
 	tutorial.load_progress()
 	results.load_results()
@@ -1470,7 +1473,25 @@ func show_network_dialog() -> void:
 	contents.add_child(actions)
 	button(actions,"Host",func(): network.host(int(port.value),display_name.text))
 	button(actions,"Join",func(): network.join(address.text.strip_edges(),int(port.value),display_name.text))
-	button(actions,"Disconnect",func(): network.close_room())
+	button(actions,"Disconnect",func(): network.close_room(); refresh_lan_dialog())
+	var lan := HBoxContainer.new()
+	contents.add_child(lan)
+	button(lan,"Find LAN rooms",func(): network.search_lan())
+	lan_rooms = OptionButton.new()
+	lan_rooms.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan.add_child(lan_rooms)
+	button(lan,"Join selected",func():
+		if lan_rooms.selected<0:
+			return
+		var key: String = lan_rooms.get_item_metadata(lan_rooms.selected)
+		var entry: Dictionary = network.discovery.rooms.get(key,{})
+		if not entry.is_empty() and not entry["busy"] and entry["players"]<NetworkProtocol.MAX_PLAYERS:
+			address.text = entry["address"]
+			port.value = entry["port"]
+			network.join(entry["address"],entry["port"],display_name.text)
+	)
+	lan_status = Label.new()
+	contents.add_child(lan_status)
 	network_status = Label.new()
 	network_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	contents.add_child(network_status)
@@ -1509,11 +1530,13 @@ func show_network_dialog() -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	refresh_network_dialog()
-	dialog.popup_centered(Vector2i(700,540))
+	refresh_lan_dialog()
+	dialog.popup_centered(Vector2i(760,600))
 
 func refresh_network_dialog() -> void:
 	if not is_instance_valid(network_status) or not is_instance_valid(network_players):
 		return
+	refresh_lan_dialog()
 	network_status.text = l(network.state)+" | %d/%d" % [network.players.size(),NetworkProtocol.MAX_PLAYERS]
 	if not network.error_text.is_empty():
 		network_status.text += " | "+l(network.error_text)
@@ -1598,3 +1621,22 @@ func update_network_camera(delta: float) -> void:
 			intact += 1
 	if not links.is_empty():
 		telemetry.text += " | "+l("Links %d/%d") % [intact,links.size()]
+	if network.state=="Joined":
+		var buffer = network.drive.buffer
+		var ping_text := "—" if network.rtt_ms<0 else str(roundi(network.rtt_ms))
+		telemetry.text += " | "+l("RTT %s ms · jitter %.0f ms · missed %.1f%%") % [ping_text,buffer.jitter,buffer.loss_percent()]
+
+func refresh_lan_dialog() -> void:
+	if not is_instance_valid(lan_rooms) or not is_instance_valid(lan_status):
+		return
+	var selected: String = "" if lan_rooms.selected<0 else str(lan_rooms.get_item_metadata(lan_rooms.selected))
+	lan_rooms.clear()
+	for key in network.discovery.rooms:
+		var entry: Dictionary = network.discovery.rooms[key]
+		lan_rooms.add_item("%s · %s · %d/%d" % [entry["name"],key,entry["players"],NetworkProtocol.MAX_PLAYERS])
+		var i := lan_rooms.item_count-1
+		lan_rooms.set_item_metadata(i,key)
+		lan_rooms.set_item_disabled(i,entry["busy"] or entry["players"]>=NetworkProtocol.MAX_PLAYERS)
+		if key==selected:
+			lan_rooms.select(i)
+	lan_status.text = l("LAN discovery unavailable; direct IP still works.") if network.discovery_error else (l("Searching LAN…") if network.discovery.scanning else l("LAN rooms: %d") % network.discovery.rooms.size())

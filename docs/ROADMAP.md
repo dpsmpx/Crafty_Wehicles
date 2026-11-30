@@ -86,3 +86,6 @@ Added shared sandbox with host physics and client visual replicas, bounded input
 
 ### Network articulated vehicles
 Added host jointed assemblies and client group replicas, wheel transforms, link state and bounded debris replication, remote hitch, actuator and electrical commands. Pending CI. Next: LAN discovery, collaborative editor, competitive and cooperative network modes, latency testing.
+
+### LAN and network quality
+Added LAN room discovery, selected-room join, direct IP fallback, RTT/jitter/missing snapshot telemetry, bounded interpolation and extrapolation, real UDP and ENet loopback tests. Pending CI. Next cooperative editor, network races/combat/freight and device/network stress tests.

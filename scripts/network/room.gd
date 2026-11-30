@@ -1,9 +1,18 @@
 extends Node
 
+const Discovery = preload("res://scripts/network/discovery.gd")
 const DriveWorld = preload("res://scripts/network/drive_world.gd")
 const Protocol = preload("res://scripts/network/protocol.gd")
 signal changed
 signal drive_changed
+signal discovery_changed
+var discovery = Discovery.new()
+var discovery_error := false
+var rtt_ms := -1.0
+var rtt_jitter := 0.0
+var ping_sent := -1
+var next_ping := 0
+var last_ping: Dictionary = {}
 var drive: Node3D
 var epoch := 0
 var drive_epoch := 0
@@ -49,6 +58,7 @@ func host(port: int, display_name: String) -> bool:
 	state = "Hosting"
 	players[1] = {"name":local_name,"revision":0,"design":{}}
 	room_revision = 1
+	discovery_error = not discovery.advertise(port)
 	changed.emit()
 	return true
 
@@ -74,6 +84,13 @@ func reject(message: String) -> bool:
 	return false
 
 func close_room() -> void:
+	discovery.close()
+	discovery_error = false
+	rtt_ms = -1.0
+	rtt_jitter = 0.0
+	ping_sent = -1
+	next_ping = 0
+	last_ping.clear()
 	end_drive()
 	state = "Offline"
 	if is_instance_valid(transport):
@@ -102,6 +119,7 @@ func peer_left(id: int) -> void:
 		return
 	pending.erase(id)
 	last_publish.erase(id)
+	last_ping.erase(id)
 	if players.erase(id):
 		if is_instance_valid(drive):
 			drive.remove_player(id)
@@ -121,6 +139,12 @@ func server_lost() -> void:
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
+	if discovery.poll(now,local_name,players.size(),is_instance_valid(drive)):
+		discovery_changed.emit()
+	if state=="Joined" and now>=next_ping:
+		ping_sent = now
+		next_ping = now+1000
+		ping.rpc_id(1,now)
 	if state == "Connecting" and now-connected_at>HANDSHAKE_MS:
 		close_room()
 		reject("Connection timed out.")
@@ -341,3 +365,35 @@ func submit_action(command: String) -> bool:
 func drive_action(token: int, command: String) -> void:
 	if state=="Hosting" and is_instance_valid(drive) and token==drive_epoch and command.length()<=20:
 		drive.action(api.get_remote_sender_id(),command,Time.get_ticks_msec())
+
+func search_lan() -> bool:
+	if state!="Offline":
+		return false
+	discovery_error = not discovery.scan(Time.get_ticks_msec())
+	discovery_changed.emit()
+	return not discovery_error
+
+@rpc("any_peer","call_remote","unreliable")
+func ping(token: int) -> void:
+	if state!="Hosting":
+		return
+	var id := api.get_remote_sender_id()
+	var now := Time.get_ticks_msec()
+	if not players.has(id) or now-int(last_ping.get(id,-10000))<500:
+		return
+	last_ping[id] = now
+	pong.rpc_id(id,token)
+
+@rpc("authority","call_remote","unreliable")
+func pong(token: int) -> void:
+	if state!="Joined" or token!=ping_sent or token<0:
+		return
+	var sample := float(Time.get_ticks_msec()-token)
+	if sample<0 or sample>5000:
+		return
+	if rtt_ms<0:
+		rtt_ms = sample
+	else:
+		rtt_jitter = lerpf(rtt_jitter,absf(sample-rtt_ms),0.2)
+		rtt_ms = lerpf(rtt_ms,sample,0.2)
+	ping_sent = -1
