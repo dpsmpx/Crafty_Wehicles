@@ -38,7 +38,7 @@ func setup(id: String) -> void:
 			add_child(marker)
 			checkpoint_visuals.append(marker)
 
-func tick(delta: float, body: VehicleBody3D, firing: bool) -> void:
+func tick(delta: float, body: VehicleBody3D, firing: bool, carriers: Array = []) -> void:
 	if finished:
 		return
 	elapsed += delta
@@ -46,7 +46,7 @@ func tick(delta: float, body: VehicleBody3D, firing: bool) -> void:
 	if mode == "battle" and firing and cooldown <= 0:
 		fire(body)
 	elif mode == "cargo":
-		update_delivery(body)
+		update_delivery(body, carriers)
 
 func fire(body: VehicleBody3D) -> void:
 	var mounts: Array = body.get_meta("weapon_mounts", [])
@@ -79,14 +79,24 @@ func fire(body: VehicleBody3D) -> void:
 	if destroyed == 3:
 		finished = true
 
-func update_delivery(body: VehicleBody3D) -> void:
-	if float(body.get_meta("cargo_mass", 0.0)) <= 0:
+func update_delivery(body: VehicleBody3D, carriers: Array = []) -> void:
+	if finished:
 		return
-	var flat := Vector3(body.position.x, 0, body.position.z)
-	if flat.distance_to(checkpoints[checkpoint_index]) > 2.5:
-		return
-	if checkpoint_index == checkpoints.size() - 1 and body.linear_velocity.length() > 1.5:
-		return
+	if carriers.is_empty():
+		if float(body.get_meta("cargo_mass", 0.0)) <= 0:
+			return
+		carriers = [body]
+	for carrier in carriers:
+		if not is_instance_valid(carrier):
+			return
+		var centers: Array = carrier.get_meta("cargo_centers", [Vector3.ZERO])
+		for center in centers:
+			var world_point: Vector3 = carrier.to_global(center)
+			var flat := Vector3(world_point.x, 0, world_point.z)
+			if flat.distance_to(checkpoints[checkpoint_index]) > 3.5:
+				return
+		if checkpoint_index == checkpoints.size() - 1 and carrier.linear_velocity.length() > 1.5:
+			return
 	checkpoint_visuals[checkpoint_index].material_override = Visuals.material(Color(0.20, 0.35, 0.27))
 	checkpoint_index += 1
 	if checkpoint_index == checkpoints.size():

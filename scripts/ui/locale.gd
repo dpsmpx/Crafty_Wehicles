@@ -33,7 +33,15 @@ const RU := {
 	"Export": "Экспорт", "Import": "Импорт", "Exported to %s": "Экспортировано: %s", "Import failed.": "Ошибка импорта.",
 	"Settings": "Настройки", "Tools": "Инструменты",
 	"Rotate X": "Поворот X", "Rotate Y": "Поворот Y", "Rotate Z": "Поворот Z", "Rotation blocked.": "Поворот невозможен.",
-	"Beam 2": "Балка 2", "Beam 3": "Балка 3", "Platform": "Платформа", "Pillar": "Стойка", "Long armor": "Длинная броня"
+	"Beam 2": "Балка 2", "Beam 3": "Балка 3", "Platform": "Платформа", "Pillar": "Стойка", "Long armor": "Длинная броня",
+	"Trailer hitch": "Сцепка прицепа", "Trailer demo": "Прицеп", "Assembly failed.": "Ошибка сборки машины.",
+	"Wheel must belong to exactly one assembly.": "Колесо должно принадлежать одному кузову.",
+	"Hitch is bypassed by rigid blocks.": "Сцепка заблокирована жёсткими блоками.",
+	"Maximum four trailers per vehicle.": "Не более четырёх прицепов.",
+	"Assemblies must form a connected hitch tree.": "Кузова должны образовывать связную цепь сцепок.",
+	"Cab assembly requires a motor and driven wheels.": "Кузову с кабиной нужны мотор и ведущие колёса.",
+	"Each trailer needs at least two wheels.": "Прицепу нужны минимум два колеса.",
+	"Trailers must be unpowered in this version.": "Прицеп пока не может иметь мотор или ведущие колёса."
 }
 
 static func text(key: String, language: String) -> String:

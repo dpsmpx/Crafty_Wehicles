@@ -1,0 +1,101 @@
+extends RefCounted
+
+const Catalog = preload("res://scripts/domain/catalog.gd")
+const Orientation = preload("res://scripts/domain/orientation.gd")
+
+# All ordinary face contacts are rigid. An opposed pair of compatible hitch
+# ports replaces that contact with an articulated edge.
+static func kind(model, a: Vector3i, b: Vector3i) -> String:
+	var pa: Dictionary = model.parts[a]
+	var pb: Dictionary = model.parts[b]
+	if Catalog.is_wheel(pa["kind"]) or Catalog.is_wheel(pb["kind"]):
+		return "wheel"
+	if (pa["kind"] == "coupler" and pb["kind"] == "trailer_hitch") or (pb["kind"] == "coupler" and pa["kind"] == "trailer_hitch"):
+		var da := Vector3i(Orientation.basis(pa["yaw"]).z)
+		var db := Vector3i(Orientation.basis(pb["yaw"]).z)
+		if b - a == da and a - b == db:
+			return "hitch"
+	return "rigid"
+
+static func plan(model) -> Dictionary:
+	var groups: Array[Array] = []
+	var owner: Dictionary = {}
+	var root := -1
+	var links: Array[Dictionary] = []
+	for anchor in model.parts:
+		if Catalog.is_wheel(model.parts[anchor]["kind"]) or owner.has(anchor):
+			continue
+		var index := groups.size()
+		var group: Array[Vector3i] = []
+		var queue: Array[Vector3i] = [anchor]
+		owner[anchor] = index
+		while not queue.is_empty():
+			var cell: Vector3i = queue.pop_back()
+			group.append(cell)
+			if model.parts[cell]["kind"] == "cab":
+				root = index
+			for other in model.neighbors(cell):
+				if not owner.has(other) and kind(model, cell, other) == "rigid":
+					owner[other] = index
+					queue.append(other)
+		groups.append(group)
+	for anchor in model.parts:
+		if not Catalog.is_wheel(model.parts[anchor]["kind"]):
+			continue
+		var candidates: Array[int] = []
+		for other in model.neighbors(anchor):
+			if owner.has(other) and not candidates.has(owner[other]):
+				candidates.append(owner[other])
+		if candidates.size() != 1:
+			return {"error": "Wheel must belong to exactly one assembly."}
+		owner[anchor] = candidates[0]
+		groups[candidates[0]].append(anchor)
+	for anchor in model.parts:
+		if model.parts[anchor]["kind"] != "coupler":
+			continue
+		for other in model.neighbors(anchor):
+			if kind(model, anchor, other) != "hitch":
+				continue
+			if owner[anchor] == owner[other]:
+				return {"error": "Hitch is bypassed by rigid blocks."}
+			links.append({"a": owner[anchor], "b": owner[other], "pivot": (Vector3(anchor) + Vector3(other)) * 0.5})
+	if root < 0:
+		return {"error": "Exactly one cab required."}
+	if groups.size() > 5:
+		return {"error": "Maximum four trailers per vehicle."}
+	if links.size() != groups.size() - 1:
+		return {"error": "Assemblies must form a connected hitch tree."}
+	var visited: Dictionary = {}
+	visited[root] = true
+	var queue_groups: Array[int] = [root]
+	while not queue_groups.is_empty():
+		var index: int = queue_groups.pop_back()
+		for link in links:
+			var next := -1
+			if link["a"] == index:
+				next = link["b"]
+			elif link["b"] == index:
+				next = link["a"]
+			if next >= 0 and not visited.has(next):
+				visited[next] = true
+				queue_groups.append(next)
+	if visited.size() != groups.size():
+		return {"error": "Assemblies must form a connected hitch tree."}
+	for i in range(groups.size()):
+		var wheels := 0
+		var driven := 0
+		var power := 0.0
+		for cell in groups[i]:
+			var spec: Dictionary = Catalog.TYPES[model.parts[cell]["kind"]]
+			if spec.get("wheel", false):
+				wheels += 1
+			if spec.get("drive", false):
+				driven += 1
+			power += float(spec.get("power", 0.0))
+		if i == root and (power <= 0.0 or driven == 0 or wheels < 2):
+			return {"error": "Cab assembly requires a motor and driven wheels."}
+		if i != root and wheels < 2:
+			return {"error": "Each trailer needs at least two wheels."}
+		if i != root and (power > 0.0 or driven > 0):
+			return {"error": "Trailers must be unpowered in this version."}
+	return {"error": "", "groups": groups, "links": links, "root": root}

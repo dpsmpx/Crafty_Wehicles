@@ -35,3 +35,6 @@ Previous CI 46395268218: green, debug APK exported and signature verified. Added
 
 ### Spatial construction progress
 Added source for 24 cube rotations, 5 multicell structural parts, occupancy and transactional placement, face-contact graph, schema migration and physical shapes. Verification pending. Remaining typed ports, configurable connections, wheel backend extension, profiling, physical trailers and damage.
+
+### Articulated vehicles
+Added first compatible port pair, cluster partition, physical pin joints, unpowered custom trailers, template and trailer cargo checkpoints. Pending CI and device checks. General typed ports, powered joints, decoupling, damage and cargo integrity remain open.

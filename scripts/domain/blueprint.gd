@@ -2,6 +2,7 @@ extends RefCounted
 
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const Connections = preload("res://scripts/domain/connections.gd")
 const SCHEMA = 2
 const LIMIT = 128
 const DIRECTIONS = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]
@@ -131,7 +132,7 @@ func drive_error() -> String:
 				queue.append(neighbor)
 	if visited.size() != parts.size():
 		return "Connect all parts to the cab using solid blocks."
-	return ""
+	return Connections.plan(self).get("error", "")
 
 func encode() -> Dictionary:
 	var entries: Array = []

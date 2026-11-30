@@ -53,6 +53,10 @@ static func part(kind: String) -> Node3D:
 		var marker := box(Vector3(0.36, 0.10, 0.12), Color(0.85, 0.9, 0.9))
 		marker.position = Vector3(0, 0.45, 0.29)
 		node.add_child(marker)
+		if kind in ["coupler", "trailer_hitch"]:
+			var connector := box(Vector3(0.36, 0.22, 0.36), Color(0.82, 0.76, 0.48))
+			connector.position.z = 0.52
+			node.add_child(connector)
 		if kind == "pulse":
 			var emitter := box(Vector3(0.32, 0.32, 0.62), Color(0.25, 0.16, 0.35))
 			emitter.position = Vector3(0, 0.54, 0.15)

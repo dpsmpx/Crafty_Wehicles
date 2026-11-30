@@ -16,7 +16,8 @@ const TYPES = {
 	"beam_3": {"mass": 57.0, "color": Color(0.24, 0.50, 0.60), "size": Vector3i(1, 1, 3), "name": "Beam 3"},
 	"platform": {"mass": 72.0, "color": Color(0.40, 0.48, 0.52), "size": Vector3i(3, 1, 2), "name": "Platform"},
 	"pillar": {"mass": 36.0, "color": Color(0.35, 0.56, 0.63), "size": Vector3i(1, 2, 1), "name": "Pillar"},
-	"armor_long": {"mass": 110.0, "color": Color(0.37, 0.43, 0.38), "armor": 180, "size": Vector3i(1, 1, 2), "name": "Long armor"}
+	"armor_long": {"mass": 110.0, "color": Color(0.37, 0.43, 0.38), "armor": 180, "size": Vector3i(1, 1, 2), "name": "Long armor"},
+	"trailer_hitch": {"mass": 18.0, "color": Color(0.65, 0.48, 0.24), "coupler": true, "name": "Trailer hitch"}
 }
 
 static func is_wheel(kind: String) -> bool:

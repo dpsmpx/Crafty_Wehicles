@@ -1,6 +1,7 @@
 extends Node3D
 
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const Assembly = preload("res://scripts/simulation/assembly.gd")
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Store = preload("res://scripts/persistence/blueprint_store.gd")
@@ -40,6 +41,7 @@ var preview: Node3D
 var cursor_node: MeshInstance3D
 var camera: Camera3D
 var vehicle: VehicleBody3D
+var assembly: Node3D
 var panel: VBoxContainer
 var status: Label
 var telemetry: Label
@@ -92,6 +94,7 @@ func clear_mode() -> void:
 		old_controls.get_parent().remove_child(old_controls)
 		old_controls.queue_free()
 	vehicle = null
+	assembly = null
 	challenge = null
 	if is_instance_valid(world):
 		remove_child(world)
@@ -171,6 +174,7 @@ func show_editor() -> void:
 	button(tools, "Save", save_design)
 	button(tools, "Load", load_design)
 	button(tools, "Starter", func(): replace_design(true))
+	button(tools, "Trailer demo", trailer_demo)
 	button(tools, "Empty", func(): replace_design(false))
 	button(tools, "Orbit -", func(): orbit -= 0.35; update_editor_camera())
 	button(tools, "Orbit +", func(): orbit += 0.35; update_editor_camera())
@@ -304,6 +308,8 @@ func start_test() -> void:
 	clear_mode()
 	Ground.create(world)
 	spawn_vehicle()
+	if not driving:
+		return
 	status.text = l("%s | WASD / arrows / gamepad / touch | F to fire") % l(selected_mode.to_upper())
 	var top := row()
 	button(top, "Build", show_editor)
@@ -343,9 +349,10 @@ func start_test() -> void:
 func spawn_vehicle() -> void:
 	held.clear()
 	touches.clear()
-	if is_instance_valid(vehicle):
-		world.remove_child(vehicle)
-		vehicle.queue_free()
+	if is_instance_valid(assembly):
+		world.remove_child(assembly)
+		assembly.queue_free()
+	vehicle = null
 	if is_instance_valid(challenge):
 		world.remove_child(challenge)
 		challenge.queue_free()
@@ -353,9 +360,13 @@ func spawn_vehicle() -> void:
 	world.add_child(challenge)
 	challenge.setup(selected_mode)
 	challenge.language = settings.locale
-	vehicle = Factory.create(model)
-	vehicle.position = Vector3(0, 1.6, 0)
-	world.add_child(vehicle)
+	assembly = Assembly.new()
+	world.add_child(assembly)
+	if not assembly.setup(model, Vector3(0, 1.6, 0)):
+		show_editor()
+		status.text = l("Assembly failed.")
+		return
+	vehicle = assembly.driver
 	camera.position = vehicle.position + Vector3(0, 5, -9)
 	camera.look_at(vehicle.position + Vector3.UP)
 
@@ -378,11 +389,11 @@ func _physics_process(_delta: float) -> void:
 		if absf(triggers) > 0.10:
 			throttle = triggers
 		braking = braking or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
-	Factory.apply_input(vehicle, throttle, steer, braking)
+	assembly.apply_input(throttle, steer, braking)
 	var firing := active("fire") or Input.is_physical_key_pressed(KEY_F)
 	if not pads.is_empty():
 		firing = firing or Input.is_joy_button_pressed(pads[0], JOY_BUTTON_RIGHT_SHOULDER)
-	challenge.tick(_delta, vehicle, firing)
+	challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies())
 	if vehicle.position.y < -15.0:
 		spawn_vehicle()
 
@@ -633,3 +644,16 @@ func import_design() -> void:
 		status.text = l("Blueprint loaded.")
 	else:
 		status.text = l("Import failed.")
+
+func trailer_demo() -> void:
+	var before: Dictionary = model.encode()
+	model.starter()
+	model.add(Vector3i(0,0,-2), "coupler", 2)
+	model.add(Vector3i(0,0,-3), "trailer_hitch", 0)
+	model.add(Vector3i(0,0,-5), "platform", 0)
+	model.add(Vector3i(-2,0,-5), "wheel_free")
+	model.add(Vector3i(2,0,-5), "wheel_free")
+	model.add(Vector3i(0,1,-5), "cargo")
+	history.record(before, model.encode())
+	selected_mode = "cargo"
+	redraw()
