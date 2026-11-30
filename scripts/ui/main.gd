@@ -42,6 +42,10 @@ var lan_rooms: OptionButton
 var lan_status: Label
 var network_dialog: AcceptDialog
 var network_driving := false
+var shared_editing := false
+var shared_workspace: Dictionary = {}
+var shared_seen := -1
+const SHARED_COPY := "user://shared_blueprint.json"
 var tutorial = Tutorial.new()
 var tutorial_backup: Dictionary = {}
 var tutorial_hint: Label
@@ -104,6 +108,7 @@ func _ready() -> void:
 	network.changed.connect(refresh_network_dialog)
 	network.discovery_changed.connect(refresh_lan_dialog)
 	network.drive_changed.connect(network_drive_changed,CONNECT_DEFERRED)
+	network.build_changed.connect(shared_build_changed,CONNECT_DEFERRED)
 	tutorial.load_progress()
 	results.load_results()
 	career_results.load_results(Career.PATH)
@@ -228,67 +233,85 @@ func show_editor() -> void:
 	mirror_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mirror_cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(mirror_cursor)
-	var tools := row()
-	button(tools, "Test", start_test)
-	button(tools, "Save", save_design)
-	button(tools, "Load", load_design)
-	button(tools, "Starter", func(): replace_design(true))
-	button(tools, "Trailer demo", trailer_demo)
-	button(tools, "Empty", func(): replace_design(false))
-	button(tools, "Orbit -", func(): orbit -= 0.35; update_editor_camera())
-	button(tools, "Orbit +", func(): orbit += 0.35; update_editor_camera())
-	button(tools, "Zoom -", func(): zoom = minf(30, zoom + 2); update_editor_camera())
-	button(tools, "Zoom +", func(): zoom = maxf(5, zoom - 2); update_editor_camera())
-	var history_row := row()
-	button(history_row, "Undo", undo_edit)
-	button(history_row, "Redo", redo_edit)
-	button(history_row, "Mirror", func(): symmetry = not symmetry; update_status())
-	button(history_row, "Copy part", copy_part)
-	button(history_row, "Slot", cycle_slot)
-	button(history_row, "30/60 FPS", toggle_fps)
-	button(history_row, "Shadows", toggle_shadows)
-	button(history_row, "RU/EN", toggle_language)
-	button(history_row, "Tools", toggle_extras)
-	button(history_row,"Lessons",show_lessons)
-	button(history_row, "Career" if settings.career else "Creative", toggle_career)
-	if extras_open:
-		var extras := row()
-		button(extras, "Group start", begin_group)
-		button(extras, "Group copy", copy_group)
-		button(extras, "Group paste", paste_group)
-		button(extras, "Group clear", func(): group_active = false; update_status())
-		button(extras, "Export", export_design)
-		button(extras, "Import", import_design)
-		button(extras, "Sensitivity", cycle_sensitivity)
-		button(extras, "Buttons", cycle_buttons)
-		button(extras, "Results", show_results)
-		button(extras,"Audio",show_audio_settings)
-		button(extras,"Multiplayer",show_network_dialog)
-	var modes := row()
-	button(modes, "Range", func(): selected_mode = "battle"; update_status())
-	button(modes, "Battle", func(): selected_mode = "arena"; update_status())
-	button(modes, "Battle demo", battle_demo)
-	button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
-	button(modes, "Sandbox", func(): selected_mode = "sandbox"; update_status())
-	button(modes, "Trials / races", select_track_dialog)
-	button(modes, "Electric demo", electric_demo)
-	button(modes, "Lift demo", lift_demo)
-	var freight_row := row()
-	button(freight_row, "Freight", func(): selected_mode = "freight"; update_status())
-	button(freight_row, "Freight demo", freight_demo)
-	button(freight_row, "Convoy", func(): selected_mode = "convoy"; update_status())
-	button(freight_row, "Convoy demo", convoy_demo)
-	button(freight_row, "Logic demo", logic_demo)
-	button(freight_row, "Logic settings", edit_logic)
-	button(freight_row, "Logic board", show_logic_board)
-	button(freight_row, "Brake demo", brake_demo)
+	if shared_editing:
+		var tools := row()
+		button(tools,"Save shared copy",save_shared_copy)
+		button(tools,"End shared build" if network.state=="Hosting" else "Leave shared build",func():
+			if network.state=="Hosting":
+				network.stop_build()
+			else:
+				network.close_room()
+		)
+		button(tools,"Mirror",func(): symmetry = not symmetry; update_status())
+		button(tools,"Copy part",copy_part)
+		button(tools,"Logic settings",edit_logic)
+		button(tools,"Logic board",show_logic_board)
+		if network.state=="Hosting":
+			button(tools,"Undo",func(): network.submit_build({"type":"undo"}))
+			button(tools,"Redo",func(): network.submit_build({"type":"redo"}))
+	else:
+		var tools := row()
+		button(tools, "Test", start_test)
+		button(tools, "Save", save_design)
+		button(tools, "Load", load_design)
+		button(tools, "Starter", func(): replace_design(true))
+		button(tools, "Trailer demo", trailer_demo)
+		button(tools, "Empty", func(): replace_design(false))
+		button(tools, "Orbit -", func(): orbit -= 0.35; update_editor_camera())
+		button(tools, "Orbit +", func(): orbit += 0.35; update_editor_camera())
+		button(tools, "Zoom -", func(): zoom = minf(30, zoom + 2); update_editor_camera())
+		button(tools, "Zoom +", func(): zoom = maxf(5, zoom - 2); update_editor_camera())
+		var history_row := row()
+		button(history_row, "Undo", undo_edit)
+		button(history_row, "Redo", redo_edit)
+		button(history_row, "Mirror", func(): symmetry = not symmetry; update_status())
+		button(history_row, "Copy part", copy_part)
+		button(history_row, "Slot", cycle_slot)
+		button(history_row, "30/60 FPS", toggle_fps)
+		button(history_row, "Shadows", toggle_shadows)
+		button(history_row, "RU/EN", toggle_language)
+		button(history_row, "Tools", toggle_extras)
+		button(history_row,"Lessons",show_lessons)
+		button(history_row, "Career" if settings.career else "Creative", toggle_career)
+		if extras_open:
+			var extras := row()
+			button(extras, "Group start", begin_group)
+			button(extras, "Group copy", copy_group)
+			button(extras, "Group paste", paste_group)
+			button(extras, "Group clear", func(): group_active = false; update_status())
+			button(extras, "Export", export_design)
+			button(extras, "Import", import_design)
+			button(extras, "Sensitivity", cycle_sensitivity)
+			button(extras, "Buttons", cycle_buttons)
+			button(extras, "Results", show_results)
+			button(extras,"Audio",show_audio_settings)
+			button(extras,"Multiplayer",show_network_dialog)
+			button(extras,"Load shared copy",load_shared_copy)
+		var modes := row()
+		button(modes, "Range", func(): selected_mode = "battle"; update_status())
+		button(modes, "Battle", func(): selected_mode = "arena"; update_status())
+		button(modes, "Battle demo", battle_demo)
+		button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
+		button(modes, "Sandbox", func(): selected_mode = "sandbox"; update_status())
+		button(modes, "Trials / races", select_track_dialog)
+		button(modes, "Electric demo", electric_demo)
+		button(modes, "Lift demo", lift_demo)
+		var freight_row := row()
+		button(freight_row, "Freight", func(): selected_mode = "freight"; update_status())
+		button(freight_row, "Freight demo", freight_demo)
+		button(freight_row, "Convoy", func(): selected_mode = "convoy"; update_status())
+		button(freight_row, "Convoy demo", convoy_demo)
+		button(freight_row, "Logic demo", logic_demo)
+		button(freight_row, "Logic settings", edit_logic)
+		button(freight_row, "Logic board", show_logic_board)
+		button(freight_row, "Brake demo", brake_demo)
 	var catalog := row()
 	var keys: Array = Catalog.TYPES.keys()
 	button(catalog, "‹", func(): change_catalog(-1))
 	var first := catalog_page * PAGE_SIZE
 	for index in range(first, mini(first + PAGE_SIZE, keys.size())):
 		var part_id: String = keys[index]
-		var available := Career.available(part_id,career_results.total_stars(),settings.career and not tutorial.active())
+		var available := Career.available(part_id,career_results.total_stars(),settings.career and not tutorial.active() and not shared_editing)
 		var label: String = Catalog.TYPES[part_id]["name"]
 		var item := button(catalog,label,func(): kind = part_id; update_status())
 		if not available:
@@ -322,6 +345,9 @@ func move_cursor(direction: Vector3i) -> void:
 		update_editor_camera()
 
 func place() -> void:
+	if shared_editing:
+		network.submit_build({"type":"place","cell":[cursor.x,cursor.y,cursor.z],"kind":kind,"yaw":yaw,"mirror":symmetry})
+		return
 	if not Career.available(kind,career_results.total_stars(),settings.career and not tutorial.active()):
 		status.text = l("Locked part: %s") % l(Catalog.TYPES[kind]["name"])
 		return
@@ -333,6 +359,9 @@ func place() -> void:
 		status.text = l("Cannot place: occupied cell or construction limit.")
 
 func rotate_part(axis: Vector3 = Vector3.UP) -> void:
+	if shared_editing and model.has_cell(cursor):
+		submit_shared_part("rotate",{"axis":0 if axis==Vector3.RIGHT else (1 if axis==Vector3.UP else 2)})
+		return
 	var before: Dictionary = model.encode()
 	if model.has_cell(cursor):
 		if Commands.rotate(model, cursor, symmetry, axis):
@@ -359,6 +388,14 @@ func redraw() -> void:
 
 func update_status() -> void:
 	status.text = l("BUILD | %s | %s | %s | %d/24 | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s") % [l(selected_mode.to_upper()), l(Catalog.TYPES[kind]["name"]), str(cursor), yaw + 1, model.parts.size(), Blueprint.LIMIT, slot + 1, l("ON" if symmetry else "OFF"), Engine.max_fps, l("ON" if light_node.shadow_enabled else "OFF")]
+	if shared_editing:
+		status.text = l("Shared build · revision %d · %d players") % [network.build_revision,network.players.size()] + " | "+str(cursor)+" | "+l(Catalog.TYPES[kind]["name"])+" | %d/128" % model.parts.size()
+		if network.build_waiting:
+			status.text += " | "+l("Waiting for host…")
+		if not network.build_message.is_empty():
+			status.text += " | "+l(network.build_message)
+		update_ghost()
+		return
 	status.text += " | " + l("Career" if settings.career else "Creative")
 	if settings.career:
 		status.text += " ★%d" % career_results.total_stars()
@@ -708,6 +745,9 @@ func _notification(what: int) -> void:
 		gesture_used = false
 
 func delete_part() -> void:
+	if shared_editing:
+		submit_shared_part("remove")
+		return
 	var before: Dictionary = model.encode()
 	if Commands.remove(model, cursor, symmetry):
 		history.record(before, model.encode())
@@ -1033,6 +1073,10 @@ func edit_logic() -> void:
 		status.text = l("Select a logic component.")
 		return
 	var config: Dictionary = part.get("logic", LogicConfig.defaults())
+	var edit_revision: int = network.build_revision
+	var edit_token: int = network.build_token
+	var was_shared := shared_editing
+	var part_id: int = part["id"]
 	var dialog := ConfirmationDialog.new()
 	dialog.title = l("Logic settings") + " — " + l(Catalog.TYPES[part["kind"]]["name"])
 	var form := VBoxContainer.new()
@@ -1064,7 +1108,10 @@ func edit_logic() -> void:
 	dialog.confirmed.connect(func():
 		var before: Dictionary = model.encode()
 		var updated := {"a": int(controls["a"].value), "b": int(controls["b"].value), "out": int(controls["out"].value), "threshold": controls["threshold"].value}
-		if model.configure_logic(cell, updated):
+		if was_shared:
+			if shared_editing and network.build_token==edit_token:
+				network.submit_build({"type":"logic","cell":[cell.x,cell.y,cell.z],"part":part_id,"config":updated},edit_revision)
+		elif not shared_editing and model.configure_logic(cell, updated):
 			history.record(before, model.encode())
 			redraw()
 		dialog.queue_free()
@@ -1518,6 +1565,7 @@ func show_network_dialog() -> void:
 	var play := HBoxContainer.new()
 	contents.add_child(play)
 	button(play,"Start network drive",func(): network.start_drive())
+	button(play,"Start shared build",func(): network.start_build(model))
 	var hint := Label.new()
 	var addresses: PackedStringArray = []
 	for ip in IP.get_local_addresses():
@@ -1640,3 +1688,62 @@ func refresh_lan_dialog() -> void:
 		if key==selected:
 			lan_rooms.select(i)
 	lan_status.text = l("LAN discovery unavailable; direct IP still works.") if network.discovery_error else (l("Searching LAN…") if network.discovery.scanning else l("LAN rooms: %d") % network.discovery.rooms.size())
+
+func submit_shared_part(type: String, extra: Dictionary = {}) -> void:
+	if not model.has_cell(cursor):
+		return
+	var anchor: Vector3i = model.anchor_at(cursor)
+	var op := {"type":type,"cell":[cursor.x,cursor.y,cursor.z],"part":model.parts[anchor]["id"],"mirror":symmetry}
+	op.merge(extra,true)
+	network.submit_build(op)
+
+func shared_build_changed() -> void:
+	if network.building():
+		if not shared_editing:
+			if is_instance_valid(network_dialog):
+				network_dialog.hide()
+				network_dialog.queue_free()
+			shared_workspace = {"model":model,"history":history,"cursor":cursor,"kind":kind,"yaw":yaw,"symmetry":symmetry,"catalog":catalog_page,"group":group_active}
+			model = Blueprint.new()
+			history = History.new()
+			shared_editing = true
+			group_active = false
+			symmetry = false
+			shared_seen = network.build_revision
+			model.decode(network.build_payload)
+			show_editor()
+		elif shared_seen!=network.build_revision:
+			shared_seen = network.build_revision
+			model.decode(network.build_payload)
+			redraw()
+		else:
+			update_status()
+	elif shared_editing:
+		shared_editing = false
+		shared_seen = -1
+		model = shared_workspace["model"]
+		history = shared_workspace["history"]
+		cursor = shared_workspace["cursor"]
+		kind = shared_workspace["kind"]
+		yaw = shared_workspace["yaw"]
+		symmetry = shared_workspace["symmetry"]
+		catalog_page = shared_workspace["catalog"]
+		group_active = shared_workspace["group"]
+		shared_workspace.clear()
+		show_editor()
+		status.text = l("Shared build ended.")
+
+func save_shared_copy() -> void:
+	if shared_editing:
+		status.text = l("Shared copy saved.") if Store.export_blueprint(model,SHARED_COPY) else l("Save failed.")
+
+func load_shared_copy() -> void:
+	if shared_editing or tutorial.active():
+		return
+	var before: Dictionary = model.encode()
+	if Store.import_blueprint(model,SHARED_COPY):
+		history.record(before,model.encode())
+		redraw()
+		status.text = l("Blueprint loaded.")
+	else:
+		status.text = l("No valid blueprint found.")

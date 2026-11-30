@@ -1,11 +1,23 @@
 extends Node
 
+const SharedBuild = preload("res://scripts/network/shared_build.gd")
 const Discovery = preload("res://scripts/network/discovery.gd")
 const DriveWorld = preload("res://scripts/network/drive_world.gd")
 const Protocol = preload("res://scripts/network/protocol.gd")
 signal changed
 signal drive_changed
 signal discovery_changed
+signal build_changed
+var shared_build = null
+var build_token := 0
+var build_revision := 0
+var build_payload: Dictionary = {}
+var build_waiting := false
+var build_message := ""
+var build_author := 0
+var build_last: Dictionary = {}
+var build_request_at := 0
+const BUILD_INTERVAL := 100
 var discovery = Discovery.new()
 var discovery_error := false
 var rtt_ms := -1.0
@@ -92,6 +104,8 @@ func close_room() -> void:
 	next_ping = 0
 	last_ping.clear()
 	end_drive()
+	clear_build()
+	build_token = 0
 	state = "Offline"
 	if is_instance_valid(transport):
 		transport.close()
@@ -120,6 +134,7 @@ func peer_left(id: int) -> void:
 	pending.erase(id)
 	last_publish.erase(id)
 	last_ping.erase(id)
+	build_last.erase(id)
 	if players.erase(id):
 		if is_instance_valid(drive):
 			drive.remove_player(id)
@@ -141,6 +156,10 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if discovery.poll(now,local_name,players.size(),is_instance_valid(drive)):
 		discovery_changed.emit()
+	if build_waiting and now-build_request_at>5000:
+		build_waiting = false
+		build_message = "Edit acknowledgement timed out."
+		build_changed.emit()
 	if state=="Joined" and now>=next_ping:
 		ping_sent = now
 		next_ping = now+1000
@@ -170,6 +189,8 @@ func hello(version: int, display_name: String) -> void:
 	pending.erase(id)
 	players[id] = {"name":Protocol.clean_name(display_name),"revision":0,"design":{}}
 	broadcast_room()
+	if building():
+		send_build(id)
 
 @rpc("authority","call_remote","reliable")
 func denied(message: String) -> void:
@@ -258,7 +279,7 @@ func shared_design(id: int) -> Dictionary:
 	return players.get(id,{}).get("design",{}).duplicate(true)
 
 func start_drive() -> bool:
-	if state!="Hosting" or is_instance_valid(drive):
+	if state!="Hosting" or is_instance_valid(drive) or building():
 		return false
 	for entry in players.values():
 		if not DriveWorld.eligible(entry["design"]):
@@ -397,3 +418,125 @@ func pong(token: int) -> void:
 		rtt_jitter = lerpf(rtt_jitter,absf(sample-rtt_ms),0.2)
 		rtt_ms = lerpf(rtt_ms,sample,0.2)
 	ping_sent = -1
+
+func building() -> bool:
+	return build_revision>0
+
+func start_build(model) -> bool:
+	if state!="Hosting" or is_instance_valid(drive) or building():
+		return false
+	var session = SharedBuild.new()
+	if not session.setup(model.encode()):
+		return false
+	epoch += 1
+	build_token = epoch
+	shared_build = session
+	build_revision = session.revision
+	build_payload = session.model.encode()
+	build_author = 1
+	build_message = ""
+	broadcast_build()
+	return true
+
+func clear_build() -> void:
+	var was_active := building()
+	shared_build = null
+	build_revision = 0
+	build_payload = {}
+	build_waiting = false
+	build_message = ""
+	build_author = 0
+	build_last.clear()
+	if was_active:
+		build_changed.emit()
+
+func stop_build() -> void:
+	if state!="Hosting" or not building():
+		return
+	for id in players:
+		if id!=1:
+			build_finished.rpc_id(id,build_token)
+	clear_build()
+
+@rpc("authority","call_remote","reliable")
+func build_finished(token: int) -> void:
+	if token==build_token:
+		clear_build()
+
+func send_build(id: int) -> void:
+	build_snapshot.rpc_id(id,build_token,build_revision,JSON.stringify(build_payload),build_author)
+
+func broadcast_build() -> void:
+	for id in players:
+		if id!=1:
+			send_build(id)
+	build_changed.emit()
+
+@rpc("authority","call_remote","reliable")
+func build_snapshot(token: int, revision: int, payload: String, author: int) -> void:
+	if state!="Joined" or token<build_token or revision<=0 or revision>Protocol.MAX_REVISION or (token==build_token and (not building() or revision<build_revision)):
+		return
+	var design := Protocol.decode_blueprint(payload)
+	if design.is_empty():
+		return
+	var own_pending := build_waiting and author==local_id()
+	build_token = token
+	build_revision = revision
+	build_payload = design
+	build_author = author
+	if own_pending:
+		build_waiting = false
+		build_message = ""
+	build_changed.emit()
+
+func submit_build(op: Dictionary, expected: int = -1) -> bool:
+	if not building() or build_waiting:
+		return false
+	var revision := build_revision if expected<0 else expected
+	var payload := JSON.stringify(op)
+	if state=="Hosting":
+		return accept_build(1,revision,payload)
+	if state=="Joined":
+		build_waiting = true
+		build_message = ""
+		build_request_at = Time.get_ticks_msec()
+		build_proposal.rpc_id(1,build_token,revision,payload)
+		build_changed.emit()
+		return true
+	return false
+
+@rpc("any_peer","call_remote","reliable")
+func build_proposal(token: int, revision: int, payload: String) -> void:
+	if state=="Hosting" and building() and token==build_token:
+		accept_build(api.get_remote_sender_id(),revision,payload)
+
+func accept_build(id: int, revision: int, payload: String) -> bool:
+	if state!="Hosting" or not building() or not players.has(id):
+		return false
+	var now := Time.get_ticks_msec()
+	var allowed := now-int(build_last.get(id,-10000))>=BUILD_INTERVAL
+	if allowed:
+		build_last[id] = now
+	if not allowed or not shared_build.apply(revision,payload,id==1):
+		var message := "Edit conflict; retry on current revision." if revision!=build_revision else "Edit rejected."
+		if id!=1:
+			send_build(id)
+			build_rejected.rpc_id(id,build_token,message)
+		else:
+			build_message = message
+			build_changed.emit()
+		return false
+	build_revision = shared_build.revision
+	build_payload = shared_build.model.encode()
+	build_author = id
+	build_waiting = false
+	build_message = ""
+	broadcast_build()
+	return true
+
+@rpc("authority","call_remote","reliable")
+func build_rejected(token: int, message: String) -> void:
+	if building() and token==build_token:
+		build_waiting = false
+		build_message = message
+		build_changed.emit()

@@ -122,7 +122,19 @@ const RU := {
 	"LAN discovery unavailable; direct IP still works.":"Поиск LAN недоступен; подключение по IP работает отдельно.",
 	"Searching LAN…":"Поиск локальных комнат…",
 	"LAN rooms: %d":"Комнат LAN: %d",
-	"RTT %s ms · jitter %.0f ms · missed %.1f%%":"RTT %s мс · джиттер %.0f мс · пропуски %.1f%%"
+	"RTT %s ms · jitter %.0f ms · missed %.1f%%":"RTT %s мс · джиттер %.0f мс · пропуски %.1f%%",
+	"Start shared build":"Совместная постройка",
+	"Save shared copy":"Сохранить общую копию",
+	"Load shared copy":"Загрузить общую копию",
+	"End shared build":"Завершить постройку",
+	"Leave shared build":"Выйти из постройки",
+	"Shared build · revision %d · %d players":"Совместная постройка · ревизия %d · игроков %d",
+	"Waiting for host…":"Ожидание хоста…",
+	"Edit conflict; retry on current revision.":"Конфликт изменений. Повторите на текущей ревизии.",
+	"Edit rejected.":"Изменение отклонено.",
+	"Edit acknowledgement timed out.":"Истекло время подтверждения изменения.",
+	"Shared build ended.":"Совместная постройка завершена.",
+	"Shared copy saved.":"Общая копия сохранена."
 }
 
 static func text(key: String, language: String) -> String:

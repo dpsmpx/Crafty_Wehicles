@@ -89,3 +89,6 @@ Added host jointed assemblies and client group replicas, wheel transforms, link 
 
 ### LAN and network quality
 Added LAN room discovery, selected-room join, direct IP fallback, RTT/jitter/missing snapshot telemetry, bounded interpolation and extrapolation, real UDP and ENet loopback tests. Pending CI. Next cooperative editor, network races/combat/freight and device/network stress tests.
+
+### Shared construction
+Added authoritative collaborative blueprint editor, reliable operation proposals and canonical revision snapshots, conflict rejection/retry, mirrored edits, logic configuration, host undo/redo, late join, isolated workspace and explicit local copy. Pending CI. Next: network racing and combat, co-op freight, network stress and Android UI tests.
