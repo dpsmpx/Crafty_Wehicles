@@ -107,3 +107,6 @@ PartBatch derives primitive mesh, local transform and material color from the ex
 
 ### Built-in vehicle templates
 Templates is a domain registry with stable IDs, recommended mode/track, description and explicit checked construction operations. Every creation returns a fresh validated Blueprint or null. Statistics derive from Catalog and Connections, career access from part and track requirements. Loading replaces only the local editor model through history; not allowed during training/shared construction/driving. Existing demo entry points delegate to the same registry. No external downloads or schema changes.
+
+### Engineering checkpoints
+TrackRun accepts optional per-gate horizontal radius, elevation limits and continuous low-speed dwell. Height requirements use current body elevation, parking uses current horizontal position and velocity, never swept-segment distance. Leaving the zone or exceeding speed resets dwell. Ordinary checkpoints retain swept segment detection and old defaults. Ridge bridge has physical ramps and raised deck; ice slalom uses physical ice friction; precision yard has obstacles and stationary checkpoints. No network mode changes; new tracks are solo trials. Results use existing IDs and career progression.

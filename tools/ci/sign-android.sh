@@ -29,7 +29,7 @@ if [[ "$expected" != "$actual" ]] || [[ "$(grep -c 'certificate SHA-256 digest:'
   exit 1
 fi
 "$sdk/aapt" dump badging build/CraftyVehicles-release.apk > "$work/badging.txt"
-grep -q "^package: name='com.dpsmpx.craftyvehicles' versionCode='10' versionName='0.0.5'" "$work/badging.txt"
+grep -q "^package: name='com.dpsmpx.craftyvehicles' versionCode='11' versionName='0.0.5'" "$work/badging.txt"
 grep -q "^native-code: 'arm64-v8a'" "$work/badging.txt"
 printf 'Certificate SHA-256: %s\n' "$actual" > build/signing-certificate.txt
 (cd build && sha256sum CraftyVehicles-release.apk > SHA256SUMS.txt)

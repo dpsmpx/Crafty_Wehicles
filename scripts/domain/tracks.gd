@@ -8,7 +8,19 @@ const TRACKS := {
 	"quarry": {"name":"Quarry", "mode":"trial", "gold":55.0, "silver":95.0, "limit":240.0, "radius":3.7,
 		"points":[Vector3(0,0,11),Vector3(0,0,23),Vector3(10,0,34),Vector3(10,0,47),Vector3(0,0,61)]},
 	"marsh": {"name":"Marsh", "mode":"trial", "gold":65.0, "silver":110.0, "limit":260.0, "radius":3.7,
-		"points":[Vector3(0,0,14),Vector3(0,0,28),Vector3(12,0,40),Vector3(12,0,55),Vector3(0,0,70)]}
+		"points":[Vector3(0,0,14),Vector3(0,0,28),Vector3(12,0,40),Vector3(12,0,55),Vector3(0,0,70)]},
+	"ice_slalom": {"name":"Ice slalom","mode":"trial","gold":65.0,"silver":110.0,"limit":250.0,"radius":3.0,
+		"description":"Low-grip turns, staggered barriers and a controlled finish.",
+		"points":[Vector3(0,0,12),Vector3(-6,0,22),Vector3(6,0,34),Vector3(-6,0,46),Vector3(0,0,60),Vector3(0,0,70)],
+		"gates":{5:{"radius":2.5,"max_speed":0.8,"hold":2.0}}},
+	"ridge_bridge": {"name":"Ridge bridge","mode":"trial","gold":70.0,"silver":120.0,"limit":260.0,"radius":3.0,
+		"description":"Climb a narrow elevated bridge and descend safely.",
+		"points":[Vector3(0,0,10),Vector3(0,0,20),Vector3(0,0,31),Vector3(0,0,39),Vector3(0,0,50),Vector3(0,0,64)],
+		"gates":{2:{"radius":2.5,"min_y":2.3,"marker_y":2.0},3:{"radius":2.5,"min_y":2.3,"marker_y":2.0}}},
+	"precision_yard": {"name":"Precision yard","mode":"trial","gold":85.0,"silver":145.0,"limit":300.0,"radius":2.8,
+		"description":"Tight turns and two stationary docking checks.",
+		"points":[Vector3(0,0,12),Vector3(10,0,22),Vector3(10,0,34),Vector3(-10,0,34),Vector3(-10,0,48),Vector3(0,0,60)],
+		"gates":{2:{"radius":2.2,"max_speed":0.6,"hold":2.0},5:{"radius":2.0,"max_speed":0.6,"hold":3.0}}}
 }
 static func valid(id: String) -> bool:
 	return TRACKS.has(id)
@@ -23,3 +35,6 @@ static func medal(id: String, elapsed: float, integrity: float) -> int:
 	if elapsed <= spec["silver"] and integrity >= (0.65 if spec["mode"] == "trial" else 0.0):
 		return 2
 	return 1
+
+static func gate(id: String,index: int) -> Dictionary:
+	return TRACKS[id].get("gates",{}).get(index,{})

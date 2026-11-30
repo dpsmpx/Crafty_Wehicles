@@ -215,7 +215,15 @@ const RU := {
 	"Four-wheel trailer with two fixed cargo modules.":"Четырёхколёсный прицеп с двумя грузовыми модулями.",
 	"Heavy pulse, rapid weapon and armor.":"Тяжёлый импульс, скорострельный модуль и броня.",
 	"Powered servo rotates an elevated boom.":"Сервопривод вращает поднятую стрелу.",
-	"Twin winches and generator for recovery work.":"Две лебёдки и генератор для эвакуации."
+	"Twin winches and generator for recovery work.":"Две лебёдки и генератор для эвакуации.",
+	"Ice slalom":"Ледяной слалом",
+	"Ridge bridge":"Высокий мост",
+	"Precision yard":"Маневровая площадка",
+	"Low-grip turns, staggered barriers and a controlled finish.":"Скользкие повороты, чередующиеся барьеры и остановка на финише.",
+	"Climb a narrow elevated bridge and descend safely.":"Подъём на узкий высокий мост и безопасный спуск.",
+	"Tight turns and two stationary docking checks.":"Тесные повороты и две остановки в зонах парковки.",
+	"Stop %.1f / %.1f s":"Остановка %.1f / %.1f с",
+	"Elevated checkpoint":"Контрольная точка на высоте"
 }
 
 static func text(key: String, language: String) -> String:

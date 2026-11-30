@@ -1136,7 +1136,7 @@ func select_track_dialog() -> void:
 	var dialog := AcceptDialog.new()
 	dialog.title = l("Trials / races")
 	var contents := VBoxContainer.new()
-	contents.custom_minimum_size = Vector2(540,260)
+	contents.custom_minimum_size = Vector2(650,460)
 	dialog.add_child(contents)
 	var total := Label.new()
 	var records = career_results if settings.career else results
@@ -1144,10 +1144,16 @@ func select_track_dialog() -> void:
 	if settings.career:
 		total.text += " | " + l("Parts: %d/%d") % [Career.unlocked_count(records.total_stars()), Catalog.TYPES.size()]
 	contents.add_child(total)
+	var scroll:=ScrollContainer.new()
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	contents.add_child(scroll)
+	var track_list:=VBoxContainer.new()
+	track_list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(track_list)
 	for id in Tracks.TRACKS:
 		var spec: Dictionary = Tracks.TRACKS[id]
 		var line := HBoxContainer.new()
-		contents.add_child(line)
+		track_list.add_child(line)
 		var choice := Button.new()
 		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var saved: Dictionary = records.records.get(id,{})
@@ -1156,7 +1162,10 @@ func select_track_dialog() -> void:
 		if settings.career and records.total_stars() < Career.track_requirement(id):
 			choice.disabled = true
 			choice.text += " ★%d" % Career.track_requirement(id)
-		choice.custom_minimum_size.y = 70
+		if spec.has("description"):
+			choice.text+="\n"+l(spec["description"])
+		choice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		choice.custom_minimum_size.y = 96 if spec.has("description") else 70
 		var track: String = id
 		choice.pressed.connect(func():
 			selected_mode = "track"
@@ -1182,7 +1191,7 @@ func select_track_dialog() -> void:
 	add_child(dialog)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(640,440))
+	dialog.popup_centered(Vector2i(720,550))
 
 func toggle_career() -> void:
 	if tutorial.active():

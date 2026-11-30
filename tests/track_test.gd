@@ -31,9 +31,11 @@ func run_test() -> void:
 		vehicle.position = run.spec["points"][-1] + Vector3.UP
 		run.tick(0.1,vehicle,1.0,false)
 		check(run.index == 0,"cannot skip checkpoints")
-		for point in run.spec["points"]:
-			vehicle.position = point + Vector3.UP
-			run.tick(1.0,vehicle,0.9,false)
+		for i in range(run.spec["points"].size()):
+			var point: Vector3=run.spec["points"][i]
+			var rule: Dictionary=Tracks.gate(id,i)
+			vehicle.position = point + Vector3.UP*maxf(1.0,float(rule.get("min_y",1.0)))
+			run.tick(maxf(1.0,float(rule.get("hold",0.0))),vehicle,0.9,false)
 		check(run.finished and run.stars == 3,"finish ordered track")
 		var time: float = run.elapsed
 		run.tick(10,vehicle,1.0,false)

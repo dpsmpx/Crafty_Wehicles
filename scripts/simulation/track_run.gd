@@ -16,6 +16,7 @@ var markers: Array[Node3D] = []
 var previous := Vector3.ZERO
 var previous_valid := false
 var result_saved := false
+var gate_hold := 0.0
 
 func setup(track: String, show_markers: bool = true) -> void:
 	id = track
@@ -24,8 +25,9 @@ func setup(track: String, show_markers: bool = true) -> void:
 		return
 	for i in range(spec["points"].size()):
 		var gate := Node3D.new()
-		gate.position = spec["points"][i]
-		var plate := Visuals.box(Vector3(5.5,0.04,5.5),Color(0.24,0.74,0.46) if i == 0 else Color(0.31,0.42,0.57))
+		gate.position = spec["points"][i]+Vector3.UP*float(Tracks.gate(id,i).get("marker_y",0.0))
+		var radius: float=Tracks.gate(id,i).get("radius",spec["radius"])
+		var plate := Visuals.box(Vector3(radius*1.6,0.04,radius*1.6),Color(0.24,0.74,0.46) if i == 0 else Color(0.31,0.42,0.57))
 		plate.position.y = 0.07
 		gate.add_child(plate)
 		for x in [-3.0,3.0]:
@@ -59,13 +61,29 @@ func tick(delta: float, body: VehicleBody3D, condition: float, disabled: bool) -
 		failed = true
 		return
 	var goal: Vector3 = spec["points"][index]
+	var rule: Dictionary=Tracks.gate(id,index)
 	var distance := point.distance_to(goal)
+	var actual_distance:=distance
 	if previous_valid and previous.distance_to(point) <= 12.0 and previous.distance_squared_to(point) > 0.00001:
 		distance = minf(distance,Geometry3D.get_closest_point_to_segment(goal,previous,point).distance_to(goal))
 	previous = point
 	previous_valid = true
-	if body.global_position.y > 5.0 or distance > float(spec["radius"]):
+	var radius: float=rule.get("radius",spec["radius"])
+	var minimum: float=rule.get("min_y",-10.0)
+	var maximum: float=rule.get("max_y",5.0)
+	var hold: float=rule.get("hold",0.0)
+	if body.global_position.y>maximum or body.global_position.y<minimum or distance>radius:
+		gate_hold=0.0
 		return
+	if hold>0:
+		# Stationary checks use actual position, never a swept segment.
+		if actual_distance>radius or body.linear_velocity.length()>float(rule.get("max_speed",0.8)):
+			gate_hold=0.0
+			return
+		gate_hold+=delta
+		if gate_hold+0.00001<hold:
+			return
+	gate_hold=0.0
 	# Exactly one ordered checkpoint per tick.
 	if not markers.is_empty():
 		var plate: MeshInstance3D = markers[index].get_child(0)
@@ -87,4 +105,10 @@ func summary() -> String:
 		suffix = " | " + Locale.text("Failed",language)
 	elif not started:
 		suffix = " | " + Locale.text("Ready",language)
+	if not finished and not failed and index<spec["points"].size():
+		var rule: Dictionary=Tracks.gate(id,index)
+		if rule.has("hold"):
+			suffix+=" | "+Locale.text("Stop %.1f / %.1f s",language)%[gate_hold,rule["hold"]]
+		elif rule.has("min_y"):
+			suffix+=" | "+Locale.text("Elevated checkpoint",language)
 	return Locale.text("%s %d/%d | %.1f s",language) % [Locale.text(spec["name"],language),index,spec["points"].size(),elapsed] + suffix

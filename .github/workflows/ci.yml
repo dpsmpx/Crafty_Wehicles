@@ -99,6 +99,8 @@ jobs:
         run: godot --headless --path . --script res://tests/part_batch_test.gd
       - name: Vehicle template library and assembly tests
         run: godot --headless --path . --script res://tests/templates_test.gd
+      - name: Engineering maps, elevation and precision stopping tests
+        run: godot --headless --path . --script res://tests/engineering_tracks_test.gd
       - name: Gameplay smoke test
         run: godot --headless --path . --fixed-fps 60 --script res://tests/session_test.gd
   android:

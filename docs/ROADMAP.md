@@ -125,3 +125,6 @@ Added static geometry batching in editor, host physical clusters and client repl
 
 ### Vehicle library
 Added 15 built-in validated designs including six new vehicles, category/search UI, mass/wheels/cluster statistics, career unlock checks, recommended mode/track and undoable loading. Pending CI. Next additional engineering trials and maps, local blueprint library expansion and Android alpha acceptance.
+
+### Engineering map expansion
+Seven total tracks, including ice slalom, elevated bridge and precision yard. New checkpoint-specific height/stop requirements, physical surfaces/obstacles, career unlocks, results and scrollable selection. Pending CI. Next user blueprint library, further content and signed alpha acceptance.
