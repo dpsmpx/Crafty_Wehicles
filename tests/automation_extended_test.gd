@@ -46,7 +46,9 @@ func run_test() -> void:
 	check(assembly.energy.switch_closed(s1) and not assembly.energy.switch_closed(s2), "independent manual and logic switches")
 	assembly.apply_input(-0.5,0,false)
 	check(assembly.driver.engine_force < 0, "manual reverse overrides auto throttle")
-	Ground.solid(root,Vector3(0,5,4),Vector3(2,2,1),Color.WHITE)
+	var obstacles := Node3D.new()
+	root.add_child(obstacles)
+	Ground.solid(obstacles,Vector3(0,5,4),Vector3(2,2,1),Color.WHITE)
 	for i in range(12):
 		assembly.apply_input(1,0,false)
 		await physics_frame
