@@ -10,7 +10,8 @@ const Damage = preload("res://scripts/simulation/damage_state.gd")
 const Factory = preload("res://scripts/simulation/vehicle_factory.gd")
 
 var bodies: Array[VehicleBody3D] = []
-var joints: Array[PinJoint3D] = []
+var joints: Array[Joint3D] = []
+var actuator_index := 0
 var driver: VehicleBody3D
 var damage = Damage.new()
 var energy = Energy.new()
@@ -47,14 +48,11 @@ func setup(model, spawn: Vector3) -> bool:
 	driver = bodies[plan["root"]]
 	driver.set_meta("requires_cab", true)
 	for link in plan["links"]:
-		var joint := PinJoint3D.new()
-		joint.position = spawn + link["pivot"]
-		add_child(joint)
-		joint.exclude_nodes_from_collision = true
-		joint.node_a = joint.get_path_to(bodies[link["a"]])
-		joint.node_b = joint.get_path_to(bodies[link["b"]])
+		var state := {"a": bodies[link["a"]], "b": bodies[link["b"]], "part_a": link["part_a"], "part_b": link["part_b"], "pivot": link["pivot"], "type": link["type"], "basis": link["basis"], "joint": null, "broken": false, "manual": false, "target": 0.0, "position": 0.0, "powered": 0.0}
+		var joint := make_joint(state, spawn + link["pivot"])
+		state["joint"] = joint
+		link_states.append(state)
 		joints.append(joint)
-		link_states.append({"a": bodies[link["a"]], "b": bodies[link["b"]], "part_a": link["part_a"], "part_b": link["part_b"], "pivot": link["pivot"], "joint": joint, "broken": false, "manual": false})
 	energy.setup(bodies)
 	return true
 
@@ -192,7 +190,7 @@ func spawn_fragment(source: VehicleBody3D, entry: Dictionary) -> void:
 func break_link(link: Dictionary, manual: bool) -> void:
 	if link["broken"]:
 		return
-	var joint: PinJoint3D = link["joint"]
+	var joint: Joint3D = link["joint"]
 	if is_instance_valid(joint):
 		joints.erase(joint)
 		remove_child(joint)
@@ -203,11 +201,11 @@ func break_link(link: Dictionary, manual: bool) -> void:
 
 func toggle_hitch() -> bool:
 	for link in link_states:
-		if not link["broken"]:
+		if link["type"] == "hitch" and not link["broken"]:
 			break_link(link, true)
 			return true
 	for link in link_states:
-		if not link["manual"] or damage.ratio(link["part_a"]) <= 0 or damage.ratio(link["part_b"]) <= 0:
+		if link["type"] != "hitch" or not link["manual"] or damage.ratio(link["part_a"]) <= 0 or damage.ratio(link["part_b"]) <= 0:
 			continue
 		var a: VehicleBody3D = link["a"]
 		var b: VehicleBody3D = link["b"]
@@ -254,7 +252,11 @@ func step_damage(delta: float) -> void:
 		var a: VehicleBody3D = link["a"]
 		var b: VehicleBody3D = link["b"]
 		var pivot: Vector3 = link["pivot"]
-		if a.to_global(pivot).distance_to(b.to_global(pivot)) > 1.5:
+		var displacement := b.to_global(pivot) - a.to_global(pivot)
+		if link["type"] == "piston":
+			var axis: Vector3 = a.global_basis * link["basis"].z
+			displacement -= axis * displacement.dot(axis)
+		if displacement.length() > 1.5:
 			break_link(link, false)
 
 func combat_disabled() -> bool:
@@ -291,4 +293,104 @@ func step_energy(throttle: float, delta: float) -> void:
 				mat.emission_enabled = fraction > 0.01
 				mat.emission_energy_multiplier = fraction * 1.8
 		body.set_meta("drive_power", 0.0 if body == driver and combat_disabled() else power)
+	step_actuators(delta)
 	energy.end_tick()
+
+func make_joint(link: Dictionary, position: Vector3) -> Joint3D:
+	var joint: Joint3D
+	var orientation: Basis = link["basis"]
+	var joint_basis := Basis.IDENTITY
+	if link["type"] == "servo":
+		var hinge := HingeJoint3D.new()
+		hinge.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
+		hinge.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, -PI / 2.0)
+		hinge.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, PI / 2.0)
+		joint_basis = Basis(orientation.x, -orientation.z, orientation.y)
+		joint = hinge
+	elif link["type"] == "piston":
+		var slider := SliderJoint3D.new()
+		slider.set_param(SliderJoint3D.PARAM_LINEAR_LIMIT_LOWER, -1.25)
+		slider.set_param(SliderJoint3D.PARAM_LINEAR_LIMIT_UPPER, 1.25)
+		slider.set_param(SliderJoint3D.PARAM_ANGULAR_LIMIT_LOWER, 0.0)
+		slider.set_param(SliderJoint3D.PARAM_ANGULAR_LIMIT_UPPER, 0.0)
+		joint_basis = Basis(orientation.z, orientation.y, -orientation.x)
+		joint = slider
+	else:
+		joint = PinJoint3D.new()
+	joint.transform = Transform3D(joint_basis, position)
+	add_child(joint)
+	joint.exclude_nodes_from_collision = true
+	joint.node_a = joint.get_path_to(link["a"])
+	joint.node_b = joint.get_path_to(link["b"])
+	return joint
+
+func actuators() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for link in link_states:
+		if link["type"] != "hitch":
+			result.append(link)
+	return result
+
+func select_actuator(direction: int) -> void:
+	var count := actuators().size()
+	if count > 0:
+		actuator_index = posmod(actuator_index + direction, count)
+
+func adjust_actuator(direction: int) -> void:
+	var list := actuators()
+	if list.is_empty():
+		return
+	var link: Dictionary = list[actuator_index]
+	if link["broken"]:
+		return
+	if link["type"] == "servo":
+		link["target"] = clampf(float(link["target"]) + direction * PI / 12.0, -PI / 2.0, PI / 2.0)
+	else:
+		link["target"] = clampf(float(link["target"]) + direction * 0.25, 0.0, 1.0)
+
+func actuator_summary() -> String:
+	var list := actuators()
+	if list.is_empty():
+		return ""
+	var link: Dictionary = list[actuator_index]
+	if link["type"] == "servo":
+		return "%d/%d: %.0f/%.0f°" % [actuator_index + 1, list.size(), rad_to_deg(link["position"]), rad_to_deg(link["target"])]
+	return "%d/%d: %.2f/%.2f m" % [actuator_index + 1, list.size(), link["position"], link["target"]]
+
+func step_actuators(delta: float) -> void:
+	for link in link_states:
+		if link["broken"] or link["type"] == "hitch":
+			continue
+		var a: VehicleBody3D = link["a"]
+		var b: VehicleBody3D = link["b"]
+		var orientation: Basis = link["basis"]
+		var pivot: Vector3 = link["pivot"]
+		var pa := a.to_global(pivot)
+		var pb := b.to_global(pivot)
+		var spec: Dictionary = Catalog.TYPES[damage.kinds[link["part_a"]]]
+		var axis: Vector3
+		var error: float
+		if link["type"] == "servo":
+			axis = (a.global_basis * orientation.y).normalized()
+			var reference := (a.global_basis * orientation.x).normalized()
+			var moving := (b.global_basis * orientation.x).normalized()
+			link["position"] = reference.signed_angle_to(moving, axis)
+			error = float(link["target"]) - float(link["position"])
+		else:
+			axis = (a.global_basis * orientation.z).normalized()
+			link["position"] = (pb - pa).dot(axis)
+			error = float(link["target"]) - float(link["position"])
+		var demand := float(spec["draw"]) * delta * clampf(absf(error) * 3.0, 0.0, 1.0)
+		var fraction: float = energy.consume(link["part_a"], demand) if demand > 0.00001 else 0.0
+		fraction *= damage.ratio(link["part_a"])
+		link["powered"] = fraction
+		if link["type"] == "servo":
+			var hinge: HingeJoint3D = link["joint"]
+			hinge.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, fraction > 0.01)
+			hinge.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, clampf(error * 5.0, -1.8, 1.8))
+			hinge.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, 35.0 * fraction)
+		elif fraction > 0.01:
+			var velocity := (b.linear_velocity - a.linear_velocity).dot(axis)
+			var force := axis * clampf(error * 1800.0 - velocity * 220.0, -1800.0, 1800.0) * fraction
+			a.apply_force(-force, pa - a.global_position)
+			b.apply_force(force, pb - b.global_position)

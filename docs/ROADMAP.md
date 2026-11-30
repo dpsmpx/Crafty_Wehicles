@@ -47,3 +47,6 @@ Added shared weapon runtime, finite magazines/reserve, manual/automatic reload, 
 
 ### Energy progress
 Added source for electrical components and circuit partition, batteries/generators, energy-limited motor, switch, lamp, damage-aware topology, electric template and catalog pagination. Verification pending. Remaining directional ports, individual control groups, powered mechanisms, logic/sensors, energy weapons and charging logistics.
+
+### Powered mechanisms
+Added oriented servo/piston ports, powered hinge and slider, separate moving assemblies, target adjustment, lift template, damage release and physical movement tests. Pending CI. Remaining grippers, winches, loose cargo, sensor/logic control, individual saved channels and tuning.

@@ -29,3 +29,6 @@ Weapons tracks per-body/per-part magazine, reserve, cooldown, reload and turret 
 
 ### Electrical runtime
 Energy owns finite charge by stable part ID, derived connected components of adjacent conductive modules per rigid body, transient per-tick generation, deterministic allocation (motors before lamps, ascending IDs) and surplus recharge. Switch changes and detached modules invalidate topology. Conventional propulsion remains independent. Physical modules and their electrical runtime do not alter source blueprints. Current generator supply is abstract unlimited fuel; batteries start charged at each test. All switches toggle together and electrical ports are all-face. Future mechanisms consume through the same energy API.
+
+### Actuator links
+The articulation tree supports hitch, servo and piston edges. An actuator base and opposed head define the split; the base must be nearer the cab. Up to eight total links (four hitches), wheel-less mechanism clusters allowed. Hinge axis is base local Y; slider travel is base local Z, with equal/opposite bounded forces. Each actuator consumes its base circuit's energy, scaling drive by supply and durability. Target and measured pose are runtime-only. Manual hitch control excludes mechanisms; destroyed endpoints release constraints. No power crosses an articulated joint.

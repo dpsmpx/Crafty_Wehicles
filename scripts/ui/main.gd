@@ -212,6 +212,7 @@ func show_editor() -> void:
 	button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
 	button(modes, "Sandbox", func(): selected_mode = "sandbox"; update_status())
 	button(modes, "Electric demo", electric_demo)
+	button(modes, "Lift demo", lift_demo)
 	var catalog := row()
 	var keys: Array = Catalog.TYPES.keys()
 	button(catalog, "‹", func(): change_catalog(-1))
@@ -325,8 +326,15 @@ func start_test() -> void:
 	var top := row()
 	button(top, "Build", show_editor)
 	button(top, "Reset", spawn_vehicle)
-	if not assembly.link_states.is_empty():
-		button(top, "Hitch", toggle_hitch)
+	for link in assembly.link_states:
+		if link["type"] == "hitch":
+			button(top, "Hitch", toggle_hitch)
+			break
+	if not assembly.actuators().is_empty():
+		var mechanisms := row()
+		button(mechanisms, "Mechanism", func(): assembly.select_actuator(1))
+		button(mechanisms, "Move -", func(): assembly.adjust_actuator(-1))
+		button(mechanisms, "Move +", func(): assembly.adjust_actuator(1))
 	for part in model.parts.values():
 		if part["kind"] == "switch":
 			button(top, "Power switch", toggle_power)
@@ -442,6 +450,8 @@ func _process(delta: float) -> void:
 		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), (battle.summary() if is_instance_valid(battle) else challenge.summary()) + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
 		if assembly.energy.has_electric():
 			telemetry.text += " | " + l("Energy") + " %d%%" % roundi(assembly.energy.storage_ratio() * 100.0)
+		if not assembly.actuators().is_empty():
+			telemetry.text += " | " + assembly.actuator_summary()
 
 func _input(event: InputEvent) -> void:
 	if not driving:
@@ -731,6 +741,21 @@ func electric_demo() -> void:
 	model.add(Vector3i(-1,1,1), "generator")
 	model.add(Vector3i(0,1,1), "wire")
 	model.add(Vector3i(1,1,1), "lamp")
+	history.record(before, model.encode())
+	selected_mode = "sandbox"
+	redraw()
+
+func lift_demo() -> void:
+	var before: Dictionary = model.encode()
+	model.starter()
+	var up := Orientation.turn(0, Vector3.RIGHT, -1)
+	var down := Orientation.turn(0, Vector3.RIGHT, 1)
+	model.add(Vector3i(0,1,1), "piston", up)
+	model.add(Vector3i(0,2,1), "actuator_head", down)
+	model.add(Vector3i(0,3,1), "platform", 0)
+	model.add(Vector3i(0,4,1), "cargo")
+	model.add(Vector3i(-1,1,1), "battery")
+	model.add(Vector3i(-1,1,0), "generator")
 	history.record(before, model.encode())
 	selected_mode = "sandbox"
 	redraw()

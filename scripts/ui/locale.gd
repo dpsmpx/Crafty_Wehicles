@@ -46,7 +46,8 @@ const RU := {
 	"Integrity": "Прочность", " | CARGO LOST": " | ГРУЗ ПОТЕРЯН",
 	"Delivery %d/%d | %.1f s | Cargo %d%%%s": "Доставка %d/%d | %.1f с | Груз %d%%%s",
 	"Rapid": "Скорострельный", "Heavy pulse": "Тяжёлый импульс", "Turret": "Башня", "Weapon": "Оружие", "Ammo": "Боезапас", "Reload": "Перезарядка", "Range": "Полигон", "Battle demo": "Боевая машина", "ARENA": "АРЕНА", " | VICTORY": " | ПОБЕДА", " | DEFEAT": " | ПОРАЖЕНИЕ", "Enemies %d/%d | Ammo %s%s": "Противники %d/%d | Боезапас %s%s",
-	"Battery": "Аккумулятор", "Generator": "Генератор", "Wire": "Провод", "Switch": "Выключатель", "Electric motor": "Электромотор", "Lamp": "Лампа", "Electric demo": "Электромобиль", "Energy": "Заряд", "Power switch": "Питание"
+	"Battery": "Аккумулятор", "Generator": "Генератор", "Wire": "Провод", "Switch": "Выключатель", "Electric motor": "Электромотор", "Lamp": "Лампа", "Electric demo": "Электромобиль", "Energy": "Заряд", "Power switch": "Питание",
+	"Servo": "Сервопривод", "Piston": "Поршень", "Actuator head": "Головка привода", "Lift demo": "Подъёмник", "Mechanism": "Механизм", "Move -": "Ход −", "Move +": "Ход +", "Maximum eight articulated links.": "Не более восьми подвижных соединений.", "Actuator base must face away from cab assembly.": "Основание привода должно быть ближе к кабине.", "Mechanism heads cannot carry wheels yet.": "Подвижная головка пока не поддерживает колёса."
 }
 
 static func text(key: String, language: String) -> String:

@@ -15,6 +15,13 @@ static func kind(model, a: Vector3i, b: Vector3i) -> String:
 		var db := Vector3i(Orientation.basis(pb["yaw"]).z)
 		if b - a == da and a - b == db:
 			return "hitch"
+	var a_type: String = Catalog.TYPES[pa["kind"]].get("actuator", "")
+	var b_type: String = Catalog.TYPES[pb["kind"]].get("actuator", "")
+	if (not a_type.is_empty() and pb["kind"] == "actuator_head") or (not b_type.is_empty() and pa["kind"] == "actuator_head"):
+		var da := Vector3i(Orientation.basis(pa["yaw"]).z)
+		var db := Vector3i(Orientation.basis(pb["yaw"]).z)
+		if b - a == da and a - b == db:
+			return a_type if not a_type.is_empty() else b_type
 	return "rigid"
 
 static func plan(model) -> Dictionary:
@@ -51,22 +58,31 @@ static func plan(model) -> Dictionary:
 		owner[anchor] = candidates[0]
 		groups[candidates[0]].append(anchor)
 	for anchor in model.parts:
-		if model.parts[anchor]["kind"] != "coupler":
+		var part: Dictionary = model.parts[anchor]
+		if part["kind"] != "coupler" and not Catalog.TYPES[part["kind"]].has("actuator"):
 			continue
 		for other in model.neighbors(anchor):
-			if kind(model, anchor, other) != "hitch":
+			var edge := kind(model, anchor, other)
+			if edge not in ["hitch", "servo", "piston"]:
 				continue
 			if owner[anchor] == owner[other]:
 				return {"error": "Hitch is bypassed by rigid blocks."}
-			links.append({"a": owner[anchor], "b": owner[other], "pivot": (Vector3(anchor) + Vector3(other)) * 0.5, "part_a": model.parts[anchor]["id"], "part_b": model.parts[other]["id"]})
+			links.append({"a": owner[anchor], "b": owner[other], "pivot": (Vector3(anchor) + Vector3(other)) * 0.5, "part_a": model.parts[anchor]["id"], "part_b": model.parts[other]["id"], "type": edge, "basis": Orientation.basis(part["yaw"])})
 	if root < 0:
 		return {"error": "Exactly one cab required."}
-	if groups.size() > 5:
+	if groups.size() > 9:
+		return {"error": "Maximum eight articulated links."}
+	var trailer_count := 0
+	for link in links:
+		if link["type"] == "hitch":
+			trailer_count += 1
+	if trailer_count > 4:
 		return {"error": "Maximum four trailers per vehicle."}
 	if links.size() != groups.size() - 1:
 		return {"error": "Assemblies must form a connected hitch tree."}
 	var visited: Dictionary = {}
 	visited[root] = true
+	var incoming: Dictionary = {}
 	var queue_groups: Array[int] = [root]
 	while not queue_groups.is_empty():
 		var index: int = queue_groups.pop_back()
@@ -77,6 +93,9 @@ static func plan(model) -> Dictionary:
 			elif link["b"] == index:
 				next = link["a"]
 			if next >= 0 and not visited.has(next):
+				if link["type"] != "hitch" and link["a"] != index:
+					return {"error": "Actuator base must face away from cab assembly."}
+				incoming[next] = link["type"]
 				visited[next] = true
 				queue_groups.append(next)
 	if visited.size() != groups.size():
@@ -94,8 +113,10 @@ static func plan(model) -> Dictionary:
 			power += float(spec.get("power", 0.0))
 		if i == root and (power <= 0.0 or driven == 0 or wheels < 2):
 			return {"error": "Cab assembly requires a motor and driven wheels."}
-		if i != root and wheels < 2:
+		if i != root and incoming.get(i) == "hitch" and wheels < 2:
 			return {"error": "Each trailer needs at least two wheels."}
+		if i != root and incoming.get(i) != "hitch" and wheels > 0:
+			return {"error": "Mechanism heads cannot carry wheels yet."}
 		if i != root and (power > 0.0 or driven > 0):
 			return {"error": "Trailers must be unpowered in this version."}
 	return {"error": "", "groups": groups, "links": links, "root": root}
