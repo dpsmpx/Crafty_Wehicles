@@ -235,7 +235,10 @@ func start_test() -> void:
 		control.custom_minimum_size = Vector2(150, 88)
 		control.focus_mode = Control.FOCUS_NONE
 		control.add_theme_font_size_override("font_size", 22)
-		control.button_down.connect(func(): held[id] = true)
+		control.button_down.connect(func():
+			if not OS.has_feature("mobile"):
+				held[id] = true
+		)
 		control.button_up.connect(func(): held.erase(id))
 		controls.add_child(control)
 		drive_buttons[id] = control

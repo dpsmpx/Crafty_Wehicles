@@ -3,7 +3,7 @@ extends RefCounted
 const PATH = "user://blueprint.json"
 const MAX_BYTES = 65536
 
-static func save_blueprint(blueprint: RefCounted) -> bool:
+static func save_blueprint(blueprint) -> bool:
 	var file := FileAccess.open(PATH + ".tmp", FileAccess.WRITE)
 	if file == null:
 		return false
@@ -15,7 +15,7 @@ static func save_blueprint(blueprint: RefCounted) -> bool:
 		return false
 	return DirAccess.rename_absolute(ProjectSettings.globalize_path(PATH + ".tmp"), ProjectSettings.globalize_path(PATH)) == OK
 
-static func load_blueprint(blueprint: RefCounted) -> bool:
+static func load_blueprint(blueprint) -> bool:
 	var file := FileAccess.open(PATH, FileAccess.READ)
 	if file == null or file.get_length() > MAX_BYTES:
 		return false

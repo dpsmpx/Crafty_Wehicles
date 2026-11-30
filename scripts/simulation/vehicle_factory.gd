@@ -3,7 +3,7 @@ extends RefCounted
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 
-static func create(blueprint: RefCounted) -> VehicleBody3D:
+static func create(blueprint) -> VehicleBody3D:
 	var body := VehicleBody3D.new()
 	var total_mass := 0.0
 	var total_power := 0.0
