@@ -1583,6 +1583,7 @@ func show_network_dialog() -> void:
 	button(combat_modes,"PvP",func(): network.start_drive("pvp"))
 	button(combat_modes,"Team battle",func(): network.start_drive("teams"))
 	button(combat_modes,"Capture points",func(): network.start_drive("capture"))
+	button(combat_modes,"Co-op freight",func(): network.start_drive("coop_freight"))
 	var hint := Label.new()
 	var addresses: PackedStringArray = []
 	for ip in IP.get_local_addresses():
@@ -1641,6 +1642,11 @@ func network_drive_changed() -> void:
 		for item in [["Hitch","hitch"],["Mechanism","select"],["Move -","down"],["Move +","up"],["Power switch","power"],["Select switch","switch_select"],["Toggle switch","switch_toggle"],["Signal","signal"]]:
 			var command: String = item[1]
 			button(mechanisms,item[0],func(): network.submit_action(command))
+		if is_instance_valid(network.drive.freight):
+			var cargo_controls := row()
+			for item in [["Cargo","cargo"],["Select tool","tool"],["Attach / release","attach"],["Secure","secure"],["Reel -","reel_in"],["Reel +","reel_out"]]:
+				var command: String=item[1]
+				button(cargo_controls,item[0],func(): network.submit_action(command))
 		var controls := HBoxContainer.new()
 		controls.name = "DriveControls"
 		get_node("HUD").add_child(controls)
@@ -1690,6 +1696,8 @@ func update_network_camera(delta: float) -> void:
 		status.text=l("Network race")+" | "+network.drive.race.summary(settings.locale)
 	if is_instance_valid(network.drive.battle):
 		status.text=l("Capture points" if network.drive.mode=="capture" else "Network battle")+" | "+network.drive.battle.summary(id,settings.locale)
+	if is_instance_valid(network.drive.freight):
+		status.text=l("Co-op freight")+" | "+network.drive.freight.summary(id,settings.locale)
 	var links: Array = network.drive.link_states.get(id,[])
 	var intact := 0
 	for link in links:

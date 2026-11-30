@@ -6,6 +6,9 @@ const Assembly = preload("res://scripts/simulation/assembly.gd")
 const Ground = preload("res://scripts/simulation/test_ground.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const NetworkFreight = preload("res://scripts/network/network_freight.gd")
+const Convoy = preload("res://scripts/simulation/convoy.gd")
+var freight: Node3D
 const NetworkBattle = preload("res://scripts/network/network_battle.gd")
 var battle: Node3D
 const NetworkRace = preload("res://scripts/network/network_race.gd")
@@ -65,8 +68,11 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 	for entry in roster.values():
 		if not eligible(entry["design"]):
 			return false
-	if mode in ["circuit","sprint"]:
-		TrackWorld.create(self,mode)
+	if mode in ["circuit","sprint","coop_freight"]:
+		if mode=="coop_freight":
+			Convoy.create_world(self)
+		else:
+			TrackWorld.create(self,mode)
 		if not authoritative:
 			for child in get_children():
 				if child is StaticBody3D:
@@ -90,7 +96,7 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 		var id: int = ids[i]
 		var model = Blueprint.new()
 		model.decode(roster[id]["design"])
-		var spawn: Vector3 = SPAWN_POINTS[i] if mode in ["sandbox","pvp","teams","capture"] else Vector3(-5.5 if i%2==0 else 5.5,1.6,-2.0-float(i/2)*24.0)
+		var spawn: Vector3 = SPAWN_POINTS[i] if mode in ["sandbox","pvp","teams","capture","coop_freight"] else Vector3(-5.5 if i%2==0 else 5.5,1.6,-2.0-float(i/2)*24.0)
 		var plan := Connections.plan(model)
 		root_indices[id] = plan["root"]
 		link_counts[id] = plan["links"].size()
@@ -106,7 +112,7 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 			if not car.setup(model,spawn):
 				return false
 			cars[id] = car
-			if mode!="sandbox":
+			if mode not in ["sandbox","coop_freight"]:
 				for cluster in car.bodies:
 					cluster.freeze=true
 			body = car.driver
@@ -167,6 +173,10 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 			for id in cars:
 				var label: Label3D=body_for(id).get_child(body_for(id).get_child_count()-1)
 				label.modulate=Color(0.25,0.60,0.95) if battle.entries[id]["team"]==1 else Color(0.94,0.48,0.23)
+	elif mode=="coop_freight":
+		freight=NetworkFreight.new()
+		add_child(freight)
+		freight.setup(roster,cars,authoritative)
 	return true
 
 func body_for(id: int) -> Node3D:
@@ -175,6 +185,8 @@ func body_for(id: int) -> Node3D:
 	return cars[id].driver if authoritative else replica_groups[id][root_indices[id]]
 
 func remove_player(id: int) -> void:
+	if is_instance_valid(freight):
+		freight.disconnect_player(id)
 	if is_instance_valid(battle):
 		battle.disconnect_player(id,cars)
 	if is_instance_valid(race):
@@ -208,7 +220,7 @@ func step_host(delta: float, now: int) -> void:
 		var command: Dictionary = commands[id]
 		var body: VehicleBody3D = car.driver
 		car.step_damage(delta)
-		if (is_instance_valid(battle) and battle.blocked(id)) or (is_instance_valid(race) and race.blocked(id)) or now-int(command["time"])>INPUT_TIMEOUT or car.combat_disabled() or body.global_position.y < -8.0:
+		if (is_instance_valid(freight) and freight.blocked()) or (is_instance_valid(battle) and battle.blocked(id)) or (is_instance_valid(race) and race.blocked(id)) or now-int(command["time"])>INPUT_TIMEOUT or car.combat_disabled() or body.global_position.y < -8.0:
 			car.apply_input(0,0,true,delta)
 		else:
 			car.apply_input(command["throttle"],command["steer"],command["brake"],delta)
@@ -219,6 +231,8 @@ func step_host(delta: float, now: int) -> void:
 		race.tick(delta,cars)
 	if is_instance_valid(battle):
 		battle.tick(delta,cars,commands,now)
+	if is_instance_valid(freight):
+		freight.tick(delta)
 
 func encode_links(car) -> Array:
 	var result: Array = []
@@ -340,6 +354,8 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 	return true
 
 func interpolate(delta: float) -> void:
+	if is_instance_valid(freight):
+		freight.interpolate(delta)
 	if is_instance_valid(battle):
 		battle.weapons.advance(delta)
 	if authoritative:
@@ -376,6 +392,11 @@ func interpolate(delta: float) -> void:
 func action(id: int, command: String, now: int) -> bool:
 	if not authoritative or not cars.has(id) or (is_instance_valid(battle) and battle.blocked(id)) or (is_instance_valid(race) and race.blocked(id)) or now-int(last_action.get(id,-10000))<ACTION_INTERVAL:
 		return false
+	if command in NetworkFreight.ACTIONS:
+		if not is_instance_valid(freight):
+			return false
+		last_action[id]=now
+		return freight.action(id,command)
 	if command=="reload":
 		if not is_instance_valid(battle):
 			return false

@@ -37,6 +37,7 @@ var race_elapsed := 0.0
 var race_final_sent := false
 var battle_elapsed := 0.0
 var battle_final_sent := false
+var freight_final_sent := false
 var race_record_emitted := false
 var api: SceneMultiplayer
 var transport: ENetMultiplayerPeer
@@ -285,7 +286,7 @@ func shared_design(id: int) -> Dictionary:
 	return players.get(id,{}).get("design",{}).duplicate(true)
 
 func start_drive(mode: String = "sandbox") -> bool:
-	if state!="Hosting" or is_instance_valid(drive) or building() or mode not in ["sandbox","circuit","sprint","pvp","teams","capture"]:
+	if state!="Hosting" or is_instance_valid(drive) or building() or mode not in ["sandbox","circuit","sprint","pvp","teams","capture","coop_freight"]:
 		return false
 	if mode in ["teams","capture"] and players.size()!=4:
 		return reject("Teams require four players.")
@@ -320,12 +321,13 @@ func create_drive(token: int, mode: String = "sandbox") -> bool:
 	race_record_emitted = false
 	battle_elapsed = 0.0
 	battle_final_sent = false
+	freight_final_sent = false
 	drive_changed.emit()
 	return true
 
 @rpc("authority","call_remote","reliable")
 func begin_drive(token: int, mode: String) -> void:
-	if state=="Joined" and not is_instance_valid(drive) and token>drive_epoch and mode in ["sandbox","circuit","sprint","pvp","teams","capture"]:
+	if state=="Joined" and not is_instance_valid(drive) and token>drive_epoch and mode in ["sandbox","circuit","sprint","pvp","teams","capture","coop_freight"]:
 		create_drive(token,mode)
 
 func stop_drive() -> void:
@@ -402,11 +404,19 @@ func _physics_process(delta: float) -> void:
 			snapshot_tick += 1
 			var rows: Array = drive.snapshot()
 			var events: Array=drive.battle.take_events() if is_instance_valid(drive.battle) else []
+			var freight_data: Dictionary=drive.freight.snapshot() if is_instance_valid(drive.freight) and not freight_final_sent else {}
 			for id in players:
 				if id!=1:
 					drive_snapshot.rpc_id(id,drive_epoch,snapshot_tick,rows)
 					if not events.is_empty():
 						battle_events.rpc_id(id,drive_epoch,snapshot_tick,events)
+					if not freight_data.is_empty():
+						if drive.freight.blocked():
+							freight_final.rpc_id(id,drive_epoch,snapshot_tick,freight_data)
+						else:
+							freight_frame.rpc_id(id,drive_epoch,snapshot_tick,freight_data)
+			if not freight_data.is_empty() and drive.freight.blocked():
+				freight_final_sent=true
 	else:
 		drive.interpolate(delta)
 
@@ -603,3 +613,13 @@ func battle_snapshot(token: int, data: Dictionary) -> void:
 func battle_events(token: int, tick: int, events: Array) -> void:
 	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.battle):
 		drive.battle.receive_events(tick,events)
+
+@rpc("authority","call_remote","unreliable")
+func freight_frame(token: int, tick: int, data: Dictionary) -> void:
+	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.freight):
+		drive.freight.receive(tick,data)
+
+@rpc("authority","call_remote","reliable")
+func freight_final(token: int, tick: int, data: Dictionary) -> void:
+	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.freight) and (data.get("finished")==true or data.get("failed")==true):
+		drive.freight.receive(tick,data)

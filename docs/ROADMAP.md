@@ -104,3 +104,6 @@ Added PvP and team elimination sessions, host-owned weapons and damage, bounded 
 
 ### Team capture mode
 Added three capturable zones, team scores, contested and retake behavior, score/time/end conditions, team-colored labels, validated replication and four-player ENet test. Pending CI. Next co-op freight, persistent battle results, stress and mobile optimization.
+
+### Cooperative freight
+Added shared convoy mission with independent cargo, per-player equipment and ownership, network pose/route/condition state, host physics and energy, disconnect release, cooperative completion and ENet test. Pending CI. Next persistent battle/co-op records, network stress, Android performance and alpha preparation.

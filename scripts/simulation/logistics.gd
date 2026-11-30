@@ -35,6 +35,7 @@ var tool_available: Callable
 var route_radius := 2.5
 var final_radius := 2.5
 var fragility := 8.0
+var manual_only := false
 
 func setup(owner_assembly: Node3D, options: Dictionary = {}) -> void:
 	assembly = owner_assembly
@@ -43,7 +44,15 @@ func setup(owner_assembly: Node3D, options: Dictionary = {}) -> void:
 	route_radius = float(options.get("radius",2.5))
 	final_radius = float(options.get("final_radius",2.5))
 	fragility = float(options.get("fragility",8.0))
-	for body in assembly.bodies:
+	manual_only = options.get("manual_only",false)
+	equipment = collect_equipment(assembly,options.get("platforms",false))
+	create_crate(options)
+	if options.get("register_tick",true):
+		assembly.equipment_tick = step_equipment
+
+static func collect_equipment(owner: Node3D, platforms: bool) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for body in owner.bodies:
 		var parts: Dictionary = body.get_meta("runtime_parts", {})
 		var ids: Array = parts.keys()
 		ids.sort()
@@ -51,9 +60,12 @@ func setup(owner_assembly: Node3D, options: Dictionary = {}) -> void:
 			var entry: Dictionary = parts[id]
 			var spec: Dictionary = Catalog.TYPES[entry["kind"]]
 			if spec.has("equipment"):
-				equipment.append({"body": body, "id": id, "type": spec["equipment"], "cell": entry["cell"], "yaw": entry["yaw"]})
-			elif options.get("platforms",false) and entry["kind"] == "platform":
-				equipment.append({"body":body,"id":id,"type":"platform","cell":entry["cell"],"yaw":entry["yaw"]})
+				result.append({"body": body, "id": id, "type": spec["equipment"], "cell": entry["cell"], "yaw": entry["yaw"]})
+			elif platforms and entry["kind"] == "platform":
+				result.append({"body":body,"id":id,"type":"platform","cell":entry["cell"],"yaw":entry["yaw"]})
+	return result
+
+func create_crate(options: Dictionary) -> void:
 	crate = RigidBody3D.new()
 	crate.mass = float(options.get("mass",80.0))
 	crate.contact_monitor = true
@@ -80,8 +92,6 @@ func setup(owner_assembly: Node3D, options: Dictionary = {}) -> void:
 		marker.position = checkpoints[i] + Vector3.UP * 0.065
 		add_child(marker)
 		markers.append(marker)
-	if options.get("register_tick",true):
-		assembly.equipment_tick = step_equipment
 
 func select_next() -> void:
 	if not equipment.is_empty():
@@ -177,7 +187,7 @@ func step_equipment(delta: float) -> void:
 		pending_secure = false
 		secure_platform()
 	auto_retry = maxf(0.0, auto_retry - delta)
-	if not pending_toggle:
+	if not pending_toggle and not manual_only:
 		apply_automation()
 	if pending_toggle:
 		pending_toggle = false
@@ -197,7 +207,7 @@ func step_equipment(delta: float) -> void:
 		target_length = clampf(target_length + pending_length, 1.5, 8.0)
 		var config: Dictionary = assembly.automation.equipment_config(active)
 		var length_channel: int = config.get("b", 0)
-		if length_channel > 0:
+		if length_channel > 0 and not manual_only:
 			target_length = lerpf(1.5, 8.0, assembly.automation.read(length_channel))
 		var body: VehicleBody3D = active["body"]
 		var point := anchor(active)
