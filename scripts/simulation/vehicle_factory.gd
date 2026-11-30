@@ -8,11 +8,17 @@ static func create(blueprint) -> VehicleBody3D:
 	var total_mass := 0.0
 	var total_power := 0.0
 	var weighted_center := Vector3.ZERO
+	var mounts: Array[Dictionary] = []
+	var cargo_mass := 0.0
 	for cell in blueprint.parts:
 		var part: Dictionary = blueprint.parts[cell]
 		var spec: Dictionary = Catalog.TYPES[part["kind"]]
 		var part_mass: float = spec["mass"]
 		total_mass += part_mass
+		if spec.get("weapon", false):
+			mounts.append({"cell": cell, "yaw": int(part["yaw"]), "kind": part["kind"]})
+		if spec.get("cargo", false):
+			cargo_mass += part_mass
 		total_power += float(spec.get("power", 0.0))
 		weighted_center += Vector3(cell) * part_mass
 		var visual: Node3D = Visuals.part(part["kind"])
@@ -47,6 +53,8 @@ static func create(blueprint) -> VehicleBody3D:
 	body.linear_damp = 0.12
 	body.angular_damp = 0.35
 	body.set_meta("drive_power", total_power)
+	body.set_meta("weapon_mounts", mounts)
+	body.set_meta("cargo_mass", cargo_mass)
 	return body
 
 static func apply_input(body: VehicleBody3D, throttle: float, steer: float, braking: bool) -> void:

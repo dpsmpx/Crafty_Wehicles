@@ -11,3 +11,6 @@
 
 Структура: project.godot, scenes/, scripts/domain/, scripts/simulation/, scripts/persistence/, scripts/ui/, tests/, docs/, .github/workflows/.
 Первый MVP использует упрощённые одноклеточные детали, adjacency graph по шести соседям. Для многоклеточных деталей, произвольных портов и 24 ориентаций расширяется каталог/валидатор; сохранения мигрируют. Ввод/вывод чертежа и интерфейс симуляции отделены от backend.
+
+## Combat and logistics extensions
+Part catalog fields include armor, weapon (abstract game damage/cooldown/range), cargo mass and coupler role. Blueprint remains immutable during a run. Mode runtime owns scores, checkpoints, target health and timers. Vehicle backend exposes weapon mounts; later damage graph maps hits to stable part IDs, splits rigid clusters and disables affected systems. Host validates commands, hits and cargo delivery. Trailer is a distinct assembly linked by a physical coupler; cargo attachment and integrity are runtime state, not a mutation of the blueprint. Mode-specific UI and rules consume the same vehicle session. Initial battle range uses static destructible targets, not full opponents or vehicle damage. Initial delivery uses secured cargo modules, not articulated trailers yet.

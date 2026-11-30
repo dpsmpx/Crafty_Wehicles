@@ -45,6 +45,15 @@ static func part(kind: String) -> Node3D:
 		var marker := box(Vector3(0.36, 0.10, 0.12), Color(0.85, 0.9, 0.9))
 		marker.position = Vector3(0, 0.45, 0.29)
 		node.add_child(marker)
+		if kind == "pulse":
+			var emitter := box(Vector3(0.32, 0.32, 0.62), Color(0.25, 0.16, 0.35))
+			emitter.position = Vector3(0, 0.54, 0.15)
+			node.add_child(emitter)
+		if kind == "cargo":
+			for x in [-0.28, 0.28]:
+				var strap := box(Vector3(0.10, 0.79, 0.98), Color(0.30, 0.24, 0.15))
+				strap.position.x = x
+				node.add_child(strap)
 		if kind == "cab":
 			var window := box(Vector3(0.78, 0.32, 0.69), Color(0.10, 0.26, 0.34))
 			window.position.y = 0.21

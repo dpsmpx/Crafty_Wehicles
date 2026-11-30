@@ -7,7 +7,11 @@ const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Factory = preload("res://scripts/simulation/vehicle_factory.gd")
 const Ground = preload("res://scripts/simulation/test_ground.gd")
 
+const Challenge = preload("res://scripts/simulation/challenge.gd")
+
 var model = Blueprint.new()
+var selected_mode := "sandbox"
+var challenge: Node3D
 var world: Node3D
 var preview: Node3D
 var cursor_node: MeshInstance3D
@@ -56,6 +60,7 @@ func clear_mode() -> void:
 		old_controls.get_parent().remove_child(old_controls)
 		old_controls.queue_free()
 	vehicle = null
+	challenge = null
 	if is_instance_valid(world):
 		remove_child(world)
 		world.queue_free()
@@ -134,8 +139,16 @@ func show_editor() -> void:
 	button(tools, "Orbit +", func(): orbit += 0.35; update_editor_camera())
 	button(tools, "Zoom -", func(): zoom = minf(30, zoom + 2); update_editor_camera())
 	button(tools, "Zoom +", func(): zoom = maxf(5, zoom - 2); update_editor_camera())
+	var modes := row()
+	button(modes, "Battle", func(): selected_mode = "battle"; update_status())
+	button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
+	button(modes, "Sandbox", func(): selected_mode = "sandbox"; update_status())
 	var catalog := row()
+	var index := 0
 	for id in Catalog.TYPES:
+		if index == 6:
+			catalog = modes
+		index += 1
 		var part_id: String = id
 		button(catalog, Catalog.TYPES[id]["name"], func(): kind = part_id; update_status())
 	var edits := row()
@@ -185,7 +198,7 @@ func redraw() -> void:
 	update_status()
 
 func update_status() -> void:
-	status.text = "BUILD   |   %s   |   %s   |   rotation %d°   |   %d/%d parts" % [Catalog.TYPES[kind]["name"], str(cursor), yaw * 90, model.parts.size(), Blueprint.LIMIT]
+	status.text = "BUILD | %s | %s | %s | %d° | %d/%d" % [selected_mode.to_upper(), Catalog.TYPES[kind]["name"], str(cursor), yaw * 90, model.parts.size(), Blueprint.LIMIT]
 
 func update_editor_camera() -> void:
 	var target := Vector3(cursor) * 0.55
@@ -207,11 +220,20 @@ func start_test() -> void:
 	if not error.is_empty():
 		status.text = error
 		return
+	var required := "pulse" if selected_mode == "battle" else ("cargo" if selected_mode == "cargo" else "")
+	if not required.is_empty():
+		var found := false
+		for part in model.parts.values():
+			if part["kind"] == required:
+				found = true
+		if not found:
+			status.text = "Add a %s module first." % required
+			return
 	driving = true
 	clear_mode()
 	Ground.create(world)
 	spawn_vehicle()
-	status.text = "TEST TRACK   |   WASD / arrows / gamepad / touch"
+	status.text = "%s | WASD / arrows / gamepad / touch | F to fire" % selected_mode.to_upper()
 	var top := row()
 	button(top, "Build", show_editor)
 	button(top, "Reset", spawn_vehicle)
@@ -228,7 +250,10 @@ func start_test() -> void:
 	controls.offset_top = -106
 	controls.offset_bottom = -16
 	controls.alignment = BoxContainer.ALIGNMENT_CENTER
-	for item in [["left", "LEFT"], ["right", "RIGHT"], ["reverse", "REVERSE"], ["brake", "BRAKE"], ["gas", "GAS"]]:
+	var buttons := [["left", "LEFT"], ["right", "RIGHT"], ["reverse", "REVERSE"], ["brake", "BRAKE"], ["gas", "GAS"]]
+	if selected_mode == "battle":
+		buttons.append(["fire", "FIRE"])
+	for item in buttons:
 		var id: String = item[0]
 		var control := Button.new()
 		control.text = item[1]
@@ -250,6 +275,12 @@ func spawn_vehicle() -> void:
 	if is_instance_valid(vehicle):
 		world.remove_child(vehicle)
 		vehicle.queue_free()
+	if is_instance_valid(challenge):
+		world.remove_child(challenge)
+		challenge.queue_free()
+	challenge = Challenge.new()
+	world.add_child(challenge)
+	challenge.setup(selected_mode)
 	vehicle = Factory.create(model)
 	vehicle.position = Vector3(0, 1.6, 0)
 	world.add_child(vehicle)
@@ -276,6 +307,10 @@ func _physics_process(_delta: float) -> void:
 			throttle = triggers
 		braking = braking or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
 	Factory.apply_input(vehicle, throttle, steer, braking)
+	var firing := active("fire") or Input.is_physical_key_pressed(KEY_F)
+	if not pads.is_empty():
+		firing = firing or Input.is_joy_button_pressed(pads[0], JOY_BUTTON_RIGHT_SHOULDER)
+	challenge.tick(_delta, vehicle, firing)
 	if vehicle.position.y < -15.0:
 		spawn_vehicle()
 
@@ -290,7 +325,7 @@ func _process(delta: float) -> void:
 		var desired := target - forward * 9.0 + Vector3.UP * 4.0
 		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
 		camera.look_at(target)
-		telemetry.text = "%.1f km/h  |  %d FPS" % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second()]
+		telemetry.text = "%.1f km/h | %d FPS | %s" % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), challenge.summary()]
 
 func _input(event: InputEvent) -> void:
 	if not driving:
