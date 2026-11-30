@@ -1,10 +1,16 @@
 extends RefCounted
+const Missions = preload("res://scripts/domain/missions.gd")
 const Tracks = preload("res://scripts/domain/tracks.gd")
 const PATH := "user://results.cfg"
 var records: Dictionary = {}
 
 func submit(id: String, elapsed: float, integrity: float) -> bool:
-	var stars := Tracks.medal(id, elapsed, integrity)
+	return store(id,elapsed,Tracks.medal(id,elapsed,integrity))
+
+func submit_mission(id: String, elapsed: float, integrity: float, place: int = 0) -> bool:
+	return store(id,elapsed,Missions.medal(id,elapsed,integrity,place))
+
+func store(id: String, elapsed: float, stars: int) -> bool:
 	if stars == 0:
 		return false
 	var old: Dictionary = records.get(id, {})
@@ -25,11 +31,13 @@ func load_results(path: String = PATH) -> void:
 	if cfg.load(path) != OK:
 		return
 	var candidate: Dictionary = {}
-	for id in Tracks.TRACKS:
+	var specs: Dictionary = Tracks.TRACKS.duplicate()
+	specs.merge(Missions.SPECS)
+	for id in specs:
 		var best: Variant = cfg.get_value(id,"best",0.0)
 		var stars: Variant = cfg.get_value(id,"stars",0)
 		var count: Variant = cfg.get_value(id,"count",0)
-		if not (best is int or best is float) or not is_finite(float(best)) or best <= 0 or best > Tracks.TRACKS[id]["limit"]:
+		if not (best is int or best is float) or not is_finite(float(best)) or best <= 0 or best > specs[id]["limit"]:
 			continue
 		if not stars is int or stars < 1 or stars > 3 or not count is int or count < 1 or count > 1000000:
 			continue

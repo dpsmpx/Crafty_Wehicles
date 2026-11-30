@@ -68,3 +68,6 @@ Added separate career records and mode, medal-based part and map unlocks, career
 
 ### Multi-cargo logistics
 Added two-crate convoy, per-cargo health and route progress, independent gripper/winch/deck attachment, platform transfer and securing, shared equipment reservation, simultaneous delivery with final stationary unload, longer mixed-surface obstacle route and tractor/trailer template. Pending CI/device validation. Remaining multi-slot decks, mission records, additional cargo types and routes, race opponents, audio/tutorial, networking.
+
+### Competitive races and mission records
+Added AI races on circuit/sprint, synchronized start, two physical cars, progress ranking/finish order, mission medals and persistence, unified results view. Pending verification. Remaining AI path tuning, audio, tutorials, career balancing and multiplayer.

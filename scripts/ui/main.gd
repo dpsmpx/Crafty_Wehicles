@@ -1,5 +1,7 @@
 extends Node3D
 
+const Race = preload("res://scripts/simulation/race.gd")
+const Missions = preload("res://scripts/domain/missions.gd")
 const Career = preload("res://scripts/domain/career.gd")
 const Surface = preload("res://scripts/simulation/surface.gd")
 const Tracks = preload("res://scripts/domain/tracks.gd")
@@ -51,6 +53,8 @@ var gesture_used := false
 var selected_mode := "sandbox"
 var selected_track := "circuit"
 var track_run: Node3D
+var race: Node3D
+var mission_recorded := false
 var results = Results.new()
 var career_results = Results.new()
 var challenge: Node3D
@@ -120,6 +124,7 @@ func clear_mode() -> void:
 	battle = null
 	logistics = null
 	track_run = null
+	race = null
 	challenge = null
 	if is_instance_valid(world):
 		remove_child(world)
@@ -226,6 +231,7 @@ func show_editor() -> void:
 		button(extras, "Import", import_design)
 		button(extras, "Sensitivity", cycle_sensitivity)
 		button(extras, "Buttons", cycle_buttons)
+		button(extras, "Results", show_results)
 	var modes := row()
 	button(modes, "Range", func(): selected_mode = "battle"; update_status())
 	button(modes, "Battle", func(): selected_mode = "arena"; update_status())
@@ -349,7 +355,7 @@ func start_test() -> void:
 	if not locked.is_empty():
 		status.text = l("Locked part: %s") % l(Catalog.TYPES[locked]["name"])
 		return
-	if settings.career and selected_mode == "track" and career_results.total_stars() < Career.track_requirement(selected_track):
+	if settings.career and selected_mode in ["track","race"] and career_results.total_stars() < Career.track_requirement(selected_track):
 		status.text = l("Track locked.")
 		return
 	var error: String = model.drive_error()
@@ -375,7 +381,7 @@ func start_test() -> void:
 			return
 	driving = true
 	clear_mode()
-	if selected_mode == "track":
+	if selected_mode in ["track","race"]:
 		TrackWorld.create(world, selected_track)
 	elif selected_mode == "convoy":
 		Convoy.create_world(world)
@@ -453,6 +459,11 @@ func start_test() -> void:
 func spawn_vehicle() -> void:
 	held.clear()
 	touches.clear()
+	mission_recorded = false
+	if is_instance_valid(race):
+		world.remove_child(race)
+		race.queue_free()
+		race = null
 	if is_instance_valid(track_run):
 		world.remove_child(track_run)
 		track_run.queue_free()
@@ -488,6 +499,11 @@ func spawn_vehicle() -> void:
 		world.add_child(track_run)
 		track_run.language = settings.locale
 		track_run.setup(selected_track)
+	elif selected_mode == "race":
+		race = Race.new()
+		world.add_child(race)
+		race.language = settings.locale
+		race.setup(assembly,selected_track)
 	if selected_mode == "freight":
 		logistics = Logistics.new()
 		world.add_child(logistics)
@@ -526,11 +542,18 @@ func _physics_process(_delta: float) -> void:
 			throttle = triggers
 		braking = braking or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
 	assembly.step_damage(_delta)
-	assembly.apply_input(throttle, steer, braking, _delta)
+	if is_instance_valid(race) and (race.waiting() or race.finished or race.failed):
+		assembly.apply_input(0,0,true,_delta)
+	else:
+		assembly.apply_input(throttle, steer, braking, _delta)
 	var firing := active("fire") or Input.is_physical_key_pressed(KEY_F)
 	if not pads.is_empty():
 		firing = firing or Input.is_joy_button_pressed(pads[0], JOY_BUTTON_RIGHT_SHOULDER)
-	if is_instance_valid(track_run):
+	if is_instance_valid(race):
+		race.tick(_delta)
+		if race.finished:
+			record_mission("race_"+selected_track,race.elapsed,assembly.damage.total_ratio(),race.place)
+	elif is_instance_valid(track_run):
 		track_run.tick(_delta, vehicle, assembly.damage.total_ratio(), assembly.combat_disabled())
 		if track_run.finished and not track_run.result_saved:
 			track_run.result_saved = true
@@ -541,11 +564,18 @@ func _physics_process(_delta: float) -> void:
 					status.text = l("Results save failed.")
 	elif is_instance_valid(logistics):
 		logistics.tick(_delta)
+		if logistics.finished:
+			var integrity: float = logistics.integrity/100.0 if selected_mode == "freight" else convoy_integrity()
+			record_mission(selected_mode,logistics.elapsed,integrity)
 	elif is_instance_valid(battle):
 		battle.tick(_delta, firing)
+		if battle.finished:
+			record_mission("arena",battle.elapsed,assembly.damage.total_ratio())
 	else:
 		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly)
-	if vehicle.position.y < -15.0 and not is_instance_valid(track_run) and selected_mode != "convoy":
+		if challenge.finished and selected_mode in ["battle","cargo"]:
+			record_mission(selected_mode,challenge.elapsed,challenge.cargo_integrity if selected_mode == "cargo" else assembly.damage.total_ratio())
+	if vehicle.position.y < -15.0 and not is_instance_valid(track_run) and not is_instance_valid(race) and selected_mode != "convoy":
 		spawn_vehicle()
 
 func _process(delta: float) -> void:
@@ -1050,6 +1080,8 @@ func brake_demo() -> void:
 	redraw()
 
 func mode_summary() -> String:
+	if is_instance_valid(race):
+		return race.summary()
 	if is_instance_valid(track_run):
 		return track_run.summary()
 	if is_instance_valid(logistics):
@@ -1066,13 +1098,16 @@ func select_track_dialog() -> void:
 	dialog.add_child(contents)
 	var total := Label.new()
 	var records = career_results if settings.career else results
-	total.text = l("Career medals: %d/%d" if settings.career else "Creative medals: %d/%d") % [records.total_stars(), Tracks.TRACKS.size()*3]
+	total.text = l("Career medals: %d/%d" if settings.career else "Creative medals: %d/%d") % [records.total_stars(), (Tracks.TRACKS.size()+Missions.SPECS.size())*3]
 	if settings.career:
 		total.text += " | " + l("Parts: %d/%d") % [Career.unlocked_count(records.total_stars()), Catalog.TYPES.size()]
 	contents.add_child(total)
 	for id in Tracks.TRACKS:
 		var spec: Dictionary = Tracks.TRACKS[id]
+		var line := HBoxContainer.new()
+		contents.add_child(line)
 		var choice := Button.new()
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var saved: Dictionary = records.records.get(id,{})
 		var detail := l("No record") if saved.is_empty() else "%.2f s · %s · %d" % [saved["best"],"★".repeat(saved["stars"]),saved["count"]]
 		choice.text = l(spec["name"]) + " — " + l("Time trial" if spec["mode"] == "race" else "Engineering trial") + "\n" + detail
@@ -1089,7 +1124,19 @@ func select_track_dialog() -> void:
 			update_status()
 			status.text += " | " + l(Tracks.TRACKS[track]["name"])
 		)
-		contents.add_child(choice)
+		line.add_child(choice)
+		if spec["mode"] == "race":
+			var compete := Button.new()
+			compete.text = l("AI race")
+			compete.disabled = choice.disabled
+			compete.pressed.connect(func():
+				selected_mode = "race"
+				selected_track = track
+				dialog.hide()
+				dialog.queue_free()
+				update_status()
+			)
+			line.add_child(compete)
 	add_child(dialog)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
@@ -1122,3 +1169,45 @@ func convoy_demo() -> void:
 	history.record(before,model.encode())
 	selected_mode = "convoy"
 	redraw()
+
+func convoy_integrity() -> float:
+	var value := 1.0
+	for load in logistics.loads:
+		value = minf(value,float(load.integrity)/100.0)
+	return value
+
+func record_mission(id: String, time: float, condition: float, place: int = 0) -> void:
+	if mission_recorded:
+		return
+	mission_recorded = true
+	var records = career_results if settings.career else results
+	var path: String = Career.PATH if settings.career else Results.PATH
+	if records.submit_mission(id,maxf(time,0.001),condition,place):
+		if not records.save_results(path):
+			status.text = l("Results save failed.")
+
+func show_results() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = l("Results")
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(760,460)
+	dialog.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var records = career_results if settings.career else results
+	var specs: Dictionary = Tracks.TRACKS.duplicate()
+	specs.merge(Missions.SPECS)
+	var header := Label.new()
+	header.text = l("Career" if settings.career else "Creative")+" | ★ %d/%d" % [records.total_stars(),specs.size()*3]
+	list.add_child(header)
+	for id in specs:
+		var label := Label.new()
+		var saved: Dictionary = records.records.get(id,{})
+		label.text = l(specs[id]["name"])+" — "+(l("No record") if saved.is_empty() else "%.2f s | %s | %d" % [saved["best"],"★".repeat(saved["stars"]),saved["count"]])
+		label.custom_minimum_size.y = 36
+		list.add_child(label)
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(800,530))

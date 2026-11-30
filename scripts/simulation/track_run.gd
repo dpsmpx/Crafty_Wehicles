@@ -17,9 +17,11 @@ var previous := Vector3.ZERO
 var previous_valid := false
 var result_saved := false
 
-func setup(track: String) -> void:
+func setup(track: String, show_markers: bool = true) -> void:
 	id = track
 	spec = Tracks.TRACKS[id]
+	if not show_markers:
+		return
 	for i in range(spec["points"].size()):
 		var gate := Node3D.new()
 		gate.position = spec["points"][i]
@@ -65,15 +67,16 @@ func tick(delta: float, body: VehicleBody3D, condition: float, disabled: bool) -
 	if body.global_position.y > 5.0 or distance > float(spec["radius"]):
 		return
 	# Exactly one ordered checkpoint per tick.
-	var plate: MeshInstance3D = markers[index].get_child(0)
-	plate.material_override = Visuals.material(Color(0.19,0.34,0.25))
+	if not markers.is_empty():
+		var plate: MeshInstance3D = markers[index].get_child(0)
+		plate.material_override = Visuals.material(Color(0.19,0.34,0.25))
 	index += 1
 	if index == spec["points"].size():
 		stars = Tracks.medal(id,maxf(elapsed,0.001),integrity)
 		finished = stars > 0
 		failed = not finished
-	else:
-		plate = markers[index].get_child(0)
+	elif not markers.is_empty():
+		var plate: MeshInstance3D = markers[index].get_child(0)
 		plate.material_override = Visuals.material(Color(0.24,0.74,0.46))
 
 func summary() -> String:
