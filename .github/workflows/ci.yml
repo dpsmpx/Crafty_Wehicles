@@ -57,6 +57,8 @@ jobs:
         run: godot --headless --path . --fixed-fps 60 --script res://tests/logic_test.gd
       - name: Extended automation tests
         run: godot --headless --path . --fixed-fps 60 --script res://tests/automation_extended_test.gd
+      - name: Track and results tests
+        run: godot --headless --path . --script res://tests/track_test.gd
       - name: Gameplay smoke test
         run: godot --headless --path . --fixed-fps 60 --script res://tests/session_test.gd
   android:

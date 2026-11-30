@@ -1,5 +1,9 @@
 extends Node3D
 
+const Tracks = preload("res://scripts/domain/tracks.gd")
+const TrackWorld = preload("res://scripts/simulation/track_world.gd")
+const TrackRun = preload("res://scripts/simulation/track_run.gd")
+const Results = preload("res://scripts/persistence/results.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const Logistics = preload("res://scripts/simulation/logistics.gd")
 const Battle = preload("res://scripts/simulation/battle.gd")
@@ -42,6 +46,9 @@ var editor_touches: Dictionary = {}
 var editor_origins: Dictionary = {}
 var gesture_used := false
 var selected_mode := "sandbox"
+var selected_track := "circuit"
+var track_run: Node3D
+var results = Results.new()
 var challenge: Node3D
 var world: Node3D
 var preview: Node3D
@@ -66,6 +73,7 @@ var drive_buttons: Dictionary = {}
 
 func _ready() -> void:
 	settings.load_settings()
+	results.load_results()
 	slot = settings.slot
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
@@ -106,6 +114,7 @@ func clear_mode() -> void:
 	assembly = null
 	battle = null
 	logistics = null
+	track_run = null
 	challenge = null
 	if is_instance_valid(world):
 		remove_child(world)
@@ -217,6 +226,7 @@ func show_editor() -> void:
 	button(modes, "Battle demo", battle_demo)
 	button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
 	button(modes, "Sandbox", func(): selected_mode = "sandbox"; update_status())
+	button(modes, "Trials / races", select_track_dialog)
 	button(modes, "Electric demo", electric_demo)
 	button(modes, "Lift demo", lift_demo)
 	var freight_row := row()
@@ -331,7 +341,10 @@ func start_test() -> void:
 			return
 	driving = true
 	clear_mode()
-	Ground.create(world)
+	if selected_mode == "track":
+		TrackWorld.create(world, selected_track)
+	else:
+		Ground.create(world)
 	spawn_vehicle()
 	if not driving:
 		return
@@ -401,6 +414,10 @@ func start_test() -> void:
 func spawn_vehicle() -> void:
 	held.clear()
 	touches.clear()
+	if is_instance_valid(track_run):
+		world.remove_child(track_run)
+		track_run.queue_free()
+		track_run = null
 	if is_instance_valid(logistics):
 		world.remove_child(logistics)
 		logistics.queue_free()
@@ -427,6 +444,11 @@ func spawn_vehicle() -> void:
 		status.text = l("Assembly failed.")
 		return
 	vehicle = assembly.driver
+	if selected_mode == "track":
+		track_run = TrackRun.new()
+		world.add_child(track_run)
+		track_run.language = settings.locale
+		track_run.setup(selected_track)
 	if selected_mode == "freight":
 		logistics = Logistics.new()
 		world.add_child(logistics)
@@ -464,13 +486,20 @@ func _physics_process(_delta: float) -> void:
 	var firing := active("fire") or Input.is_physical_key_pressed(KEY_F)
 	if not pads.is_empty():
 		firing = firing or Input.is_joy_button_pressed(pads[0], JOY_BUTTON_RIGHT_SHOULDER)
-	if is_instance_valid(logistics):
+	if is_instance_valid(track_run):
+		track_run.tick(_delta, vehicle, assembly.damage.total_ratio(), assembly.combat_disabled())
+		if track_run.finished and not track_run.result_saved:
+			track_run.result_saved = true
+			if results.submit(selected_track, maxf(track_run.elapsed,0.001), track_run.integrity):
+				if not results.save_results():
+					status.text = l("Results save failed.")
+	elif is_instance_valid(logistics):
 		logistics.tick(_delta)
 	elif is_instance_valid(battle):
 		battle.tick(_delta, firing)
 	else:
 		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly)
-	if vehicle.position.y < -15.0:
+	if vehicle.position.y < -15.0 and not is_instance_valid(track_run):
 		spawn_vehicle()
 
 func _process(delta: float) -> void:
@@ -484,7 +513,7 @@ func _process(delta: float) -> void:
 		var desired := target - forward * 9.0 + Vector3.UP * 4.0
 		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
 		camera.look_at(target)
-		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), (logistics.summary() if is_instance_valid(logistics) else (battle.summary() if is_instance_valid(battle) else challenge.summary())) + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
+		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), mode_summary() + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
 		if assembly.energy.has_electric():
 			telemetry.text += " | " + l("Energy") + " %d%%" % roundi(assembly.energy.storage_ratio() * 100.0)
 		if not assembly.actuators().is_empty():
@@ -945,3 +974,43 @@ func brake_demo() -> void:
 	history.record(before, model.encode())
 	selected_mode = "sandbox"
 	redraw()
+
+func mode_summary() -> String:
+	if is_instance_valid(track_run):
+		return track_run.summary()
+	if is_instance_valid(logistics):
+		return logistics.summary()
+	if is_instance_valid(battle):
+		return battle.summary()
+	return challenge.summary()
+
+func select_track_dialog() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = l("Trials / races")
+	var contents := VBoxContainer.new()
+	contents.custom_minimum_size = Vector2(540,260)
+	dialog.add_child(contents)
+	var total := Label.new()
+	total.text = l("Career medals: %d/%d") % [results.total_stars(), Tracks.TRACKS.size()*3]
+	contents.add_child(total)
+	for id in Tracks.TRACKS:
+		var spec: Dictionary = Tracks.TRACKS[id]
+		var choice := Button.new()
+		var saved: Dictionary = results.records.get(id,{})
+		var detail := l("No record") if saved.is_empty() else "%.2f s · %s · %d" % [saved["best"],"★".repeat(saved["stars"]),saved["count"]]
+		choice.text = l(spec["name"]) + " — " + l("Time trial" if spec["mode"] == "race" else "Engineering trial") + "\n" + detail
+		choice.custom_minimum_size.y = 70
+		var track: String = id
+		choice.pressed.connect(func():
+			selected_mode = "track"
+			selected_track = track
+			dialog.hide()
+			dialog.queue_free()
+			update_status()
+			status.text += " | " + l(Tracks.TRACKS[track]["name"])
+		)
+		contents.add_child(choice)
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(600,340))

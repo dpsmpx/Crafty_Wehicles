@@ -41,3 +41,6 @@ Optional per-part logic config stores input channels a/b, output channel and nor
 
 ### Extended automation outputs
 Schema 3 optional config also supports cab (a=forward traction, b=brake), switch (a=relay), gripper/winch (a=attach, b=winch length normalized). Automatic traction is explicitly enabled per run; manual nonzero throttle overrides auto traction and braking always wins. Switch topology reads prior tick's signals; a relay's control path is abstract and independent of its open contact. Individual manual switch states and global cutoff coexist. Equipment automation runs in the existing energy tick with a bounded retry interval. Channel board derives producer/subscriber columns from the blueprint; selecting a row component opens the existing transactional editor. No new schema revision needed.
+
+### Track modes and records
+Tracks owns stable course definitions and medal thresholds. TrackWorld creates separate lightweight geometry; TrackRun maintains per-attempt progress, timing, integrity and outcome. Only completed valid runs update Results (best time, best medal independently, completion count); configuration file is atomically replaced and validated on load. Reset creates a new runtime without changing the blueprint. All tracks remain available in creative play. Career medal total is preliminary progression, not unlock gating.

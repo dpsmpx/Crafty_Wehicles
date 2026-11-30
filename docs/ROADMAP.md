@@ -59,3 +59,6 @@ Added 10 logic/sensor parts, bounded channel runtime, timers/comparators, config
 
 ### Extended automation
 Added channel-based visual connection overview and editing, per-switch manual/relay control, cab throttle/brake channels, opt-in traction, automatic freight attachment and cable length, obstacle braking template and regression tests. Pending CI. Next: multiple cargo, varied routes, races, engineering challenges, results and career.
+
+### 0.0.4 track modes
+Added circuit and sprint time trials, quarry engineering trial, course selection, ordered checkpoints, timer, damage and deadline failure, medals and persistent personal results. Pending verification. Remaining multi-cargo, surface physics, career unlocks, richer maps and results for battle/freight, sound/tutorials, multiplayer.
