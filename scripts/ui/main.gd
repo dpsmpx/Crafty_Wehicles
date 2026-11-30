@@ -1,6 +1,7 @@
 extends Node3D
 
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const Battle = preload("res://scripts/simulation/battle.gd")
 const Assembly = preload("res://scripts/simulation/assembly.gd")
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
@@ -42,6 +43,7 @@ var cursor_node: MeshInstance3D
 var camera: Camera3D
 var vehicle: VehicleBody3D
 var assembly: Node3D
+var battle: Node3D
 var panel: VBoxContainer
 var status: Label
 var telemetry: Label
@@ -95,6 +97,7 @@ func clear_mode() -> void:
 		old_controls.queue_free()
 	vehicle = null
 	assembly = null
+	battle = null
 	challenge = null
 	if is_instance_valid(world):
 		remove_child(world)
@@ -201,7 +204,9 @@ func show_editor() -> void:
 		button(extras, "Sensitivity", cycle_sensitivity)
 		button(extras, "Buttons", cycle_buttons)
 	var modes := row()
-	button(modes, "Battle", func(): selected_mode = "battle"; update_status())
+	button(modes, "Range", func(): selected_mode = "battle"; update_status())
+	button(modes, "Battle", func(): selected_mode = "arena"; update_status())
+	button(modes, "Battle demo", battle_demo)
 	button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
 	button(modes, "Sandbox", func(): selected_mode = "sandbox"; update_status())
 	var catalog := row()
@@ -295,14 +300,14 @@ func start_test() -> void:
 	if not error.is_empty():
 		status.text = l(error)
 		return
-	var required := "pulse" if selected_mode == "battle" else ("cargo" if selected_mode == "cargo" else "")
+	var required := "weapon" if selected_mode in ["battle", "arena"] else ("cargo" if selected_mode == "cargo" else "")
 	if not required.is_empty():
 		var found := false
 		for part in model.parts.values():
-			if part["kind"] == required:
+			if Catalog.TYPES[part["kind"]].get(required, false):
 				found = true
 		if not found:
-			status.text = l("Add a %s module first.") % l(Catalog.TYPES[required]["name"])
+			status.text = l("Add a %s module first.") % l("Weapon" if required == "weapon" else "Cargo")
 			return
 	driving = true
 	clear_mode()
@@ -330,7 +335,8 @@ func start_test() -> void:
 	controls.offset_bottom = -16
 	controls.alignment = BoxContainer.ALIGNMENT_CENTER
 	var buttons := [["left", "LEFT"], ["right", "RIGHT"], ["reverse", "REVERSE"], ["brake", "BRAKE"], ["gas", "GAS"]]
-	if selected_mode == "battle":
+	if selected_mode in ["battle", "arena"]:
+		button(top, "Reload", reload_weapons)
 		buttons.append(["fire", "FIRE"])
 	for item in buttons:
 		var id: String = item[0]
@@ -355,6 +361,10 @@ func spawn_vehicle() -> void:
 		world.remove_child(assembly)
 		assembly.queue_free()
 	vehicle = null
+	if is_instance_valid(battle):
+		world.remove_child(battle)
+		battle.queue_free()
+		battle = null
 	if is_instance_valid(challenge):
 		world.remove_child(challenge)
 		challenge.queue_free()
@@ -369,6 +379,11 @@ func spawn_vehicle() -> void:
 		status.text = l("Assembly failed.")
 		return
 	vehicle = assembly.driver
+	if selected_mode == "arena":
+		battle = Battle.new()
+		world.add_child(battle)
+		battle.language = settings.locale
+		battle.setup(assembly)
 	camera.position = vehicle.position + Vector3(0, 5, -9)
 	camera.look_at(vehicle.position + Vector3.UP)
 
@@ -396,7 +411,10 @@ func _physics_process(_delta: float) -> void:
 	var firing := active("fire") or Input.is_physical_key_pressed(KEY_F)
 	if not pads.is_empty():
 		firing = firing or Input.is_joy_button_pressed(pads[0], JOY_BUTTON_RIGHT_SHOULDER)
-	challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio())
+	if is_instance_valid(battle):
+		battle.tick(_delta, firing)
+	else:
+		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly)
 	if vehicle.position.y < -15.0:
 		spawn_vehicle()
 
@@ -411,7 +429,7 @@ func _process(delta: float) -> void:
 		var desired := target - forward * 9.0 + Vector3.UP * 4.0
 		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
 		camera.look_at(target)
-		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), challenge.summary() + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
+		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), (battle.summary() if is_instance_valid(battle) else challenge.summary()) + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
 
 func _input(event: InputEvent) -> void:
 	if not driving:
@@ -664,3 +682,19 @@ func trailer_demo() -> void:
 func toggle_hitch() -> void:
 	if is_instance_valid(assembly):
 		status.text = l("Hitch changed.") if assembly.toggle_hitch() else l("Hitch unavailable: align and stop.")
+
+func battle_demo() -> void:
+	var before: Dictionary = model.encode()
+	model.starter()
+	model.add(Vector3i(0,1,1), "turret")
+	model.add(Vector3i(-1,1,1), "armor")
+	model.add(Vector3i(1,1,1), "armor")
+	history.record(before, model.encode())
+	selected_mode = "arena"
+	redraw()
+
+func reload_weapons() -> void:
+	if is_instance_valid(battle):
+		battle.reload()
+	elif is_instance_valid(challenge) and is_instance_valid(challenge.range_weapons):
+		challenge.range_weapons.reload_all(assembly)

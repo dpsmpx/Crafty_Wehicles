@@ -44,7 +44,8 @@ const RU := {
 	"Trailers must be unpowered in this version.": "Прицеп пока не может иметь мотор или ведущие колёса.",
 	"Hitch": "Сцепка", "Hitch changed.": "Состояние сцепки изменено.", "Hitch unavailable: align and stop.": "Совместите сцепки и остановитесь.",
 	"Integrity": "Прочность", " | CARGO LOST": " | ГРУЗ ПОТЕРЯН",
-	"Delivery %d/%d | %.1f s | Cargo %d%%%s": "Доставка %d/%d | %.1f с | Груз %d%%%s"
+	"Delivery %d/%d | %.1f s | Cargo %d%%%s": "Доставка %d/%d | %.1f с | Груз %d%%%s",
+	"Rapid": "Скорострельный", "Heavy pulse": "Тяжёлый импульс", "Turret": "Башня", "Weapon": "Оружие", "Ammo": "Боезапас", "Reload": "Перезарядка", "Range": "Полигон", "Battle demo": "Боевая машина", "ARENA": "АРЕНА", " | VICTORY": " | ПОБЕДА", " | DEFEAT": " | ПОРАЖЕНИЕ", "Enemies %d/%d | Ammo %s%s": "Противники %d/%d | Боезапас %s%s"
 }
 
 static func text(key: String, language: String) -> String:

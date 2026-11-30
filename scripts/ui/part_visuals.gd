@@ -57,10 +57,18 @@ static func part(kind: String) -> Node3D:
 			var connector := box(Vector3(0.36, 0.22, 0.36), Color(0.82, 0.76, 0.48))
 			connector.position.z = 0.52
 			node.add_child(connector)
-		if kind == "pulse":
+		if Catalog.TYPES[kind].get("weapon", false):
+			var head := Node3D.new()
+			head.name = "TurretHead"
+			head.position.y = 0.40
+			node.add_child(head)
 			var emitter := box(Vector3(0.32, 0.32, 0.62), Color(0.25, 0.16, 0.35))
-			emitter.position = Vector3(0, 0.54, 0.15)
-			node.add_child(emitter)
+			emitter.position = Vector3(0, 0.14, 0.15)
+			head.add_child(emitter)
+			if kind == "rapid":
+				emitter.scale = Vector3(0.7, 0.7, 1.3)
+			elif kind == "heavy_pulse":
+				emitter.scale = Vector3(1.5, 1.2, 1.2)
 		if kind == "cargo":
 			for x in [-0.28, 0.28]:
 				var strap := box(Vector3(0.10, 0.79, 0.98), Color(0.30, 0.24, 0.15))

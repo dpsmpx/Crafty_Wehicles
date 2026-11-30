@@ -1,5 +1,6 @@
 extends Node3D
 
+const Weapons = preload("res://scripts/simulation/weapons.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
@@ -17,6 +18,8 @@ var destroyed := 0
 var finished := false
 var failed := false
 var cargo_integrity := 1.0
+var range_weapons: Node3D
+var range_assembly: Node3D
 
 func setup(id: String) -> void:
 	mode = id
@@ -40,7 +43,7 @@ func setup(id: String) -> void:
 			add_child(marker)
 			checkpoint_visuals.append(marker)
 
-func tick(delta: float, body: VehicleBody3D, firing: bool, carriers: Array = [], integrity: float = 1.0) -> void:
+func tick(delta: float, body: VehicleBody3D, firing: bool, carriers: Array = [], integrity: float = 1.0, assembly: Node3D = null) -> void:
 	if finished or failed:
 		return
 	elapsed += delta
@@ -50,7 +53,23 @@ func tick(delta: float, body: VehicleBody3D, firing: bool, carriers: Array = [],
 			failed = true
 			return
 	cooldown = maxf(0.0, cooldown - delta)
-	if mode == "battle" and firing and cooldown <= 0:
+	if mode == "battle" and assembly != null:
+		if range_weapons == null:
+			range_assembly = assembly
+			range_weapons = Weapons.new()
+			add_child(range_weapons)
+			range_weapons.register_assembly(assembly)
+		range_weapons.advance(delta)
+		var aim: Vector3 = body.global_position + body.global_basis.z * 30
+		if not targets.is_empty():
+			aim = targets[0].global_position
+		for target in range_weapons.fire_assembly(assembly, [], targets, aim, delta, firing):
+			targets.erase(target)
+			remove_child(target)
+			target.queue_free()
+			destroyed += 1
+		finished = destroyed == 3
+	elif mode == "battle" and firing and cooldown <= 0:
 		fire(body)
 	elif mode == "cargo":
 		update_delivery(body, carriers)
@@ -113,7 +132,8 @@ func update_delivery(body: VehicleBody3D, carriers: Array = []) -> void:
 
 func summary() -> String:
 	if mode == "battle":
-		return Locale.text("Targets %d/3 | %.1f s%s", language) % [destroyed, elapsed, Locale.text(" | COMPLETE", language) if finished else ""]
+		var ammo: String = " | " + Locale.text("Ammo", language) + " " + range_weapons.ammo_summary(range_assembly) if range_weapons != null else ""
+		return Locale.text("Targets %d/3 | %.1f s%s", language) % [destroyed, elapsed, Locale.text(" | COMPLETE", language) if finished else ""] + ammo
 	if mode == "cargo":
 		var result := Locale.text(" | DELIVERED", language) if finished else (Locale.text(" | CARGO LOST", language) if failed else "")
 		return Locale.text("Delivery %d/%d | %.1f s | Cargo %d%%%s", language) % [checkpoint_index, checkpoints.size(), elapsed, roundi(cargo_integrity * 100.0), result]

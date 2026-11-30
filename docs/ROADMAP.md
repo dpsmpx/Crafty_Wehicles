@@ -41,3 +41,6 @@ Added first compatible port pair, cluster partition, physical pin joints, unpowe
 
 ### Damage and cargo integrity
 Runtime durability, damaged engine power, detached parts, breakable/manual hitches, cargo integrity and failure. Pending CI. Next: accurate contact damage, grouped debris, collision and battle hit feedback, AI opponents, powered joints, cargo load/unload.
+
+### Combat progress
+Added shared weapon runtime, finite magazines/reserve, manual/automatic reload, three new weapons including auto-tracking turret, traces, AI arena, vehicle hit routing, victory/defeat and battle template. Pending verification. Remaining AI navigation, weapon groups, heat/energy, projectile variants, multiplayer and balance.

@@ -23,3 +23,6 @@ Connections derives rigid groups from face contacts; wheels attach to one group 
 
 ### Runtime damage
 DamageState owns health keyed by blueprint part ID. VehicleFactory exposes part nodes and adjacency; Assembly removes failed modules and components cut off from the retained root, recomputes mass/center/drive/cargo and spawns bounded physical fragments. Current impact estimate uses velocity loss and contact count, not exact contact impulses. Hitch links retain endpoints and allow manual recoupling only near aligned stopped anchors; destroyed links cannot be repaired in-run. Cargo integrity includes destroyed and detached cargo. This runtime does not mutate the blueprint. Rigid debris is currently per-part, with a hard cap; grouped fragment assembly is future work.
+
+### Combat runtime
+Weapons tracks per-body/per-part magazine, reserve, cooldown, reload and turret yaw; uses live weapon mounts, bounded transient traces and damage queues. Battle owns AI assemblies and objective state, with the player's assembly external to it. Range and arena share the runtime; source blueprints remain unchanged. Turret aiming is horizontal auto-tracking; fixed weapons respect placement orientation. AI uses simple steering pursuit. Hit mapping currently uses nearest runtime footprint; wheel ray collisions are not separate shapes yet.

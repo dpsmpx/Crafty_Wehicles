@@ -251,3 +251,9 @@ func step_damage(delta: float) -> void:
 		var pivot: Vector3 = link["pivot"]
 		if a.to_global(pivot).distance_to(b.to_global(pivot)) > 1.5:
 			break_link(link, false)
+
+func combat_disabled() -> bool:
+	for entry in driver.get_meta("runtime_parts", {}).values():
+		if entry["kind"] == "cab":
+			return false
+	return true

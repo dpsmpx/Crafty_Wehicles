@@ -9,7 +9,7 @@ const TYPES = {
 	"wheel_steer": {"mass": 9.0, "color": Color(0.16, 0.19, 0.22), "wheel": true, "steer": true, "name": "Steer wheel"},
 	"wheel_free": {"mass": 9.0, "color": Color(0.2, 0.22, 0.25), "wheel": true, "name": "Free wheel"},
 	"armor": {"mass": 65.0, "color": Color(0.37, 0.43, 0.38), "armor": 100, "name": "Armor"},
-	"pulse": {"mass": 28.0, "color": Color(0.53, 0.28, 0.67), "weapon": true, "damage": 25, "cooldown": 0.45, "range": 45.0, "name": "Pulse"},
+	"pulse": {"mass": 28.0, "color": Color(0.53, 0.28, 0.67), "weapon": true, "damage": 25, "cooldown": 0.45, "range": 45.0, "magazine": 8, "reserve": 40, "reload": 1.6, "name": "Pulse"},
 	"cargo": {"mass": 100.0, "color": Color(0.83, 0.55, 0.20), "cargo": true, "name": "Cargo"},
 	"coupler": {"mass": 16.0, "color": Color(0.53, 0.58, 0.61), "coupler": true, "name": "Coupler"},
 	"beam_2": {"mass": 40.0, "color": Color(0.24, 0.50, 0.60), "size": Vector3i(1, 1, 2), "name": "Beam 2"},
@@ -17,7 +17,10 @@ const TYPES = {
 	"platform": {"mass": 72.0, "color": Color(0.40, 0.48, 0.52), "size": Vector3i(3, 1, 2), "name": "Platform"},
 	"pillar": {"mass": 36.0, "color": Color(0.35, 0.56, 0.63), "size": Vector3i(1, 2, 1), "name": "Pillar"},
 	"armor_long": {"mass": 110.0, "color": Color(0.37, 0.43, 0.38), "armor": 180, "size": Vector3i(1, 1, 2), "name": "Long armor"},
-	"trailer_hitch": {"mass": 18.0, "color": Color(0.65, 0.48, 0.24), "coupler": true, "name": "Trailer hitch"}
+	"trailer_hitch": {"mass": 18.0, "color": Color(0.65, 0.48, 0.24), "coupler": true, "name": "Trailer hitch"},
+	"rapid": {"mass": 22.0, "color": Color(0.27, 0.46, 0.56), "weapon": true, "damage": 9, "cooldown": 0.15, "range": 32.0, "magazine": 18, "reserve": 72, "reload": 1.8, "name": "Rapid"},
+	"heavy_pulse": {"mass": 65.0, "color": Color(0.56, 0.25, 0.34), "weapon": true, "damage": 55, "cooldown": 1.2, "range": 55.0, "magazine": 3, "reserve": 15, "reload": 2.5, "name": "Heavy pulse"},
+	"turret": {"mass": 48.0, "color": Color(0.48, 0.35, 0.63), "weapon": true, "turret": true, "damage": 18, "cooldown": 0.55, "range": 40.0, "magazine": 10, "reserve": 40, "reload": 1.7, "name": "Turret"}
 }
 
 static func is_wheel(kind: String) -> bool:
