@@ -107,3 +107,6 @@ Added three capturable zones, team scores, contested and retake behavior, score/
 
 ### Cooperative freight
 Added shared convoy mission with independent cargo, per-player equipment and ownership, network pose/route/condition state, host physics and energy, disconnect release, cooperative completion and ENet test. Pending CI. Next persistent battle/co-op records, network stress, Android performance and alpha preparation.
+
+### Signed development baseline and network achievements
+Added battle and cooperative mission records, validated independent local counters and terminal events, release signing on trusted main CI with certificate/manifest verification and SHA256 artifacts; PR debug builds unchanged. Version 0.0.5 code 5. Pending CI and Android physical acceptance. Next performance profiling, stress, mobile UI and alpha content.

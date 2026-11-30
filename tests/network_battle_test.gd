@@ -28,6 +28,10 @@ func run_test()->void:
 	if not await until(func():return client.state=="Joined"):
 		quit(1)
 		return
+	var host_results: Array=[]
+	var client_results: Array=[]
+	host.mission_completed.connect(func(mode,result):host_results.append([mode,result]))
+	client.mission_completed.connect(func(mode,result):client_results.append([mode,result]))
 	var model=Blueprint.new()
 	model.starter()
 	model.add(Vector3i(0,1,1),"pulse")
@@ -66,6 +70,12 @@ func run_test()->void:
 	target.hit_part(target.driver,cab,10000.0)
 	check(await until(func():return client.drive.battle.ended),"terminal result")
 	check(battle.winner==id and client.drive.battle.winner==id,"same winner")
+	check(host_results.size()==1 and client_results.size()==1,"both peers recorded match")
+	host.emit_mission_result()
+	client.emit_mission_result()
+	check(host_results.size()==1 and client_results.size()==1,"no duplicate match results")
+	if host_results.size()==1 and client_results.size()==1:
+		check(host_results[0][1]["outcome"]=="loss" and client_results[0][1]["outcome"]=="win","personal outcomes")
 	var shots:int=battle.weapons.shots
 	for i in range(15):
 		client.submit_input(0,0,true,0.05,true)

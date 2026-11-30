@@ -4,6 +4,8 @@ const Tracks = preload("res://scripts/domain/tracks.gd")
 const PATH := "user://network_results.cfg"
 const MAX_COUNT := 1000000
 var records: Dictionary = {}
+var missions: Dictionary = {}
+const MISSION_MODES := ["pvp","teams","capture","coop_freight"]
 
 static func valid_track(id: String) -> bool:
 	return id in ["circuit","sprint"]
@@ -59,13 +61,60 @@ func load_results(path: String = PATH) -> void:
 			continue
 		candidate[id]={"attempts":attempts,"finished":finished,"wins":wins,"best":float(best),"place":place}
 	records=candidate
+	missions.clear()
+	for id in MISSION_MODES:
+		var entry: Dictionary = {}
+		for key in ["attempts","wins","losses","draws","best","integrity"]:
+			entry[key]=cfg.get_value("mission_"+id,key,0)
+		if valid_mission_record(id,entry):
+			missions[id]=entry
 
 func save_results(path: String = PATH) -> bool:
 	var cfg := ConfigFile.new()
 	for id in records:
 		for key in records[id]:
 			cfg.set_value(id,key,records[id][key])
+	for id in missions:
+		for key in missions[id]:
+			cfg.set_value("mission_"+id,key,missions[id][key])
 	var temp := path+".tmp"
 	if cfg.save(temp)!=OK:
 		return false
 	return DirAccess.rename_absolute(ProjectSettings.globalize_path(temp),ProjectSettings.globalize_path(path))==OK
+
+static func number_in(value: Variant, low: float, high: float) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value)>=low and float(value)<=high
+
+static func valid_mission_record(id: String, entry: Dictionary) -> bool:
+	for key in ["attempts","wins","losses","draws"]:
+		if not entry.get(key) is int or entry[key]<0 or entry[key]>MAX_COUNT:
+			return false
+	if entry["attempts"]==0 or entry["attempts"]!=entry["wins"]+entry["losses"]+entry["draws"] or (id=="coop_freight" and entry["draws"]!=0):
+		return false
+	if not number_in(entry.get("best"),0,360 if id=="coop_freight" else 180) or not number_in(entry.get("integrity"),0,100):
+		return false
+	if entry["wins"]==0 and (entry["best"]!=0 or entry["integrity"]!=0):
+		return false
+	return id=="coop_freight" or entry["integrity"]==0
+
+func submit_mission(id: String, result: Dictionary) -> bool:
+	if id not in MISSION_MODES:
+		return false
+	var outcome: Variant=result.get("outcome")
+	var time: Variant=result.get("time")
+	var integrity: Variant=result.get("integrity")
+	if outcome not in ["win","loss","draw"] or (id=="coop_freight" and outcome=="draw") or not number_in(time,0,360 if id=="coop_freight" else 180) or not number_in(integrity,0,100) or (id!="coop_freight" and integrity!=0):
+		return false
+	if outcome=="win" and id=="coop_freight" and (float(time)<=0 or float(integrity)<=0):
+		return false
+	var record: Dictionary=missions.get(id,{"attempts":0,"wins":0,"losses":0,"draws":0,"best":0.0,"integrity":0.0})
+	if record["attempts"]>=MAX_COUNT:
+		return false
+	record["attempts"]+=1
+	record[{"win":"wins","loss":"losses","draw":"draws"}[outcome]]+=1
+	if outcome=="win":
+		if float(time)>0:
+			record["best"]=float(time) if record["best"]==0 else minf(record["best"],float(time))
+		record["integrity"]=maxf(record["integrity"],float(integrity))
+	missions[id]=record
+	return true

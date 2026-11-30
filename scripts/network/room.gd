@@ -9,6 +9,8 @@ signal drive_changed
 signal discovery_changed
 signal build_changed
 signal race_completed(track: String, result: Dictionary, participants: int)
+signal mission_completed(mode: String, result: Dictionary)
+var mission_record_emitted := false
 var shared_build = null
 var build_token := 0
 var build_revision := 0
@@ -319,6 +321,7 @@ func create_drive(token: int, mode: String = "sandbox") -> bool:
 	race_elapsed = 0.0
 	race_final_sent = false
 	race_record_emitted = false
+	mission_record_emitted = false
 	battle_elapsed = 0.0
 	battle_final_sent = false
 	freight_final_sent = false
@@ -398,6 +401,8 @@ func _physics_process(delta: float) -> void:
 					if id!=1:
 						battle_snapshot.rpc_id(id,drive_epoch,state_data)
 				battle_final_sent=drive.battle.ended
+				if battle_final_sent:
+					emit_mission_result()
 		snapshot_elapsed += delta
 		if snapshot_elapsed>=1.0/15.0:
 			snapshot_elapsed = 0.0
@@ -417,6 +422,7 @@ func _physics_process(delta: float) -> void:
 							freight_frame.rpc_id(id,drive_epoch,snapshot_tick,freight_data)
 			if not freight_data.is_empty() and drive.freight.blocked():
 				freight_final_sent=true
+				emit_mission_result()
 	else:
 		drive.interpolate(delta)
 
@@ -607,7 +613,8 @@ func emit_race_result() -> void:
 @rpc("authority","call_remote","reliable")
 func battle_snapshot(token: int, data: Dictionary) -> void:
 	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.battle):
-		drive.battle.receive(data,drive.visuals)
+		if drive.battle.receive(data,drive.visuals) and drive.battle.ended:
+			emit_mission_result()
 
 @rpc("authority","call_remote","unreliable")
 func battle_events(token: int, tick: int, events: Array) -> void:
@@ -622,4 +629,28 @@ func freight_frame(token: int, tick: int, data: Dictionary) -> void:
 @rpc("authority","call_remote","reliable")
 func freight_final(token: int, tick: int, data: Dictionary) -> void:
 	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and is_instance_valid(drive.freight) and (data.get("finished")==true or data.get("failed")==true):
-		drive.freight.receive(tick,data)
+		if drive.freight.receive(tick,data) and drive.freight.blocked():
+			emit_mission_result()
+
+func emit_mission_result() -> void:
+	if mission_record_emitted or not is_instance_valid(drive):
+		return
+	var result: Dictionary = {}
+	if is_instance_valid(drive.battle) and drive.battle.ended:
+		var b: Node3D=drive.battle
+		var own: Dictionary=b.entries.get(local_id(),{})
+		if own.is_empty():
+			return
+		var draw: bool=b.winner==0 and b.winning_team==0
+		var won: bool=b.winner==local_id() or (b.teams and b.winning_team==own["team"])
+		result={"outcome":"draw" if draw else ("win" if won else "loss"),"time":b.elapsed,"integrity":0.0}
+	elif is_instance_valid(drive.freight) and drive.freight.blocked():
+		var cargo: Node3D=drive.freight
+		var condition:=100.0
+		for row in cargo.rows:
+			condition=minf(condition,float(row["integrity"]))
+		result={"outcome":"win" if cargo.finished else "loss","time":cargo.elapsed,"integrity":condition}
+	if result.is_empty():
+		return
+	mission_record_emitted=true
+	mission_completed.emit(drive.mode,result)

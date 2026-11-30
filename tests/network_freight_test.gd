@@ -28,6 +28,8 @@ func run_test()->void:
 	if not await until(func():return guest.state=="Joined"):
 		quit(1)
 		return
+	var outcomes: Array=[]
+	host.mission_completed.connect(func(mode,result):outcomes.append([mode,result]))
 	var model=Blueprint.new()
 	model.starter()
 	model.add(Vector3i(0,1,1),"gripper")
@@ -86,6 +88,9 @@ func run_test()->void:
 		b.crate.global_position=point+Vector3.UP*0.6
 		freight.tick(1.1)
 	check(freight.finished and not freight.failed,"both loads delivered")
+	check(await until(func():return outcomes.size()==1),"host completion recorded")
+	host.emit_mission_result()
+	check(outcomes.size()==1 and outcomes[0][0]=="coop_freight" and outcomes[0][1]["outcome"]=="win","one freight result")
 	host.stop_drive()
 	host.close_room()
 	print("Network freight failures: ",failures)

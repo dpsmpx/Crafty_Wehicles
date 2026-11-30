@@ -139,6 +139,7 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
       - name: Export debug APK
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
         run: |
           mkdir -p build
           godot --headless --editor --path . --import
@@ -146,7 +147,38 @@ jobs:
           test -s build/CraftyVehicles-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose build/CraftyVehicles-debug.apk
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
         with:
           name: CraftyVehicles-android-debug
           path: build/CraftyVehicles-debug.apk
+          if-no-files-found: error
+
+      - name: Export unsigned release APK
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          sed -i 's/^package\/signed=true$/package\/signed=false/' export_presets.cfg
+          grep -qx 'package/signed=false' export_presets.cfg
+          godot --headless --editor --path . --import
+          godot --headless --path . --export-release Android build/CraftyVehicles-unsigned.apk
+          test -s build/CraftyVehicles-unsigned.apk
+      - name: Sign release APK and verify certificate
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: bash tools/ci/sign-android.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: CraftyVehicles-android-signed
+          path: |
+            build/CraftyVehicles-release.apk
+            build/SHA256SUMS.txt
+            build/signing-certificate.txt
           if-no-files-found: error

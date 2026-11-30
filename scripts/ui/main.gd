@@ -112,6 +112,7 @@ func _ready() -> void:
 	network.drive_changed.connect(network_drive_changed,CONNECT_DEFERRED)
 	network.build_changed.connect(shared_build_changed,CONNECT_DEFERRED)
 	network.race_completed.connect(record_network_result)
+	network.mission_completed.connect(record_network_mission)
 	network_results.load_results()
 	tutorial.load_progress()
 	results.load_results()
@@ -1800,12 +1801,19 @@ func record_network_result(track: String, result: Dictionary, participants: int)
 		if not network_results.save_results():
 			status.text = l("Results save failed.")
 
+func record_network_mission(mode: String,result: Dictionary) -> void:
+	if network_results.submit_mission(mode,result) and not network_results.save_results():
+		status.text=l("Results save failed.")
+
 func show_network_records() -> void:
 	var dialog := AcceptDialog.new()
 	dialog.title = l("Network records")
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size=Vector2(640,400)
+	dialog.add_child(scroll)
 	var contents := VBoxContainer.new()
-	contents.custom_minimum_size = Vector2(640,220)
-	dialog.add_child(contents)
+	contents.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(contents)
 	for id in ["circuit","sprint"]:
 		var label := Label.new()
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1819,6 +1827,21 @@ func show_network_records() -> void:
 				label.text += "\n"+l("Best place %d | Best time %.2f s") % [record["place"],record["best"]]
 		label.custom_minimum_size.y=80
 		contents.add_child(label)
+	for id in NetworkResults.MISSION_MODES:
+		var label:=Label.new()
+		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		var entry: Dictionary=network_results.missions.get(id,{})
+		label.text=l({"pvp":"PvP","teams":"Team battle","capture":"Capture points","coop_freight":"Co-op freight"}[id])+" — "
+		if entry.is_empty():
+			label.text+=l("No record")
+		else:
+			label.text+=l("Sessions %d | Wins %d | Losses %d | Draws %d")%[entry["attempts"],entry["wins"],entry["losses"],entry["draws"]]
+			if entry["best"]>0:
+				label.text+="\n"+l("Best win time %.2f s")%entry["best"]
+			if id=="coop_freight" and entry["wins"]>0:
+				label.text+=" | "+l("Best cargo integrity %d%%")%roundi(entry["integrity"])
+		label.custom_minimum_size.y=70
+		contents.add_child(label)
 	var note := Label.new()
 	note.text = l("Local records from completed host sessions; not a global leaderboard.")
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1826,4 +1849,4 @@ func show_network_records() -> void:
 	add_child(dialog)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(680,300))
+	dialog.popup_centered(Vector2i(700,500))
