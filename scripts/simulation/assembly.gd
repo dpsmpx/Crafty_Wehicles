@@ -1,5 +1,6 @@
 extends Node3D
 
+const Surface = preload("res://scripts/simulation/surface.gd")
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
 const Connections = preload("res://scripts/domain/connections.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
@@ -67,6 +68,8 @@ func setup(model, spawn: Vector3) -> bool:
 	return true
 
 func apply_input(throttle: float, steer: float, braking: bool, delta: float = 1.0 / 60.0) -> void:
+	for body in bodies:
+		Surface.update(body)
 	step_energy(throttle if not braking else 0.0, delta, braking)
 	Factory.apply_input(driver, effective_throttle, steer, effective_braking)
 	for body in bodies:

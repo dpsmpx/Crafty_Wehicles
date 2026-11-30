@@ -1,0 +1,35 @@
+extends RefCounted
+
+const Catalog = preload("res://scripts/domain/catalog.gd")
+const PATH := "user://career_results.cfg"
+const TIERS := {
+	"block":0,"cab":0,"motor":0,"wheel_drive":0,"wheel_steer":0,"wheel_free":0,
+	"beam_2":0,"beam_3":1,"platform":1,"pillar":1,"cargo":1,"armor":1,
+	"coupler":2,"trailer_hitch":2,"armor_long":2,"pulse":2,
+	"battery":3,"generator":3,"wire":3,"switch":3,"electric_motor":3,"lamp":3,
+	"rapid":4,"heavy_pulse":4,"turret":4,"servo":4,"piston":4,"actuator_head":4,
+	"gripper":5,"winch":5,
+	"sensor_distance":6,"sensor_speed":6,"sensor_tilt":6,"sensor_position":6,
+	"logic_and":7,"logic_or":7,"logic_not":7,"logic_compare":7,"logic_timer":7,"logic_input":7
+}
+static func required(kind: String) -> int:
+	return int(TIERS.get(kind, 999))
+
+static func available(kind: String, stars: int, career: bool) -> bool:
+	return Catalog.TYPES.has(kind) and (not career or stars >= required(kind))
+
+static func locked_part(model, stars: int, career: bool) -> String:
+	for part in model.parts.values():
+		if not available(part["kind"], stars, career):
+			return part["kind"]
+	return ""
+
+static func unlocked_count(stars: int) -> int:
+	var total := 0
+	for kind in Catalog.TYPES:
+		if available(kind,stars,true):
+			total += 1
+	return total
+
+static func track_requirement(id: String) -> int:
+	return int({"circuit":0,"sprint":1,"quarry":2,"marsh":4}.get(id,999))

@@ -7,11 +7,15 @@ var shadows := true
 var slot := 0
 var sensitivity := 1.0
 var button_size := 1.0
+var career := false
 
 func load_settings(path: String = PATH) -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
 		return
+	var career_value: Variant = cfg.get_value("ui","career",false)
+	if career_value is bool:
+		career = career_value
 	var lang = cfg.get_value("ui", "locale", "en")
 	if lang is String and lang in ["en", "ru"]:
 		locale = lang
@@ -34,6 +38,7 @@ func load_settings(path: String = PATH) -> void:
 func save_settings(path: String = PATH) -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("ui", "locale", locale)
+	cfg.set_value("ui","career",career)
 	cfg.set_value("ui", "slot", slot)
 	cfg.set_value("graphics", "fps", fps)
 	cfg.set_value("graphics", "shadows", shadows)

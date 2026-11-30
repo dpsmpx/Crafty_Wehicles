@@ -62,3 +62,6 @@ Added channel-based visual connection overview and editing, per-switch manual/re
 
 ### 0.0.4 track modes
 Added circuit and sprint time trials, quarry engineering trial, course selection, ordered checkpoints, timer, damage and deadline failure, medals and persistent personal results. Pending verification. Remaining multi-cargo, surface physics, career unlocks, richer maps and results for battle/freight, sound/tutorials, multiplayer.
+
+### Career and surfaces
+Added separate career records and mode, medal-based part and map unlocks, career build/run validation, marsh trial, contact-based asphalt/grass/gravel/mud/ice friction and rolling resistance, display and tests. Pending CI and physical tuning. Remaining multi-cargo, AI racing, battle/freight records, sound, tutorials and multiplayer.

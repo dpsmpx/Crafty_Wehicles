@@ -1,5 +1,7 @@
 extends Node3D
 
+const Career = preload("res://scripts/domain/career.gd")
+const Surface = preload("res://scripts/simulation/surface.gd")
 const Tracks = preload("res://scripts/domain/tracks.gd")
 const TrackWorld = preload("res://scripts/simulation/track_world.gd")
 const TrackRun = preload("res://scripts/simulation/track_run.gd")
@@ -49,6 +51,7 @@ var selected_mode := "sandbox"
 var selected_track := "circuit"
 var track_run: Node3D
 var results = Results.new()
+var career_results = Results.new()
 var challenge: Node3D
 var world: Node3D
 var preview: Node3D
@@ -74,6 +77,7 @@ var drive_buttons: Dictionary = {}
 func _ready() -> void:
 	settings.load_settings()
 	results.load_results()
+	career_results.load_results(Career.PATH)
 	slot = settings.slot
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
@@ -210,6 +214,7 @@ func show_editor() -> void:
 	button(history_row, "Shadows", toggle_shadows)
 	button(history_row, "RU/EN", toggle_language)
 	button(history_row, "Tools", toggle_extras)
+	button(history_row, "Career" if settings.career else "Creative", toggle_career)
 	if extras_open:
 		var extras := row()
 		button(extras, "Group start", begin_group)
@@ -242,7 +247,12 @@ func show_editor() -> void:
 	var first := catalog_page * PAGE_SIZE
 	for index in range(first, mini(first + PAGE_SIZE, keys.size())):
 		var part_id: String = keys[index]
-		button(catalog, Catalog.TYPES[part_id]["name"], func(): kind = part_id; update_status())
+		var available := Career.available(part_id,career_results.total_stars(),settings.career)
+		var label: String = Catalog.TYPES[part_id]["name"]
+		var item := button(catalog,label,func(): kind = part_id; update_status())
+		if not available:
+			item.text += " ★%d" % Career.required(part_id)
+			item.disabled = true
 	button(catalog, "›", func(): change_catalog(1))
 	var page := Label.new()
 	page.text = "%d/%d" % [catalog_page + 1, ceili(float(keys.size()) / PAGE_SIZE)]
@@ -270,6 +280,9 @@ func move_cursor(direction: Vector3i) -> void:
 		update_editor_camera()
 
 func place() -> void:
+	if not Career.available(kind,career_results.total_stars(),settings.career):
+		status.text = l("Locked part: %s") % l(Catalog.TYPES[kind]["name"])
+		return
 	var before: Dictionary = model.encode()
 	if Commands.place(model, cursor, kind, yaw, symmetry):
 		history.record(before, model.encode())
@@ -304,6 +317,9 @@ func redraw() -> void:
 
 func update_status() -> void:
 	status.text = l("BUILD | %s | %s | %s | %d/24 | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s") % [l(selected_mode.to_upper()), l(Catalog.TYPES[kind]["name"]), str(cursor), yaw + 1, model.parts.size(), Blueprint.LIMIT, slot + 1, l("ON" if symmetry else "OFF"), Engine.max_fps, l("ON" if light_node.shadow_enabled else "OFF")]
+	status.text += " | " + l("Career" if settings.career else "Creative")
+	if settings.career:
+		status.text += " ★%d" % career_results.total_stars()
 	if group_active:
 		status.text += " | " + str(group_anchor)
 	update_ghost()
@@ -326,6 +342,13 @@ func load_design() -> void:
 		status.text = l("No valid blueprint found.")
 
 func start_test() -> void:
+	var locked := Career.locked_part(model,career_results.total_stars(),settings.career)
+	if not locked.is_empty():
+		status.text = l("Locked part: %s") % l(Catalog.TYPES[locked]["name"])
+		return
+	if settings.career and selected_mode == "track" and career_results.total_stars() < Career.track_requirement(selected_track):
+		status.text = l("Track locked.")
+		return
 	var error: String = model.drive_error()
 	if not error.is_empty():
 		status.text = l(error)
@@ -490,8 +513,10 @@ func _physics_process(_delta: float) -> void:
 		track_run.tick(_delta, vehicle, assembly.damage.total_ratio(), assembly.combat_disabled())
 		if track_run.finished and not track_run.result_saved:
 			track_run.result_saved = true
-			if results.submit(selected_track, maxf(track_run.elapsed,0.001), track_run.integrity):
-				if not results.save_results():
+			var records = career_results if settings.career else results
+			var path: String = Career.PATH if settings.career else Results.PATH
+			if records.submit(selected_track, maxf(track_run.elapsed,0.001), track_run.integrity):
+				if not records.save_results(path):
 					status.text = l("Results save failed.")
 	elif is_instance_valid(logistics):
 		logistics.tick(_delta)
@@ -524,6 +549,9 @@ func _process(delta: float) -> void:
 				telemetry.text += " | " + l("Auto drive")
 		if not assembly.switch_ids().is_empty():
 			telemetry.text += " | " + l("Switch") + " " + assembly.switch_summary()
+		var surface: String = vehicle.get_meta("surface","")
+		if not surface.is_empty():
+			telemetry.text += " | " + l(Surface.profile(surface)["name"])
 
 func _input(event: InputEvent) -> void:
 	if not driving:
@@ -735,6 +763,10 @@ func copy_group() -> void:
 	status.text = l("Group copied: %d") % count
 
 func paste_group() -> void:
+	for entry in clipboard.entries:
+		if not Career.available(entry["kind"],career_results.total_stars(),settings.career):
+			status.text = l("Locked part: %s") % l(Catalog.TYPES[entry["kind"]]["name"])
+			return
 	if clipboard.entries.is_empty():
 		status.text = l("No group copied.")
 		return
@@ -761,6 +793,9 @@ func import_design() -> void:
 		status.text = l("Import failed.")
 
 func trailer_demo() -> void:
+	if settings.career:
+		status.text = l("Templates available in Creative.")
+		return
 	var before: Dictionary = model.encode()
 	model.starter()
 	model.add(Vector3i(0,0,-2), "coupler", 2)
@@ -778,6 +813,9 @@ func toggle_hitch() -> void:
 		status.text = l("Hitch changed.") if assembly.toggle_hitch() else l("Hitch unavailable: align and stop.")
 
 func battle_demo() -> void:
+	if settings.career:
+		status.text = l("Templates available in Creative.")
+		return
 	var before: Dictionary = model.encode()
 	model.starter()
 	model.add(Vector3i(0,1,1), "turret")
@@ -804,6 +842,9 @@ func toggle_power() -> void:
 		status.text = l("Power switch") + ": " + l("ON" if assembly.energy.enabled else "OFF")
 
 func electric_demo() -> void:
+	if settings.career:
+		status.text = l("Templates available in Creative.")
+		return
 	var before: Dictionary = model.encode()
 	model.starter()
 	model.remove(Vector3i(0,1,-1))
@@ -818,6 +859,9 @@ func electric_demo() -> void:
 	redraw()
 
 func lift_demo() -> void:
+	if settings.career:
+		status.text = l("Templates available in Creative.")
+		return
 	var before: Dictionary = model.encode()
 	model.starter()
 	var up := Orientation.turn(0, Vector3.RIGHT, -1)
@@ -833,6 +877,9 @@ func lift_demo() -> void:
 	redraw()
 
 func freight_demo() -> void:
+	if settings.career:
+		status.text = l("Templates available in Creative.")
+		return
 	var before: Dictionary = model.encode()
 	model.starter()
 	model.add(Vector3i(0,1,1), "gripper")
@@ -893,6 +940,9 @@ func edit_logic() -> void:
 	dialog.popup_centered(Vector2i(480, 390))
 
 func logic_demo() -> void:
+	if settings.career:
+		status.text = l("Templates available in Creative.")
+		return
 	var before: Dictionary = model.encode()
 	model.starter()
 	var up := Orientation.turn(0, Vector3.RIGHT, -1)
@@ -963,6 +1013,9 @@ func show_logic_board() -> void:
 	dialog.popup_centered(Vector2i(960, 560))
 
 func brake_demo() -> void:
+	if settings.career:
+		status.text = l("Templates available in Creative.")
+		return
 	var before: Dictionary = model.encode()
 	model.starter()
 	model.add(Vector3i(0,1,1), "sensor_distance")
@@ -991,14 +1044,20 @@ func select_track_dialog() -> void:
 	contents.custom_minimum_size = Vector2(540,260)
 	dialog.add_child(contents)
 	var total := Label.new()
-	total.text = l("Career medals: %d/%d") % [results.total_stars(), Tracks.TRACKS.size()*3]
+	var records = career_results if settings.career else results
+	total.text = l("Career medals: %d/%d" if settings.career else "Creative medals: %d/%d") % [records.total_stars(), Tracks.TRACKS.size()*3]
+	if settings.career:
+		total.text += " | " + l("Parts: %d/%d") % [Career.unlocked_count(records.total_stars()), Catalog.TYPES.size()]
 	contents.add_child(total)
 	for id in Tracks.TRACKS:
 		var spec: Dictionary = Tracks.TRACKS[id]
 		var choice := Button.new()
-		var saved: Dictionary = results.records.get(id,{})
+		var saved: Dictionary = records.records.get(id,{})
 		var detail := l("No record") if saved.is_empty() else "%.2f s · %s · %d" % [saved["best"],"★".repeat(saved["stars"]),saved["count"]]
 		choice.text = l(spec["name"]) + " — " + l("Time trial" if spec["mode"] == "race" else "Engineering trial") + "\n" + detail
+		if settings.career and records.total_stars() < Career.track_requirement(id):
+			choice.disabled = true
+			choice.text += " ★%d" % Career.track_requirement(id)
 		choice.custom_minimum_size.y = 70
 		var track: String = id
 		choice.pressed.connect(func():
@@ -1013,4 +1072,12 @@ func select_track_dialog() -> void:
 	add_child(dialog)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(600,340))
+	dialog.popup_centered(Vector2i(640,440))
+
+func toggle_career() -> void:
+	settings.career = not settings.career
+	selected_mode = "sandbox"
+	if not Career.available(kind,career_results.total_stars(),settings.career):
+		kind = "block"
+	show_editor()
+	persist_settings()

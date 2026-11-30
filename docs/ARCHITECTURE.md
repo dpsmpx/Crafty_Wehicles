@@ -44,3 +44,6 @@ Schema 3 optional config also supports cab (a=forward traction, b=brake), switch
 
 ### Track modes and records
 Tracks owns stable course definitions and medal thresholds. TrackWorld creates separate lightweight geometry; TrackRun maintains per-attempt progress, timing, integrity and outcome. Only completed valid runs update Results (best time, best medal independently, completion count); configuration file is atomically replaced and validated on load. Reset creates a new runtime without changing the blueprint. All tracks remain available in creative play. Career medal total is preliminary progression, not unlock gating.
+
+### Career and surface physics
+Career uses a separate results file; creative records never grant unlocks. Stable tier map covers all catalog IDs. Every test validates the complete blueprint, including loaded or undone designs; placement/group paste enforce unlocks and creative templates are not available in career. All original designs remain readable. Surface metadata on static bodies is read from actual wheel contacts; per-wheel friction slip and aggregate contact-weighted horizontal resistance approximate terrain without additional raycasts. Untagged contact defaults to asphalt. Static collision materials also vary. No deformable terrain. Course and unlock thresholds are preliminary balance values.
