@@ -15,6 +15,7 @@ func _initialize() -> void:
 	var settings = Settings.new()
 	var path := "user://test_settings.cfg"
 	settings.locale = "ru"
+	settings.favorite_parts=["block","servo"]
 	settings.fps = 30
 	settings.shadows = false
 	settings.graphics_profile="auto"
@@ -27,6 +28,7 @@ func _initialize() -> void:
 	check(settings.save_settings(path), "save settings")
 	var restored = Settings.new()
 	restored.load_settings(path)
+	check(restored.favorite_parts==["block","servo"],"favorites roundtrip")
 	check(restored.touch_layout=="mirrored" and restored.touch_margin==40,"touch layout roundtrip")
 	check(restored.graphics_profile=="auto" and restored.performance_hud,"graphics settings roundtrip")
 	check(restored.locale == "ru" and restored.fps == 30 and not restored.shadows and restored.slot == 2 and is_equal_approx(restored.sensitivity, 1.5) and is_equal_approx(restored.button_size, 1.2), "settings roundtrip")

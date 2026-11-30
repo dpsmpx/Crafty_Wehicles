@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Browser=preload("res://scripts/domain/catalog_browser.gd")
+var favorite_parts: Array[String]=[]
 const PATH := "user://settings.cfg"
 var locale := "en"
 var fps := 60
@@ -21,6 +23,7 @@ func load_settings(path: String = PATH) -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
 		return
+	favorite_parts=Browser.normalize_favorites(cfg.get_value("ui","favorite_parts",[]))
 	var career_value: Variant = cfg.get_value("ui","career",false)
 	if career_value is bool:
 		career = career_value
@@ -69,6 +72,7 @@ func save_settings(path: String = PATH) -> bool:
 	cfg.set_value("audio","muted",audio_muted)
 	cfg.set_value("ui", "locale", locale)
 	cfg.set_value("ui","career",career)
+	cfg.set_value("ui","favorite_parts",Browser.normalize_favorites(favorite_parts))
 	cfg.set_value("ui", "slot", slot)
 	cfg.set_value("graphics", "fps", fps)
 	cfg.set_value("graphics", "shadows", shadows)

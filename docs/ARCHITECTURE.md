@@ -116,3 +116,6 @@ UserLibrary stores bounded schema-1 envelope with canonical existing blueprint p
 
 ### Mobile lifecycle and device reports
 Recovery uses the existing bounded atomic blueprint JSON store in a separate file. On mobile, personal editor changes debounce for five seconds and flush before pause/test/tutorial/shared transition. Existing drafts are protected until explicit restore/discard; no automatic overwrite on startup. Report aggregates process-frame deltas and sampled engine monitors over 20 seconds and cancels on pause/session/settings changes. No IP, player names or blueprint payloads are exported. Measurements are opt-in and not GPU or total RAM readings.
+
+### Catalog browsing
+CatalogBrowser derives categories and technical descriptions from the canonical catalog and career tables. Search matches all words against IDs, English/Russian names and categories; favorites are validated stable IDs in settings. The dialog uses an isolated SubViewport updated on selection, not a second active simulation. Selection changes the editor tool and quick page only, never the blueprint. Career checks apply again on selection, shared/tutorial preserve existing exemptions. No wire or persistence schema changes.

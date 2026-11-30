@@ -273,8 +273,50 @@ const RU := {
 	"White paint":"Белый",
 	"Graphite paint":"Графитовый",
 	"Violet paint":"Фиолетовый",
-	"Paint changes appearance only. Mirror mode paints both matching anchors.":"Покраска меняет только внешний вид. Симметрия окрашивает обе соответствующие детали."
+	"Paint changes appearance only. Mirror mode paints both matching anchors.":"Покраска меняет только внешний вид. Симметрия окрашивает обе соответствующие детали.",
+	"Part catalog":"Каталог деталей",
+	"Search parts":"Поиск деталей",
+	"Available only":"Только доступные",
+	"Choose part":"Выбрать деталь",
+	"Favorite":"Избранное",
+	"Add favorite":"В избранное",
+	"Remove favorite":"Убрать из избранного",
+	"No matching parts.":"Детали не найдены.",
+	"Matching parts: %d / %d":"Найдено деталей: %d / %d",
+	"catalog_all":"Все",
+	"catalog_structure":"Конструкция",
+	"catalog_drive":"Ходовая часть",
+	"catalog_combat":"Вооружение и броня",
+	"catalog_cargo":"Грузовое оборудование",
+	"catalog_power":"Электрика",
+	"catalog_mechanisms":"Механизмы",
+	"catalog_logic":"Логика и датчики",
+	"catalog_favorites":"Избранные",
+	"Size %d × %d × %d m | %d cells":"Размер %d × %d × %d м | %d клеток",
+	"Mass %.1f kg | Durability %.0f":"Масса %.1f кг | Прочность %.0f",
+	"Career requirement: %d stars":"Требование карьеры: %d звёзд",
+	"Drive force %.0f (game units)":"Тяга %.0f (игровые единицы)",
+	"Storage %.0f energy units":"Запас %.0f ед. энергии",
+	"Generation %.1f units/s":"Генерация %.1f ед./с",
+	"Consumption %.1f units/s":"Расход %.1f ед./с",
+	"Damage %.0f":"Урон %.0f",
+	"Shot interval %.2f s":"Интервал выстрела %.2f с",
+	"Range %.0f m":"Дальность %.0f м",
+	"Magazine %d":"Магазин %d",
+	"Reserve %d":"Запас %d",
+	"Reload %.1f s":"Перезарядка %.1f с",
+	"Incoming damage × %.2f":"Входящий урон × %.2f",
+	"Driven wheel":"Ведущее колесо",
+	"Steering wheel":"Рулевое колесо",
+	"Free rolling wheel":"Свободное колесо",
+	"Electrical component":"Электрический компонент",
+	"Configurable logic channels":"Настраиваемые логические каналы",
+	"Articulated trailer connection":"Шарнирная сцепка прицепа",
+	"Automatic turret tracking":"Автоматическое наведение башни",
+	"Powered mechanism":"Механизм с электроприводом"
 }
 
 static func text(key: String, language: String) -> String:
-	return RU.get(key, key) if language == "ru" else key
+	if language=="ru":
+		return RU.get(key,key)
+	return {"catalog_all":"All","catalog_structure":"Structure","catalog_drive":"Drivetrain","catalog_combat":"Weapons and armor","catalog_cargo":"Cargo equipment","catalog_power":"Electrical","catalog_mechanisms":"Mechanisms","catalog_logic":"Logic and sensors","catalog_favorites":"Favorites"}.get(key,key)

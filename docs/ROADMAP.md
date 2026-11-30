@@ -134,3 +134,6 @@ Added separate local collection of 64 named designs, including incomplete drafts
 
 ### Alpha candidate
 Prepared 0.1.0-alpha.1 code 13, mobile draft recovery, opt-in 20-second device measurements and Android acceptance checklist. Pending CI and actual device acceptance. Official alpha release remains gated on testing and corrections; future expansion is separate.
+
+### Component browser
+Added bilingual search, exclusive categories, favorites, availability filtering, catalog-derived technical properties and isolated 3D preview; preserved quick pages and career restrictions. Pending CI. Next remaining engineering/weapon controls and device acceptance.

@@ -1,5 +1,7 @@
 extends Node3D
 
+const Browser=preload("res://scripts/domain/catalog_browser.gd")
+var part_browser: AcceptDialog
 const Paint=preload("res://scripts/domain/paint.gd")
 const Recovery=preload("res://scripts/persistence/recovery.gd")
 const DeviceReport=preload("res://scripts/ui/device_report.gd")
@@ -175,6 +177,10 @@ func _ready() -> void:
 		show_recovery.call_deferred()
 
 func clear_mode() -> void:
+	if is_instance_valid(part_browser):
+		part_browser.hide()
+		part_browser.queue_free()
+		part_browser=null
 	if device_report.active:
 		device_report.cancel()
 	local_hud_elapsed=1.0
@@ -1901,6 +1907,7 @@ func fill_catalog() -> void:
 		catalog_bar.remove_child(child)
 		child.queue_free()
 	var keys: Array=Catalog.TYPES.keys()
+	button(catalog_bar,"Part catalog",show_part_catalog)
 	button(catalog_bar,"‹",func(): change_catalog(-1))
 	var first:=catalog_page*PAGE_SIZE
 	for index in range(first,mini(first+PAGE_SIZE,keys.size())):
@@ -2431,3 +2438,163 @@ func show_paint_dialog() -> void:
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(530,360))
+
+func catalog_career() -> bool:
+	return settings.career and not tutorial.active() and not shared_editing
+
+func select_catalog_part(id: String) -> bool:
+	if driving or not Career.available(id,career_results.total_stars(),catalog_career()):
+		return false
+	kind=id
+	catalog_page=Catalog.TYPES.keys().find(id)/PAGE_SIZE
+	fill_catalog()
+	select_editor_tab("parts")
+	update_status()
+	return true
+
+func show_part_catalog() -> void:
+	if driving or is_instance_valid(part_browser):
+		return
+	var dialog:=AcceptDialog.new()
+	part_browser=dialog
+	dialog.title=l("Part catalog")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(840,490)
+	dialog.add_child(contents)
+	var filters:=HBoxContainer.new()
+	contents.add_child(filters)
+	var search:=LineEdit.new()
+	search.placeholder_text=l("Search parts")
+	search.max_length=80
+	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	filters.add_child(search)
+	var categories:=OptionButton.new()
+	for cat in Browser.CATEGORIES:
+		categories.add_item(l("catalog_"+cat))
+	filters.add_child(categories)
+	var unlocked:=CheckButton.new()
+	unlocked.text=l("Available only")
+	filters.add_child(unlocked)
+	var split:=HBoxContainer.new()
+	split.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	contents.add_child(split)
+	var list:=ItemList.new()
+	list.custom_minimum_size=Vector2(340,350)
+	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	split.add_child(list)
+	var right:=VBoxContainer.new()
+	right.custom_minimum_size.x=420
+	right.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	split.add_child(right)
+	var viewport_box:=SubViewportContainer.new()
+	viewport_box.stretch=true
+	viewport_box.custom_minimum_size=Vector2(280,135)
+	viewport_box.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	right.add_child(viewport_box)
+	var viewport:=SubViewport.new()
+	viewport.own_world_3d=true
+	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+	viewport_box.add_child(viewport)
+	var display:=Node3D.new()
+	viewport.add_child(display)
+	var preview_light:=DirectionalLight3D.new()
+	preview_light.rotation_degrees=Vector3(-45,-35,0)
+	viewport.add_child(preview_light)
+	var fill_light:=DirectionalLight3D.new()
+	fill_light.rotation_degrees=Vector3(-25,150,0)
+	fill_light.light_energy=0.45
+	viewport.add_child(fill_light)
+	var view_camera:=Camera3D.new()
+	viewport.add_child(view_camera)
+	view_camera.current=true
+	var scroll:=ScrollContainer.new()
+	scroll.custom_minimum_size.y=175
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	right.add_child(scroll)
+	var details:=Label.new()
+	details.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(details)
+	var actions:=HBoxContainer.new()
+	right.add_child(actions)
+	var chosen: Array[String]=[kind]
+	var select_button:=button(actions,"Choose part",func():
+		if select_catalog_part(chosen[0]):
+			dialog.hide()
+			dialog.queue_free()
+	)
+	var favorite:=button(actions,"Favorite",func(): pass)
+	var note:=Label.new()
+	contents.add_child(note)
+	var inspect:=func(id: String):
+		chosen[0]=id
+		for child in display.get_children():
+			display.remove_child(child)
+			child.queue_free()
+		select_button.disabled=not Career.available(id,career_results.total_stars(),catalog_career())
+		favorite.disabled=not Catalog.TYPES.has(id)
+		favorite.text=l("Remove favorite" if settings.favorite_parts.has(id) else "Add favorite")
+		if not Catalog.TYPES.has(id):
+			details.text=l("No matching parts.")
+			viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+			return
+		var mesh:=Visuals.part(id)
+		mesh.position=-Catalog.local_center(id)
+		display.add_child(mesh)
+		var extent: float=maxf(1,Vector3(Catalog.size_of(id)).length())
+		view_camera.position=Vector3(1.0,0.75,1.3).normalized()*extent*2.0
+		view_camera.look_at(Vector3.ZERO)
+		viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+		details.text=Browser.details(id,settings.locale)
+		if select_button.disabled:
+			details.text+="\n"+l("Locked part: %s")%l(Catalog.TYPES[id]["name"])
+	var refresh:=func():
+		var previous: String=chosen[0]
+		list.clear()
+		var ids:=Browser.find_parts(search.text,Browser.CATEGORIES[categories.selected],settings.favorite_parts,career_results.total_stars(),catalog_career(),unlocked.button_pressed)
+		var index:=0
+		for id in ids:
+			var title: String=l(Catalog.TYPES[id]["name"])
+			if settings.favorite_parts.has(id):
+				title="★ "+title
+			if not Career.available(id,career_results.total_stars(),catalog_career()):
+				title+=" · ★%d"%Career.required(id)
+			list.add_item(title)
+			list.set_item_metadata(list.item_count-1,id)
+			if id==previous:
+				index=list.item_count-1
+		note.text=l("Matching parts: %d / %d")%[ids.size(),Catalog.TYPES.size()]
+		if ids.is_empty():
+			inspect.call("")
+		else:
+			list.select(index)
+			inspect.call(ids[index])
+	list.item_selected.connect(func(index: int): inspect.call(String(list.get_item_metadata(index))))
+	list.item_activated.connect(func(index: int):
+		if select_catalog_part(String(list.get_item_metadata(index))):
+			dialog.hide()
+			dialog.queue_free()
+	)
+	favorite.pressed.connect(func():
+		var id: String=chosen[0]
+		if not Catalog.TYPES.has(id):
+			return
+		var old: Array[String]=settings.favorite_parts.duplicate()
+		if settings.favorite_parts.has(id):
+			settings.favorite_parts.erase(id)
+		else:
+			settings.favorite_parts.append(id)
+		if not settings.save_settings():
+			settings.favorite_parts=old
+			note.text=l("Settings save failed.")
+		else:
+			refresh.call()
+	)
+	search.text_changed.connect(func(_value: String): refresh.call())
+	categories.item_selected.connect(func(_index: int): refresh.call())
+	unlocked.toggled.connect(func(_value: bool): refresh.call())
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(890,575))
+	refresh.call()
