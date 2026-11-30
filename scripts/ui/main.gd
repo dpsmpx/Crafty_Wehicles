@@ -1,5 +1,6 @@
 extends Node3D
 
+const Templates=preload("res://scripts/domain/templates.gd")
 const TouchLayout = preload("res://scripts/ui/touch_layout.gd")
 var editor_tab := "parts"
 var tab_rows: Dictionary = {}
@@ -338,16 +339,9 @@ func show_editor() -> void:
 		button(modes,"Convoy",func(): selected_mode="convoy"; update_status())
 		button(modes,"Multiplayer",show_network_dialog)
 		var demos:=row("modes")
-		button(demos,"Starter",func(): replace_design(true))
+		button(demos,"Vehicle library",show_vehicle_library)
+		button(demos,"Starter",func(): load_template("starter"))
 		button(demos,"Empty",func(): replace_design(false))
-		button(demos,"Trailer demo",trailer_demo)
-		button(demos,"Battle demo",battle_demo)
-		button(demos,"Electric demo",electric_demo)
-		button(demos,"Lift demo",lift_demo)
-		button(demos,"Freight demo",freight_demo)
-		button(demos,"Convoy demo",convoy_demo)
-		button(demos,"Logic demo",logic_demo)
-		button(demos,"Brake demo",brake_demo)
 		var prefs:=row("settings")
 		button(prefs,"Graphics",show_graphics_settings)
 		button(prefs,"Audio",show_audio_settings)
@@ -979,37 +973,14 @@ func import_design() -> void:
 		status.text = l("Import failed.")
 
 func trailer_demo() -> void:
-	if settings.career:
-		status.text = l("Templates available in Creative.")
-		return
-	var before: Dictionary = model.encode()
-	model.starter()
-	model.add(Vector3i(0,0,-2), "coupler", 2)
-	model.add(Vector3i(0,0,-3), "trailer_hitch", 0)
-	model.add(Vector3i(0,0,-5), "platform", 0)
-	model.add(Vector3i(-2,0,-5), "wheel_free")
-	model.add(Vector3i(2,0,-5), "wheel_free")
-	model.add(Vector3i(0,1,-5), "cargo")
-	history.record(before, model.encode())
-	selected_mode = "cargo"
-	redraw()
+	load_template("trailer")
 
 func toggle_hitch() -> void:
 	if is_instance_valid(assembly):
 		status.text = l("Hitch changed.") if assembly.toggle_hitch() else l("Hitch unavailable: align and stop.")
 
 func battle_demo() -> void:
-	if settings.career:
-		status.text = l("Templates available in Creative.")
-		return
-	var before: Dictionary = model.encode()
-	model.starter()
-	model.add(Vector3i(0,1,1), "turret")
-	model.add(Vector3i(-1,1,1), "armor")
-	model.add(Vector3i(1,1,1), "armor")
-	history.record(before, model.encode())
-	selected_mode = "arena"
-	redraw()
+	load_template("battle")
 
 func reload_weapons() -> void:
 	if is_instance_valid(battle):
@@ -1028,53 +999,13 @@ func toggle_power() -> void:
 		status.text = l("Power switch") + ": " + l("ON" if assembly.energy.enabled else "OFF")
 
 func electric_demo() -> void:
-	if settings.career:
-		status.text = l("Templates available in Creative.")
-		return
-	var before: Dictionary = model.encode()
-	model.starter()
-	model.remove(Vector3i(0,1,-1))
-	model.add(Vector3i(0,1,-1), "electric_motor")
-	model.add(Vector3i(-1,1,-1), "switch")
-	model.add(Vector3i(-1,1,0), "battery")
-	model.add(Vector3i(-1,1,1), "generator")
-	model.add(Vector3i(0,1,1), "wire")
-	model.add(Vector3i(1,1,1), "lamp")
-	history.record(before, model.encode())
-	selected_mode = "sandbox"
-	redraw()
+	load_template("electric")
 
 func lift_demo() -> void:
-	if settings.career:
-		status.text = l("Templates available in Creative.")
-		return
-	var before: Dictionary = model.encode()
-	model.starter()
-	var up := Orientation.turn(0, Vector3.RIGHT, -1)
-	var down := Orientation.turn(0, Vector3.RIGHT, 1)
-	model.add(Vector3i(0,1,1), "piston", up)
-	model.add(Vector3i(0,2,1), "actuator_head", down)
-	model.add(Vector3i(0,3,1), "platform", 0)
-	model.add(Vector3i(0,4,1), "cargo")
-	model.add(Vector3i(-1,1,1), "battery")
-	model.add(Vector3i(-1,1,0), "generator")
-	history.record(before, model.encode())
-	selected_mode = "sandbox"
-	redraw()
+	load_template("lift")
 
 func freight_demo() -> void:
-	if settings.career:
-		status.text = l("Templates available in Creative.")
-		return
-	var before: Dictionary = model.encode()
-	model.starter()
-	model.add(Vector3i(0,1,1), "gripper")
-	model.add(Vector3i(1,1,1), "winch")
-	model.add(Vector3i(-1,1,1), "battery")
-	model.add(Vector3i(-1,1,0), "generator")
-	history.record(before, model.encode())
-	selected_mode = "freight"
-	redraw()
+	load_template("freight")
 
 func edit_logic() -> void:
 	if not model.has_cell(cursor):
@@ -1133,25 +1064,7 @@ func edit_logic() -> void:
 	dialog.popup_centered(Vector2i(480, 390))
 
 func logic_demo() -> void:
-	if settings.career:
-		status.text = l("Templates available in Creative.")
-		return
-	var before: Dictionary = model.encode()
-	model.starter()
-	var up := Orientation.turn(0, Vector3.RIGHT, -1)
-	var down := Orientation.turn(0, Vector3.RIGHT, 1)
-	model.add(Vector3i(0,1,1), "piston", up)
-	model.add(Vector3i(0,2,1), "actuator_head", down)
-	model.add(Vector3i(0,3,1), "block")
-	model.add(Vector3i(-1,1,1), "battery")
-	model.add(Vector3i(-1,1,0), "logic_input")
-	model.add(Vector3i(-1,1,-1), "logic_timer")
-	model.configure_logic(Vector3i(-1,1,0), {"a":1,"out":1})
-	model.configure_logic(Vector3i(-1,1,-1), {"a":1,"out":2,"threshold":0.2})
-	model.configure_logic(Vector3i(0,1,1), {"a":2})
-	history.record(before, model.encode())
-	selected_mode = "sandbox"
-	redraw()
+	load_template("logic")
 
 func show_logic_board() -> void:
 	var dialog := AcceptDialog.new()
@@ -1206,20 +1119,7 @@ func show_logic_board() -> void:
 	dialog.popup_centered(Vector2i(960, 560))
 
 func brake_demo() -> void:
-	if settings.career:
-		status.text = l("Templates available in Creative.")
-		return
-	var before: Dictionary = model.encode()
-	model.starter()
-	model.add(Vector3i(0,1,1), "sensor_distance")
-	model.add(Vector3i(-1,1,1), "battery")
-	model.add(Vector3i(-1,1,0), "logic_compare")
-	model.configure_logic(Vector3i(0,1,1), {"out":1})
-	model.configure_logic(Vector3i(-1,1,0), {"a":1,"out":2,"threshold":0.65})
-	model.configure_logic(Vector3i(0,1,0), {"b":2})
-	history.record(before, model.encode())
-	selected_mode = "sandbox"
-	redraw()
+	load_template("brake")
 
 func mode_summary() -> String:
 	if is_instance_valid(race):
@@ -1295,24 +1195,7 @@ func toggle_career() -> void:
 	persist_settings()
 
 func convoy_demo() -> void:
-	if settings.career:
-		status.text = l("Templates available in Creative.")
-		return
-	var before: Dictionary = model.encode()
-	model.starter()
-	model.add(Vector3i(0,0,2),"platform")
-	model.add(Vector3i(0,0,-2),"coupler",2)
-	model.add(Vector3i(0,0,-3),"trailer_hitch",0)
-	model.add(Vector3i(0,0,-5),"platform")
-	model.add(Vector3i(-2,0,-5),"wheel_free")
-	model.add(Vector3i(2,0,-5),"wheel_free")
-	model.add(Vector3i(1,1,1),"gripper")
-	model.add(Vector3i(0,1,1),"winch")
-	model.add(Vector3i(-1,1,1),"battery")
-	model.add(Vector3i(-1,1,0),"generator")
-	history.record(before,model.encode())
-	selected_mode = "convoy"
-	redraw()
+	load_template("convoy")
 
 func convoy_integrity() -> float:
 	var value := 1.0
@@ -2067,3 +1950,89 @@ func show_touch_settings() -> void:
 	dialog.confirmed.connect(save)
 	dialog.canceled.connect(save)
 	dialog.popup_centered(Vector2i(610,420))
+
+func load_template(id: String) -> bool:
+	if driving or shared_editing or tutorial.active():
+		return false
+	var candidate=Templates.create(id)
+	if candidate==null:
+		status.text=l("Invalid template.")
+		return false
+	if not Templates.permitted(id,career_results.total_stars(),settings.career):
+		status.text=l("Template locked.")
+		return false
+	var before: Dictionary=model.encode()
+	if not model.decode(candidate.encode()):
+		return false
+	history.record(before,model.encode())
+	selected_mode=Templates.SPECS[id]["mode"]
+	selected_track=Templates.SPECS[id]["track"]
+	group_active=false
+	redraw()
+	return true
+
+func show_vehicle_library() -> void:
+	if driving or shared_editing or tutorial.active():
+		return
+	var dialog:=AcceptDialog.new()
+	dialog.title=l("Vehicle library")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(760,470)
+	dialog.add_child(contents)
+	var search:=LineEdit.new()
+	search.placeholder_text=l("Search vehicles")
+	search.max_length=80
+	contents.add_child(search)
+	var categories:=OptionButton.new()
+	for category in Templates.CATEGORIES:
+		categories.add_item(l("library_"+category))
+	contents.add_child(categories)
+	var scroll:=ScrollContainer.new()
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size.y=350
+	contents.add_child(scroll)
+	var list:=VBoxContainer.new()
+	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var refresh:=func():
+		for child in list.get_children():
+			list.remove_child(child)
+			child.queue_free()
+		var query:=search.text.strip_edges().to_lower()
+		var category: String=Templates.CATEGORIES[categories.selected]
+		for id in Templates.SPECS:
+			var spec: Dictionary=Templates.SPECS[id]
+			if category!="all" and category!=spec["category"]:
+				continue
+			if not query.is_empty() and not (id+" "+l(spec["name"])+" "+l(spec["description"])+" "+spec["name"]).to_lower().contains(query):
+				continue
+			var candidate=Templates.create(id)
+			if candidate==null:
+				continue
+			var info: Dictionary=Templates.describe(candidate)
+			var line:=Button.new()
+			line.custom_minimum_size.y=92
+			line.alignment=HORIZONTAL_ALIGNMENT_LEFT
+			line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			line.text=l(spec["name"])+" — "+l(spec["description"])+"\n"+l("%d parts · %.0f kg · %d wheels · %d groups")%[info["parts"],info["mass"],info["wheels"],info["groups"]]
+			line.disabled=not Templates.permitted(id,career_results.total_stars(),settings.career)
+			if line.disabled:
+				line.text+=" · "+l("Template locked.")+" ★%d"%maxi(info["stars"],Career.track_requirement(spec["track"]) if spec["mode"] in ["race","track"] else 0)
+			var template_id: String=id
+			line.pressed.connect(func():
+				if load_template(template_id):
+					dialog.hide()
+					dialog.queue_free()
+			)
+			list.add_child(line)
+		if list.get_child_count()==0:
+			var empty:=Label.new()
+			empty.text=l("No matching vehicles.")
+			list.add_child(empty)
+	search.text_changed.connect(func(_value: String): refresh.call())
+	categories.item_selected.connect(func(_index: int): refresh.call())
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	refresh.call()
+	dialog.popup_centered(Vector2i(800,550))

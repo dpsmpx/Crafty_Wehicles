@@ -122,3 +122,6 @@ Four editor tabs and pinned essential controls, horizontal toolbar scrolling, re
 
 ### Instanced rendering
 Added static geometry batching in editor, host physical clusters and client replicas, change-only batch rebuild, preserved dynamic parts, damage updates and explicit bounds. Fixed cursor mesh mutation. Pending CI. Next template library, content and engineering challenges, Android profiling and alpha acceptance.
+
+### Vehicle library
+Added 15 built-in validated designs including six new vehicles, category/search UI, mass/wheels/cluster statistics, career unlock checks, recommended mode/track and undoable loading. Pending CI. Next additional engineering trials and maps, local blueprint library expansion and Android alpha acceptance.
