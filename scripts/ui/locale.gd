@@ -159,7 +159,8 @@ const RU := {
 	"Co-op freight":"Совместная доставка","Attached: own":"Закреплён у вас","Attached: teammate":"Закреплён у напарника","Select tool":"Выбор инструмента",
 	"Sessions %d | Wins %d | Losses %d | Draws %d":"Матчи %d | Победы %d | Поражения %d | Ничьи %d",
 	"Best win time %.2f s":"Лучшее время победы %.2f с",
-	"Best cargo integrity %d%%":"Лучшая целостность груза %d%%"
+	"Best cargo integrity %d%%":"Лучшая целостность груза %d%%",
+	"Snapshot %d B":"Снимок %d Б"
 }
 
 static func text(key: String, language: String) -> String:

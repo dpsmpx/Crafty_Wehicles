@@ -1,6 +1,9 @@
 extends RefCounted
 
 const Catalog = preload("res://scripts/domain/catalog.gd")
+const MESH_CACHE_LIMIT := 256
+static var box_cache: Dictionary = {}
+static var cylinder_cache: Dictionary = {}
 
 static func material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -10,20 +13,29 @@ static func material(color: Color) -> StandardMaterial3D:
 
 static func box(size: Vector3, color: Color) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
+	var mesh: BoxMesh=box_cache.get(size)
+	if mesh==null:
+		mesh=BoxMesh.new()
+		mesh.size=size
+		if box_cache.size()<MESH_CACHE_LIMIT:
+			box_cache[size]=mesh
 	node.mesh = mesh
 	node.material_override = material(color)
 	return node
 
 static func cylinder(radius: float, width: float, color: Color) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = width
-	mesh.radial_segments = 16
-	mesh.rings = 1
+	var key:=Vector2(radius,width)
+	var mesh: CylinderMesh=cylinder_cache.get(key)
+	if mesh==null:
+		mesh=CylinderMesh.new()
+		mesh.top_radius=radius
+		mesh.bottom_radius=radius
+		mesh.height=width
+		mesh.radial_segments=16
+		mesh.rings=1
+		if cylinder_cache.size()<MESH_CACHE_LIMIT:
+			cylinder_cache[key]=mesh
 	node.mesh = mesh
 	node.material_override = material(color)
 	node.rotation.z = PI / 2.0

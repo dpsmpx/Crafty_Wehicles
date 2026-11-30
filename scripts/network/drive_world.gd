@@ -38,6 +38,7 @@ const MAX_SYNC_DEBRIS := 8
 const ACTION_INTERVAL := 120
 const Catalog = preload("res://scripts/domain/catalog.gd")
 var visuals: Dictionary = {}
+var last_surviving: Dictionary = {}
 var speeds: Dictionary = {}
 var integrity: Dictionary = {}
 var last_tick := -1
@@ -201,6 +202,7 @@ func remove_player(id: int) -> void:
 	for table in [replica_groups,root_indices,wheel_nodes,wheel_targets,group_parts,link_states,link_counts,debris_nodes,debris_targets,part_kinds,last_action]:
 		table.erase(id)
 	targets.erase(id)
+	last_surviving.erase(id)
 	visuals.erase(id)
 	speeds.erase(id)
 	integrity.erase(id)
@@ -334,8 +336,13 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 		integrity[id] = entry["health"]
 		link_states[id] = entry["links"]
 		wheel_targets[id] = entry["wheels"]
-		for part in visuals[id]:
-			visuals[id][part].visible = entry["parts"].has(part)
+		if last_surviving.get(id,{})!=entry["parts"]:
+			for part in visuals[id]:
+				var node: Node3D=visuals[id][part]
+				var alive: bool=entry["parts"].has(part)
+				if node.visible!=alive:
+					node.visible=alive
+			last_surviving[id]=entry["parts"]
 		for part in debris_nodes[id].keys():
 			if not entry["debris"].has(part):
 				debris_nodes[id][part].queue_free()

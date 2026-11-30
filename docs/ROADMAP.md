@@ -110,3 +110,6 @@ Added shared convoy mission with independent cargo, per-player equipment and own
 
 ### Signed development baseline and network achievements
 Added battle and cooperative mission records, validated independent local counters and terminal events, release signing on trusted main CI with certificate/manifest verification and SHA256 artifacts; PR debug builds unchanged. Version 0.0.5 code 5. Pending CI and Android physical acceptance. Next performance profiling, stress, mobile UI and alpha content.
+
+### Alpha performance baseline
+Permanent signing verified by CI 46426012637. Added compact binary physical snapshots, network payload instrumentation, throttled HUD, shared primitive mesh resources and four-peer maximum-size blueprint stress test. Pending CI. Next Android performance profiles, responsive controls, measured device profiling, additional stress and content.

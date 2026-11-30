@@ -44,6 +44,7 @@ var lan_rooms: OptionButton
 var lan_status: Label
 var network_dialog: AcceptDialog
 var network_driving := false
+var network_hud_elapsed := 0.0
 var shared_editing := false
 var shared_workspace: Dictionary = {}
 var shared_seen := -1
@@ -1623,6 +1624,7 @@ func network_drive_changed() -> void:
 			network_dialog.hide()
 			network_dialog.queue_free()
 		network_driving = true
+		network_hud_elapsed=1.0
 		driving = true
 		clear_mode()
 		status.text = l("Network sandbox") if network.drive.mode=="sandbox" else (l("Network battle") if is_instance_valid(network.drive.battle) else l("Network race"))
@@ -1692,6 +1694,10 @@ func update_network_camera(delta: float) -> void:
 	var target := body.global_position+Vector3.UP
 	camera.position = camera.position.lerp(target-forward.normalized()*9+Vector3.UP*4,1.0-exp(-6.0*delta))
 	camera.look_at(target)
+	network_hud_elapsed+=delta
+	if network_hud_elapsed<0.2:
+		return
+	network_hud_elapsed=0.0
 	telemetry.text = l("Players %d | %.1f km/h | Integrity %d%%") % [network.drive.cars.size(),float(network.drive.speeds.get(id,0))*3.6,roundi(float(network.drive.integrity.get(id,1))*100)]
 	if is_instance_valid(network.drive.race):
 		status.text=l("Network race")+" | "+network.drive.race.summary(settings.locale)
@@ -1710,6 +1716,7 @@ func update_network_camera(delta: float) -> void:
 		var buffer = network.drive.buffer
 		var ping_text := "—" if network.rtt_ms<0 else str(roundi(network.rtt_ms))
 		telemetry.text += " | "+l("RTT %s ms · jitter %.0f ms · missed %.1f%%") % [ping_text,buffer.jitter,buffer.loss_percent()]
+	telemetry.text += " | "+l("Snapshot %d B")%network.snapshot_bytes
 
 func refresh_lan_dialog() -> void:
 	if not is_instance_valid(lan_rooms) or not is_instance_valid(lan_status):

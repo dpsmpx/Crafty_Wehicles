@@ -1,5 +1,6 @@
 extends Node
 
+const SnapshotCodec = preload("res://scripts/network/snapshot_codec.gd")
 const SharedBuild = preload("res://scripts/network/shared_build.gd")
 const Discovery = preload("res://scripts/network/discovery.gd")
 const DriveWorld = preload("res://scripts/network/drive_world.gd")
@@ -35,6 +36,11 @@ var input_sequence := 0
 var input_elapsed := 0.0
 var snapshot_elapsed := 0.0
 var snapshot_tick := 0
+var snapshot_bytes := 0
+var snapshot_peak_bytes := 0
+var physics_cost_us := 0.0
+var codec_cost_us := 0.0
+var invalid_snapshots := 0
 var race_elapsed := 0.0
 var race_final_sent := false
 var battle_elapsed := 0.0
@@ -318,6 +324,11 @@ func create_drive(token: int, mode: String = "sandbox") -> bool:
 	input_elapsed = 0.0
 	snapshot_elapsed = 0.0
 	snapshot_tick = 0
+	snapshot_bytes = 0
+	snapshot_peak_bytes = 0
+	physics_cost_us = 0.0
+	codec_cost_us = 0.0
+	invalid_snapshots = 0
 	race_elapsed = 0.0
 	race_final_sent = false
 	race_record_emitted = false
@@ -372,15 +383,24 @@ func drive_input(token: int, seq: int, throttle: float, steer: float, brake: boo
 		drive.accept_input(api.get_remote_sender_id(),seq,throttle,steer,brake,Time.get_ticks_msec(),false,fire)
 
 @rpc("authority","call_remote","unreliable_ordered")
-func drive_snapshot(token: int, tick: int, rows: Array) -> void:
-	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch:
-		drive.receive_snapshot(tick,rows)
+func drive_snapshot(token: int, tick: int, payload: PackedByteArray) -> void:
+	if state=="Joined" and is_instance_valid(drive) and token==drive_epoch and tick>drive.last_tick:
+		var start:=Time.get_ticks_usec()
+		var decoded:=SnapshotCodec.decode(payload)
+		if decoded.is_empty() or not drive.receive_snapshot(tick,decoded["rows"]):
+			invalid_snapshots+=1
+			return
+		codec_cost_us=lerpf(codec_cost_us,float(Time.get_ticks_usec()-start),0.1)
+		snapshot_bytes=payload.size()
+		snapshot_peak_bytes=maxi(snapshot_peak_bytes,snapshot_bytes)
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(drive):
 		return
 	if state=="Hosting":
+		var started:=Time.get_ticks_usec()
 		drive.step_host(delta,Time.get_ticks_msec())
+		physics_cost_us=lerpf(physics_cost_us,float(Time.get_ticks_usec()-started),0.05)
 		if is_instance_valid(drive.race) and not race_final_sent:
 			race_elapsed+=delta
 			if race_elapsed>=0.25 or drive.race.ended:
@@ -407,12 +427,17 @@ func _physics_process(delta: float) -> void:
 		if snapshot_elapsed>=1.0/15.0:
 			snapshot_elapsed = 0.0
 			snapshot_tick += 1
-			var rows: Array = drive.snapshot()
+			var encoding_start:=Time.get_ticks_usec()
+			var packet:=SnapshotCodec.encode(drive.snapshot())
+			codec_cost_us=lerpf(codec_cost_us,float(Time.get_ticks_usec()-encoding_start),0.1)
+			snapshot_bytes=packet.size()
+			snapshot_peak_bytes=maxi(snapshot_peak_bytes,snapshot_bytes)
 			var events: Array=drive.battle.take_events() if is_instance_valid(drive.battle) else []
 			var freight_data: Dictionary=drive.freight.snapshot() if is_instance_valid(drive.freight) and not freight_final_sent else {}
 			for id in players:
 				if id!=1:
-					drive_snapshot.rpc_id(id,drive_epoch,snapshot_tick,rows)
+					if not packet.is_empty():
+						drive_snapshot.rpc_id(id,drive_epoch,snapshot_tick,packet)
 					if not events.is_empty():
 						battle_events.rpc_id(id,drive_epoch,snapshot_tick,events)
 					if not freight_data.is_empty():
