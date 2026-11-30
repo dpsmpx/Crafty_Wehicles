@@ -223,7 +223,28 @@ const RU := {
 	"Climb a narrow elevated bridge and descend safely.":"Подъём на узкий высокий мост и безопасный спуск.",
 	"Tight turns and two stationary docking checks.":"Тесные повороты и две остановки в зонах парковки.",
 	"Stop %.1f / %.1f s":"Остановка %.1f / %.1f с",
-	"Elevated checkpoint":"Контрольная точка на высоте"
+	"Elevated checkpoint":"Контрольная точка на высоте",
+	"My blueprints":"Мои чертежи",
+	"Search blueprints":"Поиск чертежей",
+	"Blueprint name":"Название чертежа",
+	"Save as new":"Сохранить новый",
+	"Overwrite selected":"Перезаписать",
+	"Rename":"Переименовать",
+	"Duplicate":"Дублировать",
+	"Copy current slot":"Копировать текущий слот",
+	"Copy JSON":"Копировать JSON",
+	"Import JSON":"Импорт JSON",
+	"Saved blueprints %d/%d":"Сохранено чертежей %d/%d",
+	"Library updated.":"Библиотека обновлена.",
+	"Library change failed. Check name, capacity or file.":"Не удалось изменить библиотеку. Проверьте имя, лимит или файл.",
+	"Library file is invalid. No changes will be written.":"Файл библиотеки повреждён. Изменения не будут записаны.",
+	"Overwrite blueprint %s?":"Перезаписать чертёж %s?",
+	"Delete blueprint %s permanently?":"Удалить чертёж %s безвозвратно?",
+	"Copy to clipboard":"Копировать в буфер",
+	"Paste from clipboard":"Вставить из буфера",
+	"JSON copied.":"JSON скопирован.",
+	"JSON too large.":"JSON слишком большой.",
+	"parts":"деталей"
 }
 
 static func text(key: String, language: String) -> String:

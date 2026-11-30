@@ -1,5 +1,8 @@
 extends Node3D
 
+const UserLibrary=preload("res://scripts/persistence/user_library.gd")
+var user_library = UserLibrary.new()
+var user_library_dialog: AcceptDialog
 const Templates=preload("res://scripts/domain/templates.gd")
 const TouchLayout = preload("res://scripts/ui/touch_layout.gd")
 var editor_tab := "parts"
@@ -286,6 +289,8 @@ func show_editor() -> void:
 		button(quick,"Test",start_test)
 		button(quick,"Save",save_design)
 		button(quick,"Load",load_design)
+		if not tutorial.active():
+			button(quick,"My blueprints",show_user_library)
 	var tabs:=row()
 	var available_tabs:=["parts","tools"] if shared_editing else ["parts","modes","tools","settings"]
 	for key in available_tabs:
@@ -2045,3 +2050,205 @@ func show_vehicle_library() -> void:
 	dialog.canceled.connect(dialog.queue_free)
 	refresh.call()
 	dialog.popup_centered(Vector2i(800,550))
+
+func user_library_allowed() -> bool:
+	return not driving and not shared_editing and not tutorial.active()
+
+func load_user_blueprint(id: int) -> bool:
+	if not user_library_allowed():
+		return false
+	var design: Dictionary=user_library.design_for(id)
+	if design.is_empty():
+		return false
+	var before: Dictionary=model.encode()
+	if not model.decode(design):
+		return false
+	history.record(before,model.encode())
+	group_active=false
+	redraw()
+	status.text=l("Blueprint loaded.")
+	return true
+
+func confirm_library_action(parent: Window, question: String, action: Callable) -> void:
+	var confirm:=ConfirmationDialog.new()
+	confirm.title=l("My blueprints")
+	confirm.dialog_text=question
+	parent.add_child(confirm)
+	confirm.confirmed.connect(func():
+		if user_library_allowed():
+			action.call()
+		confirm.queue_free()
+	)
+	confirm.canceled.connect(confirm.queue_free)
+	confirm.popup_centered(Vector2i(540,180))
+
+func show_user_library() -> void:
+	if not user_library_allowed() or is_instance_valid(user_library_dialog):
+		return
+	var loaded: bool=user_library.read_library()
+	var dialog:=AcceptDialog.new()
+	user_library_dialog=dialog
+	dialog.title=l("My blueprints")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(790,480)
+	dialog.add_child(contents)
+	var search:=LineEdit.new()
+	search.placeholder_text=l("Search blueprints")
+	search.max_length=48
+	contents.add_child(search)
+	var list:=ItemList.new()
+	list.custom_minimum_size.y=200
+	list.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	contents.add_child(list)
+	var name:=LineEdit.new()
+	name.placeholder_text=l("Blueprint name")
+	name.max_length=48
+	contents.add_child(name)
+	var info:=Label.new()
+	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	contents.add_child(info)
+	var message:=Label.new()
+	message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	contents.add_child(message)
+	var selected_id:=func() -> int:
+		var indexes:=list.get_selected_items()
+		return int(list.get_item_metadata(indexes[0])) if not indexes.is_empty() else 0
+	var refresh:=func():
+		var previous: int=selected_id.call()
+		list.clear()
+		for id in user_library.search(search.text):
+			var entry: Dictionary=user_library.entries[id]
+			list.add_item("%s · %d %s"%[entry["name"],entry["design"]["parts"].size(),l("parts")])
+			var index:=list.item_count-1
+			list.set_item_metadata(index,id)
+			if id==previous:
+				list.select(index)
+		info.text=l("Saved blueprints %d/%d")%[user_library.entries.size(),UserLibrary.LIMIT]
+	var report:=func(ok: bool):
+		message.text=l("Library updated.") if ok else l("Library change failed. Check name, capacity or file.")
+		if ok:
+			refresh.call()
+	list.item_selected.connect(func(index: int):
+		var id: int=list.get_item_metadata(index)
+		name.text=user_library.entries[id]["name"]
+		var candidate=Blueprint.new()
+		if candidate.decode(user_library.design_for(id)):
+			var error: String=candidate.drive_error()
+			var mass:=0.0
+			for part in candidate.parts.values():
+				mass+=float(Catalog.TYPES[part["kind"]]["mass"])
+			info.text=l("Saved blueprints %d/%d")%[user_library.entries.size(),UserLibrary.LIMIT]+" | %.0f kg"%mass+" | "+l("Ready" if error.is_empty() else error)
+	)
+	search.text_changed.connect(func(_value: String): refresh.call())
+	var operations:=HBoxContainer.new()
+	contents.add_child(operations)
+	var add:=button(operations,"Save as new",func():
+		if user_library_allowed():
+			report.call(user_library.create(name.text,model.encode())>0)
+	)
+	var load_button:=button(operations,"Load",func():
+		if load_user_blueprint(selected_id.call()):
+			dialog.hide()
+			dialog.queue_free()
+	)
+	var update_button:=button(operations,"Overwrite selected",func():
+		var id: int=selected_id.call()
+		if user_library.entries.has(id):
+			var snapshot: Dictionary=model.encode()
+			confirm_library_action(dialog,l("Overwrite blueprint %s?")%user_library.entries[id]["name"],func(): report.call(user_library.update(id,snapshot)))
+	)
+	var rename_button:=button(operations,"Rename",func():
+		if user_library_allowed():
+			report.call(user_library.rename_entry(selected_id.call(),name.text))
+	)
+	var manage:=HBoxContainer.new()
+	contents.add_child(manage)
+	var copy_button:=button(manage,"Duplicate",func():
+		if user_library_allowed():
+			report.call(user_library.duplicate_entry(selected_id.call(),name.text)>0)
+	)
+	var delete_button:=button(manage,"Delete",func():
+		var id: int=selected_id.call()
+		if user_library.entries.has(id):
+			confirm_library_action(dialog,l("Delete blueprint %s permanently?")%user_library.entries[id]["name"],func(): report.call(user_library.remove_entry(id)))
+	)
+	var slot_button:=button(manage,"Copy current slot",func():
+		if not user_library_allowed():
+			return
+		var candidate=Blueprint.new()
+		report.call(Store.load_blueprint(candidate,slot) and user_library.create(name.text,candidate.encode())>0)
+	)
+	var exchange:=HBoxContainer.new()
+	contents.add_child(exchange)
+	button(exchange,"Copy JSON",func():
+		var payload: String=user_library.export_text(selected_id.call())
+		if not payload.is_empty():
+			show_blueprint_json(dialog,payload,"",Callable())
+	)
+	var import_button:=button(exchange,"Import JSON",func():
+		if user_library_allowed():
+			show_blueprint_json(dialog,"",name.text,report)
+	)
+	if not loaded:
+		message.text=l("Library file is invalid. No changes will be written.")
+		for control in [add,update_button,rename_button,copy_button,delete_button,slot_button,import_button]:
+			control.disabled=true
+		load_button.disabled=user_library.entries.is_empty()
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	refresh.call()
+	dialog.popup_centered(Vector2i(830,600))
+
+func show_blueprint_json(parent: Window,payload: String,initial_name: String,report: Callable) -> void:
+	var dialog:=AcceptDialog.new()
+	var exporting:=not payload.is_empty()
+	dialog.title=l("Copy JSON" if exporting else "Import JSON")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(680,380)
+	dialog.add_child(contents)
+	var name:=LineEdit.new()
+	name.placeholder_text=l("Blueprint name")
+	name.max_length=48
+	name.text=initial_name
+	name.visible=not exporting
+	contents.add_child(name)
+	var editor:=TextEdit.new()
+	editor.text=payload
+	editor.editable=not exporting
+	editor.custom_minimum_size.y=260
+	editor.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	contents.add_child(editor)
+	var controls:=HBoxContainer.new()
+	contents.add_child(controls)
+	var hint:=Label.new()
+	contents.add_child(hint)
+	if exporting:
+		button(controls,"Copy to clipboard",func():
+			DisplayServer.clipboard_set(payload)
+			hint.text=l("JSON copied.")
+		)
+	else:
+		button(controls,"Paste from clipboard",func():
+			var value:=DisplayServer.clipboard_get()
+			if value.length()<=Store.MAX_BYTES and value.to_utf8_buffer().size()<=Store.MAX_BYTES:
+				editor.text=value
+			else:
+				hint.text=l("JSON too large.")
+		)
+		button(controls,"Import",func():
+			if not user_library_allowed():
+				return
+			var id: int=user_library.import_text(name.text,editor.text)
+			if report.is_valid():
+				report.call(id>0)
+			if id>0:
+				dialog.hide()
+				dialog.queue_free()
+			else:
+				hint.text=l("Library change failed. Check name, capacity or file.")
+		)
+	parent.add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(720,460))

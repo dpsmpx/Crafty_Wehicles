@@ -128,3 +128,6 @@ Added 15 built-in validated designs including six new vehicles, category/search 
 
 ### Engineering map expansion
 Seven total tracks, including ice slalom, elevated bridge and precision yard. New checkpoint-specific height/stop requirements, physical surfaces/obstacles, career unlocks, results and scrollable selection. Pending CI. Next user blueprint library, further content and signed alpha acceptance.
+
+### Personal blueprint library
+Added separate local collection of 64 named designs, including incomplete drafts, validated atomic writes, search, rename, duplicate, explicit overwrite/delete confirmation, copy existing slot and JSON exchange. Pending CI. Next signed alpha candidate preparation, device acceptance checklist and profiling.
