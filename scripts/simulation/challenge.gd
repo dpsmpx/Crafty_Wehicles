@@ -3,6 +3,8 @@ extends Node3D
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
 
+const Locale = preload("res://scripts/ui/locale.gd")
+var language := "en"
 var mode := "sandbox"
 var targets: Array[StaticBody3D] = []
 var checkpoints: Array[Vector3] = [Vector3(0, 0, 10), Vector3(8, 0, 19), Vector3(-6, 0, 29), Vector3(0, 0, 39)]
@@ -92,7 +94,7 @@ func update_delivery(body: VehicleBody3D) -> void:
 
 func summary() -> String:
 	if mode == "battle":
-		return "Targets %d/3 | %.1f s%s" % [destroyed, elapsed, " | COMPLETE" if finished else ""]
+		return Locale.text("Targets %d/3 | %.1f s%s", language) % [destroyed, elapsed, Locale.text(" | COMPLETE", language) if finished else ""]
 	if mode == "cargo":
-		return "Delivery %d/%d | %.1f s%s" % [checkpoint_index, checkpoints.size(), elapsed, " | DELIVERED" if finished else ""]
+		return Locale.text("Delivery %d/%d | %.1f s%s", language) % [checkpoint_index, checkpoints.size(), elapsed, Locale.text(" | DELIVERED", language) if finished else ""]
 	return ""

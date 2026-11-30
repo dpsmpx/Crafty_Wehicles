@@ -1,0 +1,45 @@
+extends RefCounted
+
+const PATH := "user://settings.cfg"
+var locale := "en"
+var fps := 60
+var shadows := true
+var slot := 0
+var sensitivity := 1.0
+var button_size := 1.0
+
+func load_settings(path: String = PATH) -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(path) != OK:
+		return
+	var lang = cfg.get_value("ui", "locale", "en")
+	if lang is String and lang in ["en", "ru"]:
+		locale = lang
+	var rate = cfg.get_value("graphics", "fps", 60)
+	if rate is int and rate in [30, 60]:
+		fps = rate
+	var shadow_value = cfg.get_value("graphics", "shadows", true)
+	if shadow_value is bool:
+		shadows = shadow_value
+	var slot_value = cfg.get_value("ui", "slot", 0)
+	if slot_value is int and slot_value >= 0 and slot_value <= 2:
+		slot = slot_value
+	var sens = cfg.get_value("controls", "sensitivity", 1.0)
+	if (sens is float or sens is int) and is_finite(float(sens)):
+		sensitivity = clampf(float(sens), 0.5, 2.0)
+	var size_value = cfg.get_value("controls", "button_size", 1.0)
+	if (size_value is float or size_value is int) and is_finite(float(size_value)):
+		button_size = clampf(float(size_value), 0.8, 1.2)
+
+func save_settings(path: String = PATH) -> bool:
+	var cfg := ConfigFile.new()
+	cfg.set_value("ui", "locale", locale)
+	cfg.set_value("ui", "slot", slot)
+	cfg.set_value("graphics", "fps", fps)
+	cfg.set_value("graphics", "shadows", shadows)
+	cfg.set_value("controls", "sensitivity", sensitivity)
+	cfg.set_value("controls", "button_size", button_size)
+	var temp := path + ".tmp"
+	if cfg.save(temp) != OK:
+		return false
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(path)) == OK

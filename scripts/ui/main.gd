@@ -12,6 +12,14 @@ const Challenge = preload("res://scripts/simulation/challenge.gd")
 const History = preload("res://scripts/domain/edit_history.gd")
 const Commands = preload("res://scripts/domain/build_commands.gd")
 
+const Settings = preload("res://scripts/persistence/settings.gd")
+const Locale = preload("res://scripts/ui/locale.gd")
+const Clipboard = preload("res://scripts/domain/group_clipboard.gd")
+var settings = Settings.new()
+var clipboard = Clipboard.new()
+var group_anchor := Vector3i.ZERO
+var group_active := false
+var extras_open := false
 var model = Blueprint.new()
 var history = History.new()
 var symmetry := false
@@ -45,6 +53,8 @@ var touches: Dictionary = {}
 var drive_buttons: Dictionary = {}
 
 func _ready() -> void:
+	settings.load_settings()
+	slot = settings.slot
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
@@ -57,14 +67,14 @@ func _ready() -> void:
 	light_node = light
 	light.rotation_degrees = Vector3(-48, -35, 0)
 	light.light_energy = 1.15
-	light.shadow_enabled = true
+	light.shadow_enabled = settings.shadows
 	add_child(light)
 	camera = Camera3D.new()
 	camera.fov = 65
 	add_child(camera)
 	camera.current = true
 	model.starter()
-	Engine.max_fps = 60
+	Engine.max_fps = settings.fps
 	show_editor()
 
 func clear_mode() -> void:
@@ -116,9 +126,9 @@ func row() -> HBoxContainer:
 
 func button(bar: HBoxContainer, title: String, callback: Callable) -> Button:
 	var control := Button.new()
-	control.text = title
+	control.text = l(title)
 	control.custom_minimum_size = Vector2(64, 52)
-	control.add_theme_font_size_override("font_size", 18)
+	control.add_theme_font_size_override("font_size", 16)
 	control.focus_mode = Control.FOCUS_NONE
 	control.pressed.connect(callback)
 	bar.add_child(control)
@@ -170,9 +180,21 @@ func show_editor() -> void:
 	button(history_row, "Redo", redo_edit)
 	button(history_row, "Mirror", func(): symmetry = not symmetry; update_status())
 	button(history_row, "Copy part", copy_part)
-	button(history_row, "Slot", func(): slot = (slot + 1) % 3; update_status())
-	button(history_row, "30/60 FPS", func(): Engine.max_fps = 30 if Engine.max_fps != 30 else 60; update_status())
-	button(history_row, "Shadows", func(): light_node.shadow_enabled = not light_node.shadow_enabled; update_status())
+	button(history_row, "Slot", cycle_slot)
+	button(history_row, "30/60 FPS", toggle_fps)
+	button(history_row, "Shadows", toggle_shadows)
+	button(history_row, "RU/EN", toggle_language)
+	button(history_row, "Tools", toggle_extras)
+	if extras_open:
+		var extras := row()
+		button(extras, "Group start", begin_group)
+		button(extras, "Group copy", copy_group)
+		button(extras, "Group paste", paste_group)
+		button(extras, "Group clear", func(): group_active = false; update_status())
+		button(extras, "Export", export_design)
+		button(extras, "Import", import_design)
+		button(extras, "Sensitivity", cycle_sensitivity)
+		button(extras, "Buttons", cycle_buttons)
 	var modes := row()
 	button(modes, "Battle", func(): selected_mode = "battle"; update_status())
 	button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
@@ -181,7 +203,7 @@ func show_editor() -> void:
 	var index := 0
 	for id in Catalog.TYPES:
 		if index == 6:
-			catalog = modes
+			catalog = row()
 		index += 1
 		var part_id: String = id
 		button(catalog, Catalog.TYPES[id]["name"], func(): kind = part_id; update_status())
@@ -211,7 +233,7 @@ func place() -> void:
 		history.record(before, model.encode())
 		redraw()
 	else:
-		status.text = "Cannot place: occupied cell or construction limit."
+		status.text = l("Cannot place: occupied cell or construction limit.")
 
 func rotate_part() -> void:
 	var before: Dictionary = model.encode()
@@ -236,7 +258,9 @@ func redraw() -> void:
 	update_status()
 
 func update_status() -> void:
-	status.text = "BUILD | %s | %s | %s | %d° | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s" % [selected_mode.to_upper(), Catalog.TYPES[kind]["name"], str(cursor), yaw * 90, model.parts.size(), Blueprint.LIMIT, slot + 1, "ON" if symmetry else "OFF", Engine.max_fps, "ON" if light_node.shadow_enabled else "OFF"]
+	status.text = l("BUILD | %s | %s | %s | %d° | %d/%d | Slot %d | Mirror %s | %d FPS | Shadows %s") % [l(selected_mode.to_upper()), l(Catalog.TYPES[kind]["name"]), str(cursor), yaw * 90, model.parts.size(), Blueprint.LIMIT, slot + 1, l("ON" if symmetry else "OFF"), Engine.max_fps, l("ON" if light_node.shadow_enabled else "OFF")]
+	if group_active:
+		status.text += " | " + str(group_anchor)
 	update_ghost()
 
 func update_editor_camera() -> void:
@@ -245,21 +269,21 @@ func update_editor_camera() -> void:
 	camera.look_at(target)
 
 func save_design() -> void:
-	status.text = "Blueprint saved." if Store.save_blueprint(model, slot) else "Save failed."
+	status.text = l("Blueprint saved.") if Store.save_blueprint(model, slot) else l("Save failed.")
 
 func load_design() -> void:
 	var before: Dictionary = model.encode()
 	if Store.load_blueprint(model, slot):
 		history.record(before, model.encode())
 		redraw()
-		status.text = "Blueprint loaded."
+		status.text = l("Blueprint loaded.")
 	else:
-		status.text = "No valid blueprint found."
+		status.text = l("No valid blueprint found.")
 
 func start_test() -> void:
 	var error: String = model.drive_error()
 	if not error.is_empty():
-		status.text = error
+		status.text = l(error)
 		return
 	var required := "pulse" if selected_mode == "battle" else ("cargo" if selected_mode == "cargo" else "")
 	if not required.is_empty():
@@ -268,13 +292,13 @@ func start_test() -> void:
 			if part["kind"] == required:
 				found = true
 		if not found:
-			status.text = "Add a %s module first." % required
+			status.text = l("Add a %s module first.") % l(Catalog.TYPES[required]["name"])
 			return
 	driving = true
 	clear_mode()
 	Ground.create(world)
 	spawn_vehicle()
-	status.text = "%s | WASD / arrows / gamepad / touch | F to fire" % selected_mode.to_upper()
+	status.text = l("%s | WASD / arrows / gamepad / touch | F to fire") % l(selected_mode.to_upper())
 	var top := row()
 	button(top, "Build", show_editor)
 	button(top, "Reset", spawn_vehicle)
@@ -297,8 +321,8 @@ func start_test() -> void:
 	for item in buttons:
 		var id: String = item[0]
 		var control := Button.new()
-		control.text = item[1]
-		control.custom_minimum_size = Vector2(150, 88)
+		control.text = l(item[1])
+		control.custom_minimum_size = Vector2(132, 80) * settings.button_size
 		control.focus_mode = Control.FOCUS_NONE
 		control.add_theme_font_size_override("font_size", 22)
 		control.button_down.connect(func():
@@ -322,6 +346,7 @@ func spawn_vehicle() -> void:
 	challenge = Challenge.new()
 	world.add_child(challenge)
 	challenge.setup(selected_mode)
+	challenge.language = settings.locale
 	vehicle = Factory.create(model)
 	vehicle.position = Vector3(0, 1.6, 0)
 	world.add_child(vehicle)
@@ -366,7 +391,7 @@ func _process(delta: float) -> void:
 		var desired := target - forward * 9.0 + Vector3.UP * 4.0
 		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
 		camera.look_at(target)
-		telemetry.text = "%.1f km/h | %d FPS | %s" % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), challenge.summary()]
+		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), challenge.summary()]
 
 func _input(event: InputEvent) -> void:
 	if not driving:
@@ -468,8 +493,8 @@ func select_at(point: Vector2) -> void:
 			update_status()
 
 func orbit_by(relative: Vector2) -> void:
-	orbit -= relative.x * 0.008
-	pitch = clampf(pitch + relative.y * 0.007, 0.12, 1.38)
+	orbit -= relative.x * 0.008 * settings.sensitivity
+	pitch = clampf(pitch + relative.y * 0.007 * settings.sensitivity, 0.12, 1.38)
 	update_editor_camera()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -514,3 +539,84 @@ func _unhandled_input(event: InputEvent) -> void:
 			if previous > 8 and current > 8:
 				zoom = clampf(zoom * previous / current, 5, 30)
 				update_editor_camera()
+
+func l(key: String) -> String:
+	return Locale.text(key, settings.locale)
+
+func persist_settings() -> void:
+	update_status()
+	if not settings.save_settings():
+		status.text = l("Settings save failed.")
+
+func cycle_slot() -> void:
+	slot = (slot + 1) % 3
+	settings.slot = slot
+	persist_settings()
+
+func toggle_fps() -> void:
+	settings.fps = 30 if settings.fps != 30 else 60
+	Engine.max_fps = settings.fps
+	persist_settings()
+
+func toggle_shadows() -> void:
+	settings.shadows = not settings.shadows
+	light_node.shadow_enabled = settings.shadows
+	persist_settings()
+
+func toggle_language() -> void:
+	settings.locale = "ru" if settings.locale == "en" else "en"
+	show_editor()
+	persist_settings()
+
+func toggle_extras() -> void:
+	extras_open = not extras_open
+	show_editor()
+
+func cycle_sensitivity() -> void:
+	settings.sensitivity = 0.5 if settings.sensitivity >= 2.0 else settings.sensitivity + 0.5
+	persist_settings()
+	status.text = l("Sensitivity") + ": " + str(settings.sensitivity)
+
+func cycle_buttons() -> void:
+	settings.button_size = 0.8 if settings.button_size >= 1.19 else settings.button_size + 0.2
+	persist_settings()
+	status.text = l("Buttons") + ": " + str(snappedf(settings.button_size, 0.1))
+
+func begin_group() -> void:
+	group_anchor = cursor
+	group_active = true
+	status.text = l("Group start set.")
+
+func copy_group() -> void:
+	if not group_active:
+		status.text = l("No group copied.")
+		return
+	var count: int = clipboard.copy_box(model, group_anchor, cursor)
+	group_active = false
+	status.text = l("Group copied: %d") % count
+
+func paste_group() -> void:
+	if clipboard.entries.is_empty():
+		status.text = l("No group copied.")
+		return
+	var before: Dictionary = model.encode()
+	if clipboard.paste(model, cursor):
+		history.record(before, model.encode())
+		redraw()
+	else:
+		status.text = l("Group paste blocked.")
+
+func export_design() -> void:
+	if Store.export_blueprint(model):
+		status.text = l("Exported to %s") % Store.EXCHANGE
+	else:
+		status.text = l("Save failed.")
+
+func import_design() -> void:
+	var before: Dictionary = model.encode()
+	if Store.import_blueprint(model):
+		history.record(before, model.encode())
+		redraw()
+		status.text = l("Blueprint loaded.")
+	else:
+		status.text = l("Import failed.")

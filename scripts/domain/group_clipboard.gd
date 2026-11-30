@@ -1,0 +1,25 @@
+extends RefCounted
+
+const Blueprint = preload("res://scripts/domain/blueprint.gd")
+var entries: Array[Dictionary] = []
+
+func copy_box(model, a: Vector3i, b: Vector3i) -> int:
+	entries.clear()
+	var lo := Vector3i(mini(a.x,b.x), mini(a.y,b.y), mini(a.z,b.z))
+	var hi := Vector3i(maxi(a.x,b.x), maxi(a.y,b.y), maxi(a.z,b.z))
+	for cell in model.parts:
+		if cell.x >= lo.x and cell.x <= hi.x and cell.y >= lo.y and cell.y <= hi.y and cell.z >= lo.z and cell.z <= hi.z:
+			var data: Dictionary = model.parts[cell]
+			entries.append({"offset": cell - lo, "kind": data["kind"], "yaw": data["yaw"]})
+	return entries.size()
+
+func paste(model, origin: Vector3i) -> bool:
+	if entries.is_empty() or model.parts.size() + entries.size() > Blueprint.LIMIT:
+		return false
+	for item in entries:
+		var target: Vector3i = origin + item["offset"]
+		if not Blueprint.in_bounds(target) or model.parts.has(target):
+			return false
+	for item in entries:
+		model.add(origin + item["offset"], item["kind"], item["yaw"])
+	return true

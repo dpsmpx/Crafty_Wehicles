@@ -1,0 +1,45 @@
+extends SceneTree
+const Settings = preload("res://scripts/persistence/settings.gd")
+const Locale = preload("res://scripts/ui/locale.gd")
+const Group = preload("res://scripts/domain/group_clipboard.gd")
+const Blueprint = preload("res://scripts/domain/blueprint.gd")
+const Store = preload("res://scripts/persistence/blueprint_store.gd")
+var failures := 0
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		push_error(message)
+		failures += 1
+
+func _initialize() -> void:
+	var settings = Settings.new()
+	var path := "user://test_settings.cfg"
+	settings.locale = "ru"
+	settings.fps = 30
+	settings.shadows = false
+	settings.slot = 2
+	settings.sensitivity = 1.5
+	settings.button_size = 1.2
+	check(settings.save_settings(path), "save settings")
+	var restored = Settings.new()
+	restored.load_settings(path)
+	check(restored.locale == "ru" and restored.fps == 30 and not restored.shadows and restored.slot == 2 and is_equal_approx(restored.sensitivity, 1.5) and is_equal_approx(restored.button_size, 1.2), "settings roundtrip")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	check(Locale.text("Battle", "ru") == "Бой" and Locale.text("Battle", "en") == "Battle", "locale fallback")
+	var model = Blueprint.new()
+	model.add(Vector3i.ZERO, "block")
+	model.add(Vector3i(1,0,0), "motor", 2)
+	var clipboard = Group.new()
+	check(clipboard.copy_box(model, Vector3i(1,0,0), Vector3i.ZERO) == 2, "group selection")
+	check(not clipboard.paste(model, Vector3i.ZERO) and model.parts.size() == 2, "atomic overlap reject")
+	check(clipboard.paste(model, Vector3i(3,0,0)) and model.parts.size() == 4, "paste")
+	check(model.parts[Vector3i(4,0,0)]["yaw"] == 2, "preserve orientation")
+	check(model.parts[Vector3i(4,0,0)]["id"] != model.parts[Vector3i(1,0,0)]["id"], "new IDs")
+	check(not clipboard.paste(model, Vector3i(16,0,0)), "reject boundary")
+	var exchange := "user://test_exchange.json"
+	check(Store.export_blueprint(model, exchange), "export")
+	var copy = Blueprint.new()
+	check(Store.import_blueprint(copy, exchange) and copy.parts.size() == 4, "import")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(exchange))
+	print("Settings/group failures: ", failures)
+	quit(0 if failures == 0 else 1)

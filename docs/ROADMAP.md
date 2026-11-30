@@ -29,3 +29,6 @@ Undo/redo, команды и история, 24 ориентации, много
 
 ### 0.0.2 progress (source, verification pending)
 Bounded undo/redo; X-axis symmetry; copy selected part; ghost preview and collision feedback; 3 local save slots; camera orbit and pinch; FPS and shadow toggles. Remaining: persistent settings, 24 orientations, multiselect, full library/import/export, RU/EN and device usability verification.
+
+### Next progress
+Previous CI 46395268218: green, debug APK exported and signature verified. Added persistent settings, RU/EN for current UI, group selection/copy/paste, app-local JSON exchange. Pending new CI, mobile file picker/share, advanced placement, 24 orientations and physical device acceptance.
