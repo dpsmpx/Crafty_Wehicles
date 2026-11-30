@@ -156,7 +156,7 @@ const RU := {
 	"Defeat":"Поражение",
 	"Eliminated":"Выбыли",
 	"Capture points":"Захват точек", "Points %d : %d / %d":"Очки %d : %d / %d",
-	"Co-op freight":"Совместная доставка","Attached: own":"Закреплён у вас","Attached: teammate":"Закреплён у напарника","Select tool":"Выбор инструмента","Attach / release":"Захват / отпускание"
+	"Co-op freight":"Совместная доставка","Attached: own":"Закреплён у вас","Attached: teammate":"Закреплён у напарника","Select tool":"Выбор инструмента"
 }
 
 static func text(key: String, language: String) -> String:

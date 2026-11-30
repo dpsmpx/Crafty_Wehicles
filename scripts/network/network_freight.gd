@@ -267,7 +267,10 @@ func refresh_markers() -> void:
 		var index: int=rows[i]["index"]
 		for j in range(marker_sets[i].size()):
 			var marker: MeshInstance3D=marker_sets[i][j]
-			marker.material_override=Visuals.material(Color(0.23,0.39,0.30) if j<index else (Color(0.27,0.72,0.45) if j==index else Color(0.32,0.48,0.56)))
+			var state:=0 if j<index else (1 if j==index else 2)
+			if marker.get_meta("freight_marker_state",-1)!=state:
+				marker.material_override=Visuals.material(Color(0.23,0.39,0.30) if state==0 else (Color(0.27,0.72,0.45) if state==1 else Color(0.32,0.48,0.56)))
+				marker.set_meta("freight_marker_state",state)
 
 func summary(id: int, language: String) -> String:
 	var selection: Dictionary=selections.get(id,{"cargo":0,"name":"-"})
