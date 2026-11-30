@@ -131,3 +131,6 @@ Seven total tracks, including ice slalom, elevated bridge and precision yard. Ne
 
 ### Personal blueprint library
 Added separate local collection of 64 named designs, including incomplete drafts, validated atomic writes, search, rename, duplicate, explicit overwrite/delete confirmation, copy existing slot and JSON exchange. Pending CI. Next signed alpha candidate preparation, device acceptance checklist and profiling.
+
+### Alpha candidate
+Prepared 0.1.0-alpha.1 code 13, mobile draft recovery, opt-in 20-second device measurements and Android acceptance checklist. Pending CI and actual device acceptance. Official alpha release remains gated on testing and corrections; future expansion is separate.

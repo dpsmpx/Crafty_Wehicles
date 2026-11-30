@@ -1,5 +1,11 @@
 extends Node3D
 
+const Recovery=preload("res://scripts/persistence/recovery.gd")
+const DeviceReport=preload("res://scripts/ui/device_report.gd")
+var recovery=Recovery.new()
+var device_report=DeviceReport.new()
+var report_notice: Label
+var report_context_key := ""
 const UserLibrary=preload("res://scripts/persistence/user_library.gd")
 var user_library = UserLibrary.new()
 var user_library_dialog: AcceptDialog
@@ -157,13 +163,19 @@ func _ready() -> void:
 	add_child(audio)
 	audio.configure(settings)
 	model.starter()
+	if OS.has_feature("mobile"):
+		recovery.inspect()
 	Engine.max_fps = settings.fps
 	configure_quality()
 	show_editor()
 	create_performance_hud()
 	get_viewport().size_changed.connect(layout_drive_controls)
+	if OS.has_feature("mobile") and recovery.pending:
+		show_recovery.call_deferred()
 
 func clear_mode() -> void:
+	if device_report.active:
+		device_report.cancel()
 	local_hud_elapsed=1.0
 	tab_rows.clear()
 	tab_buttons.clear()
@@ -291,6 +303,8 @@ func show_editor() -> void:
 		button(quick,"Load",load_design)
 		if not tutorial.active():
 			button(quick,"My blueprints",show_user_library)
+			if recovery.pending:
+				button(quick,"Recover draft",show_recovery)
 	var tabs:=row()
 	var available_tabs:=["parts","tools"] if shared_editing else ["parts","modes","tools","settings"]
 	for key in available_tabs:
@@ -349,6 +363,7 @@ func show_editor() -> void:
 		button(demos,"Empty",func(): replace_design(false))
 		var prefs:=row("settings")
 		button(prefs,"Graphics",show_graphics_settings)
+		button(prefs,"Device report",show_device_report)
 		button(prefs,"Audio",show_audio_settings)
 		button(prefs,"Touch controls",show_touch_settings)
 		button(prefs,"RU/EN",toggle_language)
@@ -403,6 +418,8 @@ func rotate_part(axis: Vector3 = Vector3.UP) -> void:
 		update_status()
 
 func redraw() -> void:
+	if not driving and not shared_editing and not tutorial.active() and OS.has_feature("mobile"):
+		recovery.changed()
 	var records: Dictionary={}
 	for cell in model.parts:
 		var data: Dictionary=model.parts[cell]
@@ -453,6 +470,8 @@ func load_design() -> void:
 		status.text = l("No valid blueprint found.")
 
 func start_test() -> void:
+	if OS.has_feature("mobile") and user_library_allowed():
+		recovery.flush(model)
 	if network.state!="Offline":
 		network.close_room()
 	if tutorial.active():
@@ -505,6 +524,7 @@ func start_test() -> void:
 	button(top, "Reset", spawn_vehicle)
 	button(top,"Audio",show_audio_settings)
 	button(top,"Graphics",show_graphics_settings)
+	button(top,"Device report",show_device_report)
 	button(top,"Touch controls",show_touch_settings)
 	for link in assembly.link_states:
 		if link["type"] == "hitch":
@@ -695,6 +715,9 @@ func _physics_process(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	update_performance(delta)
+	update_device_report(delta)
+	if OS.has_feature("mobile") and user_library_allowed():
+		recovery.tick(delta,model)
 	if is_instance_valid(audio):
 		audio.update(delta)
 	if network_driving:
@@ -751,6 +774,10 @@ func track_touch(index: int, point: Vector2) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		quality.reset_samples()
+		if device_report.active:
+			device_report.cancel()
+		if OS.has_feature("mobile") and is_node_ready() and user_library_allowed():
+			recovery.flush(model)
 		held.clear()
 		touches.clear()
 		editor_touches.clear()
@@ -1332,6 +1359,8 @@ func show_lessons() -> void:
 	dialog.popup_centered(Vector2i(600,420))
 
 func begin_lesson(index: int) -> void:
+	if OS.has_feature("mobile") and user_library_allowed():
+		recovery.flush(model)
 	if network.state!="Offline":
 		network.close_room()
 	if index<0 or index>=Tutorial.LESSONS.size():
@@ -1532,6 +1561,7 @@ func network_drive_changed() -> void:
 		status.text = l("Network sandbox") if network.drive.mode=="sandbox" else (l("Network battle") if is_instance_valid(network.drive.battle) else l("Network race"))
 		var top := row()
 		button(top,"Graphics",show_graphics_settings)
+		button(top,"Device report",show_device_report)
 		button(top,"Touch controls",show_touch_settings)
 		button(top,"Leave drive",func():
 			if network.state=="Hosting":
@@ -1628,6 +1658,8 @@ func submit_shared_part(type: String, extra: Dictionary = {}) -> void:
 func shared_build_changed() -> void:
 	if network.building():
 		if not shared_editing:
+			if OS.has_feature("mobile") and user_library_allowed():
+				recovery.flush(model)
 			if is_instance_valid(network_dialog):
 				network_dialog.hide()
 				network_dialog.queue_free()
@@ -2252,3 +2284,98 @@ func show_blueprint_json(parent: Window,payload: String,initial_name: String,rep
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(720,460))
+
+func show_recovery() -> void:
+	if not user_library_allowed() or not recovery.pending:
+		return
+	var dialog:=ConfirmationDialog.new()
+	dialog.title=l("Recover draft")
+	dialog.dialog_text=l("A previous editor draft exists. Restore it, discard it, or cancel to keep it protected.")
+	dialog.get_ok_button().text=l("Restore draft")
+	dialog.add_button(l("Discard draft"),true,"discard")
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		var before: Dictionary=model.encode()
+		if recovery.restore(model):
+			history.record(before,model.encode())
+			redraw()
+			status.text=l("Draft restored.")
+		else:
+			status.text=l("Recovery file is invalid. It was preserved.")
+		dialog.queue_free()
+	)
+	dialog.custom_action.connect(func(action: StringName):
+		if action=="discard":
+			if recovery.discard():
+				status.text=l("Draft discarded.")
+			else:
+				status.text=l("Save failed.")
+			dialog.hide()
+			dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(640,240))
+
+func diagnostic_context() -> Dictionary:
+	return {"version":ProjectSettings.get_setting("application/config/version","unknown"),
+		"platform":OS.get_name(),"renderer":RenderingServer.get_current_rendering_method(),
+		"viewport":str(get_viewport().get_visible_rect().size),
+		"mode":"network:"+network.drive.mode if network_driving and is_instance_valid(network.drive) else (selected_mode if driving else "editor"),
+		"parts":model.parts.size(),"profile":settings.graphics_profile,"target_fps":settings.fps,
+		"physics_hz":Engine.physics_ticks_per_second,
+		"network":network.state+" peers="+str(network.players.size())}
+
+func diagnostic_key() -> String:
+	var info: Dictionary=diagnostic_context()
+	# Auto tier changes are deliberately part of the same sample.
+	return str(info)+"|"+str(settings.shadows)
+
+func update_device_report(delta: float) -> void:
+	if not device_report.active:
+		return
+	if report_context_key!=diagnostic_key():
+		device_report.cancel()
+		status.text=l("Measurement cancelled: settings or session changed.")
+		return
+	var metrics: Dictionary=quality.report()
+	metrics["memory_bytes"]=Performance.get_monitor(Performance.MEMORY_STATIC)
+	device_report.observe(delta,metrics)
+	if device_report.complete:
+		status.text=l("Device report ready. Open Device report to copy.")
+	elif not device_report.active:
+		status.text=l("Measurement interrupted.")
+
+func show_device_report() -> void:
+	var dialog:=AcceptDialog.new()
+	dialog.title=l("Device report")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(760,400)
+	dialog.add_child(contents)
+	var note:=Label.new()
+	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note.text=l("Measure for 20 seconds while playing. No identifiers, IP addresses or blueprint contents are included.")
+	contents.add_child(note)
+	var output:=TextEdit.new()
+	output.editable=false
+	output.custom_minimum_size.y=260
+	output.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	output.text=device_report.text() if device_report.complete else (l("Measurement running.") if device_report.active else l("No completed measurement."))
+	contents.add_child(output)
+	var controls:=HBoxContainer.new()
+	contents.add_child(controls)
+	button(controls,"Start measurement",func():
+		report_context_key=diagnostic_key()
+		device_report.start(diagnostic_context())
+		dialog.hide()
+		dialog.queue_free()
+		status.text=l("Measurement started. Play for 20 seconds.")
+	)
+	button(controls,"Copy to clipboard",func():
+		if device_report.complete:
+			DisplayServer.clipboard_set(device_report.text())
+			note.text=l("Report copied.")
+	)
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(800,480))

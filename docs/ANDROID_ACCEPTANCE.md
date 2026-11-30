@@ -1,0 +1,21 @@
+# Android acceptance — 0.1.0-alpha.1 (code 13)
+
+**Status: not performed on a real device.** Use signed CI artifact; this is a development candidate, not an official release.
+
+| Area | Procedure | Pass criteria |
+|---|---|---|
+| Installation | Install signed APK over code 12 | Same package/signing key, prior slots/library/settings retained |
+| Offline | Launch with airplane mode | Editor and offline modes work, no mandatory account |
+| Editor | Place/rotate/mirror, undo/redo, save, reopen | Same parts and orientations |
+| Recovery | Edit, wait 5 seconds, background/close, relaunch | Explicit recovery restores latest saved draft; cancel preserves it |
+| Library | Save draft, rename, duplicate, export/import JSON | No lost entries; invalid JSON rejected |
+| Driving | Hold gas and steer together, background/resume | No stuck command; reset and return work |
+| Graphics | Run 20-second device report at 30 and 60 FPS, low/high/auto | Record actual FPS/frame times; no rendering corruption |
+| Stress | 128-part vehicle and four-player room | Record report, observe stutter and disconnect behavior |
+| Mechanisms | Lift, logic brake, cargo gripper/winch and trailer | Functional controls, damage and reset |
+| Maps | Ice slalom, ridge bridge, precision yard | Ordered gates and stationary checks |
+| Network | Two devices same LAN, join/edit/race/freight; four for teams | Both peers agree on results, disconnect releases cargo |
+| Lifecycle | Repeat background/resume, rotate device if allowed, restart | No crashes, lost designs or stuck input |
+| Thermal | 15-minute drive at target FPS | Report FPS degradation and subjective heat; measure battery separately |
+
+Device report: Settings > Device report, or driving toolbar. Start measurement, play for 20 seconds without changing mode/profile, reopen and copy. No addresses, identifiers or design contents in report. Headless measurements do not certify GPU performance, thermals or battery. Record device model/Android version manually if willing. Record pass/fail and exact reproducible steps for failures.

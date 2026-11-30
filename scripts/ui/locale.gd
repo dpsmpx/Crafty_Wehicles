@@ -244,7 +244,24 @@ const RU := {
 	"Paste from clipboard":"Вставить из буфера",
 	"JSON copied.":"JSON скопирован.",
 	"JSON too large.":"JSON слишком большой.",
-	"parts":"деталей"
+	"parts":"деталей",
+	"Recover draft":"Восстановление чертежа",
+	"A previous editor draft exists. Restore it, discard it, or cancel to keep it protected.":"Найден предыдущий черновик. Восстановите, удалите или отмените действие, чтобы сохранить его.",
+	"Restore draft":"Восстановить",
+	"Discard draft":"Удалить черновик",
+	"Draft restored.":"Черновик восстановлен.",
+	"Recovery file is invalid. It was preserved.":"Файл восстановления повреждён. Он сохранён без изменений.",
+	"Draft discarded.":"Черновик удалён.",
+	"Device report":"Отчёт устройства",
+	"Measurement cancelled: settings or session changed.":"Измерение отменено: изменились настройки или сеанс.",
+	"Device report ready. Open Device report to copy.":"Отчёт готов. Откройте отчёт устройства для копирования.",
+	"Measurement interrupted.":"Измерение прервано.",
+	"Measure for 20 seconds while playing. No identifiers, IP addresses or blueprint contents are included.":"Играйте 20 секунд для измерений. Идентификаторы, IP-адреса и содержимое чертежей не включаются.",
+	"Measurement running.":"Измерение выполняется.",
+	"No completed measurement.":"Нет завершённого измерения.",
+	"Start measurement":"Начать измерение",
+	"Measurement started. Play for 20 seconds.":"Измерение начато. Играйте 20 секунд.",
+	"Report copied.":"Отчёт скопирован."
 }
 
 static func text(key: String, language: String) -> String:
