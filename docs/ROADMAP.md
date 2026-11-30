@@ -56,3 +56,6 @@ Added independent cargo body, gripper and winch, energy-aware attachment/reeling
 
 ### Automation
 Added 10 logic/sensor parts, bounded channel runtime, timers/comparators, configuration dialog, schema 3, manual signals and actuator/lamp automation. Verification pending. Remaining visual graph editor, more output targets, individually configured switches, multi-cargo and mode expansion.
+
+### Extended automation
+Added channel-based visual connection overview and editing, per-switch manual/relay control, cab throttle/brake channels, opt-in traction, automatic freight attachment and cable length, obstacle braking template and regression tests. Pending CI. Next: multiple cargo, varied routes, races, engineering challenges, results and career.

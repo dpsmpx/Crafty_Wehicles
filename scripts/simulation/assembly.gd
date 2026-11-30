@@ -13,6 +13,9 @@ const Factory = preload("res://scripts/simulation/vehicle_factory.gd")
 var bodies: Array[VehicleBody3D] = []
 var joints: Array[Joint3D] = []
 var actuator_index := 0
+var switch_index := 0
+var effective_throttle := 0.0
+var effective_braking := false
 var equipment_tick: Callable
 var driver: VehicleBody3D
 var damage = Damage.new()
@@ -64,11 +67,11 @@ func setup(model, spawn: Vector3) -> bool:
 	return true
 
 func apply_input(throttle: float, steer: float, braking: bool, delta: float = 1.0 / 60.0) -> void:
-	step_energy(throttle if not braking else 0.0, delta)
-	Factory.apply_input(driver, throttle, steer, braking)
+	step_energy(throttle if not braking else 0.0, delta, braking)
+	Factory.apply_input(driver, effective_throttle, steer, effective_braking)
 	for body in bodies:
 		if body != driver:
-			Factory.apply_input(body, 0, 0, braking)
+			Factory.apply_input(body, 0, 0, effective_braking)
 
 func cargo_bodies() -> Array[VehicleBody3D]:
 	var result: Array[VehicleBody3D] = []
@@ -272,9 +275,13 @@ func combat_disabled() -> bool:
 			return false
 	return true
 
-func step_energy(throttle: float, delta: float) -> void:
+func step_energy(throttle: float, delta: float, braking: bool = false) -> void:
+	energy.set_logic_switches(automation.switch_commands(self))
 	energy.begin_tick(bodies, damage, delta)
 	automation.tick(self, delta)
+	var command: Vector2 = automation.drive_command(self, throttle, braking)
+	effective_throttle = command.x
+	effective_braking = command.y > 0.5
 	for body in bodies:
 		var parts: Dictionary = body.get_meta("runtime_parts", {})
 		var power := 0.0
@@ -284,7 +291,7 @@ func step_energy(throttle: float, delta: float) -> void:
 			var entry: Dictionary = parts[id]
 			var spec: Dictionary = Catalog.TYPES[entry["kind"]]
 			if entry["kind"] == "electric_motor":
-				var demand := float(spec["draw"]) * absf(throttle) * delta
+				var demand := float(spec["draw"]) * absf(effective_throttle) * delta
 				var fraction: float = energy.consume(id, demand)
 				power += float(spec["power"]) * damage.ratio(id) * fraction
 			elif not spec.get("electric", false):
@@ -404,3 +411,33 @@ func step_actuators(delta: float) -> void:
 			var force := axis * clampf(error * 1800.0 - velocity * 220.0, -1800.0, 1800.0) * fraction
 			a.apply_force(-force, pa - a.global_position)
 			b.apply_force(force, pb - b.global_position)
+
+func switch_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for body in bodies:
+		for id in body.get_meta("runtime_parts", {}):
+			if body.get_meta("runtime_parts")[id]["kind"] == "switch":
+				ids.append(id)
+	ids.sort()
+	return ids
+
+func select_switch() -> void:
+	var count := switch_ids().size()
+	if count > 0:
+		switch_index = (switch_index + 1) % count
+
+func toggle_selected_switch() -> void:
+	var ids := switch_ids()
+	if ids.is_empty():
+		return
+	switch_index = posmod(switch_index, ids.size())
+	var id := ids[switch_index]
+	energy.set_switch(id, not bool(energy.switch_states[id]))
+
+func switch_summary() -> String:
+	var ids := switch_ids()
+	if ids.is_empty():
+		return ""
+	switch_index = posmod(switch_index, ids.size())
+	var id := ids[switch_index]
+	return "%d/%d: %s" % [switch_index + 1, ids.size(), "1" if energy.switch_closed(id) else "0"]

@@ -4,6 +4,7 @@ const Orientation = preload("res://scripts/domain/orientation.gd")
 const Logistics = preload("res://scripts/simulation/logistics.gd")
 const Battle = preload("res://scripts/simulation/battle.gd")
 const Assembly = preload("res://scripts/simulation/assembly.gd")
+const LogicBoard = preload("res://scripts/domain/logic_board.gd")
 const LogicConfig = preload("res://scripts/domain/logic_config.gd")
 const Blueprint = preload("res://scripts/domain/blueprint.gd")
 const Catalog = preload("res://scripts/domain/catalog.gd")
@@ -223,6 +224,8 @@ func show_editor() -> void:
 	button(freight_row, "Freight demo", freight_demo)
 	button(freight_row, "Logic demo", logic_demo)
 	button(freight_row, "Logic settings", edit_logic)
+	button(freight_row, "Logic board", show_logic_board)
+	button(freight_row, "Brake demo", brake_demo)
 	var catalog := row()
 	var keys: Array = Catalog.TYPES.keys()
 	button(catalog, "‹", func(): change_catalog(-1))
@@ -345,10 +348,11 @@ func start_test() -> void:
 		button(mechanisms, "Mechanism", func(): assembly.select_actuator(1))
 		button(mechanisms, "Move -", func(): assembly.adjust_actuator(-1))
 		button(mechanisms, "Move +", func(): assembly.adjust_actuator(1))
-	for part in model.parts.values():
-		if part["kind"] == "switch":
-			button(top, "Power switch", toggle_power)
-			break
+	if not assembly.switch_ids().is_empty():
+		var power_row := row()
+		button(power_row, "Power switch", toggle_power)
+		button(power_row, "Select switch", func(): assembly.select_switch())
+		button(power_row, "Toggle switch", func(): assembly.toggle_selected_switch())
 	if is_instance_valid(logistics):
 		var freight_controls := row()
 		button(freight_controls, "Equipment", func(): logistics.select_next())
@@ -360,6 +364,7 @@ func start_test() -> void:
 		button(logic_controls, "Automation", func(): assembly.automation.enabled = not assembly.automation.enabled)
 		button(logic_controls, "Channel", func(): manual_channel = manual_channel % LogicConfig.CHANNELS + 1)
 		button(logic_controls, "Signal", func(): assembly.automation.toggle_input(manual_channel))
+		button(logic_controls, "Auto drive", func(): assembly.automation.drive_enabled = not assembly.automation.drive_enabled)
 	telemetry = Label.new()
 	telemetry.add_theme_font_size_override("font_size", 22)
 	top.add_child(telemetry)
@@ -486,6 +491,10 @@ func _process(delta: float) -> void:
 			telemetry.text += " | " + assembly.actuator_summary()
 		if assembly.automation.configured:
 			telemetry.text += " | " + l("Automation") + ": " + l("ON" if assembly.automation.enabled else "OFF") + " | CH %d: %.2f" % [manual_channel, assembly.automation.read(manual_channel)]
+			if assembly.automation.drive_enabled:
+				telemetry.text += " | " + l("Auto drive")
+		if not assembly.switch_ids().is_empty():
+			telemetry.text += " | " + l("Switch") + " " + assembly.switch_summary()
 
 func _input(event: InputEvent) -> void:
 	if not driving:
@@ -822,7 +831,14 @@ func edit_logic() -> void:
 	var controls: Dictionary = {}
 	for key in ["a", "b", "out", "threshold"]:
 		var label := Label.new()
-		label.text = l({"a":"Input A / control channel", "b":"Input B", "out":"Output channel", "threshold":"Threshold / timer fraction"}[key])
+		var labels := {"a":"Input A / control channel", "b":"Input B", "out":"Output channel", "threshold":"Threshold / timer fraction"}
+		if part["kind"] == "cab":
+			labels["a"] = "Throttle channel"
+			labels["b"] = "Brake channel"
+		elif part["kind"] in ["gripper","winch"]:
+			labels["a"] = "Attachment channel"
+			labels["b"] = "Cable length channel"
+		label.text = l(labels[key])
 		form.add_child(label)
 		var spin := SpinBox.new()
 		spin.min_value = 0
@@ -861,6 +877,71 @@ func logic_demo() -> void:
 	model.configure_logic(Vector3i(-1,1,0), {"a":1,"out":1})
 	model.configure_logic(Vector3i(-1,1,-1), {"a":1,"out":2,"threshold":0.2})
 	model.configure_logic(Vector3i(0,1,1), {"a":2})
+	history.record(before, model.encode())
+	selected_mode = "sandbox"
+	redraw()
+
+func show_logic_board() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = l("Logic board")
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(900, 470)
+	dialog.add_child(scroll)
+	var contents := VBoxContainer.new()
+	contents.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(contents)
+	var header := Label.new()
+	header.text = l("Outputs → channel → inputs. Tap a part to edit.")
+	contents.add_child(header)
+	for data in LogicBoard.build(model):
+		var line := HBoxContainer.new()
+		contents.add_child(line)
+		var sources := VBoxContainer.new()
+		sources.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(sources)
+		var channel := Label.new()
+		channel.text = "→ CH %02d →" % data["channel"]
+		channel.custom_minimum_size.x = 130
+		channel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.add_child(channel)
+		var sinks := VBoxContainer.new()
+		sinks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(sinks)
+		for group in [[sources,data["sources"]],[sinks,data["sinks"]]]:
+			var column: VBoxContainer = group[0]
+			if group[1].is_empty():
+				var empty := Label.new()
+				empty.text = "—"
+				column.add_child(empty)
+			for item in group[1]:
+				var part_button := Button.new()
+				part_button.text = "%s #%d · %s" % [l(Catalog.TYPES[item["kind"]]["name"]), item["id"], item["port"]]
+				part_button.custom_minimum_size.y = 42
+				var cell: Vector3i = item["cell"]
+				part_button.pressed.connect(func():
+					dialog.hide()
+					dialog.queue_free()
+					cursor = cell
+					update_status()
+					update_editor_camera()
+					edit_logic()
+				)
+				column.add_child(part_button)
+		contents.add_child(HSeparator.new())
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(960, 560))
+
+func brake_demo() -> void:
+	var before: Dictionary = model.encode()
+	model.starter()
+	model.add(Vector3i(0,1,1), "sensor_distance")
+	model.add(Vector3i(-1,1,1), "battery")
+	model.add(Vector3i(-1,1,0), "logic_compare")
+	model.configure_logic(Vector3i(0,1,1), {"out":1})
+	model.configure_logic(Vector3i(-1,1,0), {"a":1,"out":2,"threshold":0.65})
+	model.configure_logic(Vector3i(0,1,0), {"b":2})
 	history.record(before, model.encode())
 	selected_mode = "sandbox"
 	redraw()

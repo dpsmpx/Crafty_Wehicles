@@ -4,6 +4,7 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const Config = preload("res://scripts/domain/logic_config.gd")
 var enabled := true
+var drive_enabled := false
 var channels: Dictionary = {}
 var manual: Dictionary = {}
 var timers: Dictionary = {}
@@ -106,3 +107,43 @@ func tick(assembly, delta: float) -> void:
 func lamp_enabled(entry: Dictionary) -> bool:
 	var channel: int = entry.get("logic", {}).get("a", 0)
 	return not enabled or channel == 0 or read(channel) >= 0.5
+
+# Switch contacts use the preceding tick's signals. Their control is a
+# simplified isolated relay input, so the open contact need not power itself.
+func switch_commands(assembly) -> Dictionary:
+	var result: Dictionary = {}
+	if not enabled:
+		return result
+	for body in assembly.bodies:
+		var parts: Dictionary = body.get_meta("runtime_parts", {})
+		for id in parts:
+			var entry: Dictionary = parts[id]
+			if entry["kind"] == "switch":
+				var channel: int = entry.get("logic", {}).get("a", 0)
+				if channel > 0:
+					result[id] = read(channel) >= 0.5
+	return result
+
+func drive_command(assembly, throttle: float, braking: bool) -> Vector2:
+	if not enabled or assembly.combat_disabled():
+		return Vector2(throttle, float(braking))
+	for entry in assembly.driver.get_meta("runtime_parts", {}).values():
+		if entry["kind"] != "cab":
+			continue
+		var config: Dictionary = entry.get("logic", {})
+		var gas: int = config.get("a", 0)
+		var brake: int = config.get("b", 0)
+		# Automatic braking remains active independently of automatic traction.
+		if brake > 0 and read(brake) >= 0.5:
+			braking = true
+		if drive_enabled and gas > 0 and absf(throttle) < 0.01 and not braking:
+			throttle = read(gas)
+		break
+	return Vector2(0.0 if braking else throttle, float(braking))
+
+func equipment_config(item: Dictionary) -> Dictionary:
+	if not enabled:
+		return {}
+	var body: VehicleBody3D = item["body"]
+	var parts: Dictionary = body.get_meta("runtime_parts", {})
+	return parts.get(item["id"], {}).get("logic", {})

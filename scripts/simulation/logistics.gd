@@ -28,6 +28,7 @@ var language := "en"
 var message := ""
 var release_time := 0.0
 var picked_up := false
+var auto_retry := 0.0
 
 func setup(owner_assembly: Node3D) -> void:
 	assembly = owner_assembly
@@ -146,6 +147,9 @@ func step_equipment(delta: float) -> void:
 		return
 	if not active.is_empty() and not alive(active):
 		release()
+	auto_retry = maxf(0.0, auto_retry - delta)
+	if not pending_toggle:
+		apply_automation()
 	if pending_toggle:
 		pending_toggle = false
 		if not active.is_empty():
@@ -162,6 +166,10 @@ func step_equipment(delta: float) -> void:
 					message = "Not enough energy."
 	if not active.is_empty() and active["type"] == "winch":
 		target_length = clampf(target_length + pending_length, 1.5, 8.0)
+		var config: Dictionary = assembly.automation.equipment_config(active)
+		var length_channel: int = config.get("b", 0)
+		if length_channel > 0:
+			target_length = lerpf(1.5, 8.0, assembly.automation.read(length_channel))
 		var body: VehicleBody3D = active["body"]
 		var point := anchor(active)
 		var offset := crate.global_position - point
@@ -228,3 +236,26 @@ func summary() -> String:
 		tool = Locale.text("Gripper" if equipment[selected]["type"] == "gripper" else "Winch", language)
 	var extra := " %.1f m" % length if not active.is_empty() and active["type"] == "winch" else ""
 	return Locale.text("Freight %d/%d | %d%% | %s", language) % [index, checkpoints.size(), roundi(integrity), tool] + extra + result + (" | " + Locale.text(message, language) if not message.is_empty() else "")
+
+func apply_automation() -> void:
+	if not assembly.automation.enabled:
+		return
+	if not active.is_empty():
+		var config: Dictionary = assembly.automation.equipment_config(active)
+		var channel: int = config.get("a", 0)
+		if channel > 0 and assembly.automation.read(channel) < 0.5:
+			release()
+		return
+	if auto_retry > 0.0:
+		return
+	for i in range(equipment.size()):
+		var item: Dictionary = equipment[i]
+		if not alive(item):
+			continue
+		var config: Dictionary = assembly.automation.equipment_config(item)
+		var channel: int = config.get("a", 0)
+		if channel > 0 and assembly.automation.read(channel) >= 0.5 and in_reach(item):
+			selected = i
+			pending_toggle = true
+			auto_retry = 0.5
+			return

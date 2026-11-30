@@ -4,6 +4,8 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 var charge: Dictionary = {}
 var capacities: Dictionary = {}
 var enabled := true
+var switch_states: Dictionary = {}
+var logic_switches: Dictionary = {}
 var networks: Array[Dictionary] = []
 var membership: Dictionary = {}
 var powered: Dictionary = {}
@@ -16,6 +18,8 @@ func setup(bodies: Array) -> void:
 		var parts: Dictionary = body.get_meta("runtime_parts", {})
 		for id in parts:
 			var spec: Dictionary = Catalog.TYPES[parts[id]["kind"]]
+			if parts[id]["kind"] == "switch":
+				switch_states[id] = true
 			if spec.has("capacity"):
 				capacities[id] = float(spec["capacity"])
 				charge[id] = capacities[id]
@@ -28,6 +32,19 @@ func toggle_switches() -> void:
 	enabled = not enabled
 	dirty = true
 
+func set_switch(id: int, closed: bool) -> void:
+	if switch_states.has(id) and switch_states[id] != closed:
+		switch_states[id] = closed
+		dirty = true
+
+func set_logic_switches(states: Dictionary) -> void:
+	if logic_switches != states:
+		logic_switches = states.duplicate()
+		dirty = true
+
+func switch_closed(id: int) -> bool:
+	return enabled and bool(logic_switches.get(id, switch_states.get(id, true)))
+
 func rebuild(bodies: Array) -> void:
 	networks.clear()
 	membership.clear()
@@ -38,7 +55,7 @@ func rebuild(bodies: Array) -> void:
 		for id in parts:
 			surviving[id] = true
 		for id in parts:
-			if membership.has(id) or not conductive(parts[id]["kind"]):
+			if membership.has(id) or not conductive(parts[id]["kind"], id):
 				continue
 			var index := networks.size()
 			var pending: Array[int] = [id]
@@ -48,7 +65,7 @@ func rebuild(bodies: Array) -> void:
 				var current: int = pending.pop_back()
 				nodes.append(current)
 				for neighbor in graph.get(current, []):
-					if parts.has(neighbor) and not membership.has(neighbor) and conductive(parts[neighbor]["kind"]):
+					if parts.has(neighbor) and not membership.has(neighbor) and conductive(parts[neighbor]["kind"], neighbor):
 						membership[neighbor] = index
 						pending.append(neighbor)
 			nodes.sort()
@@ -59,8 +76,8 @@ func rebuild(bodies: Array) -> void:
 			capacities.erase(id)
 	dirty = false
 
-func conductive(kind: String) -> bool:
-	return Catalog.TYPES[kind].get("electric", false) and (kind != "switch" or enabled)
+func conductive(kind: String, id: int) -> bool:
+	return Catalog.TYPES[kind].get("electric", false) and (kind != "switch" or switch_closed(id))
 
 func begin_tick(bodies: Array, damage, delta: float) -> void:
 	if dirty:

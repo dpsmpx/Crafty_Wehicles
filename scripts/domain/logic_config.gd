@@ -2,7 +2,7 @@ extends RefCounted
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const CHANNELS := 16
 static func supported(kind: String) -> bool:
-	return Catalog.TYPES[kind].has("logic") or kind in ["servo", "piston", "lamp"]
+	return Catalog.TYPES[kind].has("logic") or kind in ["servo", "piston", "lamp", "switch", "gripper", "winch", "cab"]
 static func defaults() -> Dictionary:
 	return {"a": 0, "b": 0, "out": 0, "threshold": 0.5}
 static func normalize(value: Variant) -> Dictionary:
