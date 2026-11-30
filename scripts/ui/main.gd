@@ -1,5 +1,11 @@
 extends Node3D
 
+const TouchLayout = preload("res://scripts/ui/touch_layout.gd")
+var editor_tab := "parts"
+var tab_rows: Dictionary = {}
+var tab_buttons: Dictionary = {}
+var catalog_bar: HBoxContainer
+var drive_control_root: Control
 const Quality = preload("res://scripts/ui/quality.gd")
 var quality = Quality.new()
 var performance_label: Label
@@ -150,9 +156,14 @@ func _ready() -> void:
 	configure_quality()
 	show_editor()
 	create_performance_hud()
+	get_viewport().size_changed.connect(layout_drive_controls)
 
 func clear_mode() -> void:
 	local_hud_elapsed=1.0
+	tab_rows.clear()
+	tab_buttons.clear()
+	catalog_bar=null
+	drive_control_root=null
 	if is_instance_valid(audio):
 		audio.reset_vehicles()
 	held.clear()
@@ -194,16 +205,27 @@ func clear_mode() -> void:
 	panel.offset_top = 10
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status = Label.new()
-	status.add_theme_font_size_override("font_size", 20)
+	status.add_theme_font_size_override("font_size", 18)
+	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_color_override("font_shadow_color", Color.BLACK)
 	status.add_theme_constant_override("shadow_offset_x", 1)
 	status.add_theme_constant_override("shadow_offset_y", 2)
 	panel.add_child(status)
 
-func row() -> HBoxContainer:
+func row(section: String = "") -> HBoxContainer:
+	var scroll:=ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.y=60
+	scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	panel.add_child(scroll)
 	var bar := HBoxContainer.new()
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bar)
+	bar.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.add_child(bar)
+	if not section.is_empty():
+		if not tab_rows.has(section):
+			tab_rows[section]=[]
+		tab_rows[section].append(scroll)
 	return bar
 
 func button(bar: HBoxContainer, title: String, callback: Callable) -> Button:
@@ -247,106 +269,97 @@ func show_editor() -> void:
 	mirror_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mirror_cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(mirror_cursor)
+	var quick := row()
 	if shared_editing:
-		var tools := row()
-		button(tools,"Save shared copy",save_shared_copy)
-		button(tools,"End shared build" if network.state=="Hosting" else "Leave shared build",func():
+		button(quick,"Save shared copy",save_shared_copy)
+		button(quick,"End shared build" if network.state=="Hosting" else "Leave shared build",func():
 			if network.state=="Hosting":
 				network.stop_build()
 			else:
 				network.close_room()
 		)
-		button(tools,"Mirror",func(): symmetry = not symmetry; update_status())
-		button(tools,"Copy part",copy_part)
-		button(tools,"Logic settings",edit_logic)
-		button(tools,"Logic board",show_logic_board)
+	else:
+		button(quick,"Test",start_test)
+		button(quick,"Save",save_design)
+		button(quick,"Load",load_design)
+	var tabs:=row()
+	var available_tabs:=["parts","tools"] if shared_editing else ["parts","modes","tools","settings"]
+	for key in available_tabs:
+		var tab:=button(tabs,{"parts":"Parts tab","modes":"Modes tab","tools":"Tools","settings":"Settings tab"}[key],func(): select_editor_tab(key))
+		tab.toggle_mode=true
+		tab_buttons[key]=tab
+	if not editor_tab in available_tabs:
+		editor_tab="parts"
+	var catalog:=row("parts")
+	catalog_bar=catalog
+	fill_catalog()
+	var edits:=row("parts")
+	button(edits,"Place",place)
+	button(edits,"Delete",delete_part)
+	button(edits,"Rotate Y",func(): rotate_part(Vector3.UP))
+	button(edits,"Rotate X",func(): rotate_part(Vector3.RIGHT))
+	button(edits,"Rotate Z",func(): rotate_part(Vector3.BACK))
+	button(edits,"X-",func(): move_cursor(Vector3i.LEFT))
+	button(edits,"X+",func(): move_cursor(Vector3i.RIGHT))
+	button(edits,"Z-",func(): move_cursor(Vector3i.FORWARD))
+	button(edits,"Z+",func(): move_cursor(Vector3i.BACK))
+	button(edits,"Y-",func(): move_cursor(Vector3i.DOWN))
+	button(edits,"Y+",func(): move_cursor(Vector3i.UP))
+	var tools:=row("tools")
+	button(tools,"Mirror",func(): symmetry=not symmetry; update_status())
+	button(tools,"Copy part",copy_part)
+	button(tools,"Logic settings",edit_logic)
+	button(tools,"Logic board",show_logic_board)
+	if shared_editing:
 		if network.state=="Hosting":
 			button(tools,"Undo",func(): network.submit_build({"type":"undo"}))
 			button(tools,"Redo",func(): network.submit_build({"type":"redo"}))
 	else:
-		var tools := row()
-		button(tools, "Test", start_test)
-		button(tools, "Save", save_design)
-		button(tools, "Load", load_design)
-		button(tools, "Starter", func(): replace_design(true))
-		button(tools, "Trailer demo", trailer_demo)
-		button(tools, "Empty", func(): replace_design(false))
-		button(tools, "Orbit -", func(): orbit -= 0.35; update_editor_camera())
-		button(tools, "Orbit +", func(): orbit += 0.35; update_editor_camera())
-		button(tools, "Zoom -", func(): zoom = minf(30, zoom + 2); update_editor_camera())
-		button(tools, "Zoom +", func(): zoom = maxf(5, zoom - 2); update_editor_camera())
-		var history_row := row()
-		button(history_row, "Undo", undo_edit)
-		button(history_row, "Redo", redo_edit)
-		button(history_row, "Mirror", func(): symmetry = not symmetry; update_status())
-		button(history_row, "Copy part", copy_part)
-		button(history_row, "Slot", cycle_slot)
-		button(history_row, "30/60 FPS", toggle_fps)
-		button(history_row, "Graphics", show_graphics_settings)
-		button(history_row, "RU/EN", toggle_language)
-		button(history_row, "Tools", toggle_extras)
-		button(history_row,"Lessons",show_lessons)
-		button(history_row, "Career" if settings.career else "Creative", toggle_career)
-		if extras_open:
-			var extras := row()
-			button(extras, "Group start", begin_group)
-			button(extras, "Group copy", copy_group)
-			button(extras, "Group paste", paste_group)
-			button(extras, "Group clear", func(): group_active = false; update_status())
-			button(extras, "Export", export_design)
-			button(extras, "Import", import_design)
-			button(extras, "Sensitivity", cycle_sensitivity)
-			button(extras, "Buttons", cycle_buttons)
-			button(extras, "Results", show_results)
-			button(extras,"Audio",show_audio_settings)
-			button(extras,"Multiplayer",show_network_dialog)
-			button(extras,"Load shared copy",load_shared_copy)
-		var modes := row()
-		button(modes, "Range", func(): selected_mode = "battle"; update_status())
-		button(modes, "Battle", func(): selected_mode = "arena"; update_status())
-		button(modes, "Battle demo", battle_demo)
-		button(modes, "Delivery", func(): selected_mode = "cargo"; update_status())
-		button(modes, "Sandbox", func(): selected_mode = "sandbox"; update_status())
-		button(modes, "Trials / races", select_track_dialog)
-		button(modes, "Electric demo", electric_demo)
-		button(modes, "Lift demo", lift_demo)
-		var freight_row := row()
-		button(freight_row, "Freight", func(): selected_mode = "freight"; update_status())
-		button(freight_row, "Freight demo", freight_demo)
-		button(freight_row, "Convoy", func(): selected_mode = "convoy"; update_status())
-		button(freight_row, "Convoy demo", convoy_demo)
-		button(freight_row, "Logic demo", logic_demo)
-		button(freight_row, "Logic settings", edit_logic)
-		button(freight_row, "Logic board", show_logic_board)
-		button(freight_row, "Brake demo", brake_demo)
-	var catalog := row()
-	var keys: Array = Catalog.TYPES.keys()
-	button(catalog, "‹", func(): change_catalog(-1))
-	var first := catalog_page * PAGE_SIZE
-	for index in range(first, mini(first + PAGE_SIZE, keys.size())):
-		var part_id: String = keys[index]
-		var available := Career.available(part_id,career_results.total_stars(),settings.career and not tutorial.active() and not shared_editing)
-		var label: String = Catalog.TYPES[part_id]["name"]
-		var item := button(catalog,label,func(): kind = part_id; update_status())
-		if not available:
-			item.text += " ★%d" % Career.required(part_id)
-			item.disabled = true
-	button(catalog, "›", func(): change_catalog(1))
-	var page := Label.new()
-	page.text = "%d/%d" % [catalog_page + 1, ceili(float(keys.size()) / PAGE_SIZE)]
-	catalog.add_child(page)
-	var edits := row()
-	button(edits, "Place", place)
-	button(edits, "Delete", delete_part)
-	button(edits, "Rotate Y", func(): rotate_part(Vector3.UP))
-	button(edits, "Rotate X", func(): rotate_part(Vector3.RIGHT))
-	button(edits, "Rotate Z", func(): rotate_part(Vector3.BACK))
-	button(edits, "X-", func(): move_cursor(Vector3i.LEFT))
-	button(edits, "X+", func(): move_cursor(Vector3i.RIGHT))
-	button(edits, "Z-", func(): move_cursor(Vector3i.FORWARD))
-	button(edits, "Z+", func(): move_cursor(Vector3i.BACK))
-	button(edits, "Y-", func(): move_cursor(Vector3i.DOWN))
-	button(edits, "Y+", func(): move_cursor(Vector3i.UP))
+		button(tools,"Undo",undo_edit)
+		button(tools,"Redo",redo_edit)
+		var groups:=row("tools")
+		button(groups,"Group start",begin_group)
+		button(groups,"Group copy",copy_group)
+		button(groups,"Group paste",paste_group)
+		button(groups,"Group clear",func(): group_active=false; update_status())
+		button(groups,"Export",export_design)
+		button(groups,"Import",import_design)
+		button(groups,"Load shared copy",load_shared_copy)
+		var modes:=row("modes")
+		button(modes,"Sandbox",func(): selected_mode="sandbox"; update_status())
+		button(modes,"Range",func(): selected_mode="battle"; update_status())
+		button(modes,"Battle",func(): selected_mode="arena"; update_status())
+		button(modes,"Delivery",func(): selected_mode="cargo"; update_status())
+		button(modes,"Trials / races",select_track_dialog)
+		button(modes,"Freight",func(): selected_mode="freight"; update_status())
+		button(modes,"Convoy",func(): selected_mode="convoy"; update_status())
+		button(modes,"Multiplayer",show_network_dialog)
+		var demos:=row("modes")
+		button(demos,"Starter",func(): replace_design(true))
+		button(demos,"Empty",func(): replace_design(false))
+		button(demos,"Trailer demo",trailer_demo)
+		button(demos,"Battle demo",battle_demo)
+		button(demos,"Electric demo",electric_demo)
+		button(demos,"Lift demo",lift_demo)
+		button(demos,"Freight demo",freight_demo)
+		button(demos,"Convoy demo",convoy_demo)
+		button(demos,"Logic demo",logic_demo)
+		button(demos,"Brake demo",brake_demo)
+		var prefs:=row("settings")
+		button(prefs,"Graphics",show_graphics_settings)
+		button(prefs,"Audio",show_audio_settings)
+		button(prefs,"Touch controls",show_touch_settings)
+		button(prefs,"RU/EN",toggle_language)
+		button(prefs,"Slot",cycle_slot)
+		button(prefs,"Career" if settings.career else "Creative",toggle_career)
+		button(prefs,"Lessons",show_lessons)
+		button(prefs,"Results",show_results)
+	var camera_tools:=row("tools")
+	button(camera_tools,"Orbit -",func(): orbit-=0.35; update_editor_camera())
+	button(camera_tools,"Orbit +",func(): orbit+=0.35; update_editor_camera())
+	button(camera_tools,"Zoom -",func(): zoom=maxf(5,zoom-2); update_editor_camera())
+	button(camera_tools,"Zoom +",func(): zoom=minf(30,zoom+2); update_editor_camera())
+	select_editor_tab(editor_tab)
 	add_tutorial_bar()
 	redraw()
 	update_editor_camera()
@@ -494,6 +507,7 @@ func start_test() -> void:
 	button(top, "Reset", spawn_vehicle)
 	button(top,"Audio",show_audio_settings)
 	button(top,"Graphics",show_graphics_settings)
+	button(top,"Touch controls",show_touch_settings)
 	for link in assembly.link_states:
 		if link["type"] == "hitch":
 			button(top, "Hitch", toggle_hitch)
@@ -524,38 +538,15 @@ func start_test() -> void:
 		button(logic_controls, "Signal", func(): assembly.automation.toggle_input(manual_channel))
 		button(logic_controls, "Auto drive", func(): assembly.automation.drive_enabled = not assembly.automation.drive_enabled)
 	telemetry = Label.new()
-	telemetry.add_theme_font_size_override("font_size", 22)
-	top.add_child(telemetry)
+	telemetry.add_theme_font_size_override("font_size", 18)
+	telemetry.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(telemetry)
 	add_tutorial_bar()
-	var layer: CanvasLayer = get_node("HUD")
-	var controls := HBoxContainer.new()
-	controls.name = "DriveControls"
-	layer.add_child(controls)
-	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	controls.offset_left = 16
-	controls.offset_right = -16
-	controls.offset_top = -106
-	controls.offset_bottom = -16
-	controls.alignment = BoxContainer.ALIGNMENT_CENTER
-	var buttons := [["left", "LEFT"], ["right", "RIGHT"], ["reverse", "REVERSE"], ["brake", "BRAKE"], ["gas", "GAS"]]
-	if selected_mode in ["battle", "arena"]:
-		button(top, "Reload", reload_weapons)
-		buttons.append(["fire", "FIRE"])
-	for item in buttons:
-		var id: String = item[0]
-		var control := Button.new()
-		control.text = l(item[1])
-		control.custom_minimum_size = Vector2(132, 80) * settings.button_size
-		control.focus_mode = Control.FOCUS_NONE
-		control.add_theme_font_size_override("font_size", 22)
-		control.button_down.connect(func():
-			if not OS.has_feature("mobile"):
-				held[id] = true
-		)
-		control.button_up.connect(func(): held.erase(id))
-		controls.add_child(control)
-		drive_buttons[id] = control
-	# The toolbar is separate from the drive row so the latter can be removed on exit.
+	var inputs := [["left","LEFT"],["right","RIGHT"],["reverse","REVERSE"],["brake","BRAKE"],["gas","GAS"]]
+	if selected_mode in ["battle","arena"]:
+		button(top,"Reload",reload_weapons)
+		inputs.append(["fire","FIRE"])
+	create_drive_controls(inputs)
 
 func spawn_vehicle() -> void:
 	audio.reset_vehicles()
@@ -927,8 +918,7 @@ func toggle_language() -> void:
 	persist_settings()
 
 func toggle_extras() -> void:
-	extras_open = not extras_open
-	show_editor()
+	select_editor_tab("parts" if editor_tab=="tools" else "tools")
 
 func cycle_sensitivity() -> void:
 	settings.sensitivity = 0.5 if settings.sensitivity >= 2.0 else settings.sensitivity + 0.5
@@ -1031,7 +1021,7 @@ func reload_weapons() -> void:
 func change_catalog(direction: int) -> void:
 	var pages := ceili(float(Catalog.TYPES.size()) / PAGE_SIZE)
 	catalog_page = posmod(catalog_page + direction, pages)
-	show_editor()
+	fill_catalog()
 
 func toggle_power() -> void:
 	if is_instance_valid(assembly):
@@ -1464,6 +1454,7 @@ func begin_lesson(index: int) -> void:
 	kind = data["kind"]
 	yaw = 0
 	catalog_page = Catalog.TYPES.keys().find(kind)/PAGE_SIZE
+	editor_tab="parts"
 	selected_mode = tutorial.mode()
 	show_editor()
 
@@ -1645,6 +1636,7 @@ func network_drive_changed() -> void:
 		status.text = l("Network sandbox") if network.drive.mode=="sandbox" else (l("Network battle") if is_instance_valid(network.drive.battle) else l("Network race"))
 		var top := row()
 		button(top,"Graphics",show_graphics_settings)
+		button(top,"Touch controls",show_touch_settings)
 		button(top,"Leave drive",func():
 			if network.state=="Hosting":
 				network.stop_drive()
@@ -1652,7 +1644,8 @@ func network_drive_changed() -> void:
 				network.close_room()
 		)
 		telemetry = Label.new()
-		top.add_child(telemetry)
+		telemetry.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		panel.add_child(telemetry)
 		if is_instance_valid(network.drive.race):
 			button(top,"Standings",show_network_standings)
 		if is_instance_valid(network.drive.battle):
@@ -1666,31 +1659,10 @@ func network_drive_changed() -> void:
 			for item in [["Cargo","cargo"],["Select tool","tool"],["Attach / release","attach"],["Secure","secure"],["Reel -","reel_in"],["Reel +","reel_out"]]:
 				var command: String=item[1]
 				button(cargo_controls,item[0],func(): network.submit_action(command))
-		var controls := HBoxContainer.new()
-		controls.name = "DriveControls"
-		get_node("HUD").add_child(controls)
-		controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		controls.offset_left = 16
-		controls.offset_right = -16
-		controls.offset_top = -106
-		controls.offset_bottom = -16
-		controls.alignment = BoxContainer.ALIGNMENT_CENTER
 		var inputs := [["left","LEFT"],["right","RIGHT"],["reverse","REVERSE"],["brake","BRAKE"],["gas","GAS"]]
 		if is_instance_valid(network.drive.battle):
 			inputs.append(["fire","FIRE"])
-		for item in inputs:
-			var id: String = item[0]
-			var control := Button.new()
-			control.text = l(item[1])
-			control.custom_minimum_size = Vector2(110 if is_instance_valid(network.drive.battle) else 132,80)*settings.button_size
-			control.focus_mode = Control.FOCUS_NONE
-			control.button_down.connect(func():
-				if not OS.has_feature("mobile"):
-					held[id] = true
-			)
-			control.button_up.connect(func(): held.erase(id))
-			controls.add_child(control)
-			drive_buttons[id] = control
+		create_drive_controls(inputs)
 	elif network_driving:
 		network_driving = false
 		show_editor()
@@ -1767,6 +1739,7 @@ func shared_build_changed() -> void:
 			model = Blueprint.new()
 			history = History.new()
 			shared_editing = true
+			editor_tab="parts"
 			group_active = false
 			symmetry = false
 			shared_seen = network.build_revision
@@ -1980,3 +1953,118 @@ func show_graphics_settings() -> void:
 	dialog.confirmed.connect(save)
 	dialog.canceled.connect(save)
 	dialog.popup_centered(Vector2i(640,420))
+
+func select_editor_tab(key: String) -> void:
+	if not tab_buttons.has(key):
+		return
+	editor_tab=key
+	for section in tab_rows:
+		for control in tab_rows[section]:
+			control.visible=section==key
+	for section in tab_buttons:
+		tab_buttons[section].set_pressed_no_signal(section==key)
+
+func fill_catalog() -> void:
+	if not is_instance_valid(catalog_bar):
+		return
+	for child in catalog_bar.get_children():
+		catalog_bar.remove_child(child)
+		child.queue_free()
+	var keys: Array=Catalog.TYPES.keys()
+	button(catalog_bar,"‹",func(): change_catalog(-1))
+	var first:=catalog_page*PAGE_SIZE
+	for index in range(first,mini(first+PAGE_SIZE,keys.size())):
+		var part_id: String=keys[index]
+		var available:=Career.available(part_id,career_results.total_stars(),settings.career and not tutorial.active() and not shared_editing)
+		var item:=button(catalog_bar,Catalog.TYPES[part_id]["name"],func(): kind=part_id; update_status())
+		if not available:
+			item.text+=" ★%d"%Career.required(part_id)
+			item.disabled=true
+	button(catalog_bar,"›",func(): change_catalog(1))
+	var page:=Label.new()
+	page.text="%d/%d"%[catalog_page+1,ceili(float(keys.size())/PAGE_SIZE)]
+	catalog_bar.add_child(page)
+
+func create_drive_controls(inputs: Array) -> void:
+	drive_control_root=Control.new()
+	drive_control_root.name="DriveControls"
+	drive_control_root.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	get_node("HUD").add_child(drive_control_root)
+	drive_control_root.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	for item in inputs:
+		var id: String=item[0]
+		var control:=Button.new()
+		control.text=l(item[1])
+		control.focus_mode=Control.FOCUS_NONE
+		control.add_theme_font_size_override("font_size",18)
+		control.button_down.connect(func():
+			if not OS.has_feature("mobile"):
+				held[id]=true
+		)
+		control.button_up.connect(func(): held.erase(id))
+		drive_control_root.add_child(control)
+		drive_buttons[id]=control
+	layout_drive_controls()
+
+func layout_drive_controls() -> void:
+	if not is_instance_valid(drive_control_root):
+		return
+	var width: float=get_viewport().get_visible_rect().size.x
+	var rects:=TouchLayout.rectangles(width,drive_buttons.keys(),settings.touch_layout,settings.button_size,settings.touch_margin)
+	drive_control_root.offset_left=0
+	drive_control_root.offset_right=0
+	drive_control_root.offset_bottom=-settings.touch_margin
+	drive_control_root.offset_top=-settings.touch_margin-80*settings.button_size
+	touches.clear()
+	held.clear()
+	for id in rects:
+		var rect: Rect2=rects[id]
+		var control: Button=drive_buttons[id]
+		control.add_theme_font_size_override("font_size",clampi(roundi(rect.size.x/6),10,20))
+		control.position=rect.position
+		control.size=rect.size
+		control.custom_minimum_size=Vector2.ZERO
+
+func show_touch_settings() -> void:
+	var dialog:=AcceptDialog.new()
+	dialog.title=l("Touch controls")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(560,300)
+	dialog.add_child(contents)
+	var layout_label:=Label.new()
+	layout_label.text=l("Control arrangement")
+	contents.add_child(layout_label)
+	var choice:=OptionButton.new()
+	for id in TouchLayout.PRESETS:
+		choice.add_item(l(id))
+	choice.select(TouchLayout.PRESETS.find(settings.touch_layout))
+	contents.add_child(choice)
+	choice.item_selected.connect(func(index: int):
+		settings.touch_layout=TouchLayout.PRESETS[index]
+		layout_drive_controls()
+	)
+	for item in [["button_size","Button size",0.8,1.2,0.1],["touch_margin","Screen margin",8.0,48.0,4.0],["sensitivity","Sensitivity",0.5,2.0,0.1]]:
+		var field: String=item[0]
+		var label:=Label.new()
+		label.text=l(item[1])+": "+str(settings.get(field))
+		contents.add_child(label)
+		var slider:=HSlider.new()
+		slider.min_value=item[2]
+		slider.max_value=item[3]
+		slider.step=item[4]
+		slider.value=settings.get(field)
+		slider.custom_minimum_size.y=36
+		contents.add_child(slider)
+		slider.value_changed.connect(func(value: float):
+			settings.set(field,value)
+			label.text=l(item[1])+": "+str(snappedf(value,0.1))
+			layout_drive_controls()
+		)
+	var save:=func():
+		if not settings.save_settings():
+			status.text=l("Settings save failed.")
+		dialog.queue_free()
+	add_child(dialog)
+	dialog.confirmed.connect(save)
+	dialog.canceled.connect(save)
+	dialog.popup_centered(Vector2i(610,420))

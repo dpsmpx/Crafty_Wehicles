@@ -9,6 +9,8 @@ var performance_hud := false
 var slot := 0
 var sensitivity := 1.0
 var button_size := 1.0
+var touch_layout := "split"
+var touch_margin := 16.0
 var career := false
 var master_volume := 0.8
 var engine_volume := 0.65
@@ -50,6 +52,12 @@ func load_settings(path: String = PATH) -> void:
 	var sens = cfg.get_value("controls", "sensitivity", 1.0)
 	if (sens is float or sens is int) and is_finite(float(sens)):
 		sensitivity = clampf(float(sens), 0.5, 2.0)
+	var layout: Variant=cfg.get_value("controls","touch_layout","split")
+	if layout is String and layout in ["center","split","mirrored"]:
+		touch_layout=layout
+	var margin: Variant=cfg.get_value("controls","touch_margin",16.0)
+	if (margin is float or margin is int) and is_finite(float(margin)):
+		touch_margin=clampf(float(margin),8,48)
 	var size_value = cfg.get_value("controls", "button_size", 1.0)
 	if (size_value is float or size_value is int) and is_finite(float(size_value)):
 		button_size = clampf(float(size_value), 0.8, 1.2)
@@ -68,6 +76,8 @@ func save_settings(path: String = PATH) -> bool:
 	cfg.set_value("graphics","performance_hud",performance_hud)
 	cfg.set_value("controls", "sensitivity", sensitivity)
 	cfg.set_value("controls", "button_size", button_size)
+	cfg.set_value("controls","touch_layout",touch_layout)
+	cfg.set_value("controls","touch_margin",touch_margin)
 	var temp := path + ".tmp"
 	if cfg.save(temp) != OK:
 		return false

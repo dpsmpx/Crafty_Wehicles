@@ -116,3 +116,6 @@ Permanent signing verified by CI 46426012637. Added compact binary physical snap
 
 ### Adaptive graphics and diagnostics
 CI 46427298024 passed with 53.8% smaller serialized stress snapshots. Added fixed and adaptive graphics quality, 30/60 target, preserved 60 Hz physics, persistent settings, performance overlay and manual controls. Pending CI. Next responsive editor/drive layouts, content and Android device acceptance.
+
+### Responsive mobile interface
+Four editor tabs and pinned essential controls, horizontal toolbar scrolling, retained scene while paging catalog, responsive touch control presets and live settings in all driving modes. Pending CI. Next rendering draw-call batching, additional content and Android acceptance.

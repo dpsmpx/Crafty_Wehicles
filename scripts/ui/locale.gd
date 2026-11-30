@@ -173,7 +173,17 @@ const RU := {
 	"Frame max %.1f ms | CPU %.2f / %.2f ms":"Макс. кадр %.1f мс | CPU %.2f / %.2f мс",
 	"Draws %d | Objects %d | Active bodies %d":"Вызовы %d | Объекты %d | Тела %d",
 	"Host script %.2f ms | Snapshot peak %d B":"Логика хоста %.2f мс | Пик снимка %d Б",
-	"Auto changes visual quality only. Physics stays at 60 Hz. Performance readings are diagnostic, not GPU timings.":"Авто меняет только графику. Физика остаётся 60 Гц. Показатели диагностические, не время GPU."
+	"Auto changes visual quality only. Physics stays at 60 Hz. Performance readings are diagnostic, not GPU timings.":"Авто меняет только графику. Физика остаётся 60 Гц. Показатели диагностические, не время GPU.",
+	"Parts tab":"Детали",
+	"Modes tab":"Режимы",
+	"Settings tab":"Настройки",
+	"Touch controls":"Сенсорное управление",
+	"Control arrangement":"Расположение кнопок",
+	"center":"По центру",
+	"split":"По краям",
+	"mirrored":"Зеркально",
+	"Button size":"Размер кнопок",
+	"Screen margin":"Отступ от края"
 }
 
 static func text(key: String, language: String) -> String:

@@ -22,9 +22,12 @@ func _initialize() -> void:
 	settings.slot = 2
 	settings.sensitivity = 1.5
 	settings.button_size = 1.2
+	settings.touch_layout="mirrored"
+	settings.touch_margin=40
 	check(settings.save_settings(path), "save settings")
 	var restored = Settings.new()
 	restored.load_settings(path)
+	check(restored.touch_layout=="mirrored" and restored.touch_margin==40,"touch layout roundtrip")
 	check(restored.graphics_profile=="auto" and restored.performance_hud,"graphics settings roundtrip")
 	check(restored.locale == "ru" and restored.fps == 30 and not restored.shadows and restored.slot == 2 and is_equal_approx(restored.sensitivity, 1.5) and is_equal_approx(restored.button_size, 1.2), "settings roundtrip")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
