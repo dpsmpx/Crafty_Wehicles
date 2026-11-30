@@ -29,9 +29,19 @@ var message := ""
 var release_time := 0.0
 var picked_up := false
 var auto_retry := 0.0
+var pending_secure := false
+var tool_available: Callable
+var route_radius := 2.5
+var final_radius := 2.5
+var fragility := 8.0
 
-func setup(owner_assembly: Node3D) -> void:
+func setup(owner_assembly: Node3D, options: Dictionary = {}) -> void:
 	assembly = owner_assembly
+	if options.has("points"):
+		checkpoints.assign(options["points"])
+	route_radius = float(options.get("radius",2.5))
+	final_radius = float(options.get("final_radius",2.5))
+	fragility = float(options.get("fragility",8.0))
 	for body in assembly.bodies:
 		var parts: Dictionary = body.get_meta("runtime_parts", {})
 		var ids: Array = parts.keys()
@@ -41,11 +51,13 @@ func setup(owner_assembly: Node3D) -> void:
 			var spec: Dictionary = Catalog.TYPES[entry["kind"]]
 			if spec.has("equipment"):
 				equipment.append({"body": body, "id": id, "type": spec["equipment"], "cell": entry["cell"], "yaw": entry["yaw"]})
+			elif options.get("platforms",false) and entry["kind"] == "platform":
+				equipment.append({"body":body,"id":id,"type":"platform","cell":entry["cell"],"yaw":entry["yaw"]})
 	crate = RigidBody3D.new()
-	crate.mass = 80.0
+	crate.mass = float(options.get("mass",80.0))
 	crate.contact_monitor = true
 	crate.max_contacts_reported = 6
-	crate.position = Vector3(0,0.65,5)
+	crate.position = options.get("spawn",Vector3(0,0.65,5))
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1.1,1.1,1.1)
 	var collision := CollisionShape3D.new()
@@ -55,12 +67,20 @@ func setup(owner_assembly: Node3D) -> void:
 	visual.scale = Vector3.ONE * 1.1
 	crate.add_child(visual)
 	add_child(crate)
+	if options.has("label"):
+		var label := Label3D.new()
+		label.text = str(options["label"])
+		label.position.y = 0.95
+		label.font_size = 64
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		crate.add_child(label)
 	for i in range(checkpoints.size()):
 		var marker := Visuals.box(Vector3(5,0.035,5), Color(0.27,0.72,0.45) if i == 0 else Color(0.32,0.48,0.56))
 		marker.position = checkpoints[i] + Vector3.UP * 0.065
 		add_child(marker)
 		markers.append(marker)
-	assembly.equipment_tick = step_equipment
+	if options.get("register_tick",true):
+		assembly.equipment_tick = step_equipment
 
 func select_next() -> void:
 	if not equipment.is_empty():
@@ -81,8 +101,10 @@ func anchor(item: Dictionary) -> Vector3:
 	return body.to_global(Vector3(item["cell"]) + facing * 0.52)
 
 func in_reach(item: Dictionary) -> bool:
-	if not alive(item):
+	if not alive(item) or (tool_available.is_valid() and not tool_available.call(item)):
 		return false
+	if item["type"] == "platform":
+		return platform_reach(item)
 	var body: VehicleBody3D = item["body"]
 	var point := anchor(item)
 	var offset := crate.global_position - point
@@ -107,7 +129,7 @@ func connect_cargo(item: Dictionary) -> void:
 	picked_up = true
 	release_time = 0.0
 	var body: VehicleBody3D = item["body"]
-	if item["type"] == "gripper":
+	if item["type"] in ["gripper","platform"]:
 		joint = Generic6DOFJoint3D.new()
 		add_child(joint)
 		joint.global_position = crate.global_position
@@ -147,6 +169,9 @@ func step_equipment(delta: float) -> void:
 		return
 	if not active.is_empty() and not alive(active):
 		release()
+	if pending_secure:
+		pending_secure = false
+		secure_platform()
 	auto_retry = maxf(0.0, auto_retry - delta)
 	if not pending_toggle:
 		apply_automation()
@@ -159,7 +184,7 @@ func step_equipment(delta: float) -> void:
 			if not in_reach(item):
 				message = "Cargo out of reach."
 			else:
-				var fraction: float = assembly.energy.consume(item["id"], 1.0)
+				var fraction: float = 1.0 if item["type"] == "platform" else assembly.energy.consume(item["id"], 1.0)
 				if fraction >= 0.99:
 					connect_cargo(item)
 				else:
@@ -202,7 +227,7 @@ func tick(delta: float) -> void:
 	var change := (crate.linear_velocity - last_velocity).length()
 	last_velocity = crate.linear_velocity
 	if change > 5.0 and cooldown <= 0 and crate.get_contact_count() > 0:
-		integrity = maxf(0.0, integrity - (change - 5.0) * 8.0)
+		integrity = maxf(0.0, integrity - (change - 5.0) * fragility)
 		cooldown = 0.35
 	if integrity <= 0.0 or crate.global_position.y < -10:
 		release()
@@ -212,7 +237,7 @@ func tick(delta: float) -> void:
 		return
 	var point := crate.global_position
 	var flat := Vector3(point.x,0,point.z)
-	if flat.distance_to(checkpoints[index]) > 2.5:
+	if flat.distance_to(checkpoints[index]) > (final_radius if index == checkpoints.size()-1 else route_radius):
 		release_time = 0.0
 		return
 	if index == checkpoints.size() - 1:
@@ -233,7 +258,7 @@ func summary() -> String:
 	var result := Locale.text(" | DELIVERED", language) if finished else (Locale.text(" | CARGO LOST", language) if failed else "")
 	var tool := "-"
 	if not equipment.is_empty():
-		tool = Locale.text("Gripper" if equipment[selected]["type"] == "gripper" else "Winch", language)
+		tool = Locale.text({"gripper":"Gripper","winch":"Winch","platform":"Platform"}[equipment[selected]["type"]], language)
 	var extra := " %.1f m" % length if not active.is_empty() and active["type"] == "winch" else ""
 	return Locale.text("Freight %d/%d | %d%% | %s", language) % [index, checkpoints.size(), roundi(integrity), tool] + extra + result + (" | " + Locale.text(message, language) if not message.is_empty() else "")
 
@@ -259,3 +284,38 @@ func apply_automation() -> void:
 			pending_toggle = true
 			auto_retry = 0.5
 			return
+
+func platform_reach(item: Dictionary) -> bool:
+	var body: VehicleBody3D = item["body"]
+	var rotation := Orientation.basis(item["yaw"])
+	var center := Vector3(item["cell"]) + rotation * Catalog.local_center("platform")
+	var local := rotation.inverse() * (body.to_local(crate.global_position) - center)
+	# The crate must already be above the deck; securing never teleports it.
+	return absf(local.x) <= 0.95 and absf(local.z) <= 0.55 and local.y >= 0.65 and local.y <= 1.35 and (crate.linear_velocity-body.linear_velocity).length() <= 2.0
+
+func request_secure() -> void:
+	pending_secure = true
+
+func secure_platform() -> void:
+	if not active.is_empty() and active["type"] == "platform":
+		release()
+		return
+	for item in equipment:
+		if item["type"] == "platform" and in_reach(item):
+			if not active.is_empty():
+				release()
+			connect_cargo(item)
+			message = "Cargo secured."
+			return
+	message = "Align cargo over a free platform."
+
+func delivery_valid() -> bool:
+	var point := crate.global_position
+	return active.is_empty() and crate.linear_velocity.length() <= 0.8 and point.y <= 1.5 and point.y >= -1.0 and Vector3(point.x,0,point.z).distance_to(checkpoints[-1]) <= final_radius
+
+func reopen_delivery() -> void:
+	if finished and not delivery_valid():
+		finished = false
+		index = checkpoints.size()-1
+		release_time = 0.0
+		markers[index].material_override = Visuals.material(Color(0.27,0.72,0.45))

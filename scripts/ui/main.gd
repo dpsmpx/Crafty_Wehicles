@@ -7,6 +7,7 @@ const TrackWorld = preload("res://scripts/simulation/track_world.gd")
 const TrackRun = preload("res://scripts/simulation/track_run.gd")
 const Results = preload("res://scripts/persistence/results.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const Convoy = preload("res://scripts/simulation/convoy.gd")
 const Logistics = preload("res://scripts/simulation/logistics.gd")
 const Battle = preload("res://scripts/simulation/battle.gd")
 const Assembly = preload("res://scripts/simulation/assembly.gd")
@@ -237,6 +238,8 @@ func show_editor() -> void:
 	var freight_row := row()
 	button(freight_row, "Freight", func(): selected_mode = "freight"; update_status())
 	button(freight_row, "Freight demo", freight_demo)
+	button(freight_row, "Convoy", func(): selected_mode = "convoy"; update_status())
+	button(freight_row, "Convoy demo", convoy_demo)
 	button(freight_row, "Logic demo", logic_demo)
 	button(freight_row, "Logic settings", edit_logic)
 	button(freight_row, "Logic board", show_logic_board)
@@ -354,6 +357,14 @@ func start_test() -> void:
 		status.text = l(error)
 		return
 	var required := "weapon" if selected_mode in ["battle", "arena"] else ("cargo" if selected_mode == "cargo" else ("equipment" if selected_mode == "freight" else ""))
+	if selected_mode == "convoy":
+		var usable := false
+		for part in model.parts.values():
+			if part["kind"] == "platform" or Catalog.TYPES[part["kind"]].has("equipment"):
+				usable = true
+		if not usable:
+			status.text = l("Add a platform or cargo equipment.")
+			return
 	if not required.is_empty():
 		var found := false
 		for part in model.parts.values():
@@ -366,6 +377,8 @@ func start_test() -> void:
 	clear_mode()
 	if selected_mode == "track":
 		TrackWorld.create(world, selected_track)
+	elif selected_mode == "convoy":
+		Convoy.create_world(world)
 	else:
 		Ground.create(world)
 	spawn_vehicle()
@@ -395,6 +408,9 @@ func start_test() -> void:
 		button(freight_controls, "Attach / release", func(): logistics.toggle())
 		button(freight_controls, "Reel in", func(): logistics.adjust_length(-1))
 		button(freight_controls, "Pay out", func(): logistics.adjust_length(1))
+		if selected_mode == "convoy":
+			button(freight_controls,"Select cargo",func(): logistics.select_cargo())
+			button(freight_controls,"Secure / release",func(): logistics.secure())
 	if assembly.automation.configured:
 		var logic_controls := row()
 		button(logic_controls, "Automation", func(): assembly.automation.enabled = not assembly.automation.enabled)
@@ -477,6 +493,11 @@ func spawn_vehicle() -> void:
 		world.add_child(logistics)
 		logistics.language = settings.locale
 		logistics.setup(assembly)
+	elif selected_mode == "convoy":
+		logistics = Convoy.new()
+		world.add_child(logistics)
+		logistics.language = settings.locale
+		logistics.setup(assembly)
 	if selected_mode == "arena":
 		battle = Battle.new()
 		world.add_child(battle)
@@ -524,7 +545,7 @@ func _physics_process(_delta: float) -> void:
 		battle.tick(_delta, firing)
 	else:
 		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly)
-	if vehicle.position.y < -15.0 and not is_instance_valid(track_run):
+	if vehicle.position.y < -15.0 and not is_instance_valid(track_run) and selected_mode != "convoy":
 		spawn_vehicle()
 
 func _process(delta: float) -> void:
@@ -1081,3 +1102,23 @@ func toggle_career() -> void:
 		kind = "block"
 	show_editor()
 	persist_settings()
+
+func convoy_demo() -> void:
+	if settings.career:
+		status.text = l("Templates available in Creative.")
+		return
+	var before: Dictionary = model.encode()
+	model.starter()
+	model.add(Vector3i(0,0,2),"platform")
+	model.add(Vector3i(0,0,-2),"coupler",2)
+	model.add(Vector3i(0,0,-3),"trailer_hitch",0)
+	model.add(Vector3i(0,0,-5),"platform")
+	model.add(Vector3i(-2,0,-5),"wheel_free")
+	model.add(Vector3i(2,0,-5),"wheel_free")
+	model.add(Vector3i(1,1,1),"gripper")
+	model.add(Vector3i(0,1,1),"winch")
+	model.add(Vector3i(-1,1,1),"battery")
+	model.add(Vector3i(-1,1,0),"generator")
+	history.record(before,model.encode())
+	selected_mode = "convoy"
+	redraw()

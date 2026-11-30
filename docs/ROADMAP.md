@@ -65,3 +65,6 @@ Added circuit and sprint time trials, quarry engineering trial, course selection
 
 ### Career and surfaces
 Added separate career records and mode, medal-based part and map unlocks, career build/run validation, marsh trial, contact-based asphalt/grass/gravel/mud/ice friction and rolling resistance, display and tests. Pending CI and physical tuning. Remaining multi-cargo, AI racing, battle/freight records, sound, tutorials and multiplayer.
+
+### Multi-cargo logistics
+Added two-crate convoy, per-cargo health and route progress, independent gripper/winch/deck attachment, platform transfer and securing, shared equipment reservation, simultaneous delivery with final stationary unload, longer mixed-surface obstacle route and tractor/trailer template. Pending CI/device validation. Remaining multi-slot decks, mission records, additional cargo types and routes, race opponents, audio/tutorial, networking.
