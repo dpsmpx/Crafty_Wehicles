@@ -56,3 +56,6 @@ Race owns two AI assemblies and independent TrackRun instances (only player mark
 
 ### Audio layer
 Sounds generates original mono 22.05 kHz PCM resources once per session and caches them. GameAudio owns a ten-voice spatial event pool and up to three vehicles with three loops each. Loop pitch/gain follows actual speed, throttle, motor type, contact surface and actuator power. Gameplay systems emit optional presentation events via a group lookup; no audio dependency is required for simulation tests. Rate limiting, distance culling, mute and mode cleanup bound work. No music, external files or real-time PCM streaming. Settings store validated audio volumes separately.
+
+### Tutorial workspace
+Tutorial prepares a separate model/history/clipboard, checks a specific construction requirement and valid assembly, observes real runtime state for completion, and persists only lesson IDs. Main retains original workspace references and restores them on exit. Career locks are bypassed only inside temporary lessons, mission rewards and saving/importing/exporting are disabled. No user design overwrite. Lessons can be replayed in any order.

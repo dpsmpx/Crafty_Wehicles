@@ -74,3 +74,6 @@ Added AI races on circuit/sprint, synchronized start, two physical cars, progres
 
 ### Audio
 Added cached synthesized PCM sounds, spatial vehicle/weapon/impact/mechanism/equipment audio, bounded sources and rate limits, volume controls, persistent settings and tests. Pending verification. Next: tutorial missions, UI/mobile optimization, networking and multiplayer.
+
+### Interactive lessons
+Added six guided exercises covering construction/driving, trailers, electricity, powered mechanisms, logic and freight; actual build/runtime checks, isolated workspace, saved completion and RU/EN guidance. Pending verification. Next: mobile UI optimization, network protocol, multiplayer.

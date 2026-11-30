@@ -1,5 +1,6 @@
 extends Node3D
 
+const Tutorial = preload("res://scripts/domain/tutorial.gd")
 const GameAudio = preload("res://scripts/audio/game_audio.gd")
 const Race = preload("res://scripts/simulation/race.gd")
 const Missions = preload("res://scripts/domain/missions.gd")
@@ -32,6 +33,9 @@ const Settings = preload("res://scripts/persistence/settings.gd")
 const Locale = preload("res://scripts/ui/locale.gd")
 const Clipboard = preload("res://scripts/domain/group_clipboard.gd")
 var settings = Settings.new()
+var tutorial = Tutorial.new()
+var tutorial_backup: Dictionary = {}
+var tutorial_hint: Label
 var audio: Node3D
 var audio_progress := -1
 var audio_outcome := ""
@@ -85,6 +89,7 @@ var drive_buttons: Dictionary = {}
 
 func _ready() -> void:
 	settings.load_settings()
+	tutorial.load_progress()
 	results.load_results()
 	career_results.load_results(Career.PATH)
 	slot = settings.slot
@@ -229,6 +234,7 @@ func show_editor() -> void:
 	button(history_row, "Shadows", toggle_shadows)
 	button(history_row, "RU/EN", toggle_language)
 	button(history_row, "Tools", toggle_extras)
+	button(history_row,"Lessons",show_lessons)
 	button(history_row, "Career" if settings.career else "Creative", toggle_career)
 	if extras_open:
 		var extras := row()
@@ -266,7 +272,7 @@ func show_editor() -> void:
 	var first := catalog_page * PAGE_SIZE
 	for index in range(first, mini(first + PAGE_SIZE, keys.size())):
 		var part_id: String = keys[index]
-		var available := Career.available(part_id,career_results.total_stars(),settings.career)
+		var available := Career.available(part_id,career_results.total_stars(),settings.career and not tutorial.active())
 		var label: String = Catalog.TYPES[part_id]["name"]
 		var item := button(catalog,label,func(): kind = part_id; update_status())
 		if not available:
@@ -288,6 +294,7 @@ func show_editor() -> void:
 	button(edits, "Z+", func(): move_cursor(Vector3i.BACK))
 	button(edits, "Y-", func(): move_cursor(Vector3i.DOWN))
 	button(edits, "Y+", func(): move_cursor(Vector3i.UP))
+	add_tutorial_bar()
 	redraw()
 	update_editor_camera()
 
@@ -299,7 +306,7 @@ func move_cursor(direction: Vector3i) -> void:
 		update_editor_camera()
 
 func place() -> void:
-	if not Career.available(kind,career_results.total_stars(),settings.career):
+	if not Career.available(kind,career_results.total_stars(),settings.career and not tutorial.active()):
 		status.text = l("Locked part: %s") % l(Catalog.TYPES[kind]["name"])
 		return
 	var before: Dictionary = model.encode()
@@ -342,6 +349,7 @@ func update_status() -> void:
 	if group_active:
 		status.text += " | " + str(group_anchor)
 	update_ghost()
+	refresh_tutorial_hint()
 
 func update_editor_camera() -> void:
 	var target := Vector3(cursor) * 0.55
@@ -349,9 +357,15 @@ func update_editor_camera() -> void:
 	camera.look_at(target)
 
 func save_design() -> void:
+	if tutorial.active():
+		status.text = l("Lesson designs are temporary.")
+		return
 	status.text = l("Blueprint saved.") if Store.save_blueprint(model, slot) else l("Save failed.")
 
 func load_design() -> void:
+	if tutorial.active():
+		status.text = l("Lesson designs are temporary.")
+		return
 	var before: Dictionary = model.encode()
 	if Store.load_blueprint(model, slot):
 		history.record(before, model.encode())
@@ -361,7 +375,12 @@ func load_design() -> void:
 		status.text = l("No valid blueprint found.")
 
 func start_test() -> void:
-	var locked := Career.locked_part(model,career_results.total_stars(),settings.career)
+	if tutorial.active():
+		if not tutorial.build_ready(model):
+			status.text = l("Complete the construction task first.")
+			return
+		selected_mode = tutorial.mode()
+	var locked := Career.locked_part(model,career_results.total_stars(),settings.career and not tutorial.active())
 	if not locked.is_empty():
 		status.text = l("Locked part: %s") % l(Catalog.TYPES[locked]["name"])
 		return
@@ -437,6 +456,7 @@ func start_test() -> void:
 	telemetry = Label.new()
 	telemetry.add_theme_font_size_override("font_size", 22)
 	top.add_child(telemetry)
+	add_tutorial_bar()
 	var layer: CanvasLayer = get_node("HUD")
 	var controls := HBoxContainer.new()
 	controls.name = "DriveControls"
@@ -533,6 +553,8 @@ func spawn_vehicle() -> void:
 		world.add_child(battle)
 		battle.language = settings.locale
 		battle.setup(assembly)
+	if tutorial.active():
+		tutorial.begin_drive(assembly)
 	audio.register_vehicle(assembly)
 	if is_instance_valid(race):
 		for item in race.participants:
@@ -597,6 +619,11 @@ func _physics_process(_delta: float) -> void:
 		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly)
 		if challenge.finished and selected_mode in ["battle","cargo"]:
 			record_mission(selected_mode,challenge.elapsed,challenge.cargo_integrity if selected_mode == "cargo" else assembly.damage.total_ratio())
+	if tutorial.active():
+		if tutorial.observe(assembly,logistics,_delta):
+			tutorial.save_progress()
+			audio.event("finish",vehicle.global_position,0.8)
+		refresh_tutorial_hint()
 	update_audio_feedback()
 	if vehicle.position.y < -15.0 and not is_instance_valid(track_run) and not is_instance_valid(race) and selected_mode != "convoy":
 		spawn_vehicle()
@@ -854,12 +881,18 @@ func paste_group() -> void:
 		status.text = l("Group paste blocked.")
 
 func export_design() -> void:
+	if tutorial.active():
+		status.text = l("Lesson designs are temporary.")
+		return
 	if Store.export_blueprint(model):
 		status.text = l("Exported to %s") % Store.EXCHANGE
 	else:
 		status.text = l("Save failed.")
 
 func import_design() -> void:
+	if tutorial.active():
+		status.text = l("Lesson designs are temporary.")
+		return
 	var before: Dictionary = model.encode()
 	if Store.import_blueprint(model):
 		history.record(before, model.encode())
@@ -1168,6 +1201,8 @@ func select_track_dialog() -> void:
 	dialog.popup_centered(Vector2i(640,440))
 
 func toggle_career() -> void:
+	if tutorial.active():
+		return
 	settings.career = not settings.career
 	selected_mode = "sandbox"
 	if not Career.available(kind,career_results.total_stars(),settings.career):
@@ -1202,7 +1237,7 @@ func convoy_integrity() -> float:
 	return value
 
 func record_mission(id: String, time: float, condition: float, place: int = 0) -> void:
-	if mission_recorded:
+	if tutorial.active() or mission_recorded:
 		return
 	mission_recorded = true
 	var records = career_results if settings.career else results
@@ -1291,3 +1326,91 @@ func show_audio_settings() -> void:
 	dialog.confirmed.connect(func(): persist_settings(); dialog.queue_free())
 	dialog.canceled.connect(func(): persist_settings(); dialog.queue_free())
 	dialog.popup_centered(Vector2i(480,340))
+
+func show_lessons() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = l("Lessons")
+	var contents := VBoxContainer.new()
+	contents.custom_minimum_size = Vector2(550,340)
+	dialog.add_child(contents)
+	for i in range(Tutorial.LESSONS.size()):
+		var data: Dictionary = Tutorial.LESSONS[i]
+		var item := Button.new()
+		item.text = ("%s  " % ("✓" if tutorial.completed.has(data["id"]) else str(i+1)))+l(data["title"])
+		item.custom_minimum_size.y = 48
+		var index := i
+		item.pressed.connect(func():
+			dialog.hide()
+			dialog.queue_free()
+			begin_lesson(index)
+		)
+		contents.add_child(item)
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(600,420))
+
+func begin_lesson(index: int) -> void:
+	if index<0 or index>=Tutorial.LESSONS.size():
+		return
+	if not tutorial.active():
+		tutorial_backup = {"model":model,"history":history,"cursor":cursor,"kind":kind,"yaw":yaw,"mode":selected_mode,"track":selected_track,"symmetry":symmetry,"catalog":catalog_page,"group":group_active,"anchor":group_anchor,"clipboard":clipboard,"channel":manual_channel}
+	model = Blueprint.new()
+	history = History.new()
+	clipboard = Clipboard.new()
+	group_active = false
+	symmetry = false
+	manual_channel = 1
+	tutorial.prepare(model,index)
+	var data: Dictionary = Tutorial.LESSONS[index]
+	cursor = data["cell"]
+	kind = data["kind"]
+	yaw = 0
+	catalog_page = Catalog.TYPES.keys().find(kind)/PAGE_SIZE
+	selected_mode = tutorial.mode()
+	show_editor()
+
+func exit_lesson() -> void:
+	if not tutorial.active():
+		return
+	tutorial.lesson = -1
+	model = tutorial_backup["model"]
+	history = tutorial_backup["history"]
+	cursor = tutorial_backup["cursor"]
+	kind = tutorial_backup["kind"]
+	yaw = tutorial_backup["yaw"]
+	selected_mode = tutorial_backup["mode"]
+	selected_track = tutorial_backup["track"]
+	symmetry = tutorial_backup["symmetry"]
+	catalog_page = tutorial_backup["catalog"]
+	group_active = tutorial_backup["group"]
+	group_anchor = tutorial_backup["anchor"]
+	clipboard = tutorial_backup["clipboard"]
+	manual_channel = tutorial_backup["channel"]
+	tutorial_backup.clear()
+	show_editor()
+
+func add_tutorial_bar() -> void:
+	tutorial_hint = null
+	if not tutorial.active():
+		return
+	var controls := row()
+	button(controls,"Exit lesson",exit_lesson)
+	button(controls,"Restart lesson",func(): begin_lesson(tutorial.lesson))
+	button(controls,"Next lesson",func(): begin_lesson((tutorial.lesson+1)%Tutorial.LESSONS.size()))
+	tutorial_hint = Label.new()
+	tutorial_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tutorial_hint.add_theme_font_size_override("font_size",18)
+	panel.add_child(tutorial_hint)
+	refresh_tutorial_hint()
+
+func refresh_tutorial_hint() -> void:
+	if not tutorial.active() or not is_instance_valid(tutorial_hint):
+		return
+	var data: Dictionary = Tutorial.LESSONS[tutorial.lesson]
+	var message: String = l("Lesson complete.") if tutorial.passed else l(data["drive"] if driving else data["build"])
+	if not driving and not tutorial.passed and tutorial.build_ready(model):
+		message = l("Construction ready. Press Test.")
+	if driving and tutorial.lesson == 2 and tutorial.stage == 0:
+		message = l("Turn Power switch off and hold Gas to verify power loss.")
+	tutorial_hint.text = "%d/%d · %s: %s" % [tutorial.lesson+1,Tutorial.LESSONS.size(),l(data["title"]),message]
