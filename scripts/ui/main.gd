@@ -314,6 +314,8 @@ func start_test() -> void:
 	var top := row()
 	button(top, "Build", show_editor)
 	button(top, "Reset", spawn_vehicle)
+	if not assembly.link_states.is_empty():
+		button(top, "Hitch", toggle_hitch)
 	telemetry = Label.new()
 	telemetry.add_theme_font_size_override("font_size", 22)
 	top.add_child(telemetry)
@@ -389,11 +391,12 @@ func _physics_process(_delta: float) -> void:
 		if absf(triggers) > 0.10:
 			throttle = triggers
 		braking = braking or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
+	assembly.step_damage(_delta)
 	assembly.apply_input(throttle, steer, braking)
 	var firing := active("fire") or Input.is_physical_key_pressed(KEY_F)
 	if not pads.is_empty():
 		firing = firing or Input.is_joy_button_pressed(pads[0], JOY_BUTTON_RIGHT_SHOULDER)
-	challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies())
+	challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio())
 	if vehicle.position.y < -15.0:
 		spawn_vehicle()
 
@@ -408,7 +411,7 @@ func _process(delta: float) -> void:
 		var desired := target - forward * 9.0 + Vector3.UP * 4.0
 		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
 		camera.look_at(target)
-		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), challenge.summary()]
+		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), challenge.summary() + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
 
 func _input(event: InputEvent) -> void:
 	if not driving:
@@ -657,3 +660,7 @@ func trailer_demo() -> void:
 	history.record(before, model.encode())
 	selected_mode = "cargo"
 	redraw()
+
+func toggle_hitch() -> void:
+	if is_instance_valid(assembly):
+		status.text = l("Hitch changed.") if assembly.toggle_hitch() else l("Hitch unavailable: align and stop.")

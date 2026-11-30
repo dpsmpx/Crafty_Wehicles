@@ -15,6 +15,8 @@ var elapsed := 0.0
 var cooldown := 0.0
 var destroyed := 0
 var finished := false
+var failed := false
+var cargo_integrity := 1.0
 
 func setup(id: String) -> void:
 	mode = id
@@ -38,10 +40,15 @@ func setup(id: String) -> void:
 			add_child(marker)
 			checkpoint_visuals.append(marker)
 
-func tick(delta: float, body: VehicleBody3D, firing: bool, carriers: Array = []) -> void:
-	if finished:
+func tick(delta: float, body: VehicleBody3D, firing: bool, carriers: Array = [], integrity: float = 1.0) -> void:
+	if finished or failed:
 		return
 	elapsed += delta
+	if mode == "cargo":
+		cargo_integrity = integrity
+		if integrity <= 0.0 or (carriers.is_empty() and float(body.get_meta("cargo_mass", 0.0)) <= 0.0):
+			failed = true
+			return
 	cooldown = maxf(0.0, cooldown - delta)
 	if mode == "battle" and firing and cooldown <= 0:
 		fire(body)
@@ -108,5 +115,6 @@ func summary() -> String:
 	if mode == "battle":
 		return Locale.text("Targets %d/3 | %.1f s%s", language) % [destroyed, elapsed, Locale.text(" | COMPLETE", language) if finished else ""]
 	if mode == "cargo":
-		return Locale.text("Delivery %d/%d | %.1f s%s", language) % [checkpoint_index, checkpoints.size(), elapsed, Locale.text(" | DELIVERED", language) if finished else ""]
+		var result := Locale.text(" | DELIVERED", language) if finished else (Locale.text(" | CARGO LOST", language) if failed else "")
+		return Locale.text("Delivery %d/%d | %.1f s | Cargo %d%%%s", language) % [checkpoint_index, checkpoints.size(), elapsed, roundi(cargo_integrity * 100.0), result]
 	return ""

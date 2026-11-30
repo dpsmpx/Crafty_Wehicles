@@ -12,13 +12,15 @@ static func create(blueprint) -> VehicleBody3D:
 	var mounts: Array[Dictionary] = []
 	var cargo_mass := 0.0
 	var cargo_centers: Array[Vector3] = []
+	var runtime_parts: Dictionary = {}
+	var anchors: Dictionary = {}
 	for cell in blueprint.parts:
 		var part: Dictionary = blueprint.parts[cell]
 		var spec: Dictionary = Catalog.TYPES[part["kind"]]
 		var part_mass: float = spec["mass"]
 		total_mass += part_mass
 		if spec.get("weapon", false):
-			mounts.append({"cell": cell, "yaw": int(part["yaw"]), "kind": part["kind"]})
+			mounts.append({"cell": cell, "yaw": int(part["yaw"]), "kind": part["kind"], "id": part["id"]})
 		if spec.get("cargo", false):
 			cargo_mass += part_mass
 		total_power += float(spec.get("power", 0.0))
@@ -28,6 +30,10 @@ static func create(blueprint) -> VehicleBody3D:
 		if spec.get("cargo", false):
 			cargo_centers.append(center)
 		var visual: Node3D = Visuals.part(part["kind"])
+		var id: int = part["id"]
+		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null}
+		anchors[cell] = id
+		runtime_parts[id] = entry
 		if Catalog.is_wheel(part["kind"]):
 			var wheel := VehicleWheel3D.new()
 			wheel.position = Vector3(cell)
@@ -43,6 +49,7 @@ static func create(blueprint) -> VehicleBody3D:
 			wheel.damping_relaxation = 0.88
 			wheel.add_child(visual)
 			body.add_child(wheel)
+			entry["wheel"] = wheel
 		else:
 			var collision := CollisionShape3D.new()
 			var shape := BoxShape3D.new()
@@ -50,6 +57,7 @@ static func create(blueprint) -> VehicleBody3D:
 			collision.shape = shape
 			collision.transform = Transform3D(orientation, center)
 			body.add_child(collision)
+			entry["shape"] = collision
 			visual.position = Vector3(cell)
 			visual.basis = orientation
 			body.add_child(visual)
@@ -62,9 +70,51 @@ static func create(blueprint) -> VehicleBody3D:
 	body.set_meta("weapon_mounts", mounts)
 	body.set_meta("cargo_mass", cargo_mass)
 	body.set_meta("cargo_centers", cargo_centers)
+	body.set_meta("runtime_parts", runtime_parts)
+	var adjacency: Dictionary = {}
+	for cell in blueprint.parts:
+		var id: int = anchors[cell]
+		var neighbors: Array[int] = []
+		for other in blueprint.neighbors(cell):
+			neighbors.append(anchors[other])
+		adjacency[id] = neighbors
+	body.set_meta("adjacency", adjacency)
+	body.contact_monitor = true
+	body.max_contacts_reported = 8
 	return body
 
 static func apply_input(body: VehicleBody3D, throttle: float, steer: float, braking: bool) -> void:
 	body.engine_force = clampf(throttle, -1.0, 1.0) * float(body.get_meta("drive_power", 0.0)) if not braking else 0.0
 	body.steering = move_toward(body.steering, clampf(steer, -1.0, 1.0) * 0.48, 0.055)
 	body.brake = 35.0 if braking else 0.0
+
+# Recompute aggregate properties from surviving runtime modules only.
+static func refresh(body: VehicleBody3D, damage) -> void:
+	var parts: Dictionary = body.get_meta("runtime_parts", {})
+	var total_mass := 0.0
+	var weighted := Vector3.ZERO
+	var power := 0.0
+	var cargo := 0.0
+	var centers: Array[Vector3] = []
+	var mounts: Array[Dictionary] = []
+	var cab_alive := not bool(body.get_meta("requires_cab", false))
+	for id in parts:
+		var entry: Dictionary = parts[id]
+		var spec: Dictionary = Catalog.TYPES[entry["kind"]]
+		var part_mass: float = entry["mass"]
+		total_mass += part_mass
+		weighted += Vector3(entry["center"]) * part_mass
+		if entry["kind"] == "cab":
+			cab_alive = true
+		power += float(spec.get("power", 0.0)) * damage.ratio(id)
+		if spec.get("cargo", false):
+			cargo += part_mass
+			centers.append(entry["center"])
+		if spec.get("weapon", false):
+			mounts.append({"cell": entry["cell"], "yaw": entry["yaw"], "kind": entry["kind"], "id": id})
+	body.mass = maxf(total_mass, 1.0)
+	body.center_of_mass = weighted / body.mass
+	body.set_meta("drive_power", power if cab_alive else 0.0)
+	body.set_meta("cargo_mass", cargo)
+	body.set_meta("cargo_centers", centers)
+	body.set_meta("weapon_mounts", mounts if cab_alive else [])

@@ -41,7 +41,10 @@ const RU := {
 	"Assemblies must form a connected hitch tree.": "Кузова должны образовывать связную цепь сцепок.",
 	"Cab assembly requires a motor and driven wheels.": "Кузову с кабиной нужны мотор и ведущие колёса.",
 	"Each trailer needs at least two wheels.": "Прицепу нужны минимум два колеса.",
-	"Trailers must be unpowered in this version.": "Прицеп пока не может иметь мотор или ведущие колёса."
+	"Trailers must be unpowered in this version.": "Прицеп пока не может иметь мотор или ведущие колёса.",
+	"Hitch": "Сцепка", "Hitch changed.": "Состояние сцепки изменено.", "Hitch unavailable: align and stop.": "Совместите сцепки и остановитесь.",
+	"Integrity": "Прочность", " | CARGO LOST": " | ГРУЗ ПОТЕРЯН",
+	"Delivery %d/%d | %.1f s | Cargo %d%%%s": "Доставка %d/%d | %.1f с | Груз %d%%%s"
 }
 
 static func text(key: String, language: String) -> String:

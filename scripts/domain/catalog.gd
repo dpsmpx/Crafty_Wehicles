@@ -45,3 +45,20 @@ static func local_center(kind: String) -> Vector3:
 static func collision_size(kind: String) -> Vector3:
 	var size := Vector3(size_of(kind))
 	return size - Vector3(0.04, 0.30, 0.04)
+
+static func durability(kind: String) -> float:
+	var spec: Dictionary = TYPES[kind]
+	if spec.get("armor", 0) > 0:
+		return float(spec["armor"]) + 80.0
+	if spec.get("cargo", false):
+		return 60.0
+	if spec.get("wheel", false):
+		return 65.0
+	if spec.get("coupler", false):
+		return 100.0
+	if kind == "cab":
+		return 140.0
+	return maxf(60.0, float(spec["mass"]) * 1.5)
+
+static func damage_multiplier(kind: String) -> float:
+	return 0.55 if TYPES[kind].get("armor", 0) > 0 else 1.0

@@ -58,7 +58,7 @@ static func plan(model) -> Dictionary:
 				continue
 			if owner[anchor] == owner[other]:
 				return {"error": "Hitch is bypassed by rigid blocks."}
-			links.append({"a": owner[anchor], "b": owner[other], "pivot": (Vector3(anchor) + Vector3(other)) * 0.5})
+			links.append({"a": owner[anchor], "b": owner[other], "pivot": (Vector3(anchor) + Vector3(other)) * 0.5, "part_a": model.parts[anchor]["id"], "part_b": model.parts[other]["id"]})
 	if root < 0:
 		return {"error": "Exactly one cab required."}
 	if groups.size() > 5:

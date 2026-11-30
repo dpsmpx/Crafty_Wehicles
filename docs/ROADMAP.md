@@ -38,3 +38,6 @@ Added source for 24 cube rotations, 5 multicell structural parts, occupancy and 
 
 ### Articulated vehicles
 Added first compatible port pair, cluster partition, physical pin joints, unpowered custom trailers, template and trailer cargo checkpoints. Pending CI and device checks. General typed ports, powered joints, decoupling, damage and cargo integrity remain open.
+
+### Damage and cargo integrity
+Runtime durability, damaged engine power, detached parts, breakable/manual hitches, cargo integrity and failure. Pending CI. Next: accurate contact damage, grouped debris, collision and battle hit feedback, AI opponents, powered joints, cargo load/unload.
