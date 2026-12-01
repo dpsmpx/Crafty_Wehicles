@@ -175,6 +175,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                <<" | mode "<<(a->session.editing()?"edit":"play")
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
+        if(!a->session.editing()&&a->session.report()){
+            const auto& r=*a->session.report();
+            out<<"\nHeat "<<r.heat*100<<"% | overheated "<<r.overheated<<" | speed "<<r.speed<<" m/s";
+            if(details)out<<" | impacts "<<r.world.impacts.size()<<" | damage events "<<r.damage_events;
+        }
         if(!a->session.editing()&&a->session.mission()){
             const auto& m=*a->session.mission();
             out<<"\nMission "<<m.completed()<<"/"<<m.total()<<" | "<<m.elapsed()<<" s | ";

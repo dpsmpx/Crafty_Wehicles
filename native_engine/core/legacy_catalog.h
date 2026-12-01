@@ -20,7 +20,7 @@ struct Spec {
 };
 // Snapshot of scripts/domain/catalog.gd at the native migration base.
 // Stable string identifiers are part of the persisted schema; array position is not.
-inline constexpr std::array<Spec,68> specs{{
+inline constexpr std::array<Spec,69> specs{{
     {"block", "Block", {1,1,1}, 22.0, 60, {0.23, 0.53, 0.65}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"cab", "Cab", {1,1,1}, 35.0, 140, {0.95, 0.68, 0.22}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"motor", "Motor", {1,1,1}, 45.0, 67.5, {0.67, 0.32, 0.19}, 0, 650.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
@@ -89,6 +89,7 @@ inline constexpr std::array<Spec,68> specs{{
     {"electric_motor_heavy", "Heavy electric motor", {1,1,1}, 70.0, 105, {0.18,0.44,0.52}, Flag::electric, 1500.0, 0, 0, 0, 40.0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"servo_heavy", "Heavy servo", {1,1,1}, 72.0, 108, {0.27,0.40,0.65}, Flag::electric, 0, 0, 0, 0, 16.0, 0, 0, 0, 0, 0, 0, "servo", "", "", 1.8, 0.8, 1.5707963267948966},
     {"piston_long", "Long-stroke piston", {1,1,1}, 65.0, 97.5, {0.37,0.55,0.63}, Flag::electric, 0, 0, 0, 0, 16.0, 0, 0, 0, 0, 0, 0, "piston", "", "", 1.25, 1, 1.5},
+    {"radiator", "Powered radiator", {1,1,1}, 18.0, 60, {0.35,0.60,0.68}, Flag::electric, 0, 0, 0, 0, 2.0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
 }};
 inline constexpr const Spec* find_spec(std::string_view id) {
     for (const auto& s:specs) if (s.id==id) return &s;

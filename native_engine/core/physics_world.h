@@ -31,7 +31,8 @@ struct JointBinding {
     bool broken{};
 };
 struct FlexBinding {bool rope{};std::size_t index{};BodyId a{},b{};};
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;};
+struct Impact {BodyId a{},b{};Vec3 point{};double speed{},impulse{};double severity()const{return std::max(0.0,speed-4)*impulse;}};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
@@ -247,11 +248,18 @@ public:
     std::optional<WorldReport> step(double dt,Vec3 gravity={0,-9.81,0},const Ground* ground=nullptr){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity)||(ground&&!ground->valid()))return std::nullopt;
         WorldReport report;
+        std::map<std::pair<BodyId,BodyId>,Impact> strongest;
+        const auto impact=[&](Impact event){
+            if(event.severity()<=0)return;
+            auto [it,inserted]=strongest.try_emplace(std::minmax(event.a,event.b),event);
+            if(!inserted&&event.severity()>it->second.severity())it->second=event;
+        };
         for(auto& [id,b]:bodies_){
             (void)id;
             auto r=ground?b.step_ground(dt,gravity,*ground):b.step(dt,gravity,std::nullopt);
             if(!r)return std::nullopt;
             report.ground_reports.emplace(id,*r);
+            if(r->impact_speed>4)impact({id,0,r->impact_point,r->impact_speed,r->impact_impulse});
         }
         struct Proxy {BodyId id;Body* body;Compound shape;};
         std::vector<Proxy> proxies;
@@ -260,6 +268,7 @@ public:
         for(const auto& [id,b]:obstacles_)proxies.push_back({id,nullptr,Compound{{b},bounds(b)}});
         std::sort(proxies.begin(),proxies.end(),[](const auto& a,const auto& b){return a.shape.bounds.low.x==b.shape.bounds.low.x?a.id<b.id:a.shape.bounds.low.x<b.shape.bounds.low.x;});
         contacts_.clear();
+        std::vector<std::pair<std::size_t,Impact>> candidates;
         for(std::size_t i=0;i<proxies.size();++i)for(std::size_t j=i+1;j<proxies.size();++j){
             auto& x=proxies[i];auto& y=proxies[j];
             if(y.shape.bounds.low.x>x.shape.bounds.high.x)break;
@@ -290,6 +299,8 @@ public:
             for(auto hit:best){
                 contacts_.push_back({a->body,b->body,hit,material_,0,0,{}});
                 contacts_.back().prepare();report.max_depth=std::max(report.max_depth,hit.depth);
+                const double closing=-dot(contacts_.back().relative_velocity(),hit.normal);
+                if(closing>4)candidates.emplace_back(contacts_.size()-1,Impact{a->id,b->id,hit.point,closing,0});
             }
             // One positional correction per pair, not one full correction per
             // overlapping cell. Velocity impulses retain all selected contacts.
@@ -309,6 +320,10 @@ public:
             for(auto& s:springs_)solve_spring(s,dt);
             for(auto& j:actuators_)solve_actuator(bodies_.at(j.a),bodies_.at(j.b),j,dt);
         }
+        for(auto& [index,event]:candidates){event.impulse=contacts_[index].accumulated;impact(event);}
+        for(const auto& [key,event]:strongest){(void)key;report.impacts.push_back(event);}
+        std::sort(report.impacts.begin(),report.impacts.end(),[](const auto& a,const auto& b){return a.severity()>b.severity();});
+        if(report.impacts.size()>64)report.impacts.resize(64);
         report.contacts=contacts_.size();
         for(const auto& contact:contacts_)report.normal_impulse+=contact.accumulated;
         for(const auto& pin:pins_)if(pin.broken)++report.broken_pins;

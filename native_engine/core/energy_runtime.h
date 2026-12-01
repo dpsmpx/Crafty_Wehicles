@@ -25,7 +25,7 @@ class Energy {
         std::vector<Id> neighbors;
         bool electric{},alive=true,manual_closed=true;
         std::optional<bool> relay;
-        double health=1,charge=0;
+        double health=1,charge=0,generation_scale=1;
     };
     struct Circuit {std::vector<Id> ids,batteries;double available=0;};
     std::map<Id,Node> nodes_;
@@ -118,6 +118,10 @@ public:
         if(enabled_!=enabled){enabled_=enabled;dirty_=true;}
         return true;
     }
+    bool generation_scale(Id id,double scale){
+        auto i=nodes_.find(id);if(open_||i==nodes_.end()||!std::isfinite(scale)||scale<0||scale>1)return false;
+        i->second.generation_scale=scale;return true;
+    }
     bool in_tick()const{return open_;}
     double step_seconds()const{return dt_;}
     bool begin(double dt){
@@ -125,7 +129,7 @@ public:
         rebuild();open_=true;dt_=dt;requested_=delivered_=0;powered_.clear();
         for(auto& c:circuits_){
             c.available=0;
-            for(auto id:c.ids){const auto& n=nodes_.at(id);c.available+=n.spec->generation*n.health*dt;}
+            for(auto id:c.ids){const auto& n=nodes_.at(id);c.available+=n.spec->generation*n.health*n.generation_scale*dt;}
         }
         return true;
     }

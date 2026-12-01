@@ -6,6 +6,7 @@
 #include "fracture.h"
 #include "frame_fracture.h"
 #include "frame_multi.h"
+#include "thermal_runtime.h"
 namespace cv::physics {
 struct DriverInput {double throttle{},steer{};bool brake{};};
 struct WheelState {
@@ -26,6 +27,8 @@ struct VehicleReport {
     std::size_t grounded{};
     double motor_force{},requested_energy{},delivered_energy{},speed{};
     int gear=5;
+    double heat{};
+    std::size_t overheated{},damage_events{};
 };
 class Vehicle {
     World world_;
@@ -34,6 +37,10 @@ class Vehicle {
     frame::FrameDamage frame_damage_;
     std::map<frame::Id,BodyId> beam_owners_;
     std::vector<frame::BeamGeometry> beam_geometry_;
+    std::map<frame::Id,double> beam_health_;
+    runtime::Heat heat_;
+    std::vector<PartId> generators_,radiators_;
+    bool collision_damage_=true;
     Damage damage_;
     std::map<BodyId,domain::Cluster> clusters_;
     std::map<PartId,BodyId> owners_;
@@ -270,7 +277,7 @@ private:
             v.beam_geometry_=flexible?std::move(multi.geometry):std::move(assembly.beams);
             for(const auto& b:hybrid->beams)v.beam_owners_.emplace(b.id,flexible?static_cast<BodyId>(multi.beams.at(b.id)+1):v.root_);
         }
-        v.design_=b;v.damage_=std::move(*damage);v.link_ports_=std::move(ports);
+        v.design_=b;v.heat_=runtime::Heat::create(b);v.damage_=std::move(*damage);v.link_ports_=std::move(ports);
         for(std::size_t i=0;i<plan.clusters.size();++i)v.clusters_.emplace(static_cast<BodyId>(i+1),plan.clusters[i]);
         for(const auto& [id,group]:plan.owner){v.owners_.emplace(id,static_cast<BodyId>(group+1));v.energy_.set_group(id,group+1);}
         for(const auto& p:b.parts){
@@ -278,6 +285,8 @@ private:
             if(p.kind=="cab")v.cab_=p.id;
             if(s.power>0)v.motors_.push_back({p.id,s.power,s.draw,s.has(domain::Flag::electric)});
             if(p.kind=="lamp")v.lamps_.push_back(p.id);
+            if(s.generation>0)v.generators_.push_back(p.id);
+            if(p.kind=="radiator")v.radiators_.push_back(p.id);
             const auto group=plan.owner.at(p.id);
             const auto owner=static_cast<BodyId>(group+1);
             if(p.kind=="sensor_position")v.position_sensors_.emplace_back(p.id,static_cast<unsigned>(runtime::number(p.settings,"logic","a",0)));
@@ -312,6 +321,51 @@ public:
     const Body& body()const{return *world_.body(root_);}
     const std::optional<frame::Design>& hybrid_design()const{return hybrid_;}
     const frame::FrameDamage& frame_damage()const{return frame_damage_;}
+    const runtime::Heat& thermal()const{return heat_;}
+    void collision_damage(bool enabled){collision_damage_=enabled;}
+    double beam_health(frame::Id id)const{
+        if(frame_damage_.beams.contains(id))return 0;
+        auto it=beam_health_.find(id);return it==beam_health_.end()?(beam_owners_.contains(id)?1:0):it->second;
+    }
+    bool hit_beam(frame::Id id,double amount){
+        if(!std::isfinite(amount)||amount<=0||beam_health(id)<=0)return false;
+        auto g=std::find_if(beam_geometry_.begin(),beam_geometry_.end(),[&](const auto& b){return b.id==id;});
+        if(g==beam_geometry_.end())return false;
+        const double next=std::max(0.0,beam_health(id)-amount/std::max(10.0,g->strength*10000));
+        if(next==0)return break_beam(id);
+        beam_health_[id]=next;return true;
+    }
+    // Localize a physical impact to the nearest surviving solid shape.
+    // The part/beam is identified from its actual body's current transform.
+    bool hit_at(BodyId owner,Vec3 point,double amount){
+        const auto* b=world_.body(owner);
+        if(!b||!finite(point)||!std::isfinite(amount)||amount<=0||!clusters_.contains(owner))return false;
+        const auto q=conjugate(b->pose().rotation);
+        const auto p=rotate(q,point-b->world_point({}));
+        double best=1e30;PartId part=0;frame::Id beam=0;double armor=0;
+        const auto box_distance=[&](Vec3 center,Vec3 half,const std::array<Vec3,3>& axes){
+            const auto delta=p-center;
+            Vec3 outside{std::max(0.0,std::abs(dot(delta,axes[0]))-half.x),std::max(0.0,std::abs(dot(delta,axes[1]))-half.y),std::max(0.0,std::abs(dot(delta,axes[2]))-half.z)};
+            return dot(outside,outside)+1e-6*dot(delta,delta);
+        };
+        for(const auto& row:design_.parts)if(owners_.at(row.id)==owner&&energy_.alive(row.id)){
+            if(std::any_of(wheels_.begin(),wheels_.end(),[&](const auto& w){return w.id==row.id;}))continue;
+            const auto& spec=*domain::find_spec(row.kind);
+            for(auto cell:domain::footprint(spec,row.anchor,row.yaw)){
+                const auto d=box_distance({double(cell.x),double(cell.y),double(cell.z)},{0.5,0.5,0.5},{{{1,0,0},{0,1,0},{0,0,1}}});
+                if(d<best){best=d;part=row.id;beam=0;armor=spec.armor;}
+            }
+        }
+        for(const auto& g:beam_geometry_)if(beam_owners_.at(g.id)==owner&&beam_health(g.id)>0){
+            const auto d=box_distance(g.shape.center,g.shape.half,g.shape.axes);
+            if(d<best){best=d;part=0;beam=g.id;}
+        }
+        if(best>4)return false;
+        if(part)return hit_part(part,amount/(1+armor/100));
+        if(beam)return hit_beam(beam,amount);
+        return false;
+    }
+    bool impulse(BodyId id,Vec3 j,Vec3 point){auto* b=world_.body(id);return b&&b->add_impulse(j,point);}
     const std::vector<frame::BeamGeometry>& beam_geometry()const{return beam_geometry_;}
     std::optional<BodyId> beam_owner(frame::Id id)const{
         auto i=beam_owners_.find(id);return i==beam_owners_.end()?std::nullopt:std::optional<BodyId>(i->second);
@@ -404,6 +458,8 @@ public:
             sensors[id]=runtime::signal(std::acos(std::clamp(up.y,-1.0,1.0))/(std::acos(-1.0)*0.5));
         }
         for(auto [id,channel]:position_sensors_)if(channel>0)for(const auto& m:mechanisms_)if(m.channel==channel&&!world_.actuators()[m.joint].broken){sensors[id]=runtime::signal(std::abs(world_.actuator_position(m.joint))/m.limit);break;}
+        heat_.begin();
+        for(auto id:generators_)energy_.generation_scale(id,heat_.factor(id));
         if(!logic_.apply_relays(energy_)||!energy_.begin(dt))return std::nullopt;
         if(!logic_.tick(energy_,sensors)){energy_.end();return std::nullopt;}
         const auto command=energy_.alive(cab_)?logic_.drive_command(input.throttle,input.brake,energy_):runtime::DriveCommand{0,false};
@@ -417,8 +473,11 @@ public:
         for(const auto& m:motors_)if(cab_alive&&energy_.alive(m.id)&&connected.contains(owners_.at(m.id))){
             const auto owner=owners_.at(m.id);
             if(owner!=root_&&!hybrid_)continue;
-            const double fraction=m.electric?energy_.consume(m.id,m.draw*std::abs(gear.demand)*dt):1;
-            const double force=m.force*fraction*energy_.health(m.id);
+            const double thermal=heat_.factor(m.id);
+            const double demand=std::min(1.0,std::abs(gear.demand));
+            const double fraction=m.electric?energy_.consume(m.id,m.draw*demand*thermal*dt):1;
+            const double force=m.force*fraction*energy_.health(m.id)*thermal;
+            heat_.load(m.id,thermal>0?demand*fraction:0);
             power[owner]+=force;available+=force;
         }
         for(auto id:lamps_)if(energy_.alive(id)&&logic_.lamp_enabled(id))energy_.consume(id,2*dt);
@@ -426,9 +485,23 @@ public:
             if(world_.actuators()[m.joint].broken)continue;
             if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
             const double fraction=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))?energy_.consume(m.id,m.draw*dt)*energy_.health(m.id):0;
-            world_.command_actuator(m.joint,m.target,fraction);
+            const double thermal=heat_.factor(m.id);
+            heat_.load(m.id,thermal>0?std::clamp(fraction,0.0,1.0):0);
+            world_.command_actuator(m.joint,m.target,fraction*thermal);
         }
+        std::map<BodyId,double> cooling;
+        for(auto id:radiators_)if(energy_.alive(id)){
+            const auto fraction=energy_.consume(id,2*dt);
+            cooling[owners_.at(id)]+=0.12*fraction*energy_.health(id);
+        }
+        for(auto id:generators_)if(energy_.alive(id))heat_.load(id,0.6*heat_.factor(id));
         energy_.end();
+        std::map<PartId,double> cooling_by_module;
+        for(const auto& [id,state]:heat_.modules()){
+            (void)state;auto group=owners_.at(id);
+            if(cooling.contains(group))cooling_by_module.emplace(id,std::min(1.0,cooling.at(group)));
+        }
+        if(!heat_.tick(dt,cooling_by_module))return std::nullopt;
         const double target=std::clamp(input.steer,-1.0,1.0)*0.48;
         steer_+=std::clamp(target-steer_,-3.3*dt,3.3*dt);
         VehicleReport report;
@@ -487,6 +560,15 @@ public:
         auto result=world_.step(dt,{0,-9.81,0},&ground);
         if(!result)return std::nullopt;
         report.chassis=result->ground_reports.at(root_);
+        report.heat=heat_.maximum();report.overheated=heat_.overheated();
+        if(collision_damage_){
+            for(const auto& event:result->impacts){
+                const double amount=std::clamp(event.severity()*0.015,0.0,500.0);
+                if(amount<2)continue;
+                if(hit_at(event.a,event.point,amount))++report.damage_events;
+                if(event.b&&hit_at(event.b,event.point,amount))++report.damage_events;
+            }
+        }
         report.world=std::move(*result);
         report.speed=dot(body().velocity(),rotate(body().pose().rotation,{0,0,1}));
         return report;

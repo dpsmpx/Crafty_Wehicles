@@ -11,7 +11,7 @@ struct MassBox {
     bool collision=true;
 };
 struct Plane {double height=0,friction=0.8,restitution=0;};
-struct StepReport {std::size_t contacts{};double normal_impulse{},max_penetration{};};
+struct StepReport {std::size_t contacts{};double normal_impulse{},max_penetration{};Vec3 impact_point{};double impact_speed{},impact_impulse{};};
 // First solver slice: one dynamic compound body against an infinite horizontal
 // plane. All cube corners are cached once; wheels remain placeholder cells.
 class Body {
@@ -25,7 +25,7 @@ class Body {
     std::vector<Vec3> half_extents_;
     std::vector<std::array<Vec3,3>> local_axes_;
     ShapeKind shape_=ShapeKind::box;
-    struct Contact {Vec3 r,axis;double friction{},target{},normal{};Vec3 tangent{};};
+    struct Contact {Vec3 r,axis;double friction{},target{},normal{};Vec3 tangent{};double closing{};};
     std::vector<Contact> contacts_;
     Vec3 world_inverse(Vec3 v)const{
         return rotate(pose_.rotation,inverse_inertia_.apply(rotate(conjugate(pose_.rotation),v)));
@@ -195,7 +195,7 @@ private:
             deepest=std::max(deepest,depth);
             if(depth>=0){
                 const double incoming=dot(velocity_+cross(angular_velocity(),r),s.normal);
-                contacts_.push_back({r,s.normal,friction(s.surface),incoming<-1?-incoming*restitution:0,0,{}});
+                contacts_.push_back({r,s.normal,friction(s.surface),incoming<-1?-incoming*restitution:0,0,{},std::max(0.0,-incoming)});
             }
         }
         report.contacts=contacts_.size();report.max_penetration=deepest;
@@ -221,7 +221,12 @@ private:
                 if(length>limit){const auto next_t=c.tangent*(limit/length);impulse(next_t-c.tangent,c.r);c.tangent=next_t;}
             }
         }
-        for(const auto& c:contacts_)report.normal_impulse+=c.normal;
+        for(const auto& c:contacts_){
+            report.normal_impulse+=c.normal;
+            if(c.closing>4&&c.closing*c.normal>report.impact_speed*report.impact_impulse){
+                report.impact_point=pose_.center+c.r;report.impact_speed=c.closing;report.impact_impulse=c.normal;
+            }
+        }
         return report;
     }
 };

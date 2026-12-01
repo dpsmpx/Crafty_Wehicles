@@ -79,7 +79,7 @@ inline Scene capture(const Vehicle& v,double alpha=1){
             const auto& pose=poses.at(*id);
             auto a=g.shape.axes;for(auto& x:a)x=rotate(pose.rotation,x);
             const auto center=at_design(*world.body(*id),pose,g.shape.center);
-            scene.instances.push_back({{Kind::beam,g.id,0},*id,{center,g.shape.half,a},v.frame_damage().beams.contains(g.id)?Vec3{0.35,0.28,0.24}:Vec3{0.65,0.7,0.74}});
+            scene.instances.push_back({{Kind::beam,g.id,0},*id,{center,g.shape.half,a},health_color({0.65,0.7,0.74},v.beam_health(g.id))});
         }
     }
     for(const auto& [id,b]:world.bodies())if(!vehicle_bodies.contains(id)){

@@ -37,6 +37,7 @@ class Session {
     core::FixedStep clock_;
     Ground ground_;
     std::optional<maps::Mission> mission_;
+    std::optional<VehicleReport> last_report_;
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
@@ -48,6 +49,7 @@ public:
         Session s(std::move(*v));s.ground_=std::move(*g);s.mission_.emplace(map);return s;
     }
     const std::optional<maps::Mission>& mission()const{return mission_;}
+    const std::optional<VehicleReport>& report()const{return last_report_;}
     const Vehicle& vehicle()const{return vehicle_;}
     const Ground& ground()const{return ground_;}
     void resume(){clock_.reset_phase();}
@@ -56,7 +58,8 @@ public:
         const auto before=clock_.dropped_ticks();
         const auto n=clock_.advance(elapsed);
         for(unsigned i=0;i<n;++i){
-            if(!vehicle_.step(clock_.step_seconds(),input,ground_))return std::nullopt;
+            auto report=vehicle_.step(clock_.step_seconds(),input,ground_);if(!report)return std::nullopt;
+            last_report_=std::move(report);
             if(mission_)mission_->tick(vehicle_,clock_.step_seconds());
         }
         const auto pose=render::interpolated(vehicle_.body(),clock_.alpha());

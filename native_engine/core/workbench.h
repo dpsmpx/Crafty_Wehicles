@@ -127,6 +127,7 @@ public:
     bool map_editing()const{return map_editing_;}
     std::uint64_t terrain_revision()const{return terrain_revision_;}
     const std::optional<maps::Mission>& mission()const{return session_.mission();}
+    const std::optional<VehicleReport>& report()const{return session_.report();}
     render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):session_.camera;}
     const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):session_.ground();}
     const Vehicle& vehicle()const{return session_.vehicle();}
