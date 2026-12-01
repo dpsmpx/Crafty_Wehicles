@@ -3,6 +3,7 @@
 #include "map_objects.h"
 #include "logic_runtime.h"
 #include "transmission.h"
+#include "fracture.h"
 namespace cv::physics {
 struct DriverInput {double throttle{},steer{};bool brake{};};
 struct WheelState {
@@ -25,6 +26,82 @@ struct VehicleReport {
 };
 class Vehicle {
     World world_;
+    domain::Blueprint design_;
+    Damage damage_;
+    std::map<BodyId,domain::Cluster> clusters_;
+    std::map<PartId,BodyId> owners_;
+    struct LinkPorts {bool actuator;std::size_t index;PartId a,b;};
+    std::vector<LinkPorts> link_ports_;
+    PartId cab_{};
+    bool attached(BodyId id)const{
+        std::set<BodyId> visited{root_};
+        std::vector<BodyId> queue{root_};
+        for(std::size_t i=0;i<queue.size();++i){
+            if(queue[i]==id)return true;
+            const auto follow=[&](const auto& links){
+                for(const auto& j:links)if(!j.broken&&j.b&&(j.a==queue[i]||j.b==queue[i])){
+                    auto other=j.a==queue[i]?j.b:j.a;
+                    if(visited.insert(other).second)queue.push_back(other);
+                }
+            };
+            follow(world_.pins());follow(world_.actuators());
+        }
+        return false;
+    }
+    bool apply_fracture(BodyId old,Damage next_damage,runtime::Energy next_energy){
+        const auto& source=clusters_.at(old);
+        std::set<PartId> destroyed;
+        for(auto id:source.parts)if(next_damage.destroyed().contains(id))destroyed.insert(id);
+        const auto budget=65-world_.body_count();
+        auto fragments=fracture(design_,source,*world_.body(old),destroyed,next_damage.broken(),budget,true);
+        if(!fragments)return false;
+        // Cab fragment keeps the root identity, otherwise stable first group.
+        std::size_t keep=0;
+        if(old==root_)for(std::size_t i=0;i<fragments->size();++i)
+            if(std::find((*fragments)[i].cluster.parts.begin(),(*fragments)[i].cluster.parts.end(),cab_)!=(*fragments)[i].cluster.parts.end())keep=i;
+        auto owners=owners_;
+        auto clusters=clusters_;
+        clusters.erase(old);
+        std::vector<std::pair<BodyId,Body>> pieces;
+        BodyId next=1;
+        for(std::size_t i=0;i<fragments->size();++i){
+            BodyId id=old;
+            if(i!=keep){while(!world_.id_available(next))++next;id=next++;}
+            auto& f=(*fragments)[i];
+            for(auto part:f.cluster.parts){
+                owners[part]=id;
+                if(next_energy.alive(part)&&!next_energy.set_group(part,id))return false;
+            }
+            clusters.emplace(id,std::move(f.cluster));
+            pieces.emplace_back(id,std::move(f.body));
+        }
+        std::vector<JointBinding> links;
+        for(const auto& ports:link_ports_){
+            if(owners_.at(ports.a)!=old&&owners_.at(ports.b)!=old)continue;
+            const bool broken=!next_energy.alive(ports.a)||!next_energy.alive(ports.b)||next_damage.broken().contains(bond(ports.a,ports.b));
+            links.push_back({ports.actuator,ports.index,owners.at(ports.a),owners.at(ports.b),broken});
+        }
+        auto wheels=wheels_;
+        std::erase_if(wheels,[&](const auto& w){
+            const auto& g=clusters.at(owners.at(w.id));
+            return !next_energy.alive(w.id)||std::find(g.wheels.begin(),g.wheels.end(),w.id)==g.wheels.end();
+        });
+        for(auto& w:wheels){
+            if(w.owner!=old)continue;
+            w.owner=owners.at(w.id);
+            const auto& g=clusters.at(w.owner);
+            const double share=g.properties.mass/double(g.wheels.size());
+            const double ratio=share/w.mass_share;
+            w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
+            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
+        }
+        if(!world_.replace_body(old,std::move(pieces),links))return false;
+        owners_=std::move(owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
+        damage_=std::move(next_damage);energy_=std::move(next_energy);
+        for(auto& [id,owner]:speed_sensors_)owner=owners_.at(id);
+        for(auto& [id,owner]:tilt_sensors_)owner=owners_.at(id);
+        return true;
+    }
     std::vector<BodyId> props_;
     BodyId root_{};
     runtime::Energy energy_;
@@ -53,9 +130,10 @@ public:
             if(!body||!world.add_body(static_cast<BodyId>(i+1),std::move(*body)))return std::nullopt;
         }
         std::vector<Mechanism> mechanisms;
+        std::vector<LinkPorts> ports;
         for(const auto& link:plan.links){
             const auto a=static_cast<BodyId>(link.a+1),d=static_cast<BodyId>(link.b+1);
-            if(link.type==domain::Edge::hitch){if(!world.pin(a,d,origin+link.pivot))return std::nullopt;continue;}
+            if(link.type==domain::Edge::hitch){const auto index=world.pins().size();if(!world.pin(a,d,origin+link.pivot))return std::nullopt;ports.push_back({false,index,link.part_a,link.part_b});continue;}
             const auto p=std::find_if(b.parts.begin(),b.parts.end(),[&](const auto& part){return part.id==link.part_a;});
             if(p==b.parts.end())return std::nullopt;
             const auto& spec=*domain::find_spec(p->kind);
@@ -67,17 +145,23 @@ public:
             const bool bipolar=hinge&&runtime::boolean(p->settings,"actuator_config","bipolar",false);
             auto joint=world.actuator(a,d,hinge?JointKind::hinge:JointKind::slider,origin+link.pivot,axis,bipolar?-limit:0,limit,spec.actuator_speed*factor("speed",100),spec.actuator_force*factor("force",100)*(hinge?1200:3500));
             if(!joint)return std::nullopt;
+            ports.push_back({true,*joint,link.part_a,link.part_b});
             mechanisms.push_back({p->id,*joint,static_cast<unsigned>(runtime::number(p->settings,"logic","a",0)),limit,spec.draw,limit*factor("initial",0)});
         }
         auto energy=runtime::Energy::create(b);
         auto logic=runtime::Logic::create(b);
-        if(!energy||!logic)return std::nullopt;
+        auto damage=Damage::create(b);
+        if(!energy||!logic||!damage)return std::nullopt;
         domain::Settings cab;
         for(const auto& p:b.parts)if(p.kind=="cab")cab=p.settings;
         Vehicle v(std::move(world),static_cast<BodyId>(plan.root+1),std::move(*energy),std::move(*logic),Transmission(cab));
         v.mechanisms_=std::move(mechanisms);
+        v.design_=b;v.damage_=std::move(*damage);v.link_ports_=std::move(ports);
+        for(std::size_t i=0;i<plan.clusters.size();++i)v.clusters_.emplace(static_cast<BodyId>(i+1),plan.clusters[i]);
+        for(const auto& [id,group]:plan.owner){v.owners_.emplace(id,static_cast<BodyId>(group+1));v.energy_.set_group(id,group+1);}
         for(const auto& p:b.parts){
             const auto& s=*domain::find_spec(p.kind);
+            if(p.kind=="cab")v.cab_=p.id;
             if(s.power>0)v.motors_.push_back({p.id,s.power,s.draw,s.has(domain::Flag::electric)});
             if(p.kind=="lamp")v.lamps_.push_back(p.id);
             const auto group=plan.owner.at(p.id);
@@ -110,6 +194,27 @@ public:
         return v;
     }
     const Body& body()const{return *world_.body(root_);}
+    const domain::Blueprint& design()const{return design_;}
+    const Damage& damage()const{return damage_;}
+    std::optional<BodyId> part_owner(PartId id)const{
+        auto i=owners_.find(id);return i==owners_.end()?std::nullopt:std::optional<BodyId>(i->second);
+    }
+    bool hit_part(PartId id,double amount){
+        auto owner=part_owner(id);
+        if(!owner||energy_.in_tick()||!energy_.alive(id))return false;
+        auto next=damage_;auto e=energy_;
+        if(!next.hit(id,amount)||!e.set_health(id,std::min(e.health(id),next.health(id))))return false;
+        if(next.destroyed().contains(id))return apply_fracture(*owner,std::move(next),std::move(e));
+        damage_=std::move(next);energy_=std::move(e);return true;
+    }
+    bool break_rigid_bond(PartId a,PartId b){
+        auto owner=part_owner(a),other=part_owner(b);
+        if(!owner||owner!=other||energy_.in_tick()||!energy_.alive(a)||!energy_.alive(b))return false;
+        domain::Index index;if(domain::index(design_,index)!=domain::Fault::none||!index.neighbors.at(a).contains(b))return false;
+        auto next=damage_;auto e=energy_;
+        if(!next.break_bond(a,b)||!e.disconnect(a,b))return false;
+        return apply_fracture(*owner,std::move(next),std::move(e));
+    }
     BodyId root_id()const{return root_;}
     const World& world()const{return world_;}
     bool add_obstacle(BodyId id,Vec3 center,Vec3 half,Quat orientation={}){return world_.add_obstacle(id,center,half,orientation);}
@@ -151,10 +256,10 @@ public:
         for(auto [id,channel]:position_sensors_)if(channel>0)for(const auto& m:mechanisms_)if(m.channel==channel&&!world_.actuators()[m.joint].broken){sensors[id]=runtime::signal(std::abs(world_.actuator_position(m.joint))/m.limit);break;}
         if(!logic_.apply_relays(energy_)||!energy_.begin(dt))return std::nullopt;
         if(!logic_.tick(energy_,sensors)){energy_.end();return std::nullopt;}
-        const auto command=logic_.drive_command(input.throttle,input.brake,energy_);
+        const auto command=energy_.alive(cab_)?logic_.drive_command(input.throttle,input.brake,energy_):runtime::DriveCommand{0,false};
         const auto gear=transmission_.step(command.throttle,signed_speed,dt,command.brake);
         double available=0;
-        for(const auto& m:motors_)if(energy_.alive(m.id)){
+        for(const auto& m:motors_)if(energy_.alive(m.id)&&owners_.at(m.id)==root_){
             const double fraction=m.electric?energy_.consume(m.id,m.draw*std::abs(gear.demand)*dt):1;
             available+=m.force*fraction*energy_.health(m.id);
         }
@@ -162,7 +267,7 @@ public:
         for(auto& m:mechanisms_){
             if(world_.actuators()[m.joint].broken)continue;
             if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
-            const double fraction=energy_.alive(m.id)?energy_.consume(m.id,m.draw*dt)*energy_.health(m.id):0;
+            const double fraction=energy_.alive(m.id)&&attached(owners_.at(m.id))?energy_.consume(m.id,m.draw*dt)*energy_.health(m.id):0;
             world_.command_actuator(m.joint,m.target,fraction);
         }
         energy_.end();
@@ -176,7 +281,7 @@ public:
             const auto up=rotate(orientation,{0,1,0});
             const double share=w.mass_share;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
-            w.angle=w.steering&&w.owner==root_?steer_*w.steer_factor:0;
+            w.angle=w.steering&&w.owner==root_&&energy_.alive(cab_)?steer_*w.steer_factor:0;
             auto mount=chassis.world_point(w.mount);
             w.center=mount-up*w.rest;
             if(!energy_.alive(w.id)||up.y<0.15)continue;
@@ -208,7 +313,7 @@ public:
             // rotating tire dynamics). Normalize combined force to friction circle.
             const double resist=(0.04+profile.drag)*share*long_speed;
             double longitudinal=(w.driven&&w.owner==root_?available*gear.demand*gear.multiplier*w.drive:0)-resist;
-            if(gear.brake)longitudinal=-long_speed*share*w.brake*0.35/dt;
+            if(gear.brake&&attached(w.owner))longitudinal=-long_speed*share*w.brake*0.35/dt;
             double side=-lat_speed*share*0.22/dt;
             const double limit=mu*w.load,combined=std::hypot(longitudinal,side);
             if(combined>limit){longitudinal*=limit/combined;side*=limit/combined;}

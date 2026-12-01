@@ -31,7 +31,7 @@ inline void recalculate(domain::Cluster& c){
 // Broken rigid bonds persist in the caller's damage state.
 inline std::optional<std::vector<Fragment>> fracture(
     const domain::Blueprint& design,const domain::Cluster& source,const Body& current,
-    const std::set<PartId>& destroyed,const std::set<Bond>& broken,std::size_t limit=64){
+    const std::set<PartId>& destroyed,const std::set<Bond>& broken,std::size_t limit=64,bool wheel_contacts=false){
     if(!limit||limit>64||source.parts.empty()||source.parts.size()>vehicle::max_parts)return std::nullopt;
     domain::Index index;
     if(domain::index(design,index)!=domain::Fault::none)return std::nullopt;
@@ -78,18 +78,19 @@ inline std::optional<std::vector<Fragment>> fracture(
     for(auto& ids:groups){
         std::sort(ids.begin(),ids.end());
         domain::Cluster g;g.parts=ids;
+        const bool solid=std::any_of(ids.begin(),ids.end(),[&](auto id){return !destroyed.contains(id)&&!domain::is_wheel(get(id));});
         for(auto id:ids){
             const auto& s=*domain::find_spec(get(id).kind);
             if(!destroyed.contains(id)){
                 g.power+=s.power;
                 if(s.has(domain::Flag::drive))++g.driven;
-                if(s.has(domain::Flag::wheel))g.wheels.push_back(id);
+                if(s.has(domain::Flag::wheel)&&solid)g.wheels.push_back(id);
             }
             const auto& cells=shapes.at(id);
             g.shapes.insert(g.shapes.end(),cells.begin(),cells.end());
         }
         recalculate(g);
-        auto body=Body::create(g,{},false);
+        auto body=Body::create(g,{},wheel_contacts);
         if(!body)return std::nullopt;
         const auto center=current.world_point(g.properties.center);
         const auto& i=g.properties.inertia;

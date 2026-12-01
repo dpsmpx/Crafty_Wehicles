@@ -82,6 +82,12 @@ public:
         if(ratio==0){i->second.alive=false;i->second.charge=0;dirty_=true;}
         return true;
     }
+    bool disconnect(Id a,Id b){
+        if(open_||!nodes_.contains(a)||!nodes_.contains(b))return false;
+        auto& x=nodes_.at(a).neighbors;auto& y=nodes_.at(b).neighbors;
+        if(std::find(x.begin(),x.end(),b)==x.end())return false;
+        std::erase(x,b);std::erase(y,a);dirty_=true;return true;
+    }
     bool set_group(Id id,std::size_t group){
         auto i=nodes_.find(id);
         if(open_||i==nodes_.end()||!i->second.alive)return false;

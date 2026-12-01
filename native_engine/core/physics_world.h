@@ -16,6 +16,12 @@ struct Rope {
     double length{},max_impulse{},tension_impulse{};
     bool broken=false;
 };
+struct JointBinding {
+    bool actuator{};
+    std::size_t index{};
+    BodyId a{},b{};
+    bool broken{};
+};
 struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
@@ -89,6 +95,44 @@ public:
     }
     Body* body(BodyId id){auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
     const Body* body(BodyId id)const{auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
+    // Replacement retains the old ID for exactly one fragment. Joint indices
+    // are stable. Explicit endpoint bindings refer to the original part ports.
+    // Unidentified external links are released rather than guessed.
+    bool replace_body(BodyId old,std::vector<std::pair<BodyId,Body>> pieces,const std::vector<JointBinding>& bindings){
+        auto* source=body(old);
+        if(!source||pieces.empty()||bodies_.size()-1+pieces.size()>64)return false;
+        std::set<BodyId> ids;
+        for(const auto& [id,p]:pieces)
+            if(!id||!ids.insert(id).second||(id!=old&&!id_available(id))||p.local_cells().empty()||p.inverse_mass()<=0)return false;
+        if(!ids.contains(old))return false;
+        std::map<std::pair<bool,std::size_t>,JointBinding> mapping;
+        for(const auto& j:bindings){
+            if(j.index>=(j.actuator?actuators_.size():pins_.size())||!mapping.emplace(std::pair{j.actuator,j.index},j).second)return false;
+            BodyId a=j.actuator?actuators_[j.index].a:pins_[j.index].a,b=j.actuator?actuators_[j.index].b:pins_[j.index].b;
+            if(a!=old&&b!=old)return false;
+            if((a==old?!ids.contains(j.a):a!=j.a)||(b==old?!ids.contains(j.b):b!=j.b))return false;
+        }
+        // Copy only persistent topology; contact constraints contain raw pointers.
+        auto next_pins=pins_;
+        auto next_actuators=actuators_;
+        auto next_ropes=ropes_;
+        const auto target=[&](BodyId id)->const Body&{for(const auto& [key,p]:pieces)if(key==id)return p;return bodies_.at(id);};
+        const auto remap=[&](auto& joint,bool actuator,std::size_t index){
+            if(joint.broken||(joint.a!=old&&joint.b!=old))return;
+            auto it=mapping.find({actuator,index});
+            if(it==mapping.end()||it->second.broken){joint.broken=true;return;}
+            if(joint.a==old){joint.local_a=target(it->second.a).local_point(source->point_from_local(joint.local_a));joint.a=it->second.a;}
+            if(joint.b==old){joint.local_b=target(it->second.b).local_point(source->point_from_local(joint.local_b));joint.b=it->second.b;}
+            if(joint.a==joint.b)joint.broken=true;
+        };
+        for(std::size_t i=0;i<next_pins.size();++i)remap(next_pins[i],false,i);
+        for(std::size_t i=0;i<next_actuators.size();++i)remap(next_actuators[i],true,i);
+        for(auto& r:next_ropes)if(r.a==old||r.b==old)r.broken=true;
+        contacts_.clear();
+        for(auto& [id,p]:pieces)bodies_.insert_or_assign(id,std::move(p));
+        pins_=std::move(next_pins);actuators_=std::move(next_actuators);ropes_=std::move(next_ropes);
+        return true;
+    }
     bool set_material(CollisionMaterial m){if(!valid(m))return false;material_=m;return true;}
     bool pin(BodyId a,BodyId b,Vec3 world_anchor,double max_impulse=1e6){
         if(a==b||!body(a)||!body(b)||!finite(world_anchor)||!std::isfinite(max_impulse)||max_impulse<=0||pins_.size()>=128||excluded(a,b))return false;
