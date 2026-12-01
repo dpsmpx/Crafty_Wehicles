@@ -9,6 +9,7 @@ class Arena {
     std::shared_ptr<World> world_;
     Ground ground_;
     std::map<PlayerId,Vehicle> vehicles_;
+    std::set<BodyId> towable_;
     std::uint64_t tick_{};
     Arena(World w,Ground g):world_(std::make_shared<World>(std::move(w))),ground_(std::move(g)){}
 public:
@@ -19,13 +20,15 @@ public:
     static std::optional<Arena> create(const maps::Definition& map={}){
         auto w=maps::compile_world(map);auto g=maps::ground(map);
         if(!w||!g)return std::nullopt;
-        return Arena(std::move(*w),std::move(*g));
+        Arena arena(std::move(*w),std::move(*g));
+        for(const auto& o:map.objects)if(!o.fixed&&o.prop.kind!=PropKind::platform)arena.towable_.insert(o.prop.id);
+        return arena;
     }
     bool spawn(PlayerId player,const frame::Design& d,Vec3 origin){
         if(!player||vehicles_.contains(player)||vehicles_.size()>=8||!maps::location(origin))return false;
         auto v=Vehicle::create_hybrid(d,origin);
         if(!v||!v->join_world(world_))return false;
-        vehicles_.emplace(player,std::move(*v));return true;
+        v->towable_=towable_;vehicles_.emplace(player,std::move(*v));return true;
     }
     bool remove(PlayerId player){
         auto it=vehicles_.find(player);if(it==vehicles_.end())return false;
@@ -39,6 +42,16 @@ public:
     std::optional<PlayerId> owner(BodyId id)const{
         for(const auto& [player,v]:vehicles_)if(v.clusters_.contains(id))return player;
         return std::nullopt;
+    }
+    // Host-only commands; caller supplies the authenticated player's ID.
+    bool winch_attach(PlayerId player,PartId part,BodyId cargo=0){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.winch_attach(part,cargo);
+    }
+    bool winch_target(PlayerId player,PartId part,double length){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.winch_target(part,length);
+    }
+    bool winch_release(PlayerId player,PartId part){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.winch_release(part);
     }
     bool hit(BodyId id,Vec3 point,double amount){
         auto p=owner(id);return p&&vehicles_.at(*p).hit_at(id,point,amount);

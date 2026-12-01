@@ -132,6 +132,7 @@ public final class NativeActivity extends Activity {
             hud.requestLayout();
         }else{
             if(modePending){modePending=false;Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
+            if(!editing)Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
             editorHint.setText(message);
         }
     }
@@ -142,6 +143,13 @@ public final class NativeActivity extends Activity {
             String message=editorCommand(h,command,payload);
             runOnUiThread(()->editorMessage(message));
         });
+    }
+    private void winchMenu(){
+        if(editing||modePending||paused)return;
+        clearInput();
+        String[] labels={"Attach nearest cargo","Reel in 1 m","Pay out 1 m","Stop","Release cargo"};
+        String[] actions={"winch_attach","winch_in","winch_out","winch_stop","winch_release"};
+        new AlertDialog.Builder(this).setTitle("Cargo winch").setItems(labels,(d,i)->editCommand(actions[i],"")).show();
     }
     private void switchMode(){
         if(modePending||handle==0||paused)return;
@@ -384,6 +392,7 @@ public final class NativeActivity extends Activity {
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
+        drive.addView(toggle("WINCH",()->winchMenu()));
         hud.addView(drive,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
         pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
         pedals.addView(hold("REV",ControlState.REVERSE));pedals.addView(hold("BRAKE",ControlState.BRAKE));pedals.addView(hold("DRIVE",ControlState.DRIVE));

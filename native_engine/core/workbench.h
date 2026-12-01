@@ -141,6 +141,7 @@ public:
         if(action=="edit"){
             editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
+        if(!editing_&&action.starts_with("winch_"))return session_.winch_command(action);
         if(!editing_)return "Open EDIT first";
         if(action=="map_demo"){map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
         if(action=="map_proving"){map_editor_.replace(maps::proving_ground());map_enabled_=true;map_changed();return "Proving ground selected";}

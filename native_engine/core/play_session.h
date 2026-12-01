@@ -51,6 +51,19 @@ public:
     const std::optional<maps::Mission>& mission()const{return mission_;}
     const std::optional<VehicleReport>& report()const{return last_report_;}
     const Vehicle& vehicle()const{return vehicle_;}
+    std::string winch_command(std::string_view action){
+        auto id=vehicle_.first_winch();if(!id)return "Install a winch part first";
+        auto state=vehicle_.winch_state(*id);if(!state)return "Winch unavailable";
+        if(action=="winch_attach")return vehicle_.winch_attach(*id)?"Cargo attached":"No reachable unbound cargo";
+        if(action=="winch_release")return vehicle_.winch_release(*id)?"Cargo released":"No attached cargo";
+        if(!state->attached)return "Attach cargo first";
+        double length=state->target;
+        if(action=="winch_in")length-=1;
+        else if(action=="winch_out")length+=1;
+        else if(action=="winch_stop")length=state->length;
+        else return "Unknown winch command";
+        return vehicle_.winch_target(*id,std::clamp(length,0.6,8.0))?"Winch target updated":"Winch unavailable";
+    }
     const Ground& ground()const{return ground_;}
     void resume(){clock_.reset_phase();}
     std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){

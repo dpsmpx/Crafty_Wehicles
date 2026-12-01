@@ -21,6 +21,12 @@ struct WheelState {
     Surface surface=Surface::asphalt;
     Vec3 normal{0,1,0};
 };
+struct WinchTelemetry {
+    PartId part{};
+    BodyId cargo{};
+    bool attached{};
+    double length{},target{},force{},power{};
+};
 struct VehicleReport {
     StepReport chassis;
     WorldReport world;
@@ -52,6 +58,44 @@ class Vehicle {
     struct FlexPorts {bool rope;std::size_t index;frame::Id a,b;};
     std::vector<FlexPorts> flex_ports_;
     PartId cab_{};
+    std::set<BodyId> towable_;
+    struct Winch {
+        PartId id{};Vec3 mount{};double draw{};
+        std::optional<std::size_t> rope;
+        BodyId cargo{};
+        double target{},power{},last_dt=1.0/120;
+    };
+    std::vector<Winch> winches_;
+    Winch* winch(PartId id){
+        auto it=std::find_if(winches_.begin(),winches_.end(),[&](const auto& w){return w.id==id;});
+        return it==winches_.end()?nullptr:&*it;
+    }
+    bool cargo_available(BodyId id)const{
+        if(!towable_.contains(id)||!world_->body(id)||clusters_.contains(id))return false;
+        const auto bound=[&](const auto& joints){return std::any_of(joints.begin(),joints.end(),[&](const auto& j){return !j.broken&&(j.a==id||j.b==id);});};
+        return !bound(world_->pins())&&!bound(world_->actuators())&&!bound(world_->ropes())&&!bound(world_->springs());
+    }
+    void update_winches(double dt,const std::set<BodyId>& connected,bool cab_alive){
+        for(auto& w:winches_){
+            w.power=0;w.last_dt=dt;
+            if(!w.rope)continue;
+            const auto& rope=world_->ropes().at(*w.rope);
+            if(rope.broken)continue;
+            if(!cab_alive||!energy_.alive(w.id)||!connected.contains(owners_.at(w.id))||
+               rope.a!=owners_.at(w.id)||rope.b!=w.cargo||!world_->body(w.cargo)){
+                world_->release_rope(*w.rope);continue;
+            }
+            const double delta=w.target-rope.length;
+            if(std::abs(delta)<1e-8)continue;
+            const double thermal=heat_.factor(w.id);
+            if(thermal<=0)continue;
+            const double fraction=energy_.consume(w.id,w.draw*dt);
+            w.power=fraction*thermal*energy_.health(w.id);
+            heat_.load(w.id,fraction);
+            const double travel=0.8*dt*w.power;
+            world_->set_rope_length(*w.rope,std::clamp(rope.length+std::clamp(delta,-travel,travel),0.6,8.0));
+        }
+    }
     std::set<BodyId> attached_groups()const{
         std::set<BodyId> visited{root_};
         std::vector<BodyId> queue{root_};
@@ -59,7 +103,7 @@ class Vehicle {
             const auto follow=[&](const auto& links){
                 for(const auto& j:links)if(!j.broken&&j.b&&(j.a==queue[i]||j.b==queue[i])){
                     auto other=j.a==queue[i]?j.b:j.a;
-                    if(visited.insert(other).second)queue.push_back(other);
+                    if(clusters_.contains(other)&&visited.insert(other).second)queue.push_back(other);
                 }
             };
             follow(world_->pins());follow(world_->actuators());follow(world_->ropes());follow(world_->springs());
@@ -294,6 +338,7 @@ private:
             if(p.kind=="lamp")v.lamps_.push_back(p.id);
             if(s.generation>0)v.generators_.push_back(p.id);
             if(p.kind=="radiator")v.radiators_.push_back(p.id);
+            if(s.equipment=="winch")v.winches_.push_back({p.id,{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)},s.draw,{},0,0,0,1.0/120});
             const auto group=plan.owner.at(p.id);
             const auto owner=static_cast<BodyId>(group+1);
             if(p.kind=="sensor_position")v.position_sensors_.emplace_back(p.id,static_cast<unsigned>(runtime::number(p.settings,"logic","a",0)));
@@ -426,13 +471,83 @@ public:
     bool add_static_cylinder(BodyId id,Vec3 center,double radius,double half_height,Quat orientation={}){return world_->add_static_cylinder(id,center,radius,half_height,orientation);}
     bool add_prop(const PropDesc& desc){
         if(!cv::physics::add_prop(*world_,desc))return false;
-        props_.push_back(desc.id);return true;
+        props_.push_back(desc.id);if(desc.kind!=PropKind::platform)towable_.insert(desc.id);return true;
     }
     bool add_bridge(const BridgeDesc& desc){
         auto ids=cv::physics::add_bridge(*world_,desc);if(!ids)return false;
         props_.insert(props_.end(),ids->begin(),ids->end());return true;
     }
-    // Runtime connection API for future map loader, tow hook and winch.
+    std::optional<PartId> first_winch()const{
+        for(const auto& w:winches_)if(energy_.alive(w.id))return w.id;
+        return std::nullopt;
+    }
+    std::optional<WinchTelemetry> winch_state(PartId id)const{
+        for(const auto& w:winches_)if(w.id==id){
+            WinchTelemetry state;state.part=id;state.target=w.target;state.power=w.power;
+            if(w.rope){
+                const auto& r=world_->ropes().at(*w.rope);
+                state.attached=!r.broken;
+                if(state.attached){state.cargo=w.cargo;state.length=r.length;state.force=r.tension_impulse/w.last_dt;}
+            }
+            return state;
+        }
+        return std::nullopt;
+    }
+    // Attach to an available physical map prop, never another player's
+    // vehicle or a deck/anchored body. Zero requests nearest reachable cargo.
+    bool winch_attach(PartId id,BodyId target=0){
+        auto* w=winch(id);
+        if(!w||!energy_.alive(cab_)||!energy_.alive(id)||energy_.in_tick()||!attached_groups().contains(owners_.at(id)))return false;
+        if(w->rope&&!world_->ropes().at(*w->rope).broken)return false;
+        const auto source=owners_.at(id);
+        const auto* chassis=world_->body(source);
+        const auto center=chassis->world_point(w->mount);
+        BodyId best=0;Vec3 pa{},pb{};double distance=8.000001;
+        for(auto cargo:towable_){
+            if((target&&cargo!=target)||!cargo_available(cargo))continue;
+            const auto* body=world_->body(cargo);
+            const auto delta=body->pose().center-center;
+            const auto length=norm(delta);
+            if(length<0.6||length>9)continue;
+            const auto direction=delta/length;
+            const auto local=rotate(conjugate(chassis->pose().rotation),direction);
+            const double face=0.51/std::max({std::abs(local.x),std::abs(local.y),std::abs(local.z)});
+            const auto start=center+direction*face;
+            std::optional<RayHit> nearest;
+            for(const auto& box:collider(*body).boxes)
+                if(auto hit=ray_box(box,start,direction,8);hit&&(!nearest||hit->distance<nearest->distance))nearest=hit;
+            if(!nearest||nearest->distance<0.05||nearest->distance>=distance)continue;
+            bool blocked=false;
+            const auto obstructs=[&](const Box& box){return ray_box(box,start,direction,std::max(0.0,nearest->distance-0.01)).has_value();};
+            for(const auto& [key,box]:world_->obstacles()){(void)key;if(obstructs(box)){blocked=true;break;}}
+            if(blocked)continue;
+            for(const auto& [key,other]:world_->bodies()){
+                if(key==cargo||blocked)continue;
+                for(const auto& box:collider(other).boxes)if(obstructs(box)){blocked=true;break;}
+            }
+            if(blocked)continue;
+            best=cargo;pa=start;pb=nearest->point;distance=nearest->distance;
+        }
+        if(!best)return false;
+        const double rest=std::clamp(distance,0.6,8.0);
+        constexpr double force=4500,rupture=9000;
+        if(w->rope){
+            if(!world_->rearm_force_rope(*w->rope,source,best,pa,pb,rest,force,rupture))return false;
+        }else{
+            auto slot=world_->force_rope(source,best,pa,pb,rest,force,rupture);if(!slot)return false;w->rope=slot;
+        }
+        w->cargo=best;w->target=rest;w->power=0;return true;
+    }
+    bool winch_target(PartId id,double length){
+        auto* w=winch(id);
+        if(!w||!w->rope||world_->ropes().at(*w->rope).broken||!std::isfinite(length)||length<0.6||length>8||!energy_.alive(id))return false;
+        w->target=length;return true;
+    }
+    bool winch_release(PartId id){
+        auto* w=winch(id);if(!w||!w->rope||!world_->release_rope(*w->rope))return false;
+        w->cargo=0;w->target=w->power=0;return true;
+    }
+    // Runtime connection API for map loader and construction links.
     std::optional<std::size_t> add_rope(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double length,double break_impulse=1e6){
         return world_->rope(a,b,pa,pb,length,break_impulse);
     }
@@ -473,6 +588,7 @@ private:
         for(auto& [id,owner]:tilt_sensors_){(void)id;owner=remap(owner);}
         for(auto& p:link_ports_)p.index+=p.actuator?m->actuator:m->pin;
         for(auto& p:flex_ports_)p.index+=p.rope?m->rope:m->spring;
+        for(auto& w:winches_)if(w.rope)*w.rope+=m->rope;
         for(auto& mechanism:mechanisms_)mechanism.joint+=m->actuator;
         world_=target;shared_=true;return true;
     }
@@ -518,6 +634,7 @@ private:
             heat_.load(m.id,thermal>0?std::clamp(fraction,0.0,1.0):0);
             world_->command_actuator(m.joint,m.target,fraction*thermal);
         }
+        update_winches(dt,connected,cab_alive);
         std::map<BodyId,double> cooling;
         for(auto id:radiators_)if(energy_.alive(id)){
             const auto fraction=energy_.consume(id,2*dt);

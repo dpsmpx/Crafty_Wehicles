@@ -180,6 +180,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             out<<"\nHeat "<<r.heat*100<<"% | overheated "<<r.overheated<<" | speed "<<r.speed<<" m/s";
             if(details)out<<" | impacts "<<r.world.impacts.size()<<" | damage events "<<r.damage_events;
         }
+        if(!a->session.editing()){
+            const auto& vehicle=a->session.vehicle();
+            if(auto id=vehicle.first_winch())if(auto w=vehicle.winch_state(*id)){
+                out<<"\nWinch #"<<w->part<<" | ";
+                if(w->attached)out<<"cargo "<<w->cargo<<" | "<<w->length<<"/"<<w->target<<" m | "<<w->force<<" N | power "<<w->power*100<<"%";
+                else out<<"released";
+            }
+        }
         if(!a->session.editing()&&a->session.mission()){
             const auto& m=*a->session.mission();
             out<<"\nMission "<<m.completed()<<"/"<<m.total()<<" | "<<m.elapsed()<<" s | ";

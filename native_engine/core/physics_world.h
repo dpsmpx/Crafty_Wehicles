@@ -258,6 +258,18 @@ public:
         if(id){ropes_[*id].max_force=max_force;ropes_[*id].break_force=break_force;}
         return id;
     }
+    bool release_rope(std::size_t i){
+        if(i>=ropes_.size()||ropes_[i].broken)return false;
+        ropes_[i].broken=true;ropes_[i].tension_impulse=0;return true;
+    }
+    // A caller may reuse only its own released slot. Other references keep
+    // stable indices; map/blueprint constraints are never compacted.
+    bool rearm_force_rope(std::size_t i,BodyId a,BodyId b,Vec3 pa,Vec3 pb,double length,double max_force,double break_force){
+        if(i>=ropes_.size()||!ropes_[i].broken||!a||a==b||!body(a)||(b&&!body(b))||!finite(pa)||!finite(pb)||
+           !std::isfinite(length)||length<0.05||length>100||!std::isfinite(max_force)||!std::isfinite(break_force)||max_force<0.01||max_force>1e8||break_force<max_force||break_force>1e9)return false;
+        ropes_[i]={a,b,body(a)->local_point(pa),b?body(b)->local_point(pb):pb,length,1e6,0,false,max_force,break_force};
+        return true;
+    }
     bool set_rope_length(std::size_t i,double length){
         if(i>=ropes_.size()||ropes_[i].broken||!std::isfinite(length)||length<0.05||length>100)return false;
         ropes_[i].length=length;return true;
