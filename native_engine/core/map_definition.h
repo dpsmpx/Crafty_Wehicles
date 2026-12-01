@@ -39,7 +39,7 @@ struct Definition {
     std::vector<Goal> goals;
     double time_limit=0;
     std::vector<Target> targets;
-    Rules rules;
+    Rules rules{};
 };
 inline bool location(Vec3 p){return finite(p)&&std::abs(p.x)<=1000&&std::abs(p.y)<=100&&std::abs(p.z)<=1000;}
 inline bool id(BodyId i){return i>=1000&&i<=1000000;}

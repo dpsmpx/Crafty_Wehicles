@@ -26,7 +26,9 @@ int main(){
     check(en::inspect(cv::frame::Design{}).has_value()&&!en::inspect(cv::frame::Design{})->playable,"incomplete diagnostics");
     for(bool lift:{false,true}){
         auto map=en::yard(lift);auto bytes=maps::encode(map);maps::Definition decoded;
-        check(bytes&&bytes->find("\"version\":2")!=std::string::npos&&maps::decode(*bytes,decoded)&&maps::encode(decoded)==bytes,"yard v2 roundtrip");
+        check(bytes&&bytes->find("\"version\":5")!=std::string::npos&&maps::decode(*bytes,decoded)&&maps::encode(decoded)==bytes,"regulated yard v5 roundtrip");
+        auto legacy=map;legacy.rules={};auto old=maps::encode(legacy);maps::Definition old_decoded;
+        check(old&&old->find("\"version\":2")!=std::string::npos&&maps::decode(*old,old_decoded)&&maps::encode(old_decoded)==old,"legacy yard v2 roundtrip");
         auto invalid=map;invalid.goals[0].body=0;check(!maps::valid(invalid),"cargo required");
         auto d=en::preset(lift?"crane":"tow");check(d&&cv::play::Session::from_map(map,*d),"yard playable");
     }
