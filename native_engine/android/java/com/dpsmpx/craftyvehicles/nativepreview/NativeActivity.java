@@ -121,6 +121,16 @@ public final class NativeActivity extends Activity {
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
         if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
+        if(message.startsWith("LAN ADMIN\n")){
+            if(editing||paused)return;
+            clearInput();
+            final String details=message.substring("LAN ADMIN\n".length());
+            new AlertDialog.Builder(this).setTitle("Local room administration").setMessage(details)
+                .setPositiveButton("Lock admission",(dialog,which)->editCommand("lan_lock",""))
+                .setNegativeButton("Unlock admission",(dialog,which)->editCommand("lan_unlock",""))
+                .setNeutralButton("Remove player",(dialog,which)->lanKickDialog()).show();
+            return;
+        }
         if(message.startsWith("LAN RESULTS\n")){
             String result=message.substring("LAN RESULTS\n".length());
             new AlertDialog.Builder(this).setTitle("Server scoreboard").setMessage(result).setPositiveButton("OK",null)
@@ -283,12 +293,26 @@ public final class NativeActivity extends Activity {
             +"\nContacts: "+c.getLong("contacts",0)+"\nService actions: "+c.getLong("services",0);
         new AlertDialog.Builder(this).setTitle("Local career — recorded matches").setMessage(message).setPositiveButton("OK",null).show();
     }
+    private void lanKickDialog(){
+        if(editing||paused||modePending)return;
+        clearInput();
+        EditText id=new EditText(this);id.setSingleLine(true);id.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        id.setHint("Player ID (not the local host)");
+        new AlertDialog.Builder(this).setTitle("Remove player without reconnect reservation?").setView(id)
+            .setNegativeButton("Cancel",null).setPositiveButton("Remove",(dialog,which)->{
+                try{
+                    int player=Integer.parseInt(id.getText().toString());
+                    if(player<1||player>1000000)throw new NumberFormatException();
+                    editCommand("lan_kick",Integer.toString(player));
+                }catch(NumberFormatException e){Toast.makeText(this,"Invalid player ID",Toast.LENGTH_SHORT).show();}
+            }).show();
+    }
     private void pulseGroupMenu(){
         if(editing||paused||modePending)return;
-        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history"};
+        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history","LAN room administration"};
         new AlertDialog.Builder(this).setTitle("Pulse controls").setItems(names,(d,i)->{
             if(i<4)editCommand("weapon_select",Integer.toString(i+1));
-            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":i==10?"lan_results":"lan_history","");
+            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":i==10?"lan_results":i==11?"lan_history":"lan_admin","");
         }).show();
     }
     private void fleetMenu(){

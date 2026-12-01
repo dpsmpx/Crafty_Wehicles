@@ -172,6 +172,20 @@ int main(){
         check(hosted->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&guest->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"neutral pump");
     }
     check(guest->controls_armed(),"neutral input rearms");
+    check(guest->command("lan_lock").find("Only the connected room host")!=std::string::npos,"guest admin denied");
+    check(hosted->command("lan_admin").starts_with("LAN ADMIN")&&hosted->command("lan_lock").starts_with("Admission locked"),"listen host admin");
+    check(hosted->command("lan_kick",std::to_string(hosted->player()))=="Cannot remove local host","self kick refused");
+    auto denied_join=LanClient::connect("127.0.0.1",hosted->port(),*draft);check(bool(denied_join),"locked listen room dial");
+    for(unsigned i=0;i<200&&denied_join->open();++i){
+        denied_join->poll();
+        check(hosted->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&guest->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"locked listen room pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(!denied_join->open()&&!denied_join->greeting()&&guest->connected(),"lock refuses only new players");
+    check(hosted->command("lan_unlock")=="Admission unlocked","listen unlock");
+    check(hosted->command("lan_kick","1000001")=="Invalid player ID","invalid kick rejected");
+    check(hosted->command("lan_kick",std::to_string(guest->player()))=="Player removed without reservation","listen kick");
+    check(hosted->host_diagnostics().find("kicks 1")!=std::string::npos,"listen kick accounting");
     guest->suspend();check(!guest->connected()&&std::string_view(guest->status())=="disconnected"&&!guest->reconnect(),"lifecycle close cancels reconnect");
     hosted->suspend();check(!hosted->connected(),"host close");
     auto coop_map=cv::play::convoy_yard();

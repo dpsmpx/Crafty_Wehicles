@@ -170,6 +170,26 @@ public:
     const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="lan_reconnect")return reconnect()?"Reconnecting":"Reconnect unavailable";
+        // Operator actions run locally on the owning game thread, never as
+        // network messages. Guests have no administrative authority.
+        if(action=="lan_admin"||action=="lan_lock"||action=="lan_unlock"||action=="lan_kick"){
+            if(!server_||!hosting_||!connected())return "Only the connected room host can administer this room";
+            if(action=="lan_lock"||action=="lan_unlock"){
+                server_->lock_admission(action=="lan_lock");
+                return server_->admission_locked()?"Admission locked; reconnects remain available":"Admission unlocked";
+            }
+            if(action=="lan_kick"){
+                json::Value value;int id=0;
+                if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,1000000,id))return "Invalid player ID";
+                if(static_cast<PlayerId>(id)==player())return "Cannot remove local host";
+                return server_->kick(static_cast<PlayerId>(id))?"Player removed without reservation":"Player not found";
+            }
+            std::string out="LAN ADMIN\nAdmission: ";
+            out+=server_->admission_locked()?"locked":"open";
+            out+=" | local player #"+std::to_string(player())+"\n";
+            out+=server_->diagnostic_text();
+            return out;
+        }
         if(action=="lan_ready"||action=="lan_unready"){
             if(!connected()||!roster()||roster()->competition==net::Competition::none)return "No competitive lobby";
             return client_.vote(action=="lan_ready")?"Vote queued; check lobby":"Vote unavailable";
