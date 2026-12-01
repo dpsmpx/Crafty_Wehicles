@@ -56,9 +56,9 @@ inline bool decode(std::string_view bytes,Definition& target){
         const auto* targets=array("targets");
         if(!targets||(version==4&&targets->empty())||targets->size()>32)return false;
         for(const auto& item:*targets){
-            const auto* a=item.as<json::Value::Array>();Target t;
-            if(!a||a->size()!=3||!uint((*a)[0],1000,1000000,t.body)||!number((*a)[1],t.health)||!uint((*a)[2],1,10000,t.points))return false;
-            d.targets.push_back(t);
+            const auto* a=item.as<json::Value::Array>();Target row;
+            if(!a||a->size()!=3||!uint((*a)[0],1000,1000000,row.body)||!number((*a)[1],row.health)||!uint((*a)[2],1,10000,row.points))return false;
+            d.targets.push_back(row);
         }
     }
     if(version==5){const auto* rules=array("rules");if(!rules||!read_rules(*rules,0,d.rules)||!d.rules.enabled())return false;}
@@ -96,7 +96,7 @@ inline std::optional<std::string> encode(const Definition& d){
         else row({double(g.body),g.center.x,g.center.y,g.center.z,g.radius,g.vertical,g.max_speed,g.dwell});
     }out+=']';
     if(training){
-        first=true;begin("targets");for(const auto& t:d.targets){next(first);row({double(t.body),t.health,double(t.points)});}out+=']';
+        first=true;begin("targets");for(const auto& target:d.targets){next(first);row({double(target.body),target.health,double(target.points)});}out+=']';
     }
     if(rules){out+=",\"rules\":";const auto& r=d.rules;row({double(r.max_components),r.max_mass,r.min_block_integrity,r.gold_seconds,r.silver_seconds});}
     out+=",\"time_limit\":";domain::write_number(out,d.time_limit);out+='}';

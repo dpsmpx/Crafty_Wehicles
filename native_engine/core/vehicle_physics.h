@@ -439,12 +439,12 @@ private:
         if(flexible){
             frame::Index ix;if(frame::inspect(*hybrid,ix)!=frame::Fault::none)return std::nullopt;
             for(const auto& f:hybrid->flex){
-                const auto a=static_cast<BodyId>(multi.nodes.at(f.a)+1),b=static_cast<BodyId>(multi.nodes.at(f.b)+1);
+                const auto a=static_cast<BodyId>(multi.nodes.at(f.a)+1),other=static_cast<BodyId>(multi.nodes.at(f.b)+1);
                 const auto pa=origin+frame::position(hybrid->nodes[ix.nodes.at(f.a)].quarter);
                 const auto pb=origin+frame::position(hybrid->nodes[ix.nodes.at(f.b)].quarter);
                 auto joint=f.kind==frame::FlexKind::rope?
-                    world.force_rope(a,b,pa,pb,f.rest,f.max_force,f.break_force):
-                    world.spring(a,b,pa,pb,f.rest,f.stiffness,f.damping,f.max_force,f.break_force);
+                    world.force_rope(a,other,pa,pb,f.rest,f.max_force,f.break_force):
+                    world.spring(a,other,pa,pb,f.rest,f.stiffness,f.damping,f.max_force,f.break_force);
                 if(!joint)return std::nullopt;
                 flexible_ports.push_back({f.kind==frame::FlexKind::rope,*joint,f.a,f.b});
             }
@@ -479,7 +479,7 @@ private:
         if(hybrid){
             v.hybrid_=*hybrid;
             v.beam_geometry_=flexible?std::move(multi.geometry):std::move(assembly.beams);
-            for(const auto& b:hybrid->beams)v.beam_owners_.emplace(b.id,flexible?static_cast<BodyId>(multi.beams.at(b.id)+1):v.root_);
+            for(const auto& beam:hybrid->beams)v.beam_owners_.emplace(beam.id,flexible?static_cast<BodyId>(multi.beams.at(beam.id)+1):v.root_);
         }
         v.design_=b;v.heat_=runtime::Heat::create(b);v.damage_=std::move(*damage);v.link_ports_=std::move(ports);
         for(std::size_t i=0;i<plan.clusters.size();++i)v.clusters_.emplace(static_cast<BodyId>(i+1),plan.clusters[i]);

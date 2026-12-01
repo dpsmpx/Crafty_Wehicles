@@ -202,3 +202,6 @@ Package 53 standalone host compile found missing direct frame_json.h include (An
 
 ## Native 56 — desktop LAN host and bounded equipment request rate
 Desktop cv_lan_server target runs the same authoritative LAN host at 120 Hz using FixedStep. Defaults to 127.0.0.1:27851; explicitly bind to a private LAN address for another trusted device. Optional bounded map JSON input and tick-limited smoke test. Host rejects drafts that exceed declarative map admission rules. Per-peer equipment limit 4 requests/tick and 30/120 ticks; drive packets cannot reset it. Linux server artifact and Windows x64 targeted build/loopback CI added. Example after a successful build: cv_lan_server --bind 0.0.0.0 --port 27851 (trusted private network only; no public forwarding). No encryption/authentication or desktop graphical client. CI pending, Windows target not yet accepted.
+
+### Native 56 portability follow-up
+First Windows LAN CI exposed four MSVC C4456 shadowed names in older core code and the WinSDK near/far macro collision. Renamed locals and perspective parameters without changing behavior or disabling /W4 /WX. Windows acceptance remains gated on a successful rerun.
