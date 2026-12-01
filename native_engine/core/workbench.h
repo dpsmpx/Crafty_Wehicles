@@ -577,19 +577,25 @@ public:
         return apply(place(snap(*p)));
     }
     // Only the authoritative, published draft is checkpointed. Restore starts
-    // a new room/epoch; old guest messages, keys and history are not restored.
+    // a new room/epoch; guest messages and keys are not restored.
     std::optional<std::string> shared_snapshot()const{
         if(!editing_||!shared_||!shared_->hosting()||!shared_->ready())return std::nullopt;
         return shared_->latest();
+    }
+    std::optional<std::string> shared_checkpoint()const{
+        if(!editing_||!shared_)return std::nullopt;
+        return shared_->checkpoint();
+    }
+    std::uint64_t shared_checkpoint_revision()const{
+        return editing_&&shared_&&shared_->hosting()&&shared_->ready()?shared_->revision():0;
     }
     bool restore_shared(std::string_view bytes,std::uint16_t port,std::string_view code,std::string_view bind="0.0.0.0"){
         // Zero requests an OS-assigned port for native integration tests or
         // embedded callers; the Android UI still requires an explicit port.
         if(!editing_||map_editing_||shared_||(port&&port<1024)||!net::valid_room_code(code))return false;
-        auto canonical=net::canonical_draft(bytes);if(!canonical)return false;
-        Editor workspace;if(!workspace.load(*canonical))return false;
-        auto room=net::SharedEditorRoom::host(workspace.design(),port,code,bind);
+        auto room=net::SharedEditorRoom::restore(bytes,port,code,bind);
         if(!room)return false;
+        Editor workspace;if(!workspace.load(room->latest()))return false;
         private_editor_=editor_;shared_=std::move(*room);
         editor_=std::move(workspace);clear_selection();return true;
     }

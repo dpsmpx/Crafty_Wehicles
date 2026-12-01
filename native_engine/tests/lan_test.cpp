@@ -773,6 +773,17 @@ int main(){
     check(!recovered->restore_shared(saved_room,0,invite,"127.0.0.1"),"cannot replace active room");
     check(recovered->command("preset","rover")=="OK"&&recovered->shared_snapshot()==saved_room,"unpublished edits excluded from checkpoint");
     check(recovered->command("shared_publish").starts_with("Proposal submitted")&&recovered->shared_snapshot()!=saved_room,"checkpoint includes published edits");
+    const auto published=recovered->shared_snapshot();
+    check(recovered->command("shared_undo").starts_with("New room revision")&&recovered->shared_snapshot()==saved_room,"undo before checkpoint");
+    const auto history_checkpoint=recovered->shared_checkpoint();
+    check(history_checkpoint&&decode_room_checkpoint(*history_checkpoint)&&decode_room_checkpoint(*history_checkpoint)->redo.size()==1,"checkpoint retains redo");
+    auto truncated=*history_checkpoint;truncated.pop_back();
+    check(!decode_room_checkpoint(truncated)&&!decode_room_checkpoint(*history_checkpoint+"x"),"reject truncated and trailing checkpoint");
+    check(!auto_board->shared_checkpoint()&&auto_board->shared_checkpoint_revision()==0,"guest cannot export checkpoint history");
     check(recovered->command("shared_leave")=="Original private draft restored"&&recovered->save()==private_before&&!recovered->shared_snapshot(),"restore preserves private draft");
+    check(recovered->restore_shared(*history_checkpoint,0,invite,"127.0.0.1")&&recovered->shared_checkpoint_revision()==1,"history restores in fresh epoch");
+    check(recovered->command("shared_redo").starts_with("New room revision")&&recovered->shared_snapshot()==published,"restored redo recovers published design");
+    check(recovered->command("shared_undo").starts_with("New room revision")&&recovered->shared_snapshot()==saved_room,"restored undo recovers prior design");
+    check(recovered->command("shared_leave")=="Original private draft restored"&&recovered->save()==private_before,"history restore leaves private draft intact");
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
 }

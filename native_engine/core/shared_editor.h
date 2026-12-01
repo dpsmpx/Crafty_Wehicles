@@ -34,6 +34,53 @@ inline std::optional<std::string> canonical_draft(std::string_view bytes){
     auto canonical=frame::encode_json(std::move(design));if(!canonical||canonical->size()>draft_limit)return std::nullopt;
     return canonical;
 }
+inline constexpr std::size_t draft_history_limit=16;
+inline constexpr std::size_t room_checkpoint_limit=6+(1+2*draft_history_limit)*(4+draft_limit);
+struct RoomCheckpoint {
+    std::string draft;
+    std::deque<std::string> undo,redo;
+};
+// Private binary format, independent of the wire protocol. All entries use
+// the canonical blueprint codec; old plain JSON checkpoints remain readable.
+inline std::optional<RoomCheckpoint> decode_room_checkpoint(std::string_view bytes){
+    if(bytes.empty()||bytes.size()>room_checkpoint_limit)return std::nullopt;
+    RoomCheckpoint out;
+    if(!bytes.starts_with("CVR1")){
+        auto draft=canonical_draft(bytes);if(!draft)return std::nullopt;
+        out.draft=std::move(*draft);return out;
+    }
+    if(bytes.size()<6)return std::nullopt;
+    const auto undo_count=static_cast<unsigned char>(bytes[4]),redo_count=static_cast<unsigned char>(bytes[5]);
+    if(undo_count>draft_history_limit||redo_count>draft_history_limit)return std::nullopt;
+    std::size_t pos=6;
+    auto read=[&]()->std::optional<std::string>{
+        if(bytes.size()-pos<4)return std::nullopt;
+        std::uint32_t size=0;
+        for(unsigned i=0;i<4;++i)size|=std::uint32_t(static_cast<unsigned char>(bytes[pos++]))<<(8*i);
+        if(!size||size>draft_limit||size>bytes.size()-pos)return std::nullopt;
+        auto draft=canonical_draft(bytes.substr(pos,size));pos+=size;return draft;
+    };
+    auto draft=read();if(!draft)return std::nullopt;out.draft=std::move(*draft);
+    for(unsigned i=0;i<undo_count;++i){auto item=read();if(!item)return std::nullopt;out.undo.push_back(std::move(*item));}
+    for(unsigned i=0;i<redo_count;++i){auto item=read();if(!item)return std::nullopt;out.redo.push_back(std::move(*item));}
+    if(pos!=bytes.size())return std::nullopt;
+    return out;
+}
+inline std::optional<std::string> encode_room_checkpoint(const RoomCheckpoint& room){
+    if(room.undo.size()>draft_history_limit||room.redo.size()>draft_history_limit)return std::nullopt;
+    std::string out="CVR1";
+    out+=static_cast<char>(room.undo.size());out+=static_cast<char>(room.redo.size());
+    const auto append=[&](const std::string& value){
+        if(value.empty()||value.size()>draft_limit)return false;
+        const auto size=static_cast<std::uint32_t>(value.size());
+        for(unsigned i=0;i<4;++i)out+=static_cast<char>((size>>(8*i))&255u);
+        out+=value;return true;
+    };
+    if(!append(room.draft))return std::nullopt;
+    for(const auto& item:room.undo)if(!append(item))return std::nullopt;
+    for(const auto& item:room.redo)if(!append(item))return std::nullopt;
+    return out;
+}
 class SharedEditorRoom {
     using Time=std::chrono::steady_clock::time_point;
     std::unique_ptr<SocketRuntime> runtime_;
@@ -53,7 +100,7 @@ class SharedEditorRoom {
     std::string draft_,base_json_;
     std::size_t last_proposal_bytes_{};
     bool last_patch_{};
-    static constexpr std::size_t history_limit=16;
+    static constexpr std::size_t history_limit=draft_history_limit;
     struct Revision {std::uint64_t number;std::string json;};
     std::deque<Revision> revisions_;
     std::deque<std::string> undo_,redo_;
@@ -139,6 +186,17 @@ public:
         room.tls_=TlsContext::create(true,code);room.listener_=TcpSocket::listen(bind,port);
         if(!json||json->size()>draft_limit||!token.valid()||!room.tls_||!room.listener_)return std::nullopt;
         room.epoch_=token.first?token.first:token.second;room.revision_=room.base_=1;room.draft_=std::move(*json);room.hosting_=true;room.base_json_=room.draft_;room.remember();return room;
+    }
+    static std::optional<SharedEditorRoom> restore(std::string_view bytes,std::uint16_t port,std::string_view code,std::string_view bind="0.0.0.0"){
+        auto snapshot=decode_room_checkpoint(bytes);if(!snapshot)return std::nullopt;
+        frame::Design design;if(!frame::decode_json(snapshot->draft,design))return std::nullopt;
+        auto room=host(design,port,code,bind);if(!room)return std::nullopt;
+        room->undo_=std::move(snapshot->undo);room->redo_=std::move(snapshot->redo);
+        return room;
+    }
+    std::optional<std::string> checkpoint()const{
+        if(!hosting_||!ready())return std::nullopt;
+        return encode_room_checkpoint({draft_,undo_,redo_});
     }
     static std::optional<SharedEditorRoom> join(std::string_view ip,std::uint16_t port,std::string_view code){
         SharedEditorRoom room;if(!room.runtime_->ready())return std::nullopt;

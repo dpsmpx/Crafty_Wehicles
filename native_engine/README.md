@@ -300,3 +300,6 @@ Native 103 CI 46761732346 passed host, Windows, Android and candidate bundle. Sh
 Native 104 CI correction: Linux cv_lan failed restoring the previously connected room on the same TCP port. Permit POSIX SO_REUSEADDR for restart after TIME_WAIT without allowing shared live listeners, expose explicit bind for loopback tests and verify occupied port rejection. Windows test restores on an OS-selected fresh port; Android still validates an explicit user port. New CI pending.
 
 Native 104 follow-up: CI 46765516255 confirmed Linux recovery and Android build; MSVC /WX rejected the POSIX-only saved_port local. Scope it to POSIX, retaining strict compilation and Windows free-port recovery coverage. New CI pending.
+
+## Native 105 — history checkpoint and opt-in autosave
+Native 104 passed CI 46767261930. CVR1 bounded binary checkpoints contain the published canonical draft and bounded undo/redo stacks, never credentials, private work or old network merge bases. Legacy JSON saves are readable. Restore resets the network epoch/revision. Android automatic checkpoints are opt-in per hosted room, separate from manual saves, revision-based at two-second intervals, one background writer, best-effort on pause/leave. A crash or busy writer may lose recent revisions. New CI and device lifecycle/IO profiling pending.

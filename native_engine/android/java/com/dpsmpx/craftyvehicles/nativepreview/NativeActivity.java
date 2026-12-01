@@ -37,6 +37,14 @@ public final class NativeActivity extends Activity {
     private static native byte[] exportBlueprint(long handle);
     private static native boolean importBlueprint(long handle,byte[] data);
     private static native byte[] exportSharedRoom(long handle);
+    private static native long sharedRoomRevision(long handle);
+    private static final int ROOM_CHECKPOINT_LIMIT=6+33*(4+256*1024+2);
+    private boolean autoCheckpoint; // GL owner thread; UI reads only after pausing GL.
+    private long autoCheckpointDue,autoCheckpointSaved;
+    private final java.util.concurrent.atomic.AtomicBoolean autoCheckpointBusy=new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicLong autoCheckpointGeneration=new java.util.concurrent.atomic.AtomicLong();
+    private volatile long autoCheckpointCompletedGeneration=-1,autoCheckpointCompletedRevision;
+    private final Object autoCheckpointLock=new Object();
     private static native boolean restoreSharedRoom(long handle,byte[] data,int port,String invitation);
     private long handle;
     private GLSurfaceView view;
@@ -172,6 +180,10 @@ public final class NativeActivity extends Activity {
         if(handle==0||paused)return;
         long h=handle;
         view.queueEvent(()->{
+            if(command.equals("shared_leave")||command.equals("shared_keep")){
+                pollAutoCheckpoint(h,true);
+                stopAutoCheckpoint();
+            }
             String message=editorCommand(h,command,payload);
             runOnUiThread(()->editorMessage(message));
         });
@@ -618,13 +630,15 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision","Toggle automatic sync","Host: save room checkpoint","Host: restore saved room"};
+        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision","Toggle automatic sync","Host: save room checkpoint","Host: restore saved room","Host: toggle automatic checkpoint","Host: restore automatic checkpoint"};
         new AlertDialog.Builder(this).setTitle("Shared vehicle editor").setItems(options,(dialog,i)->{
             if(i<2){sharedEditorDialog(i==0);return;}
             if(i==2){editCommand("shared_status","");return;}
             if(i==10){editCommand("shared_auto","");return;}
             if(i==11){new AlertDialog.Builder(this).setMessage("Save the published room draft? This replaces the previous room checkpoint, not your personal blueprints. Unpublished edits are excluded.").setPositiveButton("Save",(a,b)->saveSharedRoom()).setNegativeButton("Cancel",null).show();return;}
             if(i==12){sharedEditorDialog(true,true);return;}
+            if(i==13){toggleAutoCheckpoint();return;}
+            if(i==14){sharedEditorDialog(true,true,true);return;}
             if(i==3||i==7){editCommand(i==3?"shared_publish":"shared_merge","");return;}
             if(i==8||i==9){new AlertDialog.Builder(this).setMessage("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.").setPositiveButton("Confirm",(d,n)->editCommand(i==8?"shared_undo":"shared_redo","")).setNegativeButton("Cancel",null).show();return;}
             String action=i==4?"shared_pull":i==5?"shared_keep":"shared_leave";
@@ -634,6 +648,47 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorDialog(boolean host){sharedEditorDialog(host,false);}
     private AtomicFile sharedRoomFile(){return new AtomicFile(new File(getFilesDir(),"native-shared-room.json"));}
+    private AtomicFile autoRoomFile(){return new AtomicFile(new File(getFilesDir(),"native-shared-room-auto.bin"));}
+    private void stopAutoCheckpoint(){
+        autoCheckpoint=false;autoCheckpointSaved=0;autoCheckpointDue=0;autoCheckpointGeneration.incrementAndGet();
+    }
+    private void toggleAutoCheckpoint(){
+        if(handle==0||paused)return;
+        long h=handle;
+        new AlertDialog.Builder(this).setMessage("Toggle automatic checkpoints for this hosted room? Enabling replaces the previous automatic checkpoint after a successful save. Manual checkpoints are separate. Only published edits and room history are saved.")
+            .setPositiveButton("Toggle",(d,n)->view.queueEvent(()->{
+                if(autoCheckpoint){stopAutoCheckpoint();runOnUiThread(()->editorMessage("Automatic checkpoint OFF"));return;}
+                if(sharedRoomRevision(h)==0){runOnUiThread(()->editorMessage("Only the active host can enable checkpoints"));return;}
+                autoCheckpointGeneration.incrementAndGet();autoCheckpointSaved=0;autoCheckpointDue=0;autoCheckpoint=true;
+                pollAutoCheckpoint(h,true);runOnUiThread(()->editorMessage("Automatic checkpoint ON"));
+            })).setNegativeButton("Cancel",null).show();
+    }
+    // Called on GL owner thread, or after GLSurfaceView has paused.
+    // One background write in flight, no unbounded write queue.
+    private void pollAutoCheckpoint(long h,boolean force){
+        if(!autoCheckpoint||h==0)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!force&&now<autoCheckpointDue)return;
+        autoCheckpointDue=now+2000;
+        long generation=autoCheckpointGeneration.get();
+        if(autoCheckpointCompletedGeneration==generation)autoCheckpointSaved=autoCheckpointCompletedRevision;
+        long revision=sharedRoomRevision(h);
+        if(revision==0||revision==autoCheckpointSaved||!autoCheckpointBusy.compareAndSet(false,true))return;
+        byte[] data=exportSharedRoom(h);
+        if(data==null){autoCheckpointBusy.set(false);return;}
+        new Thread(()->{
+            boolean saved=false;
+            try{
+                synchronized(autoCheckpointLock){
+                    AtomicFile file=autoRoomFile();FileOutputStream stream=null;
+                    try{stream=file.startWrite();stream.write(data);file.finishWrite(stream);saved=true;}
+                    catch(java.io.IOException e){if(stream!=null)file.failWrite(stream);}
+                }
+                if(saved){autoCheckpointCompletedRevision=revision;autoCheckpointCompletedGeneration=generation;}
+                else runOnUiThread(()->{if(!isDestroyed()&&autoCheckpointGeneration.get()==generation)editorMessage("Automatic checkpoint failed; will retry");});
+            }finally{autoCheckpointBusy.set(false);}
+        },"CV-room-checkpoint").start();
+    }
     private void saveSharedRoom(){
         if(!editing||mapEditing||handle==0||paused||modePending)return;
         long h=handle;
@@ -648,11 +703,12 @@ public final class NativeActivity extends Activity {
             });
         });
     }
-    private void loadSharedRoom(int port,String invitation){
+    private void loadSharedRoom(int port,String invitation,boolean automatic){
         if(!editing||mapEditing||handle==0||paused||modePending)return;
-        try(java.io.FileInputStream stream=sharedRoomFile().openRead()){
+        if(automatic&&autoCheckpointBusy.get()){editorMessage("Automatic checkpoint write in progress");return;}
+        try(java.io.FileInputStream stream=(automatic?autoRoomFile():sharedRoomFile()).openRead()){
             java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] chunk=new byte[4096];int n;
-            while((n=stream.read(chunk))!=-1){if(bytes.size()+n>256*1024){editorMessage("Room checkpoint too large");return;}bytes.write(chunk,0,n);}
+            while((n=stream.read(chunk))!=-1){if(bytes.size()+n>ROOM_CHECKPOINT_LIMIT){editorMessage("Room checkpoint too large");return;}bytes.write(chunk,0,n);}
             byte[] data=bytes.toByteArray();long h=handle;
             view.queueEvent(()->{
                 boolean ok=restoreSharedRoom(h,data,port,invitation);
@@ -660,7 +716,8 @@ public final class NativeActivity extends Activity {
             });
         }catch(java.io.IOException e){editorMessage("No readable room checkpoint");}
     }
-    private void sharedEditorDialog(boolean host,boolean restore){
+    private void sharedEditorDialog(boolean host,boolean restore){sharedEditorDialog(host,restore,false);}
+    private void sharedEditorDialog(boolean host,boolean restore,boolean automatic){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView note=new TextView(this);note.setText("Trusted LAN only. Separate editing room. Edits are published explicitly. Merge independent changes by element ID, or preserve your draft before pulling a conflicting revision. The original private draft is kept until you choose to leave and keep the workspace.");form.addView(note);
         EditText ip=new EditText(this);ip.setSingleLine(true);ip.setHint("Host IPv4");if(!host)form.addView(ip);
@@ -671,7 +728,7 @@ public final class NativeActivity extends Activity {
             try{
                 int p=Integer.parseInt(port.getText().toString());String access=code.getText().toString();
                 if(p<1024||p>65535||(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")))throw new IllegalArgumentException();
-                if(restore)loadSharedRoom(p,access);
+                if(restore)loadSharedRoom(p,access,automatic);
                 else editCommand(host?"shared_host":"shared_join",new org.json.JSONArray().put(host?"":ip.getText().toString().trim()).put(p).put(access).toString());
             }catch(IllegalArgumentException e){editorMessage("Invalid shared editor settings");}
         }).setNegativeButton("Cancel",null).show();
@@ -813,6 +870,7 @@ public final class NativeActivity extends Activity {
                 int input=controls.snapshot();
                 String s=frame(handle,width,height,ControlState.throttle(input),ControlState.steer(input),ControlState.held(input,ControlState.BRAKE),y,p,z,coil,restart,extended,fpsCap,vsync,displayHz);
                 if(s!=null&&s.startsWith("ERROR:"))ready=false;
+                if(ready)pollAutoCheckpoint(handle,false);
                 update(s);
             }
         });
@@ -907,7 +965,7 @@ public final class NativeActivity extends Activity {
     @Override protected void onPause(){
         ++discoveryGeneration;discovering=false;
         clearInput();
-        view.onPause();paused=true;if(handle!=0)suspendNetwork(handle);saveJournal(false);super.onPause();
+        view.onPause();paused=true;if(handle!=0){pollAutoCheckpoint(handle,true);stopAutoCheckpoint();suspendNetwork(handle);}saveJournal(false);super.onPause();
     }
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);if(!focused)clearInput();
