@@ -88,6 +88,12 @@ public:
         auto a=address(ip,port);if(!a)return std::nullopt;
         TcpSocket s(::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP));
         if(!s.open()||!nonblocking(s.fd_))return std::nullopt;
+#ifndef _WIN32
+        // Allow a new listener after a room closes while old connections are
+        // in TIME_WAIT. Do not enable SO_REUSEPORT or share live listeners.
+        int reuse=1;
+        if(setsockopt(s.fd_,SOL_SOCKET,SO_REUSEADDR,reinterpret_cast<const char*>(&reuse),static_cast<AddressLength>(sizeof(reuse)))!=0)return std::nullopt;
+#endif
         if(::bind(s.fd_,reinterpret_cast<const sockaddr*>(&*a),static_cast<AddressLength>(sizeof(*a)))!=0||::listen(s.fd_,8)!=0)return std::nullopt;
         return s;
     }

@@ -296,3 +296,5 @@ Guests retry an established room at most five times per outage with bounded back
 
 ## Native 104 — published room checkpoints
 Native 103 CI 46761732346 passed host, Windows, Android and candidate bundle. Shared editor host may explicitly save the canonical published draft to a separate private Android AtomicFile and restore it as a new room with a new invitation. Invalid snapshots and active-room replacement are rejected. Unpublished edits, private drafts, credentials and old room identity/history are excluded. Tests cover ownership, validation, fresh room and private workspace preservation. New CI pending; this is manual checkpoint recovery, not full automatic persistence.
+
+Native 104 CI correction: Linux cv_lan failed restoring the previously connected room on the same TCP port. Permit POSIX SO_REUSEADDR for restart after TIME_WAIT without allowing shared live listeners, expose explicit bind for loopback tests and verify occupied port rejection. Windows test restores on an OS-selected fresh port; Android still validates an explicit user port. New CI pending.

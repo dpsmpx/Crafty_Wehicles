@@ -754,10 +754,21 @@ int main(){
     auto recovered=cv::editor::Workbench::create();
     check(recovered&&recovered->command("edit")=="OK EDIT","checkpoint workspace");
     const auto private_before=recovered->save();
-    check(private_before&&!recovered->restore_shared("invalid json",saved_port,invite)&&recovered->save()==private_before,"invalid checkpoint leaves private draft unchanged");
-    check(recovered->restore_shared(saved_room,saved_port,invite),"restore published room");
+    check(private_before&&!recovered->restore_shared("invalid json",0,invite,"127.0.0.1")&&recovered->save()==private_before,"invalid checkpoint leaves private draft unchanged");
+    // A live listener must not be displaced by recovery.
+    auto occupied=TcpSocket::listen("127.0.0.1",0);
+    check(occupied&&occupied->port()&&!recovered->restore_shared(saved_room,*occupied->port(),invite,"127.0.0.1")&&recovered->save()==private_before,"occupied port leaves private draft unchanged");
+    occupied->close();
+#ifndef _WIN32
+    // Exercise immediate same-port restart after a real connected room.
+    check(recovered->restore_shared(saved_room,saved_port,invite,"127.0.0.1"),"restore published room on original port");
+#else
+    // Windows has different exclusive bind/TIME_WAIT semantics. Use an
+    // OS-selected free port for the independent checkpoint codec test.
+    check(recovered->restore_shared(saved_room,0,invite,"127.0.0.1"),"restore published room on free port");
+#endif
     check(recovered->shared_snapshot()==saved_room&&!recovered->save()&&recovered->shared_status().find("room revision 1")!=std::string::npos,"checkpoint starts fresh room");
-    check(!recovered->restore_shared(saved_room,saved_port,invite),"cannot replace active room");
+    check(!recovered->restore_shared(saved_room,0,invite,"127.0.0.1"),"cannot replace active room");
     check(recovered->command("preset","rover")=="OK"&&recovered->shared_snapshot()==saved_room,"unpublished edits excluded from checkpoint");
     check(recovered->command("shared_publish").starts_with("Proposal submitted")&&recovered->shared_snapshot()!=saved_room,"checkpoint includes published edits");
     check(recovered->command("shared_leave")=="Original private draft restored"&&recovered->save()==private_before&&!recovered->shared_snapshot(),"restore preserves private draft");
