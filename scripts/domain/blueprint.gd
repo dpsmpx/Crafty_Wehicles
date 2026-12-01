@@ -6,7 +6,8 @@ const Connections = preload("res://scripts/domain/connections.gd")
 const LogicConfig = preload("res://scripts/domain/logic_config.gd")
 const Paint=preload("res://scripts/domain/paint.gd")
 const WeaponConfig=preload("res://scripts/domain/weapon_config.gd")
-const SCHEMA = 5
+const WheelConfig=preload("res://scripts/domain/wheel_config.gd")
+const SCHEMA = 6
 const LIMIT = 128
 const DIRECTIONS = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]
 var parts: Dictionary = {}
@@ -182,6 +183,14 @@ func decode(payload: Variant) -> bool:
 				return false
 			candidate_occupied[point] = cell
 		candidate[cell] = {"id": int(id), "kind": kind, "yaw": int(yaw)}
+		if row.has("wheel_config"):
+			if not Catalog.is_wheel(kind):
+				return false
+			var wheel_config:=WheelConfig.normalize(row["wheel_config"])
+			if wheel_config.is_empty():
+				return false
+			if wheel_config!=WheelConfig.defaults():
+				candidate[cell]["wheel_config"]=wheel_config
 		if row.has("weapon_config"):
 			if not Catalog.TYPES[kind].get("weapon",false):
 				return false
@@ -247,4 +256,19 @@ func configure_weapon(cell: Vector3i, config: Dictionary) -> bool:
 		parts[anchor].erase("weapon_config")
 	else:
 		parts[anchor]["weapon_config"]=normalized
+	return true
+
+func configure_wheel(cell: Vector3i,config: Dictionary) -> bool:
+	if not has_cell(cell):
+		return false
+	var anchor:=anchor_at(cell)
+	if not Catalog.is_wheel(parts[anchor]["kind"]):
+		return false
+	var normalized:=WheelConfig.normalize(config)
+	if normalized.is_empty():
+		return false
+	if normalized==WheelConfig.defaults():
+		parts[anchor].erase("wheel_config")
+	else:
+		parts[anchor]["wheel_config"]=normalized
 	return true

@@ -341,6 +341,7 @@ func show_editor() -> void:
 	button(tools,"Copy part",copy_part)
 	button(tools,"Paint",show_paint_dialog)
 	button(tools,"Weapon setup",show_weapon_setup)
+	button(tools,"Wheel setup",show_wheel_setup)
 	button(tools,"Logic settings",edit_logic)
 	button(tools,"Logic board",show_logic_board)
 	if shared_editing:
@@ -2659,3 +2660,84 @@ func show_weapon_setup() -> void:
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(550,320))
+
+func show_wheel_setup() -> void:
+	if driving or not model.has_cell(cursor):
+		status.text=l("Select a wheel to tune.")
+		return
+	var anchor: Vector3i=model.anchor_at(cursor)
+	var part: Dictionary=model.parts[anchor]
+	if not Catalog.is_wheel(part["kind"]):
+		status.text=l("Select a wheel to tune.")
+		return
+	var original:=Blueprint.WheelConfig.normalize(part.get("wheel_config",{}))
+	var edit_model=model
+	var id: int=part["id"]
+	var shared:=shared_editing
+	var token: int=network.build_token
+	var revision: int=network.build_revision
+	var dialog:=ConfirmationDialog.new()
+	dialog.title=l("Wheel setup")+" — "+l(Catalog.TYPES[part["kind"]]["name"])
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(620,420)
+	dialog.add_child(contents)
+	var scroll:=ScrollContainer.new()
+	scroll.custom_minimum_size.y=310
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	contents.add_child(scroll)
+	var fields:=VBoxContainer.new()
+	fields.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(fields)
+	var labels: Dictionary={"spring":"Spring stiffness (%)","travel":"Suspension travel (%)","damping":"Damping (%)","grip":"Grip (%)","steering":"Steering response (%)","drive":"Drive share (%)","brake":"Brake response (%)"}
+	var controls: Dictionary={}
+	var spec: Dictionary=Catalog.TYPES[part["kind"]]
+	for key in Blueprint.WheelConfig.FIELDS:
+		var line:=HBoxContainer.new()
+		fields.add_child(line)
+		var label:=Label.new()
+		label.text=l(labels[key])
+		label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		line.add_child(label)
+		var spin:=SpinBox.new()
+		var limits: Array=Blueprint.WheelConfig.FIELDS[key]
+		spin.min_value=limits[0]
+		spin.max_value=limits[1]
+		spin.step=5
+		spin.value=original[key]
+		spin.custom_minimum_size=Vector2(160,40)
+		spin.editable=not ((key=="drive" and not spec.get("drive",false)) or (key=="steering" and not spec.get("steer",false)))
+		line.add_child(spin)
+		controls[key]=spin
+	var mirror:=CheckButton.new()
+	mirror.text=l("Tune mirrored wheel")
+	mirror.button_pressed=symmetry
+	contents.add_child(mirror)
+	var defaults:=Button.new()
+	defaults.text=l("Reset wheel settings")
+	contents.add_child(defaults)
+	defaults.pressed.connect(func():
+		for key in controls:
+			controls[key].value=100
+	)
+	var hint:=Label.new()
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	hint.text=l("100% is the factory setting. Negative steering reverses steering direction. Drive and steering apply only to wheels with those roles.")
+	contents.add_child(hint)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		if not driving and shared_editing==shared and model==edit_model and model.parts.has(anchor) and model.parts[anchor]["id"]==id:
+			var config: Dictionary={}
+			for key in controls:
+				config[key]=int(controls[key].value)
+			if shared:
+				if network.build_token==token:
+					network.submit_build({"type":"wheel_config","cell":[anchor.x,anchor.y,anchor.z],"part":id,"config":config,"mirror":mirror.button_pressed},revision)
+			else:
+				var before: Dictionary=model.encode()
+				if Commands.tune_wheel(model,anchor,config,mirror.button_pressed):
+					history.record(before,model.encode())
+					redraw()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(680,550))

@@ -137,3 +137,6 @@ Prepared 0.1.0-alpha.1 code 13, mobile draft recovery, opt-in 20-second device m
 
 ### Component browser
 Added bilingual search, exclusive categories, favorites, availability filtering, catalog-derived technical properties and isolated 3D preview; preserved quick pages and career restrictions. Pending CI. Next remaining engineering/weapon controls and device acceptance.
+
+### Individual wheel tuning
+Added seven bounded per-wheel parameters, mirrored editing, defaults/reset, undo and clipboard preservation, schema 6 migration and protocol 15 host-validated shared editing. Applied to existing wheel physics and surface grip. Pending CI. This is per-wheel tuning, not a multi-speed gearbox; next transmission and further mechanisms, plus actual Android acceptance.

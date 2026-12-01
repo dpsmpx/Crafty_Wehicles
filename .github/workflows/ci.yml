@@ -115,6 +115,8 @@ jobs:
         run: bash tools/ci/run-godot-test.sh --script res://tests/expanded_parts_test.gd
       - name: Advanced signal operations and electrical components
         run: bash tools/ci/run-godot-test.sh --script res://tests/advanced_signals_test.gd
+      - name: Per-wheel suspension, steering and drive tuning tests
+        run: bash tools/ci/run-godot-test.sh --script res://tests/wheel_tuning_test.gd
       - name: Gameplay smoke test
         run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/session_test.gd
   android:

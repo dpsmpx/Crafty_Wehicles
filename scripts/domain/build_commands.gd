@@ -64,3 +64,18 @@ static func paint(model,cell: Vector3i,index: int,mirror: bool) -> bool:
 			model.paint_part(target,index)
 			changed=true
 	return changed
+
+static func tune_wheel(model,cell: Vector3i,config: Dictionary,mirror: bool) -> bool:
+	if not model.has_cell(cell):
+		return false
+	var anchor: Vector3i=model.anchor_at(cell)
+	if not Catalog.is_wheel(model.parts[anchor]["kind"]):
+		return false
+	var normalized:=Blueprint.WheelConfig.normalize(config)
+	if normalized.is_empty():
+		return false
+	var before: Dictionary=model.encode()
+	for target in cells(anchor,mirror):
+		if model.parts.has(target) and Catalog.is_wheel(model.parts[target]["kind"]):
+			model.configure_wheel(target,normalized)
+	return model.encode()!=before

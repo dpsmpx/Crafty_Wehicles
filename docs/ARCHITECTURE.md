@@ -119,3 +119,6 @@ Recovery uses the existing bounded atomic blueprint JSON store in a separate fil
 
 ### Catalog browsing
 CatalogBrowser derives categories and technical descriptions from the canonical catalog and career tables. Search matches all words against IDs, English/Russian names and categories; favorites are validated stable IDs in settings. The dialog uses an isolated SubViewport updated on selection, not a second active simulation. Selection changes the editor tool and quick page only, never the blueprint. Career checks apply again on selection, shared/tutorial preserve existing exemptions. No wire or persistence schema changes.
+
+### Wheel tuning
+Optional wheel_config is canonical integer percentages bounded by WheelConfig.FIELDS. Only wheel parts accept it; all-default configurations are omitted and old local schemas decode unchanged. Factory applies spring/travel/damping/grip to VehicleWheel3D; per-wheel steering, drive and braking are applied after body-level setters. Surface update retains grip tuning. A mirrored edit is a single history/revision operation and only affects matching wheel anchors. Host builds physical state from validated blueprints; clients already receive wheel poses. No new vehicle roles, gearbox or torque curve in this change. Protocol 15 prevents incompatible peers. Physical handling and balance need Android trials.

@@ -61,7 +61,7 @@ func apply(expected: int, payload: String, host: bool) -> bool:
 			if not kind is String or not Catalog.TYPES.has(kind) or not Blueprint.integer_in(yaw,0,23):
 				return false
 			success = Commands.place(model,cell,kind,int(yaw),mirror)
-		"remove","rotate","logic","paint","weapon_config":
+		"remove","rotate","logic","paint","weapon_config","wheel_config":
 			if not model.has_cell(cell):
 				return false
 			var anchor: Vector3i = model.anchor_at(cell)
@@ -73,6 +73,10 @@ func apply(expected: int, payload: String, host: bool) -> bool:
 				if not Blueprint.integer_in(op.get("axis"),0,2):
 					return false
 				success = Commands.rotate(model,cell,mirror,[Vector3.RIGHT,Vector3.UP,Vector3.BACK][int(op["axis"])])
+			elif type=="wheel_config":
+				var config:=Blueprint.WheelConfig.normalize(op.get("config"))
+				if not config.is_empty():
+					success=Commands.tune_wheel(model,anchor,config,mirror)
 			elif type=="weapon_config":
 				var config:=Blueprint.WeaponConfig.normalize(op.get("config"))
 				if not config.is_empty():

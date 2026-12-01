@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Catalog = preload("res://scripts/domain/catalog.gd")
+const WheelConfig=preload("res://scripts/domain/wheel_config.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const PartBatch=preload("res://scripts/ui/part_batch.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
@@ -32,7 +33,7 @@ static func create(blueprint) -> VehicleBody3D:
 			cargo_centers.append(center)
 		var visual: Node3D = Node3D.new() if PartBatch.runtime_batchable(part["kind"]) else Visuals.part(part["kind"],part.get("paint",0))
 		var id: int = part["id"]
-		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null, "logic": part.get("logic", {}).duplicate(true),"paint":part.get("paint",0),"weapon_config":part.get("weapon_config",{}).duplicate(true)}
+		var entry := {"id": id, "kind": part["kind"], "cell": cell, "yaw": part["yaw"], "center": center, "mass": part_mass, "visual": visual, "shape": null, "wheel": null, "logic": part.get("logic", {}).duplicate(true),"paint":part.get("paint",0),"weapon_config":part.get("weapon_config",{}).duplicate(true),"wheel_config":part.get("wheel_config",{}).duplicate(true)}
 		anchors[cell] = id
 		runtime_parts[id] = entry
 		if Catalog.is_wheel(part["kind"]):
@@ -41,14 +42,15 @@ static func create(blueprint) -> VehicleBody3D:
 			wheel.use_as_traction = spec.get("drive", false)
 			wheel.use_as_steering = spec.get("steer", false)
 			var suspension:=Catalog.wheel_profile(part["kind"])
+			var tuning: Dictionary=entry["wheel_config"]
 			wheel.wheel_radius=suspension["radius"]
-			wheel.wheel_rest_length=suspension["rest"]
-			wheel.suspension_travel=suspension["travel"]
-			wheel.suspension_stiffness=suspension["stiffness"]
+			wheel.wheel_rest_length=suspension["rest"]*WheelConfig.factor(tuning,"travel")
+			wheel.suspension_travel=suspension["travel"]*WheelConfig.factor(tuning,"travel")
+			wheel.suspension_stiffness=suspension["stiffness"]*WheelConfig.factor(tuning,"spring")
 			wheel.suspension_max_force=suspension["max_force"]
-			wheel.wheel_friction_slip=Catalog.surface_grip(part["kind"],"asphalt",2.5)
-			wheel.damping_compression=suspension["compression"]
-			wheel.damping_relaxation=suspension["relaxation"]
+			wheel.wheel_friction_slip=Catalog.surface_grip(part["kind"],"asphalt",2.5)*WheelConfig.factor(tuning,"grip")
+			wheel.damping_compression=suspension["compression"]*WheelConfig.factor(tuning,"damping")
+			wheel.damping_relaxation=suspension["relaxation"]*WheelConfig.factor(tuning,"damping")
 			wheel.add_child(visual)
 			body.add_child(wheel)
 			entry["wheel"] = wheel
@@ -93,6 +95,16 @@ static func apply_input(body: VehicleBody3D, throttle: float, steer: float, brak
 	body.engine_force = clampf(throttle, -1.0, 1.0) * float(body.get_meta("drive_power", 0.0)) if not braking else 0.0
 	body.steering = move_toward(body.steering, clampf(steer, -1.0, 1.0) * 0.48, 0.055)
 	body.brake = 35.0 if braking else 0.0
+	# Body properties preserve legacy API and aggregate telemetry. Per-wheel
+	# settings are applied afterwards so the body setters cannot overwrite them.
+	for entry in body.get_meta("runtime_parts",{}).values():
+		var wheel: VehicleWheel3D=entry.get("wheel")
+		if not is_instance_valid(wheel):
+			continue
+		var tuning: Dictionary=entry.get("wheel_config",{})
+		wheel.engine_force=body.engine_force*WheelConfig.factor(tuning,"drive") if wheel.use_as_traction else 0.0
+		wheel.steering=body.steering*WheelConfig.factor(tuning,"steering") if wheel.use_as_steering else 0.0
+		wheel.brake=body.brake*WheelConfig.factor(tuning,"brake")
 
 # Recompute aggregate properties from surviving runtime modules only.
 static func refresh(body: VehicleBody3D, damage) -> void:

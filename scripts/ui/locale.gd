@@ -366,7 +366,19 @@ const RU := {
 	"signal_latch":"A устанавливает, B сбрасывает (приоритет). Память сбрасывается без питания.",
 	"signal_edge":"Импульс на один такт при повышении A.",
 	"signal_constant":"Выдаёт настроенный порог.",
-	"signal_charge":"Выдаёт долю заряда подключённых аккумуляторов."
+	"signal_charge":"Выдаёт долю заряда подключённых аккумуляторов.",
+	"Wheel setup":"Настройка колеса",
+	"Select a wheel to tune.":"Выберите колесо для настройки.",
+	"Spring stiffness (%)":"Жёсткость пружины (%)",
+	"Suspension travel (%)":"Ход подвески (%)",
+	"Damping (%)":"Демпфирование (%)",
+	"Grip (%)":"Сцепление (%)",
+	"Steering response (%)":"Угол руления (%)",
+	"Drive share (%)":"Доля тяги (%)",
+	"Brake response (%)":"Тормозное усилие (%)",
+	"Tune mirrored wheel":"Настроить зеркальное колесо",
+	"Reset wheel settings":"Сбросить настройки колеса",
+	"100% is the factory setting. Negative steering reverses steering direction. Drive and steering apply only to wheels with those roles.":"100% — заводская настройка. Отрицательный угол меняет направление руления. Тяга и руление действуют только на колёса соответствующего назначения."
 }
 
 static func text(key: String, language: String) -> String:

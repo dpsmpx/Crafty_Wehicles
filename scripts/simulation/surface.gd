@@ -1,4 +1,5 @@
 extends RefCounted
+const WheelConfig=preload("res://scripts/domain/wheel_config.gd")
 const Catalog=preload("res://scripts/domain/catalog.gd")
 
 const PROFILES := {
@@ -30,7 +31,7 @@ static func update(body: VehicleBody3D) -> void:
 		if not PROFILES.has(id):
 			id = "asphalt"
 		var spec := profile(id)
-		var grip:=Catalog.surface_grip(entry["kind"],id,float(spec["grip"]))
+		var grip:=Catalog.surface_grip(entry["kind"],id,float(spec["grip"]))*WheelConfig.factor(entry.get("wheel_config",{}),"grip")
 		wheel.wheel_friction_slip=grip
 		drag += float(spec["drag"])
 		contacted += 1
