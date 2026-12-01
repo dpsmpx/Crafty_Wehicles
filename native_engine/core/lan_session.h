@@ -1,0 +1,135 @@
+#pragma once
+#include "tcp_transport.h"
+#include "map_json.h"
+namespace cv::net {
+inline constexpr std::uint64_t handshake_version=1;
+inline std::optional<Bytes> hello(const frame::Design& d){
+    auto json=frame::encode_json(d);if(!json||json->size()>max_snapshot)return std::nullopt;
+    Writer w;w.header(Kind::hello,handshake_version);auto b=w.finish();
+    b.insert(b.end(),json->begin(),json->end());return b;
+}
+inline std::optional<frame::Design> decode_hello(std::span<const std::uint8_t> bytes){
+    if(bytes.size()<=13||bytes.size()>13+max_snapshot)return std::nullopt;
+    Reader r(bytes.first(13));auto version=r.header(Kind::hello);
+    if(!version||*version!=handshake_version||!r.done())return std::nullopt;
+    frame::Design design;
+    if(!frame::decode_json(std::string_view(reinterpret_cast<const char*>(bytes.data()+13),bytes.size()-13),design))return std::nullopt;
+    return design;
+}
+struct Welcome {std::uint64_t epoch{},tick{};PlayerId player{};maps::Definition map;};
+inline std::optional<Bytes> welcome(std::uint64_t epoch,std::uint64_t tick,PlayerId player,std::string_view map){
+    if(!epoch||!player||map.size()>max_snapshot)return std::nullopt;
+    Writer w;w.header(Kind::welcome,epoch);w.u64(tick);w.u32(player);auto b=w.finish();
+    b.insert(b.end(),map.begin(),map.end());return b;
+}
+inline std::optional<Welcome> decode_welcome(std::span<const std::uint8_t> bytes){
+    if(bytes.size()<=25||bytes.size()>25+max_snapshot)return std::nullopt;
+    Reader r(bytes.first(25));auto epoch=r.header(Kind::welcome);if(!epoch)return std::nullopt;
+    Welcome w;w.epoch=*epoch;w.tick=r.u64();w.player=r.u32();
+    if(!r.done()||!w.player||!maps::decode(std::string_view(reinterpret_cast<const char*>(bytes.data()+25),bytes.size()-25),w.map))return std::nullopt;
+    return w;
+}
+// Trusted LAN prototype. Identity is assigned to a TCP connection, never
+// accepted from gameplay payloads. No password, TLS or public matchmaking.
+class LanHost {
+    TcpSocket listener_;
+    Host host_;
+    std::uint64_t epoch_;
+    std::string map_json_;
+    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{};};
+    std::vector<Connection> connections_;
+    PlayerId next_id_=1;
+    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json)
+        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)){}
+    bool join(Connection& c,std::span<const std::uint8_t> data){
+        auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000)return false;
+        // Slots are bounded and non-overlapping for ordinary cars. The
+        // physical world validates actual construction overlap.
+        std::set<unsigned> used;
+        for(const auto& peer:connections_)if(peer.id)used.insert(peer.slot);
+        for(unsigned slot=0;slot<8;++slot)if(!used.contains(slot)){
+            const Vec3 origin{-21+14*double(slot%4),1,-12+24*double(slot/4)};
+            if(!host_.join(next_id_,*design,origin))continue;
+            c.id=next_id_++;c.slot=slot;c.last=host_.tick();
+            auto packet=welcome(epoch_,host_.tick(),c.id,map_json_);
+            return packet&&c.socket.queue(*packet);
+        }
+        return false;
+    }
+public:
+    static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0){
+        if(!epoch)return std::nullopt;
+        auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
+        if(!json||!arena||!socket)return std::nullopt;
+        return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json));
+    }
+    const Host& host()const{return host_;}
+    std::optional<std::uint16_t> port()const{return listener_.port();}
+    std::size_t connections()const{return connections_.size();}
+    bool tick(){
+        for(unsigned i=0;i<8;++i){
+            auto socket=listener_.accept();if(!socket)break;
+            if(connections_.size()<8)connections_.push_back({FramedSocket(std::move(*socket)),0,0,host_.tick()});
+        }
+        for(auto& c:connections_){
+            if(!c.socket.pump())continue;
+            for(unsigned i=0;i<64&&c.socket.open();++i){
+                auto packet=c.socket.pop();if(!packet)break;
+                if(!c.id){if(!join(c,*packet))c.socket.close();}
+                else if(host_.receive(c.id,*packet))c.last=host_.tick();
+                else c.socket.close();
+            }
+            if(host_.tick()-c.last>(c.id?600u:240u))c.socket.close();
+        }
+        const auto prune=[&](){
+            for(auto& c:connections_)if(!c.socket.open()&&c.id){
+                if(!host_.leave(c.id))return false;
+                c.id=0;
+            }
+            std::erase_if(connections_,[](const auto& c){return !c.socket.open();});return true;
+        };
+        if(!prune()||!host_.step())return false;
+        if(host_.tick()%6==0){
+            auto snapshot=host_.snapshot();if(!snapshot)return false;
+            for(auto& c:connections_)if(c.id&&!c.socket.queue(*snapshot))c.socket.close();
+        }
+        return prune();
+    }
+};
+class LanClient {
+    FramedSocket socket_;
+    std::optional<Welcome> welcome_;
+    std::optional<Replica> replica_;
+    std::uint64_t sequence_{};
+    explicit LanClient(TcpSocket socket):socket_(std::move(socket)){}
+public:
+    static std::optional<LanClient> connect(std::string_view ip,std::uint16_t port,const frame::Design& design){
+        auto packet=hello(design);if(!packet)return std::nullopt;
+        auto socket=TcpSocket::connect(ip,port);if(!socket)return std::nullopt;
+        LanClient c(std::move(*socket));if(!c.socket_.queue(*packet))return std::nullopt;return c;
+    }
+    bool open()const{return socket_.open();}
+    void close(){socket_.close();}
+    const std::optional<Welcome>& greeting()const{return welcome_;}
+    const std::optional<Replica>& replica()const{return replica_;}
+    bool poll(){
+        if(!socket_.pump())return false;
+        for(unsigned i=0;i<64;++i){
+            auto p=socket_.pop();if(!p)break;
+            if(!welcome_){
+                auto w=decode_welcome(*p);
+                if(!w){close();return false;}
+                replica_.emplace(w->epoch);welcome_=std::move(*w);
+            }else if(!replica_->receive(*p)){close();return false;}
+        }
+        return open();
+    }
+    bool input(DriverInput drive){
+        if(!open()||!welcome_||sequence_==UINT64_MAX)return false;
+        const auto tick=replica_->current()?replica_->current()->tick:welcome_->tick;
+        auto packet=encode(Input{welcome_->epoch,sequence_+1,tick,drive});
+        if(!packet||!socket_.queue(*packet))return false;
+        ++sequence_;return true;
+    }
+};
+}
