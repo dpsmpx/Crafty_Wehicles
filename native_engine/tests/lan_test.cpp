@@ -749,7 +749,9 @@ int main(){
     check(auto_board->command("shared_auto")=="Automatic sync OFF","auto toggle off");
     check(!auto_board->shared_snapshot(),"guest cannot checkpoint authoritative room");
     const auto saved_room=auto_room->latest();
+#ifndef _WIN32
     const auto saved_port=auto_room->port();
+#endif
     auto_room->close();
     auto recovered=cv::editor::Workbench::create();
     check(recovered&&recovered->command("edit")=="OK EDIT","checkpoint workspace");
