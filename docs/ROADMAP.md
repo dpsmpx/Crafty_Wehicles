@@ -273,3 +273,5 @@ Build 32: reject depth prepass on pixel mismatch; test immutable front-to-back o
 - G5/G6/D05/N04: candidate bundle includes signed game and standalone Android server, Linux/Windows executables, notices and checksums from a single CI SHA. Device checklist docs/releases/v0.1.4-native-preview.5.md. Do not mark physical acceptance, 120 FPS or 1.0 release complete from CI alone.
 
 Native 97–98: collaborative editor first vertical slice: distinct TLS draft room, canonical validated whole-draft revisions, conflict detection, explicit pull/publish, private workspace isolation and late join. Fine-grained concurrent editing/merge and shared undo, persistent room state and device acceptance remain open. Native 95–96 candidate bundle passed CI 46749856605. New CI pending.
+
+Native 99–100: optional server-side three-way merge of per-element changes from retained revisions, bounded shared undo/redo and explicit conflict/expired-base response. Whole-draft transport and explicit publish/pull remain; compact operation stream, automatic edits and conflict UI refinement remain open. Native 97–98 CI 46751573823 passed; new CI pending.

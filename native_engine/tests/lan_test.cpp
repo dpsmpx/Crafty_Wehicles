@@ -629,5 +629,67 @@ int main(){
     }
     check(late->revision()==3&&late->latest()==shared->latest(),"late join receives current revision");
     shared->close();check(!shared->open(),"editor room shutdown");
+    // Pure merge fixtures: independent edits, conflicting IDs, overlap,
+    // delete-vs-reference and idempotent application.
+    cv::frame::Design base_draft;
+    auto left=base_draft,right=base_draft;
+    left.nodes.push_back({1,{0,4,0},{}});
+    right.nodes.push_back({2,{8,4,0},{}});
+    auto combined=merge_drafts(base_draft,left,right);
+    check(combined&&combined->nodes.size()==2,"independent node changes merge");
+    check(merge_drafts(base_draft,left,left)==left,"identical edits idempotent");
+    auto same_id=right;same_id.nodes.front().id=1;
+    check(!merge_drafts(base_draft,left,same_id),"colliding element IDs conflict");
+    auto same_position=right;same_position.nodes.front().quarter=left.nodes.front().quarter;
+    check(!merge_drafts(base_draft,left,same_position),"joint validation rejects spatial collision");
+    auto removed_node=*combined;removed_node.nodes.pop_back();
+    auto attached=*combined;attached.beams.push_back({1,1,2});
+    check(!merge_drafts(*combined,removed_node,attached),"delete versus reference conflicts atomically");
+    auto base_parts=base_draft;
+    check(cv::domain::add_part(base_parts.blocks,"block",{0,0,0})==cv::domain::Fault::none&&
+          cv::domain::add_part(base_parts.blocks,"block",{3,0,0})==cv::domain::Fault::none,"merge part fixture");
+    auto part_left=base_parts,part_right=base_parts;
+    part_left.blocks.parts[0].anchor.x=-1;part_right.blocks.parts[1].anchor.x=4;
+    auto merged_parts=merge_drafts(base_parts,part_left,part_right);
+    check(merged_parts&&merged_parts->blocks.parts[0].anchor.x==-1&&merged_parts->blocks.parts[1].anchor.x==4,"independent block operations merge");
+    // Network path: optimistic merge using a retained base, then host
+    // history actions create new revisions rather than rewinding counters.
+    auto merge_room=SharedEditorRoom::host(base_draft,0,invite,"127.0.0.1");
+    check(bool(merge_room),"merge room");
+    auto merging_guest=SharedEditorRoom::join("127.0.0.1",merge_room->port(),invite);
+    check(bool(merging_guest),"merge guest");
+    const auto pump_merge=[&](auto done){
+        for(unsigned i=0;i<200;++i){
+            check(merging_guest->pump()&&merge_room->pump(),"merge room pump");
+            if(done())return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    };
+    check(pump_merge([&]{return merging_guest->ready();})&&merging_guest->pulled(),"initial merge revision");
+    check(merge_room->publish(left)&&merge_room->revision()==2,"host first edit");
+    check(pump_merge([&]{return merging_guest->revision()==2;}),"guest learns newer revision");
+    check(merging_guest->base()==1&&merging_guest->publish(right,true),"stale independent patch");
+    check(pump_merge([&]{return !merging_guest->pending();}),"merge response");
+    check(merging_guest->result()==DraftResult::merged&&merging_guest->revision()==3&&merging_guest->latest()==merge_room->latest(),"merged revision converges");
+    check(!merging_guest->publish(right,true)&&merging_guest->pulled(),"merge requires explicit pull");
+    check(!merging_guest->history_step(false),"guest cannot undo room");
+    check(merge_room->history_step(false)&&merge_room->revision()==4&&merge_room->latest()==*cv::frame::encode_json(left),"authoritative undo");
+    check(!merge_room->publish(left),"host must pull after undo");
+    check(merge_room->history_step(true)&&merge_room->revision()==5&&merge_room->latest()==*cv::frame::encode_json(*combined),"authoritative redo");
+    check(pump_merge([&]{return merging_guest->revision()==5;}),"history changes replicated");
+    check(merge_room->pulled(),"host pulls redo");
+    // Retention bounded to 16 revisions. Expired base is explicitly refused.
+    auto evolving=*combined;
+    for(unsigned i=0;i<17;++i){
+        evolving.nodes[0].quarter.z=static_cast<int>(i+1);
+        check(merge_room->publish(evolving),"advance bounded history");
+    }
+    const auto newest_revision=merge_room->revision();
+    check(pump_merge([&]{return merging_guest->revision()==newest_revision;}),"latest bounded revision");
+    std::this_thread::sleep_for(std::chrono::milliseconds(110));
+    check(merging_guest->publish(right,true)&&pump_merge([&]{return !merging_guest->pending();}),"expired proposal response");
+    check(merging_guest->result()==DraftResult::base_expired&&merge_room->revision()==newest_revision,"expired base does not mutate room");
+    merge_room->close();
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
 }

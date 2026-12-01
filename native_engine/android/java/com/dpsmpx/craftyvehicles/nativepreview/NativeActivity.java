@@ -616,11 +616,12 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft"};
+        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision"};
         new AlertDialog.Builder(this).setTitle("Shared vehicle editor").setItems(options,(dialog,i)->{
             if(i<2){sharedEditorDialog(i==0);return;}
             if(i==2){editCommand("shared_status","");return;}
-            if(i==3){editCommand("shared_publish","");return;}
+            if(i==3||i==7){editCommand(i==3?"shared_publish":"shared_merge","");return;}
+            if(i==8||i==9){new AlertDialog.Builder(this).setMessage("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.").setPositiveButton("Confirm",(d,n)->editCommand(i==8?"shared_undo":"shared_redo","")).setNegativeButton("Cancel",null).show();return;}
             String action=i==4?"shared_pull":i==5?"shared_keep":"shared_leave";
             new AlertDialog.Builder(this).setMessage(i==4?"Replace local workspace with the latest room revision? Unpublished changes will be lost.":i==5?"Disconnect and keep this local workspace as your draft?":"Disconnect and discard workspace changes? Your original private draft will be restored.")
                 .setPositiveButton("Continue",(d,n)->editCommand(action,"")).setNegativeButton("Cancel",null).show();
@@ -628,7 +629,7 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorDialog(boolean host){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView note=new TextView(this);note.setText("Trusted LAN only. Separate editing room. Edits are published explicitly; pull the latest revision to resolve a conflict. The original private draft is kept until you choose to leave and keep the workspace.");form.addView(note);
+        TextView note=new TextView(this);note.setText("Trusted LAN only. Separate editing room. Edits are published explicitly. Merge independent changes by element ID, or preserve your draft before pulling a conflicting revision. The original private draft is kept until you choose to leave and keep the workspace.");form.addView(note);
         EditText ip=new EditText(this);ip.setSingleLine(true);ip.setHint("Host IPv4");if(!host)form.addView(ip);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27853");form.addView(port);
         EditText code=new EditText(this);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setHint("Optional 64-hex invitation key");code.setSaveEnabled(false);form.addView(code);

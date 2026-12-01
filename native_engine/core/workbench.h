@@ -203,8 +203,12 @@ public:
                 if(!workspace.load(shared_->latest())||!shared_->pulled())return "Could not load shared draft";
                 editor_=std::move(workspace);clear_selection();return "Shared revision loaded";
             }
-            if(action=="shared_publish"){
-                return shared_->publish(editor_.design())?"Proposal submitted; check room status":shared_->status();
+            if(action=="shared_publish"||action=="shared_merge"){
+                return shared_->publish(editor_.design(),action=="shared_merge")?"Proposal submitted; check room status":shared_->status();
+            }
+            if(action=="shared_undo"||action=="shared_redo"){
+                if(!shared_->hosting())return "Only host can change room history";
+                return shared_->history_step(action=="shared_redo")?"New room revision; pull latest to update workspace":"No room history operation available";
             }
             if(action=="shared_leave"||action=="shared_keep"){
                 if(action=="shared_leave")editor_=std::move(*private_editor_);
