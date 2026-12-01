@@ -1,10 +1,10 @@
 {
-  "tag": "v0.1.0-alpha.1",
-  "title": "Crafty Vehicles 0.1.0-alpha.1 (build 23)",
-  "source_sha": "c20edd03e0d0e56ae8f050342dc2fbc163172042",
-  "run_id": 46582319240,
-  "artifact_id": 15455222764,
+  "tag": "v0.1.0-alpha.2",
+  "title": "Crafty Vehicles 0.1.0-alpha.2 (build 24)",
+  "source_sha": "4444ac16fe7dc3579edde0132428e975cb049c1f",
+  "run_id": 46584213685,
+  "artifact_id": 15456272391,
   "artifact_name": "CraftyVehicles-android-signed",
-  "version_code": 23,
-  "notes": "docs/releases/v0.1.0-alpha.1.md"
+  "version_code": 24,
+  "notes": "docs/releases/v0.1.0-alpha.2.md"
 }
