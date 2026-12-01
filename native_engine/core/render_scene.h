@@ -1,0 +1,102 @@
+#pragma once
+#include "vehicle_physics.h"
+namespace cv::render {
+using namespace cv::physics;
+enum class Kind {part,beam,wheel,prop,obstacle};
+struct Key {Kind kind{};std::uint32_t id{};std::uint32_t piece{};auto operator<=>(const Key&)const=default;};
+struct Instance {
+    Key key;
+    BodyId owner{};
+    Box shape;
+    Vec3 color{0.6,0.6,0.6};
+};
+struct Segment {Vec3 a,b;};
+struct Scene {
+    std::vector<Instance> instances;
+    std::vector<Segment> ropes;
+};
+inline double alpha_value(double a){return std::isfinite(a)?std::clamp(a,0.0,1.0):1.0;}
+inline Quat interpolate(Quat a,Quat b,double t){
+    if(a.w*b.w+a.x*b.x+a.y*b.y+a.z*b.z<0)b={-b.w,-b.x,-b.y,-b.z};
+    return normalized(Quat{a.w+(b.w-a.w)*t,a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t}).value_or(b);
+}
+inline Pose interpolated(const Body& body,double alpha){
+    const auto& a=body.previous_pose();const auto& b=body.pose();
+    const auto t=alpha_value(alpha);
+    return {a.center+(b.center-a.center)*t,interpolate(a.rotation,b.rotation,t)};
+}
+inline Vec3 at_local(const Pose& pose,Vec3 p){return pose.center+rotate(pose.rotation,p);}
+inline Vec3 at_design(const Body& body,const Pose& pose,Vec3 p){return at_local(pose,body.local_point(body.world_point(p)));}
+inline std::array<Vec3,3> axes(Quat q){return {rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};}
+inline Vec3 health_color(Vec3 c,double h){return c*(0.35+0.65*std::clamp(h,0.0,1.0));}
+inline Vec3 surface_color(Surface s){
+    switch(s){
+        case Surface::grass:return {0.25,0.43,0.17};
+        case Surface::gravel:return {0.52,0.48,0.4};
+        case Surface::mud:return {0.38,0.24,0.13};
+        case Surface::ice:return {0.62,0.78,0.86};
+        default:return {0.30,0.31,0.33};
+    }
+}
+// Owned CPU snapshot: no pointers into physics, no GL calls. The caller
+// captures at a tick boundary, then transfers it to the graphics consumer.
+inline Scene capture(const Vehicle& v,double alpha=1){
+    Scene scene;
+    const auto& world=v.world();const auto t=alpha_value(alpha);
+    std::map<BodyId,Pose> poses;
+    for(const auto& [id,b]:world.bodies())poses.emplace(id,interpolated(b,t));
+    std::set<BodyId> vehicle_bodies;
+    std::map<PartId,const WheelState*> wheels;
+    for(const auto& w:v.wheels())wheels.emplace(w.id,&w);
+    for(const auto& p:v.design().parts){
+        auto id=v.part_owner(p.id);if(!id)continue;
+        const auto* body=world.body(*id);if(!body)continue;
+        vehicle_bodies.insert(*id);const auto& pose=poses.at(*id);
+        const auto& spec=*domain::find_spec(p.kind);
+        auto wheel=wheels.find(p.id);
+        if(wheel!=wheels.end()){
+            const auto& w=*wheel->second;
+            const double length=w.previous_length+(w.suspension_length-w.previous_length)*t;
+            const double steer=w.previous_angle+(w.angle-w.previous_angle)*t;
+            const double spin=w.previous_rotation+std::remainder(w.rotation-w.previous_rotation,2*std::acos(-1.0))*t;
+            const auto orientation=pose.rotation*rotation_delta({0,1,0},steer)*rotation_delta({1,0,0},spin);
+            const auto a=axes(orientation);
+            auto center=at_design(*body,pose,w.mount)-rotate(pose.rotation,{0,1,0})*length;
+            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,0.16,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},{0.12,0.13,0.15}});
+            continue;
+        }
+        std::uint32_t piece=0;
+        for(auto cell:domain::footprint(spec,p.anchor,p.yaw)){
+            const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
+            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(spec.color,v.damage().health(p.id))});
+        }
+    }
+    if(v.hybrid_design()){
+        const auto& design=*v.hybrid_design();
+        frame::Index index;
+        if(frame::inspect(design,index)==frame::Fault::none)for(const auto& g:index.geometry){
+            auto id=v.beam_owner(g.id);if(!id||!world.body(*id))continue;
+            vehicle_bodies.insert(*id);
+            const auto& pose=poses.at(*id);
+            auto a=g.shape.axes;for(auto& x:a)x=rotate(pose.rotation,x);
+            const auto center=at_design(*world.body(*id),pose,g.shape.center);
+            scene.instances.push_back({{Kind::beam,g.id,0},*id,{center,g.shape.half,a},v.frame_damage().beams.contains(g.id)?Vec3{0.35,0.28,0.24}:Vec3{0.65,0.7,0.74}});
+        }
+    }
+    for(const auto& [id,b]:world.bodies())if(!vehicle_bodies.contains(id)){
+        const auto& pose=poses.at(id);
+        for(std::size_t i=0;i<b.local_cells().size();++i){
+            auto a=axes(pose.rotation);
+            if(!b.local_axes().empty())for(std::size_t k=0;k<3;++k)a[k]=rotate(pose.rotation,b.local_axes()[i][k]);
+            scene.instances.push_back({{Kind::prop,id,static_cast<std::uint32_t>(i)},id,{at_local(pose,b.local_cells()[i]),b.local_half_extents()[i],a,b.shape_kind()},{0.6,0.42,0.24}});
+        }
+    }
+    for(const auto& [id,box]:world.obstacles())scene.instances.push_back({{Kind::obstacle,id,0},0,box,{0.48,0.49,0.51}});
+    for(const auto& r:world.ropes())if(!r.broken){
+        if(!poses.contains(r.a)||(r.b&&!poses.contains(r.b)))continue;
+        scene.ropes.push_back({at_local(poses.at(r.a),r.local_a),r.b?at_local(poses.at(r.b),r.local_b):r.local_b});
+    }
+    std::sort(scene.instances.begin(),scene.instances.end(),[](const auto& a,const auto& b){return a.key<b.key;});
+    return scene;
+}
+} // namespace cv::render

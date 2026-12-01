@@ -177,6 +177,7 @@ public:
     }
     const std::vector<Actuator>& actuators()const{return actuators_;}
     std::size_t body_count()const{return bodies_.size();}
+    const std::map<BodyId,Body>& bodies()const{return bodies_;}
     const std::map<BodyId,Box>& obstacles()const{return obstacles_;}
     std::optional<WorldReport> step(double dt,Vec3 gravity={0,-9.81,0},const Ground* ground=nullptr){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity)||(ground&&!ground->valid()))return std::nullopt;

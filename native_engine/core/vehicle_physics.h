@@ -15,6 +15,7 @@ struct WheelState {
     double radius=0.49,rest{},travel{},spring{},damping{},max_force{},grip{},steer_factor{},drive{},brake{};
     bool offroad{},steering{},driven{},contact{};
     double angle{},compression{},load{},longitudinal{},lateral{},rotation{};
+    double suspension_length{},previous_length{},previous_angle{},previous_rotation{};
     Surface surface=Surface::asphalt;
     Vec3 normal{0,1,0};
 };
@@ -249,6 +250,7 @@ private:
             w.offroad=s.has(domain::Flag::offroad);w.driven=s.has(domain::Flag::drive);w.steering=s.has(domain::Flag::steer);
             w.rest=(w.offroad?0.38:0.30)*factor("travel");
             w.travel=(w.offroad?0.34:0.24)*factor("travel");
+            w.suspension_length=w.previous_length=w.rest;
             // Native spring uses N/m and a share of chassis mass. Legacy
             // stiffness is dimensionless in its backend, so retune explicitly.
             w.spring=share*(w.offroad?92.0:120.0)*factor("spring");
@@ -377,6 +379,8 @@ public:
             const auto up=rotate(orientation,{0,1,0});
             const double share=w.mass_share;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
+            w.previous_length=w.suspension_length;w.previous_angle=w.angle;w.previous_rotation=w.rotation;
+            w.suspension_length=w.rest;
             w.angle=w.steering&&w.owner==root_&&energy_.alive(cab_)?steer_*w.steer_factor:0;
             auto mount=chassis.world_point(w.mount);
             w.center=mount-up*w.rest;
@@ -389,6 +393,7 @@ public:
             auto* support_body=scene->dynamic_body?world_.body(scene->dynamic_body):nullptr;
             const double length=hit->length;
             const double used=std::clamp(length,w.rest-w.travel,w.rest+w.travel);
+            w.suspension_length=used;
             w.center=mount-up*used;
             const auto point=hit->point,normal=hit->normal;
             w.normal=normal;w.surface=hit->surface;w.contact=true;++report.grounded;

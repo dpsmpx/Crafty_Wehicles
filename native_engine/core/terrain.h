@@ -53,6 +53,8 @@ public:
     std::size_t width()const{return nx_;}
     std::size_t depth()const{return nz_;}
     double spacing()const{return spacing_;}
+    double x_origin()const{return x0_;}
+    double z_origin()const{return z0_;}
 };
 struct Ground {
     double height{};
