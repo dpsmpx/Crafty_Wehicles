@@ -6,6 +6,7 @@
 #include "match_session.h"
 #include "convoy_session.h"
 #include "lan_play.h"
+#include "shared_editor.h"
 #include <string_view>
 namespace cv::editor {
 enum class Tool {select,part,node,beam,flex};
@@ -53,6 +54,8 @@ inline const char* fault_text(Fault fault){
 // thread mutates it. Editor never writes into an active physical vehicle.
 class Workbench {
     Editor editor_;
+    std::optional<Editor> private_editor_;
+    std::optional<net::SharedEditorRoom> shared_;
     maps::Editor map_editor_;
     bool map_enabled_=false,map_editing_=false;
     render::OrbitCamera map_camera_;
@@ -142,14 +145,14 @@ public:
     const std::optional<play::MatchSession>& match()const{return match_;}
     const std::optional<play::ConvoySession>& convoy()const{return convoy_;}
     const std::optional<play::LanPlay>& lan()const{return lan_;}
-    void suspend_network(){if(lan_)lan_->suspend();}
+    void suspend_network(){if(lan_)lan_->suspend();if(shared_)shared_->close();}
     unsigned selected_group()const{return convoy_?1:match_?match_->selected_group():session_.selected_group();}
     render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(lan_?lan_->camera:convoy_?convoy_->camera:match_?match_->camera:session_.camera);}
     const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(lan_?lan_->ground():convoy_?convoy_->ground():match_?match_->ground():session_.ground());}
     const Vehicle& vehicle()const{return convoy_?convoy_->vehicle():match_?match_->vehicle():session_.vehicle();}
     void resume(){if(lan_)lan_->resume();else if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
-        if(editing_){if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
+        if(editing_){if(shared_&&shared_->open())shared_->pump();if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
         if(lan_){
             lan_->spring_style=spring_style;const auto before=lan_->terrain_generation();
             auto f=lan_->advance(elapsed,input);
@@ -174,6 +177,44 @@ public:
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
+        if(action=="shared_host"||action=="shared_join"){
+            if(shared_||map_editing_)return "Leave current workspace and open vehicle editor first";
+            json::Value value;int port=0;
+            if(!json::Parser(payload).parse(value))return "Invalid shared editor settings";
+            const auto* row=value.as<json::Value::Array>();
+            if(!row||row->size()!=3||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid port";
+            const auto* ip=(*row)[0].as<std::string>();const auto* code=(*row)[2].as<std::string>();
+            if(!ip||!code||!net::valid_room_code(*code))return "Invalid address or invitation";
+            auto room=action=="shared_host"?net::SharedEditorRoom::host(editor_.design(),static_cast<std::uint16_t>(port),*code):
+                net::SharedEditorRoom::join(*ip,static_cast<std::uint16_t>(port),*code);
+            if(!room)return "Could not open shared editor";
+            private_editor_=editor_;shared_=std::move(*room);
+            Editor workspace;
+            if(action=="shared_host")workspace.set_design(editor_.design());
+            editor_=std::move(workspace);clear_selection();
+            return "Shared editor opened. Pull latest draft before guest editing.";
+        }
+        if(action.starts_with("shared_")){
+            if(!shared_)return "No shared editor room";
+            if(action=="shared_status")return "SHARED EDITOR\n"+shared_->status();
+            if(action=="shared_pull"){
+                if(!shared_->ready()||shared_->pending())return "Wait for room synchronization";
+                Editor workspace;
+                if(!workspace.load(shared_->latest())||!shared_->pulled())return "Could not load shared draft";
+                editor_=std::move(workspace);clear_selection();return "Shared revision loaded";
+            }
+            if(action=="shared_publish"){
+                return shared_->publish(editor_.design())?"Proposal submitted; check room status":shared_->status();
+            }
+            if(action=="shared_leave"||action=="shared_keep"){
+                if(action=="shared_leave")editor_=std::move(*private_editor_);
+                shared_.reset();private_editor_.reset();clear_selection();
+                return action=="shared_keep"?"Local workspace kept; disconnected":"Original private draft restored";
+            }
+            return "Unknown shared editor command";
+        }
+        if(shared_&&(action=="play"||action.starts_with("lan_")||action.starts_with("match_")||action.starts_with("convoy_")||action.starts_with("map_")||action=="blueprint_export"))
+            return "Leave shared room with Keep local draft before playing, exporting or editing maps";
         if(action=="lan_host"||action=="lan_host_coop"||action=="lan_host_duel"||action=="lan_host_teams"||action=="lan_host_service"||action=="lan_join"){
             if(map_editing_)return "Return to vehicle editor first";
             json::Value value;int port=0;
@@ -491,9 +532,9 @@ public:
         if(tool_==Tool::node)return apply(editor_.add_node(snap(*p,4)));
         return apply(place(snap(*p)));
     }
-    std::optional<std::string> save()const{return editor_.save();}
+    std::optional<std::string> save()const{return shared_?std::nullopt:editor_.save();}
     bool load(std::string_view bytes){
-        if(!editing_||!editor_.load(bytes))return false;
+        if(!editing_||shared_||!editor_.load(bytes))return false;
         clear_selection();return true;
     }
 };

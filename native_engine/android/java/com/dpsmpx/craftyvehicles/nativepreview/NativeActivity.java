@@ -121,6 +121,9 @@ public final class NativeActivity extends Activity {
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
         if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
+        if(message.startsWith("SHARED EDITOR\n")){
+            new AlertDialog.Builder(this).setTitle("Shared editor").setMessage(message.substring("SHARED EDITOR\n".length())).setPositiveButton("OK",null).show();return;
+        }
         if(message.startsWith("LAN ADMIN\n")){
             if(editing||paused)return;
             clearInput();
@@ -611,12 +614,40 @@ public final class NativeActivity extends Activity {
             else editCommand("part",kinds.get(i-special.length));
         }).show();
     }
+    private void sharedEditorMenu(){
+        if(!editing||mapEditing||modePending||paused)return;
+        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft"};
+        new AlertDialog.Builder(this).setTitle("Shared vehicle editor").setItems(options,(dialog,i)->{
+            if(i<2){sharedEditorDialog(i==0);return;}
+            if(i==2){editCommand("shared_status","");return;}
+            if(i==3){editCommand("shared_publish","");return;}
+            String action=i==4?"shared_pull":i==5?"shared_keep":"shared_leave";
+            new AlertDialog.Builder(this).setMessage(i==4?"Replace local workspace with the latest room revision? Unpublished changes will be lost.":i==5?"Disconnect and keep this local workspace as your draft?":"Disconnect and discard workspace changes? Your original private draft will be restored.")
+                .setPositiveButton("Continue",(d,n)->editCommand(action,"")).setNegativeButton("Cancel",null).show();
+        }).show();
+    }
+    private void sharedEditorDialog(boolean host){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        TextView note=new TextView(this);note.setText("Trusted LAN only. Separate editing room. Edits are published explicitly; pull the latest revision to resolve a conflict. The original private draft is kept until you choose to leave and keep the workspace.");form.addView(note);
+        EditText ip=new EditText(this);ip.setSingleLine(true);ip.setHint("Host IPv4");if(!host)form.addView(ip);
+        EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27853");form.addView(port);
+        EditText code=new EditText(this);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setHint("Optional 64-hex invitation key");code.setSaveEnabled(false);form.addView(code);
+        if(host){Button generate=new Button(this);generate.setText("Generate and copy invitation");generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Editor invitation",key));});form.addView(generate);}
+        new AlertDialog.Builder(this).setTitle(host?"Host shared editor":"Join shared editor").setView(form).setPositiveButton(host?"Host":"Join",(dialog,which)->{
+            try{
+                int p=Integer.parseInt(port.getText().toString());String access=code.getText().toString();
+                if(p<1024||p>65535||(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")))throw new IllegalArgumentException();
+                editCommand(host?"shared_host":"shared_join",new org.json.JSONArray().put(host?"":ip.getText().toString().trim()).put(p).put(access).toString());
+            }catch(IllegalArgumentException e){editorMessage("Invalid shared editor settings");}
+        }).setNegativeButton("Cancel",null).show();
+    }
     private void libraryMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Save to slot","Load from slot","Construction diagnostics"};
+        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Save to slot","Load from slot","Construction diagnostics","Shared editor"};
         String[] ids={"rover","tow","carrier","crane","pulse_rover","orb_rover"};
         new AlertDialog.Builder(this).setTitle("Vehicle library").setItems(names,(d,i)->{
             if(i<ids.length)new AlertDialog.Builder(this).setMessage("Replace draft with "+names[i]+"? Undo is available.").setPositiveButton("Load",(a,b)->editCommand("preset",ids[i])).setNegativeButton("Cancel",null).show();
+            else if(i==ids.length+3)sharedEditorMenu();
             else if(i==ids.length+2)editCommand("design_stats","");
             else chooseSlot(i==ids.length);
         }).show();

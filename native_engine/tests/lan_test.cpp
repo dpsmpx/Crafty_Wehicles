@@ -3,6 +3,7 @@
 #include "lan_play.h"
 #include "server_admin.h"
 #include "dedicated_room.h"
+#include "shared_editor.h"
 #include <thread>
 #include <iostream>
 #include <cstdlib>
@@ -586,5 +587,47 @@ int main(){
     }
     check(!fake_client->open()&&!fake_client->greeting()&&!fake_client->replica()&&fake_client->pending_bytes()==0,"reject mismatched resume before publication");
     fake_server.close();check(!fake_server.open()&&!fake_server.secure()&&fake_server.pending()==0&&fake_server.buffered_receive()==0,"closed TLS frees buffered state");
+    // Independent editor room: two guests start from the same revision.
+    auto shared=SharedEditorRoom::host(*draft,0,invite,"127.0.0.1");
+    check(bool(shared),"shared editor host");
+    auto editor_a=SharedEditorRoom::join("127.0.0.1",shared->port(),invite);
+    auto editor_b=SharedEditorRoom::join("127.0.0.1",shared->port(),invite);
+    check(editor_a&&editor_b,"shared editor guests");
+    for(unsigned i=0;i<200;++i){
+        check(editor_a->pump()&&editor_b->pump()&&shared->pump(),"editor TLS handshake");
+        if(editor_a->ready()&&editor_b->ready())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(editor_a->ready()&&editor_b->ready()&&shared->participants()==3,"shared editor joined");
+    check(!editor_a->publish(*draft)&&editor_a->pulled()&&editor_b->pulled(),"explicit initial pull");
+    cv::frame::Design empty_draft;
+    check(editor_a->publish(empty_draft),"publish incomplete but valid draft");
+    for(unsigned i=0;i<200;++i){
+        check(editor_a->pump()&&editor_b->pump()&&shared->pump(),"editor update pump");
+        if(!editor_a->pending()&&editor_b->revision()==2)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(editor_a->result()==DraftResult::accepted&&editor_a->base()==2&&editor_b->base()==1&&editor_b->revision()==2,"canonical broadcast and retained local base");
+    check(editor_b->publish(*draft),"stale proposal queued");
+    for(unsigned i=0;i<200&&editor_b->pending();++i){
+        check(editor_a->pump()&&editor_b->pump()&&shared->pump(),"editor conflict pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(editor_b->result()==DraftResult::conflict&&editor_b->base()==1&&shared->revision()==2,"conflict never overwrites room");
+    check(!shared->publish(*draft)&&shared->result()==DraftResult::conflict,"host obeys revision check too");
+    check(shared->pulled()&&shared->publish(*draft)&&shared->revision()==3,"host explicit rebase and publish");
+    for(unsigned i=0;i<200;++i){
+        check(editor_a->pump()&&editor_b->pump()&&shared->pump(),"editor rebroadcast");
+        if(editor_a->revision()==3&&editor_b->revision()==3)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(editor_a->latest()==shared->latest()&&editor_b->latest()==shared->latest(),"all peers converge");
+    auto late=SharedEditorRoom::join("127.0.0.1",shared->port(),invite);check(bool(late),"late editor join");
+    for(unsigned i=0;i<200&&!late->ready();++i){
+        check(late->pump()&&shared->pump(),"late editor pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(late->revision()==3&&late->latest()==shared->latest(),"late join receives current revision");
+    shared->close();check(!shared->open(),"editor room shutdown");
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
 }
