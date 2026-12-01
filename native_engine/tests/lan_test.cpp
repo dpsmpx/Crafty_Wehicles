@@ -1,6 +1,7 @@
 #include "lan_session.h"
 #include "engineering_presets.h"
 #include "lan_play.h"
+#include "server_admin.h"
 #include <thread>
 #include <iostream>
 #include <cstdlib>
@@ -206,11 +207,26 @@ int main(){
     check(!duel_room->host().arena().vehicle(losing)&&fighter->roster()&&
           ((fighter->roster()->phase==MatchPhase::first_wins&&fighter->roster()->members[0].id==winning)||
            (fighter->roster()->phase==MatchPhase::second_wins&&fighter->roster()->members[1].id==winning)),"server forfeit result");
+    check(duel_room->history().size()==1&&fighter->history().size()==1&&fighter->history().front().round==1,"reliable terminal history");
     check(fighter->vote(true),"rematch request");
     for(int i=0;i<100&&(!fighter->roster()||fighter->roster()->round!=2);++i){
         check(fighter->poll()&&duel_room->tick(),"rematch pump");std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(fighter->roster()&&fighter->roster()->round==2&&fighter->roster()->phase==MatchPhase::waiting&&fighter->roster()->members.empty()&&fighter->replica()->interval_ticks()==0,"new round keyframe and lobby");
+    check(fighter->history().size()==1&&fighter->history().front().round==1,"history survives rematch");
+    LocalAdmin admin;bool stop_requested=false;
+    auto lock=parse_admin("104 1 lock");check(lock&&admin.apply(*duel_room,*lock,stop_requested)==true&&duel_room->admission_locked(),"local admission lock");
+    check(!admin.apply(*duel_room,*lock,stop_requested)&&!parse_admin("104 2 kick 0"),"admin replay and invalid target");
+    auto rejected=LanClient::connect("127.0.0.1",*duel_room->port(),*draft);check(bool(rejected),"locked connect attempt");
+    for(int i=0;i<30&&rejected->open();++i){rejected->poll();check(fighter->poll()&&duel_room->tick(),"locked pump");std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(!rejected->open()&&duel_room->host().arena().vehicles().size()==1,"locked room refuses new player");
+    auto unlock=parse_admin("104 2 unlock");check(unlock&&admin.apply(*duel_room,*unlock,stop_requested)==true&&!duel_room->admission_locked(),"unlock");
+    auto newcomer=LanClient::connect("127.0.0.1",*duel_room->port(),*draft);check(bool(newcomer),"new opponent");
+    for(int i=0;i<100&&(!newcomer->greeting()||newcomer->history().empty());++i){check(newcomer->poll()&&fighter->poll()&&duel_room->tick(),"history join pump");std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(newcomer->greeting()&&newcomer->history().size()==1,"new player receives history");
+    auto kick=parse_admin("104 3 kick "+std::to_string(newcomer->greeting()->player));
+    check(kick&&admin.apply(*duel_room,*kick,stop_requested)==true&&duel_room->reserved()==0&&duel_room->host().arena().vehicles().size()==1,"kick removes without grace");
+    auto stop=parse_admin("104 4 stop");check(stop&&admin.apply(*duel_room,*stop,stop_requested)==true&&stop_requested,"local stop");
     auto team_room=LanHost::create(cv::play::match_yard(),105,"127.0.0.1",0,false,4,false,Competition::teams,0);
     check(team_room&&team_room->match_phase()==MatchPhase::waiting,"team lobby");
     std::vector<LanClient> team_clients;

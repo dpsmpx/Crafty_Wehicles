@@ -262,7 +262,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 out<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":net::competition_name(roster.competition))<<" | players";
                 for(auto id:roster.players)out<<" #"<<id<<(std::binary_search(roster.detached.begin(),roster.detached.end(),id)?" (reconnecting)":"");
                 if(roster.competition!=net::Competition::none){
-                    out<<"\nRound "<<roster.round<<" | "<<double(roster.elapsed)/120<<"/180 s | ";
+                    out<<"\nRound "<<roster.round<<" | history "<<lan.history_count()<<" | "<<double(roster.elapsed)/120<<"/180 s | ";
                     switch(roster.phase){
                         case net::MatchPhase::waiting:out<<"ready "<<roster.ready.size()<<"/"<<roster.capacity<<" (GROUP menu)";break;
                         case net::MatchPhase::running:out<<"running";break;

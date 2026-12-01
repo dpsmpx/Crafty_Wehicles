@@ -1,4 +1,5 @@
 #include "lan_session.h"
+#include "server_admin.h"
 #include "convoy_session.h"
 #include <charconv>
 #include <csignal>
@@ -28,14 +29,14 @@ std::optional<cv::maps::Definition> load_map(const std::string& path){
 }
 }
 int main(int argc,char** argv){
-    std::string bind="127.0.0.1",map_path;
-    std::uint64_t port=27851,limit=0,capacity=8;
+    std::string bind="127.0.0.1",map_path,history_path,admin_path;
+    std::uint64_t port=27851,limit=0,capacity=8,grace=30;
     bool cooperative=false,discover=false;
     auto competition=cv::net::Competition::none;
     for(int i=1;i<argc;++i){
         std::string_view option=argv[i];
         if(option=="--help"){
-            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel] [--discover] [--players 1..8] [--ticks count]\n"
+            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
                 <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; no encryption or account authentication.\n";
             return 0;
         }
@@ -49,6 +50,11 @@ int main(int argc,char** argv){
         const std::string_view value=argv[++i];
         if(option=="--bind")bind=value;
         else if(option=="--map")map_path=value;
+        else if(option=="--history")history_path=value;
+        else if(option=="--admin-file")admin_path=value;
+        else if(option=="--grace-seconds"){
+            if(!number(value,grace)||grace>30){std::cerr<<"Invalid grace period\n";return 2;}
+        }
         else if(option=="--port"){
             if(!number(value,port)||port>65535){std::cerr<<"Invalid port\n";return 2;}
         }else if(option=="--players"){
@@ -60,21 +66,46 @@ int main(int argc,char** argv){
     if(competition!=cv::net::Competition::none){if(cooperative||!map_path.empty()){std::cerr<<"Match requires built-in arena and no co-op\n";return 2;}capacity=cv::net::match_capacity(competition);}
     auto map=map_path.empty()?std::optional<cv::maps::Definition>(cooperative?cv::play::convoy_yard():cv::play::match_yard()):load_map(map_path);
     if(!map){std::cerr<<"Invalid map\n";return 2;}
+    if(!history_path.empty()&&history_path==admin_path){std::cerr<<"History and admin files must differ\n";return 2;}
+    std::ofstream journal;
+    if(!history_path.empty()){journal.open(history_path,std::ios::app);if(!journal){std::cerr<<"Cannot open history journal\n";return 2;}}
+    cv::net::LocalAdmin admin;bool admin_stop=false;std::uint32_t written_round=0;
     cv::net::SocketRuntime runtime;if(!runtime.ready()){std::cerr<<"Socket runtime unavailable\n";return 1;}
     std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
-    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),competition);
+    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),competition,grace*120);
     if(!server||!server->port()){std::cerr<<"Could not open LAN listener or invalid cooperative cargo contract\n";return 1;}
     if(discover&&!server->enable_discovery(bind))std::cerr<<"UDP discovery unavailable; direct TCP connection remains available\n";
     std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
-    std::cout<<"Listening on "<<bind<<":"<<*server->port()<<" | 120 Hz | trusted LAN only | discovery "<<(server->discovery_endpoint()?"on":"off")<<std::endl;
+    std::cout<<"Listening on "<<bind<<":"<<*server->port()<<" | 120 Hz | epoch "<<server->epoch()<<" | trusted LAN only | discovery "<<(server->discovery_endpoint()?"on":"off")<<std::endl;
     cv::core::FixedStep clock;
     auto last=std::chrono::steady_clock::now();
     std::uint64_t reported=0;
-    while(!stopped&&(!limit||server->host().tick()<limit)){
+    auto admin_due=last;
+    while(!stopped&&!admin_stop&&(!limit||server->host().tick()<limit)){
         const auto now=std::chrono::steady_clock::now();
+        if(!admin_path.empty()&&now>=admin_due){
+            admin_due=now+std::chrono::milliseconds(250);
+            std::ifstream in(admin_path,std::ios::binary);
+            if(in){
+                std::array<char,257> data{};in.read(data.data(),static_cast<std::streamsize>(data.size()));
+                if(!in.bad()&&in.gcount()<=256){
+                    auto command=cv::net::parse_admin(std::string_view(data.data(),static_cast<std::size_t>(in.gcount())));
+                    if(command)if(auto applied=admin.apply(*server,*command,admin_stop)){
+                        std::cout<<"Admin "<<command->serial<<" | "<<(*applied?"ok":"refused")<<" | players "<<server->host().arena().vehicles().size()
+                                 <<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | round "<<server->round()<<std::endl;
+                    }
+                }
+            }
+        }
+        if(admin_stop)break;
         const auto n=clock.advance(std::chrono::duration_cast<std::chrono::nanoseconds>(now-last));last=now;
         for(unsigned i=0;i<n&&!stopped&&(!limit||server->host().tick()<limit);++i){
             if(!server->tick()){std::cerr<<"Host simulation failed\n";return 1;}
+            if(journal.is_open())for(const auto& record:server->history())if(record.round>written_round){
+                journal<<cv::net::history_json(record)<<'\n';journal.flush();
+                if(!journal){std::cerr<<"History journal write failed; stopping server\n";return 1;}
+                written_round=record.round;
+            }
         }
         if(server->host().tick()-reported>=120){
             reported=server->host().tick();
@@ -82,7 +113,7 @@ int main(int argc,char** argv){
                      <<" | connections "<<server->connections()<<" | dropped "<<clock.dropped_ticks();
             std::cout<<" | peak TX "<<server->peak_pending()<<" B | superseded snapshots "<<server->replaced_snapshots()<<" | slow disconnects "<<server->slow_disconnects();
             std::cout<<" | keyframes "<<server->keyframes()<<" | deltas "<<server->deltas()<<" | full "<<server->full_frames()<<" | state "<<server->state_bytes()<<"/"<<server->full_equivalent_bytes()<<" B | resync "<<server->resyncs();
-            std::cout<<" | reserved "<<server->reserved();
+            std::cout<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
             if(competition!=cv::net::Competition::none)std::cout<<" | "<<cv::net::competition_name(competition)<<" phase "<<static_cast<unsigned>(server->match_phase())<<" | elapsed "<<server->match_elapsed();
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
             std::cout<<std::endl;

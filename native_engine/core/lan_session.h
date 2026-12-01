@@ -2,6 +2,7 @@
 #include "lan_discovery.h"
 #include "link_telemetry.h"
 #include "snapshot_delta.h"
+#include "match_history.h"
 #include "map_json.h"
 #include "frame_json.h"
 #include <random>
@@ -68,6 +69,8 @@ class LanHost {
     MatchPhase phase_=MatchPhase::none;
     Competition competition_=Competition::none;
     std::vector<MatchMember> members_;
+    std::vector<Roster> history_;
+    bool admission_locked_{};
     std::uint32_t round_{};
     std::map<PlayerId,frame::Design> designs_;
     struct Reservation {PlayerId id{};unsigned slot{};std::uint64_t expires{};};
@@ -93,6 +96,19 @@ class LanHost {
         for(auto& c:connections_)if(c.id){c.ready=false;c.force_full=true;}
         return true;
     }
+    bool send_history(Connection& c){
+        if(competition_==Competition::none)return true;
+        auto packet=encode_history(epoch_,history_);return packet&&c.socket.queue(*packet);
+    }
+    bool record_result(){
+        Roster result{epoch_,host_.tick(),capacity_,false,{}};
+        result.competition=competition_;result.phase=phase_;result.elapsed=match_elapsed_;result.members=members_;result.round=round_;
+        if(!valid(result)||(!history_.empty()&&history_.back().round>=round_))return false;
+        if(history_.size()==history_limit)history_.erase(history_.begin());
+        history_.push_back(std::move(result));
+        for(auto& c:connections_)if(c.id&&!send_history(c))c.socket.close();
+        return true;
+    }
     bool join(Connection& c,std::span<const std::uint8_t> data){
         if(auto resume=decode_resume(data)){
             if(resume->first!=epoch_)return false;
@@ -101,9 +117,9 @@ class LanHost {
             const auto saved=it->second;
             auto packet=welcome(epoch_,host_.tick(),saved.id,map_json_,resume->second);
             if(!packet||!c.socket.queue(*packet)||!host_.stop_peer(saved.id,true))return false;
-            c.id=saved.id;c.slot=saved.slot;c.token=resume->second;c.last=host_.tick();detached_.erase(it);return true;
+            c.id=saved.id;c.slot=saved.slot;c.token=resume->second;c.last=host_.tick();detached_.erase(it);return send_history(c);
         }
-        if(phase_!=MatchPhase::none&&phase_!=MatchPhase::waiting)return false;
+        if(admission_locked_||(phase_!=MatchPhase::none&&phase_!=MatchPhase::waiting))return false;
         auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
         if(host_.arena().vehicles().size()>=capacity_)return false;
         // Slots are bounded and non-overlapping for ordinary cars. The
@@ -137,7 +153,7 @@ class LanHost {
             c.id=next_id_++;c.slot=slot;c.last=host_.tick();c.token=token;
             if(phase_!=MatchPhase::none){designs_.emplace(c.id,std::move(*design));if(!host_.team(c.id,slot%2+1))return false;}
             auto packet=welcome(epoch_,host_.tick(),c.id,map_json_,c.token);
-            return packet&&c.socket.queue(*packet);
+            return packet&&c.socket.queue(*packet)&&send_history(c);
         }
         return false;
     }
@@ -151,6 +167,16 @@ public:
         return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo),capacity,map_spawns,competition,grace);
     }
     const Host& host()const{return host_;}
+    std::uint64_t epoch()const{return epoch_;}
+    const std::vector<Roster>& history()const{return history_;}
+    bool admission_locked()const{return admission_locked_;}
+    void lock_admission(bool locked){admission_locked_=locked;}
+    bool kick(PlayerId id){
+        if(!id||!host_.arena().vehicle(id)||!host_.leave(id))return false;
+        for(auto& c:connections_)if(c.id==id){c.id=0;c.socket.close();}
+        std::erase_if(detached_,[&](const auto& item){return item.second.id==id;});
+        designs_.erase(id);return true;
+    }
     std::optional<std::uint16_t> port()const{return listener_.port();}
     std::size_t connections()const{return connections_.size();}
     unsigned capacity()const{return capacity_;}
@@ -256,11 +282,11 @@ public:
             }
             if(!first||!second||match_elapsed_>=21600){
                 phase_=first==second?MatchPhase::draw:first>second?MatchPhase::first_wins:MatchPhase::second_wins;
-                host_.active(false);
+                host_.active(false);if(!record_result())return false;
             }
         }
         if(cargo_)cargo_->step(host_.arena());
-        if(discovery_)discovery_->pump(host_.tick(),DiscoveryInfo{0,epoch_,port().value_or(0),static_cast<unsigned>(host_.arena().vehicles().size()),capacity_,cargo_.has_value(),competition_});
+        if(discovery_&&!admission_locked_)discovery_->pump(host_.tick(),DiscoveryInfo{0,epoch_,port().value_or(0),static_cast<unsigned>(host_.arena().vehicles().size()),capacity_,cargo_.has_value(),competition_});
         if(host_.tick()%6==0&&!host_.arena().vehicles().empty()){
             auto snapshot=host_.snapshot();if(!snapshot)return false;
             auto progress=cargo_?encode(CargoProgress{epoch_,host_.tick(),cargo_->elapsed(),cargo_->hold(),cargo_->completed(),cargo_->total(),cargo_->result()}):std::nullopt;
@@ -305,6 +331,7 @@ class LanClient {
     std::optional<Modules> modules_;
     std::optional<CargoProgress> cargo_;
     std::optional<Roster> roster_;
+    std::vector<Roster> history_;
     std::uint64_t sequence_{},echo_serial_{},vote_serial_{};
     LinkTelemetry telemetry_;
     std::optional<LinkTelemetry::Time> echo_sent_,last_probe_,resync_sent_;
@@ -370,6 +397,7 @@ public:
     const std::optional<Modules>& modules()const{return modules_;}
     const std::optional<CargoProgress>& cargo()const{return cargo_;}
     const std::optional<Roster>& roster()const{return roster_;}
+    const std::vector<Roster>& history()const{return history_;}
     const LinkTelemetry& telemetry()const{return telemetry_;}
     std::size_t pending_bytes()const{return socket_.pending();}
     std::uint64_t replaced_inputs()const{return socket_.replaced();}
@@ -394,6 +422,10 @@ public:
                 auto w=decode_welcome(*p);
                 if(!w){close();return false;}
                 replica_.emplace(w->epoch);welcome_=std::move(*w);
+            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::match_history)){
+                auto records=decode_history(welcome_->epoch,*p);
+                if(!records||!history_advances(history_,*records)){close();return false;}
+                history_=std::move(*records);
             }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::pong)){
                 auto echo=decode_echo(Kind::pong,*p);
                 if(!echo||echo->epoch!=welcome_->epoch||echo->serial>echo_serial_){close();return false;}

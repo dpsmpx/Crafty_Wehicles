@@ -138,6 +138,7 @@ public:
     std::uint64_t deltas()const{return client_.deltas();}
     std::uint64_t state_bytes()const{return client_.state_bytes();}
     std::uint64_t recoveries()const{return client_.recoveries();}
+    std::size_t history_count()const{return client_.history().size();}
     std::uint64_t host_state_bytes()const{return server_?server_->state_bytes():0;}
     std::uint64_t host_full_equivalent()const{return server_?server_->full_equivalent_bytes():0;}
     std::size_t pending_bytes()const{return client_.pending_bytes();}
@@ -151,6 +152,16 @@ public:
         if(action=="lan_ready"||action=="lan_unready"){
             if(!connected()||!roster()||roster()->competition==net::Competition::none)return "No competitive lobby";
             return client_.vote(action=="lan_ready")?"Vote queued; check lobby":"Vote unavailable";
+        }
+        if(action=="lan_history"){
+            if(!connected()||!roster()||roster()->competition==net::Competition::none)return "No competitive room";
+            std::string out="LAN RESULTS\nCompleted rounds (latest 16)\n";
+            if(client_.history().empty())out+="No completed rounds yet";
+            for(auto it=client_.history().rbegin();it!=client_.history().rend();++it){
+                out+="\nRound "+std::to_string(it->round)+" | "+net::competition_name(it->competition)+" | "+net::match_outcome(it->phase)+" | "+std::to_string(it->elapsed/120)+" s";
+                for(const auto& m:it->members)out+="\n  Team "+std::to_string(m.team)+" #"+std::to_string(m.id)+" | hits "+std::to_string(m.hits)+" | activations "+std::to_string(m.activations)+" | damage "+std::to_string(m.damage_events)+" | repairs "+std::to_string(m.repairs)+" | credits "+std::to_string(m.credits);
+            }
+            return out;
         }
         if(action=="lan_results"){
             if(!connected()||!roster()||roster()->competition==net::Competition::none)return "No match";

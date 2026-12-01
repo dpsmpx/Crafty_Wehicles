@@ -1,5 +1,6 @@
 #include "net_protocol.h"
 #include "snapshot_delta.h"
+#include "match_history.h"
 #include "play_session.h"
 #include "engineering_presets.h"
 #include <iostream>
@@ -164,5 +165,12 @@ int main(){
     auto lobby=statistical;lobby.tick++;lobby.round++;lobby.phase=n::MatchPhase::waiting;lobby.elapsed=0;lobby.members.clear();lobby.ready={1};
     check(n::valid(lobby)&&n::advances(statistical,lobby)&&!n::advances(service_roster,lobby),"round reset transition");
     lobby.detached={1};check(!n::valid(lobby),"detached cannot vote");
+    auto result_record=statistical;result_record.players.clear();result_record.detached.clear();result_record.ready.clear();
+    auto history_packet=n::encode_history(55,{result_record});
+    check(history_packet&&n::decode_history(55,*history_packet)->size()==1&&!n::decode_history(56,*history_packet),"history codec and epoch");
+    auto changed_record=result_record;changed_record.members[0].hits++;
+    check(!n::history_advances({result_record},{changed_record})&&!n::encode_history(55,{result_record,result_record}),"immutable unique rounds");
+    auto truncated_history=*history_packet;truncated_history.pop_back();
+    check(!n::decode_history(55,truncated_history)&&n::history_json(result_record).find("\"result\":\"team_1\"")!=std::string::npos,"history validation and journal");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }
