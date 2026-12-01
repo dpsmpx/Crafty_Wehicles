@@ -330,6 +330,9 @@ public:
         return world_.rope(a,b,pa,pb,length,break_impulse);
     }
     bool set_rope_length(std::size_t id,double length){return world_.set_rope_length(id,length);}
+    std::optional<std::size_t> add_spring(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double rest,double stiffness,double damping,double max_force,double break_force){
+        return world_.spring(a,b,pa,pb,rest,stiffness,damping,max_force,break_force);
+    }
     const std::vector<BodyId>& props()const{return props_;}
     const std::vector<WheelState>& wheels()const{return wheels_;}
     runtime::Energy& energy(){return energy_;}

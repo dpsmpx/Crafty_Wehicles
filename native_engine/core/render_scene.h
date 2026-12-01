@@ -14,6 +14,7 @@ struct Segment {Vec3 a,b;};
 struct Scene {
     std::vector<Instance> instances;
     std::vector<Segment> ropes;
+    std::vector<Segment> springs;
 };
 inline double alpha_value(double a){return std::isfinite(a)?std::clamp(a,0.0,1.0):1.0;}
 inline Quat interpolate(Quat a,Quat b,double t){
@@ -96,6 +97,8 @@ inline Scene capture(const Vehicle& v,double alpha=1){
         if(!poses.contains(r.a)||(r.b&&!poses.contains(r.b)))continue;
         scene.ropes.push_back({at_local(poses.at(r.a),r.local_a),r.b?at_local(poses.at(r.b),r.local_b):r.local_b});
     }
+    for(const auto& s:world.springs())if(!s.broken&&poses.contains(s.a)&&(!s.b||poses.contains(s.b)))
+        scene.springs.push_back({at_local(poses.at(s.a),s.local_a),s.b?at_local(poses.at(s.b),s.local_b):s.local_b});
     std::sort(scene.instances.begin(),scene.instances.end(),[](const auto& a,const auto& b){return a.key<b.key;});
     return scene;
 }

@@ -16,13 +16,20 @@ struct Rope {
     double length{},max_impulse{},tension_impulse{};
     bool broken=false;
 };
+struct Spring {
+    BodyId a{},b{};
+    Vec3 local_a{},local_b{};
+    double rest{},stiffness{},damping{},max_force{},break_force{};
+    double impulse{},force{};
+    bool broken=false;
+};
 struct JointBinding {
     bool actuator{};
     std::size_t index{};
     BodyId a{},b{};
     bool broken{};
 };
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
@@ -31,12 +38,36 @@ class World {
     std::vector<Pin> pins_;
     std::vector<Actuator> actuators_;
     std::vector<Rope> ropes_;
+    std::vector<Spring> springs_;
     std::vector<ContactConstraint> contacts_;
     CollisionMaterial material_{};
     bool excluded(BodyId a,BodyId b)const{
         for(const auto& p:pins_)if(!p.broken&&((p.a==a&&p.b==b)||(p.a==b&&p.b==a)))return true;
         for(const auto& j:actuators_)if(!j.broken&&((j.a==a&&j.b==b)||(j.a==b&&j.b==a)))return true;
         return false;
+    }
+    // Implicit compliant distance constraint. The impulse accumulator is
+    // reset per tick, not per solver iteration. Both compression and tension
+    // are supported; damping works on relative anchor velocity.
+    void solve_spring(Spring& s,double dt){
+        if(s.broken)return;
+        auto& a=bodies_.at(s.a);auto* b=s.b?&bodies_.at(s.b):nullptr;
+        const auto pa=a.point_from_local(s.local_a),pb=b?b->point_from_local(s.local_b):s.local_b;
+        const auto delta=pb-pa;const double distance=norm(delta);
+        if(distance<1e-8)return;
+        const auto n=delta/distance;
+        const double inv=a.point_inverse_mass(pa,n)+(b?b->point_inverse_mass(pb,n):0);
+        const double velocity=dot((b?b->point_velocity(pb):Vec3{})-a.point_velocity(pa),n);
+        const double scale=s.damping+dt*s.stiffness;
+        if(scale<=0||inv<=1e-12)return;
+        const double gamma=1/(dt*scale);
+        const double bias=(distance-s.rest)*s.stiffness/scale;
+        const double desired=s.impulse+(velocity+bias-gamma*s.impulse)/(inv+gamma);
+        if(std::abs(desired)/dt>s.break_force){s.broken=true;s.force=0;return;}
+        const double next=std::clamp(desired,-s.max_force*dt,s.max_force*dt);
+        const auto j=n*(next-s.impulse);
+        s.impulse=next;s.force=next/dt;
+        a.add_impulse(j,pa);if(b)b->add_impulse(j*(-1),pb);
     }
     void solve_rope(Rope& rope,double dt){
         if(rope.broken)return;
@@ -116,6 +147,7 @@ public:
         auto next_pins=pins_;
         auto next_actuators=actuators_;
         auto next_ropes=ropes_;
+        auto next_springs=springs_;
         const auto target=[&](BodyId id)->const Body&{for(const auto& [key,p]:pieces)if(key==id)return p;return bodies_.at(id);};
         const auto remap=[&](auto& joint,bool actuator,std::size_t index){
             if(joint.broken||(joint.a!=old&&joint.b!=old))return;
@@ -128,9 +160,10 @@ public:
         for(std::size_t i=0;i<next_pins.size();++i)remap(next_pins[i],false,i);
         for(std::size_t i=0;i<next_actuators.size();++i)remap(next_actuators[i],true,i);
         for(auto& r:next_ropes)if(r.a==old||r.b==old)r.broken=true;
+        for(auto& s:next_springs)if(s.a==old||s.b==old)s.broken=true;
         contacts_.clear();
         for(auto& [id,p]:pieces)bodies_.insert_or_assign(id,std::move(p));
-        pins_=std::move(next_pins);actuators_=std::move(next_actuators);ropes_=std::move(next_ropes);
+        pins_=std::move(next_pins);actuators_=std::move(next_actuators);ropes_=std::move(next_ropes);springs_=std::move(next_springs);
         return true;
     }
     bool set_material(CollisionMaterial m){if(!valid(m))return false;material_=m;return true;}
@@ -157,6 +190,13 @@ public:
         ropes_[i].length=length;return true;
     }
     const std::vector<Rope>& ropes()const{return ropes_;}
+    std::optional<std::size_t> spring(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double rest,double stiffness,double damping,double max_force,double break_force){
+        const auto valid=[](double v,double low,double high){return std::isfinite(v)&&v>=low&&v<=high;};
+        if(!a||a==b||!body(a)||(b&&!body(b))||!finite(pa)||!finite(pb)||!valid(rest,0.05,100)||!valid(stiffness,0,1e7)||!valid(damping,0,1e6)||stiffness+damping<=0||!valid(max_force,0.01,1e8)||!valid(break_force,0.01,1e9)||springs_.size()>=256)return std::nullopt;
+        springs_.push_back({a,b,body(a)->local_point(pa),b?body(b)->local_point(pb):pb,rest,stiffness,damping,max_force,break_force,0,0,false});
+        return springs_.size()-1;
+    }
+    const std::vector<Spring>& springs()const{return springs_;}
     std::optional<std::size_t> actuator(BodyId a,BodyId b,JointKind kind,Vec3 anchor,Vec3 axis,double low,double high,double speed,double force,double break_impulse=1e6){
         if(a==b||!body(a)||!body(b)||excluded(a,b)||actuators_.size()>=128||!finite(anchor)||!finite(axis)||std::abs(norm(axis)-1)>1e-6||!std::isfinite(low)||!std::isfinite(high)||low>0||high<=0||low>=high||!std::isfinite(speed)||speed<=0||!std::isfinite(force)||force<=0||!std::isfinite(break_impulse)||break_impulse<=0)return std::nullopt;
         auto& aa=*body(a);auto& bb=*body(b);
@@ -235,11 +275,13 @@ public:
         }
         for(auto& pin:pins_)pin.accumulated={};
         for(auto& rope:ropes_)rope.tension_impulse=0;
+        for(auto& s:springs_){s.impulse=0;s.force=0;}
         for(auto& j:actuators_){j.linear_impulse={};j.angular_impulse={};j.motor_impulse=0;}
         for(int pass=0;pass<12;++pass){
             for(auto& contact:contacts_)contact.solve();
             for(auto& pin:pins_)solve_pin(pin,dt);
             for(auto& rope:ropes_)solve_rope(rope,dt);
+            for(auto& s:springs_)solve_spring(s,dt);
             for(auto& j:actuators_)solve_actuator(bodies_.at(j.a),bodies_.at(j.b),j,dt);
         }
         report.contacts=contacts_.size();
@@ -247,6 +289,7 @@ public:
         for(const auto& pin:pins_)if(pin.broken)++report.broken_pins;
         for(const auto& j:actuators_)if(j.broken)++report.broken_actuators;
         for(const auto& rope:ropes_)if(rope.broken)++report.broken_ropes;
+        for(const auto& s:springs_)if(s.broken)++report.broken_springs;
         return report;
     }
 };
