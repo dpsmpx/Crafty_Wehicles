@@ -67,6 +67,28 @@ public:
     std::uint64_t snapshot_tick()const{return snapshot_tick_.value_or(0);}
     std::size_t shapes()const{return client_.replica()&&client_.replica()->current()?client_.replica()->current()->scene.instances.size():0;}
     const char* status()const{return !client_.open()?"disconnected":connected()?"connected":"connecting";}
+    const std::optional<net::Modules>& modules()const{return client_.modules();}
+    const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
+    std::string command(std::string_view action,std::string_view payload={}){
+        if(action=="equipment_list"){
+            std::string out="EQUIPMENT\n";
+            if(modules())for(const auto& m:modules()->entries){
+                const char* type=m.kind==net::ModuleKind::winch?"winch":m.kind==net::ModuleKind::gripper?"gripper":m.kind==net::ModuleKind::servo?"servo":"piston";
+                out+=std::to_string(m.part)+"\t"+type+"\n";
+            }
+            return out;
+        }
+        using A=net::EquipmentAction;
+        if(!connected())return "LAN not connected";
+        if(action=="shift_up"||action=="shift_down")return client_.equipment(action=="shift_up"?A::shift_up:A::shift_down,0)?"Request queued":"Request failed";
+        const std::map<std::string_view,A> actions{{"winch_attach",A::attach},{"winch_release",A::release},{"winch_in",A::reel_in},{"winch_out",A::reel_out},{"winch_stop",A::reel_stop},
+            {"grip_close",A::grip_close},{"grip_open",A::grip_open},{"mechanism_min",A::mechanism_min},{"mechanism_mid",A::mechanism_mid},{"mechanism_max",A::mechanism_max},{"mechanism_hold",A::mechanism_hold}};
+        const auto it=actions.find(action);
+        if(it==actions.end())return "Command unavailable in LAN";
+        json::Value value;int part=0;
+        if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,part))return "Select equipment";
+        return client_.equipment(it->second,static_cast<PartId>(part))?"Request queued; check host receipt":"Request failed";
+    }
     void resume(){clock_.reset_phase();since_input_=1;}
     void suspend(){disconnect();}
     std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){

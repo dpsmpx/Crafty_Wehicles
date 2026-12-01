@@ -165,7 +165,7 @@ public:
         if(action=="edit"){
             lan_.reset();convoy_.reset();match_.reset();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
-        if(!editing_&&lan_)return "LAN prototype supports driving; return to EDIT to disconnect";
+        if(!editing_&&lan_)return lan_->command(action,payload);
         if(!editing_&&convoy_)return convoy_->command(action,payload);
         if(!editing_&&match_)return match_->command(action,payload);
         if(!editing_&&action.starts_with("weapon_"))return session_.weapon_command(action,payload);

@@ -1,8 +1,9 @@
 #pragma once
 #include "tcp_transport.h"
 #include "map_json.h"
+#include "frame_json.h"
 namespace cv::net {
-inline constexpr std::uint64_t handshake_version=1;
+inline constexpr std::uint64_t handshake_version=2;
 inline std::optional<Bytes> hello(const frame::Design& d){
     auto json=frame::encode_json(d);if(!json||json->size()>max_snapshot)return std::nullopt;
     Writer w;w.header(Kind::hello,handshake_version);auto b=w.finish();
@@ -76,7 +77,11 @@ public:
             for(unsigned i=0;i<64&&c.socket.open();++i){
                 auto packet=c.socket.pop();if(!packet)break;
                 if(!c.id){if(!join(c,*packet))c.socket.close();}
-                else if(host_.receive(c.id,*packet))c.last=host_.tick();
+                else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::equipment)){
+                    auto receipt=host_.receive_equipment(c.id,*packet);
+                    if(!receipt||!c.socket.queue(encode_receipt(*receipt)))c.socket.close();
+                    else c.last=host_.tick();
+                }else if(host_.receive(c.id,*packet))c.last=host_.tick();
                 else c.socket.close();
             }
             if(host_.tick()-c.last>(c.id?600u:240u))c.socket.close();
@@ -91,7 +96,10 @@ public:
         if(!prune()||!host_.step())return false;
         if(host_.tick()%6==0){
             auto snapshot=host_.snapshot();if(!snapshot)return false;
-            for(auto& c:connections_)if(c.id&&!c.socket.queue(*snapshot))c.socket.close();
+            for(auto& c:connections_)if(c.id){
+                auto modules=host_.modules(c.id);
+                if(!modules||!c.socket.queue(*snapshot)||!c.socket.queue(*modules))c.socket.close();
+            }
         }
         return prune();
     }
@@ -100,6 +108,8 @@ class LanClient {
     FramedSocket socket_;
     std::optional<Welcome> welcome_;
     std::optional<Replica> replica_;
+    std::optional<Receipt> receipt_;
+    std::optional<Modules> modules_;
     std::uint64_t sequence_{};
     explicit LanClient(TcpSocket socket):socket_(std::move(socket)){}
 public:
@@ -112,6 +122,8 @@ public:
     void close(){socket_.close();}
     const std::optional<Welcome>& greeting()const{return welcome_;}
     const std::optional<Replica>& replica()const{return replica_;}
+    const std::optional<Receipt>& receipt()const{return receipt_;}
+    const std::optional<Modules>& modules()const{return modules_;}
     bool poll(){
         if(!socket_.pump())return false;
         for(unsigned i=0;i<64;++i){
@@ -120,9 +132,25 @@ public:
                 auto w=decode_welcome(*p);
                 if(!w){close();return false;}
                 replica_.emplace(w->epoch);welcome_=std::move(*w);
+            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::receipt)){
+                auto receipt=decode_receipt(*p);
+                if(!receipt||receipt->epoch!=welcome_->epoch||receipt->sequence>sequence_||
+                   (receipt_&&receipt->sequence<=receipt_->sequence)){close();return false;}
+                receipt_=*receipt;
+            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::modules)){
+                auto m=decode_modules(*p);
+                if(!m||m->epoch!=welcome_->epoch||(modules_&&m->tick<=modules_->tick)){close();return false;}
+                modules_=std::move(*m);
             }else if(!replica_->receive(*p)){close();return false;}
         }
         return open();
+    }
+    bool equipment(EquipmentAction action,PartId part){
+        if(!open()||!welcome_||sequence_==UINT64_MAX)return false;
+        const auto tick=replica_->current()?replica_->current()->tick:welcome_->tick;
+        auto packet=encode(EquipmentCommand{welcome_->epoch,sequence_+1,tick,action,part});
+        if(!packet||!socket_.queue(*packet))return false;
+        ++sequence_;return true;
     }
     bool input(DriverInput drive){
         if(!open()||!welcome_||sequence_==UINT64_MAX)return false;

@@ -1,5 +1,6 @@
 #include "net_protocol.h"
 #include "play_session.h"
+#include "engineering_presets.h"
 #include <iostream>
 #include <cstdlib>
 using namespace cv::physics;
@@ -28,5 +29,23 @@ int main(){
     auto wrong=*next;wrong[5]=56;check(!replica.receive(wrong),"wrong epoch");
     check(h.leave(2)&&h.step().has_value(),"disconnect");
     auto removed=h.snapshot();check(removed&&replica.receive(*removed)&&replica.scene().instances.size()==17,"removed replica");
-    std::cout<<"network protocol checks passed\n";
+    auto tow=cv::engineering::preset("tow");check(bool(tow),"tow blueprint");
+    cv::maps::Definition cargo;
+    cargo.objects={{{1000,PropKind::crate,{0,1.8,-5},{0.5,0.5,0.5},20,{}},false}};
+    auto shared=Arena::create(cargo);check(bool(shared),"cargo world");
+    n::Host authority(std::move(*shared),91);
+    check(authority.join(1,*tow,{0,1,0})&&authority.join(2,*tow,{15,1,0}),"two tow peers");
+    const auto part=*authority.arena().vehicle(1)->first_winch();
+    auto request=n::encode(n::EquipmentCommand{91,1,0,n::EquipmentAction::attach,part});
+    check(request&&n::decode_equipment(*request).has_value(),"equipment codec");
+    auto denied=authority.receive_equipment(2,*request);
+    check(denied&&!denied->accepted&&!authority.arena().vehicle(1)->cargo_attached(1000),"remote peer cannot use other winch");
+    auto accepted=authority.receive_equipment(1,*request);
+    check(accepted&&accepted->accepted&&authority.arena().vehicle(1)->cargo_attached(1000)&&!authority.receive_equipment(1,*request),"bound command and replay");
+    auto state=authority.modules(1);auto decoded=state?n::decode_modules(*state):std::nullopt;
+    check(decoded&&decoded->entries.size()==1&&decoded->entries.front().cargo==1000,"own module state");
+    auto release=n::encode(n::EquipmentCommand{91,2,0,n::EquipmentAction::release,part});
+    check(release&&authority.receive_equipment(1,*release)->accepted&&authority.arena().vehicle(1)->cargo_free(1000),"release");
+    check(!n::encode(n::EquipmentCommand{91,3,0,n::EquipmentAction::shift_up,part}),"shift part guard");
+    std::cout<<"network protocol, authority and equipment checks passed\n";
 }

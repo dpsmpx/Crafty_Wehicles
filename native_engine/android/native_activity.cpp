@@ -218,6 +218,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             const auto& lan=*a->session.lan();
             out<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status()<<" | port "<<lan.port()
                <<" | player "<<lan.player()<<" | snapshot "<<lan.snapshot_tick()<<" | shapes "<<lan.shapes();
+            if(auto receipt=lan.receipt())out<<"\nCommand #"<<receipt->sequence<<" | "<<(receipt->accepted?"accepted":"refused");
+            if(lan.modules())for(const auto& m:lan.modules()->entries){
+                out<<"\nModule #"<<m.part;
+                if(m.kind==net::ModuleKind::winch)out<<" winch "<<m.position<<"/"<<m.target<<" m";
+                else if(m.kind==net::ModuleKind::gripper)out<<" grip";
+                else out<<" actuator "<<m.position<<"/"<<m.target;
+                if(m.cargo)out<<" cargo "<<m.cargo;
+            }
         }
         if(!a->session.editing()&&a->session.convoy()){
             const auto& c=*a->session.convoy();

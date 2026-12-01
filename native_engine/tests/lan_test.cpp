@@ -31,13 +31,20 @@ int main(){
     check(client->greeting()&&second->greeting()&&client->greeting()->epoch==42&&
           client->greeting()->player!=second->greeting()->player&&server->host().arena().vehicles().size()==2,"connection-bound IDs");
     check(client->replica()&&client->replica()->current()&&client->replica()->current()->scene.instances.size()==34,"real snapshot");
+    const double initial_z=server->host().arena().vehicle(client->greeting()->player)->body().pose().center.z;
     for(int i=0;i<120;++i){
         if(i%6==0)check(client->input({0.7,0,false})&&second->input({0,0,true}),"drive frames");
         check(client->poll()&&second->poll()&&server->tick(),"shared host tick");
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     const auto id=client->greeting()->player;
-    check(server->host().arena().vehicle(id)->body().pose().center.z>-12,"authoritative motion");
+    check(server->host().arena().vehicle(id)->body().pose().center.z>initial_z+0.01,"authoritative motion");
+    check(client->equipment(EquipmentAction::attach,99999),"valid unavailable command");
+    for(int i=0;i<100&&!client->receipt();++i){
+        check(client->poll()&&second->poll()&&server->tick(),"receipt pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(client->receipt()&&!client->receipt()->accepted&&client->open()&&client->modules(),"refused command retains connection");
     second->close();
     for(int i=0;i<100&&server->host().arena().vehicles().size()!=1;++i){
         check(client->poll()&&server->tick(),"disconnect pump");
@@ -55,7 +62,7 @@ int main(){
     for(int i=0;i<200;++i){
         auto a=hosted->advance(std::chrono::nanoseconds(8333334),{}),b=guest->advance(std::chrono::nanoseconds(8333334),{});
         check(a&&b&&b->ticks==0,"host-only physics");
-        if(hosted->connected()&&guest->connected()&&guest->shapes()==42)break;
+        if(hosted->connected()&&guest->connected()&&guest->shapes()==38)break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(hosted->connected()&&guest->connected()&&guest->terrain_ready()&&hosted->player()!=guest->player(),"play handshake");

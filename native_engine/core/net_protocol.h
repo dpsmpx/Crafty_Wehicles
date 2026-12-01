@@ -8,7 +8,7 @@ using namespace cv::physics;
 // peer and supplies its bound player ID, not the incoming packet.
 inline constexpr std::uint32_t magic=0x31564e43u;
 inline constexpr std::size_t max_snapshot=256*1024;
-enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4};
+enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7};
 using Bytes=std::vector<std::uint8_t>;
 class Writer {
     Bytes out_;
@@ -109,10 +109,68 @@ inline std::optional<Snapshot> decode_snapshot(std::span<const std::uint8_t> dat
     if(!r.done()||!valid(s))return std::nullopt;
     render::sort_scene(s.scene);return s;
 }
+enum class EquipmentAction:std::uint8_t {
+    attach,release,reel_in,reel_out,reel_stop,grip_close,grip_open,mechanism_min,mechanism_mid,mechanism_max,mechanism_hold,shift_up,shift_down
+};
+struct EquipmentCommand {std::uint64_t epoch{},sequence{},tick{};EquipmentAction action{};PartId part{};};
+inline bool valid(const EquipmentCommand& c){
+    const auto action=static_cast<unsigned>(c.action);
+    if(!c.epoch||!c.sequence||action>static_cast<unsigned>(EquipmentAction::shift_down))return false;
+    const bool shift=c.action==EquipmentAction::shift_up||c.action==EquipmentAction::shift_down;
+    return shift?c.part==0:c.part>0&&c.part<=100000000;
+}
+inline std::optional<Bytes> encode(const EquipmentCommand& c){
+    if(!valid(c))return std::nullopt;
+    Writer w;w.header(Kind::equipment,c.epoch);w.u64(c.sequence);w.u64(c.tick);w.u8(static_cast<std::uint8_t>(c.action));w.u32(c.part);return w.finish();
+}
+inline std::optional<EquipmentCommand> decode_equipment(std::span<const std::uint8_t> data){
+    if(data.size()!=34)return std::nullopt;
+    Reader r(data);auto epoch=r.header(Kind::equipment);if(!epoch)return std::nullopt;
+    EquipmentCommand c{*epoch,r.u64(),r.u64(),static_cast<EquipmentAction>(r.u8()),r.u32()};
+    return r.done()&&valid(c)?std::optional<EquipmentCommand>(c):std::nullopt;
+}
+struct Receipt {std::uint64_t epoch{},sequence{};bool accepted{};};
+inline Bytes encode_receipt(Receipt r){
+    Writer w;w.header(Kind::receipt,r.epoch);w.u64(r.sequence);w.u8(r.accepted?1:0);return w.finish();
+}
+inline std::optional<Receipt> decode_receipt(std::span<const std::uint8_t> data){
+    if(data.size()!=22)return std::nullopt;
+    Reader r(data);auto epoch=r.header(Kind::receipt);if(!epoch)return std::nullopt;
+    Receipt out{*epoch,r.u64(),false};const auto flag=r.u8();out.accepted=flag!=0;
+    return r.done()&&out.sequence&&flag<=1?std::optional<Receipt>(out):std::nullopt;
+}
+enum class ModuleKind:std::uint8_t {winch,gripper,servo,piston};
+struct ModuleState {
+    PartId part{};ModuleKind kind{};std::uint8_t flags{};BodyId cargo{};double position{},target{};
+};
+struct Modules {std::uint64_t epoch{},tick{};std::vector<ModuleState> entries;};
+inline bool valid(const Modules& m){
+    if(!m.epoch||m.entries.size()>128)return false;
+    std::set<PartId> seen;
+    for(const auto& e:m.entries){
+        if(!e.part||e.part>100000000||!seen.insert(e.part).second||static_cast<unsigned>(e.kind)>3||e.flags>3||
+           e.cargo>1000000||!std::isfinite(e.position)||!std::isfinite(e.target)||std::abs(e.position)>10000||std::abs(e.target)>10000)return false;
+    }
+    return true;
+}
+inline std::optional<Bytes> encode(const Modules& m){
+    if(!valid(m))return std::nullopt;
+    Writer w;w.header(Kind::modules,m.epoch);w.u64(m.tick);w.u32(static_cast<std::uint32_t>(m.entries.size()));
+    for(const auto& e:m.entries){w.u32(e.part);w.u8(static_cast<std::uint8_t>(e.kind));w.u8(e.flags);w.u32(e.cargo);w.f32(e.position);w.f32(e.target);}
+    return w.finish();
+}
+inline std::optional<Modules> decode_modules(std::span<const std::uint8_t> data){
+    if(data.size()<25||data.size()>25+128*18)return std::nullopt;
+    Reader r(data);auto epoch=r.header(Kind::modules);if(!epoch)return std::nullopt;
+    Modules out{*epoch,r.u64(),{}};const auto count=r.u32();
+    if(count>128||data.size()!=25+std::size_t(count)*18)return std::nullopt;
+    for(unsigned i=0;i<count;++i)out.entries.push_back({r.u32(),static_cast<ModuleKind>(r.u8()),r.u8(),r.u32(),r.f32(),r.f32()});
+    return r.done()&&valid(out)?std::optional<Modules>(std::move(out)):std::nullopt;
+}
 class Host {
     Arena arena_;
     std::uint64_t epoch_,tick_{};
-    struct Peer {std::uint64_t sequence{},last_tick{};DriverInput input;};
+    struct Peer {std::uint64_t sequence{},last_tick{};DriverInput input;bool has_drive=false;};
     std::map<PlayerId,Peer> peers_;
 public:
     explicit Host(Arena arena,std::uint64_t epoch):arena_(std::move(arena)),epoch_(epoch){}
@@ -127,11 +185,49 @@ public:
         auto it=peers_.find(peer);if(it==peers_.end())return false;
         auto i=decode_input(data);if(!i||i->epoch!=epoch_||i->sequence<=it->second.sequence||i->tick>tick_||tick_-i->tick>120)return false;
         // A new connection must receive a fresh externally bound peer ID.
-        it->second={i->sequence,tick_,i->drive};return true;
+        it->second={i->sequence,tick_,i->drive,true};return true;
+    }
+    std::optional<Receipt> receive_equipment(PlayerId peer,std::span<const std::uint8_t> data){
+        auto it=peers_.find(peer);auto c=decode_equipment(data);
+        if(it==peers_.end()||!c||c->epoch!=epoch_||c->sequence<=it->second.sequence||c->tick>tick_||tick_-c->tick>120)return std::nullopt;
+        // A command that is well-formed but impossible consumes its
+        // sequence and receives a negative receipt without disconnect.
+        it->second.sequence=c->sequence;
+        bool ok=false;
+        using A=EquipmentAction;
+        switch(c->action){
+            case A::attach:ok=arena_.winch_attach(peer,c->part);break;
+            case A::release:ok=arena_.winch_release(peer,c->part);break;
+            case A::reel_in:case A::reel_out:case A::reel_stop:{
+                auto state=arena_.vehicle(peer)->winch_state(c->part);
+                if(state&&state->attached){
+                    const double target=c->action==A::reel_stop?state->length:state->target+(c->action==A::reel_in?-1:1);
+                    ok=arena_.winch_target(peer,c->part,std::clamp(target,0.6,8.0));
+                }break;
+            }
+            case A::grip_close:ok=arena_.grip_close(peer,c->part);break;
+            case A::grip_open:ok=arena_.grip_open(peer,c->part);break;
+            case A::mechanism_min:case A::mechanism_mid:case A::mechanism_max:
+                ok=arena_.mechanism_fraction(peer,c->part,c->action==A::mechanism_min?0:c->action==A::mechanism_mid?0.5:1);break;
+            case A::mechanism_hold:ok=arena_.mechanism_hold(peer,c->part);break;
+            case A::shift_up:case A::shift_down:ok=arena_.shift(peer,c->action==A::shift_up?1:-1);break;
+        }
+        return Receipt{epoch_,c->sequence,ok};
+    }
+    std::optional<Bytes> modules(PlayerId peer)const{
+        const auto* v=arena_.vehicle(peer);if(!v||!peers_.contains(peer))return std::nullopt;
+        Modules m{epoch_,tick_,{}};
+        for(auto id:v->winch_ids())if(auto w=v->winch_state(id))
+            m.entries.push_back({id,ModuleKind::winch,static_cast<std::uint8_t>(w->attached),w->cargo,w->length,w->target});
+        for(auto id:v->gripper_ids())if(auto g=v->grip_state(id))
+            m.entries.push_back({id,ModuleKind::gripper,static_cast<std::uint8_t>((g->attached?1:0)|(g->queued?2:0)),g->cargo,0,0});
+        for(const auto& a:v->mechanism_states())
+            m.entries.push_back({a.part,a.kind==JointKind::hinge?ModuleKind::servo:ModuleKind::piston,static_cast<std::uint8_t>(a.automatic?2:0),0,a.position,a.target});
+        return encode(m);
     }
     std::optional<ArenaReport> step(){
         std::map<PlayerId,DriverInput> inputs;
-        for(const auto& [id,p]:peers_)inputs[id]=p.sequence&&tick_-p.last_tick<=30?p.input:DriverInput{0,0,true};
+        for(const auto& [id,p]:peers_)inputs[id]=p.has_drive&&tick_-p.last_tick<=30?p.input:DriverInput{0,0,true};
         auto r=arena_.step(inputs);if(r)tick_=r->tick;return r;
     }
     std::optional<Bytes> snapshot()const{return encode(Snapshot{epoch_,tick_,render::capture(arena_)});}
