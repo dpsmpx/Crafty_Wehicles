@@ -24,6 +24,8 @@ jobs:
           bash tools/ci/android-metadata-test.sh
           python3 tools/ci/test-vulkan-manifest.py
           python3 native_probe/test_pcf.py
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror native_probe/test_draw_order.cpp -o /tmp/cv-order-test
+          /tmp/cv-order-test
       - name: Install pinned Godot
         shell: bash
         run: |

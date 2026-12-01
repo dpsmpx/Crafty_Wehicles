@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include <chrono>
+#include "draw_order.h"
 namespace {
 struct V {float x,y,z;};
 V operator+(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
@@ -30,12 +31,13 @@ M look(V eye,V at){V z=norm(eye-at),x=norm(cross({0,1,0},z)),y=cross(z,x);M m;
 M perspective(float aspect){float f=1.f/std::tan(65.f*0.00872664626f),n=.05f,z=100.f;M m;m.v[0]=f/aspect;m.v[5]=f;m.v[10]=(z+n)/(n-z);m.v[11]=-1;m.v[14]=2*z*n/(n-z);return m;}
 M ortho(float r,float n,float f){M m;m.v[0]=m.v[5]=1/r;m.v[10]=-2/(f-n);m.v[14]=-(f+n)/(f-n);m.v[15]=1;return m;}
 constexpr int SHADOW_SIZE=2048;
-GLuint vao=0,vbo=0,ibo=0,depthTex=0,fbo=0,mainProgram=0,optimizedProgram=0,pcfProgram=0,depthProgram=0,depthVao=0,depthVbo=0,compactIbo=0;
+GLuint vao=0,vbo=0,ibo=0,depthTex=0,fbo=0,mainProgram=0,optimizedProgram=0,pcfProgram=0,depthProgram=0,depthVao=0,depthVbo=0,compactIbo=0,sortedIbo=0;
 GLsizei indexCount=0; int width=1,height=1;
 GLint depthVP=-1;
 struct Uniforms { GLint vp=-1,view=-1,light=-1,sun=-1; };
 Uniforms uniforms[3];
 bool compactIndices=false;
+size_t sortedStride=0;
 std::string error; bool ready=false;
 using GenQ=void(*)(GLsizei,GLuint*);
 using BeginQ=void(*)(GLenum,GLuint);
@@ -215,10 +217,24 @@ GLuint program(const char*a,const char*b){
 uint32_t read32(const uint8_t*p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
 bool setup(const std::vector<uint8_t>&d,int samples){
  ready=false;error.clear();queries={};activePhase=-1;wasMeasuring=false;resetStats();
- if(d.size()<16||std::memcmp(d.data(),"CVM1",4)){error="invalid fixture header";return false;}
- uint32_t nv=read32(d.data()+4),ni=read32(d.data()+8);
- if(nv==0||ni==0||ni%3||nv>1000000||ni>3000000||16ull+48ull*nv+4ull*ni!=d.size()){error="invalid fixture size";return false;}
- for(uint32_t i=0;i<ni;i++)if(read32(d.data()+16+48ull*nv+4ull*i)>=nv){error="invalid index";return false;}
+ if(d.size()<16||std::memcmp(d.data(),"CVM2",4)){error="invalid fixture header";return false;}
+ uint32_t nv=read32(d.data()+4),ni=read32(d.data()+8),ns=read32(d.data()+12);
+ if(nv==0||ni==0||ni%3||nv>1000000||ni>3000000||ns==0||ns>ni/3||16ull+48ull*nv+4ull*ni+4ull*ns!=d.size()){error="invalid fixture size";return false;}
+ std::vector<uint32_t> source(ni);
+ for(uint32_t i=0;i<ni;i++){source[i]=read32(d.data()+16+48ull*nv+4ull*i);if(source[i]>=nv){error="invalid index";return false;}}
+ std::vector<cv_order::Span> spans;spans.reserve(ns);
+ size_t offset=0;
+ for(uint32_t i=0;i<ns;i++){
+  size_t count=read32(d.data()+16+48ull*nv+4ull*ni+4ull*i);
+  if(!count||count%3||count>ni-offset){error="invalid surface span";return false;}
+  cv_order::Span span;span.first=offset;span.count=count;
+  for(size_t j=offset;j<offset+count;j++){
+   float xyz[3];std::memcpy(xyz,d.data()+16+48ull*source[j],12);
+   for(int k=0;k<3;k++){if(!std::isfinite(xyz[k])){error="nonfinite position";return false;}span.center[k]+=double(xyz[k])/count;}
+  }
+  spans.push_back(span);offset+=count;
+ }
+ if(offset!=ni){error="incomplete surface coverage";return false;}
  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);if(actual<2||samples<2){error="MSAA framebuffer unavailable";return false;}
  const auto pcfSource=makePcfFragment();if(pcfSource.empty())return false;
  mainProgram=program(vertex,fragment);optimizedProgram=program(optimizedVertex,optimizedFragment);
@@ -238,6 +254,23 @@ bool setup(const std::vector<uint8_t>&d,int samples){
   glBufferData(GL_ELEMENT_ARRAY_BUFFER,2ull*ni,compact.data(),GL_STATIC_DRAW);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
  }
+ // Precompute immutable per-sector index orders, avoiding per-frame CPU sorting
+ // or upload. A candidate only changes draw order, not the vertex/shadow stream.
+ sortedStride=size_t(ni)*(compactIndices?2:4);
+ if(sortedStride*cv_order::directions>64ull*1024*1024){error="sorted index budget exceeded";return false;}
+ std::vector<uint8_t> orders(sortedStride*cv_order::directions);
+ for(int bin=0;bin<cv_order::directions;bin++){
+  const auto sorted=cv_order::sorted(source,spans,bin);
+  if(sorted.size()!=ni){error="sorted index coverage mismatch";return false;}
+  for(size_t j=0;j<sorted.size();j++){
+   auto* dst=orders.data()+size_t(bin)*sortedStride+j*(compactIndices?2:4);
+   if(compactIndices){uint16_t val=uint16_t(sorted[j]);std::memcpy(dst,&val,2);}
+   else{uint32_t val=sorted[j];std::memcpy(dst,&val,4);}
+  }
+ }
+ glGenBuffers(1,&sortedIbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,sortedIbo);
+ glBufferData(GL_ELEMENT_ARRAY_BUFFER,orders.size(),orders.data(),GL_STATIC_DRAW);
+ glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
  std::vector<float> positions(3ull*nv);
  for(uint32_t i=0;i<nv;i++)std::memcpy(positions.data()+3ull*i,d.data()+16+48ull*i,12);
  glGenVertexArrays(1,&depthVao);glBindVertexArray(depthVao);
@@ -274,7 +307,7 @@ bool setup(const std::vector<uint8_t>&d,int samples){
 }
 std::string frame(double t,int phase,bool report,bool measure){
  if(!ready)return "not ready";
- if(phase<0||phase>3)return "invalid phase";
+ if(phase<0||phase>4)return "invalid phase";
  if(activePhase!=phase){activePhase=phase;resetStats();}
  if(!measure||!wasMeasuring)resetStats();
  wasMeasuring=measure;
@@ -324,7 +357,10 @@ std::string frame(double t,int phase,bool report,bool measure){
  glUniformMatrix4fv(u.vp,1,GL_FALSE,vp.v);glUniformMatrix4fv(u.view,1,GL_FALSE,view.v);
  glUniformMatrix4fv(u.light,4,GL_FALSE,light[0].v);glUniform3f(u.sun,sun.x,sun.y,sun.z);
  glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,depthTex);
- glDrawElements(GL_TRIANGLES,indexCount,phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,nullptr);
+ const int bin=phase==4?cv_order::sector(a):-1;
+ const void* indexOffset=nullptr;
+ if(phase==4){glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,sortedIbo);indexOffset=reinterpret_cast<const void*>(uintptr_t(size_t(bin)*sortedStride));}
+ glDrawElements(GL_TRIANGLES,indexCount,phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,indexOffset);
  if(phase==3){glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);}
  // The default depth buffer is cleared every frame, never read after color.
  // Avoid writing unused tile depth back to system memory.
@@ -336,14 +372,14 @@ std::string frame(double t,int phase,bool report,bool measure){
  char b[384];
  const double shadow=gpuCount[0]&&!invalidGpuWindow?gpuSum[0]/gpuCount[0]:-1;
  const double color=gpuCount[1]&&!invalidGpuWindow?gpuSum[1]/gpuCount[1]:-1;
- std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=%d triangles_per_pass=%d index_bits=%d pcf_fetches=%d depth_prepass=%d",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),phase==3?6:5,indexCount/3,phase&&compactIndices?16:32,phase>=2?4:9,int(phase==3));
+ std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=%d triangles_per_pass=%d index_bits=%d pcf_fetches=%d depth_prepass=%d sorted_opaque=%d order_bin=%d",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),phase==3?6:5,indexCount/3,phase&&compactIndices?16:32,phase>=2?4:9,int(phase==3),int(phase==4),bin);
  resetStats();
  return b;
 }
 // Compare resolved full-resolution window color at identical camera poses.
 // This is deliberately outside timed runs. No depth or quality setting changes.
 std::string validatePcf(){
- if(!ready||width<=1||height<=1||uint64_t(width)*height>20000000)return "Depth prepass parity unavailable: invalid surface";
+ if(!ready||width<=1||height<=1||uint64_t(width)*height>20000000)return "Opaque order parity unavailable: invalid surface";
  const size_t pixels=size_t(width)*height,bytes=pixels*4;
  std::vector<uint8_t> a(bytes),b(bytes);
  uint64_t count=0,over1=0,over2=0,over4=0,sum=0;
@@ -353,11 +389,11 @@ std::string validatePcf(){
   frame(orbit,2,false,false);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,a.data());
   GLenum e=glGetError();
-  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Depth prepass parity unavailable: reference readback GL error 0x%x",unsigned(e));return msg;}
-  frame(orbit,3,false,false);
+  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Opaque order parity unavailable: reference readback GL error 0x%x",unsigned(e));return msg;}
+  frame(orbit,4,false,false);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,b.data());
   e=glGetError();
-  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Depth prepass parity unavailable: candidate readback GL error 0x%x",unsigned(e));return msg;}
+  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Opaque order parity unavailable: candidate readback GL error 0x%x",unsigned(e));return msg;}
   uint64_t localSum=0,localOver2=0;int localPeak=0;
   for(size_t i=0;i<bytes;i+=4){
    int pd=0;
@@ -370,13 +406,13 @@ std::string validatePcf(){
   }
   count+=pixels;sum+=localSum;peak=std::max(peak,localPeak);
   char line[256];
-  std::snprintf(line,sizeof line,"[CVNative] depth_prepass_parity orbit=%.1f pixels=%zu mae_rgb=%.6f max_channel=%d pixels_gt2=%llu\n",orbit,pixels,double(localSum)/(3*pixels),localPeak,(unsigned long long)localOver2);
+  std::snprintf(line,sizeof line,"[CVNative] opaque_order_parity orbit=%.1f pixels=%zu mae_rgb=%.6f max_channel=%d pixels_gt2=%llu\n",orbit,pixels,double(localSum)/(3*pixels),localPeak,(unsigned long long)localOver2);
   result+=line;
  }
  // Conservative acceptance: candidate must never deviate by more than two
  // 8-bit levels in these sampled images. Always benchmark, never auto-promote.
  char line[384];
- std::snprintf(line,sizeof line,"[CVNative] depth_prepass_parity verdict=%s pixels=%llu mae_rgb=%.6f max_channel=%d pixels_gt1=%llu pixels_gt2=%llu pixels_gt4=%llu",peak<=2?"PASS":"FAIL",(unsigned long long)count,double(sum)/(3*count),peak,(unsigned long long)over1,(unsigned long long)over2,(unsigned long long)over4);
+ std::snprintf(line,sizeof line,"[CVNative] opaque_order_parity verdict=%s pixels=%llu mae_rgb=%.6f max_channel=%d pixels_gt1=%llu pixels_gt2=%llu pixels_gt4=%llu",peak<=2?"PASS":"FAIL",(unsigned long long)count,double(sum)/(3*count),peak,(unsigned long long)over1,(unsigned long long)over2,(unsigned long long)over4);
  result+=line;
  activePhase=-1;wasMeasuring=false;resetStats();
  return result;
@@ -386,7 +422,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_
  std::vector<uint8_t>d(env->GetArrayLength(bytes));env->GetByteArrayRegion(bytes,0,jsize(d.size()),reinterpret_cast<jbyte*>(d.data()));
  if(!setup(d,samples))return env->NewStringUTF(("ERROR "+error).c_str());
  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);char buf[512];
- std::snprintf(buf,sizeof buf,"OK GLES=%s GPU=%s vertices=%u triangles=%u source_surfaces=%u MSAA=%d shadows=4x2048 depth24 PCF=3x3 GPU_timer=%d",glGetString(GL_VERSION),glGetString(GL_RENDERER),read32(d.data()+4),read32(d.data()+8)/3,read32(d.data()+12),actual,int(timer));
+ std::snprintf(buf,sizeof buf,"OK GLES=%s GPU=%s vertices=%u triangles=%u source_surfaces=%u MSAA=%d shadows=4x2048 depth24 PCF=3x3 GPU_timer=%d order_sectors=72 order_bytes=%zu",glGetString(GL_VERSION),glGetString(GL_RENDERER),read32(d.data()+4),read32(d.data()+8)/3,read32(d.data()+12),actual,int(timer),sortedStride*cv_order::directions);
  return env->NewStringUTF(buf);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_resize(JNIEnv*,jclass,jint w,jint h){width=std::max(1,int(w));height=std::max(1,int(h));}

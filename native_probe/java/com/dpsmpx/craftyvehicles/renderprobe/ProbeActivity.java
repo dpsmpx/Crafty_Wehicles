@@ -19,7 +19,7 @@ public final class ProbeActivity extends Activity {
     private static native String draw(double elapsed, int phase, boolean report, boolean measure);
     private GLSurfaceView view;
     private TextView status;
-    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.9\nFrozen starter geometry; no physics or game UI.\nPCF4 vs PCF4+depth prepass ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
+    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.10\nFrozen starter geometry; no physics or game UI.\nPCF4 vs PCF4+front-to-back opaque surfaces ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
     private void log(String s) {
         synchronized(journal) { journal.append(s).append('\n'); }
         android.util.Log.i("CVNative",s);
@@ -96,8 +96,8 @@ public final class ProbeActivity extends Activity {
                     return;
                 }
                 int block=Math.min(3,(int)(elapsed/22));
-                int phase=(block==0||block==3)?2:3;
-                String name=phase==2?"pcf4":"pcf4_depth_prepass";
+                int phase=(block==0||block==3)?2:4;
+                String name=phase==2?"pcf4":"pcf4_sorted_opaque";
                 double local=elapsed-block*22;
                 boolean measure=local>=4;
                 if(block!=previousPhase||measure!=measuring){

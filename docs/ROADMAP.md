@@ -170,3 +170,5 @@ Build 29 native renderer A/B: separate shadow/color GPU timers, original vs alge
 Build 30: target dominant color pass with four weighted bilinear PCF fetches (same kernel), CPU ideal-filter regression and real GPU pixel parity gate; ABBA measurement. Do not integrate candidate on visual mismatch. Native gameplay bridge remains open.
 
 Build 31: physical PCF4 acceptance passed; maintain it as native reference. Evaluate full-quality depth prepass with parity gate. Game 120 Hz default, selectable 60 Hz, fixed-time steering, impact and packet timing; dedicated solver smoke and matched-duration CPU benchmarks. Validate 120 Hz on all game modes and real devices before stable release. Native engine integration remains open.
+
+Build 32: reject depth prepass on pixel mismatch; test immutable front-to-back opaque surface order at full quality, separate from shadows; validate device image parity and GPU times. Future: live per-object transforms, frustum culling, batched GPU uploads, bounded frame-in-flight buffer ring and presentation timing. Physics remains 120 Hz default.

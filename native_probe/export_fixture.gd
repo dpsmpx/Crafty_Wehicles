@@ -7,6 +7,7 @@ const Factory=preload("res://scripts/simulation/vehicle_factory.gd")
 var vertices:=PackedFloat32Array()
 var indices:=PackedInt32Array()
 var surfaces:=0
+var spans:=PackedInt32Array()
 var failed:=false
 func _initialize()->void:
 	call_deferred("run")
@@ -34,6 +35,7 @@ func collect(node:Node3D, parent_pose:Transform3D)->void:
 				vertices.append_array(PackedFloat32Array([v.x,v.y,v.z,n.x,n.y,n.z,color.r,color.g,color.b,color.a,uv[i].x,uv[i].y]))
 			for index in source:
 				indices.append(offset+index)
+			spans.append(source.size())
 			surfaces+=1
 	for child in node.get_children():
 		if child is Node3D and child.visible:
@@ -58,12 +60,13 @@ func run()->void:
 		push_error("Native fixture cannot be written")
 		quit(1)
 		return
-	file.store_buffer("CVM1".to_ascii_buffer())
+	file.store_buffer("CVM2".to_ascii_buffer())
 	file.store_32(int(vertices.size()/12))
 	file.store_32(indices.size())
 	file.store_32(surfaces)
 	file.store_buffer(vertices.to_byte_array())
 	file.store_buffer(indices.to_byte_array())
+	file.store_buffer(spans.to_byte_array())
 	file.close()
 	print("Native fixture: vertices=",int(vertices.size()/12)," triangles=",int(indices.size()/3)," source_surfaces=",surfaces," parts=15")
 	world.queue_free()

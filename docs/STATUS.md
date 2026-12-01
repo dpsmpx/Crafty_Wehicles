@@ -117,3 +117,5 @@ Build 28 physically launched all three APKs. Native probe mean 49.51 FPS, GPU 17
 Build 29 physical A/B: +4.1% FPS, color ~82% of GPU time. Build 30 implements mathematically equivalent weighted PCF four-fetch candidate, full-size six-pose readback parity, deterministic CPU kernel regression and balanced ABBA benchmark. CI/device validation pending; no quality or gameplay changes in main game.
 
 Build 30 physically validated PCF4: +19.7% FPS at matched orbit, pixel parity max 1/255. Build 31 uses PCF4 as native reference and tests depth prepass; game starts at 120 Hz by default, restart-only 60/120 selection, time-based steering, calibrated impact window, network cadence and observed tick/CPU telemetry. CI and physical acceptance pending; native probe not yet a playable replacement.
+
+Build 31 device test sustained 120 Hz physical ticks on a 20-part offline vehicle; full High FPS target unmet. Native depth prepass failed pixel parity despite acceleration. Build 32 tests independent front-to-back ordering in frozen PCF4 probe; main game unchanged apart from version metadata. CI and device validation pending.
