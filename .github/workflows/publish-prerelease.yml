@@ -106,5 +106,12 @@ jobs:
             cmp release-assets/signing-certificate.txt vulkan-assets/signing-certificate-vulkan.txt
             gh release upload "$tag" --repo "$GITHUB_REPOSITORY" vulkan-assets/CraftyVehicles-vulkan.apk vulkan-assets/SHA256SUMS-vulkan.txt
           fi
+          if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name=="CraftyVehicles-native-renderer-probe" and .expired==false) | .id' | grep -Eq '^[0-9]+$'; then
+            mkdir -p native-assets
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name CraftyVehicles-native-renderer-probe --dir native-assets
+            (cd native-assets && grep -Eq '^[0-9a-f]{64}  CraftyVehicles-native-probe\.apk$' SHA256SUMS-native.txt && sha256sum --strict -c SHA256SUMS-native.txt)
+            cmp release-assets/signing-certificate.txt native-assets/signing-certificate-native.txt
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" native-assets/CraftyVehicles-native-probe.apk native-assets/SHA256SUMS-native.txt
+          fi
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,isDraft,tagName,assets

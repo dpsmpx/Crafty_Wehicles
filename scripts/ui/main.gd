@@ -1956,9 +1956,9 @@ func show_graphics_settings() -> void:
 		profile.add_item(l(key))
 	profile.select(Quality.PROFILES.find(settings.graphics_profile))
 	contents.add_child(profile)
-	var fps_label:=Label.new()
-	fps_label.text=l("Target FPS")
-	contents.add_child(fps_label)
+	var fps_heading:=Label.new()
+	fps_heading.text=l("Target FPS")
+	contents.add_child(fps_heading)
 	var rate:=OptionButton.new()
 	for target in [30,60,90,120]:
 		rate.add_item("%d FPS"%target,target)

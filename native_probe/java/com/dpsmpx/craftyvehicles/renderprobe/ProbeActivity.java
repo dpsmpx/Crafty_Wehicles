@@ -1,0 +1,113 @@
+package com.dpsmpx.craftyvehicles.renderprobe;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.os.Bundle;
+import android.opengl.GLSurfaceView;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.Arrays;
+import javax.microedition.khronos.egl.*;
+import javax.microedition.khronos.opengles.GL10;
+
+public final class ProbeActivity extends Activity {
+    static { System.loadLibrary("cv_renderer"); }
+    private static native String initialize(byte[] fixture, int samples);
+    private static native void resize(int width, int height);
+    private static native String draw(double elapsed);
+    private GLSurfaceView view;
+    private TextView status;
+    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.6\nFrozen starter geometry; no physics or game UI.\n");
+    private void log(String s) {
+        synchronized(journal) { journal.append(s).append('\n'); }
+        android.util.Log.i("CVNative",s);
+        runOnUiThread(()->status.setText(s));
+    }
+    private static int attr(EGL10 egl,EGLDisplay d,EGLConfig c,int k) {
+        int[] v=new int[1]; return egl.eglGetConfigAttrib(d,c,k,v)?v[0]:-1;
+    }
+    private int selectedSamples=0;
+    private EGLConfig select(EGL10 egl,EGLDisplay display) {
+        int[] spec={0x3040,0x40,EGL10.EGL_SURFACE_TYPE,EGL10.EGL_WINDOW_BIT,
+            EGL10.EGL_RED_SIZE,8,EGL10.EGL_GREEN_SIZE,8,EGL10.EGL_BLUE_SIZE,8,EGL10.EGL_DEPTH_SIZE,24,
+            EGL10.EGL_NONE};
+        int[] n={0};
+        if(!egl.eglChooseConfig(display,spec,null,0,n)||n[0]==0) throw new IllegalStateException("No ES3 config");
+        EGLConfig[] configs=new EGLConfig[n[0]];
+        egl.eglChooseConfig(display,spec,configs,configs.length,n);
+        EGLConfig best=null; int score=Integer.MAX_VALUE;
+        for(EGLConfig c:configs) {
+            if((attr(egl,display,c,0x3040)&0x40)==0) continue;
+            int samples=attr(egl,display,c,EGL10.EGL_SAMPLES);
+            if(samples<2 || attr(egl,display,c,EGL10.EGL_SAMPLE_BUFFERS)<1) continue;
+            int cost=(samples-2)*1000+Math.abs(attr(egl,display,c,EGL10.EGL_DEPTH_SIZE)-24);
+            if(cost<score){score=cost;best=c;selectedSamples=samples;}
+        }
+        if(best==null) throw new IllegalStateException("No >=2x MSAA ES3 window config; benchmark unsupported");
+        return best;
+    }
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(5894|1024|512);
+        android.view.Display d=getWindowManager().getDefaultDisplay();
+        WindowManager.LayoutParams lp=getWindow().getAttributes();
+        Display.Mode current=d.getMode(),best=current;
+        for(Display.Mode m:d.getSupportedModes()) if(m.getPhysicalWidth()==current.getPhysicalWidth()&&m.getPhysicalHeight()==current.getPhysicalHeight()&&m.getRefreshRate()>best.getRefreshRate())best=m;
+        lp.preferredDisplayModeId=best.getModeId();getWindow().setAttributes(lp);
+        FrameLayout root=new FrameLayout(this);
+        status=new TextView(this); status.setTextColor(0xffffffff); status.setBackgroundColor(0x99000000);status.setTextSize(15);
+        view=new GLSurfaceView(this);
+        view.setEGLContextClientVersion(3);
+        view.setEGLConfigChooser((egl,display)->select(egl,display));
+        byte[] fixture;
+        try(InputStream in=getAssets().open("fixture.bin");ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);fixture=out.toByteArray();
+        }catch(IOException e){throw new IllegalStateException(e);}
+        final byte[] data=fixture;
+        view.setRenderer(new GLSurfaceView.Renderer(){
+            long start,last,window;int frames;double worst;double total;
+            boolean ready;
+            public void onSurfaceCreated(GL10 unused,EGLConfig config){
+                String result=initialize(data,selectedSamples);
+                ready=result.startsWith("OK ");
+                log(result);
+                start=last=window=System.nanoTime();frames=0;worst=total=0;
+            }
+            public void onSurfaceChanged(GL10 unused,int w,int h){
+                if(ready)resize(w,h);
+                log("Surface "+w+"x"+h+" display_hz="+getWindowManager().getDefaultDisplay().getRefreshRate()+" requested_samples="+selectedSamples);
+            }
+            public void onDrawFrame(GL10 unused){
+                if(!ready)return;
+                long now=System.nanoTime();
+                double ms=(now-last)/1e6;
+                last=now;
+                if(ms>500){window=now;frames=0;worst=total=0;}
+                else {frames++;total+=ms;worst=Math.max(worst,ms);}
+                String result=draw((now-start)/1e9);
+                if(now-window>=2_000_000_000L){
+                    log(String.format(java.util.Locale.US,"[CVNative] elapsed=%.2fs fps=%.2f mean_interval_ms=%.3f worst_ms=%.3f %s",
+                         (now-start)/1e9,frames*1e9/(now-window),total/Math.max(1,frames),worst,result));
+                    window=now;frames=0;worst=total=0;
+                }
+            }
+        });
+        root.addView(view,new FrameLayout.LayoutParams(-1,-1));
+        FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);root.addView(status,sp);
+        Button copy=new Button(this);copy.setText("Copy full log / Копировать лог");
+        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.RIGHT);root.addView(copy,cp);
+        copy.setOnClickListener(v->{String s; synchronized(journal){s=journal.toString();}
+            ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("CV Native log",s));
+            Toast.makeText(this,"Log copied",Toast.LENGTH_SHORT).show();});
+        setContentView(root);
+        view.getHolder().addCallback(new SurfaceHolder.Callback(){
+            public void surfaceCreated(SurfaceHolder holder){if(android.os.Build.VERSION.SDK_INT>=30)holder.getSurface().setFrameRate(120f,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);}
+            public void surfaceChanged(SurfaceHolder h,int f,int w,int z){}
+            public void surfaceDestroyed(SurfaceHolder h){}
+        });
+    }
+    @Override protected void onPause(){super.onPause();view.onPause();}
+    @Override protected void onResume(){super.onResume();view.onResume();}
+}

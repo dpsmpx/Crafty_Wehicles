@@ -1,4 +1,4 @@
-# Android acceptance — 0.1.0-alpha.5 (code 27)
+# Android acceptance — 0.1.0-alpha.6 (code 28)
 
 **Status: not performed on a real device.** Use signed CI artifact; this is a development candidate, not an official release.
 
@@ -22,3 +22,5 @@
 Device report: Settings > Device report, or driving toolbar. Start measurement, play for 20 seconds without changing mode/profile, reopen and copy. No addresses, identifiers or design contents in report. Headless measurements do not certify GPU performance, thermals or battery. Record device model/Android version manually if willing. Record pass/fail and exact reproducible steps for failures.
 
 Build 26: both GL and Vulkan physically launched and Test ran on Adreno 610. Wheel visual regression reported (hub/tire overlap or see-through). Build 27 returns wheels to original opaque child hierarchy. Verify all wheel types from both sides while stationary, steering and moving, on both backends. Compare full-quality 120 FPS logs; no headless certification of actual visual output.
+
+Native probe: install alongside the game, launch in landscape, inspect whole scene and verify actual window dimensions, MSAA >=2, four shadow cascades and correct GPU. Let orbit run for 30 seconds; copy full log. This is a fixed rendering experiment without full game UI/physics; compare cautiously. Visual parity and native game integration are separate gates.

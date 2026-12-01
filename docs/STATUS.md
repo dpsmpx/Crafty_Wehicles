@@ -109,3 +109,5 @@ Build 25 published; physical log 34.7–47.5 FPS in high sandbox, physics 60 Hz.
 CI 46588804041 failed at step 51 due to dummy-renderer individual transform readback. Switched animated batches to bulk buffers and regression test to actual buffer readback (including unchanged wheels). Build 26 retained; signed release not yet published. New CI pending.
 
 Build 26 was published with both signed renderers. Physical logs showed approximately 42 FPS on both, Vulkan GPU sample mean 22.65 ms; wheel transparency/overlap regression reported. Build 27 removes detached animated batching, uses original wheel hierarchy and opaque materials, introduces exact static chassis mesh packet batching. CI and real-device visual/performance validation pending. Same simulation and high graphics settings.
+
+Build 27 published and tested: GL ~43.8, Vulkan ~39.9 FPS; GPU ~24.3 ms. Build 28 adds independent C++ GLES3 renderer benchmark using actual source geometry and separate Android package; restores immediate FPS overlay toggle (local label name conflict). CI and device tests pending, full migration not implemented.

@@ -37,7 +37,7 @@ static func solid(parent: Node3D, pos: Vector3, size: Vector3, color: Color, til
 	body.add_child(mesh)
 	parent.add_child(body)
 
-static func create(parent: Node3D) -> void:
+static func create(parent: Node3D, batch_visuals: bool=true) -> void:
 	solid(parent, Vector3(0, -0.5, 0), Vector3(100, 1, 100), Color(0.37, 0.49, 0.42), 0.0, "grass")
 	solid(parent, Vector3(0, 0.01, 0), Vector3(10, 0.02, 65), Color(0.28, 0.33, 0.35))
 	for z in range(-28, 29, 7):
@@ -53,4 +53,5 @@ static func create(parent: Node3D) -> void:
 	solid(parent,Vector3(-17,0.035,12),Vector3(8,0.07,16),Color(0.54,0.49,0.41),0,"gravel")
 	solid(parent,Vector3(17,0.035,12),Vector3(8,0.07,16),Color(0.35,0.25,0.18),0,"mud")
 	solid(parent,Vector3(17,0.035,32),Vector3(8,0.07,12),Color(0.66,0.83,0.90),0,"ice")
-	StaticBatch.batch_ground(parent)
+	if batch_visuals:
+		StaticBatch.batch_ground(parent)
