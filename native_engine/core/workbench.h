@@ -4,6 +4,7 @@
 #include "map_editor.h"
 #include "engineering_presets.h"
 #include "match_session.h"
+#include "convoy_session.h"
 #include <string_view>
 namespace cv::editor {
 enum class Tool {select,part,node,beam,flex};
@@ -62,6 +63,7 @@ class Workbench {
     maps::Preview map_preview_;
     play::Session session_;
     std::optional<play::MatchSession> match_;
+    std::optional<play::ConvoySession> convoy_;
     render::OrbitCamera edit_camera_;
     render::Batches cache_;
     bool editing_=false,dirty_=true;
@@ -132,25 +134,28 @@ public:
     const std::optional<Selection>& selected()const{return selected_;}
     bool map_editing()const{return map_editing_;}
     std::uint64_t terrain_revision()const{return terrain_revision_;}
-    const std::optional<maps::Mission>& mission()const{static const std::optional<maps::Mission> empty;return match_?empty:session_.mission();}
-    const std::optional<VehicleReport>& report()const{return match_?match_->report():session_.report();}
-    const std::optional<play::Training>& training()const{static const std::optional<play::Training> empty;return match_?empty:session_.training();}
+    const std::optional<maps::Mission>& mission()const{static const std::optional<maps::Mission> empty;return convoy_?convoy_->mission():match_?empty:session_.mission();}
+    const std::optional<VehicleReport>& report()const{return convoy_?convoy_->report():match_?match_->report():session_.report();}
+    const std::optional<play::Training>& training()const{static const std::optional<play::Training> empty;return (convoy_||match_)?empty:session_.training();}
     const std::optional<play::MatchSession>& match()const{return match_;}
-    unsigned selected_group()const{return match_?match_->selected_group():session_.selected_group();}
-    render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(match_?match_->camera:session_.camera);}
-    const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(match_?match_->ground():session_.ground());}
-    const Vehicle& vehicle()const{return match_?match_->vehicle():session_.vehicle();}
-    void resume(){if(match_)match_->resume();else session_.resume();}
+    const std::optional<play::ConvoySession>& convoy()const{return convoy_;}
+    unsigned selected_group()const{return convoy_?1:match_?match_->selected_group():session_.selected_group();}
+    render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(convoy_?convoy_->camera:match_?match_->camera:session_.camera);}
+    const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(convoy_?convoy_->ground():match_?match_->ground():session_.ground());}
+    const Vehicle& vehicle()const{return convoy_?convoy_->vehicle():match_?match_->vehicle():session_.vehicle();}
+    void resume(){if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
         if(editing_){if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
+        if(convoy_){convoy_->spring_style=spring_style;return convoy_->advance(elapsed,input);}
         if(match_){match_->spring_style=spring_style;return match_->advance(elapsed,input);}
         session_.spring_style=spring_style;
         return session_.advance(elapsed,input);
     }
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="edit"){
-            match_.reset();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
+            convoy_.reset();match_.reset();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
+        if(!editing_&&convoy_)return convoy_->command(action,payload);
         if(!editing_&&match_)return match_->command(action,payload);
         if(!editing_&&action.starts_with("weapon_"))return session_.weapon_command(action,payload);
         if(!editing_&&(action=="shift_up"||action=="shift_down"))return session_.shift(action=="shift_up"?1:-1);
@@ -158,6 +163,11 @@ public:
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
+        if(action=="convoy_start"){
+            if(map_editing_)return "Return to vehicle editor first";
+            auto c=play::ConvoySession::create(editor_.design());if(!c)return "Convoy spawn invalid or body budget exceeded";
+            convoy_=std::move(*c);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
+        }
         if(action=="match_duel"||action=="match_teams"||action=="match_service_duel"){
             if(map_editing_)return "Return to vehicle editor first";
             auto m=play::MatchSession::create(editor_.design(),action=="match_duel"?play::MatchMode::duel:action=="match_teams"?play::MatchMode::teams:play::MatchMode::service_duel);

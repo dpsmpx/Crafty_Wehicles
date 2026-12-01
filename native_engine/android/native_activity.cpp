@@ -214,6 +214,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             for(const auto& m:vehicle.mechanism_states())
                 out<<"\n"<<(m.kind==physics::JointKind::hinge?"Servo #":"Piston #")<<m.part<<" | "<<m.position<<" / "<<m.target<<(m.automatic?" | logic":"");
         }
+        if(!a->session.editing()&&a->session.convoy()){
+            const auto& c=*a->session.convoy();
+            out<<"\nConvoy | vehicle "<<c.selected()<<"/3 | "<<(c.following()?"follow":"hold")
+               <<" | cargo "<<(c.cargo_owner()?std::to_string(*c.cargo_owner()):"free");
+        }
         if(!a->session.editing()&&a->session.match()){
             const auto& m=*a->session.match();const auto& stats=m.stats();
             out<<"\n"<<m.mode_name()<<" | "<<m.status()

@@ -187,3 +187,6 @@ Package 50 Android passed before this checkpoint; host still running. Per-SHA CI
 
 ### Native 51 validation follow-up
 The engineering yard now writes v5; its older v2 fixture remains explicitly exercised with rules disabled. The new rules field defaults to an empty policy for prior aggregate callers.
+
+## Native 52 — peaceful three-vehicle convoy
+Package 50 passed host and Android CI (46678619075); 51 checkpoints still running. Add ConvoySession over one Arena: current draft, stock tow truck and cargo carrier, local control switching, ordinary waypoint following or hold, attached cargo vehicles do not automatically follow. One physical map crate with shared ownership/exclusivity via existing winch/gripper constraints. Ordered pickup, transport and release mission follows actual cargo custodian across vehicle switches; no duplicate inventory or teleport. Selected vehicle camera, full scene rendering, HUD custodian/formation state, TOOLS equipment commands and FLEET switch/follow/hold. Peaceful mode omits pulse controls. Tests cover invalid switch, attach, pickup, retained cargo across switches, release, reset and untouched draft. Formation driving is simple, not pathfinding; no remote co-op or physical transfer acceptance on device yet. CI pending.

@@ -282,6 +282,16 @@ public final class NativeActivity extends Activity {
             else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":"match_result","");
         }).show();
     }
+    private void fleetMenu(){
+        if(editing||paused||modePending)return;
+        clearInput();
+        String[] names={"Custom vehicle","Tow truck","Cargo carrier","Follow selected","Hold other vehicles"};
+        new AlertDialog.Builder(this).setTitle("Convoy").setItems(names,(d,i)->{
+            clearInput();
+            if(i<3)editCommand("convoy_select",Integer.toString(i+1));
+            else editCommand(i==3?"convoy_follow":"convoy_hold","");
+        }).show();
+    }
     private void equipmentMenu(){
         if(editing||modePending||paused)return;
         clearInput();editCommand("equipment_list","");
@@ -423,7 +433,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -446,6 +456,7 @@ public final class NativeActivity extends Activity {
                 case 17:editCommand("map_rules_get","");break;
                 case 18:mapSlots(true);break;
                 case 19:mapSlots(false);break;
+                case 20:editCommand("convoy_start","");break;
                 default:break;
             }
         }).show();
@@ -651,6 +662,7 @@ public final class NativeActivity extends Activity {
         drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
         drive.addView(toggle("TOOLS",()->equipmentMenu()));
+        drive.addView(toggle("FLEET",()->fleetMenu()));
         drive.addView(toggle("PULSE",()->editCommand("weapon_selected","")));
         drive.addView(toggle("GROUP",()->pulseGroupMenu()));
         hud.addView(drive,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));

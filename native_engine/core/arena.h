@@ -72,6 +72,12 @@ public:
     bool mechanism_fraction(PlayerId player,PartId part,double fraction){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.mechanism_fraction(part,fraction);
     }
+    bool mechanism_hold(PlayerId player,PartId part){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.mechanism_hold(part);
+    }
+    bool shift(PlayerId player,int direction){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.shift(direction);
+    }
     double service(PlayerId player,Vec3 station,double budget){
         auto it=vehicles_.find(player);if(it==vehicles_.end()||!finite(station))return 0;
         auto& v=it->second;const auto& b=v.body();

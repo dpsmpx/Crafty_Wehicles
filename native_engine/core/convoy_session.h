@@ -1,0 +1,143 @@
+#pragma once
+#include "match_session.h"
+namespace cv::play {
+inline maps::Definition convoy_yard(){
+    maps::Definition d;
+    auto& t=d.terrain;t.nx=t.nz=33;t.x=t.z=-32;t.spacing=2;
+    t.heights.assign(33*33,0);t.materials.assign(32*32,Surface::asphalt);
+    // One ordinary physical crate, shared by every vehicle. The player
+    // must use actual equipment; no inventory copy or teleport.
+    d.objects={{{1000,PropKind::crate,{-10,1.8,-5},{0.5,0.5,0.5},20,{}},false},
+               {{1001,PropKind::barrel,{-5,0.7,12},{0.5,0.7,0.5},35,{}},false},
+               {{1002,PropKind::barrel,{-15,0.7,12},{0.5,0.7,0.5},35,{}},false}};
+    d.goals={{1000,{-10,0.5,-5},3,3,100,0.1,maps::CargoCondition::attached},
+             {1000,{-10,0.5,20},3,3,2,0.25,maps::CargoCondition::attached},
+             {1000,{-10,0.5,20},3,1,0.5,1.0,maps::CargoCondition::released}};
+    d.time_limit=300;return d;
+}
+class ConvoySession {
+    Arena arena_;
+    std::optional<maps::Mission> mission_;
+    std::optional<VehicleReport> report_;
+    core::FixedStep clock_;
+    PlayerId selected_=1;
+    bool follow_=false;
+    std::uint64_t ticks_{};
+    ConvoySession(Arena arena,const maps::Definition& map):arena_(std::move(arena)),mission_(map){}
+public:
+    render::OrbitCamera camera;
+    render::SpringStyle spring_style=render::SpringStyle::simple;
+    static constexpr BodyId cargo_id=1000;
+    static std::optional<ConvoySession> create(const frame::Design& player){
+        auto map=convoy_yard();auto arena=Arena::create(map);
+        auto tow=engineering::preset("tow"),carrier=engineering::preset("carrier");
+        if(!arena||!tow||!carrier||!arena->spawn(1,player,{0,1,-10})||
+           !arena->spawn(2,*tow,{-10,1,0})||!arena->spawn(3,*carrier,{10,1,0}))return std::nullopt;
+        ConvoySession s(std::move(*arena),map);s.camera.distance=14;s.camera.pitch=0.48;s.camera.yaw=std::acos(-1.0);return s;
+    }
+    const Arena& arena()const{return arena_;}
+    const Vehicle& vehicle()const{return *arena_.vehicle(selected_);}
+    const Ground& ground()const{return arena_.ground();}
+    const std::optional<maps::Mission>& mission()const{return mission_;}
+    const std::optional<VehicleReport>& report()const{return report_;}
+    PlayerId selected()const{return selected_;}
+    bool following()const{return follow_;}
+    std::uint64_t ticks()const{return ticks_;}
+    std::optional<PlayerId> cargo_owner()const{
+        for(const auto& [id,v]:arena_.vehicles())if(v.cargo_attached(cargo_id))return id;
+        return std::nullopt;
+    }
+    bool select(PlayerId id){
+        const auto* v=arena_.vehicle(id);
+        if(!v||!v->cab_operational())return false;
+        selected_=id;report_.reset();return true;
+    }
+    void resume(){clock_.reset_phase();}
+    bool tick(DriverInput human){
+        if(!std::isfinite(human.throttle)||!std::isfinite(human.steer)||std::abs(human.throttle)>1||std::abs(human.steer)>1)return false;
+        std::map<PlayerId,DriverInput> inputs;
+        const auto& leader=vehicle().body();
+        auto heading=rotate(leader.pose().rotation,{0,0,1});heading.y=0;
+        if(norm(heading)<1e-6)heading={0,0,1};else heading=heading/norm(heading);
+        for(const auto& [id,v]:arena_.vehicles()){
+            DriverInput input{0,0,true};
+            if(v.cab_operational()){
+                if(id==selected_)input=human;
+                else if(follow_){
+                    // Ordinary driving to a spaced formation waypoint.
+                    // Hold attached cargo vehicles unless explicitly driven.
+                    if(!v.cargo_attached(cargo_id)){
+                        const auto offset=Vec3{heading.z,0,-heading.x}*(id==2?-5.0:5.0);
+                        input=bot_drive(v,leader.pose().center-heading*8+offset);
+                    }
+                }
+            }
+            inputs.emplace(id,input);
+        }
+        auto r=arena_.step(inputs);if(!r)return false;
+        ++ticks_;
+        report_=std::move(r->vehicles.at(selected_));report_->world=std::move(r->world);
+        // Use the physical custodian for attached goals. Release checks
+        // all world constraints through cargo_free, not the selected cab.
+        const Vehicle* responsible=&vehicle();
+        if(auto owner=cargo_owner())responsible=arena_.vehicle(*owner);
+        else if(!responsible->cab_operational())for(const auto& [id,v]:arena_.vehicles()){
+            (void)id;if(v.cab_operational()){responsible=&v;break;}
+        }
+        mission_->tick(*responsible,1.0/120);
+        return true;
+    }
+    std::string command(std::string_view action,std::string_view payload={}){
+        if(action=="convoy_select"){
+            json::Value value;int id=0;
+            if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,id)||!select(static_cast<PlayerId>(id)))return "Vehicle unavailable";
+            return "Controlling vehicle "+std::to_string(id);
+        }
+        if(action=="convoy_follow"){follow_=true;return "Unselected vehicles follow";}
+        if(action=="convoy_hold"){follow_=false;return "Unselected vehicles hold";}
+        if(action=="equipment_list"){
+            std::string out="EQUIPMENT\n";
+            for(auto id:vehicle().winch_ids())out+=std::to_string(id)+"\twinch\n";
+            for(auto id:vehicle().gripper_ids())out+=std::to_string(id)+"\tgripper\n";
+            for(const auto& m:vehicle().mechanism_states())out+=std::to_string(m.part)+"\t"+(m.kind==JointKind::hinge?"servo":"piston")+"\n";
+            return out;
+        }
+        if(action=="shift_up"||action=="shift_down")return arena_.shift(selected_,action=="shift_up"?1:-1)?"Gear shifted":"Shift unavailable";
+        json::Value value;int id=0;
+        if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Choose convoy equipment in TOOLS";
+        const auto part=static_cast<PartId>(id);
+        if(action=="winch_attach")return arena_.winch_attach(selected_,part,cargo_id)?"Cargo attached":"No reachable free cargo";
+        if(action=="winch_release")return arena_.winch_release(selected_,part)?"Cargo released":"No attached cargo";
+        if(action=="winch_in"||action=="winch_out"||action=="winch_stop"){
+            const auto state=vehicle().winch_state(part);
+            if(!state||!state->attached)return "Attach cargo first";
+            const auto target=action=="winch_stop"?state->length:state->target+(action=="winch_in"?-1:1);
+            return arena_.winch_target(selected_,part,std::clamp(target,0.6,8.0))?"Winch target updated":"Unavailable";
+        }
+        if(action=="grip_close")return arena_.grip_close(selected_,part,cargo_id)?"Grip requested":"No reachable free cargo";
+        if(action=="grip_open")return arena_.grip_open(selected_,part)?"Grip released":"No manual grip";
+        if(action=="mechanism_hold")return arena_.mechanism_hold(selected_,part)?"Position held":"Unavailable";
+        if(action=="mechanism_min"||action=="mechanism_mid"||action=="mechanism_max"){
+            const double fraction=action=="mechanism_min"?0:action=="mechanism_mid"?0.5:1;
+            return arena_.mechanism_fraction(selected_,part,fraction)?"Target updated":"Unavailable";
+        }
+        return "Unavailable in peaceful convoy";
+    }
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
+        const auto before=clock_.dropped_ticks();const auto n=clock_.advance(elapsed);
+        for(unsigned i=0;i<n;++i)if(!tick(input))return std::nullopt;
+        const auto alpha=clock_.alpha();
+        camera.target=render::interpolated(vehicle().body(),alpha).center+Vec3{0,0.6,0};
+        auto scene=render::capture(arena_,alpha);
+        for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=selected_)inst.color=inst.color*0.65+Vec3{0.12,0.25,0.35};
+        auto batches=render::scene_batches(scene,spring_style);
+        if(const auto* goal=mission_->active_goal()){
+            const Vec3 p{goal->center.x,ground().sample(goal->center).height+0.07,goal->center.z};
+            const double r=goal->radius;
+            const std::array<Vec3,4> corners{p+Vec3{-r,0,-r},p+Vec3{r,0,-r},p+Vec3{r,0,r},p+Vec3{-r,0,r}};
+            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
+        }
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches)};
+    }
+};
+}
