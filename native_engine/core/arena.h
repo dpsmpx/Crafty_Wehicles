@@ -90,7 +90,7 @@ public:
         // before any pulse damage changes topology.
         std::vector<std::pair<PlayerId,PulseTrace>> shots;
         for(auto& [id,v]:vehicles_){
-            auto batch=v.collect_pulses(ground_);out.vehicles.at(id).pulses=batch.size();
+            auto batch=v.collect_pulses(ground_,dt);out.vehicles.at(id).pulses=batch.size();out.vehicles.at(id).pulse_activations=v.activations_;
             out.vehicles.at(id).pulse_events=batch;
             for(auto& shot:batch)shots.emplace_back(id,shot);
         }

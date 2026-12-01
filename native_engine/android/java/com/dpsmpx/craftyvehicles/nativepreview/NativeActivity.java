@@ -383,8 +383,8 @@ public final class NativeActivity extends Activity {
     }
     private void libraryMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Save to slot","Load from slot","Construction diagnostics"};
-        String[] ids={"rover","tow","carrier","crane","pulse_rover"};
+        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Save to slot","Load from slot","Construction diagnostics"};
+        String[] ids={"rover","tow","carrier","crane","pulse_rover","orb_rover"};
         new AlertDialog.Builder(this).setTitle("Vehicle library").setItems(names,(d,i)->{
             if(i<ids.length)new AlertDialog.Builder(this).setMessage("Replace draft with "+names[i]+"? Undo is available.").setPositiveButton("Load",(a,b)->editCommand("preset",ids[i])).setNegativeButton("Cancel",null).show();
             else if(i==ids.length+2)editCommand("design_stats","");

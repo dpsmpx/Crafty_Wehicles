@@ -194,6 +194,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(!a->session.editing()){
             const auto& vehicle=a->session.vehicle();
             if(!vehicle.weapon_states().empty())out<<"\nSelected pulse group: "<<a->session.selected_group();
+            if(!vehicle.pulse_orbs().empty())out<<"\nEnergy packets in flight: "<<vehicle.pulse_orbs().size();
             for(const auto& w:vehicle.weapon_states())if(w.available)
                 out<<"\nPulse #"<<w.part<<" G"<<w.group<<" | "<<w.loaded<<"/"<<w.reserve<<" | reload "<<w.reload<<" | cooldown "<<w.cooldown;
             if(auto id=vehicle.first_winch())if(auto w=vehicle.winch_state(*id)){

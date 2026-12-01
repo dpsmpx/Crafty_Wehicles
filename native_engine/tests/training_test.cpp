@@ -36,5 +36,25 @@ int main(){
     for(int i=0;i<30;++i)check(bool(s->advance(8333334ns,{})),"render trace aging");
     check(s->training()->attempts()==1&&s->training()->score()==100,"visual traces do not rescore");
     auto fresh=cv::play::Session::from_map(map,*draft);check(fresh&&fresh->training()->score()==0&&fresh->training()->completed()==0,"restart reset");
-    std::cout<<"training map, scoring and session event checks passed\n";
+    World wall;Ground ground;
+    check(wall.add_obstacle(100,{0,2,4},{1,1,0.5}),"packet obstacle");
+    PulseOrb orb{{0,2,0},{0,2,0},{0,0,1},10,55};
+    check(!advance_orb(orb,wall,ground,1.0/120)&&orb.position.z>0&&orb.position.z<0.2,"packet travels");
+    std::optional<PulseTrace> hit_packet;
+    for(int i=0;i<80&&!hit_packet;++i)hit_packet=advance_orb(orb,wall,ground,1.0/120);
+    check(hit_packet&&hit_packet->target==100&&orb.remaining==0,"packet segment contact");
+    PulseOrb expired{{0,5,0},{0,5,0},{0,0,-1},0.1,55};
+    auto end=advance_orb(expired,wall,ground,1.0/120);
+    check(end&&!end->blocked&&expired.remaining==0,"packet range expiry");
+    auto heavy=cv::engineering::preset("orb_rover");check(bool(heavy),"orb rover");
+    auto training=cv::play::Session::from_map(map,*heavy);check(bool(training),"orb session");
+    check(training->weapon_command("weapon_selected","")=="Pulse requested","orb activation");
+    frame=training->advance(8333334ns,{});
+    check(frame&&training->report()->pulse_activations==1&&training->report()->pulse_events.empty()&&
+          training->vehicle().pulse_orbs().size()==1&&training->training()->score()==0,"no premature score");
+    for(int i=0;i<100;++i)check(bool(training->advance(8333334ns,{})),"orb tick");
+    check(training->training()->score()==100&&training->training()->attempts()==1&&training->vehicle().pulse_orbs().empty(),"delayed target score");
+    auto reset=cv::play::Session::from_map(map,*heavy);
+    check(reset&&reset->vehicle().pulse_orbs().empty()&&reset->training()->score()==0,"reset flight");
+    std::cout<<"training map, scoring, session events and packets passed\n";
 }

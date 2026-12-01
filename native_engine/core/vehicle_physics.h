@@ -40,7 +40,7 @@ struct VehicleReport {
     double motor_force{},requested_energy{},delivered_energy{},speed{};
     int gear=5;
     double heat{};
-    std::size_t overheated{},damage_events{},pulses{},pulse_hits{};
+    std::size_t overheated{},damage_events{},pulses{},pulse_hits{},pulse_activations{};
     std::vector<PulseTrace> pulse_events;
 };
 class Arena;
@@ -85,18 +85,20 @@ class Vehicle {
     struct Weapon {
         PartId id{};Vec3 mount{},forward{},up{};unsigned group=1,loaded{},reserve{},capacity{};
         double damage{},interval{},range{},reload_time{},cooldown{},reload{},aim{};
-        bool powered{},turret{};
+        bool powered{},turret{},orb{};
     };
     std::vector<Weapon> weapons_;
     unsigned fire_requests_{},reload_requests_{};
     std::vector<PartId> emitted_;
     std::vector<PulseTrace> traces_;
+    std::vector<PulseOrb> orbs_;
+    std::size_t activations_{};
     Weapon* weapon(PartId id){
         auto it=std::find_if(weapons_.begin(),weapons_.end(),[&](const auto& w){return w.id==id;});
         return it==weapons_.end()?nullptr:&*it;
     }
     void update_weapons(double dt,const std::set<BodyId>& connected,bool cab_alive){
-        emitted_.clear();
+        emitted_.clear();activations_=0;
         for(auto& t:traces_)t.life-=dt;
         std::erase_if(traces_,[](const auto& t){return t.life<=0;});
         for(auto& w:weapons_){
@@ -118,23 +120,32 @@ class Vehicle {
             const double thermal=heat_.factor(w.id);
             if(w.cooldown>0)heat_.load(w.id,0.65);
             if(!(fire_requests_&bit)||w.cooldown>0||w.loaded==0||thermal<=0)continue;
+            if(w.orb&&orbs_.size()+emitted_.size()>=64)continue;
             if(w.powered&&!energy_.spend_stored(w.id,2.0))continue;
             --w.loaded;w.cooldown=w.interval/std::max(0.25,thermal*energy_.health(w.id));
             heat_.load(w.id,1);emitted_.push_back(w.id);
         }
+        activations_=emitted_.size();
         fire_requests_=reload_requests_=0;
     }
-    std::vector<PulseTrace> collect_pulses(const Ground& ground){
-        std::vector<PulseTrace> hits;hits.reserve(emitted_.size());
+    std::vector<PulseTrace> collect_pulses(const Ground& ground,double dt){
+        std::vector<PulseTrace> hits;hits.reserve(emitted_.size()+orbs_.size());
+        const auto record=[&](PulseTrace pulse){
+            if(traces_.size()>=128)traces_.erase(traces_.begin());
+            traces_.push_back(pulse);hits.push_back(pulse);
+        };
+        for(auto& orb:orbs_)if(auto hit=advance_orb(orb,*world_,ground,dt))record(*hit);
+        std::erase_if(orbs_,[](const auto& orb){return orb.remaining<=0;});
         for(auto id:emitted_){
             auto* w=weapon(id);if(!w||!energy_.alive(id)||!energy_.alive(cab_))continue;
             const auto* b=world_->body(owners_.at(id));if(!b)continue;
             auto direction=w->forward;
             if(w->turret)direction=rotate(rotation_delta(w->up,w->aim),direction);
             direction=rotate(b->pose().rotation,direction);
-            auto pulse=trace_pulse(*world_,ground,b->world_point(w->mount),direction,w->range,w->damage*energy_.health(id));
-            if(traces_.size()>=128)traces_.erase(traces_.begin());
-            traces_.push_back(pulse);hits.push_back(pulse);
+            const auto start=b->world_point(w->mount);
+            const auto damage=w->damage*energy_.health(id);
+            if(w->orb)orbs_.push_back({start,start,direction,w->range,damage});
+            else record(trace_pulse(*world_,ground,start,direction,w->range,damage));
         }
         emitted_.clear();return hits;
     }
@@ -504,7 +515,7 @@ private:
                 w.group=static_cast<unsigned>(runtime::number(p.settings,"weapon_config","group",1));
                 w.loaded=w.capacity=static_cast<unsigned>(s.magazine);w.reserve=static_cast<unsigned>(s.reserve);
                 w.damage=s.damage;w.interval=s.cooldown;w.range=s.range;w.reload_time=s.reload;
-                w.powered=runtime::boolean(p.settings,"weapon_config","powered",false);w.turret=s.has(domain::Flag::turret);
+                w.powered=runtime::boolean(p.settings,"weapon_config","powered",false);w.turret=s.has(domain::Flag::turret);w.orb=p.kind=="heavy_pulse";
                 v.weapons_.push_back(w);
             }
             if(!s.has(domain::Flag::wheel))continue;
@@ -678,6 +689,7 @@ public:
         w->aim=yaw;return true;
     }
     const std::vector<PulseTrace>& pulse_traces()const{return traces_;}
+    const std::vector<PulseOrb>& pulse_orbs()const{return orbs_;}
     // Short, purely graphical direction marker for the selected game group.
     std::vector<std::pair<Vec3,Vec3>> pulse_guides(unsigned group)const{
         std::vector<std::pair<Vec3,Vec3>> out;
@@ -998,7 +1010,7 @@ public:
         auto report=prepare_step(dt,input,ground);if(!report)return std::nullopt;
         auto result=world_->step(dt,{0,-9.81,0},&ground);if(!result)return std::nullopt;
         finish_step(*report,*result);
-        report->pulse_events=collect_pulses(ground);report->pulses=report->pulse_events.size();
+        report->pulse_events=collect_pulses(ground,dt);report->pulses=report->pulse_events.size();report->pulse_activations=activations_;
         for(const auto& shot:report->pulse_events)if(apply_pulse(shot))++report->pulse_hits;
         report->world=std::move(*result);return report;
     }

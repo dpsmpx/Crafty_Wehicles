@@ -162,6 +162,10 @@ public:
             i.color=h<=0?Vec3{0.25,0.27,0.30}:Vec3{0.9,0.25+0.5*h,0.15};
         }
         auto batches=render::scene_batches(scene,spring_style);
+        for(const auto& orb:vehicle_.pulse_orbs()){
+            const auto center=orb.previous+(orb.position-orb.previous)*clock_.alpha();
+            render::append_link(batches,center-orb.direction*0.18,center+orb.direction*0.18,0.12,{0.6,0.35,1});
+        }
         if(guide_)for(const auto& [a,b]:vehicle_.pulse_guides(selected_group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
         if(training_)for(const auto& [id,t]:training_->targets()){
             if(t.health<=0)continue;

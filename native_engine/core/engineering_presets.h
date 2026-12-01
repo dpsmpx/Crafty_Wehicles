@@ -4,7 +4,7 @@ namespace cv::engineering {
 using namespace cv::physics;
 // Built-in recipes use the same validated catalog and blueprint as user cars.
 inline std::optional<frame::Design> preset(std::string_view key){
-    if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane"&&key!="pulse_rover")return std::nullopt;
+    if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane"&&key!="pulse_rover"&&key!="orb_rover")return std::nullopt;
     frame::Design d;auto& b=d.blocks;
     const auto add=[&](const char* kind,domain::Cell at,unsigned yaw=0){
         return domain::add_part(b,kind,at,yaw)==domain::Fault::none;
@@ -15,8 +15,8 @@ inline std::optional<frame::Design> preset(std::string_view key){
     if(key=="tow"||key=="carrier"){
         if(!add(key=="tow"?"winch":"gripper",{0,1,-1},2)||!add("battery_large",{0,2,-1}))return std::nullopt;
     }
-    if(key=="pulse_rover"){
-        if(!add("pulse",{0,2,1})||!add("turret",{-1,1,0})||!add("armor",{1,1,0}))return std::nullopt;
+    if(key=="pulse_rover"||key=="orb_rover"){
+        if(!add(key=="orb_rover"?"heavy_pulse":"pulse",{0,2,1})||!add("turret",{-1,1,0})||!add("armor",{1,1,0}))return std::nullopt;
         for(auto& p:b.parts)if(p.kind=="turret")p.settings["weapon_config"]={{"group",2.0},{"powered",false}};
     }
     if(key=="crane"){

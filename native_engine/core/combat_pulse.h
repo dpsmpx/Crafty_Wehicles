@@ -36,4 +36,20 @@ inline PulseTrace trace_pulse(const World& world,const Ground& ground,Vec3 start
     }
     result.end=start+direction*nearest;return result;
 }
+// Visible fictional energy packet with abstract game travel, independent
+// of the physical body solver. Resolves at most one contact per packet.
+struct PulseOrb {
+    Vec3 previous{},position{},direction{};
+    double remaining{},damage{};
+};
+inline std::optional<PulseTrace> advance_orb(PulseOrb& orb,const World& world,const Ground& ground,double dt){
+    if(!std::isfinite(dt)||dt<=0||dt>1.0/30||orb.remaining<=0)return std::nullopt;
+    constexpr double game_speed=18.0;
+    orb.previous=orb.position;
+    const auto length=std::min(orb.remaining,game_speed*dt);
+    auto hit=trace_pulse(world,ground,orb.position,orb.direction,length,orb.damage);
+    orb.position=hit.end;orb.remaining=std::max(0.0,orb.remaining-length);
+    if(hit.blocked||orb.remaining<=1e-8){orb.remaining=0;return hit;}
+    return std::nullopt;
+}
 }
