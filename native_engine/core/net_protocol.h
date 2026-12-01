@@ -2,13 +2,14 @@
 #include "arena_scene.h"
 #include <bit>
 #include <span>
+#include "coop_cargo.h"
 namespace cv::net {
 using namespace cv::physics;
 // Versioned little-endian wire format; the transport authenticates the
 // peer and supplies its bound player ID, not the incoming packet.
 inline constexpr std::uint32_t magic=0x31564e43u;
 inline constexpr std::size_t max_snapshot=256*1024;
-enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7};
+enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8};
 using Bytes=std::vector<std::uint8_t>;
 class Writer {
     Bytes out_;
@@ -166,6 +167,28 @@ inline std::optional<Modules> decode_modules(std::span<const std::uint8_t> data)
     if(count>128||data.size()!=25+std::size_t(count)*18)return std::nullopt;
     for(unsigned i=0;i<count;++i)out.entries.push_back({r.u32(),static_cast<ModuleKind>(r.u8()),r.u8(),r.u32(),r.f32(),r.f32()});
     return r.done()&&valid(out)?std::optional<Modules>(std::move(out)):std::nullopt;
+}
+struct CargoProgress {
+    std::uint64_t epoch{},tick{},elapsed_ticks{},hold_ticks{};
+    std::uint32_t completed{},total{};
+    maps::Result result=maps::Result::running;
+};
+inline bool valid(const CargoProgress& p){
+    return p.epoch&&p.total>0&&p.total<=64&&p.completed<=p.total&&p.elapsed_ticks<=p.tick&&
+        p.hold_ticks<=p.elapsed_ticks&&static_cast<unsigned>(p.result)<=static_cast<unsigned>(maps::Result::failed)&&
+        ((p.completed==p.total)==(p.result==maps::Result::success))&&
+        (p.result==maps::Result::running||p.hold_ticks==0);
+}
+inline std::optional<Bytes> encode(const CargoProgress& p){
+    if(!valid(p))return std::nullopt;
+    Writer w;w.header(Kind::cargo_progress,p.epoch);w.u64(p.tick);w.u64(p.elapsed_ticks);w.u64(p.hold_ticks);
+    w.u32(p.completed);w.u32(p.total);w.u8(static_cast<std::uint8_t>(p.result));return w.finish();
+}
+inline std::optional<CargoProgress> decode_cargo_progress(std::span<const std::uint8_t> data){
+    if(data.size()!=46)return std::nullopt;
+    Reader r(data);auto epoch=r.header(Kind::cargo_progress);if(!epoch)return std::nullopt;
+    CargoProgress p{*epoch,r.u64(),r.u64(),r.u64(),r.u32(),r.u32(),static_cast<maps::Result>(r.u8())};
+    return r.done()&&valid(p)?std::optional<CargoProgress>(p):std::nullopt;
 }
 class Host {
     Arena arena_;

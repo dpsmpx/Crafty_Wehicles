@@ -1,6 +1,6 @@
 #pragma once
 #include "lan_session.h"
-#include "match_session.h"
+#include "convoy_session.h"
 #include <random>
 namespace cv::play {
 class LanPlay {
@@ -37,13 +37,13 @@ class LanPlay {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
-    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1"){
+    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false){
         if(!cab(design)||!Vehicle::create_hybrid(design))return std::nullopt;
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
         std::random_device random;
         const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random())^
             static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-        auto server=net::LanHost::create(match_yard(),epoch?epoch:1,bind,port);
+        auto server=net::LanHost::create(cooperative?convoy_yard():match_yard(),epoch?epoch:1,bind,port,cooperative);
         if(!server||!server->port())return std::nullopt;
         const auto actual=*server->port();
         auto client=net::LanClient::connect("127.0.0.1",actual,design);
@@ -68,6 +68,7 @@ public:
     std::size_t shapes()const{return client_.replica()&&client_.replica()->current()?client_.replica()->current()->scene.instances.size():0;}
     const char* status()const{return !client_.open()?"disconnected":connected()?"connected":"connecting";}
     const std::optional<net::Modules>& modules()const{return client_.modules();}
+    const std::optional<net::CargoProgress>& cargo()const{return client_.cargo();}
     const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="equipment_list"){
@@ -119,7 +120,15 @@ public:
         for(const auto& i:scene.instances)if(i.key.player==player()&&i.key.kind==render::Kind::part&&i.key.id==cab_){
             camera.target=i.shape.center+Vec3{0,0.3,0};break;
         }
-        return Frame{ticks,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,render::scene_batches(scene,spring_style)};
+        auto batches=render::scene_batches(scene,spring_style);
+        if(client_.open()&&cargo()&&cargo()->result==maps::Result::running&&client_.greeting()&&cargo()->completed<cargo()->total){
+            const auto& goal=client_.greeting()->map.goals[cargo()->completed];
+            const Vec3 point{goal.center.x,ground_.sample(goal.center).height+0.07,goal.center.z};
+            const double radius=goal.radius;
+            const std::array<Vec3,4> corners{point+Vec3{-radius,0,-radius},point+Vec3{radius,0,-radius},point+Vec3{radius,0,radius},point+Vec3{-radius,0,radius}};
+            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
+        }
+        return Frame{ticks,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches)};
     }
 };
 }

@@ -69,5 +69,18 @@ int main(){
     check(guest->shapes()>=34,"shared render replica");
     guest->suspend();check(!guest->connected()&&std::string_view(guest->status())=="disconnected","lifecycle close");
     hosted->suspend();check(!hosted->connected(),"host close");
+    auto coop_map=cv::play::convoy_yard();
+    auto coop=LanHost::create(coop_map,99,"127.0.0.1",0,true);check(coop&&coop->port(),"cooperative room");
+    auto co1=LanClient::connect("127.0.0.1",*coop->port(),*draft);
+    auto co2=LanClient::connect("127.0.0.1",*coop->port(),*draft);
+    check(co1&&co2,"cooperative clients");
+    for(int i=0;i<200;++i){
+        check(co1->poll()&&co2->poll()&&coop->tick(),"cooperative pump");
+        if(co1->cargo()&&co2->cargo())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(co1->cargo()&&co2->cargo()&&co1->cargo()->total==3&&co2->cargo()->total==3&&
+        co1->cargo()->completed==0&&co2->cargo()->completed==0,"shared server progress");
+    check(!LanHost::create(map,100,"127.0.0.1",0,true),"reject empty cooperative contract");
     std::cout<<"bounded TCP frames, loopback and LAN play passed\n";
 }

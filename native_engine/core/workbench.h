@@ -174,14 +174,14 @@ public:
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
-        if(action=="lan_host"||action=="lan_join"){
+        if(action=="lan_host"||action=="lan_host_coop"||action=="lan_join"){
             if(map_editing_)return "Return to vehicle editor first";
             json::Value value;int port=0;
             if(!json::Parser(payload).parse(value))return "Invalid LAN settings";
             std::optional<play::LanPlay> candidate;
-            if(action=="lan_host"){
+            if(action=="lan_host"||action=="lan_host_coop"){
                 if(!domain::integer(&value,1024,65535,port))return "Invalid port";
-                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0");
+                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",action=="lan_host_coop");
             }else{
                 const auto* row=value.as<json::Value::Array>();
                 if(!row||row->size()!=2||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid address or port";

@@ -58,5 +58,21 @@ int main(){
     check(authority.step().has_value(),"next tick");
     auto next_attach=n::encode(n::EquipmentCommand{91,7,1,n::EquipmentAction::attach,part});
     check(next_attach&&authority.receive_equipment(1,*next_attach)->accepted,"next tick allowance");
+    // A cooperative goal follows the actual shared cargo across peers.
+    cargo.goals={{1000,{0,1.8,-5},3,3,100,0,cv::maps::CargoCondition::attached},
+                 {1000,{0,1.8,-5},3,3,100,0,cv::maps::CargoCondition::released}};
+    auto mission=n::CoopCargo::create(cargo);check(bool(mission),"cargo contract");
+    auto empty=Arena::create(cargo);check(bool(empty),"empty arena");
+    mission->step(*empty);check(mission->elapsed()==0,"empty room pauses mission");
+    mission->step(authority.arena());check(mission->completed()==1,"physical attachment advances objective");
+    auto release_next=n::encode(n::EquipmentCommand{91,8,1,n::EquipmentAction::release,part});
+    check(release_next&&authority.receive_equipment(1,*release_next)->accepted,"release for second objective");
+    mission->step(authority.arena());check(mission->completed()==2&&mission->result()==cv::maps::Result::success,"physical release completes co-op");
+    mission->step(authority.arena());check(mission->elapsed()==2,"terminal mission frozen");
+    auto progress=n::encode(n::CargoProgress{91,8,2,0,2,2,cv::maps::Result::success});
+    check(progress&&n::decode_cargo_progress(*progress)->completed==2,"progress codec");
+    progress->push_back(0);check(!n::decode_cargo_progress(*progress),"progress size guard");
+    check(!n::encode(n::CargoProgress{91,8,2,0,2,2,cv::maps::Result::running}),"terminal guard");
+    cargo.goals.front().body=0;check(!n::CoopCargo::create(cargo),"no ambiguous individual vehicle goals");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }

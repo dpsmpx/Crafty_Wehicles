@@ -237,6 +237,17 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             const auto& lan=*a->session.lan();
             out<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status()<<" | port "<<lan.port()
                <<" | player "<<lan.player()<<" | snapshot "<<lan.snapshot_tick()<<" | shapes "<<lan.shapes();
+            if(lan.cargo()){
+                const auto& progress=*lan.cargo();
+                out<<"\nCo-op cargo "<<progress.completed<<"/"<<progress.total<<" | "<<double(progress.elapsed_ticks)/120<<" s | ";
+                switch(progress.result){
+                    case maps::Result::running:out<<"running";break;
+                    case maps::Result::success:out<<"complete";break;
+                    case maps::Result::timeout:out<<"timeout";break;
+                    case maps::Result::failed:out<<"failed";break;
+                }
+                out<<" | hold "<<double(progress.hold_ticks)/120<<" s";
+            }
             if(auto receipt=lan.receipt())out<<"\nCommand #"<<receipt->sequence<<" | "<<(receipt->accepted?"accepted":"refused");
             if(lan.modules())for(const auto& m:lan.modules()->entries){
                 out<<"\nModule #"<<m.part;

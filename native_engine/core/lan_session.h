@@ -3,7 +3,7 @@
 #include "map_json.h"
 #include "frame_json.h"
 namespace cv::net {
-inline constexpr std::uint64_t handshake_version=2;
+inline constexpr std::uint64_t handshake_version=3;
 inline std::optional<Bytes> hello(const frame::Design& d){
     auto json=frame::encode_json(d);if(!json||json->size()>max_snapshot)return std::nullopt;
     Writer w;w.header(Kind::hello,handshake_version);auto b=w.finish();
@@ -38,11 +38,12 @@ class LanHost {
     std::uint64_t epoch_;
     std::string map_json_;
     maps::Definition map_;
+    std::optional<CoopCargo> cargo_;
     struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{};};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
-    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map)
-        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)){}
+    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo)
+        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)){}
     bool join(Connection& c,std::span<const std::uint8_t> data){
         auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
         // Slots are bounded and non-overlapping for ordinary cars. The
@@ -59,15 +60,18 @@ class LanHost {
         return false;
     }
 public:
-    static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0){
+    static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false){
         if(!epoch)return std::nullopt;
+        auto cargo=cooperative?CoopCargo::create(map):std::nullopt;
+        if(cooperative&&!cargo)return std::nullopt;
         auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
         if(!json||!arena||!socket)return std::nullopt;
-        return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map);
+        return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo));
     }
     const Host& host()const{return host_;}
     std::optional<std::uint16_t> port()const{return listener_.port();}
     std::size_t connections()const{return connections_.size();}
+    const std::optional<CoopCargo>& cargo()const{return cargo_;}
     bool tick(){
         for(unsigned i=0;i<8;++i){
             auto socket=listener_.accept();if(!socket)break;
@@ -95,11 +99,14 @@ public:
             std::erase_if(connections_,[](const auto& c){return !c.socket.open();});return true;
         };
         if(!prune()||!host_.step())return false;
+        if(cargo_)cargo_->step(host_.arena());
         if(host_.tick()%6==0){
             auto snapshot=host_.snapshot();if(!snapshot)return false;
+            auto progress=cargo_?encode(CargoProgress{epoch_,host_.tick(),cargo_->elapsed(),cargo_->hold(),cargo_->completed(),cargo_->total(),cargo_->result()}):std::nullopt;
+            if(cargo_&&!progress)return false;
             for(auto& c:connections_)if(c.id){
                 auto modules=host_.modules(c.id);
-                if(!modules||!c.socket.queue(*snapshot)||!c.socket.queue(*modules))c.socket.close();
+                if(!modules||!c.socket.queue(*snapshot)||!c.socket.queue(*modules)||(progress&&!c.socket.queue(*progress)))c.socket.close();
             }
         }
         return prune();
@@ -111,6 +118,7 @@ class LanClient {
     std::optional<Replica> replica_;
     std::optional<Receipt> receipt_;
     std::optional<Modules> modules_;
+    std::optional<CargoProgress> cargo_;
     std::uint64_t sequence_{};
     explicit LanClient(TcpSocket socket):socket_(std::move(socket)){}
 public:
@@ -125,6 +133,7 @@ public:
     const std::optional<Replica>& replica()const{return replica_;}
     const std::optional<Receipt>& receipt()const{return receipt_;}
     const std::optional<Modules>& modules()const{return modules_;}
+    const std::optional<CargoProgress>& cargo()const{return cargo_;}
     bool poll(){
         if(!socket_.pump())return false;
         for(unsigned i=0;i<64;++i){
@@ -142,6 +151,15 @@ public:
                 auto m=decode_modules(*p);
                 if(!m||m->epoch!=welcome_->epoch||(modules_&&m->tick<=modules_->tick)){close();return false;}
                 modules_=std::move(*m);
+            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::cargo_progress)){
+                auto progress=decode_cargo_progress(*p);
+                if(!progress||progress->epoch!=welcome_->epoch||progress->total!=welcome_->map.goals.size()||
+                   !replica_->current()||progress->tick!=replica_->current()->tick||
+                   (cargo_&&(progress->tick<=cargo_->tick||progress->completed<cargo_->completed||
+                       progress->elapsed_ticks<cargo_->elapsed_ticks||
+                       (cargo_->result!=maps::Result::running&&(progress->result!=cargo_->result||
+                         progress->completed!=cargo_->completed||progress->elapsed_ticks!=cargo_->elapsed_ticks))))){close();return false;}
+                cargo_=*progress;
             }else if(!replica_->receive(*p)){close();return false;}
         }
         return open();

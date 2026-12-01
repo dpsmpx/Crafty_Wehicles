@@ -431,7 +431,7 @@ public final class NativeActivity extends Activity {
             editCommand("map_import",json);
         }catch(java.io.IOException e){editorMessage("No valid saved map");}
     }
-    private void lanDialog(boolean host){
+    private void lanDialog(boolean host,boolean cooperative){
         if(!editing||mapEditing||modePending||paused)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView warning=new TextView(this);warning.setText("Trusted local network only. No account authentication or encryption. Do not forward this port to the Internet. Returning to EDIT or leaving the app disconnects.");
@@ -440,12 +440,12 @@ public final class NativeActivity extends Activity {
         if(!host)form.addView(address);
         TextView label=new TextView(this);label.setText("TCP port (1024–65535)");form.addView(label);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
-        new AlertDialog.Builder(this).setTitle(host?"Host LAN driving session":"Join LAN driving session").setView(form).setPositiveButton(host?"Host":"Join",(d,w)->{
+        new AlertDialog.Builder(this).setTitle(host?(cooperative?"Host LAN cargo co-op":"Host LAN driving session"):"Join LAN session").setView(form).setPositiveButton(host?"Host":"Join",(d,w)->{
             try{
                 int p=Integer.parseInt(port.getText().toString());
                 if(p<1024||p>65535){editorMessage("Invalid port");return;}
                 clearInput();modePending=true;
-                if(host)editCommand("lan_host",Integer.toString(p));
+                if(host)editCommand(cooperative?"lan_host_coop":"lan_host",Integer.toString(p));
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).toString());
             }catch(NumberFormatException e){editorMessage("Invalid port");}
         }).setNegativeButton("Cancel",null).show();
@@ -453,7 +453,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -477,8 +477,9 @@ public final class NativeActivity extends Activity {
                 case 18:mapSlots(true);break;
                 case 19:mapSlots(false);break;
                 case 20:editCommand("convoy_start","");break;
-                case 21:lanDialog(true);break;
-                case 22:lanDialog(false);break;
+                case 21:lanDialog(true,false);break;
+                case 22:lanDialog(false,false);break;
+                case 23:lanDialog(true,true);break;
                 default:break;
             }
         }).show();
