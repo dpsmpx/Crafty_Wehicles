@@ -7,13 +7,14 @@ static func create(parent: Node3D, id: String) -> void:
 	var quarry := id == "quarry"
 	var marsh := id == "marsh"
 	var ice := id == "ice_slalom"
+	var hill := id == "hill_proving_ground"
 	Ground.solid(parent,Vector3(12,-0.5,25),Vector3(140,1,150),Color(0.57,0.48,0.35) if quarry else Color(0.36,0.51,0.37),0,"gravel" if quarry else "grass")
 	var previous := Vector3.ZERO
 	var index := 0
 	for point in Tracks.TRACKS[id]["points"]:
 		var target: Vector3 = point
 		var offset := target - previous
-		var surface := "ice" if ice else ("gravel" if quarry else ("mud" if marsh and index in [1,2,3] else ("gravel" if marsh else "asphalt")))
+		var surface := "ice" if ice else ("gravel" if quarry or hill else ("mud" if marsh and index in [1,2,3] else ("gravel" if marsh else "asphalt")))
 		var color := Color(0.65,0.82,0.90) if ice else (Color(0.48,0.38,0.27) if surface == "gravel" else (Color(0.32,0.23,0.16) if surface == "mud" else Color(0.25,0.29,0.32)))
 		Ground.solid(parent,(target+previous)*0.5+Vector3.UP*0.025,Vector3(8,0.05,offset.length()+2.0),color,0,surface,atan2(offset.x,offset.z))
 		previous = target
@@ -41,6 +42,10 @@ static func create(parent: Node3D, id: String) -> void:
 		create_bridge(parent)
 	if id=="precision_yard":
 		create_yard(parent)
+	if id=="freight_terminal":
+		create_terminal(parent)
+	if hill:
+		create_hill(parent)
 
 static func create_bridge(parent: Node3D) -> void:
 	var deck_color:=Color(0.56,0.52,0.43)
@@ -68,3 +73,36 @@ static func create_yard(parent: Node3D) -> void:
 		var marking:=Visuals.box(Vector3(4.5,0.025,5.0),Color(0.30,0.47,0.42))
 		marking.position=center+Vector3.UP*0.085
 		parent.add_child(marking)
+
+static func create_terminal(parent: Node3D) -> void:
+	var concrete:=Color(0.35,0.40,0.43)
+	var barrier:=Color(0.88,0.57,0.22)
+	# Wide apron and two open-ended loading lanes.
+	Ground.solid(parent,Vector3(0,0.07,32),Vector3(36,0.10,52),concrete,0,"asphalt")
+	for x in [-18.0,18.0]:
+		Ground.solid(parent,Vector3(x,0.65,32),Vector3(0.8,1.3,52),barrier)
+	for center in [Vector3(10,0,38),Vector3(-10,0,22)]:
+		for x in [-3.6,3.6]:
+			Ground.solid(parent,center+Vector3(x,0.38,0),Vector3(0.35,0.6,7.0),barrier)
+		var paint:=Visuals.box(Vector3(5.6,0.02,6.6),Color(0.25,0.48,0.42))
+		paint.position=center+Vector3.UP*0.14
+		parent.add_child(paint)
+	# Offset islands leave a generous central turning area.
+	for center in [Vector3(-5,0,12),Vector3(0,0,32),Vector3(9,0,51)]:
+		Ground.solid(parent,center+Vector3.UP*0.45,Vector3(3.0,0.75,3.0),barrier)
+
+static func create_hill(parent: Node3D) -> void:
+	var stone:=Color(0.52,0.46,0.34)
+	# Three metres of rise over eighteen metres; continuous sloped surfaces.
+	var angle:=atan2(3.0,18.0)
+	var length:=sqrt(333.0)
+	Ground.solid(parent,Vector3(0,1.31,20),Vector3(9.0,0.4,length+0.15),stone,-angle,"gravel")
+	Ground.solid(parent,Vector3(0,2.8,35),Vector3(9.0,0.4,12.15),stone,0,"gravel")
+	Ground.solid(parent,Vector3(0,1.31,50),Vector3(9.0,0.4,length+0.15),stone,angle,"gravel")
+	for x in [-4.3,4.3]:
+		Ground.solid(parent,Vector3(x,3.12,35),Vector3(0.28,0.24,12),Color(0.85,0.65,0.31),0,"gravel")
+	# Alternating shallow bumps and an open mud patch after descent.
+	Ground.solid(parent,Vector3(5,0.08,65),Vector3(20,0.12,12),Color(0.34,0.25,0.19),0,"mud")
+	for i in range(4):
+		var x: float=4.0 if i%2==0 else -2.0
+		Ground.solid(parent,Vector3(x,0.19,68+i*3),Vector3(3.5,0.32,1.6),stone,0,"gravel")

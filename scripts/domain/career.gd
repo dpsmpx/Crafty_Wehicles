@@ -34,4 +34,4 @@ static func unlocked_count(stars: int) -> int:
 	return total
 
 static func track_requirement(id: String) -> int:
-	return int({"circuit":0,"sprint":1,"quarry":2,"marsh":4,"ice_slalom":4,"ridge_bridge":5,"precision_yard":6}.get(id,999))
+	return int({"circuit":0,"sprint":1,"quarry":2,"marsh":4,"ice_slalom":4,"ridge_bridge":5,"precision_yard":6,"freight_terminal":7,"hill_proving_ground":8}.get(id,999))

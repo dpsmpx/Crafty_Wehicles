@@ -35,6 +35,10 @@ func run_test() -> void:
 			var point: Vector3=run.spec["points"][i]
 			var rule: Dictionary=Tracks.gate(id,i)
 			vehicle.position = point + Vector3.UP*(float(rule["min_y"])+0.3 if rule.has("min_y") else 1.0)
+			vehicle.rotation=Vector3.ZERO
+			if rule.has("heading"):
+				var heading: Vector3=rule["heading"]
+				vehicle.rotation.y=atan2(heading.x,heading.z)
 			run.tick(maxf(1.0,float(rule.get("hold",0.0))),vehicle,0.9,false)
 		check(run.finished and run.stars == 3,"finish ordered track "+id+" index="+str(run.index))
 		var time: float = run.elapsed

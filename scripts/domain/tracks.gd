@@ -20,7 +20,15 @@ const TRACKS := {
 	"precision_yard": {"name":"Precision yard","mode":"trial","gold":85.0,"silver":145.0,"limit":300.0,"radius":2.8,
 		"description":"Tight turns and two stationary docking checks.",
 		"points":[Vector3(0,0,12),Vector3(10,0,22),Vector3(10,0,34),Vector3(-10,0,34),Vector3(-10,0,48),Vector3(0,0,60)],
-		"gates":{2:{"radius":2.2,"max_speed":0.6,"hold":2.0},5:{"radius":2.0,"max_speed":0.6,"hold":3.0}}}
+		"gates":{2:{"radius":2.2,"max_speed":0.6,"hold":2.0},5:{"radius":2.0,"max_speed":0.6,"hold":3.0}}},
+	"freight_terminal":{"name":"Freight terminal","mode":"trial","gold":100.0,"silver":160.0,"limit":320.0,"radius":3.2,
+		"description":"Dock facing the loading bay, turn around and park facing the exit.",
+		"points":[Vector3(0,0,12),Vector3(10,0,24),Vector3(10,0,38),Vector3(0,0,50),Vector3(-10,0,38),Vector3(-10,0,22)],
+		"gates":{2:{"radius":2.5,"max_speed":0.65,"hold":2.0,"heading":Vector3.BACK,"heading_deg":20.0,"upright_deg":30.0},5:{"radius":2.5,"max_speed":0.65,"hold":3.0,"heading":Vector3.FORWARD,"heading_deg":20.0,"upright_deg":30.0}}},
+	"hill_proving_ground":{"name":"Hill proving ground","mode":"trial","gold":95.0,"silver":165.0,"limit":320.0,"radius":3.3,
+		"description":"Cross a gravel climb, hold on the summit and descend through rough terrain.",
+		"points":[Vector3(0,0,10),Vector3(0,0,22),Vector3(0,0,35),Vector3(0,0,49),Vector3(8,0,63),Vector3(-6,0,76)],
+		"gates":{2:{"radius":2.8,"min_y":3.0,"marker_y":3.0,"max_speed":0.75,"hold":2.0,"upright_deg":25.0},3:{"radius":3.0,"upright_deg":45.0},5:{"radius":2.8,"max_speed":0.8,"hold":2.0,"upright_deg":30.0}}}
 }
 static func valid(id: String) -> bool:
 	return TRACKS.has(id)

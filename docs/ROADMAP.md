@@ -149,3 +149,6 @@ CI 46579521802 passed including signed build 21 and configurable actuators. Adde
 
 ### Android build integrity
 Build 22 Godot tests passed; signed export verification failed due to stale hardcoded versionCode. Derive expected version from Android preset, retain fixed package/certificate/ABI checks, reject invalid/duplicate metadata, add CI fixtures and a project launcher icon. Signed build verification pending; device acceptance remains open.
+
+### Directional engineering trials
+CI 46581529010 passed including signed build 22. Added freight terminal and hill proving ground (nine maps), physical loading lanes, turning islands, continuous three-metre gravel climb and descent, mud and bumps, heading/upright constraints, continuous dwell with reset, directional markers, bilingual HUD and career gates. Existing generic track test extended for orientation; dedicated wrong-heading, tilt, elevation and physical ray regressions. Build 23 pending CI. These are offline engineering trials; network race catalogue unchanged. Manual full-route balance and Android acceptance remain open.

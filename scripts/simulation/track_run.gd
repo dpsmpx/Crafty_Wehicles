@@ -26,10 +26,24 @@ func setup(track: String, show_markers: bool = true) -> void:
 	for i in range(spec["points"].size()):
 		var gate := Node3D.new()
 		gate.position = spec["points"][i]+Vector3.UP*float(Tracks.gate(id,i).get("marker_y",0.0))
-		var radius: float=Tracks.gate(id,i).get("radius",spec["radius"])
+		var rule: Dictionary=Tracks.gate(id,i)
+		var radius: float=rule.get("radius",spec["radius"])
 		var plate := Visuals.box(Vector3(radius*1.6,0.04,radius*1.6),Color(0.24,0.74,0.46) if i == 0 else Color(0.31,0.42,0.57))
 		plate.position.y = 0.07
 		gate.add_child(plate)
+		if rule.has("heading"):
+			var heading: Vector3=rule["heading"]
+			gate.rotation.y=atan2(heading.x,heading.z)
+			# A physical-world direction cue, independent of the billboard label.
+			var arrow_color:=Color(0.96,0.91,0.44)
+			var stem:=Visuals.box(Vector3(0.24,0.03,1.6),arrow_color)
+			stem.position=Vector3(0,0.11,0)
+			gate.add_child(stem)
+			for side in [-1,1]:
+				var tip:=Visuals.box(Vector3(0.20,0.03,0.9),arrow_color)
+				tip.position=Vector3(side*0.28,0.11,0.65)
+				tip.rotation.y=-side*PI/4.0
+				gate.add_child(tip)
 		for x in [-3.0,3.0]:
 			var pole := Visuals.box(Vector3(0.22,2.8,0.22),Color(0.92,0.76,0.28))
 			pole.position = Vector3(x,1.4,0)
@@ -42,6 +56,23 @@ func setup(track: String, show_markers: bool = true) -> void:
 		gate.add_child(label)
 		add_child(gate)
 		markers.append(gate)
+
+# Heading is the horizontal vehicle +Z axis; upright is the full body +Y axis.
+# A vertical forward axis cannot satisfy a heading constraint.
+static func orientation_ok(basis: Basis, rule: Dictionary) -> bool:
+	if rule.has("upright_deg"):
+		var up:=basis.y.normalized()
+		if up.dot(Vector3.UP)<cos(deg_to_rad(float(rule["upright_deg"]))):
+			return false
+	if rule.has("heading"):
+		var forward:=basis.z
+		forward.y=0.0
+		if forward.length_squared()<0.0001:
+			return false
+		var heading: Vector3=rule["heading"]
+		if forward.normalized().dot(heading.normalized())<cos(deg_to_rad(float(rule.get("heading_deg",20.0)))):
+			return false
+	return true
 
 func tick(delta: float, body: VehicleBody3D, condition: float, disabled: bool) -> void:
 	if finished or failed:
@@ -73,6 +104,9 @@ func tick(delta: float, body: VehicleBody3D, condition: float, disabled: bool) -
 	var maximum: float=rule.get("max_y",5.0)
 	var hold: float=rule.get("hold",0.0)
 	if body.global_position.y>maximum or body.global_position.y<minimum or distance>radius or (rule.has("min_y") and actual_distance>radius):
+		gate_hold=0.0
+		return
+	if (rule.has("heading") or rule.has("upright_deg")) and (actual_distance>radius or not orientation_ok(body.global_basis,rule)):
 		gate_hold=0.0
 		return
 	if hold>0:
@@ -109,6 +143,10 @@ func summary() -> String:
 		var rule: Dictionary=Tracks.gate(id,index)
 		if rule.has("hold"):
 			suffix+=" | "+Locale.text("Stop %.1f / %.1f s",language)%[gate_hold,rule["hold"]]
-		elif rule.has("min_y"):
+		if rule.has("min_y"):
 			suffix+=" | "+Locale.text("Elevated checkpoint",language)
+		if rule.has("heading"):
+			suffix+=" | "+Locale.text("Align with arrow (±%d°)",language)%int(rule.get("heading_deg",20.0))
+		if rule.has("upright_deg"):
+			suffix+=" | "+Locale.text("Keep upright (max %d°)",language)%int(rule["upright_deg"])
 	return Locale.text("%s %d/%d | %.1f s",language) % [Locale.text(spec["name"],language),index,spec["points"].size(),elapsed] + suffix

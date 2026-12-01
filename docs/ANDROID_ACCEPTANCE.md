@@ -1,4 +1,4 @@
-# Android acceptance — 0.1.0-alpha.1 (code 22)
+# Android acceptance — 0.1.0-alpha.1 (code 23)
 
 **Status: not performed on a real device.** Use signed CI artifact; this is a development candidate, not an official release.
 
@@ -14,7 +14,7 @@
 | Graphics | Run 20-second device report at 30 and 60 FPS, low/high/auto | Record actual FPS/frame times; no rendering corruption |
 | Stress | 128-part vehicle and four-player room | Record report, observe stutter and disconnect behavior |
 | Mechanisms | Lift, logic brake, cargo gripper/winch and trailer | Functional controls, damage and reset |
-| Maps | Ice slalom, ridge bridge, precision yard | Ordered gates and stationary checks |
+| Maps | Ice slalom, ridge bridge, precision yard, freight terminal, hill proving ground | Ordered gates, stationary checks, direction arrows and stable summit parking |
 | Network | Two devices same LAN, join/edit/race/freight; four for teams | Both peers agree on results, disconnect releases cargo |
 | Lifecycle | Repeat background/resume, rotate device if allowed, restart | No crashes, lost designs or stuck input |
 | Thermal | 15-minute drive at target FPS | Report FPS degradation and subjective heat; measure battery separately |

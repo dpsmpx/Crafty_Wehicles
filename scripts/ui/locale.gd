@@ -408,7 +408,13 @@ const RU := {
 	"Invert gamepad steering":"Инвертировать руление геймпада",
 	"Stick dead zone":"Мёртвая зона стика",
 	"Trigger dead zone":"Мёртвая зона курков",
-	"Left stick: steer. Right/left triggers: forward/reverse. A: brake. Right shoulder: fire. Release controls after changing devices or resuming.":"Левый стик — руление. Правый/левый курки — вперёд/назад. A — тормоз. Правый бампер — огонь. После смены устройства или возвращения в игру отпустите органы управления."
+	"Left stick: steer. Right/left triggers: forward/reverse. A: brake. Right shoulder: fire. Release controls after changing devices or resuming.":"Левый стик — руление. Правый/левый курки — вперёд/назад. A — тормоз. Правый бампер — огонь. После смены устройства или возвращения в игру отпустите органы управления.",
+	"Freight terminal":"Грузовой терминал",
+	"Dock facing the loading bay, turn around and park facing the exit.":"Припаркуйтесь лицом к погрузочной зоне, развернитесь и остановитесь лицом к выезду.",
+	"Hill proving ground":"Горный полигон",
+	"Cross a gravel climb, hold on the summit and descend through rough terrain.":"Преодолейте гравийный подъём, остановитесь на вершине и спуститесь по пересечённой местности.",
+	"Align with arrow (±%d°)":"Встаньте по стрелке (±%d°)",
+	"Keep upright (max %d°)":"Сохраняйте устойчивость (до %d°)"
 }
 
 static func text(key: String, language: String) -> String:
