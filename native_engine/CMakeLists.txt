@@ -10,6 +10,8 @@ add_library(cv_core INTERFACE)
 target_link_libraries(cv_core INTERFACE OpenSSL::SSL OpenSSL::Crypto)
 target_include_directories(cv_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/core)
 if(WIN32)
+  # Apply before any transitive SDK/OpenSSL include in every core consumer.
+  target_compile_definitions(cv_core INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_link_libraries(cv_core INTERFACE ws2_32)
 endif()
 if(NOT ANDROID)

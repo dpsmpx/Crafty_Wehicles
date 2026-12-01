@@ -1,6 +1,5 @@
 #pragma once
 #include "stream_frames.h"
-#include "tls_context.h"
 #include <string>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -18,6 +17,7 @@
 #include <poll.h>
 #include <cerrno>
 #endif
+#include "tls_context.h"
 namespace cv::net {
 #ifdef _WIN32
 using NativeSocket=SOCKET;
