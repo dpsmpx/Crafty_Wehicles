@@ -284,7 +284,7 @@ int main(){
     }
     check(headless_peer->roster()&&headless->status().find("Players 1/1")!=std::string::npos,"headless status");
     headless->lock(true);check(headless->host().admission_locked(),"headless lock");
-    check(headless->kick(headless_peer->greeting()->player)&&headless->host().arena().vehicles().empty(),"headless kick");
+    check(headless->kick(headless_peer->greeting()->player)&&headless->host().host().arena().vehicles().empty(),"headless kick");
     check(headless->history_text().empty(),"headless initial history");
     headless.reset();
     for(int i=0;i<30&&headless_peer->open();++i){headless_peer->poll();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
