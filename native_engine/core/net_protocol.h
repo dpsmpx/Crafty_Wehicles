@@ -321,7 +321,7 @@ class Host {
     Arena arena_;
     std::uint64_t epoch_,tick_{};
     struct Peer {
-        std::uint64_t sequence{},last_tick{},equipment_window{},equipment_tick{};
+        std::uint64_t sequence{},last_tick{},source_tick{},drive_tick{},equipment_window{},equipment_tick{};
         DriverInput input;bool has_drive=false;
         unsigned equipment_count{},equipment_this_tick{},team{};
         ServiceAccount service{};
@@ -351,9 +351,10 @@ public:
         }
         return true;
     }
+    static constexpr std::uint64_t drive_view_limit=36;
     bool stop_peer(PlayerId peer,bool reset_sequence=false){
         auto it=peers_.find(peer);if(it==peers_.end())return false;
-        it->second.has_drive=false;it->second.input={0,0,true};if(reset_sequence)it->second.sequence=0;return true;
+        it->second.has_drive=false;it->second.input={0,0,true};if(reset_sequence){it->second.sequence=0;it->second.source_tick=0;it->second.drive_tick=0;}return true;
     }
     bool team(PlayerId peer,unsigned team){if(!arena_.set_team(peer,team))return false;peers_.at(peer).team=team;return true;}
     std::optional<MatchMember> member(PlayerId peer)const{
@@ -365,20 +366,26 @@ public:
         auto it=peers_.find(peer);if(it==peers_.end())return false;
         auto i=decode_input(data);if(!i||i->epoch!=epoch_||i->sequence<=it->second.sequence||i->tick>tick_||tick_-i->tick>120)return false;
         // Sequence belongs to the currently bound connection; resume resets it on the server.
-        it->second.sequence=i->sequence;it->second.last_tick=tick_;it->second.input=i->drive;it->second.has_drive=active_&&i->tick>=round_tick_;return true;
+        auto& p=it->second;
+        if(i->tick<p.source_tick)return false;
+        p.sequence=i->sequence;p.source_tick=i->tick;p.drive_tick=i->tick;p.last_tick=tick_;p.input=i->drive;
+        p.has_drive=active_&&i->tick>=round_tick_&&tick_-i->tick<=drive_view_limit;
+        return true;
     }
     std::optional<Receipt> receive_equipment(PlayerId peer,std::span<const std::uint8_t> data){
         auto it=peers_.find(peer);auto c=decode_equipment(data);
         if(it==peers_.end()||!c||c->epoch!=epoch_||c->sequence<=it->second.sequence||c->tick>tick_||tick_-c->tick>120)return std::nullopt;
         // A command that is well-formed but impossible consumes its
         // sequence and receives a negative receipt without disconnect.
-        auto& p=it->second;p.sequence=c->sequence;
+        auto& p=it->second;
+        if(c->tick<p.source_tick)return std::nullopt;
+        p.sequence=c->sequence;p.source_tick=c->tick;
         if(tick_-p.equipment_window>=120){p.equipment_window=tick_;p.equipment_count=0;}
         if(p.equipment_tick!=tick_){p.equipment_tick=tick_;p.equipment_this_tick=0;}
         if(p.equipment_count>=30||p.equipment_this_tick>=4)return Receipt{epoch_,c->sequence,false};
         ++p.equipment_count;++p.equipment_this_tick;
         bool ok=false;
-        if(!active_||c->tick<round_tick_)return Receipt{epoch_,c->sequence,false};
+        if(!active_||c->tick<round_tick_||tick_-c->tick>drive_view_limit)return Receipt{epoch_,c->sequence,false};
         using A=EquipmentAction;
         switch(c->action){
             case A::attach:ok=arena_.winch_attach(peer,c->part);break;
@@ -413,9 +420,14 @@ public:
             m.entries.push_back({a.part,a.kind==JointKind::hinge?ModuleKind::servo:ModuleKind::piston,static_cast<std::uint8_t>(a.automatic?2:0),0,a.position,a.target});
         return encode(m);
     }
+    std::optional<DriverInput> effective_drive(PlayerId peer)const{
+        auto it=peers_.find(peer);if(it==peers_.end())return std::nullopt;
+        const auto& p=it->second;
+        return active_&&p.has_drive&&tick_-p.last_tick<=30&&tick_-p.drive_tick<=drive_view_limit?p.input:DriverInput{0,0,true};
+    }
     std::optional<ArenaReport> step(){
         std::map<PlayerId,DriverInput> inputs;
-        for(const auto& [id,p]:peers_)inputs[id]=active_&&p.has_drive&&tick_-p.last_tick<=30?p.input:DriverInput{0,0,true};
+        for(const auto& [id,p]:peers_)inputs[id]=active_&&p.has_drive&&tick_-p.last_tick<=30&&tick_-p.drive_tick<=drive_view_limit?p.input:DriverInput{0,0,true};
         auto r=arena_.step(inputs);if(!r)return std::nullopt;
         r->tick=++tick_;
         if(active_&&competition_!=Competition::none){

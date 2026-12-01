@@ -233,13 +233,16 @@ public:
         if(server_)SSL_set_accept_state(ssl_.get());else SSL_set_connect_state(ssl_.get());
     }
     bool open()const{return socket_.open();}
-    void close(){socket_.close();}
+    void close(){
+        socket_.close();ready_=false;ssl_.reset();network_.reset();context_.reset();
+        reader_.release();writer_.release();OPENSSL_cleanse(staged_.data(),staged_.size());staged_size_=0;
+    }
     bool secure()const{return ready_&&open();}
     bool authenticated()const{return secure()&&context_->protected_room();}
     std::optional<Fingerprint> peer_fingerprint()const{return peer_;}
     bool queue(std::span<const std::uint8_t> data,QueueClass kind=QueueClass::reliable){return open()&&writer_.push(data,kind);}
     bool group(std::span<const std::span<const std::uint8_t>> frames,QueueClass kind){return open()&&writer_.group(frames,kind);}
-    std::optional<Bytes> pop(){auto out=reader_.pop();if(reader_.failed())close();return out;}
+    std::optional<Bytes> pop(){if(!open())return std::nullopt;auto out=reader_.pop();if(reader_.failed()){close();return std::nullopt;}return out;}
     std::size_t pending()const{return writer_.pending()+staged_size_+(network_?static_cast<std::size_t>(BIO_ctrl_pending(network_.get())):0);}
     std::size_t peak()const{return writer_.peak();}
     std::size_t buffered_receive()const{

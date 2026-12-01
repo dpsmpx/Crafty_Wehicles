@@ -25,6 +25,21 @@ int main(){
         check(h.step().has_value(),"host tick");
     }
     check(!h.receive(2,*packet),"stale input");
+    // Sequence-valid retransmissions of stale views must never keep throttle
+    // applied; a fresh snapshot is required to regain authoritative control.
+    const auto now=h.tick();
+    auto old_drive=n::encode(n::Input{55,1,now-37,{1,0,false}});
+    check(old_drive&&h.receive(2,*old_drive)&&h.effective_drive(2)->brake,"stale view accepted only as neutral brake");
+    auto fresh_drive=n::encode(n::Input{55,2,now,{0.8,0.2,false}});
+    check(fresh_drive&&h.receive(2,*fresh_drive)&&!h.effective_drive(2)->brake,"fresh view rearms");
+    auto backwards=n::encode(n::Input{55,3,now-1,{1,0,false}});
+    check(backwards&&!h.receive(2,*backwards),"new sequence cannot rewind source tick");
+    for(unsigned i=0;i<37;++i){check(h.step().has_value(),"drive watchdog tick");}
+    check(h.effective_drive(2)->brake,"watchdog expires received command");
+    auto stale_again=n::encode(n::Input{55,3,now,{1,0,false}});
+    check(stale_again&&h.receive(2,*stale_again)&&h.effective_drive(2)->brake,"repeated stale view cannot extend drive");
+    auto stale_equipment=n::encode(n::EquipmentCommand{55,4,now,n::EquipmentAction::shift_up,0});
+    check(stale_equipment&&!h.receive_equipment(2,*stale_equipment)->accepted,"stale equipment refused without disconnect");
     auto next=h.snapshot();check(next&&!replica.receive(*next,false,h.tick()+1)&&replica.receive(*next,false,h.tick())&&!replica.receive(*s),"ordered snapshots and bundle tick");
     check(replica.scene(0.5).instances.size()==34,"interpolation");
     auto truncated=*next;truncated.pop_back();check(!n::decode_snapshot(truncated),"truncated snapshot");
@@ -190,6 +205,19 @@ int main(){
     check(history_packet&&n::decode_history(55,*history_packet)->size()==1&&!n::decode_history(56,*history_packet),"history codec and epoch");
     auto changed_record=result_record;changed_record.members[0].hits++;
     check(!n::history_advances({result_record},{changed_record})&&!n::encode_history(55,{result_record,result_record}),"immutable unique rounds");
+    auto successor=result_record;++successor.round;++successor.tick;
+    check(n::history_advances({result_record},{result_record,successor})&&!n::history_advances({result_record},{successor}),"short history cannot drop results");
+    auto skipped=successor;++skipped.round;++skipped.tick;
+    check(!n::encode_history(55,{result_record,skipped}),"history cannot skip rounds");
+    std::vector<n::Roster> rolling;
+    for(unsigned i=0;i<n::history_limit;++i){auto item=result_record;item.round+=i;item.tick+=i;rolling.push_back(item);}
+    auto shifted=rolling;shifted.erase(shifted.begin());auto last=shifted.back();++last.round;++last.tick;shifted.push_back(last);
+    check(n::encode_history(55,rolling)&&n::encode_history(55,shifted)&&n::history_advances(rolling,shifted),"full rolling history may evict oldest");
+    auto shifted_too_far=shifted;for(auto& item:shifted_too_far){item.round+=32;item.tick+=32;}
+    check(!n::history_advances(rolling,shifted_too_far),"history cannot jump past unseen results");
+    for(std::size_t len=0;len<history_packet->size();++len){
+        check(!n::decode_history(55,std::span<const std::uint8_t>(*history_packet).first(len)),"truncated history rejected");
+    }
     auto truncated_history=*history_packet;truncated_history.pop_back();
     check(!n::decode_history(55,truncated_history)&&n::history_json(result_record).find("\"result\":\"team_1\"")!=std::string::npos,"history validation and journal");
     std::cout<<"network protocol, authority and equipment checks passed\n";

@@ -7,7 +7,7 @@ inline bool valid_history(std::uint64_t epoch,const std::vector<Roster>& records
     std::uint32_t round=0;std::uint64_t tick=0;
     for(const auto& record:records){
         if(!valid(record)||record.epoch!=epoch||record.phase<MatchPhase::first_wins||
-           record.round<=round||record.tick<=tick||!record.players.empty()||!record.detached.empty()||!record.ready.empty())return false;
+           record.round<=round||(round&&record.round-round!=1)||record.tick<=tick||!record.players.empty()||!record.detached.empty()||!record.ready.empty())return false;
         round=record.round;tick=record.tick;
     }
     return true;
@@ -38,7 +38,10 @@ inline std::optional<std::vector<Roster>> decode_history(std::uint64_t epoch,std
 }
 inline bool history_advances(const std::vector<Roster>& before,const std::vector<Roster>& after){
     if(before.empty())return true;
-    if(after.empty()||after.back().round<before.back().round)return false;
+    if(after.empty()||after.back().round<before.back().round||after.front().round<before.front().round)return false;
+    // Reliable history is a contiguous rolling window. Only a full window
+    // may evict known results, and it may not skip unobserved rounds.
+    if(after.front().round>before.front().round&&(after.size()!=history_limit||after.front().round>std::uint64_t(before.back().round)+1))return false;
     for(const auto& prior:before){
         if(prior.round<after.front().round)continue;
         auto it=std::find_if(after.begin(),after.end(),[&](const auto& r){return r.round==prior.round;});

@@ -40,6 +40,8 @@ class LanPlay {
     }
     void disconnect(){
         client_.close();server_.reset();dialing_.reset();presentation_.reset();retrying_=false;stopped_=true;
+        if(!reconnect_code_.empty())OPENSSL_cleanse(reconnect_code_.data(),reconnect_code_.size());
+        reconnect_code_.clear();resume_token_.reset();expected_epoch_.reset();server_fingerprint_.reset();
     }
     void lost(){
         client_.close();dialing_.reset();presentation_.reset();visual_lead_ms_=0;

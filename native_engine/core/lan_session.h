@@ -55,7 +55,7 @@ inline std::optional<Welcome> decode_welcome(std::span<const std::uint8_t> bytes
     if(bytes.size()<=41||bytes.size()>25+max_snapshot)return std::nullopt;
     Reader r(bytes.first(41));auto epoch=r.header(Kind::welcome);if(!epoch)return std::nullopt;
     Welcome w;w.epoch=*epoch;w.tick=r.u64();w.player=r.u32();w.token={r.u64(),r.u64()};
-    if(!r.done()||!w.player||!w.token.valid()||!maps::decode(std::string_view(reinterpret_cast<const char*>(bytes.data()+41),bytes.size()-41),w.map))return std::nullopt;
+    if(!r.done()||!w.player||w.player>1000000||!w.token.valid()||!maps::decode(std::string_view(reinterpret_cast<const char*>(bytes.data()+41),bytes.size()-41),w.map))return std::nullopt;
     return w;
 }
 // Trusted LAN prototype. Identity is assigned to a TCP connection, never
@@ -436,6 +436,7 @@ public:
 class LanClient {
     FramedSocket socket_;
     std::optional<Welcome> welcome_;
+    std::optional<std::pair<std::uint64_t,ResumeToken>> expected_resume_;
     std::optional<Replica> replica_;
     std::optional<Receipt> receipt_;
     std::optional<Modules> modules_;
@@ -491,7 +492,9 @@ public:
     }
     static std::optional<LanClient> resume_socket(TcpSocket socket,std::uint64_t epoch,ResumeToken token,std::string_view code={},std::optional<Fingerprint> expected={}){
         auto packet=resume_packet(epoch,token);auto tls=TlsContext::create(false,code);if(!packet||!tls||!socket.open()||(code.empty()&&!expected))return std::nullopt;
-        LanClient c(std::move(socket),std::move(tls),expected);if(!c.socket_.queue(*packet))return std::nullopt;return c;
+        LanClient c(std::move(socket),std::move(tls),expected);c.expected_resume_=std::pair{epoch,token};
+        if(!c.socket_.queue(*packet))return std::nullopt;
+        return c;
     }
     static std::optional<LanClient> connect(std::string_view ip,std::uint16_t port,const frame::Design& design,std::string_view code={},std::optional<Fingerprint> expected={}){
         auto socket=TcpSocket::connect(ip,port);if(!socket)return std::nullopt;
@@ -533,7 +536,8 @@ public:
             auto p=socket_.pop();if(!p)break;
             if(!welcome_){
                 auto w=decode_welcome(*p);
-                if(!w){close();return false;}
+                if(!w||(expected_resume_&&(w->epoch!=expected_resume_->first||w->token!=expected_resume_->second))){close();return false;}
+                expected_resume_.reset();
                 replica_.emplace(w->epoch);welcome_=std::move(*w);
             }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::match_history)){
                 auto records=decode_history(welcome_->epoch,*p);

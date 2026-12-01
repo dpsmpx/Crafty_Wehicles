@@ -4,6 +4,7 @@
 namespace cv::net {
 inline constexpr std::size_t max_frame=max_snapshot+32;
 inline constexpr std::size_t max_pending=2*max_frame+8;
+inline constexpr std::size_t max_queue_entries=1024,max_group_frames=64;
 // Bounded incremental TCP framing; little-endian uint32 length.
 class FrameReader {
     Bytes buffer_;
@@ -21,6 +22,7 @@ class FrameReader {
     }
 public:
     bool failed()const{return failed_;}
+    void release(){Bytes{}.swap(buffer_);offset_=0;failed_=false;}
     std::size_t available()const{return max_pending-(buffer_.size()-offset_);}
     bool feed(std::span<const std::uint8_t> data){
         if(failed_)return false;
@@ -54,18 +56,18 @@ class FrameWriter {
     std::size_t offset_{},bytes_{},peak_{};
     std::uint64_t replaced_{},sent_{};
     bool enqueue(std::span<const std::span<const std::uint8_t>> frames,QueueClass kind){
-        if(frames.empty())return false;
+        if(frames.empty()||frames.size()>max_group_frames)return false;
         std::size_t size=0;
         for(auto data:frames){
             if(data.empty()||data.size()>max_frame||data.size()+4>max_pending-size)return false;
             size+=data.size()+4;
         }
-        std::size_t reclaim=0;
+        std::size_t reclaim=0,reclaim_entries=0;
         if(kind!=QueueClass::reliable){
             for(std::size_t i=0;i<queue_.size();++i)
-                if(queue_[i].kind==kind&&(i!=0||offset_==0))reclaim+=queue_[i].bytes.size();
+                if(queue_[i].kind==kind&&(i!=0||offset_==0)){reclaim+=queue_[i].bytes.size();++reclaim_entries;}
         }
-        if(size>max_pending-(bytes_-reclaim))return false;
+        if(size>max_pending-(bytes_-reclaim)||queue_.size()-reclaim_entries>=max_queue_entries)return false;
         Bytes entry;entry.reserve(size);
         for(auto data:frames){
             const auto n=static_cast<std::uint32_t>(data.size());
@@ -87,6 +89,7 @@ class FrameWriter {
     }
 public:
     std::size_t pending()const{return bytes_;}
+    void release(){std::deque<Entry>{}.swap(queue_);offset_=bytes_=0;}
     std::size_t peak()const{return peak_;}
     std::uint64_t replaced()const{return replaced_;}
     std::uint64_t sent()const{return sent_;}

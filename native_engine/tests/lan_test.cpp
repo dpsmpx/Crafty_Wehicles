@@ -38,6 +38,17 @@ int main(){
     FrameWriter bounded;Bytes large(max_frame,7);
     check(bounded.push(large)&&bounded.push(large),"fill bounded queue");
     check(!bounded.push(control)&&bounded.pending()==max_pending&&bounded.peak()==max_pending,"bounded reliable overflow");
+    FrameWriter tiny_entries;
+    for(std::size_t i=0;i<max_queue_entries;++i){check(tiny_entries.push(control),"bounded small entries");}
+    check(!tiny_entries.push(control)&&tiny_entries.pending()==5*max_queue_entries,"entry cap independent of byte cap");
+    const auto retained_peak=tiny_entries.peak();
+    tiny_entries.release();check(!tiny_entries.pending()&&tiny_entries.peak()==retained_peak,"release keeps queue metrics");
+    std::array<std::span<const std::uint8_t>,max_group_frames+1> many_frames{};
+    many_frames.fill(control);
+    check(!tiny_entries.group(many_frames,QueueClass::reliable),"frame group count bound");
+    FrameReader resettable;
+    check(!resettable.feed(malformed),"invalid reader fixture");
+    resettable.release();check(!resettable.failed()&&resettable.available()==max_pending,"reader release");
     FrameWriter transactional;
     check(transactional.push(old_state,QueueClass::snapshot)&&transactional.push(large),"transactional setup");
     const auto pending_before=transactional.pending();
@@ -541,5 +552,25 @@ int main(){
     }
     const auto empty=churn->resources();
     check(!empty.sockets&&!empty.players&&!empty.designs&&!empty.reservations&&!empty.baselines&&!empty.tx_bytes&&!empty.rx_bytes,"empty room releases all tracked network resources");
+    // A real TLS peer presenting the wrong resume token must not publish
+    // any greeting or establish a replica, even with the correct shared PSK.
+    auto fake_listener=TcpSocket::listen("127.0.0.1",0);check(bool(fake_listener),"resume validation listener");
+    auto fake_dial=TcpSocket::connect("127.0.0.1",*fake_listener->port());check(bool(fake_dial),"resume validation dial");
+    auto fake_client=LanClient::resume_socket(std::move(*fake_dial),207,ResumeToken{1,2},invite);
+    check(bool(fake_client),"resume validation client");
+    std::optional<TcpSocket> fake_wire;
+    for(unsigned i=0;i<100&&!fake_wire;++i){fake_wire=fake_listener->accept();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(bool(fake_wire),"resume validation accept");
+    auto fake_tls=TlsContext::create(true,invite);check(bool(fake_tls),"resume validation TLS");
+    FramedSocket fake_server(std::move(*fake_wire),fake_tls,true);
+    auto fake_map=cv::maps::encode(cv::play::match_yard());check(bool(fake_map),"resume validation map");
+    auto mismatched=welcome(207,0,1,*fake_map,ResumeToken{3,4});
+    check(mismatched&&fake_server.queue(*mismatched),"mismatched welcome queued");
+    for(unsigned i=0;i<200&&fake_client->open();++i){
+        fake_client->poll();if(fake_server.open())fake_server.pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(!fake_client->open()&&!fake_client->greeting()&&!fake_client->replica()&&fake_client->pending_bytes()==0,"reject mismatched resume before publication");
+    fake_server.close();check(!fake_server.open()&&!fake_server.secure()&&fake_server.pending()==0&&fake_server.buffered_receive()==0,"closed TLS frees buffered state");
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
 }
