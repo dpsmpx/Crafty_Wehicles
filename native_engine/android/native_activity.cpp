@@ -193,6 +193,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         }
         if(!a->session.editing()){
             const auto& vehicle=a->session.vehicle();
+            if(!vehicle.weapon_states().empty())out<<"\nSelected pulse group: "<<a->session.selected_group();
             for(const auto& w:vehicle.weapon_states())if(w.available)
                 out<<"\nPulse #"<<w.part<<" G"<<w.group<<" | "<<w.loaded<<"/"<<w.reserve<<" | reload "<<w.reload<<" | cooldown "<<w.cooldown;
             if(auto id=vehicle.first_winch())if(auto w=vehicle.winch_state(*id)){
@@ -212,7 +213,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             for(const auto& m:vehicle.mechanism_states())
                 out<<"\n"<<(m.kind==physics::JointKind::hinge?"Servo #":"Piston #")<<m.part<<" | "<<m.position<<" / "<<m.target<<(m.automatic?" | logic":"");
         }
-        if(!a->session.editing()&&a->session.mission()){
+        if(!a->session.editing()&&a->session.training()){
+            const auto& t=*a->session.training();
+            out<<"\nTraining "<<t.status()<<" | targets "<<t.completed()<<"/"<<t.targets().size()<<" | score "<<t.score()
+               <<" | hits "<<t.hits()<<"/"<<t.attempts()<<" | "<<t.elapsed()<<" s";
+        }
+        if(!a->session.editing()&&a->session.mission()&&a->session.mission()->total()>0){
             const auto& m=*a->session.mission();
             out<<"\nMission "<<m.completed()<<"/"<<m.total()<<" | "<<m.elapsed()<<" s | ";
             switch(m.result()){

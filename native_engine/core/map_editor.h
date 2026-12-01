@@ -11,6 +11,7 @@ inline Preview preview(const Definition& d){
     std::map<BodyId,BodyId> bridge_ids;
     for(const auto& b:d.bridges)for(unsigned i=0;i<b.segments;++i)bridge_ids.emplace(b.first_id+i,b.first_id);
     const auto append=[&](BodyId id,const Box& box,Vec3 color){
+        if(std::any_of(d.targets.begin(),d.targets.end(),[&](const auto& t){return t.body==id;}))color={0.9,0.7,0.15};
         const auto bridge=bridge_ids.find(id);
         const Selection s=bridge==bridge_ids.end()?Selection{Element::object,id}:Selection{Element::bridge,bridge->second};
         p.scene.instances.push_back({{render::Kind::prop,id,0},id,box,color});p.picks.emplace_back(s,box);
@@ -72,6 +73,15 @@ public:
         d.objects.push_back({{next_,kind,point,half,mass,{}},fixed});
         return replace(std::move(d));
     }
+    bool target(Vec3 point){
+        if(!location(point))return false;
+        auto d=map_;auto g=ground(d);if(!g)return false;
+        point.x=std::round(point.x*2)*0.5;point.z=std::round(point.z*2)*0.5;
+        point.y=g->sample(point).height+1.5;
+        d.objects.push_back({{next_,PropKind::crate,point,{0.7,1.5,0.7},30,{}},true});
+        d.targets.push_back({next_,50,100});
+        return replace(std::move(d));
+    }
     bool moving_platform(Vec3 point,PlatformMotion motion){
         if(!location(point)||!valid_motion(motion))return false;
         auto d=map_;auto g=ground(d);if(!g)return false;
@@ -116,6 +126,7 @@ public:
             if(!s.id||s.id>d.goals.size())return false;
             d.goals.erase(d.goals.begin()+static_cast<std::ptrdiff_t>(s.id-1));
         }
+        std::erase_if(d.targets,[&](const auto& t){return removed.contains(t.body);});
         std::erase_if(d.links,[&](const auto& l){return removed.contains(l.a)||removed.contains(l.b);});
         std::erase_if(d.goals,[&](const auto& g){return removed.contains(g.body);});
         return replace(std::move(d));

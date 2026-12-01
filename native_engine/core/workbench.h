@@ -132,6 +132,8 @@ public:
     std::uint64_t terrain_revision()const{return terrain_revision_;}
     const std::optional<maps::Mission>& mission()const{return session_.mission();}
     const std::optional<VehicleReport>& report()const{return session_.report();}
+    const std::optional<play::Training>& training()const{return session_.training();}
+    unsigned selected_group()const{return session_.selected_group();}
     render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):session_.camera;}
     const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):session_.ground();}
     const Vehicle& vehicle()const{return session_.vehicle();}
@@ -173,7 +175,7 @@ public:
         if(action=="blueprint_export"){auto data=editor_.save();return data?"BLUEPRINT JSON\n"+*data:"Blueprint export failed";}
         if(action=="blueprint_import"){return load(payload)?"Blueprint imported":"Invalid blueprint";}
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="target")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();bridge_start_.reset();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){
@@ -357,6 +359,7 @@ public:
             else if(map_tool_=="platform")ok=map_editor_.object(PropKind::platform,*point,{2,0.25,2},100,true);
             else if(map_tool_=="lift")ok=map_editor_.moving_platform(*point,{{0,2,0},10});
             else if(map_tool_=="shuttle")ok=map_editor_.moving_platform(*point,{{0,0,8},20});
+            else if(map_tool_=="target")ok=map_editor_.target(*point);
             else if(map_tool_=="goal")ok=map_editor_.goal(*point);
             else if(map_tool_=="spawn")ok=map_editor_.spawn(*point);
             else if(map_tool_=="raise"||map_tool_=="lower")ok=map_editor_.height(*point,map_tool_=="raise"?0.5:-0.5);

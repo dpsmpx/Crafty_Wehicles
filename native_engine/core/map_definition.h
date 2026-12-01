@@ -24,6 +24,7 @@ struct Goal {
     double radius=2,vertical=2,max_speed=100,dwell=0;
     CargoCondition condition=CargoCondition::any;
 };
+struct Target {BodyId body{};double health=50;unsigned points=100;};
 struct Definition {
     Vec3 spawn{0,1,0};
     Terrain terrain;
@@ -32,6 +33,7 @@ struct Definition {
     std::vector<Link> links;
     std::vector<Goal> goals;
     double time_limit=0;
+    std::vector<Target> targets;
 };
 inline bool location(Vec3 p){return finite(p)&&std::abs(p.x)<=1000&&std::abs(p.y)<=100&&std::abs(p.z)<=1000;}
 inline bool id(BodyId i){return i>=1000&&i<=1000000;}
@@ -43,7 +45,7 @@ inline std::optional<Ground> ground(const Definition& d){
     Ground g;g.field=std::make_shared<const Heightfield>(std::move(*h));return g;
 }
 inline std::optional<World> compile_world(const Definition& d){
-    if(!location(d.spawn)||!ground(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||!range(d.time_limit,0,3600))return std::nullopt;
+    if(!location(d.spawn)||!ground(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||d.targets.size()>32||!range(d.time_limit,0,3600))return std::nullopt;
     World w;
     for(const auto& o:d.objects){
         const auto& p=o.prop;
@@ -69,6 +71,13 @@ inline std::optional<World> compile_world(const Definition& d){
     for(const auto& g:d.goals){
         if((g.body&&!w.body(g.body))||!location(g.center)||!range(g.radius,0.1,100)||!range(g.vertical,0.1,100)||!range(g.max_speed,0,100)||!range(g.dwell,0,60)||static_cast<unsigned>(g.condition)>2)return std::nullopt;
         if(g.condition!=CargoCondition::any&&std::none_of(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==g.body&&!o.fixed&&o.prop.kind!=PropKind::platform;}))return std::nullopt;
+    }
+    std::set<BodyId> targets;
+    for(const auto& t:d.targets){
+        if(!range(t.health,1,1000)||t.points==0||t.points>10000||!targets.insert(t.body).second||
+           std::none_of(d.objects.begin(),d.objects.end(),[&](const auto& o){
+               return o.prop.id==t.body&&!o.motion&&o.prop.kind!=PropKind::platform;
+           }))return std::nullopt;
     }
     return w;
 }

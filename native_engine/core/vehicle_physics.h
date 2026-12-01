@@ -41,6 +41,7 @@ struct VehicleReport {
     int gear=5;
     double heat{};
     std::size_t overheated{},damage_events{},pulses{},pulse_hits{};
+    std::vector<PulseTrace> pulse_events;
 };
 class Arena;
 class Vehicle {
@@ -677,6 +678,20 @@ public:
         w->aim=yaw;return true;
     }
     const std::vector<PulseTrace>& pulse_traces()const{return traces_;}
+    // Short, purely graphical direction marker for the selected game group.
+    std::vector<std::pair<Vec3,Vec3>> pulse_guides(unsigned group)const{
+        std::vector<std::pair<Vec3,Vec3>> out;
+        const auto connected=attached_groups();
+        if(!cab_operational())return out;
+        for(const auto& w:weapons_)if(w.group==group&&energy_.alive(w.id)&&connected.contains(owners_.at(w.id))){
+            const auto* b=world_->body(owners_.at(w.id));if(!b)continue;
+            auto direction=w.turret?rotate(rotation_delta(w.up,w.aim),w.forward):w.forward;
+            direction=rotate(b->pose().rotation,direction);
+            const auto start=b->world_point(w.mount);
+            out.emplace_back(start+direction*0.6,start+direction*2.0);
+        }
+        return out;
+    }
     std::vector<PartId> winch_ids()const{
         std::vector<PartId> ids;for(const auto& w:winches_)if(energy_.alive(w.id))ids.push_back(w.id);return ids;
     }
@@ -983,8 +998,8 @@ public:
         auto report=prepare_step(dt,input,ground);if(!report)return std::nullopt;
         auto result=world_->step(dt,{0,-9.81,0},&ground);if(!result)return std::nullopt;
         finish_step(*report,*result);
-        const auto shots=collect_pulses(ground);report->pulses=shots.size();
-        for(const auto& shot:shots)if(apply_pulse(shot))++report->pulse_hits;
+        report->pulse_events=collect_pulses(ground);report->pulses=report->pulse_events.size();
+        for(const auto& shot:report->pulse_events)if(apply_pulse(shot))++report->pulse_hits;
         report->world=std::move(*result);return report;
     }
 };

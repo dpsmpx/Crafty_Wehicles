@@ -245,6 +245,14 @@ public final class NativeActivity extends Activity {
             }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid tuning");}
         }).setNegativeButton("Cancel",null).show();
     }
+    private void pulseGroupMenu(){
+        if(editing||paused||modePending)return;
+        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide"};
+        new AlertDialog.Builder(this).setTitle("Pulse controls").setItems(names,(d,i)->{
+            if(i<4)editCommand("weapon_select",Integer.toString(i+1));
+            else editCommand(i==4?"weapon_reload_selected":"weapon_guide","");
+        }).show();
+    }
     private void equipmentMenu(){
         if(editing||modePending||paused)return;
         clearInput();editCommand("equipment_list","");
@@ -351,8 +359,8 @@ public final class NativeActivity extends Activity {
         if(!editing||modePending)return;
         clearInput();
         if(mapEditing){
-            String[] names={"Select","Crate","Barrel","Static platform","Suspended bridge (two taps)","Checkpoint","Vehicle spawn","Raise terrain","Lower terrain","Moving lift","Moving shuttle"};
-            String[] kinds={"select","crate","barrel","platform","bridge","goal","spawn","raise","lower","lift","shuttle"};
+            String[] names={"Select","Crate","Barrel","Static platform","Suspended bridge (two taps)","Checkpoint","Vehicle spawn","Raise terrain","Lower terrain","Moving lift","Moving shuttle","Training target"};
+            String[] kinds={"select","crate","barrel","platform","bridge","goal","spawn","raise","lower","lift","shuttle","target"};
             new AlertDialog.Builder(this).setTitle("Map tools").setItems(names,(d,i)->editCommand("map_tool",kinds[i])).show();
             return;
         }
@@ -547,7 +555,8 @@ public final class NativeActivity extends Activity {
         drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
         drive.addView(toggle("TOOLS",()->equipmentMenu()));
-        drive.addView(toggle("PULSE",()->editCommand("weapon_group","1")));
+        drive.addView(toggle("PULSE",()->editCommand("weapon_selected","")));
+        drive.addView(toggle("GROUP",()->pulseGroupMenu()));
         hud.addView(drive,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
         pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
         pedals.addView(hold("REV",ControlState.REVERSE));pedals.addView(hold("BRAKE",ControlState.BRAKE));pedals.addView(hold("DRIVE",ControlState.DRIVE));

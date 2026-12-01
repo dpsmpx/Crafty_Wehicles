@@ -54,10 +54,12 @@ inline maps::Definition pulse_yard(){
     t.heights.assign(t.nx*t.nz,0);t.materials.assign((t.nx-1)*(t.nz-1),Surface::asphalt);
     for(int i=0;i<5;++i){
         const double x=double((i-2)*4);
-        d.objects.push_back({{static_cast<BodyId>(1000+i),PropKind::crate,{x,1.5,10},{0.7,1.5,0.7},20,{}},false});
+        const auto id=static_cast<BodyId>(1000+i);
+        d.objects.push_back({{id,PropKind::crate,{x,1.5,10},{0.7,1.5,0.7},20,{}},true});
+        d.targets.push_back({id,50,100});
     }
     d.objects.push_back({{1100,PropKind::platform,{5,1.5,6},{1.5,1.5,0.25},100,{}},true});
-    return d;
+    d.time_limit=180;return d;
 }
 struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};

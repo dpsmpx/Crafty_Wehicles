@@ -4,6 +4,7 @@
 #include "render_links.h"
 #include "render_camera.h"
 #include "map_json.h"
+#include "training_mode.h"
 namespace cv::play {
 using namespace cv::physics;
 // Small playable vertical slice, independent of OS, GL and wall clock.
@@ -38,6 +39,9 @@ class Session {
     Ground ground_;
     std::optional<maps::Mission> mission_;
     std::optional<VehicleReport> last_report_;
+    std::optional<Training> training_;
+    unsigned selected_group_=1;
+    bool guide_=true;
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
@@ -46,11 +50,13 @@ public:
     static std::optional<Session> from_map(const maps::Definition& map,const frame::Design& design){
         auto v=maps::instantiate(map,design);auto g=maps::ground(map);
         if(!v||!g)return std::nullopt;
-        Session s(std::move(*v));s.ground_=std::move(*g);s.mission_.emplace(map);return s;
+        Session s(std::move(*v));s.ground_=std::move(*g);s.mission_.emplace(map);if(!map.targets.empty())s.training_.emplace(map);return s;
     }
     const std::optional<maps::Mission>& mission()const{return mission_;}
     const std::optional<VehicleReport>& report()const{return last_report_;}
     const Vehicle& vehicle()const{return vehicle_;}
+    const std::optional<Training>& training()const{return training_;}
+    unsigned selected_group()const{return selected_group_;}
     std::string winch_command(std::string_view action,std::optional<PartId> selected={}){
         auto id=selected?selected:vehicle_.first_winch();if(!id)return "Install a winch part first";
         auto state=vehicle_.winch_state(*id);if(!state)return "Winch unavailable";
@@ -66,8 +72,15 @@ public:
     }
     std::string shift(int direction){return vehicle_.shift(direction)?"Gear shifted":"Shift unavailable or automatic transmission";}
     std::string weapon_command(std::string_view action,std::string_view payload){
+        if(action=="weapon_selected")return vehicle_.fire_group(selected_group_)?"Pulse requested":"No available group";
+        if(action=="weapon_reload_selected")return vehicle_.reload_group(selected_group_)?"Reload requested":"No charges needed or remaining";
+        if(action=="weapon_guide"){guide_=!guide_;return guide_?"Direction guide ON":"Direction guide OFF";}
         json::Value value;int id=0;
         if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Invalid selection";
+        if(action=="weapon_select"){
+            if(id>4)return "Invalid group";
+            selected_group_=static_cast<unsigned>(id);return "Pulse group "+std::to_string(id);
+        }
         if(action=="weapon_group")return id<=4&&vehicle_.fire_group(static_cast<unsigned>(id))?"Pulse requested":"No available group";
         for(const auto& w:vehicle_.weapon_states())if(w.part==static_cast<PartId>(id)&&w.available){
             if(action=="weapon_fire")return vehicle_.fire_group(w.group)?"Pulse requested":"Unavailable group";
@@ -134,13 +147,32 @@ public:
         const auto n=clock_.advance(elapsed);
         for(unsigned i=0;i<n;++i){
             auto report=vehicle_.step(clock_.step_seconds(),input,ground_);if(!report)return std::nullopt;
+            if(training_)training_->tick(clock_.step_seconds(),vehicle_.cab_operational(),report->pulse_events);
             last_report_=std::move(report);
             if(mission_)mission_->tick(vehicle_,clock_.step_seconds());
         }
         const auto pose=render::interpolated(vehicle_.body(),clock_.alpha());
         camera.target=pose.center+Vec3{0,0.6,0};
         const auto dropped=clock_.dropped_ticks()-before;
-        auto batches=render::scene_batches(render::capture(vehicle_,clock_.alpha()),spring_style);
+        auto scene=render::capture(vehicle_,clock_.alpha());
+        if(training_)for(auto& i:scene.instances){
+            if(i.key.kind!=render::Kind::prop&&i.key.kind!=render::Kind::obstacle)continue;
+            auto t=training_->targets().find(i.key.id);if(t==training_->targets().end())continue;
+            const double h=t->second.health/t->second.maximum;
+            i.color=h<=0?Vec3{0.25,0.27,0.30}:Vec3{0.9,0.25+0.5*h,0.15};
+        }
+        auto batches=render::scene_batches(scene,spring_style);
+        if(guide_)for(const auto& [a,b]:vehicle_.pulse_guides(selected_group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
+        if(training_)for(const auto& [id,t]:training_->targets()){
+            if(t.health<=0)continue;
+            Vec3 center;double height=1;
+            if(const auto* body=vehicle_.world().body(id)){center=body->pose().center;height=collider(*body).bounds.high.y-center.y;}
+            else if(auto it=vehicle_.world().obstacles().find(id);it!=vehicle_.world().obstacles().end()){center=it->second.center;height=bounds(it->second).high.y-center.y;}
+            else continue;
+            const auto left=center+Vec3{-0.5,height+0.3,0};
+            render::append_link(batches,left,left+Vec3{1,0,0},0.045,{0.2,0.2,0.2});
+            render::append_link(batches,left,left+Vec3{t.health/t.maximum,0,0},0.055,{0.25,0.85,0.35});
+        }
         for(const auto& p:vehicle_.pulse_traces())render::append_link(batches,p.start,p.end,0.025,p.blocked?Vec3{1,0.65,0.2}:Vec3{0.6,0.35,1});
         if(mission_)if(const auto* g=mission_->active_goal()){
             const double r=g->radius,y=ground_.sample(g->center).height+0.07;

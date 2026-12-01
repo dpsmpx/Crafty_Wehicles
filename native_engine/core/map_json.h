@@ -8,7 +8,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     json::Value root;if(!json::Parser(bytes).parse(root))return false;
     const auto* o=root.as<json::Value::Object>();if(!o)return false;
     const auto* tag=json::get(*o,"format");const auto* name=tag?tag->as<std::string>():nullptr;
-    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,3,version))return false;
+    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,4,version))return false;
     const auto array=[&](const char* key)->const json::Value::Array*{auto* v=json::get(*o,key);return v?v->as<json::Value::Array>():nullptr;};
     const auto* spawn=array("spawn");const auto* terrain=array("terrain");const auto* heights=array("heights");const auto* materials=array("materials");
     const auto* objects=array("objects");const auto* bridges=array("bridges");const auto* links=array("links");const auto* goals=array("goals");
@@ -23,9 +23,9 @@ inline bool decode(std::string_view bytes,Definition& target){
     for(const auto& m:*materials){unsigned x;if(!uint(m,0,4,x))return false;t.materials.push_back(static_cast<Surface>(x));}
     for(const auto& item:*objects){
         auto* a=item.as<json::Value::Array>();Object row;unsigned kind=0,fixed=0;auto& p=row.prop;
-        if(!a||a->size()!=(version==3?18u:14u)||!uint((*a)[0],1000,1000000,p.id)||!uint((*a)[1],0,4,kind)||!uint((*a)[2],0,1,fixed)||!vec(*a,3,p.center)||!vec(*a,6,p.half)||!number((*a)[9],p.mass)||!number((*a)[10],p.rotation.w)||!number((*a)[11],p.rotation.x)||!number((*a)[12],p.rotation.y)||!number((*a)[13],p.rotation.z))return false;
+        if(!a||a->size()!=(version>=3?18u:14u)||!uint((*a)[0],1000,1000000,p.id)||!uint((*a)[1],0,4,kind)||!uint((*a)[2],0,1,fixed)||!vec(*a,3,p.center)||!vec(*a,6,p.half)||!number((*a)[9],p.mass)||!number((*a)[10],p.rotation.w)||!number((*a)[11],p.rotation.x)||!number((*a)[12],p.rotation.y)||!number((*a)[13],p.rotation.z))return false;
         p.kind=static_cast<PropKind>(kind);row.fixed=fixed!=0;
-        if(version==3){
+        if(version>=3){
             PlatformMotion motion;if(!vec(*a,14,motion.travel)||!number((*a)[17],motion.period))return false;
             if(motion.period!=0)row.motion=motion;
             else if(norm(motion.travel)!=0)return false;
@@ -48,14 +48,24 @@ inline bool decode(std::string_view bytes,Definition& target){
         if(version>=2){unsigned condition=0;if(!uint((*a)[8],0,2,condition))return false;g.condition=static_cast<CargoCondition>(condition);}
         d.goals.push_back(g);
     }
+    if(version==4){
+        const auto* targets=array("targets");
+        if(!targets||targets->empty()||targets->size()>32)return false;
+        for(const auto& item:*targets){
+            const auto* a=item.as<json::Value::Array>();Target t;
+            if(!a||a->size()!=3||!uint((*a)[0],1000,1000000,t.body)||!number((*a)[1],t.health)||!uint((*a)[2],1,10000,t.points))return false;
+            d.targets.push_back(t);
+        }
+    }
     if(!valid(d))return false;
     target=std::move(d);return true;
 }
 inline std::optional<std::string> encode(const Definition& d){
     if(!valid(d)||d.terrain.materials.size()!=(d.terrain.nx-1)*(d.terrain.nz-1))return std::nullopt;
-    const bool moving=std::any_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.motion.has_value();});
+    const bool training=!d.targets.empty();
+    const bool moving=training||std::any_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.motion.has_value();});
     const bool extended=moving||std::any_of(d.goals.begin(),d.goals.end(),[](const auto& g){return g.condition!=CargoCondition::any;});
-    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(moving?3:extended?2:1);
+    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(training?4:moving?3:extended?2:1);
     auto row=[&](std::initializer_list<double> values){
         out+='[';bool first=true;
         for(double n:values){if(!first)out+=',';first=false;domain::write_number(out,n);}out+=']';
@@ -79,6 +89,9 @@ inline std::optional<std::string> encode(const Definition& d){
         if(extended)row({double(g.body),g.center.x,g.center.y,g.center.z,g.radius,g.vertical,g.max_speed,g.dwell,double(static_cast<unsigned>(g.condition))});
         else row({double(g.body),g.center.x,g.center.y,g.center.z,g.radius,g.vertical,g.max_speed,g.dwell});
     }out+=']';
+    if(training){
+        first=true;begin("targets");for(const auto& t:d.targets){next(first);row({double(t.body),t.health,double(t.points)});}out+=']';
+    }
     out+=",\"time_limit\":";domain::write_number(out,d.time_limit);out+='}';
     return out.size()<=json::max_bytes?std::optional<std::string>(std::move(out)):std::nullopt;
 }

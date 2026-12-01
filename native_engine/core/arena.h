@@ -91,6 +91,7 @@ public:
         std::vector<std::pair<PlayerId,PulseTrace>> shots;
         for(auto& [id,v]:vehicles_){
             auto batch=v.collect_pulses(ground_);out.vehicles.at(id).pulses=batch.size();
+            out.vehicles.at(id).pulse_events=batch;
             for(auto& shot:batch)shots.emplace_back(id,shot);
         }
         for(const auto& [id,shot]:shots){
