@@ -121,7 +121,7 @@ int main(int argc,char** argv){
             std::cout<<"tick "<<reported<<" | players "<<server->host().arena().vehicles().size()<<"/"<<server->capacity()
                      <<" | connections "<<server->connections()<<" | dropped "<<clock.dropped_ticks();
             std::cout<<" | peak TX "<<server->peak_pending()<<" B | superseded snapshots "<<server->replaced_snapshots()<<" | slow disconnects "<<server->slow_disconnects();
-            std::cout<<" | keyframes "<<server->keyframes()<<" | deltas "<<server->deltas()<<" | full "<<server->full_frames()<<" | state "<<server->state_bytes()<<"/"<<server->full_equivalent_bytes()<<" B | resync "<<server->resyncs();
+            std::cout<<" | keyframes "<<server->keyframes()<<" | deltas "<<server->deltas()<<" | full "<<server->full_frames()<<" | state "<<server->state_bytes()<<"/"<<server->full_equivalent_bytes()<<" B | resync "<<server->resyncs()<<" | throttled "<<server->throttled_peers()<<" | state skips "<<server->adaptive_skips()<<" | deferrals "<<server->deferred_frames();
             std::cout<<" | TLS wire TX/RX "<<server->wire_tx()<<"/"<<server->wire_rx()<<" B | code "<<server->code_required()<<" | refused "<<server->refused_joins()<<" | socket rejects "<<server->refused_sockets()<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
             if(competition!=cv::net::Competition::none)std::cout<<" | "<<cv::net::competition_name(competition)<<" phase "<<static_cast<unsigned>(server->match_phase())<<" | elapsed "<<server->match_elapsed();
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());

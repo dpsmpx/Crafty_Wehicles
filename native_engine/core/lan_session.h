@@ -1,5 +1,6 @@
 #pragma once
 #include "lan_discovery.h"
+#include "snapshot_pacing.h"
 #include "link_telemetry.h"
 #include "snapshot_delta.h"
 #include "match_history.h"
@@ -76,14 +77,14 @@ class LanHost {
     bool admission_locked_{};
     std::shared_ptr<TlsContext> tls_;
     std::uint64_t wire_tx_retired_{},wire_rx_retired_{};
-    std::uint64_t delta_builds_{},delta_reuses_{},skipped_state_ticks_{};
+    std::uint64_t delta_builds_{},delta_reuses_{},skipped_state_ticks_{},adaptive_skips_{},deferred_frames_{};
     std::uint64_t refused_joins_{},refused_sockets_{};
     std::uint32_t round_{};
     std::map<PlayerId,frame::Design> designs_;
     struct Reservation {PlayerId id{};unsigned slot{};std::uint64_t expires{};};
     std::map<ResumeToken,Reservation> detached_;
     std::optional<DiscoveryResponder> discovery_;
-    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline{};bool force_full=false;ResumeToken token{};std::uint64_t vote_serial{};bool ready=false;};
+    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline{};bool force_full=false;ResumeToken token{};std::uint64_t vote_serial{};bool ready=false;SnapshotPacing pacing{};std::uint64_t last_replaced{};std::size_t send_budget=65536;};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
     std::uint64_t retired_replaced_{},slow_disconnects_{};
@@ -181,6 +182,17 @@ public:
     bool admission_locked()const{return admission_locked_;}
     bool code_required()const{return tls_->protected_room();}
     std::uint64_t delta_builds()const{return delta_builds_;}
+    std::uint64_t adaptive_skips()const{return adaptive_skips_;}
+    std::uint64_t deferred_frames()const{return deferred_frames_;}
+    std::size_t throttled_peers()const{return static_cast<std::size_t>(std::count_if(connections_.begin(),connections_.end(),[](const auto& c){return c.id&&c.socket.open()&&c.pacing.throttled();}));}
+    unsigned peer_snapshot_interval(PlayerId id)const{for(const auto& c:connections_)if(c.id==id&&c.socket.open())return c.pacing.interval();return 0;}
+#ifdef CV_NETWORK_TEST_HOOKS
+    // Test-only deterministic application-level TX backpressure; no public network command.
+    bool test_send_budget(PlayerId id,std::size_t bytes){
+        for(auto& c:connections_)if(c.id==id&&c.socket.open()){c.send_budget=std::min<std::size_t>(bytes,65536);return true;}
+        return false;
+    }
+#endif
     std::uint64_t delta_reuses()const{return delta_reuses_;}
     std::uint64_t skipped_state_ticks()const{return skipped_state_ticks_;}
     std::optional<Fingerprint> fingerprint()const{return tls_->fingerprint();}
@@ -228,7 +240,7 @@ public:
             else ++refused_sockets_;
         }
         for(auto& c:connections_){
-            if(!c.socket.pump()){if(!c.id)++refused_joins_;continue;}
+            if(!c.socket.pump(c.send_budget)){if(!c.id)++refused_joins_;continue;}
             if(!c.socket.pending()||c.socket.sent()!=c.sent){c.last_send=host_.tick();c.sent=c.socket.sent();}
             else if(host_.tick()-c.last_send>=240){++slow_disconnects_;c.socket.close();continue;}
             for(unsigned i=0;i<64&&c.socket.open();++i){
@@ -309,6 +321,11 @@ public:
         if(cargo_)cargo_->step(host_.arena());
         if(discovery_&&!admission_locked_)discovery_->pump(host_.tick(),DiscoveryInfo{0,epoch_,port().value_or(0),static_cast<unsigned>(host_.arena().vehicles().size()),capacity_,cargo_.has_value(),competition_,code_required()});
         if(host_.tick()%6==0&&!host_.arena().vehicles().empty()&&std::none_of(connections_.begin(),connections_.end(),[](const auto& c){return c.id!=0&&c.socket.open();}))++skipped_state_ticks_;
+        if(host_.tick()%6==0){
+            for(auto& c:connections_)if(c.id&&c.socket.open()){
+                const auto replaced=c.socket.replaced();c.pacing.observe(c.socket.pending(),replaced!=c.last_replaced);c.last_replaced=replaced;
+            }
+        }
         if(host_.tick()%6==0&&std::any_of(connections_.begin(),connections_.end(),[](const auto& c){return c.id!=0&&c.socket.open();})){
             auto snapshot=host_.snapshot();if(!snapshot)return false;
             auto progress=cargo_?encode(CargoProgress{epoch_,host_.tick(),cargo_->elapsed(),cargo_->hold(),cargo_->completed(),cargo_->total(),cargo_->result()}):std::nullopt;
@@ -330,13 +347,19 @@ public:
                 if((!c.baseline||c.force_full)&&c.socket.pending())continue;
                 const bool key=!c.baseline||c.force_full||
                     (periodic_keyframe_due(host_.tick(),c.baseline->tick)&&!c.socket.pending());
+                if(!key&&(!c.pacing.due(host_.tick())||c.socket.pending()>max_frame/2)){++adaptive_skips_;continue;}
                 const Bytes* delta=key?nullptr:delta_cache.get(*c.baseline);
                 auto modules=host_.modules(c.id);
                 if(!modules){c.socket.close();continue;}
                 const auto encoding=key?StateEncoding::keyframe:delta?StateEncoding::delta:StateEncoding::full;
                 auto bundle=encode_bundle({epoch_,host_.tick(),encoding,delta?std::span<const std::uint8_t>(*delta):std::span<const std::uint8_t>(*snapshot),
                     *modules,*roster_packet,progress?std::span<const std::uint8_t>(*progress):std::span<const std::uint8_t>{}});
-                if(!bundle||!c.socket.queue(*bundle,key?QueueClass::reliable:QueueClass::snapshot)){c.socket.close();continue;}
+                if(!bundle){c.socket.close();continue;}
+                if(!c.socket.queue(*bundle,key?QueueClass::reliable:QueueClass::snapshot)){
+                    if(key){c.socket.close();}else{++deferred_frames_;}
+                    continue;
+                }
+                c.pacing.published(host_.tick());
                 state_bytes_+=bundle->size();full_equivalent_bytes_+=bundle->size()+(delta?snapshot->size()-delta->size():0);
                 if(key){
                     if(!new_base)new_base=std::make_shared<Baseline>(Baseline{host_.tick(),digest,*snapshot});

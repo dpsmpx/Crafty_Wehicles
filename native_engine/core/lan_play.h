@@ -126,6 +126,9 @@ public:
     std::uint64_t control_stalls()const{return control_stalls_;}
     std::uint64_t delta_reuses()const{return server_?server_->delta_reuses():0;}
     std::uint64_t delta_builds()const{return server_?server_->delta_builds():0;}
+    std::size_t throttled_peers()const{return server_?server_->throttled_peers():0;}
+    std::uint64_t adaptive_skips()const{return server_?server_->adaptive_skips():0;}
+    std::uint64_t deferred_frames()const{return server_?server_->deferred_frames():0;}
     bool reconnect(){
         if(hosting_||stopped_||!connected()||!expected_epoch_)return false;
         lost();return retrying_;

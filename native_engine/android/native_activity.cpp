@@ -253,10 +253,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 if(auto age=link.snapshot_age())out<<*age<<" ms";else out<<"N/A";
                 out<<" | arrival variation ";
                 if(link.arrival_variation())out<<*link.arrival_variation()<<" ms";else out<<"N/A";
-                out<<" | gaps "<<link.gap_events()<<" | skipped snapshots "<<link.skipped_snapshots()<<" | arrival stalls "<<link.stall_events()<<" | control stalls "<<lan.control_stalls();
+                out<<" | gaps "<<link.gap_events()<<" | 20Hz gap estimate "<<link.skipped_snapshots()<<" | arrival stalls "<<link.stall_events()<<" | control stalls "<<lan.control_stalls();
                 if(auto maximum=link.max_arrival_ms())out<<" | max interval "<<*maximum<<" ms";
                 out<<"\nState keyframes "<<lan.keyframes()<<" | deltas "<<lan.deltas()<<" | RX state "<<lan.state_bytes()<<" B | recovered "<<lan.recoveries();
-                if(lan.hosting())out<<" | encoded "<<lan.host_state_bytes()<<"/"<<lan.host_full_equivalent()<<" B (full equivalent) | delta builds/reuses "<<lan.delta_builds()<<"/"<<lan.delta_reuses();
+                if(lan.hosting())out<<" | encoded "<<lan.host_state_bytes()<<"/"<<lan.host_full_equivalent()<<" B (full equivalent) | delta builds/reuses "<<lan.delta_builds()<<"/"<<lan.delta_reuses()<<" | throttled "<<lan.throttled_peers()<<" | state skips "<<lan.adaptive_skips()<<" | deferrals "<<lan.deferred_frames();
                 out<<"\nTX queued "<<lan.pending_bytes()<<" B | superseded inputs "<<lan.replaced_inputs();
                 if(lan.hosting())out<<" | host peak "<<lan.host_peak_pending()<<" B | superseded snapshots "<<lan.replaced_snapshots()<<" | slow disconnects "<<lan.slow_disconnects();
             }

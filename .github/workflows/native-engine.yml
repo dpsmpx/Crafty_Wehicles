@@ -53,6 +53,8 @@ jobs:
         with:
           path: ${{ steps.win-deps.outputs.path }}
           key: ${{ steps.win-deps.outputs.key }}
+          restore-keys: |
+            cv-vcpkg-v1-${{ runner.os }}-x64-windows-static-md-
       - name: Install static OpenSSL for Windows
         run: vcpkg install openssl:x64-windows-static-md
       - name: Save Windows OpenSSL binary cache

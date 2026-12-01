@@ -111,6 +111,7 @@ public:
            <<" | elapsed "<<host_->match_elapsed()/120<<" s | history "<<host_->history().size()<<"\n"
            <<"TLS 1.3 | wire TX "<<host_->wire_tx()<<" B | RX "<<host_->wire_rx()<<" B\n"
            <<"Delta builds/reuses "<<host_->delta_builds()<<"/"<<host_->delta_reuses()<<" | no-peer publication skips "<<host_->skipped_state_ticks()<<"\n"
+           <<"Adaptive peers "<<host_->throttled_peers()<<" | state skips "<<host_->adaptive_skips()<<" | queue deferrals "<<host_->deferred_frames()<<"\n"
            <<"Keyframes "<<host_->keyframes()<<" | deltas "<<host_->deltas()<<" | TX peak "<<host_->peak_pending()<<" B\nPlayers:";
         for(const auto& [id,v]:host_->host().arena().vehicles()){(void)v;out<<" #"<<id;}
         if(host_->cargo())out<<"\nCargo "<<host_->cargo()->completed()<<"/"<<host_->cargo()->total();

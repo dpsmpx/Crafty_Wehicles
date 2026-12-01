@@ -57,6 +57,18 @@ int main(){
     metric.snapshot(30,start+Ms(465));check(metric.stall_events()==1&&metric.max_arrival_ms()==300,"snapshot stall metrics");
     for(int i=0;i<64;++i){metric.echo(start,start+Ms(5));}
     check(metric.rtt_p95()==5,"bounded recent RTT samples");
+    SnapshotPacing pacing;
+    check(pacing.interval()==6&&!pacing.due(5)&&pacing.due(6),"normal 20Hz cadence");
+    pacing.published(6);
+    pacing.observe(1,false);check(pacing.interval()==6,"one busy sample not enough");
+    pacing.observe(1,false);check(pacing.interval()==12&&!pacing.due(12)&&pacing.due(18),"10Hz pressure tier");
+    pacing.observe(0,true);pacing.observe(1,false);
+    check(pacing.interval()==24&&!pacing.due(24)&&pacing.due(30),"5Hz pressure tier");
+    for(unsigned i=0;i<7;++i){pacing.observe(0,false);}
+    check(pacing.interval()==24,"recovery hysteresis");
+    pacing.observe(0,false);check(pacing.interval()==12,"recover 10Hz");
+    for(unsigned i=0;i<8;++i){pacing.observe(0,false);}
+    check(pacing.interval()==6&&!pacing.throttled(),"recover 20Hz");
     SocketRuntime sockets;check(sockets.ready(),"socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"draft");
     cv::maps::Definition map;
@@ -360,5 +372,59 @@ int main(){
     check(raw->write(plain).status==IoStatus::progress,"raw send");
     for(unsigned i=0;i<20;++i){for(auto& c:load_clients){check(c.poll(),"raw isolation poll");if(i%6==0)check(c.input({0,0,true}),"raw isolation input");}check(protected_room->tick(),"raw isolation tick");}
     check(protected_room->host().arena().vehicles().size()==8,"raw traffic never admitted");
+    // Real TLS sockets with deterministic server-side send backpressure.
+    auto impaired=LanHost::create(cv::play::match_yard(),205,"127.0.0.1",0,false,2,false,Competition::none,3600,invite);
+    check(bool(impaired),"impairment room");
+    auto slow=LanClient::connect("127.0.0.1",*impaired->port(),*draft,invite);
+    auto healthy=LanClient::connect("127.0.0.1",*impaired->port(),*draft,invite);
+    check(slow&&healthy,"impairment peers");
+    for(unsigned i=0;i<200;++i){
+        check(slow->poll()&&healthy->poll()&&impaired->tick(),"impairment handshake");
+        if(slow->roster()&&healthy->roster())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(slow->roster()&&healthy->roster(),"impairment initial state");
+    const auto slow_id=slow->greeting()->player;
+    const auto healthy_id=healthy->greeting()->player;
+    const auto token=slow->greeting()->token;
+    const auto before_healthy=healthy->roster()->tick;
+    check(impaired->test_send_budget(slow_id,0),"block one peer TX");
+    for(unsigned i=0;i<72;++i){
+        check(slow->poll()&&healthy->poll(),"short outage peers");
+        if(i%6==0){check(slow->input({0,0,true})&&healthy->input({0,0,true}),"short outage input");}
+        check(impaired->tick(),"short outage tick");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(impaired->peer_snapshot_interval(slow_id)==24&&impaired->peer_snapshot_interval(healthy_id)==6&&impaired->adaptive_skips()>0,"per-peer throttle isolation");
+    check(healthy->roster()->tick>=before_healthy+48&&slow->open(),"healthy peer progresses during outage");
+    check(impaired->test_send_budget(slow_id,65536),"restore peer TX");
+    for(unsigned i=0;i<180;++i){
+        check(slow->poll()&&healthy->poll(),"drain outage");
+        if(i%6==0){if(!slow->resyncing())check(slow->input({0,0,true}),"recover slow input");check(healthy->input({0,0,true}),"healthy input");}
+        check(impaired->tick(),"drain outage tick");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(impaired->peer_snapshot_interval(slow_id)==6&&slow->roster()->tick+24>=impaired->host().tick(),"short outage recovery");
+    check(impaired->test_send_budget(slow_id,0),"long outage TX");
+    for(unsigned i=0;i<280;++i){
+        check(healthy->poll(),"healthy peer during prolonged outage");
+        if(i%6==0)check(healthy->input({0,0,true}),"healthy keepalive");
+        if(slow->open())slow->poll();
+        check(impaired->tick(),"prolonged outage tick");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(impaired->slow_disconnects()>0&&impaired->reserved()==1&&impaired->host().arena().vehicle(slow_id),"slow disconnect reserves vehicle");
+    slow->close();
+    auto resume_wire=TcpSocket::connect("127.0.0.1",*impaired->port());check(bool(resume_wire),"resume dial");
+    auto resumed=LanClient::resume_socket(std::move(*resume_wire),205,token,invite);check(bool(resumed),"PSK resume");
+    for(unsigned i=0;i<200;++i){
+        check(resumed->poll()&&healthy->poll(),"resume pump");
+        if(i%6==0)check(healthy->input({0,0,true}),"resume healthy keepalive");
+        check(impaired->tick(),"resume room tick");
+        if(resumed->roster())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(resumed->roster()&&resumed->greeting()->player==slow_id&&resumed->authenticated()&&impaired->reserved()==0,"secure session identity restored");
+    check(healthy->greeting()->player==healthy_id&&healthy->open()&&impaired->peak_pending()<=max_pending,"bounded isolated recovery");
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
 }

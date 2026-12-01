@@ -245,9 +245,9 @@ public:
     std::uint64_t replaced()const{return writer_.replaced();}
     std::uint64_t sent()const{return wire_sent_;}
     std::uint64_t received()const{return wire_received_;}
-    bool pump(){
+    bool pump(std::size_t send_budget=65536){
         if(!open())return false;
-        std::size_t budget=65536;
+        std::size_t budget=std::min<std::size_t>(send_budget,65536);
         if(!flush(budget)||!receive_wire()){close();return false;}
         if(!ready_){
             ERR_clear_error();const auto result=SSL_do_handshake(ssl_.get());
