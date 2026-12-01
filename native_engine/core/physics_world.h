@@ -39,6 +39,7 @@ struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins
 class World {
     std::map<BodyId,Body> bodies_;
     std::map<BodyId,Box> obstacles_;
+    std::map<BodyId,Vec3> kinematic_velocity_;
     std::vector<Pin> pins_;
     std::vector<Actuator> actuators_;
     std::vector<Rope> ropes_;
@@ -178,6 +179,27 @@ public:
         auto shape=make_cylinder(center,radius,half_height,orientation);
         if(!shape||!obstacles_.emplace(id,*shape).second)return false;
         for(auto& [key,b]:bodies_){(void)key;b.wake();}return true;
+    }
+    // Prescribed, bounded translation; no dynamic reaction or rotation.
+    bool add_kinematic_box(BodyId id,Vec3 center,Vec3 half,Vec3 velocity,Quat orientation={}){
+        if(!finite(velocity)||norm(velocity)>3||!add_obstacle(id,center,half,orientation))return false;
+        kinematic_velocity_.emplace(id,velocity);return true;
+    }
+    bool set_kinematic_velocity(BodyId id,Vec3 velocity){
+        auto it=kinematic_velocity_.find(id);
+        if(it==kinematic_velocity_.end()||!finite(velocity)||norm(velocity)>3)return false;
+        it->second=velocity;return true;
+    }
+    std::optional<Vec3> kinematic_velocity(BodyId id)const{
+        auto it=kinematic_velocity_.find(id);
+        if(it==kinematic_velocity_.end())return std::nullopt;
+        return it->second;
+    }
+    bool remove_obstacle(BodyId id){
+        if(!obstacles_.erase(id))return false;
+        kinematic_velocity_.erase(id);contacts_.clear();
+        for(auto& [key,b]:bodies_){(void)key;b.wake();}
+        return true;
     }
     Body* body(BodyId id){auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
     const Body* body(BodyId id)const{auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
@@ -335,6 +357,9 @@ public:
     const std::map<BodyId,Box>& obstacles()const{return obstacles_;}
     std::optional<WorldReport> step(double dt,Vec3 gravity={0,-9.81,0},const Ground* ground=nullptr){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity)||(ground&&!ground->valid()))return std::nullopt;
+        // Validate every prescribed endpoint before mutating obstacle poses.
+        for(const auto& [id,v]:kinematic_velocity_)
+            if(!finite(obstacles_.at(id).center+v*dt))return std::nullopt;
         WorldReport report;
         std::map<std::pair<BodyId,BodyId>,Impact> strongest;
         const auto impact=[&](Impact event){
@@ -356,11 +381,15 @@ public:
             report.ground_reports.emplace(id,*r);
             if(r->impact_speed>4)impact({id,0,r->impact_point,r->impact_speed,r->impact_impulse});
         }
-        struct Proxy {BodyId id;Body* body;Compound shape;std::vector<Aabb> boxes;};
+        struct Proxy {BodyId id;Body* body;Compound shape;std::vector<Aabb> boxes;Vec3 velocity{};};
         std::vector<Proxy> proxies;
         proxies.reserve(bodies_.size()+obstacles_.size());
         for(auto& [id,b]:bodies_)proxies.push_back({id,&b,collider(b),{}});
-        for(const auto& [id,b]:obstacles_)proxies.push_back({id,nullptr,Compound{{b},bounds(b)},{}});
+        for(auto& [id,b]:obstacles_){
+            const auto v=kinematic_velocity(id).value_or(Vec3{});
+            b.center=b.center+v*dt;
+            proxies.push_back({id,nullptr,Compound{{b},bounds(b)},{},v});
+        }
         contacts_.clear();
         std::vector<std::pair<std::size_t,Impact>> candidates;
         std::set<std::pair<BodyId,BodyId>> swept_pairs;
@@ -374,6 +403,9 @@ public:
                 const auto q=a.rotation,r=z.rotation;
                 motion[k].linear=std::abs(q.w*r.w+q.x*r.x+q.y*r.y+q.z*r.z)>0.99995;
                 fast|=norm(motion[k].delta)>0.025;
+            }else{
+                motion[k].delta=proxies[k].velocity*dt;
+                fast|=norm(motion[k].delta)>0.025;
             }
             if(fast){
                 // Sweep broad phase uses the union of endpoint bounds.
@@ -381,8 +413,14 @@ public:
                 // displacement. One earliest event per body per tick.
                 std::vector<Compound> starts;std::vector<Aabb> swept;
                 starts.reserve(proxies.size());swept.reserve(proxies.size());
-                for(const auto& p:proxies){
+                for(std::size_t k=0;k<proxies.size();++k){
+                    const auto& p=proxies[k];
                     starts.push_back(p.body?collider_at(*p.body,p.body->previous_pose()):p.shape);
+                    if(!p.body){
+                        auto& start=starts.back();
+                        start.boxes.front().center=start.boxes.front().center-motion[k].delta;
+                        start.bounds=bounds(start.boxes.front());
+                    }
                     swept.push_back(unite(starts.back().bounds,p.shape.bounds));
                 }
                 struct Event {std::size_t a,b;SweepHit hit;};
@@ -419,8 +457,15 @@ public:
                     };
                     clip(*a,motion[e.a].delta);clip(*b,motion[e.b].delta);
                     if(!a->body||(b->body&&b->id<a->id)){std::swap(a,b);hit.normal=hit.normal*(-1);}
+                    // Keep the dynamic body on the entry side of a moving
+                    // infinite-mass surface through the end of this tick.
+                    if(!b->body){
+                        const auto remaining=b->velocity*(dt*(1-hit.fraction));
+                        const auto shift=hit.normal*std::min(0.0,dot(remaining,hit.normal));
+                        a->body->translate(shift);a->shape=collider(*a->body);hit.point=hit.point+shift;
+                    }
                     swept_pairs.insert(std::minmax(a->id,b->id));
-                    contacts_.push_back({a->body,b->body,{hit.normal,hit.point,0},material_,0,0,{}});
+                    contacts_.push_back({a->body,b->body,{hit.normal,hit.point,0},material_,0,0,{},b->velocity});
                     contacts_.back().prepare();++report.ccd_contacts;
                     const double closing=-dot(contacts_.back().relative_velocity(),hit.normal);
                     if(closing>4)candidates.emplace_back(contacts_.size()-1,Impact{a->id,b->id,hit.point,closing,0});
@@ -433,7 +478,8 @@ public:
             auto& x=proxies[i];auto& y=proxies[j];
             if(y.shape.bounds.low.x>x.shape.bounds.high.x)break;
             if((!x.body&&!y.body)||!overlaps(x.shape.bounds,y.shape.bounds)||excluded(x.id,y.id)||swept_pairs.contains(std::minmax(x.id,y.id)))continue;
-            if((!x.body||x.body->sleeping())&&(!y.body||y.body->sleeping()))continue;
+            const auto inactive=[](const Proxy& p){return p.body?p.body->sleeping():norm(p.velocity)<1e-12;};
+            if(inactive(x)&&inactive(y))continue;
             ++report.broad_pairs;
             // Put dynamic A first; stable ID order for two dynamic bodies.
             auto* a=&x;auto* b=&y;
@@ -447,7 +493,7 @@ public:
                 // Low-speed single-shape support contacts use clipped faces.
                 // Keep the existing impact/compound path and its tuning.
                 const auto va=a->body->point_velocity(hit->point);
-                const auto vb=b->body?b->body->point_velocity(hit->point):Vec3{};
+                const auto vb=b->body?b->body->point_velocity(hit->point):b->velocity;
                 const bool support=material_.restitution==0&&a->shape.boxes.size()==1&&b->shape.boxes.size()==1&&
                     std::abs(dot(vb-va,hit->normal))<1&&std::abs(hit->normal.y)>0.7;
                 const auto manifold=support?face_manifold(a->shape.boxes[u],b->shape.boxes[v],*hit):std::vector<BoxContact>{*hit};
@@ -467,7 +513,7 @@ public:
             }
             const auto start=contacts_.size();
             for(auto hit:best){
-                contacts_.push_back({a->body,b->body,hit,material_,0,0,{}});
+                contacts_.push_back({a->body,b->body,hit,material_,0,0,{},b->velocity});
                 contacts_.back().prepare();report.max_depth=std::max(report.max_depth,hit.depth);
                 const double closing=-dot(contacts_.back().relative_velocity(),hit.normal);
                 if(closing>4)candidates.emplace_back(contacts_.size()-1,Impact{a->id,b->id,hit.point,closing,0});

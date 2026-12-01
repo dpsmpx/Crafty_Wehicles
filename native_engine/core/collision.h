@@ -216,7 +216,8 @@ struct ContactConstraint {
     CollisionMaterial material{};
     double accumulated{},target{};
     Vec3 tangent{};
-    Vec3 relative_velocity()const{return (b?b->point_velocity(geometry.point):Vec3{})-a->point_velocity(geometry.point);}
+    Vec3 surface_velocity{}; // prescribed translation for an infinite-mass obstacle
+    Vec3 relative_velocity()const{return (b?b->point_velocity(geometry.point):surface_velocity)-a->point_velocity(geometry.point);}
     double effective(Vec3 n)const{return a->point_inverse_mass(geometry.point,n)+(b?b->point_inverse_mass(geometry.point,n):0);}
     void apply(Vec3 j){
         a->add_impulse(j*(-1),geometry.point);

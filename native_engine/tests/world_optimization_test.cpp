@@ -41,6 +41,27 @@ int main(){
     check(sr&&sr->contacts==4,"world uses support manifold");
     for(int i=0;i<240;++i)check(bool(support.step(dt,{0,-9.81,0})),"support tick");
     check(std::abs(support.body(1)->pose().center.y-1)<0.06&&norm(support.body(1)->velocity())<0.2,"supported load remains stable");
+    // Prescribed translation contributes relative surface velocity without
+    // changing platform motion in response to a dynamic load.
+    World lift;
+    check(!lift.add_kinematic_box(2,{0,0,0},{2,0.5,2},{4,0,0}),"kinematic speed bound");
+    check(lift.add_kinematic_box(2,{0,0,0},{2,0.5,2},{0,0.5,0})&&lift.add_body(1,box({0,0.99,0},{0.5,0.5,0.5})),"lift load");
+    for(int i=0;i<240;++i)check(bool(lift.step(dt)),"lift tick");
+    check(std::abs(lift.obstacles().at(2).center.y-1)<1e-8&&std::abs(lift.body(1)->pose().center.y-2)<0.08,"lift carries load");
+    check(!lift.set_kinematic_velocity(2,{0,4,0})&&!lift.set_kinematic_velocity(1,{})&&lift.set_kinematic_velocity(2,{}),"stop validation");
+    for(int i=0;i<120;++i)check(bool(lift.step(dt)),"stopped lift");
+    check(norm(lift.body(1)->velocity())<0.2,"load settles on stopped lift");
+    check(lift.remove_obstacle(2)&&!lift.kinematic_velocity(2)&&!lift.remove_obstacle(2)&&lift.id_available(2),"remove platform");
+    for(int i=0;i<60;++i)check(bool(lift.step(dt)),"fall after removal");
+    check(lift.body(1)->pose().center.y<1.5,"removed support falls");
+    World conveyor;
+    check(conveyor.add_kinematic_box(2,{0,0,0},{4,0.5,4},{1,0,0})&&conveyor.add_body(1,box({0,0.99,0},{0.5,0.5,0.5})),"conveyor");
+    for(int i=0;i<240;++i)check(bool(conveyor.step(dt)),"conveyor tick");
+    check(conveyor.body(1)->pose().center.x>1&&std::abs(conveyor.body(1)->velocity().x-1)<0.2,"friction carries load");
+    World moving_wall;
+    check(moving_wall.add_kinematic_box(2,{1,2,0},{0.05,1,1},{-3,0,0})&&moving_wall.add_body(1,box({0,2,0},{0.1,0.1,0.1},{240,0,0})),"moving wall");
+    r=moving_wall.step(dt,{});
+    check(r&&r->ccd_contacts==1&&std::abs(moving_wall.body(1)->velocity().x+3)<1e-6&&moving_wall.body(1)->pose().center.x<0.826,"relative CCD against moving wall");
     Ground g;World resting;
     for(BodyId id=1;id<=32;++id)check(resting.add_body(id,box({double(id)*3,0.5,0},{0.5,0.5,0.5})),"resting props");
     for(int i=0;i<240;++i)check(bool(resting.step(dt,{0,-9.81,0},&g)),"settle");
