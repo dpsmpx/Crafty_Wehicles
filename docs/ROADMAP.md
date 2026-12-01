@@ -146,3 +146,6 @@ Added optional cab-based direct/automatic/manual drive, road/crawl/sport presets
 
 ### Unified drive input and gamepad controls
 CI 46579521802 passed including signed build 21 and configurable actuators. Added common offline/network input mixer, adjustable stick and trigger dead zones with rescaling, optional gamepad/inverted steering, digital priority, focus/pause and controller-change neutral rearm, fresh-touch requirement after layout or lifecycle changes, and regression checks. Build 22 pending CI. Android and physical gamepad acceptance remain open.
+
+### Android build integrity
+Build 22 Godot tests passed; signed export verification failed due to stale hardcoded versionCode. Derive expected version from Android preset, retain fixed package/certificate/ABI checks, reject invalid/duplicate metadata, add CI fixtures and a project launcher icon. Signed build verification pending; device acceptance remains open.

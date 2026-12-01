@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Android export metadata regression checks
+        run: bash tools/ci/android-metadata-test.sh
       - name: Install pinned Godot
         shell: bash
         run: |

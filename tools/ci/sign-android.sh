@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+bash tools/ci/android-metadata.sh export_presets.cfg
 for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
   if [[ -z "${!name:-}" ]]; then
     echo "::error::Required signing secret is missing: $name"
@@ -29,8 +30,7 @@ if [[ "$expected" != "$actual" ]] || [[ "$(grep -c 'certificate SHA-256 digest:'
   exit 1
 fi
 "$sdk/aapt" dump badging build/CraftyVehicles-release.apk > "$work/badging.txt"
-grep -q "^package: name='com.dpsmpx.craftyvehicles' versionCode='21' versionName='0.1.0-alpha.1'" "$work/badging.txt"
-grep -q "^native-code: 'arm64-v8a'" "$work/badging.txt"
+bash tools/ci/android-metadata.sh export_presets.cfg "$work/badging.txt"
 printf 'Certificate SHA-256: %s\n' "$actual" > build/signing-certificate.txt
 (cd build && sha256sum CraftyVehicles-release.apk > SHA256SUMS.txt)
 rm -f build/CraftyVehicles-unsigned.apk
