@@ -1,5 +1,5 @@
 #pragma once
-#include "physics_math.h"
+#include "terrain.h"
 #include "blueprint_domain.h"
 namespace cv::physics {
 struct Pose {Vec3 center;Quat rotation;};
@@ -14,7 +14,7 @@ class Body {
     Pose pose_{},previous_{};
     Vec3 velocity_{},angular_momentum_{},force_{},torque_{};
     std::vector<Vec3> vertices_;
-    struct Contact {Vec3 r;double target{},normal{};Vec3 tangent{};};
+    struct Contact {Vec3 r,axis;double friction{},target{},normal{};Vec3 tangent{};};
     std::vector<Contact> contacts_;
     Vec3 world_inverse(Vec3 v)const{
         return rotate(pose_.rotation,inverse_inertia_.apply(rotate(conjugate(pose_.rotation),v)));
@@ -77,8 +77,17 @@ public:
         impulse(j,r);return true;
     }
     std::optional<StepReport> step(double dt,Vec3 gravity={0,-9.81,0},std::optional<Plane> plane=Plane{}){
-        if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity))return std::nullopt;
         if(plane&&(!std::isfinite(plane->height)||!std::isfinite(plane->friction)||plane->friction<0||plane->friction>2||!std::isfinite(plane->restitution)||plane->restitution<0||plane->restitution>1))return std::nullopt;
+        return integrate(dt,gravity,bool(plane),[&](Vec3){return GroundSample{plane->height,{0,1,0},Surface::asphalt};},[&](Surface){return plane->friction;},plane?plane->restitution:0);
+    }
+    std::optional<StepReport> step_ground(double dt,Vec3 gravity,const Ground& ground){
+        if(!ground.valid())return std::nullopt;
+        return integrate(dt,gravity,true,[&](Vec3 p){return ground.sample(p);},[](Surface s){return std::min(0.8,surface_profile(s).grip*0.32);},0);
+    }
+private:
+    template<class Sample,class Friction>
+    std::optional<StepReport> integrate(double dt,Vec3 gravity,bool contacts,Sample sample,Friction friction,double restitution){
+        if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity))return std::nullopt;
         const auto v=velocity_+(gravity+force_*inverse_mass_)*dt;
         const auto l=angular_momentum_+torque_*dt;
         auto q=normalized(rotation_delta(world_inverse(l),dt)*pose_.rotation);
@@ -86,17 +95,17 @@ public:
         if(!q||!finite(v)||!finite(l)||!finite(center))return std::nullopt;
         previous_=pose_;pose_={center,*q};velocity_=v;angular_momentum_=l;force_=torque_={};
         StepReport report;
-        if(!plane)return report;
+        if(!contacts)return report;
         contacts_.clear();
-        constexpr Vec3 up{0,1,0};
         double deepest=0;
         for(auto local:vertices_){
             const auto r=rotate(pose_.rotation,local);
-            const double depth=plane->height-(pose_.center.y+r.y);
+            const auto s=sample(pose_.center+r);
+            const double depth=s.height-(pose_.center.y+r.y);
             deepest=std::max(deepest,depth);
             if(depth>=0){
-                const double incoming=dot(velocity_+cross(angular_velocity(),r),up);
-                contacts_.push_back({r,incoming<-1?-incoming*plane->restitution:0,0,{}});
+                const double incoming=dot(velocity_+cross(angular_velocity(),r),s.normal);
+                contacts_.push_back({r,s.normal,friction(s.surface),incoming<-1?-incoming*restitution:0,0,{}});
             }
         }
         report.contacts=contacts_.size();report.max_penetration=deepest;
@@ -105,20 +114,20 @@ public:
         pose_.center.y+=deepest;
         for(int pass=0;pass<12;++pass)for(auto& c:contacts_){
             auto pv=velocity_+cross(angular_velocity(),c.r);
-            const double delta=(c.target-dot(pv,up))/effective(c.r,up);
+            const double delta=(c.target-dot(pv,c.axis))/effective(c.r,c.axis);
             const double next=std::max(0.0,c.normal+delta);
-            impulse(up*(next-c.normal),c.r);c.normal=next;
+            impulse(c.axis*(next-c.normal),c.r);c.normal=next;
             pv=velocity_+cross(angular_velocity(),c.r);
-            const Vec3 tangent{pv.x,0,pv.z};
+            const auto tangent=pv-c.axis*dot(pv,c.axis);
             const double speed=norm(tangent);
             if(speed>1e-10){
                 const auto axis=tangent/speed;
                 auto proposed=c.tangent-axis*(speed/effective(c.r,axis));
-                const double limit=plane->friction*c.normal,length=norm(proposed);
+                const double limit=c.friction*c.normal,length=norm(proposed);
                 if(length>limit)proposed=proposed*(limit/length);
                 impulse(proposed-c.tangent,c.r);c.tangent=proposed;
             }else{
-                const double limit=plane->friction*c.normal,length=norm(c.tangent);
+                const double limit=c.friction*c.normal,length=norm(c.tangent);
                 if(length>limit){const auto next_t=c.tangent*(limit/length);impulse(next_t-c.tangent,c.r);c.tangent=next_t;}
             }
         }

@@ -3,26 +3,6 @@
 #include "logic_runtime.h"
 #include "transmission.h"
 namespace cv::physics {
-enum class Surface {asphalt,grass,gravel,mud,ice};
-struct SurfaceProfile {double grip,drag,offroad;};
-inline SurfaceProfile surface_profile(Surface s){
-    switch(s){
-        case Surface::grass:return {1.85,0.10,1.12};
-        case Surface::gravel:return {1.55,0.18,1.18};
-        case Surface::mud:return {0.95,0.65,1.35};
-        case Surface::ice:return {0.45,0.035,1};
-        default:return {2.5,0,0.88};
-    }
-}
-// Horizontal proving ground; optional material strip along world Z.
-// Body and tire contacts share the same plane height.
-struct Ground {
-    double height{};
-    Surface base=Surface::asphalt;
-    std::optional<double> boundary;
-    Surface beyond=Surface::mud;
-    Surface at(Vec3 p)const{return boundary&&p.z>=*boundary?beyond:base;}
-};
 struct DriverInput {double throttle{},steer{};bool brake{};};
 struct WheelState {
     runtime::Id id{};
@@ -31,6 +11,7 @@ struct WheelState {
     bool offroad{},steering{},driven{},contact{};
     double angle{},compression{},load{},longitudinal{},lateral{},rotation{};
     Surface surface=Surface::asphalt;
+    Vec3 normal{0,1,0};
 };
 struct VehicleReport {
     StepReport chassis;
@@ -99,8 +80,8 @@ public:
     runtime::Energy& energy(){return energy_;}
     runtime::Logic& logic(){return logic_;}
     bool shift(int direction){return transmission_.shift(direction);}
-    std::optional<VehicleReport> step(double dt,DriverInput input={},Ground ground={}){
-        if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!std::isfinite(input.throttle)||!std::isfinite(input.steer)||!std::isfinite(ground.height)||(ground.boundary&&!std::isfinite(*ground.boundary)))return std::nullopt;
+    std::optional<VehicleReport> step(double dt,DriverInput input={},const Ground& ground={}){
+        if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!std::isfinite(input.throttle)||!std::isfinite(input.steer)||!ground.valid())return std::nullopt;
         const auto orientation=body_.pose().rotation;
         const Vec3 up=rotate(orientation,{0,1,0}),forward=rotate(orientation,{0,0,1});
         const double signed_speed=dot(body_.velocity(),forward);
@@ -131,22 +112,23 @@ public:
             if(!energy_.alive(w.id)||up.y<0.15)continue;
             // Ray along suspension axis. The radius is a vertical support
             // approximation, not a finite cylinder contact manifold.
-            const double length=(mount.y-ground.height-w.radius)/up.y;
-            if(length>w.rest+w.travel||length<-w.radius)continue;
+            const auto hit=wheel_contact(ground,mount,up,w.radius,w.rest+w.travel);
+            if(!hit)continue;
+            const double length=hit->length;
             const double used=std::clamp(length,w.rest-w.travel,w.rest+w.travel);
             w.center=mount-up*used;
-            Vec3 point{w.center.x,ground.height,w.center.z};
-            w.surface=ground.at(point);w.contact=true;++report.grounded;
+            const auto point=hit->point,normal=hit->normal;
+            w.normal=normal;w.surface=hit->surface;w.contact=true;++report.grounded;
             w.compression=std::max(0.0,w.rest-used);
             const auto pv=body_.point_velocity(point);
-            const double vertical=dot(pv,up);
+            const double vertical=dot(pv,normal);
             w.load=std::clamp(w.spring*(w.rest-length)-w.damping*vertical,0.0,w.max_force);
             Vec3 local{std::sin(w.angle),0,std::cos(w.angle)};
-            auto heading=rotate(orientation,local);heading.y=0;
+            auto heading=rotate(orientation,local);heading=heading-normal*dot(heading,normal);
             const double length_h=norm(heading);
             if(length_h<1e-8)continue;
             heading=heading/length_h;
-            const Vec3 lateral{heading.z,0,-heading.x};
+            const auto lateral=cross(normal,heading);
             const double long_speed=dot(pv,heading),lat_speed=dot(pv,lateral);
             const auto profile=surface_profile(w.surface);
             const double mu=profile.grip*0.6*w.grip*(w.offroad?profile.offroad:1);
@@ -160,9 +142,9 @@ public:
             if(combined>limit){longitudinal*=limit/combined;side*=limit/combined;}
             w.longitudinal=longitudinal;w.lateral=side;
             w.rotation=std::remainder(w.rotation+long_speed*dt/w.radius,2*std::acos(-1.0));
-            if(!body_.add_force(Vec3{0,w.load,0}+heading*longitudinal+lateral*side,point))return std::nullopt;
+            if(!body_.add_force(normal*w.load+heading*longitudinal+lateral*side,point))return std::nullopt;
         }
-        auto result=body_.step(dt,{0,-9.81,0},Plane{ground.height,0.8,0});
+        auto result=body_.step_ground(dt,{0,-9.81,0},ground);
         if(!result)return std::nullopt;
         report.chassis=*result;report.speed=dot(body_.velocity(),rotate(body_.pose().rotation,{0,0,1}));
         return report;
