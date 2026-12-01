@@ -37,6 +37,6 @@ int main(){
     check(off&&frame->batches.boxes.size()==off->batches.boxes.size()+66,"grid batches");
     check(wb->command("spring","[1,800,80,4000,8000]")=="Tap two nodes for spring","configured tool");
     check(wb->command("rope","[1,1,0,4000,8000]")=="Invalid link limits or parameters","reject rope stiffness");
-    check(wb->load(*bytes)&&wb->command("play")=="Flexible links saved; multi-body compiler not available yet"&&wb->editing(),"explicit preview restriction");
+    check(wb->load(*bytes)&&wb->command("play")!="OK PLAY"&&wb->editing(),"explicit preview restriction");
     std::cout<<"flex editor checks passed\n";
 }

@@ -1,0 +1,58 @@
+#include "workbench.h"
+#include <cstdlib>
+#include <iostream>
+using namespace cv::physics;
+namespace fr=cv::frame;
+namespace dm=cv::domain;
+void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
+fr::Design fixture(fr::FlexKind kind){
+    auto session=cv::play::Session::create();check(bool(session),"demo");
+    fr::Design d;d.blocks=session->vehicle().design();
+    auto p=std::find_if(d.blocks.parts.begin(),d.blocks.parts.end(),[](const auto& p){return p.anchor==dm::Cell{0,0,-1};});
+    check(p!=d.blocks.parts.end(),"rear block");
+    const auto rear=p->id,cargo=d.blocks.next_id;
+    check(dm::add_part(d.blocks,"block",{0,0,-4})==dm::Fault::none,"cargo");
+    d.nodes={{1,{0,0,-6},fr::Port{rear,{0,0,-1},{0,0,-1}}},{2,{0,0,-14},fr::Port{cargo,{0,0,-4},{0,0,1}}}};
+    fr::Flex f;f.id=1;f.a=1;f.b=2;f.kind=kind;f.rest=2;
+    f.max_force=10000;f.break_force=100000;
+    if(kind!=fr::FlexKind::spring)f.stiffness=0;
+    if(kind==fr::FlexKind::rope)f.damping=0;
+    d.flex.push_back(f);return d;
+}
+int main(){
+    for(auto kind:{fr::FlexKind::spring,fr::FlexKind::rope,fr::FlexKind::damper}){
+        auto d=fixture(kind);fr::MultiAssembly plan;
+        check(fr::compile_multi(d,plan)==fr::Fault::none&&plan.plan.clusters.size()==2,"two rigid components");
+        auto bytes=fr::encode_json(d);fr::Design loaded;check(bytes&&fr::decode_json(*bytes,loaded),"saved links");
+        auto v=Vehicle::create_hybrid(loaded);
+        check(v&&v->world().body_count()==2&&v->wheels().size()==6,"vehicle runtime");
+        const auto cargo=d.blocks.parts.back().id;
+        check(v->part_owner(cargo)&&*v->part_owner(cargo)!=v->root_id(),"separate cargo");
+        check(v->world().ropes().size()==(kind==fr::FlexKind::rope?1u:0u),"rope count");
+        check(v->world().springs().size()==(kind!=fr::FlexKind::rope?1u:0u),"spring or damper count");
+        auto scene=cv::render::capture(*v);check(scene.ropes.size()+scene.springs.size()==1,"visible link");
+        for(int i=0;i<240;++i)check(bool(v->step(1.0/120,{0.4,0,false})),"simulate links");
+        check(finite(v->body().pose().center),"finite root");
+        check(v->hit_part(cargo,10000),"damage connected cargo");
+        check(kind==fr::FlexKind::rope?v->world().ropes()[0].broken:v->world().springs()[0].broken,"release broken endpoint");
+    }
+    auto d=fixture(fr::FlexKind::spring);
+   d.nodes[1].port.reset();d.nodes[1].quarter={4,8,-14};
+    check(!Vehicle::create_hybrid(d),"reject massless endpoint");
+    d=fixture(fr::FlexKind::rope);
+    auto rear=d.nodes.front().port->part;
+    d.nodes[1]={2,{0,-2,-4},fr::Port{rear,{0,0,-1},{0,-1,0}}};
+    check(!Vehicle::create_hybrid(d),"same body link");
+    World world;
+    auto a=Body::box({0,0,0},{0.5,0.5,0.5},10),b=Body::box({3,0,0},{0.5,0.5,0.5},10);
+    check(a&&b&&world.add_body(1,std::move(*a))&&world.add_body(2,std::move(*b)),"force rope bodies");
+    auto rope=world.force_rope(1,2,{0,0,0},{3,0,0},2,100,100000);
+    check(rope&&world.step(1.0/120,{})&&world.ropes()[*rope].tension_impulse<=100.0/120+1e-8,"force cap");
+    auto weak=world.force_rope(1,2,{0,0,0},{3,0,0},2,0.1,0.1);
+    check(weak&&world.step(1.0/120,{})&&world.ropes()[*weak].broken,"force based rupture");
+    auto wb=cv::editor::Workbench::create();
+    auto good=fr::encode_json(fixture(fr::FlexKind::spring));
+    check(wb&&good&&wb->command("edit")=="OK EDIT"&&wb->load(*good)&&wb->command("play")=="OK PLAY","editor test drive with links");
+    check(wb->vehicle().world().body_count()==6,"test map with two construction bodies");
+    std::cout<<"flex runtime checks passed\n";
+}

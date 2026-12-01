@@ -73,9 +73,7 @@ inline Scene capture(const Vehicle& v,double alpha=1){
         }
     }
     if(v.hybrid_design()){
-        const auto& design=*v.hybrid_design();
-        frame::Index index;
-        if(frame::inspect(design,index)==frame::Fault::none)for(const auto& g:index.geometry){
+        for(const auto& g:v.beam_geometry()){
             auto id=v.beam_owner(g.id);if(!id||!world.body(*id))continue;
             vehicle_bodies.insert(*id);
             const auto& pose=poses.at(*id);

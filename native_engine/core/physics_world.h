@@ -15,6 +15,7 @@ struct Rope {
     Vec3 local_a{},local_b{};
     double length{},max_impulse{},tension_impulse{};
     bool broken=false;
+    double max_force{},break_force{}; // zero denotes legacy impulse limit
 };
 struct Spring {
     BodyId a{},b{};
@@ -85,8 +86,10 @@ class World {
         // correct excess length gradually without a hard position teleport.
         const double gap=distance-rope.length;
         const double allowed=gap>0?-std::min(3.0,0.2*gap/dt):-gap/dt;
-        const double next=std::max(0.0,rope.tension_impulse+(separation-allowed)/k);
-        if(next>rope.max_impulse){rope.broken=true;return;}
+        const double desired=std::max(0.0,rope.tension_impulse+(separation-allowed)/k);
+        const double threshold=rope.break_force>0?rope.break_force*dt:rope.max_impulse;
+        if(desired>threshold){rope.broken=true;return;}
+        const double next=rope.max_force>0?std::min(desired,rope.max_force*dt):desired;
         const auto impulse=axis*(next-rope.tension_impulse);
         rope.tension_impulse=next;
         a.add_impulse(impulse,pa);
@@ -184,6 +187,12 @@ public:
         if(!a||a==b||!body(a)||(b&&!body(b))||!finite(pa)||!finite(pb)||!std::isfinite(length)||length<0.05||length>100||!std::isfinite(max_impulse)||max_impulse<=0||ropes_.size()>=256)return std::nullopt;
         ropes_.push_back({a,b,body(a)->local_point(pa),b?body(b)->local_point(pb):pb,length,max_impulse,0,false});
         return ropes_.size()-1;
+    }
+    std::optional<std::size_t> force_rope(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double length,double max_force,double break_force){
+        if(!std::isfinite(max_force)||!std::isfinite(break_force)||max_force<0.01||max_force>1e8||break_force<max_force||break_force>1e9)return std::nullopt;
+        auto id=rope(a,b,pa,pb,length);
+        if(id){ropes_[*id].max_force=max_force;ropes_[*id].break_force=break_force;}
+        return id;
     }
     bool set_rope_length(std::size_t i,double length){
         if(i>=ropes_.size()||ropes_[i].broken||!std::isfinite(length)||length<0.05||length>100)return false;

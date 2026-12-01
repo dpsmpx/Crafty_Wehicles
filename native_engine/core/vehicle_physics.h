@@ -5,6 +5,7 @@
 #include "transmission.h"
 #include "fracture.h"
 #include "frame_fracture.h"
+#include "frame_multi.h"
 namespace cv::physics {
 struct DriverInput {double throttle{},steer{};bool brake{};};
 struct WheelState {
@@ -32,6 +33,7 @@ class Vehicle {
     std::optional<frame::Design> hybrid_;
     frame::FrameDamage frame_damage_;
     std::map<frame::Id,BodyId> beam_owners_;
+    std::vector<frame::BeamGeometry> beam_geometry_;
     Damage damage_;
     std::map<BodyId,domain::Cluster> clusters_;
     std::map<PartId,BodyId> owners_;
@@ -49,7 +51,7 @@ class Vehicle {
                     if(visited.insert(other).second)queue.push_back(other);
                 }
             };
-            follow(world_.pins());follow(world_.actuators());
+            follow(world_.pins());follow(world_.actuators());follow(world_.ropes());follow(world_.springs());
         }
         return false;
     }
@@ -91,7 +93,8 @@ class Vehicle {
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
         }
-        // Hybrid runtime currently has no articulated blueprint ports.
+        // Fracture conservatively breaks all flexible constraints incident on
+        // the replaced rigid group; do not retain invalid local anchors.
         if(!world_.replace_body(old,std::move(pieces),{}))return false;
         owners_=std::move(owners);beam_owners_=std::move(beam_owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
         damage_=std::move(next_damage);energy_=std::move(next_energy);frame_damage_=std::move(next_frame);
@@ -186,7 +189,12 @@ private:
         if(domain::replace(b,input)!=domain::Fault::none)return std::nullopt;
         domain::Plan plan;
         frame::Assembly assembly;
-        if(hybrid){
+        frame::MultiAssembly multi;
+        const bool flexible=hybrid&&!hybrid->flex.empty();
+        if(flexible){
+            if(frame::compile_multi(*hybrid,multi)!=frame::Fault::none)return std::nullopt;
+            plan=multi.plan;
+        }else if(hybrid){
             if(frame::compile(*hybrid,assembly)!=frame::Fault::none)return std::nullopt;
             plan.clusters.emplace_back();
             auto& g=plan.clusters.front();g.properties.mass=assembly.mass;g.wheels=assembly.wheels;
@@ -194,8 +202,20 @@ private:
         }else if(domain::plan(b,plan)!=domain::Fault::none)return std::nullopt;
         World world;
         for(std::size_t i=0;i<plan.clusters.size();++i){
-            auto body=hybrid?Body::compound(assembly.shapes,origin):Body::create(plan.clusters[i],origin,true);
+            auto body=flexible?Body::compound(multi.shapes[i],origin):(hybrid?Body::compound(assembly.shapes,origin):Body::create(plan.clusters[i],origin,true));
             if(!body||!world.add_body(static_cast<BodyId>(i+1),std::move(*body)))return std::nullopt;
+        }
+        if(flexible){
+            frame::Index ix;if(frame::inspect(*hybrid,ix)!=frame::Fault::none)return std::nullopt;
+            for(const auto& f:hybrid->flex){
+                const auto a=static_cast<BodyId>(multi.nodes.at(f.a)+1),b=static_cast<BodyId>(multi.nodes.at(f.b)+1);
+                const auto pa=origin+frame::position(hybrid->nodes[ix.nodes.at(f.a)].quarter);
+                const auto pb=origin+frame::position(hybrid->nodes[ix.nodes.at(f.b)].quarter);
+                auto joint=f.kind==frame::FlexKind::rope?
+                    world.force_rope(a,b,pa,pb,f.rest,f.max_force,f.break_force):
+                    world.spring(a,b,pa,pb,f.rest,f.stiffness,f.damping,f.max_force,f.break_force);
+                if(!joint)return std::nullopt;
+            }
         }
         std::vector<Mechanism> mechanisms;
         std::vector<LinkPorts> ports;
@@ -224,7 +244,11 @@ private:
         for(const auto& p:b.parts)if(p.kind=="cab")cab=p.settings;
         Vehicle v(std::move(world),static_cast<BodyId>(plan.root+1),std::move(*energy),std::move(*logic),Transmission(cab));
         v.mechanisms_=std::move(mechanisms);
-        if(hybrid){v.hybrid_=*hybrid;for(const auto& b:hybrid->beams)v.beam_owners_.emplace(b.id,v.root_);}
+        if(hybrid){
+            v.hybrid_=*hybrid;
+            v.beam_geometry_=flexible?std::move(multi.geometry):std::move(assembly.beams);
+            for(const auto& b:hybrid->beams)v.beam_owners_.emplace(b.id,flexible?static_cast<BodyId>(multi.beams.at(b.id)+1):v.root_);
+        }
         v.design_=b;v.damage_=std::move(*damage);v.link_ports_=std::move(ports);
         for(std::size_t i=0;i<plan.clusters.size();++i)v.clusters_.emplace(static_cast<BodyId>(i+1),plan.clusters[i]);
         for(const auto& [id,group]:plan.owner){v.owners_.emplace(id,static_cast<BodyId>(group+1));v.energy_.set_group(id,group+1);}
@@ -267,6 +291,7 @@ public:
     const Body& body()const{return *world_.body(root_);}
     const std::optional<frame::Design>& hybrid_design()const{return hybrid_;}
     const frame::FrameDamage& frame_damage()const{return frame_damage_;}
+    const std::vector<frame::BeamGeometry>& beam_geometry()const{return beam_geometry_;}
     std::optional<BodyId> beam_owner(frame::Id id)const{
         auto i=beam_owners_.find(id);return i==beam_owners_.end()?std::nullopt:std::optional<BodyId>(i->second);
     }

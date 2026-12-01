@@ -39,7 +39,7 @@ inline const char* fault_text(Fault fault){
         case Fault::profile:return "Invalid beam profile";
         case Fault::overlap:return "Overlapping elements";
         case Fault::disconnected:return "Disconnected construction";
-        case Fault::articulation:return "Articulated hybrid not supported yet";
+        case Fault::articulation:return "Unsupported joint or flexible link within one rigid group";
         case Fault::drive:return "Cab, power and wheels required";
     }
     return "Invalid construction";
@@ -114,7 +114,10 @@ public:
         }
         if(!editing_)return "Open EDIT first";
         if(action=="play"){
-            if(!editor_.design().flex.empty())return "Flexible links saved; multi-body compiler not available yet";
+            if(!editor_.design().flex.empty()){
+                frame::MultiAssembly plan;const auto fault=frame::compile_multi(editor_.design(),plan);
+                if(fault!=Fault::none)return fault_text(fault);
+            }
             auto v=editor_.test_drive();
             if(!v)return "Not driveable: check cab, power, wheels and connections";
             if(!play::add_demo_props(*v))return "Cannot initialize test map";
