@@ -37,7 +37,7 @@ public:
         for(const auto& [id,v]:arena.vehicles()){(void)id;attached|=v.cargo_attached(g.body);}
         const bool condition=g.condition==maps::CargoCondition::any||
             (g.condition==maps::CargoCondition::attached?attached:arena.vehicles().begin()->second.cargo_free(g.body));
-        const auto delta=body->pose().center-g.center;
+        const auto delta=physics::operator-(body->pose().center,g.center);
         if(!condition||std::hypot(delta.x,delta.z)>g.radius||std::abs(delta.y)>g.vertical||
             physics::norm(body->velocity())>g.max_speed){hold_=0;return;}
         ++hold_;
