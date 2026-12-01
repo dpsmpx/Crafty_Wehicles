@@ -55,7 +55,8 @@ int main(){
           std::abs(*metric.arrival_variation()-1.875)<0.001&&metric.snapshot_age(start+Ms(175))==10,"snapshot arrival metrics");
     check(metric.rtt_p95()==36&&metric.skipped_snapshots()==1&&metric.max_arrival_ms()==115,"link tail metrics");
     metric.snapshot(30,start+Ms(465));check(metric.stall_events()==1&&metric.max_arrival_ms()==300,"snapshot stall metrics");
-    for(int i=0;i<64;++i)metric.echo(start,start+Ms(5));check(metric.rtt_p95()==5,"bounded recent RTT samples");
+    for(int i=0;i<64;++i){metric.echo(start,start+Ms(5));}
+    check(metric.rtt_p95()==5,"bounded recent RTT samples");
     SocketRuntime sockets;check(sockets.ready(),"socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"draft");
     cv::maps::Definition map;
