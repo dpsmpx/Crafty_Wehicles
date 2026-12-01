@@ -1,0 +1,125 @@
+#pragma once
+#include "collision.h"
+namespace cv::physics {
+using BodyId=std::uint32_t;
+struct Pin {
+    BodyId a{},b{};
+    Vec3 local_a{},local_b{};
+    double max_impulse=1e6;
+    bool broken=false;
+    Vec3 accumulated{};
+};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{};double max_depth{},normal_impulse{};};
+// Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
+// compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
+class World {
+    std::map<BodyId,Body> bodies_;
+    std::map<BodyId,Box> obstacles_;
+    std::vector<Pin> pins_;
+    std::vector<ContactConstraint> contacts_;
+    CollisionMaterial material_{};
+    bool excluded(BodyId a,BodyId b)const{
+        for(const auto& p:pins_)if(!p.broken&&((p.a==a&&p.b==b)||(p.a==b&&p.b==a)))return true;
+        return false;
+    }
+    void solve_pin(Pin& pin,double dt){
+        if(pin.broken)return;
+        auto& a=bodies_.at(pin.a);auto& b=bodies_.at(pin.b);
+        const auto pa=a.point_from_local(pin.local_a),pb=b.point_from_local(pin.local_b);
+        const auto error=pb-pa;
+        for(auto axis:std::array<Vec3,3>{{{1,0,0},{0,1,0},{0,0,1}}}){
+            const double k=a.point_inverse_mass(pa,axis)+b.point_inverse_mass(pb,axis);
+            if(k<=1e-12)continue;
+            const double relative=dot(b.point_velocity(pb)-a.point_velocity(pa),axis);
+            const double bias=std::clamp(dot(error,axis)*0.15/dt,-3.0,3.0);
+            const auto j=axis*(-(relative+bias)/k);
+            const auto next=pin.accumulated+j;
+            if(norm(next)>pin.max_impulse){pin.broken=true;return;}
+            pin.accumulated=next;
+            a.add_impulse(j*(-1),pa);b.add_impulse(j,pb);
+        }
+    }
+public:
+    bool add_body(BodyId id,Body body){
+        if(!id||bodies_.size()>=64||obstacles_.contains(id)||body.local_cells().empty()||body.inverse_mass()<=0)return false;
+        return bodies_.emplace(id,std::move(body)).second;
+    }
+    bool add_obstacle(BodyId id,Vec3 center,Vec3 half,Quat orientation={}){
+        if(!id||obstacles_.size()>=256||bodies_.contains(id))return false;
+        auto box=make_box(center,half,orientation);
+        return box&&obstacles_.emplace(id,*box).second;
+    }
+    Body* body(BodyId id){auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
+    const Body* body(BodyId id)const{auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
+    bool set_material(CollisionMaterial m){if(!valid(m))return false;material_=m;return true;}
+    bool pin(BodyId a,BodyId b,Vec3 world_anchor,double max_impulse=1e6){
+        if(a==b||!body(a)||!body(b)||!finite(world_anchor)||!std::isfinite(max_impulse)||max_impulse<=0||pins_.size()>=128||excluded(a,b))return false;
+        pins_.push_back({a,b,body(a)->local_point(world_anchor),body(b)->local_point(world_anchor),max_impulse,false,{}});
+        return true;
+    }
+    const std::vector<Pin>& pins()const{return pins_;}
+    std::optional<WorldReport> step(double dt,Vec3 gravity={0,-9.81,0},const Ground* ground=nullptr){
+        if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity)||(ground&&!ground->valid()))return std::nullopt;
+        WorldReport report;
+        for(auto& [id,b]:bodies_){
+            (void)id;
+            auto r=ground?b.step_ground(dt,gravity,*ground):b.step(dt,gravity,std::nullopt);
+            if(!r)return std::nullopt;
+        }
+        struct Proxy {BodyId id;Body* body;Compound shape;};
+        std::vector<Proxy> proxies;
+        proxies.reserve(bodies_.size()+obstacles_.size());
+        for(auto& [id,b]:bodies_)proxies.push_back({id,&b,collider(b)});
+        for(const auto& [id,b]:obstacles_)proxies.push_back({id,nullptr,Compound{{b},bounds(b)}});
+        std::sort(proxies.begin(),proxies.end(),[](const auto& a,const auto& b){return a.shape.bounds.low.x==b.shape.bounds.low.x?a.id<b.id:a.shape.bounds.low.x<b.shape.bounds.low.x;});
+        contacts_.clear();
+        for(std::size_t i=0;i<proxies.size();++i)for(std::size_t j=i+1;j<proxies.size();++j){
+            auto& x=proxies[i];auto& y=proxies[j];
+            if(y.shape.bounds.low.x>x.shape.bounds.high.x)break;
+            if((!x.body&&!y.body)||!overlaps(x.shape.bounds,y.shape.bounds)||excluded(x.id,y.id))continue;
+            ++report.broad_pairs;
+            // Put dynamic A first; stable ID order for two dynamic bodies.
+            auto* a=&x;auto* b=&y;
+            if(!a->body||(b->body&&b->id<a->id))std::swap(a,b);
+            std::vector<BoxContact> best;
+            best.reserve(8);
+            for(const auto& aa:a->shape.boxes)for(const auto& bb:b->shape.boxes){
+                if(!overlaps(bounds(aa),bounds(bb)))continue;
+                ++report.box_tests;
+                auto hit=intersect(aa,bb);if(!hit)continue;
+                bool duplicate=false;
+                for(auto& h:best)if(norm(h.point-hit->point)<0.02&&dot(h.normal,hit->normal)>0.99){
+                    if(hit->depth>h.depth)h=*hit;
+                    duplicate=true;break;
+                }
+                if(duplicate)continue;
+                if(best.size()<8)best.push_back(*hit);
+                else{
+                    auto shallow=std::min_element(best.begin(),best.end(),[](auto u,auto v){return u.depth<v.depth;});
+                    if(hit->depth>shallow->depth)*shallow=*hit;
+                }
+            }
+            const auto start=contacts_.size();
+            for(auto hit:best){
+                contacts_.push_back({a->body,b->body,hit,material_,0,0,{}});
+                contacts_.back().prepare();report.max_depth=std::max(report.max_depth,hit.depth);
+            }
+            // One positional correction per pair, not one full correction per
+            // overlapping cell. Velocity impulses retain all selected contacts.
+            if(!best.empty()){
+                auto deepest=std::max_element(contacts_.begin()+static_cast<std::ptrdiff_t>(start),contacts_.end(),[](const auto& u,const auto& v){return u.geometry.depth<v.geometry.depth;});
+                deepest->correct(0.75);
+            }
+        }
+        for(auto& pin:pins_)pin.accumulated={};
+        for(int pass=0;pass<12;++pass){
+            for(auto& contact:contacts_)contact.solve();
+            for(auto& pin:pins_)solve_pin(pin,dt);
+        }
+        report.contacts=contacts_.size();
+        for(const auto& contact:contacts_)report.normal_impulse+=contact.accumulated;
+        for(const auto& pin:pins_)if(pin.broken)++report.broken_pins;
+        return report;
+    }
+};
+} // namespace cv::physics

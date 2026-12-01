@@ -14,6 +14,7 @@ class Body {
     Pose pose_{},previous_{};
     Vec3 velocity_{},angular_momentum_{},force_{},torque_{};
     std::vector<Vec3> vertices_;
+    std::vector<Vec3> cells_;
     struct Contact {Vec3 r,axis;double friction{},target{},normal{};Vec3 tangent{};};
     std::vector<Contact> contacts_;
     Vec3 world_inverse(Vec3 v)const{
@@ -41,6 +42,7 @@ public:
         for(const auto& s:cluster.shapes){
             if(!vehicle::inside(s.cell))return std::nullopt;
             if(wheel_contacts&&std::find(cluster.wheels.begin(),cluster.wheels.end(),s.part)!=cluster.wheels.end())continue;
+            b.cells_.push_back(Vec3{double(s.cell.x),double(s.cell.y),double(s.cell.z)}-m.center);
             for(int x:{-1,1})for(int y:{-1,1})for(int z:{-1,1})
                 corners.insert({2*s.cell.x+x,2*s.cell.y+y,2*s.cell.z+z});
         }
@@ -50,6 +52,12 @@ public:
         return b;
     }
     const Pose& pose()const{return pose_;}
+    const std::vector<Vec3>& local_cells()const{return cells_;}
+    double inverse_mass()const{return inverse_mass_;}
+    double point_inverse_mass(Vec3 point,Vec3 axis)const{return effective(point-pose_.center,axis);}
+    Vec3 local_point(Vec3 point)const{return rotate(conjugate(pose_.rotation),point-pose_.center);}
+    Vec3 point_from_local(Vec3 point)const{return pose_.center+rotate(pose_.rotation,point);}
+    bool translate(Vec3 delta){auto p=pose_.center+delta;if(!finite(p))return false;pose_.center=p;return true;}
     const Pose& previous_pose()const{return previous_;}
     Vec3 velocity()const{return velocity_;}
     Vec3 angular_momentum()const{return angular_momentum_;}
