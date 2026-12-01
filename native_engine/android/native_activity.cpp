@@ -395,6 +395,30 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
     }catch(...){return JNI_FALSE;}
 }
 
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportSharedRoom(JNIEnv* env,jclass,jlong handle){
+    auto* a=get(handle);if(!a)return nullptr;
+    try{
+        auto bytes=a->session.shared_snapshot();if(!bytes||bytes->size()>cv::json::max_bytes)return nullptr;
+        auto out=env->NewByteArray(static_cast<jsize>(bytes->size()));
+        if(out)env->SetByteArrayRegion(out,0,static_cast<jsize>(bytes->size()),reinterpret_cast<const jbyte*>(bytes->data()));
+        return out;
+    }catch(...){return nullptr;}
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_restoreSharedRoom(JNIEnv* env,jclass,jlong handle,jbyteArray bytes,jint port,jstring invitation){
+    auto* a=get(handle);if(!a||!bytes||!invitation||port<1024||port>65535||env->GetStringUTFLength(invitation)>64)return JNI_FALSE;
+    const char* code=env->GetStringUTFChars(invitation,nullptr);if(!code)return JNI_FALSE;
+    bool ok=false;
+    try{
+        auto size=env->GetArrayLength(bytes);
+        if(size>0&&static_cast<std::size_t>(size)<=cv::json::max_bytes){
+            std::string data(static_cast<std::size_t>(size),'\0');
+            env->GetByteArrayRegion(bytes,0,size,reinterpret_cast<jbyte*>(data.data()));
+            if(!env->ExceptionCheck())ok=a->session.restore_shared(data,static_cast<std::uint16_t>(port),code);
+        }
+    }catch(...){}
+    env->ReleaseStringUTFChars(invitation,code);return ok?JNI_TRUE:JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_catalog(JNIEnv* env,jclass){
     std::string out;
     for(const auto& part:cv::domain::specs){

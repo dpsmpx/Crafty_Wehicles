@@ -36,6 +36,8 @@ public final class NativeActivity extends Activity {
     private static native String editorTap(long handle,float x,float y,float aspect);
     private static native byte[] exportBlueprint(long handle);
     private static native boolean importBlueprint(long handle,byte[] data);
+    private static native byte[] exportSharedRoom(long handle);
+    private static native boolean restoreSharedRoom(long handle,byte[] data,int port,String invitation);
     private long handle;
     private GLSurfaceView view;
     private TextView status,fps,editorHint;
@@ -616,11 +618,13 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision","Toggle automatic sync"};
+        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision","Toggle automatic sync","Host: save room checkpoint","Host: restore saved room"};
         new AlertDialog.Builder(this).setTitle("Shared vehicle editor").setItems(options,(dialog,i)->{
             if(i<2){sharedEditorDialog(i==0);return;}
             if(i==2){editCommand("shared_status","");return;}
             if(i==10){editCommand("shared_auto","");return;}
+            if(i==11){new AlertDialog.Builder(this).setMessage("Save the published room draft? This replaces the previous room checkpoint, not your personal blueprints. Unpublished edits are excluded.").setPositiveButton("Save",(a,b)->saveSharedRoom()).setNegativeButton("Cancel",null).show();return;}
+            if(i==12){sharedEditorDialog(true,true);return;}
             if(i==3||i==7){editCommand(i==3?"shared_publish":"shared_merge","");return;}
             if(i==8||i==9){new AlertDialog.Builder(this).setMessage("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.").setPositiveButton("Confirm",(d,n)->editCommand(i==8?"shared_undo":"shared_redo","")).setNegativeButton("Cancel",null).show();return;}
             String action=i==4?"shared_pull":i==5?"shared_keep":"shared_leave";
@@ -628,18 +632,47 @@ public final class NativeActivity extends Activity {
                 .setPositiveButton("Continue",(d,n)->editCommand(action,"")).setNegativeButton("Cancel",null).show();
         }).show();
     }
-    private void sharedEditorDialog(boolean host){
+    private void sharedEditorDialog(boolean host){sharedEditorDialog(host,false);}
+    private AtomicFile sharedRoomFile(){return new AtomicFile(new File(getFilesDir(),"native-shared-room.json"));}
+    private void saveSharedRoom(){
+        if(!editing||mapEditing||handle==0||paused||modePending)return;
+        long h=handle;
+        view.queueEvent(()->{
+            byte[] data=exportSharedRoom(h);
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
+                if(data==null){editorMessage("Only the active host can save a room checkpoint");return;}
+                AtomicFile file=sharedRoomFile();FileOutputStream stream=null;
+                try{stream=file.startWrite();stream.write(data);file.finishWrite(stream);editorMessage("Published room checkpoint saved");}
+                catch(java.io.IOException e){if(stream!=null)file.failWrite(stream);editorMessage("Room checkpoint save failed");}
+            });
+        });
+    }
+    private void loadSharedRoom(int port,String invitation){
+        if(!editing||mapEditing||handle==0||paused||modePending)return;
+        try(java.io.FileInputStream stream=sharedRoomFile().openRead()){
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] chunk=new byte[4096];int n;
+            while((n=stream.read(chunk))!=-1){if(bytes.size()+n>256*1024){editorMessage("Room checkpoint too large");return;}bytes.write(chunk,0,n);}
+            byte[] data=bytes.toByteArray();long h=handle;
+            view.queueEvent(()->{
+                boolean ok=restoreSharedRoom(h,data,port,invitation);
+                runOnUiThread(()->editorMessage(ok?"Saved draft hosted in a new room; guests must join again":"Restore failed: invalid checkpoint, occupied port or active room"));
+            });
+        }catch(java.io.IOException e){editorMessage("No readable room checkpoint");}
+    }
+    private void sharedEditorDialog(boolean host,boolean restore){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView note=new TextView(this);note.setText("Trusted LAN only. Separate editing room. Edits are published explicitly. Merge independent changes by element ID, or preserve your draft before pulling a conflicting revision. The original private draft is kept until you choose to leave and keep the workspace.");form.addView(note);
         EditText ip=new EditText(this);ip.setSingleLine(true);ip.setHint("Host IPv4");if(!host)form.addView(ip);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27853");form.addView(port);
         EditText code=new EditText(this);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setHint("Optional 64-hex invitation key");code.setSaveEnabled(false);form.addView(code);
         if(host){Button generate=new Button(this);generate.setText("Generate and copy invitation");generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Editor invitation",key));});form.addView(generate);}
-        new AlertDialog.Builder(this).setTitle(host?"Host shared editor":"Join shared editor").setView(form).setPositiveButton(host?"Host":"Join",(dialog,which)->{
+        new AlertDialog.Builder(this).setTitle(restore?"Restore checkpoint as new room":host?"Host shared editor":"Join shared editor").setView(form).setPositiveButton(host?"Host":"Join",(dialog,which)->{
             try{
                 int p=Integer.parseInt(port.getText().toString());String access=code.getText().toString();
                 if(p<1024||p>65535||(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")))throw new IllegalArgumentException();
-                editCommand(host?"shared_host":"shared_join",new org.json.JSONArray().put(host?"":ip.getText().toString().trim()).put(p).put(access).toString());
+                if(restore)loadSharedRoom(p,access);
+                else editCommand(host?"shared_host":"shared_join",new org.json.JSONArray().put(host?"":ip.getText().toString().trim()).put(p).put(access).toString());
             }catch(IllegalArgumentException e){editorMessage("Invalid shared editor settings");}
         }).setNegativeButton("Cancel",null).show();
     }

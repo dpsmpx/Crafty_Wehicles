@@ -747,6 +747,19 @@ int main(){
     check(auto_room->pulled()&&auto_room->publish(base_draft),"remote edit after local acknowledgment");
     check(pump_board([&]{return auto_board->design().blocks.parts.empty()&&auto_board->shared_status().find("local base 3")!=std::string::npos;}),"clean workspace auto pulls remote revision");
     check(auto_board->command("shared_auto")=="Automatic sync OFF","auto toggle off");
+    check(!auto_board->shared_snapshot(),"guest cannot checkpoint authoritative room");
+    const auto saved_room=auto_room->latest();
+    const auto saved_port=auto_room->port();
     auto_room->close();
+    auto recovered=cv::editor::Workbench::create();
+    check(recovered&&recovered->command("edit")=="OK EDIT","checkpoint workspace");
+    const auto private_before=recovered->save();
+    check(private_before&&!recovered->restore_shared("invalid json",saved_port,invite)&&recovered->save()==private_before,"invalid checkpoint leaves private draft unchanged");
+    check(recovered->restore_shared(saved_room,saved_port,invite),"restore published room");
+    check(recovered->shared_snapshot()==saved_room&&!recovered->save()&&recovered->shared_status().find("room revision 1")!=std::string::npos,"checkpoint starts fresh room");
+    check(!recovered->restore_shared(saved_room,saved_port,invite),"cannot replace active room");
+    check(recovered->command("preset","rover")=="OK"&&recovered->shared_snapshot()==saved_room,"unpublished edits excluded from checkpoint");
+    check(recovered->command("shared_publish").starts_with("Proposal submitted")&&recovered->shared_snapshot()!=saved_room,"checkpoint includes published edits");
+    check(recovered->command("shared_leave")=="Original private draft restored"&&recovered->save()==private_before&&!recovered->shared_snapshot(),"restore preserves private draft");
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
 }

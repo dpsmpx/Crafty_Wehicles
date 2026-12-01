@@ -293,3 +293,6 @@ Native 99–100 platform tests passed CI 46754636485. Guest proposals choose com
 
 ## Native 103 — safe shared editor reconnect
 Guests retry an established room at most five times per outage with bounded backoff and nonblocking dial/handshake deadlines. A different epoch or certificate is rejected; PSK rooms retain group authentication. The last local base is preserved; outstanding operations with lost acknowledgment require explicit reconciliation, with no automatic replay. Auto-sync stops on loss; the user may keep the local draft. Loopback coverage added; host/Windows/Android CI and device acceptance pending.
+
+## Native 104 — published room checkpoints
+Native 103 CI 46761732346 passed host, Windows, Android and candidate bundle. Shared editor host may explicitly save the canonical published draft to a separate private Android AtomicFile and restore it as a new room with a new invitation. Invalid snapshots and active-room replacement are rejected. Unpublished edits, private drafts, credentials and old room identity/history are excluded. Tests cover ownership, validation, fresh room and private workspace preservation. New CI pending; this is manual checkpoint recovery, not full automatic persistence.

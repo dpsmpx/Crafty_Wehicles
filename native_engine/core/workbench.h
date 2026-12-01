@@ -576,6 +576,21 @@ public:
         if(tool_==Tool::node)return apply(editor_.add_node(snap(*p,4)));
         return apply(place(snap(*p)));
     }
+    // Only the authoritative, published draft is checkpointed. Restore starts
+    // a new room/epoch; old guest messages, keys and history are not restored.
+    std::optional<std::string> shared_snapshot()const{
+        if(!editing_||!shared_||!shared_->hosting()||!shared_->ready())return std::nullopt;
+        return shared_->latest();
+    }
+    bool restore_shared(std::string_view bytes,std::uint16_t port,std::string_view code){
+        if(!editing_||map_editing_||shared_||port<1024||!net::valid_room_code(code))return false;
+        auto canonical=net::canonical_draft(bytes);if(!canonical)return false;
+        Editor workspace;if(!workspace.load(*canonical))return false;
+        auto room=net::SharedEditorRoom::host(workspace.design(),port,code);
+        if(!room)return false;
+        private_editor_=editor_;shared_=std::move(*room);
+        editor_=std::move(workspace);clear_selection();return true;
+    }
     std::optional<std::string> save()const{return shared_?std::nullopt:editor_.save();}
     bool load(std::string_view bytes){
         if(!editing_||shared_||!editor_.load(bytes))return false;
