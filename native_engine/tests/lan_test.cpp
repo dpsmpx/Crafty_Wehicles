@@ -60,8 +60,8 @@ int main(){
     auto hosted=cv::play::LanPlay::host(*draft,0);check(bool(hosted),"play host");
     auto guest=cv::play::LanPlay::join(*draft,"127.0.0.1",hosted->port());check(bool(guest),"play guest");
     for(int i=0;i<200;++i){
-        auto a=hosted->advance(std::chrono::nanoseconds(8333334),{}),b=guest->advance(std::chrono::nanoseconds(8333334),{});
-        check(a&&b&&b->ticks==0,"host-only physics");
+        auto host_frame=hosted->advance(std::chrono::nanoseconds(8333334),{}),guest_frame=guest->advance(std::chrono::nanoseconds(8333334),{});
+        check(host_frame&&guest_frame&&guest_frame->ticks==0,"host-only physics");
         if(hosted->connected()&&guest->connected()&&guest->shapes()==38)break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
