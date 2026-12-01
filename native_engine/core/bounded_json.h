@@ -1,5 +1,6 @@
 #pragma once
-#include <charconv>
+#include <sstream>
+#include <locale>
 #include <cmath>
 #include <map>
 #include <string>
@@ -89,9 +90,21 @@ class Parser {
             if(!digit())return false;
             while(digit())++i_;
         }
-        const auto* end=text_.data()+i_;
-        auto r=std::from_chars(text_.data()+start,end,n,std::chars_format::general);
-        return r.ec==std::errc{}&&r.ptr==end&&std::isfinite(n);
+        // The lexer already enforces JSON grammar. Classic locale stream
+        // conversion is available on Android NDK 27 as well as host C++20.
+        const auto token=text_.substr(start,i_-start);
+        std::istringstream input{std::string(token)};
+        input.imbue(std::locale::classic());
+        input>>std::noskipws>>n;
+        if(!input||!input.eof()||!std::isfinite(n))return false;
+        // Match the old out-of-range behavior for nonzero underflow.
+        if(n==0){
+            for(char c:token){
+                if(c=='e'||c=='E')break;
+                if(c>='1'&&c<='9')return false;
+            }
+        }
+        return true;
     }
     bool value(Value& v,unsigned depth){
         space();if(i_==text_.size()||depth>16||++nodes_>16384)return false;

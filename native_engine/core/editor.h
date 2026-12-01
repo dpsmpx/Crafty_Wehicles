@@ -1,6 +1,6 @@
 #pragma once
 #include "frame_json.h"
-#include "render_scene.h"
+#include "render_links.h"
 #include <deque>
 namespace cv::editor {
 using namespace cv::physics;
@@ -8,7 +8,7 @@ using frame::Id;
 using frame::Design;
 using frame::Fault;
 using frame::Cell;
-enum class ObjectKind {part,beam,node};
+enum class ObjectKind {part,beam,node,flex};
 struct Selection {ObjectKind kind;Id id;auto operator<=>(const Selection&)const=default;};
 struct Pick {Selection object;Vec3 point,normal;double distance;};
 // Edit the design, never a running physics body. Each accepted operation
@@ -17,12 +17,13 @@ struct Pick {Selection object;Vec3 point,normal;double distance;};
 class Editor {
     Design design_;
     std::deque<Design> undo_,redo_;
-    Id next_part_=1,next_node_=1,next_beam_=1;
+    Id next_part_=1,next_node_=1,next_beam_=1,next_flex_=1;
     static constexpr std::size_t history_limit=32;
     void observe_ids(){
         next_part_=std::max(next_part_,design_.blocks.next_id);
         for(const auto& n:design_.nodes)next_node_=std::max(next_node_,n.id+1);
         for(const auto& b:design_.beams)next_beam_=std::max(next_beam_,b.id+1);
+        for(const auto& f:design_.flex)next_flex_=std::max(next_flex_,f.id+1);
     }
     static void push(std::deque<Design>& h,const Design& d){
         if(h.size()>=history_limit)h.pop_front();
@@ -67,6 +68,15 @@ public:
     Fault add_beam(Id a,Id b,frame::Material m=frame::Material::steel,frame::Section s=frame::Section::standard){
         auto d=design_;d.beams.push_back({next_beam_,a,b,m,s});return commit(std::move(d));
     }
+    Fault add_flex(frame::Flex f){
+        auto d=design_;f.id=next_flex_;d.flex.push_back(f);return commit(std::move(d));
+    }
+    Fault set_flex(Id id,frame::Flex f){
+        auto d=design_;
+        auto it=std::find_if(d.flex.begin(),d.flex.end(),[&](const auto& v){return v.id==id;});
+        if(it==d.flex.end())return Fault::reference;
+        f.id=id;f.a=it->a;f.b=it->b;*it=f;return commit(std::move(d));
+    }
     Fault set_beam(Id id,frame::Material m,frame::Section s){
         auto d=design_;
         auto i=std::find_if(d.beams.begin(),d.beams.end(),[&](const auto& b){return b.id==id;});
@@ -105,11 +115,14 @@ public:
         }else if(s.kind==ObjectKind::node){
             if(std::none_of(d.nodes.begin(),d.nodes.end(),[&](const auto& n){return n.id==s.id;}))return Fault::reference;
             removed.insert(s.id);
+        }else if(s.kind==ObjectKind::flex){
+            if(!std::erase_if(d.flex,[&](const auto& f){return f.id==s.id;}))return Fault::reference;
         }else{
             if(!std::erase_if(d.beams,[&](const auto& b){return b.id==s.id;}))return Fault::reference;
         }
         std::erase_if(d.nodes,[&](const auto& n){return removed.contains(n.id);});
         std::erase_if(d.beams,[&](const auto& b){return removed.contains(b.a)||removed.contains(b.b);});
+        std::erase_if(d.flex,[&](const auto& f){return removed.contains(f.a)||removed.contains(f.b);});
         return commit(std::move(d));
     }
     std::optional<Vehicle> test_drive(Vec3 origin={0,1,0})const{
@@ -129,7 +142,20 @@ inline render::Scene preview(const Design& design){
     }
     for(const auto& g:index.geometry)
         result.instances.push_back({{render::Kind::beam,g.id,0},0,{g.shape.center,g.shape.half,g.shape.axes},{0.65,0.7,0.74}});
+    for(const auto& f:design.flex){
+        const auto a=frame::position(design.nodes[index.nodes.at(f.a)].quarter);
+        const auto b=frame::position(design.nodes[index.nodes.at(f.b)].quarter);
+        const bool rope=f.kind==frame::FlexKind::rope;
+        const auto color=rope?Vec3{0.65,0.42,0.20}:f.kind==frame::FlexKind::damper?Vec3{0.52,0.38,0.82}:Vec3{0.25,0.72,0.37};
+        if(auto shape=render::link_box(a,b,rope?0.035:0.065))
+            result.instances.push_back({{render::Kind::flex,f.id,0},0,*shape,color});
+    }
     return result;
+}
+inline ObjectKind object_kind(render::Kind kind){
+    if(kind==render::Kind::beam)return ObjectKind::beam;
+    if(kind==render::Kind::flex)return ObjectKind::flex;
+    return ObjectKind::part;
 }
 inline std::optional<Pick> pick(const Design& design,Vec3 origin,Vec3 direction,double max_distance=100){
     if(!finite(origin)||!finite(direction)||std::abs(norm(direction)-1)>1e-6||!std::isfinite(max_distance)||max_distance<0)return std::nullopt;
@@ -140,7 +166,7 @@ inline std::optional<Pick> pick(const Design& design,Vec3 origin,Vec3 direction,
             best=Pick{s,h->point,h->normal,h->distance};
     };
     for(const auto& i:preview(design).instances)
-        test({i.key.kind==render::Kind::beam?ObjectKind::beam:ObjectKind::part,i.key.id},i.shape);
+        test({object_kind(i.key.kind),i.key.id},i.shape);
     for(const auto& n:design.nodes)test({ObjectKind::node,n.id},{frame::position(n.quarter),{0.10,0.10,0.10}});
     return best;
 }

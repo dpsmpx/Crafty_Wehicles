@@ -3,7 +3,7 @@
 #include "editor.h"
 #include <string_view>
 namespace cv::editor {
-enum class Tool {select,part,node,beam};
+enum class Tool {select,part,node,beam,flex};
 struct Ray {Vec3 origin,direction;};
 // Same perspective and basis as the renderer, with Android's top-left
 // normalized screen coordinates. No GPU readback or inverse matrix needed.
@@ -58,6 +58,8 @@ class Workbench {
     int layer_=0;
     std::optional<Selection> selected_;
     std::optional<Id> beam_start_;
+    frame::Flex pending_flex_;
+    bool grid_=true;
     static constexpr Vec3 lift_{0,0.5,0};
     void invalidate(){dirty_=true;}
     void clear_selection(){selected_.reset();beam_start_.reset();invalidate();}
@@ -69,14 +71,23 @@ class Workbench {
         auto scene=preview(editor_.design());
         for(auto& i:scene.instances){
             i.shape.center=i.shape.center+lift_;
-            const Selection s{i.key.kind==render::Kind::beam?ObjectKind::beam:ObjectKind::part,i.key.id};
+            const Selection s{object_kind(i.key.kind),i.key.id};
             if(selected_==s)i.color={1,0.65,0.12};
         }
         for(const auto& n:editor_.design().nodes){
             const auto color=(selected_==Selection{ObjectKind::node,n.id}||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
             scene.instances.push_back({{render::Kind::prop,n.id,0},0,{frame::position(n.quarter)+lift_,{0.10,0.10,0.10}},color});
         }
-        cache_=render::batches(scene);dirty_=false;
+        cache_=render::batches(scene);
+        if(grid_){
+            const double y=double(layer_)+0.012;
+            for(int i=-16;i<=16;++i){
+                const auto color=i==0?Vec3{0.35,0.60,0.72}:Vec3{0.24,0.28,0.31};
+                render::append_link(cache_,{double(i),y,-16},{double(i),y,16},0.009,color);
+                render::append_link(cache_,{-16,y,double(i)},{16,y,double(i)},0.009,color);
+            }
+        }
+        dirty_=false;
     }
 public:
     render::SpringStyle spring_style=render::SpringStyle::simple;
@@ -103,6 +114,7 @@ public:
         }
         if(!editing_)return "Open EDIT first";
         if(action=="play"){
+            if(!editor_.design().flex.empty())return "Flexible links saved; multi-body compiler not available yet";
             auto v=editor_.test_drive();
             if(!v)return "Not driveable: check cab, power, wheels and connections";
             if(!play::add_demo_props(*v))return "Cannot initialize test map";
@@ -118,10 +130,28 @@ public:
         }
         if(action=="node"){tool_=Tool::node;clear_selection();return "Tap a face or empty grid to add a node";}
         if(action=="beam"){tool_=Tool::beam;clear_selection();return "Tap two nodes";}
+        if(action=="grid"){grid_=!grid_;invalidate();return grid_?"Grid ON":"Grid OFF";}
+        if(action=="spring"||action=="rope"||action=="damper"){
+            frame::Flex f;
+            if(action=="rope"){f.kind=frame::FlexKind::rope;f.stiffness=f.damping=0;}
+            if(action=="damper"){f.kind=frame::FlexKind::damper;f.stiffness=0;}
+            if(!payload.empty()){
+                json::Value v;if(!json::Parser(payload).parse(v))return "Invalid link parameters";
+                const auto* values=v.as<json::Value::Array>();
+                if(!values||values->size()!=5)return "Expected length, stiffness, damping, force, break force";
+                std::array<double*,5> fields{&f.rest,&f.stiffness,&f.damping,&f.max_force,&f.break_force};
+                for(std::size_t i=0;i<fields.size();++i){
+                    const auto* n=(*values)[i].as<double>();if(!n)return "Invalid link parameters";
+                    *fields[i]=*n;
+                }
+            }
+            if(!frame::valid_flex(f))return "Invalid link limits or parameters";
+            pending_flex_=f;tool_=Tool::flex;clear_selection();return "Tap two nodes for "+std::string(action);
+        }
         if(action=="rotate"){orientation_=(orientation_+1)%24;return "Placement orientation "+std::to_string(orientation_);}
         if(action=="layer_up"||action=="layer_down"){
             layer_=std::clamp(layer_+(action=="layer_up"?1:-1),0,16);
-            return "Placement layer "+std::to_string(layer_);
+            invalidate();return "Placement layer "+std::to_string(layer_);
         }
         if(action=="undo"||action=="redo"){
             const bool ok=action=="undo"?editor_.undo():editor_.redo();
@@ -152,12 +182,14 @@ public:
             invalidate();
             return hit?"Selected #"+std::to_string(hit->object.id):"No selection";
         }
-        if(tool_==Tool::beam){
+        if(tool_==Tool::beam||tool_==Tool::flex){
             if(!hit||hit->object.kind!=ObjectKind::node)return "Tap a cyan node";
             const auto id=hit->object.id;
             if(!beam_start_){beam_start_=id;selected_=hit->object;invalidate();return "Tap second node";}
-            const auto f=editor_.add_beam(*beam_start_,id);
-            if(f==Fault::none){clear_selection();return "Beam added";}
+            Fault f;
+            if(tool_==Tool::flex){auto link=pending_flex_;link.a=*beam_start_;link.b=id;f=editor_.add_flex(link);}
+            else f=editor_.add_beam(*beam_start_,id);
+            if(f==Fault::none){clear_selection();return tool_==Tool::flex?"Flexible link added":"Beam added";}
             return fault_text(f);
         }
         if(tool_==Tool::node&&hit){

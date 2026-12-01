@@ -29,6 +29,7 @@ public final class NativeActivity extends Activity {
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
         float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync);
     private static native String exportJournal(long handle);
+    private static native String catalog();
     private static native String editorCommand(long handle,String command,String payload);
     private static native String editorTap(long handle,float x,float y,float aspect);
     private static native byte[] exportBlueprint(long handle);
@@ -142,16 +143,49 @@ public final class NativeActivity extends Activity {
         clearInput();modePending=true;
         editCommand(editing?"play":"edit","");
     }
+    private void flexSettings(String kind){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        String[] labels={"Free length (m)","Stiffness (N/m)","Damping (N s/m)","Maximum force (N)","Break force (N)"};
+        String[] defaults={"1.0",kind.equals("spring")?"800":"0",kind.equals("rope")?"0":"80","4000","8000"};
+        EditText[] fields=new EditText[5];
+        for(int i=0;i<fields.length;++i){
+            TextView label=new TextView(this);label.setText(labels[i]);form.addView(label);
+            fields[i]=new EditText(this);fields[i].setSingleLine(true);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            fields[i].setText(defaults[i]);form.addView(fields[i]);
+        }
+        fields[1].setEnabled(kind.equals("spring"));fields[2].setEnabled(!kind.equals("rope"));
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(kind+" — parameters").setView(scroll).setPositiveButton("Apply",null).setNegativeButton("Cancel",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+            double[] values=new double[5];StringBuilder data=new StringBuilder("[");
+            for(int i=0;i<values.length;++i){
+                try{values[i]=Double.parseDouble(fields[i].getText().toString().trim().replace(',','.'));}
+                catch(NumberFormatException e){fields[i].setError("Invalid number");return;}
+                if(!Double.isFinite(values[i])){fields[i].setError("Invalid number");return;}
+                if(i>0)data.append(',');data.append(Double.toString(values[i]));
+            }
+            data.append(']');dialog.dismiss();editCommand(kind,data.toString());
+        }));
+        dialog.show();
+    }
     private void chooseTool(){
         if(!editing||modePending)return;
         clearInput();
-        String[] names={"Select","Block","Cab","Motor","Electric motor","Battery","Drive wheel","Steering wheel","Free wheel","Node / face port","Beam"};
-        String[] kinds={"","block","cab","motor","electric_motor","battery","wheel_drive","wheel_steer","wheel_free","",""};
-        new AlertDialog.Builder(this).setTitle("Construction tool").setItems(names,(d,i)->{
+        java.util.ArrayList<String> names=new java.util.ArrayList<>();
+        java.util.ArrayList<String> kinds=new java.util.ArrayList<>();
+        String[] special={"Select","Node / face port","Beam","Spring","Rope","Damper"};
+        for(String name:special)names.add(name);
+        for(String row:catalog().split("\n")){
+            int tab=row.indexOf('\t');
+            if(tab<=0)continue;
+            kinds.add(row.substring(0,tab));names.add(row.substring(tab+1));
+        }
+        new AlertDialog.Builder(this).setTitle("Construction tool").setItems(names.toArray(new String[0]),(d,i)->{
             if(i==0)editCommand("select","");
-            else if(i==9)editCommand("node","");
-            else if(i==10)editCommand("beam","");
-            else editCommand("part",kinds[i]);
+            else if(i==1)editCommand("node","");
+            else if(i==2)editCommand("beam","");
+            else if(i>=3&&i<=5)flexSettings(new String[]{"spring","rope","damper"}[i-3]);
+            else editCommand("part",kinds.get(i-special.length));
         }).show();
     }
     private AtomicFile blueprintFile(){return new AtomicFile(new File(getFilesDir(),"native-blueprint.json"));}
@@ -313,6 +347,7 @@ public final class NativeActivity extends Activity {
         LinearLayout tools=new LinearLayout(this);
         tools.addView(toggle("TOOL",()->chooseTool()));
         tools.addView(toggle("ROT",()->editCommand("rotate","")));
+        tools.addView(toggle("GRID",()->editCommand("grid","")));
         tools.addView(toggle("Y+",()->editCommand("layer_up","")));
         tools.addView(toggle("Y-",()->editCommand("layer_down","")));
         tools.addView(toggle("DEL",()->editCommand("erase","")));

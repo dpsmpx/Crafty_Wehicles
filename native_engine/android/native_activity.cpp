@@ -217,3 +217,11 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
         return a->session.load(data)?JNI_TRUE:JNI_FALSE;
     }catch(...){return JNI_FALSE;}
 }
+
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_catalog(JNIEnv* env,jclass){
+    std::string out;
+    for(const auto& part:cv::domain::specs){
+        out+=part.id;out+='\t';out+=part.name;out+='\n';
+    }
+    return str(env,out);
+}

@@ -2,6 +2,7 @@
 #include "blueprint_domain.h"
 #include "bounded_json.h"
 #include <limits>
+#include <iomanip>
 namespace cv::domain {
 inline bool integer(const json::Value* v,int low,int high,int& out){
     if(!v)return false;
@@ -60,8 +61,10 @@ inline bool decode_json(std::string_view bytes,Blueprint& target){
     return json::Parser(bytes).parse(root)&&decode_value(root,target);
 }
 inline void write_number(std::string& out,double n){
-    char buf[64];auto result=std::to_chars(buf,buf+sizeof(buf),n,std::chars_format::general,std::numeric_limits<double>::max_digits10);
-    if(result.ec==std::errc{})out.append(buf,result.ptr);
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream<<std::setprecision(std::numeric_limits<double>::max_digits10)<<n;
+    out+=stream.str();
 }
 // All keys and string values here are checked against the fixed schema/catalog.
 inline void write_scalar(std::string& out,const Scalar& v){

@@ -2,7 +2,7 @@
 #include "vehicle_physics.h"
 namespace cv::render {
 using namespace cv::physics;
-enum class Kind {part,beam,wheel,prop,obstacle};
+enum class Kind {part,beam,wheel,prop,obstacle,flex};
 struct Key {Kind kind{};std::uint32_t id{};std::uint32_t piece{};auto operator<=>(const Key&)const=default;};
 struct Instance {
     Key key;

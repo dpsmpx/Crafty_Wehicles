@@ -1,5 +1,6 @@
 #pragma once
 #include "collision.h"
+#include <tuple>
 namespace cv::frame {
 using namespace cv::physics;
 using Id=std::uint32_t;
@@ -27,10 +28,28 @@ inline std::optional<CrossSection> section(Section s){
 struct Port {Id part{};Cell cell{},normal{};auto operator<=>(const Port&)const=default;};
 struct Node {Id id{};Cell quarter{};std::optional<Port> port{};auto operator<=>(const Node&)const=default;};
 struct Beam {Id id{},a{},b{};Material material=Material::steel;Section section=Section::standard;auto operator<=>(const Beam&)const=default;};
+enum class FlexKind {spring,rope,damper};
+struct Flex {
+    Id id{},a{},b{};
+    FlexKind kind=FlexKind::spring;
+    double rest=1,stiffness=800,damping=80,max_force=4000,break_force=8000;
+    auto operator<=>(const Flex&)const=default;
+};
+inline bool valid_flex(const Flex& f){
+    const auto range=[](double n,double a,double b){return std::isfinite(n)&&n>=a&&n<=b;};
+    if(!range(f.rest,0.05,100)||!range(f.stiffness,0,1e7)||!range(f.damping,0,1e6)||!range(f.max_force,0.01,1e8)||!range(f.break_force,0.01,1e9)||f.max_force>f.break_force)return false;
+    switch(f.kind){
+        case FlexKind::spring:return f.stiffness>0;
+        case FlexKind::rope:return f.stiffness==0&&f.damping==0;
+        case FlexKind::damper:return f.stiffness==0&&f.damping>0;
+    }
+    return false;
+}
 struct Design {
     domain::Blueprint blocks;
     std::vector<Node> nodes;
     std::vector<Beam> beams;
+    std::vector<Flex> flex;
     auto operator<=>(const Design&)const=default;
 };
 enum class Fault {none,blocks,limit,id,bounds,duplicate,port,reference,length,profile,overlap,disconnected,articulation,drive};
@@ -51,11 +70,11 @@ inline std::optional<BeamGeometry> geometry(const Beam& b,const Node& a,const No
 }
 struct Index {
     domain::Index blocks;
-    std::map<Id,std::size_t> nodes,beams;
+    std::map<Id,std::size_t> nodes,beams,flex;
     std::vector<BeamGeometry> geometry;
 };
 inline Fault inspect(const Design& d,Index& out){
-    if(d.nodes.size()>128||d.beams.size()>256||d.blocks.parts.size()+d.beams.size()>256)return Fault::limit;
+    if(d.nodes.size()>128||d.beams.size()>256||d.flex.size()>128||d.blocks.parts.size()+d.beams.size()+d.flex.size()>256)return Fault::limit;
     Index i;if(domain::index(d.blocks,i.blocks)!=domain::Fault::none)return Fault::blocks;
     std::set<Cell> points;
     for(std::size_t k=0;k<d.nodes.size();++k){
@@ -105,6 +124,15 @@ inline Fault inspect(const Design& d,Index& out){
         }
         i.geometry.push_back(*g);
     }
+    std::set<std::tuple<Id,Id,FlexKind>> connections;
+    for(std::size_t k=0;k<d.flex.size();++k){
+        const auto& f=d.flex[k];
+        if(!f.id||f.id>100000000||!i.flex.emplace(f.id,k).second)return Fault::id;
+        if(f.a==f.b||!i.nodes.contains(f.a)||!i.nodes.contains(f.b))return Fault::reference;
+        if(!valid_flex(f))return Fault::profile;
+        const auto [a,b]=std::minmax(f.a,f.b);
+        if(!connections.emplace(a,b,f.kind).second)return Fault::duplicate;
+    }
     out=std::move(i);return Fault::none;
 }
 inline Fault replace(Design& target,Design candidate){
@@ -113,6 +141,8 @@ inline Fault replace(Design& target,Design candidate){
     std::sort(candidate.nodes.begin(),candidate.nodes.end(),[](auto a,auto b){return a.id<b.id;});
     for(auto& b:candidate.beams)if(b.a>b.b)std::swap(b.a,b.b);
     std::sort(candidate.beams.begin(),candidate.beams.end(),[](auto a,auto b){return a.id<b.id;});
+    for(auto& f:candidate.flex)if(f.a>f.b)std::swap(f.a,f.b);
+    std::sort(candidate.flex.begin(),candidate.flex.end(),[](auto a,auto b){return a.id<b.id;});
     target=std::move(candidate);return Fault::none;
 }
 struct Assembly {

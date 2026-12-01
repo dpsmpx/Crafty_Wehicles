@@ -3,7 +3,21 @@
 #include <iostream>
 using namespace cv::domain;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
+struct CommaDecimal : std::numpunct<char> {
+    char do_decimal_point()const override{return ',';}
+};
 int main(){
+    const auto previous=std::locale();
+    std::locale::global(std::locale(previous,new CommaDecimal));
+    cv::json::Value number;
+    check(cv::json::Parser("1.2345678901234567").parse(number)&&*number.as<double>()==1.2345678901234567,"locale independent parse");
+    std::string encoded;write_number(encoded,1.2345678901234567);
+    check(encoded.find(',')==std::string::npos&&cv::json::Parser(encoded).parse(number)&&*number.as<double>()==1.2345678901234567,"locale independent roundtrip");
+    for(auto invalid:{"1,5","1e999","1e-999","01","+1","1.","1e","NaN","Infinity"})
+        check(!cv::json::Parser(invalid).parse(number),"invalid numeric token");
+    check(cv::json::Parser("-0.0").parse(number)&&std::signbit(*number.as<double>()),"negative zero");
+    check(cv::json::Parser("4.9406564584124654e-324").parse(number)&&*number.as<double>()==std::numeric_limits<double>::denorm_min(),"subnormal");
+    std::locale::global(previous);
     Blueprint b;
     const auto valid=R"({"schema":8,"parts":[{"id":7,"kind":"cab","yaw":0,"cell":[0,0,0],"paint":2,"transmission":{"mode":"manual","profile":"crawl"},"logic":{"a":2,"threshold":0.25}},{"id":8,"kind":"wheel_drive","yaw":2,"cell":[1,0,0],"wheel_config":{"drive":75,"steering":-100}},{"id":9,"kind":"turret","yaw":0,"cell":[0,1,0],"weapon_config":{"group":4,"powered":true}},{"id":10,"kind":"servo_heavy","yaw":0,"cell":[0,0,1],"actuator_config":{"bipolar":true,"range":50}}],"next_id":20})";
     check(decode_json(valid,b),"schema 8 all config families");

@@ -22,7 +22,7 @@ inline bool decode_json(std::string_view bytes,Design& target){
     }
     const auto* format=tag->as<std::string>();
     int version=0;
-    if(!format||*format!="cv-hybrid"||!domain::integer(json::get(*obj,"version"),1,1,version))return false;
+    if(!format||*format!="cv-hybrid"||!domain::integer(json::get(*obj,"version"),1,2,version))return false;
     auto* blocks=json::get(*obj,"blocks");
     if(!blocks||!domain::decode_value(*blocks,d.blocks))return false;
     auto* ns=json::get(*obj,"nodes");auto* bs=json::get(*obj,"beams");
@@ -47,6 +47,24 @@ inline bool decode_json(std::string_view bytes,Design& target){
         if(!read_id(json::get(*o,"id"),b.id)||!read_id(json::get(*o,"a"),b.a)||!read_id(json::get(*o,"b"),b.b)||!domain::integer(json::get(*o,"material"),0,2,m)||!domain::integer(json::get(*o,"section"),0,2,s))return false;
         b.material=static_cast<Material>(m);b.section=static_cast<Section>(s);d.beams.push_back(b);
     }
+    if(version==2){
+        const auto* field=json::get(*obj,"flex");
+        const auto* rows=field?field->as<json::Value::Array>():nullptr;
+        if(!rows||rows->size()>128)return false;
+        for(const auto& item:*rows){
+            const auto* o=item.as<json::Value::Object>();if(!o)return false;
+            Flex f;int kind=0;
+            if(!read_id(json::get(*o,"id"),f.id)||!read_id(json::get(*o,"a"),f.a)||!read_id(json::get(*o,"b"),f.b)||!domain::integer(json::get(*o,"kind"),0,2,kind))return false;
+            f.kind=static_cast<FlexKind>(kind);
+            const auto read=[&](const char* key,double& target){
+                const auto* value=json::get(*o,key);const auto* n=value?value->as<double>():nullptr;
+                if(!n)return false;
+                target=*n;return true;
+            };
+            if(!read("rest",f.rest)||!read("stiffness",f.stiffness)||!read("damping",f.damping)||!read("max_force",f.max_force)||!read("break_force",f.break_force))return false;
+            d.flex.push_back(f);
+        }
+    }else if(json::get(*obj,"flex"))return false;
     return replace(target,std::move(d))==Fault::none;
 }
 inline std::string cell_json(Cell c){
@@ -55,7 +73,7 @@ inline std::string cell_json(Cell c){
 inline std::optional<std::string> encode_json(Design input){
     Design d;if(replace(d,std::move(input))!=Fault::none)return std::nullopt;
     auto blocks=domain::encode_json(d.blocks);if(!blocks)return std::nullopt;
-    std::string out="{\"format\":\"cv-hybrid\",\"version\":1,\"blocks\":"+*blocks+",\"nodes\":[";
+    std::string out="{\"format\":\"cv-hybrid\",\"version\":"+std::to_string(d.flex.empty()?1:2)+",\"blocks\":"+*blocks+",\"nodes\":[";
     bool first=true;
     for(const auto& n:d.nodes){
         if(!first)out+=',';
@@ -70,7 +88,21 @@ inline std::optional<std::string> encode_json(Design input){
         first=false;
         out+="{\"id\":"+std::to_string(b.id)+",\"a\":"+std::to_string(b.a)+",\"b\":"+std::to_string(b.b)+",\"material\":"+std::to_string(static_cast<unsigned>(b.material))+",\"section\":"+std::to_string(static_cast<unsigned>(b.section))+"}";
     }
-    out+="]}";
+    out+=']';
+    if(!d.flex.empty()){
+        out+=",\"flex\":[";first=true;
+        for(const auto& f:d.flex){
+            if(!first)out+=',';
+            first=false;
+            out+="{\"id\":"+std::to_string(f.id)+",\"a\":"+std::to_string(f.a)+",\"b\":"+std::to_string(f.b)+",\"kind\":"+std::to_string(static_cast<unsigned>(f.kind));
+            for(const auto& [key,value]:std::array<std::pair<const char*,double>,5>{{{"rest",f.rest},{"stiffness",f.stiffness},{"damping",f.damping},{"max_force",f.max_force},{"break_force",f.break_force}}}){
+                out+=",\"";out+=key;out+="\":";domain::write_number(out,value);
+            }
+            out+='}';
+        }
+        out+=']';
+    }
+    out+='}';
     if(out.size()>json::max_bytes)return std::nullopt;
     return out;
 }
