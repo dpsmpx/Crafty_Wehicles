@@ -1,5 +1,6 @@
 #pragma once
 #include "stream_frames.h"
+#include "tls_context.h"
 #include <string>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -167,40 +168,118 @@ public:
         return {would_block()?IoStatus::again:IoStatus::error,0};
     }
 };
+// Bounded BIO pair keeps TLS independent of native socket handle width.
+inline constexpr std::size_t tls_buffer=65536,tls_chunk=16384;
 class FramedSocket {
     TcpSocket socket_;
+    std::shared_ptr<TlsContext> context_;
+    std::unique_ptr<SSL,decltype(&SSL_free)> ssl_{nullptr,SSL_free};
+    std::unique_ptr<BIO,decltype(&BIO_free)> network_{nullptr,BIO_free};
     FrameReader reader_;
     FrameWriter writer_;
+    std::array<std::uint8_t,tls_chunk> staged_{};
+    std::size_t staged_size_{};
+    std::uint64_t wire_sent_{},wire_received_{};
+    bool ready_{},server_{};
+    std::optional<Fingerprint> expected_,peer_;
+    bool retryable(int result){
+        const auto error=SSL_get_error(ssl_.get(),result);
+        return error==SSL_ERROR_WANT_READ||error==SSL_ERROR_WANT_WRITE;
+    }
+    bool flush(std::size_t& budget){
+        while(budget&&BIO_ctrl_pending(network_.get())){
+            char* bytes=nullptr;const int n=BIO_nread0(network_.get(),&bytes);
+            if(n<=0)return false;
+            auto data=std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(bytes),std::min<std::size_t>(static_cast<std::size_t>(n),budget));
+            const auto sent=socket_.write(data);
+            if(sent.status==IoStatus::again)return true;
+            if(sent.status!=IoStatus::progress||BIO_nread(network_.get(),&bytes,static_cast<int>(sent.count))!=static_cast<int>(sent.count))return false;
+            budget-=sent.count;wire_sent_+=sent.count;
+        }
+        return true;
+    }
+    bool receive_wire(){
+        std::array<std::uint8_t,8192> bytes{};
+        std::size_t budget=65536;
+        while(budget){
+            const auto n=std::min({bytes.size(),budget,static_cast<std::size_t>(BIO_ctrl_get_write_guarantee(network_.get()))});
+            if(!n)break;
+            const auto got=socket_.read(std::span<std::uint8_t>(bytes).first(n));
+            if(got.status==IoStatus::again)break;
+            if(got.status!=IoStatus::progress||BIO_write(network_.get(),bytes.data(),static_cast<int>(got.count))!=static_cast<int>(got.count))return false;
+            budget-=got.count;wire_received_+=got.count;
+        }
+        return true;
+    }
+    bool verify_peer(){
+        if(SSL_version(ssl_.get())!=TLS1_3_VERSION)return false;
+        if(context_->protected_room())return SSL_session_reused(ssl_.get())==1;
+        if(server_)return true;
+        std::unique_ptr<X509,decltype(&X509_free)> cert(SSL_get1_peer_certificate(ssl_.get()),X509_free);
+        peer_=certificate_fingerprint(cert.get());
+        return peer_&&(!expected_||*peer_==*expected_);
+    }
 public:
-    explicit FramedSocket(TcpSocket s):socket_(std::move(s)){}
+    FramedSocket(TcpSocket s,std::shared_ptr<TlsContext> context,bool server,std::optional<Fingerprint> expected={})
+        :socket_(std::move(s)),context_(std::move(context)),server_(server),expected_(expected){
+        if(!context_){close();return;}
+        ssl_.reset(SSL_new(context_->native()));
+        BIO* internal=nullptr;BIO* external=nullptr;
+        if(!ssl_||BIO_new_bio_pair(&internal,tls_buffer,&external,tls_buffer)!=1){
+            BIO_free(internal);BIO_free(external);close();return;
+        }
+        network_.reset(external);SSL_set_bio(ssl_.get(),internal,internal);
+        SSL_set_mode(ssl_.get(),SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+        if(server_)SSL_set_accept_state(ssl_.get());else SSL_set_connect_state(ssl_.get());
+    }
     bool open()const{return socket_.open();}
     void close(){socket_.close();}
+    bool secure()const{return ready_&&open();}
+    bool authenticated()const{return secure()&&context_->protected_room();}
+    std::optional<Fingerprint> peer_fingerprint()const{return peer_;}
     bool queue(std::span<const std::uint8_t> data,QueueClass kind=QueueClass::reliable){return open()&&writer_.push(data,kind);}
     bool group(std::span<const std::span<const std::uint8_t>> frames,QueueClass kind){return open()&&writer_.group(frames,kind);}
     std::optional<Bytes> pop(){auto out=reader_.pop();if(reader_.failed())close();return out;}
-    std::size_t pending()const{return writer_.pending();}
+    std::size_t pending()const{return writer_.pending()+staged_size_+(network_?static_cast<std::size_t>(BIO_ctrl_pending(network_.get())):0);}
     std::size_t peak()const{return writer_.peak();}
     std::uint64_t replaced()const{return writer_.replaced();}
-    std::uint64_t sent()const{return writer_.sent();}
+    std::uint64_t sent()const{return wire_sent_;}
+    std::uint64_t received()const{return wire_received_;}
     bool pump(){
         if(!open())return false;
+        std::size_t budget=65536;
+        if(!flush(budget)||!receive_wire()){close();return false;}
+        if(!ready_){
+            ERR_clear_error();const auto result=SSL_do_handshake(ssl_.get());
+            if(result==1){
+                if(!verify_peer()){close();return false;}
+                ready_=true;
+            }else if(!retryable(result)){close();return false;}
+            if(!flush(budget)){close();return false;}
+            if(!ready_)return true;
+        }
         std::array<std::uint8_t,8192> buffer{};
-        // Bound both RX and TX work per tick.
-        std::size_t received=0,sent=0;
-        while(received<65536&&reader_.available()){
+        std::size_t received=0,staged_work=0;
+        while(received<65536&&reader_.available()&&!staged_size_){
             const auto limit=std::min({buffer.size(),reader_.available(),std::size_t(65536)-received});
-            const auto r=socket_.read(std::span<std::uint8_t>(buffer).first(limit));
-            if(r.status==IoStatus::again)break;
-            if(r.status!=IoStatus::progress||!reader_.feed(std::span<const std::uint8_t>(buffer).first(r.count))){close();return false;}
-            received+=r.count;
+            std::size_t n=0;ERR_clear_error();const auto result=SSL_read_ex(ssl_.get(),buffer.data(),limit,&n);
+            if(result!=1){if(retryable(result))break;close();return false;}
+            if(!n||!reader_.feed(std::span<const std::uint8_t>(buffer).first(n))){close();return false;}
+            received+=n;
         }
-        while(writer_.pending()&&sent<65536){
-            const auto part=writer_.front().first(std::min(writer_.front().size(),65536-sent));
-            const auto r=socket_.write(part);
-            if(r.status==IoStatus::again)break;
-            if(r.status!=IoStatus::progress||!writer_.consume(r.count)){close();return false;}
-            sent+=r.count;
+        while((writer_.pending()||staged_size_)&&staged_work<65536){
+            if(!staged_size_){
+                const auto part=writer_.front().first(std::min({writer_.front().size(),staged_.size(),std::size_t(65536)-staged_work}));
+                staged_size_=part.size();std::copy(part.begin(),part.end(),staged_.begin());
+                if(!writer_.consume(staged_size_)){close();return false;}
+            }
+            std::size_t n=0;ERR_clear_error();const auto result=SSL_write_ex(ssl_.get(),staged_.data(),staged_size_,&n);
+            if(result!=1){if(retryable(result))break;close();return false;}
+            if(n!=staged_size_){close();return false;}
+            staged_work+=n;staged_size_=0;
+            if(!flush(budget)){close();return false;}
         }
+        if(!flush(budget)){close();return false;}
         return true;
     }
 };

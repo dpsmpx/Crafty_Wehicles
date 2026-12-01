@@ -15,11 +15,11 @@ concurrency:
 jobs:
   host:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install EGL and GLES development libraries
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri libssl-dev
       - run: cmake -S native_engine -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCV_ENABLE_GLES=ON
       - run: cmake --build build/native
       - run: ctest --test-dir build/native --output-on-failure
@@ -32,10 +32,12 @@ jobs:
 
   windows-lan:
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S native_engine -B build/native-windows -G "Visual Studio 17 2022" -A x64 -DCV_ENABLE_GLES=OFF
+      - name: Install static OpenSSL for Windows
+        run: vcpkg install openssl:x64-windows-static-md
+      - run: cmake -S native_engine -B build/native-windows -G "Visual Studio 17 2022" -A x64 -DCV_ENABLE_GLES=OFF -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
       - run: cmake --build build/native-windows --config Release --target cv_lan_server cv_lan_test cv_net_protocol_test
       - run: ctest --test-dir build/native-windows -C Release -R "cv_lan|cv_net_protocol" --output-on-failure
       - uses: actions/upload-artifact@v4
@@ -47,7 +49,7 @@ jobs:
 
   android-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -57,9 +59,11 @@ jobs:
       - name: Install pinned Android toolchain
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Build pinned OpenSSL for Android
+        run: bash native_engine/android/build-openssl.sh
       - name: Cross-compile ARM64 native library
         run: |
-          cmake -S native_engine -B build/native-android -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCV_ENABLE_GLES=ON -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static
+          cmake -S native_engine -B build/native-android -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCV_ENABLE_GLES=ON -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static -DOPENSSL_ROOT_DIR="$PWD/build/openssl-android" -DOPENSSL_INCLUDE_DIR="$PWD/build/openssl-android/include" -DOPENSSL_SSL_LIBRARY="$PWD/build/openssl-android/lib/libssl.a" -DOPENSSL_CRYPTO_LIBRARY="$PWD/build/openssl-android/lib/libcrypto.a"
           cmake --build build/native-android --target cv_native cv_server
           test -s build/native-android/libcv_native.so
           test -s build/native-android/libcv_server.so

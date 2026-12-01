@@ -7,34 +7,17 @@
 #include "frame_json.h"
 #include <random>
 namespace cv::net {
-inline bool valid_room_code(std::string_view code){
-    if(code.empty())return true;
-    if(code.size()<8||code.size()>32)return false;
-    return std::all_of(code.begin(),code.end(),[](char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_';});
+inline std::optional<Bytes> hello(const frame::Design& d){
+    auto json=frame::encode_json(d);if(!json||json->size()>max_snapshot)return std::nullopt;
+    Writer w;w.header(Kind::hello,handshake_version);auto b=w.finish();
+    b.insert(b.end(),json->begin(),json->end());return b;
 }
-inline bool matches_room_code(std::string_view expected,std::string_view supplied){
-    if(!valid_room_code(supplied))return false;
-    unsigned difference=static_cast<unsigned>(expected.size()^supplied.size());
-    for(std::size_t i=0;i<32;++i){
-        const unsigned a=i<expected.size()?static_cast<unsigned char>(expected[i]):0;
-        const unsigned b=i<supplied.size()?static_cast<unsigned char>(supplied[i]):0;
-        difference|=a^b;
-    }
-    return difference==0;
-}
-inline std::optional<Bytes> hello(const frame::Design& d,std::string_view code={}){
-    auto json=frame::encode_json(d);if(!json||!valid_room_code(code)||json->size()>max_snapshot-33)return std::nullopt;
-    Writer w;w.header(Kind::hello,handshake_version);w.u8(static_cast<std::uint8_t>(code.size()));auto b=w.finish();
-    b.insert(b.end(),code.begin(),code.end());b.insert(b.end(),json->begin(),json->end());return b;
-}
-inline std::optional<frame::Design> decode_hello(std::span<const std::uint8_t> bytes,std::string_view code={}){
-    if(bytes.size()<=14||bytes.size()>13+max_snapshot)return std::nullopt;
-    Reader r(bytes.first(14));auto version=r.header(Kind::hello);const auto size=r.u8();
-    if(!version||*version!=handshake_version||!r.done()||size>32||bytes.size()<=14u+size)return std::nullopt;
-    const auto* raw=reinterpret_cast<const char*>(bytes.data()+14);
-    if(!matches_room_code(code,std::string_view(raw,size)))return std::nullopt;
+inline std::optional<frame::Design> decode_hello(std::span<const std::uint8_t> bytes){
+    if(bytes.size()<=13||bytes.size()>13+max_snapshot)return std::nullopt;
+    Reader r(bytes.first(13));auto version=r.header(Kind::hello);
+    if(!version||*version!=handshake_version||!r.done())return std::nullopt;
     frame::Design design;
-    if(!frame::decode_json(std::string_view(raw+size,bytes.size()-14-size),design))return std::nullopt;
+    if(!frame::decode_json(std::string_view(reinterpret_cast<const char*>(bytes.data()+13),bytes.size()-13),design))return std::nullopt;
     return design;
 }
 struct ResumeToken {
@@ -43,9 +26,11 @@ struct ResumeToken {
     auto operator<=>(const ResumeToken&)const=default;
 };
 inline ResumeToken new_resume_token(){
-    std::random_device random;
-    const auto word=[&](){return (std::uint64_t(random())<<32)^std::uint64_t(random());};
-    return {word(),word()};
+    std::array<unsigned char,16> bytes{};
+    if(RAND_bytes(bytes.data(),static_cast<int>(bytes.size()))!=1)return {};
+    ResumeToken token{};
+    for(unsigned i=0;i<8;++i){token.first=(token.first<<8)|bytes[i];token.second=(token.second<<8)|bytes[8+i];}
+    return token;
 }
 inline std::optional<Bytes> resume_packet(std::uint64_t epoch,ResumeToken token){
     if(!epoch||!token.valid())return std::nullopt;
@@ -72,8 +57,8 @@ inline std::optional<Welcome> decode_welcome(std::span<const std::uint8_t> bytes
     return w;
 }
 // Trusted LAN prototype. Identity is assigned to a TCP connection, never
-// accepted from gameplay payloads. Optional admission code is plaintext;
-// no TLS, account identity or public matchmaking.
+// accepted from gameplay payloads. TLS 1.3; PSK rooms authenticate the
+// shared invite key. Open rooms have no first-contact identity verification.
 class LanHost {
     TcpSocket listener_;
     Host host_;
@@ -89,7 +74,8 @@ class LanHost {
     std::vector<MatchMember> members_;
     std::vector<Roster> history_;
     bool admission_locked_{};
-    std::string room_code_;
+    std::shared_ptr<TlsContext> tls_;
+    std::uint64_t wire_tx_retired_{},wire_rx_retired_{};
     std::uint64_t refused_joins_{},refused_sockets_{};
     std::uint32_t round_{};
     std::map<PlayerId,frame::Design> designs_;
@@ -140,7 +126,7 @@ class LanHost {
             c.id=saved.id;c.slot=saved.slot;c.token=resume->second;c.last=host_.tick();detached_.erase(it);return send_history(c);
         }
         if(admission_locked_||(phase_!=MatchPhase::none&&phase_!=MatchPhase::waiting))return false;
-        auto design=decode_hello(data,room_code_);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
+        auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
         if(host_.arena().vehicles().size()>=capacity_)return false;
         // Slots are bounded and non-overlapping for ordinary cars. The
         // physical world validates actual construction overlap.
@@ -185,13 +171,17 @@ public:
         auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
         if(!json||!arena||!socket)return std::nullopt;
         LanHost room(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo),capacity,map_spawns,competition,grace);
-        room.room_code_=code;return room;
+        room.tls_=TlsContext::create(true,code);if(!room.tls_)return std::nullopt;
+        return room;
     }
     const Host& host()const{return host_;}
     std::uint64_t epoch()const{return epoch_;}
     const std::vector<Roster>& history()const{return history_;}
     bool admission_locked()const{return admission_locked_;}
-    bool code_required()const{return !room_code_.empty();}
+    bool code_required()const{return tls_->protected_room();}
+    std::optional<Fingerprint> fingerprint()const{return tls_->fingerprint();}
+    std::uint64_t wire_tx()const{auto total=wire_tx_retired_;for(const auto& c:connections_)total+=c.socket.sent();return total;}
+    std::uint64_t wire_rx()const{auto total=wire_rx_retired_;for(const auto& c:connections_)total+=c.socket.received();return total;}
     std::uint64_t refused_joins()const{return refused_joins_;}
     std::uint64_t refused_sockets()const{return refused_sockets_;}
     void lock_admission(bool locked){admission_locked_=locked;}
@@ -230,11 +220,11 @@ public:
             auto socket=listener_.accept();if(!socket)break;
             const auto pending=std::count_if(connections_.begin(),connections_.end(),[](const auto& c){return !c.id;});
             // Four temporary handshake slots are separate from eight admitted players.
-            if(connections_.size()<12&&pending<4)connections_.push_back({FramedSocket(std::move(*socket)),0,0,host_.tick()});
+            if(connections_.size()<12&&pending<4)connections_.push_back({FramedSocket(std::move(*socket),tls_,true),0,0,host_.tick()});
             else ++refused_sockets_;
         }
         for(auto& c:connections_){
-            if(!c.socket.pump())continue;
+            if(!c.socket.pump()){if(!c.id)++refused_joins_;continue;}
             if(!c.socket.pending()||c.socket.sent()!=c.sent){c.last_send=host_.tick();c.sent=c.socket.sent();}
             else if(host_.tick()-c.last_send>=240){++slow_disconnects_;c.socket.close();continue;}
             for(unsigned i=0;i<64&&c.socket.open();++i){
@@ -279,7 +269,7 @@ public:
                 }else{if(!host_.leave(c.id))return false;designs_.erase(c.id);}
                 c.id=0;
             }
-            for(const auto& c:connections_){peak_pending_=std::max(peak_pending_,c.socket.peak());if(!c.socket.open())retired_replaced_+=c.socket.replaced();}
+            for(const auto& c:connections_){peak_pending_=std::max(peak_pending_,c.socket.peak());if(!c.socket.open()){retired_replaced_+=c.socket.replaced();wire_tx_retired_+=c.socket.sent();wire_rx_retired_+=c.socket.received();}}
             std::erase_if(connections_,[](const auto& c){return !c.socket.open();});return true;
         };
         if(!prune())return false;
@@ -402,21 +392,26 @@ class LanClient {
         state_bytes_+=packet.size();
         telemetry_.snapshot(bundle->tick,LinkTelemetry::Clock::now());return true;
     }
-    explicit LanClient(TcpSocket socket):socket_(std::move(socket)){}
+    explicit LanClient(TcpSocket socket,std::shared_ptr<TlsContext> context,std::optional<Fingerprint> expected):socket_(std::move(socket),std::move(context),false,expected){}
 public:
-    static std::optional<LanClient> from_socket(TcpSocket socket,const frame::Design& design,std::string_view code={}){
-        auto packet=hello(design,code);if(!packet||!socket.open())return std::nullopt;
-        LanClient c(std::move(socket));if(!c.socket_.queue(*packet))return std::nullopt;return c;
+    static std::optional<LanClient> from_socket(TcpSocket socket,const frame::Design& design,std::string_view code={},std::optional<Fingerprint> expected={}){
+        auto packet=hello(design);auto tls=TlsContext::create(false,code);if(!packet||!tls||!socket.open())return std::nullopt;
+        LanClient c(std::move(socket),std::move(tls),expected);if(!c.socket_.queue(*packet))return std::nullopt;return c;
     }
-    static std::optional<LanClient> resume_socket(TcpSocket socket,std::uint64_t epoch,ResumeToken token){
-        auto packet=resume_packet(epoch,token);if(!packet||!socket.open())return std::nullopt;
-        LanClient c(std::move(socket));if(!c.socket_.queue(*packet))return std::nullopt;return c;
+    static std::optional<LanClient> resume_socket(TcpSocket socket,std::uint64_t epoch,ResumeToken token,std::string_view code={},std::optional<Fingerprint> expected={}){
+        auto packet=resume_packet(epoch,token);auto tls=TlsContext::create(false,code);if(!packet||!tls||!socket.open()||(code.empty()&&!expected))return std::nullopt;
+        LanClient c(std::move(socket),std::move(tls),expected);if(!c.socket_.queue(*packet))return std::nullopt;return c;
     }
-    static std::optional<LanClient> connect(std::string_view ip,std::uint16_t port,const frame::Design& design,std::string_view code={}){
+    static std::optional<LanClient> connect(std::string_view ip,std::uint16_t port,const frame::Design& design,std::string_view code={},std::optional<Fingerprint> expected={}){
         auto socket=TcpSocket::connect(ip,port);if(!socket)return std::nullopt;
-        return from_socket(std::move(*socket),design,code);
+        return from_socket(std::move(*socket),design,code,expected);
     }
     bool open()const{return socket_.open();}
+    bool secure()const{return socket_.secure();}
+    bool authenticated()const{return socket_.authenticated();}
+    std::optional<Fingerprint> peer_fingerprint()const{return socket_.peer_fingerprint();}
+    std::uint64_t wire_tx()const{return socket_.sent();}
+    std::uint64_t wire_rx()const{return socket_.received();}
     void close(){socket_.close();}
     const std::optional<Welcome>& greeting()const{return welcome_;}
     const std::optional<Replica>& replica()const{return replica_;}

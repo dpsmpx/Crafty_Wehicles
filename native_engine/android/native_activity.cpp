@@ -241,6 +241,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             else out<<" | reconnects "<<lan.reconnects()<<" | retry "<<lan.retry_attempts()<<" | visual lead "<<lan.visual_lead_ms()<<" ms";
             if(lan.connected()&&!lan.controls_armed())out<<" | release controls";
             if(lan.connected()){
+                out<<" | TLS 1.3 "<<(lan.authenticated()?"PSK":"open")<<" | wire TX/RX "<<lan.wire_tx()<<"/"<<lan.wire_rx()<<" B";
                 const auto& link=lan.telemetry();
                 out<<"\nRTT ";
                 if(link.rtt())out<<*link.rtt()<<" ms";else out<<"N/A";

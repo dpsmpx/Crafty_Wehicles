@@ -20,7 +20,8 @@ class LanPlay {
     unsigned pulse_group_=1;
     std::uint32_t observed_round_{};
     net::MatchPhase observed_phase_=net::MatchPhase::none;
-    std::string reconnect_ip_;
+    std::string reconnect_ip_,reconnect_code_;
+    std::optional<net::Fingerprint> server_fingerprint_;
     std::optional<net::TcpSocket> dialing_;
     std::optional<std::uint64_t> expected_epoch_;
     unsigned retry_attempts_{},reconnects_{};
@@ -56,7 +57,7 @@ class LanPlay {
         const auto result=dial_pending_?dialing_->connect_status():net::IoStatus::progress;
         if(result==net::IoStatus::again&&dial_age_<2)return;
         if(result!=net::IoStatus::progress){lost();return;}
-        auto next=net::LanClient::resume_socket(std::move(*dialing_),*expected_epoch_,*resume_token_);dialing_.reset();
+        auto next=net::LanClient::resume_socket(std::move(*dialing_),*expected_epoch_,*resume_token_,reconnect_code_,server_fingerprint_);dialing_.reset();
         if(!next){lost();return;}
         client_=std::move(*next);snapshot_tick_.reset();snapshot_age_=0;connecting_time_=0;since_input_=1;
         terrain_ready_=false;camera_initialized_=false;
@@ -80,6 +81,7 @@ class LanPlay {
             if(snapshot_tick_!=tick){
                 snapshot_tick_=tick;snapshot_age_=0;
                 expected_epoch_=client_.greeting()->epoch;resume_token_=client_.greeting()->token;resume_player_=client_.greeting()->player;
+                server_fingerprint_=client_.peer_fingerprint();
                 if(retrying_){retrying_=false;retry_attempts_=0;++reconnects_;}
             }
         }
@@ -98,7 +100,7 @@ public:
         if(!server||!server->port())return std::nullopt;
         const auto actual=*server->port();
         if(discover)server->enable_discovery(bind);
-        auto client=net::LanClient::connect("127.0.0.1",actual,design,code);
+        auto client=net::LanClient::connect("127.0.0.1",actual,design,code,server->fingerprint());
         if(!client)return std::nullopt;
         LanPlay p(std::move(runtime),std::move(server),std::move(*client),cab(design),actual);
         p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;
@@ -108,7 +110,7 @@ public:
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
         auto client=net::LanClient::connect(ip,port,design,code);if(!client)return std::nullopt;
         LanPlay p(std::move(runtime),{},std::move(*client),cab(design),port);
-        p.reconnect_ip_=ip;
+        p.reconnect_ip_=ip;p.reconnect_code_=code;
         p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;
     }
     const Ground& ground()const{return ground_;}
@@ -124,6 +126,9 @@ public:
         lost();return retrying_;
     }
     bool hosting()const{return hosting_;}
+    bool authenticated()const{return client_.authenticated();}
+    std::uint64_t wire_tx()const{return server_?server_->wire_tx():client_.wire_tx();}
+    std::uint64_t wire_rx()const{return server_?server_->wire_rx():client_.wire_rx();}
     bool discoverable()const{return server_&&server_->discovery_endpoint().has_value();}
     std::uint16_t port()const{return port_;}
     PlayerId player()const{return client_.greeting()?client_.greeting()->player:0;}

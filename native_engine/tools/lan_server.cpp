@@ -38,7 +38,7 @@ int main(int argc,char** argv){
         std::string_view option=argv[i];
         if(option=="--help"){
             std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
-                <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; no encryption or account authentication.\n";
+                <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; TLS 1.3; open rooms lack authentication, set CV_ROOM_CODE to a random 64-hex key.\n";
             return 0;
         }
         if(option=="--coop"){cooperative=true;continue;}
@@ -78,7 +78,7 @@ int main(int argc,char** argv){
 #else
     if(const char* value=std::getenv("CV_ROOM_CODE"))room_code=value;
 #endif
-    if(!cv::net::valid_room_code(room_code)){std::cerr<<"Invalid CV_ROOM_CODE (8-32 ASCII letters/digits/-/_)\n";return 2;}
+    if(!cv::net::valid_room_code(room_code)){std::cerr<<"Invalid CV_ROOM_CODE (64 hex characters)\n";return 2;}
     cv::net::SocketRuntime runtime;if(!runtime.ready()){std::cerr<<"Socket runtime unavailable\n";return 1;}
     std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
     auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),competition,grace*120,room_code);
@@ -122,7 +122,7 @@ int main(int argc,char** argv){
                      <<" | connections "<<server->connections()<<" | dropped "<<clock.dropped_ticks();
             std::cout<<" | peak TX "<<server->peak_pending()<<" B | superseded snapshots "<<server->replaced_snapshots()<<" | slow disconnects "<<server->slow_disconnects();
             std::cout<<" | keyframes "<<server->keyframes()<<" | deltas "<<server->deltas()<<" | full "<<server->full_frames()<<" | state "<<server->state_bytes()<<"/"<<server->full_equivalent_bytes()<<" B | resync "<<server->resyncs();
-            std::cout<<" | code "<<server->code_required()<<" | refused "<<server->refused_joins()<<" | socket rejects "<<server->refused_sockets()<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
+            std::cout<<" | TLS wire TX/RX "<<server->wire_tx()<<"/"<<server->wire_rx()<<" B | code "<<server->code_required()<<" | refused "<<server->refused_joins()<<" | socket rejects "<<server->refused_sockets()<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
             if(competition!=cv::net::Competition::none)std::cout<<" | "<<cv::net::competition_name(competition)<<" phase "<<static_cast<unsigned>(server->match_phase())<<" | elapsed "<<server->match_elapsed();
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
             std::cout<<std::endl;

@@ -14,6 +14,9 @@ mapfile -t classes < <(find build/native-android/server-classes -name '*.class')
 "$sdk/d8" --min-api 24 --lib "$jar" --output "$work/dex" "${classes[@]}"
 "$sdk/aapt2" link -I "$jar" --manifest native_engine/android-server/AndroidManifest.xml -o "$work/unsigned.apk"
 (cd "$work/dex" && zip -q "$work/unsigned.apk" classes.dex)
+mkdir -p "$work/assets/licenses"
+cp build/openssl-android/LICENSE.txt "$work/assets/licenses/OpenSSL.txt"
+(cd "$work" && zip -q "$work/unsigned.apk" assets/licenses/OpenSSL.txt)
 (cd "$work" && zip -q "$work/unsigned.apk" lib/arm64-v8a/libcv_server.so)
 "$sdk/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
 for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do

@@ -58,13 +58,14 @@ public final class ServerActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);int padding=(int)(16*getResources().getDisplayMetrics().density);content.setPadding(padding,padding,padding,padding);
         scroll.addView(content);setContentView(scroll);
         TextView title=new TextView(this);title.setText("Crafty Vehicles Server");title.setTextSize(24);content.addView(title);
-        TextView note=new TextView(this);note.setText("Trusted LAN only. No account authentication or encryption. Do not expose the port to the Internet. Running with the screen off may consume battery.");content.addView(note);
+        TextView note=new TextView(this);note.setText("Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery.");content.addView(note);
         mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Sandbox","Cargo co-op","Duel","Teams 2x2","Service duel"}));content.addView(mode);
         port=field(content,"TCP port (1024–65535)","27851");
         capacity=field(content,"Player limit (1–8; match modes use fixed capacity)","8");
         grace=field(content,"Reconnect grace seconds (0–30)","30");
-        code=field(content,"Optional room code (8–32 ASCII letters/digits/-/_)","");
+        code=field(content,"Optional invitation key (64 hex characters)","");
         code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);
+        button(content,"Generate and copy private invitation key",v->{if(service==null||service.state()!=ServerService.IDLE)return;String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});
         lan=new CheckBox(this);lan.setText("Allow connections from trusted LAN (all IPv4 interfaces)");content.addView(lan);
         discover=new CheckBox(this);discover.setText("Advertise room by UDP");content.addView(discover);
         custom=new CheckBox(this);custom.setText("Use imported map (sandbox / cargo co-op)");content.addView(custom);
@@ -132,13 +133,19 @@ public final class ServerActivity extends Activity {
             });
         },"CV-map-import").start();
     }
+    private static String invitationKey(){
+        byte[] bytes=new byte[32];new java.security.SecureRandom().nextBytes(bytes);
+        StringBuilder text=new StringBuilder(64);
+        for(byte b:bytes){int n=b&255;text.append("0123456789abcdef".charAt(n>>>4)).append("0123456789abcdef".charAt(n&15));}
+        return text.toString();
+    }
     private void startRoom(){
         if(service==null||service.state()!=ServerService.IDLE||importing)return;
         try{
             int p=Integer.parseInt(port.getText().toString()),c=Integer.parseInt(capacity.getText().toString()),g=Integer.parseInt(grace.getText().toString());
             int m=mode.getSelectedItemPosition();
             RoomConfig config=new RoomConfig(p,c,g,m,lan.isChecked(),discover.isChecked(),custom.isChecked());
-            String access=code.getText().toString();if(!access.isEmpty()&&!access.matches("[A-Za-z0-9_-]{8,32}"))throw new IllegalArgumentException();
+            String access=code.getText().toString();if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}"))throw new IllegalArgumentException();
             Intent intent=new Intent(this,ServerService.class).setAction(ServerService.START).putExtra("port",config.port).putExtra("capacity",config.capacity).putExtra("grace",config.grace)
                 .putExtra("mode",config.mode).putExtra("lan",config.lan).putExtra("discover",config.discover).putExtra("custom",config.custom).putExtra("code",access);
             if(Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);

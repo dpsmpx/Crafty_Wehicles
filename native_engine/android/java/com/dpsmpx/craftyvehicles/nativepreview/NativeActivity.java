@@ -439,11 +439,17 @@ public final class NativeActivity extends Activity {
             editCommand("map_import",json);
         }catch(java.io.IOException e){editorMessage("No valid saved map");}
     }
+    private static String invitationKey(){
+        byte[] bytes=new byte[32];new java.security.SecureRandom().nextBytes(bytes);
+        StringBuilder text=new StringBuilder(64);
+        for(byte b:bytes){int n=b&255;text.append("0123456789abcdef".charAt(n>>>4)).append("0123456789abcdef".charAt(n&15));}
+        return text.toString();
+    }
     private void lanDialog(boolean host,boolean cooperative,int competition){
         final boolean match=competition!=0;
         if(!editing||mapEditing||modePending||paused)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView warning=new TextView(this);warning.setText("Trusted local network only. No account authentication or encryption. Do not forward this port to the Internet. Returning to EDIT or leaving the app disconnects.");
+        TextView warning=new TextView(this);warning.setText("Trusted local network only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not forward this port to the Internet. Returning to EDIT or leaving the app disconnects.");
         form.addView(warning);
         EditText address=new EditText(this);address.setSingleLine(true);address.setHint("Host IPv4 address");
         if(!host)form.addView(address);
@@ -452,8 +458,9 @@ public final class NativeActivity extends Activity {
         EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText(competition==2?"4":match?"2":"8");capacity.setEnabled(!match);
         CheckBox selectedMap=new CheckBox(this);selectedMap.setText("Use selected / imported map");selectedMap.setEnabled(!match);
         CheckBox advertise=new CheckBox(this);advertise.setText("Advertise room on local network");advertise.setChecked(true);
-        EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Optional room code (8–32 ASCII letters/digits/-/_)");
+        EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Optional invitation key (64 hex characters)");
         code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);form.addView(code);
+        if(host){Button generate=new Button(this);generate.setText("Generate and copy private invitation key");generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});form.addView(generate);}
         if(host){
             TextView capacityLabel=new TextView(this);capacityLabel.setText("Maximum players including host (1–8)");
             form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
@@ -466,7 +473,7 @@ public final class NativeActivity extends Activity {
                 int maxPlayers=host?Integer.parseInt(capacity.getText().toString()):8;
                 if(maxPlayers<1||maxPlayers>8){editorMessage("Invalid player limit");return;}
                 String access=code.getText().toString();
-                if(!access.isEmpty()&&!access.matches("[A-Za-z0-9_-]{8,32}")){editorMessage("Invalid room code");return;}
+                if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")){editorMessage("Invalid room code");return;}
                 clearInput();modePending=true;
                 if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).put(advertise.isChecked()?1:0).put(access).toString());
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).put(access).toString());
@@ -508,7 +515,7 @@ public final class NativeActivity extends Activity {
                     if("1".equals(fields[5])){
                         EditText code=new EditText(this);code.setSingleLine(true);code.setSaveEnabled(false);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
                         new AlertDialog.Builder(this).setTitle("Room code").setView(code).setPositiveButton("Join",(codeDialog,which)->{
-                            String access=code.getText().toString();if(!access.matches("[A-Za-z0-9_-]{8,32}")){editorMessage("Invalid room code");return;}
+                            String access=code.getText().toString();if(!access.matches("[0-9a-fA-F]{64}")){editorMessage("Invalid room code");return;}
                             clearInput();modePending=true;editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).put(access).toString());
                         }).setNegativeButton("Cancel",null).show();
                     }else{clearInput();modePending=true;editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).put("").toString());}
