@@ -4,7 +4,7 @@ namespace cv::engineering {
 using namespace cv::physics;
 // Built-in recipes use the same validated catalog and blueprint as user cars.
 inline std::optional<frame::Design> preset(std::string_view key){
-    if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane")return std::nullopt;
+    if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane"&&key!="pulse_rover")return std::nullopt;
     frame::Design d;auto& b=d.blocks;
     const auto add=[&](const char* kind,domain::Cell at,unsigned yaw=0){
         return domain::add_part(b,kind,at,yaw)==domain::Fault::none;
@@ -14,6 +14,10 @@ inline std::optional<frame::Design> preset(std::string_view key){
     for(int x:{-2,2})if(!add("wheel_drive",{x,0,-1})||!add("wheel_drive",{x,0,0})||!add("wheel_steer",{x,0,1}))return std::nullopt;
     if(key=="tow"||key=="carrier"){
         if(!add(key=="tow"?"winch":"gripper",{0,1,-1},2)||!add("battery_large",{0,2,-1}))return std::nullopt;
+    }
+    if(key=="pulse_rover"){
+        if(!add("pulse",{0,2,1})||!add("turret",{-1,1,0})||!add("armor",{1,1,0}))return std::nullopt;
+        for(auto& p:b.parts)if(p.kind=="turret")p.settings["weapon_config"]={{"group",2.0},{"powered",false}};
     }
     if(key=="crane"){
         const auto orientation=[](domain::Cell axis){
@@ -43,6 +47,17 @@ inline maps::Definition yard(bool lift){
              {1000,destination,3,3,2,0.25,maps::CargoCondition::attached},
              {1000,destination,3,1,0.5,1.0,maps::CargoCondition::released}};
     d.time_limit=240;return d;
+}
+inline maps::Definition pulse_yard(){
+    maps::Definition d;
+    auto& t=d.terrain;t.nx=17;t.nz=25;t.x=-16;t.z=-16;t.spacing=2;
+    t.heights.assign(t.nx*t.nz,0);t.materials.assign((t.nx-1)*(t.nz-1),Surface::asphalt);
+    for(int i=0;i<5;++i){
+        const double x=double((i-2)*4);
+        d.objects.push_back({{static_cast<BodyId>(1000+i),PropKind::crate,{x,1.5,10},{0.7,1.5,0.7},20,{}},false});
+    }
+    d.objects.push_back({{1100,PropKind::platform,{5,1.5,6},{1.5,1.5,0.25},100,{}},true});
+    return d;
 }
 struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};

@@ -140,6 +140,7 @@ public:
             if(kind=="wheel_config"&&spec->has(domain::Flag::wheel)){
                 for(const char* key:{"spring","travel","damping","grip","steering","drive","brake"})cfg[key]=100.0;
             }else if(kind=="transmission"&&p.kind=="cab")cfg={{"mode",std::string("direct")},{"profile",std::string("road")}};
+            else if(kind=="weapon_config"&&spec->has(domain::Flag::weapon))cfg={{"group",1.0},{"powered",false}};
             else if(kind=="actuator_config"&&!spec->actuator.empty())cfg={{"range",100.0},{"speed",100.0},{"force",100.0},{"initial",0.0},{"bipolar",false}};
             else return std::nullopt;
             if(auto it=p.settings.find(std::string(kind));it!=p.settings.end())for(const auto& [key,value]:it->second)cfg[key]=value;

@@ -145,12 +145,14 @@ public:
         if(action=="edit"){
             editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
+        if(!editing_&&action.starts_with("weapon_"))return session_.weapon_command(action,payload);
         if(!editing_&&(action=="shift_up"||action=="shift_down"))return session_.shift(action=="shift_up"?1:-1);
         if(!editing_&&(action=="logic_list"||action=="logic_manual"||action=="logic_drive"))return session_.logic_command(action,payload);
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
         if(action=="map_demo"){map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
+        if(action=="map_pulse"){if(!map_editor_.replace(engineering::pulse_yard()))return "Invalid pulse yard";map_enabled_=true;map_changed();return "Pulse training yard selected";}
         if(action=="map_stress"){if(!map_editor_.replace(maps::stress_yard()))return "Invalid stress yard";map_enabled_=true;map_changed();return "Physics stress yard selected";}
         if(action=="map_moving"){if(!map_editor_.replace(maps::moving_yard()))return "Invalid moving yard";map_enabled_=true;map_changed();return "Moving platform yard selected";}
         if(action=="map_proving"){map_editor_.replace(maps::proving_ground());map_enabled_=true;map_changed();return "Proving ground selected";}
@@ -247,7 +249,7 @@ public:
             if(!selected_||selected_->kind!=ObjectKind::part)return "Select wheel, cab or actuator";
             const auto id=selected_->id;
             std::string kind;std::optional<domain::Config> config;
-            for(const char* k:{"wheel_config","transmission","actuator_config"})if(auto c=editor_.tuning(id,k)){kind=k;config=std::move(c);break;}
+            for(const char* k:{"wheel_config","transmission","actuator_config","weapon_config"})if(auto c=editor_.tuning(id,k)){kind=k;config=std::move(c);break;}
             if(!config)return "No tuning for selected part";
             if(action=="tune_get"){
                 std::string out="TUNING\n"+std::to_string(id)+"\t"+kind;

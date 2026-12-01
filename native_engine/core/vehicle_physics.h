@@ -7,6 +7,7 @@
 #include "frame_fracture.h"
 #include "frame_multi.h"
 #include "thermal_runtime.h"
+#include "combat_pulse.h"
 namespace cv::physics {
 struct DriverInput {double throttle{},steer{};bool brake{};};
 struct WheelState {
@@ -29,6 +30,9 @@ struct WinchTelemetry {
 };
 struct GripTelemetry {PartId part{};BodyId cargo{};bool attached{},queued{};double power{};};
 struct MechanismTelemetry {PartId part{};JointKind kind{};double low{},high{},position{},target{};bool automatic{};};
+struct WeaponTelemetry {
+    PartId part{};unsigned group{},loaded{},reserve{};double cooldown{},reload{},aim{};bool powered{},turret{},available{};
+};
 struct VehicleReport {
     StepReport chassis;
     WorldReport world;
@@ -36,7 +40,7 @@ struct VehicleReport {
     double motor_force{},requested_energy{},delivered_energy{},speed{};
     int gear=5;
     double heat{};
-    std::size_t overheated{},damage_events{};
+    std::size_t overheated{},damage_events{},pulses{},pulse_hits{};
 };
 class Arena;
 class Vehicle {
@@ -77,6 +81,69 @@ class Vehicle {
         double power{};
     };
     std::vector<Gripper> grippers_;
+    struct Weapon {
+        PartId id{};Vec3 mount{},forward{},up{};unsigned group=1,loaded{},reserve{},capacity{};
+        double damage{},interval{},range{},reload_time{},cooldown{},reload{},aim{};
+        bool powered{},turret{};
+    };
+    std::vector<Weapon> weapons_;
+    unsigned fire_requests_{},reload_requests_{};
+    std::vector<PartId> emitted_;
+    std::vector<PulseTrace> traces_;
+    Weapon* weapon(PartId id){
+        auto it=std::find_if(weapons_.begin(),weapons_.end(),[&](const auto& w){return w.id==id;});
+        return it==weapons_.end()?nullptr:&*it;
+    }
+    void update_weapons(double dt,const std::set<BodyId>& connected,bool cab_alive){
+        emitted_.clear();
+        for(auto& t:traces_)t.life-=dt;
+        std::erase_if(traces_,[](const auto& t){return t.life<=0;});
+        for(auto& w:weapons_){
+            w.cooldown=std::max(0.0,w.cooldown-dt);
+            if(!cab_alive||!energy_.alive(w.id)||!connected.contains(owners_.at(w.id)))continue;
+            if(w.reload>0){
+                w.reload=std::max(0.0,w.reload-dt);
+                if(w.reload==0){
+                    const auto n=std::min(w.capacity-w.loaded,w.reserve);
+                    w.loaded+=n;w.reserve-=n;
+                }
+                continue;
+            }
+            const unsigned bit=1u<<(w.group-1);
+            if((reload_requests_&bit)||((fire_requests_&bit)&&w.loaded==0)){
+                if(w.loaded<w.capacity&&w.reserve>0)w.reload=w.reload_time;
+                continue;
+            }
+            const double thermal=heat_.factor(w.id);
+            if(w.cooldown>0)heat_.load(w.id,0.65);
+            if(!(fire_requests_&bit)||w.cooldown>0||w.loaded==0||thermal<=0)continue;
+            if(w.powered&&!energy_.spend_stored(w.id,2.0))continue;
+            --w.loaded;w.cooldown=w.interval/std::max(0.25,thermal*energy_.health(w.id));
+            heat_.load(w.id,1);emitted_.push_back(w.id);
+        }
+        fire_requests_=reload_requests_=0;
+    }
+    std::vector<PulseTrace> collect_pulses(const Ground& ground){
+        std::vector<PulseTrace> hits;hits.reserve(emitted_.size());
+        for(auto id:emitted_){
+            auto* w=weapon(id);if(!w||!energy_.alive(id)||!energy_.alive(cab_))continue;
+            const auto* b=world_->body(owners_.at(id));if(!b)continue;
+            auto direction=w->forward;
+            if(w->turret)direction=rotate(rotation_delta(w->up,w->aim),direction);
+            direction=rotate(b->pose().rotation,direction);
+            auto pulse=trace_pulse(*world_,ground,b->world_point(w->mount),direction,w->range,w->damage*energy_.health(id));
+            if(traces_.size()>=128)traces_.erase(traces_.begin());
+            traces_.push_back(pulse);hits.push_back(pulse);
+        }
+        emitted_.clear();return hits;
+    }
+    bool apply_pulse(const PulseTrace& pulse){
+        if(!pulse.target||clusters_.contains(pulse.target))return false;
+        auto* b=world_->body(pulse.target);if(!b)return false;
+        const auto d=pulse.end-pulse.start;
+        if(norm(d)>1e-8)b->add_impulse(d/norm(d)*std::min(5.0,pulse.damage*0.05),pulse.end);
+        return true;
+    }
     Gripper* gripper(PartId id){
         auto it=std::find_if(grippers_.begin(),grippers_.end(),[&](const auto& g){return g.id==id;});
         return it==grippers_.end()?nullptr:&*it;
@@ -429,6 +496,16 @@ private:
             }
             if(p.kind=="sensor_speed")v.speed_sensors_.emplace_back(p.id,owner);
             if(p.kind=="sensor_tilt")v.tilt_sensors_.emplace_back(p.id,owner);
+            if(s.has(domain::Flag::weapon)){
+                const auto basis=domain::bases[p.yaw];
+                const auto vec=[](domain::Cell c){return Vec3{double(c.x),double(c.y),double(c.z)};};
+                Weapon w;w.id=p.id;w.mount=vec(p.anchor);w.forward=vec(basis.z);w.up=vec(basis.y);
+                w.group=static_cast<unsigned>(runtime::number(p.settings,"weapon_config","group",1));
+                w.loaded=w.capacity=static_cast<unsigned>(s.magazine);w.reserve=static_cast<unsigned>(s.reserve);
+                w.damage=s.damage;w.interval=s.cooldown;w.range=s.range;w.reload_time=s.reload;
+                w.powered=runtime::boolean(p.settings,"weapon_config","powered",false);w.turret=s.has(domain::Flag::turret);
+                v.weapons_.push_back(w);
+            }
             if(!s.has(domain::Flag::wheel))continue;
             // Legacy wheels use a vertical suspension and vehicle Z axis.
             // Non-horizontal orientation is not supported by this slice.
@@ -577,6 +654,29 @@ public:
         return !bound(world_->pins())&&!bound(world_->actuators())&&!bound(world_->ropes())&&!bound(world_->springs());
     }
     bool cab_operational()const{return energy_.alive(cab_);}
+    std::vector<WeaponTelemetry> weapon_states()const{
+        std::vector<WeaponTelemetry> out;
+        const auto connected=attached_groups();
+        for(const auto& w:weapons_)out.push_back({w.id,w.group,w.loaded,w.reserve,w.cooldown,w.reload,w.aim,w.powered,w.turret,
+            energy_.alive(cab_)&&energy_.alive(w.id)&&connected.contains(owners_.at(w.id))});
+        return out;
+    }
+    bool fire_group(unsigned group){
+        if(group<1||group>4||!cab_operational())return false;
+        if(std::none_of(weapons_.begin(),weapons_.end(),[&](const auto& w){return w.group==group&&energy_.alive(w.id);}))return false;
+        fire_requests_|=1u<<(group-1);return true;
+    }
+    bool reload_group(unsigned group){
+        if(group<1||group>4||!cab_operational())return false;
+        if(std::none_of(weapons_.begin(),weapons_.end(),[&](const auto& w){return w.group==group&&energy_.alive(w.id)&&w.loaded<w.capacity&&w.reserve>0;}))return false;
+        reload_requests_|=1u<<(group-1);return true;
+    }
+    bool aim_weapon(PartId id,double yaw){
+        auto* w=weapon(id);
+        if(!w||!w->turret||!energy_.alive(id)||!cab_operational()||!std::isfinite(yaw)||std::abs(yaw)>std::acos(-1.0))return false;
+        w->aim=yaw;return true;
+    }
+    const std::vector<PulseTrace>& pulse_traces()const{return traces_;}
     std::vector<PartId> winch_ids()const{
         std::vector<PartId> ids;for(const auto& w:winches_)if(energy_.alive(w.id))ids.push_back(w.id);return ids;
     }
@@ -796,6 +896,7 @@ private:
         }
         for(auto id:generators_)if(energy_.alive(id))heat_.load(id,0.6*heat_.factor(id));
         energy_.end();
+        update_weapons(dt,connected,cab_alive);
         std::map<PartId,double> cooling_by_module;
         for(const auto& [id,state]:heat_.modules()){
             (void)state;auto group=owners_.at(id);
@@ -881,7 +982,10 @@ public:
         if(shared_)return std::nullopt; // shared worlds are stepped only by Arena
         auto report=prepare_step(dt,input,ground);if(!report)return std::nullopt;
         auto result=world_->step(dt,{0,-9.81,0},&ground);if(!result)return std::nullopt;
-        finish_step(*report,*result);report->world=std::move(*result);return report;
+        finish_step(*report,*result);
+        const auto shots=collect_pulses(ground);report->pulses=shots.size();
+        for(const auto& shot:shots)if(apply_pulse(shot))++report->pulse_hits;
+        report->world=std::move(*result);return report;
     }
 };
 } // namespace cv::physics

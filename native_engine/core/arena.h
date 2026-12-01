@@ -62,6 +62,15 @@ public:
     bool mechanism_fraction(PlayerId player,PartId part,double fraction){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.mechanism_fraction(part,fraction);
     }
+    bool fire_group(PlayerId player,unsigned group){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.fire_group(group);
+    }
+    bool reload_group(PlayerId player,unsigned group){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.reload_group(group);
+    }
+    bool aim_weapon(PlayerId player,PartId part,double yaw){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.aim_weapon(part,yaw);
+    }
     bool hit(BodyId id,Vec3 point,double amount){
         auto p=owner(id);return p&&vehicles_.at(*p).hit_at(id,point,amount);
     }
@@ -77,6 +86,20 @@ public:
         }
         auto report=world_->step(dt,{0,-9.81,0},&ground_);if(!report)return std::nullopt;
         for(auto& [id,v]:vehicles_)v.finish_step(out.vehicles.at(id),*report);
+        // Resolve every player's pulse against the same post-step scene
+        // before any pulse damage changes topology.
+        std::vector<std::pair<PlayerId,PulseTrace>> shots;
+        for(auto& [id,v]:vehicles_){
+            auto batch=v.collect_pulses(ground_);out.vehicles.at(id).pulses=batch.size();
+            for(auto& shot:batch)shots.emplace_back(id,shot);
+        }
+        for(const auto& [id,shot]:shots){
+            auto& source=vehicles_.at(id);
+            if(!source.apply_pulse(shot))continue;
+            ++out.vehicles.at(id).pulse_hits;
+            if(auto target=owner(shot.target);target&&*target!=id)
+                if(vehicles_.at(*target).hit_at(shot.target,shot.end,shot.damage))++out.vehicles.at(*target).damage_events;
+        }
         out.world=std::move(*report);out.tick=++tick_;return out;
     }
 };

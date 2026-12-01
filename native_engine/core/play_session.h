@@ -65,11 +65,29 @@ public:
         return vehicle_.winch_target(*id,std::clamp(length,0.6,8.0))?"Winch target updated":"Winch unavailable";
     }
     std::string shift(int direction){return vehicle_.shift(direction)?"Gear shifted":"Shift unavailable or automatic transmission";}
+    std::string weapon_command(std::string_view action,std::string_view payload){
+        json::Value value;int id=0;
+        if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Invalid selection";
+        if(action=="weapon_group")return id<=4&&vehicle_.fire_group(static_cast<unsigned>(id))?"Pulse requested":"No available group";
+        for(const auto& w:vehicle_.weapon_states())if(w.part==static_cast<PartId>(id)&&w.available){
+            if(action=="weapon_fire")return vehicle_.fire_group(w.group)?"Pulse requested":"Unavailable group";
+            if(action=="weapon_reload")return vehicle_.reload_group(w.group)?"Reload requested":"No charges needed or remaining";
+            const double step=std::acos(-1.0)/12;
+            double yaw=w.aim;
+            if(action=="weapon_left")yaw+=step;
+            else if(action=="weapon_right")yaw-=step;
+            else if(action=="weapon_center")yaw=0;
+            else return "Unknown weapon command";
+            return vehicle_.aim_weapon(w.part,std::clamp(yaw,-std::acos(-1.0),std::acos(-1.0)))?"Aim updated":"Fixed module";
+        }
+        return "Module unavailable";
+    }
     std::string equipment_list()const{
         std::string out="EQUIPMENT\n";
         for(auto id:vehicle_.winch_ids())out+=std::to_string(id)+"\twinch\n";
         for(auto id:vehicle_.gripper_ids())out+=std::to_string(id)+"\tgripper\n";
         for(const auto& m:vehicle_.mechanism_states())out+=std::to_string(m.part)+"\t"+(m.kind==JointKind::hinge?"servo":"piston")+(m.automatic?" (logic)":"")+"\n";
+        for(const auto& w:vehicle_.weapon_states())if(w.available)out+=std::to_string(w.part)+"\t"+(w.turret?"pulse turret":"pulse")+"\n";
         return out;
     }
     std::string logic_command(std::string_view action,std::string_view payload){
@@ -123,6 +141,7 @@ public:
         camera.target=pose.center+Vec3{0,0.6,0};
         const auto dropped=clock_.dropped_ticks()-before;
         auto batches=render::scene_batches(render::capture(vehicle_,clock_.alpha()),spring_style);
+        for(const auto& p:vehicle_.pulse_traces())render::append_link(batches,p.start,p.end,0.025,p.blocked?Vec3{1,0.65,0.2}:Vec3{0.6,0.35,1});
         if(mission_)if(const auto* g=mission_->active_goal()){
             const double r=g->radius,y=ground_.sample(g->center).height+0.07;
             const Vec3 p{g->center.x,y,g->center.z},color{0.25,0.85,0.35};

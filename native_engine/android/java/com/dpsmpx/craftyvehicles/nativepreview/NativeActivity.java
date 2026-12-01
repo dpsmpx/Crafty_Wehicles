@@ -264,6 +264,9 @@ public final class NativeActivity extends Activity {
             if(kind.equals("winch")){
                 names=new String[]{"Attach nearest cargo","Reel in 1 m","Pay out 1 m","Stop","Release cargo"};
                 actions=new String[]{"winch_attach","winch_in","winch_out","winch_stop","winch_release"};
+            }else if(kind.startsWith("pulse")){
+                if(kind.equals("pulse turret")){names=new String[]{"Activate group","Reload group","Aim left","Aim right","Center aim"};actions=new String[]{"weapon_fire","weapon_reload","weapon_left","weapon_right","weapon_center"};}
+                else{names=new String[]{"Activate group","Reload group"};actions=new String[]{"weapon_fire","weapon_reload"};}
             }else if(kind.equals("gripper")){
                 names=new String[]{"Close on cargo","Release cargo"};actions=new String[]{"grip_close","grip_open"};
             }else{
@@ -323,7 +326,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -339,6 +342,7 @@ public final class NativeActivity extends Activity {
                 case 10:editCommand("map_crane","");break;
                 case 11:editCommand("map_moving","");break;
                 case 12:editCommand("map_stress","");break;
+                case 13:editCommand("map_pulse","");break;
                 default:break;
             }
         }).show();
@@ -371,12 +375,12 @@ public final class NativeActivity extends Activity {
     }
     private void libraryMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Save to slot","Load from slot","Construction diagnostics"};
-        String[] ids={"rover","tow","carrier","crane"};
+        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Save to slot","Load from slot","Construction diagnostics"};
+        String[] ids={"rover","tow","carrier","crane","pulse_rover"};
         new AlertDialog.Builder(this).setTitle("Vehicle library").setItems(names,(d,i)->{
             if(i<ids.length)new AlertDialog.Builder(this).setMessage("Replace draft with "+names[i]+"? Undo is available.").setPositiveButton("Load",(a,b)->editCommand("preset",ids[i])).setNegativeButton("Cancel",null).show();
-            else if(i==6)editCommand("design_stats","");
-            else chooseSlot(i==4);
+            else if(i==ids.length+2)editCommand("design_stats","");
+            else chooseSlot(i==ids.length);
         }).show();
     }
     private void chooseSlot(boolean save){
@@ -543,6 +547,7 @@ public final class NativeActivity extends Activity {
         drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
         drive.addView(toggle("TOOLS",()->equipmentMenu()));
+        drive.addView(toggle("PULSE",()->editCommand("weapon_group","1")));
         hud.addView(drive,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
         pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
         pedals.addView(hold("REV",ControlState.REVERSE));pedals.addView(hold("BRAKE",ControlState.BRAKE));pedals.addView(hold("DRIVE",ControlState.DRIVE));

@@ -193,6 +193,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         }
         if(!a->session.editing()){
             const auto& vehicle=a->session.vehicle();
+            for(const auto& w:vehicle.weapon_states())if(w.available)
+                out<<"\nPulse #"<<w.part<<" G"<<w.group<<" | "<<w.loaded<<"/"<<w.reserve<<" | reload "<<w.reload<<" | cooldown "<<w.cooldown;
             if(auto id=vehicle.first_winch())if(auto w=vehicle.winch_state(*id)){
                 out<<"\nWinch #"<<w->part<<" | ";
                 if(w->attached)out<<"cargo "<<w->cargo<<" | "<<w->length<<"/"<<w->target<<" m | "<<w->force<<" N | power "<<w->power*100<<"%";
