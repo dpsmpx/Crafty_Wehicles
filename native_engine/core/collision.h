@@ -8,13 +8,26 @@ inline bool overlaps(const Aabb& a,const Aabb& b){
 struct Box {
     Vec3 center{},half{0.5,0.5,0.5};
     std::array<Vec3,3> axes{{{1,0,0},{0,1,0},{0,0,1}}};
+    ShapeKind kind=ShapeKind::box;
 };
 inline std::optional<Box> make_box(Vec3 center,Vec3 half,Quat orientation={}){
     auto q=normalized(orientation);
     if(!q||!finite(center)||!finite(half)||half.x<=0||half.y<=0||half.z<=0)return std::nullopt;
     return Box{center,half,{rotate(*q,{1,0,0}),rotate(*q,{0,1,0}),rotate(*q,{0,0,1})}};
 }
+inline std::optional<Box> make_cylinder(Vec3 center,double radius,double half_height,Quat orientation={}){
+    auto b=make_box(center,{radius,half_height,radius},orientation);
+    if(b)b->kind=ShapeKind::prism24;
+    return b;
+}
+inline Vec3 radial_world(const Box& b,Vec3 local){return b.axes[0]*local.x+b.axes[2]*local.z;}
 inline double radius(const Box& b,Vec3 axis){
+    if(b.kind==ShapeKind::prism24){
+        const double x=dot(axis,b.axes[0]),z=dot(axis,b.axes[2]);
+        double best=0;
+        for(auto v:prism_ring())best=std::max(best,x*v.x+z*v.z);
+        return b.half.x*best+b.half.y*std::abs(dot(axis,b.axes[1]));
+    }
     return b.half.x*std::abs(dot(b.axes[0],axis))+b.half.y*std::abs(dot(b.axes[1],axis))+b.half.z*std::abs(dot(b.axes[2],axis));
 }
 inline Aabb bounds(const Box& b){
@@ -28,6 +41,17 @@ inline Aabb unite(Aabb a,Aabb b){
 // Representative support point: a face center on unconstrained axes rather
 // than an arbitrary corner. Full clipping/manifold generation is future work.
 inline Vec3 support(const Box& b,Vec3 n){
+    if(b.kind==ShapeKind::prism24){
+        const double x=dot(n,b.axes[0]),z=dot(n,b.axes[2]),y=dot(n,b.axes[1]);
+        double best=-1e100;
+        Vec3 sum{};unsigned count=0;
+        for(auto v:prism_ring()){
+            double d=x*v.x+z*v.z;
+            if(d>best+1e-8){best=d;sum=v;count=1;}
+            else if(std::abs(d-best)<=1e-8){sum=sum+v;++count;}
+        }
+        return b.center+radial_world(b,sum)*(b.half.x/double(count))+b.axes[1]*(std::abs(y)<1e-8?0:(y>0?b.half.y:-b.half.y));
+    }
     const std::array<double,3> h{b.half.x,b.half.y,b.half.z};
     auto p=b.center;
     for(std::size_t i=0;i<3;++i){
@@ -52,9 +76,31 @@ inline std::optional<BoxContact> intersect(const Box& a,const Box& b){
         if(overlap<depth){depth=overlap;normal=axis*(signed_distance<0?-1:1);}
         return true;
     };
-    for(auto axis:a.axes)if(!check(axis))return std::nullopt;
-    for(auto axis:b.axes)if(!check(axis))return std::nullopt;
-    for(auto x:a.axes)for(auto y:b.axes)if(!check(cross(x,y)))return std::nullopt;
+    if(a.kind==ShapeKind::box&&b.kind==ShapeKind::box){
+        for(auto axis:a.axes)if(!check(axis))return std::nullopt;
+        for(auto axis:b.axes)if(!check(axis))return std::nullopt;
+        for(auto x:a.axes)for(auto y:b.axes)if(!check(cross(x,y)))return std::nullopt;
+    }else{
+        // SAT for two centrally symmetric convex polyhedra: face normals
+        // and cross products of unique edge directions (opposites omitted).
+        struct Directions {std::array<Vec3,13> faces{},edges{};std::size_t count{};};
+        const auto directions=[](const Box& s){
+            Directions d;
+            if(s.kind==ShapeKind::box){d.count=3;for(std::size_t i=0;i<3;++i)d.faces[i]=d.edges[i]=s.axes[i];}
+            else{
+                d.count=13;d.faces[0]=d.edges[0]=s.axes[1];
+                for(std::size_t i=0;i<12;++i){
+                    auto n=prism_normals()[i];d.faces[i+1]=radial_world(s,n);
+                    d.edges[i+1]=radial_world(s,{-n.z,0,n.x});
+                }
+            }
+            return d;
+        };
+        auto x=directions(a),y=directions(b);
+        for(std::size_t i=0;i<x.count;++i)if(!check(x.faces[i]))return std::nullopt;
+        for(std::size_t j=0;j<y.count;++j)if(!check(y.faces[j]))return std::nullopt;
+        for(std::size_t i=0;i<x.count;++i)for(std::size_t j=0;j<y.count;++j)if(!check(cross(x.edges[i],y.edges[j])))return std::nullopt;
+    }
     return BoxContact{normal,(support(a,normal)+support(b,normal*(-1)))*0.5,depth};
 }
 struct Compound {
@@ -67,7 +113,7 @@ inline Compound collider(const Body& body){
     const auto q=body.pose().rotation;
     const std::array<Vec3,3> axes{rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};
     for(std::size_t i=0;i<body.local_cells().size();++i){
-        Box b{body.point_from_local(body.local_cells()[i]),body.local_half_extents()[i],axes};
+        Box b{body.point_from_local(body.local_cells()[i]),body.local_half_extents()[i],axes,body.shape_kind()};
         const auto bb=bounds(b);
         result.bounds=result.boxes.empty()?bb:unite(result.bounds,bb);
         result.boxes.push_back(b);

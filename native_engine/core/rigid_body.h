@@ -1,5 +1,6 @@
 #pragma once
 #include "terrain.h"
+#include "convex_shape.h"
 #include "blueprint_domain.h"
 namespace cv::physics {
 struct Pose {Vec3 center;Quat rotation;};
@@ -16,6 +17,7 @@ class Body {
     std::vector<Vec3> vertices_;
     std::vector<Vec3> cells_;
     std::vector<Vec3> half_extents_;
+    ShapeKind shape_=ShapeKind::box;
     struct Contact {Vec3 r,axis;double friction{},target{},normal{};Vec3 tangent{};};
     std::vector<Contact> contacts_;
     Vec3 world_inverse(Vec3 v)const{
@@ -67,6 +69,19 @@ public:
         for(int x:{-1,1})for(int y:{-1,1})for(int z:{-1,1})b.vertices_.push_back({x*half.x,y*half.y,z*half.z});
         b.contacts_.reserve(8);return b;
     }
+    static std::optional<Body> cylinder(Vec3 center,double radius,double half_height,double mass,Quat rotation={}){
+        // Reuse bounds/mass validation; use analytic solid-cylinder inertia.
+        auto b=box(center,{radius,half_height,radius},mass,rotation);
+        if(!b)return std::nullopt;
+        const double transverse=mass*(3*radius*radius+4*half_height*half_height)/12;
+        auto inverse=Tensor{transverse,mass*radius*radius/2,transverse,0,0,0}.inverse();
+        if(!inverse)return std::nullopt;
+        b->inverse_inertia_=*inverse;b->shape_=ShapeKind::prism24;
+        b->vertices_.clear();
+        for(auto v:prism_ring())for(int y:{-1,1})b->vertices_.push_back({v.x*radius,y*half_height,v.z*radius});
+        b->contacts_.reserve(b->vertices_.size());return b;
+    }
+    ShapeKind shape_kind()const{return shape_;}
     const std::vector<Vec3>& local_half_extents()const{return half_extents_;}
     const Pose& pose()const{return pose_;}
     const std::vector<Vec3>& local_cells()const{return cells_;}

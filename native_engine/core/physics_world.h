@@ -82,6 +82,11 @@ public:
         auto box=make_box(center,half,orientation);
         return box&&obstacles_.emplace(id,*box).second;
     }
+    bool add_static_cylinder(BodyId id,Vec3 center,double radius,double half_height,Quat orientation={}){
+        if(!id||obstacles_.size()>=256||bodies_.contains(id))return false;
+        auto shape=make_cylinder(center,radius,half_height,orientation);
+        return shape&&obstacles_.emplace(id,*shape).second;
+    }
     Body* body(BodyId id){auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
     const Body* body(BodyId id)const{auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
     bool set_material(CollisionMaterial m){if(!valid(m))return false;material_=m;return true;}

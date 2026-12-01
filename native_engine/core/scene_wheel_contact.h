@@ -7,6 +7,21 @@ struct RayHit {double distance{};Vec3 point{},normal{};};
 inline std::optional<RayHit> ray_box(const Box& box,Vec3 origin,Vec3 direction,double max_distance){
     if(!finite(origin)||!finite(direction)||std::abs(norm(direction)-1)>1e-6||!std::isfinite(max_distance)||max_distance<0)return std::nullopt;
     const auto offset=origin-box.center;
+    if(box.kind==ShapeKind::prism24){
+        double enter=0,exit=max_distance;Vec3 normal{};
+        const auto plane=[&](Vec3 n,double h){
+            const double o=dot(offset,n)-h,d=dot(direction,n);
+            if(std::abs(d)<1e-10)return o<=0;
+            const double t=-o/d;
+            if(d<0){if(t>=enter){enter=t;normal=n;}}
+            else exit=std::min(exit,t);
+            return enter<=exit;
+        };
+        if(!plane(box.axes[1],box.half.y)||!plane(box.axes[1]*(-1),box.half.y))return std::nullopt;
+        for(auto n:prism_normals())if(!plane(radial_world(box,n),prism_apothem(box.half.x)))return std::nullopt;
+        if(norm(normal)<0.5)return std::nullopt;
+        return RayHit{enter,origin+direction*enter,normal};
+    }
     const std::array<double,3> half{box.half.x,box.half.y,box.half.z};
     double near=0,far=max_distance;Vec3 normal{};
     for(std::size_t i=0;i<3;++i){
@@ -46,7 +61,7 @@ inline std::optional<SceneWheelHit> dynamic_wheel_contact(const World& world,con
     const auto origin=mount+up*radius-Vec3{0,radius,0};
     for(auto id:props){
         auto* body=world.body(id);if(!body)continue;
-        // Map props currently have one box. Compound vehicle raycasts are not
+        // Map props currently have one convex primitive. Compound vehicle raycasts are not
         // performed here.
         for(const auto& box:collider(*body).boxes){
             auto hit=ray_box(box,origin,up*(-1),max_length+radius);

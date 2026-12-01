@@ -1,7 +1,7 @@
 #pragma once
 #include "physics_world.h"
 namespace cv::physics {
-enum class PropKind {crate,container,plank,platform};
+enum class PropKind {crate,container,plank,platform,barrel};
 struct PropDesc {
     BodyId id{};
     PropKind kind=PropKind::crate;
@@ -19,8 +19,9 @@ struct BridgeDesc {
 // bridge consists of rigid deck planks and bilateral point constraints; it
 // is not yet a two-cable suspension bridge.
 inline bool add_prop(World& world,const PropDesc& p){
-    if(static_cast<unsigned>(p.kind)>static_cast<unsigned>(PropKind::platform)||!world.id_available(p.id))return false;
-    auto b=Body::box(p.center,p.half,p.mass,p.rotation);
+    if(static_cast<unsigned>(p.kind)>static_cast<unsigned>(PropKind::barrel)||!world.id_available(p.id))return false;
+    if(p.kind==PropKind::barrel&&std::abs(p.half.x-p.half.z)>1e-8)return false;
+    auto b=p.kind==PropKind::barrel?Body::cylinder(p.center,p.half.x,p.half.y,p.mass,p.rotation):Body::box(p.center,p.half,p.mass,p.rotation);
     return b&&world.add_body(p.id,std::move(*b));
 }
 inline std::optional<std::vector<BodyId>> add_bridge(World& world,const BridgeDesc& d){
