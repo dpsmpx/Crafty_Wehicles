@@ -277,3 +277,5 @@ Native 97–98: collaborative editor first vertical slice: distinct TLS draft ro
 Native 99–100: optional server-side three-way merge of per-element changes from retained revisions, bounded shared undo/redo and explicit conflict/expired-base response. Whole-draft transport and explicit publish/pull remain; compact operation stream, automatic edits and conflict UI refinement remain open. Native 97–98 CI 46751573823 passed; new CI pending.
 
 Native 101–102: compact element upsert/delete proposals, new-ID collision remapping with reference validation, opt-in automatic publish/pull and conflict stop. Server broadcasts complete canonical states; automatic reconnect and device validation remain open. New CI pending.
+
+Native 103: bounded same-room editor reconnect with TLS context reuse, certificate pin for open rooms, epoch verification, nonblocking retries and local base preservation. Lost acknowledgments are never automatically replayed; automatic synchronization stops until explicit reconciliation. Loopback regressions added; CI and Android acceptance pending. Persistent room storage remains open.

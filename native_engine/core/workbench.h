@@ -95,8 +95,9 @@ class Workbench {
         editor_=std::move(workspace);clear_selection();return true;
     }
     void sync_shared(){
-        if(!shared_||!shared_->open()){stop_shared_auto();return;}
+        if(!shared_){stop_shared_auto();return;}
         shared_->pump();
+        if(!shared_->ready()){stop_shared_auto();return;}
         if(!shared_auto_||shared_->pending())return;
         const auto now=std::chrono::steady_clock::now();if(now<shared_due_)return;
         shared_due_=now+std::chrono::milliseconds(200);

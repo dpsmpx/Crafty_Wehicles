@@ -629,6 +629,20 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(late->revision()==3&&late->latest()==shared->latest(),"late join receives current revision");
+    // Reconnect on the same live epoch; never replay an outstanding proposal.
+    check(editor_a->pulled()&&editor_a->reconnect()&&!editor_a->ready(),"shared reconnect starts");
+    for(unsigned i=0;i<2000&&!editor_a->ready();++i){
+        check(editor_a->pump()&&shared->pump(),"shared reconnect pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(editor_a->ready()&&editor_a->reconnects()==1&&editor_a->base()==3&&editor_a->latest()==shared->latest(),"same epoch reconnect retains local base");
+    check(editor_a->publish(empty_draft)&&editor_a->reconnect()&&!editor_a->pending()&&editor_a->needs_pull(),"lost acknowledgement is not replayed");
+    for(unsigned i=0;i<2000&&!editor_a->ready();++i){
+        check(editor_a->pump()&&shared->pump(),"uncertain reconnect pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(editor_a->ready()&&editor_a->reconnects()==2&&editor_a->needs_pull()&&!editor_a->publish(empty_draft),"uncertain operation requires explicit reconciliation");
+    check(editor_a->pulled()&&!editor_a->needs_pull(),"explicit pull clears uncertainty");
     shared->close();check(!shared->open(),"editor room shutdown");
     // Pure merge fixtures: independent edits, conflicting IDs, overlap,
     // delete-vs-reference and idempotent application.

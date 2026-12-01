@@ -42,6 +42,14 @@ class SharedEditorRoom {
     struct Peer {FramedSocket socket;Time opened;std::optional<Time> proposal;std::uint64_t serial{};bool joined{};};
     std::vector<Peer> peers_;
     std::optional<FramedSocket> guest_;
+    std::optional<TcpSocket> dialing_;
+    std::optional<Fingerprint> server_pin_;
+    std::string address_;
+    std::uint16_t guest_port_{};
+    Time retry_at_{},dial_deadline_{},handshake_deadline_{};
+    unsigned retries_{},reconnects_{};
+    bool dial_pending_{},reconnecting_{},guest_ready_{},uncertain_{};
+    static constexpr unsigned max_retries=5;
     std::string draft_,base_json_;
     std::size_t last_proposal_bytes_{};
     bool last_patch_{};
@@ -90,6 +98,40 @@ class SharedEditorRoom {
         if(*canonical!=draft_){push(undo_,draft_);redo_.clear();commit(std::move(*canonical));}
         return stale?DraftResult::merged:DraftResult::accepted;
     }
+    bool attach(TcpSocket socket){
+        guest_.emplace(std::move(socket),tls_,false,server_pin_);
+        Writer w;w.header(Kind::draft_hello,handshake_version);
+        handshake_deadline_=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        return guest_->queue(w.finish());
+    }
+    void lost(){
+        if(guest_)guest_->close();
+        dialing_.reset();guest_ready_=false;
+        // A lost acknowledgment is ambiguous: do not resend the operation
+        // or silently rebase a workspace that may already have been merged.
+        if(pending_){uncertain_=true;needs_pull_=true;pending_=0;}
+        if(!epoch_||!tls_||(!tls_->protected_room()&&!server_pin_)||retries_>=max_retries){
+            reconnecting_=false;tls_.reset();return;
+        }
+        reconnecting_=true;
+        retry_at_=std::chrono::steady_clock::now()+std::chrono::milliseconds(250*(1u<<std::min(retries_,3u)));
+    }
+    bool retry(Time now){
+        if(!reconnecting_)return false;
+        if(!dialing_){
+            if(now<retry_at_)return true;
+            if(retries_>=max_retries){close();return false;}
+            ++retries_;dialing_=TcpSocket::begin_connect(address_,guest_port_,dial_pending_);
+            dial_deadline_=now+std::chrono::seconds(2);
+            if(!dialing_){lost();return reconnecting_;}
+        }
+        const auto status=dial_pending_?dialing_->connect_status():IoStatus::progress;
+        if(status==IoStatus::again&&now<dial_deadline_)return true;
+        if(status!=IoStatus::progress){lost();return reconnecting_;}
+        auto socket=std::move(*dialing_);dialing_.reset();
+        if(!attach(std::move(socket))){lost();return reconnecting_;}
+        return true;
+    }
 public:
     static std::optional<SharedEditorRoom> host(const frame::Design& d,std::uint16_t port,std::string_view code,std::string_view bind="0.0.0.0"){
         SharedEditorRoom room;if(!room.runtime_->ready())return std::nullopt;
@@ -100,15 +142,17 @@ public:
     }
     static std::optional<SharedEditorRoom> join(std::string_view ip,std::uint16_t port,std::string_view code){
         SharedEditorRoom room;if(!room.runtime_->ready())return std::nullopt;
-        auto tls=TlsContext::create(false,code);auto socket=TcpSocket::connect(ip,port);
-        if(!tls||!socket)return std::nullopt;
-        room.guest_.emplace(std::move(*socket),std::move(tls),false);
-        Writer w;w.header(Kind::draft_hello,handshake_version);
-        if(!room.guest_->queue(w.finish()))return std::nullopt;
+        room.tls_=TlsContext::create(false,code);auto socket=TcpSocket::connect(ip,port);
+        if(!room.tls_||!socket)return std::nullopt;
+        room.address_=ip;room.guest_port_=port;
+        if(!room.attach(std::move(*socket)))return std::nullopt;
         return room;
     }
     bool open()const{return hosting_?listener_&&listener_->open():guest_&&guest_->open();}
-    bool ready()const{return open()&&revision_!=0;}
+    bool ready()const{return open()&&revision_!=0&&(hosting_||guest_ready_);}
+    bool reconnecting()const{return reconnecting_;}
+    unsigned reconnects()const{return reconnects_;}
+    bool reconnect(){if(hosting_||!ready())return false;lost();return reconnecting_;}
     bool pending()const{return pending_!=0;}
     bool hosting()const{return hosting_;}
     std::uint16_t port()const{return listener_?listener_->port().value_or(0):0;}
@@ -116,9 +160,9 @@ public:
     std::uint64_t base()const{return base_;}
     DraftResult result()const{return result_;}
     std::size_t participants()const{return hosting_?1+static_cast<std::size_t>(std::count_if(peers_.begin(),peers_.end(),[](const auto& peer){return peer.joined&&peer.socket.open();})):0;}
-    void close(){if(listener_)listener_->close();if(guest_)guest_->close();peers_.clear();tls_.reset();pending_=0;}
+    void close(){if(listener_)listener_->close();if(guest_)guest_->close();peers_.clear();dialing_.reset();tls_.reset();pending_=0;guest_ready_=false;reconnecting_=false;}
     const std::string& latest()const{return draft_;}
-    bool pulled(){if(!ready()||pending())return false;base_=revision_;base_json_=draft_;needs_pull_=false;result_=DraftResult::state;return true;}
+    bool pulled(){if(!ready()||pending())return false;base_=revision_;base_json_=draft_;needs_pull_=false;uncertain_=false;result_=DraftResult::state;return true;}
     bool needs_pull()const{return needs_pull_;}
     const std::string& base_json()const{return base_json_;}
     std::size_t last_proposal_bytes()const{return last_proposal_bytes_;}
@@ -149,8 +193,12 @@ public:
         last_patch_=compact;last_proposal_bytes_=bytes->size();pending_=++serial_;return true;
     }
     bool pump(){
-        if(!open())return false;
         const auto now=std::chrono::steady_clock::now();
+        if(!open()){
+            if(hosting_)return false;
+            if(!reconnecting_&&tls_)lost();
+            return retry(now);
+        }
         if(hosting_){
             for(unsigned i=0;i<4;++i){
                 auto socket=listener_->accept();if(!socket)break;
@@ -187,7 +235,7 @@ public:
             std::erase_if(peers_,[](const auto& peer){return !peer.socket.open();});
             return true;
         }
-        if(!guest_->pump())return false;
+        if(!guest_->pump()||(!guest_ready_&&now>handshake_deadline_)){lost();return reconnecting_;}
         for(unsigned i=0;i<8;++i){
             auto packet=guest_->pop();if(!packet)break;
             auto msg=decode_draft(Kind::draft_state,*packet);
@@ -196,17 +244,25 @@ public:
                 (!msg->serial&&msg->result!=DraftResult::state)){close();return false;}
             auto canonical=canonical_draft(msg->json);
             if(!canonical||(msg->revision==revision_&&*canonical!=draft_)){close();return false;}
+            if(!guest_ready_){
+                if(msg->serial){close();return false;}
+                server_pin_=guest_->peer_fingerprint();
+                if(!tls_->protected_room()&&!server_pin_){close();return false;}
+                guest_ready_=true;
+                if(reconnecting_){++reconnects_;reconnecting_=false;retries_=0;}
+            }
             epoch_=msg->epoch;revision_=msg->revision;draft_=std::move(*canonical);
             if(msg->serial){pending_=0;result_=msg->result;if(result_==DraftResult::accepted){base_=revision_;base_json_=draft_;}else if(result_==DraftResult::merged)needs_pull_=true;}
         }
         return open();
     }
     std::string status()const{
+        if(reconnecting_)return "Reconnecting to same editor room; local workspace retained"+(uncertain_?std::string(" | acknowledgment lost; do not replay"):std::string{});
         if(!open())return "Disconnected; local workspace retained";
         if(!ready())return "Connecting to shared editor";
         const char* result=result_==DraftResult::accepted?"accepted":result_==DraftResult::conflict?"conflict; local changes retained":result_==DraftResult::rate_limited?"rate limited; retry":result_==DraftResult::invalid?"invalid draft":result_==DraftResult::merged?"merged; pull latest":result_==DraftResult::base_expired?"base expired; preserve local work before pulling":"ready";
         return std::string(hosting_?"Host":"Guest")+" | room revision "+std::to_string(revision_)+" | local base "+std::to_string(base_)+
-            (hosting_?" | participants "+std::to_string(participants())+" | undo "+std::to_string(undo_.size())+" | redo "+std::to_string(redo_.size()):"")+(pending()?" | awaiting response":" | "+std::string(result))+(needs_pull_?" | pull required":"");
+            (hosting_?" | participants "+std::to_string(participants())+" | undo "+std::to_string(undo_.size())+" | redo "+std::to_string(redo_.size()):"")+(pending()?" | awaiting response":" | "+std::string(result))+(needs_pull_?" | pull required":"")+(uncertain_?" | acknowledgment lost; preserve local draft before pull":"")+(reconnects_?" | reconnects "+std::to_string(reconnects_):"");
     }
 };
 }
