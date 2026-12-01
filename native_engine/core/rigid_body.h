@@ -90,7 +90,7 @@ public:
     }
     // Generic oriented box compound, with mass from all components, including
     // noncolliding wheel placeholders. Geometry is expressed in design space.
-    static std::optional<Body> compound(const std::vector<MassBox>& shapes,Vec3 origin={}){
+    static std::optional<Body> compound(const std::vector<MassBox>& shapes,Vec3 origin={},Tensor* mass_tensor=nullptr){
         if(shapes.empty()||shapes.size()>1024||!finite(origin))return std::nullopt;
         double mass=0;Vec3 center{};
         for(const auto& s:shapes){
@@ -124,7 +124,9 @@ public:
                 b.vertices_.push_back(p+s.axes[0]*(x*s.half.x)+s.axes[1]*(y*s.half.y)+s.axes[2]*(z*s.half.z));
         }
         if(b.cells_.empty())return std::nullopt;
-        b.contacts_.reserve(b.vertices_.size());return b;
+        b.contacts_.reserve(b.vertices_.size());
+        if(mass_tensor)*mass_tensor=inertia;
+        return b;
     }
     const std::vector<std::array<Vec3,3>>& local_axes()const{return local_axes_;}
     ShapeKind shape_kind()const{return shape_;}

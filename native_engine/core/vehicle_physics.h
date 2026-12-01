@@ -4,7 +4,7 @@
 #include "logic_runtime.h"
 #include "transmission.h"
 #include "fracture.h"
-#include "frame_domain.h"
+#include "frame_fracture.h"
 namespace cv::physics {
 struct DriverInput {double throttle{},steer{};bool brake{};};
 struct WheelState {
@@ -29,6 +29,8 @@ class Vehicle {
     World world_;
     domain::Blueprint design_;
     std::optional<frame::Design> hybrid_;
+    frame::FrameDamage frame_damage_;
+    std::map<frame::Id,BodyId> beam_owners_;
     Damage damage_;
     std::map<BodyId,domain::Cluster> clusters_;
     std::map<PartId,BodyId> owners_;
@@ -49,6 +51,52 @@ class Vehicle {
             follow(world_.pins());follow(world_.actuators());
         }
         return false;
+    }
+    bool apply_hybrid_fracture(BodyId old,Damage next_damage,runtime::Energy next_energy,frame::FrameDamage next_frame){
+        if(!hybrid_||!world_.body(old)||!clusters_.contains(old))return false;
+        std::vector<frame::Id> beams;
+        for(auto [id,owner]:beam_owners_)if(owner==old)beams.push_back(id);
+        auto fragments=frame::split(*hybrid_,clusters_.at(old).parts,beams,*world_.body(old),next_damage,next_frame,65-world_.body_count());
+        if(!fragments)return false;
+        std::size_t keep=0;
+        if(old==root_)for(std::size_t i=0;i<fragments->size();++i)
+            if(std::find((*fragments)[i].cluster.parts.begin(),(*fragments)[i].cluster.parts.end(),cab_)!=(*fragments)[i].cluster.parts.end())keep=i;
+        auto owners=owners_;auto beam_owners=beam_owners_;auto clusters=clusters_;
+        clusters.erase(old);
+        std::vector<std::pair<BodyId,Body>> pieces;
+        BodyId next=1;
+        for(std::size_t i=0;i<fragments->size();++i){
+            BodyId id=old;
+            if(i!=keep){while(!world_.id_available(next))++next;id=next++;}
+            auto& f=(*fragments)[i];
+            for(auto part:f.cluster.parts){
+                owners[part]=id;
+                if(next_energy.alive(part)&&!next_energy.set_group(part,id))return false;
+            }
+            for(auto beam:f.beams)beam_owners[beam]=id;
+            clusters.emplace(id,std::move(f.cluster));
+            pieces.emplace_back(id,std::move(f.body));
+        }
+        auto wheels=wheels_;
+        std::erase_if(wheels,[&](const auto& w){
+            const auto& g=clusters.at(owners.at(w.id));
+            return !next_energy.alive(w.id)||std::find(g.wheels.begin(),g.wheels.end(),w.id)==g.wheels.end();
+        });
+        for(auto& w:wheels)if(w.owner==old){
+            w.owner=owners.at(w.id);
+            const auto& g=clusters.at(w.owner);
+            const double share=g.properties.mass/double(g.wheels.size());
+            const double ratio=share/w.mass_share;
+            w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
+            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
+        }
+        // Hybrid runtime currently has no articulated blueprint ports.
+        if(!world_.replace_body(old,std::move(pieces),{}))return false;
+        owners_=std::move(owners);beam_owners_=std::move(beam_owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
+        damage_=std::move(next_damage);energy_=std::move(next_energy);frame_damage_=std::move(next_frame);
+        for(auto& [id,owner]:speed_sensors_)owner=owners_.at(id);
+        for(auto& [id,owner]:tilt_sensors_)owner=owners_.at(id);
+        return true;
     }
     bool apply_fracture(BodyId old,Damage next_damage,runtime::Energy next_energy){
         const auto& source=clusters_.at(old);
@@ -175,7 +223,7 @@ private:
         for(const auto& p:b.parts)if(p.kind=="cab")cab=p.settings;
         Vehicle v(std::move(world),static_cast<BodyId>(plan.root+1),std::move(*energy),std::move(*logic),Transmission(cab));
         v.mechanisms_=std::move(mechanisms);
-        if(hybrid)v.hybrid_=*hybrid;
+        if(hybrid){v.hybrid_=*hybrid;for(const auto& b:hybrid->beams)v.beam_owners_.emplace(b.id,v.root_);}
         v.design_=b;v.damage_=std::move(*damage);v.link_ports_=std::move(ports);
         for(std::size_t i=0;i<plan.clusters.size();++i)v.clusters_.emplace(static_cast<BodyId>(i+1),plan.clusters[i]);
         for(const auto& [id,group]:plan.owner){v.owners_.emplace(id,static_cast<BodyId>(group+1));v.energy_.set_group(id,group+1);}
@@ -216,6 +264,28 @@ private:
 public:
     const Body& body()const{return *world_.body(root_);}
     const std::optional<frame::Design>& hybrid_design()const{return hybrid_;}
+    const frame::FrameDamage& frame_damage()const{return frame_damage_;}
+    std::optional<BodyId> beam_owner(frame::Id id)const{
+        auto i=beam_owners_.find(id);return i==beam_owners_.end()?std::nullopt:std::optional<BodyId>(i->second);
+    }
+    bool break_beam(frame::Id id){
+        auto owner=beam_owner(id);
+        if(!hybrid_||!owner||energy_.in_tick()||frame_damage_.beams.contains(id))return false;
+        auto next=frame_damage_;next.beams.insert(id);
+        return apply_hybrid_fracture(*owner,damage_,energy_,std::move(next));
+    }
+    bool break_node(frame::Id id){
+        if(!hybrid_||energy_.in_tick()||frame_damage_.nodes.contains(id))return false;
+        const auto it=std::find_if(hybrid_->nodes.begin(),hybrid_->nodes.end(),[&](const auto& n){return n.id==id;});
+        if(it==hybrid_->nodes.end())return false;
+        std::set<BodyId> affected;
+        if(it->port&&energy_.alive(it->port->part))affected.insert(owners_.at(it->port->part));
+        for(const auto& b:hybrid_->beams)if((b.a==id||b.b==id)&&!frame_damage_.beams.contains(b.id))affected.insert(beam_owners_.at(b.id));
+        auto next=frame_damage_;next.nodes.insert(id);
+        if(affected.empty()){frame_damage_=std::move(next);return true;}
+        if(affected.size()!=1)return false;
+        return apply_hybrid_fracture(*affected.begin(),damage_,energy_,std::move(next));
+    }
     const domain::Blueprint& design()const{return design_;}
     const Damage& damage()const{return damage_;}
     std::optional<BodyId> part_owner(PartId id)const{
@@ -227,19 +297,18 @@ public:
         auto next=damage_;auto e=energy_;
         if(!next.hit(id,amount)||!e.set_health(id,std::min(e.health(id),next.health(id))))return false;
         if(next.destroyed().contains(id)){
-            // Legacy cell fracture cannot preserve oriented beam geometry.
-            if(hybrid_)return false;
+            if(hybrid_)return apply_hybrid_fracture(*owner,std::move(next),std::move(e),frame_damage_);
             return apply_fracture(*owner,std::move(next),std::move(e));
         }
         damage_=std::move(next);energy_=std::move(e);return true;
     }
     bool break_rigid_bond(PartId a,PartId b){
-        if(hybrid_)return false;
         auto owner=part_owner(a),other=part_owner(b);
         if(!owner||owner!=other||energy_.in_tick()||!energy_.alive(a)||!energy_.alive(b))return false;
         domain::Index index;if(domain::index(design_,index)!=domain::Fault::none||!index.neighbors.at(a).contains(b))return false;
         auto next=damage_;auto e=energy_;
         if(!next.break_bond(a,b)||!e.disconnect(a,b))return false;
+        if(hybrid_)return apply_hybrid_fracture(*owner,std::move(next),std::move(e),frame_damage_);
         return apply_fracture(*owner,std::move(next),std::move(e));
     }
     BodyId root_id()const{return root_;}

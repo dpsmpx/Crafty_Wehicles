@@ -35,7 +35,7 @@ int main(){
     for(int i=0;i<240;++i){auto next=v->step(dt,{0.6,0,false});check(bool(next),"drive");r=*next;}
     check(r.motor_force>0&&r.speed>0.5&&v->body().pose().center.z>start+0.5,"hybrid moves");
     check(v->hit_part(2,1)&&v->damage().health(2)<1,"partial damage");
-    check(!v->hit_part(2,10000)&&v->energy().alive(2)&&v->world().body_count()==1,"unsupported fracture transactional");
+    check(v->hit_part(2,10000)&&!v->energy().alive(2)&&v->world().body_count()>1,"live frame fracture");
     check(!v->break_rigid_bond(1,2)&&*v->hybrid_design()==d,"immutable frame");
     auto electric=Vehicle::create_hybrid(design(true));check(bool(electric),"electric frame");
     const auto initial=electric->energy().charge(7);
