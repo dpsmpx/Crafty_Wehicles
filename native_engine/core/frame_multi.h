@@ -72,14 +72,15 @@ inline Fault compile_multi(const Design& d,MultiAssembly& output){
         result.plan.clusters[group].properties.mass+=geo.shape.mass;
     }
     const auto root=result.plan.root;
+    bool powered=false;
     for(std::size_t i=0;i<result.shapes.size();++i){
         const auto& g=result.plan.clusters[i];
         const auto& shapes=result.shapes[i];
         if(shapes.empty()||std::none_of(shapes.begin(),shapes.end(),[](const auto& s){return s.collision;}))return Fault::disconnected;
-        if(i==root){
-            if(g.wheels.size()<2||!g.driven||g.power<=0)return Fault::drive;
-        }else if(g.power>0||g.driven)return Fault::drive; // passive trailers in this stage
+        if(i==root&&g.wheels.size()<2)return Fault::drive;
+        if(g.power>0&&g.driven>0)powered=true;
     }
+    if(!powered)return Fault::drive;
     std::vector<std::set<std::size_t>> links(result.shapes.size());
     for(const auto& f:d.flex){
         auto a=result.nodes.at(f.a),b=result.nodes.at(f.b);

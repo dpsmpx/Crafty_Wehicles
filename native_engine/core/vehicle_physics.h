@@ -39,12 +39,13 @@ class Vehicle {
     std::map<PartId,BodyId> owners_;
     struct LinkPorts {bool actuator;std::size_t index;PartId a,b;};
     std::vector<LinkPorts> link_ports_;
+    struct FlexPorts {bool rope;std::size_t index;frame::Id a,b;};
+    std::vector<FlexPorts> flex_ports_;
     PartId cab_{};
-    bool attached(BodyId id)const{
+    std::set<BodyId> attached_groups()const{
         std::set<BodyId> visited{root_};
         std::vector<BodyId> queue{root_};
         for(std::size_t i=0;i<queue.size();++i){
-            if(queue[i]==id)return true;
             const auto follow=[&](const auto& links){
                 for(const auto& j:links)if(!j.broken&&j.b&&(j.a==queue[i]||j.b==queue[i])){
                     auto other=j.a==queue[i]?j.b:j.a;
@@ -53,7 +54,7 @@ class Vehicle {
             };
             follow(world_.pins());follow(world_.actuators());follow(world_.ropes());follow(world_.springs());
         }
-        return false;
+        return visited;
     }
     bool apply_hybrid_fracture(BodyId old,Damage next_damage,runtime::Energy next_energy,frame::FrameDamage next_frame){
         if(!hybrid_||!world_.body(old)||!clusters_.contains(old))return false;
@@ -93,9 +94,26 @@ class Vehicle {
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
         }
-        // Fracture conservatively breaks all flexible constraints incident on
-        // the replaced rigid group; do not retain invalid local anchors.
-        if(!world_.replace_body(old,std::move(pieces),{}))return false;
+        // Resolve node ownership from surviving rigid ports and beam ends.
+        // Ambiguous or destroyed nodes release the constraint, never guess.
+        const auto node_owner=[&](frame::Id id)->std::optional<BodyId>{
+            if(next_frame.nodes.contains(id))return std::nullopt;
+            std::set<BodyId> candidates;
+            for(const auto& n:hybrid_->nodes)if(n.id==id&&n.port&&next_energy.alive(n.port->part))candidates.insert(owners.at(n.port->part));
+            for(const auto& beam:hybrid_->beams)if((beam.a==id||beam.b==id)&&!next_frame.beams.contains(beam.id))candidates.insert(beam_owners.at(beam.id));
+            if(candidates.size()!=1)return std::nullopt;
+            return *candidates.begin();
+        };
+        std::vector<FlexBinding> bindings;
+        for(const auto& p:flex_ports_){
+            const auto collect=[&](const auto& j){
+                if(j.broken||(j.a!=old&&j.b!=old))return;
+                const auto a=node_owner(p.a),b=node_owner(p.b);
+                if(a&&b&&*a!=*b)bindings.push_back({p.rope,p.index,*a,*b});
+            };
+            if(p.rope)collect(world_.ropes().at(p.index));else collect(world_.springs().at(p.index));
+        }
+        if(!world_.replace_body(old,std::move(pieces),{},bindings))return false;
         owners_=std::move(owners);beam_owners_=std::move(beam_owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
         damage_=std::move(next_damage);energy_=std::move(next_energy);frame_damage_=std::move(next_frame);
         for(auto& [id,owner]:speed_sensors_)owner=owners_.at(id);
@@ -131,6 +149,7 @@ class Vehicle {
         }
         std::vector<JointBinding> links;
         for(const auto& ports:link_ports_){
+            if(ports.actuator?world_.actuators().at(ports.index).broken:world_.pins().at(ports.index).broken)continue;
             if(owners_.at(ports.a)!=old&&owners_.at(ports.b)!=old)continue;
             const bool broken=!next_energy.alive(ports.a)||!next_energy.alive(ports.b)||next_damage.broken().contains(bond(ports.a,ports.b));
             links.push_back({ports.actuator,ports.index,owners.at(ports.a),owners.at(ports.b),broken});
@@ -205,6 +224,7 @@ private:
             auto body=flexible?Body::compound(multi.shapes[i],origin):(hybrid?Body::compound(assembly.shapes,origin):Body::create(plan.clusters[i],origin,true));
             if(!body||!world.add_body(static_cast<BodyId>(i+1),std::move(*body)))return std::nullopt;
         }
+        std::vector<FlexPorts> flexible_ports;
         if(flexible){
             frame::Index ix;if(frame::inspect(*hybrid,ix)!=frame::Fault::none)return std::nullopt;
             for(const auto& f:hybrid->flex){
@@ -215,6 +235,7 @@ private:
                     world.force_rope(a,b,pa,pb,f.rest,f.max_force,f.break_force):
                     world.spring(a,b,pa,pb,f.rest,f.stiffness,f.damping,f.max_force,f.break_force);
                 if(!joint)return std::nullopt;
+                flexible_ports.push_back({f.kind==frame::FlexKind::rope,*joint,f.a,f.b});
             }
         }
         std::vector<Mechanism> mechanisms;
@@ -243,7 +264,7 @@ private:
         domain::Settings cab;
         for(const auto& p:b.parts)if(p.kind=="cab")cab=p.settings;
         Vehicle v(std::move(world),static_cast<BodyId>(plan.root+1),std::move(*energy),std::move(*logic),Transmission(cab));
-        v.mechanisms_=std::move(mechanisms);
+        v.mechanisms_=std::move(mechanisms);v.flex_ports_=std::move(flexible_ports);
         if(hybrid){
             v.hybrid_=*hybrid;
             v.beam_geometry_=flexible?std::move(multi.geometry):std::move(assembly.beams);
@@ -384,16 +405,24 @@ public:
         if(!logic_.tick(energy_,sensors)){energy_.end();return std::nullopt;}
         const auto command=energy_.alive(cab_)?logic_.drive_command(input.throttle,input.brake,energy_):runtime::DriveCommand{0,false};
         const auto gear=transmission_.step(command.throttle,signed_speed,dt,command.brake);
+        const auto connected=attached_groups();
+        const bool cab_alive=energy_.alive(cab_);
+        // Each motor powers its own rigid group. Electrical circuits remain
+        // independent across flexible mechanical links.
+        std::map<BodyId,double> power;
         double available=0;
-        for(const auto& m:motors_)if(energy_.alive(m.id)&&owners_.at(m.id)==root_){
+        for(const auto& m:motors_)if(cab_alive&&energy_.alive(m.id)&&connected.contains(owners_.at(m.id))){
+            const auto owner=owners_.at(m.id);
+            if(owner!=root_&&!hybrid_)continue;
             const double fraction=m.electric?energy_.consume(m.id,m.draw*std::abs(gear.demand)*dt):1;
-            available+=m.force*fraction*energy_.health(m.id);
+            const double force=m.force*fraction*energy_.health(m.id);
+            power[owner]+=force;available+=force;
         }
         for(auto id:lamps_)if(energy_.alive(id)&&logic_.lamp_enabled(id))energy_.consume(id,2*dt);
         for(auto& m:mechanisms_){
             if(world_.actuators()[m.joint].broken)continue;
             if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
-            const double fraction=energy_.alive(m.id)&&attached(owners_.at(m.id))?energy_.consume(m.id,m.draw*dt)*energy_.health(m.id):0;
+            const double fraction=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))?energy_.consume(m.id,m.draw*dt)*energy_.health(m.id):0;
             world_.command_actuator(m.joint,m.target,fraction);
         }
         energy_.end();
@@ -409,7 +438,7 @@ public:
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
             w.previous_length=w.suspension_length;w.previous_angle=w.angle;w.previous_rotation=w.rotation;
             w.suspension_length=w.rest;
-            w.angle=w.steering&&w.owner==root_&&energy_.alive(cab_)?steer_*w.steer_factor:0;
+            w.angle=w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
             auto mount=chassis.world_point(w.mount);
             w.center=mount-up*w.rest;
             if(!energy_.alive(w.id)||up.y<0.15)continue;
@@ -441,8 +470,8 @@ public:
             // Bounded per-wheel slip correction; force model (not full
             // rotating tire dynamics). Normalize combined force to friction circle.
             const double resist=(0.04+profile.drag)*share*long_speed;
-            double longitudinal=(w.driven&&w.owner==root_?available*gear.demand*gear.multiplier*w.drive:0)-resist;
-            if(gear.brake&&attached(w.owner))longitudinal=-long_speed*share*w.brake*0.35/dt;
+            double longitudinal=(w.driven&&power.contains(w.owner)?power.at(w.owner)*gear.demand*gear.multiplier*w.drive:0)-resist;
+            if(gear.brake&&connected.contains(w.owner))longitudinal=-long_speed*share*w.brake*0.35/dt;
             double side=-lat_speed*share*0.22/dt;
             const double limit=mu*w.load,combined=std::hypot(longitudinal,side);
             if(combined>limit){longitudinal*=limit/combined;side*=limit/combined;}

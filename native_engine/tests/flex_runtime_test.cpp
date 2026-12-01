@@ -43,6 +43,26 @@ int main(){
     auto rear=d.nodes.front().port->part;
     d.nodes[1]={2,{0,-2,-4},fr::Port{rear,{0,0,-1},{0,-1,0}}};
     check(!Vehicle::create_hybrid(d),"same body link");
+    // A surviving rear port retains its rope when an unrelated rigid bond
+    // breaks elsewhere. Destruction of the actual port still releases it.
+    auto retained=fixture(fr::FlexKind::rope);
+    auto rear_port=retained.nodes[0].port->part;
+    auto cargo_id=retained.nodes[1].port->part;
+    auto r=Vehicle::create_hybrid(retained);check(bool(r),"retention fixture");
+    auto cab=std::find_if(retained.blocks.parts.begin(),retained.blocks.parts.end(),[](const auto& p){return p.kind=="cab";});
+    check(cab!=retained.blocks.parts.end(),"cab");
+    check(r->hit_part(cab->id,10000),"unrelated fracture");
+    check(!r->world().ropes()[0].broken&&r->part_owner(rear_port)==r->world().ropes()[0].a,"surviving port");
+    check(r->hit_part(cargo_id,10000)&&r->world().ropes()[0].broken,"destroyed endpoint");
+    // Remote motor and steering axle belong to their own rigid chassis.
+    auto powered=fixture(fr::FlexKind::spring);
+    check(dm::add_part(powered.blocks,"motor",{0,1,-4})==dm::Fault::none,"remote motor");
+    check(dm::add_part(powered.blocks,"wheel_drive",{-1,0,-4})==dm::Fault::none,"remote drive");
+    check(dm::add_part(powered.blocks,"wheel_steer",{1,0,-4})==dm::Fault::none,"remote steer");
+    auto remote=Vehicle::create_hybrid(powered);check(bool(remote),"powered group");
+    auto step=remote->step(1.0/120,{0.6,1,false});check(step&&step->motor_force>650,"local plus remote power");
+    bool steered=false;for(const auto& w:remote->wheels())if(w.owner!=remote->root_id()&&w.steering&&w.angle>0)steered=true;
+    check(steered,"remote steering");
     World world;
     auto a=Body::box({0,0,0},{0.5,0.5,0.5},10),b=Body::box({3,0,0},{0.5,0.5,0.5},10);
     check(a&&b&&world.add_body(1,std::move(*a))&&world.add_body(2,std::move(*b)),"force rope bodies");
