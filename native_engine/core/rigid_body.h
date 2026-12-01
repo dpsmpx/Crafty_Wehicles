@@ -54,6 +54,8 @@ public:
     const Pose& pose()const{return pose_;}
     const std::vector<Vec3>& local_cells()const{return cells_;}
     double inverse_mass()const{return inverse_mass_;}
+    double angular_inverse_mass(Vec3 axis)const{return dot(axis,world_inverse(axis));}
+    bool add_angular_impulse(Vec3 j){auto l=angular_momentum_+j;if(!finite(l))return false;angular_momentum_=l;return true;}
     double point_inverse_mass(Vec3 point,Vec3 axis)const{return effective(point-pose_.center,axis);}
     Vec3 local_point(Vec3 point)const{return rotate(conjugate(pose_.rotation),point-pose_.center);}
     Vec3 point_from_local(Vec3 point)const{return pose_.center+rotate(pose_.rotation,point);}

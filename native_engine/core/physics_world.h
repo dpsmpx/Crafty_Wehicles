@@ -1,5 +1,6 @@
 #pragma once
 #include "collision.h"
+#include "actuator_joint.h"
 namespace cv::physics {
 using BodyId=std::uint32_t;
 struct Pin {
@@ -9,17 +10,19 @@ struct Pin {
     bool broken=false;
     Vec3 accumulated{};
 };
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
     std::map<BodyId,Body> bodies_;
     std::map<BodyId,Box> obstacles_;
     std::vector<Pin> pins_;
+    std::vector<Actuator> actuators_;
     std::vector<ContactConstraint> contacts_;
     CollisionMaterial material_{};
     bool excluded(BodyId a,BodyId b)const{
         for(const auto& p:pins_)if(!p.broken&&((p.a==a&&p.b==b)||(p.a==b&&p.b==a)))return true;
+        for(const auto& j:actuators_)if(!j.broken&&((j.a==a&&j.b==b)||(j.a==b&&j.b==a)))return true;
         return false;
     }
     void solve_pin(Pin& pin,double dt){
@@ -58,6 +61,25 @@ public:
         return true;
     }
     const std::vector<Pin>& pins()const{return pins_;}
+    std::optional<std::size_t> actuator(BodyId a,BodyId b,JointKind kind,Vec3 anchor,Vec3 axis,double low,double high,double speed,double force,double break_impulse=1e6){
+        if(a==b||!body(a)||!body(b)||excluded(a,b)||actuators_.size()>=128||!finite(anchor)||!finite(axis)||std::abs(norm(axis)-1)>1e-6||!std::isfinite(low)||!std::isfinite(high)||low>0||high<=0||low>=high||!std::isfinite(speed)||speed<=0||!std::isfinite(force)||force<=0||!std::isfinite(break_impulse)||break_impulse<=0)return std::nullopt;
+        auto& aa=*body(a);auto& bb=*body(b);
+        Actuator j;
+        j.a=a;j.b=b;j.kind=kind;j.local_a=aa.local_point(anchor);j.local_b=bb.local_point(anchor);
+        j.axis_a=rotate(conjugate(aa.pose().rotation),axis);
+        auto side=cross(j.axis_a,std::abs(j.axis_a.y)<0.9?Vec3{0,1,0}:Vec3{1,0,0});
+        j.side_a=side/norm(side);j.rest=conjugate(aa.pose().rotation)*bb.pose().rotation;
+        j.low=low;j.high=high;j.speed=speed;j.force=force;j.break_impulse=break_impulse;
+        actuators_.push_back(j);return actuators_.size()-1;
+    }
+    bool command_actuator(std::size_t i,double target,double power){
+        if(i>=actuators_.size()||actuators_[i].broken||!std::isfinite(target)||!std::isfinite(power)||power<0||power>1)return false;
+        auto& j=actuators_[i];j.target=std::clamp(target,j.low,j.high);j.power=power;return true;
+    }
+    double actuator_position(std::size_t i)const{
+        const auto& j=actuators_.at(i);return joint_position(*body(j.a),*body(j.b),j);
+    }
+    const std::vector<Actuator>& actuators()const{return actuators_;}
     std::size_t body_count()const{return bodies_.size();}
     const std::map<BodyId,Box>& obstacles()const{return obstacles_;}
     std::optional<WorldReport> step(double dt,Vec3 gravity={0,-9.81,0},const Ground* ground=nullptr){
@@ -115,13 +137,16 @@ public:
             }
         }
         for(auto& pin:pins_)pin.accumulated={};
+        for(auto& j:actuators_){j.linear_impulse={};j.angular_impulse={};j.motor_impulse=0;}
         for(int pass=0;pass<12;++pass){
             for(auto& contact:contacts_)contact.solve();
             for(auto& pin:pins_)solve_pin(pin,dt);
+            for(auto& j:actuators_)solve_actuator(bodies_.at(j.a),bodies_.at(j.b),j,dt);
         }
         report.contacts=contacts_.size();
         for(const auto& contact:contacts_)report.normal_impulse+=contact.accumulated;
         for(const auto& pin:pins_)if(pin.broken)++report.broken_pins;
+        for(const auto& j:actuators_)if(j.broken)++report.broken_actuators;
         return report;
     }
 };

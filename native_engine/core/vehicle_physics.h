@@ -33,6 +33,9 @@ class Vehicle {
     std::vector<Motor> motors_;
     std::vector<runtime::Id> lamps_;
     std::vector<std::pair<runtime::Id,BodyId>> speed_sensors_,tilt_sensors_;
+    struct Mechanism {runtime::Id id;std::size_t joint;unsigned channel;double limit,draw,target;};
+    std::vector<Mechanism> mechanisms_;
+    std::vector<std::pair<runtime::Id,unsigned>> position_sensors_;
     double steer_{};
     Vehicle(World world,BodyId root,runtime::Energy energy,runtime::Logic logic,Transmission transmission)
         :world_(std::move(world)),root_(root),energy_(std::move(energy)),logic_(std::move(logic)),transmission_(std::move(transmission)){}
@@ -47,9 +50,22 @@ public:
             auto body=Body::create(plan.clusters[i],origin,true);
             if(!body||!world.add_body(static_cast<BodyId>(i+1),std::move(*body)))return std::nullopt;
         }
+        std::vector<Mechanism> mechanisms;
         for(const auto& link:plan.links){
-            // Do not silently substitute pin joints for unsupported actuators.
-            if(link.type!=domain::Edge::hitch||!world.pin(static_cast<BodyId>(link.a+1),static_cast<BodyId>(link.b+1),origin+link.pivot))return std::nullopt;
+            const auto a=static_cast<BodyId>(link.a+1),d=static_cast<BodyId>(link.b+1);
+            if(link.type==domain::Edge::hitch){if(!world.pin(a,d,origin+link.pivot))return std::nullopt;continue;}
+            const auto p=std::find_if(b.parts.begin(),b.parts.end(),[&](const auto& part){return part.id==link.part_a;});
+            if(p==b.parts.end())return std::nullopt;
+            const auto& spec=*domain::find_spec(p->kind);
+            const auto factor=[&](const char* key,double fallback){return runtime::number(p->settings,"actuator_config",key,fallback)/100;};
+            const double limit=spec.actuator_range*factor("range",100);
+            const bool hinge=link.type==domain::Edge::servo;
+            const auto cell=hinge?link.basis.y:link.basis.z;
+            const Vec3 axis{double(cell.x),double(cell.y),double(cell.z)};
+            const bool bipolar=hinge&&runtime::boolean(p->settings,"actuator_config","bipolar",false);
+            auto joint=world.actuator(a,d,hinge?JointKind::hinge:JointKind::slider,origin+link.pivot,axis,bipolar?-limit:0,limit,spec.actuator_speed*factor("speed",100),spec.actuator_force*factor("force",100)*(hinge?1200:3500));
+            if(!joint)return std::nullopt;
+            mechanisms.push_back({p->id,*joint,static_cast<unsigned>(runtime::number(p->settings,"logic","a",0)),limit,spec.draw,limit*factor("initial",0)});
         }
         auto energy=runtime::Energy::create(b);
         auto logic=runtime::Logic::create(b);
@@ -57,12 +73,14 @@ public:
         domain::Settings cab;
         for(const auto& p:b.parts)if(p.kind=="cab")cab=p.settings;
         Vehicle v(std::move(world),static_cast<BodyId>(plan.root+1),std::move(*energy),std::move(*logic),Transmission(cab));
+        v.mechanisms_=std::move(mechanisms);
         for(const auto& p:b.parts){
             const auto& s=*domain::find_spec(p.kind);
             if(s.power>0)v.motors_.push_back({p.id,s.power,s.draw,s.has(domain::Flag::electric)});
             if(p.kind=="lamp")v.lamps_.push_back(p.id);
             const auto group=plan.owner.at(p.id);
             const auto owner=static_cast<BodyId>(group+1);
+            if(p.kind=="sensor_position")v.position_sensors_.emplace_back(p.id,static_cast<unsigned>(runtime::number(p.settings,"logic","a",0)));
             if(p.kind=="sensor_speed")v.speed_sensors_.emplace_back(p.id,owner);
             if(p.kind=="sensor_tilt")v.tilt_sensors_.emplace_back(p.id,owner);
             if(!s.has(domain::Flag::wheel))continue;
@@ -96,6 +114,12 @@ public:
     const std::vector<WheelState>& wheels()const{return wheels_;}
     runtime::Energy& energy(){return energy_;}
     runtime::Logic& logic(){return logic_;}
+    bool set_actuator_target(runtime::Id id,double target){
+        if(!std::isfinite(target))return false;
+        for(auto& m:mechanisms_)if(m.id==id){const auto& j=world_.actuators()[m.joint];if(j.broken)return false;m.target=std::clamp(target,j.low,j.high);return true;}
+        return false;
+    }
+    std::optional<double> actuator_position(runtime::Id id)const{for(const auto& m:mechanisms_)if(m.id==id&&!world_.actuators()[m.joint].broken)return world_.actuator_position(m.joint);return std::nullopt;}
     bool shift(int direction){return transmission_.shift(direction);}
     std::optional<VehicleReport> step(double dt,DriverInput input={},const Ground& ground={}){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!std::isfinite(input.throttle)||!std::isfinite(input.steer)||!ground.valid())return std::nullopt;
@@ -107,6 +131,7 @@ public:
             const auto up=rotate(world_.body(owner)->pose().rotation,{0,1,0});
             sensors[id]=runtime::signal(std::acos(std::clamp(up.y,-1.0,1.0))/(std::acos(-1.0)*0.5));
         }
+        for(auto [id,channel]:position_sensors_)if(channel>0)for(const auto& m:mechanisms_)if(m.channel==channel&&!world_.actuators()[m.joint].broken){sensors[id]=runtime::signal(std::abs(world_.actuator_position(m.joint))/m.limit);break;}
         if(!logic_.apply_relays(energy_)||!energy_.begin(dt))return std::nullopt;
         if(!logic_.tick(energy_,sensors)){energy_.end();return std::nullopt;}
         const auto command=logic_.drive_command(input.throttle,input.brake,energy_);
@@ -117,6 +142,12 @@ public:
             available+=m.force*fraction*energy_.health(m.id);
         }
         for(auto id:lamps_)if(energy_.alive(id)&&logic_.lamp_enabled(id))energy_.consume(id,2*dt);
+        for(auto& m:mechanisms_){
+            if(world_.actuators()[m.joint].broken)continue;
+            if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
+            const double fraction=energy_.alive(m.id)?energy_.consume(m.id,m.draw*dt)*energy_.health(m.id):0;
+            world_.command_actuator(m.joint,m.target,fraction);
+        }
         energy_.end();
         const double target=std::clamp(input.steer,-1.0,1.0)*0.48;
         steer_+=std::clamp(target-steer_,-3.3*dt,3.3*dt);
