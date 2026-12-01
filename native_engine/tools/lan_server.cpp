@@ -29,12 +29,12 @@ std::optional<cv::maps::Definition> load_map(const std::string& path){
 }
 int main(int argc,char** argv){
     std::string bind="127.0.0.1",map_path;
-    std::uint64_t port=27851,limit=0;
+    std::uint64_t port=27851,limit=0,capacity=8;
     bool cooperative=false;
     for(int i=1;i<argc;++i){
         std::string_view option=argv[i];
         if(option=="--help"){
-            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop] [--ticks count]\n"
+            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop] [--players 1..8] [--ticks count]\n"
                 <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; no encryption or account authentication.\n";
             return 0;
         }
@@ -45,6 +45,8 @@ int main(int argc,char** argv){
         else if(option=="--map")map_path=value;
         else if(option=="--port"){
             if(!number(value,port)||port>65535){std::cerr<<"Invalid port\n";return 2;}
+        }else if(option=="--players"){
+            if(!number(value,capacity)||capacity<1||capacity>8){std::cerr<<"Invalid player limit\n";return 2;}
         }else if(option=="--ticks"){
             if(!number(value,limit)||limit==0||limit>72000000){std::cerr<<"Invalid tick limit\n";return 2;}
         }else{std::cerr<<"Unknown option\n";return 2;}
@@ -53,7 +55,7 @@ int main(int argc,char** argv){
     if(!map){std::cerr<<"Invalid map\n";return 2;}
     cv::net::SocketRuntime runtime;if(!runtime.ready()){std::cerr<<"Socket runtime unavailable\n";return 1;}
     std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
-    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative);
+    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty());
     if(!server||!server->port()){std::cerr<<"Could not open LAN listener or invalid cooperative cargo contract\n";return 1;}
     std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
     std::cout<<"Listening on "<<bind<<":"<<*server->port()<<" | 120 Hz | trusted LAN only"<<std::endl;
@@ -68,7 +70,7 @@ int main(int argc,char** argv){
         }
         if(server->host().tick()-reported>=120){
             reported=server->host().tick();
-            std::cout<<"tick "<<reported<<" | players "<<server->host().arena().vehicles().size()
+            std::cout<<"tick "<<reported<<" | players "<<server->host().arena().vehicles().size()<<"/"<<server->capacity()
                      <<" | connections "<<server->connections()<<" | dropped "<<clock.dropped_ticks();
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
             std::cout<<std::endl;

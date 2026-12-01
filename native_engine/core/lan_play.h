@@ -37,13 +37,14 @@ class LanPlay {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
-    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false){
-        if(!cab(design)||!Vehicle::create_hybrid(design))return std::nullopt;
+    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr){
+        const auto map=selected_map?*selected_map:cooperative?convoy_yard():match_yard();
+        if(!cab(design)||!Vehicle::create_hybrid(design)||!maps::admission(map,design).empty())return std::nullopt;
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
         std::random_device random;
         const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random())^
             static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-        auto server=net::LanHost::create(cooperative?convoy_yard():match_yard(),epoch?epoch:1,bind,port,cooperative);
+        auto server=net::LanHost::create(map,epoch?epoch:1,bind,port,cooperative,capacity,selected_map!=nullptr);
         if(!server||!server->port())return std::nullopt;
         const auto actual=*server->port();
         auto client=net::LanClient::connect("127.0.0.1",actual,design);
@@ -69,6 +70,7 @@ public:
     const char* status()const{return !client_.open()?"disconnected":connected()?"connected":"connecting";}
     const std::optional<net::Modules>& modules()const{return client_.modules();}
     const std::optional<net::CargoProgress>& cargo()const{return client_.cargo();}
+    const std::optional<net::Roster>& roster()const{return client_.roster();}
     const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="equipment_list"){

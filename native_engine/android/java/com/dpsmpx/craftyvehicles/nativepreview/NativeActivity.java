@@ -440,14 +440,23 @@ public final class NativeActivity extends Activity {
         if(!host)form.addView(address);
         TextView label=new TextView(this);label.setText("TCP port (1024–65535)");form.addView(label);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
+        EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText("8");
+        CheckBox selectedMap=new CheckBox(this);selectedMap.setText("Use selected / imported map");
+        if(host){
+            TextView capacityLabel=new TextView(this);capacityLabel.setText("Maximum players including host (1–8)");
+            form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);
+            TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":"Sandbox uses map physics, not mission scoring.");form.addView(note);
+        }
         new AlertDialog.Builder(this).setTitle(host?(cooperative?"Host LAN cargo co-op":"Host LAN driving session"):"Join LAN session").setView(form).setPositiveButton(host?"Host":"Join",(d,w)->{
             try{
                 int p=Integer.parseInt(port.getText().toString());
                 if(p<1024||p>65535){editorMessage("Invalid port");return;}
+                int maxPlayers=host?Integer.parseInt(capacity.getText().toString()):8;
+                if(maxPlayers<1||maxPlayers>8){editorMessage("Invalid player limit");return;}
                 clearInput();modePending=true;
-                if(host)editCommand(cooperative?"lan_host_coop":"lan_host",Integer.toString(p));
+                if(host)editCommand(cooperative?"lan_host_coop":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).toString());
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).toString());
-            }catch(NumberFormatException e){editorMessage("Invalid port");}
+            }catch(NumberFormatException e){editorMessage("Invalid room settings");}
         }).setNegativeButton("Cancel",null).show();
     }
     private void mapMenu(){

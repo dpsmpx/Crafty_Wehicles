@@ -82,5 +82,25 @@ int main(){
     check(co1->cargo()&&co2->cargo()&&co1->cargo()->total==3&&co2->cargo()->total==3&&
         co1->cargo()->completed==0&&co2->cargo()->completed==0,"shared server progress");
     check(!LanHost::create(map,100,"127.0.0.1",0,true),"reject empty cooperative contract");
+    check(co1->roster()&&co2->roster()&&co1->roster()->cooperative&&co1->roster()->players==co2->roster()->players,"co-op roster");
+    auto custom=cv::play::match_yard();custom.spawn={5,1,5};
+    auto limited=LanHost::create(custom,101,"127.0.0.1",0,false,1,true);
+    check(limited&&limited->port()&&limited->capacity()==1,"configured room");
+    check(!LanHost::create(custom,102,"127.0.0.1",0,false,0,true),"invalid capacity");
+    auto first=LanClient::connect("127.0.0.1",*limited->port(),*draft);check(bool(first),"first room participant");
+    for(int i=0;i<200;++i){
+        check(first->poll()&&limited->tick(),"custom room pump");
+        if(first->roster())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(first->roster()&&first->roster()->capacity==1&&first->roster()->players.size()==1&&
+        first->greeting()->map.spawn.x==5,"map and capacity replicated");
+    check(std::abs(limited->host().arena().vehicle(first->greeting()->player)->body().pose().center.x-5)<3,"authored spawn used");
+    auto excess=LanClient::connect("127.0.0.1",*limited->port(),*draft);check(bool(excess),"extra socket");
+    for(int i=0;i<200&&excess->open();++i){
+        excess->poll();check(first->poll()&&limited->tick(),"room refusal pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(!excess->open()&&!excess->greeting()&&limited->host().arena().vehicles().size()==1,"server enforces capacity");
     std::cout<<"bounded TCP frames, loopback and LAN play passed\n";
 }

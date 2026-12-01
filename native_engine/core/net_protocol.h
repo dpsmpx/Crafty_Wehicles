@@ -9,7 +9,7 @@ using namespace cv::physics;
 // peer and supplies its bound player ID, not the incoming packet.
 inline constexpr std::uint32_t magic=0x31564e43u;
 inline constexpr std::size_t max_snapshot=256*1024;
-enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8};
+enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9};
 using Bytes=std::vector<std::uint8_t>;
 class Writer {
     Bytes out_;
@@ -189,6 +189,34 @@ inline std::optional<CargoProgress> decode_cargo_progress(std::span<const std::u
     Reader r(data);auto epoch=r.header(Kind::cargo_progress);if(!epoch)return std::nullopt;
     CargoProgress p{*epoch,r.u64(),r.u64(),r.u64(),r.u32(),r.u32(),static_cast<maps::Result>(r.u8())};
     return r.done()&&valid(p)?std::optional<CargoProgress>(p):std::nullopt;
+}
+struct Roster {
+    std::uint64_t epoch{},tick{};
+    unsigned capacity{};
+    bool cooperative{};
+    std::vector<PlayerId> players;
+};
+inline bool valid(const Roster& r){
+    if(!r.epoch||r.capacity<1||r.capacity>8||r.players.size()>r.capacity)return false;
+    PlayerId previous=0;
+    for(auto id:r.players){if(id<=previous||id>1000000)return false;previous=id;}
+    return true;
+}
+inline std::optional<Bytes> encode(const Roster& r){
+    if(!valid(r))return std::nullopt;
+    Writer w;w.header(Kind::roster,r.epoch);w.u64(r.tick);w.u8(static_cast<std::uint8_t>(r.capacity));
+    w.u8(r.cooperative?1:0);w.u8(static_cast<std::uint8_t>(r.players.size()));
+    for(auto id:r.players)w.u32(id);
+    return w.finish();
+}
+inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
+    if(data.size()<24||data.size()>56)return std::nullopt;
+    Reader r(data);auto epoch=r.header(Kind::roster);if(!epoch)return std::nullopt;
+    Roster out;out.epoch=*epoch;out.tick=r.u64();out.capacity=r.u8();const auto mode=r.u8(),count=r.u8();
+    if(mode>1||count>8||data.size()!=24+std::size_t(count)*4)return std::nullopt;
+    out.cooperative=mode!=0;
+    for(unsigned i=0;i<count;++i)out.players.push_back(r.u32());
+    return r.done()&&valid(out)?std::optional<Roster>(std::move(out)):std::nullopt;
 }
 class Host {
     Arena arena_;

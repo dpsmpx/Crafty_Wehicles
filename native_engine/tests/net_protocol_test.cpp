@@ -74,5 +74,10 @@ int main(){
     progress->push_back(0);check(!n::decode_cargo_progress(*progress),"progress size guard");
     check(!n::encode(n::CargoProgress{91,8,2,0,2,2,cv::maps::Result::running}),"terminal guard");
     cargo.goals.front().body=0;check(!n::CoopCargo::create(cargo),"no ambiguous individual vehicle goals");
+    auto roster=n::encode(n::Roster{91,8,4,true,{1,3}});
+    check(roster&&n::decode_roster(*roster)->players==std::vector<PlayerId>{1,3},"roster roundtrip");
+    check(!n::encode(n::Roster{91,8,1,false,{1,3}}),"room limit guard");
+    check(!n::encode(n::Roster{91,8,4,false,{3,1}})&&!n::encode(n::Roster{91,8,4,false,{1,1}}),"ordered unique identities");
+    roster->push_back(0);check(!n::decode_roster(*roster),"roster trailing bytes");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }

@@ -237,6 +237,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             const auto& lan=*a->session.lan();
             out<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status()<<" | port "<<lan.port()
                <<" | player "<<lan.player()<<" | snapshot "<<lan.snapshot_tick()<<" | shapes "<<lan.shapes();
+            if(lan.roster()){
+                const auto& roster=*lan.roster();
+                out<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":"sandbox")<<" | players";
+                for(auto id:roster.players)out<<" #"<<id;
+            }
             if(lan.cargo()){
                 const auto& progress=*lan.cargo();
                 out<<"\nCo-op cargo "<<progress.completed<<"/"<<progress.total<<" | "<<double(progress.elapsed_ticks)/120<<" s | ";

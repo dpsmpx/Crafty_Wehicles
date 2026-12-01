@@ -3,7 +3,7 @@
 #include "map_json.h"
 #include "frame_json.h"
 namespace cv::net {
-inline constexpr std::uint64_t handshake_version=3;
+inline constexpr std::uint64_t handshake_version=4;
 inline std::optional<Bytes> hello(const frame::Design& d){
     auto json=frame::encode_json(d);if(!json||json->size()>max_snapshot)return std::nullopt;
     Writer w;w.header(Kind::hello,handshake_version);auto b=w.finish();
@@ -39,19 +39,34 @@ class LanHost {
     std::string map_json_;
     maps::Definition map_;
     std::optional<CoopCargo> cargo_;
+    unsigned capacity_=8;
+    bool map_spawns_{};
     struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{};};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
-    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo)
-        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)){}
+    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns)
+        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns){}
     bool join(Connection& c,std::span<const std::uint8_t> data){
         auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
+        if(host_.arena().vehicles().size()>=capacity_)return false;
         // Slots are bounded and non-overlapping for ordinary cars. The
         // physical world validates actual construction overlap.
         std::set<unsigned> used;
         for(const auto& peer:connections_)if(peer.id)used.insert(peer.slot);
         for(unsigned slot=0;slot<8;++slot)if(!used.contains(slot)){
-            const Vec3 origin{-21+14*double(slot%4),1,-12+24*double(slot/4)};
+            Vec3 origin{-21+14*double(slot%4),1,-12+24*double(slot/4)};
+            if(map_spawns_){
+                // First slot uses the authored spawn, others form a fixed
+                // ring around it. Keep candidate centers inside the map.
+                constexpr std::array<std::array<int,2>,8> offsets{{{0,0},{1,0},{-1,0},{0,1},{0,-1},{1,1},{-1,1},{1,-1}}};
+                origin=map_.spawn;
+                origin.x+=8.0*offsets[slot][0];origin.z+=8.0*offsets[slot][1];
+                const auto& terrain=map_.terrain;
+                if(origin.x<terrain.x||origin.z<terrain.z||
+                   origin.x>terrain.x+(terrain.nx-1)*terrain.spacing||
+                   origin.z>terrain.z+(terrain.nz-1)*terrain.spacing)continue;
+                origin.y+=host_.arena().ground().sample(origin).height-host_.arena().ground().sample(map_.spawn).height;
+            }
             if(!host_.join(next_id_,*design,origin))continue;
             c.id=next_id_++;c.slot=slot;c.last=host_.tick();
             auto packet=welcome(epoch_,host_.tick(),c.id,map_json_);
@@ -60,17 +75,18 @@ class LanHost {
         return false;
     }
 public:
-    static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false){
-        if(!epoch)return std::nullopt;
+    static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false,unsigned capacity=8,bool map_spawns=false){
+        if(!epoch||capacity<1||capacity>8)return std::nullopt;
         auto cargo=cooperative?CoopCargo::create(map):std::nullopt;
         if(cooperative&&!cargo)return std::nullopt;
         auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
         if(!json||!arena||!socket)return std::nullopt;
-        return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo));
+        return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo),capacity,map_spawns);
     }
     const Host& host()const{return host_;}
     std::optional<std::uint16_t> port()const{return listener_.port();}
     std::size_t connections()const{return connections_.size();}
+    unsigned capacity()const{return capacity_;}
     const std::optional<CoopCargo>& cargo()const{return cargo_;}
     bool tick(){
         for(unsigned i=0;i<8;++i){
@@ -104,9 +120,12 @@ public:
             auto snapshot=host_.snapshot();if(!snapshot)return false;
             auto progress=cargo_?encode(CargoProgress{epoch_,host_.tick(),cargo_->elapsed(),cargo_->hold(),cargo_->completed(),cargo_->total(),cargo_->result()}):std::nullopt;
             if(cargo_&&!progress)return false;
+            Roster roster{epoch_,host_.tick(),capacity_,cargo_.has_value(),{}};
+            for(const auto& [id,vehicle]:host_.arena().vehicles()){(void)vehicle;roster.players.push_back(id);}
+            auto roster_packet=encode(roster);if(!roster_packet)return false;
             for(auto& c:connections_)if(c.id){
                 auto modules=host_.modules(c.id);
-                if(!modules||!c.socket.queue(*snapshot)||!c.socket.queue(*modules)||(progress&&!c.socket.queue(*progress)))c.socket.close();
+                if(!modules||!c.socket.queue(*snapshot)||!c.socket.queue(*modules)||!c.socket.queue(*roster_packet)||(progress&&!c.socket.queue(*progress)))c.socket.close();
             }
         }
         return prune();
@@ -119,6 +138,7 @@ class LanClient {
     std::optional<Receipt> receipt_;
     std::optional<Modules> modules_;
     std::optional<CargoProgress> cargo_;
+    std::optional<Roster> roster_;
     std::uint64_t sequence_{};
     explicit LanClient(TcpSocket socket):socket_(std::move(socket)){}
 public:
@@ -134,6 +154,7 @@ public:
     const std::optional<Receipt>& receipt()const{return receipt_;}
     const std::optional<Modules>& modules()const{return modules_;}
     const std::optional<CargoProgress>& cargo()const{return cargo_;}
+    const std::optional<Roster>& roster()const{return roster_;}
     bool poll(){
         if(!socket_.pump())return false;
         for(unsigned i=0;i<64;++i){
@@ -151,9 +172,18 @@ public:
                 auto m=decode_modules(*p);
                 if(!m||m->epoch!=welcome_->epoch||(modules_&&m->tick<=modules_->tick)){close();return false;}
                 modules_=std::move(*m);
+            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::roster)){
+                auto roster=decode_roster(*p);
+                if(!roster||roster->epoch!=welcome_->epoch||!replica_->current()||
+                   roster->tick!=replica_->current()->tick||
+                   !std::binary_search(roster->players.begin(),roster->players.end(),welcome_->player)||
+                   (roster_&&(roster->tick<=roster_->tick||roster->capacity!=roster_->capacity||roster->cooperative!=roster_->cooperative))){
+                    close();return false;
+                }
+                roster_=std::move(*roster);
             }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::cargo_progress)){
                 auto progress=decode_cargo_progress(*p);
-                if(!progress||progress->epoch!=welcome_->epoch||progress->total!=welcome_->map.goals.size()||
+                if(!progress||!roster_||!roster_->cooperative||roster_->tick!=progress->tick||progress->epoch!=welcome_->epoch||progress->total!=welcome_->map.goals.size()||
                    !replica_->current()||progress->tick!=replica_->current()->tick||
                    (cargo_&&(progress->tick<=cargo_->tick||progress->completed<cargo_->completed||
                        progress->elapsed_ticks<cargo_->elapsed_ticks||
