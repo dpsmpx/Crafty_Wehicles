@@ -55,7 +55,8 @@ inline std::string history_json(const Roster& r){
         ",\"mode\":"+std::to_string(static_cast<unsigned>(r.competition))+",\"result\":\""+match_outcome(r.phase)+"\",\"elapsed_ticks\":"+std::to_string(r.elapsed)+",\"members\":[";
     bool first=true;
     for(const auto& m:r.members){
-        if(!first)out+=",";first=false;
+        if(!first){out+=",";}
+        first=false;
         out+="{\"id\":"+std::to_string(m.id)+",\"team\":"+std::to_string(m.team)+",\"alive\":"+(m.alive?"true":"false")+
             ",\"activations\":"+std::to_string(m.activations)+",\"hits\":"+std::to_string(m.hits)+",\"damage_events\":"+std::to_string(m.damage_events)+
             ",\"repairs\":"+std::to_string(m.repairs)+",\"credits\":"+std::to_string(m.credits)+"}";
