@@ -104,8 +104,19 @@ int main(){
     check(delta&&delta->size()<ra->size(),"sparse delta saves bytes");
     auto shared_digest_delta=n::make_delta(base,*ra,n::snapshot_digest(*ra));
     check(shared_digest_delta==delta,"shared target digest preserves encoding");
+    n::PublicationDeltas cache(*ra);
+    auto cached=cache.get(base);
+    check(cached&&*cached==*delta&&cache.builds()==1&&cache.reuses()==0,"first shared delta");
+    auto same_baseline=base;
+    check(cache.get(same_baseline)==cached&&cache.builds()==1&&cache.reuses()==1,"identical baseline reuses encoded bytes");
+    auto different_baseline=base;different_baseline.tick+=1;
+    auto distinct=cache.get(different_baseline);
+    check(distinct&&distinct!=cached&&cache.builds()==2&&n::apply_delta(&different_baseline,*distinct).bytes==*ra,"different baseline gets own encoding");
+    check(!n::periodic_keyframe_due(119,6)&&n::periodic_keyframe_due(120,6)&&n::periodic_keyframe_due(120,114)&&n::periodic_keyframe_due(126,114)&&!n::periodic_keyframe_due(126,120),"shared periodic keyframe clock");
     auto all_changed=base.bytes;for(auto& byte:all_changed){byte=static_cast<std::uint8_t>(byte^255u);}
     check(!n::make_delta(base,all_changed),"early full fallback");
+    n::PublicationDeltas fallback_cache(all_changed);
+    check(!fallback_cache.get(base)&&!fallback_cache.get(base)&&fallback_cache.builds()==1&&fallback_cache.reuses()==1,"cache full fallback too");
     auto reconstructed=n::apply_delta(&base,*delta);
     check(reconstructed.status==n::DeltaStatus::applied&&reconstructed.bytes==*ra,"exact delta reconstruction");
     check(n::apply_delta(nullptr,*delta).status==n::DeltaStatus::missing_base,"missing baseline");

@@ -1,5 +1,6 @@
 #pragma once
 #include "net_protocol.h"
+#include <map>
 namespace cv::net {
 // Fixed 16-byte changed blocks against an independently retained full
 // baseline. No dependency on an earlier replaceable delta.
@@ -27,6 +28,32 @@ inline std::optional<Bytes> make_delta(const Baseline& base,std::span<const std:
     auto out=w.finish();
     if(out.size()+bitmap.size()+changes.size()>=target.size())return std::nullopt;
     out.insert(out.end(),bitmap.begin(),bitmap.end());out.insert(out.end(),changes.begin(),changes.end());return out;
+}
+// One cache per authoritative publication. A baseline tick identifies a
+// unique snapshot within the room; digest also distinguishes other fixtures.
+// Failed delta encodings are cached as well, avoiding repeated full fallbacks.
+class PublicationDeltas {
+    std::span<const std::uint8_t> target_;
+    std::uint64_t digest_;
+    std::map<std::pair<std::uint64_t,std::uint64_t>,std::optional<Bytes>> entries_;
+    std::uint64_t builds_{},reuses_{};
+public:
+    explicit PublicationDeltas(std::span<const std::uint8_t> target)
+        :target_(target),digest_(snapshot_digest(target)){}
+    const Bytes* get(const Baseline& base){
+        auto [it,inserted]=entries_.try_emplace(std::pair{base.tick,base.digest});
+        if(inserted){it->second=make_delta(base,target_,digest_);++builds_;}
+        else{++reuses_;}
+        return it->second?&*it->second:nullptr;
+    }
+    std::uint64_t digest()const{return digest_;}
+    std::uint64_t builds()const{return builds_;}
+    std::uint64_t reuses()const{return reuses_;}
+};
+// Use the common host clock, rather than a different one-second phase for
+// each join. Congested peers catch up when their reliable queue drains.
+inline bool periodic_keyframe_due(std::uint64_t tick,std::uint64_t baseline_tick){
+    return tick/120>baseline_tick/120;
 }
 enum class DeltaStatus {applied,missing_base,invalid};
 struct DeltaResult {DeltaStatus status=DeltaStatus::invalid;Bytes bytes;};

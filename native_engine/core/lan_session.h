@@ -322,23 +322,15 @@ public:
             std::sort(roster.ready.begin(),roster.ready.end());
             auto roster_packet=encode(roster);if(!roster_packet)return false;
             std::shared_ptr<const Baseline> new_base;
-            // Identical baseline tick in this epoch implies identical world bytes.
-            // Compute each delta at most once per publication, even for eight peers.
-            std::map<std::uint64_t,std::optional<Bytes>> delta_cache;
-            const auto digest=snapshot_digest(*snapshot);
+            PublicationDeltas delta_cache(*snapshot);
+            const auto digest=delta_cache.digest();
             for(auto& c:connections_)if(c.id&&c.socket.open()){
                 // Stop adding replaceable state while a forced keyframe
                 // waits for the bounded transmit queue to drain.
                 if((!c.baseline||c.force_full)&&c.socket.pending())continue;
                 const bool key=!c.baseline||c.force_full||
-                    (host_.tick()-c.baseline->tick>=120&&!c.socket.pending());
-                const Bytes* delta=nullptr;
-                if(!key){
-                    auto [it,inserted]=delta_cache.try_emplace(c.baseline->tick);
-                    if(inserted){it->second=make_delta(*c.baseline,*snapshot,digest);++delta_builds_;}
-                    else ++delta_reuses_;
-                    if(it->second)delta=&*it->second;
-                }
+                    (periodic_keyframe_due(host_.tick(),c.baseline->tick)&&!c.socket.pending());
+                const Bytes* delta=key?nullptr:delta_cache.get(*c.baseline);
                 auto modules=host_.modules(c.id);
                 if(!modules){c.socket.close();continue;}
                 const auto encoding=key?StateEncoding::keyframe:delta?StateEncoding::delta:StateEncoding::full;
@@ -351,6 +343,7 @@ public:
                     c.baseline=new_base;c.force_full=false;++keyframes_;
                 }else if(delta)++deltas_;else ++full_frames_;
             }
+            delta_builds_+=delta_cache.builds();delta_reuses_+=delta_cache.reuses();
         }
         return prune();
     }

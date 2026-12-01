@@ -346,6 +346,9 @@ int main(){
     }
     check(!extra->open()&&protected_room->refused_joins()>=2,"ninth client refused");
     for(const auto& c:load_clients)check(c.open()&&c.roster()&&c.roster()->players.size()==8&&c.keyframes()>0&&c.authenticated()&&c.wire_rx()>0,"all load clients synchronized");
+    if(!protected_room->delta_reuses()||!protected_room->delta_builds()){
+        std::cerr<<"delta cache builds="<<protected_room->delta_builds()<<" reuses="<<protected_room->delta_reuses()<<'\n';
+    }
     check(protected_room->delta_reuses()>0&&protected_room->delta_builds()>0,"shared delta computations under load");
     check(protected_room->peak_pending()<=max_pending&&protected_room->resyncs()>0&&load_clients.front().recoveries()>=2&&protected_room->wire_tx()>0&&protected_room->wire_rx()>0,"bounded load and resync");
     auto false_pin=Fingerprint{};auto impersonated=LanClient::connect("127.0.0.1",*limited->port(),*draft,"",false_pin);
