@@ -179,7 +179,8 @@ public:
         if(!finite(force)||!finite(point))return false;
         const auto f=force_+force,t=torque_+cross(point-pose_.center,force);
         if(!finite(f)||!finite(t))return false;
-        if(norm(force)>1e-12)wake();force_=f;torque_=t;return true;
+        if(norm(force)>1e-12){wake();}
+        force_=f;torque_=t;return true;
     }
     bool add_torque(Vec3 torque){
         auto t=torque_+torque;if(!finite(t))return false;if(norm(torque)>1e-12)wake();torque_=t;return true;
@@ -188,7 +189,8 @@ public:
         if(!finite(j)||!finite(point))return false;
         const auto r=point-pose_.center;
         if(!finite(velocity_+j*inverse_mass_)||!finite(angular_momentum_+cross(r,j)))return false;
-        if(norm(j)>1e-12)wake();impulse(j,r);return true;
+        if(norm(j)>1e-12){wake();}
+        impulse(j,r);return true;
     }
     std::optional<StepReport> step(double dt,Vec3 gravity={0,-9.81,0},std::optional<Plane> plane=Plane{}){
         if(plane&&(!std::isfinite(plane->height)||!std::isfinite(plane->friction)||plane->friction<0||plane->friction>2||!std::isfinite(plane->restitution)||plane->restitution<0||plane->restitution>1))return std::nullopt;
