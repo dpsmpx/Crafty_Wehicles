@@ -455,8 +455,8 @@ class Replica {
     std::optional<Snapshot> previous_,current_;
 public:
     explicit Replica(std::uint64_t epoch):epoch_(epoch){}
-    bool receive(std::span<const std::uint8_t> data,bool reset_history=false){
-        auto s=decode_snapshot(data);if(!s||s->epoch!=epoch_||(current_&&s->tick<=current_->tick))return false;
+    bool receive(std::span<const std::uint8_t> data,bool reset_history=false,std::optional<std::uint64_t> expected_tick={}){
+        auto s=decode_snapshot(data);if(!s||s->epoch!=epoch_||(expected_tick&&s->tick!=*expected_tick)||(current_&&s->tick<=current_->tick))return false;
         if(reset_history)previous_.reset();else previous_=std::move(current_);current_=std::move(*s);return true;
     }
     const std::optional<Snapshot>& current()const{return current_;}

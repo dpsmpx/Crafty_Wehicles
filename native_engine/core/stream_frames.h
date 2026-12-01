@@ -24,7 +24,10 @@ public:
     std::size_t available()const{return max_pending-(buffer_.size()-offset_);}
     bool feed(std::span<const std::uint8_t> data){
         if(failed_)return false;
-        compact();
+        if(data.size()>available()){failed_=true;return false;}
+        // Keep consumed prefix until useful to compact; avoid moving live
+        // bytes for every fragmented TCP/TLS record.
+        if(offset_&&(data.size()>max_pending-buffer_.size()||(offset_>=4096&&offset_>=buffer_.size()/2)))compact();
         if(data.size()>max_pending-buffer_.size()){failed_=true;return false;}
         buffer_.insert(buffer_.end(),data.begin(),data.end());
         return check_header();

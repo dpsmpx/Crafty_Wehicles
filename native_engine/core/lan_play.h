@@ -25,7 +25,8 @@ class LanPlay {
     std::optional<net::TcpSocket> dialing_;
     std::optional<std::uint64_t> expected_epoch_;
     unsigned retry_attempts_{},reconnects_{};
-    bool retrying_{},dial_pending_{},neutral_required_{},stopped_{},camera_initialized_{};
+    bool retrying_{},dial_pending_{},neutral_required_{},stopped_{},camera_initialized_{},stalled_{};
+    std::uint64_t control_stalls_{};
     double retry_delay_{},dial_age_{},visual_lead_ms_{};
     std::uint64_t terrain_generation_{};
     static constexpr unsigned max_retries=5;
@@ -41,7 +42,7 @@ class LanPlay {
     void lost(){
         client_.close();dialing_.reset();visual_lead_ms_=0;
         if(hosting_||stopped_||!expected_epoch_||!resume_token_||retry_attempts_>=max_retries){disconnect();return;}
-        retrying_=true;neutral_required_=true;
+        retrying_=true;neutral_required_=true;stalled_=false;
         retry_delay_=0.5*double(1u<<std::min(retry_attempts_,3u));dial_age_=0;
     }
     void retry(double seconds){
@@ -79,7 +80,7 @@ class LanPlay {
         if(client_.replica()&&client_.replica()->current()){
             const auto tick=client_.replica()->current()->tick;
             if(snapshot_tick_!=tick){
-                snapshot_tick_=tick;snapshot_age_=0;
+                snapshot_tick_=tick;snapshot_age_=0;stalled_=false;
                 expected_epoch_=client_.greeting()->epoch;resume_token_=client_.greeting()->token;resume_player_=client_.greeting()->player;
                 server_fingerprint_=client_.peer_fingerprint();
                 if(retrying_){retrying_=false;retry_attempts_=0;++reconnects_;}
@@ -120,7 +121,11 @@ public:
     unsigned reconnects()const{return reconnects_;}
     unsigned retry_attempts()const{return retry_attempts_;}
     double visual_lead_ms()const{return visual_lead_ms_;}
-    bool controls_armed()const{return connected()&&!neutral_required_&&!client_.resyncing();}
+    bool controls_armed()const{return connected()&&!stalled_&&!neutral_required_&&!client_.resyncing();}
+    bool stalled()const{return stalled_;}
+    std::uint64_t control_stalls()const{return control_stalls_;}
+    std::uint64_t delta_reuses()const{return server_?server_->delta_reuses():0;}
+    std::uint64_t delta_builds()const{return server_?server_->delta_builds():0;}
     bool reconnect(){
         if(hosting_||stopped_||!connected()||!expected_epoch_)return false;
         lost();return retrying_;
@@ -229,9 +234,12 @@ public:
         retry(seconds);
         if(client_.open()){
             receive();
+            // A stale authoritative view must not keep applying throttle.
+            // Require a fresh snapshot and a neutral control sample before rearming.
+            if(connected()&&snapshot_age_>=0.25&&!stalled_){stalled_=true;neutral_required_=true;++control_stalls_;}
             if(connected()&&!client_.resyncing()&&since_input_>=0.05){
-                if(neutral_required_&&std::abs(input.throttle)<0.001&&std::abs(input.steer)<0.001)neutral_required_=false;
-                if(!client_.input(neutral_required_?DriverInput{0,0,true}:input))lost();
+                if(!stalled_&&neutral_required_&&std::abs(input.throttle)<0.001&&std::abs(input.steer)<0.001)neutral_required_=false;
+                if(snapshot_age_<=0.9&&!client_.input(stalled_||neutral_required_?DriverInput{0,0,true}:input))lost();
                 since_input_=0;
             }
             if(server_){
@@ -251,7 +259,7 @@ public:
         visual_lead_ms_=0;
         if(client_.replica())scene=client_.replica()->scene(alpha);
         Vec3 lead{};
-        if(connected()&&!hosting_&&!client_.resyncing()&&snapshot_age_<0.15&&client_.replica()){
+        if(connected()&&!hosting_&&!stalled_&&!client_.resyncing()&&snapshot_age_<0.15&&client_.replica()){
             // Half RTT is only an estimate. Limit the visual lookahead and
             // never move the authoritative replica or send predicted poses.
             const double horizon=std::clamp(snapshot_age_-interval+telemetry().rtt().value_or(0)/2000,0.0,0.05);

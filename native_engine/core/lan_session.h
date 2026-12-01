@@ -76,6 +76,7 @@ class LanHost {
     bool admission_locked_{};
     std::shared_ptr<TlsContext> tls_;
     std::uint64_t wire_tx_retired_{},wire_rx_retired_{};
+    std::uint64_t delta_builds_{},delta_reuses_{},skipped_state_ticks_{};
     std::uint64_t refused_joins_{},refused_sockets_{};
     std::uint32_t round_{};
     std::map<PlayerId,frame::Design> designs_;
@@ -179,6 +180,9 @@ public:
     const std::vector<Roster>& history()const{return history_;}
     bool admission_locked()const{return admission_locked_;}
     bool code_required()const{return tls_->protected_room();}
+    std::uint64_t delta_builds()const{return delta_builds_;}
+    std::uint64_t delta_reuses()const{return delta_reuses_;}
+    std::uint64_t skipped_state_ticks()const{return skipped_state_ticks_;}
     std::optional<Fingerprint> fingerprint()const{return tls_->fingerprint();}
     std::uint64_t wire_tx()const{auto total=wire_tx_retired_;for(const auto& c:connections_)total+=c.socket.sent();return total;}
     std::uint64_t wire_rx()const{auto total=wire_rx_retired_;for(const auto& c:connections_)total+=c.socket.received();return total;}
@@ -304,7 +308,8 @@ public:
         }
         if(cargo_)cargo_->step(host_.arena());
         if(discovery_&&!admission_locked_)discovery_->pump(host_.tick(),DiscoveryInfo{0,epoch_,port().value_or(0),static_cast<unsigned>(host_.arena().vehicles().size()),capacity_,cargo_.has_value(),competition_,code_required()});
-        if(host_.tick()%6==0&&!host_.arena().vehicles().empty()){
+        if(host_.tick()%6==0&&!host_.arena().vehicles().empty()&&std::none_of(connections_.begin(),connections_.end(),[](const auto& c){return c.id!=0&&c.socket.open();}))++skipped_state_ticks_;
+        if(host_.tick()%6==0&&std::any_of(connections_.begin(),connections_.end(),[](const auto& c){return c.id!=0&&c.socket.open();})){
             auto snapshot=host_.snapshot();if(!snapshot)return false;
             auto progress=cargo_?encode(CargoProgress{epoch_,host_.tick(),cargo_->elapsed(),cargo_->hold(),cargo_->completed(),cargo_->total(),cargo_->result()}):std::nullopt;
             if(cargo_&&!progress)return false;
@@ -317,13 +322,23 @@ public:
             std::sort(roster.ready.begin(),roster.ready.end());
             auto roster_packet=encode(roster);if(!roster_packet)return false;
             std::shared_ptr<const Baseline> new_base;
-            for(auto& c:connections_)if(c.id){
+            // Identical baseline tick in this epoch implies identical world bytes.
+            // Compute each delta at most once per publication, even for eight peers.
+            std::map<std::uint64_t,std::optional<Bytes>> delta_cache;
+            const auto digest=snapshot_digest(*snapshot);
+            for(auto& c:connections_)if(c.id&&c.socket.open()){
                 // Stop adding replaceable state while a forced keyframe
                 // waits for the bounded transmit queue to drain.
                 if((!c.baseline||c.force_full)&&c.socket.pending())continue;
                 const bool key=!c.baseline||c.force_full||
                     (host_.tick()-c.baseline->tick>=120&&!c.socket.pending());
-                auto delta=key?std::nullopt:make_delta(*c.baseline,*snapshot);
+                const Bytes* delta=nullptr;
+                if(!key){
+                    auto [it,inserted]=delta_cache.try_emplace(c.baseline->tick);
+                    if(inserted){it->second=make_delta(*c.baseline,*snapshot,digest);++delta_builds_;}
+                    else ++delta_reuses_;
+                    if(it->second)delta=&*it->second;
+                }
                 auto modules=host_.modules(c.id);
                 if(!modules){c.socket.close();continue;}
                 const auto encoding=key?StateEncoding::keyframe:delta?StateEncoding::delta:StateEncoding::full;
@@ -332,7 +347,7 @@ public:
                 if(!bundle||!c.socket.queue(*bundle,key?QueueClass::reliable:QueueClass::snapshot)){c.socket.close();continue;}
                 state_bytes_+=bundle->size();full_equivalent_bytes_+=bundle->size()+(delta?snapshot->size()-delta->size():0);
                 if(key){
-                    if(!new_base)new_base=std::make_shared<Baseline>(Baseline{host_.tick(),snapshot_digest(*snapshot),*snapshot});
+                    if(!new_base)new_base=std::make_shared<Baseline>(Baseline{host_.tick(),digest,*snapshot});
                     c.baseline=new_base;c.force_full=false;++keyframes_;
                 }else if(delta)++deltas_;else ++full_frames_;
             }
@@ -378,11 +393,9 @@ class LanClient {
             if(result.status!=DeltaStatus::applied)return false;
             reconstructed=std::move(result.bytes);world=reconstructed;
         }
-        auto snapshot=decode_snapshot(world);
-        if(!snapshot||snapshot->epoch!=bundle->epoch||snapshot->tick!=bundle->tick)return false;
         const bool new_round=roster_&&roster->round!=roster_->round;
         if(new_round&&bundle->encoding!=StateEncoding::keyframe)return false;
-        if(!replica_->receive(world,new_round))return false;
+        if(!replica_->receive(world,new_round,bundle->tick))return false;
         modules_=std::move(*modules);roster_=std::move(*roster);cargo_=std::move(cargo);
         if(bundle->encoding==StateEncoding::keyframe){
             baseline_=Baseline{bundle->tick,snapshot_digest(world),Bytes(world.begin(),world.end())};

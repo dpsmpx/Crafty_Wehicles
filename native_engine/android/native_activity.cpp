@@ -239,7 +239,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                <<" | player "<<lan.player()<<" | snapshot "<<lan.snapshot_tick()<<" | shapes "<<lan.shapes();
             if(lan.hosting())out<<" | discovery "<<(lan.discoverable()?"on":"off/unavailable");
             else out<<" | reconnects "<<lan.reconnects()<<" | retry "<<lan.retry_attempts()<<" | visual lead "<<lan.visual_lead_ms()<<" ms";
-            if(lan.connected()&&!lan.controls_armed())out<<" | release controls";
+            if(lan.connected()&&!lan.controls_armed())out<<(lan.stalled()?" | awaiting fresh snapshot":" | release controls");
             if(lan.connected()){
                 out<<" | TLS 1.3 "<<(lan.authenticated()?"PSK":"open")<<" | wire TX/RX "<<lan.wire_tx()<<"/"<<lan.wire_rx()<<" B";
                 const auto& link=lan.telemetry();
@@ -248,13 +248,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 out<<" | jitter ";
                 if(link.jitter())out<<*link.jitter()<<" ms";else out<<"N/A";
                 out<<" | probes "<<link.samples()<<" | timeouts "<<link.timeouts();
+                if(auto p95=link.rtt_p95())out<<" | RTT p95 "<<*p95<<" ms";
                 out<<"\nSnapshot age ";
                 if(auto age=link.snapshot_age())out<<*age<<" ms";else out<<"N/A";
                 out<<" | arrival variation ";
                 if(link.arrival_variation())out<<*link.arrival_variation()<<" ms";else out<<"N/A";
-                out<<" | gaps "<<link.gap_events();
+                out<<" | gaps "<<link.gap_events()<<" | skipped snapshots "<<link.skipped_snapshots()<<" | arrival stalls "<<link.stall_events()<<" | control stalls "<<lan.control_stalls();
+                if(auto maximum=link.max_arrival_ms())out<<" | max interval "<<*maximum<<" ms";
                 out<<"\nState keyframes "<<lan.keyframes()<<" | deltas "<<lan.deltas()<<" | RX state "<<lan.state_bytes()<<" B | recovered "<<lan.recoveries();
-                if(lan.hosting())out<<" | encoded "<<lan.host_state_bytes()<<"/"<<lan.host_full_equivalent()<<" B (full equivalent)";
+                if(lan.hosting())out<<" | encoded "<<lan.host_state_bytes()<<"/"<<lan.host_full_equivalent()<<" B (full equivalent) | delta builds/reuses "<<lan.delta_builds()<<"/"<<lan.delta_reuses();
                 out<<"\nTX queued "<<lan.pending_bytes()<<" B | superseded inputs "<<lan.replaced_inputs();
                 if(lan.hosting())out<<" | host peak "<<lan.host_peak_pending()<<" B | superseded snapshots "<<lan.replaced_snapshots()<<" | slow disconnects "<<lan.slow_disconnects();
             }

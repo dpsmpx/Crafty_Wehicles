@@ -53,6 +53,9 @@ int main(){
     metric.snapshot(6,start);metric.snapshot(12,start+Ms(50));metric.snapshot(24,start+Ms(165));
     check(metric.snapshot_samples()==3&&metric.gap_events()==1&&metric.arrival_variation()&&
           std::abs(*metric.arrival_variation()-1.875)<0.001&&metric.snapshot_age(start+Ms(175))==10,"snapshot arrival metrics");
+    check(metric.rtt_p95()==36&&metric.skipped_snapshots()==1&&metric.max_arrival_ms()==115,"link tail metrics");
+    metric.snapshot(30,start+Ms(465));check(metric.stall_events()==1&&metric.max_arrival_ms()==300,"snapshot stall metrics");
+    for(int i=0;i<64;++i)metric.echo(start,start+Ms(5));check(metric.rtt_p95()==5,"bounded recent RTT samples");
     SocketRuntime sockets;check(sockets.ready(),"socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"draft");
     cv::maps::Definition map;
@@ -342,6 +345,7 @@ int main(){
     }
     check(!extra->open()&&protected_room->refused_joins()>=2,"ninth client refused");
     for(const auto& c:load_clients)check(c.open()&&c.roster()&&c.roster()->players.size()==8&&c.keyframes()>0&&c.authenticated()&&c.wire_rx()>0,"all load clients synchronized");
+    check(protected_room->delta_reuses()>0&&protected_room->delta_builds()>0,"shared delta computations under load");
     check(protected_room->peak_pending()<=max_pending&&protected_room->resyncs()>0&&load_clients.front().recoveries()>=2&&protected_room->wire_tx()>0&&protected_room->wire_rx()>0,"bounded load and resync");
     auto false_pin=Fingerprint{};auto impersonated=LanClient::connect("127.0.0.1",*limited->port(),*draft,"",false_pin);
     check(bool(impersonated),"pin test connect");

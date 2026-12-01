@@ -25,7 +25,7 @@ int main(){
         check(h.step().has_value(),"host tick");
     }
     check(!h.receive(2,*packet),"stale input");
-    auto next=h.snapshot();check(next&&replica.receive(*next)&&!replica.receive(*s),"ordered snapshots");
+    auto next=h.snapshot();check(next&&!replica.receive(*next,false,h.tick()+1)&&replica.receive(*next,false,h.tick())&&!replica.receive(*s),"ordered snapshots and bundle tick");
     check(replica.scene(0.5).instances.size()==34,"interpolation");
     auto truncated=*next;truncated.pop_back();check(!n::decode_snapshot(truncated),"truncated snapshot");
     auto wrong=*next;wrong[5]=56;check(!replica.receive(wrong),"wrong epoch");
@@ -102,6 +102,10 @@ int main(){
     n::Baseline base{rotation_before->tick,n::snapshot_digest(*rb),*rb};
     auto delta=n::make_delta(base,*ra);
     check(delta&&delta->size()<ra->size(),"sparse delta saves bytes");
+    auto shared_digest_delta=n::make_delta(base,*ra,n::snapshot_digest(*ra));
+    check(shared_digest_delta==delta,"shared target digest preserves encoding");
+    auto all_changed=base.bytes;for(auto& byte:all_changed){byte=static_cast<std::uint8_t>(byte^255u);}
+    check(!n::make_delta(base,all_changed),"early full fallback");
     auto reconstructed=n::apply_delta(&base,*delta);
     check(reconstructed.status==n::DeltaStatus::applied&&reconstructed.bytes==*ra,"exact delta reconstruction");
     check(n::apply_delta(nullptr,*delta).status==n::DeltaStatus::missing_base,"missing baseline");

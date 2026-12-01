@@ -9,18 +9,21 @@ inline std::uint64_t snapshot_digest(std::span<const std::uint8_t> data){
     for(auto byte:data){h^=byte;h*=1099511628211ull;}return h;
 }
 struct Baseline {std::uint64_t tick{},digest{};Bytes bytes;};
-inline std::optional<Bytes> make_delta(const Baseline& base,std::span<const std::uint8_t> target){
+inline std::optional<Bytes> make_delta(const Baseline& base,std::span<const std::uint8_t> target,std::optional<std::uint64_t> target_digest={}){
     if(target.size()!=base.bytes.size()||target.size()<33||target.size()>max_snapshot)return std::nullopt;
     const auto blocks=(target.size()+delta_block-1)/delta_block;
     Bytes bitmap((blocks+7)/8,0),changes;
+    if(28+bitmap.size()>=target.size())return std::nullopt;
+    const auto budget=target.size()-28-bitmap.size();
     for(std::size_t i=0;i<blocks;++i){
         const auto start=i*delta_block,count=std::min(delta_block,target.size()-start);
         auto part=target.subspan(start,count);
         if(std::equal(part.begin(),part.end(),base.bytes.begin()+static_cast<std::ptrdiff_t>(start)))continue;
         bitmap[i/8]|=static_cast<std::uint8_t>(1u<<(i%8));
+        if(count>=budget-changes.size())return std::nullopt;
         changes.insert(changes.end(),part.begin(),part.end());
     }
-    Writer w;w.u64(base.tick);w.u64(base.digest);w.u64(snapshot_digest(target));w.u32(static_cast<std::uint32_t>(target.size()));
+    Writer w;w.u64(base.tick);w.u64(base.digest);w.u64(target_digest?*target_digest:snapshot_digest(target));w.u32(static_cast<std::uint32_t>(target.size()));
     auto out=w.finish();
     if(out.size()+bitmap.size()+changes.size()>=target.size())return std::nullopt;
     out.insert(out.end(),bitmap.begin(),bitmap.end());out.insert(out.end(),changes.begin(),changes.end());return out;
