@@ -262,17 +262,18 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 out<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":net::competition_name(roster.competition))<<" | players";
                 for(auto id:roster.players)out<<" #"<<id<<(std::binary_search(roster.detached.begin(),roster.detached.end(),id)?" (reconnecting)":"");
                 if(roster.competition!=net::Competition::none){
-                    out<<"\nMatch "<<double(roster.elapsed)/120<<"/180 s | ";
+                    out<<"\nRound "<<roster.round<<" | "<<double(roster.elapsed)/120<<"/180 s | ";
                     switch(roster.phase){
-                        case net::MatchPhase::waiting:out<<"waiting for players";break;
+                        case net::MatchPhase::waiting:out<<"ready "<<roster.ready.size()<<"/"<<roster.capacity<<" (GROUP menu)";break;
                         case net::MatchPhase::running:out<<"running";break;
                         case net::MatchPhase::first_wins:out<<"team 1 wins";break;
                         case net::MatchPhase::second_wins:out<<"team 2 wins";break;
                         case net::MatchPhase::draw:out<<"draw";break;
                         default:break;
                     }
+                    if(roster.phase>=net::MatchPhase::first_wins)out<<" | rematch votes "<<roster.ready.size();
                     for(const auto& member:roster.members){
-                        out<<"\nTeam "<<member.team<<" | #"<<member.id<<(member.alive?" alive":" eliminated");
+                        out<<"\nTeam "<<member.team<<" | #"<<member.id<<(member.alive?" alive":" eliminated")<<" | hits "<<member.hits<<" | activations "<<member.activations<<" | damage "<<member.damage_events;
                         if(roster.competition==net::Competition::service_duel)out<<" | credits "<<member.credits<<" | repairs "<<member.repairs;
                     }
                 }

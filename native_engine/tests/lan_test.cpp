@@ -186,8 +186,11 @@ int main(){
     auto fighter=LanClient::connect("127.0.0.1",*duel_room->port(),*draft);
     auto opponent=LanClient::connect("127.0.0.1",*duel_room->port(),*draft);
     check(fighter&&opponent,"duel peers");
+    bool fighter_ready=false,opponent_ready=false;
     for(int i=0;i<200;++i){
         check(fighter->poll()&&opponent->poll()&&duel_room->tick(),"duel pump");
+        if(fighter->roster()&&!fighter_ready){check(fighter->vote(true),"fighter ready");fighter_ready=true;}
+        if(opponent->roster()&&!opponent_ready){check(opponent->vote(true),"opponent ready");opponent_ready=true;}
         if(fighter->roster()&&opponent->roster()&&fighter->roster()->phase==MatchPhase::running)break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -203,14 +206,20 @@ int main(){
     check(!duel_room->host().arena().vehicle(losing)&&fighter->roster()&&
           ((fighter->roster()->phase==MatchPhase::first_wins&&fighter->roster()->members[0].id==winning)||
            (fighter->roster()->phase==MatchPhase::second_wins&&fighter->roster()->members[1].id==winning)),"server forfeit result");
+    check(fighter->vote(true),"rematch request");
+    for(int i=0;i<100&&(!fighter->roster()||fighter->roster()->round!=2);++i){
+        check(fighter->poll()&&duel_room->tick(),"rematch pump");std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(fighter->roster()&&fighter->roster()->round==2&&fighter->roster()->phase==MatchPhase::waiting&&fighter->roster()->members.empty()&&fighter->replica()->interval_ticks()==0,"new round keyframe and lobby");
     auto team_room=LanHost::create(cv::play::match_yard(),105,"127.0.0.1",0,false,4,false,Competition::teams,0);
     check(team_room&&team_room->match_phase()==MatchPhase::waiting,"team lobby");
     std::vector<LanClient> team_clients;
     for(unsigned i=0;i<4;++i){
         auto peer=LanClient::connect("127.0.0.1",*team_room->port(),*draft);check(bool(peer),"team peer");team_clients.push_back(std::move(*peer));
     }
+    std::set<PlayerId> team_ready;
     for(int i=0;i<200;++i){
-        for(auto& peer:team_clients)check(peer.poll(),"team poll");
+        for(auto& peer:team_clients){check(peer.poll(),"team poll");if(peer.roster()&&team_ready.insert(peer.greeting()->player).second)check(peer.vote(true),"team ready");}
         check(team_room->tick(),"team tick");
         if(std::all_of(team_clients.begin(),team_clients.end(),[](const auto& peer){return peer.roster()&&peer.roster()->phase==MatchPhase::running;}))break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -231,8 +240,11 @@ int main(){
     check(service_room&&service_room->port(),"service room");
     auto service1=LanClient::connect("127.0.0.1",*service_room->port(),*draft),service2=LanClient::connect("127.0.0.1",*service_room->port(),*draft);
     check(service1&&service2,"service peers");
+    bool service_ready1=false,service_ready2=false;
     for(int i=0;i<200;++i){
         check(service1->poll()&&service2->poll()&&service_room->tick(),"service pump");
+        if(service1->roster()&&!service_ready1){check(service1->vote(true),"service ready");service_ready1=true;}
+        if(service2->roster()&&!service_ready2){check(service2->vote(true),"service ready");service_ready2=true;}
         if(service1->roster()&&service1->roster()->phase==MatchPhase::running)break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }

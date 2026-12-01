@@ -18,6 +18,8 @@ class LanPlay {
     std::optional<net::ResumeToken> resume_token_;
     PlayerId resume_player_{};
     unsigned pulse_group_=1;
+    std::uint32_t observed_round_{};
+    net::MatchPhase observed_phase_=net::MatchPhase::none;
     std::string reconnect_ip_;
     std::optional<net::TcpSocket> dialing_;
     std::optional<std::uint64_t> expected_epoch_;
@@ -66,6 +68,12 @@ class LanPlay {
             auto g=maps::ground(client_.greeting()->map);
             if(!g){disconnect();return;}
             ground_=std::move(*g);terrain_ready_=true;++terrain_generation_;
+        }
+        if(client_.roster()){
+            const auto& roster=*client_.roster();
+            if(roster.round!=observed_round_){camera_initialized_=false;neutral_required_=true;}
+            if(roster.phase==net::MatchPhase::running&&observed_phase_!=roster.phase)neutral_required_=true;
+            observed_round_=roster.round;observed_phase_=roster.phase;
         }
         if(client_.replica()&&client_.replica()->current()){
             const auto tick=client_.replica()->current()->tick;
@@ -140,6 +148,26 @@ public:
     const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="lan_reconnect")return reconnect()?"Reconnecting":"Reconnect unavailable";
+        if(action=="lan_ready"||action=="lan_unready"){
+            if(!connected()||!roster()||roster()->competition==net::Competition::none)return "No competitive lobby";
+            return client_.vote(action=="lan_ready")?"Vote queued; check lobby":"Vote unavailable";
+        }
+        if(action=="lan_results"){
+            if(!connected()||!roster()||roster()->competition==net::Competition::none)return "No match";
+            const auto& r=*roster();
+            std::string out="LAN RESULTS\nRound "+std::to_string(r.round)+" | "+net::competition_name(r.competition)+"\n";
+            out+=r.phase==net::MatchPhase::first_wins?"Team 1 wins":r.phase==net::MatchPhase::second_wins?"Team 2 wins":r.phase==net::MatchPhase::draw?"Draw":r.phase==net::MatchPhase::running?"Running":"Waiting";
+            out+=" | "+std::to_string(r.elapsed/120)+" s\n";
+            auto sorted=r.members;
+            std::sort(sorted.begin(),sorted.end(),[](const auto& x,const auto& y){
+                if(x.team!=y.team)return x.team<y.team;
+                if(x.alive!=y.alive)return x.alive>y.alive;
+                if(x.hits!=y.hits)return x.hits>y.hits;
+                return x.id<y.id;
+            });
+            for(const auto& m:sorted)out+="\nTeam "+std::to_string(m.team)+" #"+std::to_string(m.id)+(m.alive?" alive":" eliminated")+" | activations "+std::to_string(m.activations)+" | hits "+std::to_string(m.hits)+" | damage events "+std::to_string(m.damage_events)+" | repairs "+std::to_string(m.repairs)+" | credits "+std::to_string(m.credits);
+            return out;
+        }
         if(action=="equipment_list"){
             std::string out="EQUIPMENT\n";
             if(modules())for(const auto& m:modules()->entries){
@@ -150,6 +178,7 @@ public:
         }
         using A=net::EquipmentAction;
         if(!connected())return "LAN not connected";
+        if(action=="match_result")return command("lan_results");
         if(!controls_armed())return "LAN controls awaiting synchronization or neutral input";
         if(action=="weapon_select"){
             json::Value value;int group=0;

@@ -68,17 +68,31 @@ class LanHost {
     MatchPhase phase_=MatchPhase::none;
     Competition competition_=Competition::none;
     std::vector<MatchMember> members_;
+    std::uint32_t round_{};
+    std::map<PlayerId,frame::Design> designs_;
     struct Reservation {PlayerId id{};unsigned slot{};std::uint64_t expires{};};
     std::map<ResumeToken,Reservation> detached_;
     std::optional<DiscoveryResponder> discovery_;
-    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline{};bool force_full=false;ResumeToken token{};};
+    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline{};bool force_full=false;ResumeToken token{};std::uint64_t vote_serial{};bool ready=false;};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
     std::uint64_t retired_replaced_{},slow_disconnects_{};
     std::size_t peak_pending_{};
     std::uint64_t keyframes_{},deltas_{},full_frames_{},state_bytes_{},full_equivalent_bytes_{},resyncs_{};
     LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns,Competition competition,std::uint64_t grace)
-        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns),grace_ticks_(grace),phase_(competition!=Competition::none?MatchPhase::waiting:MatchPhase::none),competition_(competition){host_.set_competition(competition);}
+        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns),grace_ticks_(grace),phase_(competition!=Competition::none?MatchPhase::waiting:MatchPhase::none),competition_(competition),round_(competition==Competition::none?0u:1u){host_.set_competition(competition);}
+    Vec3 match_spawn(unsigned slot)const{return {capacity_==4?(slot<2?-10.0:10.0):0.0,1,slot%2==0?-12.0:12.0};}
+    bool new_round(){
+        if(round_==UINT32_MAX)return false;
+        auto fresh=Arena::create(map_);if(!fresh)return false;
+        for(const auto& c:connections_)if(c.id){
+            auto it=designs_.find(c.id);if(it==designs_.end()||!fresh->spawn(c.id,it->second,match_spawn(c.slot)))return false;
+        }
+        if(!host_.reset_world(std::move(*fresh)))return false;
+        ++round_;phase_=MatchPhase::waiting;match_elapsed_=0;members_.clear();
+        for(auto& c:connections_)if(c.id){c.ready=false;c.force_full=true;}
+        return true;
+    }
     bool join(Connection& c,std::span<const std::uint8_t> data){
         if(auto resume=decode_resume(data)){
             if(resume->first!=epoch_)return false;
@@ -106,7 +120,7 @@ class LanHost {
         if(!token.valid())return false;
         for(unsigned slot=0;slot<(competition_==Competition::none?8u:capacity_);++slot)if(!used.contains(slot)){
             Vec3 origin{-21+14*double(slot%4),1,-12+24*double(slot/4)};
-            if(phase_!=MatchPhase::none)origin={capacity_==4?(slot<2?-10.0:10.0):0.0,1,slot%2==0?-12.0:12.0};
+            if(phase_!=MatchPhase::none)origin=match_spawn(slot);
             else if(map_spawns_){
                 // First slot uses the authored spawn, others form a fixed
                 // ring around it. Keep candidate centers inside the map.
@@ -121,7 +135,7 @@ class LanHost {
             }
             if(!host_.join(next_id_,*design,origin))continue;
             c.id=next_id_++;c.slot=slot;c.last=host_.tick();c.token=token;
-            if(phase_!=MatchPhase::none&&!host_.team(c.id,slot%2+1))return false;
+            if(phase_!=MatchPhase::none){designs_.emplace(c.id,std::move(*design));if(!host_.team(c.id,slot%2+1))return false;}
             auto packet=welcome(epoch_,host_.tick(),c.id,map_json_,c.token);
             return packet&&c.socket.queue(*packet);
         }
@@ -142,6 +156,7 @@ public:
     unsigned capacity()const{return capacity_;}
     std::size_t reserved()const{return detached_.size();}
     MatchPhase match_phase()const{return phase_;}
+    std::uint32_t round()const{return round_;}
     std::uint64_t match_elapsed()const{return match_elapsed_;}
     std::uint64_t replaced_snapshots()const{
         auto count=retired_replaced_;for(const auto& c:connections_)count+=c.socket.replaced();return count;
@@ -172,7 +187,13 @@ public:
             for(unsigned i=0;i<64&&c.socket.open();++i){
                 auto packet=c.socket.pop();if(!packet)break;
                 if(!c.id){if(!join(c,*packet))c.socket.close();}
-                else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::resync)){
+                else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::lobby_vote)){
+                    auto vote=decode_vote(*packet);
+                    if(!vote||vote->epoch!=epoch_||vote->serial<=c.vote_serial||vote->round>round_){c.socket.close();continue;}
+                    c.vote_serial=vote->serial;
+                    if(vote->round==round_&&competition_!=Competition::none&&
+                       ((phase_==MatchPhase::waiting&&!vote->rematch)||(phase_>=MatchPhase::first_wins&&vote->rematch)))c.ready=vote->ready;
+                }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::resync)){
                     auto request=decode_resync(*packet);
                     if(!request||request->epoch!=epoch_||request->serial<=c.resync_serial){c.socket.close();continue;}
                     c.resync_serial=request->serial;
@@ -202,7 +223,7 @@ public:
                 if(grace_ticks_){
                     if(!host_.stop_peer(c.id))return false;
                     detached_.emplace(c.token,Reservation{c.id,c.slot,host_.tick()+grace_ticks_});
-                }else if(!host_.leave(c.id))return false;
+                }else{if(!host_.leave(c.id))return false;designs_.erase(c.id);}
                 c.id=0;
             }
             for(const auto& c:connections_){peak_pending_=std::max(peak_pending_,c.socket.peak());if(!c.socket.open())retired_replaced_+=c.socket.replaced();}
@@ -212,16 +233,18 @@ public:
         for(auto it=detached_.begin();it!=detached_.end();){
             if(host_.tick()<it->second.expires){++it;continue;}
             if(!host_.leave(it->second.id))return false;
-            it=detached_.erase(it);
+            designs_.erase(it->second.id);it=detached_.erase(it);
         }
-        if(phase_==MatchPhase::waiting&&host_.arena().vehicles().size()==capacity_&&detached_.empty()){
+        const bool all_ready=std::all_of(connections_.begin(),connections_.end(),[](const auto& c){return !c.id||c.ready;});
+        if(phase_>=MatchPhase::first_wins&&detached_.empty()&&all_ready){if(!new_round())return false;}
+        else if(phase_==MatchPhase::waiting&&host_.arena().vehicles().size()==capacity_&&detached_.empty()&&all_ready){
             members_.resize(capacity_);
             for(const auto& c:connections_)if(c.id){
                 auto member=host_.member(c.id);if(!member||c.slot>=members_.size())return false;
                 members_[c.slot]=*member;if(!host_.stop_peer(c.id))return false;
             }
             if(std::all_of(members_.begin(),members_.end(),[](const auto& m){return m.id!=0;})){
-                phase_=MatchPhase::running;host_.active(true);
+                phase_=MatchPhase::running;host_.active(true);for(auto& c:connections_)c.ready=false;
             }else members_.clear();
         }
         if(!host_.step())return false;
@@ -246,7 +269,9 @@ public:
             for(const auto& [id,vehicle]:host_.arena().vehicles()){(void)vehicle;roster.players.push_back(id);}
             for(const auto& [token,reservation]:detached_){(void)token;roster.detached.push_back(reservation.id);}
             std::sort(roster.detached.begin(),roster.detached.end());
-            roster.competition=competition_;roster.phase=phase_;roster.elapsed=match_elapsed_;roster.members=members_;
+            roster.competition=competition_;roster.phase=phase_;roster.elapsed=match_elapsed_;roster.members=members_;roster.round=round_;
+            for(const auto& c:connections_)if(c.id&&c.ready)roster.ready.push_back(c.id);
+            std::sort(roster.ready.begin(),roster.ready.end());
             auto roster_packet=encode(roster);if(!roster_packet)return false;
             std::shared_ptr<const Baseline> new_base;
             for(auto& c:connections_)if(c.id){
@@ -280,7 +305,7 @@ class LanClient {
     std::optional<Modules> modules_;
     std::optional<CargoProgress> cargo_;
     std::optional<Roster> roster_;
-    std::uint64_t sequence_{},echo_serial_{};
+    std::uint64_t sequence_{},echo_serial_{},vote_serial_{};
     LinkTelemetry telemetry_;
     std::optional<LinkTelemetry::Time> echo_sent_,last_probe_,resync_sent_;
     std::optional<Baseline> baseline_;
@@ -311,7 +336,9 @@ class LanClient {
         }
         auto snapshot=decode_snapshot(world);
         if(!snapshot||snapshot->epoch!=bundle->epoch||snapshot->tick!=bundle->tick)return false;
-        if(!replica_->receive(world))return false;
+        const bool new_round=roster_&&roster->round!=roster_->round;
+        if(new_round&&bundle->encoding!=StateEncoding::keyframe)return false;
+        if(!replica_->receive(world,new_round))return false;
         modules_=std::move(*modules);roster_=std::move(*roster);cargo_=std::move(cargo);
         if(bundle->encoding==StateEncoding::keyframe){
             baseline_=Baseline{bundle->tick,snapshot_digest(world),Bytes(world.begin(),world.end())};
@@ -392,6 +419,12 @@ public:
             ++echo_serial_;last_probe_=now;echo_sent_=now;
         }
         return open();
+    }
+    bool vote(bool ready){
+        if(!open()||!welcome_||resyncing()||!roster_||!roster_->round||roster_->phase==MatchPhase::running||vote_serial_==UINT64_MAX)return false;
+        auto packet=encode_vote({welcome_->epoch,vote_serial_+1,roster_->round,roster_->phase>=MatchPhase::first_wins,ready});
+        if(!packet||!socket_.queue(*packet))return false;
+        ++vote_serial_;return true;
     }
     bool equipment(EquipmentAction action,PartId part){
         if(!open()||!welcome_||resyncing()||sequence_==UINT64_MAX)return false;

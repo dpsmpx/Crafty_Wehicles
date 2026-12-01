@@ -121,6 +121,11 @@ public final class NativeActivity extends Activity {
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
         if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
+        if(message.startsWith("LAN RESULTS\n")){
+            String result=message.substring("LAN RESULTS\n".length());
+            new AlertDialog.Builder(this).setTitle("Server scoreboard").setMessage(result).setPositiveButton("OK",null)
+                .setNeutralButton("Copy",(d,w)->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("LAN scoreboard",result));}).show();return;
+        }
         if(message.startsWith("MATCH RESULT\n")){recordMatch(message.substring("MATCH RESULT\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle("Construction diagnostics").setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton("OK",null).show();return;}
@@ -280,10 +285,10 @@ public final class NativeActivity extends Activity {
     }
     private void pulseGroupMenu(){
         if(editing||paused||modePending)return;
-        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record finished match"};
+        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard"};
         new AlertDialog.Builder(this).setTitle("Pulse controls").setItems(names,(d,i)->{
             if(i<4)editCommand("weapon_select",Integer.toString(i+1));
-            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":"match_result","");
+            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":"lan_results","");
         }).show();
     }
     private void fleetMenu(){
@@ -450,7 +455,7 @@ public final class NativeActivity extends Activity {
         if(host){
             TextView capacityLabel=new TextView(this);capacityLabel.setText("Maximum players including host (1–8)");
             form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
-            TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":match?"Starts when all players join; 180 second limit. Service duel has repair credits.":"Sandbox uses map physics, not mission scoring.");form.addView(note);
+            TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":match?"All players must confirm ready in GROUP menu. 180 second limit. Service duel has repair credits.":"Sandbox uses map physics, not mission scoring.");form.addView(note);
         }
         new AlertDialog.Builder(this).setTitle(host?(cooperative?"Host LAN cargo co-op":match?"Host LAN match":"Host LAN driving session"):"Join LAN session").setView(form).setPositiveButton(host?"Host":"Join",(d,w)->{
             try{

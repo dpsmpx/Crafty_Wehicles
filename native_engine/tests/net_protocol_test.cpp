@@ -137,13 +137,13 @@ int main(){
     check(norm(motion.scene(1).instances.front().shape.center-motion_after.scene.instances.front().shape.center)<0.001,"authoritative replica unchanged");
     motion_after.tick+=24;auto mg=n::encode(motion_after);
     check(mg&&motion.receive(*mg)&&norm(motion.motion_lead(1,key.id,0.05))==0,"no prediction across gaps");
-    n::Roster duel_roster{55,120,2,false,{1,2},{2},n::Competition::duel,n::MatchPhase::running,60,{{1,1,0,0,true},{2,2,0,0,true}}};
+    n::Roster duel_roster{55,120,2,false,{1,2},{2},n::Competition::duel,n::MatchPhase::running,60,{{1,1,0,0,true},{2,2,0,0,true}},1};
     auto duel_packet=n::encode(duel_roster);
     check(duel_packet&&n::decode_roster(*duel_packet)->detached==std::vector<PlayerId>{2},"duel and reserved roster");
     duel_roster.capacity=3;check(!n::encode(duel_roster),"invalid duel capacity");
     check(n::encode(n::EquipmentCommand{55,1,0,n::EquipmentAction::pulse_fire,1})&&
           !n::encode(n::EquipmentCommand{55,1,0,n::EquipmentAction::pulse_fire,5}),"pulse group bounds");
-    n::Roster service_roster{55,120,2,false,{1,2},{},n::Competition::service_duel,n::MatchPhase::running,60,{{1,1,100,0,true},{2,2,100,0,true}}};
+    n::Roster service_roster{55,120,2,false,{1,2},{},n::Competition::service_duel,n::MatchPhase::running,60,{{1,1,100,0,true},{2,2,100,0,true}},1};
     auto service_wire=n::encode(service_roster);check(service_wire&&n::decode_roster(*service_wire)->members[0].credits==100,"service ledger codec");
     auto spent=service_roster;spent.tick++;spent.elapsed++;spent.members[0].credits=75;spent.members[0].repairs=1;
     check(n::valid(spent)&&n::advances(service_roster,spent)&&!n::advances(spent,service_roster),"monotonic credit ledger");
@@ -154,5 +154,15 @@ int main(){
     const auto* vehicle=shop->vehicle(1);const auto body=vehicle->part_owner(d.blocks.parts.front().id);
     check(body&&shop->hit(*body,vehicle->body().pose().center,10),"physical damage fixture");
     check(account.repair(*shop,1,1)&&account.credits<100&&account.repairs==1,"actual repair spends credits");
+    auto vote=n::encode_vote({55,1,1,false,true});
+    check(vote&&n::decode_vote(*vote)->ready&&!n::encode_vote({55,1,0,false,true}),"vote codec");
+    auto malformed_vote=*vote;malformed_vote.back()=2;check(!n::decode_vote(malformed_vote),"vote flag validation");
+    auto statistical=service_roster;statistical.tick++;statistical.elapsed++;statistical.members[0].activations=3;statistical.members[0].hits=1;
+    auto statistical_wire=n::encode(statistical);
+    check(statistical_wire&&n::decode_roster(*statistical_wire)->members[0].hits==1&&n::advances(service_roster,statistical)&&!n::advances(statistical,service_roster),"statistics monotonic codec");
+    statistical.phase=n::MatchPhase::first_wins;statistical.members[1].alive=false;
+    auto lobby=statistical;lobby.tick++;lobby.round++;lobby.phase=n::MatchPhase::waiting;lobby.elapsed=0;lobby.members.clear();lobby.ready={1};
+    check(n::valid(lobby)&&n::advances(statistical,lobby)&&!n::advances(service_roster,lobby),"round reset transition");
+    lobby.detached={1};check(!n::valid(lobby),"detached cannot vote");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }
