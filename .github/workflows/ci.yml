@@ -123,6 +123,8 @@ jobs:
         run: bash tools/ci/run-godot-test.sh --script res://tests/transmission_test.gd
       - name: Configurable actuator limits, variants and physical movement tests
         run: bash tools/ci/run-godot-test.sh --script res://tests/actuator_config_test.gd
+      - name: Full-quality rendering and diagnostic log tests
+        run: bash tools/ci/run-godot-test.sh --script res://tests/performance_trace_test.gd
       - name: Physics hot path and topology cache benchmark
         run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/physics_performance_test.gd
       - name: Experimental alternate physics backend benchmark
@@ -227,4 +229,34 @@ jobs:
             build/CraftyVehicles-release.apk
             build/SHA256SUMS.txt
             build/signing-certificate.txt
+          if-no-files-found: error
+
+      - name: Experimental Vulkan Mobile renderer APK (same physics and quality)
+        id: vulkan
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cp project.godot /tmp/primary-project.godot
+          trap 'cp /tmp/primary-project.godot project.godot' EXIT
+          sed -i 's/"GL Compatibility"/"Mobile"/;s/rendering_method="gl_compatibility"/rendering_method="mobile"/;s/rendering_method.mobile="gl_compatibility"/rendering_method.mobile="mobile"/' project.godot
+          grep -Fx 'renderer/rendering_method.mobile="mobile"' project.godot
+          godot --headless --editor --path . --import
+          godot --headless --path . --export-release Android build/CraftyVehicles-unsigned.apk
+          bash tools/ci/sign-android.sh
+          mkdir -p build/vulkan
+          mv build/CraftyVehicles-release.apk build/vulkan/CraftyVehicles-vulkan.apk
+          (cd build/vulkan && sha256sum CraftyVehicles-vulkan.apk > SHA256SUMS-vulkan.txt)
+          mv build/signing-certificate.txt build/vulkan/signing-certificate-vulkan.txt
+      - uses: actions/upload-artifact@v4
+        if: steps.vulkan.outcome == 'success'
+        with:
+          name: CraftyVehicles-android-vulkan-experimental
+          path: build/vulkan/*
           if-no-files-found: error

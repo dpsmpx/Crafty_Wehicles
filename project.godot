@@ -4,7 +4,8 @@ config_version=5
 [application]
 config/name="Crafty Vehicles"
 config/icon="res://assets/icon.svg"
-config/version="0.1.0-alpha.2"
+config/version="0.1.0-alpha.3"
+run/flush_stdout_on_print=true
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 
@@ -22,3 +23,8 @@ environment/defaults/default_clear_color=Color(0.55, 0.73, 0.86, 1)
 
 [physics]
 common/physics_ticks_per_second=60
+
+[debug]
+file_logging/enable_file_logging=true
+file_logging/log_path="user://logs/godot.log"
+file_logging/max_log_files=5

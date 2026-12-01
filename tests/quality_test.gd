@@ -21,9 +21,9 @@ func run_test()->void:
 	check(q.tier==0,"cooldown and recovery hysteresis")
 	feed(q,60,12)
 	check(q.tier>=1,"sustained recovery increases quality")
-	q.configure("high",60,true)
+	q.configure("high",120,true)
 	feed(q,20,10)
-	check(q.tier==2,"manual mode unchanged")
+	check(q.tier==2 and q.target==120,"manual high never drops quality at 120 target")
 	q.configure("auto",30,true)
 	feed(q,30,12)
 	check(q.tier==2,"30 FPS target can recover")
@@ -43,9 +43,13 @@ func run_test()->void:
 	var scene=load("res://scenes/main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
+	scene.settings.fps=120
+	scene.settings.graphics_profile="high"
+	scene.settings.shadows=true
 	scene.settings.show_fps=false
 	scene.configure_quality()
 	check(not scene.fps_label.visible,"FPS hidden independently")
+	check(Engine.max_fps==120 and scene.light_node.shadow_enabled and root.msaa_3d==Viewport.MSAA_2X and is_equal_approx(root.scaling_3d_scale,1.0),"full quality at 120 cap")
 	scene.settings.show_fps=true
 	scene.settings.performance_hud=false
 	scene.configure_quality()

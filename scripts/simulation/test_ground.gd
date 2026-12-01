@@ -1,24 +1,39 @@
 extends RefCounted
 
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
+const StaticBatch=preload("res://scripts/ui/static_geometry_batch.gd")
+static var shape_cache: Dictionary={}
+static var friction_cache: Dictionary={}
+
+static func box_shape(size: Vector3) -> BoxShape3D:
+	# Immutable resources; no changes to collision geometry.
+	if shape_cache.has(size):
+		return shape_cache[size]
+	var shape:=BoxShape3D.new()
+	shape.size=size
+	if shape_cache.size()<512:
+		shape_cache[size]=shape
+	return shape
+
+static func surface_material(surface: String) -> PhysicsMaterial:
+	if friction_cache.has(surface):
+		return friction_cache[surface]
+	var material:=PhysicsMaterial.new()
+	material.friction={"asphalt":0.9,"grass":0.65,"gravel":0.55,"mud":0.4,"ice":0.08}.get(surface,0.9)
+	if friction_cache.size()<32:
+		friction_cache[surface]=material
+	return material
 
 static func solid(parent: Node3D, pos: Vector3, size: Vector3, color: Color, tilt: float = 0.0, surface: String = "asphalt", yaw: float = 0.0) -> void:
 	var body := StaticBody3D.new()
 	body.position = pos
 	body.rotation = Vector3(tilt,yaw,0)
 	body.set_meta("surface",surface)
-	var material := PhysicsMaterial.new()
-	material.friction = {"asphalt":0.9,"grass":0.65,"gravel":0.55,"mud":0.4,"ice":0.08}.get(surface,0.9)
-	body.physics_material_override = material
-	var shape := BoxShape3D.new()
-	shape.size = size
-	var collision := CollisionShape3D.new()
-	collision.shape = shape
+	body.physics_material_override=surface_material(surface)
+	var collision:=CollisionShape3D.new()
+	collision.shape=box_shape(size)
 	body.add_child(collision)
 	var mesh:=Visuals.box(size,color)
-	# Large flat ground surfaces receive shadows but need not cast them.
-	if size.y<=1.0 and size.x>=6.0 and size.z>=6.0 and is_zero_approx(tilt):
-		mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(mesh)
 	parent.add_child(body)
 
@@ -38,3 +53,4 @@ static func create(parent: Node3D) -> void:
 	solid(parent,Vector3(-17,0.035,12),Vector3(8,0.07,16),Color(0.54,0.49,0.41),0,"gravel")
 	solid(parent,Vector3(17,0.035,12),Vector3(8,0.07,16),Color(0.35,0.25,0.18),0,"mud")
 	solid(parent,Vector3(17,0.035,32),Vector3(8,0.07,12),Color(0.66,0.83,0.90),0,"ice")
+	StaticBatch.batch_ground(parent)

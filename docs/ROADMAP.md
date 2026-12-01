@@ -155,3 +155,6 @@ CI 46581529010 passed including signed build 22. Added freight terminal and hill
 
 ### Performance recovery (priority before more gameplay content)
 Build 24: mobile low quality default and migration, leaner rendering, topology-indexed physics/logic/energy hot paths, independent FPS overlay, comparative headless physics benchmark and documented Android acceptance. Existing 60 Hz simulation and default backend retained pending comparative tests. See PERFORMANCE.md. Device FPS target not yet measured.
+
+### Full-quality performance priority
+Target 120 FPS on high without simplifying logic or graphics. Build 25: exact batching, resource reuse, 120 cap, full log copy and timing breakdown; alternate Vulkan renderer experiment. No backend promotion without measured results. Pause new gameplay content until performance is characterized. See PERFORMANCE.md.

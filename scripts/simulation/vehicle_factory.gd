@@ -4,6 +4,8 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 const WheelConfig=preload("res://scripts/domain/wheel_config.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const PartBatch=preload("res://scripts/ui/part_batch.gd")
+const StaticBatch=preload("res://scripts/ui/static_geometry_batch.gd")
+const Ground=preload("res://scripts/simulation/test_ground.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 
 static func create(blueprint) -> VehicleBody3D:
@@ -51,14 +53,13 @@ static func create(blueprint) -> VehicleBody3D:
 			wheel.wheel_friction_slip=Catalog.surface_grip(part["kind"],"asphalt",2.5)*WheelConfig.factor(tuning,"grip")
 			wheel.damping_compression=suspension["compression"]*WheelConfig.factor(tuning,"damping")
 			wheel.damping_relaxation=suspension["relaxation"]*WheelConfig.factor(tuning,"damping")
+			StaticBatch.batch_wheel(visual)
 			wheel.add_child(visual)
 			body.add_child(wheel)
 			entry["wheel"] = wheel
 		else:
 			var collision := CollisionShape3D.new()
-			var shape := BoxShape3D.new()
-			shape.size = Catalog.collision_size(part["kind"])
-			collision.shape = shape
+			collision.shape=Ground.box_shape(Catalog.collision_size(part["kind"]))
 			collision.transform = Transform3D(orientation, center)
 			body.add_child(collision)
 			entry["shape"] = collision

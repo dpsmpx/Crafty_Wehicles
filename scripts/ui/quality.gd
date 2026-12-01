@@ -9,7 +9,7 @@ const DOWN_WINDOWS := 2
 const UP_WINDOWS := 5
 var profile := "high"
 var tier := 2
-var target := 60
+var target := 120
 var shadows := true
 var elapsed := 0.0
 var frame_count := 0
@@ -22,7 +22,7 @@ var window_worst := 0.0
 
 func configure(mode: String, fps: int, want_shadows: bool) -> void:
 	profile=mode if mode in PROFILES else "high"
-	target=30 if fps==30 else 60
+	target=fps if fps in [30,60,90,120] else 120
 	shadows=want_shadows
 	tier=1 if profile=="auto" else PROFILES.find(profile)
 	reset_samples()
@@ -84,7 +84,8 @@ func apply(viewport: Viewport, light: DirectionalLight3D) -> void:
 	viewport.scaling_3d_scale=SCALES[tier]
 	viewport.msaa_3d=Viewport.MSAA_2X if tier==2 else Viewport.MSAA_DISABLED
 	light.shadow_enabled=shadows and tier>0
-	light.directional_shadow_max_distance=45.0 if tier==1 else 70.0
+	# Retain the engine's original full shadow distance; no geometry or shadow reduction.
+	light.directional_shadow_max_distance=100.0
 
 func tier_name() -> String:
 	return PROFILES[tier]

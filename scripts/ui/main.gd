@@ -6,6 +6,8 @@ var part_browser: AcceptDialog
 const Paint=preload("res://scripts/domain/paint.gd")
 const Recovery=preload("res://scripts/persistence/recovery.gd")
 const DeviceReport=preload("res://scripts/ui/device_report.gd")
+const PerformanceTrace=preload("res://scripts/ui/performance_trace.gd")
+var trace=PerformanceTrace.new()
 var recovery=Recovery.new()
 var device_report=DeviceReport.new()
 var report_notice: Label
@@ -182,6 +184,9 @@ func _ready() -> void:
 	configure_quality()
 	show_editor()
 	create_performance_hud()
+	if DisplayServer.get_name()!="headless":
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(),true)
+	trace.event("session_start",diagnostic_context())
 	get_viewport().size_changed.connect(layout_drive_controls)
 	if OS.has_feature("mobile") and recovery.pending:
 		show_recovery.call_deferred()
@@ -386,6 +391,7 @@ func show_editor() -> void:
 		var prefs:=row("settings")
 		button(prefs,"Graphics",show_graphics_settings)
 		button(prefs,"Device report",show_device_report)
+		button(prefs,"Copy log",copy_full_log)
 		button(prefs,"Audio",show_audio_settings)
 		button(prefs,"Touch controls",show_touch_settings)
 		button(prefs,"Gamepad settings",show_gamepad_settings)
@@ -548,6 +554,7 @@ func start_test() -> void:
 	button(top,"Audio",show_audio_settings)
 	button(top,"Graphics",show_graphics_settings)
 	button(top,"Device report",show_device_report)
+	button(top,"Copy log",copy_full_log)
 	button(top,"Touch controls",show_touch_settings)
 	button(top,"Gamepad settings",show_gamepad_settings)
 	if assembly.transmission.config["mode"]=="manual":
@@ -595,6 +602,7 @@ func start_test() -> void:
 	create_drive_controls(inputs)
 
 func spawn_vehicle() -> void:
+	trace.event("vehicle_spawn",{"mode":selected_mode,"parts":model.parts.size()})
 	weapon_group=0
 	audio.reset_vehicles()
 	audio_progress = -1
@@ -712,6 +720,11 @@ func read_drive_input() -> Dictionary:
 func _physics_process(_delta: float) -> void:
 	if not driving or (not network_driving and not is_instance_valid(vehicle)):
 		return
+	var begin:=Time.get_ticks_usec()
+	run_drive_tick(_delta)
+	trace.physics_tick(Time.get_ticks_usec()-begin)
+
+func run_drive_tick(_delta: float) -> void:
 	var command:=read_drive_input()
 	var throttle: float=command["throttle"]
 	var steer: float=command["steer"]
@@ -766,6 +779,8 @@ func _physics_process(_delta: float) -> void:
 		spawn_vehicle()
 
 func _process(delta: float) -> void:
+	if trace.observe(delta):
+		trace.sample(diagnostic_context(),get_viewport(),quality.report())
 	update_performance(delta)
 	update_device_report(delta)
 	if OS.has_feature("mobile") and user_library_allowed():
@@ -832,6 +847,9 @@ func track_touch(index: int, point: Vector2) -> void:
 			break
 
 func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_RESUMED] and is_node_ready():
+		trace.event("lifecycle",{"notification":what})
+		trace.reset_window()
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
 		drive_focused=false
 	elif what==NOTIFICATION_APPLICATION_FOCUS_IN:
@@ -999,7 +1017,8 @@ func cycle_slot() -> void:
 	persist_settings()
 
 func toggle_fps() -> void:
-	settings.fps = 30 if settings.fps != 30 else 60
+	var rates: Array[int]=[30,60,90,120]
+	settings.fps=rates[(rates.find(settings.fps)+1)%rates.size()]
 	configure_quality()
 	persist_settings()
 
@@ -1633,6 +1652,7 @@ func network_drive_changed() -> void:
 		var top := row()
 		button(top,"Graphics",show_graphics_settings)
 		button(top,"Device report",show_device_report)
+		button(top,"Copy log",copy_full_log)
 		button(top,"Touch controls",show_touch_settings)
 		button(top,"Gamepad settings",show_gamepad_settings)
 		if network.drive.transmission_modes.get(network.local_id(),"direct")=="manual":
@@ -1855,6 +1875,7 @@ func show_network_records() -> void:
 func configure_quality() -> void:
 	Engine.max_fps=settings.fps
 	quality.configure(settings.graphics_profile,settings.fps,settings.shadows)
+	trace.event("graphics",{"profile":settings.graphics_profile,"target_fps":settings.fps,"shadows":settings.shadows})
 	if is_instance_valid(light_node):
 		quality.apply(get_viewport(),light_node)
 	if is_instance_valid(performance_label):
@@ -1937,9 +1958,9 @@ func show_graphics_settings() -> void:
 	fps_label.text=l("Target FPS")
 	contents.add_child(fps_label)
 	var rate:=OptionButton.new()
-	rate.add_item("30 FPS",30)
-	rate.add_item("60 FPS",60)
-	rate.select(0 if settings.fps==30 else 1)
+	for target in [30,60,90,120]:
+		rate.add_item("%d FPS"%target,target)
+	rate.select([30,60,90,120].find(settings.fps))
 	rate.custom_minimum_size.y=50
 	contents.add_child(rate)
 	var shadow:=CheckButton.new()
@@ -2482,6 +2503,13 @@ func show_recovery() -> void:
 func diagnostic_context() -> Dictionary:
 	return {"version":ProjectSettings.get_setting("application/config/version","unknown"),
 		"platform":OS.get_name(),"renderer":RenderingServer.get_current_rendering_method(),
+		"driver":RenderingServer.get_current_rendering_driver_name(),
+		"gpu":RenderingServer.get_video_adapter_name(),
+		"gpu_api":RenderingServer.get_video_adapter_api_version(),
+		"physics_backend":ProjectSettings.get_setting("physics/3d/physics_engine","DEFAULT"),
+		"display_hz":DisplayServer.screen_get_refresh_rate() if DisplayServer.get_name()!="headless" else -1.0,
+		"shadows":settings.shadows,"actual_scale":get_viewport().scaling_3d_scale,"msaa":get_viewport().msaa_3d,
+		"vsync":DisplayServer.window_get_vsync_mode() if DisplayServer.get_name()!="headless" else -1,
 		"viewport":str(get_viewport().get_visible_rect().size),
 		"mode":"network:"+network.drive.mode if network_driving and is_instance_valid(network.drive) else (selected_mode if driving else "editor"),
 		"parts":model.parts.size(),"profile":settings.graphics_profile,"target_fps":settings.fps,
@@ -2491,6 +2519,8 @@ func diagnostic_context() -> Dictionary:
 func diagnostic_key() -> String:
 	var info: Dictionary=diagnostic_context()
 	# Auto tier changes are deliberately part of the same sample.
+	info.erase("actual_scale")
+	info.erase("msaa")
 	return str(info)+"|"+str(settings.shadows)
 
 func update_device_report(delta: float) -> void:
@@ -2505,8 +2535,18 @@ func update_device_report(delta: float) -> void:
 	device_report.observe(delta,metrics)
 	if device_report.complete:
 		status.text=l("Device report ready. Open Device report to copy.")
+		trace.event("device_report",{"report":device_report.text()})
 	elif not device_report.active:
 		status.text=l("Measurement interrupted.")
+
+func copy_full_log() -> void:
+	trace.event("copy_log",diagnostic_context())
+	var contents:=PerformanceTrace.read_full_log()
+	if contents.is_empty():
+		status.text=l("Log unavailable.")
+		return
+	DisplayServer.clipboard_set(contents)
+	status.text=l("Full log copied.")
 
 func show_device_report() -> void:
 	var dialog:=AcceptDialog.new()

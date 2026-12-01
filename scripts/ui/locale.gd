@@ -416,7 +416,10 @@ const RU := {
 	"Align with arrow (±%d°)":"Встаньте по стрелке (±%d°)",
 	"Keep upright (max %d°)":"Сохраняйте устойчивость (до %d°)",
 	"Show FPS":"Показывать FPS",
-	"%.1f km/h | %s":"%.1f км/ч | %s"
+	"%.1f km/h | %s":"%.1f км/ч | %s",
+	"Copy log":"Копировать лог",
+	"Full log copied.":"Весь лог скопирован.",
+	"Log unavailable.":"Журнал недоступен."
 }
 
 static func text(key: String, language: String) -> String:

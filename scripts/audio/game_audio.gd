@@ -90,8 +90,12 @@ func register_vehicle(assembly) -> void:
 	loops[id] = {"assembly":assembly,"body":body,"engine":loop_player(body,"engine"),"road":loop_player(body,"road"),"mechanism":loop_player(body,"actuator"),"engine_kind":"engine","road_kind":"road"}
 
 func set_loop(player: AudioStreamPlayer3D, level: float, pitch: float) -> void:
-	player.pitch_scale = clampf(pitch,0.5,2.5)
-	player.volume_db = gain(level)
+	var new_pitch:=clampf(pitch,0.5,2.5)
+	var new_gain:=gain(level)
+	if not is_equal_approx(player.pitch_scale,new_pitch):
+		player.pitch_scale=new_pitch
+	if not is_equal_approx(player.volume_db,new_gain):
+		player.volume_db=new_gain
 	if level>0.005:
 		if not player.playing:
 			player.play()
@@ -118,7 +122,7 @@ func update(delta: float) -> void:
 		var power := float(body.get_meta("drive_power",0.0))
 		var electric := false
 		var combustion := false
-		for part in body.get_meta("runtime_parts",{}).values():
+		for part in body.get_meta("runtime_index",{}).get("motors",[]):
 			var spec: Dictionary=Catalog.TYPES[part["kind"]]
 			electric=electric or (spec.has("power") and spec.get("electric",false))
 			combustion=combustion or (spec.has("power") and not spec.get("electric",false))

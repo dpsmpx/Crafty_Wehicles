@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/release-request.json'
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Godot CI"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: write
@@ -17,18 +21,39 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
       - name: Verify source CI and publish signed assets
         env:
           GH_TOKEN: ${{ github.token }}
+          AUTO_RUN: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || '' }}
+          AUTO_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
         shell: bash
         run: |
           set -euo pipefail
           request=.github/release-request.json
+          if [[ -n "$AUTO_RUN" ]]; then
+            [[ -f .github/release-intent.json ]] || exit 0
+            intent=.github/release-intent.json
+            auto_tag="$(jq -er '.tag' "$intent")"
+            auto_version="$(jq -er '.version_code' "$intent")"
+            [[ "$auto_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]
+            grep -Fxq "version/code=$auto_version" export_presets.cfg || exit 0
+            grep -Fxq "version/name=\"${auto_tag#v}\"" export_presets.cfg || exit 0
+            if gh release view "$auto_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release already exists; no automatic replacement."
+              exit 0
+            fi
+            auto_artifact="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$AUTO_RUN/artifacts" --jq '.artifacts[] | select(.name=="CraftyVehicles-android-signed" and .expired==false) | .id')"
+            [[ "$auto_artifact" =~ ^[0-9]+$ ]]
+            request=/tmp/auto-release-request.json
+            jq --arg title "Crafty Vehicles ${auto_tag#v} (build $auto_version)" --arg sha "$AUTO_SHA" --argjson run "$AUTO_RUN" --argjson artifact "$auto_artifact" '. + {title:$title,source_sha:$sha,run_id:$run,artifact_id:$artifact,artifact_name:"CraftyVehicles-android-signed"}' "$intent" > "$request"
+          fi
           tag="$(jq -er '.tag' "$request")"
           title="$(jq -er '.title' "$request")"
           source="$(jq -er '.source_sha' "$request")"
@@ -73,5 +98,13 @@ jobs:
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$source" --title "$title" --notes-file "$notes" --draft --prerelease --latest=false
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" release-assets/CraftyVehicles-release.apk release-assets/SHA256SUMS.txt release-assets/signing-certificate.txt
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft and ([.assets[].name]|sort)==(["CraftyVehicles-release.apk","SHA256SUMS.txt","signing-certificate.txt"]|sort)) | .isDraft' | grep -Fx true
+          # Optional renderer experiment. Primary publication is not dependent on it.
+          if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name=="CraftyVehicles-android-vulkan-experimental" and .expired==false) | .id' | grep -Eq '^[0-9]+$'; then
+            mkdir -p vulkan-assets
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name CraftyVehicles-android-vulkan-experimental --dir vulkan-assets
+            (cd vulkan-assets && grep -Eq '^[0-9a-f]{64}  CraftyVehicles-vulkan\.apk$' SHA256SUMS-vulkan.txt && sha256sum --strict -c SHA256SUMS-vulkan.txt)
+            cmp release-assets/signing-certificate.txt vulkan-assets/signing-certificate-vulkan.txt
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" vulkan-assets/CraftyVehicles-vulkan.apk vulkan-assets/SHA256SUMS-vulkan.txt
+          fi
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,isDraft,tagName,assets

@@ -4,9 +4,9 @@ const Browser=preload("res://scripts/domain/catalog_browser.gd")
 var favorite_parts: Array[String]=[]
 const PATH := "user://settings.cfg"
 var locale := "en"
-var fps := 60
-var shadows := not OS.has_feature("mobile")
-var graphics_profile := "low" if OS.has_feature("mobile") else "high"
+var fps := 120
+var shadows := true
+var graphics_profile := "high"
 var performance_hud := false
 var show_fps := false
 var slot := 0
@@ -42,8 +42,8 @@ func load_settings(path: String = PATH) -> void:
 	var lang = cfg.get_value("ui", "locale", "en")
 	if lang is String and lang in ["en", "ru"]:
 		locale = lang
-	var rate = cfg.get_value("graphics", "fps", 60)
-	if rate is int and rate in [30, 60]:
+	var rate = cfg.get_value("graphics", "fps", 120)
+	if rate is int and rate in [30,60,90,120]:
 		fps = rate
 	var profile: Variant=cfg.get_value("graphics","profile",graphics_profile)
 	if profile is String and profile in ["low","balanced","high","auto"]:
@@ -57,11 +57,7 @@ func load_settings(path: String = PATH) -> void:
 	var fps_overlay: Variant=cfg.get_value("graphics","show_fps",false)
 	if fps_overlay is bool:
 		show_fps=fps_overlay
-	# The initial mobile release defaulted to expensive full-resolution graphics.
-	# Migrate that combination once; explicit non-default profiles are retained.
-	if OS.has_feature("mobile") and cfg.get_value("graphics","mobile_quality_revision",0)!=1 and graphics_profile=="high" and shadows:
-		graphics_profile="low"
-		shadows=false
+	# No automatic graphics downgrade. Existing explicitly saved settings remain.
 	var slot_value = cfg.get_value("ui", "slot", 0)
 	if slot_value is int and slot_value >= 0 and slot_value <= 2:
 		slot = slot_value
@@ -100,7 +96,6 @@ func save_settings(path: String = PATH) -> bool:
 	cfg.set_value("graphics","profile",graphics_profile)
 	cfg.set_value("graphics","performance_hud",performance_hud)
 	cfg.set_value("graphics","show_fps",show_fps)
-	cfg.set_value("graphics","mobile_quality_revision",1)
 	cfg.set_value("controls", "sensitivity", sensitivity)
 	cfg.set_value("controls", "button_size", button_size)
 	cfg.set_value("controls","touch_layout",touch_layout)
