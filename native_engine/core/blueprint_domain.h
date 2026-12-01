@@ -1,5 +1,5 @@
 #pragma once
-#include "legacy_catalog.h"
+#include "part_settings.h"
 #include <string>
 #include <utility>
 namespace cv::domain {
@@ -8,6 +8,7 @@ struct Part {
     std::string kind;
     Cell anchor{};
     unsigned yaw{};
+    Settings settings{};
     auto operator<=>(const Part&) const = default;
 };
 struct Blueprint {
@@ -15,7 +16,7 @@ struct Blueprint {
     std::uint32_t next_id=1;
     auto operator<=>(const Blueprint&) const = default;
 };
-enum class Fault { none, limit, id, type, orientation, bounds, overlap, sequence, cab, wheel_attachment, bypass, link_limit, link_tree, actuator_direction, root_drive, trailer_drive, trailer_wheels, mechanism_wheels };
+enum class Fault { none, limit, id, type, orientation, bounds, overlap, sequence, cab, wheel_attachment, bypass, link_limit, link_tree, actuator_direction, root_drive, trailer_drive, trailer_wheels, mechanism_wheels, settings };
 struct Index {
     std::map<Cell,std::uint32_t> occupancy;
     std::map<std::uint32_t,std::size_t> rows;
@@ -31,6 +32,8 @@ inline Fault index(const Blueprint& b,Index& out) {
         max_id=std::max(max_id,p.id);
         const auto* s=find_spec(p.kind);
         if (!s) return Fault::type;
+        auto settings=p.settings;
+        if(!normalize_settings(p.kind,settings))return Fault::settings;
         if (p.yaw>=bases.size()) return Fault::orientation;
         if (!vehicle::inside(p.anchor)) return Fault::bounds;
         i.neighbors.try_emplace(p.id);
@@ -51,6 +54,7 @@ inline Fault replace(Blueprint& b,Blueprint candidate) {
     Index i;
     auto error=index(candidate,i);
     if(error!=Fault::none) return error;
+    for(auto& p:candidate.parts)if(!normalize_settings(p.kind,p.settings))return Fault::settings;
     std::sort(candidate.parts.begin(),candidate.parts.end(),[](const Part& a,const Part& c){return a.id<c.id;});
     b=std::move(candidate);
     return Fault::none;

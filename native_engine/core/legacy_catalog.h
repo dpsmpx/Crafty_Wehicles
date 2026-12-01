@@ -46,7 +46,7 @@ inline constexpr std::array<Spec,68> specs{{
     {"switch", "Switch", {1,1,1}, 8.0, 60, {0.35,0.42,0.48}, Flag::electric, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"electric_motor", "Electric motor", {1,1,1}, 34.0, 60, {0.21,0.56,0.62}, Flag::electric, 850.0, 0, 0, 0, 20.0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"lamp", "Lamp", {1,1,1}, 6.0, 60, {0.72,0.69,0.39}, Flag::electric, 0, 0, 0, 0, 2.0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
-    {"servo", "Servo", {1,1,1}, 42.0, 63, {0.35,0.53,0.70}, Flag::electric, 0, 0, 0, 0, 8.0, 0, 0, 0, 0, 0, 0, "servo", "", "", 1, 1, 1},
+    {"servo", "Servo", {1,1,1}, 42.0, 63, {0.35,0.53,0.70}, Flag::electric, 0, 0, 0, 0, 8.0, 0, 0, 0, 0, 0, 0, "servo", "", "", 1, 1, 1.5707963267948966},
     {"piston", "Piston", {1,1,1}, 45.0, 67.5, {0.46,0.58,0.68}, Flag::electric, 0, 0, 0, 0, 10.0, 0, 0, 0, 0, 0, 0, "piston", "", "", 1, 1, 1},
     {"actuator_head", "Actuator head", {1,1,1}, 18.0, 60, {0.57,0.65,0.68}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"gripper", "Gripper", {1,1,1}, 24.0, 60, {0.66,0.52,0.30}, Flag::electric, 0, 0, 0, 0, 6.0, 0, 0, 0, 0, 0, 0, "", "gripper", "", 1, 1, 1},
@@ -87,7 +87,7 @@ inline constexpr std::array<Spec,68> specs{{
     {"generator_heavy", "Heavy generator", {1,1,1}, 80.0, 120, {0.62,0.44,0.20}, Flag::electric, 0, 0, 0, 32.0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"electric_motor_light", "Light electric motor", {1,1,1}, 20.0, 60, {0.38,0.62,0.66}, Flag::electric, 450.0, 0, 0, 0, 9.0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"electric_motor_heavy", "Heavy electric motor", {1,1,1}, 70.0, 105, {0.18,0.44,0.52}, Flag::electric, 1500.0, 0, 0, 0, 40.0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
-    {"servo_heavy", "Heavy servo", {1,1,1}, 72.0, 108, {0.27,0.40,0.65}, Flag::electric, 0, 0, 0, 0, 16.0, 0, 0, 0, 0, 0, 0, "servo", "", "", 1.8, 0.8, 1},
+    {"servo_heavy", "Heavy servo", {1,1,1}, 72.0, 108, {0.27,0.40,0.65}, Flag::electric, 0, 0, 0, 0, 16.0, 0, 0, 0, 0, 0, 0, "servo", "", "", 1.8, 0.8, 1.5707963267948966},
     {"piston_long", "Long-stroke piston", {1,1,1}, 65.0, 97.5, {0.37,0.55,0.63}, Flag::electric, 0, 0, 0, 0, 16.0, 0, 0, 0, 0, 0, 0, "piston", "", "", 1.25, 1, 1.5},
 }};
 inline constexpr const Spec* find_spec(std::string_view id) {

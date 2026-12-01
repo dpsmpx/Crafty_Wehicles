@@ -1,0 +1,84 @@
+#pragma once
+#include "legacy_catalog.h"
+#include <string>
+#include <variant>
+namespace cv::domain {
+using Scalar=std::variant<double,bool,std::string>;
+using Config=std::map<std::string,Scalar>;
+using Settings=std::map<std::string,Config>;
+struct Field { const char* name; double low,high,initial; };
+inline bool fields(Config& cfg,std::initializer_list<Field> rules,bool allow_unknown=false) {
+    Config out;
+    for(const auto& r:rules){
+        auto it=cfg.find(r.name);
+        double v=r.initial;
+        if(it!=cfg.end()){
+            const auto* n=std::get_if<double>(&it->second);
+            if(!n||!std::isfinite(*n)||std::floor(*n)!=*n||*n<r.low||*n>r.high)return false;
+            v=*n;
+        }
+        out.emplace(r.name,v);
+    }
+    if(!allow_unknown)for(const auto& [key,v]:cfg){(void)v;if(!out.contains(key))return false;}
+    cfg=std::move(out);return true;
+}
+inline bool normalize_settings(std::string_view kind,Settings& settings) {
+    const auto* s=find_spec(kind);
+    if(!s)return false;
+    Settings out;
+    for(auto [name,cfg]:settings){
+        Config defaults;
+        if(name=="paint"){
+            if(!fields(cfg,{{"value",0,8,0}}))return false;
+            defaults={{"value",0.0}};
+        }else if(name=="wheel_config"){
+            if(!s->has(Flag::wheel)||!fields(cfg,{{"spring",60,150,100},{"travel",75,125,100},{"damping",70,150,100},{"grip",80,120,100},{"steering",-100,150,100},{"drive",0,100,100},{"brake",0,150,100}}))return false;
+            for(const auto& [key,v]:cfg){(void)v;defaults.emplace(key,100.0);}
+        }else if(name=="logic"){
+            if(s->logic.empty()&&s->actuator.empty()&&kind!="lamp"&&kind!="switch"&&kind!="gripper"&&kind!="winch"&&kind!="cab")return false;
+            double threshold=0.5;
+            if(auto it=cfg.find("threshold");it!=cfg.end()){
+                auto* n=std::get_if<double>(&it->second);
+                if(!n||!std::isfinite(*n)||*n<0||*n>1)return false;
+                threshold=*n;
+            }
+            if(!fields(cfg,{{"a",0,16,0},{"b",0,16,0},{"out",0,16,0}},true))return false;
+            cfg.emplace("threshold",threshold);
+            out.emplace(name,std::move(cfg));continue;
+        }else if(name=="weapon_config"){
+            if(!s->has(Flag::weapon))return false;
+            bool powered=false;
+            if(auto it=cfg.find("powered");it!=cfg.end()){
+                auto* v=std::get_if<bool>(&it->second);if(!v)return false;powered=*v;
+            }
+            if(!fields(cfg,{{"group",1,4,1}},true))return false;
+            cfg.emplace("powered",powered);
+            defaults={{"group",1.0},{"powered",false}};
+        }else if(name=="actuator_config"){
+            if(s->actuator.empty())return false;
+            bool bipolar=false;
+            if(auto it=cfg.find("bipolar");it!=cfg.end()){
+                auto* v=std::get_if<bool>(&it->second);if(!v||(*v&&s->actuator!="servo"))return false;
+                bipolar=*v;cfg.erase(it);
+            }
+            if(!fields(cfg,{{"range",25,100,100},{"speed",50,150,100},{"force",50,150,100},{"initial",0,100,0}}))return false;
+            cfg.emplace("bipolar",bipolar);
+            defaults={{"range",100.0},{"speed",100.0},{"force",100.0},{"initial",0.0},{"bipolar",false}};
+        }else if(name=="transmission"){
+            if(kind!="cab")return false;
+            std::string mode="direct",profile="road";
+            for(const auto& [key,value]:cfg){
+                const auto* v=std::get_if<std::string>(&value);if(!v)return false;
+                if(key=="mode")mode=*v;else if(key=="profile")profile=*v;else return false;
+            }
+            if(mode!="direct"&&mode!="auto"&&mode!="manual")return false;
+            if(profile!="road"&&profile!="crawl"&&profile!="sport")return false;
+            if(mode=="direct")profile="road";
+            cfg={{"mode",mode},{"profile",profile}};
+            defaults={{"mode",std::string("direct")},{"profile",std::string("road")}};
+        }else return false;
+        if(cfg!=defaults)out.emplace(name,std::move(cfg));
+    }
+    settings=std::move(out);return true;
+}
+} // namespace cv::domain

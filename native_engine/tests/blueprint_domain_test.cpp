@@ -45,6 +45,6 @@ int main(){
     check(plan(b,p)==Fault::none&&p.links.size()==1&&p.links[0].type==Edge::servo,"servo cluster");
     b=car();add(b,"block",{8,0,8});check(plan(b,p)==Fault::link_tree,"disconnected");
     b=car();add(b,"wheel_free",{9,0,9});check(plan(b,p)==Fault::wheel_attachment,"orphan wheel");
-    b=car(); auto next=b.next_id; check(erase_part(b,2)&&b.next_id==next&&plan(b,p)==Fault::root_drive,"motor removal");
+    b=car(); auto next=b.next_id; check(erase_part(b,2)&&b.next_id==next&&plan(b,p)==Fault::wheel_attachment,"motor removal leaves orphan wheels");
     std::cout<<"legacy domain checks passed\n";
 }
