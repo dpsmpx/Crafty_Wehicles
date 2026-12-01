@@ -48,12 +48,14 @@ struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};
     double mass{},motor_power{},storage{},generation{},beam_cost{};
     Vec3 center{},low{},high{};
-    bool playable{};
+    bool playable{},support_valid{};
+    double support_margin{},track{},wheelbase{};
 };
 inline std::optional<Diagnostics> inspect(const frame::Design& d){
     frame::Index ix;if(frame::inspect(d,ix)!=frame::Fault::none)return std::nullopt;
     Diagnostics s;s.parts=d.blocks.parts.size();s.beams=d.beams.size();s.nodes=d.nodes.size();s.links=d.flex.size();
     bool first=true;
+    std::vector<std::pair<double,double>> wheels;
     const auto add=[&](Vec3 center,Vec3 half,double mass){
         s.center=s.center+center*mass;s.mass+=mass;
         const auto lo=center-half,hi=center+half;
@@ -66,6 +68,7 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
     for(const auto& p:d.blocks.parts){
         const auto& spec=*domain::find_spec(p.kind);auto cells=domain::footprint(spec,p.anchor,p.yaw);
         for(auto c:cells)add({double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5},spec.mass/double(cells.size()));
+        if(spec.has(domain::Flag::wheel))wheels.emplace_back(p.anchor.x,p.anchor.z);
         s.wheels+=spec.has(domain::Flag::wheel);s.driven+=spec.has(domain::Flag::drive);s.steering+=spec.has(domain::Flag::steer);
         s.motor_power+=spec.power;s.storage+=spec.capacity;s.generation+=spec.generation;
     }
@@ -74,6 +77,25 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
         add(b.shape.center,(aabb.high-aabb.low)*0.5,b.shape.mass);s.beam_cost+=b.cost;
     }
     if(s.mass>0)s.center=s.center/s.mass;
+    if(!wheels.empty()){
+        std::sort(wheels.begin(),wheels.end());wheels.erase(std::unique(wheels.begin(),wheels.end()),wheels.end());
+        s.track=wheels.back().first-wheels.front().first;
+        auto mm=std::minmax_element(wheels.begin(),wheels.end(),[](auto a,auto b){return a.second<b.second;});
+        s.wheelbase=mm.second->second-mm.first->second;
+        using Point=std::pair<double,double>;
+        const auto cross2=[](Point a,Point b,Point c){return (b.first-a.first)*(c.second-a.second)-(b.second-a.second)*(c.first-a.first);};
+        std::vector<Point> hull;
+        for(auto p:wheels){while(hull.size()>=2&&cross2(hull[hull.size()-2],hull.back(),p)<=0)hull.pop_back();hull.push_back(p);}
+        const auto lower=hull.size();
+        for(auto it=wheels.rbegin()+1;it!=wheels.rend();++it){while(hull.size()>lower&&cross2(hull[hull.size()-2],hull.back(),*it)<=0)hull.pop_back();hull.push_back(*it);}
+        if(hull.size()>3){
+            hull.pop_back();s.support_valid=true;s.support_margin=1e30;
+            for(std::size_t i=0;i<hull.size();++i){
+                auto a=hull[i],b=hull[(i+1)%hull.size()];
+                s.support_margin=std::min(s.support_margin,cross2(a,b,{s.center.x,s.center.z})/std::hypot(b.first-a.first,b.second-a.second));
+            }
+        }
+    }
     if(auto v=Vehicle::create_hybrid(d)){
         s.playable=true;s.groups=v->owned_bodies().size();s.mechanisms=v->mechanism_states().size()+v->winch_ids().size()+v->gripper_ids().size();
     }

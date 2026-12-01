@@ -59,6 +59,104 @@ public:
         if(domain::add_part(d.blocks,std::move(kind),at,orientation)!=domain::Fault::none)return Fault::blocks;
         return commit(std::move(d));
     }
+    Fault add_mirrored(std::string kind,Cell at,unsigned orientation){
+        if(!vehicle::inside(at)||orientation>=domain::bases.size())return Fault::bounds;
+        if(at.x==0)return add_part(std::move(kind),at,orientation);
+        if(kind=="cab")return Fault::drive;
+        const auto mirror=[](Cell c){return Cell{-c.x,c.y,c.z};};
+        const auto r=domain::bases[orientation];auto x=mirror(r.x);x={-x.x,-x.y,-x.z};
+        const domain::Rotation reflected{x,mirror(r.y),mirror(r.z)};
+        auto it=std::find(domain::bases.begin(),domain::bases.end(),reflected);
+        if(it==domain::bases.end())return Fault::bounds;
+        auto d=design_;d.blocks.next_id=next_part_;
+        if(domain::add_part(d.blocks,kind,at,orientation)!=domain::Fault::none||
+           domain::add_part(d.blocks,std::move(kind),mirror(at),static_cast<unsigned>(it-domain::bases.begin()))!=domain::Fault::none)return Fault::blocks;
+        return commit(std::move(d));
+    }
+    // Parts carry their ports. Copies include only internal connections;
+    // translating a selection spanning a boundary connection is rejected.
+    Fault transform_group(const std::set<Selection>& selection,Cell delta,bool copy){
+        if(selection.empty())return Fault::reference;
+        if(delta.x<-32||delta.x>32||delta.y<-16||delta.y>16||delta.z<-32||delta.z>32)return Fault::bounds;
+        std::set<Id> parts,nodes;
+        for(auto s:selection){
+            if(s.kind==ObjectKind::part){
+                if(std::none_of(design_.blocks.parts.begin(),design_.blocks.parts.end(),[&](const auto& p){return p.id==s.id;}))return Fault::reference;
+                parts.insert(s.id);
+            }else if(s.kind==ObjectKind::node){
+                auto n=std::find_if(design_.nodes.begin(),design_.nodes.end(),[&](const auto& p){return p.id==s.id;});
+                if(n==design_.nodes.end())return Fault::reference;
+                if(n->port)parts.insert(n->port->part);
+                nodes.insert(s.id);
+            }else return Fault::reference;
+        }
+        for(const auto& n:design_.nodes)if(n.port&&parts.contains(n.port->part))nodes.insert(n.id);
+        const auto boundary=[&](const auto& l){return nodes.contains(l.a)!=nodes.contains(l.b);};
+        if(!copy&&(std::any_of(design_.beams.begin(),design_.beams.end(),boundary)||std::any_of(design_.flex.begin(),design_.flex.end(),boundary)))return Fault::reference;
+        auto d=design_;std::map<Id,Id> pm,nm;
+        auto np=next_part_,nn=next_node_,nb=next_beam_,nf=next_flex_;
+        for(const auto& p:design_.blocks.parts)if(parts.contains(p.id)){
+            auto q=p;q.anchor=vehicle::add(q.anchor,delta);
+            if(copy){
+                if(p.kind=="cab"||np>100000000)return Fault::drive;
+                q.id=np++;d.blocks.parts.push_back(q);
+            }else *std::find_if(d.blocks.parts.begin(),d.blocks.parts.end(),[&](const auto& r){return r.id==p.id;})=q;
+            pm.emplace(p.id,q.id);
+        }
+        if(copy)d.blocks.next_id=np;
+        const Cell quarter{delta.x*4,delta.y*4,delta.z*4};
+        for(const auto& n:design_.nodes)if(nodes.contains(n.id)){
+            auto q=n;q.quarter=vehicle::add(q.quarter,quarter);
+            if(q.port){q.port->part=pm.at(q.port->part);q.port->cell=vehicle::add(q.port->cell,delta);}
+            if(copy){if(nn>100000000)return Fault::limit;q.id=nn++;d.nodes.push_back(q);}
+            else *std::find_if(d.nodes.begin(),d.nodes.end(),[&](const auto& r){return r.id==n.id;})=q;
+            nm.emplace(n.id,q.id);
+        }
+        if(copy){
+            for(auto b:design_.beams)if(nodes.contains(b.a)&&nodes.contains(b.b)){
+                if(nb>100000000)return Fault::limit;
+                b.id=nb++;b.a=nm.at(b.a);b.b=nm.at(b.b);d.beams.push_back(b);
+            }
+            for(auto f:design_.flex)if(nodes.contains(f.a)&&nodes.contains(f.b)){
+                if(nf>100000000)return Fault::limit;
+                f.id=nf++;f.a=nm.at(f.a);f.b=nm.at(f.b);d.flex.push_back(f);
+            }
+        }
+        return commit(std::move(d));
+    }
+    Fault erase_group(const std::set<Selection>& selection){
+        if(selection.empty())return Fault::reference;
+        Editor candidate;candidate.design_=design_;
+        for(auto s:selection){
+            const auto result=candidate.erase(s);
+            if(result!=Fault::none&&result!=Fault::reference)return result;
+        }
+        return commit(std::move(candidate.design_));
+    }
+    std::optional<domain::Config> tuning(Id id,std::string_view kind)const{
+        for(const auto& p:design_.blocks.parts)if(p.id==id){
+            const auto* spec=domain::find_spec(p.kind);
+            domain::Config cfg;
+            if(kind=="wheel_config"&&spec->has(domain::Flag::wheel)){
+                for(const char* key:{"spring","travel","damping","grip","steering","drive","brake"})cfg[key]=100.0;
+            }else if(kind=="transmission"&&p.kind=="cab")cfg={{"mode",std::string("direct")},{"profile",std::string("road")}};
+            else if(kind=="actuator_config"&&!spec->actuator.empty())cfg={{"range",100.0},{"speed",100.0},{"force",100.0},{"initial",0.0},{"bipolar",false}};
+            else return std::nullopt;
+            if(auto it=p.settings.find(std::string(kind));it!=p.settings.end())for(const auto& [key,value]:it->second)cfg[key]=value;
+            return cfg;
+        }
+        return std::nullopt;
+    }
+    Fault set_tuning(Id id,std::string kind,domain::Config cfg){
+        if(!tuning(id,kind))return Fault::reference;
+        auto d=design_;
+        for(auto& p:d.blocks.parts)if(p.id==id){
+            p.settings[std::move(kind)]=std::move(cfg);
+            if(!domain::normalize_settings(p.kind,p.settings))return Fault::blocks;
+            return commit(std::move(d));
+        }
+        return Fault::reference;
+    }
     std::optional<domain::Config> logic_config(Id id)const{
         for(const auto& p:design_.blocks.parts)if(p.id==id){
             auto settings=p.settings;
@@ -81,6 +179,7 @@ public:
         auto d=design_;d.nodes.push_back({next_node_,quarter,port});return commit(std::move(d));
     }
     Fault add_port(Id part,Cell cell,Cell normal){
+        if(!vehicle::inside(cell)||std::find(vehicle::axes.begin(),vehicle::axes.end(),normal)==vehicle::axes.end())return Fault::bounds;
         return add_node({cell.x*4+normal.x*2,cell.y*4+normal.y*2,cell.z*4+normal.z*2},frame::Port{part,cell,normal});
     }
     Fault add_beam(Id a,Id b,frame::Material m=frame::Material::steel,frame::Section s=frame::Section::standard){

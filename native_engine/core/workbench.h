@@ -72,10 +72,11 @@ class Workbench {
     frame::Flex pending_flex_;
     frame::Material beam_material_=frame::Material::steel;
     frame::Section beam_section_=frame::Section::standard;
-    bool grid_=true;
+    bool grid_=true,mirror_=false,multi_=false;
+    std::set<Selection> group_;
     static constexpr Vec3 lift_{0,0.5,0};
     void invalidate(){dirty_=true;}
-    void clear_selection(){selected_.reset();beam_start_.reset();invalidate();}
+    void clear_selection(){selected_.reset();beam_start_.reset();group_.clear();invalidate();}
     std::string apply(Fault f){
         if(f==Fault::none){invalidate();return "OK";}
         return fault_text(f);
@@ -96,10 +97,10 @@ class Workbench {
         for(auto& i:scene.instances){
             i.shape.center=i.shape.center+lift_;
             const Selection s{object_kind(i.key.kind),i.key.id};
-            if(selected_==s)i.color={1,0.65,0.12};
+            if(selected_==s||group_.contains(s))i.color={1,0.65,0.12};
         }
         for(const auto& n:editor_.design().nodes){
-            const auto color=(selected_==Selection{ObjectKind::node,n.id}||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
+            const auto color=(selected_==Selection{ObjectKind::node,n.id}||group_.contains({ObjectKind::node,n.id})||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
             scene.instances.push_back({{render::Kind::prop,n.id,0},0,{frame::position(n.quarter)+lift_,{0.10,0.10,0.10}},color});
         }
         cache_=render::batches(scene);
@@ -111,8 +112,10 @@ class Workbench {
                 render::append_link(cache_,{-16,y,double(i)},{16,y,double(i)},0.009,color);
             }
         }
+        if(mirror_)render::append_link(cache_,{0,double(layer_)+0.04,-16},{0,double(layer_)+0.04,16},0.035,{0.8,0.3,0.75});
         dirty_=false;
     }
+    Fault place(Cell p){return mirror_?editor_.add_mirrored(part_,p,orientation_):editor_.add_part(part_,p,orientation_);}
 public:
     render::SpringStyle spring_style=render::SpringStyle::simple;
     explicit Workbench(play::Session s):session_(std::move(s)){
@@ -142,6 +145,7 @@ public:
         if(action=="edit"){
             editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
+        if(!editing_&&(action=="shift_up"||action=="shift_down"))return session_.shift(action=="shift_up"?1:-1);
         if(!editing_&&(action=="logic_list"||action=="logic_manual"||action=="logic_drive"))return session_.logic_command(action,payload);
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
@@ -205,7 +209,7 @@ public:
                 "\nMass: "+std::to_string(s->mass)+" kg\nCenter of mass: "+vec(s->center)+"\nBounds (m): "+vec(s->high-s->low)+
                 "\nWheels / driven / steer: "+std::to_string(s->wheels)+"/"+std::to_string(s->driven)+"/"+std::to_string(s->steering)+
                 "\nNominal drive force: "+std::to_string(s->motor_power)+" N\nStorage: "+std::to_string(s->storage)+"\nGeneration: "+std::to_string(s->generation)+
-                "\nBeam cost: "+std::to_string(s->beam_cost)+"\nDriveable: "+(s->playable?"yes":"no")+"\nPhysical groups: "+std::to_string(s->groups)+"\nEquipment: "+std::to_string(s->mechanisms);
+                "\nNominal track / wheelbase: "+std::to_string(s->track)+" / "+std::to_string(s->wheelbase)+" m\nStatic support margin: "+(s->support_valid?std::to_string(s->support_margin)+" m":"N/A")+"\nBeam cost: "+std::to_string(s->beam_cost)+"\nDriveable: "+(s->playable?"yes":"no")+"\nPhysical groups: "+std::to_string(s->groups)+"\nEquipment: "+std::to_string(s->mechanisms);
         }
         if(action=="logic_get"||action=="logic_set"){
             if(!selected_||selected_->kind!=ObjectKind::part)return "Select a logic-capable part";
@@ -226,7 +230,47 @@ public:
             const auto* threshold=(*row)[4].as<double>();if(!threshold)return "Invalid threshold";
             return apply(editor_.set_logic(id,static_cast<unsigned>(a),static_cast<unsigned>(b),static_cast<unsigned>(out),*threshold));
         }
-        if(action=="select"){tool_=Tool::select;clear_selection();return "Select an element";}
+        if(action=="mirror"){mirror_=!mirror_;invalidate();return mirror_?"Mirror X ON":"Mirror X OFF";}
+        if(action=="group"){multi_=!multi_;tool_=Tool::select;clear_selection();return multi_?"Group ON: tap parts and nodes":"Group OFF";}
+        if(action=="group_move"||action=="group_copy"){
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid offset";
+            const auto* row=value.as<json::Value::Array>();int x=0,y=0,z=0;
+            if(!row||row->size()!=3||!domain::integer(&(*row)[0],-32,32,x)||!domain::integer(&(*row)[1],-16,16,y)||!domain::integer(&(*row)[2],-32,32,z))return "Invalid offset";
+            auto set=group_;if(set.empty()&&selected_)set.insert(*selected_);
+            const auto result=editor_.transform_group(set,{x,y,z},action=="group_copy");
+            if(result==Fault::none)clear_selection();
+            return fault_text(result);
+        }
+        if(action=="tune_get"||action=="tune_set"){
+            if(!selected_||selected_->kind!=ObjectKind::part)return "Select wheel, cab or actuator";
+            const auto id=selected_->id;
+            std::string kind;std::optional<domain::Config> config;
+            for(const char* k:{"wheel_config","transmission","actuator_config"})if(auto c=editor_.tuning(id,k)){kind=k;config=std::move(c);break;}
+            if(!config)return "No tuning for selected part";
+            if(action=="tune_get"){
+                std::string out="TUNING\n"+std::to_string(id)+"\t"+kind;
+                for(const auto& [key,value]:*config){
+                    out+="\n"+key+"\t";
+                    if(const auto* n=std::get_if<double>(&value))out+=std::to_string(*n);
+                    else if(const auto* b=std::get_if<bool>(&value))out+=*b?"true":"false";
+                    else out+=std::get<std::string>(value);
+                }
+                return out;
+            }
+            json::Value val;if(!json::Parser(payload).parse(val))return "Invalid tuning";
+            const auto* row=val.as<json::Value::Array>();int target=0;
+            if(!row||row->size()!=2||!domain::integer(&(*row)[0],1,100000000,target)||static_cast<Id>(target)!=id)return "Selection changed";
+            const auto* obj=(*row)[1].as<json::Value::Object>();if(!obj||obj->size()!=config->size())return "Invalid fields";
+            domain::Config cfg;
+            for(const auto& [key,prior]:*config){
+                auto it=obj->find(key);if(it==obj->end())return "Missing tuning field";
+                if(std::holds_alternative<double>(prior)){const auto* n=it->second.as<double>();if(!n)return "Expected number";cfg[key]=*n;}
+                else if(std::holds_alternative<bool>(prior)){const auto* b=it->second.as<bool>();if(!b)return "Expected boolean";cfg[key]=*b;}
+                else{const auto* s=it->second.as<std::string>();if(!s)return "Expected text";cfg[key]=*s;}
+            }
+            return apply(editor_.set_tuning(id,kind,std::move(cfg)));
+        }
+        if(action=="select"){multi_=false;tool_=Tool::select;clear_selection();return "Select an element";}
         if(action=="part"){
             if(!domain::find_spec(payload))return "Unknown part";
             part_=std::string(payload);tool_=Tool::part;clear_selection();return "Place "+part_;
@@ -274,6 +318,7 @@ public:
             return ok?"OK":"History empty";
         }
         if(action=="erase"){
+            if(!group_.empty()){const auto f=editor_.erase_group(group_);if(f==Fault::none)clear_selection();return fault_text(f);}
             if(!selected_)return "Select an element first";
             const auto f=editor_.erase(*selected_);
             if(f==Fault::none)clear_selection();
@@ -321,6 +366,14 @@ public:
         ray->origin=ray->origin-lift_;
         auto hit=pick(editor_.design(),ray->origin,ray->direction,200);
         if(tool_==Tool::select){
+            if(multi_){
+                if(hit){
+                    if(group_.contains(hit->object)){group_.erase(hit->object);selected_.reset();}
+                    else{group_.insert(hit->object);selected_=hit->object;}
+                    invalidate();
+                }
+                return "Selected group: "+std::to_string(group_.size());
+            }
             selected_=hit?std::optional<Selection>(hit->object):std::nullopt;
             invalidate();
             return hit?"Selected #"+std::to_string(hit->object.id):"No selection";
@@ -344,12 +397,12 @@ public:
         if(tool_==Tool::part&&hit){
             if(hit->object.kind!=ObjectKind::part)return "Choose a block face or empty grid";
             const auto cell=snap(hit->point-hit->normal*0.001);
-            return apply(editor_.add_part(part_,vehicle::add(cell,snap(hit->normal)),orientation_));
+            return apply(place(vehicle::add(cell,snap(hit->normal))));
         }
         auto p=plane_hit(*ray,double(layer_));
         if(!p)return "No placement point";
         if(tool_==Tool::node)return apply(editor_.add_node(snap(*p,4)));
-        return apply(editor_.add_part(part_,snap(*p),orientation_));
+        return apply(place(snap(*p)));
     }
     std::optional<std::string> save()const{return editor_.save();}
     bool load(std::string_view bytes){

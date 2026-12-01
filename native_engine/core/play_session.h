@@ -64,6 +64,7 @@ public:
         else return "Unknown winch command";
         return vehicle_.winch_target(*id,std::clamp(length,0.6,8.0))?"Winch target updated":"Winch unavailable";
     }
+    std::string shift(int direction){return vehicle_.shift(direction)?"Gear shifted":"Shift unavailable or automatic transmission";}
     std::string equipment_list()const{
         std::string out="EQUIPMENT\n";
         for(auto id:vehicle_.winch_ids())out+=std::to_string(id)+"\twinch\n";

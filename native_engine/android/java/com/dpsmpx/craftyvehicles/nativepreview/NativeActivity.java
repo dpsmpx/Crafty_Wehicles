@@ -116,6 +116,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle("Construction diagnostics").setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton("OK",null).show();return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
         if(message.startsWith("LOGIC CHANNELS\n")){if(!editing)logicChannelsDialog(message);return;}
@@ -183,6 +184,67 @@ public final class NativeActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("Manual CH "+ids.get(n)).setItems(levels,(dialog,i)->editCommand("logic_manual","["+ids.get(n)+","+values[i]+"]")).show();
         }).show();
     }
+    private void groupMenu(){
+        if(!editing||mapEditing||modePending)return;
+        String[] labels={"Toggle mirrored placement","Toggle group selection","Move selection","Copy selection","Delete selection"};
+        new AlertDialog.Builder(this).setTitle("Construction tools").setItems(labels,(d,i)->{
+            if(i==0)editCommand("mirror","");
+            else if(i==1)editCommand("group","");
+            else if(i==4)editCommand("erase","");
+            else offsetDialog(i==3);
+        }).show();
+    }
+    private void offsetDialog(boolean copy){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        EditText[] fields=new EditText[3];String[] axes={"X","Y","Z"};
+        for(int i=0;i<3;i++){
+            TextView label=new TextView(this);label.setText(axes[i]+" offset (cells)");form.addView(label);
+            EditText field=new EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+            field.setText(i==0?"3":"0");form.addView(field);fields[i]=field;
+        }
+        new AlertDialog.Builder(this).setTitle(copy?"Copy group":"Move group").setView(form).setPositiveButton("Apply",(d,w)->{
+            try{
+                int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
+                editCommand(copy?"group_copy":"group_move","["+x+","+y+","+z+"]");
+            }catch(NumberFormatException e){editorMessage("Invalid offset");}
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private void tuningDialog(String message){
+        String[] rows=message.substring("TUNING\n".length()).split("\n");
+        String[] header=rows[0].split("\t");if(header.length!=2)return;
+        ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);scroll.addView(form);
+        java.util.ArrayList<String> keys=new java.util.ArrayList<>();
+        java.util.ArrayList<View> inputs=new java.util.ArrayList<>();
+        for(int i=1;i<rows.length;i++){
+            String[] pair=rows[i].split("\t");if(pair.length!=2)continue;
+            String key=pair[0],value=pair[1];keys.add(key);
+            TextView label=new TextView(this);label.setText(key);form.addView(label);
+            if(key.equals("mode")||key.equals("profile")){
+                String[] choices=key.equals("mode")?new String[]{"direct","auto","manual"}:new String[]{"road","crawl","sport"};
+                Spinner spin=new Spinner(this);spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,choices));
+                for(int n=0;n<choices.length;n++)if(choices[n].equals(value))spin.setSelection(n);
+                form.addView(spin);inputs.add(spin);
+            }else if(value.equals("true")||value.equals("false")){
+                CheckBox box=new CheckBox(this);box.setChecked(Boolean.parseBoolean(value));form.addView(box);inputs.add(box);
+            }else{
+                EditText field=new EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+                field.setText(Integer.toString((int)Double.parseDouble(value)));form.addView(field);inputs.add(field);
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("Part tuning #"+header[0]).setView(scroll).setPositiveButton("Apply",(d,w)->{
+            try{
+                org.json.JSONObject obj=new org.json.JSONObject();
+                for(int i=0;i<keys.size();i++){
+                    View input=inputs.get(i);Object value;
+                    if(input instanceof Spinner)value=((Spinner)input).getSelectedItem().toString();
+                    else if(input instanceof CheckBox)value=((CheckBox)input).isChecked();
+                    else value=Integer.parseInt(((EditText)input).getText().toString());
+                    obj.put(keys.get(i),value);
+                }
+                editCommand("tune_set","["+header[0]+","+obj.toString()+"]");
+            }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid tuning");}
+        }).setNegativeButton("Cancel",null).show();
+    }
     private void equipmentMenu(){
         if(editing||modePending||paused)return;
         clearInput();editCommand("equipment_list","");
@@ -194,9 +256,9 @@ public final class NativeActivity extends Activity {
             String id=row.substring(0,tab),kind=row.substring(tab+1);
             ids.add(id);kinds.add(kind);labels.add("#"+id+" "+kind);
         }
-        labels.add("Logic signals");
+        labels.add("Logic signals");labels.add("Gear +");labels.add("Gear -");
         new AlertDialog.Builder(this).setTitle("Vehicle equipment").setItems(labels.toArray(new String[0]),(d,n)->{
-            if(n==ids.size()){editCommand("logic_list","");return;}
+            if(n>=ids.size()){editCommand(n==ids.size()?"logic_list":n==ids.size()+1?"shift_up":"shift_down","");return;}
             String id=ids.get(n),kind=kinds.get(n);
             String[] names,actions;
             if(kind.equals("winch")){
@@ -493,6 +555,8 @@ public final class NativeActivity extends Activity {
         tools.addView(toggle("MAP",()->mapMenu()));
         tools.addView(toggle("BEAM",()->beamSettings(true)));
         tools.addView(toggle("LOGIC",()->editCommand("logic_get","")));
+        tools.addView(toggle("GROUP",()->groupMenu()));
+        tools.addView(toggle("TUNE",()->editCommand("tune_get","")));
         tools.addView(toggle("ROT",()->editCommand("rotate","")));
         tools.addView(toggle("GRID",()->editCommand("grid","")));
         tools.addView(toggle("Y+",()->editCommand("layer_up","")));

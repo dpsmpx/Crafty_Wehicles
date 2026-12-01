@@ -1,0 +1,51 @@
+#include "workbench.h"
+#include <iostream>
+#include <cstdlib>
+namespace e=cv::editor;
+namespace f=cv::frame;
+namespace d=cv::domain;
+void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
+int main(){
+    for(unsigned yaw=0;yaw<24;++yaw){
+        e::Editor mirror;
+        check(mirror.add_mirrored("block",{3,2,1},yaw)==f::Fault::none,"mirror all orientations");
+        const auto& parts=mirror.design().blocks.parts;check(parts.size()==2&&parts[1].anchor.x==-3,"reflected anchor");
+        auto a=d::bases[parts[0].yaw],b=d::bases[parts[1].yaw];
+        check(b.z==d::Cell{-a.z.x,a.z.y,a.z.z}&&b.y==d::Cell{-a.y.x,a.y.y,a.y.z},"reflected orientation");
+    }
+    e::Editor ed;
+    check(ed.add_mirrored("block",{2,0,0},0)==f::Fault::none,"pair");
+    check(ed.add_part("block",{-3,0,0})==f::Fault::none,"obstacle");
+    const auto before=ed.design();
+    check(ed.add_mirrored("block",{3,0,0},0)!=f::Fault::none&&ed.design()==before,"atomic mirror");
+    check(ed.add_mirrored("block",{0,0,0},0)==f::Fault::none&&ed.design().blocks.parts.size()==4,"center once");
+    e::Editor group;
+    check(group.add_part("block",{0,1,0})==f::Fault::none&&group.add_part("block",{0,1,3})==f::Fault::none,"blocks");
+    check(group.add_port(1,{0,1,0},{0,0,1})==f::Fault::none&&group.add_port(2,{0,1,3},{0,0,-1})==f::Fault::none,"ports");
+    check(group.add_beam(1,2)==f::Fault::none,"beam");
+    const std::set<e::Selection> both{{e::ObjectKind::part,1},{e::ObjectKind::part,2}};
+    const auto original=group.design();
+    check(group.transform_group({{e::ObjectKind::part,1}},{1,0,0},false)!=f::Fault::none&&group.design()==original,"boundary move rejected");
+    check(group.transform_group(both,{4,0,0},true)==f::Fault::none,"copy");
+    check(group.design().blocks.parts.size()==4&&group.design().nodes.size()==4&&group.design().beams.size()==2,"copy closure");
+    const auto& clone=group.design().beams.back();check(clone.a>2&&clone.b>2,"remapped endpoints");
+    check(group.undo()&&group.design()==original,"one undo");
+    check(group.transform_group(both,{2,0,0},false)==f::Fault::none&&group.design().nodes.front().quarter.x==8,"translate ports");
+    check(group.erase_group(both)==f::Fault::none&&group.design().blocks.parts.empty()&&group.design().nodes.empty()&&group.design().beams.empty(),"cascade group");
+    check(group.undo()&&group.design().beams.size()==1,"group undo");
+    auto rover=cv::engineering::preset("rover");check(bool(rover),"rover");
+    check(ed.set_design(*rover)==f::Fault::none,"draft");
+    auto wheel=std::find_if(rover->blocks.parts.begin(),rover->blocks.parts.end(),[](const auto& p){return p.kind=="wheel_drive";})->id;
+    auto cab=std::find_if(rover->blocks.parts.begin(),rover->blocks.parts.end(),[](const auto& p){return p.kind=="cab";})->id;
+    auto config=ed.tuning(wheel,"wheel_config");check(config.has_value(),"defaults");
+    (*config)["spring"]=150.0;check(ed.set_tuning(wheel,"wheel_config",*config)==f::Fault::none,"spring");
+    const auto good=ed.design();(*config)["spring"]=151.0;
+    check(ed.set_tuning(wheel,"wheel_config",*config)!=f::Fault::none&&ed.design()==good,"invalid tuning rollback");
+    auto trans=ed.tuning(cab,"transmission");check(bool(trans),"gear defaults");
+    (*trans)["mode"]=std::string("manual");(*trans)["profile"]=std::string("crawl");
+    check(ed.set_tuning(cab,"transmission",*trans)==f::Fault::none,"transmission");
+    auto v=ed.test_drive();check(v&&v->shift(1),"runtime manual gear");
+    auto stats=cv::engineering::inspect(ed.design());check(stats&&stats->support_valid&&stats->support_margin>0&&stats->track==4&&stats->wheelbase==2,"support hull");
+    auto bytes=ed.save();e::Editor restored;check(bytes&&restored.load(*bytes)&&restored.design()==ed.design(),"settings save");
+    std::cout<<"group construction and tuning checks passed\n";
+}
