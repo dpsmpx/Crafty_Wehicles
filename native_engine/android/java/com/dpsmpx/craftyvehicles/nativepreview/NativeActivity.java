@@ -25,6 +25,7 @@ public final class NativeActivity extends Activity {
     static { System.loadLibrary("cv_native"); }
     private static native long create(boolean prerelease);
     private static native void destroy(long handle);
+    private static native void suspendNetwork(long handle);
     private static native String surface(long handle);
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
         float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync);
@@ -430,10 +431,29 @@ public final class NativeActivity extends Activity {
             editCommand("map_import",json);
         }catch(java.io.IOException e){editorMessage("No valid saved map");}
     }
+    private void lanDialog(boolean host){
+        if(!editing||mapEditing||modePending||paused)return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        TextView warning=new TextView(this);warning.setText("Trusted local network only. No account authentication or encryption. Do not forward this port to the Internet. Returning to EDIT or leaving the app disconnects.");
+        form.addView(warning);
+        EditText address=new EditText(this);address.setSingleLine(true);address.setHint("Host IPv4 address");
+        if(!host)form.addView(address);
+        TextView label=new TextView(this);label.setText("TCP port (1024–65535)");form.addView(label);
+        EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
+        new AlertDialog.Builder(this).setTitle(host?"Host LAN driving session":"Join LAN driving session").setView(form).setPositiveButton(host?"Host":"Join",(d,w)->{
+            try{
+                int p=Integer.parseInt(port.getText().toString());
+                if(p<1024||p>65535){editorMessage("Invalid port");return;}
+                clearInput();modePending=true;
+                if(host)editCommand("lan_host",Integer.toString(p));
+                else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).toString());
+            }catch(NumberFormatException e){editorMessage("Invalid port");}
+        }).setNegativeButton("Cancel",null).show();
+    }
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -457,6 +477,8 @@ public final class NativeActivity extends Activity {
                 case 18:mapSlots(true);break;
                 case 19:mapSlots(false);break;
                 case 20:editCommand("convoy_start","");break;
+                case 21:lanDialog(true);break;
+                case 22:lanDialog(false);break;
                 default:break;
             }
         }).show();
@@ -708,7 +730,7 @@ public final class NativeActivity extends Activity {
     }
     @Override protected void onPause(){
         clearInput();
-        view.onPause();paused=true;saveJournal(false);super.onPause();
+        view.onPause();paused=true;if(handle!=0)suspendNetwork(handle);saveJournal(false);super.onPause();
     }
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);if(!focused)clearInput();

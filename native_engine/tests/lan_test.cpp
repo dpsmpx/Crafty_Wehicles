@@ -1,5 +1,6 @@
 #include "lan_session.h"
 #include "engineering_presets.h"
+#include "lan_play.h"
 #include <thread>
 #include <iostream>
 #include <cstdlib>
@@ -49,5 +50,17 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(replacement->greeting()&&replacement->greeting()->player!=second->greeting()->player,"new connection ID");
-    std::cout<<"bounded TCP frames and actual loopback LAN session passed\n";
+    auto hosted=cv::play::LanPlay::host(*draft,0);check(bool(hosted),"play host");
+    auto guest=cv::play::LanPlay::join(*draft,"127.0.0.1",hosted->port());check(bool(guest),"play guest");
+    for(int i=0;i<200;++i){
+        auto a=hosted->advance(std::chrono::nanoseconds(8333334),{}),b=guest->advance(std::chrono::nanoseconds(8333334),{});
+        check(a&&b&&b->ticks==0,"host-only physics");
+        if(hosted->connected()&&guest->connected()&&guest->shapes()==42)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(hosted->connected()&&guest->connected()&&guest->terrain_ready()&&hosted->player()!=guest->player(),"play handshake");
+    check(guest->shapes()>=34,"shared render replica");
+    guest->suspend();check(!guest->connected()&&std::string_view(guest->status())=="disconnected","lifecycle close");
+    hosted->suspend();check(!hosted->connected(),"host close");
+    std::cout<<"bounded TCP frames, loopback and LAN play passed\n";
 }

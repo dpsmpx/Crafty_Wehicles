@@ -1,0 +1,103 @@
+#pragma once
+#include "lan_session.h"
+#include "match_session.h"
+#include <random>
+namespace cv::play {
+class LanPlay {
+    // Winsock lifetime extends beyond the listener and client sockets.
+    std::unique_ptr<net::SocketRuntime> runtime_;
+    std::optional<net::LanHost> server_;
+    net::LanClient client_;
+    Ground ground_;
+    core::FixedStep clock_;
+    PartId cab_{};
+    bool hosting_{},terrain_ready_{};
+    std::uint16_t port_{};
+    double since_input_{1},snapshot_age_{},connecting_time_{};
+    std::optional<std::uint64_t> snapshot_tick_;
+    LanPlay(std::unique_ptr<net::SocketRuntime> runtime,std::optional<net::LanHost> server,net::LanClient client,PartId cab,std::uint16_t port)
+        :runtime_(std::move(runtime)),server_(std::move(server)),client_(std::move(client)),cab_(cab),hosting_(server_.has_value()),port_(port){}
+    static PartId cab(const frame::Design& d){
+        for(const auto& p:d.blocks.parts)if(p.kind=="cab")return p.id;
+        return 0;
+    }
+    void disconnect(){client_.close();server_.reset();}
+    void receive(){
+        if(!client_.poll()){disconnect();return;}
+        if(!terrain_ready_&&client_.greeting()){
+            auto g=maps::ground(client_.greeting()->map);
+            if(!g){disconnect();return;}
+            ground_=std::move(*g);terrain_ready_=true;
+        }
+        if(client_.replica()&&client_.replica()->current()){
+            const auto tick=client_.replica()->current()->tick;
+            if(snapshot_tick_!=tick){snapshot_tick_=tick;snapshot_age_=0;}
+        }
+    }
+public:
+    render::OrbitCamera camera;
+    render::SpringStyle spring_style=render::SpringStyle::simple;
+    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1"){
+        if(!cab(design)||!Vehicle::create_hybrid(design))return std::nullopt;
+        auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
+        std::random_device random;
+        const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random())^
+            static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+        auto server=net::LanHost::create(match_yard(),epoch?epoch:1,bind,port);
+        if(!server||!server->port())return std::nullopt;
+        const auto actual=*server->port();
+        auto client=net::LanClient::connect("127.0.0.1",actual,design);
+        if(!client)return std::nullopt;
+        LanPlay p(std::move(runtime),std::move(server),std::move(*client),cab(design),actual);
+        p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;
+    }
+    static std::optional<LanPlay> join(const frame::Design& design,std::string_view ip,std::uint16_t port){
+        if(!cab(design)||!Vehicle::create_hybrid(design))return std::nullopt;
+        auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
+        auto client=net::LanClient::connect(ip,port,design);if(!client)return std::nullopt;
+        LanPlay p(std::move(runtime),{},std::move(*client),cab(design),port);
+        p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;
+    }
+    const Ground& ground()const{return ground_;}
+    bool terrain_ready()const{return terrain_ready_;}
+    bool connected()const{return client_.open()&&client_.greeting().has_value()&&snapshot_tick_.has_value();}
+    bool hosting()const{return hosting_;}
+    std::uint16_t port()const{return port_;}
+    PlayerId player()const{return client_.greeting()?client_.greeting()->player:0;}
+    std::uint64_t snapshot_tick()const{return snapshot_tick_.value_or(0);}
+    std::size_t shapes()const{return client_.replica()&&client_.replica()->current()?client_.replica()->current()->scene.instances.size():0;}
+    const char* status()const{return !client_.open()?"disconnected":connected()?"connected":"connecting";}
+    void resume(){clock_.reset_phase();since_input_=1;}
+    void suspend(){disconnect();}
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
+        if(!std::isfinite(input.throttle)||!std::isfinite(input.steer)||std::abs(input.throttle)>1||std::abs(input.steer)>1)return std::nullopt;
+        const double seconds=std::max(0.0,std::chrono::duration<double>(elapsed).count());
+        since_input_+=seconds;snapshot_age_+=seconds;connecting_time_+=seconds;
+        const auto before=clock_.dropped_ticks();
+        unsigned ticks=0;
+        if(client_.open()){
+            receive();
+            if(client_.open()&&client_.greeting()&&since_input_>=0.05){
+                if(!client_.input(input))disconnect();
+                since_input_=0;
+            }
+            if(server_){
+                const auto n=clock_.advance(elapsed);
+                for(unsigned i=0;i<n;++i){
+                    if(!server_->tick()){disconnect();break;}
+                    ++ticks;
+                }
+            }
+            if(client_.open())receive();
+            if((!connected()&&connecting_time_>5)||(connected()&&snapshot_age_>5))disconnect();
+        }
+        const double alpha=std::clamp(snapshot_age_/0.05,0.0,1.0);
+        render::Scene scene;
+        if(client_.replica())scene=client_.replica()->scene(alpha);
+        for(const auto& i:scene.instances)if(i.key.player==player()&&i.key.kind==render::Kind::part&&i.key.id==cab_){
+            camera.target=i.shape.center+Vec3{0,0.3,0};break;
+        }
+        return Frame{ticks,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,render::scene_batches(scene,spring_style)};
+    }
+};
+}

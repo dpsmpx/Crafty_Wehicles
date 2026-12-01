@@ -171,7 +171,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(auto gpu=a->gpu.latest())out<<*gpu<<" ms";else out<<"N/A";
             out<<" | max "<<s.max_ms
                <<" ms | late "<<s.over_budget<<" | stalls "<<s.stutters<<" | freezes "<<s.freezes<<" | dropped "<<s.dropped_ticks
-               <<"\nDraws "<<stats->draws<<" | tris "<<stats->triangles<<" | bodies "<<(a->session.editing()?0:a->session.vehicle().world().body_count())
+               <<"\nDraws "<<stats->draws<<" | tris "<<stats->triangles<<" | bodies "<<(a->session.lan()?std::string("N/A"):std::to_string(a->session.editing()?0:a->session.vehicle().world().body_count()))
                <<" | mode "<<(a->session.editing()?"edit":"play")
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
@@ -191,7 +191,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                    <<"\nPhysics ms (last tick): "<<w.total_ms<<" | integrate "<<w.integrate_ms<<" | CCD "<<w.ccd_ms<<" | contacts "<<w.contacts_ms<<" | solve "<<w.solve_ms;
             }
         }
-        if(!a->session.editing()){
+        if(!a->session.editing()&&!a->session.lan()){
             const auto& vehicle=a->session.vehicle();
             if(!vehicle.weapon_states().empty())out<<"\nSelected pulse group: "<<a->session.selected_group();
             if(!vehicle.pulse_orbs().empty())out<<"\nEnergy packets in flight: "<<vehicle.pulse_orbs().size();
@@ -203,7 +203,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 else out<<"released";
             }
         }
-        if(!a->session.editing()){
+        if(!a->session.editing()&&!a->session.lan()){
             const auto& vehicle=a->session.vehicle();
             for(auto id:vehicle.gripper_ids())if(auto g=vehicle.grip_state(id)){
                 out<<"\nGrip #"<<id<<" | "<<(g->attached?"cargo "+std::to_string(g->cargo):g->queued?"pending":"open")<<" | power "<<g->power*100<<"%";
@@ -213,6 +213,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             }
             for(const auto& m:vehicle.mechanism_states())
                 out<<"\n"<<(m.kind==physics::JointKind::hinge?"Servo #":"Piston #")<<m.part<<" | "<<m.position<<" / "<<m.target<<(m.automatic?" | logic":"");
+        }
+        if(!a->session.editing()&&a->session.lan()){
+            const auto& lan=*a->session.lan();
+            out<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status()<<" | port "<<lan.port()
+               <<" | player "<<lan.player()<<" | snapshot "<<lan.snapshot_tick()<<" | shapes "<<lan.shapes();
         }
         if(!a->session.editing()&&a->session.convoy()){
             const auto& c=*a->session.convoy();
@@ -258,6 +263,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     }catch(...){return str(env,"ERROR: frame exception");}
 }
 
+extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_suspendNetwork(JNIEnv*,jclass,jlong handle){
+    if(auto* a=get(handle))a->session.suspend_network();
+}
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportJournal(JNIEnv* env,jclass,jlong handle){
     auto* a=get(handle);
     try{return str(env,a?a->journal.snapshot():"No session");}catch(...){return str(env,"ERROR: journal export");}

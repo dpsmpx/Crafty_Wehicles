@@ -5,6 +5,7 @@
 #include "engineering_presets.h"
 #include "match_session.h"
 #include "convoy_session.h"
+#include "lan_play.h"
 #include <string_view>
 namespace cv::editor {
 enum class Tool {select,part,node,beam,flex};
@@ -64,6 +65,7 @@ class Workbench {
     play::Session session_;
     std::optional<play::MatchSession> match_;
     std::optional<play::ConvoySession> convoy_;
+    std::optional<play::LanPlay> lan_;
     render::OrbitCamera edit_camera_;
     render::Batches cache_;
     bool editing_=false,dirty_=true;
@@ -134,18 +136,26 @@ public:
     const std::optional<Selection>& selected()const{return selected_;}
     bool map_editing()const{return map_editing_;}
     std::uint64_t terrain_revision()const{return terrain_revision_;}
-    const std::optional<maps::Mission>& mission()const{static const std::optional<maps::Mission> empty;return convoy_?convoy_->mission():match_?empty:session_.mission();}
-    const std::optional<VehicleReport>& report()const{return convoy_?convoy_->report():match_?match_->report():session_.report();}
-    const std::optional<play::Training>& training()const{static const std::optional<play::Training> empty;return (convoy_||match_)?empty:session_.training();}
+    const std::optional<maps::Mission>& mission()const{static const std::optional<maps::Mission> empty;return lan_?empty:convoy_?convoy_->mission():match_?empty:session_.mission();}
+    const std::optional<VehicleReport>& report()const{static const std::optional<VehicleReport> empty;return lan_?empty:convoy_?convoy_->report():match_?match_->report():session_.report();}
+    const std::optional<play::Training>& training()const{static const std::optional<play::Training> empty;return (lan_||convoy_||match_)?empty:session_.training();}
     const std::optional<play::MatchSession>& match()const{return match_;}
     const std::optional<play::ConvoySession>& convoy()const{return convoy_;}
+    const std::optional<play::LanPlay>& lan()const{return lan_;}
+    void suspend_network(){if(lan_)lan_->suspend();}
     unsigned selected_group()const{return convoy_?1:match_?match_->selected_group():session_.selected_group();}
-    render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(convoy_?convoy_->camera:match_?match_->camera:session_.camera);}
-    const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(convoy_?convoy_->ground():match_?match_->ground():session_.ground());}
+    render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(lan_?lan_->camera:convoy_?convoy_->camera:match_?match_->camera:session_.camera);}
+    const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(lan_?lan_->ground():convoy_?convoy_->ground():match_?match_->ground():session_.ground());}
     const Vehicle& vehicle()const{return convoy_?convoy_->vehicle():match_?match_->vehicle():session_.vehicle();}
-    void resume(){if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}
+    void resume(){if(lan_)lan_->resume();else if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
         if(editing_){if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
+        if(lan_){
+            lan_->spring_style=spring_style;const bool before=lan_->terrain_ready();
+            auto f=lan_->advance(elapsed,input);
+            if(!before&&lan_->terrain_ready())++terrain_revision_;
+            return f;
+        }
         if(convoy_){convoy_->spring_style=spring_style;return convoy_->advance(elapsed,input);}
         if(match_){match_->spring_style=spring_style;return match_->advance(elapsed,input);}
         session_.spring_style=spring_style;
@@ -153,8 +163,9 @@ public:
     }
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="edit"){
-            convoy_.reset();match_.reset();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
+            lan_.reset();convoy_.reset();match_.reset();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
+        if(!editing_&&lan_)return "LAN prototype supports driving; return to EDIT to disconnect";
         if(!editing_&&convoy_)return convoy_->command(action,payload);
         if(!editing_&&match_)return match_->command(action,payload);
         if(!editing_&&action.starts_with("weapon_"))return session_.weapon_command(action,payload);
@@ -163,6 +174,23 @@ public:
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
+        if(action=="lan_host"||action=="lan_join"){
+            if(map_editing_)return "Return to vehicle editor first";
+            json::Value value;int port=0;
+            if(!json::Parser(payload).parse(value))return "Invalid LAN settings";
+            std::optional<play::LanPlay> candidate;
+            if(action=="lan_host"){
+                if(!domain::integer(&value,1024,65535,port))return "Invalid port";
+                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0");
+            }else{
+                const auto* row=value.as<json::Value::Array>();
+                if(!row||row->size()!=2||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid address or port";
+                const auto* ip=(*row)[0].as<std::string>();if(!ip)return "IPv4 address required";
+                candidate=play::LanPlay::join(editor_.design(),*ip,static_cast<std::uint16_t>(port));
+            }
+            if(!candidate)return "LAN start failed: check draft, address, port and network";
+            lan_=std::move(*candidate);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
+        }
         if(action=="convoy_start"){
             if(map_editing_)return "Return to vehicle editor first";
             auto c=play::ConvoySession::create(editor_.design());if(!c)return "Convoy spawn invalid or body budget exceeded";
