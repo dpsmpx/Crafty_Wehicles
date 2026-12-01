@@ -1,0 +1,51 @@
+#pragma once
+#include "part_settings.h"
+namespace cv::physics {
+struct GearOutput {double demand{},multiplier=1;bool brake{},blocked{};int gear=5;};
+class Transmission {
+    enum class Mode {direct,automatic,manual};
+    Mode mode_=Mode::direct;
+    std::array<double,4> force_{1.45,1.15,0.90,0.68},speed_{8,15,24,35};
+    int gear_=1;
+    double shift_left_=0;
+public:
+    explicit Transmission(const domain::Settings& settings={}){
+        auto it=settings.find("transmission");if(it==settings.end())return;
+        const auto get=[&](const char* key,std::string_view fallback)->std::string_view{
+            auto x=it->second.find(key);if(x==it->second.end())return fallback;
+            auto p=std::get_if<std::string>(&x->second);return p?std::string_view(*p):fallback;
+        };
+        auto mode=get("mode","direct"),profile=get("profile","road");
+        if(mode=="auto")mode_=Mode::automatic;
+        else if(mode=="manual")mode_=Mode::manual;
+        if(profile=="crawl"){force_={1.80,1.40,1.05,0.80};speed_={5,10,16,24};}
+        else if(profile=="sport"){force_={1.25,1.05,0.85,0.72};speed_={11,20,31,45};}
+    }
+    bool shift(int direction){
+        if(mode_!=Mode::manual||shift_left_>0||(direction!=1&&direction!=-1))return false;
+        int target=std::clamp(gear_+direction,0,4);if(target==gear_)return false;
+        gear_=target;shift_left_=0.25;return true;
+    }
+    GearOutput step(double throttle,double signed_speed,double dt,bool braking){
+        if(!std::isfinite(throttle)||!std::isfinite(signed_speed)||!std::isfinite(dt)||dt<=0||dt>1)return {0,0,true,false,5};
+        throttle=std::clamp(throttle,-1.0,1.0);
+        if(mode_==Mode::direct)return {braking?0:throttle,1,braking,false,5};
+        shift_left_=std::max(0.0,shift_left_-dt);
+        if(mode_==Mode::automatic&&shift_left_<=0){
+            int old=gear_;
+            if(throttle<0)gear_=1;
+            else if(gear_<4&&signed_speed>=speed_[static_cast<std::size_t>(gear_-1)]*0.86&&throttle>0.05&&!braking)++gear_;
+            else if(gear_>1&&signed_speed<speed_[static_cast<std::size_t>(gear_-2)]*0.64)--gear_;
+            if(old!=gear_)shift_left_=0.25;
+        }
+        int shown=gear_>0&&throttle<0&&signed_speed<=2?-1:gear_;
+        if(gear_==0)return {0,0,braking,false,shown};
+        if(braking)return {0,0,true,false,shown};
+        if((throttle<0&&signed_speed>2)||(throttle>0&&signed_speed<-2))return {0,0,true,true,shown};
+        if(shift_left_>0)return {0,0,false,false,shown};
+        double limit=throttle<0?6:speed_[static_cast<std::size_t>(gear_-1)];
+        double factor=throttle<0?1:force_[static_cast<std::size_t>(gear_-1)];
+        return {throttle*std::clamp((limit-std::abs(signed_speed))/(limit*0.18),0.0,1.0),factor,false,false,shown};
+    }
+};
+} // namespace cv::physics

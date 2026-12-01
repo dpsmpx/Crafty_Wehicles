@@ -27,7 +27,7 @@ class Body {
         return inverse_mass_+dot(axis,cross(world_inverse(cross(r,axis)),r));
     }
 public:
-    static std::optional<Body> create(const domain::Cluster& cluster,Vec3 origin={}){
+    static std::optional<Body> create(const domain::Cluster& cluster,Vec3 origin={},bool wheel_contacts=false){
         const auto& m=cluster.properties;
         if(!finite(origin)||!finite(m.center)||!std::isfinite(m.mass)||m.mass<=0||cluster.shapes.empty()||cluster.shapes.size()>vehicle::max_parts*6)return std::nullopt;
         const auto& a=m.inertia;
@@ -40,9 +40,11 @@ public:
         std::set<std::array<int,3>> corners;
         for(const auto& s:cluster.shapes){
             if(!vehicle::inside(s.cell))return std::nullopt;
+            if(wheel_contacts&&std::find(cluster.wheels.begin(),cluster.wheels.end(),s.part)!=cluster.wheels.end())continue;
             for(int x:{-1,1})for(int y:{-1,1})for(int z:{-1,1})
                 corners.insert({2*s.cell.x+x,2*s.cell.y+y,2*s.cell.z+z});
         }
+        if(corners.empty())return std::nullopt;
         for(const auto& q:corners)b.vertices_.push_back(Vec3{q[0]*0.5,q[1]*0.5,q[2]*0.5}-m.center);
         b.contacts_.reserve(b.vertices_.size());
         return b;
