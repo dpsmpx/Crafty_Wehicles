@@ -23,6 +23,7 @@ jobs:
         run: |
           bash tools/ci/android-metadata-test.sh
           python3 tools/ci/test-vulkan-manifest.py
+          python3 native_probe/test_pcf.py
       - name: Install pinned Godot
         shell: bash
         run: |

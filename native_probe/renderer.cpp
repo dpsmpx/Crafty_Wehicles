@@ -30,11 +30,11 @@ M look(V eye,V at){V z=norm(eye-at),x=norm(cross({0,1,0},z)),y=cross(z,x);M m;
 M perspective(float aspect){float f=1.f/std::tan(65.f*0.00872664626f),n=.05f,z=100.f;M m;m.v[0]=f/aspect;m.v[5]=f;m.v[10]=(z+n)/(n-z);m.v[11]=-1;m.v[14]=2*z*n/(n-z);return m;}
 M ortho(float r,float n,float f){M m;m.v[0]=m.v[5]=1/r;m.v[10]=-2/(f-n);m.v[14]=-(f+n)/(f-n);m.v[15]=1;return m;}
 constexpr int SHADOW_SIZE=2048;
-GLuint vao=0,vbo=0,ibo=0,depthTex=0,fbo=0,mainProgram=0,optimizedProgram=0,depthProgram=0,depthVao=0,depthVbo=0,compactIbo=0;
+GLuint vao=0,vbo=0,ibo=0,depthTex=0,fbo=0,mainProgram=0,optimizedProgram=0,pcfProgram=0,depthProgram=0,depthVao=0,depthVbo=0,compactIbo=0;
 GLsizei indexCount=0; int width=1,height=1;
 GLint depthVP=-1;
 struct Uniforms { GLint vp=-1,view=-1,light=-1,sun=-1; };
-Uniforms uniforms[2];
+Uniforms uniforms[3];
 bool compactIndices=false;
 std::string error; bool ready=false;
 using GenQ=void(*)(GLsizei,GLuint*);
@@ -173,6 +173,36 @@ void main(){
  frag=vec4(pow(clamp(lit,0.0,1.0),vec3(1.0/2.2)),1.0);
 }
 )";
+// The only shader difference in this A/B is the PCF kernel evaluation.
+std::string makePcfFragment(){
+ std::string source=optimizedFragment;
+ const std::string original=R"PCF(   float r=0.0;
+   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+     vec2 o=vec2(float(x),float(y))/2048.0;
+     r+=texture(shadowMap,vec4(s.xy+o,float(c),s.z-bias));
+   }
+   shade=r/9.0;)PCF";
+ const auto pos=source.find(original);
+ if(pos==std::string::npos){error="PCF reference shader mismatch";return {};}
+ source.replace(pos,original.size(),R"PCF(   // Sum of three adjacent linear samples has four discrete texel weights
+   // [1-f, 1, 1, f]. Pair adjacent weights into two bilinear taps per axis.
+   // Their tensor product is the original 3x3 bilinear kernel, not a smaller filter.
+   vec2 texel=s.xy*2048.0-0.5;
+   vec2 base=floor(texel);
+   vec2 f=texel-base;
+   vec2 w0=2.0-f;
+   vec2 w1=1.0+f;
+   vec2 a=(base-0.5+1.0/w0)/2048.0;
+   vec2 b=(base+1.5+f/w1)/2048.0;
+   float z=s.z-bias;
+   float layer=float(c);
+   float r=texture(shadowMap,vec4(a,layer,z))*w0.x*w0.y
+          +texture(shadowMap,vec4(b.x,a.y,layer,z))*w1.x*w0.y
+          +texture(shadowMap,vec4(a.x,b.y,layer,z))*w0.x*w1.y
+          +texture(shadowMap,vec4(b,layer,z))*w1.x*w1.y;
+   shade=r/9.0;)PCF");
+ return source;
+}
 GLuint shader(GLenum type,const char* source){
  GLuint s=glCreateShader(type);glShaderSource(s,1,&source,nullptr);glCompileShader(s);GLint ok=0;glGetShaderiv(s,GL_COMPILE_STATUS,&ok);
  if(!ok){char msg[2048]{};glGetShaderInfoLog(s,sizeof msg,nullptr,msg);error=msg;glDeleteShader(s);return 0;}return s;
@@ -190,7 +220,10 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  if(nv==0||ni==0||ni%3||nv>1000000||ni>3000000||16ull+48ull*nv+4ull*ni!=d.size()){error="invalid fixture size";return false;}
  for(uint32_t i=0;i<ni;i++)if(read32(d.data()+16+48ull*nv+4ull*i)>=nv){error="invalid index";return false;}
  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);if(actual<2||samples<2){error="MSAA framebuffer unavailable";return false;}
- mainProgram=program(vertex,fragment);optimizedProgram=program(optimizedVertex,optimizedFragment);depthProgram=program(depthVertex,depthFragment);if(!mainProgram||!optimizedProgram||!depthProgram)return false;
+ const auto pcfSource=makePcfFragment();if(pcfSource.empty())return false;
+ mainProgram=program(vertex,fragment);optimizedProgram=program(optimizedVertex,optimizedFragment);
+ pcfProgram=program(optimizedVertex,pcfSource.c_str());
+ depthProgram=program(depthVertex,depthFragment);if(!mainProgram||!optimizedProgram||!pcfProgram||!depthProgram)return false;
  indexCount=GLsizei(ni);
  glGenVertexArrays(1,&vao);glBindVertexArray(vao);
  glGenBuffers(1,&vbo);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,48ull*nv,d.data()+16,GL_STATIC_DRAW);
@@ -222,8 +255,8 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){error="shadow framebuffer incomplete";return false;}
  glBindFramebuffer(GL_FRAMEBUFFER,0);
  depthVP=glGetUniformLocation(depthProgram,"vp");
- for(int i=0;i<2;i++){
-  GLuint p=i?optimizedProgram:mainProgram;
+ for(int i=0;i<3;i++){
+  GLuint p=i==2?pcfProgram:(i==1?optimizedProgram:mainProgram);
   uniforms[i]={glGetUniformLocation(p,"vp"),glGetUniformLocation(p,"view"),glGetUniformLocation(p,"lightVP[0]"),glGetUniformLocation(p,"lightDir")};
   glUseProgram(p);glUniform1i(glGetUniformLocation(p,"shadowMap"),0);
  }
@@ -241,7 +274,7 @@ bool setup(const std::vector<uint8_t>&d,int samples){
 }
 std::string frame(double t,int phase,bool report,bool measure){
  if(!ready)return "not ready";
- if(phase<0||phase>1)return "invalid phase";
+ if(phase<0||phase>2)return "invalid phase";
  if(activePhase!=phase){activePhase=phase;resetStats();}
  if(!measure||!wasMeasuring)resetStats();
  wasMeasuring=measure;
@@ -249,7 +282,7 @@ std::string frame(double t,int phase,bool report,bool measure){
  const int queryPhase=measure?phase:-2;
  poll(queryPhase);
  auto started=std::chrono::steady_clock::now();
- Query* shadowQuery=beginPass(queryPhase,0);
+ Query* shadowQuery=measure?beginPass(queryPhase,0):nullptr;
  // Deterministic orbit: starts from the game's rear chase viewpoint.
  float a=float(t)*0.18f;V target{0,2.6f,0},eye{9*std::sin(a),6.6f,-9*std::cos(a)};
  M view=look(eye,target);float aspect=float(width)/std::max(1,height);
@@ -269,12 +302,12 @@ std::string frame(double t,int phase,bool report,bool measure){
  }
  glDisable(GL_POLYGON_OFFSET_FILL);glBindFramebuffer(GL_FRAMEBUFFER,0);
  finishPass(shadowQuery);
- Query* colorQuery=beginPass(queryPhase,1);
+ Query* colorQuery=measure?beginPass(queryPhase,1):nullptr;
  glViewport(0,0,width,height);
  glClearColor(.58f,.75f,.86f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
  glBindVertexArray(vao);
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,phase&&compactIndices?compactIbo:ibo);
- glUseProgram(phase?optimizedProgram:mainProgram);const auto&u=uniforms[phase];
+ glUseProgram(phase==2?pcfProgram:(phase==1?optimizedProgram:mainProgram));const auto&u=uniforms[phase];
  glUniformMatrix4fv(u.vp,1,GL_FALSE,vp.v);glUniformMatrix4fv(u.view,1,GL_FALSE,view.v);
  glUniformMatrix4fv(u.light,4,GL_FALSE,light[0].v);glUniform3f(u.sun,sun.x,sun.y,sun.z);
  glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,depthTex);
@@ -289,9 +322,50 @@ std::string frame(double t,int phase,bool report,bool measure){
  char b[384];
  const double shadow=gpuCount[0]&&!invalidGpuWindow?gpuSum[0]/gpuCount[0]:-1;
  const double color=gpuCount[1]&&!invalidGpuWindow?gpuSum[1]/gpuCount[1]:-1;
- std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=5 triangles_per_pass=%d index_bits=%d",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),indexCount/3,phase&&compactIndices?16:32);
+ std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=5 triangles_per_pass=%d index_bits=%d pcf_fetches=%d",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),indexCount/3,phase&&compactIndices?16:32,phase==2?4:9);
  resetStats();
  return b;
+}
+// Compare resolved full-resolution window color at identical camera poses.
+// This is deliberately outside timed runs. No depth or quality setting changes.
+std::string validatePcf(){
+ if(!ready||width<=1||height<=1||uint64_t(width)*height>20000000)return "PCF parity unavailable: invalid surface";
+ const size_t pixels=size_t(width)*height,bytes=pixels*4;
+ std::vector<uint8_t> a(bytes),b(bytes);
+ uint64_t count=0,over1=0,over2=0,over4=0,sum=0;
+ int peak=0;std::string result;
+ for(int k=0;k<6;k++){
+  const double orbit=6.0*k;
+  frame(orbit,1,false,false);
+  glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,a.data());
+  GLenum e=glGetError();
+  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"PCF parity unavailable: reference readback GL error 0x%x",unsigned(e));return msg;}
+  frame(orbit,2,false,false);
+  glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,b.data());
+  e=glGetError();
+  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"PCF parity unavailable: candidate readback GL error 0x%x",unsigned(e));return msg;}
+  uint64_t localSum=0,localOver2=0;int localPeak=0;
+  for(size_t i=0;i<bytes;i+=4){
+   int pd=0;
+   for(int c=0;c<3;c++){
+    int d=std::abs(int(a[i+c])-int(b[i+c]));
+    pd=std::max(pd,d);localSum+=d;
+   }
+   localPeak=std::max(localPeak,pd);
+   over1+=pd>1;over2+=pd>2;over4+=pd>4;localOver2+=pd>2;
+  }
+  count+=pixels;sum+=localSum;peak=std::max(peak,localPeak);
+  char line[256];
+  std::snprintf(line,sizeof line,"[CVNative] pcf_parity orbit=%.1f pixels=%zu mae_rgb=%.6f max_channel=%d pixels_gt2=%llu\n",orbit,pixels,double(localSum)/(3*pixels),localPeak,(unsigned long long)localOver2);
+  result+=line;
+ }
+ // Conservative acceptance: candidate must never deviate by more than two
+ // 8-bit levels in these sampled images. Always benchmark, never auto-promote.
+ char line[384];
+ std::snprintf(line,sizeof line,"[CVNative] pcf_parity verdict=%s pixels=%llu mae_rgb=%.6f max_channel=%d pixels_gt1=%llu pixels_gt2=%llu pixels_gt4=%llu",peak<=2?"PASS":"FAIL",(unsigned long long)count,double(sum)/(3*count),peak,(unsigned long long)over1,(unsigned long long)over2,(unsigned long long)over4);
+ result+=line;
+ activePhase=-1;wasMeasuring=false;resetStats();
+ return result;
 }
 }
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_initialize(JNIEnv* env,jclass,jbyteArray bytes,jint samples){
@@ -305,3 +379,4 @@ extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_Pro
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_draw(JNIEnv* env,jclass,jdouble t,jint phase,jboolean report,jboolean measure){
  auto s=frame(t,phase,report,measure);return s.empty()?nullptr:env->NewStringUTF(s.c_str());
 }
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_validatePcf(JNIEnv* env,jclass){return env->NewStringUTF(validatePcf().c_str());}

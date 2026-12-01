@@ -1,4 +1,4 @@
-# Android acceptance — 0.1.0-alpha.7 (code 29)
+# Android acceptance — 0.1.0-alpha.8 (code 30)
 
 **Status: not performed on a real device.** Use signed CI artifact; this is a development candidate, not an official release.
 
@@ -26,3 +26,5 @@ Build 26: both GL and Vulkan physically launched and Test ran on Adreno 610. Whe
 Native probe: install alongside the game, launch in landscape, inspect whole scene and verify actual window dimensions, MSAA >=2, four shadow cascades and correct GPU. Let orbit run for 30 seconds; copy full log. This is a fixed rendering experiment without full game UI/physics; compare cautiously. Visual parity and native game integration are separate gates.
 
 Build 29 probe: run uninterrupted in foreground for 80 seconds until A/B complete; copy full log. Compare both phases, matching orbit times; no separate main game retest needed unless regression suspected. Inspect visual differences between phases. GPU pass sum is not whole-frame or presentation time; -1 is unavailable. Actual visual parity still open.
+
+Build 30 native probe: wait for full-resolution pixel parity results and all four PCF9/PCF4/PCF4/PCF9 blocks (88 seconds after readbacks), until A/B complete. Copy entire log, including parity verdict. If readback unsupported or parity fails, do not claim equivalence. Main game unchanged apart from version metadata.

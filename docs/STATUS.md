@@ -113,3 +113,5 @@ Build 26 was published with both signed renderers. Physical logs showed approxim
 Build 27 published and tested: GL ~43.8, Vulkan ~39.9 FPS; GPU ~24.3 ms. Build 28 adds independent C++ GLES3 renderer benchmark using actual source geometry and separate Android package; restores immediate FPS overlay toggle (local label name conflict). CI and device tests pending, full migration not implemented.
 
 Build 28 physically launched all three APKs. Native probe mean 49.51 FPS, GPU 17.25 ms; 20-part game GL 42.83 and Vulkan 40.75. Build 29 adds paired renderer variants and per-pass GPU measurements, lossless geometry stream optimizations and shader math moved to vertices. CI/device validation pending; no full engine replacement or 120 FPS claim.
+
+Build 29 physical A/B: +4.1% FPS, color ~82% of GPU time. Build 30 implements mathematically equivalent weighted PCF four-fetch candidate, full-size six-pose readback parity, deterministic CPU kernel regression and balanced ABBA benchmark. CI/device validation pending; no quality or gameplay changes in main game.
