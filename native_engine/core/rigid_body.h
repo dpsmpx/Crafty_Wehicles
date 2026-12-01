@@ -1,0 +1,127 @@
+#pragma once
+#include "physics_math.h"
+#include "blueprint_domain.h"
+namespace cv::physics {
+struct Pose {Vec3 center;Quat rotation;};
+struct Plane {double height=0,friction=0.8,restitution=0;};
+struct StepReport {std::size_t contacts{};double normal_impulse{},max_penetration{};};
+// First solver slice: one dynamic compound body against an infinite horizontal
+// plane. All cube corners are cached once; wheels remain placeholder cells.
+class Body {
+    double inverse_mass_{};
+    Tensor inverse_inertia_{};
+    Vec3 reference_center_{};
+    Pose pose_{},previous_{};
+    Vec3 velocity_{},angular_momentum_{},force_{},torque_{};
+    std::vector<Vec3> vertices_;
+    struct Contact {Vec3 r;double target{},normal{};Vec3 tangent{};};
+    std::vector<Contact> contacts_;
+    Vec3 world_inverse(Vec3 v)const{
+        return rotate(pose_.rotation,inverse_inertia_.apply(rotate(conjugate(pose_.rotation),v)));
+    }
+    void impulse(Vec3 j,Vec3 r){
+        velocity_=velocity_+j*inverse_mass_;
+        angular_momentum_=angular_momentum_+cross(r,j);
+    }
+    double effective(Vec3 r,Vec3 axis)const{
+        return inverse_mass_+dot(axis,cross(world_inverse(cross(r,axis)),r));
+    }
+public:
+    static std::optional<Body> create(const domain::Cluster& cluster,Vec3 origin={}){
+        const auto& m=cluster.properties;
+        if(!finite(origin)||!finite(m.center)||!std::isfinite(m.mass)||m.mass<=0||cluster.shapes.empty()||cluster.shapes.size()>vehicle::max_parts*6)return std::nullopt;
+        const auto& a=m.inertia;
+        auto inverse=Tensor{a[0],a[1],a[2],a[3],a[4],a[5]}.inverse();
+        if(!inverse)return std::nullopt;
+        Body b;
+        b.inverse_mass_=1/m.mass;b.inverse_inertia_=*inverse;b.reference_center_=m.center;
+        b.pose_.center=origin+m.center;b.previous_=b.pose_;
+        if(!finite(b.pose_.center)||!std::isfinite(b.inverse_mass_))return std::nullopt;
+        std::set<std::array<int,3>> corners;
+        for(const auto& s:cluster.shapes){
+            if(!vehicle::inside(s.cell))return std::nullopt;
+            for(int x:{-1,1})for(int y:{-1,1})for(int z:{-1,1})
+                corners.insert({2*s.cell.x+x,2*s.cell.y+y,2*s.cell.z+z});
+        }
+        for(const auto& q:corners)b.vertices_.push_back(Vec3{q[0]*0.5,q[1]*0.5,q[2]*0.5}-m.center);
+        b.contacts_.reserve(b.vertices_.size());
+        return b;
+    }
+    const Pose& pose()const{return pose_;}
+    const Pose& previous_pose()const{return previous_;}
+    Vec3 velocity()const{return velocity_;}
+    Vec3 angular_momentum()const{return angular_momentum_;}
+    Vec3 angular_velocity()const{return world_inverse(angular_momentum_);}
+    Vec3 point_velocity(Vec3 world)const{return velocity_+cross(angular_velocity(),world-pose_.center);}
+    Vec3 world_point(Vec3 blueprint_point)const{return pose_.center+rotate(pose_.rotation,blueprint_point-reference_center_);}
+    bool reset(Pose pose,Vec3 velocity={},Vec3 momentum={}){
+        auto q=normalized(pose.rotation);
+        if(!q||!finite(pose.center)||!finite(velocity)||!finite(momentum))return false;
+        pose.rotation=*q;pose_=previous_=pose;velocity_=velocity;angular_momentum_=momentum;force_=torque_={};return true;
+    }
+    bool add_force(Vec3 force,Vec3 point){
+        if(!finite(force)||!finite(point))return false;
+        const auto f=force_+force,t=torque_+cross(point-pose_.center,force);
+        if(!finite(f)||!finite(t))return false;
+        force_=f;torque_=t;return true;
+    }
+    bool add_torque(Vec3 torque){
+        auto t=torque_+torque;if(!finite(t))return false;torque_=t;return true;
+    }
+    bool add_impulse(Vec3 j,Vec3 point){
+        if(!finite(j)||!finite(point))return false;
+        const auto r=point-pose_.center;
+        if(!finite(velocity_+j*inverse_mass_)||!finite(angular_momentum_+cross(r,j)))return false;
+        impulse(j,r);return true;
+    }
+    std::optional<StepReport> step(double dt,Vec3 gravity={0,-9.81,0},std::optional<Plane> plane=Plane{}){
+        if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity))return std::nullopt;
+        if(plane&&(!std::isfinite(plane->height)||!std::isfinite(plane->friction)||plane->friction<0||plane->friction>2||!std::isfinite(plane->restitution)||plane->restitution<0||plane->restitution>1))return std::nullopt;
+        const auto v=velocity_+(gravity+force_*inverse_mass_)*dt;
+        const auto l=angular_momentum_+torque_*dt;
+        auto q=normalized(rotation_delta(world_inverse(l),dt)*pose_.rotation);
+        const auto center=pose_.center+v*dt;
+        if(!q||!finite(v)||!finite(l)||!finite(center))return std::nullopt;
+        previous_=pose_;pose_={center,*q};velocity_=v;angular_momentum_=l;force_=torque_={};
+        StepReport report;
+        if(!plane)return report;
+        contacts_.clear();
+        constexpr Vec3 up{0,1,0};
+        double deepest=0;
+        for(auto local:vertices_){
+            const auto r=rotate(pose_.rotation,local);
+            const double depth=plane->height-(pose_.center.y+r.y);
+            deepest=std::max(deepest,depth);
+            if(depth>=0){
+                const double incoming=dot(velocity_+cross(angular_velocity(),r),up);
+                contacts_.push_back({r,incoming<-1?-incoming*plane->restitution:0,0,{}});
+            }
+        }
+        report.contacts=contacts_.size();report.max_penetration=deepest;
+        // Split geometric correction: never inject upward kinetic energy merely
+        // because a body started below the plane.
+        pose_.center.y+=deepest;
+        for(int pass=0;pass<12;++pass)for(auto& c:contacts_){
+            auto pv=velocity_+cross(angular_velocity(),c.r);
+            const double delta=(c.target-dot(pv,up))/effective(c.r,up);
+            const double next=std::max(0.0,c.normal+delta);
+            impulse(up*(next-c.normal),c.r);c.normal=next;
+            pv=velocity_+cross(angular_velocity(),c.r);
+            const Vec3 tangent{pv.x,0,pv.z};
+            const double speed=norm(tangent);
+            if(speed>1e-10){
+                const auto axis=tangent/speed;
+                auto proposed=c.tangent-axis*(speed/effective(c.r,axis));
+                const double limit=plane->friction*c.normal,length=norm(proposed);
+                if(length>limit)proposed=proposed*(limit/length);
+                impulse(proposed-c.tangent,c.r);c.tangent=proposed;
+            }else{
+                const double limit=plane->friction*c.normal,length=norm(c.tangent);
+                if(length>limit){const auto next_t=c.tangent*(limit/length);impulse(next_t-c.tangent,c.r);c.tangent=next_t;}
+            }
+        }
+        for(const auto& c:contacts_)report.normal_impulse+=c.normal;
+        return report;
+    }
+};
+} // namespace cv::physics
