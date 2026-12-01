@@ -13,6 +13,10 @@ var sensitivity := 1.0
 var button_size := 1.0
 var touch_layout := "split"
 var touch_margin := 16.0
+var gamepad_enabled := true
+var gamepad_invert_steer := false
+var gamepad_dead_zone := 0.16
+var gamepad_trigger_dead_zone := 0.10
 var career := false
 var master_volume := 0.8
 var engine_volume := 0.65
@@ -61,6 +65,14 @@ func load_settings(path: String = PATH) -> void:
 	var margin: Variant=cfg.get_value("controls","touch_margin",16.0)
 	if (margin is float or margin is int) and is_finite(float(margin)):
 		touch_margin=clampf(float(margin),8,48)
+	for key in ["gamepad_enabled","gamepad_invert_steer"]:
+		var value: Variant=cfg.get_value("controls",key,get(key))
+		if value is bool:
+			set(key,value)
+	for key in ["gamepad_dead_zone","gamepad_trigger_dead_zone"]:
+		var value: Variant=cfg.get_value("controls",key,get(key))
+		if (value is int or value is float) and is_finite(float(value)):
+			set(key,clampf(float(value),0.05,0.40))
 	var size_value = cfg.get_value("controls", "button_size", 1.0)
 	if (size_value is float or size_value is int) and is_finite(float(size_value)):
 		button_size = clampf(float(size_value), 0.8, 1.2)
@@ -82,6 +94,8 @@ func save_settings(path: String = PATH) -> bool:
 	cfg.set_value("controls", "button_size", button_size)
 	cfg.set_value("controls","touch_layout",touch_layout)
 	cfg.set_value("controls","touch_margin",touch_margin)
+	for key in ["gamepad_enabled","gamepad_invert_steer","gamepad_dead_zone","gamepad_trigger_dead_zone"]:
+		cfg.set_value("controls",key,get(key))
 	var temp := path + ".tmp"
 	if cfg.save(temp) != OK:
 		return false

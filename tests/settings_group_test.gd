@@ -25,11 +25,24 @@ func _initialize() -> void:
 	settings.button_size = 1.2
 	settings.touch_layout="mirrored"
 	settings.touch_margin=40
+	settings.gamepad_enabled=false
+	settings.gamepad_invert_steer=true
+	settings.gamepad_dead_zone=0.25
+	settings.gamepad_trigger_dead_zone=0.12
 	check(settings.save_settings(path), "save settings")
 	var restored = Settings.new()
 	restored.load_settings(path)
 	check(restored.favorite_parts==["block","servo"],"favorites roundtrip")
 	check(restored.touch_layout=="mirrored" and restored.touch_margin==40,"touch layout roundtrip")
+	check(not restored.gamepad_enabled and restored.gamepad_invert_steer and is_equal_approx(restored.gamepad_dead_zone,0.25) and is_equal_approx(restored.gamepad_trigger_dead_zone,0.12),"gamepad settings roundtrip")
+	var cfg:=ConfigFile.new()
+	cfg.set_value("controls","gamepad_enabled","invalid")
+	cfg.set_value("controls","gamepad_dead_zone",5.0)
+	cfg.set_value("controls","gamepad_trigger_dead_zone",-1.0)
+	check(cfg.save(path)==OK,"write malformed settings")
+	var bounded=Settings.new()
+	bounded.load_settings(path)
+	check(bounded.gamepad_enabled and is_equal_approx(bounded.gamepad_dead_zone,0.40) and is_equal_approx(bounded.gamepad_trigger_dead_zone,0.05),"invalid setting types and bounded ranges")
 	check(restored.graphics_profile=="auto" and restored.performance_hud,"graphics settings roundtrip")
 	check(restored.locale == "ru" and restored.fps == 30 and not restored.shadows and restored.slot == 2 and is_equal_approx(restored.sensitivity, 1.5) and is_equal_approx(restored.button_size, 1.2), "settings roundtrip")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

@@ -143,3 +143,6 @@ Added seven bounded per-wheel parameters, mirrored editing, defaults/reset, undo
 
 ### Configurable transmission
 Added optional cab-based direct/automatic/manual drive, road/crawl/sport presets, four forward bands, manual neutral, reverse input, speed-dependent taper, automatic shift hysteresis, 250 ms interruption and directional guard. Blueprint schema 7, protocol 16, authoritative gear actions and one-byte gear snapshot, RU/EN controls, tests. Pending CI. Simplified arcade force model, not mechanical gearbox simulation. Next mechanism extension and device acceptance.
+
+### Unified drive input and gamepad controls
+CI 46579521802 passed including signed build 21 and configurable actuators. Added common offline/network input mixer, adjustable stick and trigger dead zones with rescaling, optional gamepad/inverted steering, digital priority, focus/pause and controller-change neutral rearm, fresh-touch requirement after layout or lifecycle changes, and regression checks. Build 22 pending CI. Android and physical gamepad acceptance remain open.

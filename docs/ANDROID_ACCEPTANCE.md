@@ -1,15 +1,16 @@
-# Android acceptance — 0.1.0-alpha.1 (code 13)
+# Android acceptance — 0.1.0-alpha.1 (code 22)
 
 **Status: not performed on a real device.** Use signed CI artifact; this is a development candidate, not an official release.
 
 | Area | Procedure | Pass criteria |
 |---|---|---|
-| Installation | Install signed APK over code 12 | Same package/signing key, prior slots/library/settings retained |
+| Installation | Install signed APK over previous signed development build | Same package/signing key, prior slots/library/settings retained |
 | Offline | Launch with airplane mode | Editor and offline modes work, no mandatory account |
 | Editor | Place/rotate/mirror, undo/redo, save, reopen | Same parts and orientations |
 | Recovery | Edit, wait 5 seconds, background/close, relaunch | Explicit recovery restores latest saved draft; cancel preserves it |
 | Library | Save draft, rename, duplicate, export/import JSON | No lost entries; invalid JSON rejected |
 | Driving | Hold gas and steer together, background/resume | No stuck command; reset and return work |
+| Gamepad | Connect a controller, adjust stick/trigger dead zones and inversion, disconnect while steering, reconnect, hold controls during background/resume | Analog steering/traction reaches full range, digital controls win, brake priority, neutral until release; no stuck touch after resume |
 | Graphics | Run 20-second device report at 30 and 60 FPS, low/high/auto | Record actual FPS/frame times; no rendering corruption |
 | Stress | 128-part vehicle and four-player room | Record report, observe stutter and disconnect behavior |
 | Mechanisms | Lift, logic brake, cargo gripper/winch and trailer | Functional controls, damage and reset |

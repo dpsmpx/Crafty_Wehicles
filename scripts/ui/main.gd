@@ -15,6 +15,13 @@ var user_library = UserLibrary.new()
 var user_library_dialog: AcceptDialog
 const Templates=preload("res://scripts/domain/templates.gd")
 const TouchLayout = preload("res://scripts/ui/touch_layout.gd")
+const DriveInput = preload("res://scripts/ui/drive_input.gd")
+var drive_input=DriveInput.new()
+var drive_pad_id: int=-1
+var drive_focused:=true
+var drive_paused:=false
+var gamepad_dialog_open:=false
+var touch_contacts: Dictionary={}
 var editor_tab := "parts"
 var tab_rows: Dictionary = {}
 var tab_buttons: Dictionary = {}
@@ -191,8 +198,8 @@ func clear_mode() -> void:
 	drive_control_root=null
 	if is_instance_valid(audio):
 		audio.reset_vehicles()
-	held.clear()
-	touches.clear()
+	reset_drive_contacts()
+	drive_input.require_release()
 	drive_buttons.clear()
 	editor_touches.clear()
 	editor_origins.clear()
@@ -379,6 +386,7 @@ func show_editor() -> void:
 		button(prefs,"Device report",show_device_report)
 		button(prefs,"Audio",show_audio_settings)
 		button(prefs,"Touch controls",show_touch_settings)
+		button(prefs,"Gamepad settings",show_gamepad_settings)
 		button(prefs,"RU/EN",toggle_language)
 		button(prefs,"Slot",cycle_slot)
 		button(prefs,"Career" if settings.career else "Creative",toggle_career)
@@ -539,6 +547,7 @@ func start_test() -> void:
 	button(top,"Graphics",show_graphics_settings)
 	button(top,"Device report",show_device_report)
 	button(top,"Touch controls",show_touch_settings)
+	button(top,"Gamepad settings",show_gamepad_settings)
 	if assembly.transmission.config["mode"]=="manual":
 		button(top,"Gear -",func(): assembly.shift_gear(-1))
 		button(top,"Gear +",func(): assembly.shift_gear(1))
@@ -588,8 +597,8 @@ func spawn_vehicle() -> void:
 	audio.reset_vehicles()
 	audio_progress = -1
 	audio_outcome = ""
-	held.clear()
-	touches.clear()
+	reset_drive_contacts()
+	drive_input.require_release()
 	mission_recorded = false
 	if is_instance_valid(race):
 		world.remove_child(race)
@@ -666,36 +675,54 @@ func spawn_vehicle() -> void:
 func active(id: String) -> bool:
 	return held.has(id) or touches.values().has(id)
 
+func drive_controls_permitted() -> bool:
+	return drive_focused and not drive_paused and not gamepad_dialog_open
+
+func reset_drive_contacts() -> void:
+	held.clear()
+	touches.clear()
+	touch_contacts.clear()
+
+func read_drive_input() -> Dictionary:
+	var digital: Dictionary={
+		"gas":active("gas") or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP),
+		"reverse":active("reverse") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN),
+		"left":active("left") or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT),
+		"right":active("right") or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT),
+		"brake":active("brake") or Input.is_physical_key_pressed(KEY_SPACE),
+		"fire":active("fire") or Input.is_physical_key_pressed(KEY_F)}
+	var pads:=Input.get_connected_joypads()
+	pads.sort()
+	var chosen: int=pads[0] if settings.gamepad_enabled and not pads.is_empty() else -1
+	if chosen!=drive_pad_id:
+		drive_pad_id=chosen
+		drive_input.require_release()
+	var pad: Dictionary={}
+	if chosen>=0:
+		pad={"steer":Input.get_joy_axis(chosen,JOY_AXIS_LEFT_X),
+			"gas":Input.get_joy_axis(chosen,JOY_AXIS_TRIGGER_RIGHT),
+			"reverse":Input.get_joy_axis(chosen,JOY_AXIS_TRIGGER_LEFT),
+			"brake":Input.is_joy_button_pressed(chosen,JOY_BUTTON_A),
+			"fire":Input.is_joy_button_pressed(chosen,JOY_BUTTON_RIGHT_SHOULDER)}
+	var command:=DriveInput.mix(digital,pad,settings.gamepad_dead_zone,settings.gamepad_trigger_dead_zone,settings.gamepad_invert_steer)
+	return drive_input.gate(command,drive_controls_permitted())
+
 func _physics_process(_delta: float) -> void:
 	if not driving or (not network_driving and not is_instance_valid(vehicle)):
 		return
-	var throttle := float(active("gas") or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)) - float(active("reverse") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN))
-	var steer := float(active("left") or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)) - float(active("right") or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT))
-	var braking := active("brake") or Input.is_physical_key_pressed(KEY_SPACE)
-	var pads := Input.get_connected_joypads()
-	if not pads.is_empty():
-		var pad: int = pads[0]
-		var axis := Input.get_joy_axis(pad, JOY_AXIS_LEFT_X)
-		if absf(axis) > 0.16:
-			steer = -axis
-		var triggers := Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT)
-		if absf(triggers) > 0.10:
-			throttle = triggers
-		braking = braking or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
+	var command:=read_drive_input()
+	var throttle: float=command["throttle"]
+	var steer: float=command["steer"]
+	var braking: bool=command["brake"]
+	var firing: bool=command["fire"]
 	if network_driving:
-		var trigger := active("fire") or Input.is_physical_key_pressed(KEY_F)
-		if not pads.is_empty():
-			trigger = trigger or Input.is_joy_button_pressed(pads[0],JOY_BUTTON_RIGHT_SHOULDER)
-		network.submit_input(throttle,steer,braking,_delta,trigger)
+		network.submit_input(throttle,steer,braking,_delta,firing)
 		return
 	assembly.step_damage(_delta)
 	if is_instance_valid(race) and (race.waiting() or race.finished or race.failed):
 		assembly.apply_input(0,0,true,_delta)
 	else:
 		assembly.apply_input(throttle, steer, braking, _delta)
-	var firing := active("fire") or Input.is_physical_key_pressed(KEY_F)
-	if not pads.is_empty():
-		firing = firing or Input.is_joy_button_pressed(pads[0], JOY_BUTTON_RIGHT_SHOULDER)
 	if is_instance_valid(race):
 		race.tick(_delta)
 		if race.finished:
@@ -774,14 +801,19 @@ func _process(delta: float) -> void:
 			telemetry.text += " | " + l(Surface.profile(surface)["name"])
 
 func _input(event: InputEvent) -> void:
-	if not driving:
+	if not driving or not drive_controls_permitted():
 		return
 	if event is InputEventScreenTouch:
 		if not event.pressed:
 			touches.erase(event.index)
+			touch_contacts.erase(event.index)
 		else:
 			track_touch(event.index, event.position)
-	elif event is InputEventScreenDrag:
+			if touches.has(event.index):
+				touch_contacts[event.index]=true
+			else:
+				touch_contacts.erase(event.index)
+	elif event is InputEventScreenDrag and touch_contacts.has(event.index):
 		track_touch(event.index, event.position)
 
 func track_touch(index: int, point: Vector2) -> void:
@@ -793,14 +825,25 @@ func track_touch(index: int, point: Vector2) -> void:
 			break
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		drive_focused=false
+	elif what==NOTIFICATION_APPLICATION_FOCUS_IN:
+		drive_focused=true
+	elif what==NOTIFICATION_APPLICATION_PAUSED:
+		drive_paused=true
+	elif what==NOTIFICATION_APPLICATION_RESUMED:
+		drive_paused=false
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		drive_input.require_release()
+		# Immediately attempt a neutral packet; the host timeout is still the fallback.
+		if network_driving and is_instance_valid(network):
+			network.submit_input(0.0,0.0,true,0.05,false)
 		quality.reset_samples()
 		if device_report.active:
 			device_report.cancel()
 		if OS.has_feature("mobile") and is_node_ready() and user_library_allowed():
 			recovery.flush(model)
-		held.clear()
-		touches.clear()
+		reset_drive_contacts()
 		editor_touches.clear()
 		editor_origins.clear()
 		gesture_used = false
@@ -1584,6 +1627,7 @@ func network_drive_changed() -> void:
 		button(top,"Graphics",show_graphics_settings)
 		button(top,"Device report",show_device_report)
 		button(top,"Touch controls",show_touch_settings)
+		button(top,"Gamepad settings",show_gamepad_settings)
 		if network.drive.transmission_modes.get(network.local_id(),"direct")=="manual":
 			button(top,"Gear -",func(): network.submit_action("gear_down"))
 			button(top,"Gear +",func(): network.submit_action("gear_up"))
@@ -1953,7 +1997,7 @@ func create_drive_controls(inputs: Array) -> void:
 		control.focus_mode=Control.FOCUS_NONE
 		control.add_theme_font_size_override("font_size",18)
 		control.button_down.connect(func():
-			if not OS.has_feature("mobile"):
+			if not OS.has_feature("mobile") and drive_controls_permitted():
 				held[id]=true
 		)
 		control.button_up.connect(func(): held.erase(id))
@@ -1970,8 +2014,7 @@ func layout_drive_controls() -> void:
 	drive_control_root.offset_right=0
 	drive_control_root.offset_bottom=-settings.touch_margin
 	drive_control_root.offset_top=-settings.touch_margin-80*settings.button_size
-	touches.clear()
-	held.clear()
+	reset_drive_contacts()
 	for id in rects:
 		var rect: Rect2=rects[id]
 		var control: Button=drive_buttons[id]
@@ -1979,6 +2022,60 @@ func layout_drive_controls() -> void:
 		control.position=rect.position
 		control.size=rect.size
 		control.custom_minimum_size=Vector2.ZERO
+
+func show_gamepad_settings() -> void:
+	if gamepad_dialog_open:
+		return
+	gamepad_dialog_open=true
+	reset_drive_contacts()
+	drive_input.require_release()
+	var dialog:=AcceptDialog.new()
+	dialog.title=l("Gamepad settings")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(540,320)
+	dialog.add_child(contents)
+	var help:=Label.new()
+	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	help.text=l("Left stick: steer. Right/left triggers: forward/reverse. A: brake. Right shoulder: fire. Release controls after changing devices or resuming.")
+	contents.add_child(help)
+	var enabled:=CheckButton.new()
+	enabled.text=l("Enable gamepad")
+	enabled.button_pressed=settings.gamepad_enabled
+	contents.add_child(enabled)
+	enabled.toggled.connect(func(value: bool): settings.gamepad_enabled=value)
+	var inverse:=CheckButton.new()
+	inverse.text=l("Invert gamepad steering")
+	inverse.button_pressed=settings.gamepad_invert_steer
+	contents.add_child(inverse)
+	inverse.toggled.connect(func(value: bool): settings.gamepad_invert_steer=value)
+	for item in [["gamepad_dead_zone","Stick dead zone"],["gamepad_trigger_dead_zone","Trigger dead zone"]]:
+		var field: String=item[0]
+		var name_key: String=item[1]
+		var label:=Label.new()
+		label.text=l(name_key)+": %d%%"%roundi(float(settings.get(field))*100)
+		contents.add_child(label)
+		var slider:=HSlider.new()
+		slider.min_value=0.05
+		slider.max_value=0.40
+		slider.step=0.01
+		slider.value=float(settings.get(field))
+		slider.custom_minimum_size.y=36
+		contents.add_child(slider)
+		slider.value_changed.connect(func(value: float):
+			settings.set(field,value)
+			label.text=l(name_key)+": %d%%"%roundi(value*100)
+		)
+	var save:=func():
+		gamepad_dialog_open=false
+		reset_drive_contacts()
+		drive_input.require_release()
+		if not settings.save_settings() and is_instance_valid(status):
+			status.text=l("Settings save failed.")
+		dialog.queue_free()
+	add_child(dialog)
+	dialog.confirmed.connect(save)
+	dialog.canceled.connect(save)
+	dialog.popup_centered(Vector2i(610,420))
 
 func show_touch_settings() -> void:
 	var dialog:=AcceptDialog.new()

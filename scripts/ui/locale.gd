@@ -402,7 +402,13 @@ const RU := {
 	"Initial target (%)":"Начальная цель (%)",
 	"Bidirectional analog servo":"Двусторонний аналоговый сервопривод",
 	"Reset actuator settings":"Сбросить настройки привода",
-	"Initial target is a requested position, not a spawn offset. Bidirectional servo maps signal 0–1 to negative–positive angle. More force or speed increases energy demand.":"Начальная цель — заданное положение, а не смещение при появлении. Двусторонний сервопривод преобразует сигнал 0–1 в отрицательный–положительный угол. Увеличение усилия или скорости повышает потребление энергии."
+	"Initial target is a requested position, not a spawn offset. Bidirectional servo maps signal 0–1 to negative–positive angle. More force or speed increases energy demand.":"Начальная цель — заданное положение, а не смещение при появлении. Двусторонний сервопривод преобразует сигнал 0–1 в отрицательный–положительный угол. Увеличение усилия или скорости повышает потребление энергии.",
+	"Gamepad settings":"Настройки геймпада",
+	"Enable gamepad":"Включить геймпад",
+	"Invert gamepad steering":"Инвертировать руление геймпада",
+	"Stick dead zone":"Мёртвая зона стика",
+	"Trigger dead zone":"Мёртвая зона курков",
+	"Left stick: steer. Right/left triggers: forward/reverse. A: brake. Right shoulder: fire. Release controls after changing devices or resuming.":"Левый стик — руление. Правый/левый курки — вперёд/назад. A — тормоз. Правый бампер — огонь. После смены устройства или возвращения в игру отпустите органы управления."
 }
 
 static func text(key: String, language: String) -> String:
