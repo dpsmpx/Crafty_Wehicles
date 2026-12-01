@@ -4,7 +4,7 @@ const Catalog = preload("res://scripts/domain/catalog.gd")
 const WheelConfig=preload("res://scripts/domain/wheel_config.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
 const PartBatch=preload("res://scripts/ui/part_batch.gd")
-const WheelBatch=preload("res://scripts/ui/wheel_visual_batch.gd")
+const BakedChassis=preload("res://scripts/ui/baked_chassis.gd")
 const Ground=preload("res://scripts/simulation/test_ground.gd")
 const Visuals = preload("res://scripts/ui/part_visuals.gd")
 
@@ -76,14 +76,10 @@ static func create(blueprint) -> VehicleBody3D:
 	body.set_meta("cargo_centers", cargo_centers)
 	body.set_meta("runtime_parts", runtime_parts)
 	rebuild_runtime_index(body)
-	var batch:=PartBatch.new()
+	var batch:=BakedChassis.new()
 	batch.name="StaticVisualBatch"
 	body.add_child(batch)
 	refresh_batch(body)
-	var wheel_batch:=WheelBatch.new()
-	wheel_batch.name="WheelVisualBatch"
-	body.add_child(wheel_batch)
-	wheel_batch.rebuild(runtime_parts)
 	var adjacency: Dictionary = {}
 	for cell in blueprint.parts:
 		var id: int = anchors[cell]
@@ -156,9 +152,6 @@ static func refresh(body: VehicleBody3D, damage, topology_changed: bool = true) 
 	if topology_changed:
 		rebuild_runtime_index(body)
 		refresh_batch(body)
-		var wheel_batch:=body.get_node_or_null("WheelVisualBatch")
-		if is_instance_valid(wheel_batch):
-			wheel_batch.rebuild(body.get_meta("runtime_parts",{}))
 	var parts: Dictionary = body.get_meta("runtime_parts", {})
 	var total_mass := 0.0
 	var weighted := Vector3.ZERO

@@ -160,3 +160,5 @@ Build 24: mobile low quality default and migration, leaner rendering, topology-i
 Target 120 FPS on high without simplifying logic or graphics. Build 25: exact batching, resource reuse, 120 cap, full log copy and timing breakdown; alternate Vulkan renderer experiment. No backend promotion without measured results. Pause new gameplay content until performance is characterized. See PERFORMANCE.md.
 
 Build 26: device log points to rendering rather than physics. Exact cross-wheel instancing, render pass diagnostics, deferred Test transitions, FPS cap migration, Vulkan manifest typing fix. No simplified rendering or physics. Real-device comparison pending.
+
+Build 27: retain GL primary after physical A/B; correct wheel visual regression by restoring direct hierarchy; introduce material-grouped indexed mesh packet abstraction and static chassis adapter, with exact geometry tests. Native specialized renderer remains a future implementation task, not a completed migration. GPU target 8.33 ms total frame, full quality.

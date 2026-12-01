@@ -49,7 +49,7 @@ func run_test()->void:
 	root.add_child(scene)
 	await process_frame
 	var info:Dictionary=scene.diagnostic_context()
-	check(info["version"]=="0.1.0-alpha.4" and info["physics_hz"]==60,"build identity")
+	check(info["version"]=="0.1.0-alpha.5" and info["physics_hz"]==60,"build identity")
 	scene.show_device_report()
 	await process_frame
 	scene.queue_free()

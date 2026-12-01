@@ -1,7 +1,10 @@
 extends SceneTree
+# Regression: wheels must use the original opaque child hierarchy, so the
+# physics transform is applied once to tire, hub, spoke and tread together.
 const Blueprint=preload("res://scripts/domain/blueprint.gd")
 const Factory=preload("res://scripts/simulation/vehicle_factory.gd")
 const Damage=preload("res://scripts/simulation/damage_state.gd")
+const Visuals=preload("res://scripts/ui/part_visuals.gd")
 var failures:=0
 func check(ok:bool,message:String)->void:
 	if not ok:
@@ -15,50 +18,40 @@ func run_test()->void:
 	var body:=Factory.create(model)
 	root.add_child(body)
 	body.freeze=true
-	var batch=body.get_node("WheelVisualBatch")
-	check(batch.primitive_count==12,"four wheels retain all primitives")
-	check(batch.buckets.size()<12,"cross-wheel draw reduction")
+	check(not body.has_node("WheelVisualBatch"),"no detached animated instances")
 	var parts: Dictionary=body.get_meta("runtime_parts")
-	var id: int=model.parts[Vector3i(-2,0,-1)]["id"]
-	var entry: Dictionary=parts[id]
-	var wheel: VehicleWheel3D=entry["wheel"]
-	check(not entry["visual"].visible,"no duplicate wheel draw")
-	# The dummy rendering server implements bulk buffer readback, not
-	# individual transform getters (which always return identity).
-	var original: Dictionary={}
-	for key in batch.buckets:
-		original[key]=batch.buckets[key]["node"].multimesh.buffer
-	wheel.rotation.x=0.6
-	wheel.position.y+=0.25
-	batch.update_poses()
-	var matched:=0
-	for key in batch.buckets:
-		var bucket: Dictionary=batch.buckets[key]
-		var buffer: PackedFloat32Array=bucket["node"].multimesh.buffer
-		var previous: PackedFloat32Array=original[key]
-		check(buffer.size()==bucket["rows"].size()*12,"complete uploaded buffer")
-		if buffer.size()!=bucket["rows"].size()*12:
+	var count:=0
+	for entry in parts.values():
+		var wheel: VehicleWheel3D=entry["wheel"]
+		if not is_instance_valid(wheel):
 			continue
-		for i in range(bucket["rows"].size()):
-			var row: Dictionary=bucket["rows"][i]
-			var j:=i*12
-			var actual:=Transform3D(Basis(Vector3(buffer[j],buffer[j+4],buffer[j+8]),Vector3(buffer[j+1],buffer[j+5],buffer[j+9]),Vector3(buffer[j+2],buffer[j+6],buffer[j+10])),Vector3(buffer[j+3],buffer[j+7],buffer[j+11]))
-			var expected: Transform3D=row["wheel"].transform*row["pose"]
-			check(actual.is_equal_approx(expected),"uploaded transform preserved")
-			if row["wheel"]==wheel:
-				check(buffer.slice(j,j+12)!=previous.slice(j,j+12),"moving wheel buffer changed")
-				matched+=1
-			else:
-				check(buffer.slice(j,j+12)==previous.slice(j,j+12),"other wheels unchanged")
-	check(matched==3,"all wheel meshes move")
+		count+=1
+		var visual: Node3D=entry["visual"]
+		check(visual.get_parent()==wheel and visual.visible,"direct physical wheel visual")
+		var reference:=Visuals.part(entry["kind"],entry["paint"])
+		check(visual.get_child_count()==reference.get_child_count(),"original complete geometry")
+		wheel.rotation.x=0.6
+		wheel.position.y+=0.25
+		for i in range(reference.get_child_count()):
+			var actual: MeshInstance3D=visual.get_child(i)
+			var expected: MeshInstance3D=reference.get_child(i)
+			check(actual.mesh==expected.mesh and actual.transform.is_equal_approx(expected.transform),"original shape and local pose")
+			check(actual.material_override.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque tire and hub")
+			check(actual.material_override.albedo_color==expected.material_override.albedo_color,"original material")
+			check(actual.global_transform.is_equal_approx(wheel.global_transform*visual.transform*expected.transform),"single wheel transform")
+		reference.free()
+	check(count==4,"all four physical wheels")
+	var id: int=model.parts[Vector3i(-2,0,-1)]["id"]
+	var removed: VehicleWheel3D=parts[id]["wheel"]
 	var damage=Damage.new()
 	for part_id in parts:
 		damage.register_part(part_id,parts[part_id]["kind"])
-	body.remove_child(wheel)
-	wheel.queue_free()
+	body.remove_child(removed)
+	removed.queue_free()
 	parts.erase(id)
 	Factory.refresh(body,damage)
-	check(batch.primitive_count==9 and batch.wheels.size()==3,"damage invalidates wheel geometry")
+	check(body.get_meta("runtime_index")["wheels"].size()==3,"damage removes wheel from simulation")
+	check(not removed.is_inside_tree(),"removed wheel owns no live visual")
 	body.queue_free()
-	print("Wheel visual batch failures: ",failures)
+	print("Wheel visual regression failures: ",failures)
 	quit(0 if failures==0 else 1)

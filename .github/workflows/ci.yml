@@ -125,8 +125,10 @@ jobs:
         run: bash tools/ci/run-godot-test.sh --script res://tests/transmission_test.gd
       - name: Configurable actuator limits, variants and physical movement tests
         run: bash tools/ci/run-godot-test.sh --script res://tests/actuator_config_test.gd
-      - name: Exact animated wheel batching tests
+      - name: Direct opaque wheel visual regression tests
         run: bash tools/ci/run-godot-test.sh --script res://tests/wheel_visual_batch_test.gd
+      - name: Exact material-grouped chassis geometry tests
+        run: bash tools/ci/run-godot-test.sh --script res://tests/baked_chassis_test.gd
       - name: Full-quality rendering and diagnostic log tests
         run: bash tools/ci/run-godot-test.sh --script res://tests/performance_trace_test.gd
       - name: Physics hot path and topology cache benchmark
