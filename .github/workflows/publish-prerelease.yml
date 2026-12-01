@@ -1,0 +1,77 @@
+name: Publish signed pre-release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/release-request.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-prerelease
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source CI and publish signed assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          request=.github/release-request.json
+          tag="$(jq -er '.tag' "$request")"
+          title="$(jq -er '.title' "$request")"
+          source="$(jq -er '.source_sha' "$request")"
+          run="$(jq -er '.run_id' "$request")"
+          artifact="$(jq -er '.artifact_id' "$request")"
+          name="$(jq -er '.artifact_name' "$request")"
+          version="$(jq -er '.version_code' "$request")"
+          notes="$(jq -er '.notes' "$request")"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]
+          [[ "$source" =~ ^[0-9a-f]{40}$ && "$run" =~ ^[0-9]+$ && "$artifact" =~ ^[0-9]+$ && "$version" =~ ^[0-9]+$ ]]
+          [[ "$name" == CraftyVehicles-android-signed && "$notes" == "docs/releases/$tag.md" && -s "$notes" ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > /tmp/verified-run.json
+          jq -e --arg sha "$source" --arg repo "$GITHUB_REPOSITORY" '
+            .head_sha==$sha and .head_branch=="main" and .status=="completed" and .conclusion=="success"
+            and .head_repository.full_name==$repo and .path==".github/workflows/ci.yml"
+          ' /tmp/verified-run.json >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" > /tmp/verified-artifact.json
+          jq -e --arg name "$name" --arg sha "$source" --argjson run "$run" '
+            .name==$name and .expired==false and .workflow_run.id==$run and .workflow_run.head_sha==$sha
+          ' /tmp/verified-artifact.json >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/contents/export_presets.cfg?ref=$source" --jq .content | base64 --decode > /tmp/release-preset.cfg
+          bash tools/ci/android-metadata.sh /tmp/release-preset.cfg
+          grep -Fx "version/code=$version" /tmp/release-preset.cfg
+          grep -Fx "version/name=\"${tag#v}\"" /tmp/release-preset.cfg
+          mkdir -p release-assets
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" --dir release-assets
+          (
+            cd release-assets
+            test -s CraftyVehicles-release.apk
+            test -s SHA256SUMS.txt
+            test -s signing-certificate.txt
+            [[ "$(wc -l < SHA256SUMS.txt)" == 1 ]]
+            grep -Eq '^[0-9a-f]{64}  CraftyVehicles-release\.apk$' SHA256SUMS.txt
+            sha256sum --strict -c SHA256SUMS.txt
+            grep -Eq '^Certificate SHA-256: [0-9a-f]{64}$' signing-certificate.txt
+          )
+          # Never replace an already published release or its assets.
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release already exists; inspect it before retrying."
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$source" --title "$title" --notes-file "$notes" --draft --prerelease --latest=false
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" release-assets/CraftyVehicles-release.apk release-assets/SHA256SUMS.txt release-assets/signing-certificate.txt
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft and ([.assets[].name]|sort)==(["CraftyVehicles-release.apk","SHA256SUMS.txt","signing-certificate.txt"]|sort)) | .isDraft' | grep -Fx true
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,isDraft,tagName,assets
