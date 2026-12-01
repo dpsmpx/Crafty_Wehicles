@@ -4,6 +4,21 @@
 #include "blueprint_domain.h"
 namespace cv::physics {
 struct Pose {Vec3 center;Quat rotation;};
+inline double rotation_distance(Quat a,Quat b){
+    return 2*std::acos(std::clamp(std::abs(a.w*b.w+a.x*b.x+a.y*b.y+a.z*b.z),0.0,1.0));
+}
+inline Pose pose_between(Pose a,Pose b,double t){
+    t=std::clamp(t,0.0,1.0);
+    double d=a.rotation.w*b.rotation.w+a.rotation.x*b.rotation.x+a.rotation.y*b.rotation.y+a.rotation.z*b.rotation.z;
+    if(d<0){d=-d;b.rotation={-b.rotation.w,-b.rotation.x,-b.rotation.y,-b.rotation.z};}
+    double u=1-t,v=t;
+    if(d<0.999999){
+        const double angle=std::acos(std::clamp(d,0.0,1.0)),s=std::sin(angle);
+        u=std::sin((1-t)*angle)/s;v=std::sin(t*angle)/s;
+    }
+    const auto q=a.rotation,r=b.rotation;
+    return {a.center+(b.center-a.center)*t,*normalized({q.w*u+r.w*v,q.x*u+r.x*v,q.y*u+r.y*v,q.z*u+r.z*v})};
+}
 struct MassBox {
     Vec3 center{},half{};
     std::array<Vec3,3> axes{{{1,0,0},{0,1,0},{0,0,1}}};
@@ -168,6 +183,12 @@ public:
     Vec3 local_point(Vec3 point)const{return rotate(conjugate(pose_.rotation),point-pose_.center);}
     Vec3 point_from_local(Vec3 point)const{return pose_.center+rotate(pose_.rotation,point);}
     bool translate(Vec3 delta){auto p=pose_.center+delta;if(!finite(p))return false;if(norm(delta)>1e-12)wake();pose_.center=p;return true;}
+    // CCD clips the predicted pose without discarding momentum or the
+    // interpolation origin. The contact solver supplies the actual impulse.
+    bool clip_motion(double fraction){
+        if(!std::isfinite(fraction)||fraction<0||fraction>1)return false;
+        pose_=pose_between(previous_,pose_,fraction);wake();return true;
+    }
     const Pose& previous_pose()const{return previous_;}
     Vec3 velocity()const{return velocity_;}
     Vec3 angular_momentum()const{return angular_momentum_;}

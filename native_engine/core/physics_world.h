@@ -37,7 +37,7 @@ struct PlatformMotion {Vec3 travel{};double period{};};
 inline bool valid_motion(const PlatformMotion& m){
     return finite(m.travel)&&std::isfinite(m.period)&&m.period>=2&&m.period<=120&&norm(m.travel)>=0.1&&norm(m.travel)<=30&&norm(m.travel)*std::acos(-1.0)/m.period<=2;
 }
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{},sleeping_groups{},group_sleeping{},group_wakes{};};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{},sleeping_groups{},group_sleeping{},group_wakes{},angular_ccd{},angular_probes{},angular_exhausted{};};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
@@ -52,7 +52,7 @@ class World {
     std::vector<Spring> springs_;
     std::vector<ContactConstraint> contacts_;
     CollisionMaterial material_{};
-    bool sleep_enabled_=true,ccd_enabled_=true;
+    bool sleep_enabled_=true,ccd_enabled_=true,angular_ccd_enabled_=true;
     using Stack=std::map<BodyId,BodyId>; // child -> support; 0 = ground/static
     std::vector<Stack> sleeping_stacks_;
     std::map<Stack,double> stack_quiet_;
@@ -320,6 +320,7 @@ public:
         pins_=std::move(next_pins);actuators_=std::move(next_actuators);ropes_=std::move(next_ropes);springs_=std::move(next_springs);
         return true;
     }
+    void enable_angular_ccd(bool enabled){angular_ccd_enabled_=enabled;}
     void enable_sleep(bool enabled){sleep_enabled_=enabled;if(!enabled)for(auto& [id,b]:bodies_){(void)id;b.wake();}}
     void enable_ccd(bool enabled){ccd_enabled_=enabled;}
     bool set_material(CollisionMaterial m){if(!valid(m))return false;material_=m;return true;}
@@ -488,7 +489,7 @@ public:
         std::vector<std::pair<std::size_t,Impact>> candidates;
         std::set<std::pair<BodyId,BodyId>> swept_pairs;
         if(ccd_enabled_){
-            struct Motion {Vec3 delta{};bool linear=true;};
+            struct Motion {Vec3 delta{};bool linear=true,angular=false;Pose from{},to{};};
             std::vector<Motion> motion(proxies.size());
             bool fast=false;
             for(std::size_t k=0;k<proxies.size();++k)if(auto* b=proxies[k].body){
@@ -496,9 +497,13 @@ public:
                 motion[k].delta=z.center-a.center;
                 const auto q=a.rotation,r=z.rotation;
                 motion[k].linear=std::abs(q.w*r.w+q.x*r.x+q.y*r.y+q.z*r.z)>0.99995;
-                fast|=norm(motion[k].delta)>0.025;
+                motion[k].from=a;motion[k].to=z;
+                motion[k].angular=angular_ccd_enabled_&&!motion[k].linear&&b->local_cells().size()==1&&!linked.contains(proxies[k].id)&&norm(b->angular_velocity())*dt<3.0;
+                fast|=norm(motion[k].delta)>0.025||motion[k].angular;
             }else{
                 motion[k].delta=proxies[k].velocity*dt;
+                motion[k].from={proxies[k].shape.boxes.front().center-motion[k].delta,{}};
+                motion[k].to={proxies[k].shape.boxes.front().center,{}};
                 fast|=norm(motion[k].delta)>0.025;
             }
             if(fast){
@@ -516,11 +521,11 @@ public:
                         start.boxes.front().center=start.boxes.front().center-motion[k].delta;
                         start.bounds=bounds(start.boxes.front());
                     }
-                    swept.push_back(unite(starts.back().bounds,p.shape.bounds));
+                    swept.push_back(motion[k].angular?angular_bounds({starts.back().boxes.front(),motion[k].from,motion[k].to}):unite(starts.back().bounds,p.shape.bounds));
                     auto& boxes=swept_boxes.emplace_back();boxes.reserve(p.shape.boxes.size());
                     for(std::size_t u=0;u<p.shape.boxes.size();++u)boxes.push_back(unite(bounds(starts.back().boxes[u]),bounds(p.shape.boxes[u])));
                 }
-                struct Event {std::size_t a,b;SweepHit hit;};
+                struct Event {std::size_t a,b;SweepHit hit;bool angular=false;};
                 std::vector<Event> events;
                 // Stable sweep-and-prune over swept bounds, rather than a
                 // quadratic scan of all static and dynamic proxies.
@@ -534,8 +539,23 @@ public:
                     ++report.sweep_broad_checks;
                     const auto a=std::min(order[i],order[j]),b=std::max(order[i],order[j]);
                     const auto& x=proxies[a];const auto& y=proxies[b];
-                    if((!x.body&&!y.body)||!motion[a].linear||!motion[b].linear||!overlaps(swept[a],swept[b])||excluded(x.id,y.id)||
-                       norm(motion[b].delta-motion[a].delta)<=0.05)continue;
+                    if((!x.body&&!y.body)||!overlaps(swept[a],swept[b])||excluded(x.id,y.id))continue;
+                    const bool angular=motion[a].angular||motion[b].angular;
+                    if(angular){
+                        if((!motion[a].linear&&!motion[a].angular)||(!motion[b].linear&&!motion[b].angular)||
+                           x.shape.boxes.size()!=1||y.shape.boxes.size()!=1||linked.contains(x.id)||linked.contains(y.id))continue;
+                        // Bound total angular SAT work per world tick. Preserve
+                        // the discrete fallback when the budget is exhausted.
+                        if(report.angular_probes>=4096){++report.angular_exhausted;continue;}
+                        bool exhausted=false;
+                        const ShapeMotion ma{starts[a].boxes.front(),motion[a].from,motion[a].to};
+                        const ShapeMotion mb{starts[b].boxes.front(),motion[b].from,motion[b].to};
+                        auto hit=angular_sweep(ma,mb,report.angular_probes,exhausted);
+                        if(exhausted)++report.angular_exhausted;
+                        if(hit)events.push_back({a,b,*hit,true});
+                        continue;
+                    }
+                    if(!motion[a].linear||!motion[b].linear||norm(motion[b].delta-motion[a].delta)<=0.05)continue;
                     std::optional<SweepHit> earliest;
                     for(std::size_t u=0;u<starts[a].boxes.size();++u)for(std::size_t v=0;v<starts[b].boxes.size();++v){
                         const auto& aa=starts[a].boxes[u];const auto& bb=starts[b].boxes[v];
@@ -559,7 +579,8 @@ public:
                     const auto clip=[&](Proxy& p,Vec3 delta){
                         if(!p.body)return;
                         wake_member(p.id);stack_blocked.insert(p.id);
-                        p.body->translate(delta*(hit.fraction-1));
+                        if(e.angular)p.body->clip_motion(hit.fraction);
+                        else p.body->translate(delta*(hit.fraction-1));
                         p.body->wake();p.shape=collider(*p.body);
                         clipped.insert(p.id);touched.insert(p.id);disturbed.insert(p.id);
                     };
@@ -574,7 +595,7 @@ public:
                     }
                     swept_pairs.insert(std::minmax(a->id,b->id));
                     contacts_.push_back({a->body,b->body,{hit.normal,hit.point,0},material_,0,0,{},b->velocity});
-                    contacts_.back().prepare();++report.ccd_contacts;
+                    contacts_.back().prepare();++report.ccd_contacts;if(e.angular)++report.angular_ccd;
                     const double closing=-dot(contacts_.back().relative_velocity(),hit.normal);
                     if(closing>4)candidates.emplace_back(contacts_.size()-1,Impact{a->id,b->id,hit.point,closing,0});
                 }
@@ -597,7 +618,7 @@ public:
             for(std::size_t u=0;u<a->shape.boxes.size();++u)for(std::size_t v=0;v<b->shape.boxes.size();++v){
                 if(!overlaps(a->boxes[u],b->boxes[v]))continue;
                 ++report.box_tests;
-                auto hit=intersect(a->shape.boxes[u],b->shape.boxes[v]);if(!hit)continue;
+                auto hit=intersect_narrow(a->shape.boxes[u],b->shape.boxes[v]);if(!hit)continue;
                 // Low-speed single-shape support contacts use clipped faces.
                 // Keep the existing impact/compound path and its tuning.
                 const auto va=a->body->point_velocity(hit->point);

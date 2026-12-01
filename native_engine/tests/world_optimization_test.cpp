@@ -123,5 +123,24 @@ int main(){
     check(removal.body(2)->sleeping()&&removal.remove_bodies({1}),"remove base");
     r=removal.step(dt,{0,-9.81,0},&g);
     check(r&&r->group_wakes==1&&!removal.body(2)->sleeping()&&removal.body(2)->velocity().y<0,"fall after base removed");
-    std::cout<<"sleep and translational CCD checks passed\n";
+    // A long thin box rotates across a peg although both endpoint
+    // orientations are clear. A center-only linear sweep cannot see it.
+    auto rotor=make_box({0,3,0},{2,0.12,0.12});
+    auto peg=make_box({1.25,3,1.25},{0.12,0.3,0.12});
+    const Pose start{{0,3,0},{}},finish{{0,3,0},rotation_delta({0,-1,0},std::acos(-1.0)*0.5)};
+    ShapeMotion moving{*rotor,start,finish},fixed{*peg,{peg->center,{}},{peg->center,{}}};
+    check(!intersect(moving.at(0),*peg)&&!intersect(moving.at(1),*peg),"clear angular endpoints");
+    std::size_t probes=0;bool exhausted=false;
+    auto ah=angular_sweep(moving,fixed,probes,exhausted);
+    check(ah&&!exhausted&&ah->fraction>0.1&&ah->fraction<0.9&&probes<=64,"angular sweep across peg");
+    const auto q=pose_between(start,finish,0.5).rotation;
+    check(std::abs(rotation_distance(start.rotation,q)-std::acos(-1.0)*0.25)<1e-8,"rotation interpolation");
+    World rotor_world;
+    auto rb=Body::box(start.center,{2,0.12,0.12},10);
+    check(bool(rb),"rotor body");
+    const double inertia=10*(4+0.12*0.12)/3;
+    check(rb->reset(start,{}, {0,-inertia*std::acos(-1.0)*0.5/dt,0})&&rotor_world.add_body(1,std::move(*rb))&&rotor_world.add_obstacle(100,peg->center,peg->half),"rotor fixture");
+    r=rotor_world.step(dt,{});
+    check(r&&r->angular_ccd==1&&r->angular_probes>0&&rotation_distance(start.rotation,rotor_world.body(1)->pose().rotation)<1.4,"world angular clipping");
+    std::cout<<"sleep, stack and CCD checks passed\n";
 }

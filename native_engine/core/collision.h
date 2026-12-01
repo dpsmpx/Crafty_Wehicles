@@ -92,8 +92,7 @@ inline bool separating_axes(const Box& a,const Box& b,Check check){
 struct BoxContact {Vec3 normal,point;double depth;};
 // Separating-axis theorem: six face axes and nine cross axes.
 // Normal points from A towards B. Degenerate cross axes are skipped.
-inline std::optional<BoxContact> intersect(const Box& a,const Box& b){
-    if(!overlaps(bounds(a),bounds(b)))return std::nullopt;
+inline std::optional<BoxContact> intersect_narrow(const Box& a,const Box& b){
     const auto delta=b.center-a.center;
     double depth=1e100;Vec3 normal{};
     const auto check=[&](Vec3 axis){
@@ -107,6 +106,10 @@ inline std::optional<BoxContact> intersect(const Box& a,const Box& b){
     };
     if(!separating_axes(a,b,check))return std::nullopt;
     return BoxContact{normal,(support(a,normal)+support(b,normal*(-1)))*0.5,depth};
+}
+inline std::optional<BoxContact> intersect(const Box& a,const Box& b){
+    if(!overlaps(bounds(a),bounds(b)))return std::nullopt;
+    return intersect_narrow(a,b);
 }
 // Clip the incident box face against the four side planes of the reference
 // face. Keep SAT's normal and use midpoint contacts at the actual overlap.
@@ -186,6 +189,53 @@ inline std::optional<SweepHit> sweep(const Box& a,const Box& b,Vec3 da,Vec3 db){
     const double t=std::max(0.0,enter);
     auto aa=a,bb=b;aa.center=aa.center+da*t;bb.center=bb.center+db*t;
     return SweepHit{t,normal,(support(aa,normal)+support(bb,normal*(-1)))*0.5};
+}
+// Rigid single-shape sweep. Rotation is the shortest endpoint arc;
+// local center offsets rotate with the parent pose.
+struct ShapeMotion {
+    Box initial;Pose from,to;
+    double reach()const{return norm(initial.center-from.center)+norm(initial.half);}
+    double angle()const{return rotation_distance(from.rotation,to.rotation);}
+    Box at(double t)const{
+        const auto p=pose_between(from,to,t);
+        const auto q=p.rotation*conjugate(from.rotation);
+        auto b=initial;b.center=p.center+rotate(q,initial.center-from.center);
+        for(auto& axis:b.axes)axis=rotate(q,axis);
+        return b;
+    }
+};
+inline Aabb angular_bounds(const ShapeMotion& m){
+    const auto r=m.reach();const Vec3 h{r,r,r};
+    return unite({m.from.center-h,m.from.center+h},{m.to.center-h,m.to.center+h});
+}
+// The largest SAT separating gap supplies a lower bound on distance.
+// Advancing by gap / maximal relative surface travel cannot cross the
+// current separating plane, including rotation of either shape.
+inline std::optional<SweepHit> angular_sweep(const ShapeMotion& a,const ShapeMotion& b,std::size_t& probes,bool& exhausted){
+    exhausted=false;
+    const double speed=norm((b.to.center-b.from.center)-(a.to.center-a.from.center))+a.reach()*a.angle()+b.reach()*b.angle();
+    if(!std::isfinite(speed)||speed<1e-8)return std::nullopt;
+    double t=0;
+    for(unsigned iteration=0;iteration<64;++iteration){
+        const auto x=a.at(t),y=b.at(t);double gap=-1e100;Vec3 normal{};
+        ++probes;
+        separating_axes(x,y,[&](Vec3 axis){
+            const auto n=norm(axis);if(n<1e-9)return true;
+            axis=axis/n;const auto d=dot(y.center-x.center,axis);
+            const auto g=std::abs(d)-radius(x,axis)-radius(y,axis);
+            if(g>gap){gap=g;normal=axis*(d<0?-1:1);}
+            return true;
+        });
+        if(gap<=0.0001){
+            if(iteration==0)return std::nullopt; // existing contact stays discrete
+            return SweepHit{t,normal,(support(x,normal)+support(y,normal*(-1)))*0.5};
+        }
+        const double next=t+gap/speed*0.9;
+        if(next>1)return std::nullopt;
+        if(next<=t)break;
+        t=next;
+    }
+    exhausted=true;return std::nullopt;
 }
 struct Compound {
     std::vector<Box> boxes;

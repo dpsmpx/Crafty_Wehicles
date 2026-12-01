@@ -185,7 +185,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                    <<" | groups "<<w.sleeping_groups<<"/"<<w.group_sleeping<<" | group wakes "<<w.group_wakes
                    <<"\nPairs "<<w.broad_pairs<<" | SAT "<<w.box_tests<<" | contacts "<<w.contacts
                    <<" | passes "<<w.solver_passes<<" | CCD "<<w.ccd_contacts<<"/"<<w.sweep_tests
-                   <<" | swept pairs "<<w.sweep_broad_checks;
+                   <<" | swept pairs "<<w.sweep_broad_checks<<" | angular CCD "<<w.angular_ccd<<"/"<<w.angular_probes<<" | exhausted "<<w.angular_exhausted;
             }
         }
         if(!a->session.editing()){
