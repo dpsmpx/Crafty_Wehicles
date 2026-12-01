@@ -250,6 +250,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 out<<" | arrival variation ";
                 if(link.arrival_variation())out<<*link.arrival_variation()<<" ms";else out<<"N/A";
                 out<<" | gaps "<<link.gap_events();
+                out<<"\nState keyframes "<<lan.keyframes()<<" | deltas "<<lan.deltas()<<" | RX state "<<lan.state_bytes()<<" B | recovered "<<lan.recoveries();
+                if(lan.hosting())out<<" | encoded "<<lan.host_state_bytes()<<"/"<<lan.host_full_equivalent()<<" B (full equivalent)";
                 out<<"\nTX queued "<<lan.pending_bytes()<<" B | superseded inputs "<<lan.replaced_inputs();
                 if(lan.hosting())out<<" | host peak "<<lan.host_peak_pending()<<" B | superseded snapshots "<<lan.replaced_snapshots()<<" | slow disconnects "<<lan.slow_disconnects();
             }

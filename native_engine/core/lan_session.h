@@ -1,6 +1,7 @@
 #pragma once
 #include "lan_discovery.h"
 #include "link_telemetry.h"
+#include "snapshot_delta.h"
 #include "map_json.h"
 #include "frame_json.h"
 namespace cv::net {
@@ -42,11 +43,12 @@ class LanHost {
     unsigned capacity_=8;
     bool map_spawns_{};
     std::optional<DiscoveryResponder> discovery_;
-    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{};};
+    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline;bool force_full=false;};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
     std::uint64_t retired_replaced_{},slow_disconnects_{};
     std::size_t peak_pending_{};
+    std::uint64_t keyframes_{},deltas_{},full_frames_{},state_bytes_{},full_equivalent_bytes_{},resyncs_{};
     LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns)
         :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns){}
     bool join(Connection& c,std::span<const std::uint8_t> data){
@@ -94,6 +96,12 @@ public:
         auto count=retired_replaced_;for(const auto& c:connections_)count+=c.socket.replaced();return count;
     }
     std::size_t peak_pending()const{return peak_pending_;}
+    std::uint64_t keyframes()const{return keyframes_;}
+    std::uint64_t deltas()const{return deltas_;}
+    std::uint64_t full_frames()const{return full_frames_;}
+    std::uint64_t state_bytes()const{return state_bytes_;}
+    std::uint64_t full_equivalent_bytes()const{return full_equivalent_bytes_;}
+    std::uint64_t resyncs()const{return resyncs_;}
     std::uint64_t slow_disconnects()const{return slow_disconnects_;}
     bool enable_discovery(std::string_view bind,std::uint16_t udp_port=discovery_port){
         if(discovery_)return true;
@@ -113,7 +121,12 @@ public:
             for(unsigned i=0;i<64&&c.socket.open();++i){
                 auto packet=c.socket.pop();if(!packet)break;
                 if(!c.id){if(!join(c,*packet))c.socket.close();}
-                else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::ping)){
+                else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::resync)){
+                    auto request=decode_resync(*packet);
+                    if(!request||request->epoch!=epoch_||request->serial<=c.resync_serial){c.socket.close();continue;}
+                    c.resync_serial=request->serial;
+                    if(!c.force_full){c.force_full=true;++resyncs_;}
+                }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::ping)){
                     auto echo=decode_echo(Kind::ping,*packet);
                     if(!echo||echo->epoch!=epoch_||echo->serial<=c.echo_serial){c.socket.close();continue;}
                     // Diagnostic traffic must not extend drive freshness or
@@ -151,13 +164,25 @@ public:
             Roster roster{epoch_,host_.tick(),capacity_,cargo_.has_value(),{}};
             for(const auto& [id,vehicle]:host_.arena().vehicles()){(void)vehicle;roster.players.push_back(id);}
             auto roster_packet=encode(roster);if(!roster_packet)return false;
+            std::shared_ptr<const Baseline> new_base;
             for(auto& c:connections_)if(c.id){
+                // Stop adding replaceable state while a forced keyframe
+                // waits for the bounded transmit queue to drain.
+                if((!c.baseline||c.force_full)&&c.socket.pending())continue;
+                const bool key=!c.baseline||c.force_full||
+                    (host_.tick()-c.baseline->tick>=120&&!c.socket.pending());
+                auto delta=key?std::nullopt:make_delta(*c.baseline,*snapshot);
                 auto modules=host_.modules(c.id);
                 if(!modules){c.socket.close();continue;}
-                const std::array<std::span<const std::uint8_t>,4> frames{*snapshot,*modules,*roster_packet,progress?std::span<const std::uint8_t>(*progress):std::span<const std::uint8_t>{}};
-                // Keep state at one tick inseparable even under partial TCP
-                // writes. Only wholly unsent older groups can be replaced.
-                if(!c.socket.group(std::span<const std::span<const std::uint8_t>>(frames).first(progress?4u:3u),QueueClass::snapshot))c.socket.close();
+                const auto encoding=key?StateEncoding::keyframe:delta?StateEncoding::delta:StateEncoding::full;
+                auto bundle=encode_bundle({epoch_,host_.tick(),encoding,delta?std::span<const std::uint8_t>(*delta):std::span<const std::uint8_t>(*snapshot),
+                    *modules,*roster_packet,progress?std::span<const std::uint8_t>(*progress):std::span<const std::uint8_t>{}});
+                if(!bundle||!c.socket.queue(*bundle,key?QueueClass::reliable:QueueClass::snapshot)){c.socket.close();continue;}
+                state_bytes_+=bundle->size();full_equivalent_bytes_+=bundle->size()+(delta?snapshot->size()-delta->size():0);
+                if(key){
+                    if(!new_base)new_base=std::make_shared<Baseline>(Baseline{host_.tick(),snapshot_digest(*snapshot),*snapshot});
+                    c.baseline=new_base;c.force_full=false;++keyframes_;
+                }else if(delta)++deltas_;else ++full_frames_;
             }
         }
         return prune();
@@ -173,7 +198,45 @@ class LanClient {
     std::optional<Roster> roster_;
     std::uint64_t sequence_{},echo_serial_{};
     LinkTelemetry telemetry_;
-    std::optional<LinkTelemetry::Time> echo_sent_,last_probe_;
+    std::optional<LinkTelemetry::Time> echo_sent_,last_probe_,resync_sent_;
+    std::optional<Baseline> baseline_;
+    std::uint64_t resync_serial_{},keyframes_{},deltas_{},full_frames_{},state_bytes_{},recoveries_{};
+    bool receive_bundle(std::span<const std::uint8_t> packet){
+        auto bundle=decode_bundle(packet);
+        if(!bundle||bundle->epoch!=welcome_->epoch||bundle->tick<welcome_->tick||
+           (replica_->current()&&bundle->tick<=replica_->current()->tick))return false;
+        // Parse and validate all companion data before publishing anything.
+        auto modules=decode_modules(bundle->modules);
+        auto roster=decode_roster(bundle->roster);
+        auto cargo=bundle->cargo.empty()?std::nullopt:decode_cargo_progress(bundle->cargo);
+        if(!modules||modules->epoch!=bundle->epoch||modules->tick!=bundle->tick||
+           !roster||roster->epoch!=bundle->epoch||roster->tick!=bundle->tick||
+           !std::binary_search(roster->players.begin(),roster->players.end(),welcome_->player)||
+           (roster_&&(roster->capacity!=roster_->capacity||roster->cooperative!=roster_->cooperative))||
+           roster->cooperative!=cargo.has_value()||(!bundle->cargo.empty()&&!cargo))return false;
+        if(cargo&&(cargo->epoch!=bundle->epoch||cargo->tick!=bundle->tick||cargo->total!=welcome_->map.goals.size()||
+           (cargo_&&(cargo->completed<cargo_->completed||cargo->elapsed_ticks<cargo_->elapsed_ticks||
+             (cargo_->result!=maps::Result::running&&(cargo->result!=cargo_->result||cargo->completed!=cargo_->completed||cargo->elapsed_ticks!=cargo_->elapsed_ticks))))))return false;
+        if(resync_sent_&&bundle->encoding!=StateEncoding::keyframe)return true;
+        Bytes reconstructed;std::span<const std::uint8_t> world=bundle->world;
+        if(bundle->encoding==StateEncoding::delta){
+            auto result=apply_delta(baseline_?&*baseline_:nullptr,world);
+            if(result.status==DeltaStatus::missing_base)return request_full_state();
+            if(result.status!=DeltaStatus::applied)return false;
+            reconstructed=std::move(result.bytes);world=reconstructed;
+        }
+        auto snapshot=decode_snapshot(world);
+        if(!snapshot||snapshot->epoch!=bundle->epoch||snapshot->tick!=bundle->tick)return false;
+        if(!replica_->receive(world))return false;
+        modules_=std::move(*modules);roster_=std::move(*roster);cargo_=std::move(cargo);
+        if(bundle->encoding==StateEncoding::keyframe){
+            baseline_=Baseline{bundle->tick,snapshot_digest(world),Bytes(world.begin(),world.end())};
+            if(resync_sent_){++recoveries_;resync_sent_.reset();}
+            ++keyframes_;
+        }else if(bundle->encoding==StateEncoding::delta)++deltas_;else ++full_frames_;
+        state_bytes_+=packet.size();
+        telemetry_.snapshot(bundle->tick,LinkTelemetry::Clock::now());return true;
+    }
     explicit LanClient(TcpSocket socket):socket_(std::move(socket)){}
 public:
     static std::optional<LanClient> connect(std::string_view ip,std::uint16_t port,const frame::Design& design){
@@ -192,6 +255,19 @@ public:
     const LinkTelemetry& telemetry()const{return telemetry_;}
     std::size_t pending_bytes()const{return socket_.pending();}
     std::uint64_t replaced_inputs()const{return socket_.replaced();}
+    bool resyncing()const{return resync_sent_.has_value();}
+    std::uint64_t keyframes()const{return keyframes_;}
+    std::uint64_t deltas()const{return deltas_;}
+    std::uint64_t full_frames()const{return full_frames_;}
+    std::uint64_t state_bytes()const{return state_bytes_;}
+    std::uint64_t recoveries()const{return recoveries_;}
+    bool request_full_state(){
+        if(!open()||!welcome_||resync_serial_==UINT64_MAX)return false;
+        if(resync_sent_)return true;
+        auto request=encode_resync(welcome_->epoch,resync_serial_+1);
+        if(!request||!socket_.queue(*request))return false;
+        ++resync_serial_;resync_sent_=LinkTelemetry::Clock::now();return true;
+    }
     bool poll(){
         if(!socket_.pump())return false;
         for(unsigned i=0;i<64;++i){
@@ -211,34 +287,10 @@ public:
                 if(!receipt||receipt->epoch!=welcome_->epoch||receipt->sequence>sequence_||
                    (receipt_&&receipt->sequence<=receipt_->sequence)){close();return false;}
                 receipt_=*receipt;
-            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::modules)){
-                auto m=decode_modules(*p);
-                if(!m||m->epoch!=welcome_->epoch||(modules_&&m->tick<=modules_->tick)){close();return false;}
-                modules_=std::move(*m);
-            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::roster)){
-                auto roster=decode_roster(*p);
-                if(!roster||roster->epoch!=welcome_->epoch||!replica_->current()||
-                   roster->tick!=replica_->current()->tick||
-                   !std::binary_search(roster->players.begin(),roster->players.end(),welcome_->player)||
-                   (roster_&&(roster->tick<=roster_->tick||roster->capacity!=roster_->capacity||roster->cooperative!=roster_->cooperative))){
-                    close();return false;
-                }
-                roster_=std::move(*roster);
-            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::cargo_progress)){
-                auto progress=decode_cargo_progress(*p);
-                if(!progress||!roster_||!roster_->cooperative||roster_->tick!=progress->tick||progress->epoch!=welcome_->epoch||progress->total!=welcome_->map.goals.size()||
-                   !replica_->current()||progress->tick!=replica_->current()->tick||
-                   (cargo_&&(progress->tick<=cargo_->tick||progress->completed<cargo_->completed||
-                       progress->elapsed_ticks<cargo_->elapsed_ticks||
-                       (cargo_->result!=maps::Result::running&&(progress->result!=cargo_->result||
-                         progress->completed!=cargo_->completed||progress->elapsed_ticks!=cargo_->elapsed_ticks))))){close();return false;}
-                cargo_=*progress;
-            }else{
-                if(!replica_->receive(*p)){close();return false;}
-                telemetry_.snapshot(replica_->current()->tick,LinkTelemetry::Clock::now());
-            }
+            }else if(!receive_bundle(*p)){close();return false;}
         }
         const auto now=LinkTelemetry::Clock::now();
+        if(resync_sent_&&now-*resync_sent_>=std::chrono::seconds(3)){close();return false;}
         if(echo_sent_&&now-*echo_sent_>=std::chrono::seconds(3)){
             echo_sent_.reset();telemetry_.timeout();
         }
@@ -251,14 +303,14 @@ public:
         return open();
     }
     bool equipment(EquipmentAction action,PartId part){
-        if(!open()||!welcome_||sequence_==UINT64_MAX)return false;
+        if(!open()||!welcome_||resyncing()||sequence_==UINT64_MAX)return false;
         const auto tick=replica_->current()?replica_->current()->tick:welcome_->tick;
         auto packet=encode(EquipmentCommand{welcome_->epoch,sequence_+1,tick,action,part});
         if(!packet||!socket_.queue(*packet))return false;
         ++sequence_;return true;
     }
     bool input(DriverInput drive){
-        if(!open()||!welcome_||sequence_==UINT64_MAX)return false;
+        if(!open()||!welcome_||resyncing()||sequence_==UINT64_MAX)return false;
         const auto tick=replica_->current()?replica_->current()->tick:welcome_->tick;
         auto packet=encode(Input{welcome_->epoch,sequence_+1,tick,drive});
         if(!packet||!socket_.queue(*packet,QueueClass::input))return false;

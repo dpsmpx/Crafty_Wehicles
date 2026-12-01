@@ -69,11 +69,17 @@ public:
     PlayerId player()const{return client_.greeting()?client_.greeting()->player:0;}
     std::uint64_t snapshot_tick()const{return snapshot_tick_.value_or(0);}
     std::size_t shapes()const{return client_.replica()&&client_.replica()->current()?client_.replica()->current()->scene.instances.size():0;}
-    const char* status()const{return !client_.open()?"disconnected":connected()?"connected":"connecting";}
+    const char* status()const{return !client_.open()?"disconnected":client_.resyncing()?"resynchronizing":connected()?"connected":"connecting";}
     const std::optional<net::Modules>& modules()const{return client_.modules();}
     const std::optional<net::CargoProgress>& cargo()const{return client_.cargo();}
     const std::optional<net::Roster>& roster()const{return client_.roster();}
     const net::LinkTelemetry& telemetry()const{return client_.telemetry();}
+    std::uint64_t keyframes()const{return client_.keyframes();}
+    std::uint64_t deltas()const{return client_.deltas();}
+    std::uint64_t state_bytes()const{return client_.state_bytes();}
+    std::uint64_t recoveries()const{return client_.recoveries();}
+    std::uint64_t host_state_bytes()const{return server_?server_->state_bytes():0;}
+    std::uint64_t host_full_equivalent()const{return server_?server_->full_equivalent_bytes():0;}
     std::size_t pending_bytes()const{return client_.pending_bytes();}
     std::uint64_t replaced_inputs()const{return client_.replaced_inputs();}
     std::uint64_t replaced_snapshots()const{return server_?server_->replaced_snapshots():0;}
@@ -91,6 +97,7 @@ public:
         }
         using A=net::EquipmentAction;
         if(!connected())return "LAN not connected";
+        if(client_.resyncing())return "LAN resynchronizing";
         if(action=="shift_up"||action=="shift_down")return client_.equipment(action=="shift_up"?A::shift_up:A::shift_down,0)?"Request queued":"Request failed";
         const std::map<std::string_view,A> actions{{"winch_attach",A::attach},{"winch_release",A::release},{"winch_in",A::reel_in},{"winch_out",A::reel_out},{"winch_stop",A::reel_stop},
             {"grip_close",A::grip_close},{"grip_open",A::grip_open},{"mechanism_min",A::mechanism_min},{"mechanism_mid",A::mechanism_mid},{"mechanism_max",A::mechanism_max},{"mechanism_hold",A::mechanism_hold}};
@@ -110,7 +117,7 @@ public:
         unsigned ticks=0;
         if(client_.open()){
             receive();
-            if(client_.open()&&client_.greeting()&&since_input_>=0.05){
+            if(client_.open()&&client_.greeting()&&!client_.resyncing()&&since_input_>=0.05){
                 if(!client_.input(input))disconnect();
                 since_input_=0;
             }

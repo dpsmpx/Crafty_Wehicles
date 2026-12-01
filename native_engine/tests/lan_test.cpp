@@ -74,6 +74,14 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(client->telemetry().samples()>0&&client->telemetry().rtt()&&client->telemetry().snapshot_samples()>1,"actual TCP echo and snapshot telemetry");
+    check(client->keyframes()>0&&client->deltas()>0&&server->state_bytes()<server->full_equivalent_bytes(),"real delta transport");
+    check(client->roster()&&client->modules()&&client->roster()->tick==client->replica()->current()->tick&&client->modules()->tick==client->roster()->tick,"atomic published state");
+    check(client->request_full_state()&&client->resyncing()&&!client->input({1,0,false}),"request keyframe freezes controls");
+    for(int i=0;i<100&&client->resyncing();++i){
+        check(client->poll()&&second->poll()&&server->tick(),"resync pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(!client->resyncing()&&client->recoveries()==1&&server->resyncs()==1&&client->open(),"actual TCP full state recovery");
     const auto id=client->greeting()->player;
     check(server->host().arena().vehicle(id)->body().pose().center.z>initial_z+0.01,"authoritative motion");
     check(client->equipment(EquipmentAction::attach,99999),"valid unavailable command");

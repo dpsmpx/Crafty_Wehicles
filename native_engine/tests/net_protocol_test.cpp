@@ -1,4 +1,5 @@
 #include "net_protocol.h"
+#include "snapshot_delta.h"
 #include "play_session.h"
 #include "engineering_presets.h"
 #include <iostream>
@@ -97,5 +98,25 @@ int main(){
     rotation_after.tick+=18;changed.shape.center.x+=1;
     auto discontinuous=n::encode(rotation_after);check(discontinuous&&rotation_replica.receive(*discontinuous),"snapshot gap");
     check(norm(rotation_replica.scene(0).instances.front().shape.center-changed.shape.center)<0.001,"no blending across gap");
+    n::Baseline base{rotation_before->tick,n::snapshot_digest(*rb),*rb};
+    auto delta=n::make_delta(base,*ra);
+    check(delta&&delta->size()<ra->size(),"sparse delta saves bytes");
+    auto reconstructed=n::apply_delta(&base,*delta);
+    check(reconstructed.status==n::DeltaStatus::applied&&reconstructed.bytes==*ra,"exact delta reconstruction");
+    check(n::apply_delta(nullptr,*delta).status==n::DeltaStatus::missing_base,"missing baseline");
+    auto broken=*delta;broken.pop_back();
+    check(n::apply_delta(&base,broken).status==n::DeltaStatus::invalid,"truncated delta");
+    auto another=n::make_delta(base,*discontinuous);
+    check(another&&n::apply_delta(&base,*another).bytes==*discontinuous,"independent delta after skipped update");
+    auto wrong_base=base;wrong_base.digest^=1;
+    check(n::apply_delta(&wrong_base,*delta).status==n::DeltaStatus::missing_base,"wrong baseline");
+    auto m=n::encode(n::Modules{55,rotation_after.tick,{}});
+    auto rr=n::encode(n::Roster{55,rotation_after.tick,2,false,{1}});
+    check(m&&rr,"bundle fixture");
+    auto bundle=n::encode_bundle({55,rotation_after.tick,n::StateEncoding::delta,*another,*m,*rr,{}});
+    check(bundle&&n::decode_bundle(*bundle)&&n::decode_bundle(*bundle)->world.size()==another->size(),"bundle codec");
+    bundle->push_back(0);check(!n::decode_bundle(*bundle),"bundle trailing data");
+    auto request_full=n::encode_resync(55,1);
+    check(request_full&&n::decode_resync(*request_full)->serial==1&&!n::encode_resync(55,0),"resync codec");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }
