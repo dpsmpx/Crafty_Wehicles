@@ -9,7 +9,7 @@ using namespace cv::physics;
 // peer and supplies its bound player ID, not the incoming packet.
 inline constexpr std::uint32_t magic=0x31564e43u;
 inline constexpr std::size_t max_snapshot=256*1024;
-enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9};
+enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9,ping=10,pong=11};
 using Bytes=std::vector<std::uint8_t>;
 class Writer {
     Bytes out_;
@@ -218,6 +218,16 @@ inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
     for(unsigned i=0;i<count;++i)out.players.push_back(r.u32());
     return r.done()&&valid(out)?std::optional<Roster>(std::move(out)):std::nullopt;
 }
+struct Echo {std::uint64_t epoch{},serial{};};
+inline std::optional<Bytes> encode_echo(Kind kind,Echo e){
+    if((kind!=Kind::ping&&kind!=Kind::pong)||!e.epoch||!e.serial)return std::nullopt;
+    Writer w;w.header(kind,e.epoch);w.u64(e.serial);return w.finish();
+}
+inline std::optional<Echo> decode_echo(Kind kind,std::span<const std::uint8_t> data){
+    if((kind!=Kind::ping&&kind!=Kind::pong)||data.size()!=21)return std::nullopt;
+    Reader r(data);auto epoch=r.header(kind);if(!epoch)return std::nullopt;
+    Echo out{*epoch,r.u64()};return r.done()&&out.serial?std::optional<Echo>(out):std::nullopt;
+}
 class Host {
     Arena arena_;
     std::uint64_t epoch_,tick_{};
@@ -293,6 +303,28 @@ public:
 };
 // No client-supplied pose, damage or outcome fields exist. The client
 // receives visual replicas; authoritative simulation stays on the host.
+// Convert orthonormal column axes to a rotation. Use the dominant
+// diagonal branch near 180 degrees to avoid division by a tiny trace.
+inline Quat axes_rotation(const std::array<Vec3,3>& a){
+    const double m00=a[0].x,m01=a[1].x,m02=a[2].x;
+    const double m10=a[0].y,m11=a[1].y,m12=a[2].y;
+    const double m20=a[0].z,m21=a[1].z,m22=a[2].z;
+    const double trace=m00+m11+m22;Quat q;
+    if(trace>0){
+        const double k=2*std::sqrt(1+trace);
+        q={k/4,(m21-m12)/k,(m02-m20)/k,(m10-m01)/k};
+    }else if(m00>=m11&&m00>=m22){
+        const double k=2*std::sqrt(1+m00-m11-m22);
+        q={(m21-m12)/k,k/4,(m01+m10)/k,(m02+m20)/k};
+    }else if(m11>=m22){
+        const double k=2*std::sqrt(1+m11-m00-m22);
+        q={(m02-m20)/k,(m01+m10)/k,k/4,(m12+m21)/k};
+    }else{
+        const double k=2*std::sqrt(1+m22-m00-m11);
+        q={(m10-m01)/k,(m02+m20)/k,(m12+m21)/k,k/4};
+    }
+    return normalized(q).value_or(Quat{});
+}
 class Replica {
     std::uint64_t epoch_{};
     std::optional<Snapshot> previous_,current_;
@@ -303,17 +335,23 @@ public:
         previous_=std::move(current_);current_=std::move(*s);return true;
     }
     const std::optional<Snapshot>& current()const{return current_;}
+    std::uint64_t interval_ticks()const{return previous_&&current_?current_->tick-previous_->tick:0;}
     render::Scene scene(double alpha=1)const{
         if(!current_)return {};
-        auto out=current_->scene;if(!previous_)return out;
+        auto out=current_->scene;if(!previous_||interval_ticks()>12)return out;
         const double t=render::alpha_value(alpha);
-        // Interpolate position only; topology, rotation and damage always
-        // use the newest complete snapshot. Never blend across owner changes.
+        if(t>=1)return out;
+        // Topology and damage use the newest snapshot. Never blend across
+        // owner/shape changes or a large snapshot discontinuity.
         std::map<render::Key,const render::Instance*> old;
         for(const auto& i:previous_->scene.instances)old.emplace(i.key,&i);
         for(auto& i:out.instances){
             auto p=old.find(i.key);
-            if(p!=old.end()&&p->second->owner==i.owner)i.shape.center=p->second->shape.center+(i.shape.center-p->second->shape.center)*t;
+            if(p==old.end()||p->second->owner!=i.owner)continue;
+            const auto& prior=p->second->shape;
+            if(prior.kind!=i.shape.kind||norm(prior.half-i.shape.half)>0.001||norm(prior.center-i.shape.center)>5)continue;
+            i.shape.center=prior.center+(i.shape.center-prior.center)*t;
+            i.shape.axes=render::axes(render::interpolate(axes_rotation(prior.axes),axes_rotation(i.shape.axes),t));
         }
         return out;
     }

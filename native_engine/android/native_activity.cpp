@@ -238,6 +238,19 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             out<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status()<<" | port "<<lan.port()
                <<" | player "<<lan.player()<<" | snapshot "<<lan.snapshot_tick()<<" | shapes "<<lan.shapes();
             if(lan.hosting())out<<" | discovery "<<(lan.discoverable()?"on":"off/unavailable");
+            if(lan.connected()){
+                const auto& link=lan.telemetry();
+                out<<"\nRTT ";
+                if(link.rtt())out<<*link.rtt()<<" ms";else out<<"N/A";
+                out<<" | jitter ";
+                if(link.jitter())out<<*link.jitter()<<" ms";else out<<"N/A";
+                out<<" | probes "<<link.samples()<<" | timeouts "<<link.timeouts();
+                out<<"\nSnapshot age ";
+                if(auto age=link.snapshot_age())out<<*age<<" ms";else out<<"N/A";
+                out<<" | arrival variation ";
+                if(link.arrival_variation())out<<*link.arrival_variation()<<" ms";else out<<"N/A";
+                out<<" | gaps "<<link.gap_events();
+            }
             if(lan.roster()){
                 const auto& roster=*lan.roster();
                 out<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":"sandbox")<<" | players";

@@ -16,6 +16,16 @@ int main(){
     }
     check(reader.pop()==a&&reader.pop()==b&&!reader.pop(),"frame reassembly");
     Bytes malformed{0,0,0,0};check(!reader.feed(malformed)&&reader.failed(),"zero length rejected");
+    LinkTelemetry metric;const auto start=LinkTelemetry::Time{};
+    using Ms=std::chrono::milliseconds;
+    check(!metric.rtt()&&!metric.snapshot_age(start),"unmeasured telemetry");
+    metric.echo(start,start+Ms(20));metric.echo(start,start+Ms(36));
+    check(metric.samples()==2&&metric.rtt()&&std::abs(*metric.rtt()-22)<0.001&&
+          metric.jitter()&&std::abs(*metric.jitter()-2)<0.001,"deterministic RTT and jitter");
+    metric.timeout();check(metric.timeouts()==1,"probe timeout");
+    metric.snapshot(6,start);metric.snapshot(12,start+Ms(50));metric.snapshot(24,start+Ms(165));
+    check(metric.snapshot_samples()==3&&metric.gap_events()==1&&metric.arrival_variation()&&
+          std::abs(*metric.arrival_variation()-1.875)<0.001&&metric.snapshot_age(start+Ms(175))==10,"snapshot arrival metrics");
     SocketRuntime sockets;check(sockets.ready(),"socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"draft");
     cv::maps::Definition map;
@@ -37,6 +47,7 @@ int main(){
         check(client->poll()&&second->poll()&&server->tick(),"shared host tick");
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    check(client->telemetry().samples()>0&&client->telemetry().rtt()&&client->telemetry().snapshot_samples()>1,"actual TCP echo and snapshot telemetry");
     const auto id=client->greeting()->player;
     check(server->host().arena().vehicle(id)->body().pose().center.z>initial_z+0.01,"authoritative motion");
     check(client->equipment(EquipmentAction::attach,99999),"valid unavailable command");

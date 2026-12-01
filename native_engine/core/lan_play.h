@@ -73,6 +73,7 @@ public:
     const std::optional<net::Modules>& modules()const{return client_.modules();}
     const std::optional<net::CargoProgress>& cargo()const{return client_.cargo();}
     const std::optional<net::Roster>& roster()const{return client_.roster();}
+    const net::LinkTelemetry& telemetry()const{return client_.telemetry();}
     const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="equipment_list"){
@@ -118,7 +119,9 @@ public:
             if(client_.open())receive();
             if((!connected()&&connecting_time_>5)||(connected()&&snapshot_age_>5))disconnect();
         }
-        const double alpha=std::clamp(snapshot_age_/0.05,0.0,1.0);
+        const auto gap=client_.replica()?client_.replica()->interval_ticks():0;
+        const double interval=gap?double(gap)/120:0.05;
+        const double alpha=std::clamp(snapshot_age_/interval,0.0,1.0);
         render::Scene scene;
         if(client_.replica())scene=client_.replica()->scene(alpha);
         for(const auto& i:scene.instances)if(i.key.player==player()&&i.key.kind==render::Kind::part&&i.key.id==cab_){

@@ -1,5 +1,6 @@
 #pragma once
 #include "lan_discovery.h"
+#include "link_telemetry.h"
 #include "map_json.h"
 #include "frame_json.h"
 namespace cv::net {
@@ -41,7 +42,7 @@ class LanHost {
     unsigned capacity_=8;
     bool map_spawns_{};
     std::optional<DiscoveryResponder> discovery_;
-    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{};};
+    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{};};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
     LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns)
@@ -103,7 +104,18 @@ public:
             for(unsigned i=0;i<64&&c.socket.open();++i){
                 auto packet=c.socket.pop();if(!packet)break;
                 if(!c.id){if(!join(c,*packet))c.socket.close();}
-                else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::equipment)){
+                else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::ping)){
+                    auto echo=decode_echo(Kind::ping,*packet);
+                    if(!echo||echo->epoch!=epoch_||echo->serial<=c.echo_serial){c.socket.close();continue;}
+                    // Diagnostic traffic must not extend drive freshness or
+                    // the idle deadline, and cannot flood the reply queue.
+                    const bool permitted=!c.echo_serial||host_.tick()-c.echo_tick>=30;
+                    c.echo_serial=echo->serial;
+                    if(permitted){
+                        c.echo_tick=host_.tick();auto reply=encode_echo(Kind::pong,*echo);
+                        if(!reply||!c.socket.queue(*reply))c.socket.close();
+                    }
+                }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::equipment)){
                     auto receipt=host_.receive_equipment(c.id,*packet);
                     if(!receipt||!c.socket.queue(encode_receipt(*receipt)))c.socket.close();
                     else c.last=host_.tick();
@@ -145,7 +157,9 @@ class LanClient {
     std::optional<Modules> modules_;
     std::optional<CargoProgress> cargo_;
     std::optional<Roster> roster_;
-    std::uint64_t sequence_{};
+    std::uint64_t sequence_{},echo_serial_{};
+    LinkTelemetry telemetry_;
+    std::optional<LinkTelemetry::Time> echo_sent_,last_probe_;
     explicit LanClient(TcpSocket socket):socket_(std::move(socket)){}
 public:
     static std::optional<LanClient> connect(std::string_view ip,std::uint16_t port,const frame::Design& design){
@@ -161,6 +175,7 @@ public:
     const std::optional<Modules>& modules()const{return modules_;}
     const std::optional<CargoProgress>& cargo()const{return cargo_;}
     const std::optional<Roster>& roster()const{return roster_;}
+    const LinkTelemetry& telemetry()const{return telemetry_;}
     bool poll(){
         if(!socket_.pump())return false;
         for(unsigned i=0;i<64;++i){
@@ -169,6 +184,12 @@ public:
                 auto w=decode_welcome(*p);
                 if(!w){close();return false;}
                 replica_.emplace(w->epoch);welcome_=std::move(*w);
+            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::pong)){
+                auto echo=decode_echo(Kind::pong,*p);
+                if(!echo||echo->epoch!=welcome_->epoch||echo->serial>echo_serial_){close();return false;}
+                if(echo_sent_&&echo->serial==echo_serial_){
+                    telemetry_.echo(*echo_sent_,LinkTelemetry::Clock::now());echo_sent_.reset();
+                }
             }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::receipt)){
                 auto receipt=decode_receipt(*p);
                 if(!receipt||receipt->epoch!=welcome_->epoch||receipt->sequence>sequence_||
@@ -196,7 +217,20 @@ public:
                        (cargo_->result!=maps::Result::running&&(progress->result!=cargo_->result||
                          progress->completed!=cargo_->completed||progress->elapsed_ticks!=cargo_->elapsed_ticks))))){close();return false;}
                 cargo_=*progress;
-            }else if(!replica_->receive(*p)){close();return false;}
+            }else{
+                if(!replica_->receive(*p)){close();return false;}
+                telemetry_.snapshot(replica_->current()->tick,LinkTelemetry::Clock::now());
+            }
+        }
+        const auto now=LinkTelemetry::Clock::now();
+        if(echo_sent_&&now-*echo_sent_>=std::chrono::seconds(3)){
+            echo_sent_.reset();telemetry_.timeout();
+        }
+        if(open()&&welcome_&&!echo_sent_&&(!last_probe_||now-*last_probe_>=std::chrono::seconds(1))){
+            if(echo_serial_==UINT64_MAX){close();return false;}
+            auto echo=encode_echo(Kind::ping,Echo{welcome_->epoch,echo_serial_+1});
+            if(!echo||!socket_.queue(*echo)){close();return false;}
+            ++echo_serial_;last_probe_=now;echo_sent_=now;
         }
         return open();
     }

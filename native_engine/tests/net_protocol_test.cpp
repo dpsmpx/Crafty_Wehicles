@@ -79,5 +79,23 @@ int main(){
     check(!n::encode(n::Roster{91,8,1,false,{1,3}}),"room limit guard");
     check(!n::encode(n::Roster{91,8,4,false,{3,1}})&&!n::encode(n::Roster{91,8,4,false,{1,1}}),"ordered unique identities");
     roster->push_back(0);check(!n::decode_roster(*roster),"roster trailing bytes");
+    auto ping=n::encode_echo(n::Kind::ping,{91,1});
+    check(ping&&n::decode_echo(n::Kind::ping,*ping)&&!n::decode_echo(n::Kind::pong,*ping),"echo kind guard");
+    check(!n::encode_echo(n::Kind::ping,{91,0})&&!n::encode_echo(n::Kind::snapshot,{91,1}),"echo bounds");
+    auto rotation_before=n::decode_snapshot(*s);
+    check(rotation_before&&!rotation_before->scene.instances.empty(),"rotation fixture");
+    auto rotation_after=*rotation_before;rotation_after.tick+=6;
+    auto& changed=rotation_after.scene.instances.front();
+    auto& original=rotation_before->scene.instances.front();
+    original.shape.axes=cv::render::axes(Quat{});
+    changed.shape.axes=cv::render::axes(Quat{0,0,1,0});
+    auto rb=n::encode(*rotation_before),ra=n::encode(rotation_after);n::Replica rotation_replica(55);
+    check(rb&&ra&&rotation_replica.receive(*rb)&&rotation_replica.receive(*ra)&&rotation_replica.interval_ticks()==6,"rotation snapshots");
+    const auto middle=rotation_replica.scene(0.5).instances.front().shape.axes;
+    check(std::abs(middle[0].x)<0.001&&std::abs(std::abs(middle[0].z)-1)<0.001&&
+          norm(cross(middle[0],middle[1])-middle[2])<0.001,"orthonormal half turn");
+    rotation_after.tick+=18;changed.shape.center.x+=1;
+    auto discontinuous=n::encode(rotation_after);check(discontinuous&&rotation_replica.receive(*discontinuous),"snapshot gap");
+    check(norm(rotation_replica.scene(0).instances.front().shape.center-changed.shape.center)<0.001,"no blending across gap");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }
