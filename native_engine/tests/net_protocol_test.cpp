@@ -99,6 +99,11 @@ int main(){
     rotation_after.tick+=18;changed.shape.center.x+=1;
     auto discontinuous=n::encode(rotation_after);check(discontinuous&&rotation_replica.receive(*discontinuous),"snapshot gap");
     check(norm(rotation_replica.scene(0).instances.front().shape.center-changed.shape.center)<0.001,"no blending across gap");
+    const auto adaptive_mid=rotation_replica.scene(0.5,24).instances.front().shape.center;
+    check(std::abs(adaptive_mid.x-(changed.shape.center.x-0.5))<0.001,"adaptive interpolation across 18 ticks");
+    auto later=rotation_after;later.tick+=30;later.scene.instances.front().shape.center.x+=1;
+    auto later_wire=n::encode(later);check(later_wire&&rotation_replica.receive(*later_wire),"long adaptive gap fixture");
+    check(norm(rotation_replica.scene(0,24).instances.front().shape.center-later.scene.instances.front().shape.center)<0.001,"adaptive long gap snaps");
     n::Baseline base{rotation_before->tick,n::snapshot_digest(*rb),*rb};
     auto delta=n::make_delta(base,*ra);
     check(delta&&delta->size()<ra->size(),"sparse delta saves bytes");

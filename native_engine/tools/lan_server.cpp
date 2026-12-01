@@ -125,7 +125,7 @@ int main(int argc,char** argv){
             std::cout<<" | TLS wire TX/RX "<<server->wire_tx()<<"/"<<server->wire_rx()<<" B | code "<<server->code_required()<<" | refused "<<server->refused_joins()<<" | socket rejects "<<server->refused_sockets()<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
             if(competition!=cv::net::Competition::none)std::cout<<" | "<<cv::net::competition_name(competition)<<" phase "<<static_cast<unsigned>(server->match_phase())<<" | elapsed "<<server->match_elapsed();
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
-            std::cout<<std::endl;
+            std::cout<<"\n"<<server->diagnostic_text()<<std::endl;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }

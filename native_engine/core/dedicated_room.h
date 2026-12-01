@@ -115,6 +115,7 @@ public:
            <<"Keyframes "<<host_->keyframes()<<" | deltas "<<host_->deltas()<<" | TX peak "<<host_->peak_pending()<<" B\nPlayers:";
         for(const auto& [id,v]:host_->host().arena().vehicles()){(void)v;out<<" #"<<id;}
         if(host_->cargo())out<<"\nCargo "<<host_->cargo()->completed()<<"/"<<host_->cargo()->total();
+        out<<"\n"<<host_->diagnostic_text();
         return out.str();
     }
     std::string history_text()const{

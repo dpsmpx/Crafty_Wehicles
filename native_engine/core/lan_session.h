@@ -1,6 +1,7 @@
 #pragma once
 #include "lan_discovery.h"
 #include "snapshot_pacing.h"
+#include <sstream>
 #include "link_telemetry.h"
 #include "snapshot_delta.h"
 #include "match_history.h"
@@ -79,6 +80,7 @@ class LanHost {
     std::uint64_t wire_tx_retired_{},wire_rx_retired_{};
     std::uint64_t delta_builds_{},delta_reuses_{},skipped_state_ticks_{},adaptive_skips_{},deferred_frames_{};
     std::uint64_t refused_joins_{},refused_sockets_{};
+    std::uint64_t admitted_{},resumed_{},expired_{},kicked_{},transport_closes_{},protocol_closes_{},idle_closes_{};
     std::uint32_t round_{};
     std::map<PlayerId,frame::Design> designs_;
     struct Reservation {PlayerId id{};unsigned slot{};std::uint64_t expires{};};
@@ -125,7 +127,7 @@ class LanHost {
             const auto saved=it->second;
             auto packet=welcome(epoch_,host_.tick(),saved.id,map_json_,resume->second);
             if(!packet||!c.socket.queue(*packet)||!host_.stop_peer(saved.id,true))return false;
-            c.id=saved.id;c.slot=saved.slot;c.token=resume->second;c.last=host_.tick();detached_.erase(it);return send_history(c);
+            c.id=saved.id;c.slot=saved.slot;c.token=resume->second;c.last=host_.tick();detached_.erase(it);++resumed_;return send_history(c);
         }
         if(admission_locked_||(phase_!=MatchPhase::none&&phase_!=MatchPhase::waiting))return false;
         auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
@@ -158,7 +160,7 @@ class LanHost {
                 origin.y+=host_.arena().ground().sample(origin).height-host_.arena().ground().sample(map_.spawn).height;
             }
             if(!host_.join(next_id_,*design,origin))continue;
-            c.id=next_id_++;c.slot=slot;c.last=host_.tick();c.token=token;
+            c.id=next_id_++;c.slot=slot;c.last=host_.tick();c.token=token;++admitted_;
             if(phase_!=MatchPhase::none){designs_.emplace(c.id,std::move(*design));if(!host_.team(c.id,slot%2+1))return false;}
             auto packet=welcome(epoch_,host_.tick(),c.id,map_json_,c.token);
             return packet&&c.socket.queue(*packet)&&send_history(c);
@@ -200,12 +202,30 @@ public:
     std::uint64_t wire_rx()const{auto total=wire_rx_retired_;for(const auto& c:connections_)total+=c.socket.received();return total;}
     std::uint64_t refused_joins()const{return refused_joins_;}
     std::uint64_t refused_sockets()const{return refused_sockets_;}
+    std::uint64_t admitted()const{return admitted_;}
+    std::uint64_t resumed()const{return resumed_;}
+    std::uint64_t expired()const{return expired_;}
+    std::uint64_t kicked()const{return kicked_;}
+    std::uint64_t transport_closes()const{return transport_closes_;}
+    std::uint64_t protocol_closes()const{return protocol_closes_;}
+    std::uint64_t idle_closes()const{return idle_closes_;}
+    std::string diagnostic_text()const{
+        std::ostringstream out;
+        out<<"Session joins "<<admitted_<<" | resumes "<<resumed_<<" | expired "<<expired_<<" | kicks "<<kicked_
+           <<" | transport closes "<<transport_closes_<<" | invalid messages "<<protocol_closes_<<" | idle "<<idle_closes_<<" | slow "<<slow_disconnects_;
+        for(const auto& c:connections_)if(c.id&&c.socket.open()){
+            out<<"\n#"<<c.id<<" | "<<120/c.pacing.interval()<<" Hz | TX queue "<<c.socket.pending()<<" B | TX/RX "<<c.socket.sent()<<"/"<<c.socket.received()
+               <<" B | input age "<<host_.tick()-c.last<<" ticks | superseded "<<c.socket.replaced();
+        }
+        for(const auto& [token,reservation]:detached_){(void)token;out<<"\n#"<<reservation.id<<" | reserved "<<(reservation.expires>host_.tick()?reservation.expires-host_.tick():0)<<" ticks";}
+        return out.str();
+    }
     void lock_admission(bool locked){admission_locked_=locked;}
     bool kick(PlayerId id){
         if(!id||!host_.arena().vehicle(id)||!host_.leave(id))return false;
         for(auto& c:connections_)if(c.id==id){c.id=0;c.socket.close();}
         std::erase_if(detached_,[&](const auto& item){return item.second.id==id;});
-        designs_.erase(id);return true;
+        designs_.erase(id);++kicked_;return true;
     }
     std::optional<std::uint16_t> port()const{return listener_.port();}
     std::size_t connections()const{return connections_.size();}
@@ -240,7 +260,8 @@ public:
             else ++refused_sockets_;
         }
         for(auto& c:connections_){
-            if(!c.socket.pump(c.send_budget)){if(!c.id)++refused_joins_;continue;}
+            if(!c.socket.open())continue;
+            if(!c.socket.pump(c.send_budget)){if(!c.id){++refused_joins_;}else{++transport_closes_;}continue;}
             if(!c.socket.pending()||c.socket.sent()!=c.sent){c.last_send=host_.tick();c.sent=c.socket.sent();}
             else if(host_.tick()-c.last_send>=240){++slow_disconnects_;c.socket.close();continue;}
             for(unsigned i=0;i<64&&c.socket.open();++i){
@@ -248,18 +269,18 @@ public:
                 if(!c.id){if(!join(c,*packet)){++refused_joins_;c.socket.close();}}
                 else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::lobby_vote)){
                     auto vote=decode_vote(*packet);
-                    if(!vote||vote->epoch!=epoch_||vote->serial<=c.vote_serial||vote->round>round_){c.socket.close();continue;}
+                    if(!vote||vote->epoch!=epoch_||vote->serial<=c.vote_serial||vote->round>round_){++protocol_closes_;c.socket.close();continue;}
                     c.vote_serial=vote->serial;
                     if(vote->round==round_&&competition_!=Competition::none&&
                        ((phase_==MatchPhase::waiting&&!vote->rematch)||(phase_>=MatchPhase::first_wins&&vote->rematch)))c.ready=vote->ready;
                 }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::resync)){
                     auto request=decode_resync(*packet);
-                    if(!request||request->epoch!=epoch_||request->serial<=c.resync_serial){c.socket.close();continue;}
+                    if(!request||request->epoch!=epoch_||request->serial<=c.resync_serial){++protocol_closes_;c.socket.close();continue;}
                     c.resync_serial=request->serial;
                     if(!c.force_full){c.force_full=true;++resyncs_;}
                 }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::ping)){
                     auto echo=decode_echo(Kind::ping,*packet);
-                    if(!echo||echo->epoch!=epoch_||echo->serial<=c.echo_serial){c.socket.close();continue;}
+                    if(!echo||echo->epoch!=epoch_||echo->serial<=c.echo_serial){++protocol_closes_;c.socket.close();continue;}
                     // Diagnostic traffic must not extend drive freshness or
                     // the idle deadline, and cannot flood the reply queue.
                     const bool permitted=!c.echo_serial||host_.tick()-c.echo_tick>=30;
@@ -270,12 +291,13 @@ public:
                     }
                 }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::equipment)){
                     auto receipt=host_.receive_equipment(c.id,*packet);
-                    if(!receipt||!c.socket.queue(encode_receipt(*receipt)))c.socket.close();
+                    if(!receipt){++protocol_closes_;c.socket.close();}
+                    else if(!c.socket.queue(encode_receipt(*receipt)))c.socket.close();
                     else c.last=host_.tick();
                 }else if(host_.receive(c.id,*packet))c.last=host_.tick();
-                else c.socket.close();
+                else{++protocol_closes_;c.socket.close();}
             }
-            if(host_.tick()-c.last>(c.id?600u:240u))c.socket.close();
+            if(c.socket.open()&&host_.tick()-c.last>(c.id?600u:240u)){++idle_closes_;c.socket.close();}
         }
         const auto prune=[&](){
             for(auto& c:connections_)if(!c.socket.open()&&c.id){
@@ -292,7 +314,7 @@ public:
         for(auto it=detached_.begin();it!=detached_.end();){
             if(host_.tick()<it->second.expires){++it;continue;}
             if(!host_.leave(it->second.id))return false;
-            designs_.erase(it->second.id);it=detached_.erase(it);
+            designs_.erase(it->second.id);it=detached_.erase(it);++expired_;
         }
         const bool all_ready=std::all_of(connections_.begin(),connections_.end(),[](const auto& c){return !c.id||c.ready;});
         if(phase_>=MatchPhase::first_wins&&detached_.empty()&&all_ready){if(!new_round())return false;}
@@ -411,7 +433,7 @@ class LanClient {
         }
         const bool new_round=roster_&&roster->round!=roster_->round;
         if(new_round&&bundle->encoding!=StateEncoding::keyframe)return false;
-        if(!replica_->receive(world,new_round,bundle->tick))return false;
+        if(!replica_->receive(world,new_round||resync_sent_.has_value(),bundle->tick))return false;
         modules_=std::move(*modules);roster_=std::move(*roster);cargo_=std::move(cargo);
         if(bundle->encoding==StateEncoding::keyframe){
             baseline_=Baseline{bundle->tick,snapshot_digest(world),Bytes(world.begin(),world.end())};

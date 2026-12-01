@@ -481,9 +481,9 @@ public:
         const auto distance=norm(lead);if(distance>0.75)lead=lead*(0.75/distance);
         return lead;
     }
-    render::Scene scene(double alpha=1)const{
+    render::Scene scene(double alpha=1,unsigned blend_gap=12)const{
         if(!current_)return {};
-        auto out=current_->scene;if(!previous_||interval_ticks()>12)return out;
+        auto out=current_->scene;if(!previous_||interval_ticks()>std::min(24u,blend_gap))return out;
         const double t=render::alpha_value(alpha);
         if(t>=1)return out;
         // Topology and damage use the newest snapshot. Never blend across

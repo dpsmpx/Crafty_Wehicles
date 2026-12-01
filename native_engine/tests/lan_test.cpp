@@ -57,6 +57,21 @@ int main(){
     metric.snapshot(30,start+Ms(465));check(metric.stall_events()==1&&metric.max_arrival_ms()==300,"snapshot stall metrics");
     for(int i=0;i<64;++i){metric.echo(start,start+Ms(5));}
     check(metric.rtt_p95()==5,"bounded recent RTT samples");
+    PresentationClock presentation;
+    presentation.observe(100,0);
+    check(presentation.alpha()==1&&presentation.delay_ms()==0,"presentation initial snap");
+    presentation.observe(112,12);presentation.advance(0.05);
+    check(std::abs(presentation.alpha()-0.5)<0.001&&std::abs(presentation.delay_ms()-50)<0.001,"10 Hz presentation interval");
+    presentation.observe(118,6);
+    check(presentation.alpha()==0&&std::abs(presentation.delay_ms()-50)<0.001,"clamp forward at cadence change");
+    presentation.advance(0.025);check(std::abs(presentation.alpha()-0.5)<0.001,"20 Hz presentation resumes");
+    presentation.observe(142,24);presentation.advance(0.1);
+    check(std::abs(presentation.alpha()-0.5)<0.001&&std::abs(presentation.delay_ms()-100)<0.001,"5 Hz interpolation");
+    presentation.observe(190,48);
+    check(presentation.alpha()==1&&presentation.discontinuities()==1,"long gap snaps");
+    presentation.observe(196,0);
+    check(presentation.alpha()==1&&presentation.discontinuities()==2,"round or resync clears history");
+    presentation.reset();presentation.observe(1,0);check(presentation.alpha()==1&&presentation.delay_ms()==0,"session reset");
     SnapshotPacing pacing;
     check(pacing.interval()==6&&!pacing.due(5)&&pacing.due(6),"normal 20Hz cadence");
     pacing.published(6);
@@ -396,6 +411,8 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(impaired->peer_snapshot_interval(slow_id)==24&&impaired->peer_snapshot_interval(healthy_id)==6&&impaired->adaptive_skips()>0,"per-peer throttle isolation");
+    const auto slow_status=impaired->diagnostic_text();
+    check(slow_status.find("#"+std::to_string(slow_id)+" | 5 Hz")!=std::string::npos&&slow_status.find("#"+std::to_string(healthy_id)+" | 20 Hz")!=std::string::npos&&slow_status.find(invite)==std::string::npos,"per-peer diagnostic without invite");
     check(healthy->roster()->tick>=before_healthy+48&&slow->open(),"healthy peer progresses during outage");
     check(impaired->test_send_budget(slow_id,65536),"restore peer TX");
     for(unsigned i=0;i<180;++i){
@@ -426,5 +443,7 @@ int main(){
     }
     check(resumed->roster()&&resumed->greeting()->player==slow_id&&resumed->authenticated()&&impaired->reserved()==0,"secure session identity restored");
     check(healthy->greeting()->player==healthy_id&&healthy->open()&&impaired->peak_pending()<=max_pending,"bounded isolated recovery");
+    check(impaired->admitted()==2&&impaired->resumed()==1&&impaired->expired()==0,"session counters after resume");
+    check(impaired->kick(slow_id)&&impaired->kicked()==1&&!impaired->host().arena().vehicle(slow_id),"kick releases resumed vehicle");
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
 }

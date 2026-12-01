@@ -1,6 +1,7 @@
 #pragma once
 #include "lan_session.h"
 #include "convoy_session.h"
+#include "presentation_clock.h"
 #include <random>
 namespace cv::play {
 class LanPlay {
@@ -10,6 +11,7 @@ class LanPlay {
     net::LanClient client_;
     Ground ground_;
     core::FixedStep clock_;
+    net::PresentationClock presentation_;
     PartId cab_{};
     bool hosting_{},terrain_ready_{};
     std::uint16_t port_{};
@@ -37,10 +39,10 @@ class LanPlay {
         return 0;
     }
     void disconnect(){
-        client_.close();server_.reset();dialing_.reset();retrying_=false;stopped_=true;
+        client_.close();server_.reset();dialing_.reset();presentation_.reset();retrying_=false;stopped_=true;
     }
     void lost(){
-        client_.close();dialing_.reset();visual_lead_ms_=0;
+        client_.close();dialing_.reset();presentation_.reset();visual_lead_ms_=0;
         if(hosting_||stopped_||!expected_epoch_||!resume_token_||retry_attempts_>=max_retries){disconnect();return;}
         retrying_=true;neutral_required_=true;stalled_=false;
         retry_delay_=0.5*double(1u<<std::min(retry_attempts_,3u));dial_age_=0;
@@ -81,6 +83,7 @@ class LanPlay {
             const auto tick=client_.replica()->current()->tick;
             if(snapshot_tick_!=tick){
                 snapshot_tick_=tick;snapshot_age_=0;stalled_=false;
+                presentation_.observe(tick,client_.replica()->interval_ticks());
                 expected_epoch_=client_.greeting()->epoch;resume_token_=client_.greeting()->token;resume_player_=client_.greeting()->player;
                 server_fingerprint_=client_.peer_fingerprint();
                 if(retrying_){retrying_=false;retry_attempts_=0;++reconnects_;}
@@ -121,6 +124,8 @@ public:
     unsigned reconnects()const{return reconnects_;}
     unsigned retry_attempts()const{return retry_attempts_;}
     double visual_lead_ms()const{return visual_lead_ms_;}
+    double presentation_delay_ms()const{return presentation_.delay_ms();}
+    std::uint64_t presentation_discontinuities()const{return presentation_.discontinuities();}
     bool controls_armed()const{return connected()&&!stalled_&&!neutral_required_&&!client_.resyncing();}
     bool stalled()const{return stalled_;}
     std::uint64_t control_stalls()const{return control_stalls_;}
@@ -129,6 +134,7 @@ public:
     std::size_t throttled_peers()const{return server_?server_->throttled_peers():0;}
     std::uint64_t adaptive_skips()const{return server_?server_->adaptive_skips():0;}
     std::uint64_t deferred_frames()const{return server_?server_->deferred_frames():0;}
+    std::string host_diagnostics()const{return server_?server_->diagnostic_text():std::string{};}
     bool reconnect(){
         if(hosting_||stopped_||!connected()||!expected_epoch_)return false;
         lost();return retrying_;
@@ -232,6 +238,7 @@ public:
         if(!std::isfinite(input.throttle)||!std::isfinite(input.steer)||std::abs(input.throttle)>1||std::abs(input.steer)>1)return std::nullopt;
         const double seconds=std::max(0.0,std::chrono::duration<double>(elapsed).count());
         since_input_+=seconds;snapshot_age_+=seconds;connecting_time_+=seconds;
+        presentation_.advance(seconds);
         const auto before=clock_.dropped_ticks();
         unsigned ticks=0;
         retry(seconds);
@@ -257,10 +264,10 @@ public:
         }
         const auto gap=client_.replica()?client_.replica()->interval_ticks():0;
         const double interval=gap?double(gap)/120:0.05;
-        const double alpha=std::clamp(snapshot_age_/interval,0.0,1.0);
+        const double alpha=presentation_.alpha();
         render::Scene scene;
         visual_lead_ms_=0;
-        if(client_.replica())scene=client_.replica()->scene(alpha);
+        if(client_.replica())scene=client_.replica()->scene(alpha,net::PresentationClock::max_gap);
         Vec3 lead{};
         if(connected()&&!hosting_&&!stalled_&&!client_.resyncing()&&snapshot_age_<0.15&&client_.replica()){
             // Half RTT is only an estimate. Limit the visual lookahead and
