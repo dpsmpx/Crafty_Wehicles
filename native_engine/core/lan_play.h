@@ -15,7 +15,9 @@ class LanPlay {
     std::uint16_t port_{};
     double since_input_{1},snapshot_age_{},connecting_time_{};
     std::optional<std::uint64_t> snapshot_tick_;
-    std::optional<frame::Design> reconnect_design_;
+    std::optional<net::ResumeToken> resume_token_;
+    PlayerId resume_player_{};
+    unsigned pulse_group_=1;
     std::string reconnect_ip_;
     std::optional<net::TcpSocket> dialing_;
     std::optional<std::uint64_t> expected_epoch_;
@@ -35,7 +37,7 @@ class LanPlay {
     }
     void lost(){
         client_.close();dialing_.reset();visual_lead_ms_=0;
-        if(hosting_||stopped_||!expected_epoch_||!reconnect_design_||retry_attempts_>=max_retries){disconnect();return;}
+        if(hosting_||stopped_||!expected_epoch_||!resume_token_||retry_attempts_>=max_retries){disconnect();return;}
         retrying_=true;neutral_required_=true;
         retry_delay_=0.5*double(1u<<std::min(retry_attempts_,3u));dial_age_=0;
     }
@@ -52,14 +54,14 @@ class LanPlay {
         const auto result=dial_pending_?dialing_->connect_status():net::IoStatus::progress;
         if(result==net::IoStatus::again&&dial_age_<2)return;
         if(result!=net::IoStatus::progress){lost();return;}
-        auto next=net::LanClient::from_socket(std::move(*dialing_),*reconnect_design_);dialing_.reset();
+        auto next=net::LanClient::resume_socket(std::move(*dialing_),*expected_epoch_,*resume_token_);dialing_.reset();
         if(!next){lost();return;}
         client_=std::move(*next);snapshot_tick_.reset();snapshot_age_=0;connecting_time_=0;since_input_=1;
         terrain_ready_=false;camera_initialized_=false;
     }
     void receive(){
         if(!client_.poll()){lost();return;}
-        if(client_.greeting()&&expected_epoch_&&client_.greeting()->epoch!=*expected_epoch_){disconnect();return;}
+        if(client_.greeting()&&expected_epoch_&&(client_.greeting()->epoch!=*expected_epoch_||client_.greeting()->player!=resume_player_||client_.greeting()->token!=*resume_token_)){disconnect();return;}
         if(!terrain_ready_&&client_.greeting()){
             auto g=maps::ground(client_.greeting()->map);
             if(!g){disconnect();return;}
@@ -69,7 +71,7 @@ class LanPlay {
             const auto tick=client_.replica()->current()->tick;
             if(snapshot_tick_!=tick){
                 snapshot_tick_=tick;snapshot_age_=0;
-                expected_epoch_=client_.greeting()->epoch;
+                expected_epoch_=client_.greeting()->epoch;resume_token_=client_.greeting()->token;resume_player_=client_.greeting()->player;
                 if(retrying_){retrying_=false;retry_attempts_=0;++reconnects_;}
             }
         }
@@ -77,14 +79,14 @@ class LanPlay {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
-    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr,bool discover=false){
+    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr,bool discover=false,bool duel=false){
         const auto map=selected_map?*selected_map:cooperative?convoy_yard():match_yard();
         if(!cab(design)||!Vehicle::create_hybrid(design)||!maps::admission(map,design).empty())return std::nullopt;
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
         std::random_device random;
         const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random())^
             static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-        auto server=net::LanHost::create(map,epoch?epoch:1,bind,port,cooperative,capacity,selected_map!=nullptr);
+        auto server=net::LanHost::create(map,epoch?epoch:1,bind,port,cooperative,capacity,selected_map!=nullptr,duel);
         if(!server||!server->port())return std::nullopt;
         const auto actual=*server->port();
         if(discover)server->enable_discovery(bind);
@@ -98,7 +100,7 @@ public:
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
         auto client=net::LanClient::connect(ip,port,design);if(!client)return std::nullopt;
         LanPlay p(std::move(runtime),{},std::move(*client),cab(design),port);
-        p.reconnect_design_=design;p.reconnect_ip_=ip;
+        p.reconnect_ip_=ip;
         p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;
     }
     const Ground& ground()const{return ground_;}
@@ -149,6 +151,15 @@ public:
         using A=net::EquipmentAction;
         if(!connected())return "LAN not connected";
         if(!controls_armed())return "LAN controls awaiting synchronization or neutral input";
+        if(action=="weapon_select"){
+            json::Value value;int group=0;
+            if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,4,group))return "Invalid pulse group";
+            pulse_group_=static_cast<unsigned>(group);return "Pulse group "+std::to_string(group);
+        }
+        if(action=="weapon_selected"||action=="weapon_reload_selected"){
+            if(!roster()||roster()->duel!=net::DuelPhase::running)return "Duel not running";
+            return client_.equipment(action=="weapon_selected"?A::pulse_fire:A::pulse_reload,pulse_group_)?"Request queued":"Request failed";
+        }
         if(action=="shift_up"||action=="shift_down")return client_.equipment(action=="shift_up"?A::shift_up:A::shift_down,0)?"Request queued":"Request failed";
         const std::map<std::string_view,A> actions{{"winch_attach",A::attach},{"winch_release",A::release},{"winch_in",A::reel_in},{"winch_out",A::reel_out},{"winch_stop",A::reel_stop},
             {"grip_close",A::grip_close},{"grip_open",A::grip_open},{"mechanism_min",A::mechanism_min},{"mechanism_mid",A::mechanism_mid},{"mechanism_max",A::mechanism_max},{"mechanism_hold",A::mechanism_hold}};

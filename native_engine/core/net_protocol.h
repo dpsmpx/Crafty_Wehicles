@@ -9,7 +9,7 @@ using namespace cv::physics;
 // peer and supplies its bound player ID, not the incoming packet.
 inline constexpr std::uint32_t magic=0x31564e43u;
 inline constexpr std::size_t max_snapshot=256*1024;
-enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9,ping=10,pong=11,state_bundle=12,resync=13};
+enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9,ping=10,pong=11,state_bundle=12,resync=13,resume=14};
 using Bytes=std::vector<std::uint8_t>;
 class Writer {
     Bytes out_;
@@ -111,14 +111,15 @@ inline std::optional<Snapshot> decode_snapshot(std::span<const std::uint8_t> dat
     render::sort_scene(s.scene);return s;
 }
 enum class EquipmentAction:std::uint8_t {
-    attach,release,reel_in,reel_out,reel_stop,grip_close,grip_open,mechanism_min,mechanism_mid,mechanism_max,mechanism_hold,shift_up,shift_down
+    attach,release,reel_in,reel_out,reel_stop,grip_close,grip_open,mechanism_min,mechanism_mid,mechanism_max,mechanism_hold,shift_up,shift_down,pulse_fire,pulse_reload
 };
 struct EquipmentCommand {std::uint64_t epoch{},sequence{},tick{};EquipmentAction action{};PartId part{};};
 inline bool valid(const EquipmentCommand& c){
     const auto action=static_cast<unsigned>(c.action);
-    if(!c.epoch||!c.sequence||action>static_cast<unsigned>(EquipmentAction::shift_down))return false;
+    if(!c.epoch||!c.sequence||action>static_cast<unsigned>(EquipmentAction::pulse_reload))return false;
     const bool shift=c.action==EquipmentAction::shift_up||c.action==EquipmentAction::shift_down;
-    return shift?c.part==0:c.part>0&&c.part<=100000000;
+    const bool pulse=c.action==EquipmentAction::pulse_fire||c.action==EquipmentAction::pulse_reload;
+    return shift?c.part==0:pulse?c.part>=1&&c.part<=4:c.part>0&&c.part<=100000000;
 }
 inline std::optional<Bytes> encode(const EquipmentCommand& c){
     if(!valid(c))return std::nullopt;
@@ -190,32 +191,50 @@ inline std::optional<CargoProgress> decode_cargo_progress(std::span<const std::u
     CargoProgress p{*epoch,r.u64(),r.u64(),r.u64(),r.u32(),r.u32(),static_cast<maps::Result>(r.u8())};
     return r.done()&&valid(p)?std::optional<CargoProgress>(p):std::nullopt;
 }
+enum class DuelPhase:std::uint8_t {none,waiting,running,first_wins,second_wins,draw};
 struct Roster {
     std::uint64_t epoch{},tick{};
     unsigned capacity{};
     bool cooperative{};
     std::vector<PlayerId> players;
+    std::vector<PlayerId> detached{};
+    DuelPhase duel=DuelPhase::none;
+    PlayerId first{},second{};
+    std::uint64_t elapsed{};
 };
 inline bool valid(const Roster& r){
-    if(!r.epoch||r.capacity<1||r.capacity>8||r.players.size()>r.capacity)return false;
+    if(!r.epoch||r.capacity<1||r.capacity>8||r.players.size()>r.capacity||r.detached.size()>r.players.size()||
+       static_cast<unsigned>(r.duel)>5||r.elapsed>r.tick||r.elapsed>21600)return false;
     PlayerId previous=0;
     for(auto id:r.players){if(id<=previous||id>1000000)return false;previous=id;}
+    previous=0;
+    for(auto id:r.detached){if(id<=previous||!std::binary_search(r.players.begin(),r.players.end(),id))return false;previous=id;}
+    if(r.duel==DuelPhase::none)return !r.first&&!r.second&&!r.elapsed;
+    if(r.cooperative||r.capacity!=2)return false;
+    if(r.duel==DuelPhase::waiting)return !r.first&&!r.second&&!r.elapsed;
+    if(!r.first||!r.second||r.first==r.second||r.first>1000000||r.second>1000000)return false;
+    for(auto id:r.players)if(id!=r.first&&id!=r.second)return false;
     return true;
 }
 inline std::optional<Bytes> encode(const Roster& r){
     if(!valid(r))return std::nullopt;
     Writer w;w.header(Kind::roster,r.epoch);w.u64(r.tick);w.u8(static_cast<std::uint8_t>(r.capacity));
     w.u8(r.cooperative?1:0);w.u8(static_cast<std::uint8_t>(r.players.size()));
+    w.u8(static_cast<std::uint8_t>(r.detached.size()));w.u8(static_cast<std::uint8_t>(r.duel));
+    w.u32(r.first);w.u32(r.second);w.u64(r.elapsed);
     for(auto id:r.players)w.u32(id);
+    for(auto id:r.detached)w.u32(id);
     return w.finish();
 }
 inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
-    if(data.size()<24||data.size()>56)return std::nullopt;
+    if(data.size()<42||data.size()>106)return std::nullopt;
     Reader r(data);auto epoch=r.header(Kind::roster);if(!epoch)return std::nullopt;
-    Roster out;out.epoch=*epoch;out.tick=r.u64();out.capacity=r.u8();const auto mode=r.u8(),count=r.u8();
-    if(mode>1||count>8||data.size()!=24+std::size_t(count)*4)return std::nullopt;
+    Roster out;out.epoch=*epoch;out.tick=r.u64();out.capacity=r.u8();const auto mode=r.u8(),count=r.u8(),detached=r.u8();
+    out.duel=static_cast<DuelPhase>(r.u8());out.first=r.u32();out.second=r.u32();out.elapsed=r.u64();
+    if(mode>1||count>8||detached>count||data.size()!=42+std::size_t(count+detached)*4)return std::nullopt;
     out.cooperative=mode!=0;
     for(unsigned i=0;i<count;++i)out.players.push_back(r.u32());
+    for(unsigned i=0;i<detached;++i)out.detached.push_back(r.u32());
     return r.done()&&valid(out)?std::optional<Roster>(std::move(out)):std::nullopt;
 }
 struct Echo {std::uint64_t epoch{},serial{};};
@@ -237,6 +256,7 @@ class Host {
         unsigned equipment_count{},equipment_this_tick{};
     };
     std::map<PlayerId,Peer> peers_;
+    bool duel_{},active_=true;
 public:
     explicit Host(Arena arena,std::uint64_t epoch):arena_(std::move(arena)),epoch_(epoch){}
     const Arena& arena()const{return arena_;}
@@ -245,11 +265,18 @@ public:
         if(!epoch_||peers_.contains(peer)||!arena_.spawn(peer,d,spawn))return false;
         peers_.emplace(peer,Peer{});return true;
     }
+    void set_duel(bool enabled){duel_=enabled;active_=!enabled;}
+    void active(bool enabled){active_=enabled;}
+    bool stop_peer(PlayerId peer,bool reset_sequence=false){
+        auto it=peers_.find(peer);if(it==peers_.end())return false;
+        it->second.has_drive=false;it->second.input={0,0,true};if(reset_sequence)it->second.sequence=0;return true;
+    }
+    bool team(PlayerId peer,unsigned team){return arena_.set_team(peer,team);}
     bool leave(PlayerId peer){if(!peers_.contains(peer)||!arena_.remove(peer))return false;peers_.erase(peer);return true;}
     bool receive(PlayerId peer,std::span<const std::uint8_t> data){
         auto it=peers_.find(peer);if(it==peers_.end())return false;
         auto i=decode_input(data);if(!i||i->epoch!=epoch_||i->sequence<=it->second.sequence||i->tick>tick_||tick_-i->tick>120)return false;
-        // A new connection must receive a fresh externally bound peer ID.
+        // Sequence belongs to the currently bound connection; resume resets it on the server.
         it->second.sequence=i->sequence;it->second.last_tick=tick_;it->second.input=i->drive;it->second.has_drive=true;return true;
     }
     std::optional<Receipt> receive_equipment(PlayerId peer,std::span<const std::uint8_t> data){
@@ -263,6 +290,7 @@ public:
         if(p.equipment_count>=30||p.equipment_this_tick>=4)return Receipt{epoch_,c->sequence,false};
         ++p.equipment_count;++p.equipment_this_tick;
         bool ok=false;
+        if(!active_)return Receipt{epoch_,c->sequence,false};
         using A=EquipmentAction;
         switch(c->action){
             case A::attach:ok=arena_.winch_attach(peer,c->part);break;
@@ -280,6 +308,8 @@ public:
                 ok=arena_.mechanism_fraction(peer,c->part,c->action==A::mechanism_min?0:c->action==A::mechanism_mid?0.5:1);break;
             case A::mechanism_hold:ok=arena_.mechanism_hold(peer,c->part);break;
             case A::shift_up:case A::shift_down:ok=arena_.shift(peer,c->action==A::shift_up?1:-1);break;
+            case A::pulse_fire:ok=duel_&&arena_.fire_group(peer,c->part);break;
+            case A::pulse_reload:ok=duel_&&arena_.reload_group(peer,c->part);break;
         }
         return Receipt{epoch_,c->sequence,ok};
     }
@@ -296,7 +326,7 @@ public:
     }
     std::optional<ArenaReport> step(){
         std::map<PlayerId,DriverInput> inputs;
-        for(const auto& [id,p]:peers_)inputs[id]=p.has_drive&&tick_-p.last_tick<=30?p.input:DriverInput{0,0,true};
+        for(const auto& [id,p]:peers_)inputs[id]=active_&&p.has_drive&&tick_-p.last_tick<=30?p.input:DriverInput{0,0,true};
         auto r=arena_.step(inputs);if(r)tick_=r->tick;return r;
     }
     std::optional<Bytes> snapshot()const{return encode(Snapshot{epoch_,tick_,render::capture(arena_)});}

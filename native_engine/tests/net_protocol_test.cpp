@@ -137,5 +137,11 @@ int main(){
     check(norm(motion.scene(1).instances.front().shape.center-motion_after.scene.instances.front().shape.center)<0.001,"authoritative replica unchanged");
     motion_after.tick+=24;auto mg=n::encode(motion_after);
     check(mg&&motion.receive(*mg)&&norm(motion.motion_lead(1,key.id,0.05))==0,"no prediction across gaps");
+    n::Roster duel_roster{55,120,2,false,{1,2},{2},n::DuelPhase::running,1,2,60};
+    auto duel_packet=n::encode(duel_roster);
+    check(duel_packet&&n::decode_roster(*duel_packet)->detached==std::vector<PlayerId>{2},"duel and reserved roster");
+    duel_roster.capacity=3;check(!n::encode(duel_roster),"invalid duel capacity");
+    check(n::encode(n::EquipmentCommand{55,1,0,n::EquipmentAction::pulse_fire,1})&&
+          !n::encode(n::EquipmentCommand{55,1,0,n::EquipmentAction::pulse_fire,5}),"pulse group bounds");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }

@@ -4,6 +4,7 @@
 #include "snapshot_delta.h"
 #include "map_json.h"
 #include "frame_json.h"
+#include <random>
 namespace cv::net {
 inline std::optional<Bytes> hello(const frame::Design& d){
     auto json=frame::encode_json(d);if(!json||json->size()>max_snapshot)return std::nullopt;
@@ -18,17 +19,38 @@ inline std::optional<frame::Design> decode_hello(std::span<const std::uint8_t> b
     if(!frame::decode_json(std::string_view(reinterpret_cast<const char*>(bytes.data()+13),bytes.size()-13),design))return std::nullopt;
     return design;
 }
-struct Welcome {std::uint64_t epoch{},tick{};PlayerId player{};maps::Definition map;};
-inline std::optional<Bytes> welcome(std::uint64_t epoch,std::uint64_t tick,PlayerId player,std::string_view map){
-    if(!epoch||!player||map.size()>max_snapshot)return std::nullopt;
-    Writer w;w.header(Kind::welcome,epoch);w.u64(tick);w.u32(player);auto b=w.finish();
+struct ResumeToken {
+    std::uint64_t first{},second{};
+    bool valid()const{return first||second;}
+    auto operator<=>(const ResumeToken&)const=default;
+};
+inline ResumeToken new_resume_token(){
+    std::random_device random;
+    const auto word=[&](){return (std::uint64_t(random())<<32)^std::uint64_t(random());};
+    return {word(),word()};
+}
+inline std::optional<Bytes> resume_packet(std::uint64_t epoch,ResumeToken token){
+    if(!epoch||!token.valid())return std::nullopt;
+    Writer w;w.header(Kind::resume,epoch);w.u64(token.first);w.u64(token.second);return w.finish();
+}
+inline std::optional<std::pair<std::uint64_t,ResumeToken>> decode_resume(std::span<const std::uint8_t> data){
+    if(data.size()!=29)return std::nullopt;
+    Reader r(data);auto epoch=r.header(Kind::resume);if(!epoch)return std::nullopt;
+    ResumeToken token{r.u64(),r.u64()};
+    if(!r.done()||!token.valid())return std::nullopt;
+    return std::pair{*epoch,token};
+}
+struct Welcome {std::uint64_t epoch{},tick{};PlayerId player{};maps::Definition map;ResumeToken token{};};
+inline std::optional<Bytes> welcome(std::uint64_t epoch,std::uint64_t tick,PlayerId player,std::string_view map,ResumeToken token){
+    if(!epoch||!player||!token.valid()||map.size()>max_snapshot-16)return std::nullopt;
+    Writer w;w.header(Kind::welcome,epoch);w.u64(tick);w.u32(player);w.u64(token.first);w.u64(token.second);auto b=w.finish();
     b.insert(b.end(),map.begin(),map.end());return b;
 }
 inline std::optional<Welcome> decode_welcome(std::span<const std::uint8_t> bytes){
-    if(bytes.size()<=25||bytes.size()>25+max_snapshot)return std::nullopt;
-    Reader r(bytes.first(25));auto epoch=r.header(Kind::welcome);if(!epoch)return std::nullopt;
-    Welcome w;w.epoch=*epoch;w.tick=r.u64();w.player=r.u32();
-    if(!r.done()||!w.player||!maps::decode(std::string_view(reinterpret_cast<const char*>(bytes.data()+25),bytes.size()-25),w.map))return std::nullopt;
+    if(bytes.size()<=41||bytes.size()>25+max_snapshot)return std::nullopt;
+    Reader r(bytes.first(41));auto epoch=r.header(Kind::welcome);if(!epoch)return std::nullopt;
+    Welcome w;w.epoch=*epoch;w.tick=r.u64();w.player=r.u32();w.token={r.u64(),r.u64()};
+    if(!r.done()||!w.player||!w.token.valid()||!maps::decode(std::string_view(reinterpret_cast<const char*>(bytes.data()+41),bytes.size()-41),w.map))return std::nullopt;
     return w;
 }
 // Trusted LAN prototype. Identity is assigned to a TCP connection, never
@@ -42,25 +64,49 @@ class LanHost {
     std::optional<CoopCargo> cargo_;
     unsigned capacity_=8;
     bool map_spawns_{};
+    std::uint64_t grace_ticks_=3600,duel_elapsed_{};
+    DuelPhase duel_=DuelPhase::none;
+    PlayerId first_{},second_{};
+    struct Reservation {PlayerId id{};unsigned slot{};std::uint64_t expires{};};
+    std::map<ResumeToken,Reservation> detached_;
     std::optional<DiscoveryResponder> discovery_;
-    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline{};bool force_full=false;};
+    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline{};bool force_full=false;ResumeToken token{};};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
     std::uint64_t retired_replaced_{},slow_disconnects_{};
     std::size_t peak_pending_{};
     std::uint64_t keyframes_{},deltas_{},full_frames_{},state_bytes_{},full_equivalent_bytes_{},resyncs_{};
-    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns)
-        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns){}
+    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns,bool duel,std::uint64_t grace)
+        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns),grace_ticks_(grace),duel_(duel?DuelPhase::waiting:DuelPhase::none){host_.set_duel(duel);}
     bool join(Connection& c,std::span<const std::uint8_t> data){
+        if(auto resume=decode_resume(data)){
+            if(resume->first!=epoch_)return false;
+            auto it=detached_.find(resume->second);
+            if(it==detached_.end()||host_.tick()>=it->second.expires)return false;
+            const auto saved=it->second;
+            auto packet=welcome(epoch_,host_.tick(),saved.id,map_json_,resume->second);
+            if(!packet||!c.socket.queue(*packet)||!host_.stop_peer(saved.id,true))return false;
+            c.id=saved.id;c.slot=saved.slot;c.token=resume->second;c.last=host_.tick();detached_.erase(it);return true;
+        }
+        if(duel_!=DuelPhase::none&&duel_!=DuelPhase::waiting)return false;
         auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
         if(host_.arena().vehicles().size()>=capacity_)return false;
         // Slots are bounded and non-overlapping for ordinary cars. The
         // physical world validates actual construction overlap.
         std::set<unsigned> used;
         for(const auto& peer:connections_)if(peer.id)used.insert(peer.slot);
-        for(unsigned slot=0;slot<8;++slot)if(!used.contains(slot)){
+        for(const auto& [token,reservation]:detached_){(void)token;used.insert(reservation.slot);}
+        ResumeToken token{};
+        for(unsigned tries=0;tries<8;++tries){
+            token=new_resume_token();
+            if(token.valid()&&!detached_.contains(token)&&std::none_of(connections_.begin(),connections_.end(),[&](const auto& peer){return peer.id&&peer.token==token;}))break;
+            token={};
+        }
+        if(!token.valid())return false;
+        for(unsigned slot=0;slot<(duel_==DuelPhase::none?8u:2u);++slot)if(!used.contains(slot)){
             Vec3 origin{-21+14*double(slot%4),1,-12+24*double(slot/4)};
-            if(map_spawns_){
+            if(duel_!=DuelPhase::none)origin={0,1,slot==0?-12.0:12.0};
+            else if(map_spawns_){
                 // First slot uses the authored spawn, others form a fixed
                 // ring around it. Keep candidate centers inside the map.
                 constexpr std::array<std::array<int,2>,8> offsets{{{0,0},{1,0},{-1,0},{0,1},{0,-1},{1,1},{-1,1},{1,-1}}};
@@ -73,25 +119,29 @@ class LanHost {
                 origin.y+=host_.arena().ground().sample(origin).height-host_.arena().ground().sample(map_.spawn).height;
             }
             if(!host_.join(next_id_,*design,origin))continue;
-            c.id=next_id_++;c.slot=slot;c.last=host_.tick();
-            auto packet=welcome(epoch_,host_.tick(),c.id,map_json_);
+            c.id=next_id_++;c.slot=slot;c.last=host_.tick();c.token=token;
+            if(duel_!=DuelPhase::none&&!host_.team(c.id,slot+1))return false;
+            auto packet=welcome(epoch_,host_.tick(),c.id,map_json_,c.token);
             return packet&&c.socket.queue(*packet);
         }
         return false;
     }
 public:
-    static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false,unsigned capacity=8,bool map_spawns=false){
-        if(!epoch||capacity<1||capacity>8)return std::nullopt;
+    static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false,unsigned capacity=8,bool map_spawns=false,bool duel=false,std::uint64_t grace=3600){
+        if(!epoch||capacity<1||capacity>8||grace>3600||(duel&&(cooperative||capacity!=2||map_spawns)))return std::nullopt;
         auto cargo=cooperative?CoopCargo::create(map):std::nullopt;
         if(cooperative&&!cargo)return std::nullopt;
         auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
         if(!json||!arena||!socket)return std::nullopt;
-        return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo),capacity,map_spawns);
+        return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo),capacity,map_spawns,duel,grace);
     }
     const Host& host()const{return host_;}
     std::optional<std::uint16_t> port()const{return listener_.port();}
     std::size_t connections()const{return connections_.size();}
     unsigned capacity()const{return capacity_;}
+    std::size_t reserved()const{return detached_.size();}
+    DuelPhase duel_phase()const{return duel_;}
+    std::uint64_t duel_elapsed()const{return duel_elapsed_;}
     std::uint64_t replaced_snapshots()const{
         auto count=retired_replaced_;for(const auto& c:connections_)count+=c.socket.replaced();return count;
     }
@@ -148,21 +198,47 @@ public:
         }
         const auto prune=[&](){
             for(auto& c:connections_)if(!c.socket.open()&&c.id){
-                if(!host_.leave(c.id))return false;
+                if(grace_ticks_){
+                    if(!host_.stop_peer(c.id))return false;
+                    detached_.emplace(c.token,Reservation{c.id,c.slot,host_.tick()+grace_ticks_});
+                }else if(!host_.leave(c.id))return false;
                 c.id=0;
             }
             for(const auto& c:connections_){peak_pending_=std::max(peak_pending_,c.socket.peak());if(!c.socket.open())retired_replaced_+=c.socket.replaced();}
             std::erase_if(connections_,[](const auto& c){return !c.socket.open();});return true;
         };
-        if(!prune()||!host_.step())return false;
+        if(!prune())return false;
+        for(auto it=detached_.begin();it!=detached_.end();){
+            if(host_.tick()<it->second.expires){++it;continue;}
+            if(!host_.leave(it->second.id))return false;
+            it=detached_.erase(it);
+        }
+        if(duel_==DuelPhase::waiting&&host_.arena().vehicles().size()==2&&detached_.empty()){
+            for(const auto& c:connections_)if(c.id){if(c.slot==0)first_=c.id;else second_=c.id;}
+            if(first_&&second_){duel_=DuelPhase::running;host_.active(true);}
+        }
+        if(!host_.step())return false;
+        if(duel_==DuelPhase::running){
+            ++duel_elapsed_;
+            const auto* first=host_.arena().vehicle(first_);const auto* second=host_.arena().vehicle(second_);
+            const bool alive1=first&&first->cab_operational(),alive2=second&&second->cab_operational();
+            if(!alive1&&!alive2)duel_=DuelPhase::draw;
+            else if(!alive1)duel_=DuelPhase::second_wins;
+            else if(!alive2)duel_=DuelPhase::first_wins;
+            else if(duel_elapsed_>=21600)duel_=DuelPhase::draw;
+            if(duel_!=DuelPhase::running)host_.active(false);
+        }
         if(cargo_)cargo_->step(host_.arena());
-        if(discovery_)discovery_->pump(host_.tick(),DiscoveryInfo{0,epoch_,port().value_or(0),static_cast<unsigned>(host_.arena().vehicles().size()),capacity_,cargo_.has_value()});
+        if(discovery_)discovery_->pump(host_.tick(),DiscoveryInfo{0,epoch_,port().value_or(0),static_cast<unsigned>(host_.arena().vehicles().size()),capacity_,cargo_.has_value(),duel_!=DuelPhase::none});
         if(host_.tick()%6==0&&!host_.arena().vehicles().empty()){
             auto snapshot=host_.snapshot();if(!snapshot)return false;
             auto progress=cargo_?encode(CargoProgress{epoch_,host_.tick(),cargo_->elapsed(),cargo_->hold(),cargo_->completed(),cargo_->total(),cargo_->result()}):std::nullopt;
             if(cargo_&&!progress)return false;
             Roster roster{epoch_,host_.tick(),capacity_,cargo_.has_value(),{}};
             for(const auto& [id,vehicle]:host_.arena().vehicles()){(void)vehicle;roster.players.push_back(id);}
+            for(const auto& [token,reservation]:detached_){(void)token;roster.detached.push_back(reservation.id);}
+            std::sort(roster.detached.begin(),roster.detached.end());
+            roster.duel=duel_;roster.first=first_;roster.second=second_;roster.elapsed=duel_elapsed_;
             auto roster_packet=encode(roster);if(!roster_packet)return false;
             std::shared_ptr<const Baseline> new_base;
             for(auto& c:connections_)if(c.id){
@@ -212,7 +288,10 @@ class LanClient {
         if(!modules||modules->epoch!=bundle->epoch||modules->tick!=bundle->tick||
            !roster||roster->epoch!=bundle->epoch||roster->tick!=bundle->tick||
            !std::binary_search(roster->players.begin(),roster->players.end(),welcome_->player)||
-           (roster_&&(roster->capacity!=roster_->capacity||roster->cooperative!=roster_->cooperative))||
+           (roster_&&(roster->capacity!=roster_->capacity||roster->cooperative!=roster_->cooperative||
+             (roster->duel==DuelPhase::none)!=(roster_->duel==DuelPhase::none)||roster->elapsed<roster_->elapsed||
+             (roster_->first&&(roster->first!=roster_->first||roster->second!=roster_->second))||
+             (roster_->duel>=DuelPhase::first_wins&&roster->duel!=roster_->duel)))||
            roster->cooperative!=cargo.has_value()||(!bundle->cargo.empty()&&!cargo))return false;
         if(cargo&&(cargo->epoch!=bundle->epoch||cargo->tick!=bundle->tick||cargo->total!=welcome_->map.goals.size()||
            (cargo_&&(cargo->completed<cargo_->completed||cargo->elapsed_ticks<cargo_->elapsed_ticks||
@@ -241,6 +320,10 @@ class LanClient {
 public:
     static std::optional<LanClient> from_socket(TcpSocket socket,const frame::Design& design){
         auto packet=hello(design);if(!packet||!socket.open())return std::nullopt;
+        LanClient c(std::move(socket));if(!c.socket_.queue(*packet))return std::nullopt;return c;
+    }
+    static std::optional<LanClient> resume_socket(TcpSocket socket,std::uint64_t epoch,ResumeToken token){
+        auto packet=resume_packet(epoch,token);if(!packet||!socket.open())return std::nullopt;
         LanClient c(std::move(socket));if(!c.socket_.queue(*packet))return std::nullopt;return c;
     }
     static std::optional<LanClient> connect(std::string_view ip,std::uint16_t port,const frame::Design& design){

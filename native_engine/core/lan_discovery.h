@@ -1,7 +1,7 @@
 #pragma once
 #include "tcp_transport.h"
 namespace cv::net {
-inline constexpr std::uint64_t handshake_version=6;
+inline constexpr std::uint64_t handshake_version=7;
 inline constexpr std::uint16_t discovery_port=27852;
 inline constexpr std::uint32_t discovery_magic=0x444c5643;
 // Fixed-size request and reply (32 bytes each). No user data, strings,
@@ -10,7 +10,7 @@ struct DiscoveryInfo {
     std::uint64_t nonce{},epoch{};
     std::uint16_t tcp_port{};
     unsigned players{},capacity{};
-    bool cooperative{};
+    bool cooperative{},duel{};
 };
 inline Bytes discovery_query(std::uint64_t nonce){
     Writer w;w.u32(discovery_magic);w.u32(static_cast<std::uint32_t>(handshake_version));
@@ -21,19 +21,19 @@ inline std::optional<DiscoveryInfo> decode_discovery(std::span<const std::uint8_
     Reader r(data);
     if(r.u32()!=discovery_magic||r.u32()!=handshake_version)return std::nullopt;
     DiscoveryInfo info;info.nonce=r.u64();info.epoch=r.u64();
-    const auto port=r.u32();info.players=r.u8();info.capacity=r.u8();const auto mode=r.u8(),reserved=r.u8();
-    if(!r.done()||!info.nonce||reserved||port>65535||mode>1)return std::nullopt;
-    info.tcp_port=static_cast<std::uint16_t>(port);info.cooperative=mode!=0;
+    const auto port=r.u32();info.players=r.u8();info.capacity=r.u8();const auto mode=r.u8(),duel=r.u8();
+    if(!r.done()||!info.nonce||duel>1||port>65535||mode>1||(mode&&duel))return std::nullopt;
+    info.tcp_port=static_cast<std::uint16_t>(port);info.cooperative=mode!=0;info.duel=duel!=0;
     if(reply){
-        if(!info.epoch||!info.tcp_port||info.capacity<1||info.capacity>8||info.players>info.capacity)return std::nullopt;
-    }else if(info.epoch||port||info.players||info.capacity||mode)return std::nullopt;
+        if(!info.epoch||!info.tcp_port||info.capacity<1||info.capacity>8||info.players>info.capacity||(info.duel&&(info.capacity!=2||info.cooperative)))return std::nullopt;
+    }else if(info.epoch||port||info.players||info.capacity||mode||duel)return std::nullopt;
     return info;
 }
 inline std::optional<Bytes> discovery_reply(const DiscoveryInfo& info){
-    if(!info.nonce||!info.epoch||!info.tcp_port||info.capacity<1||info.capacity>8||info.players>info.capacity)return std::nullopt;
+    if(!info.nonce||!info.epoch||!info.tcp_port||info.capacity<1||info.capacity>8||info.players>info.capacity||(info.duel&&(info.capacity!=2||info.cooperative)))return std::nullopt;
     Writer w;w.u32(discovery_magic);w.u32(static_cast<std::uint32_t>(handshake_version));w.u64(info.nonce);w.u64(info.epoch);
     w.u32(info.tcp_port);w.u8(static_cast<std::uint8_t>(info.players));w.u8(static_cast<std::uint8_t>(info.capacity));
-    w.u8(info.cooperative?1:0);w.u8(0);return w.finish();
+    w.u8(info.cooperative?1:0);w.u8(info.duel?1:0);return w.finish();
 }
 struct Datagram {Bytes data;sockaddr_in source{};};
 class DiscoverySocket {

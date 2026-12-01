@@ -434,7 +434,7 @@ public final class NativeActivity extends Activity {
             editCommand("map_import",json);
         }catch(java.io.IOException e){editorMessage("No valid saved map");}
     }
-    private void lanDialog(boolean host,boolean cooperative){
+    private void lanDialog(boolean host,boolean cooperative,boolean duel){
         if(!editing||mapEditing||modePending||paused)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView warning=new TextView(this);warning.setText("Trusted local network only. No account authentication or encryption. Do not forward this port to the Internet. Returning to EDIT or leaving the app disconnects.");
@@ -443,22 +443,22 @@ public final class NativeActivity extends Activity {
         if(!host)form.addView(address);
         TextView label=new TextView(this);label.setText("TCP port (1024–65535)");form.addView(label);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
-        EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText("8");
-        CheckBox selectedMap=new CheckBox(this);selectedMap.setText("Use selected / imported map");
+        EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText(duel?"2":"8");capacity.setEnabled(!duel);
+        CheckBox selectedMap=new CheckBox(this);selectedMap.setText("Use selected / imported map");selectedMap.setEnabled(!duel);
         CheckBox advertise=new CheckBox(this);advertise.setText("Advertise room on local network");advertise.setChecked(true);
         if(host){
             TextView capacityLabel=new TextView(this);capacityLabel.setText("Maximum players including host (1–8)");
             form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
-            TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":"Sandbox uses map physics, not mission scoring.");form.addView(note);
+            TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":duel?"Two-player arcade duel. Starts when both join; 180 second limit.":"Sandbox uses map physics, not mission scoring.");form.addView(note);
         }
-        new AlertDialog.Builder(this).setTitle(host?(cooperative?"Host LAN cargo co-op":"Host LAN driving session"):"Join LAN session").setView(form).setPositiveButton(host?"Host":"Join",(d,w)->{
+        new AlertDialog.Builder(this).setTitle(host?(cooperative?"Host LAN cargo co-op":duel?"Host LAN duel":"Host LAN driving session"):"Join LAN session").setView(form).setPositiveButton(host?"Host":"Join",(d,w)->{
             try{
                 int p=Integer.parseInt(port.getText().toString());
                 if(p<1024||p>65535){editorMessage("Invalid port");return;}
                 int maxPlayers=host?Integer.parseInt(capacity.getText().toString()):8;
                 if(maxPlayers<1||maxPlayers>8){editorMessage("Invalid player limit");return;}
                 clearInput();modePending=true;
-                if(host)editCommand(cooperative?"lan_host_coop":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).put(advertise.isChecked()?1:0).toString());
+                if(host)editCommand(cooperative?"lan_host_coop":duel?"lan_host_duel":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).put(advertise.isChecked()?1:0).toString());
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).toString());
             }catch(NumberFormatException e){editorMessage("Invalid room settings");}
         }).setNegativeButton("Cancel",null).show();
@@ -482,7 +482,7 @@ public final class NativeActivity extends Activity {
                 if(paused||isFinishing()||isDestroyed()||!editing||mapEditing||modePending)return;
                 if(result==null||result.isEmpty()||result.startsWith("ERROR:")){
                     new AlertDialog.Builder(this).setTitle("LAN rooms").setMessage(result==null||result.isEmpty()?"No rooms found. Check local network or use direct IP.":result)
-                        .setPositiveButton("Direct IP",(dialog,which)->lanDialog(false,false)).setNegativeButton("Close",null).show();return;
+                        .setPositiveButton("Direct IP",(dialog,which)->lanDialog(false,false,false)).setNegativeButton("Close",null).show();return;
                 }
                 java.util.ArrayList<String[]> rows=new java.util.ArrayList<>();
                 java.util.ArrayList<String> labels=new java.util.ArrayList<>();
@@ -497,14 +497,14 @@ public final class NativeActivity extends Activity {
                     if(portNumber<1024||portNumber>65535){editorMessage("Unsupported port");return;}
                     clearInput();modePending=true;
                     editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).toString());
-                }).setNeutralButton("Direct IP",(dialog,which)->lanDialog(false,false)).setNegativeButton("Close",null).show();
+                }).setNeutralButton("Direct IP",(dialog,which)->lanDialog(false,false,false)).setNegativeButton("Close",null).show();
             });
         },"CV-LAN-discovery").start();
     }
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -528,10 +528,11 @@ public final class NativeActivity extends Activity {
                 case 18:mapSlots(true);break;
                 case 19:mapSlots(false);break;
                 case 20:editCommand("convoy_start","");break;
-                case 21:lanDialog(true,false);break;
-                case 22:lanDialog(false,false);break;
-                case 23:lanDialog(true,true);break;
+                case 21:lanDialog(true,false,false);break;
+                case 22:lanDialog(false,false,false);break;
+                case 23:lanDialog(true,true,false);break;
                 case 24:findLanRooms();break;
+                case 25:lanDialog(true,false,true);break;
                 default:break;
             }
         }).show();

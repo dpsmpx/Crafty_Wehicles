@@ -259,8 +259,19 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             }
             if(lan.roster()){
                 const auto& roster=*lan.roster();
-                out<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":"sandbox")<<" | players";
-                for(auto id:roster.players)out<<" #"<<id;
+                out<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":roster.duel!=net::DuelPhase::none?"duel":"sandbox")<<" | players";
+                for(auto id:roster.players)out<<" #"<<id<<(std::binary_search(roster.detached.begin(),roster.detached.end(),id)?" (reconnecting)":"");
+                if(roster.duel!=net::DuelPhase::none){
+                    out<<"\nDuel "<<double(roster.elapsed)/120<<"/180 s | ";
+                    switch(roster.duel){
+                        case net::DuelPhase::waiting:out<<"waiting for players";break;
+                        case net::DuelPhase::running:out<<"running";break;
+                        case net::DuelPhase::first_wins:out<<"winner #"<<roster.first;break;
+                        case net::DuelPhase::second_wins:out<<"winner #"<<roster.second;break;
+                        case net::DuelPhase::draw:out<<"draw";break;
+                        default:break;
+                    }
+                }
             }
             if(lan.cargo()){
                 const auto& progress=*lan.cargo();
@@ -403,7 +414,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         probe->poll();std::string out;
         for(const auto& room:probe->rooms()){
             const auto& info=room.info;
-            out+=room.ip+"\t"+std::to_string(info.tcp_port)+"\t"+std::to_string(info.players)+"\t"+std::to_string(info.capacity)+"\t"+(info.cooperative?"co-op":"sandbox")+"\n";
+            out+=room.ip+"\t"+std::to_string(info.tcp_port)+"\t"+std::to_string(info.players)+"\t"+std::to_string(info.capacity)+"\t"+(info.cooperative?"co-op":info.duel?"duel":"sandbox")+"\n";
         }
         return str(env,out);
     }catch(...){return str(env,"ERROR: discovery failed");}

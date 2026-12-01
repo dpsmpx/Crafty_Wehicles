@@ -54,7 +54,7 @@ int main(){
     SocketRuntime sockets;check(sockets.ready(),"socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"draft");
     cv::maps::Definition map;
-    auto server=LanHost::create(map,42);check(server&&server->port(),"loopback listener");
+    auto server=LanHost::create(map,42,"127.0.0.1",0,false,8,false,false,60);check(server&&server->port(),"loopback listener");
     auto client=LanClient::connect("127.0.0.1",*server->port(),*draft);
     auto second=LanClient::connect("127.0.0.1",*server->port(),*draft);
     check(client&&second,"two clients");
@@ -90,7 +90,10 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(client->receipt()&&!client->receipt()->accepted&&client->open()&&client->modules(),"refused command retains connection");
+    const auto reserved_id=second->greeting()->player;
     second->close();
+    for(int i=0;i<10&&!server->reserved();++i){check(client->poll()&&server->tick(),"detach wait");std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(server->reserved()==1&&server->host().arena().vehicle(reserved_id),"retained vehicle during grace");
     for(int i=0;i<100&&server->host().arena().vehicles().size()!=1;++i){
         check(client->poll()&&server->tick(),"disconnect pump");
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -119,8 +122,8 @@ int main(){
               guest->advance(std::chrono::nanoseconds(8333334),{1,0,false}).has_value(),"nonblocking reconnect pump");
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    check(guest->connected()&&guest->reconnects()==1&&guest->player()!=prior_player&&
-          guest->terrain_generation()>prior_generation&&!guest->controls_armed(),"rejoin fresh identity with neutral gate");
+    check(guest->connected()&&guest->reconnects()==1&&guest->player()==prior_player&&
+          guest->terrain_generation()>prior_generation&&!guest->controls_armed(),"rejoin retained identity with neutral gate");
     for(int i=0;i<12;++i){
         check(hosted->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&guest->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"neutral pump");
     }
@@ -178,5 +181,27 @@ int main(){
     check(probe->query("127.0.0.1",*limited->discovery_endpoint()),"repeat query");
     for(int i=0;i<10;++i){check(first->poll()&&limited->tick(),"duplicate pump");probe->poll();}
     check(probe->rooms().size()==1,"endpoint deduplication");
+    auto duel_room=LanHost::create(cv::play::match_yard(),104,"127.0.0.1",0,false,2,false,true,12);
+    check(duel_room&&duel_room->duel_phase()==DuelPhase::waiting,"duel lobby");
+    auto fighter=LanClient::connect("127.0.0.1",*duel_room->port(),*draft);
+    auto opponent=LanClient::connect("127.0.0.1",*duel_room->port(),*draft);
+    check(fighter&&opponent,"duel peers");
+    for(int i=0;i<200;++i){
+        check(fighter->poll()&&opponent->poll()&&duel_room->tick(),"duel pump");
+        if(fighter->roster()&&opponent->roster()&&fighter->roster()->duel==DuelPhase::running)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(fighter->roster()&&fighter->roster()->duel==DuelPhase::running&&duel_room->duel_elapsed()>0,"authoritative duel start");
+    const auto losing=opponent->greeting()->player;const auto winning=fighter->greeting()->player;
+    opponent->close();
+    for(int i=0;i<100;++i){
+        if(i%6==0)check(fighter->input({0,0,true}),"duel input");
+        check(fighter->poll()&&duel_room->tick(),"duel forfeit pump");
+        if(fighter->roster()&&fighter->roster()->duel>=DuelPhase::first_wins)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(!duel_room->host().arena().vehicle(losing)&&fighter->roster()&&
+          ((fighter->roster()->duel==DuelPhase::first_wins&&fighter->roster()->first==winning)||
+           (fighter->roster()->duel==DuelPhase::second_wins&&fighter->roster()->second==winning)),"server forfeit result");
     std::cout<<"bounded TCP frames, loopback and LAN play passed\n";
 }
