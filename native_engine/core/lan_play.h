@@ -74,6 +74,11 @@ public:
     const std::optional<net::CargoProgress>& cargo()const{return client_.cargo();}
     const std::optional<net::Roster>& roster()const{return client_.roster();}
     const net::LinkTelemetry& telemetry()const{return client_.telemetry();}
+    std::size_t pending_bytes()const{return client_.pending_bytes();}
+    std::uint64_t replaced_inputs()const{return client_.replaced_inputs();}
+    std::uint64_t replaced_snapshots()const{return server_?server_->replaced_snapshots():0;}
+    std::size_t host_peak_pending()const{return server_?server_->peak_pending():0;}
+    std::uint64_t slow_disconnects()const{return server_?server_->slow_disconnects():0;}
     const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="equipment_list"){

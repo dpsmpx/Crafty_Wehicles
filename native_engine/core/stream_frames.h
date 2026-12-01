@@ -21,6 +21,7 @@ class FrameReader {
     }
 public:
     bool failed()const{return failed_;}
+    std::size_t available()const{return max_pending-(buffer_.size()-offset_);}
     bool feed(std::span<const std::uint8_t> data){
         if(failed_)return false;
         compact();
@@ -40,27 +41,67 @@ public:
         return out;
     }
 };
+// Replaceable entries are complete groups of frames. A partially sent
+// entry must finish; unsent entries of the same class may be superseded.
+// Reliable messages are never removed or reordered relative to one another.
+enum class QueueClass {reliable,snapshot,input};
 class FrameWriter {
-    std::deque<Bytes> queue_;
-    std::size_t offset_{},bytes_{};
+    struct Entry {Bytes bytes;QueueClass kind;};
+    std::deque<Entry> queue_;
+    std::size_t offset_{},bytes_{},peak_{};
+    std::uint64_t replaced_{},sent_{};
+    bool enqueue(std::span<const std::span<const std::uint8_t>> frames,QueueClass kind){
+        if(frames.empty())return false;
+        std::size_t size=0;
+        for(auto data:frames){
+            if(data.empty()||data.size()>max_frame||data.size()+4>max_pending-size)return false;
+            size+=data.size()+4;
+        }
+        std::size_t reclaim=0;
+        if(kind!=QueueClass::reliable){
+            for(std::size_t i=0;i<queue_.size();++i)
+                if(queue_[i].kind==kind&&(i!=0||offset_==0))reclaim+=queue_[i].bytes.size();
+        }
+        if(size>max_pending-(bytes_-reclaim))return false;
+        Bytes entry;entry.reserve(size);
+        for(auto data:frames){
+            const auto n=static_cast<std::uint32_t>(data.size());
+            for(unsigned i=0;i<4;++i)entry.push_back(static_cast<std::uint8_t>(n>>(8*i)));
+            entry.insert(entry.end(),data.begin(),data.end());
+        }
+        // Append at the tail: replacing an input in place could move its
+        // new sequence ahead of an older reliable equipment request.
+        if(kind!=QueueClass::reliable){
+            for(std::size_t i=queue_.size();i>0;--i){
+                const auto index=i-1;
+                if(queue_[index].kind==kind&&(index!=0||offset_==0)){
+                    bytes_-=queue_[index].bytes.size();
+                    queue_.erase(queue_.begin()+static_cast<std::ptrdiff_t>(index));++replaced_;
+                }
+            }
+        }
+        bytes_+=size;peak_=std::max(peak_,bytes_);queue_.push_back({std::move(entry),kind});return true;
+    }
 public:
     std::size_t pending()const{return bytes_;}
-    bool push(std::span<const std::uint8_t> data){
-        if(data.empty()||data.size()>max_frame||data.size()+4>max_pending-bytes_)return false;
-        Bytes frame;frame.reserve(data.size()+4);
-        const auto n=static_cast<std::uint32_t>(data.size());
-        for(unsigned i=0;i<4;++i)frame.push_back(static_cast<std::uint8_t>(n>>(8*i)));
-        frame.insert(frame.end(),data.begin(),data.end());
-        bytes_+=frame.size();queue_.push_back(std::move(frame));return true;
+    std::size_t peak()const{return peak_;}
+    std::uint64_t replaced()const{return replaced_;}
+    std::uint64_t sent()const{return sent_;}
+    bool push(std::span<const std::uint8_t> data,QueueClass kind=QueueClass::reliable){
+        const std::array<std::span<const std::uint8_t>,1> frames{data};
+        return enqueue(frames,kind);
+    }
+    bool group(std::span<const std::span<const std::uint8_t>> frames,QueueClass kind){
+        return enqueue(frames,kind);
     }
     std::span<const std::uint8_t> front()const{
         if(queue_.empty())return {};
-        return std::span<const std::uint8_t>(queue_.front()).subspan(offset_);
+        return std::span<const std::uint8_t>(queue_.front().bytes).subspan(offset_);
     }
     bool consume(std::size_t n){
         if(n>front().size())return false;
-        offset_+=n;bytes_-=n;
-        if(!queue_.empty()&&offset_==queue_.front().size()){queue_.pop_front();offset_=0;}
+        offset_+=n;bytes_-=n;sent_+=n;
+        if(!queue_.empty()&&offset_==queue_.front().bytes.size()){queue_.pop_front();offset_=0;}
         return true;
     }
 };

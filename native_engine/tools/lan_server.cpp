@@ -74,6 +74,7 @@ int main(int argc,char** argv){
             reported=server->host().tick();
             std::cout<<"tick "<<reported<<" | players "<<server->host().arena().vehicles().size()<<"/"<<server->capacity()
                      <<" | connections "<<server->connections()<<" | dropped "<<clock.dropped_ticks();
+            std::cout<<" | peak TX "<<server->peak_pending()<<" B | superseded snapshots "<<server->replaced_snapshots()<<" | slow disconnects "<<server->slow_disconnects();
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
             std::cout<<std::endl;
         }

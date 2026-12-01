@@ -16,6 +16,31 @@ int main(){
     }
     check(reader.pop()==a&&reader.pop()==b&&!reader.pop(),"frame reassembly");
     Bytes malformed{0,0,0,0};check(!reader.feed(malformed)&&reader.failed(),"zero length rejected");
+    // Unsent state groups are replaced atomically. Partial groups and
+    // reliable messages survive even when newer state is queued.
+    FrameWriter congested;FrameReader delivered;
+    Bytes old_state{11},old_modules{12},new_state{21},new_modules{22},control{30},last_state{41},last_modules{42};
+    const std::array<std::span<const std::uint8_t>,2> old_group{old_state,old_modules},new_group{new_state,new_modules},last_group{last_state,last_modules};
+    check(congested.group(old_group,QueueClass::snapshot)&&congested.push(control)&&congested.group(new_group,QueueClass::snapshot)&&
+          congested.replaced()==1,"supersede complete unsent group");
+    // Consume control then part of the next group's first frame.
+    check(delivered.feed(congested.front())&&congested.consume(congested.front().size()),"reliable control");
+    check(delivered.feed(congested.front().first(2))&&congested.consume(2),"partial snapshot group");
+    check(congested.group(last_group,QueueClass::snapshot)&&congested.replaced()==1,"partial group protected");
+    while(congested.pending()){const auto part_bytes=congested.front();check(delivered.feed(part_bytes)&&congested.consume(part_bytes.size()),"drain groups");}
+    check(delivered.pop()==control&&delivered.pop()==new_state&&delivered.pop()==new_modules&&delivered.pop()==last_state&&delivered.pop()==last_modules&&!delivered.pop(),"atomic ordered groups");
+    FrameWriter commands;FrameReader command_reader;
+    check(commands.push(old_state,QueueClass::input)&&commands.push(control)&&commands.push(new_state,QueueClass::input),"input coalescing");
+    while(commands.pending()){const auto part_bytes=commands.front();check(command_reader.feed(part_bytes)&&commands.consume(part_bytes.size()),"drain commands");}
+    check(command_reader.pop()==control&&command_reader.pop()==new_state&&!command_reader.pop(),"new sequence stays after older control");
+    FrameWriter bounded;Bytes large(max_frame,7);
+    check(bounded.push(large)&&bounded.push(large),"fill bounded queue");
+    check(!bounded.push(control)&&bounded.pending()==max_pending&&bounded.peak()==max_pending,"bounded reliable overflow");
+    FrameWriter transactional;
+    check(transactional.push(old_state,QueueClass::snapshot)&&transactional.push(large),"transactional setup");
+    const auto pending_before=transactional.pending();
+    const std::array<std::span<const std::uint8_t>,2> oversized{large,large};
+    check(!transactional.group(oversized,QueueClass::snapshot)&&transactional.pending()==pending_before&&transactional.replaced()==0,"failed replacement retains old group");
     LinkTelemetry metric;const auto start=LinkTelemetry::Time{};
     using Ms=std::chrono::milliseconds;
     check(!metric.rtt()&&!metric.snapshot_age(start),"unmeasured telemetry");
@@ -41,6 +66,7 @@ int main(){
     check(client->greeting()&&second->greeting()&&client->greeting()->epoch==42&&
           client->greeting()->player!=second->greeting()->player&&server->host().arena().vehicles().size()==2,"connection-bound IDs");
     check(client->replica()&&client->replica()->current()&&client->replica()->current()->scene.instances.size()==34,"real snapshot");
+    check(client->input({0,0,true})&&client->input({0.1,0,false})&&client->replaced_inputs()==1,"actual client coalesces unsent inputs");
     const double initial_z=server->host().arena().vehicle(client->greeting()->player)->body().pose().center.z;
     for(int i=0;i<120;++i){
         if(i%6==0)check(client->input({0.7,0,false})&&second->input({0,0,true}),"drive frames");

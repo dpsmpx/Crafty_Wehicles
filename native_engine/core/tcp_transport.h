@@ -151,16 +151,21 @@ public:
     explicit FramedSocket(TcpSocket s):socket_(std::move(s)){}
     bool open()const{return socket_.open();}
     void close(){socket_.close();}
-    bool queue(std::span<const std::uint8_t> data){return open()&&writer_.push(data);}
+    bool queue(std::span<const std::uint8_t> data,QueueClass kind=QueueClass::reliable){return open()&&writer_.push(data,kind);}
+    bool group(std::span<const std::span<const std::uint8_t>> frames,QueueClass kind){return open()&&writer_.group(frames,kind);}
     std::optional<Bytes> pop(){auto out=reader_.pop();if(reader_.failed())close();return out;}
     std::size_t pending()const{return writer_.pending();}
+    std::size_t peak()const{return writer_.peak();}
+    std::uint64_t replaced()const{return writer_.replaced();}
+    std::uint64_t sent()const{return writer_.sent();}
     bool pump(){
         if(!open())return false;
         std::array<std::uint8_t,8192> buffer{};
         // Bound both RX and TX work per tick.
         std::size_t received=0,sent=0;
-        while(received<65536){
-            const auto r=socket_.read(buffer);
+        while(received<65536&&reader_.available()){
+            const auto limit=std::min({buffer.size(),reader_.available(),std::size_t(65536)-received});
+            const auto r=socket_.read(std::span<std::uint8_t>(buffer).first(limit));
             if(r.status==IoStatus::again)break;
             if(r.status!=IoStatus::progress||!reader_.feed(std::span<const std::uint8_t>(buffer).first(r.count))){close();return false;}
             received+=r.count;

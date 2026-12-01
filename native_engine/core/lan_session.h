@@ -42,9 +42,11 @@ class LanHost {
     unsigned capacity_=8;
     bool map_spawns_{};
     std::optional<DiscoveryResponder> discovery_;
-    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{};};
+    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{};};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
+    std::uint64_t retired_replaced_{},slow_disconnects_{};
+    std::size_t peak_pending_{};
     LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns)
         :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns){}
     bool join(Connection& c,std::span<const std::uint8_t> data){
@@ -88,6 +90,11 @@ public:
     std::optional<std::uint16_t> port()const{return listener_.port();}
     std::size_t connections()const{return connections_.size();}
     unsigned capacity()const{return capacity_;}
+    std::uint64_t replaced_snapshots()const{
+        auto count=retired_replaced_;for(const auto& c:connections_)count+=c.socket.replaced();return count;
+    }
+    std::size_t peak_pending()const{return peak_pending_;}
+    std::uint64_t slow_disconnects()const{return slow_disconnects_;}
     bool enable_discovery(std::string_view bind,std::uint16_t udp_port=discovery_port){
         if(discovery_)return true;
         discovery_=DiscoveryResponder::create(bind,udp_port);return discovery_.has_value();
@@ -101,6 +108,8 @@ public:
         }
         for(auto& c:connections_){
             if(!c.socket.pump())continue;
+            if(!c.socket.pending()||c.socket.sent()!=c.sent){c.last_send=host_.tick();c.sent=c.socket.sent();}
+            else if(host_.tick()-c.last_send>=240){++slow_disconnects_;c.socket.close();continue;}
             for(unsigned i=0;i<64&&c.socket.open();++i){
                 auto packet=c.socket.pop();if(!packet)break;
                 if(!c.id){if(!join(c,*packet))c.socket.close();}
@@ -129,12 +138,13 @@ public:
                 if(!host_.leave(c.id))return false;
                 c.id=0;
             }
+            for(const auto& c:connections_){peak_pending_=std::max(peak_pending_,c.socket.peak());if(!c.socket.open())retired_replaced_+=c.socket.replaced();}
             std::erase_if(connections_,[](const auto& c){return !c.socket.open();});return true;
         };
         if(!prune()||!host_.step())return false;
         if(cargo_)cargo_->step(host_.arena());
         if(discovery_)discovery_->pump(host_.tick(),DiscoveryInfo{0,epoch_,port().value_or(0),static_cast<unsigned>(host_.arena().vehicles().size()),capacity_,cargo_.has_value()});
-        if(host_.tick()%6==0){
+        if(host_.tick()%6==0&&!host_.arena().vehicles().empty()){
             auto snapshot=host_.snapshot();if(!snapshot)return false;
             auto progress=cargo_?encode(CargoProgress{epoch_,host_.tick(),cargo_->elapsed(),cargo_->hold(),cargo_->completed(),cargo_->total(),cargo_->result()}):std::nullopt;
             if(cargo_&&!progress)return false;
@@ -143,7 +153,11 @@ public:
             auto roster_packet=encode(roster);if(!roster_packet)return false;
             for(auto& c:connections_)if(c.id){
                 auto modules=host_.modules(c.id);
-                if(!modules||!c.socket.queue(*snapshot)||!c.socket.queue(*modules)||!c.socket.queue(*roster_packet)||(progress&&!c.socket.queue(*progress)))c.socket.close();
+                if(!modules){c.socket.close();continue;}
+                const std::array<std::span<const std::uint8_t>,4> frames{*snapshot,*modules,*roster_packet,progress?std::span<const std::uint8_t>(*progress):std::span<const std::uint8_t>{}};
+                // Keep state at one tick inseparable even under partial TCP
+                // writes. Only wholly unsent older groups can be replaced.
+                if(!c.socket.group(std::span<const std::span<const std::uint8_t>>(frames).first(progress?4u:3u),QueueClass::snapshot))c.socket.close();
             }
         }
         return prune();
@@ -176,6 +190,8 @@ public:
     const std::optional<CargoProgress>& cargo()const{return cargo_;}
     const std::optional<Roster>& roster()const{return roster_;}
     const LinkTelemetry& telemetry()const{return telemetry_;}
+    std::size_t pending_bytes()const{return socket_.pending();}
+    std::uint64_t replaced_inputs()const{return socket_.replaced();}
     bool poll(){
         if(!socket_.pump())return false;
         for(unsigned i=0;i<64;++i){
@@ -245,7 +261,7 @@ public:
         if(!open()||!welcome_||sequence_==UINT64_MAX)return false;
         const auto tick=replica_->current()?replica_->current()->tick:welcome_->tick;
         auto packet=encode(Input{welcome_->epoch,sequence_+1,tick,drive});
-        if(!packet||!socket_.queue(*packet))return false;
+        if(!packet||!socket_.queue(*packet,QueueClass::input))return false;
         ++sequence_;return true;
     }
 };
