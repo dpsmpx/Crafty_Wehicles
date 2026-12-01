@@ -125,7 +125,7 @@ func hit_part(body: VehicleBody3D, id: int, amount: float) -> void:
 		GameAudio.emit_at(self,"break",body.to_global(parts[id]["center"]),0.8)
 		detach_parts(body, disconnected_after(body, id))
 	else:
-		Factory.refresh(body, damage)
+		Factory.refresh(body, damage,false)
 
 # Keep the cab (or the surviving hitch anchor of a trailer) as the root.
 # Wheels are leaves. Everything cut off from that root becomes debris.
@@ -291,10 +291,7 @@ func step_damage(delta: float) -> void:
 			break_link(link, false)
 
 func combat_disabled() -> bool:
-	for entry in driver.get_meta("runtime_parts", {}).values():
-		if entry["kind"] == "cab":
-			return false
-	return true
+	return driver.get_meta("runtime_index",{}).get("cab",{}).is_empty()
 
 func step_energy(throttle: float, delta: float, braking: bool = false) -> void:
 	energy.set_logic_switches(automation.switch_commands(self))
@@ -307,12 +304,10 @@ func step_energy(throttle: float, delta: float, braking: bool = false) -> void:
 	if transmission.direction_blocked:
 		effective_braking=true
 	for body in bodies:
-		var parts: Dictionary = body.get_meta("runtime_parts", {})
+		var index: Dictionary=body.get_meta("runtime_index",{})
 		var power := 0.0
-		var ids: Array = parts.keys()
-		ids.sort()
-		for id in ids:
-			var entry: Dictionary = parts[id]
+		for entry in index["motors"]:
+			var id: int=entry["id"]
 			var spec: Dictionary = Catalog.TYPES[entry["kind"]]
 			if spec.get("electric",false) and spec.has("power"):
 				var demand := float(spec["draw"]) * absf(effective_throttle) * delta
@@ -320,18 +315,20 @@ func step_energy(throttle: float, delta: float, braking: bool = false) -> void:
 				power += float(spec["power"]) * damage.ratio(id) * fraction
 			elif not spec.get("electric", false):
 				power += float(spec.get("power", 0.0)) * damage.ratio(id)
-		for id in ids:
-			var entry: Dictionary = parts[id]
-			if entry["kind"] != "lamp":
-				continue
+		for entry in index["lamps"]:
+			var id: int=entry["id"]
 			var fraction: float = energy.consume(id, float(Catalog.TYPES["lamp"]["draw"]) * delta) if automation.lamp_enabled(entry) else 0.0
 			var visual: Node3D = entry["visual"]
 			if visual.has_node("LampGlow"):
 				var glow: MeshInstance3D = visual.get_node("LampGlow")
 				var mat: StandardMaterial3D = glow.material_override
-				mat.emission_enabled = fraction > 0.01
-				mat.emission_energy_multiplier = fraction * 1.8
-		body.set_meta("drive_power", 0.0 if body == driver and combat_disabled() else power)
+				if mat.emission_enabled!=(fraction>0.01):
+					mat.emission_enabled=fraction>0.01
+				if not is_equal_approx(mat.emission_energy_multiplier,fraction*1.8):
+					mat.emission_energy_multiplier=fraction*1.8
+		var actual_power:=0.0 if body==driver and combat_disabled() else power
+		if float(body.get_meta("drive_power",0.0))!=actual_power:
+			body.set_meta("drive_power",actual_power)
 	step_actuators(delta)
 	if equipment_tick.is_valid():
 		equipment_tick.call(delta)
@@ -445,9 +442,8 @@ func step_actuators(delta: float) -> void:
 func switch_ids() -> Array[int]:
 	var ids: Array[int] = []
 	for body in bodies:
-		for id in body.get_meta("runtime_parts", {}):
-			if body.get_meta("runtime_parts")[id]["kind"] == "switch":
-				ids.append(id)
+		for entry in body.get_meta("runtime_index",{}).get("switches",[]):
+			ids.append(int(entry["id"]))
 	ids.sort()
 	return ids
 

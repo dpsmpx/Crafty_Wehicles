@@ -15,7 +15,11 @@ static func solid(parent: Node3D, pos: Vector3, size: Vector3, color: Color, til
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
 	body.add_child(collision)
-	body.add_child(Visuals.box(size, color))
+	var mesh:=Visuals.box(size,color)
+	# Large flat ground surfaces receive shadows but need not cast them.
+	if size.y<=1.0 and size.x>=6.0 and size.z>=6.0 and is_zero_approx(tilt):
+		mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(mesh)
 	parent.add_child(body)
 
 static func create(parent: Node3D) -> void:

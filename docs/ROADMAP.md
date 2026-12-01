@@ -152,3 +152,6 @@ Build 22 Godot tests passed; signed export verification failed due to stale hard
 
 ### Directional engineering trials
 CI 46581529010 passed including signed build 22. Added freight terminal and hill proving ground (nine maps), physical loading lanes, turning islands, continuous three-metre gravel climb and descent, mud and bumps, heading/upright constraints, continuous dwell with reset, directional markers, bilingual HUD and career gates. Existing generic track test extended for orientation; dedicated wrong-heading, tilt, elevation and physical ray regressions. Build 23 pending CI. These are offline engineering trials; network race catalogue unchanged. Manual full-route balance and Android acceptance remain open.
+
+### Performance recovery (priority before more gameplay content)
+Build 24: mobile low quality default and migration, leaner rendering, topology-indexed physics/logic/energy hot paths, independent FPS overlay, comparative headless physics benchmark and documented Android acceptance. Existing 60 Hz simulation and default backend retained pending comparative tests. See PERFORMANCE.md. Device FPS target not yet measured.

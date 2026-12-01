@@ -58,14 +58,9 @@ func tick(assembly, delta: float) -> void:
 	if sample:
 		sensor_clock = 0.0
 	for body in assembly.bodies:
-		var parts: Dictionary = body.get_meta("runtime_parts", {})
-		var ids: Array = parts.keys()
-		ids.sort()
-		for id in ids:
-			var entry: Dictionary = parts[id]
-			var config: Dictionary = entry.get("logic", {})
-			if config.is_empty():
-				continue
+		for entry in body.get_meta("runtime_index",{}).get("logic",[]):
+			var id: int=entry["id"]
+			var config: Dictionary=entry["logic"]
 			configured = true
 			var operation: String = Catalog.TYPES[entry["kind"]].get("logic", "")
 			var output: int = config["out"]
@@ -137,30 +132,24 @@ func switch_commands(assembly) -> Dictionary:
 	if not enabled:
 		return result
 	for body in assembly.bodies:
-		var parts: Dictionary = body.get_meta("runtime_parts", {})
-		for id in parts:
-			var entry: Dictionary = parts[id]
-			if entry["kind"] == "switch":
-				var channel: int = entry.get("logic", {}).get("a", 0)
-				if channel > 0:
-					result[id] = read(channel) >= 0.5
+		for entry in body.get_meta("runtime_index",{}).get("switches",[]):
+			var channel: int=entry.get("logic",{}).get("a",0)
+			if channel>0:
+				result[entry["id"]]=read(channel)>=0.5
 	return result
 
 func drive_command(assembly, throttle: float, braking: bool) -> Vector2:
 	if not enabled or assembly.combat_disabled():
 		return Vector2(throttle, float(braking))
-	for entry in assembly.driver.get_meta("runtime_parts", {}).values():
-		if entry["kind"] != "cab":
-			continue
-		var config: Dictionary = entry.get("logic", {})
-		var gas: int = config.get("a", 0)
-		var brake: int = config.get("b", 0)
-		# Automatic braking remains active independently of automatic traction.
-		if brake > 0 and read(brake) >= 0.5:
-			braking = true
-		if drive_enabled and gas > 0 and absf(throttle) < 0.01 and not braking:
-			throttle = read(gas)
-		break
+	var entry: Dictionary=assembly.driver.get_meta("runtime_index",{}).get("cab",{})
+	var config: Dictionary=entry.get("logic",{})
+	var gas: int=config.get("a",0)
+	var brake: int=config.get("b",0)
+	# Automatic braking remains active independently of automatic traction.
+	if brake>0 and read(brake)>=0.5:
+		braking=true
+	if drive_enabled and gas>0 and absf(throttle)<0.01 and not braking:
+		throttle=read(gas)
 	return Vector2(0.0 if braking else throttle, float(braking))
 
 func equipment_config(item: Dictionary) -> Dictionary:

@@ -75,6 +75,7 @@ static func create(blueprint) -> VehicleBody3D:
 	body.set_meta("cargo_mass", cargo_mass)
 	body.set_meta("cargo_centers", cargo_centers)
 	body.set_meta("runtime_parts", runtime_parts)
+	rebuild_runtime_index(body)
 	var batch:=PartBatch.new()
 	batch.name="StaticVisualBatch"
 	body.add_child(batch)
@@ -91,24 +92,66 @@ static func create(blueprint) -> VehicleBody3D:
 	body.max_contacts_reported = 8
 	return body
 
+# Rebuild only on spawn or topology change. Entries are references to the
+# runtime part dictionaries; order remains stable for energy allocation.
+static func rebuild_runtime_index(body: VehicleBody3D) -> void:
+	var parts: Dictionary=body.get_meta("runtime_parts",{})
+	var ids: Array=parts.keys()
+	ids.sort()
+	var index: Dictionary={"wheels":[],"motors":[],"lamps":[],"logic":[],"switches":[],"cab":{}}
+	for id in ids:
+		var entry: Dictionary=parts[id]
+		var spec: Dictionary=Catalog.TYPES[entry["kind"]]
+		if is_instance_valid(entry["wheel"]):
+			var tuning: Dictionary=entry["wheel_config"]
+			var grip: Dictionary={}
+			for surface in ["asphalt","grass","gravel","mud","ice"]:
+				var base: float={"asphalt":2.5,"grass":1.85,"gravel":1.55,"mud":0.95,"ice":0.45}[surface]
+				grip[surface]=Catalog.surface_grip(entry["kind"],surface,base)*WheelConfig.factor(tuning,"grip")
+			index["wheels"].append({"wheel":entry["wheel"],"drive":WheelConfig.factor(tuning,"drive"),"steer":WheelConfig.factor(tuning,"steering"),"brake":WheelConfig.factor(tuning,"brake"),"grip":grip})
+		if spec.has("power"):
+			index["motors"].append(entry)
+		if entry["kind"]=="lamp":
+			index["lamps"].append(entry)
+		if not entry.get("logic",{}).is_empty():
+			index["logic"].append(entry)
+		if entry["kind"]=="switch":
+			index["switches"].append(entry)
+		if entry["kind"]=="cab":
+			index["cab"]=entry
+	body.set_meta("runtime_index",index)
+
 static func apply_input(body: VehicleBody3D, throttle: float, steer: float, braking: bool,force_multiplier: float=1.0) -> void:
-	body.engine_force = clampf(throttle, -1.0, 1.0) * float(body.get_meta("drive_power", 0.0))*force_multiplier if not braking else 0.0
-	body.steering = move_toward(body.steering, clampf(steer, -1.0, 1.0) * 0.48, 0.055)
-	body.brake = 35.0 if braking else 0.0
-	# Body properties preserve legacy API and aggregate telemetry. Per-wheel
-	# settings are applied afterwards so the body setters cannot overwrite them.
-	for entry in body.get_meta("runtime_parts",{}).values():
-		var wheel: VehicleWheel3D=entry.get("wheel")
+	var force:=clampf(throttle,-1.0,1.0)*float(body.get_meta("drive_power",0.0))*force_multiplier if not braking else 0.0
+	var steering:=move_toward(body.steering,clampf(steer,-1.0,1.0)*0.48,0.055)
+	var brake_force:=35.0 if braking else 0.0
+	# VehicleBody setters propagate to wheels. Avoid redundant writes and
+	# reapply individual factors only where the actual value differs.
+	if body.engine_force!=force:
+		body.engine_force=force
+	if body.steering!=steering:
+		body.steering=steering
+	if body.brake!=brake_force:
+		body.brake=brake_force
+	for entry in body.get_meta("runtime_index",{}).get("wheels",[]):
+		var wheel: VehicleWheel3D=entry["wheel"]
 		if not is_instance_valid(wheel):
 			continue
-		var tuning: Dictionary=entry.get("wheel_config",{})
-		wheel.engine_force=body.engine_force*WheelConfig.factor(tuning,"drive") if wheel.use_as_traction else 0.0
-		wheel.steering=body.steering*WheelConfig.factor(tuning,"steering") if wheel.use_as_steering else 0.0
-		wheel.brake=body.brake*WheelConfig.factor(tuning,"brake")
+		var wheel_force: float=force*entry["drive"] if wheel.use_as_traction else 0.0
+		var wheel_steer: float=steering*entry["steer"] if wheel.use_as_steering else 0.0
+		var wheel_brake: float=brake_force*entry["brake"]
+		if not is_equal_approx(wheel.engine_force,wheel_force):
+			wheel.engine_force=wheel_force
+		if not is_equal_approx(wheel.steering,wheel_steer):
+			wheel.steering=wheel_steer
+		if not is_equal_approx(wheel.brake,wheel_brake):
+			wheel.brake=wheel_brake
 
 # Recompute aggregate properties from surviving runtime modules only.
-static func refresh(body: VehicleBody3D, damage) -> void:
-	refresh_batch(body)
+static func refresh(body: VehicleBody3D, damage, topology_changed: bool = true) -> void:
+	if topology_changed:
+		rebuild_runtime_index(body)
+		refresh_batch(body)
 	var parts: Dictionary = body.get_meta("runtime_parts", {})
 	var total_mass := 0.0
 	var weighted := Vector3.ZERO

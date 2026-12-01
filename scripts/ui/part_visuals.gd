@@ -33,7 +33,7 @@ static func cylinder(radius: float, width: float, color: Color) -> MeshInstance3
 		mesh.top_radius=radius
 		mesh.bottom_radius=radius
 		mesh.height=width
-		mesh.radial_segments=16
+		mesh.radial_segments=12
 		mesh.rings=1
 		if cylinder_cache.size()<MESH_CACHE_LIMIT:
 			cylinder_cache[key]=mesh
@@ -59,8 +59,8 @@ static func part(kind: String,paint: int=0) -> Node3D:
 		# Contrasting spoke makes wheel orientation/rotation visible.
 		node.add_child(box(Vector3(0.75, 0.13, 0.12), Color(0.24, 0.42, 0.5)))
 		if Catalog.TYPES[kind].get("offroad",false):
-			for i in range(8):
-				var angle:=float(i)*TAU/8.0
+			for i in range(4):
+				var angle:=float(i)*TAU/4.0
 				var tread:=box(Vector3(0.72,0.09,0.16),Color(0.11,0.12,0.10))
 				tread.position=Vector3(0,cos(angle)*0.45,sin(angle)*0.45)
 				tread.rotation.x=angle

@@ -414,7 +414,9 @@ const RU := {
 	"Hill proving ground":"Горный полигон",
 	"Cross a gravel climb, hold on the summit and descend through rough terrain.":"Преодолейте гравийный подъём, остановитесь на вершине и спуститесь по пересечённой местности.",
 	"Align with arrow (±%d°)":"Встаньте по стрелке (±%d°)",
-	"Keep upright (max %d°)":"Сохраняйте устойчивость (до %d°)"
+	"Keep upright (max %d°)":"Сохраняйте устойчивость (до %d°)",
+	"Show FPS":"Показывать FPS",
+	"%.1f km/h | %s":"%.1f км/ч | %s"
 }
 
 static func text(key: String, language: String) -> String:

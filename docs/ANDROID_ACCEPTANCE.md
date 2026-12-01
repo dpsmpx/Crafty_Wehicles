@@ -1,4 +1,4 @@
-# Android acceptance — 0.1.0-alpha.1 (code 23)
+# Android acceptance — 0.1.0-alpha.2 (code 24)
 
 **Status: not performed on a real device.** Use signed CI artifact; this is a development candidate, not an official release.
 
@@ -11,7 +11,7 @@
 | Library | Save draft, rename, duplicate, export/import JSON | No lost entries; invalid JSON rejected |
 | Driving | Hold gas and steer together, background/resume | No stuck command; reset and return work |
 | Gamepad | Connect a controller, adjust stick/trigger dead zones and inversion, disconnect while steering, reconnect, hold controls during background/resume | Analog steering/traction reaches full range, digital controls win, brake priority, neutral until release; no stuck touch after resume |
-| Graphics | Run 20-second device report at 30 and 60 FPS, low/high/auto | Record actual FPS/frame times; no rendering corruption |
+| Graphics | Enable Show FPS in Graphics, run 20-second report on the same Test vehicle at 60 FPS on low/high/auto | FPS toggle persists independently of diagnostic monitor; record actual FPS/frame times and physics CPU against build 23; no rendering corruption |
 | Stress | 128-part vehicle and four-player room | Record report, observe stutter and disconnect behavior |
 | Mechanisms | Lift, logic brake, cargo gripper/winch and trailer | Functional controls, damage and reset |
 | Maps | Ice slalom, ridge bridge, precision yard, freight terminal, hill proving ground | Ordered gates, stationary checks, direction arrows and stable summit parking |

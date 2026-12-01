@@ -30,6 +30,8 @@ var drive_control_root: Control
 const Quality = preload("res://scripts/ui/quality.gd")
 var quality = Quality.new()
 var performance_label: Label
+var fps_label: Label
+var fps_elapsed:=0.0
 var performance_elapsed := 0.0
 var local_hud_elapsed := 0.0
 const NetworkResults = preload("res://scripts/persistence/network_results.gd")
@@ -746,7 +748,12 @@ func _physics_process(_delta: float) -> void:
 		if battle.finished:
 			record_mission("arena",battle.elapsed,assembly.damage.total_ratio())
 	else:
-		challenge.tick(_delta, vehicle, firing, assembly.cargo_bodies(), assembly.damage.cargo_ratio(), assembly,weapon_group)
+		if selected_mode=="cargo":
+			challenge.tick(_delta,vehicle,firing,assembly.cargo_bodies(),assembly.damage.cargo_ratio(),assembly,weapon_group)
+		elif selected_mode=="battle":
+			challenge.tick(_delta,vehicle,firing,[],1.0,assembly,weapon_group)
+		else:
+			challenge.elapsed+=_delta
 		if challenge.finished and selected_mode in ["battle","cargo"]:
 			record_mission(selected_mode,challenge.elapsed,challenge.cargo_integrity if selected_mode == "cargo" else assembly.damage.total_ratio())
 	if tutorial.active():
@@ -782,7 +789,7 @@ func _process(delta: float) -> void:
 		if local_hud_elapsed<0.2:
 			return
 		local_hud_elapsed=0.0
-		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), mode_summary() + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
+		telemetry.text = l("%.1f km/h | %s") % [vehicle.linear_velocity.length() * 3.6, mode_summary() + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
 		telemetry.text+=" | "+gear_label(assembly.transmission.config["mode"],assembly.transmission.displayed_gear)
 		if assembly.transmission.shift_left>0:
 			telemetry.text+=" | "+l("Shifting")
@@ -1852,6 +1859,8 @@ func configure_quality() -> void:
 		quality.apply(get_viewport(),light_node)
 	if is_instance_valid(performance_label):
 		performance_label.visible=settings.performance_hud
+	if is_instance_valid(fps_label):
+		fps_label.visible=settings.show_fps
 
 func create_performance_hud() -> void:
 	var layer:=CanvasLayer.new()
@@ -1872,9 +1881,29 @@ func create_performance_hud() -> void:
 	performance_label.add_theme_constant_override("shadow_offset_y",2)
 	performance_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	performance_label.visible=settings.performance_hud
+	fps_label=Label.new()
+	fps_label.name="FPSCounter"
+	layer.add_child(fps_label)
+	fps_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	fps_label.offset_left=14
+	fps_label.offset_right=180
+	fps_label.offset_top=-150
+	fps_label.offset_bottom=-112
+	fps_label.add_theme_font_size_override("font_size",20)
+	fps_label.add_theme_color_override("font_shadow_color",Color.BLACK)
+	fps_label.add_theme_constant_override("shadow_offset_x",1)
+	fps_label.add_theme_constant_override("shadow_offset_y",2)
+	fps_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	fps_label.visible=settings.show_fps
+	fps_label.text="%d FPS"%Engine.get_frames_per_second()
 
 func update_performance(delta: float) -> void:
-	if DisplayServer.get_name()!="headless" and quality.observe(delta):
+	if is_instance_valid(fps_label) and settings.show_fps:
+		fps_elapsed+=delta
+		if fps_elapsed>=0.25:
+			fps_elapsed=0.0
+			fps_label.text="%d FPS"%Engine.get_frames_per_second()
+	if DisplayServer.get_name()!="headless" and (quality.profile=="auto" or settings.performance_hud) and quality.observe(delta):
 		quality.apply(get_viewport(),light_node)
 	if not is_instance_valid(performance_label) or not settings.performance_hud:
 		return
@@ -1921,6 +1950,16 @@ func show_graphics_settings() -> void:
 	overlay.text=l("Performance monitor")
 	overlay.button_pressed=settings.performance_hud
 	contents.add_child(overlay)
+	var fps_toggle:=CheckButton.new()
+	fps_toggle.text=l("Show FPS")
+	fps_toggle.button_pressed=settings.show_fps
+	contents.add_child(fps_toggle)
+	fps_toggle.toggled.connect(func(value: bool):
+		settings.show_fps=value
+		if is_instance_valid(fps_label):
+			fps_label.visible=value
+			fps_label.text="%d FPS"%Engine.get_frames_per_second()
+	)
 	var hint:=Label.new()
 	hint.text=l("Auto changes visual quality only. Physics stays at 60 Hz. Performance readings are diagnostic, not GPU timings.")
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART

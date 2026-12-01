@@ -3,7 +3,7 @@ extends RefCounted
 # Quality changes are visual only: physics tick rate, inputs, collisions and
 # network rate are never altered by this controller.
 const PROFILES := ["low","balanced","high","auto"]
-const SCALES := [0.70,0.85,1.0]
+const SCALES := [0.60,0.80,1.0]
 const WINDOW := 2.0
 const DOWN_WINDOWS := 2
 const UP_WINDOWS := 5
@@ -84,6 +84,7 @@ func apply(viewport: Viewport, light: DirectionalLight3D) -> void:
 	viewport.scaling_3d_scale=SCALES[tier]
 	viewport.msaa_3d=Viewport.MSAA_2X if tier==2 else Viewport.MSAA_DISABLED
 	light.shadow_enabled=shadows and tier>0
+	light.directional_shadow_max_distance=45.0 if tier==1 else 70.0
 
 func tier_name() -> String:
 	return PROFILES[tier]

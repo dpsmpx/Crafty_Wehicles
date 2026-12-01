@@ -33,13 +33,28 @@ func run_test()->void:
 	var light:=DirectionalLight3D.new()
 	root.add_child(light)
 	q.apply(root,light)
-	check(not light.shadow_enabled and is_equal_approx(root.scaling_3d_scale,0.70) and root.msaa_3d==Viewport.MSAA_DISABLED,"low settings applied")
+	check(not light.shadow_enabled and is_equal_approx(root.scaling_3d_scale,0.60) and root.msaa_3d==Viewport.MSAA_DISABLED,"low settings applied")
 	q.configure("high",60,false)
 	q.apply(root,light)
 	check(not light.shadow_enabled and is_equal_approx(root.scaling_3d_scale,1.0) and root.msaa_3d==Viewport.MSAA_2X,"manual shadow preference respected")
 	check(Engine.physics_ticks_per_second==60,"unchanged simulation frequency")
 	var data:Dictionary=q.report()
 	check(data.has("draw_calls") and data.has("physics_ms"),"performance metrics")
+	var scene=load("res://scenes/main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	scene.settings.show_fps=false
+	scene.configure_quality()
+	check(not scene.fps_label.visible,"FPS hidden independently")
+	scene.settings.show_fps=true
+	scene.settings.performance_hud=false
+	scene.configure_quality()
+	scene.update_performance(0.3)
+	check(scene.fps_label.visible and not scene.performance_label.visible and scene.fps_label.text.ends_with(" FPS"),"standalone live FPS counter")
+	scene.start_test()
+	await process_frame
+	check(scene.fps_label.visible,"FPS survives Test mode")
+	scene.queue_free()
 	var settings=Settings.new()
 	var path:="user://test_quality_invalid.cfg"
 	var cfg:=ConfigFile.new()

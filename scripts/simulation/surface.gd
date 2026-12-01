@@ -1,6 +1,4 @@
 extends RefCounted
-const WheelConfig=preload("res://scripts/domain/wheel_config.gd")
-const Catalog=preload("res://scripts/domain/catalog.gd")
 
 const PROFILES := {
 	"asphalt":{"grip":2.5,"drag":0.0,"name":"Asphalt"},
@@ -13,14 +11,14 @@ static func profile(id: String) -> Dictionary:
 	return PROFILES.get(id,PROFILES["asphalt"])
 
 static func update(body: VehicleBody3D) -> void:
-	var parts: Dictionary = body.get_meta("runtime_parts",{})
+	var wheels: Array=body.get_meta("runtime_index",{}).get("wheels",[])
 	var count := 0
 	var contacted := 0
 	var drag := 0.0
 	var lowest := INF
 	var dominant := ""
-	for entry in parts.values():
-		var wheel: VehicleWheel3D = entry.get("wheel")
+	for entry in wheels:
+		var wheel: VehicleWheel3D = entry["wheel"]
 		if not is_instance_valid(wheel):
 			continue
 		count += 1
@@ -31,8 +29,9 @@ static func update(body: VehicleBody3D) -> void:
 		if not PROFILES.has(id):
 			id = "asphalt"
 		var spec := profile(id)
-		var grip:=Catalog.surface_grip(entry["kind"],id,float(spec["grip"]))*WheelConfig.factor(entry.get("wheel_config",{}),"grip")
-		wheel.wheel_friction_slip=grip
+		var grip: float=entry["grip"][id]
+		if not is_equal_approx(wheel.wheel_friction_slip,grip):
+			wheel.wheel_friction_slip=grip
 		drag += float(spec["drag"])
 		contacted += 1
 		if grip<lowest:
