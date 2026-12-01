@@ -20,5 +20,14 @@ int main(){
     f=Frame{};f.ms=10;
     for(int i=0;i<3000;++i)check(bool(m.record(f)),"ring");
     check(m.snapshot().count==2048&&m.snapshot().over_budget==3000,"bounded history");
+    check(m.snapshot().window_over_budget==2048&&m.snapshot().total_frames==3000&&m.snapshot().long_intervals==0,"strict budget versus long interval");
+    f.ms=17;auto long_frame=m.record(f);check(long_frame&&long_frame->long_interval&&!long_frame->stutter,"long interval without stall");
+    f.ms=8;for(int i=0;i<2048;++i)check(bool(m.record(f)),"overwrite ring");
+    s=m.snapshot();check(s.window_over_budget==0&&s.window_long_intervals==0&&s.long_intervals==1&&s.over_budget==3001&&s.total_frames==5049,"rolling counters expire independently");
+    check(pacing_target(0,90,false)==90&&pacing_target(0,0,false)==120&&pacing_target(120,60,true)==60&&pacing_target(120,60,false)==120&&pacing_target(30,120,true)==30,"pacing reference");
+    m.set_target(60);check(m.snapshot().count==0&&m.snapshot().total_frames==0,"new target resets observation epoch");
+    f.ms=16.7;auto jitter=m.record(f);check(jitter&&jitter->over_budget&&!jitter->long_interval,"small vsync jitter is not a long interval");
+    m.set_target(60);check(m.snapshot().count==1,"unchanged target retains observations");
+    m.reset();check(m.snapshot().window_over_budget==0&&m.snapshot().window_long_intervals==0,"reset clears window");
     std::cout<<"performance checks passed\n";
 }

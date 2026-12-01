@@ -28,7 +28,7 @@ public final class NativeActivity extends Activity {
     private static native void suspendNetwork(long handle);
     private static native String surface(long handle);
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
-        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync);
+        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz);
     private static native String exportJournal(long handle);
     private static native String catalog();
     private static native String editorCommand(long handle,String command,String payload);
@@ -626,6 +626,8 @@ public final class NativeActivity extends Activity {
         view.setRenderer(new GLSurfaceView.Renderer(){
             private int width,height;
             private boolean ready;
+            private long lastDisplaySample;
+            private float displayHz;
             @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
                 String s=surface(handle);ready=s.startsWith("OK ");update(s);
             }
@@ -634,8 +636,14 @@ public final class NativeActivity extends Activity {
                 if(!ready||width<=0||height<=0)return;
                 float y,p,z;boolean restart;
                 synchronized(cameraLock){y=yaw;p=pitch;z=zoom;yaw=pitch=0;zoom=1;restart=reset;reset=false;}
+                long displayNow=android.os.SystemClock.elapsedRealtime();
+                if(lastDisplaySample==0||displayNow-lastDisplaySample>=1000){
+                    Display display=view.getDisplay();
+                    displayHz=display==null?0:display.getRefreshRate();
+                    lastDisplaySample=displayNow;
+                }
                 int input=controls.snapshot();
-                String s=frame(handle,width,height,ControlState.throttle(input),ControlState.steer(input),ControlState.held(input,ControlState.BRAKE),y,p,z,coil,restart,extended,fpsCap,vsync);
+                String s=frame(handle,width,height,ControlState.throttle(input),ControlState.steer(input),ControlState.held(input,ControlState.BRAKE),y,p,z,coil,restart,extended,fpsCap,vsync,displayHz);
                 if(s!=null&&s.startsWith("ERROR:"))ready=false;
                 update(s);
             }

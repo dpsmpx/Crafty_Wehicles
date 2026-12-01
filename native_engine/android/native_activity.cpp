@@ -53,7 +53,8 @@ struct App {
     Clock::time_point last{},report{},last_event{};
     bool started=false,swap_ok=false;
     unsigned interval_frames=0;
-    double interval_ms=0,peak_fps=0;
+    double interval_ms=0,peak_fps=0,target_hz=0;
+    double display_hz=0;
     int last_width=0,last_height=0;
     std::uint64_t uploaded_terrain=0;
     explicit App(editor::Workbench s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
@@ -100,10 +101,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         log(*a,msg);return str(env,msg);
     }catch(...){return str(env,"ERROR: surface setup");}
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync){
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync,jfloat display_hz){
     auto* a=get(handle);if(!a)return str(env,"ERROR: no session");
     try{
-        if(reset==JNI_TRUE)a->reset_clock();
+        if(reset==JNI_TRUE){a->reset_clock();log(*a,"timing_epoch reason=resume_or_settings");}
         const int cap=diagnostics::valid_fps_cap(fps_cap)?fps_cap:static_cast<int>(a->policy.fps_limit);
         const int swap=vsync==JNI_TRUE?1:0;
         if(a->cap!=cap||a->swap!=swap){
@@ -113,13 +114,23 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             log(*a,"settings cap="+std::to_string(cap)+" vsync_request="+std::to_string(swap)+" accepted="+std::to_string(a->swap_ok));
         }
         if(width<=0||height<=0)return nullptr;
+        const double refresh=std::isfinite(display_hz)&&display_hz>=1&&display_hz<=1000?display_hz:0;
+        const double target=diagnostics::pacing_target(static_cast<unsigned>(cap),refresh,swap!=0);
+        if(std::abs(target-a->target_hz)>0.25||std::abs(refresh-a->display_hz)>0.25){
+            a->target_hz=target;a->display_hz=refresh;
+            a->monitor.set_target(target);a->monitor.reset();
+            a->interval_frames=0;a->interval_ms=a->peak_fps=0;
+            log(*a,"timing_epoch reason=pacing_reference display_hz="+(refresh>0?std::to_string(refresh):"N/A")+" target_hz="+std::to_string(target));
+        }
         if(a->uploaded_terrain!=a->session.terrain_revision()){
             auto mesh=cv::render::terrain_mesh(a->session.ground(),120);
             if(!mesh||!a->renderer.set_terrain(*mesh))return str(env,"ERROR: terrain upload");
             a->uploaded_terrain=a->session.terrain_revision();
+            a->reset_clock();log(*a,"timing_epoch reason=terrain_upload");
         }
         if(width!=a->last_width||height!=a->last_height){
             a->last_width=width;a->last_height=height;
+            a->reset_clock();
             log(*a,"viewport="+std::to_string(width)+"x"+std::to_string(height));
         }
         if(a->started&&a->cap>0){
@@ -152,25 +163,33 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(details&&e&&(e->stutter||e->physics_overrun)&&
                (a->last_event==Clock::time_point{}||now-a->last_event>=std::chrono::seconds(1))){
                 a->last_event=now;
-                log(*a,"lag frame_ms="+std::to_string(f.ms)+" dropped="+std::to_string(f.dropped_ticks)+" freeze="+std::to_string(e->freeze));
+                log(*a,"lag frame_ms="+std::to_string(f.ms)+" budget_ms="+std::to_string(1000.0/a->target_hz)
+                    +" mode="+(a->session.editing()?"edit":"play")+" terrain_rev="+std::to_string(a->session.terrain_revision())
+                    +" dropped="+std::to_string(f.dropped_ticks)+" freeze="+std::to_string(e->freeze)
+                    +" draws="+std::to_string(stats->draws)+" tris="+std::to_string(stats->triangles));
             }
         }
         if(a->interval_ms<1000)return nullptr;
         const double current=1000.0*a->interval_frames/a->interval_ms;
         a->peak_fps=std::max(a->peak_fps,current);
         a->interval_frames=0;a->interval_ms=0;
-        const auto s=a->monitor.snapshot();
         std::ostringstream out;out<<std::fixed<<std::setprecision(1)<<"FPS "<<current;
         if(details){
-            out<<"\nAvg "<<s.fps<<" | peak "<<a->peak_fps<<" | 1% "<<s.low1<<" | 0.1% "<<s.low01
-               <<"\nCPU ";
+            const auto s=a->monitor.snapshot();
+            out<<"\nAvg "<<s.fps<<" | peak "<<a->peak_fps<<" | 1% "<<s.low1<<" | 0.1% "<<s.low01<<" | window "<<s.count
+               <<"\nCPU (process/all cores) ";
             if(a->metrics.cpu)out<<*a->metrics.cpu<<"%";else out<<"N/A";
             out<<" | GPU N/A | RSS ";
             if(a->metrics.rss)out<<double(*a->metrics.rss)/(1024*1024)<<" MiB";else out<<"N/A";
-            out<<"\nCPU submit "<<submit_ms<<" ms | GPU draw ";
+            out<<"\nCPU frame work "<<submit_ms<<" ms | GPU draw ";
             if(auto gpu=a->gpu.latest())out<<*gpu<<" ms";else out<<"N/A";
             out<<" | max "<<s.max_ms
-               <<" ms | late "<<s.over_budget<<" | stalls "<<s.stutters<<" | freezes "<<s.freezes<<" | dropped "<<s.dropped_ticks
+               <<" ms | budget "<<s.budget_ms<<" ms | display Hz ";
+            if(a->display_hz>0)out<<a->display_hz;else out<<"N/A";
+            out<<"\nOver budget (window) "<<s.window_over_budget<<"/"<<s.count
+               <<" | long intervals (>1.5x) "<<s.window_long_intervals<<"/"<<s.count
+               <<"\nEpoch frames "<<s.total_frames<<" | over budget "<<s.over_budget<<" | long "<<s.long_intervals
+               <<" | stalls "<<s.stutters<<" | freezes "<<s.freezes<<" | dropped ticks "<<s.dropped_ticks
                <<"\nDraws "<<stats->draws<<" | tris "<<stats->triangles<<" | bodies "<<(a->session.lan()?std::string("N/A"):std::to_string(a->session.editing()?0:a->session.vehicle().world().body_count()))
                <<" | mode "<<(a->session.editing()?"edit":"play")
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
