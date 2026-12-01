@@ -30,16 +30,20 @@ std::optional<cv::maps::Definition> load_map(const std::string& path){
 int main(int argc,char** argv){
     std::string bind="127.0.0.1",map_path;
     std::uint64_t port=27851,limit=0,capacity=8;
-    bool cooperative=false,discover=false,duel=false;
+    bool cooperative=false,discover=false;
+    auto competition=cv::net::Competition::none;
     for(int i=1;i<argc;++i){
         std::string_view option=argv[i];
         if(option=="--help"){
-            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel] [--discover] [--players 1..8] [--ticks count]\n"
+            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel] [--discover] [--players 1..8] [--ticks count]\n"
                 <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; no encryption or account authentication.\n";
             return 0;
         }
         if(option=="--coop"){cooperative=true;continue;}
-        if(option=="--duel"){duel=true;continue;}
+        if(option=="--duel"||option=="--teams"||option=="--service-duel"){
+            if(competition!=cv::net::Competition::none){std::cerr<<"Choose one match mode\n";return 2;}
+            competition=option=="--duel"?cv::net::Competition::duel:option=="--teams"?cv::net::Competition::teams:cv::net::Competition::service_duel;continue;
+        }
         if(option=="--discover"){discover=true;continue;}
         if(i+1>=argc){std::cerr<<"Missing option argument\n";return 2;}
         const std::string_view value=argv[++i];
@@ -53,12 +57,12 @@ int main(int argc,char** argv){
             if(!number(value,limit)||limit==0||limit>72000000){std::cerr<<"Invalid tick limit\n";return 2;}
         }else{std::cerr<<"Unknown option\n";return 2;}
     }
-    if(duel){if(cooperative||!map_path.empty()){std::cerr<<"Duel requires built-in arena and no co-op\n";return 2;}capacity=2;}
+    if(competition!=cv::net::Competition::none){if(cooperative||!map_path.empty()){std::cerr<<"Match requires built-in arena and no co-op\n";return 2;}capacity=cv::net::match_capacity(competition);}
     auto map=map_path.empty()?std::optional<cv::maps::Definition>(cooperative?cv::play::convoy_yard():cv::play::match_yard()):load_map(map_path);
     if(!map){std::cerr<<"Invalid map\n";return 2;}
     cv::net::SocketRuntime runtime;if(!runtime.ready()){std::cerr<<"Socket runtime unavailable\n";return 1;}
     std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
-    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),duel);
+    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),competition);
     if(!server||!server->port()){std::cerr<<"Could not open LAN listener or invalid cooperative cargo contract\n";return 1;}
     if(discover&&!server->enable_discovery(bind))std::cerr<<"UDP discovery unavailable; direct TCP connection remains available\n";
     std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
@@ -79,7 +83,7 @@ int main(int argc,char** argv){
             std::cout<<" | peak TX "<<server->peak_pending()<<" B | superseded snapshots "<<server->replaced_snapshots()<<" | slow disconnects "<<server->slow_disconnects();
             std::cout<<" | keyframes "<<server->keyframes()<<" | deltas "<<server->deltas()<<" | full "<<server->full_frames()<<" | state "<<server->state_bytes()<<"/"<<server->full_equivalent_bytes()<<" B | resync "<<server->resyncs();
             std::cout<<" | reserved "<<server->reserved();
-            if(duel)std::cout<<" | duel "<<static_cast<unsigned>(server->duel_phase())<<" | elapsed "<<server->duel_elapsed();
+            if(competition!=cv::net::Competition::none)std::cout<<" | "<<cv::net::competition_name(competition)<<" phase "<<static_cast<unsigned>(server->match_phase())<<" | elapsed "<<server->match_elapsed();
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
             std::cout<<std::endl;
         }

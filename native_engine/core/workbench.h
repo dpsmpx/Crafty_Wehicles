@@ -174,26 +174,27 @@ public:
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
-        if(action=="lan_host"||action=="lan_host_coop"||action=="lan_host_duel"||action=="lan_join"){
+        if(action=="lan_host"||action=="lan_host_coop"||action=="lan_host_duel"||action=="lan_host_teams"||action=="lan_host_service"||action=="lan_join"){
             if(map_editing_)return "Return to vehicle editor first";
             json::Value value;int port=0;
             if(!json::Parser(payload).parse(value))return "Invalid LAN settings";
             std::optional<play::LanPlay> candidate;
-            if(action=="lan_host"||action=="lan_host_coop"||action=="lan_host_duel"){
+            if(action=="lan_host"||action=="lan_host_coop"||action=="lan_host_duel"||action=="lan_host_teams"||action=="lan_host_service"){
                 int capacity=8,selected=0,discover=0;
                 const auto* row=value.as<json::Value::Array>();
                 if(!row||row->size()!=4||!domain::integer(&(*row)[0],1024,65535,port)||
                    !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,1,selected)||
                    !domain::integer(&(*row)[3],0,1,discover))return "Invalid room settings";
-                const bool cooperative=action=="lan_host_coop",duel=action=="lan_host_duel";
-                if(duel&&(capacity!=2||selected))return "Duel requires two players and the built-in arena";
+                const bool cooperative=action=="lan_host_coop";
+                const auto competition=action=="lan_host_duel"?net::Competition::duel:action=="lan_host_teams"?net::Competition::teams:action=="lan_host_service"?net::Competition::service_duel:net::Competition::none;
+                if(competition!=net::Competition::none&&(static_cast<unsigned>(capacity)!=net::match_capacity(competition)||selected))return "Match requires configured team size and built-in arena";
                 if(selected&&!map_enabled_)return "Select or import a map first";
                 const auto* map=selected?&map_editor_.design():nullptr;
                 if(map){
                     const auto reason=maps::admission(*map,editor_.design());if(!reason.empty())return reason;
                     if(cooperative&&!net::CoopCargo::create(*map))return "Selected map requires supported cargo-only goals for co-op";
                 }
-                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map,discover!=0,duel);
+                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map,discover!=0,competition);
             }else{
                 const auto* row=value.as<json::Value::Array>();
                 if(!row||row->size()!=2||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid address or port";

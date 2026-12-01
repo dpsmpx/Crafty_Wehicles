@@ -137,11 +137,22 @@ int main(){
     check(norm(motion.scene(1).instances.front().shape.center-motion_after.scene.instances.front().shape.center)<0.001,"authoritative replica unchanged");
     motion_after.tick+=24;auto mg=n::encode(motion_after);
     check(mg&&motion.receive(*mg)&&norm(motion.motion_lead(1,key.id,0.05))==0,"no prediction across gaps");
-    n::Roster duel_roster{55,120,2,false,{1,2},{2},n::DuelPhase::running,1,2,60};
+    n::Roster duel_roster{55,120,2,false,{1,2},{2},n::Competition::duel,n::MatchPhase::running,60,{{1,1,0,0,true},{2,2,0,0,true}}};
     auto duel_packet=n::encode(duel_roster);
     check(duel_packet&&n::decode_roster(*duel_packet)->detached==std::vector<PlayerId>{2},"duel and reserved roster");
     duel_roster.capacity=3;check(!n::encode(duel_roster),"invalid duel capacity");
     check(n::encode(n::EquipmentCommand{55,1,0,n::EquipmentAction::pulse_fire,1})&&
           !n::encode(n::EquipmentCommand{55,1,0,n::EquipmentAction::pulse_fire,5}),"pulse group bounds");
+    n::Roster service_roster{55,120,2,false,{1,2},{},n::Competition::service_duel,n::MatchPhase::running,60,{{1,1,100,0,true},{2,2,100,0,true}}};
+    auto service_wire=n::encode(service_roster);check(service_wire&&n::decode_roster(*service_wire)->members[0].credits==100,"service ledger codec");
+    auto spent=service_roster;spent.tick++;spent.elapsed++;spent.members[0].credits=75;spent.members[0].repairs=1;
+    check(n::valid(spent)&&n::advances(service_roster,spent)&&!n::advances(spent,service_roster),"monotonic credit ledger");
+    check(n::encode(n::EquipmentCommand{55,1,0,n::EquipmentAction::service,0})&&!n::encode(n::EquipmentCommand{55,1,0,n::EquipmentAction::service,1}),"service command has no client price");
+    auto shop=Arena::create();check(shop&&shop->spawn(1,d,n::service_station(1)),"service fixture");
+    n::ServiceAccount account{100,0};
+    check(!account.repair(*shop,1,1)&&account.credits==100&&!account.repair(*shop,1,2),"no charge for healthy or wrong pad");
+    const auto* vehicle=shop->vehicle(1);const auto body=vehicle->part_owner(d.blocks.parts.front().id);
+    check(body&&shop->hit(*body,vehicle->body().pose().center,10),"physical damage fixture");
+    check(account.repair(*shop,1,1)&&account.credits<100&&account.repairs==1,"actual repair spends credits");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }

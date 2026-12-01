@@ -79,14 +79,14 @@ class LanPlay {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
-    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr,bool discover=false,bool duel=false){
+    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr,bool discover=false,net::Competition competition=net::Competition::none){
         const auto map=selected_map?*selected_map:cooperative?convoy_yard():match_yard();
         if(!cab(design)||!Vehicle::create_hybrid(design)||!maps::admission(map,design).empty())return std::nullopt;
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
         std::random_device random;
         const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random())^
             static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-        auto server=net::LanHost::create(map,epoch?epoch:1,bind,port,cooperative,capacity,selected_map!=nullptr,duel);
+        auto server=net::LanHost::create(map,epoch?epoch:1,bind,port,cooperative,capacity,selected_map!=nullptr,competition);
         if(!server||!server->port())return std::nullopt;
         const auto actual=*server->port();
         if(discover)server->enable_discovery(bind);
@@ -157,8 +157,12 @@ public:
             pulse_group_=static_cast<unsigned>(group);return "Pulse group "+std::to_string(group);
         }
         if(action=="weapon_selected"||action=="weapon_reload_selected"){
-            if(!roster()||roster()->duel!=net::DuelPhase::running)return "Duel not running";
+            if(!roster()||roster()->phase!=net::MatchPhase::running)return "Match not running";
             return client_.equipment(action=="weapon_selected"?A::pulse_fire:A::pulse_reload,pulse_group_)?"Request queued":"Request failed";
+        }
+        if(action=="match_service"){
+            if(!roster()||roster()->competition!=net::Competition::service_duel||roster()->phase!=net::MatchPhase::running)return "Service unavailable";
+            return client_.equipment(A::service,0)?"Service requested":"Request failed";
         }
         if(action=="shift_up"||action=="shift_down")return client_.equipment(action=="shift_up"?A::shift_up:A::shift_down,0)?"Request queued":"Request failed";
         const std::map<std::string_view,A> actions{{"winch_attach",A::attach},{"winch_release",A::release},{"winch_in",A::reel_in},{"winch_out",A::reel_out},{"winch_stop",A::reel_stop},
@@ -220,6 +224,13 @@ public:
         if(scene.ropes.empty()&&scene.springs.empty()&&norm(lead)>0)
             for(auto& i:scene.instances)if(i.key.player==player())i.shape.center=i.shape.center+lead;
         auto batches=render::scene_batches(scene,spring_style);
+        if(roster()&&roster()->competition==net::Competition::service_duel){
+            for(unsigned team=1;team<=2;++team){
+                const auto station=net::service_station(team);const Vec3 point{station.x,ground_.sample(station).height+0.07,station.z};
+                const std::array<Vec3,4> corners{point+Vec3{-4,0,-4},point+Vec3{4,0,-4},point+Vec3{4,0,4},point+Vec3{-4,0,4}};
+                for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.06,{0.25,0.85,0.35});
+            }
+        }
         if(client_.open()&&cargo()&&cargo()->result==maps::Result::running&&client_.greeting()&&cargo()->completed<cargo()->total){
             const auto& goal=client_.greeting()->map.goals[cargo()->completed];
             const Vec3 point{goal.center.x,ground_.sample(goal.center).height+0.07,goal.center.z};

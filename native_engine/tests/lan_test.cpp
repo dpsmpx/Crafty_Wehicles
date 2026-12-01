@@ -54,7 +54,7 @@ int main(){
     SocketRuntime sockets;check(sockets.ready(),"socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"draft");
     cv::maps::Definition map;
-    auto server=LanHost::create(map,42,"127.0.0.1",0,false,8,false,false,60);check(server&&server->port(),"loopback listener");
+    auto server=LanHost::create(map,42,"127.0.0.1",0,false,8,false,Competition::none,60);check(server&&server->port(),"loopback listener");
     auto client=LanClient::connect("127.0.0.1",*server->port(),*draft);
     auto second=LanClient::connect("127.0.0.1",*server->port(),*draft);
     check(client&&second,"two clients");
@@ -181,27 +181,67 @@ int main(){
     check(probe->query("127.0.0.1",*limited->discovery_endpoint()),"repeat query");
     for(int i=0;i<10;++i){check(first->poll()&&limited->tick(),"duplicate pump");probe->poll();}
     check(probe->rooms().size()==1,"endpoint deduplication");
-    auto duel_room=LanHost::create(cv::play::match_yard(),104,"127.0.0.1",0,false,2,false,true,12);
-    check(duel_room&&duel_room->duel_phase()==DuelPhase::waiting,"duel lobby");
+    auto duel_room=LanHost::create(cv::play::match_yard(),104,"127.0.0.1",0,false,2,false,Competition::duel,12);
+    check(duel_room&&duel_room->match_phase()==MatchPhase::waiting,"duel lobby");
     auto fighter=LanClient::connect("127.0.0.1",*duel_room->port(),*draft);
     auto opponent=LanClient::connect("127.0.0.1",*duel_room->port(),*draft);
     check(fighter&&opponent,"duel peers");
     for(int i=0;i<200;++i){
         check(fighter->poll()&&opponent->poll()&&duel_room->tick(),"duel pump");
-        if(fighter->roster()&&opponent->roster()&&fighter->roster()->duel==DuelPhase::running)break;
+        if(fighter->roster()&&opponent->roster()&&fighter->roster()->phase==MatchPhase::running)break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    check(fighter->roster()&&fighter->roster()->duel==DuelPhase::running&&duel_room->duel_elapsed()>0,"authoritative duel start");
+    check(fighter->roster()&&fighter->roster()->phase==MatchPhase::running&&duel_room->match_elapsed()>0,"authoritative duel start");
     const auto losing=opponent->greeting()->player;const auto winning=fighter->greeting()->player;
     opponent->close();
     for(int i=0;i<100;++i){
         if(i%6==0)check(fighter->input({0,0,true}),"duel input");
         check(fighter->poll()&&duel_room->tick(),"duel forfeit pump");
-        if(fighter->roster()&&fighter->roster()->duel>=DuelPhase::first_wins)break;
+        if(fighter->roster()&&fighter->roster()->phase>=MatchPhase::first_wins)break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(!duel_room->host().arena().vehicle(losing)&&fighter->roster()&&
-          ((fighter->roster()->duel==DuelPhase::first_wins&&fighter->roster()->first==winning)||
-           (fighter->roster()->duel==DuelPhase::second_wins&&fighter->roster()->second==winning)),"server forfeit result");
+          ((fighter->roster()->phase==MatchPhase::first_wins&&fighter->roster()->members[0].id==winning)||
+           (fighter->roster()->phase==MatchPhase::second_wins&&fighter->roster()->members[1].id==winning)),"server forfeit result");
+    auto team_room=LanHost::create(cv::play::match_yard(),105,"127.0.0.1",0,false,4,false,Competition::teams,0);
+    check(team_room&&team_room->match_phase()==MatchPhase::waiting,"team lobby");
+    std::vector<LanClient> team_clients;
+    for(unsigned i=0;i<4;++i){
+        auto peer=LanClient::connect("127.0.0.1",*team_room->port(),*draft);check(bool(peer),"team peer");team_clients.push_back(std::move(*peer));
+    }
+    for(int i=0;i<200;++i){
+        for(auto& peer:team_clients)check(peer.poll(),"team poll");
+        check(team_room->tick(),"team tick");
+        if(std::all_of(team_clients.begin(),team_clients.end(),[](const auto& peer){return peer.roster()&&peer.roster()->phase==MatchPhase::running;}))break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const auto& teams=team_clients.front().roster();
+    check(teams&&teams->phase==MatchPhase::running&&teams->members.size()==4&&
+          team_room->host().arena().allies(teams->members[0].id,teams->members[2].id)&&
+          !team_room->host().arena().allies(teams->members[0].id,teams->members[1].id),"four player team assignment");
+    for(auto& peer:team_clients)if(peer.greeting()->player==teams->members[1].id||peer.greeting()->player==teams->members[3].id)peer.close();
+    for(int i=0;i<100;++i){
+        for(auto& peer:team_clients)if(peer.open())check(peer.poll(),"team result poll");
+        check(team_room->tick(),"team result tick");
+        if(team_room->match_phase()==MatchPhase::first_wins)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(team_room->match_phase()==MatchPhase::first_wins,"team elimination result");
+    auto service_room=LanHost::create(cv::play::match_yard(),106,"127.0.0.1",0,false,2,false,Competition::service_duel,0);
+    check(service_room&&service_room->port(),"service room");
+    auto service1=LanClient::connect("127.0.0.1",*service_room->port(),*draft),service2=LanClient::connect("127.0.0.1",*service_room->port(),*draft);
+    check(service1&&service2,"service peers");
+    for(int i=0;i<200;++i){
+        check(service1->poll()&&service2->poll()&&service_room->tick(),"service pump");
+        if(service1->roster()&&service1->roster()->phase==MatchPhase::running)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(service1->roster()&&service1->roster()->members[0].credits==100&&service1->roster()->members[1].credits==100,"initial server credits");
+    check(service1->equipment(EquipmentAction::service,0),"service request");
+    for(int i=0;i<100&&!service1->receipt();++i){
+        check(service1->poll()&&service2->poll()&&service_room->tick(),"service receipt pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(service1->receipt()&&!service1->receipt()->accepted&&service1->roster()->members[0].credits==100,"full health no charge");
     std::cout<<"bounded TCP frames, loopback and LAN play passed\n";
 }

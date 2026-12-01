@@ -111,15 +111,15 @@ inline std::optional<Snapshot> decode_snapshot(std::span<const std::uint8_t> dat
     render::sort_scene(s.scene);return s;
 }
 enum class EquipmentAction:std::uint8_t {
-    attach,release,reel_in,reel_out,reel_stop,grip_close,grip_open,mechanism_min,mechanism_mid,mechanism_max,mechanism_hold,shift_up,shift_down,pulse_fire,pulse_reload
+    attach,release,reel_in,reel_out,reel_stop,grip_close,grip_open,mechanism_min,mechanism_mid,mechanism_max,mechanism_hold,shift_up,shift_down,pulse_fire,pulse_reload,service
 };
 struct EquipmentCommand {std::uint64_t epoch{},sequence{},tick{};EquipmentAction action{};PartId part{};};
 inline bool valid(const EquipmentCommand& c){
     const auto action=static_cast<unsigned>(c.action);
-    if(!c.epoch||!c.sequence||action>static_cast<unsigned>(EquipmentAction::pulse_reload))return false;
+    if(!c.epoch||!c.sequence||action>static_cast<unsigned>(EquipmentAction::service))return false;
     const bool shift=c.action==EquipmentAction::shift_up||c.action==EquipmentAction::shift_down;
     const bool pulse=c.action==EquipmentAction::pulse_fire||c.action==EquipmentAction::pulse_reload;
-    return shift?c.part==0:pulse?c.part>=1&&c.part<=4:c.part>0&&c.part<=100000000;
+    return (shift||c.action==EquipmentAction::service)?c.part==0:pulse?c.part>=1&&c.part<=4:c.part>0&&c.part<=100000000;
 }
 inline std::optional<Bytes> encode(const EquipmentCommand& c){
     if(!valid(c))return std::nullopt;
@@ -191,52 +191,102 @@ inline std::optional<CargoProgress> decode_cargo_progress(std::span<const std::u
     CargoProgress p{*epoch,r.u64(),r.u64(),r.u64(),r.u32(),r.u32(),static_cast<maps::Result>(r.u8())};
     return r.done()&&valid(p)?std::optional<CargoProgress>(p):std::nullopt;
 }
-enum class DuelPhase:std::uint8_t {none,waiting,running,first_wins,second_wins,draw};
+enum class Competition:std::uint8_t {none,duel,teams,service_duel};
+enum class MatchPhase:std::uint8_t {none,waiting,running,first_wins,second_wins,draw};
+inline unsigned match_capacity(Competition mode){return mode==Competition::teams?4u:mode==Competition::none?0u:2u;}
+inline const char* competition_name(Competition mode){
+    switch(mode){case Competition::duel:return "duel";case Competition::teams:return "teams 2x2";case Competition::service_duel:return "service duel";default:return "sandbox";}
+}
+struct MatchMember {
+    PlayerId id{};unsigned team{},credits{},repairs{};bool alive{};
+};
 struct Roster {
     std::uint64_t epoch{},tick{};
     unsigned capacity{};
     bool cooperative{};
     std::vector<PlayerId> players;
     std::vector<PlayerId> detached{};
-    DuelPhase duel=DuelPhase::none;
-    PlayerId first{},second{};
+    Competition competition=Competition::none;
+    MatchPhase phase=MatchPhase::none;
     std::uint64_t elapsed{};
+    std::vector<MatchMember> members{};
 };
 inline bool valid(const Roster& r){
     if(!r.epoch||r.capacity<1||r.capacity>8||r.players.size()>r.capacity||r.detached.size()>r.players.size()||
-       static_cast<unsigned>(r.duel)>5||r.elapsed>r.tick||r.elapsed>21600)return false;
+       static_cast<unsigned>(r.competition)>3||static_cast<unsigned>(r.phase)>5||r.elapsed>r.tick||r.elapsed>21600)return false;
     PlayerId previous=0;
     for(auto id:r.players){if(id<=previous||id>1000000)return false;previous=id;}
     previous=0;
     for(auto id:r.detached){if(id<=previous||!std::binary_search(r.players.begin(),r.players.end(),id))return false;previous=id;}
-    if(r.duel==DuelPhase::none)return !r.first&&!r.second&&!r.elapsed;
-    if(r.cooperative||r.capacity!=2)return false;
-    if(r.duel==DuelPhase::waiting)return !r.first&&!r.second&&!r.elapsed;
-    if(!r.first||!r.second||r.first==r.second||r.first>1000000||r.second>1000000)return false;
-    for(auto id:r.players)if(id!=r.first&&id!=r.second)return false;
-    return true;
+    if(r.competition==Competition::none)return r.phase==MatchPhase::none&&r.members.empty()&&!r.elapsed;
+    if(r.cooperative||r.capacity!=match_capacity(r.competition)||r.phase==MatchPhase::none)return false;
+    if(r.phase==MatchPhase::waiting)return r.members.empty()&&!r.elapsed;
+    if(r.members.size()!=r.capacity)return false;
+    std::set<PlayerId> ids;unsigned alive1=0,alive2=0;
+    for(std::size_t slot=0;slot<r.members.size();++slot){
+        const auto& m=r.members[slot];
+        if(!m.id||m.id>1000000||!ids.insert(m.id).second||m.team!=slot%2+1||m.credits>100||m.repairs>100||
+           (r.competition!=Competition::service_duel&&(m.credits||m.repairs))||
+           (r.competition==Competition::service_duel&&m.repairs>100-m.credits))return false;
+        if(m.alive){if(m.team==1)++alive1;else ++alive2;}
+    }
+    for(auto id:r.players)if(!ids.contains(id))return false;
+    if(r.phase==MatchPhase::running)return alive1&&alive2&&r.elapsed<21600;
+    if(r.phase==MatchPhase::first_wins)return alive1>alive2;
+    if(r.phase==MatchPhase::second_wins)return alive2>alive1;
+    return alive1==alive2;
 }
 inline std::optional<Bytes> encode(const Roster& r){
     if(!valid(r))return std::nullopt;
     Writer w;w.header(Kind::roster,r.epoch);w.u64(r.tick);w.u8(static_cast<std::uint8_t>(r.capacity));
     w.u8(r.cooperative?1:0);w.u8(static_cast<std::uint8_t>(r.players.size()));
-    w.u8(static_cast<std::uint8_t>(r.detached.size()));w.u8(static_cast<std::uint8_t>(r.duel));
-    w.u32(r.first);w.u32(r.second);w.u64(r.elapsed);
+    w.u8(static_cast<std::uint8_t>(r.detached.size()));w.u8(static_cast<std::uint8_t>(r.competition));
+    w.u8(static_cast<std::uint8_t>(r.phase));w.u64(r.elapsed);w.u8(static_cast<std::uint8_t>(r.members.size()));
     for(auto id:r.players)w.u32(id);
     for(auto id:r.detached)w.u32(id);
+    for(const auto& m:r.members){w.u32(m.id);w.u8(static_cast<std::uint8_t>(m.team));w.u8(static_cast<std::uint8_t>(m.credits));w.u8(static_cast<std::uint8_t>(m.repairs));w.u8(m.alive?1:0);}
     return w.finish();
 }
 inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
-    if(data.size()<42||data.size()>106)return std::nullopt;
+    if(data.size()<36||data.size()>132)return std::nullopt;
     Reader r(data);auto epoch=r.header(Kind::roster);if(!epoch)return std::nullopt;
     Roster out;out.epoch=*epoch;out.tick=r.u64();out.capacity=r.u8();const auto mode=r.u8(),count=r.u8(),detached=r.u8();
-    out.duel=static_cast<DuelPhase>(r.u8());out.first=r.u32();out.second=r.u32();out.elapsed=r.u64();
-    if(mode>1||count>8||detached>count||data.size()!=42+std::size_t(count+detached)*4)return std::nullopt;
+    out.competition=static_cast<Competition>(r.u8());out.phase=static_cast<MatchPhase>(r.u8());out.elapsed=r.u64();const auto members=r.u8();
+    if(mode>1||count>8||detached>count||members>4||data.size()!=36+std::size_t(count+detached)*4+std::size_t(members)*8)return std::nullopt;
     out.cooperative=mode!=0;
     for(unsigned i=0;i<count;++i)out.players.push_back(r.u32());
     for(unsigned i=0;i<detached;++i)out.detached.push_back(r.u32());
+    for(unsigned i=0;i<members;++i){
+        MatchMember m{r.u32(),r.u8(),r.u8(),r.u8(),false};const auto alive=r.u8();if(alive>1)return std::nullopt;
+        m.alive=alive!=0;out.members.push_back(m);
+    }
     return r.done()&&valid(out)?std::optional<Roster>(std::move(out)):std::nullopt;
 }
+inline bool advances(const Roster& before,const Roster& after){
+    if(before.capacity!=after.capacity||before.cooperative!=after.cooperative||before.competition!=after.competition||
+       after.elapsed<before.elapsed||after.phase<before.phase)return false;
+    if(before.phase>=MatchPhase::first_wins&&
+       (after.phase!=before.phase||after.elapsed!=before.elapsed))return false;
+    if(!before.members.empty()){
+        if(before.members.size()!=after.members.size())return false;
+        for(std::size_t i=0;i<before.members.size();++i){
+            const auto& a=before.members[i];const auto& b=after.members[i];
+            if(a.id!=b.id||a.team!=b.team||b.credits>a.credits||b.repairs<a.repairs||(!a.alive&&b.alive))return false;
+            if(before.phase>=MatchPhase::first_wins&&(a.credits!=b.credits||a.repairs!=b.repairs||a.alive!=b.alive))return false;
+        }
+    }
+    return true;
+}
+inline Vec3 service_station(unsigned team){return {0,1,team==1?-12.0:12.0};}
+struct ServiceAccount {
+    unsigned credits{},repairs{};
+    bool repair(Arena& arena,PlayerId peer,unsigned team){
+        if(!credits||team<1||team>2)return false;
+        const double restored=arena.service(peer,service_station(team),std::min(25.0,double(credits)));
+        if(restored<=0)return false;
+        credits-=std::min(credits,static_cast<unsigned>(std::ceil(restored)));++repairs;return true;
+    }
+};
 struct Echo {std::uint64_t epoch{},serial{};};
 inline std::optional<Bytes> encode_echo(Kind kind,Echo e){
     if((kind!=Kind::ping&&kind!=Kind::pong)||!e.epoch||!e.serial)return std::nullopt;
@@ -253,31 +303,38 @@ class Host {
     struct Peer {
         std::uint64_t sequence{},last_tick{},equipment_window{},equipment_tick{};
         DriverInput input;bool has_drive=false;
-        unsigned equipment_count{},equipment_this_tick{};
+        unsigned equipment_count{},equipment_this_tick{},team{};
+        ServiceAccount service{};
     };
     std::map<PlayerId,Peer> peers_;
-    bool duel_{},active_=true;
+    Competition competition_=Competition::none;
+    bool active_=true;
 public:
     explicit Host(Arena arena,std::uint64_t epoch):arena_(std::move(arena)),epoch_(epoch){}
     const Arena& arena()const{return arena_;}
     std::uint64_t tick()const{return tick_;}
     bool join(PlayerId peer,const frame::Design& d,Vec3 spawn){
         if(!epoch_||peers_.contains(peer)||!arena_.spawn(peer,d,spawn))return false;
-        peers_.emplace(peer,Peer{});return true;
+        Peer state{};if(competition_==Competition::service_duel)state.service.credits=100;
+        peers_.emplace(peer,state);return true;
     }
-    void set_duel(bool enabled){duel_=enabled;active_=!enabled;}
+    void set_competition(Competition mode){competition_=mode;active_=mode==Competition::none;}
     void active(bool enabled){active_=enabled;}
     bool stop_peer(PlayerId peer,bool reset_sequence=false){
         auto it=peers_.find(peer);if(it==peers_.end())return false;
         it->second.has_drive=false;it->second.input={0,0,true};if(reset_sequence)it->second.sequence=0;return true;
     }
-    bool team(PlayerId peer,unsigned team){return arena_.set_team(peer,team);}
+    bool team(PlayerId peer,unsigned team){if(!arena_.set_team(peer,team))return false;peers_.at(peer).team=team;return true;}
+    std::optional<MatchMember> member(PlayerId peer)const{
+        auto it=peers_.find(peer);const auto* v=arena_.vehicle(peer);if(it==peers_.end()||!v)return std::nullopt;
+        const auto& p=it->second;return MatchMember{peer,p.team,p.service.credits,p.service.repairs,v->cab_operational()};
+    }
     bool leave(PlayerId peer){if(!peers_.contains(peer)||!arena_.remove(peer))return false;peers_.erase(peer);return true;}
     bool receive(PlayerId peer,std::span<const std::uint8_t> data){
         auto it=peers_.find(peer);if(it==peers_.end())return false;
         auto i=decode_input(data);if(!i||i->epoch!=epoch_||i->sequence<=it->second.sequence||i->tick>tick_||tick_-i->tick>120)return false;
         // Sequence belongs to the currently bound connection; resume resets it on the server.
-        it->second.sequence=i->sequence;it->second.last_tick=tick_;it->second.input=i->drive;it->second.has_drive=true;return true;
+        it->second.sequence=i->sequence;it->second.last_tick=tick_;it->second.input=i->drive;it->second.has_drive=active_;return true;
     }
     std::optional<Receipt> receive_equipment(PlayerId peer,std::span<const std::uint8_t> data){
         auto it=peers_.find(peer);auto c=decode_equipment(data);
@@ -308,8 +365,9 @@ public:
                 ok=arena_.mechanism_fraction(peer,c->part,c->action==A::mechanism_min?0:c->action==A::mechanism_mid?0.5:1);break;
             case A::mechanism_hold:ok=arena_.mechanism_hold(peer,c->part);break;
             case A::shift_up:case A::shift_down:ok=arena_.shift(peer,c->action==A::shift_up?1:-1);break;
-            case A::pulse_fire:ok=duel_&&arena_.fire_group(peer,c->part);break;
-            case A::pulse_reload:ok=duel_&&arena_.reload_group(peer,c->part);break;
+            case A::pulse_fire:ok=competition_!=Competition::none&&arena_.fire_group(peer,c->part);break;
+            case A::pulse_reload:ok=competition_!=Competition::none&&arena_.reload_group(peer,c->part);break;
+            case A::service:ok=competition_==Competition::service_duel&&p.service.repair(arena_,peer,p.team);break;
         }
         return Receipt{epoch_,c->sequence,ok};
     }
