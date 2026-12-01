@@ -61,11 +61,18 @@ public:
     static std::optional<Energy> create(const Blueprint& input){
         Blueprint b;if(domain::replace(b,input)!=domain::Fault::none)return std::nullopt;
         domain::Plan p;if(domain::plan(b,p)!=domain::Fault::none)return std::nullopt;
+        return create_with_groups(b,p.owner);
+    }
+    // Caller supplies the physical grouping from a validated compiler.
+    // Mechanical beams are NOT conductive: only existing electric adjacency.
+    static std::optional<Energy> create_with_groups(const Blueprint& input,const std::map<Id,std::size_t>& groups){
+        Blueprint b;if(domain::replace(b,input)!=domain::Fault::none||groups.size()!=b.parts.size())return std::nullopt;
         domain::Index i;if(domain::index(b,i)!=domain::Fault::none)return std::nullopt;
         Energy e;
         for(const auto& part:b.parts){
             Node n;
-            n.spec=domain::find_spec(part.kind);n.group=p.owner.at(part.id);
+            auto group=groups.find(part.id);if(group==groups.end())return std::nullopt;
+            n.spec=domain::find_spec(part.kind);n.group=group->second;
             n.neighbors.assign(i.neighbors.at(part.id).begin(),i.neighbors.at(part.id).end());
             n.electric=n.spec->has(Flag::electric)||(n.spec->has(Flag::weapon)&&boolean(part.settings,"weapon_config","powered",false));
             n.charge=n.spec->capacity;

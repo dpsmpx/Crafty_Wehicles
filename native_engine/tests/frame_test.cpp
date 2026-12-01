@@ -6,7 +6,7 @@ void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1
 bool near(double a,double b,double e=1e-6){return std::abs(a-b)<e;}
 Design rover(){
     Design d;
-    auto add=[&](const char* kind,Cell p){auto id=d.blocks.next_id;check(domain::add_part(d.blocks,kind,p)==domain::Fault::none,"part");return id;};
+    auto add=[&](const char* kind,Cell p){auto id=d.blocks.next_id;check(cv::domain::add_part(d.blocks,kind,p)==cv::domain::Fault::none,"part");return id;};
     auto cab=add("cab",{0,1,0}),motor=add("motor",{0,1,4});
     add("wheel_drive",{-1,1,0});add("wheel_drive",{1,1,0});
     add("wheel_free",{-1,1,4});add("wheel_free",{1,1,4});

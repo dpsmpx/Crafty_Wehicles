@@ -16,9 +16,7 @@ inline bool scalar(const json::Value& v,Scalar& out){
     return false;
 }
 // Accept Godot schemas 1..8; never mutate target until all fields pass.
-inline bool decode_json(std::string_view bytes,Blueprint& target){
-    json::Value root;
-    if(!json::Parser(bytes).parse(root))return false;
+inline bool decode_value(const json::Value& root,Blueprint& target){
     auto* o=root.as<json::Value::Object>();if(!o)return false;
     int schema=0;if(!integer(json::get(*o,"schema"),1,8,schema))return false;
     auto* parts=json::get(*o,"parts");
@@ -56,6 +54,10 @@ inline bool decode_json(std::string_view bytes,Blueprint& target){
     if(auto* n=json::get(*o,"next_id");n&&!integer(n,sequence,100000001,sequence))return false;
     candidate.next_id=static_cast<unsigned>(sequence);
     return replace(target,std::move(candidate))==Fault::none;
+}
+inline bool decode_json(std::string_view bytes,Blueprint& target){
+    json::Value root;
+    return json::Parser(bytes).parse(root)&&decode_value(root,target);
 }
 inline void write_number(std::string& out,double n){
     char buf[64];auto result=std::to_chars(buf,buf+sizeof(buf),n,std::chars_format::general,std::numeric_limits<double>::max_digits10);

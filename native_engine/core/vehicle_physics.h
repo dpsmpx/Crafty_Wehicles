@@ -4,6 +4,7 @@
 #include "logic_runtime.h"
 #include "transmission.h"
 #include "fracture.h"
+#include "frame_domain.h"
 namespace cv::physics {
 struct DriverInput {double throttle{},steer{};bool brake{};};
 struct WheelState {
@@ -27,6 +28,7 @@ struct VehicleReport {
 class Vehicle {
     World world_;
     domain::Blueprint design_;
+    std::optional<frame::Design> hybrid_;
     Damage damage_;
     std::map<BodyId,domain::Cluster> clusters_;
     std::map<PartId,BodyId> owners_;
@@ -120,13 +122,30 @@ class Vehicle {
         :world_(std::move(world)),root_(root),energy_(std::move(energy)),logic_(std::move(logic)),transmission_(std::move(transmission)){}
 public:
     static std::optional<Vehicle> create(const domain::Blueprint& input,Vec3 origin={0,1,0}){
+        return create_impl(input,origin,nullptr);
+    }
+    static std::optional<Vehicle> create_hybrid(const frame::Design& input,Vec3 origin={0,1,0}){
+        frame::Design d;
+        if(frame::replace(d,input)!=frame::Fault::none)return std::nullopt;
+        // Pure block designs continue to use full legacy articulation.
+        if(d.beams.empty()&&d.nodes.empty())return create(d.blocks,origin);
+        return create_impl(d.blocks,origin,&d);
+    }
+private:
+    static std::optional<Vehicle> create_impl(const domain::Blueprint& input,Vec3 origin,const frame::Design* hybrid){
         domain::Blueprint b;
         if(domain::replace(b,input)!=domain::Fault::none)return std::nullopt;
         domain::Plan plan;
-        if(domain::plan(b,plan)!=domain::Fault::none)return std::nullopt;
+        frame::Assembly assembly;
+        if(hybrid){
+            if(frame::compile(*hybrid,assembly)!=frame::Fault::none)return std::nullopt;
+            plan.clusters.emplace_back();
+            auto& g=plan.clusters.front();g.properties.mass=assembly.mass;g.wheels=assembly.wheels;
+            for(const auto& p:b.parts){g.parts.push_back(p.id);plan.owner.emplace(p.id,0);}
+        }else if(domain::plan(b,plan)!=domain::Fault::none)return std::nullopt;
         World world;
         for(std::size_t i=0;i<plan.clusters.size();++i){
-            auto body=Body::create(plan.clusters[i],origin,true);
+            auto body=hybrid?Body::compound(assembly.shapes,origin):Body::create(plan.clusters[i],origin,true);
             if(!body||!world.add_body(static_cast<BodyId>(i+1),std::move(*body)))return std::nullopt;
         }
         std::vector<Mechanism> mechanisms;
@@ -148,7 +167,7 @@ public:
             ports.push_back({true,*joint,link.part_a,link.part_b});
             mechanisms.push_back({p->id,*joint,static_cast<unsigned>(runtime::number(p->settings,"logic","a",0)),limit,spec.draw,limit*factor("initial",0)});
         }
-        auto energy=runtime::Energy::create(b);
+        auto energy=runtime::Energy::create_with_groups(b,plan.owner);
         auto logic=runtime::Logic::create(b);
         auto damage=Damage::create(b);
         if(!energy||!logic||!damage)return std::nullopt;
@@ -156,6 +175,7 @@ public:
         for(const auto& p:b.parts)if(p.kind=="cab")cab=p.settings;
         Vehicle v(std::move(world),static_cast<BodyId>(plan.root+1),std::move(*energy),std::move(*logic),Transmission(cab));
         v.mechanisms_=std::move(mechanisms);
+        if(hybrid)v.hybrid_=*hybrid;
         v.design_=b;v.damage_=std::move(*damage);v.link_ports_=std::move(ports);
         for(std::size_t i=0;i<plan.clusters.size();++i)v.clusters_.emplace(static_cast<BodyId>(i+1),plan.clusters[i]);
         for(const auto& [id,group]:plan.owner){v.owners_.emplace(id,static_cast<BodyId>(group+1));v.energy_.set_group(id,group+1);}
@@ -193,7 +213,9 @@ public:
         }
         return v;
     }
+public:
     const Body& body()const{return *world_.body(root_);}
+    const std::optional<frame::Design>& hybrid_design()const{return hybrid_;}
     const domain::Blueprint& design()const{return design_;}
     const Damage& damage()const{return damage_;}
     std::optional<BodyId> part_owner(PartId id)const{
@@ -204,10 +226,15 @@ public:
         if(!owner||energy_.in_tick()||!energy_.alive(id))return false;
         auto next=damage_;auto e=energy_;
         if(!next.hit(id,amount)||!e.set_health(id,std::min(e.health(id),next.health(id))))return false;
-        if(next.destroyed().contains(id))return apply_fracture(*owner,std::move(next),std::move(e));
+        if(next.destroyed().contains(id)){
+            // Legacy cell fracture cannot preserve oriented beam geometry.
+            if(hybrid_)return false;
+            return apply_fracture(*owner,std::move(next),std::move(e));
+        }
         damage_=std::move(next);energy_=std::move(e);return true;
     }
     bool break_rigid_bond(PartId a,PartId b){
+        if(hybrid_)return false;
         auto owner=part_owner(a),other=part_owner(b);
         if(!owner||owner!=other||energy_.in_tick()||!energy_.alive(a)||!energy_.alive(b))return false;
         domain::Index index;if(domain::index(design_,index)!=domain::Fault::none||!index.neighbors.at(a).contains(b))return false;
