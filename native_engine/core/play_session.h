@@ -121,8 +121,15 @@ public:
         const auto pose=render::interpolated(vehicle_.body(),clock_.alpha());
         camera.target=pose.center+Vec3{0,0.6,0};
         const auto dropped=clock_.dropped_ticks()-before;
-        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),clock_.alpha(),
-                     render::scene_batches(render::capture(vehicle_,clock_.alpha()),spring_style)};
+        auto batches=render::scene_batches(render::capture(vehicle_,clock_.alpha()),spring_style);
+        if(mission_)if(const auto* g=mission_->active_goal()){
+            const double r=g->radius,y=ground_.sample(g->center).height+0.07;
+            const Vec3 p{g->center.x,y,g->center.z},color{0.25,0.85,0.35};
+            const std::array<Vec3,4> corners{p+Vec3{-r,0,-r},p+Vec3{r,0,-r},p+Vec3{r,0,r},p+Vec3{-r,0,r}};
+            for(std::size_t i=0;i<corners.size();++i)render::append_link(batches,corners[i],corners[(i+1)%corners.size()],0.04,color);
+            render::append_link(batches,p,p+Vec3{0,1.5,0},0.04,color);
+        }
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),clock_.alpha(),std::move(batches)};
     }
 };
 }

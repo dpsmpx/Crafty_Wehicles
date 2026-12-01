@@ -562,6 +562,18 @@ public:
         auto ids=cv::physics::add_bridge(*world_,desc);if(!ids)return false;
         props_.insert(props_.end(),ids->begin(),ids->end());return true;
     }
+    bool cargo_attached(BodyId cargo)const{
+        if(!cargo||!world_->body(cargo))return false;
+        for(const auto& w:winches_)if(w.cargo==cargo&&w.rope&&energy_.alive(w.id)&&!world_->ropes().at(*w.rope).broken)return true;
+        for(const auto& g:grippers_)if(g.cargo==cargo&&g.joint&&energy_.alive(g.id)&&!world_->actuators().at(*g.joint).broken)return true;
+        return false;
+    }
+    bool cargo_free(BodyId cargo)const{
+        if(!cargo||!world_->body(cargo))return false;
+        const auto bound=[&](const auto& links){return std::any_of(links.begin(),links.end(),[&](const auto& j){return !j.broken&&(j.a==cargo||j.b==cargo);});};
+        return !bound(world_->pins())&&!bound(world_->actuators())&&!bound(world_->ropes())&&!bound(world_->springs());
+    }
+    bool cab_operational()const{return energy_.alive(cab_);}
     std::vector<PartId> winch_ids()const{
         std::vector<PartId> ids;for(const auto& w:winches_)if(energy_.alive(w.id))ids.push_back(w.id);return ids;
     }

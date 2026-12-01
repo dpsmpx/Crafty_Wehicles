@@ -2,6 +2,7 @@
 #include "play_session.h"
 #include "editor.h"
 #include "map_editor.h"
+#include "engineering_presets.h"
 #include <string_view>
 namespace cv::editor {
 enum class Tool {select,part,node,beam,flex};
@@ -147,6 +148,10 @@ public:
         if(!editing_)return "Open EDIT first";
         if(action=="map_demo"){map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
         if(action=="map_proving"){map_editor_.replace(maps::proving_ground());map_enabled_=true;map_changed();return "Proving ground selected";}
+        if(action=="map_delivery"||action=="map_crane"){
+            if(!map_editor_.replace(engineering::yard(action=="map_crane")))return "Yard invalid";
+            map_enabled_=true;map_changed();return "Engineering mission selected";
+        }
         if(action=="map_edit"){map_enabled_=true;map_editing_=true;map_changed();return "OK MAP";}
         if(action=="map_exit"){map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
         if(action=="map_import"){if(!map_editor_.import(payload))return "Invalid map";map_enabled_=true;map_changed();return "Map imported";}
@@ -188,6 +193,20 @@ public:
             editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(map_editing_)return "Use map tools or return to vehicle editor";
+        if(action=="preset"){
+            auto d=engineering::preset(payload);if(!d)return "Unknown or invalid preset";
+            const auto f=editor_.set_design(std::move(*d));if(f==Fault::none)clear_selection();
+            return fault_text(f);
+        }
+        if(action=="design_stats"){
+            auto s=engineering::inspect(editor_.design());if(!s)return "Invalid design";
+            const auto vec=[](Vec3 v){return std::to_string(v.x)+", "+std::to_string(v.y)+", "+std::to_string(v.z);};
+            return "DESIGN STATS\nParts: "+std::to_string(s->parts)+"\nBeams/nodes/flex: "+std::to_string(s->beams)+"/"+std::to_string(s->nodes)+"/"+std::to_string(s->links)+
+                "\nMass: "+std::to_string(s->mass)+" kg\nCenter of mass: "+vec(s->center)+"\nBounds (m): "+vec(s->high-s->low)+
+                "\nWheels / driven / steer: "+std::to_string(s->wheels)+"/"+std::to_string(s->driven)+"/"+std::to_string(s->steering)+
+                "\nNominal drive force: "+std::to_string(s->motor_power)+" N\nStorage: "+std::to_string(s->storage)+"\nGeneration: "+std::to_string(s->generation)+
+                "\nBeam cost: "+std::to_string(s->beam_cost)+"\nDriveable: "+(s->playable?"yes":"no")+"\nPhysical groups: "+std::to_string(s->groups)+"\nEquipment: "+std::to_string(s->mechanisms);
+        }
         if(action=="logic_get"||action=="logic_set"){
             if(!selected_||selected_->kind!=ObjectKind::part)return "Select a logic-capable part";
             const auto id=selected_->id;

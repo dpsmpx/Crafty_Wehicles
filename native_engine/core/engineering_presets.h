@@ -1,0 +1,82 @@
+#pragma once
+#include "map_json.h"
+namespace cv::engineering {
+using namespace cv::physics;
+// Built-in recipes use the same validated catalog and blueprint as user cars.
+inline std::optional<frame::Design> preset(std::string_view key){
+    if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane")return std::nullopt;
+    frame::Design d;auto& b=d.blocks;
+    const auto add=[&](const char* kind,domain::Cell at,unsigned yaw=0){
+        return domain::add_part(b,kind,at,yaw)==domain::Fault::none;
+    };
+    for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)if(!add("block",{x,0,z}))return std::nullopt;
+    if(!add("cab",{0,1,0})||!add(key=="rover"?"motor":"motor_heavy",{0,1,1}))return std::nullopt;
+    for(int x:{-2,2})if(!add("wheel_drive",{x,0,-1})||!add("wheel_drive",{x,0,0})||!add("wheel_steer",{x,0,1}))return std::nullopt;
+    if(key=="tow"||key=="carrier"){
+        if(!add(key=="tow"?"winch":"gripper",{0,1,-1},2)||!add("battery_large",{0,2,-1}))return std::nullopt;
+    }
+    if(key=="crane"){
+        const auto orientation=[](domain::Cell axis){
+            const auto it=std::find_if(domain::bases.begin(),domain::bases.end(),[&](auto r){return r.z==axis;});
+            return static_cast<unsigned>(it-domain::bases.begin());
+        };
+        if(!add("piston_long",{-1,1,0},orientation({0,1,0}))||
+           !add("actuator_head",{-1,2,0},orientation({0,-1,0}))||
+           !add("gripper",{-1,2,1})||!add("battery_large",{-2,2,0})||
+           !add("battery_large",{-1,1,-1})||!add("winch",{1,1,-1},2)||
+           !add("armor",{1,1,0}))return std::nullopt;
+    }
+    // Fail closed on any future catalog/attachment rule change.
+    if(!Vehicle::create_hybrid(d))return std::nullopt;
+    return d;
+}
+inline maps::Definition yard(bool lift){
+    maps::Definition d;
+    auto& t=d.terrain;t.nx=17;t.nz=25;t.x=-16;t.z=-16;t.spacing=2;
+    t.heights.assign(t.nx*t.nz,0);t.materials.assign((t.nx-1)*(t.nz-1),Surface::asphalt);
+    const Vec3 origin=lift?Vec3{-1,3,2.4}:Vec3{0,0.5,-5};
+    const Vec3 destination=lift?Vec3{-1,0.5,12}:Vec3{0,0.5,14};
+    d.objects.push_back({{1000,PropKind::crate,origin,{0.5,0.5,0.5},20,{}},false});
+    if(lift)d.objects.push_back({{1001,PropKind::platform,{-1,2.25,2.4},{0.6,0.25,0.6},100,{}},true});
+    d.objects.push_back({{1002,PropKind::barrel,{6,0.7,6},{0.5,0.7,0.5},35,{}},false});
+    d.goals={{1000,origin,2,1.5,2,0.1,maps::CargoCondition::attached},
+             {1000,destination,3,3,2,0.25,maps::CargoCondition::attached},
+             {1000,destination,3,1,0.5,1.0,maps::CargoCondition::released}};
+    d.time_limit=240;return d;
+}
+struct Diagnostics {
+    std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};
+    double mass{},motor_power{},storage{},generation{},beam_cost{};
+    Vec3 center{},low{},high{};
+    bool playable{};
+};
+inline std::optional<Diagnostics> inspect(const frame::Design& d){
+    frame::Index ix;if(frame::inspect(d,ix)!=frame::Fault::none)return std::nullopt;
+    Diagnostics s;s.parts=d.blocks.parts.size();s.beams=d.beams.size();s.nodes=d.nodes.size();s.links=d.flex.size();
+    bool first=true;
+    const auto add=[&](Vec3 center,Vec3 half,double mass){
+        s.center=s.center+center*mass;s.mass+=mass;
+        const auto lo=center-half,hi=center+half;
+        if(first){s.low=lo;s.high=hi;first=false;}
+        else{
+            s.low={std::min(s.low.x,lo.x),std::min(s.low.y,lo.y),std::min(s.low.z,lo.z)};
+            s.high={std::max(s.high.x,hi.x),std::max(s.high.y,hi.y),std::max(s.high.z,hi.z)};
+        }
+    };
+    for(const auto& p:d.blocks.parts){
+        const auto& spec=*domain::find_spec(p.kind);auto cells=domain::footprint(spec,p.anchor,p.yaw);
+        for(auto c:cells)add({double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5},spec.mass/double(cells.size()));
+        s.wheels+=spec.has(domain::Flag::wheel);s.driven+=spec.has(domain::Flag::drive);s.steering+=spec.has(domain::Flag::steer);
+        s.motor_power+=spec.power;s.storage+=spec.capacity;s.generation+=spec.generation;
+    }
+    for(const auto& b:ix.geometry){
+        auto aabb=bounds(Box{b.shape.center,b.shape.half,b.shape.axes});
+        add(b.shape.center,(aabb.high-aabb.low)*0.5,b.shape.mass);s.beam_cost+=b.cost;
+    }
+    if(s.mass>0)s.center=s.center/s.mass;
+    if(auto v=Vehicle::create_hybrid(d)){
+        s.playable=true;s.groups=v->owned_bodies().size();s.mechanisms=v->mechanism_states().size()+v->winch_ids().size()+v->gripper_ids().size();
+    }
+    return s;
+}
+}

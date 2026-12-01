@@ -17,10 +17,12 @@ struct Link {
     frame::FlexKind kind=frame::FlexKind::rope;
     double rest=1,stiffness=0,damping=0,max_force=4000,break_force=8000;
 };
+enum class CargoCondition {any,attached,released};
 struct Goal {
     BodyId body{}; // zero means vehicle reference center
     Vec3 center{};
     double radius=2,vertical=2,max_speed=100,dwell=0;
+    CargoCondition condition=CargoCondition::any;
 };
 struct Definition {
     Vec3 spawn{0,1,0};
@@ -62,7 +64,10 @@ inline std::optional<World> compile_world(const Definition& d){
         auto j=l.kind==frame::FlexKind::rope?w.force_rope(l.a,l.b,l.pa,l.pb,l.rest,l.max_force,l.break_force):w.spring(l.a,l.b,l.pa,l.pb,l.rest,l.stiffness,l.damping,l.max_force,l.break_force);
         if(!j)return std::nullopt;
     }
-    for(const auto& g:d.goals)if((g.body&&!w.body(g.body))||!location(g.center)||!range(g.radius,0.1,100)||!range(g.vertical,0.1,100)||!range(g.max_speed,0,100)||!range(g.dwell,0,60))return std::nullopt;
+    for(const auto& g:d.goals){
+        if((g.body&&!w.body(g.body))||!location(g.center)||!range(g.radius,0.1,100)||!range(g.vertical,0.1,100)||!range(g.max_speed,0,100)||!range(g.dwell,0,60)||static_cast<unsigned>(g.condition)>2)return std::nullopt;
+        if(g.condition!=CargoCondition::any&&std::none_of(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==g.body&&!o.fixed&&o.prop.kind!=PropKind::platform;}))return std::nullopt;
+    }
     return w;
 }
 inline bool valid(const Definition& d){return compile_world(d).has_value();}
@@ -115,16 +120,20 @@ public:
     std::size_t total()const{return goals_.size();}
     double elapsed()const{return elapsed_;}
     double hold()const{return hold_;}
+    const Goal* active_goal()const{return result_==Result::running&&next_<goals_.size()?&goals_[next_]:nullptr;}
     Result tick(const Vehicle& v,double dt){
         if(result_!=Result::running||!range(dt,0,1.0/30))return result_;
         elapsed_+=dt;
         if(limit_>0&&elapsed_>=limit_){result_=Result::timeout;return result_;}
         if(next_==goals_.size())return result_; // sandbox without objectives
+        if(!v.cab_operational()){result_=Result::failed;return result_;}
         const auto& g=goals_[next_];
         const Body* b=g.body?v.world().body(g.body):&v.body();
         if(!b){result_=Result::failed;return result_;}
         const auto delta=b->pose().center-g.center;
-        if(std::hypot(delta.x,delta.z)<=g.radius&&std::abs(delta.y)<=g.vertical&&norm(b->velocity())<=g.max_speed){
+        const bool condition=g.condition==CargoCondition::any||
+            (g.condition==CargoCondition::attached?v.cargo_attached(g.body):v.cargo_free(g.body));
+        if(condition&&std::hypot(delta.x,delta.z)<=g.radius&&std::abs(delta.y)<=g.vertical&&norm(b->velocity())<=g.max_speed){
             hold_+=dt;
             if(hold_+1e-9>=g.dwell){hold_=0;if(++next_==goals_.size())result_=Result::success;}
         }else hold_=0;

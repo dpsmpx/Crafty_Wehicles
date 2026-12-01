@@ -208,6 +208,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 case maps::Result::timeout:out<<"timeout";break;
                 case maps::Result::failed:out<<"failed";break;
             }
+            if(const auto* g=m.active_goal()){
+                out<<"\nGoal: "<<(g->body?"cargo "+std::to_string(g->body):"vehicle")<<" | ";
+                switch(g->condition){
+                    case maps::CargoCondition::any:out<<"reach zone";break;
+                    case maps::CargoCondition::attached:out<<"attach/carry";break;
+                    case maps::CargoCondition::released:out<<"release in zone";break;
+                }
+                out<<" | hold "<<m.hold()<<"/"<<g->dwell<<" s";
+            }
         }
         if(details)log(*a,out.str());
         return str(env,out.str());

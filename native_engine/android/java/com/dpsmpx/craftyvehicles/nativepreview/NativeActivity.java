@@ -116,6 +116,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle("Construction diagnostics").setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton("OK",null).show();return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
         if(message.startsWith("LOGIC CHANNELS\n")){if(!editing)logicChannelsDialog(message);return;}
         if(message.startsWith("EQUIPMENT\n")){if(!editing)equipmentDialog(message);return;}
@@ -260,7 +261,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -272,6 +273,8 @@ public final class NativeActivity extends Activity {
                 case 6:editCommand("map_export","");break;
                 case 7:pasteJson("blueprint_import");break;
                 case 8:editCommand("blueprint_export","");break;
+                case 9:editCommand("map_delivery","");break;
+                case 10:editCommand("map_crane","");break;
                 default:break;
             }
         }).show();
@@ -302,26 +305,51 @@ public final class NativeActivity extends Activity {
             else editCommand("part",kinds.get(i-special.length));
         }).show();
     }
-    private AtomicFile blueprintFile(){return new AtomicFile(new File(getFilesDir(),"native-blueprint.json"));}
-    private void saveBlueprint(){
-        if(!editing||handle==0||paused||modePending)return;
+    private void libraryMenu(){
+        if(!editing||mapEditing||modePending||paused)return;
+        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Save to slot","Load from slot","Construction diagnostics"};
+        String[] ids={"rover","tow","carrier","crane"};
+        new AlertDialog.Builder(this).setTitle("Vehicle library").setItems(names,(d,i)->{
+            if(i<ids.length)new AlertDialog.Builder(this).setMessage("Replace draft with "+names[i]+"? Undo is available.").setPositiveButton("Load",(a,b)->editCommand("preset",ids[i])).setNegativeButton("Cancel",null).show();
+            else if(i==6)editCommand("design_stats","");
+            else chooseSlot(i==4);
+        }).show();
+    }
+    private void chooseSlot(boolean save){
+        String[] labels=new String[3];
+        for(int i=0;i<3;i++)labels[i]="Slot "+(i+1)+(blueprintFile(i+1).getBaseFile().exists()?" — saved":" — empty");
+        new AlertDialog.Builder(this).setTitle(save?"Save blueprint":"Load blueprint").setItems(labels,(d,i)->{
+            final int slot=i+1;
+            if(save)new AlertDialog.Builder(this).setMessage("Save current draft in slot "+slot+"?").setPositiveButton("Save",(a,b)->saveBlueprint(slot)).setNegativeButton("Cancel",null).show();
+            else loadBlueprint(slot);
+        }).show();
+    }
+    private AtomicFile blueprintFile(int slot){
+        if(slot<0||slot>3)throw new IllegalArgumentException("Invalid slot");
+        return new AtomicFile(new File(getFilesDir(),slot==0?"native-blueprint.json":"native-blueprint-"+slot+".json"));
+    }
+    private void saveBlueprint(){saveBlueprint(0);}
+    private void saveBlueprint(int slot){
+        if(!editing||mapEditing||handle==0||paused||modePending)return;
         long h=handle;
         view.queueEvent(()->{
             byte[] data=exportBlueprint(h);
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing())return;
                 if(data==null){editorMessage("Save failed");return;}
-                AtomicFile file=blueprintFile();FileOutputStream stream=null;
+                AtomicFile file=blueprintFile(slot);FileOutputStream stream=null;
                 try{stream=file.startWrite();stream.write(data);file.finishWrite(stream);editorMessage("Blueprint saved");}
                 catch(java.io.IOException e){if(stream!=null)file.failWrite(stream);editorMessage("Save failed");}
             });
         });
     }
-    private void loadBlueprint(){
-        if(!editing||handle==0||paused||modePending)return;
-        try{
-            byte[] data=blueprintFile().readFully();
-            if(data.length>256*1024){editorMessage("Blueprint too large");return;}
+    private void loadBlueprint(){loadBlueprint(0);}
+    private void loadBlueprint(int slot){
+        if(!editing||mapEditing||handle==0||paused||modePending)return;
+        try(java.io.FileInputStream stream=blueprintFile(slot).openRead()){
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] chunk=new byte[4096];int n;
+            while((n=stream.read(chunk))!=-1){if(bytes.size()+n>256*1024){editorMessage("Blueprint too large");return;}bytes.write(chunk,0,n);}
+            byte[] data=bytes.toByteArray();
             long h=handle;
             view.queueEvent(()->{
                 boolean ok=importBlueprint(h,data);
@@ -461,6 +489,7 @@ public final class NativeActivity extends Activity {
         HorizontalScrollView toolsScroll=new HorizontalScrollView(this);
         LinearLayout tools=new LinearLayout(this);
         tools.addView(toggle("TOOL",()->chooseTool()));
+        tools.addView(toggle("LIB",()->libraryMenu()));
         tools.addView(toggle("MAP",()->mapMenu()));
         tools.addView(toggle("BEAM",()->beamSettings(true)));
         tools.addView(toggle("LOGIC",()->editCommand("logic_get","")));
