@@ -46,7 +46,7 @@ inline maps::Definition yard(bool lift){
     d.goals={{1000,origin,2,1.5,2,0.1,maps::CargoCondition::attached},
              {1000,destination,3,3,2,0.25,maps::CargoCondition::attached},
              {1000,destination,3,1,0.5,1.0,maps::CargoCondition::released}};
-    d.time_limit=240;return d;
+    d.time_limit=240;d.rules={64,4000,0.6,90,150};return d;
 }
 inline maps::Definition pulse_yard(){
     maps::Definition d;

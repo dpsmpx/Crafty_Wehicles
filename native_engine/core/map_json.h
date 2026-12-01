@@ -4,11 +4,15 @@ namespace cv::maps {
 inline bool number(const json::Value& v,double& out){auto* n=v.as<double>();if(!n||!std::isfinite(*n))return false;out=*n;return true;}
 inline bool vec(const json::Value::Array& a,std::size_t i,Vec3& p){return i+3<=a.size()&&number(a[i],p.x)&&number(a[i+1],p.y)&&number(a[i+2],p.z);}
 inline bool uint(const json::Value& v,int lo,int hi,unsigned& out){int n;if(!domain::integer(&v,lo,hi,n))return false;out=static_cast<unsigned>(n);return true;}
+inline bool read_rules(const json::Value::Array& a,std::size_t offset,Rules& r){
+    return a.size()==offset+5&&uint(a[offset],0,1024,r.max_components)&&number(a[offset+1],r.max_mass)&&
+        number(a[offset+2],r.min_block_integrity)&&number(a[offset+3],r.gold_seconds)&&number(a[offset+4],r.silver_seconds);
+}
 inline bool decode(std::string_view bytes,Definition& target){
     json::Value root;if(!json::Parser(bytes).parse(root))return false;
     const auto* o=root.as<json::Value::Object>();if(!o)return false;
     const auto* tag=json::get(*o,"format");const auto* name=tag?tag->as<std::string>():nullptr;
-    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,4,version))return false;
+    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,5,version))return false;
     const auto array=[&](const char* key)->const json::Value::Array*{auto* v=json::get(*o,key);return v?v->as<json::Value::Array>():nullptr;};
     const auto* spawn=array("spawn");const auto* terrain=array("terrain");const auto* heights=array("heights");const auto* materials=array("materials");
     const auto* objects=array("objects");const auto* bridges=array("bridges");const auto* links=array("links");const auto* goals=array("goals");
@@ -48,24 +52,26 @@ inline bool decode(std::string_view bytes,Definition& target){
         if(version>=2){unsigned condition=0;if(!uint((*a)[8],0,2,condition))return false;g.condition=static_cast<CargoCondition>(condition);}
         d.goals.push_back(g);
     }
-    if(version==4){
+    if(version>=4){
         const auto* targets=array("targets");
-        if(!targets||targets->empty()||targets->size()>32)return false;
+        if(!targets||(version==4&&targets->empty())||targets->size()>32)return false;
         for(const auto& item:*targets){
             const auto* a=item.as<json::Value::Array>();Target t;
             if(!a||a->size()!=3||!uint((*a)[0],1000,1000000,t.body)||!number((*a)[1],t.health)||!uint((*a)[2],1,10000,t.points))return false;
             d.targets.push_back(t);
         }
     }
+    if(version==5){const auto* rules=array("rules");if(!rules||!read_rules(*rules,0,d.rules)||!d.rules.enabled())return false;}
     if(!valid(d))return false;
     target=std::move(d);return true;
 }
 inline std::optional<std::string> encode(const Definition& d){
     if(!valid(d)||d.terrain.materials.size()!=(d.terrain.nx-1)*(d.terrain.nz-1))return std::nullopt;
-    const bool training=!d.targets.empty();
+    const bool rules=d.rules.enabled();
+    const bool training=rules||!d.targets.empty();
     const bool moving=training||std::any_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.motion.has_value();});
     const bool extended=moving||std::any_of(d.goals.begin(),d.goals.end(),[](const auto& g){return g.condition!=CargoCondition::any;});
-    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(training?4:moving?3:extended?2:1);
+    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(rules?5:training?4:moving?3:extended?2:1);
     auto row=[&](std::initializer_list<double> values){
         out+='[';bool first=true;
         for(double n:values){if(!first)out+=',';first=false;domain::write_number(out,n);}out+=']';
@@ -92,6 +98,7 @@ inline std::optional<std::string> encode(const Definition& d){
     if(training){
         first=true;begin("targets");for(const auto& t:d.targets){next(first);row({double(t.body),t.health,double(t.points)});}out+=']';
     }
+    if(rules){out+=",\"rules\":";const auto& r=d.rules;row({double(r.max_components),r.max_mass,r.min_block_integrity,r.gold_seconds,r.silver_seconds});}
     out+=",\"time_limit\":";domain::write_number(out,d.time_limit);out+='}';
     return out.size()<=json::max_bytes?std::optional<std::string>(std::move(out)):std::nullopt;
 }

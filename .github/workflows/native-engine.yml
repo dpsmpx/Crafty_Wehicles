@@ -9,7 +9,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: native-engine-${{ github.ref }}
+  # Preserve checks for each development checkpoint even when a later commit lands.
+  group: native-engine-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   host:

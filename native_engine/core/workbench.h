@@ -176,6 +176,19 @@ public:
         if(action=="map_edit"){map_enabled_=true;map_editing_=true;map_changed();return "OK MAP";}
         if(action=="map_exit"){map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
         if(action=="map_import"){if(!map_editor_.import(payload))return "Invalid map";map_enabled_=true;map_changed();return "Map imported";}
+        if(action=="map_rules_get"){
+            const auto& d=map_editor_.design();const auto& r=d.rules;
+            return "MAP RULES\n"+std::to_string(d.time_limit)+"\t"+std::to_string(r.max_components)+"\t"+
+                std::to_string(r.max_mass)+"\t"+std::to_string(r.min_block_integrity)+"\t"+
+                std::to_string(r.gold_seconds)+"\t"+std::to_string(r.silver_seconds);
+        }
+        if(action=="map_rules_set"){
+            json::Value val;if(!json::Parser(payload).parse(val))return "Invalid rules";
+            const auto* a=val.as<json::Value::Array>();maps::Rules r;double limit=0;
+            if(!a||a->size()!=6||!maps::number((*a)[0],limit)||!maps::read_rules(*a,1,r)||!map_editor_.rules(r,limit))
+                return "Invalid rules (objectives required, check bounds and medal times)";
+            map_changed();return "Contract rules saved";
+        }
         if(action=="map_export"){auto data=map_editor_.save();return data?"MAP JSON\n"+*data:"Map export failed";}
         if(action=="map_new"){
             maps::Definition d;d.terrain.nx=d.terrain.nz=33;d.terrain.x=d.terrain.z=-32;d.terrain.spacing=2;
@@ -200,6 +213,7 @@ public:
                 if(fault!=Fault::none)return fault_text(fault);
             }
             if(map_enabled_){
+                const auto reason=maps::admission(map_editor_.design(),editor_.design());if(!reason.empty())return reason;
                 auto next=play::Session::from_map(map_editor_.design(),editor_.design());
                 if(!next)return "Map/vehicle invalid or body budget exceeded";
                 session_=std::move(*next);

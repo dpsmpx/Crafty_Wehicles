@@ -116,6 +116,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
         if(message.startsWith("MATCH RESULT\n")){recordMatch(message.substring("MATCH RESULT\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle("Construction diagnostics").setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton("OK",null).show();return;}
@@ -359,10 +360,70 @@ public final class NativeActivity extends Activity {
         if(value==null||value.length()>256*1024){editorMessage("Missing or oversized JSON");return;}
         editCommand(command,value.toString());
     }
+    private void mapRulesDialog(String row){
+        String[] values=row.split("\t");if(values.length!=6)return;
+        String[] labels={"Time limit (seconds; 0 unlimited)","Max blocks + beams (0 unlimited)","Max mass (kg; 0 unlimited)",
+            "Minimum block integrity (0 to 1)","Gold time (0 disabled)","Silver time (0 disabled)"};
+        ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);scroll.addView(form);
+        EditText[] fields=new EditText[6];
+        for(int i=0;i<6;i++){
+            TextView label=new TextView(this);label.setText(labels[i]);form.addView(label);
+            EditText field=new EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            field.setText(values[i]);form.addView(field);fields[i]=field;
+        }
+        new AlertDialog.Builder(this).setTitle("Contract rules").setView(scroll).setPositiveButton("Apply",(d,w)->{
+            try{
+                org.json.JSONArray a=new org.json.JSONArray();
+                for(EditText f:fields)a.put(Double.parseDouble(f.getText().toString()));
+                editCommand("map_rules_set",a.toString());
+            }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid rules");}
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private AtomicFile mapFile(int slot){
+        if(slot<1||slot>4)throw new IllegalArgumentException("Invalid map slot");
+        return new AtomicFile(new File(getFilesDir(),"native-map-"+slot+".json"));
+    }
+    private void mapSlots(boolean save){
+        if(!editing||modePending||paused)return;
+        String[] slots=new String[4];
+        for(int i=0;i<4;i++)slots[i]="Map "+(i+1)+(mapFile(i+1).getBaseFile().exists()?" — saved":" — empty");
+        new AlertDialog.Builder(this).setTitle(save?"Save map":"Load map").setItems(slots,(d,i)->{
+            final int slot=i+1;
+            new AlertDialog.Builder(this).setMessage(save?"Replace this local map slot?":"Replace current map with this slot? Undo is available.")
+                .setPositiveButton(save?"Save":"Load",(a,b)->{
+                    if(save)saveMap(slot);else loadMap(slot);
+                }).setNegativeButton("Cancel",null).show();
+        }).show();
+    }
+    private void saveMap(int slot){
+        if(!editing||modePending||paused||handle==0)return;
+        long h=handle;
+        view.queueEvent(()->{
+            String result=editorCommand(h,"map_export","");
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
+                if(result==null||!result.startsWith("MAP JSON\n")){editorMessage("Map export failed");return;}
+                byte[] bytes=result.substring("MAP JSON\n".length()).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                if(bytes.length>256*1024){editorMessage("Map too large");return;}
+                AtomicFile f=mapFile(slot);FileOutputStream stream=null;
+                try{stream=f.startWrite();stream.write(bytes);f.finishWrite(stream);editorMessage("Map saved");}
+                catch(java.io.IOException e){if(stream!=null)f.failWrite(stream);editorMessage("Map save failed");}
+            });
+        });
+    }
+    private void loadMap(int slot){
+        if(!editing||modePending||paused||handle==0)return;
+        try(java.io.FileInputStream stream=mapFile(slot).openRead()){
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] chunk=new byte[4096];int n;
+            while((n=stream.read(chunk))!=-1){if(bytes.size()+n>256*1024){editorMessage("Map too large");return;}bytes.write(chunk,0,n);}
+            String json=java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
+            editCommand("map_import",json);
+        }catch(java.io.IOException e){editorMessage("No valid saved map");}
+    }
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -382,6 +443,9 @@ public final class NativeActivity extends Activity {
                 case 14:editCommand("match_duel","");break;
                 case 15:editCommand("match_teams","");break;
                 case 16:editCommand("match_service_duel","");break;
+                case 17:editCommand("map_rules_get","");break;
+                case 18:mapSlots(true);break;
+                case 19:mapSlots(false);break;
                 default:break;
             }
         }).show();

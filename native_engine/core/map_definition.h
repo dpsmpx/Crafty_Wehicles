@@ -25,6 +25,11 @@ struct Goal {
     CargoCondition condition=CargoCondition::any;
 };
 struct Target {BodyId body{};double health=50;unsigned points=100;};
+struct Rules {
+    unsigned max_components{};
+    double max_mass{},min_block_integrity{},gold_seconds{},silver_seconds{};
+    bool enabled()const{return max_components||max_mass||min_block_integrity||gold_seconds||silver_seconds;}
+};
 struct Definition {
     Vec3 spawn{0,1,0};
     Terrain terrain;
@@ -34,10 +39,32 @@ struct Definition {
     std::vector<Goal> goals;
     double time_limit=0;
     std::vector<Target> targets;
+    Rules rules;
 };
 inline bool location(Vec3 p){return finite(p)&&std::abs(p.x)<=1000&&std::abs(p.y)<=100&&std::abs(p.z)<=1000;}
 inline bool id(BodyId i){return i>=1000&&i<=1000000;}
 inline bool range(double x,double lo,double hi){return std::isfinite(x)&&x>=lo&&x<=hi;}
+inline bool valid_rules(const Definition& d){
+    const auto& r=d.rules;
+    if(r.max_components>1024||!range(r.max_mass,0,100000)||!range(r.min_block_integrity,0,1)||
+       !range(r.gold_seconds,0,3600)||!range(r.silver_seconds,0,3600))return false;
+    if(r.enabled()&&d.goals.empty())return false;
+    if((r.gold_seconds==0)!=(r.silver_seconds==0)||r.gold_seconds>r.silver_seconds)return false;
+    if(d.time_limit>0&&r.silver_seconds>d.time_limit)return false;
+    return true;
+}
+inline std::string admission(const Definition& d,const frame::Design& design){
+    if(!valid_rules(d))return "Invalid contract rules";
+    if(!d.rules.enabled())return {};
+    frame::Index ix;if(frame::inspect(design,ix)!=frame::Fault::none)return "Invalid construction";
+    if(d.rules.max_components&&design.blocks.parts.size()+design.beams.size()>d.rules.max_components)
+        return "Contract component limit exceeded";
+    double mass=0;
+    for(const auto& p:design.blocks.parts)mass+=domain::find_spec(p.kind)->mass;
+    for(const auto& beam:ix.geometry)mass+=beam.shape.mass;
+    if(d.rules.max_mass>0&&mass>d.rules.max_mass+1e-8)return "Contract mass limit exceeded";
+    return {};
+}
 inline std::optional<Ground> ground(const Definition& d){
     if(d.terrain.nx>33||d.terrain.nz>33)return std::nullopt;
     auto h=Heightfield::create(d.terrain.nx,d.terrain.nz,d.terrain.x,d.terrain.z,d.terrain.spacing,d.terrain.heights,d.terrain.materials);
@@ -45,7 +72,7 @@ inline std::optional<Ground> ground(const Definition& d){
     Ground g;g.field=std::make_shared<const Heightfield>(std::move(*h));return g;
 }
 inline std::optional<World> compile_world(const Definition& d){
-    if(!location(d.spawn)||!ground(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||d.targets.size()>32||!range(d.time_limit,0,3600))return std::nullopt;
+    if(!location(d.spawn)||!ground(d)||!valid_rules(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||d.targets.size()>32||!range(d.time_limit,0,3600))return std::nullopt;
     World w;
     for(const auto& o:d.objects){
         const auto& p=o.prop;
@@ -84,7 +111,7 @@ inline std::optional<World> compile_world(const Definition& d){
 inline bool valid(const Definition& d){return compile_world(d).has_value();}
 // Construct a disposable candidate. Failure never mutates the active session.
 inline std::optional<Vehicle> instantiate(const Definition& d,const frame::Design& design){
-    if(!valid(d))return std::nullopt;
+    if(!valid(d)||!admission(d,design).empty())return std::nullopt;
     auto v=Vehicle::create_hybrid(design,d.spawn);if(!v)return std::nullopt;
     for(const auto& o:d.objects){
         const auto& p=o.prop;
@@ -151,25 +178,34 @@ inline Definition stress_yard(){
     return d;
 }
 enum class Result {running,success,timeout,failed};
+enum class Medal {none,bronze,silver,gold};
 class Mission {
     std::vector<Goal> goals_;
     double limit_{},elapsed_{},hold_{};
     std::size_t next_{};
     Result result_=Result::running;
+    Rules rules_;
+    Medal medal_=Medal::none;
+    double integrity_=1;
 public:
-    explicit Mission(const Definition& d):goals_(d.goals),limit_(d.time_limit){}
+    explicit Mission(const Definition& d):goals_(d.goals),limit_(d.time_limit),rules_(d.rules){}
     Result result()const{return result_;}
     std::size_t completed()const{return next_;}
     std::size_t total()const{return goals_.size();}
     double elapsed()const{return elapsed_;}
     double hold()const{return hold_;}
+    double integrity()const{return integrity_;}
+    const Rules& rules()const{return rules_;}
+    Medal medal()const{return medal_;}
+    const char* medal_name()const{switch(medal_){case Medal::gold:return "gold";case Medal::silver:return "silver";case Medal::bronze:return "bronze";default:return "none";}}
     const Goal* active_goal()const{return result_==Result::running&&next_<goals_.size()?&goals_[next_]:nullptr;}
     Result tick(const Vehicle& v,double dt){
         if(result_!=Result::running||!range(dt,0,1.0/30))return result_;
         elapsed_+=dt;
         if(limit_>0&&elapsed_>=limit_){result_=Result::timeout;return result_;}
         if(next_==goals_.size())return result_; // sandbox without objectives
-        if(!v.cab_operational()){result_=Result::failed;return result_;}
+        integrity_=v.block_integrity();
+        if(!v.cab_operational()||integrity_+1e-9<rules_.min_block_integrity){result_=Result::failed;return result_;}
         const auto& g=goals_[next_];
         const Body* b=g.body?v.world().body(g.body):&v.body();
         if(!b){result_=Result::failed;return result_;}
@@ -178,7 +214,10 @@ public:
             (g.condition==CargoCondition::attached?v.cargo_attached(g.body):v.cargo_free(g.body));
         if(condition&&std::hypot(delta.x,delta.z)<=g.radius&&std::abs(delta.y)<=g.vertical&&norm(b->velocity())<=g.max_speed){
             hold_+=dt;
-            if(hold_+1e-9>=g.dwell){hold_=0;if(++next_==goals_.size())result_=Result::success;}
+            if(hold_+1e-9>=g.dwell){hold_=0;if(++next_==goals_.size()){
+                result_=Result::success;medal_=rules_.gold_seconds>0&&elapsed_<=rules_.gold_seconds?Medal::gold:
+                    rules_.silver_seconds>0&&elapsed_<=rules_.silver_seconds?Medal::silver:Medal::bronze;
+            }}
         }else hold_=0;
         return result_;
     }

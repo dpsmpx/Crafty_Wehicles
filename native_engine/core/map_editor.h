@@ -101,6 +101,9 @@ public:
     bool goal(Vec3 p,BodyId body=0,double radius=3,double speed=100,double dwell=0){
         auto d=map_;d.goals.push_back({body,p,radius,3,speed,dwell});return replace(std::move(d));
     }
+    bool rules(Rules rules,double limit){
+        auto d=map_;d.rules=rules;d.time_limit=limit;return replace(std::move(d));
+    }
     bool spawn(Vec3 p){
         auto d=map_;d.spawn=p+Vec3{0,1,0};return replace(std::move(d));
     }
@@ -129,6 +132,7 @@ public:
         std::erase_if(d.targets,[&](const auto& t){return removed.contains(t.body);});
         std::erase_if(d.links,[&](const auto& l){return removed.contains(l.a)||removed.contains(l.b);});
         std::erase_if(d.goals,[&](const auto& g){return removed.contains(g.body);});
+        if(d.goals.empty())d.rules={};
         return replace(std::move(d));
     }
 };

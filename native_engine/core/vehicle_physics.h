@@ -682,6 +682,17 @@ public:
         return !bound(world_->pins())&&!bound(world_->actuators())&&!bound(world_->ropes())&&!bound(world_->springs());
     }
     bool cab_operational()const{return energy_.alive(cab_);}
+    // Fraction of original block mass that remains healthy and attached
+    // to the controlled chassis. Beam integrity is tracked separately.
+    double block_integrity()const{
+        const auto connected=attached_groups();
+        double total=0,remaining=0;
+        for(const auto& p:design_.parts){
+            const auto mass=domain::find_spec(p.kind)->mass;total+=mass;
+            if(energy_.alive(p.id)&&connected.contains(owners_.at(p.id)))remaining+=mass*damage_.health(p.id);
+        }
+        return total>0?std::clamp(remaining/total,0.0,1.0):0.0;
+    }
     std::vector<WeaponTelemetry> weapon_states()const{
         std::vector<WeaponTelemetry> out;
         const auto connected=attached_groups();

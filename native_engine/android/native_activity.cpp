@@ -235,6 +235,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 case maps::Result::timeout:out<<"timeout";break;
                 case maps::Result::failed:out<<"failed";break;
             }
+            out<<" | block integrity "<<m.integrity()*100<<"%";
+            if(m.result()==maps::Result::success)out<<" | medal "<<m.medal_name();
+            if(m.rules().min_block_integrity>0)out<<" | minimum "<<m.rules().min_block_integrity*100<<"%";
             if(const auto* g=m.active_goal()){
                 out<<"\nGoal: "<<(g->body?"cargo "+std::to_string(g->body):"vehicle")<<" | ";
                 switch(g->condition){

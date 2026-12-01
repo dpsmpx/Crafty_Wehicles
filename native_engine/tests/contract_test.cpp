@@ -1,0 +1,34 @@
+#include "workbench.h"
+#include <iostream>
+#include <cstdlib>
+using namespace cv::physics;
+using namespace cv::maps;
+void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
+int main(){
+    auto d=cv::engineering::preset("rover");check(bool(d),"draft");
+    Definition m;m.goals={{0,{0,1,0},10,10,100,0}};m.time_limit=30;
+    m.rules={64,4000,0.8,5,15};
+    check(valid(m)&&admission(m,*d).empty(),"contract admission");
+    auto bytes=encode(m);Definition restored;
+    check(bytes&&bytes->find("\"version\":5")!=std::string::npos&&decode(*bytes,restored)&&encode(restored)==bytes,"v5 roundtrip");
+    auto invalid=m;invalid.rules.gold_seconds=20;check(!valid(invalid),"medal order");
+    invalid=m;invalid.rules.min_block_integrity=1.1;check(!valid(invalid),"integrity bounds");
+    invalid=m;invalid.goals.clear();check(!valid(invalid),"no empty contract");
+    invalid=m;invalid.rules.max_components=1;check(!admission(invalid,*d).empty()&&!instantiate(invalid,*d),"component limit");
+    invalid=m;invalid.rules.max_mass=1;check(!admission(invalid,*d).empty()&&!instantiate(invalid,*d),"mass limit");
+    auto v=instantiate(m,*d);check(bool(v)&&v->block_integrity()==1,"initial integrity");
+    Mission mission(m);
+    check(mission.tick(*v,1.0/120)==Result::success&&mission.medal()==Medal::gold,"gold medal");
+    auto part=d->blocks.parts.front().id;check(v->hit_part(part,10)&&v->block_integrity()<1,"damage affects integrity");
+    m.rules.min_block_integrity=1;Mission failed(m);check(failed.tick(*v,1.0/120)==Result::failed,"integrity failure");
+    auto regular=Definition{};auto old=encode(regular);check(old&&old->find("\"version\":1")!=std::string::npos,"legacy schema unchanged");
+    Editor editor;check(editor.replace(restored),"map edit");
+    auto before=editor.save();check(!editor.rules({1,1,2,0,0},30)&&editor.save()==before,"invalid edit rollback");
+    check(editor.rules({64,5000,0.6,10,20},40)&&editor.undo()&&editor.save()==before,"rules undo");
+    check(editor.erase({Element::goal,1})&&editor.design().goals.empty()&&!editor.design().rules.enabled(),"last objective removes rules");
+    auto wb=cv::editor::Workbench::create();
+    check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("map_import",*bytes)=="Map imported","import contract");
+    check(wb->command("map_rules_get").starts_with("MAP RULES\n")&&wb->command("map_rules_set","[30,1,4000,0.8,5,15]")=="Contract rules saved","rules command");
+    check(wb->command("play")=="Contract component limit exceeded"&&wb->editing(),"specific admission failure");
+    std::cout<<"contract schema, admission, integrity, medals and editor checks passed\n";
+}
