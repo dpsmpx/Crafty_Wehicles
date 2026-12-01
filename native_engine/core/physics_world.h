@@ -27,19 +27,19 @@ class World {
     }
     void solve_pin(Pin& pin,double dt){
         if(pin.broken)return;
-        auto& a=bodies_.at(pin.a);auto& b=bodies_.at(pin.b);
-        const auto pa=a.point_from_local(pin.local_a),pb=b.point_from_local(pin.local_b);
+        auto& a=bodies_.at(pin.a);auto* b=pin.b?&bodies_.at(pin.b):nullptr;
+        const auto pa=a.point_from_local(pin.local_a),pb=b?b->point_from_local(pin.local_b):pin.local_b;
         const auto error=pb-pa;
         for(auto axis:std::array<Vec3,3>{{{1,0,0},{0,1,0},{0,0,1}}}){
-            const double k=a.point_inverse_mass(pa,axis)+b.point_inverse_mass(pb,axis);
+            const double k=a.point_inverse_mass(pa,axis)+(b?b->point_inverse_mass(pb,axis):0);
             if(k<=1e-12)continue;
-            const double relative=dot(b.point_velocity(pb)-a.point_velocity(pa),axis);
+            const double relative=dot((b?b->point_velocity(pb):Vec3{})-a.point_velocity(pa),axis);
             const double bias=std::clamp(dot(error,axis)*0.15/dt,-3.0,3.0);
             const auto j=axis*(-(relative+bias)/k);
             const auto next=pin.accumulated+j;
             if(norm(next)>pin.max_impulse){pin.broken=true;return;}
             pin.accumulated=next;
-            a.add_impulse(j*(-1),pa);b.add_impulse(j,pb);
+            a.add_impulse(j*(-1),pa);if(b)b->add_impulse(j,pb);
         }
     }
 public:
@@ -60,6 +60,12 @@ public:
         pins_.push_back({a,b,body(a)->local_point(world_anchor),body(b)->local_point(world_anchor),max_impulse,false,{}});
         return true;
     }
+    bool anchor(BodyId a,Vec3 world_anchor,double max_impulse=1e6){
+        if(!body(a)||!finite(world_anchor)||!std::isfinite(max_impulse)||max_impulse<=0||pins_.size()>=128)return false;
+        pins_.push_back({a,0,body(a)->local_point(world_anchor),world_anchor,max_impulse,false,{}});
+        return true;
+    }
+    bool id_available(BodyId id)const{return id!=0&&!bodies_.contains(id)&&!obstacles_.contains(id);}
     const std::vector<Pin>& pins()const{return pins_;}
     std::optional<std::size_t> actuator(BodyId a,BodyId b,JointKind kind,Vec3 anchor,Vec3 axis,double low,double high,double speed,double force,double break_impulse=1e6){
         if(a==b||!body(a)||!body(b)||excluded(a,b)||actuators_.size()>=128||!finite(anchor)||!finite(axis)||std::abs(norm(axis)-1)>1e-6||!std::isfinite(low)||!std::isfinite(high)||low>0||high<=0||low>=high||!std::isfinite(speed)||speed<=0||!std::isfinite(force)||force<=0||!std::isfinite(break_impulse)||break_impulse<=0)return std::nullopt;

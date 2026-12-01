@@ -37,4 +37,24 @@ inline std::optional<WheelHit> scene_wheel_contact(const World& world,const Grou
     }
     return best;
 }
+struct SceneWheelHit {WheelHit hit;BodyId dynamic_body{};};
+// Only explicit map props participate. Own vehicle clusters are excluded.
+inline std::optional<SceneWheelHit> dynamic_wheel_contact(const World& world,const Ground& ground,Vec3 mount,Vec3 up,double radius,double max_length,const std::vector<BodyId>& props){
+    std::optional<SceneWheelHit> best;
+    if(auto h=scene_wheel_contact(world,ground,mount,up,radius,max_length))best=SceneWheelHit{*h,0};
+    if(!finite(mount)||!finite(up)||up.y<0.15||!std::isfinite(radius)||radius<=0||radius>2||!std::isfinite(max_length)||max_length<0||max_length>4)return best;
+    const auto origin=mount+up*radius-Vec3{0,radius,0};
+    for(auto id:props){
+        auto* body=world.body(id);if(!body)continue;
+        // Map props currently have one box. Compound vehicle raycasts are not
+        // performed here.
+        for(const auto& box:collider(*body).boxes){
+            auto hit=ray_box(box,origin,up*(-1),max_length+radius);
+            if(!hit||hit->normal.y<0.15)continue;
+            const auto length=hit->distance-radius;
+            if(!best||length<best->hit.length)best=SceneWheelHit{{length,hit->point,hit->normal,Surface::asphalt},id};
+        }
+    }
+    return best;
+}
 } // namespace cv::physics

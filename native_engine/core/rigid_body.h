@@ -15,6 +15,7 @@ class Body {
     Vec3 velocity_{},angular_momentum_{},force_{},torque_{};
     std::vector<Vec3> vertices_;
     std::vector<Vec3> cells_;
+    std::vector<Vec3> half_extents_;
     struct Contact {Vec3 r,axis;double friction{},target{},normal{};Vec3 tangent{};};
     std::vector<Contact> contacts_;
     Vec3 world_inverse(Vec3 v)const{
@@ -43,6 +44,7 @@ public:
             if(!vehicle::inside(s.cell))return std::nullopt;
             if(wheel_contacts&&std::find(cluster.wheels.begin(),cluster.wheels.end(),s.part)!=cluster.wheels.end())continue;
             b.cells_.push_back(Vec3{double(s.cell.x),double(s.cell.y),double(s.cell.z)}-m.center);
+            b.half_extents_.push_back({0.5,0.5,0.5});
             for(int x:{-1,1})for(int y:{-1,1})for(int z:{-1,1})
                 corners.insert({2*s.cell.x+x,2*s.cell.y+y,2*s.cell.z+z});
         }
@@ -51,6 +53,21 @@ public:
         b.contacts_.reserve(b.vertices_.size());
         return b;
     }
+    // Independent map body, in metres and kg, not constrained to blueprint cells.
+    static std::optional<Body> box(Vec3 center,Vec3 half,double mass,Quat rotation={}){
+        auto q=normalized(rotation);
+        if(!q||!finite(center)||!finite(half)||half.x<0.05||half.y<0.05||half.z<0.05||half.x>20||half.y>20||half.z>20||!std::isfinite(mass)||mass<0.1||mass>100000)return std::nullopt;
+        auto inverse=Tensor{mass*(half.y*half.y+half.z*half.z)/3,
+                            mass*(half.x*half.x+half.z*half.z)/3,
+                            mass*(half.x*half.x+half.y*half.y)/3,0,0,0}.inverse();
+        if(!inverse)return std::nullopt;
+        Body b;b.inverse_mass_=1/mass;b.inverse_inertia_=*inverse;
+        b.pose_={center,*q};b.previous_=b.pose_;
+        b.cells_.push_back({});b.half_extents_.push_back(half);
+        for(int x:{-1,1})for(int y:{-1,1})for(int z:{-1,1})b.vertices_.push_back({x*half.x,y*half.y,z*half.z});
+        b.contacts_.reserve(8);return b;
+    }
+    const std::vector<Vec3>& local_half_extents()const{return half_extents_;}
     const Pose& pose()const{return pose_;}
     const std::vector<Vec3>& local_cells()const{return cells_;}
     double inverse_mass()const{return inverse_mass_;}

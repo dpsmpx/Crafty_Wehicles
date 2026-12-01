@@ -66,8 +66,8 @@ inline Compound collider(const Body& body){
     result.boxes.reserve(body.local_cells().size());
     const auto q=body.pose().rotation;
     const std::array<Vec3,3> axes{rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};
-    for(auto cell:body.local_cells()){
-        Box b{body.point_from_local(cell),{0.5,0.5,0.5},axes};
+    for(std::size_t i=0;i<body.local_cells().size();++i){
+        Box b{body.point_from_local(body.local_cells()[i]),body.local_half_extents()[i],axes};
         const auto bb=bounds(b);
         result.bounds=result.boxes.empty()?bb:unite(result.bounds,bb);
         result.boxes.push_back(b);

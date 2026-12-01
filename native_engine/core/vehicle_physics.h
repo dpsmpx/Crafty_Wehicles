@@ -1,5 +1,6 @@
 #pragma once
 #include "scene_wheel_contact.h"
+#include "map_objects.h"
 #include "logic_runtime.h"
 #include "transmission.h"
 namespace cv::physics {
@@ -24,6 +25,7 @@ struct VehicleReport {
 };
 class Vehicle {
     World world_;
+    std::vector<BodyId> props_;
     BodyId root_{};
     runtime::Energy energy_;
     runtime::Logic logic_;
@@ -111,6 +113,15 @@ public:
     BodyId root_id()const{return root_;}
     const World& world()const{return world_;}
     bool add_obstacle(BodyId id,Vec3 center,Vec3 half,Quat orientation={}){return world_.add_obstacle(id,center,half,orientation);}
+    bool add_prop(const PropDesc& desc){
+        if(!cv::physics::add_prop(world_,desc))return false;
+        props_.push_back(desc.id);return true;
+    }
+    bool add_bridge(const BridgeDesc& desc){
+        auto ids=cv::physics::add_bridge(world_,desc);if(!ids)return false;
+        props_.insert(props_.end(),ids->begin(),ids->end());return true;
+    }
+    const std::vector<BodyId>& props()const{return props_;}
     const std::vector<WheelState>& wheels()const{return wheels_;}
     runtime::Energy& energy(){return energy_;}
     runtime::Logic& logic(){return logic_;}
@@ -165,15 +176,17 @@ public:
             if(!energy_.alive(w.id)||up.y<0.15)continue;
             // Ray along suspension axis. The radius is a vertical support
             // approximation, not a finite cylinder contact manifold.
-            const auto hit=scene_wheel_contact(world_,ground,mount,up,w.radius,w.rest+w.travel);
-            if(!hit)continue;
+            const auto scene=dynamic_wheel_contact(world_,ground,mount,up,w.radius,w.rest+w.travel,props_);
+            if(!scene)continue;
+            const auto* hit=&scene->hit;
+            auto* support_body=scene->dynamic_body?world_.body(scene->dynamic_body):nullptr;
             const double length=hit->length;
             const double used=std::clamp(length,w.rest-w.travel,w.rest+w.travel);
             w.center=mount-up*used;
             const auto point=hit->point,normal=hit->normal;
             w.normal=normal;w.surface=hit->surface;w.contact=true;++report.grounded;
             w.compression=std::max(0.0,w.rest-used);
-            const auto pv=chassis.point_velocity(point);
+            const auto pv=chassis.point_velocity(point)-(support_body?support_body->point_velocity(point):Vec3{});
             const double vertical=dot(pv,normal);
             w.load=std::clamp(w.spring*(w.rest-length)-w.damping*vertical,0.0,w.max_force);
             Vec3 local{std::sin(w.angle),0,std::cos(w.angle)};
@@ -195,7 +208,9 @@ public:
             if(combined>limit){longitudinal*=limit/combined;side*=limit/combined;}
             w.longitudinal=longitudinal;w.lateral=side;
             w.rotation=std::remainder(w.rotation+long_speed*dt/w.radius,2*std::acos(-1.0));
-            if(!chassis.add_force(normal*w.load+heading*longitudinal+lateral*side,point))return std::nullopt;
+            const auto force=normal*w.load+heading*longitudinal+lateral*side;
+            if(!chassis.add_force(force,point))return std::nullopt;
+            if(support_body&&!support_body->add_force(force*(-1),point))return std::nullopt;
         }
         auto result=world_.step(dt,{0,-9.81,0},&ground);
         if(!result)return std::nullopt;
