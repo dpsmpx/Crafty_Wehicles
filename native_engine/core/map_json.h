@@ -1,0 +1,70 @@
+#pragma once
+#include "map_definition.h"
+namespace cv::maps {
+inline bool number(const json::Value& v,double& out){auto* n=v.as<double>();if(!n||!std::isfinite(*n))return false;out=*n;return true;}
+inline bool vec(const json::Value::Array& a,std::size_t i,Vec3& p){return i+3<=a.size()&&number(a[i],p.x)&&number(a[i+1],p.y)&&number(a[i+2],p.z);}
+inline bool uint(const json::Value& v,int lo,int hi,unsigned& out){int n;if(!domain::integer(&v,lo,hi,n))return false;out=static_cast<unsigned>(n);return true;}
+inline bool decode(std::string_view bytes,Definition& target){
+    json::Value root;if(!json::Parser(bytes).parse(root))return false;
+    const auto* o=root.as<json::Value::Object>();if(!o)return false;
+    const auto* tag=json::get(*o,"format");const auto* name=tag?tag->as<std::string>():nullptr;
+    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,1,version))return false;
+    const auto array=[&](const char* key)->const json::Value::Array*{auto* v=json::get(*o,key);return v?v->as<json::Value::Array>():nullptr;};
+    const auto* spawn=array("spawn");const auto* terrain=array("terrain");const auto* heights=array("heights");const auto* materials=array("materials");
+    const auto* objects=array("objects");const auto* bridges=array("bridges");const auto* links=array("links");const auto* goals=array("goals");
+    const auto* limit=json::get(*o,"time_limit");
+    Definition d;
+    if(!spawn||spawn->size()!=3||!vec(*spawn,0,d.spawn)||!terrain||terrain->size()!=5||!heights||!materials||!objects||!bridges||!links||!goals||!limit||!number(*limit,d.time_limit))return false;
+    auto& t=d.terrain;
+    if(!uint((*terrain)[0],2,33,t.nx)||!uint((*terrain)[1],2,33,t.nz)||!number((*terrain)[2],t.x)||!number((*terrain)[3],t.z)||!number((*terrain)[4],t.spacing))return false;
+    if(heights->size()!=t.nx*t.nz||materials->size()!=(t.nx-1)*(t.nz-1)||objects->size()>128||bridges->size()>8||links->size()>128||goals->size()>64)return false;
+    t.heights.clear();t.materials.clear();
+    for(const auto& h:*heights){double x;if(!number(h,x))return false;t.heights.push_back(x);}
+    for(const auto& m:*materials){unsigned x;if(!uint(m,0,4,x))return false;t.materials.push_back(static_cast<Surface>(x));}
+    for(const auto& item:*objects){
+        auto* a=item.as<json::Value::Array>();Object row;unsigned kind=0,fixed=0;auto& p=row.prop;
+        if(!a||a->size()!=14||!uint((*a)[0],1000,1000000,p.id)||!uint((*a)[1],0,4,kind)||!uint((*a)[2],0,1,fixed)||!vec(*a,3,p.center)||!vec(*a,6,p.half)||!number((*a)[9],p.mass)||!number((*a)[10],p.rotation.w)||!number((*a)[11],p.rotation.x)||!number((*a)[12],p.rotation.y)||!number((*a)[13],p.rotation.z))return false;
+        p.kind=static_cast<PropKind>(kind);row.fixed=fixed!=0;d.objects.push_back(row);
+    }
+    for(const auto& item:*bridges){
+        const auto* a=item.as<json::Value::Array>();BridgeDesc b;
+        if(!a||a->size()!=15||!uint((*a)[0],1000,1000000,b.first_id)||!vec(*a,1,b.start)||!vec(*a,4,b.end)||!uint((*a)[7],2,32,b.segments)||!number((*a)[8],b.width)||!number((*a)[9],b.thickness)||!number((*a)[10],b.segment_mass)||!number((*a)[11],b.break_impulse)||!number((*a)[12],b.cable_height)||!number((*a)[13],b.cable_slack)||!number((*a)[14],b.cable_break_impulse))return false;
+        d.bridges.push_back(b);
+    }
+    for(const auto& item:*links){
+        const auto* a=item.as<json::Value::Array>();Link l;unsigned kind=0;
+        if(!a||a->size()!=14||!uint((*a)[0],1000,1000000,l.a)||!uint((*a)[1],0,1000000,l.b)||!uint((*a)[2],0,2,kind)||!vec(*a,3,l.pa)||!vec(*a,6,l.pb)||!number((*a)[9],l.rest)||!number((*a)[10],l.stiffness)||!number((*a)[11],l.damping)||!number((*a)[12],l.max_force)||!number((*a)[13],l.break_force))return false;
+        l.kind=static_cast<frame::FlexKind>(kind);d.links.push_back(l);
+    }
+    for(const auto& item:*goals){
+        const auto* a=item.as<json::Value::Array>();Goal g;
+        if(!a||a->size()!=8||!uint((*a)[0],0,1000000,g.body)||!vec(*a,1,g.center)||!number((*a)[4],g.radius)||!number((*a)[5],g.vertical)||!number((*a)[6],g.max_speed)||!number((*a)[7],g.dwell))return false;
+        d.goals.push_back(g);
+    }
+    if(!valid(d))return false;
+    target=std::move(d);return true;
+}
+inline std::optional<std::string> encode(const Definition& d){
+    if(!valid(d)||d.terrain.materials.size()!=(d.terrain.nx-1)*(d.terrain.nz-1))return std::nullopt;
+    std::string out="{\"format\":\"cv-map\",\"version\":1";
+    auto row=[&](std::initializer_list<double> values){
+        out+='[';bool first=true;
+        for(double n:values){if(!first)out+=',';first=false;domain::write_number(out,n);}out+=']';
+    };
+    auto begin=[&](const char* field){out+=",\"";out+=field;out+="\":[";};
+    auto next=[&](bool& first){if(!first)out+=',';first=false;};
+    out+=",\"spawn\":";row({d.spawn.x,d.spawn.y,d.spawn.z});
+    const auto& t=d.terrain;
+    out+=",\"terrain\":";row({double(t.nx),double(t.nz),t.x,t.z,t.spacing});
+    bool first=true;begin("heights");for(double h:t.heights){next(first);domain::write_number(out,h);}out+=']';
+    first=true;begin("materials");for(auto m:t.materials){next(first);domain::write_number(out,double(static_cast<unsigned>(m)));}out+=']';
+    first=true;begin("objects");for(const auto& o:d.objects){
+        const auto& p=o.prop;next(first);row({double(p.id),double(static_cast<unsigned>(p.kind)),o.fixed?1.0:0.0,p.center.x,p.center.y,p.center.z,p.half.x,p.half.y,p.half.z,p.mass,p.rotation.w,p.rotation.x,p.rotation.y,p.rotation.z});
+    }out+=']';
+    first=true;begin("bridges");for(const auto& b:d.bridges){next(first);row({double(b.first_id),b.start.x,b.start.y,b.start.z,b.end.x,b.end.y,b.end.z,double(b.segments),b.width,b.thickness,b.segment_mass,b.break_impulse,b.cable_height,b.cable_slack,b.cable_break_impulse});}out+=']';
+    first=true;begin("links");for(const auto& l:d.links){next(first);row({double(l.a),double(l.b),double(static_cast<unsigned>(l.kind)),l.pa.x,l.pa.y,l.pa.z,l.pb.x,l.pb.y,l.pb.z,l.rest,l.stiffness,l.damping,l.max_force,l.break_force});}out+=']';
+    first=true;begin("goals");for(const auto& g:d.goals){next(first);row({double(g.body),g.center.x,g.center.y,g.center.z,g.radius,g.vertical,g.max_speed,g.dwell});}out+=']';
+    out+=",\"time_limit\":";domain::write_number(out,d.time_limit);out+='}';
+    return out.size()<=json::max_bytes?std::optional<std::string>(std::move(out)):std::nullopt;
+}
+}

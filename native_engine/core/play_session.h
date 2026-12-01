@@ -3,6 +3,7 @@
 #include "performance_monitor.h"
 #include "render_links.h"
 #include "render_camera.h"
+#include "map_json.h"
 namespace cv::play {
 using namespace cv::physics;
 // Small playable vertical slice, independent of OS, GL and wall clock.
@@ -35,11 +36,18 @@ class Session {
     Vehicle vehicle_;
     core::FixedStep clock_;
     Ground ground_;
+    std::optional<maps::Mission> mission_;
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
     explicit Session(Vehicle v):vehicle_(std::move(v)){camera.distance=12;camera.pitch=0.48;}
     static std::optional<Session> create(){auto v=demo_vehicle();if(!v)return std::nullopt;return Session(std::move(*v));}
+    static std::optional<Session> from_map(const maps::Definition& map,const frame::Design& design){
+        auto v=maps::instantiate(map,design);auto g=maps::ground(map);
+        if(!v||!g)return std::nullopt;
+        Session s(std::move(*v));s.ground_=std::move(*g);s.mission_.emplace(map);return s;
+    }
+    const std::optional<maps::Mission>& mission()const{return mission_;}
     const Vehicle& vehicle()const{return vehicle_;}
     const Ground& ground()const{return ground_;}
     void resume(){clock_.reset_phase();}
@@ -47,7 +55,10 @@ public:
         if(!std::isfinite(input.throttle)||!std::isfinite(input.steer))return std::nullopt;
         const auto before=clock_.dropped_ticks();
         const auto n=clock_.advance(elapsed);
-        for(unsigned i=0;i<n;++i)if(!vehicle_.step(clock_.step_seconds(),input,ground_))return std::nullopt;
+        for(unsigned i=0;i<n;++i){
+            if(!vehicle_.step(clock_.step_seconds(),input,ground_))return std::nullopt;
+            if(mission_)mission_->tick(vehicle_,clock_.step_seconds());
+        }
         const auto pose=render::interpolated(vehicle_.body(),clock_.alpha());
         camera.target=pose.center+Vec3{0,0.6,0};
         const auto dropped=clock_.dropped_ticks()-before;

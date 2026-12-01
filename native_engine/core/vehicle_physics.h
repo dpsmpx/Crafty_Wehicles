@@ -375,6 +375,9 @@ public:
     std::optional<std::size_t> add_rope(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double length,double break_impulse=1e6){
         return world_.rope(a,b,pa,pb,length,break_impulse);
     }
+    std::optional<std::size_t> add_force_rope(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double length,double max_force,double break_force){
+        return world_.force_rope(a,b,pa,pb,length,max_force,break_force);
+    }
     bool set_rope_length(std::size_t id,double length){return world_.set_rope_length(id,length);}
     std::optional<std::size_t> add_spring(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double rest,double stiffness,double damping,double max_force,double break_force){
         return world_.spring(a,b,pa,pb,rest,stiffness,damping,max_force,break_force);
