@@ -102,5 +102,23 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(!excess->open()&&!excess->greeting()&&limited->host().arena().vehicles().size()==1,"server enforces capacity");
+    auto query=discovery_query(123);check(query.size()==32&&decode_discovery(query,false)&&!decode_discovery(query,true),"fixed discovery request");
+    auto reply=discovery_reply(DiscoveryInfo{123,101,*limited->port(),1,1,false});
+    check(reply&&reply->size()==query.size()&&decode_discovery(*reply,true)&&!decode_discovery(*reply,false),"equal-size discovery response");
+    check(!discovery_reply(DiscoveryInfo{123,101,27851,2,1,false}),"invalid occupancy");
+    query[4]=0;check(!decode_discovery(query,false),"wrong protocol");
+    reply->push_back(0);check(!decode_discovery(*reply,true),"oversized response");
+    check(!limited->discovery_endpoint()&&limited->enable_discovery("127.0.0.1",0)&&limited->discovery_endpoint(),"opt-in discovery socket");
+    auto probe=DiscoveryProbe::create(456);check(bool(probe),"discovery probe");
+    check(probe->query("127.0.0.1",*limited->discovery_endpoint()),"send actual UDP query");
+    for(int i=0;i<60&&probe->rooms().empty();++i){
+        check(first->poll()&&limited->tick(),"discovery pump");
+        probe->poll();std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(probe->rooms().size()==1&&probe->rooms()[0].ip=="127.0.0.1"&&probe->rooms()[0].info.tcp_port==*limited->port()&&
+          probe->rooms()[0].info.players==1&&probe->rooms()[0].info.capacity==1,"actual discovery of full room");
+    check(probe->query("127.0.0.1",*limited->discovery_endpoint()),"repeat query");
+    for(int i=0;i<10;++i){check(first->poll()&&limited->tick(),"duplicate pump");probe->poll();}
+    check(probe->rooms().size()==1,"endpoint deduplication");
     std::cout<<"bounded TCP frames, loopback and LAN play passed\n";
 }

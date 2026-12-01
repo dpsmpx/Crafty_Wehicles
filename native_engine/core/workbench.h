@@ -180,10 +180,11 @@ public:
             if(!json::Parser(payload).parse(value))return "Invalid LAN settings";
             std::optional<play::LanPlay> candidate;
             if(action=="lan_host"||action=="lan_host_coop"){
-                int capacity=8,selected=0;
+                int capacity=8,selected=0,discover=0;
                 if(const auto* row=value.as<json::Value::Array>()){
-                    if(row->size()!=3||!domain::integer(&(*row)[0],1024,65535,port)||
-                       !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,1,selected))
+                    if((row->size()!=3&&row->size()!=4)||!domain::integer(&(*row)[0],1024,65535,port)||
+                       !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,1,selected)||
+                       (row->size()==4&&!domain::integer(&(*row)[3],0,1,discover)))
                         return "Invalid room settings";
                 }else if(!domain::integer(&value,1024,65535,port))return "Invalid port";
                 const bool cooperative=action=="lan_host_coop";
@@ -193,7 +194,7 @@ public:
                     const auto reason=maps::admission(*map,editor_.design());if(!reason.empty())return reason;
                     if(cooperative&&!net::CoopCargo::create(*map))return "Selected map requires supported cargo-only goals for co-op";
                 }
-                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map);
+                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map,discover!=0);
             }else{
                 const auto* row=value.as<json::Value::Array>();
                 if(!row||row->size()!=2||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid address or port";

@@ -31,6 +31,7 @@ public final class NativeActivity extends Activity {
         float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz);
     private static native String exportJournal(long handle);
     private static native String catalog();
+    private static native String discoverLan();
     private static native String editorCommand(long handle,String command,String payload);
     private static native String editorTap(long handle,float x,float y,float aspect);
     private static native byte[] exportBlueprint(long handle);
@@ -48,6 +49,8 @@ public final class NativeActivity extends Activity {
     private final ControlState controls=new ControlState();
     private final java.util.ArrayList<Button> driveButtons=new java.util.ArrayList<>();
     private boolean paused=true;
+    private boolean discovering;
+    private int discoveryGeneration;
     private volatile boolean coil,extended=true,vsync;
     private volatile int fpsCap;
     private SharedPreferences prefs;
@@ -442,9 +445,10 @@ public final class NativeActivity extends Activity {
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
         EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText("8");
         CheckBox selectedMap=new CheckBox(this);selectedMap.setText("Use selected / imported map");
+        CheckBox advertise=new CheckBox(this);advertise.setText("Advertise room on local network");advertise.setChecked(true);
         if(host){
             TextView capacityLabel=new TextView(this);capacityLabel.setText("Maximum players including host (1–8)");
-            form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);
+            form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
             TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":"Sandbox uses map physics, not mission scoring.");form.addView(note);
         }
         new AlertDialog.Builder(this).setTitle(host?(cooperative?"Host LAN cargo co-op":"Host LAN driving session"):"Join LAN session").setView(form).setPositiveButton(host?"Host":"Join",(d,w)->{
@@ -454,15 +458,53 @@ public final class NativeActivity extends Activity {
                 int maxPlayers=host?Integer.parseInt(capacity.getText().toString()):8;
                 if(maxPlayers<1||maxPlayers>8){editorMessage("Invalid player limit");return;}
                 clearInput();modePending=true;
-                if(host)editCommand(cooperative?"lan_host_coop":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).toString());
+                if(host)editCommand(cooperative?"lan_host_coop":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).put(advertise.isChecked()?1:0).toString());
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).toString());
             }catch(NumberFormatException e){editorMessage("Invalid room settings");}
         }).setNegativeButton("Cancel",null).show();
     }
+    private void findLanRooms(){
+        if(!editing||mapEditing||modePending||paused||discovering)return;
+        clearInput();discovering=true;
+        final int generation=++discoveryGeneration;
+        AlertDialog scanning=new AlertDialog.Builder(this).setTitle("Find LAN rooms")
+            .setMessage("Searching local IPv4 network…").setNegativeButton("Cancel",(dialog,which)->{
+                if(generation==discoveryGeneration){++discoveryGeneration;discovering=false;}
+            }).create();
+        scanning.setOnCancelListener(dialog->{if(generation==discoveryGeneration){++discoveryGeneration;discovering=false;}});
+        scanning.show();
+        new Thread(()->{
+            String result=discoverLan();
+            runOnUiThread(()->{
+                scanning.dismiss();
+                if(generation!=discoveryGeneration)return;
+                discovering=false;
+                if(paused||isFinishing()||isDestroyed()||!editing||mapEditing||modePending)return;
+                if(result==null||result.isEmpty()||result.startsWith("ERROR:")){
+                    new AlertDialog.Builder(this).setTitle("LAN rooms").setMessage(result==null||result.isEmpty()?"No rooms found. Check local network or use direct IP.":result)
+                        .setPositiveButton("Direct IP",(dialog,which)->lanDialog(false,false)).setNegativeButton("Close",null).show();return;
+                }
+                java.util.ArrayList<String[]> rows=new java.util.ArrayList<>();
+                java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+                for(String line:result.split("\n")){
+                    String[] fields=line.split("\t");if(fields.length!=5)continue;
+                    rows.add(fields);labels.add(fields[0]+":"+fields[1]+"  |  "+fields[4]+"  |  "+fields[2]+"/"+fields[3]);
+                }
+                new AlertDialog.Builder(this).setTitle("Discovered LAN rooms (unverified)").setItems(labels.toArray(new String[0]),(dialog,index)->{
+                    if(paused||!editing||mapEditing||modePending)return;
+                    String[] fields=rows.get(index);
+                    int portNumber=Integer.parseInt(fields[1]);
+                    if(portNumber<1024||portNumber>65535){editorMessage("Unsupported port");return;}
+                    clearInput();modePending=true;
+                    editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).toString());
+                }).setNeutralButton("Direct IP",(dialog,which)->lanDialog(false,false)).setNegativeButton("Close",null).show();
+            });
+        },"CV-LAN-discovery").start();
+    }
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -489,6 +531,7 @@ public final class NativeActivity extends Activity {
                 case 21:lanDialog(true,false);break;
                 case 22:lanDialog(false,false);break;
                 case 23:lanDialog(true,true);break;
+                case 24:findLanRooms();break;
                 default:break;
             }
         }).show();
@@ -747,6 +790,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();
     }
     @Override protected void onPause(){
+        ++discoveryGeneration;discovering=false;
         clearInput();
         view.onPause();paused=true;if(handle!=0)suspendNetwork(handle);saveJournal(false);super.onPause();
     }

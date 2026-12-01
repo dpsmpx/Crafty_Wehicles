@@ -237,6 +237,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             const auto& lan=*a->session.lan();
             out<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status()<<" | port "<<lan.port()
                <<" | player "<<lan.player()<<" | snapshot "<<lan.snapshot_tick()<<" | shapes "<<lan.shapes();
+            if(lan.hosting())out<<" | discovery "<<(lan.discoverable()?"on":"off/unavailable");
             if(lan.roster()){
                 const auto& roster=*lan.roster();
                 out<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":"sandbox")<<" | players";
@@ -361,4 +362,30 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         out+=part.id;out+='\t';out+=part.name;out+='\n';
     }
     return str(env,out);
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_discoverLan(JNIEnv* env,jclass){
+    // No activity handle, renderer access or shared simulation state.
+    try{
+        cv::net::SocketRuntime runtime;if(!runtime.ready())return str(env,"ERROR: network unavailable");
+        std::random_device random;const auto nonce=(std::uint64_t(random())<<32)^std::uint64_t(random());
+        auto probe=cv::net::DiscoveryProbe::create(nonce?nonce:1);
+        if(!probe)return str(env,"ERROR: discovery socket unavailable");
+        const auto start=Clock::now();
+        probe->query("255.255.255.255");probe->query("127.0.0.1");
+        bool repeated=false;
+        while(Clock::now()-start<std::chrono::milliseconds(750)){
+            probe->poll();
+            if(!repeated&&Clock::now()-start>=std::chrono::milliseconds(250)){
+                repeated=true;probe->query("255.255.255.255");probe->query("127.0.0.1");
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        probe->poll();std::string out;
+        for(const auto& room:probe->rooms()){
+            const auto& info=room.info;
+            out+=room.ip+"\t"+std::to_string(info.tcp_port)+"\t"+std::to_string(info.players)+"\t"+std::to_string(info.capacity)+"\t"+(info.cooperative?"co-op":"sandbox")+"\n";
+        }
+        return str(env,out);
+    }catch(...){return str(env,"ERROR: discovery failed");}
 }

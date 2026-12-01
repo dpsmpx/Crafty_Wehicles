@@ -1,9 +1,8 @@
 #pragma once
-#include "tcp_transport.h"
+#include "lan_discovery.h"
 #include "map_json.h"
 #include "frame_json.h"
 namespace cv::net {
-inline constexpr std::uint64_t handshake_version=4;
 inline std::optional<Bytes> hello(const frame::Design& d){
     auto json=frame::encode_json(d);if(!json||json->size()>max_snapshot)return std::nullopt;
     Writer w;w.header(Kind::hello,handshake_version);auto b=w.finish();
@@ -41,6 +40,7 @@ class LanHost {
     std::optional<CoopCargo> cargo_;
     unsigned capacity_=8;
     bool map_spawns_{};
+    std::optional<DiscoveryResponder> discovery_;
     struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{};};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
@@ -87,6 +87,11 @@ public:
     std::optional<std::uint16_t> port()const{return listener_.port();}
     std::size_t connections()const{return connections_.size();}
     unsigned capacity()const{return capacity_;}
+    bool enable_discovery(std::string_view bind,std::uint16_t udp_port=discovery_port){
+        if(discovery_)return true;
+        discovery_=DiscoveryResponder::create(bind,udp_port);return discovery_.has_value();
+    }
+    std::optional<std::uint16_t> discovery_endpoint()const{return discovery_?discovery_->port():std::nullopt;}
     const std::optional<CoopCargo>& cargo()const{return cargo_;}
     bool tick(){
         for(unsigned i=0;i<8;++i){
@@ -116,6 +121,7 @@ public:
         };
         if(!prune()||!host_.step())return false;
         if(cargo_)cargo_->step(host_.arena());
+        if(discovery_)discovery_->pump(host_.tick(),DiscoveryInfo{0,epoch_,port().value_or(0),static_cast<unsigned>(host_.arena().vehicles().size()),capacity_,cargo_.has_value()});
         if(host_.tick()%6==0){
             auto snapshot=host_.snapshot();if(!snapshot)return false;
             auto progress=cargo_?encode(CargoProgress{epoch_,host_.tick(),cargo_->elapsed(),cargo_->hold(),cargo_->completed(),cargo_->total(),cargo_->result()}):std::nullopt;

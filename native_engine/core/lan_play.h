@@ -37,7 +37,7 @@ class LanPlay {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
-    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr){
+    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr,bool discover=false){
         const auto map=selected_map?*selected_map:cooperative?convoy_yard():match_yard();
         if(!cab(design)||!Vehicle::create_hybrid(design)||!maps::admission(map,design).empty())return std::nullopt;
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
@@ -47,6 +47,7 @@ public:
         auto server=net::LanHost::create(map,epoch?epoch:1,bind,port,cooperative,capacity,selected_map!=nullptr);
         if(!server||!server->port())return std::nullopt;
         const auto actual=*server->port();
+        if(discover)server->enable_discovery(bind);
         auto client=net::LanClient::connect("127.0.0.1",actual,design);
         if(!client)return std::nullopt;
         LanPlay p(std::move(runtime),std::move(server),std::move(*client),cab(design),actual);
@@ -63,6 +64,7 @@ public:
     bool terrain_ready()const{return terrain_ready_;}
     bool connected()const{return client_.open()&&client_.greeting().has_value()&&snapshot_tick_.has_value();}
     bool hosting()const{return hosting_;}
+    bool discoverable()const{return server_&&server_->discovery_endpoint().has_value();}
     std::uint16_t port()const{return port_;}
     PlayerId player()const{return client_.greeting()?client_.greeting()->player:0;}
     std::uint64_t snapshot_tick()const{return snapshot_tick_.value_or(0);}

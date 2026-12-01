@@ -30,15 +30,16 @@ std::optional<cv::maps::Definition> load_map(const std::string& path){
 int main(int argc,char** argv){
     std::string bind="127.0.0.1",map_path;
     std::uint64_t port=27851,limit=0,capacity=8;
-    bool cooperative=false;
+    bool cooperative=false,discover=false;
     for(int i=1;i<argc;++i){
         std::string_view option=argv[i];
         if(option=="--help"){
-            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop] [--players 1..8] [--ticks count]\n"
+            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop] [--discover] [--players 1..8] [--ticks count]\n"
                 <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; no encryption or account authentication.\n";
             return 0;
         }
         if(option=="--coop"){cooperative=true;continue;}
+        if(option=="--discover"){discover=true;continue;}
         if(i+1>=argc){std::cerr<<"Missing option argument\n";return 2;}
         const std::string_view value=argv[++i];
         if(option=="--bind")bind=value;
@@ -57,8 +58,9 @@ int main(int argc,char** argv){
     std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
     auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty());
     if(!server||!server->port()){std::cerr<<"Could not open LAN listener or invalid cooperative cargo contract\n";return 1;}
+    if(discover&&!server->enable_discovery(bind))std::cerr<<"UDP discovery unavailable; direct TCP connection remains available\n";
     std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
-    std::cout<<"Listening on "<<bind<<":"<<*server->port()<<" | 120 Hz | trusted LAN only"<<std::endl;
+    std::cout<<"Listening on "<<bind<<":"<<*server->port()<<" | 120 Hz | trusted LAN only | discovery "<<(server->discovery_endpoint()?"on":"off")<<std::endl;
     cv::core::FixedStep clock;
     auto last=std::chrono::steady_clock::now();
     std::uint64_t reported=0;
