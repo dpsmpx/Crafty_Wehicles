@@ -118,6 +118,29 @@ inline Definition moving_yard(){
     d.objects.push_back({{1002,PropKind::crate,{0,1.05,9},{0.5,0.5,0.5},20,{}},false});
     return d;
 }
+inline Definition stress_yard(){
+    Definition d=proving_ground();
+    // Extend the original bridge course sideways. Retain the drive lane.
+    d.terrain.nx=25;d.terrain.x=-24;
+    d.terrain.heights.clear();d.terrain.materials.clear();
+    for(unsigned z=0;z<33;++z)for(unsigned x=0;x<25;++x){
+        const double wz=-16+2*double(z);
+        d.terrain.heights.push_back(wz>=16&&wz<=28?-2.0:0);
+    }
+    for(unsigned z=0;z<32;++z)for(unsigned x=0;x<24;++x)
+        d.terrain.materials.push_back(z>24?Surface::gravel:Surface::asphalt);
+    BodyId id=1200;
+    for(int x:{-12,12})for(int z:{4,9,13}){
+        d.objects.push_back({{id++,PropKind::crate,{double(x),0.5,double(z)},{1,0.5,1},40,{}},false});
+        d.objects.push_back({{id++,PropKind::crate,{double(x),1.5,double(z)},{0.5,0.5,0.5},20,{}},false});
+    }
+    for(int i=0;i<12;++i)d.objects.push_back({{id++,PropKind::barrel,{i%2?7.0:-7.0,0.6,double(2+i)}, {0.4,0.6,0.4},25,{}},false});
+    d.objects.push_back({{id++,PropKind::platform,{12,0.25,34},{3,0.25,3},100,{}},false,PlatformMotion{{0,2,0},10}});
+    d.objects.push_back({{id++,PropKind::platform,{-16,0.25,38},{3,0.25,3},100,{}},false,PlatformMotion{{8,0,0},20}});
+    for(int i=0;i<16;++i)d.objects.push_back({{id++,PropKind::container,{i%2?20.0:-20.0,1.0,double(2+2*i)},{0.5,1,0.75},100,{}},true});
+    d.goals.clear();d.time_limit=0;
+    return d;
+}
 enum class Result {running,success,timeout,failed};
 class Mission {
     std::vector<Goal> goals_;

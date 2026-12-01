@@ -237,6 +237,52 @@ inline std::optional<SweepHit> angular_sweep(const ShapeMotion& a,const ShapeMot
     }
     exhausted=true;return std::nullopt;
 }
+// Balanced interval hierarchy. Leaves retain original shape IDs; query
+// results are sorted to preserve the reference contact insertion order.
+class BoxIndex {
+    struct Node {Aabb bounds;std::size_t begin,end,left{},right{};};
+    std::vector<std::size_t> order_;
+    std::vector<Node> nodes_;
+    std::size_t build(const std::vector<Aabb>& boxes,std::size_t begin,std::size_t end){
+        auto bb=boxes[order_[begin]];
+        for(auto i=begin+1;i<end;++i)bb=unite(bb,boxes[order_[i]]);
+        const auto id=nodes_.size();nodes_.push_back({bb,begin,end,0,0});
+        if(end-begin>4){
+            const auto span=bb.high-bb.low;
+            const auto key=[&](std::size_t i){
+                const auto& b=boxes[i];
+                return span.x>=span.y&&span.x>=span.z?b.low.x+b.high.x:span.y>=span.z?b.low.y+b.high.y:b.low.z+b.high.z;
+            };
+            const auto mid=begin+(end-begin)/2;
+            std::nth_element(order_.begin()+static_cast<std::ptrdiff_t>(begin),order_.begin()+static_cast<std::ptrdiff_t>(mid),order_.begin()+static_cast<std::ptrdiff_t>(end),
+                [&](auto a,auto b){const auto x=key(a),y=key(b);return x==y?a<b:x<y;});
+            const auto left=build(boxes,begin,mid),right=build(boxes,mid,end);
+            nodes_[id].left=left;nodes_[id].right=right;
+        }
+        return id;
+    }
+    void visit(std::size_t id,const Aabb& query,const std::vector<Aabb>& boxes,std::vector<std::size_t>& out,std::size_t& checks)const{
+        const auto& n=nodes_[id];++checks;
+        if(!overlaps(query,n.bounds))return;
+        if(n.end-n.begin<=4){
+            for(auto i=n.begin;i<n.end;++i){++checks;if(overlaps(query,boxes[order_[i]]))out.push_back(order_[i]);}
+        }else{visit(n.left,query,boxes,out,checks);visit(n.right,query,boxes,out,checks);}
+    }
+public:
+    void reset(const std::vector<Aabb>& boxes){
+        order_.clear();nodes_.clear();
+        if(boxes.size()<=8)return;
+        order_.reserve(boxes.size());nodes_.reserve(boxes.size()*2);
+        for(std::size_t i=0;i<boxes.size();++i)order_.push_back(i);
+        build(boxes,0,boxes.size());
+    }
+    void query(const Aabb& a,const std::vector<Aabb>& boxes,std::vector<std::size_t>& out,std::size_t& checks)const{
+        out.clear();
+        if(nodes_.empty()){
+            for(std::size_t i=0;i<boxes.size();++i){++checks;if(overlaps(a,boxes[i]))out.push_back(i);}
+        }else{visit(0,a,boxes,out,checks);std::sort(out.begin(),out.end());}
+    }
+};
 struct Compound {
     std::vector<Box> boxes;
     Aabb bounds{};
