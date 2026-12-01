@@ -22,18 +22,22 @@ public final class ServerActivity extends Activity {
     private CheckBox lan,discover,custom;
     private Button importMap,clearMap;
     private TextView mapStatus;
-    private boolean importing;
+    private boolean observedImport;
+    private Button generateKey;
     private static final int PICK_MAP=77;
     private Button start,stop,lock,unlock,kick,history;
     private final Runnable refresh=new Runnable(){
         @Override public void run(){
             int state=service==null?ServerService.IDLE:service.state();
+            boolean importing=ServerFiles.importing();
             boolean idle=service!=null&&state==ServerService.IDLE&&!importing;
+            if(observedImport&&!importing){boolean present=ServerFiles.hasMap(ServerActivity.this);mapStatus.setText(present?"Imported map saved in private storage":"No imported map");}
+            observedImport=importing;
             boolean running=state==ServerService.RUNNING;
             status.setText(service==null?"Connecting to local service":service.status());
             start.setEnabled(idle);stop.setEnabled(state==ServerService.STARTING||running);
             lock.setEnabled(running);unlock.setEnabled(running);kick.setEnabled(running);history.setEnabled(running);
-            port.setEnabled(idle);code.setEnabled(idle);capacity.setEnabled(idle&&mode.getSelectedItemPosition()<2);
+            port.setEnabled(idle);code.setEnabled(idle);generateKey.setEnabled(idle);capacity.setEnabled(idle&&mode.getSelectedItemPosition()<2);
             grace.setEnabled(idle);mode.setEnabled(idle);lan.setEnabled(idle);discover.setEnabled(idle&&lan.isChecked());
             boolean mapMode=mode.getSelectedItemPosition()<2;
             custom.setEnabled(idle&&mapMode);importMap.setEnabled(idle&&mapMode);clearMap.setEnabled(idle);
@@ -65,7 +69,7 @@ public final class ServerActivity extends Activity {
         grace=field(content,"Reconnect grace seconds (0–30)","30");
         code=field(content,"Optional invitation key (64 hex characters)","");
         code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);
-        button(content,"Generate and copy private invitation key",v->{if(service==null||service.state()!=ServerService.IDLE)return;String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});
+        generateKey=button(content,"Generate and copy private invitation key",v->{if(ServerFiles.importing()||service==null||service.state()!=ServerService.IDLE)return;String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});
         lan=new CheckBox(this);lan.setText("Allow connections from trusted LAN (all IPv4 interfaces)");content.addView(lan);
         discover=new CheckBox(this);discover.setText("Advertise room by UDP");content.addView(discover);
         custom=new CheckBox(this);custom.setText("Use imported map (sandbox / cargo co-op)");content.addView(custom);
@@ -75,15 +79,15 @@ public final class ServerActivity extends Activity {
             startActivityForResult(pick,PICK_MAP);
         });
         clearMap=button(content,"Clear imported map",v->{
-            if(importing||service==null||service.state()!=ServerService.IDLE)return;
-            ServerFiles.map(this).delete();custom.setChecked(false);mapStatus.setText("No imported map");
+            if(ServerFiles.importing()||service==null||service.state()!=ServerService.IDLE)return;
+            ServerFiles.clearMap(this);custom.setChecked(false);mapStatus.setText("No imported map");
             ServerFiles.prefs(this).edit().putBoolean("custom",false).apply();
         });
         RoomConfig savedConfig=ServerFiles.load(this);
         port.setText(Integer.toString(savedConfig.port));capacity.setText(Integer.toString(savedConfig.capacity));grace.setText(Integer.toString(savedConfig.grace));
         mode.setSelection(savedConfig.mode);lan.setChecked(savedConfig.lan);discover.setChecked(savedConfig.discover);
-        boolean hasMap=ServerFiles.map(this).getBaseFile().isFile();
-        custom.setChecked(savedConfig.custom&&hasMap);mapStatus.setText(hasMap?"Imported map saved in private storage":"No imported map");
+        boolean hasMap=ServerFiles.hasMap(this);observedImport=ServerFiles.importing();
+        custom.setChecked(savedConfig.custom&&hasMap);mapStatus.setText(observedImport?"Validating map...":hasMap?"Imported map saved in private storage":savedConfig.custom?"Selected map is missing; import again":"No imported map");
         start=button(content,"Start server",v->startRoom());
         stop=button(content,"Stop server",v->{if(service!=null)service.stopRoom("Stopped");});
         status=new TextView(this);status.setTextIsSelectable(true);status.setTextSize(14);content.addView(status);
@@ -112,10 +116,10 @@ public final class ServerActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request!=PICK_MAP||result!=RESULT_OK||data==null||data.getData()==null||importing)return;
-        if(service!=null&&service.state()!=ServerService.IDLE)return;
+        if(request!=PICK_MAP||result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(service==null||service.state()!=ServerService.IDLE||!ServerFiles.beginImport())return;
         final Uri uri=data.getData();final boolean cooperative=mode.getSelectedItemPosition()==1;
-        importing=true;mapStatus.setText("Validating map...");
+        observedImport=true;mapStatus.setText("Validating map...");
         final Context app=getApplicationContext();
         new Thread(()->{
             String failure=null;
@@ -125,9 +129,10 @@ public final class ServerActivity extends Activity {
                 if(!ServerService.nativeValidateMap(bytes,cooperative))throw new IOException("Invalid map or unsupported mission");
                 ServerFiles.saveMap(app,bytes);
             }catch(IOException|RuntimeException e){failure=e.getMessage()==null?"Import failed":e.getMessage();}
+            finally{ServerFiles.finishImport();}
             final String message=failure;
             main.post(()->{
-                importing=false;if(isFinishing()||isDestroyed())return;
+                observedImport=false;if(isFinishing()||isDestroyed())return;
                 if(message==null){custom.setChecked(true);mapStatus.setText("Imported map saved");}
                 else mapStatus.setText("Import rejected: "+message+" (previous map retained)");
             });
@@ -140,12 +145,12 @@ public final class ServerActivity extends Activity {
         return text.toString();
     }
     private void startRoom(){
-        if(service==null||service.state()!=ServerService.IDLE||importing)return;
+        if(service==null||service.state()!=ServerService.IDLE||ServerFiles.importing())return;
         try{
-            int p=Integer.parseInt(port.getText().toString()),c=Integer.parseInt(capacity.getText().toString()),g=Integer.parseInt(grace.getText().toString());
             int m=mode.getSelectedItemPosition();
+            int p=Integer.parseInt(port.getText().toString()),c=m>=2?(m==3?4:2):Integer.parseInt(capacity.getText().toString()),g=Integer.parseInt(grace.getText().toString());
             RoomConfig config=new RoomConfig(p,c,g,m,lan.isChecked(),discover.isChecked(),custom.isChecked());
-            String access=code.getText().toString();if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}"))throw new IllegalArgumentException();
+            String access=code.getText().toString();if(!RoomConfig.validInvite(access))throw new IllegalArgumentException();
             Intent intent=new Intent(this,ServerService.class).setAction(ServerService.START).putExtra("port",config.port).putExtra("capacity",config.capacity).putExtra("grace",config.grace)
                 .putExtra("mode",config.mode).putExtra("lan",config.lan).putExtra("discover",config.discover).putExtra("custom",config.custom).putExtra("code",access);
             if(Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);

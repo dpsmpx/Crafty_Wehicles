@@ -445,5 +445,62 @@ int main(){
     check(healthy->greeting()->player==healthy_id&&healthy->open()&&impaired->peak_pending()<=max_pending,"bounded isolated recovery");
     check(impaired->admitted()==2&&impaired->resumed()==1&&impaired->expired()==0,"session counters after resume");
     check(impaired->kick(slow_id)&&impaired->kicked()==1&&!impaired->host().arena().vehicle(slow_id),"kick releases resumed vehicle");
+    // Churn on one persistent room: fresh joins, reservation expiry, stale
+    // token rejection and cleanup while a second player remains connected.
+    auto churn=LanHost::create(cv::play::match_yard(),206,"127.0.0.1",0,false,2,false,Competition::none,24,invite);
+    check(bool(churn),"churn server");
+    auto anchor=LanClient::connect("127.0.0.1",*churn->port(),*draft,invite);check(bool(anchor),"churn anchor");
+    for(unsigned i=0;i<200;++i){
+        check(anchor->poll()&&churn->tick(),"anchor join");
+        if(anchor->roster())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(anchor->roster().has_value(),"anchor state");
+    const auto anchor_id=anchor->greeting()->player;
+    PlayerId previous_id=anchor_id;
+    for(unsigned cycle=0;cycle<16;++cycle){
+        auto visiting=LanClient::connect("127.0.0.1",*churn->port(),*draft,invite);check(bool(visiting),"churn join");
+        for(unsigned i=0;i<200;++i){
+            check(anchor->poll()&&visiting->poll(),"churn peers");
+            if(i%6==0)check(anchor->input({0,0,true}),"anchor keepalive");
+            check(churn->tick()&&churn->resources_consistent(),"churn join invariant");
+            if(visiting->roster())break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(visiting->roster()&&visiting->greeting()->player>previous_id,"fresh monotonic ID");
+        previous_id=visiting->greeting()->player;
+        const auto old_token=visiting->greeting()->token;
+        visiting->close();
+        for(unsigned i=0;i<240;++i){
+            check(anchor->poll(),"anchor during expiry");
+            if(i%6==0)check(anchor->input({0,0,true}),"anchor expiry keepalive");
+            check(churn->tick()&&churn->resources_consistent(),"expiry invariant");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        const auto usage=churn->resources();
+        check(usage.sockets==1&&usage.players==1&&usage.designs==1&&usage.reservations==0&&usage.baselines<=1&&usage.baseline_bytes<=max_snapshot,"expired session releases resources");
+        check(usage.tx_bytes<=max_pending+tls_chunk+tls_buffer&&usage.rx_bytes<=max_pending+tls_buffer+tls_chunk,"bounded live buffers");
+        if(cycle%4==0){
+            auto socket=TcpSocket::connect("127.0.0.1",*churn->port());check(bool(socket),"expired token dial");
+            auto replay=LanClient::resume_socket(std::move(*socket),206,old_token,invite);check(bool(replay),"expired token attempt");
+            for(unsigned i=0;i<100&&replay->open();++i){
+                replay->poll();check(anchor->poll(),"anchor during stale token");
+                if(i%6==0)check(anchor->input({0,0,true}),"anchor replay keepalive");
+                check(churn->tick()&&churn->resources_consistent(),"stale token invariant");
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            check(!replay->open()&&!replay->greeting(),"expired token rejected");
+        }
+    }
+    check(churn->admitted()==17&&churn->expired()==16&&churn->resumed()==0&&churn->host().tick()>=3840&&anchor->greeting()->player==anchor_id,"persistent room churn counters");
+    check(churn->resources_consistent()&&churn->host().arena().vehicles().size()==1,"persistent anchor intact");
+    anchor->close();
+    for(unsigned i=0;i<100;++i){
+        check(churn->tick()&&churn->resources_consistent(),"final cleanup");
+        if(churn->connections()==0&&churn->reserved()==0)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const auto empty=churn->resources();
+    check(!empty.sockets&&!empty.players&&!empty.designs&&!empty.reservations&&!empty.baselines&&!empty.tx_bytes&&!empty.rx_bytes,"empty room releases all tracked network resources");
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
 }

@@ -242,6 +242,11 @@ public:
     std::optional<Bytes> pop(){auto out=reader_.pop();if(reader_.failed())close();return out;}
     std::size_t pending()const{return writer_.pending()+staged_size_+(network_?static_cast<std::size_t>(BIO_ctrl_pending(network_.get())):0);}
     std::size_t peak()const{return writer_.peak();}
+    std::size_t buffered_receive()const{
+        // Logical queued bytes, not allocator capacity or OS socket buffers.
+        const auto bio=network_?tls_buffer-static_cast<std::size_t>(BIO_ctrl_get_write_guarantee(network_.get())):0;
+        return max_pending-reader_.available()+bio+(ssl_?static_cast<std::size_t>(SSL_pending(ssl_.get())):0);
+    }
     std::uint64_t replaced()const{return writer_.replaced();}
     std::uint64_t sent()const{return wire_sent_;}
     std::uint64_t received()const{return wire_received_;}

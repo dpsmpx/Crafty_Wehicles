@@ -127,7 +127,7 @@ jobs:
           javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/server-classes native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/*.java
           test -s build/native-android/server-classes/com/dpsmpx/craftyvehicles/server/ServerService.class
           mkdir -p build/native-android/server-tests
-          javac --release 8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/RoomConfig.java native_engine/android-server/tests/RoomConfigTest.java
+          javac --release 8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/RoomConfig.java native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/RunRequests.java native_engine/android-server/tests/RoomConfigTest.java
           java -cp build/native-android/server-tests com.dpsmpx.craftyvehicles.server.RoomConfigTest
       - name: Package and sign standalone native preview
         env:

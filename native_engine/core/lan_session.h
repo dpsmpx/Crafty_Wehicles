@@ -61,6 +61,9 @@ inline std::optional<Welcome> decode_welcome(std::span<const std::uint8_t> bytes
 // Trusted LAN prototype. Identity is assigned to a TCP connection, never
 // accepted from gameplay payloads. TLS 1.3; PSK rooms authenticate the
 // shared invite key. Open rooms have no first-contact identity verification.
+struct RoomResources {
+    std::size_t sockets{},players{},designs{},reservations{},baselines{},baseline_bytes{},tx_bytes{},rx_bytes{};
+};
 class LanHost {
     TcpSocket listener_;
     Host host_;
@@ -202,6 +205,28 @@ public:
     std::uint64_t wire_rx()const{auto total=wire_rx_retired_;for(const auto& c:connections_)total+=c.socket.received();return total;}
     std::uint64_t refused_joins()const{return refused_joins_;}
     std::uint64_t refused_sockets()const{return refused_sockets_;}
+    RoomResources resources()const{
+        RoomResources out;out.sockets=connections_.size();out.players=host_.arena().vehicles().size();
+        out.designs=designs_.size();out.reservations=detached_.size();
+        std::set<const Baseline*> seen;
+        for(const auto& c:connections_){
+            out.tx_bytes+=c.socket.pending();out.rx_bytes+=c.socket.buffered_receive();
+            if(c.baseline&&seen.insert(c.baseline.get()).second){++out.baselines;out.baseline_bytes+=c.baseline->bytes.size();}
+        }
+        return out;
+    }
+    bool resources_consistent()const{
+        if(connections_.size()>12||designs_.size()!=host_.arena().vehicles().size()||designs_.size()>capacity_)return false;
+        std::set<PlayerId> active;
+        std::set<unsigned> slots;
+        for(const auto& c:connections_)if(c.id){
+            if(!c.socket.open()||!designs_.contains(c.id)||!host_.arena().vehicle(c.id)||!active.insert(c.id).second||!slots.insert(c.slot).second)return false;
+        }
+        for(const auto& [token,reservation]:detached_){
+            if(!token.valid()||!designs_.contains(reservation.id)||!host_.arena().vehicle(reservation.id)||!active.insert(reservation.id).second||!slots.insert(reservation.slot).second)return false;
+        }
+        return active.size()==designs_.size();
+    }
     std::uint64_t admitted()const{return admitted_;}
     std::uint64_t resumed()const{return resumed_;}
     std::uint64_t expired()const{return expired_;}
@@ -213,6 +238,9 @@ public:
         std::ostringstream out;
         out<<"Session joins "<<admitted_<<" | resumes "<<resumed_<<" | expired "<<expired_<<" | kicks "<<kicked_
            <<" | transport closes "<<transport_closes_<<" | invalid messages "<<protocol_closes_<<" | idle "<<idle_closes_<<" | slow "<<slow_disconnects_;
+        const auto usage=resources();
+        out<<"\nResources | sockets "<<usage.sockets<<" | designs "<<usage.designs<<" | baselines "<<usage.baselines<<" ("<<usage.baseline_bytes<<" B)"
+           <<" | queued TX/RX "<<usage.tx_bytes<<"/"<<usage.rx_bytes<<" B";
         for(const auto& c:connections_)if(c.id&&c.socket.open()){
             out<<"\n#"<<c.id<<" | "<<120/c.pacing.interval()<<" Hz | TX queue "<<c.socket.pending()<<" B | TX/RX "<<c.socket.sent()<<"/"<<c.socket.received()
                <<" B | input age "<<host_.tick()-c.last<<" ticks | superseded "<<c.socket.replaced();

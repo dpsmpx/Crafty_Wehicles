@@ -4,6 +4,7 @@ package com.dpsmpx.craftyvehicles.server;
 final class RoomConfig {
     final int port,capacity,grace,mode;
     final boolean lan,discover,custom;
+    static boolean validInvite(String key){return key==null||key.isEmpty()||key.matches("[0-9a-fA-F]{64}");}
     RoomConfig(int port,int capacity,int grace,int mode,boolean lan,boolean discover,boolean custom){
         if(port<1024||port>65535||capacity<1||capacity>8||grace<0||grace>30||mode<0||mode>4||custom&&mode>=2)
             throw new IllegalArgumentException("Invalid room settings");

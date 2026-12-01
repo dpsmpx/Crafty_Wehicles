@@ -4,11 +4,16 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.AtomicFile;
 import java.io.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ServerFiles {
     // Limit equals the server welcome budget; native validation is stricter
     // when required by the map schema and canonical wire encoding.
     static final int MAX_MAP=256*1024-16;
+    private static final AtomicBoolean IMPORTING=new AtomicBoolean();
+    static boolean beginImport(){return IMPORTING.compareAndSet(false,true);}
+    static boolean importing(){return IMPORTING.get();}
+    static void finishImport(){IMPORTING.set(false);}
     static byte[] readMap(InputStream input)throws IOException{
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         byte[] chunk=new byte[4096];
@@ -22,11 +27,13 @@ final class ServerFiles {
         return out.toByteArray();
     }
     static AtomicFile map(Context c){return new AtomicFile(new File(c.getFilesDir(),"selected-map.json"));}
-    static byte[] loadMap(Context c)throws IOException{try(InputStream input=map(c).openRead()){return readMap(input);}}
-    static void saveMap(Context c,byte[] data)throws IOException{
+    static synchronized byte[] loadMap(Context c)throws IOException{try(InputStream input=map(c).openRead()){return readMap(input);}}
+    static synchronized void saveMap(Context c,byte[] data)throws IOException{
         AtomicFile file=map(c);FileOutputStream stream=file.startWrite();
         try{stream.write(data);file.finishWrite(stream);}catch(IOException|RuntimeException e){file.failWrite(stream);throw e;}
     }
+    static boolean hasMap(Context c){return map(c).getBaseFile().isFile();}
+    static synchronized void clearMap(Context c){map(c).delete();}
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("server_room",Context.MODE_PRIVATE);}
     static RoomConfig load(Context c){
         try{

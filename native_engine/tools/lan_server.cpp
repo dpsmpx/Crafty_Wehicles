@@ -88,7 +88,8 @@ int main(int argc,char** argv){
     std::cout<<"Listening on "<<bind<<":"<<*server->port()<<" | 120 Hz | epoch "<<server->epoch()<<" | trusted LAN only | discovery "<<(server->discovery_endpoint()?"on":"off")<<std::endl;
     cv::core::FixedStep clock;
     auto last=std::chrono::steady_clock::now();
-    std::uint64_t reported=0;
+    std::uint64_t reported=0,over_budget_ticks=0;
+    double lifetime_max_ms=0;
     auto admin_due=last;
     while(!stopped&&!admin_stop&&(!limit||server->host().tick()<limit)){
         const auto now=std::chrono::steady_clock::now();
@@ -109,17 +110,20 @@ int main(int argc,char** argv){
         if(admin_stop)break;
         const auto n=clock.advance(std::chrono::duration_cast<std::chrono::nanoseconds>(now-last));last=now;
         for(unsigned i=0;i<n&&!stopped&&(!limit||server->host().tick()<limit);++i){
+            const auto tick_begin=std::chrono::steady_clock::now();
             if(!server->tick()){std::cerr<<"Host simulation failed\n";return 1;}
             if(journal.is_open())for(const auto& record:server->history())if(record.round>written_round){
                 journal<<cv::net::history_json(record)<<'\n';journal.flush();
                 if(!journal){std::cerr<<"History journal write failed; stopping server\n";return 1;}
                 written_round=record.round;
             }
+            const double tick_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-tick_begin).count();
+            lifetime_max_ms=std::max(lifetime_max_ms,tick_ms);if(tick_ms>1000.0/120.0)++over_budget_ticks;
         }
         if(server->host().tick()-reported>=120){
             reported=server->host().tick();
             std::cout<<"tick "<<reported<<" | players "<<server->host().arena().vehicles().size()<<"/"<<server->capacity()
-                     <<" | connections "<<server->connections()<<" | dropped "<<clock.dropped_ticks();
+                     <<" | connections "<<server->connections()<<" | dropped "<<clock.dropped_ticks()<<" | lifetime tick max "<<lifetime_max_ms<<" ms | over budget "<<over_budget_ticks;
             std::cout<<" | peak TX "<<server->peak_pending()<<" B | superseded snapshots "<<server->replaced_snapshots()<<" | slow disconnects "<<server->slow_disconnects();
             std::cout<<" | keyframes "<<server->keyframes()<<" | deltas "<<server->deltas()<<" | full "<<server->full_frames()<<" | state "<<server->state_bytes()<<"/"<<server->full_equivalent_bytes()<<" B | resync "<<server->resyncs()<<" | throttled "<<server->throttled_peers()<<" | state skips "<<server->adaptive_skips()<<" | deferrals "<<server->deferred_frames();
             std::cout<<" | TLS wire TX/RX "<<server->wire_tx()<<"/"<<server->wire_rx()<<" B | code "<<server->code_required()<<" | refused "<<server->refused_joins()<<" | socket rejects "<<server->refused_sockets()<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();

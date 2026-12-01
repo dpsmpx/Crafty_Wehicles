@@ -10,6 +10,12 @@ public final class RoomConfigTest {
         try{new RoomConfig(27851,1,31,0,false,false,false);}catch(IllegalArgumentException e){rejected++;}
         try{new RoomConfig(27851,1,0,2,false,false,true);}catch(IllegalArgumentException e){rejected++;}
         check(rejected==3);
+        check(RoomConfig.validInvite(null)&&RoomConfig.validInvite("")&&!RoomConfig.validInvite("short"));
+        check(RoomConfig.validInvite("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+        RunRequests gate=new RunRequests();gate.reset(1);
+        check(gate.beginHistory(1)&&!gate.beginHistory(1)&&!gate.beginHistory(2));
+        gate.reset(2);check(!gate.finishHistory(1)&&gate.beginHistory(2));
+        check(!gate.finishHistory(1)&&gate.finishHistory(2)&&!gate.finishHistory(2)&&gate.beginHistory(2));
         System.out.println("Server room configuration checks passed");
     }
 }

@@ -37,7 +37,8 @@ class DedicatedRoom {
     bool requested_discovery_{},custom_map_{};
     std::uint64_t measured_ticks_{},window_ticks_{},window_dropped_{},long_gaps_{};
     double window_seconds_{},window_work_ms_{},window_max_ms_{},actual_hz_{},mean_ms_{},max_ms_{},load_percent_{};
-    std::uint64_t last_window_dropped_{};
+    std::uint64_t last_window_dropped_{},over_budget_ticks_{};
+    double lifetime_max_ms_{};
     DedicatedRoom()=default;
 public:
     static std::unique_ptr<DedicatedRoom> create(DedicatedConfig config,std::uint64_t epoch,const std::string& journal_path={},std::string_view map_bytes={}){
@@ -82,6 +83,8 @@ public:
             }
             const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
             ++measured_ticks_;++window_ticks_;window_work_ms_+=ms;window_max_ms_=std::max(window_max_ms_,ms);
+            lifetime_max_ms_=std::max(lifetime_max_ms_,ms);
+            if(ms>1000.0/120.0)++over_budget_ticks_;
         }
         if(window_seconds_>=1.0){
             actual_hz_=double(window_ticks_)/window_seconds_;
@@ -103,6 +106,7 @@ public:
            <<"Simulation 120 Hz | tick "<<host_->host().tick()<<" | dropped "<<clock_.dropped_ticks()<<"\n"
            <<"Actual "<<actual_hz_<<" Hz | tick mean "<<mean_ms_<<" ms | max "<<max_ms_<<" ms | worker load "<<load_percent_<<"%\n"
            <<"Last window dropped "<<last_window_dropped_<<" | gaps >100 ms "<<long_gaps_<<" | measured ticks "<<measured_ticks_<<"\n"
+           <<"Lifetime tick max "<<lifetime_max_ms_<<" ms | over 8.33 ms "<<over_budget_ticks_<<"\n"
            <<"Players "<<host_->host().arena().vehicles().size()<<"/"<<host_->capacity()
            <<" | reserved "<<host_->reserved()<<" | sockets "<<host_->connections()<<"\n"
            <<"Admission "<<(host_->admission_locked()?"locked":"open")<<" | code "<<(host_->code_required()?"required":"off")<<" | refused "<<host_->refused_joins()<<" | socket rejects "<<host_->refused_sockets()<<" | discovery "
