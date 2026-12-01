@@ -14,7 +14,7 @@ public:
             double rate=0;
             if(s->power>0)rate=0.075;
             else if(s->generation>0)rate=0.045;
-            else if(!s->actuator.empty()||s->equipment=="winch")rate=0.06;
+            else if(!s->actuator.empty()||(s->equipment=="winch"||s->equipment=="gripper"))rate=0.06;
             else if(s->has(Flag::weapon))rate=0.14;
             if(rate>0)h.modules_.emplace(p.id,HeatState{0,0,rate,false});
         }

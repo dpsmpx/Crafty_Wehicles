@@ -27,6 +27,8 @@ struct WinchTelemetry {
     bool attached{};
     double length{},target{},force{},power{};
 };
+struct GripTelemetry {PartId part{};BodyId cargo{};bool attached{},queued{};double power{};};
+struct MechanismTelemetry {PartId part{};JointKind kind{};double low{},high{},position{},target{};bool automatic{};};
 struct VehicleReport {
     StepReport chassis;
     WorldReport world;
@@ -66,6 +68,68 @@ class Vehicle {
         double target{},power{},last_dt=1.0/120;
     };
     std::vector<Winch> winches_;
+    struct Gripper {
+        PartId id{};Vec3 mount{},forward{};double draw{};unsigned channel{};
+        std::optional<std::size_t> joint;
+        BodyId cargo{},requested{};
+        bool queued{},last_signal{};
+        double power{};
+    };
+    std::vector<Gripper> grippers_;
+    Gripper* gripper(PartId id){
+        auto it=std::find_if(grippers_.begin(),grippers_.end(),[&](const auto& g){return g.id==id;});
+        return it==grippers_.end()?nullptr:&*it;
+    }
+    struct GripHit {BodyId id{};Vec3 point{};};
+    std::optional<GripHit> grip_candidate(const Gripper& g,BodyId requested)const{
+        const auto owner=owners_.at(g.id);const auto* chassis=world_->body(owner);
+        if(!chassis)return std::nullopt;
+        const auto axis=rotate(chassis->pose().rotation,g.forward);
+        const auto start=chassis->world_point(g.mount)+axis*0.51;
+        double nearest=0.85;std::optional<GripHit> best;
+        const auto cast=[&](BodyId id,const Box& box){
+            if(auto h=ray_box(box,start,axis,nearest);h&&h->distance<nearest){
+                nearest=h->distance;best=GripHit{id,h->point};
+            }
+        };
+        for(const auto& [id,box]:world_->obstacles())cast(id,box);
+        for(const auto& [id,body]:world_->bodies())for(const auto& box:collider(body).boxes)cast(id,box);
+        if(!best||(requested&&best->id!=requested)||!cargo_available(best->id))return std::nullopt;
+        const auto* body=world_->body(best->id);
+        if(body->inverse_mass()<1.0/250||norm(body->point_velocity(best->point)-chassis->point_velocity(best->point))>1.5)return std::nullopt;
+        return best;
+    }
+    void update_grippers(double dt,const std::set<BodyId>& connected,bool cab_alive){
+        for(auto& g:grippers_){
+            g.power=0;
+            const bool usable=cab_alive&&energy_.alive(g.id)&&connected.contains(owners_.at(g.id));
+            if(g.channel){
+                const bool signal=logic_.read(g.channel)>=0.5;
+                if(signal&&!g.last_signal){g.queued=true;g.requested=0;}
+                if(!signal){g.queued=false;if(g.joint)world_->release_grip(*g.joint);}
+                g.last_signal=signal;
+            }
+            if(!usable){g.queued=false;if(g.joint)world_->release_grip(*g.joint);continue;}
+            if(g.joint&&!world_->actuators().at(*g.joint).broken){
+                const auto& j=world_->actuators().at(*g.joint);
+                if(j.a!=owners_.at(g.id)||j.b!=g.cargo||!world_->body(g.cargo)){
+                    world_->release_grip(*g.joint);continue;
+                }
+                g.power=energy_.consume(g.id,g.draw*dt)*heat_.factor(g.id)*energy_.health(g.id);
+                if(g.power<0.25){world_->release_grip(*g.joint);continue;}
+                heat_.load(g.id,g.power);
+                world_->grip_strength(*g.joint,6000*g.power*dt);
+                continue;
+            }
+            if(!g.queued)continue;
+            g.queued=false;
+            auto hit=grip_candidate(g,g.requested);if(!hit)continue;
+            g.power=energy_.consume(g.id,g.draw*dt)*heat_.factor(g.id)*energy_.health(g.id);
+            if(g.power<0.25)continue;
+            auto slot=world_->grip(owners_.at(g.id),hit->id,hit->point,6000*g.power*dt,g.joint);
+            if(slot){g.joint=slot;g.cargo=hit->id;heat_.load(g.id,g.power);}
+        }
+    }
     Winch* winch(PartId id){
         auto it=std::find_if(winches_.begin(),winches_.end(),[&](const auto& w){return w.id==id;});
         return it==winches_.end()?nullptr:&*it;
@@ -339,6 +403,11 @@ private:
             if(s.generation>0)v.generators_.push_back(p.id);
             if(p.kind=="radiator")v.radiators_.push_back(p.id);
             if(s.equipment=="winch")v.winches_.push_back({p.id,{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)},s.draw,{},0,0,0,1.0/120});
+            if(s.equipment=="gripper"){
+                const auto axis=domain::bases[p.yaw].z;
+                v.grippers_.push_back({p.id,{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)},
+                    {double(axis.x),double(axis.y),double(axis.z)},s.draw,static_cast<unsigned>(runtime::number(p.settings,"logic","a",0)),{},0,0,false,false,0});
+            }
             const auto group=plan.owner.at(p.id);
             const auto owner=static_cast<BodyId>(group+1);
             if(p.kind=="sensor_position")v.position_sensors_.emplace_back(p.id,static_cast<unsigned>(runtime::number(p.settings,"logic","a",0)));
@@ -477,6 +546,49 @@ public:
         auto ids=cv::physics::add_bridge(*world_,desc);if(!ids)return false;
         props_.insert(props_.end(),ids->begin(),ids->end());return true;
     }
+    std::vector<PartId> winch_ids()const{
+        std::vector<PartId> ids;for(const auto& w:winches_)if(energy_.alive(w.id))ids.push_back(w.id);return ids;
+    }
+    std::vector<PartId> gripper_ids()const{
+        std::vector<PartId> ids;for(const auto& g:grippers_)if(energy_.alive(g.id))ids.push_back(g.id);return ids;
+    }
+    std::optional<GripTelemetry> grip_state(PartId id)const{
+        for(const auto& g:grippers_)if(g.id==id){
+            const bool attached=g.joint&&!world_->actuators().at(*g.joint).broken;
+            return GripTelemetry{id,attached?g.cargo:0,attached,g.queued,g.power};
+        }
+        return std::nullopt;
+    }
+    // A request is resolved on the next authoritative energy/physics tick.
+    bool grip_close(PartId id,BodyId target=0){
+        auto* g=gripper(id);
+        if(!g||g->channel||g->queued||!energy_.alive(cab_)||!energy_.alive(id)||energy_.in_tick()||
+           !attached_groups().contains(owners_.at(id))||(g->joint&&!world_->actuators().at(*g->joint).broken)||!grip_candidate(*g,target))return false;
+        g->queued=true;g->requested=target;return true;
+    }
+    bool grip_open(PartId id){
+        auto* g=gripper(id);if(!g||g->channel)return false;
+        const bool queued=g->queued;g->queued=false;
+        const bool released=g->joint&&world_->release_grip(*g->joint);
+        g->cargo=0;g->power=0;return queued||released;
+    }
+    std::vector<MechanismTelemetry> mechanism_states()const{
+        std::vector<MechanismTelemetry> out;
+        for(const auto& m:mechanisms_)if(energy_.alive(m.id)){
+            const auto& j=world_->actuators().at(m.joint);
+            if(!j.broken)out.push_back({m.id,j.kind,j.low,j.high,world_->actuator_position(m.joint),m.target,m.channel!=0});
+        }
+        return out;
+    }
+    bool mechanism_fraction(PartId id,double fraction){
+        if(!std::isfinite(fraction)||fraction<0||fraction>1)return false;
+        for(const auto& m:mechanism_states())if(m.part==id&&!m.automatic)return set_actuator_target(id,m.low+(m.high-m.low)*fraction);
+        return false;
+    }
+    bool mechanism_hold(PartId id){
+        for(const auto& m:mechanism_states())if(m.part==id&&!m.automatic)return set_actuator_target(id,m.position);
+        return false;
+    }
     std::optional<PartId> first_winch()const{
         for(const auto& w:winches_)if(energy_.alive(w.id))return w.id;
         return std::nullopt;
@@ -589,6 +701,7 @@ private:
         for(auto& p:link_ports_)p.index+=p.actuator?m->actuator:m->pin;
         for(auto& p:flex_ports_)p.index+=p.rope?m->rope:m->spring;
         for(auto& w:winches_)if(w.rope)*w.rope+=m->rope;
+        for(auto& g:grippers_)if(g.joint)*g.joint+=m->actuator;
         for(auto& mechanism:mechanisms_)mechanism.joint+=m->actuator;
         world_=target;shared_=true;return true;
     }
@@ -635,6 +748,7 @@ private:
             world_->command_actuator(m.joint,m.target,fraction*thermal);
         }
         update_winches(dt,connected,cab_alive);
+        update_grippers(dt,connected,cab_alive);
         std::map<BodyId,double> cooling;
         for(auto id:radiators_)if(energy_.alive(id)){
             const auto fraction=energy_.consume(id,2*dt);

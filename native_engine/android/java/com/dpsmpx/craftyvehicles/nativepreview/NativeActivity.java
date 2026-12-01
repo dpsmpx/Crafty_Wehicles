@@ -116,6 +116,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("EQUIPMENT\n")){if(!editing)equipmentDialog(message);return;}
         if(message.startsWith("MAP JSON\n")||message.startsWith("BLUEPRINT JSON\n")){
             ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("Crafty Vehicles JSON",message.substring(message.indexOf('\n')+1)));
@@ -144,12 +145,31 @@ public final class NativeActivity extends Activity {
             runOnUiThread(()->editorMessage(message));
         });
     }
-    private void winchMenu(){
+    private void equipmentMenu(){
         if(editing||modePending||paused)return;
-        clearInput();
-        String[] labels={"Attach nearest cargo","Reel in 1 m","Pay out 1 m","Stop","Release cargo"};
-        String[] actions={"winch_attach","winch_in","winch_out","winch_stop","winch_release"};
-        new AlertDialog.Builder(this).setTitle("Cargo winch").setItems(labels,(d,i)->editCommand(actions[i],"")).show();
+        clearInput();editCommand("equipment_list","");
+    }
+    private void equipmentDialog(String message){
+        java.util.ArrayList<String> ids=new java.util.ArrayList<>(),kinds=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
+        for(String row:message.substring("EQUIPMENT\n".length()).split("\n")){
+            int tab=row.indexOf('\t');if(tab<=0)continue;
+            String id=row.substring(0,tab),kind=row.substring(tab+1);
+            ids.add(id);kinds.add(kind);labels.add("#"+id+" "+kind);
+        }
+        if(ids.isEmpty()){Toast.makeText(this,"Install a winch, gripper, servo or piston",Toast.LENGTH_LONG).show();return;}
+        new AlertDialog.Builder(this).setTitle("Vehicle equipment").setItems(labels.toArray(new String[0]),(d,n)->{
+            String id=ids.get(n),kind=kinds.get(n);
+            String[] names,actions;
+            if(kind.equals("winch")){
+                names=new String[]{"Attach nearest cargo","Reel in 1 m","Pay out 1 m","Stop","Release cargo"};
+                actions=new String[]{"winch_attach","winch_in","winch_out","winch_stop","winch_release"};
+            }else if(kind.equals("gripper")){
+                names=new String[]{"Close on cargo","Release cargo"};actions=new String[]{"grip_close","grip_open"};
+            }else{
+                names=new String[]{"Minimum","Middle","Maximum","Hold position"};actions=new String[]{"mechanism_min","mechanism_mid","mechanism_max","mechanism_hold"};
+            }
+            new AlertDialog.Builder(this).setTitle("#"+id+" "+kind).setItems(names,(dialog,k)->editCommand(actions[k],id)).show();
+        }).show();
     }
     private void switchMode(){
         if(modePending||handle==0||paused)return;
@@ -392,7 +412,7 @@ public final class NativeActivity extends Activity {
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
-        drive.addView(toggle("WINCH",()->winchMenu()));
+        drive.addView(toggle("TOOLS",()->equipmentMenu()));
         hud.addView(drive,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
         pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
         pedals.addView(hold("REV",ControlState.REVERSE));pedals.addView(hold("BRAKE",ControlState.BRAKE));pedals.addView(hold("DRIVE",ControlState.DRIVE));

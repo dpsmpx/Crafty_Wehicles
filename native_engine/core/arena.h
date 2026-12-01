@@ -53,6 +53,15 @@ public:
     bool winch_release(PlayerId player,PartId part){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.winch_release(part);
     }
+    bool grip_close(PlayerId player,PartId part,BodyId cargo=0){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.grip_close(part,cargo);
+    }
+    bool grip_open(PlayerId player,PartId part){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.grip_open(part);
+    }
+    bool mechanism_fraction(PlayerId player,PartId part,double fraction){
+        auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.mechanism_fraction(part,fraction);
+    }
     bool hit(BodyId id,Vec3 point,double amount){
         auto p=owner(id);return p&&vehicles_.at(*p).hit_at(id,point,amount);
     }

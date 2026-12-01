@@ -1,7 +1,7 @@
 #pragma once
 #include "rigid_body.h"
 namespace cv::physics {
-enum class JointKind {hinge,slider};
+enum class JointKind {hinge,slider,fixed};
 struct Actuator {
     std::uint32_t a{},b{};
     JointKind kind{};
@@ -20,6 +20,7 @@ inline Vec3 rotation_error(const Body& a,const Body& b,const Actuator& j){
     return len<1e-10?v*2:v*(2*std::atan2(len,q.w)/len);
 }
 inline double joint_position(const Body& a,const Body& b,const Actuator& j){
+    if(j.kind==JointKind::fixed)return 0;
     if(j.kind==JointKind::slider)return dot(b.point_from_local(j.local_b)-a.point_from_local(j.local_a),rotate(a.pose().rotation,j.axis_a));
     auto q=conjugate(a.pose().rotation)*b.pose().rotation*conjugate(j.rest);
     return std::remainder(2*std::atan2(dot({q.x,q.y,q.z},j.axis_a),q.w),2*std::acos(-1.0));
@@ -53,6 +54,11 @@ inline void solve_actuator(Body& a,Body& b,Actuator& j,double dt){
     for(auto n:{side,other}){
         row(n,false,bias(dot(error,n)),false);
         row(n,true,bias(dot(angular_error,n)),false);
+    }
+    if(j.kind==JointKind::fixed){
+        row(axis,false,bias(dot(error,axis)),false);
+        row(axis,true,bias(dot(angular_error,axis)),false);
+        return;
     }
     const bool hinge=j.kind==JointKind::hinge;
     if(hinge)row(axis,false,bias(dot(error,axis)),false);

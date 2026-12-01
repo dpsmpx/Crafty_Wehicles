@@ -51,8 +51,8 @@ public:
     const std::optional<maps::Mission>& mission()const{return mission_;}
     const std::optional<VehicleReport>& report()const{return last_report_;}
     const Vehicle& vehicle()const{return vehicle_;}
-    std::string winch_command(std::string_view action){
-        auto id=vehicle_.first_winch();if(!id)return "Install a winch part first";
+    std::string winch_command(std::string_view action,std::optional<PartId> selected={}){
+        auto id=selected?selected:vehicle_.first_winch();if(!id)return "Install a winch part first";
         auto state=vehicle_.winch_state(*id);if(!state)return "Winch unavailable";
         if(action=="winch_attach")return vehicle_.winch_attach(*id)?"Cargo attached":"No reachable unbound cargo";
         if(action=="winch_release")return vehicle_.winch_release(*id)?"Cargo released":"No attached cargo";
@@ -63,6 +63,28 @@ public:
         else if(action=="winch_stop")length=state->length;
         else return "Unknown winch command";
         return vehicle_.winch_target(*id,std::clamp(length,0.6,8.0))?"Winch target updated":"Winch unavailable";
+    }
+    std::string equipment_list()const{
+        std::string out="EQUIPMENT\n";
+        for(auto id:vehicle_.winch_ids())out+=std::to_string(id)+"\twinch\n";
+        for(auto id:vehicle_.gripper_ids())out+=std::to_string(id)+"\tgripper\n";
+        for(const auto& m:vehicle_.mechanism_states())out+=std::to_string(m.part)+"\t"+(m.kind==JointKind::hinge?"servo":"piston")+(m.automatic?" (logic)":"")+"\n";
+        return out;
+    }
+    std::string equipment_command(std::string_view action,std::string_view payload){
+        if(action=="equipment_list")return equipment_list();
+        json::Value value;int id=0;
+        if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Invalid part ID";
+        const auto part=static_cast<PartId>(id);
+        if(action.starts_with("winch_"))return winch_command(action,part);
+        if(action=="grip_close")return vehicle_.grip_close(part)?"Grip requested; check power and cargo":"No reachable cargo or logic-controlled gripper";
+        if(action=="grip_open")return vehicle_.grip_open(part)?"Grip released":"No manual grip";
+        if(action=="mechanism_hold")return vehicle_.mechanism_hold(part)?"Position held":"Mechanism unavailable or logic-controlled";
+        double fraction=0;
+        if(action=="mechanism_mid")fraction=0.5;
+        else if(action=="mechanism_max")fraction=1;
+        else if(action!="mechanism_min")return "Unknown equipment command";
+        return vehicle_.mechanism_fraction(part,fraction)?"Target updated":"Mechanism unavailable or logic-controlled";
     }
     const Ground& ground()const{return ground_;}
     void resume(){clock_.reset_phase();}
