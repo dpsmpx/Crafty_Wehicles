@@ -3,7 +3,7 @@
 namespace cv::render {
 using namespace cv::physics;
 enum class Kind {part,beam,wheel,prop,obstacle,flex};
-struct Key {Kind kind{};std::uint32_t id{};std::uint32_t piece{};auto operator<=>(const Key&)const=default;};
+struct Key {Kind kind{};std::uint32_t id{};std::uint32_t piece{};std::uint32_t player{};auto operator<=>(const Key&)const=default;};
 struct Instance {
     Key key;
     BodyId owner{};
@@ -41,12 +41,14 @@ inline Vec3 surface_color(Surface s){
 }
 // Owned CPU snapshot: no pointers into physics, no GL calls. The caller
 // captures at a tick boundary, then transfers it to the graphics consumer.
-inline Scene capture(const Vehicle& v,double alpha=1){
-    Scene scene;
-    const auto& world=v.world();const auto t=alpha_value(alpha);
+inline std::map<BodyId,Pose> capture_poses(const World& world,double alpha){
     std::map<BodyId,Pose> poses;
-    for(const auto& [id,b]:world.bodies())poses.emplace(id,interpolated(b,t));
-    std::set<BodyId> vehicle_bodies;
+    for(const auto& [id,b]:world.bodies())poses.emplace(id,interpolated(b,alpha));
+    return poses;
+}
+inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,Pose>& poses,double t,std::set<BodyId>& vehicle_bodies,std::uint32_t player=0){
+    const auto& world=v.world();
+    const auto begin=scene.instances.size();
     std::map<PartId,const WheelState*> wheels;
     for(const auto& w:v.wheels())wheels.emplace(w.id,&w);
     for(const auto& p:v.design().parts){
@@ -82,6 +84,9 @@ inline Scene capture(const Vehicle& v,double alpha=1){
             scene.instances.push_back({{Kind::beam,g.id,0},*id,{center,g.shape.half,a},health_color({0.65,0.7,0.74},v.beam_health(g.id))});
         }
     }
+    for(std::size_t i=begin;i<scene.instances.size();++i)scene.instances[i].key.player=player;
+}
+inline void capture_environment(Scene& scene,const World& world,const std::map<BodyId,Pose>& poses,const std::set<BodyId>& vehicle_bodies){
     for(const auto& [id,b]:world.bodies())if(!vehicle_bodies.contains(id)){
         const auto& pose=poses.at(id);
         for(std::size_t i=0;i<b.local_cells().size();++i){
@@ -97,7 +102,16 @@ inline Scene capture(const Vehicle& v,double alpha=1){
     }
     for(const auto& s:world.springs())if(!s.broken&&poses.contains(s.a)&&(!s.b||poses.contains(s.b)))
         scene.springs.push_back({at_local(poses.at(s.a),s.local_a),s.b?at_local(poses.at(s.b),s.local_b):s.local_b});
+}
+inline void sort_scene(Scene& scene){
     std::sort(scene.instances.begin(),scene.instances.end(),[](const auto& a,const auto& b){return a.key<b.key;});
-    return scene;
+}
+inline Scene capture(const Vehicle& v,double alpha=1){
+    Scene scene;const auto t=alpha_value(alpha);
+    const auto poses=capture_poses(v.world(),t);
+    std::set<BodyId> bodies;
+    capture_vehicle(scene,v,poses,t,bodies);
+    capture_environment(scene,v.world(),poses,bodies);
+    sort_scene(scene);return scene;
 }
 } // namespace cv::render
