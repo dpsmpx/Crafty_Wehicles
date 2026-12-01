@@ -73,6 +73,7 @@ public:
         }
         return e;
     }
+    double health(Id id)const{auto i=nodes_.find(id);return i==nodes_.end()||!i->second.alive?0:i->second.health;}
     bool alive(Id id)const{auto i=nodes_.find(id);return i!=nodes_.end()&&i->second.alive;}
     bool set_health(Id id,double ratio){
         auto i=nodes_.find(id);

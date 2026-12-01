@@ -1,0 +1,40 @@
+#pragma once
+#include "physics_world.h"
+namespace cv::physics {
+struct RayHit {double distance{};Vec3 point{},normal{};};
+// Slab intersection in the oriented box basis. Only entering surfaces
+// are returned; an origin already inside does not create an exit contact.
+inline std::optional<RayHit> ray_box(const Box& box,Vec3 origin,Vec3 direction,double max_distance){
+    if(!finite(origin)||!finite(direction)||std::abs(norm(direction)-1)>1e-6||!std::isfinite(max_distance)||max_distance<0)return std::nullopt;
+    const auto offset=origin-box.center;
+    const std::array<double,3> half{box.half.x,box.half.y,box.half.z};
+    double near=0,far=max_distance;Vec3 normal{};
+    for(std::size_t i=0;i<3;++i){
+        double o=dot(offset,box.axes[i]),d=dot(direction,box.axes[i]);
+        if(std::abs(d)<1e-10){if(std::abs(o)>half[i])return std::nullopt;continue;}
+        double lo=(-half[i]-o)/d,hi=(half[i]-o)/d;
+        auto n=box.axes[i]*(-1);
+        if(lo>hi){std::swap(lo,hi);n=box.axes[i];}
+        if(lo>=near){near=lo;normal=n;}
+        far=std::min(far,hi);
+        if(near>far)return std::nullopt;
+    }
+    if(norm(normal)<0.5)return std::nullopt;
+    return RayHit{near,origin+direction*near,normal};
+}
+// Match the existing vertical radius approximation: cast from one
+// radius above the fully compressed wheel's bottom, along suspension.
+inline std::optional<WheelHit> scene_wheel_contact(const World& world,const Ground& ground,Vec3 mount,Vec3 up,double radius,double max_length){
+    auto best=wheel_contact(ground,mount,up,radius,max_length);
+    if(!finite(up)||up.y<0.15||!std::isfinite(radius)||radius<=0||radius>2||!std::isfinite(max_length)||max_length<0||max_length>4)return best;
+    const auto origin=mount+up*radius-Vec3{0,radius,0};
+    for(const auto& [id,box]:world.obstacles()){
+        (void)id;
+        auto hit=ray_box(box,origin,up*(-1),max_length+radius);
+        if(!hit||hit->normal.y<0.15)continue;
+        const double length=hit->distance-radius;
+        if(!best||length<best->length)best=WheelHit{length,hit->point,hit->normal,Surface::asphalt};
+    }
+    return best;
+}
+} // namespace cv::physics

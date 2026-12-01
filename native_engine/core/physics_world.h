@@ -9,7 +9,7 @@ struct Pin {
     bool broken=false;
     Vec3 accumulated{};
 };
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{};double max_depth{},normal_impulse{};};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
@@ -58,6 +58,8 @@ public:
         return true;
     }
     const std::vector<Pin>& pins()const{return pins_;}
+    std::size_t body_count()const{return bodies_.size();}
+    const std::map<BodyId,Box>& obstacles()const{return obstacles_;}
     std::optional<WorldReport> step(double dt,Vec3 gravity={0,-9.81,0},const Ground* ground=nullptr){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity)||(ground&&!ground->valid()))return std::nullopt;
         WorldReport report;
@@ -65,6 +67,7 @@ public:
             (void)id;
             auto r=ground?b.step_ground(dt,gravity,*ground):b.step(dt,gravity,std::nullopt);
             if(!r)return std::nullopt;
+            report.ground_reports.emplace(id,*r);
         }
         struct Proxy {BodyId id;Body* body;Compound shape;};
         std::vector<Proxy> proxies;
