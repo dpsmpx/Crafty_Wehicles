@@ -4,6 +4,12 @@
 #include "blueprint_domain.h"
 namespace cv::physics {
 struct Pose {Vec3 center;Quat rotation;};
+struct MassBox {
+    Vec3 center{},half{};
+    std::array<Vec3,3> axes{{{1,0,0},{0,1,0},{0,0,1}}};
+    double mass{};
+    bool collision=true;
+};
 struct Plane {double height=0,friction=0.8,restitution=0;};
 struct StepReport {std::size_t contacts{};double normal_impulse{},max_penetration{};};
 // First solver slice: one dynamic compound body against an infinite horizontal
@@ -17,6 +23,7 @@ class Body {
     std::vector<Vec3> vertices_;
     std::vector<Vec3> cells_;
     std::vector<Vec3> half_extents_;
+    std::vector<std::array<Vec3,3>> local_axes_;
     ShapeKind shape_=ShapeKind::box;
     struct Contact {Vec3 r,axis;double friction{},target{},normal{};Vec3 tangent{};};
     std::vector<Contact> contacts_;
@@ -81,6 +88,45 @@ public:
         for(auto v:prism_ring())for(int y:{-1,1})b->vertices_.push_back({v.x*radius,y*half_height,v.z*radius});
         b->contacts_.reserve(b->vertices_.size());return b;
     }
+    // Generic oriented box compound, with mass from all components, including
+    // noncolliding wheel placeholders. Geometry is expressed in design space.
+    static std::optional<Body> compound(const std::vector<MassBox>& shapes,Vec3 origin={}){
+        if(shapes.empty()||shapes.size()>1024||!finite(origin))return std::nullopt;
+        double mass=0;Vec3 center{};
+        for(const auto& s:shapes){
+            if(!finite(s.center)||norm(s.center)>100||!finite(s.half)||s.half.x<=0||s.half.y<=0||s.half.z<=0||norm(s.half)>50||!std::isfinite(s.mass)||s.mass<=0)return std::nullopt;
+            for(auto a:s.axes)if(!finite(a)||std::abs(norm(a)-1)>1e-6)return std::nullopt;
+            if(norm(cross(s.axes[0],s.axes[1])-s.axes[2])>1e-6)return std::nullopt;
+            mass+=s.mass;center=center+s.center*s.mass;
+        }
+        if(!std::isfinite(mass)||mass>100000||!finite(center))return std::nullopt;
+        center=center/mass;
+        Tensor inertia{};
+        for(const auto& s:shapes){
+            const auto h=s.half;
+            const std::array<double,3> principal{s.mass*(h.y*h.y+h.z*h.z)/3,s.mass*(h.x*h.x+h.z*h.z)/3,s.mass*(h.x*h.x+h.y*h.y)/3};
+            for(std::size_t k=0;k<3;++k){
+                const auto a=s.axes[k];const double v=principal[k];
+                inertia.xx+=v*a.x*a.x;inertia.yy+=v*a.y*a.y;inertia.zz+=v*a.z*a.z;
+                inertia.xy+=v*a.x*a.y;inertia.xz+=v*a.x*a.z;inertia.yz+=v*a.y*a.z;
+            }
+            const auto r=s.center-center;
+            inertia.xx+=s.mass*(r.y*r.y+r.z*r.z);inertia.yy+=s.mass*(r.x*r.x+r.z*r.z);inertia.zz+=s.mass*(r.x*r.x+r.y*r.y);
+            inertia.xy-=s.mass*r.x*r.y;inertia.xz-=s.mass*r.x*r.z;inertia.yz-=s.mass*r.y*r.z;
+        }
+        auto inv=inertia.inverse();if(!inv)return std::nullopt;
+        Body b;b.inverse_mass_=1/mass;b.inverse_inertia_=*inv;b.reference_center_=center;b.pose_.center=origin+center;b.previous_=b.pose_;
+        if(!finite(b.pose_.center))return std::nullopt;
+        for(const auto& s:shapes)if(s.collision){
+            const auto p=s.center-center;
+            b.cells_.push_back(p);b.half_extents_.push_back(s.half);b.local_axes_.push_back(s.axes);
+            for(int x:{-1,1})for(int y:{-1,1})for(int z:{-1,1})
+                b.vertices_.push_back(p+s.axes[0]*(x*s.half.x)+s.axes[1]*(y*s.half.y)+s.axes[2]*(z*s.half.z));
+        }
+        if(b.cells_.empty())return std::nullopt;
+        b.contacts_.reserve(b.vertices_.size());return b;
+    }
+    const std::vector<std::array<Vec3,3>>& local_axes()const{return local_axes_;}
     ShapeKind shape_kind()const{return shape_;}
     const std::vector<Vec3>& local_half_extents()const{return half_extents_;}
     const Pose& pose()const{return pose_;}

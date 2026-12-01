@@ -113,7 +113,9 @@ inline Compound collider(const Body& body){
     const auto q=body.pose().rotation;
     const std::array<Vec3,3> axes{rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};
     for(std::size_t i=0;i<body.local_cells().size();++i){
-        Box b{body.point_from_local(body.local_cells()[i]),body.local_half_extents()[i],axes,body.shape_kind()};
+        auto orientation=axes;
+        if(!body.local_axes().empty())for(std::size_t k=0;k<3;++k)orientation[k]=rotate(q,body.local_axes()[i][k]);
+        Box b{body.point_from_local(body.local_cells()[i]),body.local_half_extents()[i],orientation,body.shape_kind()};
         const auto bb=bounds(b);
         result.bounds=result.boxes.empty()?bb:unite(result.bounds,bb);
         result.boxes.push_back(b);
