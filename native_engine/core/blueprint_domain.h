@@ -1,0 +1,201 @@
+#pragma once
+#include "legacy_catalog.h"
+#include <string>
+#include <utility>
+namespace cv::domain {
+struct Part {
+    std::uint32_t id{};
+    std::string kind;
+    Cell anchor{};
+    unsigned yaw{};
+    auto operator<=>(const Part&) const = default;
+};
+struct Blueprint {
+    std::vector<Part> parts;
+    std::uint32_t next_id=1;
+    auto operator<=>(const Blueprint&) const = default;
+};
+enum class Fault { none, limit, id, type, orientation, bounds, overlap, sequence, cab, wheel_attachment, bypass, link_limit, link_tree, actuator_direction, root_drive, trailer_drive, trailer_wheels, mechanism_wheels };
+struct Index {
+    std::map<Cell,std::uint32_t> occupancy;
+    std::map<std::uint32_t,std::size_t> rows;
+    std::map<std::uint32_t,std::set<std::uint32_t>> neighbors;
+};
+inline Fault index(const Blueprint& b,Index& out) {
+    if (b.parts.size()>vehicle::max_parts) return Fault::limit;
+    Index i;
+    std::uint32_t max_id=0;
+    for (std::size_t n=0;n<b.parts.size();++n) {
+        const auto& p=b.parts[n];
+        if (!p.id || p.id>100000000 || !i.rows.emplace(p.id,n).second) return Fault::id;
+        max_id=std::max(max_id,p.id);
+        const auto* s=find_spec(p.kind);
+        if (!s) return Fault::type;
+        if (p.yaw>=bases.size()) return Fault::orientation;
+        if (!vehicle::inside(p.anchor)) return Fault::bounds;
+        i.neighbors.try_emplace(p.id);
+        for(auto q:footprint(*s,p.anchor,p.yaw)) {
+            if (!vehicle::inside(q)) return Fault::bounds;
+            if (!i.occupancy.emplace(q,p.id).second) return Fault::overlap;
+        }
+    }
+    if (b.next_id<=max_id || b.next_id>100000001) return Fault::sequence;
+    for(const auto& [q,id]:i.occupancy) for(auto d:vehicle::axes) {
+        auto n=i.occupancy.find(vehicle::add(q,d));
+        if (n!=i.occupancy.end() && n->second!=id) i.neighbors.at(id).insert(n->second);
+    }
+    out=std::move(i);
+    return Fault::none;
+}
+inline Fault replace(Blueprint& b,Blueprint candidate) {
+    Index i;
+    auto error=index(candidate,i);
+    if(error!=Fault::none) return error;
+    std::sort(candidate.parts.begin(),candidate.parts.end(),[](const Part& a,const Part& c){return a.id<c.id;});
+    b=std::move(candidate);
+    return Fault::none;
+}
+inline Fault add_part(Blueprint& b,std::string kind,Cell cell,unsigned yaw=0) {
+    if(b.next_id==0 || b.next_id>100000000) return Fault::sequence;
+    auto candidate=b;
+    candidate.parts.push_back({candidate.next_id++,std::move(kind),cell,yaw});
+    return replace(b,std::move(candidate));
+}
+inline bool erase_part(Blueprint& b,std::uint32_t id) {
+    auto candidate=b;
+    if(!std::erase_if(candidate.parts,[id](const Part& p){return p.id==id;}))return false;
+    return replace(b,std::move(candidate))==Fault::none;
+}
+enum class Edge { rigid, wheel, hitch, servo, piston };
+inline bool is_wheel(const Part& p){return find_spec(p.kind)->has(Flag::wheel);}
+inline bool actuator_base(const Part& p){return !find_spec(p.kind)->actuator.empty();}
+inline Edge edge(const Part& a,const Part& b) {
+    if(is_wheel(a)||is_wheel(b)) return Edge::wheel;
+    const auto opposing=vehicle::add(a.anchor,bases[a.yaw].z)==b.anchor && vehicle::add(b.anchor,bases[b.yaw].z)==a.anchor;
+    if(!opposing) return Edge::rigid;
+    if((a.kind=="coupler"&&b.kind=="trailer_hitch")||(b.kind=="coupler"&&a.kind=="trailer_hitch")) return Edge::hitch;
+    if((actuator_base(a)&&b.kind=="actuator_head")||(actuator_base(b)&&a.kind=="actuator_head")) {
+        const auto type=find_spec(actuator_base(a)?a.kind:b.kind)->actuator;
+        return type=="servo"?Edge::servo:Edge::piston;
+    }
+    return Edge::rigid;
+}
+struct Cluster {
+    std::vector<std::uint32_t> parts,wheels;
+    vehicle::MassProperties properties;
+    std::vector<vehicle::CellShape> shapes;
+    double power{};
+    unsigned driven{};
+};
+struct Link { std::size_t a,b; std::uint32_t part_a,part_b; Edge type; Vec3 pivot; Rotation basis; };
+struct Plan {
+    std::vector<Cluster> clusters;
+    std::vector<Link> links;
+    std::map<std::uint32_t,std::size_t> owner;
+    std::size_t root{};
+};
+inline Fault plan(const Blueprint& b,Plan& out) {
+    Index i;
+    const auto err=index(b,i);
+    if(err!=Fault::none)return err;
+    Plan p;
+    const auto get=[&](std::uint32_t id)->const Part& {return b.parts[i.rows.at(id)];};
+    unsigned cabs=0;
+    for(const auto& [id,row]:i.rows) {
+        (void)row;
+        if(get(id).kind=="cab") ++cabs;
+        if(is_wheel(get(id))||p.owner.contains(id))continue;
+        const auto n=p.clusters.size();
+        p.clusters.emplace_back();
+        p.owner.emplace(id,n);
+        auto& members=p.clusters.back().parts;
+        members.push_back(id);
+        for(std::size_t j=0;j<members.size();++j) {
+            const auto v=members[j];
+            if(get(v).kind=="cab")p.root=n;
+            for(auto q:i.neighbors.at(v))
+                if(!p.owner.contains(q)&&edge(get(v),get(q))==Edge::rigid) {
+                    p.owner.emplace(q,n); members.push_back(q);
+                }
+        }
+        std::sort(members.begin(),members.end());
+    }
+    if(cabs!=1)return Fault::cab;
+    for(const auto& [id,row]:i.rows) {
+        (void)row;
+        if(!is_wheel(get(id)))continue;
+        std::set<std::size_t> candidates;
+        for(auto q:i.neighbors.at(id))if(!is_wheel(get(q)))candidates.insert(p.owner.at(q));
+        if(candidates.size()!=1)return Fault::wheel_attachment;
+        const auto n=*candidates.begin();
+        p.owner.emplace(id,n);
+        p.clusters[n].parts.push_back(id);
+        p.clusters[n].wheels.push_back(id);
+    }
+    unsigned hitches=0;
+    for(const auto& [id,row]:i.rows) {
+        (void)row;
+        const auto& a=get(id);
+        if(a.kind!="coupler"&&!actuator_base(a))continue;
+        for(auto q:i.neighbors.at(id)) {
+            const auto& d=get(q);
+            const auto type=edge(a,d);
+            if(type!=Edge::hitch&&type!=Edge::servo&&type!=Edge::piston)continue;
+            const auto g=p.owner.at(id),h=p.owner.at(q);
+            if(g==h)return Fault::bypass;
+            if(type==Edge::hitch)++hitches;
+            p.links.push_back({g,h,id,q,type,{(a.anchor.x+d.anchor.x)*0.5,(a.anchor.y+d.anchor.y)*0.5,(a.anchor.z+d.anchor.z)*0.5},bases[a.yaw]});
+        }
+    }
+    if(p.clusters.size()>9||hitches>4)return Fault::link_limit;
+    if(p.links.size()+1!=p.clusters.size())return Fault::link_tree;
+    std::vector<std::size_t> visited{p.root};
+    std::map<std::size_t,Edge> incoming;
+    for(std::size_t n=0;n<visited.size();++n)for(const auto& link:p.links) {
+        const auto v=visited[n];
+        if(link.a!=v&&link.b!=v)continue;
+        auto next=link.a==v?link.b:link.a;
+        if(std::find(visited.begin(),visited.end(),next)!=visited.end())continue;
+        if(link.type!=Edge::hitch&&link.a!=v)return Fault::actuator_direction;
+        incoming.emplace(next,link.type); visited.push_back(next);
+    }
+    if(visited.size()!=p.clusters.size())return Fault::link_tree;
+    for(std::size_t n=0;n<p.clusters.size();++n) {
+        auto& g=p.clusters[n];
+        std::sort(g.parts.begin(),g.parts.end());
+        for(auto id:g.parts) {
+            const auto& part=get(id);
+            const auto& s=*find_spec(part.kind);
+            g.power+=s.power;
+            if(s.has(Flag::drive))++g.driven;
+            const auto cells=footprint(s,part.anchor,part.yaw);
+            const double mass=s.mass/static_cast<double>(cells.size());
+            for(auto q:cells) {
+                g.shapes.push_back({id,q,mass});
+                g.properties.mass+=mass;
+                g.properties.center.x+=mass*q.x;
+                g.properties.center.y+=mass*q.y;
+                g.properties.center.z+=mass*q.z;
+            }
+        }
+        auto& m=g.properties;
+        m.center.x/=m.mass; m.center.y/=m.mass; m.center.z/=m.mass;
+        for(const auto& s:g.shapes) {
+            const double x=s.cell.x-m.center.x,y=s.cell.y-m.center.y,z=s.cell.z-m.center.z;
+            m.inertia[0]+=s.mass*(1.0/6+y*y+z*z);
+            m.inertia[1]+=s.mass*(1.0/6+x*x+z*z);
+            m.inertia[2]+=s.mass*(1.0/6+x*x+y*y);
+            m.inertia[3]-=s.mass*x*y; m.inertia[4]-=s.mass*x*z; m.inertia[5]-=s.mass*y*z;
+        }
+        if(n==p.root) {
+            if(g.power<=0||g.driven==0||g.wheels.size()<2)return Fault::root_drive;
+        } else {
+            if(incoming.at(n)==Edge::hitch&&g.wheels.size()<2)return Fault::trailer_wheels;
+            if(incoming.at(n)!=Edge::hitch&&!g.wheels.empty())return Fault::mechanism_wheels;
+            if(g.power>0||g.driven>0)return Fault::trailer_drive;
+        }
+    }
+    out=std::move(p);
+    return Fault::none;
+}
+} // namespace cv::domain
