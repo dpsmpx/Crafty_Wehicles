@@ -323,7 +323,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -337,6 +337,7 @@ public final class NativeActivity extends Activity {
                 case 8:editCommand("blueprint_export","");break;
                 case 9:editCommand("map_delivery","");break;
                 case 10:editCommand("map_crane","");break;
+                case 11:editCommand("map_moving","");break;
                 default:break;
             }
         }).show();
@@ -345,8 +346,8 @@ public final class NativeActivity extends Activity {
         if(!editing||modePending)return;
         clearInput();
         if(mapEditing){
-            String[] names={"Select","Crate","Barrel","Static platform","Suspended bridge (two taps)","Checkpoint","Vehicle spawn","Raise terrain","Lower terrain"};
-            String[] kinds={"select","crate","barrel","platform","bridge","goal","spawn","raise","lower"};
+            String[] names={"Select","Crate","Barrel","Static platform","Suspended bridge (two taps)","Checkpoint","Vehicle spawn","Raise terrain","Lower terrain","Moving lift","Moving shuttle"};
+            String[] kinds={"select","crate","barrel","platform","bridge","goal","spawn","raise","lower","lift","shuttle"};
             new AlertDialog.Builder(this).setTitle("Map tools").setItems(names,(d,i)->editCommand("map_tool",kinds[i])).show();
             return;
         }

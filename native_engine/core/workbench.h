@@ -151,6 +151,7 @@ public:
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
         if(action=="map_demo"){map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
+        if(action=="map_moving"){if(!map_editor_.replace(maps::moving_yard()))return "Invalid moving yard";map_enabled_=true;map_changed();return "Moving platform yard selected";}
         if(action=="map_proving"){map_editor_.replace(maps::proving_ground());map_enabled_=true;map_changed();return "Proving ground selected";}
         if(action=="map_delivery"||action=="map_crane"){
             if(!map_editor_.replace(engineering::yard(action=="map_crane")))return "Yard invalid";
@@ -169,7 +170,7 @@ public:
         if(action=="blueprint_export"){auto data=editor_.save();return data?"BLUEPRINT JSON\n"+*data:"Blueprint export failed";}
         if(action=="blueprint_import"){return load(payload)?"Blueprint imported":"Invalid blueprint";}
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="barrel"&&payload!="platform"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();bridge_start_.reset();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){
@@ -351,6 +352,8 @@ public:
             if(map_tool_=="crate")ok=map_editor_.object(PropKind::crate,*point,{0.5,0.5,0.5},25,false);
             else if(map_tool_=="barrel")ok=map_editor_.object(PropKind::barrel,*point,{0.5,0.7,0.5},35,false);
             else if(map_tool_=="platform")ok=map_editor_.object(PropKind::platform,*point,{2,0.25,2},100,true);
+            else if(map_tool_=="lift")ok=map_editor_.moving_platform(*point,{{0,2,0},10});
+            else if(map_tool_=="shuttle")ok=map_editor_.moving_platform(*point,{{0,0,8},20});
             else if(map_tool_=="goal")ok=map_editor_.goal(*point);
             else if(map_tool_=="spawn")ok=map_editor_.spawn(*point);
             else if(map_tool_=="raise"||map_tool_=="lower")ok=map_editor_.height(*point,map_tool_=="raise"?0.5:-0.5);

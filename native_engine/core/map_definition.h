@@ -10,7 +10,7 @@ struct Terrain {
     std::vector<double> heights{0,0,0,0};
     std::vector<Surface> materials{Surface::asphalt};
 };
-struct Object {PropDesc prop;bool fixed=false;};
+struct Object {PropDesc prop;bool fixed=false;std::optional<PlatformMotion> motion{};};
 struct Link {
     BodyId a{},b{};
     Vec3 pa{},pb{};
@@ -48,7 +48,9 @@ inline std::optional<World> compile_world(const Definition& d){
     for(const auto& o:d.objects){
         const auto& p=o.prop;
         if(!id(p.id)||!location(p.center)||!range(p.mass,0.1,100000)||static_cast<unsigned>(p.kind)>static_cast<unsigned>(PropKind::barrel))return std::nullopt;
-        if(o.fixed){
+        if(o.motion){
+            if(o.fixed||p.kind!=PropKind::platform||!location(p.center+o.motion->travel)||!w.add_platform(p.id,p.center,p.half,p.rotation,*o.motion))return std::nullopt;
+        }else if(o.fixed){
             if(p.kind==PropKind::barrel){
                 if(std::abs(p.half.x-p.half.z)>1e-8||!w.add_static_cylinder(p.id,p.center,p.half.x,p.half.y,p.rotation))return std::nullopt;
             }else if(!w.add_obstacle(p.id,p.center,p.half,p.rotation))return std::nullopt;
@@ -60,7 +62,7 @@ inline std::optional<World> compile_world(const Definition& d){
     if(w.body_count()>48)return std::nullopt; // reserve room for construction and fragments
     for(const auto& l:d.links){
         frame::Flex f;f.kind=l.kind;f.rest=l.rest;f.stiffness=l.stiffness;f.damping=l.damping;f.max_force=l.max_force;f.break_force=l.break_force;
-        if(!frame::valid_flex(f)||!location(l.pa)||!location(l.pb)||!w.body(l.a)||(l.b&&!w.body(l.b)))return std::nullopt;
+        if(w.moving_platform(l.a)||w.moving_platform(l.b)||!frame::valid_flex(f)||!location(l.pa)||!location(l.pb)||!w.body(l.a)||(l.b&&!w.body(l.b)))return std::nullopt;
         auto j=l.kind==frame::FlexKind::rope?w.force_rope(l.a,l.b,l.pa,l.pb,l.rest,l.max_force,l.break_force):w.spring(l.a,l.b,l.pa,l.pb,l.rest,l.stiffness,l.damping,l.max_force,l.break_force);
         if(!j)return std::nullopt;
     }
@@ -77,7 +79,7 @@ inline std::optional<Vehicle> instantiate(const Definition& d,const frame::Desig
     auto v=Vehicle::create_hybrid(design,d.spawn);if(!v)return std::nullopt;
     for(const auto& o:d.objects){
         const auto& p=o.prop;
-        bool ok=o.fixed?(p.kind==PropKind::barrel?v->add_static_cylinder(p.id,p.center,p.half.x,p.half.y,p.rotation):v->add_obstacle(p.id,p.center,p.half,p.rotation)):v->add_prop(p);
+        bool ok=o.motion?v->add_platform(p,*o.motion):o.fixed?(p.kind==PropKind::barrel?v->add_static_cylinder(p.id,p.center,p.half.x,p.half.y,p.rotation):v->add_obstacle(p.id,p.center,p.half,p.rotation)):v->add_prop(p);
         if(!ok)return std::nullopt;
     }
     for(const auto& b:d.bridges)if(!v->add_bridge(b))return std::nullopt;
@@ -106,6 +108,15 @@ inline Definition proving_ground(){
     d.bridges.push_back(b);
     d.goals={{0,{0,0,10},3,3,100,0},{0,{0,0,22},3,3,100,0},{0,{0,0,34},3,3,2,1}};
     d.time_limit=180;return d;
+}
+inline Definition moving_yard(){
+    Definition d;
+    d.terrain.nx=d.terrain.nz=17;d.terrain.x=d.terrain.z=-16;d.terrain.spacing=2;
+    d.terrain.heights.assign(17*17,0);d.terrain.materials.assign(16*16,Surface::asphalt);
+    d.objects.push_back({{1000,PropKind::platform,{0,0.25,8},{3,0.25,3},100,{}},false,PlatformMotion{{0,2,0},10}});
+    d.objects.push_back({{1001,PropKind::platform,{-8,0.25,18},{3,0.25,3},100,{}},false,PlatformMotion{{16,0,0},32}});
+    d.objects.push_back({{1002,PropKind::crate,{0,1.05,9},{0.5,0.5,0.5},20,{}},false});
+    return d;
 }
 enum class Result {running,success,timeout,failed};
 class Mission {

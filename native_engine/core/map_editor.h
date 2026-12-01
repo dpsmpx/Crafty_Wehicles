@@ -16,8 +16,8 @@ inline Preview preview(const Definition& d){
         p.scene.instances.push_back({{render::Kind::prop,id,0},id,box,color});p.picks.emplace_back(s,box);
     };
     for(const auto& [id,b]:world->bodies())for(const auto& box:collider(b).boxes)
-        append(id,box,bridge_ids.contains(id)?Vec3{0.56,0.42,0.25}:Vec3{0.7,0.5,0.25});
-    for(const auto& [id,b]:world->obstacles())append(id,b,{0.48,0.51,0.55});
+        append(id,box,world->moving_platform(id)?Vec3{0.25,0.55,0.8}:bridge_ids.contains(id)?Vec3{0.56,0.42,0.25}:Vec3{0.7,0.5,0.25});
+    for(const auto& [id,b]:world->obstacles())append(id,b,world->moving_platform(id)?Vec3{0.25,0.55,0.8}:Vec3{0.48,0.51,0.55});
     for(const auto& r:world->ropes()){
         const auto pa=world->body(r.a)->point_from_local(r.local_a);
         const auto pb=r.b?world->body(r.b)->point_from_local(r.local_b):r.local_b;
@@ -70,6 +70,14 @@ public:
         point.x=std::round(point.x*2)*0.5;point.z=std::round(point.z*2)*0.5;
         point.y=g->sample(point).height+half.y;
         d.objects.push_back({{next_,kind,point,half,mass,{}},fixed});
+        return replace(std::move(d));
+    }
+    bool moving_platform(Vec3 point,PlatformMotion motion){
+        if(!location(point)||!valid_motion(motion))return false;
+        auto d=map_;auto g=ground(d);if(!g)return false;
+        point.x=std::round(point.x*2)*0.5;point.z=std::round(point.z*2)*0.5;
+        point.y=g->sample(point).height+0.25;
+        d.objects.push_back({{next_,PropKind::platform,point,{3,0.25,3},100,{}},false,motion});
         return replace(std::move(d));
     }
     bool bridge(Vec3 a,Vec3 b){

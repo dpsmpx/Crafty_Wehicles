@@ -33,6 +33,10 @@ struct JointBinding {
 struct WorldMerge {std::map<BodyId,BodyId> ids;std::size_t pin{},actuator{},rope{},spring{};};
 struct FlexBinding {bool rope{};std::size_t index{};BodyId a{},b{};};
 struct Impact {BodyId a{},b{};Vec3 point{};double speed{},impulse{};double severity()const{return std::max(0.0,speed-4)*impulse;}};
+struct PlatformMotion {Vec3 travel{};double period{};};
+inline bool valid_motion(const PlatformMotion& m){
+    return finite(m.travel)&&std::isfinite(m.period)&&m.period>=2&&m.period<=120&&norm(m.travel)>=0.1&&norm(m.travel)<=30&&norm(m.travel)*std::acos(-1.0)/m.period<=2;
+}
 struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{};};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
@@ -40,6 +44,8 @@ class World {
     std::map<BodyId,Body> bodies_;
     std::map<BodyId,Box> obstacles_;
     std::map<BodyId,Vec3> kinematic_velocity_;
+    struct Path {Vec3 start;PlatformMotion motion;double phase{};};
+    std::map<BodyId,Path> paths_;
     std::vector<Pin> pins_;
     std::vector<Actuator> actuators_;
     std::vector<Rope> ropes_;
@@ -185,9 +191,14 @@ public:
         if(!finite(velocity)||norm(velocity)>3||!add_obstacle(id,center,half,orientation))return false;
         kinematic_velocity_.emplace(id,velocity);return true;
     }
+    bool add_platform(BodyId id,Vec3 center,Vec3 half,Quat orientation,PlatformMotion motion){
+        if(paths_.size()>=16||!valid_motion(motion)||!add_kinematic_box(id,center,half,{},orientation))return false;
+        paths_.emplace(id,Path{center,motion,0});return true;
+    }
+    bool moving_platform(BodyId id)const{return kinematic_velocity_.contains(id);}
     bool set_kinematic_velocity(BodyId id,Vec3 velocity){
         auto it=kinematic_velocity_.find(id);
-        if(it==kinematic_velocity_.end()||!finite(velocity)||norm(velocity)>3)return false;
+        if(it==kinematic_velocity_.end()||paths_.contains(id)||!finite(velocity)||norm(velocity)>3)return false;
         it->second=velocity;return true;
     }
     std::optional<Vec3> kinematic_velocity(BodyId id)const{
@@ -197,7 +208,7 @@ public:
     }
     bool remove_obstacle(BodyId id){
         if(!obstacles_.erase(id))return false;
-        kinematic_velocity_.erase(id);contacts_.clear();
+        kinematic_velocity_.erase(id);paths_.erase(id);contacts_.clear();
         for(auto& [key,b]:bodies_){(void)key;b.wake();}
         return true;
     }
@@ -357,6 +368,12 @@ public:
     const std::map<BodyId,Box>& obstacles()const{return obstacles_;}
     std::optional<WorldReport> step(double dt,Vec3 gravity={0,-9.81,0},const Ground* ground=nullptr){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity)||(ground&&!ground->valid()))return std::nullopt;
+        // Path phase is advanced once per authoritative physics tick.
+        for(auto& [id,p]:paths_){
+            p.phase=std::fmod(p.phase+dt,p.motion.period);
+            const double t=0.5*(1-std::cos(2*std::acos(-1.0)*p.phase/p.motion.period));
+            kinematic_velocity_.at(id)=(p.start+p.motion.travel*t-obstacles_.at(id).center)/dt;
+        }
         // Validate every prescribed endpoint before mutating obstacle poses.
         for(const auto& [id,v]:kinematic_velocity_)
             if(!finite(obstacles_.at(id).center+v*dt))return std::nullopt;
@@ -373,7 +390,7 @@ public:
         const bool can_sleep=sleep_enabled_&&ground&&std::abs(gravity.x)<1e-9&&std::abs(gravity.z)<1e-9&&gravity.y<-0.1;
         for(auto& [id,b]:bodies_){
             if(b.sleeping()&&can_sleep&&!linked.contains(id)&&b.flat_support(*ground)){
-                b.rest_tick();++report.skipped_integrations;continue;
+                b.rest_tick();++report.skipped_integrations;report.ground_reports.emplace(id,StepReport{});continue;
             }
             if(b.sleeping())b.wake();
             auto r=ground?b.step_ground(dt,gravity,*ground):b.step(dt,gravity,std::nullopt);

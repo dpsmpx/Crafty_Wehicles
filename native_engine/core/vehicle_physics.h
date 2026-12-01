@@ -558,6 +558,9 @@ public:
         if(!cv::physics::add_prop(*world_,desc))return false;
         props_.push_back(desc.id);if(desc.kind!=PropKind::platform)towable_.insert(desc.id);return true;
     }
+    bool add_platform(const PropDesc& desc,PlatformMotion motion){
+        return desc.kind==PropKind::platform&&world_->add_platform(desc.id,desc.center,desc.half,desc.rotation,motion);
+    }
     bool add_bridge(const BridgeDesc& desc){
         auto ids=cv::physics::add_bridge(*world_,desc);if(!ids)return false;
         props_.insert(props_.end(),ids->begin(),ids->end());return true;
@@ -832,7 +835,7 @@ private:
             const auto point=hit->point,normal=hit->normal;
             w.normal=normal;w.surface=hit->surface;w.contact=true;++report.grounded;
             w.compression=std::max(0.0,w.rest-used);
-            const auto pv=chassis.point_velocity(point)-(support_body?support_body->point_velocity(point):Vec3{});
+            const auto pv=chassis.point_velocity(point)-(support_body?support_body->point_velocity(point):scene->surface_velocity);
             const double vertical=dot(pv,normal);
             w.load=std::clamp(w.spring*(w.rest-length)-w.damping*vertical,0.0,w.max_force);
             Vec3 local{std::sin(w.angle),0,std::cos(w.angle)};
