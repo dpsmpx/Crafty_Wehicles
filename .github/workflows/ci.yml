@@ -20,7 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Android export metadata regression checks
-        run: bash tools/ci/android-metadata-test.sh
+        run: |
+          bash tools/ci/android-metadata-test.sh
+          python3 tools/ci/test-vulkan-manifest.py
       - name: Install pinned Godot
         shell: bash
         run: |
@@ -123,6 +125,8 @@ jobs:
         run: bash tools/ci/run-godot-test.sh --script res://tests/transmission_test.gd
       - name: Configurable actuator limits, variants and physical movement tests
         run: bash tools/ci/run-godot-test.sh --script res://tests/actuator_config_test.gd
+      - name: Exact animated wheel batching tests
+        run: bash tools/ci/run-godot-test.sh --script res://tests/wheel_visual_batch_test.gd
       - name: Full-quality rendering and diagnostic log tests
         run: bash tools/ci/run-godot-test.sh --script res://tests/performance_trace_test.gd
       - name: Physics hot path and topology cache benchmark
@@ -249,6 +253,7 @@ jobs:
           grep -Fx 'renderer/rendering_method.mobile="mobile"' project.godot
           godot --headless --editor --path . --import
           godot --headless --path . --export-release Android build/CraftyVehicles-unsigned.apk
+          python3 tools/ci/fix-vulkan-manifest.py build/CraftyVehicles-unsigned.apk
           bash tools/ci/sign-android.sh
           mkdir -p build/vulkan
           mv build/CraftyVehicles-release.apk build/vulkan/CraftyVehicles-vulkan.apk

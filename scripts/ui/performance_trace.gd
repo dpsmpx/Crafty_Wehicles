@@ -65,6 +65,11 @@ func sample(context: Dictionary, viewport: Viewport, metrics: Dictionary) -> voi
 	data.merge({"physics_monitor_ms":metrics["physics_ms"],"process_monitor_ms":metrics["process_ms"],"draws":metrics["draw_calls"],"objects":metrics["objects"],"active_bodies":metrics["active_bodies"],"tier":metrics["tier"],"scale":metrics["scale"],"static_memory_bytes":int(Performance.get_monitor(Performance.MEMORY_STATIC))})
 	if DisplayServer.get_name()!="headless":
 		var rid:=viewport.get_viewport_rid()
+		for pass_info in [["visible",Viewport.RENDER_INFO_TYPE_VISIBLE],["shadow",Viewport.RENDER_INFO_TYPE_SHADOW],["canvas",Viewport.RENDER_INFO_TYPE_CANVAS]]:
+			var prefix: String=pass_info[0]
+			data[prefix+"_draws"]=viewport.get_render_info(pass_info[1],Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+			data[prefix+"_objects"]=viewport.get_render_info(pass_info[1],Viewport.RENDER_INFO_OBJECTS_IN_FRAME)
+			data[prefix+"_primitives"]=viewport.get_render_info(pass_info[1],Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
 		var gpu:=RenderingServer.viewport_get_measured_render_time_gpu(rid)
 		var cpu:=RenderingServer.viewport_get_measured_render_time_cpu(rid)
 		data["gpu_render_ms"]=gpu if gpu>0.0 else null

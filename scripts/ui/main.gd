@@ -320,7 +320,7 @@ func show_editor() -> void:
 				network.close_room()
 		)
 	else:
-		button(quick,"Test",start_test)
+		button(quick,"Test",func(): start_test.call_deferred())
 		button(quick,"Save",save_design)
 		button(quick,"Load",load_design)
 		if not tutorial.active():
@@ -549,8 +549,8 @@ func start_test() -> void:
 		return
 	status.text = l("%s | WASD / arrows / gamepad / touch | F to fire") % l(selected_mode.to_upper())
 	var top := row()
-	button(top, "Build", show_editor)
-	button(top, "Reset", spawn_vehicle)
+	button(top, "Build", func(): show_editor.call_deferred())
+	button(top, "Reset", func(): spawn_vehicle.call_deferred())
 	button(top,"Audio",show_audio_settings)
 	button(top,"Graphics",show_graphics_settings)
 	button(top,"Device report",show_device_report)
@@ -602,6 +602,7 @@ func start_test() -> void:
 	create_drive_controls(inputs)
 
 func spawn_vehicle() -> void:
+	trace.reset_window()
 	trace.event("vehicle_spawn",{"mode":selected_mode,"parts":model.parts.size()})
 	weapon_group=0
 	audio.reset_vehicles()
@@ -1873,6 +1874,7 @@ func show_network_records() -> void:
 	dialog.popup_centered(Vector2i(700,500))
 
 func configure_quality() -> void:
+	trace.reset_window()
 	Engine.max_fps=settings.fps
 	quality.configure(settings.graphics_profile,settings.fps,settings.shadows)
 	trace.event("graphics",{"profile":settings.graphics_profile,"target_fps":settings.fps,"shadows":settings.shadows})
@@ -2511,6 +2513,7 @@ func diagnostic_context() -> Dictionary:
 		"shadows":settings.shadows,"actual_scale":get_viewport().scaling_3d_scale,"msaa":get_viewport().msaa_3d,
 		"vsync":DisplayServer.window_get_vsync_mode() if DisplayServer.get_name()!="headless" else -1,
 		"viewport":str(get_viewport().get_visible_rect().size),
+		"window_pixels":str(DisplayServer.window_get_size()) if DisplayServer.get_name()!="headless" else "headless",
 		"mode":"network:"+network.drive.mode if network_driving and is_instance_valid(network.drive) else (selected_mode if driving else "editor"),
 		"parts":model.parts.size(),"profile":settings.graphics_profile,"target_fps":settings.fps,
 		"physics_hz":Engine.physics_ticks_per_second,

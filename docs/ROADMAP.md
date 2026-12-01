@@ -158,3 +158,5 @@ Build 24: mobile low quality default and migration, leaner rendering, topology-i
 
 ### Full-quality performance priority
 Target 120 FPS on high without simplifying logic or graphics. Build 25: exact batching, resource reuse, 120 cap, full log copy and timing breakdown; alternate Vulkan renderer experiment. No backend promotion without measured results. Pause new gameplay content until performance is characterized. See PERFORMANCE.md.
+
+Build 26: device log points to rendering rather than physics. Exact cross-wheel instancing, render pass diagnostics, deferred Test transitions, FPS cap migration, Vulkan manifest typing fix. No simplified rendering or physics. Real-device comparison pending.

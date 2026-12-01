@@ -45,6 +45,9 @@ func load_settings(path: String = PATH) -> void:
 	var rate = cfg.get_value("graphics", "fps", 120)
 	if rate is int and rate in [30,60,90,120]:
 		fps = rate
+	# Existing 60 FPS default would otherwise cap the new benchmark.
+	if OS.has_feature("mobile") and cfg.get_value("graphics","fps_revision",0)!=1 and fps==60:
+		fps=120
 	var profile: Variant=cfg.get_value("graphics","profile",graphics_profile)
 	if profile is String and profile in ["low","balanced","high","auto"]:
 		graphics_profile=profile
@@ -92,6 +95,7 @@ func save_settings(path: String = PATH) -> bool:
 	cfg.set_value("ui","favorite_parts",Browser.normalize_favorites(favorite_parts))
 	cfg.set_value("ui", "slot", slot)
 	cfg.set_value("graphics", "fps", fps)
+	cfg.set_value("graphics","fps_revision",1)
 	cfg.set_value("graphics", "shadows", shadows)
 	cfg.set_value("graphics","profile",graphics_profile)
 	cfg.set_value("graphics","performance_hud",performance_hud)

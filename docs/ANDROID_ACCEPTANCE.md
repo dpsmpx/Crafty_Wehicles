@@ -1,4 +1,4 @@
-# Android acceptance — 0.1.0-alpha.3 (code 25)
+# Android acceptance — 0.1.0-alpha.4 (code 26)
 
 **Status: not performed on a real device.** Use signed CI artifact; this is a development candidate, not an official release.
 
