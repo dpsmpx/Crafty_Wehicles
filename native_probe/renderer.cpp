@@ -30,9 +30,12 @@ M look(V eye,V at){V z=norm(eye-at),x=norm(cross({0,1,0},z)),y=cross(z,x);M m;
 M perspective(float aspect){float f=1.f/std::tan(65.f*0.00872664626f),n=.05f,z=100.f;M m;m.v[0]=f/aspect;m.v[5]=f;m.v[10]=(z+n)/(n-z);m.v[11]=-1;m.v[14]=2*z*n/(n-z);return m;}
 M ortho(float r,float n,float f){M m;m.v[0]=m.v[5]=1/r;m.v[10]=-2/(f-n);m.v[14]=-(f+n)/(f-n);m.v[15]=1;return m;}
 constexpr int SHADOW_SIZE=2048;
-GLuint vao=0,vbo=0,ibo=0,depthTex=0,fbo=0,mainProgram=0,depthProgram=0;
+GLuint vao=0,vbo=0,ibo=0,depthTex=0,fbo=0,mainProgram=0,optimizedProgram=0,depthProgram=0,depthVao=0,depthVbo=0,compactIbo=0;
 GLsizei indexCount=0; int width=1,height=1;
-GLint depthVP=-1,viewProj=-1,viewMat=-1,lightVP=-1,lightDir=-1;
+GLint depthVP=-1;
+struct Uniforms { GLint vp=-1,view=-1,light=-1,sun=-1; };
+Uniforms uniforms[2];
+bool compactIndices=false;
 std::string error; bool ready=false;
 using GenQ=void(*)(GLsizei,GLuint*);
 using BeginQ=void(*)(GLenum,GLuint);
@@ -41,9 +44,29 @@ using GetQ=void(*)(GLuint,GLenum,GLuint*);
 using GetQ64=void(*)(GLuint,GLenum,uint64_t*);
 GenQ genQ=nullptr;BeginQ beginQ=nullptr;EndQ endQ=nullptr;GetQ getQ=nullptr;GetQ64 getQ64=nullptr;
 constexpr GLenum TIME_ELAPSED=0x88BF,GPU_DISJOINT=0x8FBB,RESULT_AVAILABLE=0x8867,RESULT=0x8866;
-struct Query {GLuint id=0;bool pending=false;};
-std::array<Query,16> queries{}; bool timer=false;
-double gpuSum=0,cpuSum=0;int gpuCount=0,cpuCount=0; double lastReport=0;
+struct Query {GLuint id=0;bool pending=false;int phase=-1,pass=0;};
+std::array<Query,32> queries{}; bool timer=false;
+double gpuSum[2]{},cpuSum=0;int gpuCount[2]{},cpuCount=0,activePhase=-1;
+bool invalidGpuWindow=false,wasMeasuring=false;
+void resetStats(){gpuSum[0]=gpuSum[1]=cpuSum=0;gpuCount[0]=gpuCount[1]=cpuCount=0;invalidGpuWindow=false;}
+void poll(int phase){
+ if(!timer)return;
+ GLint disjoint=0;glGetIntegerv(GPU_DISJOINT,&disjoint);
+ if(disjoint){resetStats();invalidGpuWindow=true;for(auto&q:queries)q.phase=-1;}
+ for(auto&q:queries)if(q.pending){
+   GLuint available=0;getQ(q.id,RESULT_AVAILABLE,&available);
+   if(available){uint64_t ns=0;getQ64(q.id,RESULT,&ns);
+     if(!disjoint&&!invalidGpuWindow&&q.phase==phase){gpuSum[q.pass]+=double(ns)/1e6;gpuCount[q.pass]++;}
+     q.pending=false;
+   }
+ }
+}
+Query* beginPass(int phase,int pass){
+ if(!timer)return nullptr;
+ for(auto&q:queries)if(!q.pending){q.phase=phase;q.pass=pass;beginQ(TIME_ELAPSED,q.id);return &q;}
+ return nullptr;
+}
+void finishPass(Query*q){if(q){endQ(TIME_ELAPSED);q->pending=true;}}
 const char* depthVertex=R"(#version 300 es
 layout(location=0) in vec3 p;
 uniform mat4 vp;
@@ -97,6 +120,59 @@ void main(){
  frag=vec4(pow(clamp(lit,0.0,1.0),vec3(1.0/2.2)),1.0);
 }
 )";
+// Same four orthographic matrices and nine PCF samples. Move linear
+// transforms and constant-per-surface albedo conversion out of fragments.
+// Raster interpolation is perspective-correct; floating-point rounding can
+// differ from the baseline, so visual parity is still a device test.
+const char* optimizedVertex=R"(#version 300 es
+layout(location=0) in vec3 p;
+layout(location=1) in vec3 n;
+layout(location=2) in vec4 color;
+uniform mat4 vp;
+uniform mat4 view;
+uniform mat4 lightVP[4];
+out highp vec3 shadow0;
+out highp vec3 shadow1;
+out highp vec3 shadow2;
+out highp vec3 shadow3;
+out mediump vec3 normal;
+out highp vec3 linearAlbedo;
+out highp float distanceView;
+void main(){vec4 pos=vec4(p,1.0);normal=n;linearAlbedo=pow(color.rgb,vec3(2.2));shadow0=(lightVP[0]*pos).xyz*0.5+0.5;shadow1=(lightVP[1]*pos).xyz*0.5+0.5;shadow2=(lightVP[2]*pos).xyz*0.5+0.5;shadow3=(lightVP[3]*pos).xyz*0.5+0.5;distanceView=-(view*vec4(p,1.0)).z;gl_Position=vp*vec4(p,1.0);}
+)";
+const char* optimizedFragment=R"(#version 300 es
+precision highp float;
+precision highp sampler2DArrayShadow;
+in highp vec3 shadow0;
+in highp vec3 shadow1;
+in highp vec3 shadow2;
+in highp vec3 shadow3;
+in mediump vec3 normal;
+in highp vec3 linearAlbedo;
+in highp float distanceView;
+uniform vec3 lightDir;
+uniform sampler2DArrayShadow shadowMap;
+out vec4 frag;
+void main(){
+ vec3 n=normalize(normal);
+ int c=distanceView<10.0?0:distanceView<20.0?1:distanceView<50.0?2:3;
+ vec3 s=c==0?shadow0:c==1?shadow1:c==2?shadow2:shadow3;
+ float shade=1.0;
+ float ndl=max(dot(n,lightDir),0.0);
+ if(distanceView<100.0&&all(greaterThan(s,vec3(0.0)))&&all(lessThan(s,vec3(1.0)))&&ndl>0.0){
+   float bias=max(0.00015,0.00065*(1.0-ndl));
+   float r=0.0;
+   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+     vec2 o=vec2(float(x),float(y))/2048.0;
+     r+=texture(shadowMap,vec4(s.xy+o,float(c),s.z-bias));
+   }
+   shade=r/9.0;
+ }
+ vec3 lin=linearAlbedo;
+ vec3 lit=lin*(vec3(0.85,0.91,1.0)*0.75+vec3(1.15)*ndl*shade);
+ frag=vec4(pow(clamp(lit,0.0,1.0),vec3(1.0/2.2)),1.0);
+}
+)";
 GLuint shader(GLenum type,const char* source){
  GLuint s=glCreateShader(type);glShaderSource(s,1,&source,nullptr);glCompileShader(s);GLint ok=0;glGetShaderiv(s,GL_COMPILE_STATUS,&ok);
  if(!ok){char msg[2048]{};glGetShaderInfoLog(s,sizeof msg,nullptr,msg);error=msg;glDeleteShader(s);return 0;}return s;
@@ -108,18 +184,34 @@ GLuint program(const char*a,const char*b){
 }
 uint32_t read32(const uint8_t*p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
 bool setup(const std::vector<uint8_t>&d,int samples){
- ready=false;error.clear();queries={};gpuSum=cpuSum=lastReport=0;gpuCount=cpuCount=0;
+ ready=false;error.clear();queries={};activePhase=-1;wasMeasuring=false;resetStats();
  if(d.size()<16||std::memcmp(d.data(),"CVM1",4)){error="invalid fixture header";return false;}
  uint32_t nv=read32(d.data()+4),ni=read32(d.data()+8);
  if(nv==0||ni==0||ni%3||nv>1000000||ni>3000000||16ull+48ull*nv+4ull*ni!=d.size()){error="invalid fixture size";return false;}
  for(uint32_t i=0;i<ni;i++)if(read32(d.data()+16+48ull*nv+4ull*i)>=nv){error="invalid index";return false;}
  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);if(actual<2||samples<2){error="MSAA framebuffer unavailable";return false;}
- mainProgram=program(vertex,fragment);depthProgram=program(depthVertex,depthFragment);if(!mainProgram||!depthProgram)return false;
+ mainProgram=program(vertex,fragment);optimizedProgram=program(optimizedVertex,optimizedFragment);depthProgram=program(depthVertex,depthFragment);if(!mainProgram||!optimizedProgram||!depthProgram)return false;
  indexCount=GLsizei(ni);
  glGenVertexArrays(1,&vao);glBindVertexArray(vao);
  glGenBuffers(1,&vbo);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,48ull*nv,d.data()+16,GL_STATIC_DRAW);
  glGenBuffers(1,&ibo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);glBufferData(GL_ELEMENT_ARRAY_BUFFER,4ull*ni,d.data()+16+48ull*nv,GL_STATIC_DRAW);
  for(GLuint i=0;i<3;i++){glEnableVertexAttribArray(i);glVertexAttribPointer(i,i==2?4:3,GL_FLOAT,GL_FALSE,48,reinterpret_cast<void*>(uintptr_t(i*12)));}
+ // Compact immutable position/index streams retain every vertex and index.
+ compactIndices=nv<=65536;
+ if(compactIndices){
+  std::vector<uint16_t> compact(ni);
+  for(uint32_t i=0;i<ni;i++)compact[i]=uint16_t(read32(d.data()+16+48ull*nv+4ull*i));
+  glGenBuffers(1,&compactIbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,compactIbo);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER,2ull*ni,compact.data(),GL_STATIC_DRAW);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
+ }
+ std::vector<float> positions(3ull*nv);
+ for(uint32_t i=0;i<nv;i++)std::memcpy(positions.data()+3ull*i,d.data()+16+48ull*i,12);
+ glGenVertexArrays(1,&depthVao);glBindVertexArray(depthVao);
+ glGenBuffers(1,&depthVbo);glBindBuffer(GL_ARRAY_BUFFER,depthVbo);
+ glBufferData(GL_ARRAY_BUFFER,positions.size()*sizeof(float),positions.data(),GL_STATIC_DRAW);
+ glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,compactIndices?compactIbo:ibo);
+ glEnableVertexAttribArray(0);glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,12,nullptr);
  glGenTextures(1,&depthTex);glBindTexture(GL_TEXTURE_2D_ARRAY,depthTex);
  glTexStorage3D(GL_TEXTURE_2D_ARRAY,1,GL_DEPTH_COMPONENT24,SHADOW_SIZE,SHADOW_SIZE,4);
  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -129,9 +221,12 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  GLenum none=GL_NONE;glDrawBuffers(1,&none);glReadBuffer(GL_NONE);
  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){error="shadow framebuffer incomplete";return false;}
  glBindFramebuffer(GL_FRAMEBUFFER,0);
- depthVP=glGetUniformLocation(depthProgram,"vp");viewProj=glGetUniformLocation(mainProgram,"vp");viewMat=glGetUniformLocation(mainProgram,"view");
- lightVP=glGetUniformLocation(mainProgram,"lightVP[0]");lightDir=glGetUniformLocation(mainProgram,"lightDir");
- glUseProgram(mainProgram);glUniform1i(glGetUniformLocation(mainProgram,"shadowMap"),0);
+ depthVP=glGetUniformLocation(depthProgram,"vp");
+ for(int i=0;i<2;i++){
+  GLuint p=i?optimizedProgram:mainProgram;
+  uniforms[i]={glGetUniformLocation(p,"vp"),glGetUniformLocation(p,"view"),glGetUniformLocation(p,"lightVP[0]"),glGetUniformLocation(p,"lightDir")};
+  glUseProgram(p);glUniform1i(glGetUniformLocation(p,"shadowMap"),0);
+ }
  glEnable(GL_DEPTH_TEST);glEnable(GL_CULL_FACE);glFrontFace(GL_CW); // Godot triangle winding
  glCullFace(GL_BACK);
  std::string extensions;
@@ -144,25 +239,24 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  if(glGetError()!=GL_NO_ERROR){error="GL initialization error";return false;}
  return ready=true;
 }
-std::string frame(double t){
+std::string frame(double t,int phase,bool report,bool measure){
  if(!ready)return "not ready";
+ if(phase<0||phase>1)return "invalid phase";
+ if(activePhase!=phase){activePhase=phase;resetStats();}
+ if(!measure||!wasMeasuring)resetStats();
+ wasMeasuring=measure;
+ // Completed warmup queries must not contaminate the measured phase.
+ const int queryPhase=measure?phase:-2;
+ poll(queryPhase);
  auto started=std::chrono::steady_clock::now();
- Query* active=nullptr;
- if(timer){GLint disjoint=0;glGetIntegerv(GPU_DISJOINT,&disjoint);
-  if(disjoint){gpuSum=0;gpuCount=0;}
-  for(auto&q:queries){if(q.pending){GLuint available=0;getQ(q.id,RESULT_AVAILABLE,&available);
-    if(available){uint64_t ns=0;getQ64(q.id,RESULT,&ns);if(!disjoint){gpuSum+=double(ns)/1e6;gpuCount++;}q.pending=false;}}
-    if(!q.pending&&!active)active=&q;
-  }
-  if(active)beginQ(TIME_ELAPSED,active->id);
- }
+ Query* shadowQuery=beginPass(queryPhase,0);
  // Deterministic orbit: starts from the game's rear chase viewpoint.
  float a=float(t)*0.18f;V target{0,2.6f,0},eye{9*std::sin(a),6.6f,-9*std::cos(a)};
  M view=look(eye,target);float aspect=float(width)/std::max(1,height);
  M vp=mul(perspective(aspect),view);
  V forward=norm(target-eye),sun=norm({-0.384f,0.743f,0.548f});
  std::array<M,4> light{};constexpr float split[5]={.05f,10,20,50,100};
- glBindVertexArray(vao);glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,SHADOW_SIZE,SHADOW_SIZE);
+ glBindVertexArray(phase?depthVao:vao);glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,SHADOW_SIZE,SHADOW_SIZE);
  glUseProgram(depthProgram);glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.0f,1.0f);
  for(int i=0;i<4;i++){
    float near=split[i],far=split[i+1],half=(far-near)*.5f;
@@ -171,22 +265,33 @@ std::string frame(double t){
    float radius=std::ceil(std::sqrt(half*half+h*h*(1+aspect*aspect)));
    light[i]=mul(ortho(radius,0,2*radius+150),look(center+sun*(radius+75),center));
    glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,depthTex,0,i);glClear(GL_DEPTH_BUFFER_BIT);
-   glUniformMatrix4fv(depthVP,1,GL_FALSE,light[i].v);glDrawElements(GL_TRIANGLES,indexCount,GL_UNSIGNED_INT,nullptr);
+   glUniformMatrix4fv(depthVP,1,GL_FALSE,light[i].v);glDrawElements(GL_TRIANGLES,indexCount,phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,nullptr);
  }
- glDisable(GL_POLYGON_OFFSET_FILL);glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,width,height);
+ glDisable(GL_POLYGON_OFFSET_FILL);glBindFramebuffer(GL_FRAMEBUFFER,0);
+ finishPass(shadowQuery);
+ Query* colorQuery=beginPass(queryPhase,1);
+ glViewport(0,0,width,height);
  glClearColor(.58f,.75f,.86f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
- glUseProgram(mainProgram);glUniformMatrix4fv(viewProj,1,GL_FALSE,vp.v);glUniformMatrix4fv(viewMat,1,GL_FALSE,view.v);
- glUniformMatrix4fv(lightVP,4,GL_FALSE,light[0].v);glUniform3f(lightDir,sun.x,sun.y,sun.z);
- glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,depthTex);glDrawElements(GL_TRIANGLES,indexCount,GL_UNSIGNED_INT,nullptr);
- if(active){endQ(TIME_ELAPSED);active->pending=true;}
+ glBindVertexArray(vao);
+ glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,phase&&compactIndices?compactIbo:ibo);
+ glUseProgram(phase?optimizedProgram:mainProgram);const auto&u=uniforms[phase];
+ glUniformMatrix4fv(u.vp,1,GL_FALSE,vp.v);glUniformMatrix4fv(u.view,1,GL_FALSE,view.v);
+ glUniformMatrix4fv(u.light,4,GL_FALSE,light[0].v);glUniform3f(u.sun,sun.x,sun.y,sun.z);
+ glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,depthTex);
+ glDrawElements(GL_TRIANGLES,indexCount,phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,nullptr);
+ // The default depth buffer is cleared every frame, never read after color.
+ // Avoid writing unused tile depth back to system memory.
+ if(phase){GLenum attachment=GL_DEPTH;glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&attachment);}
+ finishPass(colorQuery);
+ glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
  cpuSum+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();cpuCount++;
- static std::string report;
- if(t-lastReport>=1.8||report.empty()){
-  char b[256];if(gpuCount)std::snprintf(b,sizeof b,"gpu_ms=%.3f gpu_samples=%d cpu_submit_ms=%.3f draws=5 triangles_per_pass=%d",gpuSum/gpuCount,gpuCount,cpuSum/std::max(1,cpuCount),indexCount/3);
-  else std::snprintf(b,sizeof b,"gpu_ms=unavailable gpu_samples=0 cpu_submit_ms=%.3f draws=5 triangles_per_pass=%d",cpuSum/std::max(1,cpuCount),indexCount/3);
-  report=b;gpuSum=cpuSum=0;gpuCount=cpuCount=0;lastReport=t;
- }
- return report;
+ if(!report)return {};
+ char b[384];
+ const double shadow=gpuCount[0]&&!invalidGpuWindow?gpuSum[0]/gpuCount[0]:-1;
+ const double color=gpuCount[1]&&!invalidGpuWindow?gpuSum[1]/gpuCount[1]:-1;
+ std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=5 triangles_per_pass=%d index_bits=%d",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),indexCount/3,phase&&compactIndices?16:32);
+ resetStats();
+ return b;
 }
 }
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_initialize(JNIEnv* env,jclass,jbyteArray bytes,jint samples){
@@ -197,4 +302,6 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_
  return env->NewStringUTF(buf);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_resize(JNIEnv*,jclass,jint w,jint h){width=std::max(1,int(w));height=std::max(1,int(h));}
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_draw(JNIEnv* env,jclass,jdouble t){return env->NewStringUTF(frame(t).c_str());}
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_draw(JNIEnv* env,jclass,jdouble t,jint phase,jboolean report,jboolean measure){
+ auto s=frame(t,phase,report,measure);return s.empty()?nullptr:env->NewStringUTF(s.c_str());
+}

@@ -164,3 +164,5 @@ Build 26: device log points to rendering rather than physics. Exact cross-wheel 
 Build 27: retain GL primary after physical A/B; correct wheel visual regression by restoring direct hierarchy; introduce material-grouped indexed mesh packet abstraction and static chassis adapter, with exact geometry tests. Native specialized renderer remains a future implementation task, not a completed migration. GPU target 8.33 ms total frame, full quality.
 
 Build 28: native renderer prototype (separate install, frozen actual game geometry, full window resolution, MSAA, cascaded shadows, GPU/CPU telemetry). No runtime replacement or visual parity claim; subsequent work must bridge live simulation and maintain all features. GL remains primary in the game.
+
+Build 29 native renderer A/B: separate shadow/color GPU timers, original vs algebraically equivalent shader path, packed lossless indices, position-only depth buffer, tile depth discard. Gate further work on actual results and visual equivalence. Full gameplay and quality unchanged.

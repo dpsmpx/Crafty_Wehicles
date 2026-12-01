@@ -15,10 +15,10 @@ public final class ProbeActivity extends Activity {
     static { System.loadLibrary("cv_renderer"); }
     private static native String initialize(byte[] fixture, int samples);
     private static native void resize(int width, int height);
-    private static native String draw(double elapsed);
+    private static native String draw(double elapsed, int phase, boolean report, boolean measure);
     private GLSurfaceView view;
     private TextView status;
-    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.6\nFrozen starter geometry; no physics or game UI.\n");
+    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.7\nFrozen starter geometry; no physics or game UI.\nAutomatic baseline/optimized A/B: 4s warmup + 36s measured per phase; same camera orbit. -1 GPU means unavailable.\n");
     private void log(String s) {
         synchronized(journal) { journal.append(s).append('\n'); }
         android.util.Log.i("CVNative",s);
@@ -67,13 +67,14 @@ public final class ProbeActivity extends Activity {
         }catch(IOException e){throw new IllegalStateException(e);}
         final byte[] data=fixture;
         view.setRenderer(new GLSurfaceView.Renderer(){
-            long start,last,window;int frames;double worst;double total;
+            long start,last,window;int frames,previousPhase=-1;double worst;double total;
+            boolean measuring,done;
             boolean ready;
             public void onSurfaceCreated(GL10 unused,EGLConfig config){
                 String result=initialize(data,selectedSamples);
                 ready=result.startsWith("OK ");
                 log(result);
-                start=last=window=System.nanoTime();frames=0;worst=total=0;
+                start=last=window=System.nanoTime();frames=0;worst=total=0;previousPhase=-1;measuring=done=false;
             }
             public void onSurfaceChanged(GL10 unused,int w,int h){
                 if(ready)resize(w,h);
@@ -82,14 +83,29 @@ public final class ProbeActivity extends Activity {
             public void onDrawFrame(GL10 unused){
                 if(!ready)return;
                 long now=System.nanoTime();
-                double ms=(now-last)/1e6;
-                last=now;
+                double elapsed=(now-start)/1e9;
+                if(elapsed>=80){
+                    if(!done){done=true;log("A/B complete. Copy the full log.");}
+                    draw(36,1,false,false);
+                    return;
+                }
+                int phase=elapsed<40?0:1;
+                double local=elapsed-phase*40;
+                boolean measure=local>=4;
+                if(phase!=previousPhase||measure!=measuring){
+                    window=last=now;frames=0;worst=total=0;
+                    previousPhase=phase;measuring=measure;
+                    log("phase="+(phase==0?"baseline":"optimized")+" "+(measure?"measurement":"warmup"));
+                }
+                double ms=(now-last)/1e6;last=now;
                 if(ms>500){window=now;frames=0;worst=total=0;}
-                else {frames++;total+=ms;worst=Math.max(worst,ms);}
-                String result=draw((now-start)/1e9);
-                if(now-window>=2_000_000_000L){
-                    log(String.format(java.util.Locale.US,"[CVNative] elapsed=%.2fs fps=%.2f mean_interval_ms=%.3f worst_ms=%.3f %s",
-                         (now-start)/1e9,frames*1e9/(now-window),total/Math.max(1,frames),worst,result));
+                else if(measure&&ms>0){frames++;total+=ms;worst=Math.max(worst,ms);}
+                boolean report=measure&&now-window>=2_000_000_000L;
+                // Repeat exactly the same elapsed-time orbit in each phase.
+                String result=draw(measure?local-4:0,phase,report,measure);
+                if(report){
+                    log(String.format(java.util.Locale.US,"[CVNative] phase=%s orbit=%.2fs fps=%.2f mean_interval_ms=%.3f worst_ms=%.3f %s",
+                         phase==0?"baseline":"optimized",local-4,frames*1e9/(now-window),total/Math.max(1,frames),worst,result));
                     window=now;frames=0;worst=total=0;
                 }
             }
