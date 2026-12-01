@@ -28,7 +28,7 @@ int main(){
       R"({"schema":8,"parts":[]} garbage)",
       R"({"schema":8,"parts":[],"extra":"\ud800"})"
     })check(!decode_json(bad,b)&&b==old,"invalid atomic import");
-    check(!decode_json(std::string(json::max_bytes+1,' '),b)&&b==old,"byte limit");
+    check(!decode_json(std::string(cv::json::max_bytes+1,' '),b)&&b==old,"byte limit");
     check(!decode_json(std::string(20,'[')+std::string(20,']'),b),"depth limit");
     for(int version=1;version<=8;++version){
         auto text=std::string("{\"schema\":")+std::to_string(version)+R"(,"parts":[{"id":5,"kind":"c\u0061b","yaw":2,"cell":[0,0,0],"paint":0}]})";
