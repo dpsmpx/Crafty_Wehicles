@@ -21,4 +21,4 @@ Adreno 610, 120 Hz display, 20-part sandbox: OpenGL low ~98 FPS, high ~43; Vulka
     cmake --build build/native
     ctest --test-dir build/native --output-on-failure
 
-Only the fixed-step core and host tests exist here initially. Android integration, native physics, renderer migration, and full product parity are not implemented yet.
+Implemented source: fixed-step core and a platform-neutral vehicle model with a bounded prototype catalog, 24 proper rotations, multi-cell occupancy, transactional edits, adjacency and cab connectivity, stable compound unit-cube shape descriptors and mass/center/inertia calculations. CTest covers malformed input, rollback, six-wheel and 128-part assemblies. These are native-format fixtures, not a legacy catalog or save migration. Wheel descriptors are not simulated wheels; no physical solver, rendering, Android integration or full product parity yet. Next: port actual catalog/schema and typed ports, add rigid body/vehicle backend and native platform/render loop. CI and device acceptance are separate gates.
