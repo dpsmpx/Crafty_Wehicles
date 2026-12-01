@@ -43,7 +43,10 @@ jobs:
       - name: Compile Android Activity
         run: |
           mkdir -p build/native-android/classes
-          javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/classes native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/NativeActivity.java
+          javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/classes native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/*.java
+          mkdir -p build/native-android/input-tests
+          javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ControlState.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudInsets.java native_engine/android/tests/InputHudTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.InputHudTest
           test -s build/native-android/classes/com/dpsmpx/craftyvehicles/nativepreview/NativeActivity.class
 
       - name: Package and sign standalone native preview
@@ -59,3 +62,29 @@ jobs:
           path: build/native-preview/*
           if-no-files-found: error
           retention-days: 14
+
+  publish-preview:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[native-preview-release]')
+    needs: [host, android-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish verified signed native preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.1.1-native-preview.2
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite"; exit 0
+          fi
+          mkdir -p release-assets previous
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name CraftyVehicles-native-preview-arm64 --dir release-assets
+          gh release download v0.1.0-native-preview.1 --repo "$GITHUB_REPOSITORY" --pattern signing-certificate.txt --dir previous
+          cmp previous/signing-certificate.txt release-assets/signing-certificate.txt
+          (cd release-assets && sha256sum --strict -c SHA256SUMS.txt)
+          gh release create "$tag" release-assets/CraftyVehicles-native-preview.apk release-assets/SHA256SUMS.txt release-assets/signing-certificate.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Crafty Vehicles Native Preview 0.1.1 (2)" --notes-file docs/releases/v0.1.1-native-preview.2.md --prerelease --latest=false

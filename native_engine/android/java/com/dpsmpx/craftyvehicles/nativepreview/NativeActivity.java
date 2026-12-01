@@ -8,6 +8,10 @@ import android.content.SharedPreferences;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import android.os.Bundle;
+import android.os.Build;
+import android.graphics.Insets;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.opengl.GLSurfaceView;
 import android.view.*;
 import android.widget.*;
@@ -25,35 +29,85 @@ public final class NativeActivity extends Activity {
     private static native String exportJournal(long handle);
     private long handle;
     private GLSurfaceView view;
-    private TextView status;
+    private TextView status,fps;
+    private FrameLayout hud;
+    private ScrollView detailsScroll;
+    private final ControlState controls=new ControlState();
+    private final java.util.ArrayList<Button> driveButtons=new java.util.ArrayList<>();
     private boolean paused=true;
-    private volatile boolean forward,reverse,left,right,braking,coil,extended=true,vsync;
+    private volatile boolean coil,extended=true,vsync;
     private volatile int fpsCap;
     private SharedPreferences prefs;
     private final boolean prerelease=true;
     private final Object cameraLock=new Object();
     private float yaw,pitch,zoom=1,lastX,lastY;
+    private int cameraPointer=-1;
     private boolean reset=true;
+    private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private void update(String s){
-        if(s!=null)runOnUiThread(()->{if(!isFinishing())status.setText(s);});
+        if(s==null)return;
+        runOnUiThread(()->{
+            if(isFinishing()||isDestroyed())return;
+            int newline=s.indexOf('\n');
+            if(s.startsWith("FPS ")){
+                fps.setText(newline<0?s:s.substring(0,newline));
+                status.setText(newline<0?"":s.substring(newline+1));
+            }else{
+                fps.setText("FPS --");status.setText(s);
+            }
+            detailsScroll.setVisibility(status.length()==0?View.GONE:View.VISIBLE);
+        });
     }
-    private Button hold(String text,java.util.function.Consumer<Boolean> action){
-        Button b=new Button(this);b.setText(text);
+    private void clearInput(){
+        controls.clear();for(Button b:driveButtons)b.setPressed(false);
+        cameraPointer=-1;
+    }
+    private Button hold(String text,int bit){
+        Button b=new Button(this);b.setText(text);b.setMinWidth(dp(56));b.setMinimumHeight(dp(48));
+        driveButtons.add(b);
         b.setOnTouchListener((v,e)->{
             int a=e.getActionMasked();
-            if(a==MotionEvent.ACTION_DOWN)action.accept(true);
-            if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL)action.accept(false);
+            if(a==MotionEvent.ACTION_DOWN||a==MotionEvent.ACTION_POINTER_DOWN)controls.down(bit,e.getPointerId(e.getActionIndex()));
+            else if(a==MotionEvent.ACTION_POINTER_UP||a==MotionEvent.ACTION_UP)controls.up(bit,e.getPointerId(e.getActionIndex()));
+            else if(a==MotionEvent.ACTION_CANCEL)controls.cancel(bit);
+            b.setPressed(ControlState.held(controls.snapshot(),bit));
             return true;
         });return b;
     }
+    private void applyInsets(WindowInsets insets){
+        // A 20dp reserve protects older devices which do not report corners.
+        HudInsets safe=new HudInsets(0,0,0,0);
+        if(Build.VERSION.SDK_INT>=30){
+            Insets i=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            safe=safe.merge(new HudInsets(i.left,i.top,i.right,i.bottom));
+        }else{
+            safe=safe.merge(new HudInsets(insets.getStableInsetLeft(),insets.getStableInsetTop(),insets.getStableInsetRight(),insets.getStableInsetBottom()));
+        }
+        if(Build.VERSION.SDK_INT>=28&&insets.getDisplayCutout()!=null){
+            DisplayCutout c=insets.getDisplayCutout();
+            safe=safe.merge(new HudInsets(c.getSafeInsetLeft(),c.getSafeInsetTop(),c.getSafeInsetRight(),c.getSafeInsetBottom()));
+        }
+        if(Build.VERSION.SDK_INT>=29){
+            Insets i=insets.getMandatorySystemGestureInsets();
+            safe=safe.merge(new HudInsets(i.left,i.top,i.right,i.bottom));
+        }
+        if(Build.VERSION.SDK_INT>=31){
+            int[] radii=new int[4];
+            for(int i=0;i<4;i++){RoundedCorner c=insets.getRoundedCorner(i);if(c!=null)radii[i]=c.getRadius();}
+            safe=safe.merge(HudInsets.corners(radii[0],radii[1],radii[2],radii[3]));
+        }
+        HudInsets margin=safe.padded(dp(20));
+        hud.setPadding(margin.left,margin.top,margin.right,margin.bottom);
+    }
     private Button toggle(String text,Runnable action){
-        Button b=new Button(this);b.setText(text);b.setOnClickListener(v->action.run());return b;
+        Button b=new Button(this);b.setText(text);b.setTextSize(12);b.setMinWidth(dp(44));b.setMinimumWidth(dp(44));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setOnClickListener(v->action.run());return b;
     }
     private void saveSettings(){
         prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settings(){
+        clearInput();
         final String[] caps={"Unlimited","30","60","90","120","144"};
         final int[] values={0,30,60,90,120,144};
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
@@ -99,9 +153,13 @@ public final class NativeActivity extends Activity {
         coil=prefs.getBoolean("coil",false);extended=prefs.getBoolean("extended",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         handle=create(prerelease);
-        FrameLayout root=new FrameLayout(this);
-        status=new TextView(this);status.setTextColor(0xffffffff);status.setBackgroundColor(0x99000000);
-        status.setTextSize(13);status.setText("Initializing native scene");
+        FrameLayout root=new FrameLayout(this);root.setMotionEventSplittingEnabled(true);
+        hud=new FrameLayout(this);hud.setMotionEventSplittingEnabled(true);hud.setPadding(dp(20),dp(20),dp(20),dp(20));
+        fps=new TextView(this);fps.setTextColor(Color.WHITE);fps.setTypeface(null,Typeface.BOLD);fps.setTextSize(24);
+        fps.setBackgroundColor(0xcc101820);fps.setPadding(dp(8),dp(3),dp(8),dp(3));fps.setText("FPS --");fps.setSingleLine(true);
+        status=new TextView(this);status.setTextColor(Color.WHITE);status.setBackgroundColor(0xa6101820);
+        status.setPadding(dp(6),dp(2),dp(6),dp(2));status.setTextSize(11);status.setText("Initializing native scene");
+        detailsScroll=new ScrollView(this);detailsScroll.setFillViewport(false);detailsScroll.addView(status,new ScrollView.LayoutParams(-1,-2));
         view=new GLSurfaceView(this);
         view.setEGLContextClientVersion(3);
         view.setEGLConfigChooser(8,8,8,0,24,0);
@@ -117,7 +175,8 @@ public final class NativeActivity extends Activity {
                 if(!ready||width<=0||height<=0)return;
                 float y,p,z;boolean restart;
                 synchronized(cameraLock){y=yaw;p=pitch;z=zoom;yaw=pitch=0;zoom=1;restart=reset;reset=false;}
-                String s=frame(handle,width,height,(forward?1:0)-(reverse?1:0),(right?1:0)-(left?1:0),braking,y,p,z,coil,restart,extended,fpsCap,vsync);
+                int input=controls.snapshot();
+                String s=frame(handle,width,height,ControlState.throttle(input),ControlState.steer(input),ControlState.held(input,ControlState.BRAKE),y,p,z,coil,restart,extended,fpsCap,vsync);
                 if(s!=null&&s.startsWith("ERROR:"))ready=false;
                 update(s);
             }
@@ -125,36 +184,60 @@ public final class NativeActivity extends Activity {
         view.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         view.setOnTouchListener((v,e)->{
             int a=e.getActionMasked();
-            if(a==MotionEvent.ACTION_DOWN){lastX=e.getX();lastY=e.getY();return true;}
-            if(a==MotionEvent.ACTION_MOVE&&e.getPointerCount()==1){
-                synchronized(cameraLock){yaw+=(lastX-e.getX())*0.006f;pitch+=(e.getY()-lastY)*0.004f;}
-                lastX=e.getX();lastY=e.getY();
+            if(a==MotionEvent.ACTION_DOWN){cameraPointer=e.getPointerId(0);lastX=e.getX();lastY=e.getY();return true;}
+            if(a==MotionEvent.ACTION_MOVE&&cameraPointer>=0){
+                int i=e.findPointerIndex(cameraPointer);
+                if(i>=0){float x=e.getX(i),y=e.getY(i);
+                    synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}
+                    lastX=x;lastY=y;
+                }
+            }
+            if(a==MotionEvent.ACTION_CANCEL||a==MotionEvent.ACTION_UP)cameraPointer=-1;
+            else if(a==MotionEvent.ACTION_POINTER_UP&&e.getPointerId(e.getActionIndex())==cameraPointer){
+                int i=e.getActionIndex()==0?1:0;
+                cameraPointer=e.getPointerId(i);lastX=e.getX(i);lastY=e.getY(i);
             }
             return true;
         });
         root.addView(view,new FrameLayout.LayoutParams(-1,-1));
-        root.addView(status,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START));
-        LinearLayout drive=new LinearLayout(this);
-        drive.addView(hold("LEFT",b->left=b));drive.addView(hold("RIGHT",b->right=b));
-        root.addView(drive,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
-        LinearLayout pedals=new LinearLayout(this);
-        pedals.addView(hold("REVERSE",b->reverse=b));pedals.addView(hold("BRAKE",b->braking=b));pedals.addView(hold("DRIVE",b->forward=b));
-        root.addView(pedals,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END));
-        LinearLayout options=new LinearLayout(this);
-        options.addView(toggle("SPRING",()->{coil=!coil;saveSettings();resetTiming();}));options.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
+        root.addView(hud,new FrameLayout.LayoutParams(-1,-1));
+        root.setOnApplyWindowInsetsListener((v,insets)->{applyInsets(insets);return insets;});
+        LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.VERTICAL);top.setMotionEventSplittingEnabled(true);
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setMotionEventSplittingEnabled(true);
+        header.addView(fps,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout options=new LinearLayout(this);options.setMotionEventSplittingEnabled(true);
+        options.addView(toggle("SPRING",()->{coil=!coil;saveSettings();resetTiming();}));
+        options.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
         options.addView(toggle("-",()->{synchronized(cameraLock){zoom*=1.18f;}}));
-        options.addView(toggle("SETTINGS",()->settings()));
-        options.addView(toggle("COPY LOG",()->saveJournal(true)));
-        root.addView(options,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END));
-        setContentView(root);
+        options.addView(toggle("SET",()->settings()));
+        options.addView(toggle("LOG",()->saveJournal(true)));
+        header.addView(options,new LinearLayout.LayoutParams(-2,-2));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        // Bound diagnostic height so text can scroll without covering controls.
+        top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(72)));
+        hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+        LinearLayout drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
+        drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
+        hud.addView(drive,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
+        LinearLayout pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
+        pedals.addView(hold("REV",ControlState.REVERSE));pedals.addView(hold("BRAKE",ControlState.BRAKE));pedals.addView(hold("DRIVE",ControlState.DRIVE));
+        hud.addView(pedals,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END));
+        hud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int available=b-t-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-Math.max(drive.getMeasuredHeight(),pedals.getMeasuredHeight())-dp(8);
+            int height=Math.max(0,Math.min(dp(84),available));
+            if(detailsScroll.getLayoutParams().height!=height){detailsScroll.getLayoutParams().height=height;detailsScroll.requestLayout();}
+        });
+        setContentView(root);root.requestApplyInsets();
         if(handle==0)status.setText("ERROR: demo creation");
     }
     @Override protected void onResume(){
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();
     }
     @Override protected void onPause(){
-        forward=reverse=left=right=braking=false;
+        clearInput();
         view.onPause();paused=true;saveJournal(false);super.onPause();
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);if(!focused)clearInput();
     }
     @Override protected void onDestroy(){
         if(!paused){view.onPause();paused=true;}

@@ -52,9 +52,13 @@ struct App {
     Metrics metrics;
     Clock::time_point last{},report{},last_event{};
     bool started=false,swap_ok=false;
+    unsigned interval_frames=0;
+    double interval_ms=0,peak_fps=0;
+    int last_width=0,last_height=0;
     explicit App(play::Session s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
     void reset_clock(){
         started=false;session.resume();monitor.reset();gpu.reset_samples();metrics=Metrics{};report={};last_event={};
+        interval_frames=0;interval_ms=peak_fps=0;
     }
 };
 App* get(jlong handle){return reinterpret_cast<App*>(static_cast<std::uintptr_t>(handle));}
@@ -107,6 +111,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             log(*a,"settings cap="+std::to_string(cap)+" vsync_request="+std::to_string(swap)+" accepted="+std::to_string(a->swap_ok));
         }
         if(width<=0||height<=0)return nullptr;
+        if(width!=a->last_width||height!=a->last_height){
+            a->last_width=width;a->last_height=height;
+            log(*a,"viewport="+std::to_string(width)+"x"+std::to_string(height));
+        }
         if(a->started&&a->cap>0){
             const auto period=std::chrono::nanoseconds(1000000000/a->cap);
             std::this_thread::sleep_until(a->last+period);
@@ -130,6 +138,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(elapsed.count()>0){
             cv::diagnostics::Frame f;
             f.ms=std::chrono::duration<double,std::milli>(elapsed).count();
+            ++a->interval_frames;a->interval_ms+=f.ms;
             if(details){f.cpu_ms=submit_ms;f.cpu_percent=a->metrics.cpu;f.resident_bytes=a->metrics.rss;f.gpu_ms=a->gpu.latest();}
             f.physics_ticks=frame->ticks;f.dropped_ticks=frame->dropped;
             const auto e=a->monitor.record(f);
@@ -139,20 +148,22 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 log(*a,"lag frame_ms="+std::to_string(f.ms)+" dropped="+std::to_string(f.dropped_ticks)+" freeze="+std::to_string(e->freeze));
             }
         }
-        if(a->report!=Clock::time_point{}&&now-a->report<std::chrono::seconds(1))return nullptr;
-        a->report=now;
+        if(a->interval_ms<1000)return nullptr;
+        const double current=1000.0*a->interval_frames/a->interval_ms;
+        a->peak_fps=std::max(a->peak_fps,current);
+        a->interval_frames=0;a->interval_ms=0;
         const auto s=a->monitor.snapshot();
-        std::ostringstream out;out<<std::fixed<<std::setprecision(1)<<"FPS "<<s.fps;
+        std::ostringstream out;out<<std::fixed<<std::setprecision(1)<<"FPS "<<current;
         if(details){
-            out<<" | 1% "<<s.low1<<" | 0.1% "<<s.low01<<" | n="<<s.count
-               <<"\nCPU process/cores ";
+            out<<"\nAvg "<<s.fps<<" | peak "<<a->peak_fps<<" | 1% "<<s.low1<<" | 0.1% "<<s.low01
+               <<"\nCPU ";
             if(a->metrics.cpu)out<<*a->metrics.cpu<<"%";else out<<"N/A";
             out<<" | GPU N/A | RSS ";
             if(a->metrics.rss)out<<double(*a->metrics.rss)/(1024*1024)<<" MiB";else out<<"N/A";
             out<<"\nCPU submit "<<submit_ms<<" ms | GPU draw ";
             if(auto gpu=a->gpu.latest())out<<*gpu<<" ms";else out<<"N/A";
             out<<" | max "<<s.max_ms
-               <<" ms | over budget "<<s.over_budget<<" | stalls "<<s.stutters<<" | freezes "<<s.freezes<<" | dropped "<<s.dropped_ticks
+               <<" ms | late "<<s.over_budget<<" | stalls "<<s.stutters<<" | freezes "<<s.freezes<<" | dropped "<<s.dropped_ticks
                <<"\nDraws "<<stats->draws<<" | tris "<<stats->triangles<<" | bodies "<<a->session.vehicle().world().body_count()
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
