@@ -66,7 +66,8 @@ int main(){
     for(BodyId id=1;id<=32;++id)check(resting.add_body(id,box({double(id)*3,0.5,0},{0.5,0.5,0.5})),"resting props");
     for(int i=0;i<240;++i)check(bool(resting.step(dt,{0,-9.81,0},&g)),"settle");
     r=resting.step(dt,{0,-9.81,0},&g);
-    check(r&&r->sleeping==32&&r->skipped_integrations==32&&r->ground_reports.empty(),"sleep savings");
+    check(r&&r->sleeping==32&&r->skipped_integrations==32&&r->ground_reports.size()==32,"sleep savings");
+    for(const auto& [id,report]:r->ground_reports){(void)id;check(report.contacts==0&&report.normal_impulse==0,"sleep report is zero");}
     check(resting.body(1)->add_impulse({20,0,0},resting.body(1)->pose().center)&&!resting.body(1)->sleeping(),"external wake");
     r=resting.step(dt,{0,-9.81,0},&g);check(r&&r->sleeping==31,"isolated wake");
     auto* victim=resting.body(2);check(victim->sleeping(),"sleeping victim");
@@ -82,5 +83,28 @@ int main(){
     for(int i=0;i<240;++i)check(bool(stress.step(dt,{0,-9.81,0},&g)),"stress");
     r=stress.step(dt,{0,-9.81,0},&g);check(r&&r->skipped_integrations==64&&r->box_tests==0&&r->sweep_tests==0,"bounded sparse workload");
     stress.enable_sleep(false);check(!stress.body(1)->sleeping(),"disable sleep");
+    // Resting crates on a stationary support can sleep; support removal
+    // wakes them. A stopped kinematic support must never qualify.
+    World shelf;check(shelf.add_obstacle(100,{0,1,0},{2,0.5,2})&&shelf.add_body(1,box({0,2,0},{0.5,0.5,0.5})),"shelf");
+    for(int i=0;i<360;++i)check(bool(shelf.step(dt,{0,-9.81,0},&g)),"shelf settling");
+    r=shelf.step(dt,{0,-9.81,0},&g);
+    check(r&&r->static_sleeping==1&&r->skipped_integrations==1,"shelf sleep");
+    check(shelf.remove_obstacle(100)&&!shelf.body(1)->sleeping(),"shelf removal wakes");
+    check(shelf.step(dt,{0,-9.81,0},&g)&&shelf.body(1)->velocity().y<0,"fall after removal");
+    World paused;
+    check(paused.add_kinematic_box(100,{0,1,0},{2,0.5,2},{})&&paused.add_body(1,box({0,2,0},{0.5,0.5,0.5})),"paused platform");
+    for(int i=0;i<180;++i)check(bool(paused.step(dt,{0,-9.81,0},&g)),"paused support tick");
+    check(!paused.body(1)->sleeping(),"kinematic support stays awake");
+    World pile;check(pile.add_body(1,box({0,0.5,0},{0.5,0.5,0.5}))&&pile.add_body(2,box({0,1.49,0},{0.5,0.5,0.5})),"stack");
+    bool extra=false;
+    for(int i=0;i<240;++i){
+        auto tick=pile.step(dt,{0,-9.81,0},&g);check(bool(tick),"stack tick");extra|=tick->solver_passes==24;
+    }
+    check(extra&&pile.body(2)->pose().center.y>1.3&&finite(pile.body(2)->velocity()),"stack remains supported");
+    World sparse;
+    check(sparse.add_body(1,box({0,2,0},{0.1,0.1,0.1},{240,0,0}))&&sparse.add_obstacle(1000,{1,2,0},{0.05,1,1}),"sparse fast body");
+    for(BodyId id=1001;id<=1200;++id)check(sparse.add_obstacle(id,{double(id-1000)*5,2,0},{0.25,0.25,0.25}),"sparse obstacles");
+    r=sparse.step(dt,{});
+    check(r&&r->ccd_contacts==1&&r->sweep_broad_checks<10&&r->sweep_tests==1,"CCD sweep prunes sparse map");
     std::cout<<"sleep and translational CCD checks passed\n";
 }

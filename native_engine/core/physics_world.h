@@ -37,7 +37,7 @@ struct PlatformMotion {Vec3 travel{};double period{};};
 inline bool valid_motion(const PlatformMotion& m){
     return finite(m.travel)&&std::isfinite(m.period)&&m.period>=2&&m.period<=120&&norm(m.travel)>=0.1&&norm(m.travel)<=30&&norm(m.travel)*std::acos(-1.0)/m.period<=2;
 }
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{};};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{};};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
@@ -53,6 +53,26 @@ class World {
     std::vector<ContactConstraint> contacts_;
     CollisionMaterial material_{};
     bool sleep_enabled_=true,ccd_enabled_=true;
+    // Only fully supported, nearly upright, single boxes can sleep on a
+    // stationary box. Never treat a stopped kinematic platform as static.
+    bool static_support(const Body& body)const{
+        if(body.local_cells().size()!=1||body.shape_kind()!=ShapeKind::box||obstacles_.empty())return false;
+        const auto shape=collider(body).boxes.front();
+        if(std::abs(shape.axes[1].y-1)>1e-5)return false;
+        for(const auto& [id,base]:obstacles_){
+            if(kinematic_velocity_.contains(id)||base.kind!=ShapeKind::box||std::abs(base.axes[1].y-1)>1e-5)continue;
+            const auto bottom=shape.center-shape.axes[1]*shape.half.y;
+            const auto top=base.center+base.axes[1]*base.half.y;
+            bool inside=true;
+            for(double x:{-1.0,1.0})for(double z:{-1.0,1.0}){
+                const auto p=bottom+shape.axes[0]*(x*shape.half.x)+shape.axes[2]*(z*shape.half.z)-top;
+                if(p.y< -0.008||p.y>0.004||std::abs(dot(p,base.axes[0]))>base.half.x-0.005||
+                   std::abs(dot(p,base.axes[2]))>base.half.z-0.005)inside=false;
+            }
+            if(inside)return true;
+        }
+        return false;
+    }
     bool excluded(BodyId a,BodyId b)const{
         for(const auto& p:pins_)if(!p.broken&&((p.a==a&&p.b==b)||(p.a==b&&p.b==a)))return true;
         for(const auto& j:actuators_)if(!j.broken&&((j.a==a&&j.b==b)||(j.a==b&&j.b==a)))return true;
@@ -384,12 +404,15 @@ public:
             auto [it,inserted]=strongest.try_emplace(std::minmax(event.a,event.b),event);
             if(!inserted&&event.severity()>it->second.severity())it->second=event;
         };
-        std::set<BodyId> linked,touched;
+        std::set<BodyId> linked,touched,disturbed;
+        std::map<BodyId,double> quiet_before;
+        bool stack_contact=false;
         const auto collect=[&](const auto& links){for(const auto& l:links)if(!l.broken){linked.insert(l.a);if(l.b)linked.insert(l.b);}};
         collect(pins_);collect(actuators_);collect(ropes_);collect(springs_);
         const bool can_sleep=sleep_enabled_&&ground&&std::abs(gravity.x)<1e-9&&std::abs(gravity.z)<1e-9&&gravity.y<-0.1;
         for(auto& [id,b]:bodies_){
-            if(b.sleeping()&&can_sleep&&!linked.contains(id)&&b.flat_support(*ground)){
+            quiet_before.emplace(id,b.quiet_seconds());
+            if(b.sleeping()&&can_sleep&&!linked.contains(id)&&(b.flat_support(*ground)||static_support(b))){
                 b.rest_tick();++report.skipped_integrations;report.ground_reports.emplace(id,StepReport{});continue;
             }
             if(b.sleeping())b.wake();
@@ -429,7 +452,8 @@ public:
                 // Fixed-orientation tests are limited to significant relative
                 // displacement. One earliest event per body per tick.
                 std::vector<Compound> starts;std::vector<Aabb> swept;
-                starts.reserve(proxies.size());swept.reserve(proxies.size());
+                std::vector<std::vector<Aabb>> swept_boxes;
+                starts.reserve(proxies.size());swept.reserve(proxies.size());swept_boxes.reserve(proxies.size());
                 for(std::size_t k=0;k<proxies.size();++k){
                     const auto& p=proxies[k];
                     starts.push_back(p.body?collider_at(*p.body,p.body->previous_pose()):p.shape);
@@ -439,17 +463,29 @@ public:
                         start.bounds=bounds(start.boxes.front());
                     }
                     swept.push_back(unite(starts.back().bounds,p.shape.bounds));
+                    auto& boxes=swept_boxes.emplace_back();boxes.reserve(p.shape.boxes.size());
+                    for(std::size_t u=0;u<p.shape.boxes.size();++u)boxes.push_back(unite(bounds(starts.back().boxes[u]),bounds(p.shape.boxes[u])));
                 }
                 struct Event {std::size_t a,b;SweepHit hit;};
                 std::vector<Event> events;
-                for(std::size_t a=0;a<proxies.size();++a)for(std::size_t b=a+1;b<proxies.size();++b){
+                // Stable sweep-and-prune over swept bounds, rather than a
+                // quadratic scan of all static and dynamic proxies.
+                std::vector<std::size_t> order;
+                order.reserve(proxies.size());for(std::size_t k=0;k<proxies.size();++k)order.push_back(k);
+                std::sort(order.begin(),order.end(),[&](auto a,auto b){
+                    return swept[a].low.x==swept[b].low.x?proxies[a].id<proxies[b].id:swept[a].low.x<swept[b].low.x;
+                });
+                for(std::size_t i=0;i<order.size();++i)for(std::size_t j=i+1;j<order.size();++j){
+                    if(swept[order[j]].low.x>swept[order[i]].high.x)break;
+                    ++report.sweep_broad_checks;
+                    const auto a=std::min(order[i],order[j]),b=std::max(order[i],order[j]);
                     const auto& x=proxies[a];const auto& y=proxies[b];
                     if((!x.body&&!y.body)||!motion[a].linear||!motion[b].linear||!overlaps(swept[a],swept[b])||excluded(x.id,y.id)||
                        norm(motion[b].delta-motion[a].delta)<=0.05)continue;
                     std::optional<SweepHit> earliest;
                     for(std::size_t u=0;u<starts[a].boxes.size();++u)for(std::size_t v=0;v<starts[b].boxes.size();++v){
                         const auto& aa=starts[a].boxes[u];const auto& bb=starts[b].boxes[v];
-                        if(!overlaps(unite(bounds(aa),bounds(x.shape.boxes[u])),unite(bounds(bb),bounds(y.shape.boxes[v]))))continue;
+                        if(!overlaps(swept_boxes[a][u],swept_boxes[b][v]))continue;
                         // End-overlap uses the normal discrete solver unless
                         // it is the exit side of an earlier swept crossing.
                         ++report.sweep_tests;
@@ -470,7 +506,7 @@ public:
                         if(!p.body)return;
                         p.body->translate(delta*(hit.fraction-1));
                         p.body->wake();p.shape=collider(*p.body);
-                        clipped.insert(p.id);touched.insert(p.id);
+                        clipped.insert(p.id);touched.insert(p.id);disturbed.insert(p.id);
                     };
                     clip(*a,motion[e.a].delta);clip(*b,motion[e.b].delta);
                     if(!a->body||(b->body&&b->id<a->id)){std::swap(a,b);hit.normal=hit.normal*(-1);}
@@ -538,6 +574,17 @@ public:
             // One positional correction per pair, not one full correction per
             // overlapping cell. Velocity impulses retain all selected contacts.
             if(!best.empty()){
+                const bool stationary_support=!b->body&&!kinematic_velocity_.contains(b->id)&&
+                    std::all_of(best.begin(),best.end(),[&](const auto& h){
+                        return h.normal.y< -0.99&&norm(a->body->point_velocity(h.point))<0.25;
+                    });
+                if(!stationary_support)disturbed.insert(a->id);
+                if(b->body){
+                    disturbed.insert(b->id);
+                    if(material_.restitution==0&&a->shape.boxes.size()==1&&b->shape.boxes.size()==1&&
+                       std::abs(best.front().normal.y)>0.9&&std::abs(dot(b->body->point_velocity(best.front().point)-a->body->point_velocity(best.front().point),best.front().normal))<1)
+                        stack_contact=true;
+                }
                 a->body->wake();touched.insert(a->id);if(b->body){b->body->wake();touched.insert(b->id);}
                 auto deepest=std::max_element(contacts_.begin()+static_cast<std::ptrdiff_t>(start),contacts_.end(),[](const auto& u,const auto& v){return u.geometry.depth<v.geometry.depth;});
                 deepest->correct(0.75);
@@ -547,7 +594,8 @@ public:
         for(auto& rope:ropes_)rope.tension_impulse=0;
         for(auto& s:springs_){s.impulse=0;s.force=0;}
         for(auto& j:actuators_){j.linear_impulse={};j.angular_impulse={};j.motor_impulse=0;}
-        for(int pass=0;pass<12;++pass){
+        report.solver_passes=stack_contact&&linked.empty()?24:12;
+        for(std::size_t pass=0;pass<report.solver_passes;++pass){
             for(auto& contact:contacts_)contact.solve();
             for(auto& pin:pins_)solve_pin(pin,dt);
             for(auto& rope:ropes_)solve_rope(rope,dt);
@@ -561,8 +609,10 @@ public:
         report.contacts=contacts_.size();
         for(const auto& contact:contacts_)report.normal_impulse+=contact.accumulated;
         for(auto& [id,b]:bodies_){
-            b.rest_update(dt,can_sleep&&!linked.contains(id)&&!touched.contains(id)&&b.flat_support(*ground));
-            if(b.sleeping())++report.sleeping;
+            const bool ground_rest=can_sleep&&!touched.contains(id)&&b.flat_support(*ground);
+            const bool platform_rest=can_sleep&&!disturbed.contains(id)&&static_support(b);
+            b.rest_update(dt,!linked.contains(id)&&(ground_rest||platform_rest),quiet_before.at(id));
+            if(b.sleeping()){++report.sleeping;if(platform_rest&&!ground_rest)++report.static_sleeping;}
         }
         for(const auto& pin:pins_)if(pin.broken)++report.broken_pins;
         for(const auto& j:actuators_)if(j.broken)++report.broken_actuators;

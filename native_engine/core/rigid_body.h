@@ -148,10 +148,13 @@ public:
         }
         return supported>=3;
     }
-    void rest_update(double dt,bool eligible){
+    double quiet_seconds()const{return quiet_seconds_;}
+    // The world may preserve the pre-solver quiet interval for a stationary
+    // support contact. Impulses from an active collision remain a wake event.
+    void rest_update(double dt,bool eligible,std::optional<double> prior={}){
         if(!eligible||norm(velocity_)>0.025||norm(angular_velocity())>0.025){wake();return;}
         if(sleeping_)return;
-        quiet_seconds_+=dt;
+        quiet_seconds_=prior.value_or(quiet_seconds_)+dt;
         if(quiet_seconds_>=0.75){sleeping_=true;velocity_=angular_momentum_=force_=torque_={};previous_=pose_;}
     }
     void rest_tick(){previous_=pose_;}
