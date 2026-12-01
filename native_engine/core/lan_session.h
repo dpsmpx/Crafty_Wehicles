@@ -43,7 +43,7 @@ class LanHost {
     unsigned capacity_=8;
     bool map_spawns_{};
     std::optional<DiscoveryResponder> discovery_;
-    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline;bool force_full=false;};
+    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline{};bool force_full=false;};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
     std::uint64_t retired_replaced_{},slow_disconnects_{};
