@@ -23,17 +23,33 @@ func run_test()->void:
 	var entry: Dictionary=parts[id]
 	var wheel: VehicleWheel3D=entry["wheel"]
 	check(not entry["visual"].visible,"no duplicate wheel draw")
+	# The dummy rendering server implements bulk buffer readback, not
+	# individual transform getters (which always return identity).
+	var original: Dictionary={}
+	for key in batch.buckets:
+		original[key]=batch.buckets[key]["node"].multimesh.buffer
 	wheel.rotation.x=0.6
+	wheel.position.y+=0.25
 	batch.update_poses()
 	var matched:=0
-	for bucket in batch.buckets.values():
+	for key in batch.buckets:
+		var bucket: Dictionary=batch.buckets[key]
+		var buffer: PackedFloat32Array=bucket["node"].multimesh.buffer
+		var previous: PackedFloat32Array=original[key]
+		check(buffer.size()==bucket["rows"].size()*12,"complete uploaded buffer")
+		if buffer.size()!=bucket["rows"].size()*12:
+			continue
 		for i in range(bucket["rows"].size()):
 			var row: Dictionary=bucket["rows"][i]
+			var j:=i*12
+			var actual:=Transform3D(Basis(Vector3(buffer[j],buffer[j+4],buffer[j+8]),Vector3(buffer[j+1],buffer[j+5],buffer[j+9]),Vector3(buffer[j+2],buffer[j+6],buffer[j+10])),Vector3(buffer[j+3],buffer[j+7],buffer[j+11]))
+			var expected: Transform3D=row["wheel"].transform*row["pose"]
+			check(actual.is_equal_approx(expected),"uploaded transform preserved")
 			if row["wheel"]==wheel:
-				var actual: Transform3D=bucket["node"].multimesh.get_instance_transform(i)
-				var expected: Transform3D=wheel.transform*row["pose"]
-				check(actual.is_equal_approx(expected),"animated transform preserved")
+				check(buffer.slice(j,j+12)!=previous.slice(j,j+12),"moving wheel buffer changed")
 				matched+=1
+			else:
+				check(buffer.slice(j,j+12)==previous.slice(j,j+12),"other wheels unchanged")
 	check(matched==3,"all wheel meshes move")
 	var damage=Damage.new()
 	for part_id in parts:

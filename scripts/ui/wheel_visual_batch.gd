@@ -48,7 +48,9 @@ func rebuild(parts: Dictionary) -> void:
 		node.material_override=Visuals.material(data["color"])
 		node.cast_shadow=data["shadow"]
 		add_child(node)
-		buckets[key]={"node":node,"rows":data["rows"]}
+		var buffer:=PackedFloat32Array()
+		buffer.resize(data["rows"].size()*12)
+		buckets[key]={"node":node,"rows":data["rows"],"buffer":buffer,"mesh_bounds":multi.mesh.get_aabb()}
 	dirty=true
 	set_process(not wheels.is_empty())
 	update_poses()
@@ -70,13 +72,30 @@ func update_poses() -> void:
 		var node: MultiMeshInstance3D=bucket["node"]
 		var multi:=node.multimesh
 		var bounds:=AABB()
+		var buffer: PackedFloat32Array=bucket["buffer"]
+		var mesh_bounds: AABB=bucket["mesh_bounds"]
 		for i in range(bucket["rows"].size()):
 			var row: Dictionary=bucket["rows"][i]
 			var wheel: VehicleWheel3D=row["wheel"]
 			var pose: Transform3D=pose_cache[wheel.get_instance_id()]*row["pose"]
-			multi.set_instance_transform(i,pose)
-			var box:=pose*multi.mesh.get_aabb()
+			# Godot MultiMesh TRANSFORM_3D buffer: three rows of a 3x4 matrix.
+			var offset:=i*12
+			buffer[offset]=pose.basis.x.x
+			buffer[offset+1]=pose.basis.y.x
+			buffer[offset+2]=pose.basis.z.x
+			buffer[offset+3]=pose.origin.x
+			buffer[offset+4]=pose.basis.x.y
+			buffer[offset+5]=pose.basis.y.y
+			buffer[offset+6]=pose.basis.z.y
+			buffer[offset+7]=pose.origin.y
+			buffer[offset+8]=pose.basis.x.z
+			buffer[offset+9]=pose.basis.y.z
+			buffer[offset+10]=pose.basis.z.z
+			buffer[offset+11]=pose.origin.z
+			var box:=pose*mesh_bounds
 			bounds=box if i==0 else bounds.merge(box)
+		bucket["buffer"]=buffer
+		multi.buffer=buffer
 		multi.custom_aabb=bounds.grow(0.01)
 	dirty=false
 
