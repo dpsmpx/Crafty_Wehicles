@@ -10,6 +10,7 @@ const Orientation = preload("res://scripts/domain/orientation.gd")
 const LogicRuntime = preload("res://scripts/simulation/logic_runtime.gd")
 const Energy = preload("res://scripts/simulation/energy.gd")
 const Damage = preload("res://scripts/simulation/damage_state.gd")
+const ActuatorConfig=preload("res://scripts/domain/actuator_config.gd")
 const Transmission=preload("res://scripts/simulation/transmission.gd")
 var transmission=Transmission.new()
 const Factory = preload("res://scripts/simulation/vehicle_factory.gd")
@@ -63,6 +64,12 @@ func setup(model, spawn: Vector3) -> bool:
 			break
 	for link in plan["links"]:
 		var state := {"a": bodies[link["a"]], "b": bodies[link["b"]], "part_a": link["part_a"], "part_b": link["part_b"], "pivot": link["pivot"], "type": link["type"], "basis": link["basis"], "joint": null, "broken": false, "manual": false, "target": 0.0, "position": 0.0, "powered": 0.0}
+		if link["type"]!="hitch":
+			for part in model.parts.values():
+				if part["id"]==link["part_a"]:
+					state["profile"]=ActuatorConfig.profile(part["kind"],part.get("actuator_config",{}))
+					state["target"]=state["profile"]["initial"]
+					break
 		var joint := make_joint(state, spawn + link["pivot"])
 		state["joint"] = joint
 		link_states.append(state)
@@ -337,14 +344,15 @@ func make_joint(link: Dictionary, position: Vector3) -> Joint3D:
 	if link["type"] == "servo":
 		var hinge := HingeJoint3D.new()
 		hinge.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
-		hinge.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, -PI / 2.0)
-		hinge.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, PI / 2.0)
+		hinge.set_param(HingeJoint3D.PARAM_LIMIT_LOWER,-float(link["profile"]["limit"]))
+		hinge.set_param(HingeJoint3D.PARAM_LIMIT_UPPER,float(link["profile"]["limit"]))
 		joint_basis = Basis(orientation.x, -orientation.z, orientation.y)
 		joint = hinge
 	elif link["type"] == "piston":
 		var slider := SliderJoint3D.new()
-		slider.set_param(SliderJoint3D.PARAM_LINEAR_LIMIT_LOWER, -1.25)
-		slider.set_param(SliderJoint3D.PARAM_LINEAR_LIMIT_UPPER, 1.25)
+		var limit: float=link["profile"]["limit"]
+		slider.set_param(SliderJoint3D.PARAM_LINEAR_LIMIT_LOWER,-0.05 if link["profile"]["custom_range"] else -limit-0.25)
+		slider.set_param(SliderJoint3D.PARAM_LINEAR_LIMIT_UPPER,limit+(0.05 if link["profile"]["custom_range"] else 0.25))
 		slider.set_param(SliderJoint3D.PARAM_ANGULAR_LIMIT_LOWER, 0.0)
 		slider.set_param(SliderJoint3D.PARAM_ANGULAR_LIMIT_UPPER, 0.0)
 		joint_basis = Basis(orientation.z, orientation.y, -orientation.x)
@@ -377,10 +385,11 @@ func adjust_actuator(direction: int) -> void:
 	var link: Dictionary = list[actuator_index]
 	if link["broken"]:
 		return
+	var limit: float=link["profile"]["limit"]
 	if link["type"] == "servo":
-		link["target"] = clampf(float(link["target"]) + direction * PI / 12.0, -PI / 2.0, PI / 2.0)
+		link["target"]=clampf(float(link["target"])+direction*PI/12.0,-limit,limit)
 	else:
-		link["target"] = clampf(float(link["target"]) + direction * 0.25, 0.0, 1.0)
+		link["target"]=clampf(float(link["target"])+direction*0.25,0.0,limit)
 
 func actuator_summary() -> String:
 	var list := actuators()
@@ -414,18 +423,22 @@ func step_actuators(delta: float) -> void:
 			axis = (a.global_basis * orientation.z).normalized()
 			link["position"] = (pb - pa).dot(axis)
 			error = float(link["target"]) - float(link["position"])
-		var demand := float(spec["draw"]) * delta * clampf(absf(error) * 3.0, 0.0, 1.0)
+		var profile: Dictionary=link["profile"]
+		var speed: float=profile["speed"]
+		var strength: float=profile["force"]
+		var demand := float(spec["draw"]) * delta * clampf(absf(error) * 3.0, 0.0, 1.0)*strength/float(spec.get("actuator_force",1.0))*speed/float(spec.get("actuator_speed",1.0))
 		var fraction: float = energy.consume(link["part_a"], demand) if demand > 0.00001 else 0.0
 		fraction *= damage.ratio(link["part_a"])
 		link["powered"] = fraction
 		if link["type"] == "servo":
 			var hinge: HingeJoint3D = link["joint"]
 			hinge.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, fraction > 0.01)
-			hinge.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, clampf(error * 5.0, -1.8, 1.8))
-			hinge.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, 35.0 * fraction)
+			hinge.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, clampf(error*5.0,-1.8*speed,1.8*speed))
+			hinge.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, 35.0*fraction*strength)
 		elif fraction > 0.01:
 			var velocity := (b.linear_velocity - a.linear_velocity).dot(axis)
-			var force := axis * clampf(error * 1800.0 - velocity * 220.0, -1800.0, 1800.0) * fraction
+			var effort:=error*1800.0*speed-velocity*220.0
+			var force := axis * clampf(effort,-1800.0*strength,1800.0*strength)*fraction
 			a.apply_force(-force, pa - a.global_position)
 			b.apply_force(force, pb - b.global_position)
 

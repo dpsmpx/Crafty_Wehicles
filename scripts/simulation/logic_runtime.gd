@@ -2,6 +2,7 @@ extends RefCounted
 
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const ActuatorConfig=preload("res://scripts/domain/actuator_config.gd")
 const SignalOps=preload("res://scripts/domain/signal_ops.gd")
 const Config = preload("res://scripts/domain/logic_config.gd")
 var enabled := true
@@ -42,7 +43,7 @@ func position_signal(channel: int, assembly) -> float:
 		var parts: Dictionary = link["a"].get_meta("runtime_parts", {})
 		var entry: Dictionary = parts.get(link["part_a"], {})
 		if not link["broken"] and int(entry.get("logic", {}).get("a", 0)) == channel:
-			return clampf(absf(float(link["position"])) / (PI / 2.0 if link["type"] == "servo" else 1.0), 0.0, 1.0)
+			return clampf(absf(float(link["position"])) / float(link["profile"]["limit"]), 0.0, 1.0)
 	return 0.0
 
 func tick(assembly, delta: float) -> void:
@@ -123,7 +124,7 @@ func tick(assembly, delta: float) -> void:
 		var entry: Dictionary = parts.get(link["part_a"], {})
 		var input: int = entry.get("logic", {}).get("a", 0)
 		if input > 0 and not link["broken"]:
-			link["target"] = read(input) * (PI / 2.0 if link["type"] == "servo" else 1.0)
+			link["target"]=ActuatorConfig.signal_target(link["profile"],read(input))
 
 func lamp_enabled(entry: Dictionary) -> bool:
 	var channel: int = entry.get("logic", {}).get("a", 0)

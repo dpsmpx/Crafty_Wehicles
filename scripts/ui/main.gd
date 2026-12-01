@@ -343,6 +343,7 @@ func show_editor() -> void:
 	button(tools,"Weapon setup",show_weapon_setup)
 	button(tools,"Wheel setup",show_wheel_setup)
 	button(tools,"Transmission",show_transmission_setup)
+	button(tools,"Actuator setup",show_actuator_setup)
 	button(tools,"Logic settings",edit_logic)
 	button(tools,"Logic board",show_logic_board)
 	if shared_editing:
@@ -2811,3 +2812,77 @@ func show_transmission_setup() -> void:
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(640,350))
+
+func show_actuator_setup() -> void:
+	if driving or not model.has_cell(cursor):
+		status.text=l("Select a powered actuator.")
+		return
+	var anchor: Vector3i=model.anchor_at(cursor)
+	var part: Dictionary=model.parts[anchor]
+	var config:=Blueprint.ActuatorConfig.normalize(part["kind"],part.get("actuator_config",{}))
+	if config.is_empty():
+		status.text=l("Select a powered actuator.")
+		return
+	var edit_model=model
+	var id: int=part["id"]
+	var shared:=shared_editing
+	var token: int=network.build_token
+	var revision: int=network.build_revision
+	var dialog:=ConfirmationDialog.new()
+	dialog.title=l("Actuator setup")+" — "+l(Catalog.TYPES[part["kind"]]["name"])
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(610,350)
+	dialog.add_child(contents)
+	var controls: Dictionary={}
+	var labels: Dictionary={"range":"Travel limit (%)","speed":"Actuator speed (%)","force":"Actuator force (%)","initial":"Initial target (%)"}
+	for key in Blueprint.ActuatorConfig.FIELDS:
+		var line:=HBoxContainer.new()
+		contents.add_child(line)
+		var label:=Label.new()
+		label.text=l(labels[key])
+		label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		line.add_child(label)
+		var spin:=SpinBox.new()
+		var limits: Array=Blueprint.ActuatorConfig.FIELDS[key]
+		spin.min_value=limits[0]
+		spin.max_value=limits[1]
+		spin.step=5
+		spin.value=config[key]
+		spin.custom_minimum_size=Vector2(155,40)
+		line.add_child(spin)
+		controls[key]=spin
+	var bipolar:=CheckButton.new()
+	bipolar.text=l("Bidirectional analog servo")
+	bipolar.button_pressed=config["bipolar"]
+	bipolar.disabled=Catalog.TYPES[part["kind"]]["actuator"]!="servo"
+	contents.add_child(bipolar)
+	var reset:=Button.new()
+	reset.text=l("Reset actuator settings")
+	contents.add_child(reset)
+	reset.pressed.connect(func():
+		for key in controls:
+			controls[key].value=Blueprint.ActuatorConfig.FIELDS[key][2]
+		bipolar.button_pressed=false
+	)
+	var hint:=Label.new()
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	hint.text=l("Initial target is a requested position, not a spawn offset. Bidirectional servo maps signal 0–1 to negative–positive angle. More force or speed increases energy demand.")
+	contents.add_child(hint)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		if not driving and shared_editing==shared and model==edit_model and model.parts.has(anchor) and model.parts[anchor]["id"]==id:
+			var updated: Dictionary={"bipolar":bipolar.button_pressed}
+			for key in controls:
+				updated[key]=int(controls[key].value)
+			if shared:
+				if network.build_token==token:
+					network.submit_build({"type":"actuator_config","cell":[anchor.x,anchor.y,anchor.z],"part":id,"config":updated},revision)
+			else:
+				var before: Dictionary=model.encode()
+				if model.configure_actuator(anchor,updated) and model.encode()!=before:
+					history.record(before,model.encode())
+					redraw()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(680,470))

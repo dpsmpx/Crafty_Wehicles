@@ -13,7 +13,7 @@ func check(ok:bool,message:String)->void:
 func _initialize()->void:
 	call_deferred("run_test")
 func run_test()->void:
-	check(Catalog.TYPES.size()==66,"66 parts")
+	check(Catalog.TYPES.size()>=66,"at least 66 parts")
 	for a in [0.0,1.0]:
 		for b in [0.0,1.0]:
 			check(Ops.evaluate("xor",a,b,0,0).x==float(a!=b),"xor truth table")

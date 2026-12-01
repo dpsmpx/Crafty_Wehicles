@@ -391,7 +391,18 @@ const RU := {
 	"Gear %s":"Передача %s",
 	"Shifting":"Переключение",
 	"Select the cab to configure transmission.":"Выберите кабину для настройки трансмиссии.",
-	"Four forward gears. Manual mode includes neutral. Use reverse input for reverse gear. Gear changes briefly interrupt traction.":"Четыре передние передачи. Ручной режим включает нейтраль. Задний ход включается командой движения назад. Переключение кратковременно прерывает тягу."
+	"Four forward gears. Manual mode includes neutral. Use reverse input for reverse gear. Gear changes briefly interrupt traction.":"Четыре передние передачи. Ручной режим включает нейтраль. Задний ход включается командой движения назад. Переключение кратковременно прерывает тягу.",
+	"Heavy servo":"Усиленный сервопривод",
+	"Long-stroke piston":"Длинноходный поршень",
+	"Actuator setup":"Настройка привода",
+	"Select a powered actuator.":"Выберите механический привод.",
+	"Travel limit (%)":"Ограничение хода (%)",
+	"Actuator speed (%)":"Скорость привода (%)",
+	"Actuator force (%)":"Усилие привода (%)",
+	"Initial target (%)":"Начальная цель (%)",
+	"Bidirectional analog servo":"Двусторонний аналоговый сервопривод",
+	"Reset actuator settings":"Сбросить настройки привода",
+	"Initial target is a requested position, not a spawn offset. Bidirectional servo maps signal 0–1 to negative–positive angle. More force or speed increases energy demand.":"Начальная цель — заданное положение, а не смещение при появлении. Двусторонний сервопривод преобразует сигнал 0–1 в отрицательный–положительный угол. Увеличение усилия или скорости повышает потребление энергии."
 }
 
 static func text(key: String, language: String) -> String:

@@ -21,7 +21,7 @@ static func build(model) -> Array[Dictionary]:
 		var ports: Array[String] = []
 		if op in SignalOps.BINARY:
 			ports = ["a","b"]
-		elif op in SignalOps.UNARY or kind in ["servo","piston","lamp","switch","gripper"]:
+		elif op in SignalOps.UNARY or Catalog.TYPES[kind].has("actuator") or kind in ["lamp","switch","gripper"]:
 			ports = ["a"]
 		elif kind in ["cab","winch"]:
 			ports = ["a","b"]

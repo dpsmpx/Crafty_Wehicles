@@ -89,7 +89,7 @@ static func part(kind: String,paint: int=0) -> Node3D:
 				emitter.scale = Vector3(0.7, 0.7, 1.3)
 			elif kind == "heavy_pulse":
 				emitter.scale = Vector3(1.5, 1.2, 1.2)
-		if kind in ["servo", "piston", "actuator_head"]:
+		if Catalog.TYPES[kind].has("actuator") or kind=="actuator_head":
 			var fitting := box(Vector3(0.44,0.44,0.26), Color(0.78,0.82,0.85))
 			fitting.position.z = 0.48
 			node.add_child(fitting)

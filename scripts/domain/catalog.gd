@@ -67,7 +67,9 @@ const TYPES = {
 	"battery_large":{"mass":65.0,"capacity":300.0,"color":Color(0.19,0.49,0.31),"electric":true,"name":"Large battery"},
 	"generator_heavy":{"mass":80.0,"generation":32.0,"color":Color(0.62,0.44,0.20),"electric":true,"name":"Heavy generator"},
 	"electric_motor_light":{"mass":20.0,"power":450.0,"draw":9.0,"color":Color(0.38,0.62,0.66),"electric":true,"name":"Light electric motor"},
-	"electric_motor_heavy":{"mass":70.0,"power":1500.0,"draw":40.0,"color":Color(0.18,0.44,0.52),"electric":true,"name":"Heavy electric motor"}
+	"electric_motor_heavy":{"mass":70.0,"power":1500.0,"draw":40.0,"color":Color(0.18,0.44,0.52),"electric":true,"name":"Heavy electric motor"},
+	"servo_heavy":{"mass":72.0,"color":Color(0.27,0.40,0.65),"electric":true,"draw":16.0,"actuator":"servo","actuator_force":1.8,"actuator_speed":0.8,"name":"Heavy servo"},
+	"piston_long":{"mass":65.0,"color":Color(0.37,0.55,0.63),"electric":true,"draw":16.0,"actuator":"piston","actuator_range":1.5,"actuator_force":1.25,"name":"Long-stroke piston"}
 }
 
 static func is_wheel(kind: String) -> bool:

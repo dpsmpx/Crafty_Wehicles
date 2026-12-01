@@ -12,7 +12,7 @@ const TIERS := {
 	"sensor_distance":6,"sensor_speed":6,"sensor_tilt":6,"sensor_position":6,
 	"logic_and":7,"logic_or":7,"logic_not":7,"logic_compare":7,"logic_timer":7,"logic_input":7,
 	"light_block":1,"reinforced_block":3,"beam_5":2,"crossbeam_3":1,"motor_light":1,"motor_heavy":3,"wheel_offroad_drive":2,"wheel_offroad_steer":2,"wheel_offroad_free":2,
-	"logic_xor":7,"logic_nand":7,"logic_nor":7,"logic_add":7,"logic_subtract":7,"logic_multiply":7,"logic_min":7,"logic_max":7,"logic_latch":7,"logic_edge":7,"logic_constant":7,"sensor_charge":6,"battery_light":3,"battery_large":5,"generator_heavy":5,"electric_motor_light":3,"electric_motor_heavy":5
+	"logic_xor":7,"logic_nand":7,"logic_nor":7,"logic_add":7,"logic_subtract":7,"logic_multiply":7,"logic_min":7,"logic_max":7,"logic_latch":7,"logic_edge":7,"logic_constant":7,"sensor_charge":6,"battery_light":3,"battery_large":5,"generator_heavy":5,"electric_motor_light":3,"electric_motor_heavy":5,"servo_heavy":6,"piston_long":6
 }
 static func required(kind: String) -> int:
 	return int(TIERS.get(kind, 999))
