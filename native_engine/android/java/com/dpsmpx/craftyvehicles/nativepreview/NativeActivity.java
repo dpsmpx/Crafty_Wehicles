@@ -39,7 +39,7 @@ public final class NativeActivity extends Activity {
     private TextView status,fps,editorHint;
     private Button modeButton;
     private LinearLayout drive,pedals,editorPanel;
-    private boolean editing,modePending;
+    private boolean editing,modePending,mapEditing;
     private float downX,downY;
     private boolean moved;
     private FrameLayout hud;
@@ -116,13 +116,18 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
-        if(message.equals("OK EDIT")||message.equals("OK PLAY")){
-            editing=message.equals("OK EDIT");modePending=false;
+        if(message.startsWith("MAP JSON\n")||message.startsWith("BLUEPRINT JSON\n")){
+            ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("Crafty Vehicles JSON",message.substring(message.indexOf('\n')+1)));
+            editorHint.setText("JSON copied");return;
+        }
+        if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
+            editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             modeButton.setText(editing?"PLAY":"EDIT");
             drive.setVisibility(editing?View.GONE:View.VISIBLE);
             pedals.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
-            editorHint.setText("Select or choose a tool");
+            editorHint.setText(mapEditing?"Map editor — choose tool":"Select or choose a tool");
             fps.setText("FPS --");
             hud.requestLayout();
         }else{
@@ -168,9 +173,52 @@ public final class NativeActivity extends Activity {
         }));
         dialog.show();
     }
+    private void beamSettings(boolean existing){
+        String[] materials={"Steel","Aluminium","Composite"},sections={"Light","Standard","Heavy"};
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        Spinner mat=new Spinner(this),sec=new Spinner(this);
+        mat.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,materials));
+        sec.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,sections));sec.setSelection(1);
+        form.addView(mat);form.addView(sec);
+        new AlertDialog.Builder(this).setTitle("Beam profile").setView(form).setPositiveButton("Apply",(d,w)->
+            editCommand(existing?"beam_profile":"beam","["+mat.getSelectedItemPosition()+","+sec.getSelectedItemPosition()+"]")).setNegativeButton("Cancel",null).show();
+    }
+    private void pasteJson(String command){
+        ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        ClipData data=cm.getPrimaryClip();
+        if(data==null||data.getItemCount()==0){editorMessage("Clipboard is empty");return;}
+        CharSequence value=data.getItemAt(0).getText();
+        if(value==null||value.length()>256*1024){editorMessage("Missing or oversized JSON");return;}
+        editCommand(command,value.toString());
+    }
+    private void mapMenu(){
+        if(!editing||modePending)return;
+        clearInput();
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON"};
+        new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
+            switch(i){
+                case 0:editCommand("map_demo","");break;
+                case 1:editCommand("map_proving","");break;
+                case 2:editCommand("map_edit","");break;
+                case 3:editCommand("map_exit","");break;
+                case 4:editCommand("map_new","");break;
+                case 5:pasteJson("map_import");break;
+                case 6:editCommand("map_export","");break;
+                case 7:pasteJson("blueprint_import");break;
+                case 8:editCommand("blueprint_export","");break;
+                default:break;
+            }
+        }).show();
+    }
     private void chooseTool(){
         if(!editing||modePending)return;
         clearInput();
+        if(mapEditing){
+            String[] names={"Select","Crate","Barrel","Static platform","Suspended bridge (two taps)","Checkpoint","Vehicle spawn","Raise terrain","Lower terrain"};
+            String[] kinds={"select","crate","barrel","platform","bridge","goal","spawn","raise","lower"};
+            new AlertDialog.Builder(this).setTitle("Map tools").setItems(names,(d,i)->editCommand("map_tool",kinds[i])).show();
+            return;
+        }
         java.util.ArrayList<String> names=new java.util.ArrayList<>();
         java.util.ArrayList<String> kinds=new java.util.ArrayList<>();
         String[] special={"Select","Node / face port","Beam","Spring","Rope","Damper"};
@@ -183,7 +231,7 @@ public final class NativeActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Construction tool").setItems(names.toArray(new String[0]),(d,i)->{
             if(i==0)editCommand("select","");
             else if(i==1)editCommand("node","");
-            else if(i==2)editCommand("beam","");
+            else if(i==2)beamSettings(false);
             else if(i>=3&&i<=5)flexSettings(new String[]{"spring","rope","damper"}[i-3]);
             else editCommand("part",kinds.get(i-special.length));
         }).show();
@@ -346,6 +394,8 @@ public final class NativeActivity extends Activity {
         HorizontalScrollView toolsScroll=new HorizontalScrollView(this);
         LinearLayout tools=new LinearLayout(this);
         tools.addView(toggle("TOOL",()->chooseTool()));
+        tools.addView(toggle("MAP",()->mapMenu()));
+        tools.addView(toggle("BEAM",()->beamSettings(true)));
         tools.addView(toggle("ROT",()->editCommand("rotate","")));
         tools.addView(toggle("GRID",()->editCommand("grid","")));
         tools.addView(toggle("Y+",()->editCommand("layer_up","")));

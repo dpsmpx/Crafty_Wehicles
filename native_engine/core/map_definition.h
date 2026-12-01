@@ -40,31 +40,32 @@ inline std::optional<Ground> ground(const Definition& d){
     if(!h)return std::nullopt;
     Ground g;g.field=std::make_shared<const Heightfield>(std::move(*h));return g;
 }
-inline bool valid(const Definition& d){
-    if(!location(d.spawn)||!ground(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||!range(d.time_limit,0,3600))return false;
+inline std::optional<World> compile_world(const Definition& d){
+    if(!location(d.spawn)||!ground(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||!range(d.time_limit,0,3600))return std::nullopt;
     World w;
     for(const auto& o:d.objects){
         const auto& p=o.prop;
-        if(!id(p.id)||!location(p.center)||!range(p.mass,0.1,100000)||static_cast<unsigned>(p.kind)>static_cast<unsigned>(PropKind::barrel))return false;
+        if(!id(p.id)||!location(p.center)||!range(p.mass,0.1,100000)||static_cast<unsigned>(p.kind)>static_cast<unsigned>(PropKind::barrel))return std::nullopt;
         if(o.fixed){
             if(p.kind==PropKind::barrel){
-                if(std::abs(p.half.x-p.half.z)>1e-8||!w.add_static_cylinder(p.id,p.center,p.half.x,p.half.y,p.rotation))return false;
-            }else if(!w.add_obstacle(p.id,p.center,p.half,p.rotation))return false;
-        }else if(!add_prop(w,p))return false;
+                if(std::abs(p.half.x-p.half.z)>1e-8||!w.add_static_cylinder(p.id,p.center,p.half.x,p.half.y,p.rotation))return std::nullopt;
+            }else if(!w.add_obstacle(p.id,p.center,p.half,p.rotation))return std::nullopt;
+        }else if(!add_prop(w,p))return std::nullopt;
     }
     for(const auto& b:d.bridges){
-        if(!id(b.first_id)||b.segments>32||b.first_id+b.segments>1000001||!location(b.start)||!location(b.end)||!add_bridge(w,b))return false;
+        if(!id(b.first_id)||b.segments>32||b.first_id+b.segments>1000001||!location(b.start)||!location(b.end)||!add_bridge(w,b))return std::nullopt;
     }
-    if(w.body_count()>48)return false; // reserve room for construction and fragments
+    if(w.body_count()>48)return std::nullopt; // reserve room for construction and fragments
     for(const auto& l:d.links){
         frame::Flex f;f.kind=l.kind;f.rest=l.rest;f.stiffness=l.stiffness;f.damping=l.damping;f.max_force=l.max_force;f.break_force=l.break_force;
-        if(!frame::valid_flex(f)||!location(l.pa)||!location(l.pb)||!w.body(l.a)||(l.b&&!w.body(l.b)))return false;
+        if(!frame::valid_flex(f)||!location(l.pa)||!location(l.pb)||!w.body(l.a)||(l.b&&!w.body(l.b)))return std::nullopt;
         auto j=l.kind==frame::FlexKind::rope?w.force_rope(l.a,l.b,l.pa,l.pb,l.rest,l.max_force,l.break_force):w.spring(l.a,l.b,l.pa,l.pb,l.rest,l.stiffness,l.damping,l.max_force,l.break_force);
-        if(!j)return false;
+        if(!j)return std::nullopt;
     }
-    for(const auto& g:d.goals)if((g.body&&!w.body(g.body))||!location(g.center)||!range(g.radius,0.1,100)||!range(g.vertical,0.1,100)||!range(g.max_speed,0,100)||!range(g.dwell,0,60))return false;
-    return true;
+    for(const auto& g:d.goals)if((g.body&&!w.body(g.body))||!location(g.center)||!range(g.radius,0.1,100)||!range(g.vertical,0.1,100)||!range(g.max_speed,0,100)||!range(g.dwell,0,60))return std::nullopt;
+    return w;
 }
+inline bool valid(const Definition& d){return compile_world(d).has_value();}
 // Construct a disposable candidate. Failure never mutates the active session.
 inline std::optional<Vehicle> instantiate(const Definition& d,const frame::Design& design){
     if(!valid(d))return std::nullopt;

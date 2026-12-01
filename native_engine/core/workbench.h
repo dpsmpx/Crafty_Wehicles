@@ -1,6 +1,7 @@
 #pragma once
 #include "play_session.h"
 #include "editor.h"
+#include "map_editor.h"
 #include <string_view>
 namespace cv::editor {
 enum class Tool {select,part,node,beam,flex};
@@ -48,6 +49,15 @@ inline const char* fault_text(Fault fault){
 // thread mutates it. Editor never writes into an active physical vehicle.
 class Workbench {
     Editor editor_;
+    maps::Editor map_editor_;
+    bool map_enabled_=false,map_editing_=false;
+    render::OrbitCamera map_camera_;
+    Ground edit_ground_,map_ground_;
+    std::uint64_t terrain_revision_=1;
+    std::string map_tool_="select";
+    std::optional<maps::Selection> map_selected_;
+    std::optional<Vec3> bridge_start_;
+    maps::Preview map_preview_;
     play::Session session_;
     render::OrbitCamera edit_camera_;
     render::Batches cache_;
@@ -59,6 +69,8 @@ class Workbench {
     std::optional<Selection> selected_;
     std::optional<Id> beam_start_;
     frame::Flex pending_flex_;
+    frame::Material beam_material_=frame::Material::steel;
+    frame::Section beam_section_=frame::Section::standard;
     bool grid_=true;
     static constexpr Vec3 lift_{0,0.5,0};
     void invalidate(){dirty_=true;}
@@ -67,7 +79,18 @@ class Workbench {
         if(f==Fault::none){invalidate();return "OK";}
         return fault_text(f);
     }
+    void map_changed(){
+        auto g=maps::ground(map_editor_.design());if(g)map_ground_=std::move(*g);
+        map_selected_.reset();bridge_start_.reset();invalidate();++terrain_revision_;
+    }
     void rebuild(){
+        if(map_editing_){
+            map_preview_=maps::preview(map_editor_.design());
+            auto& scene=map_preview_.scene;
+            if(map_selected_)for(std::size_t i=0;i<scene.instances.size()&&i<map_preview_.picks.size();++i)
+                if(map_preview_.picks[i].first==*map_selected_)scene.instances[i].color={1,0.65,0.12};
+            cache_=render::scene_batches(scene,spring_style);dirty_=false;return;
+        }
         auto scene=preview(editor_.design());
         for(auto& i:scene.instances){
             i.shape.center=i.shape.center+lift_;
@@ -94,13 +117,18 @@ public:
     explicit Workbench(play::Session s):session_(std::move(s)){
         Design d;d.blocks=session_.vehicle().design();editor_.set_design(std::move(d));
         edit_camera_.distance=12;edit_camera_.pitch=0.65;edit_camera_.target={0,1,0};
+        map_camera_.distance=32;map_camera_.pitch=0.85;map_camera_.target={0,0,15};
+        map_changed();
     }
     static std::optional<Workbench> create(){auto s=play::Session::create();if(!s)return std::nullopt;return Workbench(std::move(*s));}
     bool editing()const{return editing_;}
     const Design& design()const{return editor_.design();}
     const std::optional<Selection>& selected()const{return selected_;}
-    render::OrbitCamera& camera(){return editing_?edit_camera_:session_.camera;}
-    const Ground& ground()const{return session_.ground();}
+    bool map_editing()const{return map_editing_;}
+    std::uint64_t terrain_revision()const{return terrain_revision_;}
+    const std::optional<maps::Mission>& mission()const{return session_.mission();}
+    render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):session_.camera;}
+    const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):session_.ground();}
     const Vehicle& vehicle()const{return session_.vehicle();}
     void resume(){session_.resume();}
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
@@ -110,29 +138,71 @@ public:
     }
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="edit"){
-            editing_=true;clear_selection();return "OK EDIT";
+            editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
         if(!editing_)return "Open EDIT first";
+        if(action=="map_demo"){map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
+        if(action=="map_proving"){map_editor_.replace(maps::proving_ground());map_enabled_=true;map_changed();return "Proving ground selected";}
+        if(action=="map_edit"){map_enabled_=true;map_editing_=true;map_changed();return "OK MAP";}
+        if(action=="map_exit"){map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
+        if(action=="map_import"){if(!map_editor_.import(payload))return "Invalid map";map_enabled_=true;map_changed();return "Map imported";}
+        if(action=="map_export"){auto data=map_editor_.save();return data?"MAP JSON\n"+*data:"Map export failed";}
+        if(action=="map_new"){
+            maps::Definition d;d.terrain.nx=d.terrain.nz=33;d.terrain.x=d.terrain.z=-32;d.terrain.spacing=2;
+            d.terrain.heights.assign(33*33,0);d.terrain.materials.assign(32*32,Surface::asphalt);
+            if(!map_editor_.replace(std::move(d)))return "Map error";
+            map_enabled_=true;map_changed();return "New flat map";
+        }
+        if(action=="blueprint_export"){auto data=editor_.save();return data?"BLUEPRINT JSON\n"+*data:"Blueprint export failed";}
+        if(action=="blueprint_import"){return load(payload)?"Blueprint imported":"Invalid blueprint";}
+        if(action=="map_tool"&&map_editing_){
+            if(payload!="select"&&payload!="crate"&&payload!="barrel"&&payload!="platform"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower")return "Unknown map tool";
+            map_tool_=std::string(payload);map_selected_.reset();bridge_start_.reset();invalidate();return "Map tool: "+map_tool_;
+        }
+        if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){
+            const bool ok=action=="undo"?map_editor_.undo():action=="redo"?map_editor_.redo():map_selected_&&map_editor_.erase(*map_selected_);
+            if(ok)map_changed();
+            return ok?"OK":"No map edit";
+        }
         if(action=="play"){
             if(!editor_.design().flex.empty()){
                 frame::MultiAssembly plan;const auto fault=frame::compile_multi(editor_.design(),plan);
                 if(fault!=Fault::none)return fault_text(fault);
             }
-            auto v=editor_.test_drive();
-            if(!v)return "Not driveable: check cab, power, wheels and connections";
-            if(!play::add_demo_props(*v))return "Cannot initialize test map";
-            session_=play::Session(std::move(*v));
+            if(map_enabled_){
+                auto next=play::Session::from_map(map_editor_.design(),editor_.design());
+                if(!next)return "Map/vehicle invalid or body budget exceeded";
+                session_=std::move(*next);
+            }else{
+                auto v=editor_.test_drive();
+                if(!v)return "Not driveable: check cab, power, wheels and connections";
+                if(!play::add_demo_props(*v))return "Cannot initialize test map";
+                session_=play::Session(std::move(*v));
+            }
             // View from behind the forward +Z chassis in driving mode.
             session_.camera.yaw=std::acos(-1.0);
-            editing_=false;return "OK PLAY";
+            editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
+        if(map_editing_)return "Use map tools or return to vehicle editor";
         if(action=="select"){tool_=Tool::select;clear_selection();return "Select an element";}
         if(action=="part"){
             if(!domain::find_spec(payload))return "Unknown part";
             part_=std::string(payload);tool_=Tool::part;clear_selection();return "Place "+part_;
         }
         if(action=="node"){tool_=Tool::node;clear_selection();return "Tap a face or empty grid to add a node";}
-        if(action=="beam"){tool_=Tool::beam;clear_selection();return "Tap two nodes";}
+        if(action=="beam"||action=="beam_profile"){
+            if(!payload.empty()){
+                json::Value value;if(!json::Parser(payload).parse(value))return "Invalid beam profile";
+                const auto* row=value.as<json::Value::Array>();int m=0,s=0;
+                if(!row||row->size()!=2||!domain::integer(&(*row)[0],0,2,m)||!domain::integer(&(*row)[1],0,2,s))return "Invalid beam profile";
+                beam_material_=static_cast<frame::Material>(m);beam_section_=static_cast<frame::Section>(s);
+            }
+            if(action=="beam_profile"){
+                if(!selected_||selected_->kind!=ObjectKind::beam)return "Select a beam first";
+                return apply(editor_.set_beam(selected_->id,beam_material_,beam_section_));
+            }
+            tool_=Tool::beam;clear_selection();return "Tap two nodes";
+        }
         if(action=="grid"){grid_=!grid_;invalidate();return grid_?"Grid ON":"Grid OFF";}
         if(action=="spring"||action=="rope"||action=="damper"){
             frame::Flex f;
@@ -176,6 +246,34 @@ public:
     }
     std::string tap(double x,double y,double aspect){
         if(!editing_)return "Open EDIT first";
+        if(map_editing_){
+            auto ray=screen_ray(map_camera_,x,y,aspect);if(!ray)return "Invalid touch";
+            if(dirty_)rebuild();
+            if(map_tool_=="select"){
+                map_selected_=maps::pick(map_preview_,ray->origin,ray->direction);invalidate();
+                return map_selected_?"Selected map element #"+std::to_string(map_selected_->id):"No selection";
+            }
+            const auto gap=[&](double t){const auto p=ray->origin+ray->direction*t;return p.y-map_ground_.sample(p).height;};
+            std::optional<Vec3> point;
+            for(double t=0.5;t<=200;t+=0.5)if(gap(t)<=0&&gap(t-0.5)>=0){
+                double lo=t-0.5,hi=t;for(int i=0;i<12;++i){const double mid=(lo+hi)*0.5;if(gap(mid)>0)lo=mid;else hi=mid;}
+                point=ray->origin+ray->direction*hi;point->y=map_ground_.sample(*point).height;break;
+            }
+            if(!point)return "No terrain point";
+            bool ok=false;
+            if(map_tool_=="crate")ok=map_editor_.object(PropKind::crate,*point,{0.5,0.5,0.5},25,false);
+            else if(map_tool_=="barrel")ok=map_editor_.object(PropKind::barrel,*point,{0.5,0.7,0.5},35,false);
+            else if(map_tool_=="platform")ok=map_editor_.object(PropKind::platform,*point,{2,0.25,2},100,true);
+            else if(map_tool_=="goal")ok=map_editor_.goal(*point);
+            else if(map_tool_=="spawn")ok=map_editor_.spawn(*point);
+            else if(map_tool_=="raise"||map_tool_=="lower")ok=map_editor_.height(*point,map_tool_=="raise"?0.5:-0.5);
+            else if(map_tool_=="bridge"){
+                if(!bridge_start_){bridge_start_=*point;return "Tap second bridge endpoint";}
+                ok=map_editor_.bridge(*bridge_start_,*point);
+            }
+            if(ok)map_changed();
+            return ok?"Map updated":"Map edit rejected (geometry or budget)";
+        }
         auto ray=screen_ray(edit_camera_,x,y,aspect);
         if(!ray)return "Invalid touch";
         ray->origin=ray->origin-lift_;
@@ -191,7 +289,7 @@ public:
             if(!beam_start_){beam_start_=id;selected_=hit->object;invalidate();return "Tap second node";}
             Fault f;
             if(tool_==Tool::flex){auto link=pending_flex_;link.a=*beam_start_;link.b=id;f=editor_.add_flex(link);}
-            else f=editor_.add_beam(*beam_start_,id);
+            else f=editor_.add_beam(*beam_start_,id,beam_material_,beam_section_);
             if(f==Fault::none){clear_selection();return tool_==Tool::flex?"Flexible link added":"Beam added";}
             return fault_text(f);
         }

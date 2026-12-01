@@ -55,6 +55,7 @@ struct App {
     unsigned interval_frames=0;
     double interval_ms=0,peak_fps=0;
     int last_width=0,last_height=0;
+    std::uint64_t uploaded_terrain=0;
     explicit App(editor::Workbench s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
     void reset_clock(){
         started=false;session.resume();monitor.reset();gpu.reset_samples();metrics=Metrics{};report={};last_event={};
@@ -89,6 +90,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         auto mesh=cv::render::terrain_mesh(a->session.ground(),120);
         if(!mesh||!a->renderer.initialize()||!a->renderer.set_terrain(*mesh))
             return str(env,"ERROR: "+a->renderer.error());
+        a->uploaded_terrain=a->session.terrain_revision();
         a->gpu.initialize();
         const auto display=eglGetCurrentDisplay();
         a->swap_ok=display!=EGL_NO_DISPLAY&&eglSwapInterval(display,a->policy.vsync?1:0)==EGL_TRUE;
@@ -111,6 +113,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             log(*a,"settings cap="+std::to_string(cap)+" vsync_request="+std::to_string(swap)+" accepted="+std::to_string(a->swap_ok));
         }
         if(width<=0||height<=0)return nullptr;
+        if(a->uploaded_terrain!=a->session.terrain_revision()){
+            auto mesh=cv::render::terrain_mesh(a->session.ground(),120);
+            if(!mesh||!a->renderer.set_terrain(*mesh))return str(env,"ERROR: terrain upload");
+            a->uploaded_terrain=a->session.terrain_revision();
+        }
         if(width!=a->last_width||height!=a->last_height){
             a->last_width=width;a->last_height=height;
             log(*a,"viewport="+std::to_string(width)+"x"+std::to_string(height));
@@ -168,6 +175,16 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                <<" | mode "<<(a->session.editing()?"edit":"play")
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
+        if(!a->session.editing()&&a->session.mission()){
+            const auto& m=*a->session.mission();
+            out<<"\nMission "<<m.completed()<<"/"<<m.total()<<" | "<<m.elapsed()<<" s | ";
+            switch(m.result()){
+                case maps::Result::running:out<<"running";break;
+                case maps::Result::success:out<<"complete";break;
+                case maps::Result::timeout:out<<"timeout";break;
+                case maps::Result::failed:out<<"failed";break;
+            }
+        }
         if(details)log(*a,out.str());
         return str(env,out.str());
     }catch(...){return str(env,"ERROR: frame exception");}
@@ -180,15 +197,16 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
 
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_editorCommand(JNIEnv* env,jclass,jlong handle,jstring command,jstring payload){
     auto* a=get(handle);if(!a||!command||!payload)return str(env,"Invalid command");
+    if(env->GetStringUTFLength(command)>64||env->GetStringUTFLength(payload)>static_cast<jsize>(cv::json::max_bytes))return str(env,"Command too large");
     const char* cmd=env->GetStringUTFChars(command,nullptr);
     if(!cmd)return nullptr;
     const char* data=env->GetStringUTFChars(payload,nullptr);
     if(!data){env->ReleaseStringUTFChars(command,cmd);return nullptr;}
     std::string result;
     try{
-        const bool previous=a->session.editing();
+        const bool previous=a->session.editing();const auto rev=a->session.terrain_revision();
         result=a->session.command(cmd,data);
-        if(previous!=a->session.editing()){a->reset_clock();log(*a,result);}
+        if(previous!=a->session.editing()||rev!=a->session.terrain_revision()){a->reset_clock();log(*a,result);}
     }catch(...){result="Editor error";}
     env->ReleaseStringUTFChars(payload,data);env->ReleaseStringUTFChars(command,cmd);
     return str(env,result);
