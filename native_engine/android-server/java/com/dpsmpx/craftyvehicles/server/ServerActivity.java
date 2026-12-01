@@ -17,7 +17,7 @@ public final class ServerActivity extends Activity {
     private ServerService service;
     private boolean bound;
     private TextView status;
-    private EditText port,capacity,grace,player;
+    private EditText port,capacity,grace,player,code;
     private Spinner mode;
     private CheckBox lan,discover,custom;
     private Button importMap,clearMap;
@@ -33,7 +33,7 @@ public final class ServerActivity extends Activity {
             status.setText(service==null?"Connecting to local service":service.status());
             start.setEnabled(idle);stop.setEnabled(state==ServerService.STARTING||running);
             lock.setEnabled(running);unlock.setEnabled(running);kick.setEnabled(running);history.setEnabled(running);
-            port.setEnabled(idle);capacity.setEnabled(idle&&mode.getSelectedItemPosition()<2);
+            port.setEnabled(idle);code.setEnabled(idle);capacity.setEnabled(idle&&mode.getSelectedItemPosition()<2);
             grace.setEnabled(idle);mode.setEnabled(idle);lan.setEnabled(idle);discover.setEnabled(idle&&lan.isChecked());
             boolean mapMode=mode.getSelectedItemPosition()<2;
             custom.setEnabled(idle&&mapMode);importMap.setEnabled(idle&&mapMode);clearMap.setEnabled(idle);
@@ -63,6 +63,8 @@ public final class ServerActivity extends Activity {
         port=field(content,"TCP port (1024–65535)","27851");
         capacity=field(content,"Player limit (1–8; match modes use fixed capacity)","8");
         grace=field(content,"Reconnect grace seconds (0–30)","30");
+        code=field(content,"Optional room code (8–32 ASCII letters/digits/-/_)","");
+        code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);
         lan=new CheckBox(this);lan.setText("Allow connections from trusted LAN (all IPv4 interfaces)");content.addView(lan);
         discover=new CheckBox(this);discover.setText("Advertise room by UDP");content.addView(discover);
         custom=new CheckBox(this);custom.setText("Use imported map (sandbox / cargo co-op)");content.addView(custom);
@@ -136,8 +138,9 @@ public final class ServerActivity extends Activity {
             int p=Integer.parseInt(port.getText().toString()),c=Integer.parseInt(capacity.getText().toString()),g=Integer.parseInt(grace.getText().toString());
             int m=mode.getSelectedItemPosition();
             RoomConfig config=new RoomConfig(p,c,g,m,lan.isChecked(),discover.isChecked(),custom.isChecked());
+            String access=code.getText().toString();if(!access.isEmpty()&&!access.matches("[A-Za-z0-9_-]{8,32}"))throw new IllegalArgumentException();
             Intent intent=new Intent(this,ServerService.class).setAction(ServerService.START).putExtra("port",config.port).putExtra("capacity",config.capacity).putExtra("grace",config.grace)
-                .putExtra("mode",config.mode).putExtra("lan",config.lan).putExtra("discover",config.discover).putExtra("custom",config.custom);
+                .putExtra("mode",config.mode).putExtra("lan",config.lan).putExtra("discover",config.discover).putExtra("custom",config.custom).putExtra("code",access);
             if(Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);
         }catch(IllegalArgumentException e){Toast.makeText(this,"Invalid server settings",Toast.LENGTH_SHORT).show();}
         catch(RuntimeException e){Toast.makeText(this,"Unable to start foreground server",Toast.LENGTH_LONG).show();}

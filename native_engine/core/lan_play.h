@@ -87,26 +87,26 @@ class LanPlay {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
-    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr,bool discover=false,net::Competition competition=net::Competition::none){
+    static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr,bool discover=false,net::Competition competition=net::Competition::none,std::string_view code={}){
         const auto map=selected_map?*selected_map:cooperative?convoy_yard():match_yard();
         if(!cab(design)||!Vehicle::create_hybrid(design)||!maps::admission(map,design).empty())return std::nullopt;
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
         std::random_device random;
         const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random())^
             static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-        auto server=net::LanHost::create(map,epoch?epoch:1,bind,port,cooperative,capacity,selected_map!=nullptr,competition);
+        auto server=net::LanHost::create(map,epoch?epoch:1,bind,port,cooperative,capacity,selected_map!=nullptr,competition,3600,code);
         if(!server||!server->port())return std::nullopt;
         const auto actual=*server->port();
         if(discover)server->enable_discovery(bind);
-        auto client=net::LanClient::connect("127.0.0.1",actual,design);
+        auto client=net::LanClient::connect("127.0.0.1",actual,design,code);
         if(!client)return std::nullopt;
         LanPlay p(std::move(runtime),std::move(server),std::move(*client),cab(design),actual);
         p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;
     }
-    static std::optional<LanPlay> join(const frame::Design& design,std::string_view ip,std::uint16_t port){
+    static std::optional<LanPlay> join(const frame::Design& design,std::string_view ip,std::uint16_t port,std::string_view code={}){
         if(!cab(design)||!Vehicle::create_hybrid(design))return std::nullopt;
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
-        auto client=net::LanClient::connect(ip,port,design);if(!client)return std::nullopt;
+        auto client=net::LanClient::connect(ip,port,design,code);if(!client)return std::nullopt;
         LanPlay p(std::move(runtime),{},std::move(*client),cab(design),port);
         p.reconnect_ip_=ip;
         p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;

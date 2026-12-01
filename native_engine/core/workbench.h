@@ -182,9 +182,10 @@ public:
             if(action=="lan_host"||action=="lan_host_coop"||action=="lan_host_duel"||action=="lan_host_teams"||action=="lan_host_service"){
                 int capacity=8,selected=0,discover=0;
                 const auto* row=value.as<json::Value::Array>();
-                if(!row||row->size()!=4||!domain::integer(&(*row)[0],1024,65535,port)||
+                if(!row||row->size()!=5||!domain::integer(&(*row)[0],1024,65535,port)||
                    !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,1,selected)||
                    !domain::integer(&(*row)[3],0,1,discover))return "Invalid room settings";
+                const auto* code=(*row)[4].as<std::string>();if(!code||!net::valid_room_code(*code))return "Invalid room code";
                 const bool cooperative=action=="lan_host_coop";
                 const auto competition=action=="lan_host_duel"?net::Competition::duel:action=="lan_host_teams"?net::Competition::teams:action=="lan_host_service"?net::Competition::service_duel:net::Competition::none;
                 if(competition!=net::Competition::none&&(static_cast<unsigned>(capacity)!=net::match_capacity(competition)||selected))return "Match requires configured team size and built-in arena";
@@ -194,12 +195,13 @@ public:
                     const auto reason=maps::admission(*map,editor_.design());if(!reason.empty())return reason;
                     if(cooperative&&!net::CoopCargo::create(*map))return "Selected map requires supported cargo-only goals for co-op";
                 }
-                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map,discover!=0,competition);
+                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map,discover!=0,competition,*code);
             }else{
                 const auto* row=value.as<json::Value::Array>();
-                if(!row||row->size()!=2||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid address or port";
+                if(!row||row->size()!=3||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid address or port";
                 const auto* ip=(*row)[0].as<std::string>();if(!ip)return "IPv4 address required";
-                candidate=play::LanPlay::join(editor_.design(),*ip,static_cast<std::uint16_t>(port));
+                const auto* code=(*row)[2].as<std::string>();if(!code||!net::valid_room_code(*code))return "Invalid room code";
+                candidate=play::LanPlay::join(editor_.design(),*ip,static_cast<std::uint16_t>(port),*code);
             }
             if(!candidate)return "LAN start failed: check draft, address, port and network";
             lan_=std::move(*candidate);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";

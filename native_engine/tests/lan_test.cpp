@@ -305,5 +305,42 @@ int main(){
     check(imported_peer->roster()&&imported_peer->greeting()->map.spawn.x==5,"imported map transmitted");
     dedicated.competition=Competition::duel;
     check(!DedicatedRoom::create(dedicated,203,"",*authored_json),"custom competitive map rejected");
+    check(valid_room_code("")&&valid_room_code("RoomCode_123")&&!valid_room_code("short")&&!valid_room_code("invalid code"),"code bounds");
+    auto coded=hello(*draft,"RoomCode_123");
+    check(coded&&decode_hello(*coded,"RoomCode_123")&&!decode_hello(*coded,"wrongcode")&&!decode_hello(*coded),"code admission codec");
+    auto protected_room=LanHost::create(cv::play::match_yard(),204,"127.0.0.1",0,false,8,false,Competition::none,0,"RoomCode_123");
+    check(protected_room&&protected_room->code_required(),"protected room");
+    auto bad_peer=LanClient::connect("127.0.0.1",*protected_room->port(),*draft,"wrongcode");
+    check(bool(bad_peer),"wrong code connection");
+    for(int i=0;i<80&&bad_peer->open();++i){bad_peer->poll();check(protected_room->tick(),"reject pump");std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(!bad_peer->open()&&protected_room->refused_joins()==1&&protected_room->host().arena().vehicles().empty(),"wrong code refused before spawn");
+    auto private_reply=discovery_reply(DiscoveryInfo{321,204,*protected_room->port(),0,8,false,Competition::none,true});
+    check(private_reply&&decode_discovery(*private_reply,true)->code_required,"discovery code flag");
+    std::vector<LanClient> load_clients;
+    for(unsigned i=0;i<8;++i){
+        auto peer=LanClient::connect("127.0.0.1",*protected_room->port(),*draft,"RoomCode_123");check(bool(peer),"load client");
+        load_clients.push_back(std::move(*peer));
+        for(unsigned wait=0;wait<200&&!load_clients.back().roster();++wait){
+            for(auto& c:load_clients){check(c.poll(),"load join poll");if(c.roster()&&wait%6==0)check(c.input({0,0,true}),"load keepalive");}
+            check(protected_room->tick(),"load join tick");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(load_clients.back().roster().has_value(),"load client admitted");
+    }
+    check(protected_room->host().arena().vehicles().size()==8,"eight simultaneous vehicles");
+    auto extra=LanClient::connect("127.0.0.1",*protected_room->port(),*draft,"RoomCode_123");check(bool(extra),"extra client");
+    for(unsigned step=0;step<360;++step){
+        for(auto& c:load_clients){
+            check(c.poll(),"load poll");
+            if(step%6==0&&!c.resyncing())check(c.input({0,0,true}),"load input");
+        }
+        if(extra->open())extra->poll();
+        check(protected_room->tick(),"load fixed step");
+        if(step==120)check(load_clients.front().request_full_state(),"load resync");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(!extra->open()&&protected_room->refused_joins()>=2,"ninth client refused");
+    for(const auto& c:load_clients)check(c.open()&&c.roster()&&c.roster()->players.size()==8&&c.keyframes()>0,"all load clients synchronized");
+    check(protected_room->peak_pending()<=max_pending&&protected_room->resyncs()>0&&load_clients.front().recoveries()>0,"bounded load and resync");
     std::cout<<"bounded TCP frames, loopback and LAN play passed\n";
 }

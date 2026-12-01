@@ -14,7 +14,7 @@ public final class ServerService extends Service {
     private static final String CHANNEL="cv_server";
     private static final int NOTICE=75;
     static final int IDLE=0, STARTING=1, RUNNING=2, STOPPING=3;
-    private static native long nativeStart(int port,int capacity,int grace,int mode,boolean lan,boolean discover,String journal,byte[] map);
+    private static native long nativeStart(int port,int capacity,int grace,int mode,boolean lan,boolean discover,String journal,byte[] map,String code);
     static native boolean nativeValidateMap(byte[] map,boolean cooperative);
     private static native boolean nativeAdvance(long handle,long elapsed);
     private static native String nativeStatus(long handle);
@@ -93,6 +93,8 @@ public final class ServerService extends Service {
             status="Foreground start failed: "+e.getClass().getSimpleName();releaseWake();stopForeground(true);stopSelf(startId);return START_NOT_STICKY;
         }
         state=STARTING;status="Starting server";result="";
+        final String access=intent.getStringExtra("code");
+        intent.removeExtra("code");
         final String journal=new File(getFilesDir(),"matches.jsonl").getAbsolutePath();
         worker.post(()->{
             if(state!=STARTING||generation!=run)return;
@@ -103,7 +105,7 @@ public final class ServerService extends Service {
                 main.post(()->{if(generation==run)stopRoom("Selected map is invalid for this mode");});return;
             }
             if(state!=STARTING||generation!=run)return;
-            handle=nativeStart(config.port,config.capacity,config.grace,config.mode,config.lan,config.discover,journal,map);
+            handle=nativeStart(config.port,config.capacity,config.grace,config.mode,config.lan,config.discover,journal,map,access==null?"":access);
             if(handle==0){main.post(()->{if(generation==run)stopRoom("Start failed: check port, configuration and storage");});return;}
             lanEnabled=config.lan;
             main.post(()->{

@@ -452,6 +452,8 @@ public final class NativeActivity extends Activity {
         EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText(competition==2?"4":match?"2":"8");capacity.setEnabled(!match);
         CheckBox selectedMap=new CheckBox(this);selectedMap.setText("Use selected / imported map");selectedMap.setEnabled(!match);
         CheckBox advertise=new CheckBox(this);advertise.setText("Advertise room on local network");advertise.setChecked(true);
+        EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Optional room code (8–32 ASCII letters/digits/-/_)");
+        code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);form.addView(code);
         if(host){
             TextView capacityLabel=new TextView(this);capacityLabel.setText("Maximum players including host (1–8)");
             form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
@@ -463,9 +465,11 @@ public final class NativeActivity extends Activity {
                 if(p<1024||p>65535){editorMessage("Invalid port");return;}
                 int maxPlayers=host?Integer.parseInt(capacity.getText().toString()):8;
                 if(maxPlayers<1||maxPlayers>8){editorMessage("Invalid player limit");return;}
+                String access=code.getText().toString();
+                if(!access.isEmpty()&&!access.matches("[A-Za-z0-9_-]{8,32}")){editorMessage("Invalid room code");return;}
                 clearInput();modePending=true;
-                if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).put(advertise.isChecked()?1:0).toString());
-                else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).toString());
+                if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).put(advertise.isChecked()?1:0).put(access).toString());
+                else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).put(access).toString());
             }catch(NumberFormatException e){editorMessage("Invalid room settings");}
         }).setNegativeButton("Cancel",null).show();
     }
@@ -493,16 +497,21 @@ public final class NativeActivity extends Activity {
                 java.util.ArrayList<String[]> rows=new java.util.ArrayList<>();
                 java.util.ArrayList<String> labels=new java.util.ArrayList<>();
                 for(String line:result.split("\n")){
-                    String[] fields=line.split("\t");if(fields.length!=5)continue;
-                    rows.add(fields);labels.add(fields[0]+":"+fields[1]+"  |  "+fields[4]+"  |  "+fields[2]+"/"+fields[3]);
+                    String[] fields=line.split("\t");if(fields.length!=6)continue;
+                    rows.add(fields);labels.add(fields[0]+":"+fields[1]+"  |  "+fields[4]+"  |  "+fields[2]+"/"+fields[3]+("1".equals(fields[5])?" | code required":""));
                 }
                 new AlertDialog.Builder(this).setTitle("Discovered LAN rooms (unverified)").setItems(labels.toArray(new String[0]),(dialog,index)->{
                     if(paused||!editing||mapEditing||modePending)return;
                     String[] fields=rows.get(index);
                     int portNumber=Integer.parseInt(fields[1]);
                     if(portNumber<1024||portNumber>65535){editorMessage("Unsupported port");return;}
-                    clearInput();modePending=true;
-                    editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).toString());
+                    if("1".equals(fields[5])){
+                        EditText code=new EditText(this);code.setSingleLine(true);code.setSaveEnabled(false);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                        new AlertDialog.Builder(this).setTitle("Room code").setView(code).setPositiveButton("Join",(dialog,which)->{
+                            String access=code.getText().toString();if(!access.matches("[A-Za-z0-9_-]{8,32}")){editorMessage("Invalid room code");return;}
+                            clearInput();modePending=true;editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).put(access).toString());
+                        }).setNegativeButton("Cancel",null).show();
+                    }else{clearInput();modePending=true;editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).put("").toString());}
                 }).setNeutralButton("Direct IP",(dialog,which)->lanDialog(false,false,0)).setNegativeButton("Close",null).show();
             });
         },"CV-LAN-discovery").start();

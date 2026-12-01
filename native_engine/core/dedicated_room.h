@@ -13,6 +13,7 @@ struct DedicatedConfig {
     unsigned capacity=8,grace_seconds=30;
     bool lan{},discover{},cooperative{};
     Competition competition=Competition::none;
+    std::string code;
 };
 inline std::optional<maps::Definition> dedicated_map(std::string_view bytes,bool cooperative){
     if(bytes.empty()||bytes.size()>json::max_bytes)return std::nullopt;
@@ -52,7 +53,7 @@ public:
         room->custom_map_=!map_bytes.empty();
         const std::string_view bind=config.lan?"0.0.0.0":"127.0.0.1";
         room->host_=LanHost::create(*map,epoch,bind,config.port,config.cooperative,config.capacity,room->custom_map_,config.competition,
-                                   std::uint64_t(config.grace_seconds)*120);
+                                   std::uint64_t(config.grace_seconds)*120,config.code);
         if(!room->host_)return {};
         if(!journal_path.empty()){
             room->journal_.open(journal_path,std::ios::app);
@@ -104,7 +105,7 @@ public:
            <<"Last window dropped "<<last_window_dropped_<<" | gaps >100 ms "<<long_gaps_<<" | measured ticks "<<measured_ticks_<<"\n"
            <<"Players "<<host_->host().arena().vehicles().size()<<"/"<<host_->capacity()
            <<" | reserved "<<host_->reserved()<<" | sockets "<<host_->connections()<<"\n"
-           <<"Admission "<<(host_->admission_locked()?"locked":"open")<<" | discovery "
+           <<"Admission "<<(host_->admission_locked()?"locked":"open")<<" | code "<<(host_->code_required()?"required":"off")<<" | refused "<<host_->refused_joins()<<" | socket rejects "<<host_->refused_sockets()<<" | discovery "
            <<(host_->discovery_endpoint()?"enabled":requested_discovery_?"unavailable":"off")<<"\n"
            <<"Round "<<host_->round()<<" | phase "<<static_cast<unsigned>(host_->match_phase())
            <<" | elapsed "<<host_->match_elapsed()/120<<" s | history "<<host_->history().size()<<"\n"

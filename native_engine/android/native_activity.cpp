@@ -419,7 +419,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         probe->poll();std::string out;
         for(const auto& room:probe->rooms()){
             const auto& info=room.info;
-            out+=room.ip+"\t"+std::to_string(info.tcp_port)+"\t"+std::to_string(info.players)+"\t"+std::to_string(info.capacity)+"\t"+(info.cooperative?"co-op":net::competition_name(info.competition))+"\n";
+            out+=room.ip+"\t"+std::to_string(info.tcp_port)+"\t"+std::to_string(info.players)+"\t"+std::to_string(info.capacity)+"\t"+(info.cooperative?"co-op":net::competition_name(info.competition))+"\t"+(info.code_required?"1":"0")+"\n";
         }
         return str(env,out);
     }catch(...){return str(env,"ERROR: discovery failed");}

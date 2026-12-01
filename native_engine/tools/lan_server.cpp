@@ -3,6 +3,7 @@
 #include "convoy_session.h"
 #include <charconv>
 #include <csignal>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <random>
@@ -70,9 +71,17 @@ int main(int argc,char** argv){
     std::ofstream journal;
     if(!history_path.empty()){journal.open(history_path,std::ios::app);if(!journal){std::cerr<<"Cannot open history journal\n";return 2;}}
     cv::net::LocalAdmin admin;bool admin_stop=false;std::uint32_t written_round=0;
+    std::string room_code;
+#ifdef _WIN32
+    char* value=nullptr;std::size_t length=0;
+    if(_dupenv_s(&value,&length,"CV_ROOM_CODE")==0&&value){room_code=value;std::free(value);}
+#else
+    if(const char* value=std::getenv("CV_ROOM_CODE"))room_code=value;
+#endif
+    if(!cv::net::valid_room_code(room_code)){std::cerr<<"Invalid CV_ROOM_CODE (8-32 ASCII letters/digits/-/_)\n";return 2;}
     cv::net::SocketRuntime runtime;if(!runtime.ready()){std::cerr<<"Socket runtime unavailable\n";return 1;}
     std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
-    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),competition,grace*120);
+    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),competition,grace*120,room_code);
     if(!server||!server->port()){std::cerr<<"Could not open LAN listener or invalid cooperative cargo contract\n";return 1;}
     if(discover&&!server->enable_discovery(bind))std::cerr<<"UDP discovery unavailable; direct TCP connection remains available\n";
     std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
@@ -113,7 +122,7 @@ int main(int argc,char** argv){
                      <<" | connections "<<server->connections()<<" | dropped "<<clock.dropped_ticks();
             std::cout<<" | peak TX "<<server->peak_pending()<<" B | superseded snapshots "<<server->replaced_snapshots()<<" | slow disconnects "<<server->slow_disconnects();
             std::cout<<" | keyframes "<<server->keyframes()<<" | deltas "<<server->deltas()<<" | full "<<server->full_frames()<<" | state "<<server->state_bytes()<<"/"<<server->full_equivalent_bytes()<<" B | resync "<<server->resyncs();
-            std::cout<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
+            std::cout<<" | code "<<server->code_required()<<" | refused "<<server->refused_joins()<<" | socket rejects "<<server->refused_sockets()<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
             if(competition!=cv::net::Competition::none)std::cout<<" | "<<cv::net::competition_name(competition)<<" phase "<<static_cast<unsigned>(server->match_phase())<<" | elapsed "<<server->match_elapsed();
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
             std::cout<<std::endl;
