@@ -39,7 +39,7 @@ public final class NativeActivity extends Activity {
     private TextView status,fps,editorHint;
     private Button modeButton;
     private LinearLayout drive,pedals,editorPanel;
-    private boolean editing,modePending,mapEditing;
+    private boolean editing,modePending,mapEditing,matchRecorded;
     private float downX,downY;
     private boolean moved;
     private FrameLayout hud;
@@ -116,6 +116,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("MATCH RESULT\n")){recordMatch(message.substring("MATCH RESULT\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle("Construction diagnostics").setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton("OK",null).show();return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
@@ -127,6 +128,7 @@ public final class NativeActivity extends Activity {
             editorHint.setText("JSON copied");return;
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
+            if(message.equals("OK PLAY"))matchRecorded=false;
             editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             modeButton.setText(editing?"PLAY":"EDIT");
             drive.setVisibility(editing?View.GONE:View.VISIBLE);
@@ -245,12 +247,38 @@ public final class NativeActivity extends Activity {
             }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid tuning");}
         }).setNegativeButton("Cancel",null).show();
     }
+    private void recordMatch(String row){
+        if(matchRecorded){Toast.makeText(this,"Match already recorded",Toast.LENGTH_SHORT).show();return;}
+        String[] fields=row.split("\t");if(fields.length!=5)return;
+        String result=fields[0];
+        if(!result.equals("WIN")&&!result.equals("LOSS")&&!result.equals("DRAW"))return;
+        try{
+            long ticks=Long.parseLong(fields[1]),activations=Long.parseLong(fields[2]),contacts=Long.parseLong(fields[3]),services=Long.parseLong(fields[4]);
+            if(ticks<0||ticks>72000||activations<0||contacts<0||services<0)return;
+            SharedPreferences career=getSharedPreferences("native_career",MODE_PRIVATE);
+            String key="result_"+result;
+            boolean ok=career.edit().putLong(key,career.getLong(key,0)+1)
+                .putLong("ticks",career.getLong("ticks",0)+ticks)
+                .putLong("activations",career.getLong("activations",0)+activations)
+                .putLong("contacts",career.getLong("contacts",0)+contacts)
+                .putLong("services",career.getLong("services",0)+services).commit();
+            if(ok){matchRecorded=true;Toast.makeText(this,"Result recorded",Toast.LENGTH_SHORT).show();}
+            else Toast.makeText(this,"Could not save result",Toast.LENGTH_SHORT).show();
+        }catch(NumberFormatException e){Toast.makeText(this,"Invalid match result",Toast.LENGTH_SHORT).show();}
+    }
+    private void careerDialog(){
+        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
+        String message="Wins: "+c.getLong("result_WIN",0)+"\nLosses: "+c.getLong("result_LOSS",0)+"\nDraws: "+c.getLong("result_DRAW",0)
+            +"\nPlay time: "+(c.getLong("ticks",0)/120)+" s\nActivations: "+c.getLong("activations",0)
+            +"\nContacts: "+c.getLong("contacts",0)+"\nService actions: "+c.getLong("services",0);
+        new AlertDialog.Builder(this).setTitle("Local career — recorded matches").setMessage(message).setPositiveButton("OK",null).show();
+    }
     private void pulseGroupMenu(){
         if(editing||paused||modePending)return;
-        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide"};
+        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record finished match"};
         new AlertDialog.Builder(this).setTitle("Pulse controls").setItems(names,(d,i)->{
             if(i<4)editCommand("weapon_select",Integer.toString(i+1));
-            else editCommand(i==4?"weapon_reload_selected":"weapon_guide","");
+            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":"match_result","");
         }).show();
     }
     private void equipmentMenu(){
@@ -334,7 +362,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel"};
         new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -353,6 +381,7 @@ public final class NativeActivity extends Activity {
                 case 13:editCommand("map_pulse","");break;
                 case 14:editCommand("match_duel","");break;
                 case 15:editCommand("match_teams","");break;
+                case 16:editCommand("match_service_duel","");break;
                 default:break;
             }
         }).show();
@@ -550,6 +579,7 @@ public final class NativeActivity extends Activity {
         options.addView(toggle("-",()->{synchronized(cameraLock){zoom*=1.18f;}}));
         options.addView(toggle("SET",()->settings()));
         options.addView(toggle("LOG",()->saveJournal(true)));
+        options.addView(toggle("CAREER",()->careerDialog()));
         header.addView(options,new LinearLayout.LayoutParams(-2,-2));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
         // Bound diagnostic height so text can scroll without covering controls.
         top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(72)));

@@ -630,6 +630,22 @@ public:
         }
         damage_=std::move(next);energy_=std::move(e);return true;
     }
+    // Restore only existing attached parts. Geometry, bonds, energy
+    // charge and ammunition are never recreated by a service operation.
+    double repair_attached(double budget){
+        if(!cab_operational()||energy_.in_tick()||!std::isfinite(budget)||budget<=0)return 0;
+        auto next=damage_;auto energy=energy_;
+        const auto connected=attached_groups();
+        double restored=0;
+        for(const auto& p:design_.parts){
+            if(restored>=budget)break;
+            if(!energy.alive(p.id)||!connected.contains(owners_.at(p.id)))continue;
+            const auto used=next.repair(p.id,budget-restored);
+            if(used>0&&!energy.set_health(p.id,next.health(p.id)))return 0;
+            restored+=used;
+        }
+        damage_=std::move(next);energy_=std::move(energy);return restored;
+    }
     bool break_rigid_bond(PartId a,PartId b){
         auto owner=part_owner(a),other=part_owner(b);
         if(!owner||owner!=other||energy_.in_tick()||!energy_.alive(a)||!energy_.alive(b))return false;

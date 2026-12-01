@@ -158,9 +158,9 @@ public:
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
-        if(action=="match_duel"||action=="match_teams"){
+        if(action=="match_duel"||action=="match_teams"||action=="match_service_duel"){
             if(map_editing_)return "Return to vehicle editor first";
-            auto m=play::MatchSession::create(editor_.design(),action=="match_duel"?play::MatchMode::duel:play::MatchMode::teams);
+            auto m=play::MatchSession::create(editor_.design(),action=="match_duel"?play::MatchMode::duel:action=="match_teams"?play::MatchMode::teams:play::MatchMode::service_duel);
             if(!m)return "Match spawn invalid; check design and body budget";
             match_=std::move(*m);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }

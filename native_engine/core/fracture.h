@@ -124,6 +124,12 @@ public:
         if(it->second==0)destroyed_.insert(id);
         return true;
     }
+    double repair(PartId id,double amount){
+        auto it=hp_.find(id);
+        if(it==hp_.end()||destroyed_.contains(id)||!std::isfinite(amount)||amount<=0)return 0;
+        const double restored=std::min(amount,maximum_.at(id)-it->second);
+        it->second+=restored;return restored;
+    }
     bool break_bond(PartId a,PartId b){
         return a!=b&&hp_.contains(a)&&hp_.contains(b)&&broken_.insert(bond(a,b)).second;
     }

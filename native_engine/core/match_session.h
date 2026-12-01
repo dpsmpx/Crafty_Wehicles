@@ -4,12 +4,14 @@
 #include "engineering_presets.h"
 namespace cv::play {
 using namespace cv::physics;
-enum class MatchMode {duel,teams};
+enum class MatchMode {duel,teams,service_duel};
 enum class MatchResult {running,win,loss,draw};
 struct MatchStats {
     std::uint64_t ticks{},activations{},contacts{},damage_received{};
     unsigned friendly_alive{},enemy_alive{};
     MatchResult result=MatchResult::running;
+    unsigned credits{},service_actions{};
+    double restored{};
 };
 inline MatchResult match_result(unsigned friendly,unsigned enemy,bool timeout){
     if(friendly==0&&enemy==0)return MatchResult::draw;
@@ -50,6 +52,7 @@ class MatchSession {
     std::optional<VehicleReport> report_;
     MatchStats stats_;
     unsigned group_=1;
+    static constexpr Vec3 station_{0,1,-12};
     bool guide_=true;
     std::uint64_t limit_ticks_=120*180;
     explicit MatchSession(Arena arena,MatchMode mode):arena_(std::move(arena)),mode_(mode){}
@@ -72,6 +75,7 @@ public:
         MatchSession m(std::move(*arena),mode);
         for(const auto& [id,v]:m.arena_.vehicles()){(void)v;if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;}
         m.limit_ticks_=std::uint64_t(seconds)*120;m.count_alive();
+        if(mode==MatchMode::service_duel)m.stats_.credits=100;
         m.camera.distance=14;m.camera.pitch=0.48;m.camera.yaw=std::acos(-1.0);
         return m;
     }
@@ -85,6 +89,10 @@ public:
     double remaining()const{return double(limit_ticks_-std::min(limit_ticks_,stats_.ticks))/120;}
     const char* status()const{
         switch(stats_.result){case MatchResult::win:return "WIN";case MatchResult::loss:return "LOSS";case MatchResult::draw:return "DRAW";default:return "running";}
+    }
+    bool service_enabled()const{return mode_==MatchMode::service_duel;}
+    const char* mode_name()const{
+        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";default:return "Duel";}
     }
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
@@ -108,15 +116,44 @@ public:
         return true;
     }
     std::string command(std::string_view action,std::string_view payload={}){
-        if(action=="equipment_list")return "EQUIPMENT\n";
+        if(action=="match_result"){
+            if(stats_.result==MatchResult::running)return "Finish the match first";
+            return std::string("MATCH RESULT\n")+status()+"\t"+std::to_string(stats_.ticks)+"\t"+
+                std::to_string(stats_.activations)+"\t"+std::to_string(stats_.contacts)+"\t"+
+                std::to_string(stats_.service_actions);
+        }
+        if(action=="equipment_list"){
+            std::string out="EQUIPMENT\n";
+            for(const auto& w:vehicle().weapon_states())if(w.available)
+                out+=std::to_string(w.part)+"\t"+(w.turret?"pulse turret":"pulse")+"\n";
+            return out;
+        }
         if(action=="weapon_guide"){guide_=!guide_;return guide_?"Direction guide ON":"Direction guide OFF";}
         if(stats_.result!=MatchResult::running)return "Match finished; return to EDIT to restart";
+        if(action=="match_service"){
+            if(!service_enabled())return "Service mode not enabled";
+            if(stats_.credits==0)return "No service credits";
+            const auto restored=arena_.service(1,station_,std::min(25.0,double(stats_.credits)));
+            if(restored<=0)return "Stop on the green service pad with damaged attached parts";
+            const auto cost=static_cast<unsigned>(std::ceil(restored));
+            stats_.credits-=std::min(cost,stats_.credits);stats_.restored+=restored;++stats_.service_actions;
+            return "Service completed; credits "+std::to_string(stats_.credits);
+        }
         if(action=="weapon_selected")return arena_.fire_group(1,group_)?"Pulse requested":"No available group";
         if(action=="weapon_reload_selected")return arena_.reload_group(1,group_)?"Reload requested":"No charges needed or remaining";
         json::Value value;int n=0;
-        if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,4,n))return "Match: select a pulse group in TOOLS";
+        if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,n))return "Match: select a pulse group in TOOLS";
+        if((action=="weapon_select"||action=="weapon_group")&&n>4)return "Match: select a pulse group in TOOLS";
         if(action=="weapon_select"){group_=static_cast<unsigned>(n);return "Pulse group "+std::to_string(n);}
         if(action=="weapon_group")return arena_.fire_group(1,static_cast<unsigned>(n))?"Pulse requested":"No available group";
+        for(const auto& w:vehicle().weapon_states())if(w.part==static_cast<PartId>(n)&&w.available){
+            if(action=="weapon_fire")return arena_.fire_group(1,w.group)?"Pulse requested":"Unavailable group";
+            if(action=="weapon_reload")return arena_.reload_group(1,w.group)?"Reload requested":"No charges needed or remaining";
+            const double step=std::acos(-1.0)/12;
+            const double angle=action=="weapon_left"?w.aim+step:action=="weapon_right"?w.aim-step:0;
+            if(action=="weapon_left"||action=="weapon_right"||action=="weapon_center")
+                return arena_.aim_weapon(1,w.part,std::clamp(angle,-std::acos(-1.0),std::acos(-1.0)))?"Aim updated":"Fixed module";
+        }
         return "Unavailable in this match prototype";
     }
     std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
@@ -130,6 +167,15 @@ public:
         for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=1)
             inst.color=inst.color*0.55+(team(inst.key.player)==1?Vec3{0.12,0.32,0.45}:Vec3{0.45,0.13,0.1});
         auto batches=render::scene_batches(scene,spring_style);
+        if(service_enabled()){
+            const Vec3 p{station_.x,0.06,station_.z};
+            constexpr unsigned sides=24;
+            for(unsigned k=0;k<sides;++k){
+                const double a=2*std::acos(-1.0)*k/sides,b=2*std::acos(-1.0)*(k+1)/sides;
+                render::append_link(batches,p+Vec3{4*std::cos(a),0,4*std::sin(a)},
+                    p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.04,{0.2,0.9,0.4});
+            }
+        }
         for(const auto& [id,v]:arena_.vehicles()){
             (void)id;
             for(const auto& p:v.pulse_traces())render::append_link(batches,p.start,p.end,0.025,{0.8,0.4,1});

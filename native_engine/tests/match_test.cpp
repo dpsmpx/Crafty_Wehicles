@@ -25,5 +25,20 @@ int main(){
     auto wb=cv::editor::Workbench::create();check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("preset","pulse_rover")=="OK"&&
           wb->command("match_duel")=="OK PLAY"&&wb->match().has_value(),"workbench match");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("play")=="OK PLAY","normal mode restored");
-    std::cout<<"match rules, NPC controls, team filtering and session checks passed\n";
+    check(duel->command("match_result").starts_with("MATCH RESULT\n"),"terminal result");
+    auto service=MatchSession::create(*d,MatchMode::service_duel);
+    check(service&&service->service_enabled()&&service->stats().credits==100&&service->command("match_result")=="Finish the match first","service match");
+    check(service->command("match_service").starts_with("Stop on")&&service->stats().credits==100,"no charge at full health");
+    auto repaired=Vehicle::create_hybrid(*d);
+    check(bool(repaired),"repair vehicle");
+    const auto part=d->blocks.parts.front().id;
+    check(repaired->hit_part(part,10),"damage");
+    const double damaged=repaired->damage().health(part);
+    check(repaired->repair_attached(5)>4.99&&repaired->damage().health(part)>damaged,"bounded repair");
+    check(repaired->repair_attached(100)>4.99&&repaired->damage().health(part)==1&&repaired->repair_attached(5)==0,"repair cap");
+    Damage destroyed=*Damage::create(d->blocks);
+    check(destroyed.hit(part,10000)&&destroyed.repair(part,100)==0&&destroyed.health(part)==0,"no resurrection");
+    auto shop=Arena::create();check(shop&&shop->spawn(1,*d,{0,1,0}),"service arena");
+    check(shop->service(1,{100,1,0},25)==0&&shop->service(99,{0,1,0},25)==0,"station and player checks");
+    std::cout<<"match rules, repair, NPC controls and session checks passed\n";
 }
