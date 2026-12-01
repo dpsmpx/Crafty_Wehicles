@@ -216,16 +216,28 @@ public:
         return out;
     }
     bool resources_consistent()const{
-        if(connections_.size()>12||designs_.size()!=host_.arena().vehicles().size()||designs_.size()>capacity_)return false;
+        const auto players=host_.arena().vehicles().size();
+        const bool match=competition_!=Competition::none;
+        // Only competitive rooms keep an extra blueprint for round rebuilds.
+        // Sandbox and cargo rooms retain the live vehicle, not that extra copy.
+        if(connections_.size()>12||players>capacity_||designs_.size()!=(match?players:0))return false;
         std::set<PlayerId> active;
         std::set<unsigned> slots;
-        for(const auto& c:connections_)if(c.id){
-            if(!c.socket.open()||!designs_.contains(c.id)||!host_.arena().vehicle(c.id)||!active.insert(c.id).second||!slots.insert(c.slot).second)return false;
+        std::set<ResumeToken> tokens;
+        unsigned pending=0;
+        const auto claim=[&](PlayerId id,unsigned slot,const ResumeToken& token){
+            return id&&slot<(match?capacity_:8u)&&token.valid()&&host_.arena().vehicle(id)&&
+                (!match||designs_.contains(id))&&active.insert(id).second&&slots.insert(slot).second&&tokens.insert(token).second;
+        };
+        for(const auto& c:connections_){
+            if(!c.socket.open())return false;
+            if(c.id){if(!claim(c.id,c.slot,c.token))return false;}
+            else if(++pending>4)return false;
         }
         for(const auto& [token,reservation]:detached_){
-            if(!token.valid()||!designs_.contains(reservation.id)||!host_.arena().vehicle(reservation.id)||!active.insert(reservation.id).second||!slots.insert(reservation.slot).second)return false;
+            if(!claim(reservation.id,reservation.slot,token))return false;
         }
-        return active.size()==designs_.size();
+        return active.size()==players;
     }
     std::uint64_t admitted()const{return admitted_;}
     std::uint64_t resumed()const{return resumed_;}

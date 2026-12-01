@@ -463,7 +463,11 @@ int main(){
         for(unsigned i=0;i<200;++i){
             check(anchor->poll()&&visiting->poll(),"churn peers");
             if(i%6==0)check(anchor->input({0,0,true}),"anchor keepalive");
-            check(churn->tick()&&churn->resources_consistent(),"churn join invariant");
+            check(churn->tick(),"churn join tick");
+            if(!churn->resources_consistent()){
+                std::cerr<<"churn cycle "<<cycle<<" tick "<<churn->host().tick()<<"\n"<<churn->diagnostic_text()<<'\n';
+            }
+            check(churn->resources_consistent(),"churn join invariant");
             if(visiting->roster())break;
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -478,7 +482,7 @@ int main(){
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         const auto usage=churn->resources();
-        check(usage.sockets==1&&usage.players==1&&usage.designs==1&&usage.reservations==0&&usage.baselines<=1&&usage.baseline_bytes<=max_snapshot,"expired session releases resources");
+        check(usage.sockets==1&&usage.players==1&&usage.designs==0&&usage.reservations==0&&usage.baselines<=1&&usage.baseline_bytes<=max_snapshot,"expired session releases resources");
         check(usage.tx_bytes<=max_pending+tls_chunk+tls_buffer&&usage.rx_bytes<=max_pending+tls_buffer+tls_chunk,"bounded live buffers");
         if(cycle%4==0){
             auto socket=TcpSocket::connect("127.0.0.1",*churn->port());check(bool(socket),"expired token dial");
