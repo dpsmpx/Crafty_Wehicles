@@ -1,4 +1,5 @@
 #include "gles_renderer.h"
+#include "gpu_timer.h"
 #include <EGL/egl.h>
 #include <cstdlib>
 #include <iostream>
@@ -19,6 +20,8 @@ int main(){
     auto context=eglCreateContext(display,config,EGL_NO_CONTEXT,ctx);
     check(surface!=EGL_NO_SURFACE&&context!=EGL_NO_CONTEXT&&eglMakeCurrent(display,surface,surface,context)==EGL_TRUE,"EGL context");
     std::cout<<"GLES renderer: "<<glGetString(GL_RENDERER)<<'\n';
+    r::GpuTimer timer;
+    const bool timing=timer.initialize();
     r::GlesRenderer renderer;
     check(renderer.initialize(),renderer.error().c_str());
     check(renderer.initialize(),"idempotent init");
@@ -32,7 +35,9 @@ int main(){
     r::OrbitCamera camera;camera.target={0,0.9,0};camera.yaw=0;camera.pitch=0.25;camera.distance=5;
     auto matrix=camera.matrix(1);check(bool(matrix),"camera");
     auto simple=r::scene_batches(scene,r::SpringStyle::simple);
+    if(timing)check(timer.begin(),"GPU query begin");
     auto stats=renderer.render(simple,*matrix,width,height);
+    timer.end();
     check(stats&&stats->draws==3&&stats->instances==7,renderer.error().c_str());
     std::vector<unsigned char> pixels(width*height*4);
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
@@ -52,6 +57,13 @@ int main(){
     check(!renderer.render(simple,*matrix,0,height),"invalid viewport");
     renderer.release();check(!renderer.ready()&&renderer.initialize(),"resource recreation");
     check(bool(renderer.render(simple,*matrix,width,height)),"draw after recreate");
+    if(timing){
+        glFinish(); // test only; never in production timer path
+        timer.poll();
+        if(auto ms=timer.latest())check(*ms>=0,"GPU time valid");
+        timer.reset_samples();check(!timer.latest(),"timer reset");
+    }
+    timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
     eglDestroyContext(display,context);eglDestroySurface(display,surface);eglTerminate(display);

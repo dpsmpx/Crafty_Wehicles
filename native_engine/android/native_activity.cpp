@@ -1,5 +1,7 @@
 #include "play_session.h"
 #include "gles_renderer.h"
+#include "gpu_timer.h"
+#include "diagnostic_journal.h"
 #include <EGL/egl.h>
 #include <jni.h>
 #include <android/log.h>
@@ -41,19 +43,27 @@ struct Metrics {
 struct App {
     play::Session session;
     render::GlesRenderer renderer;
+    render::GpuTimer gpu;
+    diagnostics::Journal journal;
+    bool pre;
+    int cap=-1,swap=-1;
     diagnostics::Policy policy;
     diagnostics::Monitor monitor;
     Metrics metrics;
     Clock::time_point last{},report{},last_event{};
     bool started=false,swap_ok=false;
-    explicit App(play::Session s,bool pre):session(std::move(s)),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
+    explicit App(play::Session s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
     void reset_clock(){
-        started=false;session.resume();monitor.reset();metrics=Metrics{};report={};last_event={};
+        started=false;session.resume();monitor.reset();gpu.reset_samples();metrics=Metrics{};report={};last_event={};
     }
 };
 App* get(jlong handle){return reinterpret_cast<App*>(static_cast<std::uintptr_t>(handle));}
 jstring str(JNIEnv* env,const std::string& value){return env->NewStringUTF(value.c_str());}
-void log(const std::string& s){__android_log_write(ANDROID_LOG_INFO,tag,s.c_str());}
+void log(App& app,const std::string& s){
+    const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+    app.journal.append("mono_ms="+std::to_string(ms)+" "+s);
+    __android_log_write(ANDROID_LOG_INFO,tag,s.c_str());
+}
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_create(JNIEnv*,jclass,jboolean pre){
     try{
@@ -71,49 +81,62 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     try{
         // GLSurfaceView supplies a newly created current context. Old GL
         // handles no longer belong to it; never delete them in the new context.
-        a->renderer.abandon();a->reset_clock();
+        a->renderer.abandon();a->gpu.abandon();a->reset_clock();a->cap=-1;a->swap=-1;
         auto mesh=cv::render::terrain_mesh(a->session.ground(),120);
         if(!mesh||!a->renderer.initialize()||!a->renderer.set_terrain(*mesh))
             return str(env,"ERROR: "+a->renderer.error());
+        a->gpu.initialize();
         const auto display=eglGetCurrentDisplay();
         a->swap_ok=display!=EGL_NO_DISPLAY&&eglSwapInterval(display,a->policy.vsync?1:0)==EGL_TRUE;
         const auto* gpu=glGetString(GL_RENDERER);
         std::string msg="OK GLES3 GPU="+std::string(gpu?reinterpret_cast<const char*>(gpu):"N/A")+" fps_limit="+std::to_string(a->policy.fps_limit)+" swap_request="+(a->swap_ok?"accepted":"unavailable");
-        log(msg);return str(env,msg);
+        msg+=" gpu_timer="+std::string(a->gpu.supported()?"supported":"N/A");
+        log(*a,msg);return str(env,msg);
     }catch(...){return str(env,"ERROR: surface setup");}
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended){
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync){
     auto* a=get(handle);if(!a)return str(env,"ERROR: no session");
     try{
         if(reset==JNI_TRUE)a->reset_clock();
+        const int cap=diagnostics::valid_fps_cap(fps_cap)?fps_cap:static_cast<int>(a->policy.fps_limit);
+        const int swap=vsync==JNI_TRUE?1:0;
+        if(a->cap!=cap||a->swap!=swap){
+            a->cap=cap;a->swap=swap;a->reset_clock();
+            const auto display=eglGetCurrentDisplay();
+            a->swap_ok=display!=EGL_NO_DISPLAY&&eglSwapInterval(display,swap)==EGL_TRUE;
+            log(*a,"settings cap="+std::to_string(cap)+" vsync_request="+std::to_string(swap)+" accepted="+std::to_string(a->swap_ok));
+        }
         if(width<=0||height<=0)return nullptr;
-        if(a->started&&a->policy.fps_limit){
-            const auto period=std::chrono::nanoseconds(1000000000/a->policy.fps_limit);
+        if(a->started&&a->cap>0){
+            const auto period=std::chrono::nanoseconds(1000000000/a->cap);
             std::this_thread::sleep_until(a->last+period);
         }
         const auto now=Clock::now();
         const auto elapsed=a->started?std::chrono::duration_cast<std::chrono::nanoseconds>(now-a->last):std::chrono::nanoseconds(0);
         a->last=now;a->started=true;
-        const bool details=a->policy.extended_overlay||extended==JNI_TRUE;
+        const bool details=extended==JNI_TRUE;
         a->session.camera.orbit(yaw,pitch);a->session.camera.zoom(zoom);
         a->session.spring_style=coil==JNI_TRUE?cv::render::SpringStyle::coil:cv::render::SpringStyle::simple;
         auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE});
         auto matrix=a->session.camera.matrix(double(width)/height);
         if(!frame||!matrix)return str(env,"ERROR: simulation");
+        if(details)a->gpu.begin();
         auto stats=a->renderer.render(frame->batches,*matrix,width,height);
+        a->gpu.end();
+        if(!details)a->gpu.reset_samples();
         if(!stats)return str(env,"ERROR: "+a->renderer.error());
         const double submit_ms=std::chrono::duration<double,std::milli>(Clock::now()-now).count();
         if(details&&(a->metrics.last==Clock::time_point{}||now-a->metrics.last>=std::chrono::seconds(1)))a->metrics.sample(now);
         if(elapsed.count()>0){
             cv::diagnostics::Frame f;
             f.ms=std::chrono::duration<double,std::milli>(elapsed).count();
-            if(details){f.cpu_ms=submit_ms;f.cpu_percent=a->metrics.cpu;f.resident_bytes=a->metrics.rss;}
+            if(details){f.cpu_ms=submit_ms;f.cpu_percent=a->metrics.cpu;f.resident_bytes=a->metrics.rss;f.gpu_ms=a->gpu.latest();}
             f.physics_ticks=frame->ticks;f.dropped_ticks=frame->dropped;
             const auto e=a->monitor.record(f);
-            if(a->policy.stutter_log&&e&&(e->stutter||e->physics_overrun)&&
+            if(details&&e&&(e->stutter||e->physics_overrun)&&
                (a->last_event==Clock::time_point{}||now-a->last_event>=std::chrono::seconds(1))){
                 a->last_event=now;
-                log("lag frame_ms="+std::to_string(f.ms)+" dropped="+std::to_string(f.dropped_ticks)+" freeze="+std::to_string(e->freeze));
+                log(*a,"lag frame_ms="+std::to_string(f.ms)+" dropped="+std::to_string(f.dropped_ticks)+" freeze="+std::to_string(e->freeze));
             }
         }
         if(a->report!=Clock::time_point{}&&now-a->report<std::chrono::seconds(1))return nullptr;
@@ -126,12 +149,19 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(a->metrics.cpu)out<<*a->metrics.cpu<<"%";else out<<"N/A";
             out<<" | GPU N/A | RSS ";
             if(a->metrics.rss)out<<double(*a->metrics.rss)/(1024*1024)<<" MiB";else out<<"N/A";
-            out<<"\nCPU submit "<<submit_ms<<" ms | GPU time N/A | max "<<s.max_ms
-               <<" ms | stalls "<<s.stutters<<" | dropped "<<s.dropped_ticks
+            out<<"\nCPU submit "<<submit_ms<<" ms | GPU draw ";
+            if(auto gpu=a->gpu.latest())out<<*gpu<<" ms";else out<<"N/A";
+            out<<" | max "<<s.max_ms
+               <<" ms | over budget "<<s.over_budget<<" | stalls "<<s.stutters<<" | freezes "<<s.freezes<<" | dropped "<<s.dropped_ticks
                <<"\nDraws "<<stats->draws<<" | tris "<<stats->triangles<<" | bodies "<<a->session.vehicle().world().body_count()
-               <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->policy.fps_limit<<" | swap request "<<(a->swap_ok?"OK":"N/A");
+               <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
-        if(a->policy.extended_log||extended==JNI_TRUE)log(out.str());
+        if(details)log(*a,out.str());
         return str(env,out.str());
     }catch(...){return str(env,"ERROR: frame exception");}
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportJournal(JNIEnv* env,jclass,jlong handle){
+    auto* a=get(handle);
+    try{return str(env,a?a->journal.snapshot():"No session");}catch(...){return str(env,"ERROR: journal export");}
 }
