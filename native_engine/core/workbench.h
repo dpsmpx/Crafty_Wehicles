@@ -1,0 +1,185 @@
+#pragma once
+#include "play_session.h"
+#include "editor.h"
+#include <string_view>
+namespace cv::editor {
+enum class Tool {select,part,node,beam};
+struct Ray {Vec3 origin,direction;};
+// Same perspective and basis as the renderer, with Android's top-left
+// normalized screen coordinates. No GPU readback or inverse matrix needed.
+inline std::optional<Ray> screen_ray(const render::OrbitCamera& camera,double x,double y,double aspect){
+    if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(aspect)||x<0||x>1||y<0||y>1||aspect<=0||!camera.matrix(aspect))return std::nullopt;
+    const auto eye=camera.eye();auto f=camera.target-eye;f=f/norm(f);
+    auto right=cross(f,{0,1,0});right=right/norm(right);
+    const auto up=cross(right,f);
+    const auto scale=std::tan(camera.fov*0.5);
+    auto dir=f+right*((2*x-1)*scale*aspect)+up*((1-2*y)*scale);
+    return Ray{eye,dir/norm(dir)};
+}
+inline std::optional<Vec3> plane_hit(const Ray& r,double y){
+    if(std::abs(r.direction.y)<1e-8)return std::nullopt;
+    const auto t=(y-r.origin.y)/r.direction.y;
+    if(t<0||t>200)return std::nullopt;
+    return r.origin+r.direction*t;
+}
+inline Cell snap(Vec3 v,double scale=1){
+    return {int(std::lround(v.x*scale)),int(std::lround(v.y*scale)),int(std::lround(v.z*scale))};
+}
+inline const char* fault_text(Fault fault){
+    switch(fault){
+        case Fault::none:return "OK";
+        case Fault::blocks:return "Invalid or occupied block";
+        case Fault::limit:return "Construction limit reached";
+        case Fault::id:return "Invalid identifier";
+        case Fault::bounds:return "Outside construction area";
+        case Fault::duplicate:return "Duplicate element";
+        case Fault::port:return "Invalid attachment";
+        case Fault::reference:return "Missing element";
+        case Fault::length:return "Invalid beam length";
+        case Fault::profile:return "Invalid beam profile";
+        case Fault::overlap:return "Overlapping elements";
+        case Fault::disconnected:return "Disconnected construction";
+        case Fault::articulation:return "Articulated hybrid not supported yet";
+        case Fault::drive:return "Cab, power and wheels required";
+    }
+    return "Invalid construction";
+}
+// Owns both the editable design and a disposable simulation. Only the GL
+// thread mutates it. Editor never writes into an active physical vehicle.
+class Workbench {
+    Editor editor_;
+    play::Session session_;
+    render::OrbitCamera edit_camera_;
+    render::Batches cache_;
+    bool editing_=false,dirty_=true;
+    Tool tool_=Tool::select;
+    std::string part_="block";
+    unsigned orientation_=0;
+    int layer_=0;
+    std::optional<Selection> selected_;
+    std::optional<Id> beam_start_;
+    static constexpr Vec3 lift_{0,0.5,0};
+    void invalidate(){dirty_=true;}
+    void clear_selection(){selected_.reset();beam_start_.reset();invalidate();}
+    std::string apply(Fault f){
+        if(f==Fault::none){invalidate();return "OK";}
+        return fault_text(f);
+    }
+    void rebuild(){
+        auto scene=preview(editor_.design());
+        for(auto& i:scene.instances){
+            i.shape.center=i.shape.center+lift_;
+            const Selection s{i.key.kind==render::Kind::beam?ObjectKind::beam:ObjectKind::part,i.key.id};
+            if(selected_==s)i.color={1,0.65,0.12};
+        }
+        for(const auto& n:editor_.design().nodes){
+            const auto color=(selected_==Selection{ObjectKind::node,n.id}||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
+            scene.instances.push_back({{render::Kind::prop,n.id,0},0,{frame::position(n.quarter)+lift_,{0.10,0.10,0.10}},color});
+        }
+        cache_=render::batches(scene);dirty_=false;
+    }
+public:
+    render::SpringStyle spring_style=render::SpringStyle::simple;
+    explicit Workbench(play::Session s):session_(std::move(s)){
+        Design d;d.blocks=session_.vehicle().design();editor_.set_design(std::move(d));
+        edit_camera_.distance=12;edit_camera_.pitch=0.65;edit_camera_.target={0,1,0};
+    }
+    static std::optional<Workbench> create(){auto s=play::Session::create();if(!s)return std::nullopt;return Workbench(std::move(*s));}
+    bool editing()const{return editing_;}
+    const Design& design()const{return editor_.design();}
+    const std::optional<Selection>& selected()const{return selected_;}
+    render::OrbitCamera& camera(){return editing_?edit_camera_:session_.camera;}
+    const Ground& ground()const{return session_.ground();}
+    const Vehicle& vehicle()const{return session_.vehicle();}
+    void resume(){session_.resume();}
+    std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
+        if(editing_){if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
+        session_.spring_style=spring_style;
+        return session_.advance(elapsed,input);
+    }
+    std::string command(std::string_view action,std::string_view payload={}){
+        if(action=="edit"){
+            editing_=true;clear_selection();return "OK EDIT";
+        }
+        if(!editing_)return "Open EDIT first";
+        if(action=="play"){
+            auto v=editor_.test_drive();
+            if(!v)return "Not driveable: check cab, power, wheels and connections";
+            if(!play::add_demo_props(*v))return "Cannot initialize test map";
+            session_=play::Session(std::move(*v));
+            // View from behind the forward +Z chassis in driving mode.
+            session_.camera.yaw=std::acos(-1.0);
+            editing_=false;return "OK PLAY";
+        }
+        if(action=="select"){tool_=Tool::select;clear_selection();return "Select an element";}
+        if(action=="part"){
+            if(!domain::find_spec(payload))return "Unknown part";
+            part_=std::string(payload);tool_=Tool::part;clear_selection();return "Place "+part_;
+        }
+        if(action=="node"){tool_=Tool::node;clear_selection();return "Tap a face or empty grid to add a node";}
+        if(action=="beam"){tool_=Tool::beam;clear_selection();return "Tap two nodes";}
+        if(action=="rotate"){orientation_=(orientation_+1)%24;return "Placement orientation "+std::to_string(orientation_);}
+        if(action=="layer_up"||action=="layer_down"){
+            layer_=std::clamp(layer_+(action=="layer_up"?1:-1),0,16);
+            return "Placement layer "+std::to_string(layer_);
+        }
+        if(action=="undo"||action=="redo"){
+            const bool ok=action=="undo"?editor_.undo():editor_.redo();
+            if(ok)clear_selection();
+            return ok?"OK":"History empty";
+        }
+        if(action=="erase"){
+            if(!selected_)return "Select an element first";
+            const auto f=editor_.erase(*selected_);
+            if(f==Fault::none)clear_selection();
+            return fault_text(f);
+        }
+        if(action=="clear"){
+            const auto f=editor_.set_design(Design{});
+            if(f==Fault::none)clear_selection();
+            return fault_text(f);
+        }
+        return "Unknown editor command";
+    }
+    std::string tap(double x,double y,double aspect){
+        if(!editing_)return "Open EDIT first";
+        auto ray=screen_ray(edit_camera_,x,y,aspect);
+        if(!ray)return "Invalid touch";
+        ray->origin=ray->origin-lift_;
+        auto hit=pick(editor_.design(),ray->origin,ray->direction,200);
+        if(tool_==Tool::select){
+            selected_=hit?std::optional<Selection>(hit->object):std::nullopt;
+            invalidate();
+            return hit?"Selected #"+std::to_string(hit->object.id):"No selection";
+        }
+        if(tool_==Tool::beam){
+            if(!hit||hit->object.kind!=ObjectKind::node)return "Tap a cyan node";
+            const auto id=hit->object.id;
+            if(!beam_start_){beam_start_=id;selected_=hit->object;invalidate();return "Tap second node";}
+            const auto f=editor_.add_beam(*beam_start_,id);
+            if(f==Fault::none){clear_selection();return "Beam added";}
+            return fault_text(f);
+        }
+        if(tool_==Tool::node&&hit){
+            if(hit->object.kind==ObjectKind::node){selected_=hit->object;invalidate();return "Node already exists";}
+            if(hit->object.kind!=ObjectKind::part)return "Choose a block face or empty grid";
+            const auto cell=snap(hit->point-hit->normal*0.001),normal=snap(hit->normal);
+            return apply(editor_.add_port(hit->object.id,cell,normal));
+        }
+        if(tool_==Tool::part&&hit){
+            if(hit->object.kind!=ObjectKind::part)return "Choose a block face or empty grid";
+            const auto cell=snap(hit->point-hit->normal*0.001);
+            return apply(editor_.add_part(part_,vehicle::add(cell,snap(hit->normal)),orientation_));
+        }
+        auto p=plane_hit(*ray,double(layer_));
+        if(!p)return "No placement point";
+        if(tool_==Tool::node)return apply(editor_.add_node(snap(*p,4)));
+        return apply(editor_.add_part(part_,snap(*p),orientation_));
+    }
+    std::optional<std::string> save()const{return editor_.save();}
+    bool load(std::string_view bytes){
+        if(!editing_||!editor_.load(bytes))return false;
+        clear_selection();return true;
+    }
+};
+}

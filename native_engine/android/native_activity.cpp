@@ -1,4 +1,4 @@
-#include "play_session.h"
+#include "workbench.h"
 #include "gles_renderer.h"
 #include "gpu_timer.h"
 #include "diagnostic_journal.h"
@@ -41,7 +41,7 @@ struct Metrics {
     }
 };
 struct App {
-    play::Session session;
+    editor::Workbench session;
     render::GlesRenderer renderer;
     render::GpuTimer gpu;
     diagnostics::Journal journal;
@@ -55,7 +55,7 @@ struct App {
     unsigned interval_frames=0;
     double interval_ms=0,peak_fps=0;
     int last_width=0,last_height=0;
-    explicit App(play::Session s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
+    explicit App(editor::Workbench s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
     void reset_clock(){
         started=false;session.resume();monitor.reset();gpu.reset_samples();metrics=Metrics{};report={};last_event={};
         interval_frames=0;interval_ms=peak_fps=0;
@@ -71,7 +71,7 @@ void log(App& app,const std::string& s){
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_create(JNIEnv*,jclass,jboolean pre){
     try{
-        auto s=cv::play::Session::create();
+        auto s=cv::editor::Workbench::create();
         if(!s)return 0;
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(new App(std::move(*s),pre==JNI_TRUE)));
     }catch(...){return 0;}
@@ -123,10 +123,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         const auto elapsed=a->started?std::chrono::duration_cast<std::chrono::nanoseconds>(now-a->last):std::chrono::nanoseconds(0);
         a->last=now;a->started=true;
         const bool details=extended==JNI_TRUE;
-        a->session.camera.orbit(yaw,pitch);a->session.camera.zoom(zoom);
+        a->session.camera().orbit(yaw,pitch);a->session.camera().zoom(zoom);
         a->session.spring_style=coil==JNI_TRUE?cv::render::SpringStyle::coil:cv::render::SpringStyle::simple;
         auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE});
-        auto matrix=a->session.camera.matrix(double(width)/height);
+        auto matrix=a->session.camera().matrix(double(width)/height);
         if(!frame||!matrix)return str(env,"ERROR: simulation");
         if(details)a->gpu.begin();
         auto stats=a->renderer.render(frame->batches,*matrix,width,height);
@@ -164,7 +164,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(auto gpu=a->gpu.latest())out<<*gpu<<" ms";else out<<"N/A";
             out<<" | max "<<s.max_ms
                <<" ms | late "<<s.over_budget<<" | stalls "<<s.stutters<<" | freezes "<<s.freezes<<" | dropped "<<s.dropped_ticks
-               <<"\nDraws "<<stats->draws<<" | tris "<<stats->triangles<<" | bodies "<<a->session.vehicle().world().body_count()
+               <<"\nDraws "<<stats->draws<<" | tris "<<stats->triangles<<" | bodies "<<(a->session.editing()?0:a->session.vehicle().world().body_count())
+               <<" | mode "<<(a->session.editing()?"edit":"play")
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
         if(details)log(*a,out.str());
@@ -175,4 +176,44 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportJournal(JNIEnv* env,jclass,jlong handle){
     auto* a=get(handle);
     try{return str(env,a?a->journal.snapshot():"No session");}catch(...){return str(env,"ERROR: journal export");}
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_editorCommand(JNIEnv* env,jclass,jlong handle,jstring command,jstring payload){
+    auto* a=get(handle);if(!a||!command||!payload)return str(env,"Invalid command");
+    const char* cmd=env->GetStringUTFChars(command,nullptr);
+    if(!cmd)return nullptr;
+    const char* data=env->GetStringUTFChars(payload,nullptr);
+    if(!data){env->ReleaseStringUTFChars(command,cmd);return nullptr;}
+    std::string result;
+    try{
+        const bool previous=a->session.editing();
+        result=a->session.command(cmd,data);
+        if(previous!=a->session.editing()){a->reset_clock();log(*a,result);}
+    }catch(...){result="Editor error";}
+    env->ReleaseStringUTFChars(payload,data);env->ReleaseStringUTFChars(command,cmd);
+    return str(env,result);
+}
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_editorTap(JNIEnv* env,jclass,jlong handle,jfloat x,jfloat y,jfloat aspect){
+    auto* a=get(handle);if(!a)return str(env,"No session");
+    try{return str(env,a->session.tap(x,y,aspect));}catch(...){return str(env,"Editor error");}
+}
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportBlueprint(JNIEnv* env,jclass,jlong handle){
+    auto* a=get(handle);if(!a)return nullptr;
+    try{
+        auto bytes=a->session.save();if(!bytes||bytes->size()>cv::json::max_bytes)return nullptr;
+        auto out=env->NewByteArray(static_cast<jsize>(bytes->size()));
+        if(out)env->SetByteArrayRegion(out,0,static_cast<jsize>(bytes->size()),reinterpret_cast<const jbyte*>(bytes->data()));
+        return out;
+    }catch(...){return nullptr;}
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_importBlueprint(JNIEnv* env,jclass,jlong handle,jbyteArray bytes){
+    auto* a=get(handle);if(!a||!bytes)return JNI_FALSE;
+    try{
+        auto size=env->GetArrayLength(bytes);
+        if(size<=0||static_cast<std::size_t>(size)>cv::json::max_bytes)return JNI_FALSE;
+        std::string data(static_cast<std::size_t>(size),'\0');
+        env->GetByteArrayRegion(bytes,0,size,reinterpret_cast<jbyte*>(data.data()));
+        if(env->ExceptionCheck())return JNI_FALSE;
+        return a->session.load(data)?JNI_TRUE:JNI_FALSE;
+    }catch(...){return JNI_FALSE;}
 }

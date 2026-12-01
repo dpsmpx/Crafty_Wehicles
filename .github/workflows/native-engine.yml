@@ -78,13 +78,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v0.1.1-native-preview.2
+          tag=v0.1.2-native-preview.3
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite"; exit 0
           fi
           mkdir -p release-assets previous
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name CraftyVehicles-native-preview-arm64 --dir release-assets
-          gh release download v0.1.0-native-preview.1 --repo "$GITHUB_REPOSITORY" --pattern signing-certificate.txt --dir previous
+          gh release download v0.1.1-native-preview.2 --repo "$GITHUB_REPOSITORY" --pattern signing-certificate.txt --dir previous
           cmp previous/signing-certificate.txt release-assets/signing-certificate.txt
           (cd release-assets && sha256sum --strict -c SHA256SUMS.txt)
-          gh release create "$tag" release-assets/CraftyVehicles-native-preview.apk release-assets/SHA256SUMS.txt release-assets/signing-certificate.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Crafty Vehicles Native Preview 0.1.1 (2)" --notes-file docs/releases/v0.1.1-native-preview.2.md --prerelease --latest=false
+          gh release create "$tag" release-assets/CraftyVehicles-native-preview.apk release-assets/SHA256SUMS.txt release-assets/signing-certificate.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Crafty Vehicles Native Preview 0.1.2 (3)" --notes-file docs/releases/v0.1.2-native-preview.3.md --prerelease --latest=false

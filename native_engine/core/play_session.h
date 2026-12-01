@@ -11,6 +11,15 @@ struct Frame {
     double alpha{};
     render::Batches batches;
 };
+inline bool add_demo_props(Vehicle& v){
+    if(!v.add_prop({80,PropKind::crate,{0,0.6,6},{0.5,0.5,0.5},25,{}})||
+       !v.add_prop({81,PropKind::barrel,{3,0.8,7},{0.5,0.7,0.5},35,{}})||
+       !v.add_prop({82,PropKind::crate,{-4,2,4},{0.4,0.4,0.4},20,{}})||
+       !v.add_spring(82,0,{-4,2.4,4},{-4,4.4,4},1.6,800,80,4000,8000)||
+       !v.add_prop({83,PropKind::crate,{4,2,4},{0.4,0.4,0.4},20,{}})||
+       !v.add_rope(83,0,{4,2.4,4},{4,4.4,4},2))return false;
+    return true;
+}
 inline std::optional<Vehicle> demo_vehicle(){
     domain::Blueprint b;
     const auto add=[&](const char* kind,vehicle::Cell p){return domain::add_part(b,kind,p)==domain::Fault::none;};
@@ -19,12 +28,7 @@ inline std::optional<Vehicle> demo_vehicle(){
     for(int x:{-2,2})
         if(!add("wheel_drive",{x,0,-1})||!add("wheel_drive",{x,0,0})||!add("wheel_steer",{x,0,1}))return std::nullopt;
     auto v=Vehicle::create(b);if(!v)return std::nullopt;
-    if(!v->add_prop({80,PropKind::crate,{0,0.6,6},{0.5,0.5,0.5},25,{}})||
-       !v->add_prop({81,PropKind::barrel,{3,0.8,7},{0.5,0.7,0.5},35,{}})||
-       !v->add_prop({82,PropKind::crate,{-4,2,4},{0.4,0.4,0.4},20,{}})||
-       !v->add_spring(82,0,{-4,2.4,4},{-4,4.4,4},1.6,800,80,4000,8000)||
-       !v->add_prop({83,PropKind::crate,{4,2,4},{0.4,0.4,0.4},20,{}})||
-       !v->add_rope(83,0,{4,2.4,4},{4,4.4,4},2))return std::nullopt;
+    if(!add_demo_props(*v))return std::nullopt;
     return v;
 }
 class Session {

@@ -22,5 +22,6 @@ final class ControlState {
     int snapshot(){return mask;}
     static boolean held(int mask,int bit){return (mask&bit)!=0;}
     static float throttle(int mask){return (held(mask,DRIVE)?1:0)-(held(mask,REVERSE)?1:0);}
-    static float steer(int mask){return (held(mask,RIGHT)?1:0)-(held(mask,LEFT)?1:0);}
+    // Vehicle forward is +Z, therefore its local right is -X.
+    static float steer(int mask){return (held(mask,LEFT)?1:0)-(held(mask,RIGHT)?1:0);}
 }

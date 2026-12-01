@@ -6,6 +6,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.SharedPreferences;
 import java.io.FileOutputStream;
+import java.io.File;
+import android.util.AtomicFile;
 import java.nio.charset.StandardCharsets;
 import android.os.Bundle;
 import android.os.Build;
@@ -27,9 +29,18 @@ public final class NativeActivity extends Activity {
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
         float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync);
     private static native String exportJournal(long handle);
+    private static native String editorCommand(long handle,String command,String payload);
+    private static native String editorTap(long handle,float x,float y,float aspect);
+    private static native byte[] exportBlueprint(long handle);
+    private static native boolean importBlueprint(long handle,byte[] data);
     private long handle;
     private GLSurfaceView view;
-    private TextView status,fps;
+    private TextView status,fps,editorHint;
+    private Button modeButton;
+    private LinearLayout drive,pedals,editorPanel;
+    private boolean editing,modePending;
+    private float downX,downY;
+    private boolean moved;
     private FrameLayout hud;
     private ScrollView detailsScroll;
     private final ControlState controls=new ControlState();
@@ -101,6 +112,74 @@ public final class NativeActivity extends Activity {
     }
     private Button toggle(String text,Runnable action){
         Button b=new Button(this);b.setText(text);b.setTextSize(12);b.setMinWidth(dp(44));b.setMinimumWidth(dp(44));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setOnClickListener(v->action.run());return b;
+    }
+    private void editorMessage(String message){
+        if(message==null||isFinishing()||isDestroyed())return;
+        if(message.equals("OK EDIT")||message.equals("OK PLAY")){
+            editing=message.equals("OK EDIT");modePending=false;
+            modeButton.setText(editing?"PLAY":"EDIT");
+            drive.setVisibility(editing?View.GONE:View.VISIBLE);
+            pedals.setVisibility(editing?View.GONE:View.VISIBLE);
+            editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
+            editorHint.setText("Select or choose a tool");
+            fps.setText("FPS --");
+            hud.requestLayout();
+        }else{
+            if(modePending){modePending=false;Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
+            editorHint.setText(message);
+        }
+    }
+    private void editCommand(String command,String payload){
+        if(handle==0||paused)return;
+        long h=handle;
+        view.queueEvent(()->{
+            String message=editorCommand(h,command,payload);
+            runOnUiThread(()->editorMessage(message));
+        });
+    }
+    private void switchMode(){
+        if(modePending||handle==0||paused)return;
+        clearInput();modePending=true;
+        editCommand(editing?"play":"edit","");
+    }
+    private void chooseTool(){
+        if(!editing||modePending)return;
+        clearInput();
+        String[] names={"Select","Block","Cab","Motor","Electric motor","Battery","Drive wheel","Steering wheel","Free wheel","Node / face port","Beam"};
+        String[] kinds={"","block","cab","motor","electric_motor","battery","wheel_drive","wheel_steer","wheel_free","",""};
+        new AlertDialog.Builder(this).setTitle("Construction tool").setItems(names,(d,i)->{
+            if(i==0)editCommand("select","");
+            else if(i==9)editCommand("node","");
+            else if(i==10)editCommand("beam","");
+            else editCommand("part",kinds[i]);
+        }).show();
+    }
+    private AtomicFile blueprintFile(){return new AtomicFile(new File(getFilesDir(),"native-blueprint.json"));}
+    private void saveBlueprint(){
+        if(!editing||handle==0||paused||modePending)return;
+        long h=handle;
+        view.queueEvent(()->{
+            byte[] data=exportBlueprint(h);
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
+                if(data==null){editorMessage("Save failed");return;}
+                AtomicFile file=blueprintFile();FileOutputStream stream=null;
+                try{stream=file.startWrite();stream.write(data);file.finishWrite(stream);editorMessage("Blueprint saved");}
+                catch(java.io.IOException e){if(stream!=null)file.failWrite(stream);editorMessage("Save failed");}
+            });
+        });
+    }
+    private void loadBlueprint(){
+        if(!editing||handle==0||paused||modePending)return;
+        try{
+            byte[] data=blueprintFile().readFully();
+            if(data.length>256*1024){editorMessage("Blueprint too large");return;}
+            long h=handle;
+            view.queueEvent(()->{
+                boolean ok=importBlueprint(h,data);
+                runOnUiThread(()->editorMessage(ok?"Blueprint loaded":"Invalid blueprint"));
+            });
+        }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
     private void saveSettings(){
         prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).apply();
@@ -184,18 +263,24 @@ public final class NativeActivity extends Activity {
         view.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         view.setOnTouchListener((v,e)->{
             int a=e.getActionMasked();
-            if(a==MotionEvent.ACTION_DOWN){cameraPointer=e.getPointerId(0);lastX=e.getX();lastY=e.getY();return true;}
+            if(a==MotionEvent.ACTION_DOWN){cameraPointer=e.getPointerId(0);lastX=downX=e.getX();lastY=downY=e.getY();moved=false;return true;}
             if(a==MotionEvent.ACTION_MOVE&&cameraPointer>=0){
                 int i=e.findPointerIndex(cameraPointer);
                 if(i>=0){float x=e.getX(i),y=e.getY(i);
-                    synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}
+                    if(Math.hypot(x-downX,y-downY)>dp(8))moved=true;
+                    if(!editing||moved){synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}}
                     lastX=x;lastY=y;
                 }
+            }
+            if(a==MotionEvent.ACTION_UP&&editing&&!modePending&&!moved&&cameraPointer>=0&&handle!=0&&v.getWidth()>0&&v.getHeight()>0){
+                final float x=e.getX()/v.getWidth(),y=e.getY()/v.getHeight(),aspect=(float)v.getWidth()/v.getHeight();
+                long h=handle;
+                view.queueEvent(()->{String result=editorTap(h,x,y,aspect);runOnUiThread(()->editorMessage(result));});
             }
             if(a==MotionEvent.ACTION_CANCEL||a==MotionEvent.ACTION_UP)cameraPointer=-1;
             else if(a==MotionEvent.ACTION_POINTER_UP&&e.getPointerId(e.getActionIndex())==cameraPointer){
                 int i=e.getActionIndex()==0?1:0;
-                cameraPointer=e.getPointerId(i);lastX=e.getX(i);lastY=e.getY(i);
+                cameraPointer=e.getPointerId(i);lastX=e.getX(i);lastY=e.getY(i);moved=true;
             }
             return true;
         });
@@ -206,7 +291,7 @@ public final class NativeActivity extends Activity {
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setMotionEventSplittingEnabled(true);
         header.addView(fps,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout options=new LinearLayout(this);options.setMotionEventSplittingEnabled(true);
-        options.addView(toggle("SPRING",()->{coil=!coil;saveSettings();resetTiming();}));
+        modeButton=toggle("EDIT",()->switchMode());options.addView(modeButton);
         options.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
         options.addView(toggle("-",()->{synchronized(cameraLock){zoom*=1.18f;}}));
         options.addView(toggle("SET",()->settings()));
@@ -215,14 +300,33 @@ public final class NativeActivity extends Activity {
         // Bound diagnostic height so text can scroll without covering controls.
         top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(72)));
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
-        LinearLayout drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
+        drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
         hud.addView(drive,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
-        LinearLayout pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
+        pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
         pedals.addView(hold("REV",ControlState.REVERSE));pedals.addView(hold("BRAKE",ControlState.BRAKE));pedals.addView(hold("DRIVE",ControlState.DRIVE));
         hud.addView(pedals,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END));
+        editorPanel=new LinearLayout(this);editorPanel.setOrientation(LinearLayout.VERTICAL);
+        editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xa6101820);editorHint.setTextSize(13);
+        editorHint.setText("Select or choose a tool");editorPanel.addView(editorHint,new LinearLayout.LayoutParams(-1,-2));
+        HorizontalScrollView toolsScroll=new HorizontalScrollView(this);
+        LinearLayout tools=new LinearLayout(this);
+        tools.addView(toggle("TOOL",()->chooseTool()));
+        tools.addView(toggle("ROT",()->editCommand("rotate","")));
+        tools.addView(toggle("Y+",()->editCommand("layer_up","")));
+        tools.addView(toggle("Y-",()->editCommand("layer_down","")));
+        tools.addView(toggle("DEL",()->editCommand("erase","")));
+        tools.addView(toggle("UNDO",()->editCommand("undo","")));
+        tools.addView(toggle("REDO",()->editCommand("redo","")));
+        tools.addView(toggle("SAVE",()->saveBlueprint()));
+        tools.addView(toggle("LOAD",()->loadBlueprint()));
+        tools.addView(toggle("CLEAR",()->new AlertDialog.Builder(this).setMessage("Clear construction? Undo is available.").setPositiveButton("Clear",(d,w)->editCommand("clear","")).setNegativeButton("Cancel",null).show()));
+        toolsScroll.addView(tools,new HorizontalScrollView.LayoutParams(-2,-2));
+        editorPanel.addView(toolsScroll,new LinearLayout.LayoutParams(-1,-2));
+        editorPanel.setVisibility(View.GONE);
+        hud.addView(editorPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         hud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            int available=b-t-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-Math.max(drive.getMeasuredHeight(),pedals.getMeasuredHeight())-dp(8);
+            int available=b-t-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-(editing?editorPanel.getMeasuredHeight():Math.max(drive.getMeasuredHeight(),pedals.getMeasuredHeight()))-dp(8);
             int height=Math.max(0,Math.min(dp(84),available));
             if(detailsScroll.getLayoutParams().height!=height){detailsScroll.getLayoutParams().height=height;detailsScroll.requestLayout();}
         });
