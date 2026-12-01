@@ -71,6 +71,27 @@ public:
         for(const auto& m:vehicle_.mechanism_states())out+=std::to_string(m.part)+"\t"+(m.kind==JointKind::hinge?"servo":"piston")+(m.automatic?" (logic)":"")+"\n";
         return out;
     }
+    std::string logic_command(std::string_view action,std::string_view payload){
+        if(action=="logic_list"){
+            std::string out="LOGIC CHANNELS\n";
+            for(unsigned ch=1;ch<=16;++ch)
+                out+=std::to_string(ch)+"\t"+std::to_string(vehicle_.logic().manual(ch))+"\t"+std::to_string(vehicle_.logic().read(ch))+"\n";
+            return out;
+        }
+        json::Value value;
+        if(!json::Parser(payload).parse(value))return "Invalid logic command";
+        if(action=="logic_drive"){
+            const auto* flag=value.as<bool>();if(!flag)return "Invalid drive flag";
+            vehicle_.logic().set_drive_enabled(*flag);return *flag?"Logic driving enabled":"Logic driving disabled";
+        }
+        if(action=="logic_manual"){
+            const auto* row=value.as<json::Value::Array>();int channel=0;
+            if(!row||row->size()!=2||!domain::integer(&(*row)[0],1,16,channel))return "Invalid channel";
+            const auto* level=(*row)[1].as<double>();
+            return level&&vehicle_.logic().set_manual(static_cast<unsigned>(channel),*level)?"Input updated":"Invalid signal";
+        }
+        return "Unknown logic command";
+    }
     std::string equipment_command(std::string_view action,std::string_view payload){
         if(action=="equipment_list")return equipment_list();
         json::Value value;int id=0;

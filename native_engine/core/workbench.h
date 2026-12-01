@@ -141,6 +141,7 @@ public:
         if(action=="edit"){
             editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
+        if(!editing_&&(action=="logic_list"||action=="logic_manual"||action=="logic_drive"))return session_.logic_command(action,payload);
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
@@ -187,6 +188,25 @@ public:
             editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(map_editing_)return "Use map tools or return to vehicle editor";
+        if(action=="logic_get"||action=="logic_set"){
+            if(!selected_||selected_->kind!=ObjectKind::part)return "Select a logic-capable part";
+            const auto id=selected_->id;
+            if(action=="logic_get"){
+                const auto config=editor_.logic_config(id);
+                if(!config)return "This part has no logic settings";
+                std::string out="LOGIC CONFIG\n"+std::to_string(id);
+                for(const auto* key:{"a","b","out","threshold"})out+="\t"+std::to_string(std::get<double>(config->at(key)));
+                return out;
+            }
+            json::Value val;
+            if(!json::Parser(payload).parse(val))return "Invalid logic settings";
+            const auto* row=val.as<json::Value::Array>();
+            int part=0,a=0,b=0,out=0;
+            if(!row||row->size()!=5||!domain::integer(&(*row)[0],1,100000000,part)||static_cast<Id>(part)!=id||
+               !domain::integer(&(*row)[1],0,16,a)||!domain::integer(&(*row)[2],0,16,b)||!domain::integer(&(*row)[3],0,16,out))return "Invalid channels or selection changed";
+            const auto* threshold=(*row)[4].as<double>();if(!threshold)return "Invalid threshold";
+            return apply(editor_.set_logic(id,static_cast<unsigned>(a),static_cast<unsigned>(b),static_cast<unsigned>(out),*threshold));
+        }
         if(action=="select"){tool_=Tool::select;clear_selection();return "Select an element";}
         if(action=="part"){
             if(!domain::find_spec(payload))return "Unknown part";

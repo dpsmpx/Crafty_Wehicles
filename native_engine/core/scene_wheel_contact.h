@@ -37,6 +37,28 @@ inline std::optional<RayHit> ray_box(const Box& box,Vec3 origin,Vec3 direction,d
     if(norm(normal)<0.5)return std::nullopt;
     return RayHit{near,origin+direction*near,normal};
 }
+// Forward proximity sensor: nearest solid surface or terrain. No detection
+// through obstacles, no dependence on object IDs. Heightfield crossing uses
+// bounded sampling rather than exact triangle traversal.
+inline double proximity(const World& world,const Ground& ground,Vec3 start,Vec3 direction,double range=8){
+    if(!finite(start)||!finite(direction)||std::abs(norm(direction)-1)>1e-6||!std::isfinite(range)||range<=0||range>20||!ground.valid())return 0;
+    double nearest=range;
+    auto cast=[&](const Box& box){if(auto h=ray_box(box,start,direction,nearest))nearest=h->distance;};
+    for(const auto& [id,box]:world.obstacles()){(void)id;cast(box);}
+    for(const auto& [id,b]:world.bodies()){(void)id;for(const auto& box:collider(b).boxes)cast(box);}
+    auto gap=[&](double t){const auto p=start+direction*t;return p.y-ground.sample(p).height;};
+    if(gap(0)<=0)return 1;
+    const double limit=nearest;
+    for(unsigned i=1;i<=64;++i){
+        const double t=limit*double(i)/64;
+        if(gap(t)<=0){
+            double lo=limit*double(i-1)/64,hi=t;
+            for(int k=0;k<12;++k){const double mid=(lo+hi)*0.5;if(gap(mid)>0)lo=mid;else hi=mid;}
+            nearest=hi;break;
+        }
+    }
+    return std::clamp(1-nearest/range,0.0,1.0);
+}
 // Match the existing vertical radius approximation: cast from one
 // radius above the fully compressed wheel's bottom, along suspension.
 inline std::optional<WheelHit> scene_wheel_contact(const World& world,const Ground& ground,Vec3 mount,Vec3 up,double radius,double max_length){

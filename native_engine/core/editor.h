@@ -59,6 +59,24 @@ public:
         if(domain::add_part(d.blocks,std::move(kind),at,orientation)!=domain::Fault::none)return Fault::blocks;
         return commit(std::move(d));
     }
+    std::optional<domain::Config> logic_config(Id id)const{
+        for(const auto& p:design_.blocks.parts)if(p.id==id){
+            auto settings=p.settings;
+            if(!settings.contains("logic"))settings["logic"]={};
+            if(!domain::normalize_settings(p.kind,settings))return std::nullopt;
+            return settings.at("logic");
+        }
+        return std::nullopt;
+    }
+    Fault set_logic(Id id,unsigned a,unsigned b,unsigned out,double threshold){
+        if(a>16||b>16||out>16||!std::isfinite(threshold)||threshold<0||threshold>1)return Fault::blocks;
+        auto d=design_;
+        auto p=std::find_if(d.blocks.parts.begin(),d.blocks.parts.end(),[&](const auto& x){return x.id==id;});
+        if(p==d.blocks.parts.end())return Fault::reference;
+        p->settings["logic"]={{"a",double(a)},{"b",double(b)},{"out",double(out)},{"threshold",threshold}};
+        if(!domain::normalize_settings(p->kind,p->settings))return Fault::blocks;
+        return commit(std::move(d));
+    }
     Fault add_node(Cell quarter,std::optional<frame::Port> port={}){
         auto d=design_;d.nodes.push_back({next_node_,quarter,port});return commit(std::move(d));
     }

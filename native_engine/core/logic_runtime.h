@@ -59,6 +59,9 @@ public:
     }
     void set_enabled(bool enabled){enabled_=enabled;if(!enabled){channels_.fill(0);for(auto& n:nodes_){n.energized=false;n.age=0;n.state=0;}}}
     void set_drive_enabled(bool enabled){drive_enabled_=enabled;}
+    bool enabled()const{return enabled_;}
+    bool drive_enabled()const{return drive_enabled_;}
+    double manual(unsigned channel)const{return channel>0&&channel<manual_.size()?manual_[channel]:0;}
     double read(unsigned channel)const{return channel>0&&channel<channels_.size()?channels_[channel]:0;}
     bool set_manual(unsigned channel,double value){
         if(channel==0||channel>=manual_.size()||!std::isfinite(value)||value<0||value>1)return false;

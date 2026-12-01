@@ -116,6 +116,8 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
+        if(message.startsWith("LOGIC CHANNELS\n")){if(!editing)logicChannelsDialog(message);return;}
         if(message.startsWith("EQUIPMENT\n")){if(!editing)equipmentDialog(message);return;}
         if(message.startsWith("MAP JSON\n")||message.startsWith("BLUEPRINT JSON\n")){
             ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -145,6 +147,41 @@ public final class NativeActivity extends Activity {
             runOnUiThread(()->editorMessage(message));
         });
     }
+    private void logicConfigDialog(String message){
+        String[] parts=message.substring("LOGIC CONFIG\n".length()).split("\t");
+        if(parts.length!=5)return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        String[] choices=new String[17];choices[0]="None";for(int i=1;i<=16;i++)choices[i]="Channel "+i;
+        Spinner[] channels=new Spinner[3];String[] captions={"Input A","Input B","Output"};
+        for(int i=0;i<3;i++){
+            TextView label=new TextView(this);label.setText(captions[i]);form.addView(label);
+            Spinner spin=new Spinner(this);spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,choices));
+            spin.setSelection((int)Double.parseDouble(parts[i+1]));form.addView(spin);channels[i]=spin;
+        }
+        TextView label=new TextView(this);label.setText("Threshold (0–1)");form.addView(label);
+        EditText threshold=new EditText(this);threshold.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        threshold.setText(parts[4]);form.addView(threshold);
+        new AlertDialog.Builder(this).setTitle("Logic #"+parts[0]).setView(form).setPositiveButton("Apply",(d,w)->{
+            try{
+                double t=Double.parseDouble(threshold.getText().toString());
+                if(!Double.isFinite(t)||t<0||t>1)throw new NumberFormatException();
+                editCommand("logic_set","["+parts[0]+","+channels[0].getSelectedItemPosition()+","+channels[1].getSelectedItemPosition()+","+channels[2].getSelectedItemPosition()+","+t+"]");
+            }catch(NumberFormatException e){editorMessage("Threshold must be 0–1");}
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private void logicChannelsDialog(String message){
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>(),ids=new java.util.ArrayList<>();
+        for(String row:message.substring("LOGIC CHANNELS\n".length()).split("\n")){
+            String[] fields=row.split("\t");if(fields.length!=3)continue;
+            ids.add(fields[0]);labels.add("CH "+fields[0]+"  input "+fields[1]+"  output "+fields[2]);
+        }
+        labels.add("Enable automatic driving");labels.add("Disable automatic driving");
+        new AlertDialog.Builder(this).setTitle("Logic signals").setItems(labels.toArray(new String[0]),(d,n)->{
+            if(n>=ids.size()){editCommand("logic_drive",n==ids.size()?"true":"false");return;}
+            String[] levels={"0 (off)","0.5","1 (on)"},values={"0","0.5","1"};
+            new AlertDialog.Builder(this).setTitle("Manual CH "+ids.get(n)).setItems(levels,(dialog,i)->editCommand("logic_manual","["+ids.get(n)+","+values[i]+"]")).show();
+        }).show();
+    }
     private void equipmentMenu(){
         if(editing||modePending||paused)return;
         clearInput();editCommand("equipment_list","");
@@ -156,8 +193,9 @@ public final class NativeActivity extends Activity {
             String id=row.substring(0,tab),kind=row.substring(tab+1);
             ids.add(id);kinds.add(kind);labels.add("#"+id+" "+kind);
         }
-        if(ids.isEmpty()){Toast.makeText(this,"Install a winch, gripper, servo or piston",Toast.LENGTH_LONG).show();return;}
+        labels.add("Logic signals");
         new AlertDialog.Builder(this).setTitle("Vehicle equipment").setItems(labels.toArray(new String[0]),(d,n)->{
+            if(n==ids.size()){editCommand("logic_list","");return;}
             String id=ids.get(n),kind=kinds.get(n);
             String[] names,actions;
             if(kind.equals("winch")){
@@ -425,6 +463,7 @@ public final class NativeActivity extends Activity {
         tools.addView(toggle("TOOL",()->chooseTool()));
         tools.addView(toggle("MAP",()->mapMenu()));
         tools.addView(toggle("BEAM",()->beamSettings(true)));
+        tools.addView(toggle("LOGIC",()->editCommand("logic_get","")));
         tools.addView(toggle("ROT",()->editCommand("rotate","")));
         tools.addView(toggle("GRID",()->editCommand("grid","")));
         tools.addView(toggle("Y+",()->editCommand("layer_up","")));

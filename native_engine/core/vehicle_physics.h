@@ -66,6 +66,7 @@ class Vehicle {
         std::optional<std::size_t> rope;
         BodyId cargo{};
         double target{},power{},last_dt=1.0/120;
+        unsigned reel_in{},reel_out{};
     };
     std::vector<Winch> winches_;
     struct Gripper {
@@ -148,6 +149,12 @@ class Vehicle {
             if(!cab_alive||!energy_.alive(w.id)||!connected.contains(owners_.at(w.id))||
                rope.a!=owners_.at(w.id)||rope.b!=w.cargo||!world_->body(w.cargo)){
                 world_->release_rope(*w.rope);continue;
+            }
+            if(w.reel_in||w.reel_out){
+                if(logic_.enabled()){
+                    const double in=logic_.read(w.reel_in),out=logic_.read(w.reel_out);
+                    w.target=in>out+0.01?0.6:out>in+0.01?8.0:rope.length;
+                }else w.target=rope.length;
             }
             const double delta=w.target-rope.length;
             if(std::abs(delta)<1e-8)continue;
@@ -303,6 +310,9 @@ class Vehicle {
     std::vector<Motor> motors_;
     std::vector<runtime::Id> lamps_;
     std::vector<std::pair<runtime::Id,BodyId>> speed_sensors_,tilt_sensors_;
+    struct DistanceSensor {PartId id;Vec3 mount,forward;};
+    std::vector<DistanceSensor> distance_sensors_;
+    runtime::SensorFrame last_sensors_;
     struct Mechanism {runtime::Id id;std::size_t joint;unsigned channel;double limit,draw,target;};
     std::vector<Mechanism> mechanisms_;
     std::vector<std::pair<runtime::Id,unsigned>> position_sensors_;
@@ -402,7 +412,8 @@ private:
             if(p.kind=="lamp")v.lamps_.push_back(p.id);
             if(s.generation>0)v.generators_.push_back(p.id);
             if(p.kind=="radiator")v.radiators_.push_back(p.id);
-            if(s.equipment=="winch")v.winches_.push_back({p.id,{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)},s.draw,{},0,0,0,1.0/120});
+            if(s.equipment=="winch")v.winches_.push_back({p.id,{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)},s.draw,{},0,0,0,1.0/120,
+                static_cast<unsigned>(runtime::number(p.settings,"logic","a",0)),static_cast<unsigned>(runtime::number(p.settings,"logic","b",0))});
             if(s.equipment=="gripper"){
                 const auto axis=domain::bases[p.yaw].z;
                 v.grippers_.push_back({p.id,{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)},
@@ -411,6 +422,11 @@ private:
             const auto group=plan.owner.at(p.id);
             const auto owner=static_cast<BodyId>(group+1);
             if(p.kind=="sensor_position")v.position_sensors_.emplace_back(p.id,static_cast<unsigned>(runtime::number(p.settings,"logic","a",0)));
+            if(p.kind=="sensor_distance"){
+                const auto axis=domain::bases[p.yaw].z;
+                v.distance_sensors_.push_back({p.id,{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)},
+                    {double(axis.x),double(axis.y),double(axis.z)}});
+            }
             if(p.kind=="sensor_speed")v.speed_sensors_.emplace_back(p.id,owner);
             if(p.kind=="sensor_tilt")v.tilt_sensors_.emplace_back(p.id,owner);
             if(!s.has(domain::Flag::wheel))continue;
@@ -652,7 +668,7 @@ public:
     }
     bool winch_target(PartId id,double length){
         auto* w=winch(id);
-        if(!w||!w->rope||world_->ropes().at(*w->rope).broken||!std::isfinite(length)||length<0.6||length>8||!energy_.alive(id))return false;
+        if(!w||w->reel_in||w->reel_out||!w->rope||world_->ropes().at(*w->rope).broken||!std::isfinite(length)||length<0.6||length>8||!energy_.alive(id))return false;
         w->target=length;return true;
     }
     bool winch_release(PartId id){
@@ -674,6 +690,8 @@ public:
     const std::vector<WheelState>& wheels()const{return wheels_;}
     runtime::Energy& energy(){return energy_;}
     runtime::Logic& logic(){return logic_;}
+    const runtime::Logic& logic()const{return logic_;}
+    const runtime::SensorFrame& sensor_values()const{return last_sensors_;}
     bool set_actuator_target(runtime::Id id,double target){
         if(!std::isfinite(target))return false;
         for(auto& m:mechanisms_)if(m.id==id){const auto& j=world_->actuators()[m.joint];if(j.broken)return false;m.target=std::clamp(target,j.low,j.high);return true;}
@@ -710,16 +728,23 @@ private:
         const auto& root=body();
         const double signed_speed=dot(root.velocity(),rotate(root.pose().rotation,{0,0,1}));
         runtime::SensorFrame sensors;
-        for(auto [id,owner]:speed_sensors_)sensors[id]=runtime::signal(norm(world_->body(owner)->velocity())/20);
-        for(auto [id,owner]:tilt_sensors_){
+        for(const auto& s:distance_sensors_)if(energy_.alive(s.id)){
+            const auto* body=world_->body(owners_.at(s.id));
+            if(!body)continue;
+            const auto direction=rotate(body->pose().rotation,s.forward);
+            sensors[s.id]=proximity(*world_,ground,body->world_point(s.mount)+direction*0.51,direction);
+        }
+        for(auto [id,owner]:speed_sensors_)if(energy_.alive(id))sensors[id]=runtime::signal(norm(world_->body(owner)->velocity())/20);
+        for(auto [id,owner]:tilt_sensors_)if(energy_.alive(id)){
             const auto up=rotate(world_->body(owner)->pose().rotation,{0,1,0});
             sensors[id]=runtime::signal(std::acos(std::clamp(up.y,-1.0,1.0))/(std::acos(-1.0)*0.5));
         }
-        for(auto [id,channel]:position_sensors_)if(channel>0)for(const auto& m:mechanisms_)if(m.channel==channel&&!world_->actuators()[m.joint].broken){sensors[id]=runtime::signal(std::abs(world_->actuator_position(m.joint))/m.limit);break;}
+        for(auto [id,channel]:position_sensors_)if(channel>0&&energy_.alive(id))for(const auto& m:mechanisms_)if(m.channel==channel&&!world_->actuators()[m.joint].broken){sensors[id]=runtime::signal(std::abs(world_->actuator_position(m.joint))/m.limit);break;}
         heat_.begin();
         for(auto id:generators_)energy_.generation_scale(id,heat_.factor(id));
         if(!logic_.apply_relays(energy_)||!energy_.begin(dt))return std::nullopt;
         if(!logic_.tick(energy_,sensors)){energy_.end();return std::nullopt;}
+        last_sensors_=std::move(sensors);
         const auto command=energy_.alive(cab_)?logic_.drive_command(input.throttle,input.brake,energy_):runtime::DriveCommand{0,false};
         const auto gear=transmission_.step(command.throttle,signed_speed,dt,command.brake);
         const auto connected=attached_groups();

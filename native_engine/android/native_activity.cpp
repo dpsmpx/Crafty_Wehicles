@@ -193,8 +193,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             for(auto id:vehicle.gripper_ids())if(auto g=vehicle.grip_state(id)){
                 out<<"\nGrip #"<<id<<" | "<<(g->attached?"cargo "+std::to_string(g->cargo):g->queued?"pending":"open")<<" | power "<<g->power*100<<"%";
             }
+            if(details&&!vehicle.sensor_values().empty()){
+                out<<"\nSensors";for(const auto& [id,value]:vehicle.sensor_values())out<<" #"<<id<<"="<<value;
+            }
             for(const auto& m:vehicle.mechanism_states())
-                out<<"\n"<<(m.kind==JointKind::hinge?"Servo #":"Piston #")<<m.part<<" | "<<m.position<<" / "<<m.target<<(m.automatic?" | logic":"");
+                out<<"\n"<<(m.kind==physics::JointKind::hinge?"Servo #":"Piston #")<<m.part<<" | "<<m.position<<" / "<<m.target<<(m.automatic?" | logic":"");
         }
         if(!a->session.editing()&&a->session.mission()){
             const auto& m=*a->session.mission();
