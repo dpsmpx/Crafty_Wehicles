@@ -441,6 +441,7 @@ public:
         std::set<std::pair<BodyId,BodyId>> stack_pairs;
         std::set<BodyId> stack_blocked;
         bool stack_contact=false;
+        std::set<BodyId> stack_ground;
         const auto collect=[&](const auto& links){for(const auto& l:links)if(!l.broken){linked.insert(l.a);if(l.b)linked.insert(l.b);}};
         collect(pins_);collect(actuators_);collect(ropes_);collect(springs_);
         const bool can_sleep=sleep_enabled_&&ground&&std::abs(gravity.x)<1e-9&&std::abs(gravity.z)<1e-9&&gravity.y<-0.1;
@@ -665,7 +666,7 @@ public:
                     if(!calm){stack_blocked.insert(a->id);stack_blocked.insert(b->id);}
                     if(material_.restitution==0&&a->shape.boxes.size()==1&&b->shape.boxes.size()==1&&
                        std::abs(best.front().normal.y)>0.9&&std::abs(dot(b->body->point_velocity(best.front().point)-a->body->point_velocity(best.front().point),best.front().normal))<1)
-                        stack_contact=true;
+                        {stack_contact=true;stack_ground.insert(a->id);stack_ground.insert(b->id);}
                 }
                 if(!b->body&&!stationary_support)stack_blocked.insert(a->id);
                 a->body->wake();touched.insert(a->id);if(b->body){b->body->wake();touched.insert(b->id);}
@@ -678,12 +679,23 @@ public:
         for(auto& s:springs_){s.impulse=0;s.force=0;}
         for(auto& j:actuators_){j.linear_impulse={};j.angular_impulse={};j.motor_impulse=0;}
         report.solver_passes=stack_contact&&linked.empty()?24:12;
+        // Ground contacts must participate in the same iterative solve as
+        // vertical stack contacts; otherwise the upper load pushes a base
+        // downward after its ground velocity has already been resolved.
+        if(!ground||!linked.empty())stack_ground.clear();
+        std::vector<BodyId> grounded_stack;
+        for(auto id:stack_ground)if(report.ground_reports.at(id).contacts>0)grounded_stack.push_back(id);
         for(std::size_t pass=0;pass<report.solver_passes;++pass){
             for(auto& contact:contacts_)contact.solve();
             for(auto& pin:pins_)solve_pin(pin,dt);
             for(auto& rope:ropes_)solve_rope(rope,dt);
             for(auto& s:springs_)solve_spring(s,dt);
             for(auto& j:actuators_)if(!j.broken)solve_actuator(bodies_.at(j.a),bodies_.at(j.b),j,dt);
+            for(auto id:grounded_stack)bodies_.at(id).solve_ground_pass();
+        }
+        for(auto id:grounded_stack){
+            auto& g=report.ground_reports.at(id);bodies_.at(id).refresh_ground_report(g);
+            if(g.impact_speed>4)impact({id,0,g.impact_point,g.impact_speed,g.impact_impulse});
         }
         for(auto& [index,event]:candidates){event.impulse=contacts_[index].accumulated;impact(event);}
         for(const auto& [key,event]:strongest){(void)key;report.impacts.push_back(event);}

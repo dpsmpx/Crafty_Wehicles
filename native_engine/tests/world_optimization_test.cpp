@@ -113,6 +113,14 @@ int main(){
           stacks.add_body(3,box({8,0.5,0},{0.5,0.5,0.5})),"group fixture");
     for(int i=0;i<720;++i)check(bool(stacks.step(dt,{0,-9.81,0},&g)),"group settle");
     r=stacks.step(dt,{0,-9.81,0},&g);
+    if(!r||r->sleeping_groups!=1||r->group_sleeping!=2||r->skipped_integrations!=3){
+        if(r)std::cerr<<"stack groups="<<r->sleeping_groups<<" members="<<r->group_sleeping<<" skipped="<<r->skipped_integrations<<" contacts="<<r->contacts<<" passes="<<r->solver_passes<<'\n';
+        for(auto id:{1u,2u}){
+            const auto* b=stacks.body(id);
+            const auto p=b->pose().center;
+            std::cerr<<"body "<<id<<" center "<<p.x<<","<<p.y<<","<<p.z<<" speed "<<norm(b->velocity())<<" angular "<<norm(b->angular_velocity())<<" asleep "<<b->sleeping()<<'\n';
+        }
+    }
     check(r&&r->sleeping_groups==1&&r->group_sleeping==2&&r->skipped_integrations==3,"whole stack sleeps");
     check(stacks.body(2)->add_impulse({10,0,0},stacks.body(2)->pose().center),"disturb top");
     r=stacks.step(dt,{0,-9.81,0},&g);

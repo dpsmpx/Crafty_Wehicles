@@ -225,6 +225,38 @@ public:
         if(!ground.valid())return std::nullopt;
         return integrate(dt,gravity,true,[&](Vec3 p){return ground.sample(p);},[](Surface s){return std::min(0.8,surface_profile(s).grip*0.32);},0);
     }
+    // Continue the same accumulated ground constraints after body-body
+    // impulses. Do not generate a second independent ground contact set.
+    void solve_ground_pass(){
+        for(auto& c:contacts_){
+            auto pv=velocity_+cross(angular_velocity(),c.r);
+            const double delta=(c.target-dot(pv,c.axis))/effective(c.r,c.axis);
+            const double next=std::max(0.0,c.normal+delta);
+            impulse(c.axis*(next-c.normal),c.r);c.normal=next;
+            pv=velocity_+cross(angular_velocity(),c.r);
+            const auto tangent=pv-c.axis*dot(pv,c.axis);
+            const double speed=norm(tangent);
+            if(speed>1e-10){
+                const auto axis=tangent/speed;
+                auto proposed=c.tangent-axis*(speed/effective(c.r,axis));
+                const double limit=c.friction*c.normal,length=norm(proposed);
+                if(length>limit)proposed=proposed*(limit/length);
+                impulse(proposed-c.tangent,c.r);c.tangent=proposed;
+            }else{
+                const double limit=c.friction*c.normal,length=norm(c.tangent);
+                if(length>limit){const auto next_t=c.tangent*(limit/length);impulse(next_t-c.tangent,c.r);c.tangent=next_t;}
+            }
+        }
+    }
+    void refresh_ground_report(StepReport& report)const{
+        report.normal_impulse=0;report.impact_speed=0;report.impact_impulse=0;report.impact_point={};
+        for(const auto& c:contacts_){
+            report.normal_impulse+=c.normal;
+            if(c.closing>4&&c.closing*c.normal>report.impact_speed*report.impact_impulse){
+                report.impact_point=pose_.center+c.r;report.impact_speed=c.closing;report.impact_impulse=c.normal;
+            }
+        }
+    }
 private:
     template<class Sample,class Friction>
     std::optional<StepReport> integrate(double dt,Vec3 gravity,bool contacts,Sample sample,Friction friction,double restitution){
@@ -253,31 +285,8 @@ private:
         // Split geometric correction: never inject upward kinetic energy merely
         // because a body started below the plane.
         pose_.center.y+=deepest;
-        for(int pass=0;pass<12;++pass)for(auto& c:contacts_){
-            auto pv=velocity_+cross(angular_velocity(),c.r);
-            const double delta=(c.target-dot(pv,c.axis))/effective(c.r,c.axis);
-            const double next=std::max(0.0,c.normal+delta);
-            impulse(c.axis*(next-c.normal),c.r);c.normal=next;
-            pv=velocity_+cross(angular_velocity(),c.r);
-            const auto tangent=pv-c.axis*dot(pv,c.axis);
-            const double speed=norm(tangent);
-            if(speed>1e-10){
-                const auto axis=tangent/speed;
-                auto proposed=c.tangent-axis*(speed/effective(c.r,axis));
-                const double limit=c.friction*c.normal,length=norm(proposed);
-                if(length>limit)proposed=proposed*(limit/length);
-                impulse(proposed-c.tangent,c.r);c.tangent=proposed;
-            }else{
-                const double limit=c.friction*c.normal,length=norm(c.tangent);
-                if(length>limit){const auto next_t=c.tangent*(limit/length);impulse(next_t-c.tangent,c.r);c.tangent=next_t;}
-            }
-        }
-        for(const auto& c:contacts_){
-            report.normal_impulse+=c.normal;
-            if(c.closing>4&&c.closing*c.normal>report.impact_speed*report.impact_impulse){
-                report.impact_point=pose_.center+c.r;report.impact_speed=c.closing;report.impact_impulse=c.normal;
-            }
-        }
+        for(int pass=0;pass<12;++pass)solve_ground_pass();
+        refresh_ground_report(report);
         return report;
     }
 };
