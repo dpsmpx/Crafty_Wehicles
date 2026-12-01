@@ -37,7 +37,7 @@ struct PlatformMotion {Vec3 travel{};double period{};};
 inline bool valid_motion(const PlatformMotion& m){
     return finite(m.travel)&&std::isfinite(m.period)&&m.period>=2&&m.period<=120&&norm(m.travel)>=0.1&&norm(m.travel)<=30&&norm(m.travel)*std::acos(-1.0)/m.period<=2;
 }
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{};};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{},sleeping_groups{},group_sleeping{},group_wakes{};};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
@@ -53,6 +53,37 @@ class World {
     std::vector<ContactConstraint> contacts_;
     CollisionMaterial material_{};
     bool sleep_enabled_=true,ccd_enabled_=true;
+    using Stack=std::map<BodyId,BodyId>; // child -> support; 0 = ground/static
+    std::vector<Stack> sleeping_stacks_;
+    std::map<Stack,double> stack_quiet_;
+    // Restrict group sleep to fully supported, almost upright single boxes.
+    bool stack_support(BodyId upper,BodyId lower)const{
+        const auto* u=body(upper);const auto* l=body(lower);
+        if(!u||!l||u->local_cells().size()!=1||l->local_cells().size()!=1||
+           u->shape_kind()!=ShapeKind::box||l->shape_kind()!=ShapeKind::box)return false;
+        const auto a=collider(*u).boxes.front(),b=collider(*l).boxes.front();
+        if(a.center.y<=b.center.y||a.axes[1].y<0.9999||b.axes[1].y<0.9999)return false;
+        const auto bottom=a.center-a.axes[1]*a.half.y,top=b.center+b.axes[1]*b.half.y;
+        for(double x:{-1.0,1.0})for(double z:{-1.0,1.0}){
+            const auto p=bottom+a.axes[0]*(x*a.half.x)+a.axes[2]*(z*a.half.z)-top;
+            if(std::abs(dot(p,b.axes[1]))>0.025||std::abs(dot(p,b.axes[0]))>b.half.x-0.01||
+               std::abs(dot(p,b.axes[2]))>b.half.z-0.01)return false;
+        }
+        return true;
+    }
+    bool valid_stack(const Stack& group,const Ground& ground,const std::set<BodyId>& linked)const{
+        unsigned roots=0;
+        for(const auto& [id,parent]:group){
+            const auto* b=body(id);
+            if(!b||linked.contains(id)||!b->quiet())return false;
+            if(parent){
+                if(!group.contains(parent)||!stack_support(id,parent))return false;
+            }else{
+                ++roots;if(!b->flat_support(ground)&&!static_support(*b))return false;
+            }
+        }
+        return roots==1&&group.size()>=2;
+    }
     // Only fully supported, nearly upright, single boxes can sleep on a
     // stationary box. Never treat a stopped kinematic platform as static.
     bool static_support(const Body& body)const{
@@ -406,13 +437,36 @@ public:
         };
         std::set<BodyId> linked,touched,disturbed;
         std::map<BodyId,double> quiet_before;
+        std::set<std::pair<BodyId,BodyId>> stack_pairs;
+        std::set<BodyId> stack_blocked;
         bool stack_contact=false;
         const auto collect=[&](const auto& links){for(const auto& l:links)if(!l.broken){linked.insert(l.a);if(l.b)linked.insert(l.b);}};
         collect(pins_);collect(actuators_);collect(ropes_);collect(springs_);
         const bool can_sleep=sleep_enabled_&&ground&&std::abs(gravity.x)<1e-9&&std::abs(gravity.z)<1e-9&&gravity.y<-0.1;
+        std::set<BodyId> grouped;
+        const auto wake_stack=[&](const Stack& group){
+            for(const auto& [id,parent]:group){
+                (void)parent;if(auto* b=body(id))b->wake();
+                grouped.erase(id);stack_blocked.insert(id);
+            }
+            ++report.group_wakes;
+        };
+        // Revalidate all previously sleeping members before integration.
+        // Removing a body, a support change, a new joint or an external
+        // force on any member invalidates the entire saved group.
+        for(const auto& group:sleeping_stacks_){
+            if(can_sleep&&valid_stack(group,*ground,linked)&&
+               std::all_of(group.begin(),group.end(),[&](const auto& e){return body(e.first)->sleeping();})){
+                for(const auto& [id,parent]:group){(void)parent;grouped.insert(id);}
+            }else wake_stack(group);
+        }
+        const auto wake_member=[&](BodyId id){
+            if(!grouped.contains(id))return;
+            for(const auto& group:sleeping_stacks_)if(group.contains(id)){wake_stack(group);break;}
+        };
         for(auto& [id,b]:bodies_){
             quiet_before.emplace(id,b.quiet_seconds());
-            if(b.sleeping()&&can_sleep&&!linked.contains(id)&&(b.flat_support(*ground)||static_support(b))){
+            if(b.sleeping()&&can_sleep&&!linked.contains(id)&&(grouped.contains(id)||b.flat_support(*ground)||static_support(b))){
                 b.rest_tick();++report.skipped_integrations;report.ground_reports.emplace(id,StepReport{});continue;
             }
             if(b.sleeping())b.wake();
@@ -504,6 +558,7 @@ public:
                     auto hit=e.hit;
                     const auto clip=[&](Proxy& p,Vec3 delta){
                         if(!p.body)return;
+                        wake_member(p.id);stack_blocked.insert(p.id);
                         p.body->translate(delta*(hit.fraction-1));
                         p.body->wake();p.shape=collider(*p.body);
                         clipped.insert(p.id);touched.insert(p.id);disturbed.insert(p.id);
@@ -578,13 +633,20 @@ public:
                     std::all_of(best.begin(),best.end(),[&](const auto& h){
                         return h.normal.y< -0.99&&norm(a->body->point_velocity(h.point))<0.25;
                     });
+                wake_member(a->id);if(b->body)wake_member(b->id);
                 if(!stationary_support)disturbed.insert(a->id);
                 if(b->body){
                     disturbed.insert(b->id);
+                    stack_pairs.emplace(std::minmax(a->id,b->id));
+                    const bool calm=material_.restitution==0&&std::all_of(best.begin(),best.end(),[&](const auto& h){
+                        return std::abs(h.normal.y)>0.98&&norm(b->body->point_velocity(h.point)-a->body->point_velocity(h.point))<0.25;
+                    });
+                    if(!calm){stack_blocked.insert(a->id);stack_blocked.insert(b->id);}
                     if(material_.restitution==0&&a->shape.boxes.size()==1&&b->shape.boxes.size()==1&&
                        std::abs(best.front().normal.y)>0.9&&std::abs(dot(b->body->point_velocity(best.front().point)-a->body->point_velocity(best.front().point),best.front().normal))<1)
                         stack_contact=true;
                 }
+                if(!b->body&&!stationary_support)stack_blocked.insert(a->id);
                 a->body->wake();touched.insert(a->id);if(b->body){b->body->wake();touched.insert(b->id);}
                 auto deepest=std::max_element(contacts_.begin()+static_cast<std::ptrdiff_t>(start),contacts_.end(),[](const auto& u,const auto& v){return u.geometry.depth<v.geometry.depth;});
                 deepest->correct(0.75);
@@ -608,7 +670,56 @@ public:
         if(report.impacts.size()>64)report.impacts.resize(64);
         report.contacts=contacts_.size();
         for(const auto& contact:contacts_)report.normal_impulse+=contact.accumulated;
+        std::vector<Stack> next_sleeping;
+        std::map<Stack,double> next_quiet;
+        std::set<BodyId> handled;
+        for(const auto& group:sleeping_stacks_)if(std::all_of(group.begin(),group.end(),[&](const auto& e){
+            return grouped.contains(e.first)&&body(e.first)->sleeping();
+        })){
+            next_sleeping.push_back(group);
+            for(const auto& [id,parent]:group){(void)parent;handled.insert(id);}
+        }
+        // Build connected components from the actual dynamic contact pairs
+        // of this tick. Side contacts, external loads, moving supports and
+        // live constraints prevent qualification; do not guess an island
+        // merely from AABB overlap.
+        if(can_sleep){
+            std::map<BodyId,std::set<BodyId>> graph;
+            for(const auto& [a,b]:stack_pairs){graph[a].insert(b);graph[b].insert(a);}
+            std::set<BodyId> visited;
+            for(const auto& [first,neighbors]:graph){
+                (void)neighbors;if(!visited.insert(first).second)continue;
+                std::vector<BodyId> component{first};
+                for(std::size_t k=0;k<component.size();++k)for(auto id:graph.at(component[k]))
+                    if(visited.insert(id).second)component.push_back(id);
+                Stack group;bool safe=true;
+                for(auto id:component){
+                    if(stack_blocked.contains(id)||handled.contains(id)||linked.contains(id)){safe=false;break;}
+                    BodyId parent=0;
+                    for(auto other:graph.at(id)){
+                        if(stack_support(id,other)){if(parent){safe=false;break;}parent=other;}
+                        else if(!stack_support(other,id)){safe=false;break;}
+                    }
+                    if(!safe)break;
+                    group.emplace(id,parent);
+                }
+                if(!safe||!valid_stack(group,*ground,linked))continue;
+                const auto it=stack_quiet_.find(group);
+                const double quiet=(it==stack_quiet_.end()?0.0:it->second)+dt;
+                next_quiet.emplace(group,quiet);
+                for(const auto& [id,parent]:group){
+                    (void)parent;auto& b=bodies_.at(id);handled.insert(id);
+                    if(quiet>=0.75)b.rest_update(dt,true,quiet);
+                    else b.wake();
+                }
+                if(quiet>=0.75)next_sleeping.push_back(std::move(group));
+            }
+        }
+        sleeping_stacks_=std::move(next_sleeping);stack_quiet_=std::move(next_quiet);
+        report.sleeping_groups=sleeping_stacks_.size();
+        for(const auto& group:sleeping_stacks_)report.group_sleeping+=group.size();
         for(auto& [id,b]:bodies_){
+            if(handled.contains(id)){if(b.sleeping())++report.sleeping;continue;}
             const bool ground_rest=can_sleep&&!touched.contains(id)&&b.flat_support(*ground);
             const bool platform_rest=can_sleep&&!disturbed.contains(id)&&static_support(b);
             b.rest_update(dt,!linked.contains(id)&&(ground_rest||platform_rest),quiet_before.at(id));

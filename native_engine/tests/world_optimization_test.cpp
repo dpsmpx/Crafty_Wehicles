@@ -106,5 +106,22 @@ int main(){
     for(BodyId id=1001;id<=1200;++id)check(sparse.add_obstacle(id,{double(id-1000)*5,2,0},{0.25,0.25,0.25}),"sparse obstacles");
     r=sparse.step(dt,{});
     check(r&&r->ccd_contacts==1&&r->sweep_broad_checks<10&&r->sweep_tests==1,"CCD sweep prunes sparse map");
+    // Deliberately use a wide lower box: a partly overhanging crate
+    // must not be put to sleep using a guessed support polygon.
+    World stacks;
+    check(stacks.add_body(1,box({0,0.5,0},{1,0.5,1}))&&stacks.add_body(2,box({0,1.49,0},{0.5,0.5,0.5}))&&
+          stacks.add_body(3,box({8,0.5,0},{0.5,0.5,0.5})),"group fixture");
+    for(int i=0;i<720;++i)check(bool(stacks.step(dt,{0,-9.81,0},&g)),"group settle");
+    r=stacks.step(dt,{0,-9.81,0},&g);
+    check(r&&r->sleeping_groups==1&&r->group_sleeping==2&&r->skipped_integrations==3,"whole stack sleeps");
+    check(stacks.body(2)->add_impulse({10,0,0},stacks.body(2)->pose().center),"disturb top");
+    r=stacks.step(dt,{0,-9.81,0},&g);
+    check(r&&r->group_wakes==1&&!stacks.body(1)->sleeping()&&!stacks.body(2)->sleeping()&&stacks.body(3)->sleeping(),"group wake isolated");
+    World removal;
+    check(removal.add_body(1,box({0,0.5,0},{1,0.5,1}))&&removal.add_body(2,box({0,1.49,0},{0.5,0.5,0.5})),"removal fixture");
+    for(int i=0;i<720;++i)check(bool(removal.step(dt,{0,-9.81,0},&g)),"removal settle");
+    check(removal.body(2)->sleeping()&&removal.remove_bodies({1}),"remove base");
+    r=removal.step(dt,{0,-9.81,0},&g);
+    check(r&&r->group_wakes==1&&!removal.body(2)->sleeping()&&removal.body(2)->velocity().y<0,"fall after base removed");
     std::cout<<"sleep and translational CCD checks passed\n";
 }

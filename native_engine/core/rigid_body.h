@@ -157,6 +157,7 @@ public:
         quiet_seconds_=prior.value_or(quiet_seconds_)+dt;
         if(quiet_seconds_>=0.75){sleeping_=true;velocity_=angular_momentum_=force_=torque_={};previous_=pose_;}
     }
+    bool quiet()const{return norm(velocity_)<=0.025&&norm(angular_velocity())<=0.025;}
     void rest_tick(){previous_=pose_;}
     const Pose& pose()const{return pose_;}
     const std::vector<Vec3>& local_cells()const{return cells_;}

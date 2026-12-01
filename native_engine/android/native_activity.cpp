@@ -178,7 +178,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(!a->session.editing()&&a->session.report()){
             const auto& r=*a->session.report();
             out<<"\nHeat "<<r.heat*100<<"% | overheated "<<r.overheated<<" | speed "<<r.speed<<" m/s";
-            if(details)out<<" | impacts "<<r.world.impacts.size()<<" | damage events "<<r.damage_events;
+            if(details){
+                const auto& w=r.world;
+                out<<" | impacts "<<w.impacts.size()<<" | damage events "<<r.damage_events
+                   <<"\nPhysics: sleep "<<w.sleeping<<" | skipped "<<w.skipped_integrations
+                   <<" | groups "<<w.sleeping_groups<<"/"<<w.group_sleeping<<" | group wakes "<<w.group_wakes
+                   <<"\nPairs "<<w.broad_pairs<<" | SAT "<<w.box_tests<<" | contacts "<<w.contacts
+                   <<" | passes "<<w.solver_passes<<" | CCD "<<w.ccd_contacts<<"/"<<w.sweep_tests
+                   <<" | swept pairs "<<w.sweep_broad_checks;
+            }
         }
         if(!a->session.editing()){
             const auto& vehicle=a->session.vehicle();
