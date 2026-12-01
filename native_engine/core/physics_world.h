@@ -444,16 +444,25 @@ public:
                 if(!overlaps(a->boxes[u],b->boxes[v]))continue;
                 ++report.box_tests;
                 auto hit=intersect(a->shape.boxes[u],b->shape.boxes[v]);if(!hit)continue;
-                bool duplicate=false;
-                for(auto& h:best)if(norm(h.point-hit->point)<0.02&&dot(h.normal,hit->normal)>0.99){
-                    if(hit->depth>h.depth)h=*hit;
-                    duplicate=true;break;
-                }
-                if(duplicate)continue;
-                if(best.size()<8)best.push_back(*hit);
-                else{
-                    auto shallow=std::min_element(best.begin(),best.end(),[](auto u,auto v){return u.depth<v.depth;});
-                    if(hit->depth>shallow->depth)*shallow=*hit;
+                // Low-speed single-shape support contacts use clipped faces.
+                // Keep the existing impact/compound path and its tuning.
+                const auto va=a->body->point_velocity(hit->point);
+                const auto vb=b->body?b->body->point_velocity(hit->point):Vec3{};
+                const bool support=material_.restitution==0&&a->shape.boxes.size()==1&&b->shape.boxes.size()==1&&
+                    std::abs(dot(vb-va,hit->normal))<1&&std::abs(hit->normal.y)>0.7;
+                const auto manifold=support?face_manifold(a->shape.boxes[u],b->shape.boxes[v],*hit):std::vector<BoxContact>{*hit};
+                for(auto point:manifold){
+                    bool duplicate=false;
+                    for(auto& h:best)if(norm(h.point-point.point)<0.02&&dot(h.normal,point.normal)>0.99){
+                        if(point.depth>h.depth)h=point;
+                        duplicate=true;break;
+                    }
+                    if(duplicate)continue;
+                    if(best.size()<8)best.push_back(point);
+                    else{
+                        auto shallow=std::min_element(best.begin(),best.end(),[](auto u,auto v){return u.depth<v.depth;});
+                        if(point.depth>shallow->depth)*shallow=point;
+                    }
                 }
             }
             const auto start=contacts_.size();

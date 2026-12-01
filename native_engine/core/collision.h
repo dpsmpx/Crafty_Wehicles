@@ -108,6 +108,64 @@ inline std::optional<BoxContact> intersect(const Box& a,const Box& b){
     if(!separating_axes(a,b,check))return std::nullopt;
     return BoxContact{normal,(support(a,normal)+support(b,normal*(-1)))*0.5,depth};
 }
+// Clip the incident box face against the four side planes of the reference
+// face. Keep SAT's normal and use midpoint contacts at the actual overlap.
+// Edge-axis contacts and non-box shapes retain the representative fallback.
+inline std::vector<BoxContact> face_manifold(const Box& a,const Box& b,const BoxContact& hit){
+    if(a.kind!=ShapeKind::box||b.kind!=ShapeKind::box)return {hit};
+    const auto face_axis=[](const Box& s,Vec3 n){
+        std::size_t best=0;
+        for(std::size_t i=1;i<3;++i)
+            if(std::abs(dot(s.axes[i],n))>std::abs(dot(s.axes[best],n)))best=i;
+        return best;
+    };
+    const auto ai=face_axis(a,hit.normal),bi=face_axis(b,hit.normal);
+    const double ad=std::abs(dot(a.axes[ai],hit.normal)),bd=std::abs(dot(b.axes[bi],hit.normal));
+    if(std::max(ad,bd)<1-1e-8)return {hit};
+    const bool reference_a=ad>=bd;
+    const auto& ref=reference_a?a:b;
+    const auto& inc=reference_a?b:a;
+    const auto n=hit.normal*(reference_a?1:-1);
+    const auto ri=reference_a?ai:bi,ii=face_axis(inc,n);
+    const std::array<double,3> rh{ref.half.x,ref.half.y,ref.half.z},ih{inc.half.x,inc.half.y,inc.half.z};
+    const auto rc=ref.center+ref.axes[ri]*(dot(ref.axes[ri],n)>0?rh[ri]:-rh[ri]);
+    const auto ic=inc.center+inc.axes[ii]*(dot(inc.axes[ii],n)>0?-ih[ii]:ih[ii]);
+    const auto iu=inc.axes[(ii+1)%3]*ih[(ii+1)%3],iv=inc.axes[(ii+2)%3]*ih[(ii+2)%3];
+    std::vector<Vec3> polygon{ic-iu-iv,ic+iu-iv,ic+iu+iv,ic-iu+iv};
+    const auto clip=[&](Vec3 axis,double limit){
+        if(polygon.empty())return;
+        std::vector<Vec3> next;
+        next.reserve(8);
+        auto prev=polygon.back();
+        double dp=dot(prev-rc,axis)-limit;
+        for(auto point:polygon){
+            const double dc=dot(point-rc,axis)-limit;
+            if((dp<=0)!=(dc<=0))next.push_back(prev+(point-prev)*(dp/(dp-dc)));
+            if(dc<=0)next.push_back(point);
+            prev=point;dp=dc;
+        }
+        polygon=std::move(next);
+    };
+    for(std::size_t i=0;i<3;++i)if(i!=ri){
+        clip(ref.axes[i],rh[i]);
+        clip(ref.axes[i]*(-1),rh[i]);
+    }
+    // Clip also against the contact plane, so tilted incident faces can
+    // contribute their penetrating region rather than only original corners.
+    clip(n,0);
+    std::vector<BoxContact> result;
+    result.reserve(8);
+    for(auto p:polygon){
+        const double depth=std::max(0.0,-dot(p-rc,n));
+        if(depth<1e-9)continue;
+        const auto point=p+n*(depth*0.5);
+        bool duplicate=false;
+        for(const auto& old:result)if(norm(old.point-point)<1e-7){duplicate=true;break;}
+        if(!duplicate&&result.size()<8)result.push_back({hit.normal,point,std::min(depth,hit.depth)});
+    }
+    if(result.empty())return {hit};
+    return result;
+}
 struct SweepHit {double fraction;Vec3 normal,point;};
 // Continuous SAT for translation of fixed-orientation convex shapes.
 // The normal is A -> B. Already penetrating pairs use discrete correction.
