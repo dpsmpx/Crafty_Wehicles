@@ -14,7 +14,8 @@ public final class ServerService extends Service {
     private static final String CHANNEL="cv_server";
     private static final int NOTICE=75;
     static final int IDLE=0, STARTING=1, RUNNING=2, STOPPING=3;
-    private static native long nativeStart(int port,int capacity,int grace,int mode,boolean lan,boolean discover,String journal);
+    private static native long nativeStart(int port,int capacity,int grace,int mode,boolean lan,boolean discover,String journal,byte[] map);
+    static native boolean nativeValidateMap(byte[] map,boolean cooperative);
     private static native boolean nativeAdvance(long handle,long elapsed);
     private static native String nativeStatus(long handle);
     private static native String nativeHistory(long handle);
@@ -31,17 +32,27 @@ public final class ServerService extends Service {
     private volatile String result="";
     private boolean destroyed;
     // The following fields and native object are owned only by worker.
-    private long handle,last,statusDue;
+    private long handle,last,statusDue,addressDue,startedAt;
+    private boolean lanEnabled;
+    private volatile long generation;
+    private volatile boolean adminPending;
     private String addresses="";
     private final Runnable tick=new Runnable(){
         @Override public void run(){
             if(state!=RUNNING||handle==0)return;
             long now=SystemClock.elapsedRealtimeNanos(), elapsed=Math.max(0,now-last);last=now;
+            final long run=generation;
             if(!nativeAdvance(handle,elapsed)){
-                main.post(()->stopRoom("Simulation or journal failed"));return;
+                main.post(()->{if(generation==run&&state==RUNNING)stopRoom("Simulation or journal failed");});return;
             }
-            if(now>=statusDue){status=addresses+nativeStatus(handle);statusDue=now+250000000L;}
-            if(state==RUNNING)worker.postDelayed(this,4);
+            if(now>=addressDue){addresses=lanEnabled?localAddresses():"Loopback only: 127.0.0.1\n";addressDue=now+5000000000L;}
+            if(now>=statusDue){
+                String thermal="unavailable";
+                if(Build.VERSION.SDK_INT>=29)thermal=Integer.toString(getSystemService(PowerManager.class).getCurrentThermalStatus());
+                status=addresses+nativeStatus(handle)+"\nUptime "+((now-startedAt)/1000000000L)+" s | thermal "+thermal+" | RSS unavailable";
+                statusDue=now+500000000L;
+            }
+            if(state==RUNNING&&generation==run)worker.postDelayed(this,4);
         }
     };
     @Override public void onCreate(){
@@ -68,6 +79,10 @@ public final class ServerService extends Service {
         if(STOP.equals(intent.getAction())){stopRoom("Stopped");return START_NOT_STICKY;}
         if(!START.equals(intent.getAction())){if(state==IDLE)stopSelf();return START_NOT_STICKY;}
         if(state!=IDLE)return START_NOT_STICKY;
+        final RoomConfig config;
+        try{config=new RoomConfig(intent.getIntExtra("port",27851),intent.getIntExtra("capacity",8),intent.getIntExtra("grace",30),intent.getIntExtra("mode",0),intent.getBooleanExtra("lan",false),intent.getBooleanExtra("discover",false),intent.getBooleanExtra("custom",false));}
+        catch(IllegalArgumentException e){status="Invalid room settings";stopSelf(startId);return START_NOT_STICKY;}
+        final long run=++generation;
         try{
             if(Build.VERSION.SDK_INT>=34)startForeground(NOTICE,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(NOTICE,notification());
@@ -75,20 +90,26 @@ public final class ServerService extends Service {
             wake=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"CraftyVehicles:server");
             wake.setReferenceCounted(false);wake.acquire();
         }catch(RuntimeException e){
-            status="Foreground start failed: "+e.getClass().getSimpleName();releaseWake();stopForeground(true);stopSelf();return START_NOT_STICKY;
+            status="Foreground start failed: "+e.getClass().getSimpleName();releaseWake();stopForeground(true);stopSelf(startId);return START_NOT_STICKY;
         }
         state=STARTING;status="Starting server";result="";
-        final int port=intent.getIntExtra("port",27851),capacity=intent.getIntExtra("capacity",8),grace=intent.getIntExtra("grace",30),mode=intent.getIntExtra("mode",0);
-        final boolean lan=intent.getBooleanExtra("lan",false),discover=lan&&intent.getBooleanExtra("discover",false);
         final String journal=new File(getFilesDir(),"matches.jsonl").getAbsolutePath();
         worker.post(()->{
-            if(state!=STARTING)return;
-            handle=nativeStart(port,capacity,grace,mode,lan,discover,journal);
-            if(handle==0){main.post(()->stopRoom("Start failed: check port, configuration and storage"));return;}
-            addresses=lan?localAddresses():"Loopback only: 127.0.0.1\n";
+            if(state!=STARTING||generation!=run)return;
+            byte[] map=null;
+            try{if(config.custom)map=ServerFiles.loadMap(this);}
+            catch(java.io.IOException|RuntimeException e){main.post(()->{if(generation==run)stopRoom("Selected map cannot be read");});return;}
+            if(map!=null&&!nativeValidateMap(map,config.mode==1)){
+                main.post(()->{if(generation==run)stopRoom("Selected map is invalid for this mode");});return;
+            }
+            if(state!=STARTING||generation!=run)return;
+            handle=nativeStart(config.port,config.capacity,config.grace,config.mode,config.lan,config.discover,journal,map);
+            if(handle==0){main.post(()->{if(generation==run)stopRoom("Start failed: check port, configuration and storage");});return;}
+            lanEnabled=config.lan;
             main.post(()->{
-                if(destroyed||state!=STARTING)return;
-                state=RUNNING;worker.post(()->{last=SystemClock.elapsedRealtimeNanos();statusDue=0;tick.run();});
+                if(destroyed||state!=STARTING||generation!=run)return;
+                ServerFiles.save(this,config);
+                state=RUNNING;worker.post(()->{if(state!=RUNNING||generation!=run)return;last=startedAt=SystemClock.elapsedRealtimeNanos();statusDue=addressDue=0;tick.run();});
             });
         });
         return START_NOT_STICKY;
@@ -110,10 +131,11 @@ public final class ServerService extends Service {
         return text.append('\n').toString();
     }
     void admin(int action,int player){
-        if(state!=RUNNING)return;
+        if(state!=RUNNING||adminPending)return;
+        adminPending=true;final long run=generation;
         worker.post(()->{
-            if(state!=RUNNING||handle==0)return;
-            result=nativeAdmin(handle,action,player)?"Command accepted":"Command refused";
+            if(state==RUNNING&&generation==run&&handle!=0)result=nativeAdmin(handle,action,player)?"Command accepted":"Command refused";
+            main.post(()->{if(generation==run)adminPending=false;});
         });
     }
     interface HistoryCallback {void result(String text);}
@@ -127,7 +149,7 @@ public final class ServerService extends Service {
     void stopRoom(String message){
         if(destroyed||state==STOPPING)return;
         if(state==IDLE){stopSelf();return;}
-        state=STOPPING;status="Stopping";worker.removeCallbacks(tick);
+        state=STOPPING;status="Stopping";++generation;adminPending=false;worker.removeCallbacks(tick);
         worker.post(()->{
             dispose();
             main.post(()->{
@@ -139,7 +161,7 @@ public final class ServerService extends Service {
     private void dispose(){if(handle!=0){nativeStop(handle);handle=0;}}
     private void releaseWake(){if(wake!=null){if(wake.isHeld())wake.release();wake=null;}}
     @Override public void onDestroy(){
-        destroyed=true;state=STOPPING;worker.removeCallbacks(tick);worker.post(this::dispose);thread.quitSafely();
+        destroyed=true;state=STOPPING;++generation;worker.removeCallbacks(tick);worker.post(this::dispose);thread.quitSafely();
         releaseWake();stopForeground(true);super.onDestroy();
     }
 }

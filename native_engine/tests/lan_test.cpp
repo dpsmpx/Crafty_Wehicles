@@ -286,8 +286,24 @@ int main(){
     headless->lock(true);check(headless->host().admission_locked(),"headless lock");
     check(headless->kick(headless_peer->greeting()->player)&&headless->host().host().arena().vehicles().empty(),"headless kick");
     check(headless->history_text().empty(),"headless initial history");
+    check(headless->advance(std::chrono::seconds(2))&&headless->dropped_ticks()>=232&&headless->long_gaps()==1&&headless->actual_hz()>0,"headless pacing metrics");
     headless.reset();
     for(int i=0;i<30&&headless_peer->open();++i){headless_peer->poll();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
     check(!headless_peer->open(),"headless destruction closes socket");
+    auto authored=cv::play::match_yard();authored.spawn={5,1,5};
+    auto authored_json=cv::maps::encode(authored);
+    check(authored_json&&dedicated_map(*authored_json,false)&&!dedicated_map(*authored_json,true),"dedicated map validation");
+    check(!dedicated_map("{}",false)&&!DedicatedRoom::create(dedicated,201,"","{}"),"reject malformed map");
+    auto imported=DedicatedRoom::create(dedicated,202,"",*authored_json);
+    check(imported&&imported->status().find("Map imported")!=std::string::npos,"custom headless room");
+    auto imported_peer=LanClient::connect("127.0.0.1",*imported->host().port(),*draft);check(bool(imported_peer),"imported peer");
+    for(int i=0;i<200;++i){
+        check(imported_peer->poll()&&imported->advance(std::chrono::nanoseconds(8333334)),"imported room pump");
+        if(imported_peer->roster())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(imported_peer->roster()&&imported_peer->greeting()->map.spawn.x==5,"imported map transmitted");
+    dedicated.competition=Competition::duel;
+    check(!DedicatedRoom::create(dedicated,203,"",*authored_json),"custom competitive map rejected");
     std::cout<<"bounded TCP frames, loopback and LAN play passed\n";
 }

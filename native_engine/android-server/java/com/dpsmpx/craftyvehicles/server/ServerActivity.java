@@ -5,6 +5,9 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.*;
+import android.net.Uri;
+import java.io.InputStream;
+import java.io.IOException;
 import android.text.InputType;
 import android.view.View;
 import android.widget.*;
@@ -16,18 +19,25 @@ public final class ServerActivity extends Activity {
     private TextView status;
     private EditText port,capacity,grace,player;
     private Spinner mode;
-    private CheckBox lan,discover;
+    private CheckBox lan,discover,custom;
+    private Button importMap,clearMap;
+    private TextView mapStatus;
+    private boolean importing;
+    private static final int PICK_MAP=77;
     private Button start,stop,lock,unlock,kick,history;
     private final Runnable refresh=new Runnable(){
         @Override public void run(){
             int state=service==null?ServerService.IDLE:service.state();
-            boolean idle=service!=null&&state==ServerService.IDLE;
+            boolean idle=service!=null&&state==ServerService.IDLE&&!importing;
             boolean running=state==ServerService.RUNNING;
             status.setText(service==null?"Connecting to local service":service.status());
             start.setEnabled(idle);stop.setEnabled(state==ServerService.STARTING||running);
             lock.setEnabled(running);unlock.setEnabled(running);kick.setEnabled(running);history.setEnabled(running);
             port.setEnabled(idle);capacity.setEnabled(idle&&mode.getSelectedItemPosition()<2);
             grace.setEnabled(idle);mode.setEnabled(idle);lan.setEnabled(idle);discover.setEnabled(idle&&lan.isChecked());
+            boolean mapMode=mode.getSelectedItemPosition()<2;
+            custom.setEnabled(idle&&mapMode);importMap.setEnabled(idle&&mapMode);clearMap.setEnabled(idle);
+            if(!mapMode)custom.setChecked(false);
             main.postDelayed(this,500);
         }
     };
@@ -55,6 +65,22 @@ public final class ServerActivity extends Activity {
         grace=field(content,"Reconnect grace seconds (0–30)","30");
         lan=new CheckBox(this);lan.setText("Allow connections from trusted LAN (all IPv4 interfaces)");content.addView(lan);
         discover=new CheckBox(this);discover.setText("Advertise room by UDP");content.addView(discover);
+        custom=new CheckBox(this);custom.setText("Use imported map (sandbox / cargo co-op)");content.addView(custom);
+        mapStatus=new TextView(this);content.addView(mapStatus);
+        importMap=button(content,"Import map JSON",v->{
+            Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            startActivityForResult(pick,PICK_MAP);
+        });
+        clearMap=button(content,"Clear imported map",v->{
+            if(importing||service==null||service.state()!=ServerService.IDLE)return;
+            ServerFiles.map(this).delete();custom.setChecked(false);mapStatus.setText("No imported map");
+            ServerFiles.prefs(this).edit().putBoolean("custom",false).apply();
+        });
+        RoomConfig savedConfig=ServerFiles.load(this);
+        port.setText(Integer.toString(savedConfig.port));capacity.setText(Integer.toString(savedConfig.capacity));grace.setText(Integer.toString(savedConfig.grace));
+        mode.setSelection(savedConfig.mode);lan.setChecked(savedConfig.lan);discover.setChecked(savedConfig.discover);
+        boolean hasMap=ServerFiles.map(this).getBaseFile().isFile();
+        custom.setChecked(savedConfig.custom&&hasMap);mapStatus.setText(hasMap?"Imported map saved in private storage":"No imported map");
         start=button(content,"Start server",v->startRoom());
         stop=button(content,"Stop server",v->{if(service!=null)service.stopRoom("Stopped");});
         status=new TextView(this);status.setTextIsSelectable(true);status.setTextSize(14);content.addView(status);
@@ -81,17 +107,39 @@ public final class ServerActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},75);
     }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK_MAP||result!=RESULT_OK||data==null||data.getData()==null||importing)return;
+        if(service!=null&&service.state()!=ServerService.IDLE)return;
+        final Uri uri=data.getData();final boolean cooperative=mode.getSelectedItemPosition()==1;
+        importing=true;mapStatus.setText("Validating map...");
+        final Context app=getApplicationContext();
+        new Thread(()->{
+            String failure=null;
+            try(InputStream input=app.getContentResolver().openInputStream(uri)){
+                if(input==null)throw new IOException("Cannot open map");
+                byte[] bytes=ServerFiles.readMap(input);
+                if(!ServerService.nativeValidateMap(bytes,cooperative))throw new IOException("Invalid map or unsupported mission");
+                ServerFiles.saveMap(app,bytes);
+            }catch(IOException|RuntimeException e){failure=e.getMessage()==null?"Import failed":e.getMessage();}
+            final String message=failure;
+            main.post(()->{
+                importing=false;if(isFinishing()||isDestroyed())return;
+                if(message==null){custom.setChecked(true);mapStatus.setText("Imported map saved");}
+                else mapStatus.setText("Import rejected: "+message+" (previous map retained)");
+            });
+        },"CV-map-import").start();
+    }
     private void startRoom(){
-        if(service==null||service.state()!=ServerService.IDLE)return;
+        if(service==null||service.state()!=ServerService.IDLE||importing)return;
         try{
             int p=Integer.parseInt(port.getText().toString()),c=Integer.parseInt(capacity.getText().toString()),g=Integer.parseInt(grace.getText().toString());
             int m=mode.getSelectedItemPosition();
-            if(m>=2)c=m==3?4:2;
-            if(p<1024||p>65535||c<1||c>8||g<0||g>30)throw new NumberFormatException();
-            Intent intent=new Intent(this,ServerService.class).setAction(ServerService.START).putExtra("port",p).putExtra("capacity",c).putExtra("grace",g)
-                .putExtra("mode",m).putExtra("lan",lan.isChecked()).putExtra("discover",discover.isChecked());
+            RoomConfig config=new RoomConfig(p,c,g,m,lan.isChecked(),discover.isChecked(),custom.isChecked());
+            Intent intent=new Intent(this,ServerService.class).setAction(ServerService.START).putExtra("port",config.port).putExtra("capacity",config.capacity).putExtra("grace",config.grace)
+                .putExtra("mode",config.mode).putExtra("lan",config.lan).putExtra("discover",config.discover).putExtra("custom",config.custom);
             if(Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);
-        }catch(NumberFormatException e){Toast.makeText(this,"Invalid server settings",Toast.LENGTH_SHORT).show();}
+        }catch(IllegalArgumentException e){Toast.makeText(this,"Invalid server settings",Toast.LENGTH_SHORT).show();}
         catch(RuntimeException e){Toast.makeText(this,"Unable to start foreground server",Toast.LENGTH_LONG).show();}
     }
     @Override protected void onStart(){

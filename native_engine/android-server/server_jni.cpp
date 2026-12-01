@@ -9,9 +9,18 @@ std::string string(JNIEnv* env,jstring value){
     const char* bytes=env->GetStringUTFChars(value,nullptr);if(!bytes)return {};
     std::string out(bytes);env->ReleaseStringUTFChars(value,bytes);return out;
 }
+std::optional<std::string> map_data(JNIEnv* env,jbyteArray map){
+    if(!map)return std::string{};
+    const auto size=env->GetArrayLength(map);
+    if(size<=0||static_cast<std::size_t>(size)>cv::json::max_bytes)return std::nullopt;
+    std::string bytes(static_cast<std::size_t>(size),'\0');
+    env->GetByteArrayRegion(map,0,size,reinterpret_cast<jbyte*>(bytes.data()));
+    if(env->ExceptionCheck())return std::nullopt;
+    return bytes;
+}
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_server_ServerService_nativeStart(
-    JNIEnv* env,jclass,jint port,jint capacity,jint grace,jint mode,jboolean lan,jboolean discover,jstring journal){
+    JNIEnv* env,jclass,jint port,jint capacity,jint grace,jint mode,jboolean lan,jboolean discover,jstring journal,jbyteArray map){
     try{
         if(port<1024||port>65535||capacity<1||capacity>8||grace<0||grace>30||mode<0||mode>4||!journal)return 0;
         cv::net::DedicatedConfig config;
@@ -21,7 +30,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_server_ServerS
         if(mode>=2)config.competition=static_cast<cv::net::Competition>(mode-1);
         auto path=string(env,journal);if(path.empty()||env->ExceptionCheck())return 0;
         std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
-        auto instance=DedicatedRoom::create(config,epoch?epoch:1,path);
+        auto bytes=map_data(env,map);if(!bytes||env->ExceptionCheck())return 0;
+        if(map&&bytes->empty())return 0;
+        auto instance=DedicatedRoom::create(config,epoch?epoch:1,path,*bytes);
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(instance.release()));
     }catch(...){return 0;}
 }
@@ -48,4 +59,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_server_Serv
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_server_ServerService_nativeStop(JNIEnv*,jclass,jlong handle){
     delete room(handle);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_server_ServerService_nativeValidateMap(JNIEnv* env,jclass,jbyteArray map,jboolean cooperative){
+    try{auto bytes=map_data(env,map);return bytes&&cv::net::dedicated_map(*bytes,cooperative!=0)?JNI_TRUE:JNI_FALSE;}catch(...){return JNI_FALSE;}
 }

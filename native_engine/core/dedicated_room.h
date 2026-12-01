@@ -5,6 +5,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <iomanip>
 namespace cv::net {
 // Owner-thread-only headless runtime; no renderer, Activity, or JNI dependency.
 struct DedicatedConfig {
@@ -13,6 +14,18 @@ struct DedicatedConfig {
     bool lan{},discover{},cooperative{};
     Competition competition=Competition::none;
 };
+inline std::optional<maps::Definition> dedicated_map(std::string_view bytes,bool cooperative){
+    if(bytes.empty()||bytes.size()>json::max_bytes)return std::nullopt;
+    maps::Definition map;
+    if(!maps::decode(bytes,map)||!maps::valid(map))return std::nullopt;
+    const auto& terrain=map.terrain;
+    if(map.spawn.x<terrain.x||map.spawn.z<terrain.z||
+       map.spawn.x>terrain.x+(terrain.nx-1)*terrain.spacing||
+       map.spawn.z>terrain.z+(terrain.nz-1)*terrain.spacing)return std::nullopt;
+    auto wire=maps::encode(map);
+    if(!wire||wire->size()>max_snapshot-16||(cooperative&&!CoopCargo::create(map)))return std::nullopt;
+    return map;
+}
 class DedicatedRoom {
     SocketRuntime runtime_;
     std::optional<LanHost> host_;
@@ -20,20 +33,25 @@ class DedicatedRoom {
     std::ofstream journal_;
     std::uint32_t written_round_{};
     bool failed_{};
-    bool requested_discovery_{};
+    bool requested_discovery_{},custom_map_{};
+    std::uint64_t measured_ticks_{},window_ticks_{},window_dropped_{},long_gaps_{};
+    double window_seconds_{},window_work_ms_{},window_max_ms_{},actual_hz_{},mean_ms_{},max_ms_{},load_percent_{};
+    std::uint64_t last_window_dropped_{};
     DedicatedRoom()=default;
 public:
-    static std::unique_ptr<DedicatedRoom> create(DedicatedConfig config,std::uint64_t epoch,const std::string& journal_path={}){
+    static std::unique_ptr<DedicatedRoom> create(DedicatedConfig config,std::uint64_t epoch,const std::string& journal_path={},std::string_view map_bytes={}){
         if(!epoch||config.capacity<1||config.capacity>8||config.grace_seconds>30||
            static_cast<unsigned>(config.competition)>3||
            (config.cooperative&&config.competition!=Competition::none)||
-           (config.discover&&!config.lan))return {};
+           (config.discover&&!config.lan)||(!map_bytes.empty()&&config.competition!=Competition::none))return {};
         if(config.competition!=Competition::none)config.capacity=match_capacity(config.competition);
         auto room=std::unique_ptr<DedicatedRoom>(new DedicatedRoom());
         if(!room->runtime_.ready())return {};
-        const auto map=config.cooperative?play::convoy_yard():play::match_yard();
+        auto map=map_bytes.empty()?std::optional<maps::Definition>(config.cooperative?play::convoy_yard():play::match_yard()):dedicated_map(map_bytes,config.cooperative);
+        if(!map)return {};
+        room->custom_map_=!map_bytes.empty();
         const std::string_view bind=config.lan?"0.0.0.0":"127.0.0.1";
-        room->host_=LanHost::create(map,epoch,bind,config.port,config.cooperative,config.capacity,false,config.competition,
+        room->host_=LanHost::create(*map,epoch,bind,config.port,config.cooperative,config.capacity,room->custom_map_,config.competition,
                                    std::uint64_t(config.grace_seconds)*120);
         if(!room->host_)return {};
         if(!journal_path.empty()){
@@ -47,23 +65,43 @@ public:
     const LanHost& host()const{return *host_;}
     bool advance(std::chrono::nanoseconds elapsed){
         if(failed_)return false;
+        const double seconds=std::max(0.0,std::chrono::duration<double>(elapsed).count());
+        if(seconds>0.1)++long_gaps_;
+        window_seconds_+=seconds;
+        const auto dropped_before=clock_.dropped_ticks();
         const auto n=clock_.advance(elapsed);
+        window_dropped_+=clock_.dropped_ticks()-dropped_before;
         for(unsigned i=0;i<n;++i){
+            const auto begin=std::chrono::steady_clock::now();
             if(!host_->tick()){failed_=true;return false;}
             if(journal_.is_open())for(const auto& record:host_->history())if(record.round>written_round_){
                 journal_<<history_json(record)<<'\n';journal_.flush();
                 if(!journal_){failed_=true;return false;}
                 written_round_=record.round;
             }
+            const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
+            ++measured_ticks_;++window_ticks_;window_work_ms_+=ms;window_max_ms_=std::max(window_max_ms_,ms);
+        }
+        if(window_seconds_>=1.0){
+            actual_hz_=double(window_ticks_)/window_seconds_;
+            mean_ms_=window_ticks_?window_work_ms_/double(window_ticks_):0;
+            max_ms_=window_max_ms_;load_percent_=100*window_work_ms_/(window_seconds_*1000);
+            last_window_dropped_=window_dropped_;window_ticks_=window_dropped_=0;window_seconds_=window_work_ms_=window_max_ms_=0;
         }
         return true;
     }
+    double actual_hz()const{return actual_hz_;}
+    std::uint64_t dropped_ticks()const{return clock_.dropped_ticks();}
+    std::uint64_t long_gaps()const{return long_gaps_;}
     void lock(bool enabled){host_->lock_admission(enabled);}
     bool kick(PlayerId id){return host_->kick(id);}
     std::string status()const{
         std::ostringstream out;
-        out<<"TCP port "<<host_->port().value_or(0)<<" | epoch "<<host_->epoch()<<"\n"
+        out<<std::fixed<<std::setprecision(2);
+        out<<"Map "<<(custom_map_?"imported":"built-in")<<" | TCP port "<<host_->port().value_or(0)<<" | epoch "<<host_->epoch()<<"\n"
            <<"Simulation 120 Hz | tick "<<host_->host().tick()<<" | dropped "<<clock_.dropped_ticks()<<"\n"
+           <<"Actual "<<actual_hz_<<" Hz | tick mean "<<mean_ms_<<" ms | max "<<max_ms_<<" ms | worker load "<<load_percent_<<"%\n"
+           <<"Last window dropped "<<last_window_dropped_<<" | gaps >100 ms "<<long_gaps_<<" | measured ticks "<<measured_ticks_<<"\n"
            <<"Players "<<host_->host().arena().vehicles().size()<<"/"<<host_->capacity()
            <<" | reserved "<<host_->reserved()<<" | sockets "<<host_->connections()<<"\n"
            <<"Admission "<<(host_->admission_locked()?"locked":"open")<<" | discovery "
