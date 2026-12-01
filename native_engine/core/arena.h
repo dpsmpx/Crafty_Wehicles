@@ -10,6 +10,7 @@ class Arena {
     Ground ground_;
     std::map<PlayerId,Vehicle> vehicles_;
     std::set<BodyId> towable_;
+    std::map<PlayerId,unsigned> teams_;
     std::uint64_t tick_{};
     Arena(World w,Ground g):world_(std::make_shared<World>(std::move(w))),ground_(std::move(g)){}
 public:
@@ -33,7 +34,16 @@ public:
     bool remove(PlayerId player){
         auto it=vehicles_.find(player);if(it==vehicles_.end())return false;
         if(!world_->remove_bodies(it->second.owned_bodies()))return false;
-        vehicles_.erase(it);return true;
+        vehicles_.erase(it);teams_.erase(player);return true;
+    }
+    bool set_team(PlayerId id,unsigned team){
+        if(!vehicles_.contains(id)||team>8)return false;
+        if(team==0)teams_.erase(id);else teams_[id]=team;
+        return true;
+    }
+    bool allies(PlayerId a,PlayerId b)const{
+        auto x=teams_.find(a),y=teams_.find(b);
+        return x!=teams_.end()&&y!=teams_.end()&&x->second==y->second;
     }
     const World& world()const{return *world_;}
     const Ground& ground()const{return ground_;}
@@ -96,6 +106,8 @@ public:
         }
         for(const auto& [id,shot]:shots){
             auto& source=vehicles_.at(id);
+            const auto target_team=owner(shot.target);
+            if(target_team&&allies(id,*target_team))continue;
             if(!source.apply_pulse(shot))continue;
             ++out.vehicles.at(id).pulse_hits;
             if(auto target=owner(shot.target);target&&*target!=id)

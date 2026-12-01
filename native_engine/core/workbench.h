@@ -3,6 +3,7 @@
 #include "editor.h"
 #include "map_editor.h"
 #include "engineering_presets.h"
+#include "match_session.h"
 #include <string_view>
 namespace cv::editor {
 enum class Tool {select,part,node,beam,flex};
@@ -60,6 +61,7 @@ class Workbench {
     std::optional<Vec3> bridge_start_;
     maps::Preview map_preview_;
     play::Session session_;
+    std::optional<play::MatchSession> match_;
     render::OrbitCamera edit_camera_;
     render::Batches cache_;
     bool editing_=false,dirty_=true;
@@ -130,29 +132,38 @@ public:
     const std::optional<Selection>& selected()const{return selected_;}
     bool map_editing()const{return map_editing_;}
     std::uint64_t terrain_revision()const{return terrain_revision_;}
-    const std::optional<maps::Mission>& mission()const{return session_.mission();}
-    const std::optional<VehicleReport>& report()const{return session_.report();}
-    const std::optional<play::Training>& training()const{return session_.training();}
-    unsigned selected_group()const{return session_.selected_group();}
-    render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):session_.camera;}
-    const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):session_.ground();}
-    const Vehicle& vehicle()const{return session_.vehicle();}
-    void resume(){session_.resume();}
+    const std::optional<maps::Mission>& mission()const{static const std::optional<maps::Mission> empty;return match_?empty:session_.mission();}
+    const std::optional<VehicleReport>& report()const{return match_?match_->report():session_.report();}
+    const std::optional<play::Training>& training()const{static const std::optional<play::Training> empty;return match_?empty:session_.training();}
+    const std::optional<play::MatchSession>& match()const{return match_;}
+    unsigned selected_group()const{return match_?match_->selected_group():session_.selected_group();}
+    render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(match_?match_->camera:session_.camera);}
+    const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(match_?match_->ground():session_.ground());}
+    const Vehicle& vehicle()const{return match_?match_->vehicle():session_.vehicle();}
+    void resume(){if(match_)match_->resume();else session_.resume();}
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
         if(editing_){if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
+        if(match_){match_->spring_style=spring_style;return match_->advance(elapsed,input);}
         session_.spring_style=spring_style;
         return session_.advance(elapsed,input);
     }
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="edit"){
-            editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
+            match_.reset();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
+        if(!editing_&&match_)return match_->command(action,payload);
         if(!editing_&&action.starts_with("weapon_"))return session_.weapon_command(action,payload);
         if(!editing_&&(action=="shift_up"||action=="shift_down"))return session_.shift(action=="shift_up"?1:-1);
         if(!editing_&&(action=="logic_list"||action=="logic_manual"||action=="logic_drive"))return session_.logic_command(action,payload);
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
+        if(action=="match_duel"||action=="match_teams"){
+            if(map_editing_)return "Return to vehicle editor first";
+            auto m=play::MatchSession::create(editor_.design(),action=="match_duel"?play::MatchMode::duel:play::MatchMode::teams);
+            if(!m)return "Match spawn invalid; check design and body budget";
+            match_=std::move(*m);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
+        }
         if(action=="map_demo"){map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
         if(action=="map_pulse"){if(!map_editor_.replace(engineering::pulse_yard()))return "Invalid pulse yard";map_enabled_=true;map_changed();return "Pulse training yard selected";}
         if(action=="map_stress"){if(!map_editor_.replace(maps::stress_yard()))return "Invalid stress yard";map_enabled_=true;map_changed();return "Physics stress yard selected";}

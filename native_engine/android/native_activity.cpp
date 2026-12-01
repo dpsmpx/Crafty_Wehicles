@@ -214,6 +214,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             for(const auto& m:vehicle.mechanism_states())
                 out<<"\n"<<(m.kind==physics::JointKind::hinge?"Servo #":"Piston #")<<m.part<<" | "<<m.position<<" / "<<m.target<<(m.automatic?" | logic":"");
         }
+        if(!a->session.editing()&&a->session.match()){
+            const auto& m=*a->session.match();const auto& stats=m.stats();
+            out<<"\n"<<(m.mode()==play::MatchMode::duel?"Duel":"Team match")<<" | "<<m.status()
+               <<" | "<<m.remaining()<<" s\nTeam "<<stats.friendly_alive<<" vs "<<stats.enemy_alive
+               <<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
+        }
         if(!a->session.editing()&&a->session.training()){
             const auto& t=*a->session.training();
             out<<"\nTraining "<<t.status()<<" | targets "<<t.completed()<<"/"<<t.targets().size()<<" | score "<<t.score()
