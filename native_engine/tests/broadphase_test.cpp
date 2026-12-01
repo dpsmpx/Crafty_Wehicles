@@ -15,6 +15,15 @@ int main(){
         check(a==b,"exact candidate parity");
     }
     check(fast<slow/3,"hierarchy reduces sparse AABB checks");
+    // Refit after a complete spatial permutation, without changing
+    // stable shape IDs. Exact query results must still match brute force.
+    std::reverse(boxes.begin(),boxes.end());check(index.refit(boxes),"refit");
+    for(int i=0;i<128;++i){
+        const Aabb q{{double(i)-0.25,-0.1,-0.1},{double(i)+0.25,0.5,0.5}};
+        index.query(q,boxes,a,fast);reference.query(q,boxes,b,slow);
+        check(a==b,"refit candidate parity");
+    }
+    boxes.pop_back();check(!index.refit(boxes),"refit topology size guard");
     auto fixture=[](){
         World w;
         std::vector<MassBox> cells;
@@ -39,10 +48,23 @@ int main(){
                   norm(p->angular_momentum()-q->angular_momentum())<1e-10,"simulation parity");
         }
         check(i==0?x->static_cache_misses==20:x->static_cache_hits==20,"static bounds reuse");
+        check(i==0?x->index_rebuilds==2:x->index_refits==2,"persistent hierarchy");
+        check(x->total_ms>=0&&x->integrate_ms>=0&&x->ccd_ms>=0&&x->contacts_ms>=0&&x->solve_ms>=0&&
+              x->total_ms+1e-8>=x->integrate_ms+x->ccd_ms+x->contacts_ms+x->solve_ms,"stage timings");
     }
     check(n<m/2,"compound broad phase savings");
     check(accelerated.remove_obstacle(100)&&accelerated.add_obstacle(100,{99,3,0},{1,1,1}),"replace obstacle");
     auto rr=accelerated.step(1.0/120,{});check(rr&&rr->static_cache_misses==1,"cache invalidation");
+    World rotor;
+    std::vector<MassBox> blades;
+    for(double x:{-1.5,1.5}){
+        MassBox s;s.center={x,0,0};s.half={0.5,0.12,0.12};s.mass=5;blades.push_back(s);
+    }
+    Tensor inertia;auto rb=Body::compound(blades,{0,3,0},&inertia);
+    check(rb&&rb->reset({{0,3,0},{}},{},{0,-inertia.yy*std::acos(-1.0)*60,0})&&rotor.add_body(1,std::move(*rb))&&
+          rotor.add_obstacle(100,{1.25,3,1.25},{0.12,0.3,0.12}),"compound rotor");
+    auto rot=rotor.step(1.0/120,{});
+    check(rot&&rot->angular_ccd==1&&rot->angular_probes<=4096&&rotation_distance({},rotor.body(1)->pose().rotation)<1.4,"compound angular clip");
     auto map=cv::maps::stress_yard();check(cv::maps::valid(map),"stress map");
     auto bytes=cv::maps::encode(map);cv::maps::Definition decoded;
     check(bytes&&cv::maps::decode(*bytes,decoded)&&cv::maps::encode(decoded)==bytes,"stress map roundtrip");

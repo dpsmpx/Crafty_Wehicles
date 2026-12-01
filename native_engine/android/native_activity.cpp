@@ -186,7 +186,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                    <<"\nPairs "<<w.broad_pairs<<" | SAT "<<w.box_tests<<" | contacts "<<w.contacts
                    <<" | passes "<<w.solver_passes<<" | CCD "<<w.ccd_contacts<<"/"<<w.sweep_tests
                    <<" | swept pairs "<<w.sweep_broad_checks<<" | angular CCD "<<w.angular_ccd<<"/"<<w.angular_probes<<" | exhausted "<<w.angular_exhausted
-                   <<"\nShape AABB "<<w.shape_aabb_checks<<" | swept "<<w.swept_shape_checks<<" | static cache "<<w.static_cache_hits<<"/"<<w.static_cache_misses;
+                   <<"\nShape AABB "<<w.shape_aabb_checks<<" | swept "<<w.swept_shape_checks<<" | static cache "<<w.static_cache_hits<<"/"<<w.static_cache_misses
+                   <<" | BVH refit/build "<<w.index_refits<<"/"<<w.index_rebuilds
+                   <<"\nPhysics ms (last tick): "<<w.total_ms<<" | integrate "<<w.integrate_ms<<" | CCD "<<w.ccd_ms<<" | contacts "<<w.contacts_ms<<" | solve "<<w.solve_ms;
             }
         }
         if(!a->session.editing()){

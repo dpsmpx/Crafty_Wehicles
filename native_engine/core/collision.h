@@ -211,12 +211,12 @@ inline Aabb angular_bounds(const ShapeMotion& m){
 // The largest SAT separating gap supplies a lower bound on distance.
 // Advancing by gap / maximal relative surface travel cannot cross the
 // current separating plane, including rotation of either shape.
-inline std::optional<SweepHit> angular_sweep(const ShapeMotion& a,const ShapeMotion& b,std::size_t& probes,bool& exhausted){
+inline std::optional<SweepHit> angular_sweep(const ShapeMotion& a,const ShapeMotion& b,std::size_t& probes,bool& exhausted,unsigned budget=64){
     exhausted=false;
     const double speed=norm((b.to.center-b.from.center)-(a.to.center-a.from.center))+a.reach()*a.angle()+b.reach()*b.angle();
     if(!std::isfinite(speed)||speed<1e-8)return std::nullopt;
     double t=0;
-    for(unsigned iteration=0;iteration<64;++iteration){
+    for(unsigned iteration=0;iteration<std::min(64u,budget);++iteration){
         const auto x=a.at(t),y=b.at(t);double gap=-1e100;Vec3 normal{};
         ++probes;
         separating_axes(x,y,[&](Vec3 axis){
@@ -261,6 +261,15 @@ class BoxIndex {
         }
         return id;
     }
+    Aabb refit_node(std::size_t id,const std::vector<Aabb>& boxes){
+        auto& n=nodes_[id];
+        if(n.end-n.begin<=4){
+            auto bb=boxes[order_[n.begin]];
+            for(auto i=n.begin+1;i<n.end;++i)bb=unite(bb,boxes[order_[i]]);
+            n.bounds=bb;
+        }else n.bounds=unite(refit_node(n.left,boxes),refit_node(n.right,boxes));
+        return n.bounds;
+    }
     void visit(std::size_t id,const Aabb& query,const std::vector<Aabb>& boxes,std::vector<std::size_t>& out,std::size_t& checks)const{
         const auto& n=nodes_[id];++checks;
         if(!overlaps(query,n.bounds))return;
@@ -275,6 +284,12 @@ public:
         order_.reserve(boxes.size());nodes_.reserve(boxes.size()*2);
         for(std::size_t i=0;i<boxes.size();++i)order_.push_back(i);
         build(boxes,0,boxes.size());
+    }
+    // Topology stores only indices, not addresses or world-space geometry.
+    // Refit remains exact even if the body rotates or its shape order changes.
+    bool refit(const std::vector<Aabb>& boxes){
+        if(nodes_.empty()||boxes.size()!=order_.size())return false;
+        refit_node(0,boxes);return true;
     }
     void query(const Aabb& a,const std::vector<Aabb>& boxes,std::vector<std::size_t>& out,std::size_t& checks)const{
         out.clear();

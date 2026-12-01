@@ -1,6 +1,7 @@
 #pragma once
 #include "collision.h"
 #include "actuator_joint.h"
+#include <chrono>
 namespace cv::physics {
 using BodyId=std::uint32_t;
 struct Pin {
@@ -37,13 +38,15 @@ struct PlatformMotion {Vec3 travel{};double period{};};
 inline bool valid_motion(const PlatformMotion& m){
     return finite(m.travel)&&std::isfinite(m.period)&&m.period>=2&&m.period<=120&&norm(m.travel)>=0.1&&norm(m.travel)<=30&&norm(m.travel)*std::acos(-1.0)/m.period<=2;
 }
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{},sleeping_groups{},group_sleeping{},group_wakes{},angular_ccd{},angular_probes{},angular_exhausted{},shape_aabb_checks{},swept_shape_checks{},static_cache_hits{},static_cache_misses{};};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{},sleeping_groups{},group_sleeping{},group_wakes{},angular_ccd{},angular_probes{},angular_exhausted{},shape_aabb_checks{},swept_shape_checks{},static_cache_hits{},static_cache_misses{},index_rebuilds{},index_refits{};double integrate_ms{},ccd_ms{},contacts_ms{},solve_ms{},total_ms{};};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
     std::map<BodyId,Body> bodies_;
     std::map<BodyId,Box> obstacles_;
     std::map<BodyId,Aabb> static_bounds_;
+    struct CachedIndex {BoxIndex index;unsigned age{};};
+    std::map<BodyId,CachedIndex> shape_indices_;
     std::map<BodyId,Vec3> kinematic_velocity_;
     struct Path {Vec3 start;PlatformMotion motion;double phase{};};
     std::map<BodyId,Path> paths_;
@@ -323,7 +326,7 @@ public:
         pins_=std::move(next_pins);actuators_=std::move(next_actuators);ropes_=std::move(next_ropes);springs_=std::move(next_springs);
         return true;
     }
-    void enable_shape_index(bool enabled){shape_index_enabled_=enabled;}
+    void enable_shape_index(bool enabled){shape_index_enabled_=enabled;shape_indices_.clear();}
     void enable_static_cache(bool enabled){static_cache_enabled_=enabled;static_bounds_.clear();}
     void enable_angular_ccd(bool enabled){angular_ccd_enabled_=enabled;}
     void enable_sleep(bool enabled){sleep_enabled_=enabled;if(!enabled)for(auto& [id,b]:bodies_){(void)id;b.wake();}}
@@ -434,6 +437,9 @@ public:
         // Validate every prescribed endpoint before mutating obstacle poses.
         for(const auto& [id,v]:kinematic_velocity_)
             if(!finite(obstacles_.at(id).center+v*dt))return std::nullopt;
+        using Clock=std::chrono::steady_clock;
+        const auto started=Clock::now();
+        const auto ms=[](auto a,auto b){return std::chrono::duration<double,std::milli>(b-a).count();};
         WorldReport report;
         std::map<std::pair<BodyId,BodyId>,Impact> strongest;
         const auto impact=[&](Impact event){
@@ -482,7 +488,7 @@ public:
             report.ground_reports.emplace(id,*r);
             if(r->impact_speed>4)impact({id,0,r->impact_point,r->impact_speed,r->impact_impulse});
         }
-        struct Proxy {BodyId id;Body* body;Compound shape;std::vector<Aabb> boxes;Vec3 velocity{};BoxIndex index{};};
+        struct Proxy {BodyId id;Body* body;Compound shape;std::vector<Aabb> boxes;Vec3 velocity{};const BoxIndex* index{};};
         std::vector<Proxy> proxies;
         proxies.reserve(bodies_.size()+obstacles_.size());
         for(auto& [id,b]:bodies_)proxies.push_back({id,&b,collider(b),{}});
@@ -497,6 +503,8 @@ public:
             }else bb=bounds(b);
             proxies.push_back({id,nullptr,Compound{{b},bb},{bb},v});
         }
+        const auto integrated=Clock::now();
+        report.integrate_ms=ms(started,integrated);
         contacts_.clear();
         std::vector<std::pair<std::size_t,Impact>> candidates;
         std::set<std::pair<BodyId,BodyId>> swept_pairs;
@@ -510,7 +518,7 @@ public:
                 const auto q=a.rotation,r=z.rotation;
                 motion[k].linear=std::abs(q.w*r.w+q.x*r.x+q.y*r.y+q.z*r.z)>0.99995;
                 motion[k].from=a;motion[k].to=z;
-                motion[k].angular=angular_ccd_enabled_&&!motion[k].linear&&b->local_cells().size()==1&&!linked.contains(proxies[k].id)&&norm(b->angular_velocity())*dt<3.0;
+                motion[k].angular=angular_ccd_enabled_&&!motion[k].linear&&!linked.contains(proxies[k].id)&&norm(b->angular_velocity())*dt<3.0;
                 fast|=norm(motion[k].delta)>0.025||motion[k].angular;
             }else{
                 motion[k].delta=proxies[k].velocity*dt;
@@ -535,9 +543,14 @@ public:
                         start.boxes.front().center=start.boxes.front().center-motion[k].delta;
                         start.bounds=bounds(start.boxes.front());
                     }
-                    swept.push_back(motion[k].angular?angular_bounds({starts.back().boxes.front(),motion[k].from,motion[k].to}):unite(starts.back().bounds,p.shape.bounds));
                     auto& boxes=swept_boxes.emplace_back();boxes.reserve(p.shape.boxes.size());
-                    for(std::size_t u=0;u<p.shape.boxes.size();++u)boxes.push_back(unite(bounds(starts.back().boxes[u]),bounds(p.shape.boxes[u])));
+                    for(std::size_t u=0;u<p.shape.boxes.size();++u){
+                        const auto bb=motion[k].angular?angular_bounds({starts.back().boxes[u],motion[k].from,motion[k].to}):
+                            unite(bounds(starts.back().boxes[u]),bounds(p.shape.boxes[u]));
+                        boxes.push_back(bb);
+                    }
+                    auto total=boxes.front();for(std::size_t u=1;u<boxes.size();++u)total=unite(total,boxes[u]);
+                    swept.push_back(total);
                     if(shape_index_enabled_)swept_indices[k].reset(boxes);
                 }
                 struct Event {std::size_t a,b;SweepHit hit;bool angular=false;};
@@ -558,16 +571,26 @@ public:
                     const bool angular=motion[a].angular||motion[b].angular;
                     if(angular){
                         if((!motion[a].linear&&!motion[a].angular)||(!motion[b].linear&&!motion[b].angular)||
-                           x.shape.boxes.size()!=1||y.shape.boxes.size()!=1||linked.contains(x.id)||linked.contains(y.id))continue;
-                        // Bound total angular SAT work per world tick. Preserve
-                        // the discrete fallback when the budget is exhausted.
-                        if(report.angular_probes>=4096){++report.angular_exhausted;continue;}
-                        bool exhausted=false;
-                        const ShapeMotion ma{starts[a].boxes.front(),motion[a].from,motion[a].to};
-                        const ShapeMotion mb{starts[b].boxes.front(),motion[b].from,motion[b].to};
-                        auto hit=angular_sweep(ma,mb,report.angular_probes,exhausted);
-                        if(exhausted)++report.angular_exhausted;
-                        if(hit)events.push_back({a,b,*hit,true});
+                           linked.contains(x.id)||linked.contains(y.id))continue;
+                        // Compound shape pairs share a strict global SAT-probe
+                        // budget; preserve earliest known event and discrete
+                        // fallback when a later candidate cannot be resolved.
+                        std::optional<SweepHit> earliest;
+                        for(std::size_t u=0;u<starts[a].boxes.size();++u){
+                            if(report.angular_probes>=4096){++report.angular_exhausted;break;}
+                            swept_indices[b].query(swept_boxes[a][u],swept_boxes[b],shape_candidates,report.swept_shape_checks);
+                            for(auto v:shape_candidates){
+                                if(report.angular_probes>=4096){++report.angular_exhausted;break;}
+                                bool exhausted=false;
+                                const ShapeMotion ma{starts[a].boxes[u],motion[a].from,motion[a].to};
+                                const ShapeMotion mb{starts[b].boxes[v],motion[b].from,motion[b].to};
+                                auto hit=angular_sweep(ma,mb,report.angular_probes,exhausted,
+                                    static_cast<unsigned>(4096-report.angular_probes));
+                                if(exhausted)++report.angular_exhausted;
+                                if(hit&&(!earliest||hit->fraction<earliest->fraction))earliest=hit;
+                            }
+                        }
+                        if(earliest)events.push_back({a,b,*earliest,true});
                         continue;
                     }
                     if(!motion[a].linear||!motion[b].linear||norm(motion[b].delta-motion[a].delta)<=0.05)continue;
@@ -618,9 +641,23 @@ public:
                 }
             }
         }
+        const auto swept_end=Clock::now();report.ccd_ms=ms(integrated,swept_end);
+        // Keep only live compound indices. Rebuild periodically to recover
+        // spatial quality after large orientation/topology changes.
+        for(auto it=shape_indices_.begin();it!=shape_indices_.end();){
+            if(!bodies_.contains(it->first))it=shape_indices_.erase(it);else ++it;
+        }
+        const BoxIndex reference_index;
         for(auto& p:proxies){
             if(p.body){p.boxes.reserve(p.shape.boxes.size());for(const auto& b:p.shape.boxes)p.boxes.push_back(bounds(b));}
-            if(shape_index_enabled_)p.index.reset(p.boxes);
+            p.index=&reference_index;
+            if(shape_index_enabled_&&p.body&&p.boxes.size()>8){
+                auto& cached=shape_indices_[p.id];
+                if(cached.age<120&&cached.index.refit(p.boxes)){
+                    ++cached.age;++report.index_refits;
+                }else{cached.index.reset(p.boxes);cached.age=0;++report.index_rebuilds;}
+                p.index=&cached.index;
+            }else if(p.body)shape_indices_.erase(p.id);
         }
         std::vector<std::size_t> shape_candidates;
         std::sort(proxies.begin(),proxies.end(),[](const auto& a,const auto& b){return a.shape.bounds.low.x==b.shape.bounds.low.x?a.id<b.id:a.shape.bounds.low.x<b.shape.bounds.low.x;});
@@ -637,7 +674,7 @@ public:
             std::vector<BoxContact> best;
             best.reserve(8);
             for(std::size_t u=0;u<a->shape.boxes.size();++u){
-                b->index.query(a->boxes[u],b->boxes,shape_candidates,report.shape_aabb_checks);
+                b->index->query(a->boxes[u],b->boxes,shape_candidates,report.shape_aabb_checks);
                 for(auto v:shape_candidates){
                 ++report.box_tests;
                 auto hit=intersect_narrow(a->shape.boxes[u],b->shape.boxes[v]);if(!hit)continue;
@@ -696,6 +733,7 @@ public:
                 deepest->correct(0.75);
             }
         }
+        const auto contacts_end=Clock::now();report.contacts_ms=ms(swept_end,contacts_end);
         for(auto& pin:pins_)pin.accumulated={};
         for(auto& rope:ropes_)rope.tension_impulse=0;
         for(auto& s:springs_){s.impulse=0;s.force=0;}
@@ -719,6 +757,7 @@ public:
             auto& g=report.ground_reports.at(id);bodies_.at(id).refresh_ground_report(g);
             if(g.impact_speed>4)impact({id,0,g.impact_point,g.impact_speed,g.impact_impulse});
         }
+        report.solve_ms=ms(contacts_end,Clock::now());
         for(auto& [index,event]:candidates){event.impulse=contacts_[index].accumulated;impact(event);}
         for(const auto& [key,event]:strongest){(void)key;report.impacts.push_back(event);}
         std::sort(report.impacts.begin(),report.impacts.end(),[](const auto& a,const auto& b){return a.severity()>b.severity();});
@@ -784,6 +823,7 @@ public:
         for(const auto& j:actuators_)if(j.broken)++report.broken_actuators;
         for(const auto& rope:ropes_)if(rope.broken)++report.broken_ropes;
         for(const auto& s:springs_)if(s.broken)++report.broken_springs;
+        report.total_ms=ms(started,Clock::now());
         return report;
     }
 };
