@@ -47,5 +47,16 @@ int main(){
     auto release=n::encode(n::EquipmentCommand{91,2,0,n::EquipmentAction::release,part});
     check(release&&authority.receive_equipment(1,*release)->accepted&&authority.arena().vehicle(1)->cargo_free(1000),"release");
     check(!n::encode(n::EquipmentCommand{91,3,0,n::EquipmentAction::shift_up,part}),"shift part guard");
+    // Requests share sequence validation and rate limits with the same
+    // connection. An ordinary drive update must not reset the budget.
+    auto c3=n::encode(n::EquipmentCommand{91,3,0,n::EquipmentAction::attach,part});
+    auto c4=n::encode(n::EquipmentCommand{91,4,0,n::EquipmentAction::release,part});
+    check(c3&&c4&&authority.receive_equipment(1,*c3)->accepted&&authority.receive_equipment(1,*c4)->accepted,"four requests");
+    auto drive=n::encode(n::Input{91,5,0,{0,0,true}});check(drive&&authority.receive(1,*drive),"drive shares sequence");
+    auto limited=n::encode(n::EquipmentCommand{91,6,0,n::EquipmentAction::attach,part});
+    check(limited&&!authority.receive_equipment(1,*limited)->accepted&&!authority.arena().vehicle(1)->cargo_attached(1000),"per-tick rate limit");
+    check(authority.step().has_value(),"next tick");
+    auto next_attach=n::encode(n::EquipmentCommand{91,7,1,n::EquipmentAction::attach,part});
+    check(next_attach&&authority.receive_equipment(1,*next_attach)->accepted,"next tick allowance");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }

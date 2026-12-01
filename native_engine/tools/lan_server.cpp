@@ -1,0 +1,75 @@
+#include "lan_session.h"
+#include "match_session.h"
+#include <charconv>
+#include <csignal>
+#include <fstream>
+#include <iostream>
+#include <random>
+#include <thread>
+namespace {
+volatile std::sig_atomic_t stopped=0;
+void stop(int){stopped=1;}
+bool number(std::string_view text,std::uint64_t& value){
+    auto r=std::from_chars(text.data(),text.data()+text.size(),value);
+    return r.ec==std::errc{}&&r.ptr==text.data()+text.size();
+}
+std::optional<cv::maps::Definition> load_map(const std::string& path){
+    std::ifstream in(path,std::ios::binary);if(!in)return std::nullopt;
+    std::string bytes;std::array<char,4096> chunk{};
+    while(in){
+        in.read(chunk.data(),static_cast<std::streamsize>(chunk.size()));
+        const auto n=static_cast<std::size_t>(in.gcount());
+        if(n>cv::json::max_bytes-bytes.size())return std::nullopt;
+        bytes.append(chunk.data(),n);
+    }
+    cv::maps::Definition d;
+    if(in.bad()||!cv::maps::decode(bytes,d))return std::nullopt;
+    return d;
+}
+}
+int main(int argc,char** argv){
+    std::string bind="127.0.0.1",map_path;
+    std::uint64_t port=27851,limit=0;
+    for(int i=1;i<argc;++i){
+        std::string_view option=argv[i];
+        if(option=="--help"){
+            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--ticks count]\n"
+                <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; no encryption or account authentication.\n";
+            return 0;
+        }
+        if(i+1>=argc){std::cerr<<"Missing option argument\n";return 2;}
+        const std::string_view value=argv[++i];
+        if(option=="--bind")bind=value;
+        else if(option=="--map")map_path=value;
+        else if(option=="--port"){
+            if(!number(value,port)||port>65535){std::cerr<<"Invalid port\n";return 2;}
+        }else if(option=="--ticks"){
+            if(!number(value,limit)||limit==0||limit>72000000){std::cerr<<"Invalid tick limit\n";return 2;}
+        }else{std::cerr<<"Unknown option\n";return 2;}
+    }
+    auto map=map_path.empty()?std::optional<cv::maps::Definition>(cv::play::match_yard()):load_map(map_path);
+    if(!map){std::cerr<<"Invalid map\n";return 2;}
+    cv::net::SocketRuntime runtime;if(!runtime.ready()){std::cerr<<"Socket runtime unavailable\n";return 1;}
+    std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
+    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port));
+    if(!server||!server->port()){std::cerr<<"Could not open LAN listener\n";return 1;}
+    std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
+    std::cout<<"Listening on "<<bind<<":"<<*server->port()<<" | 120 Hz | trusted LAN only"<<std::endl;
+    cv::core::FixedStep clock;
+    auto last=std::chrono::steady_clock::now();
+    std::uint64_t reported=0;
+    while(!stopped&&(!limit||server->host().tick()<limit)){
+        const auto now=std::chrono::steady_clock::now();
+        const auto n=clock.advance(std::chrono::duration_cast<std::chrono::nanoseconds>(now-last));last=now;
+        for(unsigned i=0;i<n&&!stopped&&(!limit||server->host().tick()<limit);++i){
+            if(!server->tick()){std::cerr<<"Host simulation failed\n";return 1;}
+        }
+        if(server->host().tick()-reported>=120){
+            reported=server->host().tick();
+            std::cout<<"tick "<<reported<<" | players "<<server->host().arena().vehicles().size()
+                     <<" | connections "<<server->connections()<<" | dropped "<<clock.dropped_ticks()<<std::endl;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::cout<<"Stopped at tick "<<server->host().tick()<<'\n';return 0;
+}

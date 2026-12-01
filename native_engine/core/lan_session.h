@@ -37,13 +37,14 @@ class LanHost {
     Host host_;
     std::uint64_t epoch_;
     std::string map_json_;
+    maps::Definition map_;
     struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{};};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
-    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json)
-        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)){}
+    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map)
+        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)){}
     bool join(Connection& c,std::span<const std::uint8_t> data){
-        auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000)return false;
+        auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
         // Slots are bounded and non-overlapping for ordinary cars. The
         // physical world validates actual construction overlap.
         std::set<unsigned> used;
@@ -62,7 +63,7 @@ public:
         if(!epoch)return std::nullopt;
         auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
         if(!json||!arena||!socket)return std::nullopt;
-        return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json));
+        return LanHost(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map);
     }
     const Host& host()const{return host_;}
     std::optional<std::uint16_t> port()const{return listener_.port();}

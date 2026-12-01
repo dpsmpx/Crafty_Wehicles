@@ -170,7 +170,11 @@ inline std::optional<Modules> decode_modules(std::span<const std::uint8_t> data)
 class Host {
     Arena arena_;
     std::uint64_t epoch_,tick_{};
-    struct Peer {std::uint64_t sequence{},last_tick{};DriverInput input;bool has_drive=false;};
+    struct Peer {
+        std::uint64_t sequence{},last_tick{},equipment_window{},equipment_tick{};
+        DriverInput input;bool has_drive=false;
+        unsigned equipment_count{},equipment_this_tick{};
+    };
     std::map<PlayerId,Peer> peers_;
 public:
     explicit Host(Arena arena,std::uint64_t epoch):arena_(std::move(arena)),epoch_(epoch){}
@@ -185,14 +189,18 @@ public:
         auto it=peers_.find(peer);if(it==peers_.end())return false;
         auto i=decode_input(data);if(!i||i->epoch!=epoch_||i->sequence<=it->second.sequence||i->tick>tick_||tick_-i->tick>120)return false;
         // A new connection must receive a fresh externally bound peer ID.
-        it->second={i->sequence,tick_,i->drive,true};return true;
+        it->second.sequence=i->sequence;it->second.last_tick=tick_;it->second.input=i->drive;it->second.has_drive=true;return true;
     }
     std::optional<Receipt> receive_equipment(PlayerId peer,std::span<const std::uint8_t> data){
         auto it=peers_.find(peer);auto c=decode_equipment(data);
         if(it==peers_.end()||!c||c->epoch!=epoch_||c->sequence<=it->second.sequence||c->tick>tick_||tick_-c->tick>120)return std::nullopt;
         // A command that is well-formed but impossible consumes its
         // sequence and receives a negative receipt without disconnect.
-        it->second.sequence=c->sequence;
+        auto& p=it->second;p.sequence=c->sequence;
+        if(tick_-p.equipment_window>=120){p.equipment_window=tick_;p.equipment_count=0;}
+        if(p.equipment_tick!=tick_){p.equipment_tick=tick_;p.equipment_this_tick=0;}
+        if(p.equipment_count>=30||p.equipment_this_tick>=4)return Receipt{epoch_,c->sequence,false};
+        ++p.equipment_count;++p.equipment_this_tick;
         bool ok=false;
         using A=EquipmentAction;
         switch(c->action){

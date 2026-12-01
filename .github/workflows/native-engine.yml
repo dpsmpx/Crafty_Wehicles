@@ -15,7 +15,7 @@ concurrency:
 jobs:
   host:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - name: Install EGL and GLES development libraries
@@ -23,6 +23,27 @@ jobs:
       - run: cmake -S native_engine -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCV_ENABLE_GLES=ON
       - run: cmake --build build/native
       - run: ctest --test-dir build/native --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftyVehicles-LAN-server-linux-x64
+          path: build/native/cv_lan_server
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-lan:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S native_engine -B build/native-windows -G "Visual Studio 17 2022" -A x64 -DCV_ENABLE_GLES=OFF
+      - run: cmake --build build/native-windows --config Release --target cv_lan_server cv_lan_test cv_net_protocol_test
+      - run: ctest --test-dir build/native-windows -C Release -R "cv_lan|cv_net_protocol" --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftyVehicles-LAN-server-windows-x64
+          path: build/native-windows/Release/cv_lan_server.exe
+          if-no-files-found: error
+          retention-days: 14
 
   android-native:
     runs-on: ubuntu-24.04

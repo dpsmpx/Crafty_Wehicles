@@ -66,9 +66,9 @@ class TcpSocket {
     bool tune(){
         int one=1;
         if(!nonblocking(fd_))return false;
-        if(setsockopt(fd_,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&one),sizeof(one))!=0)return false;
+        if(setsockopt(fd_,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&one),static_cast<AddressLength>(sizeof(one)))!=0)return false;
 #ifdef SO_NOSIGPIPE
-        if(setsockopt(fd_,SOL_SOCKET,SO_NOSIGPIPE,reinterpret_cast<const char*>(&one),sizeof(one))!=0)return false;
+        if(setsockopt(fd_,SOL_SOCKET,SO_NOSIGPIPE,reinterpret_cast<const char*>(&one),static_cast<AddressLength>(sizeof(one)))!=0)return false;
 #endif
         return true;
     }
@@ -87,11 +87,11 @@ public:
         auto a=address(ip,port);if(!a)return std::nullopt;
         TcpSocket s(::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP));
         if(!s.open()||!nonblocking(s.fd_))return std::nullopt;
-        if(::bind(s.fd_,reinterpret_cast<const sockaddr*>(&*a),sizeof(*a))!=0||::listen(s.fd_,8)!=0)return std::nullopt;
+        if(::bind(s.fd_,reinterpret_cast<const sockaddr*>(&*a),static_cast<AddressLength>(sizeof(*a)))!=0||::listen(s.fd_,8)!=0)return std::nullopt;
         return s;
     }
     std::optional<std::uint16_t> port()const{
-        sockaddr_in a{};AddressLength n=sizeof(a);
+        sockaddr_in a{};AddressLength n=static_cast<AddressLength>(sizeof(a));
         if(!open()||getsockname(fd_,reinterpret_cast<sockaddr*>(&a),&n)!=0)return std::nullopt;
         return ntohs(a.sin_port);
     }
@@ -106,7 +106,7 @@ public:
         if(!a||port==0||timeout_ms==0||timeout_ms>5000)return std::nullopt;
         TcpSocket s(::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP));
         if(!s.open()||!s.tune())return std::nullopt;
-        if(::connect(s.fd_,reinterpret_cast<const sockaddr*>(&*a),sizeof(*a))!=0){
+        if(::connect(s.fd_,reinterpret_cast<const sockaddr*>(&*a),static_cast<AddressLength>(sizeof(*a)))!=0){
             if(!would_block())return std::nullopt;
 #ifdef _WIN32
             fd_set writable,errors;FD_ZERO(&writable);FD_ZERO(&errors);FD_SET(s.fd_,&writable);FD_SET(s.fd_,&errors);
@@ -116,7 +116,7 @@ public:
             pollfd p{s.fd_,POLLOUT,0};
             if(poll(&p,1,static_cast<int>(timeout_ms))<=0)return std::nullopt;
 #endif
-            int error=0;AddressLength size=sizeof(error);
+            int error=0;AddressLength size=static_cast<AddressLength>(sizeof(error));
             if(getsockopt(s.fd_,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&error),&size)!=0||error!=0)return std::nullopt;
         }
         return s;
