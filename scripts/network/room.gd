@@ -368,9 +368,9 @@ func submit_input(throttle: float, steer: float, brake: bool, delta: float, fire
 	if not is_instance_valid(drive):
 		return
 	input_elapsed += delta
-	if state=="Joined" and input_elapsed<0.05:
+	if state=="Joined" and input_elapsed+0.000001<0.05:
 		return
-	input_elapsed = 0.0
+	input_elapsed = maxf(0.0,input_elapsed-0.05) if state=="Joined" else 0.0
 	input_sequence += 1
 	if state=="Hosting":
 		drive.accept_input(1,input_sequence,throttle,steer,brake,Time.get_ticks_msec(),true,fire)
@@ -424,8 +424,8 @@ func _physics_process(delta: float) -> void:
 				if battle_final_sent:
 					emit_mission_result()
 		snapshot_elapsed += delta
-		if snapshot_elapsed>=1.0/15.0:
-			snapshot_elapsed = 0.0
+		if snapshot_elapsed+0.000001>=1.0/15.0:
+			snapshot_elapsed = maxf(0.0,snapshot_elapsed-1.0/15.0)
 			snapshot_tick += 1
 			var encoding_start:=Time.get_ticks_usec()
 			var packet:=SnapshotCodec.encode(drive.snapshot())

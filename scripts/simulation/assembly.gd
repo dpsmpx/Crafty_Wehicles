@@ -30,6 +30,9 @@ var link_states: Array[Dictionary] = []
 var debris: Array[RigidBody3D] = []
 var prior_velocity: Dictionary = {}
 var impact_cooldown: Dictionary = {}
+# Preserve the existing 1/60 s velocity-loss definition at either solver rate.
+const IMPACT_WINDOW:=1.0/60.0
+var impact_elapsed:=0.0
 var damage_queue: Array[Dictionary] = []
 const MAX_DEBRIS := 24
 
@@ -85,10 +88,10 @@ func apply_input(throttle: float, steer: float, braking: bool, delta: float = 1.
 	for body in bodies:
 		Surface.update(body)
 	step_energy(throttle if not braking else 0.0, delta, braking)
-	Factory.apply_input(driver, effective_throttle, steer, effective_braking,transmission.multiplier)
+	Factory.apply_input(driver, effective_throttle, steer, effective_braking,transmission.multiplier,delta)
 	for body in bodies:
 		if body != driver:
-			Factory.apply_input(body, 0, 0, effective_braking)
+			Factory.apply_input(body, 0, 0, effective_braking,1.0,delta)
 
 func cargo_bodies() -> Array[VehicleBody3D]:
 	var result: Array[VehicleBody3D] = []
@@ -264,9 +267,16 @@ func step_damage(delta: float) -> void:
 		if id >= 0:
 			hit_part(body, id, item["amount"])
 	damage_queue.clear()
-	# Conservative arcade impact estimate: sudden velocity loss with contact.
+	# Keep the calibrated velocity-loss window rather than halving the
+	# effective damage threshold or doubling collision damage at 120 Hz.
+	impact_elapsed+=delta
+	var sample_impact:=impact_elapsed+0.000001>=IMPACT_WINDOW
+	if sample_impact:
+		impact_elapsed=maxf(0.0,impact_elapsed-IMPACT_WINDOW)
 	for body in bodies:
 		impact_cooldown[body] = maxf(0.0, float(impact_cooldown[body]) - delta)
+		if not sample_impact:
+			continue
 		var previous: Vector3 = prior_velocity[body]
 		var change := previous - body.linear_velocity
 		prior_velocity[body] = body.linear_velocity

@@ -142,6 +142,7 @@ var drive_buttons: Dictionary = {}
 
 func _ready() -> void:
 	settings.load_settings()
+	Engine.physics_ticks_per_second=settings.physics_hz
 	network = NetworkRoom.new()
 	network.name = "NetworkRoom"
 	add_child(network)
@@ -1965,6 +1966,18 @@ func show_graphics_settings() -> void:
 	rate.select([30,60,90,120].find(settings.fps))
 	rate.custom_minimum_size.y=50
 	contents.add_child(rate)
+	var physics_heading:=Label.new()
+	physics_heading.text=l("Physics rate (restart required)")
+	contents.add_child(physics_heading)
+	var physics_rate:=OptionButton.new()
+	for hz in [60,120]:
+		physics_rate.add_item("%d Hz"%hz,hz)
+	physics_rate.select([60,120].find(settings.physics_hz))
+	physics_rate.custom_minimum_size.y=50
+	contents.add_child(physics_rate)
+	physics_rate.item_selected.connect(func(index: int):
+		settings.physics_hz=physics_rate.get_item_id(index)
+	)
 	var shadow:=CheckButton.new()
 	shadow.text=l("Shadows")
 	shadow.button_pressed=settings.shadows
@@ -1984,7 +1997,7 @@ func show_graphics_settings() -> void:
 			fps_label.text="%d FPS"%Engine.get_frames_per_second()
 	)
 	var hint:=Label.new()
-	hint.text=l("Auto changes visual quality only. Physics stays at 60 Hz. Performance readings are diagnostic, not GPU timings.")
+	hint.text=l("Auto changes visual quality only. Physics rate changes require a restart. Performance readings are diagnostic, not GPU timings.")
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	contents.add_child(hint)
 	profile.item_selected.connect(func(index: int):
@@ -2012,7 +2025,7 @@ func show_graphics_settings() -> void:
 	add_child(dialog)
 	dialog.confirmed.connect(save)
 	dialog.canceled.connect(save)
-	dialog.popup_centered(Vector2i(640,420))
+	dialog.popup_centered(Vector2i(640,510))
 
 func select_editor_tab(key: String) -> void:
 	if not tab_buttons.has(key):
@@ -2516,7 +2529,7 @@ func diagnostic_context() -> Dictionary:
 		"window_pixels":str(DisplayServer.window_get_size()) if DisplayServer.get_name()!="headless" else "headless",
 		"mode":"network:"+network.drive.mode if network_driving and is_instance_valid(network.drive) else (selected_mode if driving else "editor"),
 		"parts":model.parts.size(),"profile":settings.graphics_profile,"target_fps":settings.fps,
-		"physics_hz":Engine.physics_ticks_per_second,
+		"physics_hz":Engine.physics_ticks_per_second,"requested_physics_hz":settings.physics_hz,
 		"network":network.state+" peers="+str(network.players.size())}
 
 func diagnostic_key() -> String:

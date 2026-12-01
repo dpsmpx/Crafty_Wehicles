@@ -121,9 +121,9 @@ static func rebuild_runtime_index(body: VehicleBody3D) -> void:
 			index["cab"]=entry
 	body.set_meta("runtime_index",index)
 
-static func apply_input(body: VehicleBody3D, throttle: float, steer: float, braking: bool,force_multiplier: float=1.0) -> void:
+static func apply_input(body: VehicleBody3D, throttle: float, steer: float, braking: bool,force_multiplier: float=1.0, delta: float=1.0/60.0) -> void:
 	var force:=clampf(throttle,-1.0,1.0)*float(body.get_meta("drive_power",0.0))*force_multiplier if not braking else 0.0
-	var steering:=move_toward(body.steering,clampf(steer,-1.0,1.0)*0.48,0.055)
+	var steering:=move_toward(body.steering,clampf(steer,-1.0,1.0)*0.48,3.3*delta)
 	var brake_force:=35.0 if braking else 0.0
 	# VehicleBody setters propagate to wheels. Avoid redundant writes and
 	# reapply individual factors only where the actual value differs.

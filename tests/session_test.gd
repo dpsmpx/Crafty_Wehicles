@@ -22,11 +22,11 @@ func run_test() -> void:
 	if not is_instance_valid(session.vehicle):
 		quit(1)
 		return
-	for i in range(60):
+	for i in range(Engine.physics_ticks_per_second):
 		await physics_frame
 	var start: Vector3 = session.vehicle.position
 	session.held["gas"] = true
-	for i in range(120):
+	for i in range(2*Engine.physics_ticks_per_second):
 		await physics_frame
 	session.held.clear()
 	check(session.vehicle.position.distance_to(start) > 0.5, "vehicle moves under throttle")

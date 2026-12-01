@@ -54,9 +54,9 @@ func tick(assembly, delta: float) -> void:
 	var active_sensors: Dictionary={}
 	var next_energized: Dictionary={}
 	sensor_clock += delta
-	var sample := sensor_clock >= 0.1
+	var sample := sensor_clock+0.000001 >= 0.1
 	if sample:
-		sensor_clock = 0.0
+		sensor_clock = maxf(0.0,sensor_clock-0.1)
 	for body in assembly.bodies:
 		for entry in body.get_meta("runtime_index",{}).get("logic",[]):
 			var id: int=entry["id"]

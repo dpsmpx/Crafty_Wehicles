@@ -1,4 +1,4 @@
-# Android acceptance — 0.1.0-alpha.8 (code 30)
+# Android acceptance — 0.1.0-alpha.9 (code 31)
 
 **Status: not performed on a real device.** Use signed CI artifact; this is a development candidate, not an official release.
 
@@ -28,3 +28,5 @@ Native probe: install alongside the game, launch in landscape, inspect whole sce
 Build 29 probe: run uninterrupted in foreground for 80 seconds until A/B complete; copy full log. Compare both phases, matching orbit times; no separate main game retest needed unless regression suspected. Inspect visual differences between phases. GPU pass sum is not whole-frame or presentation time; -1 is unavailable. Actual visual parity still open.
 
 Build 30 native probe: wait for full-resolution pixel parity results and all four PCF9/PCF4/PCF4/PCF9 blocks (88 seconds after readbacks), until A/B complete. Copy entire log, including parity verdict. If readback unsupported or parity fails, do not claim equivalence. Main game unchanged apart from version metadata.
+
+Build 31: on main APK check graphics settings show 120 Hz by default, restart after selecting 60 or 120, compare same vehicle and route at high/120 FPS. Check observed_physics_hz near configured rate, steering response, suspension, collisions, energy, joints, combat, and host/client play; no assumption of full equivalence. Native probe: 88 seconds after six-pose readback, PCF4 vs depth prepass; copy full log including parity verdict. The probe still contains no live solver.

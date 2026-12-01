@@ -274,7 +274,7 @@ bool setup(const std::vector<uint8_t>&d,int samples){
 }
 std::string frame(double t,int phase,bool report,bool measure){
  if(!ready)return "not ready";
- if(phase<0||phase>2)return "invalid phase";
+ if(phase<0||phase>3)return "invalid phase";
  if(activePhase!=phase){activePhase=phase;resetStats();}
  if(!measure||!wasMeasuring)resetStats();
  wasMeasuring=measure;
@@ -307,11 +307,25 @@ std::string frame(double t,int phase,bool report,bool measure){
  glClearColor(.58f,.75f,.86f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
  glBindVertexArray(vao);
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,phase&&compactIndices?compactIbo:ibo);
- glUseProgram(phase==2?pcfProgram:(phase==1?optimizedProgram:mainProgram));const auto&u=uniforms[phase];
+ // PCF4 is the validated native reference. Candidate adds a full-resolution
+ // opaque depth prepass; no triangles, shadow samples or color settings removed.
+ if(phase==3){
+  glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
+  glDepthMask(GL_TRUE);
+  glDepthFunc(GL_LESS);
+  glUseProgram(depthProgram);
+  glUniformMatrix4fv(depthVP,1,GL_FALSE,vp.v);
+  glDrawElements(GL_TRIANGLES,indexCount,compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,nullptr);
+  glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+  glDepthMask(GL_FALSE);
+  glDepthFunc(GL_EQUAL);
+ }
+ glUseProgram(phase>=2?pcfProgram:(phase==1?optimizedProgram:mainProgram));const auto&u=uniforms[std::min(phase,2)];
  glUniformMatrix4fv(u.vp,1,GL_FALSE,vp.v);glUniformMatrix4fv(u.view,1,GL_FALSE,view.v);
  glUniformMatrix4fv(u.light,4,GL_FALSE,light[0].v);glUniform3f(u.sun,sun.x,sun.y,sun.z);
  glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,depthTex);
  glDrawElements(GL_TRIANGLES,indexCount,phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,nullptr);
+ if(phase==3){glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);}
  // The default depth buffer is cleared every frame, never read after color.
  // Avoid writing unused tile depth back to system memory.
  if(phase){GLenum attachment=GL_DEPTH;glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&attachment);}
@@ -322,28 +336,28 @@ std::string frame(double t,int phase,bool report,bool measure){
  char b[384];
  const double shadow=gpuCount[0]&&!invalidGpuWindow?gpuSum[0]/gpuCount[0]:-1;
  const double color=gpuCount[1]&&!invalidGpuWindow?gpuSum[1]/gpuCount[1]:-1;
- std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=5 triangles_per_pass=%d index_bits=%d pcf_fetches=%d",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),indexCount/3,phase&&compactIndices?16:32,phase==2?4:9);
+ std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=%d triangles_per_pass=%d index_bits=%d pcf_fetches=%d depth_prepass=%d",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),phase==3?6:5,indexCount/3,phase&&compactIndices?16:32,phase>=2?4:9,int(phase==3));
  resetStats();
  return b;
 }
 // Compare resolved full-resolution window color at identical camera poses.
 // This is deliberately outside timed runs. No depth or quality setting changes.
 std::string validatePcf(){
- if(!ready||width<=1||height<=1||uint64_t(width)*height>20000000)return "PCF parity unavailable: invalid surface";
+ if(!ready||width<=1||height<=1||uint64_t(width)*height>20000000)return "Depth prepass parity unavailable: invalid surface";
  const size_t pixels=size_t(width)*height,bytes=pixels*4;
  std::vector<uint8_t> a(bytes),b(bytes);
  uint64_t count=0,over1=0,over2=0,over4=0,sum=0;
  int peak=0;std::string result;
  for(int k=0;k<6;k++){
   const double orbit=6.0*k;
-  frame(orbit,1,false,false);
+  frame(orbit,2,false,false);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,a.data());
   GLenum e=glGetError();
-  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"PCF parity unavailable: reference readback GL error 0x%x",unsigned(e));return msg;}
-  frame(orbit,2,false,false);
+  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Depth prepass parity unavailable: reference readback GL error 0x%x",unsigned(e));return msg;}
+  frame(orbit,3,false,false);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,b.data());
   e=glGetError();
-  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"PCF parity unavailable: candidate readback GL error 0x%x",unsigned(e));return msg;}
+  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Depth prepass parity unavailable: candidate readback GL error 0x%x",unsigned(e));return msg;}
   uint64_t localSum=0,localOver2=0;int localPeak=0;
   for(size_t i=0;i<bytes;i+=4){
    int pd=0;
@@ -356,13 +370,13 @@ std::string validatePcf(){
   }
   count+=pixels;sum+=localSum;peak=std::max(peak,localPeak);
   char line[256];
-  std::snprintf(line,sizeof line,"[CVNative] pcf_parity orbit=%.1f pixels=%zu mae_rgb=%.6f max_channel=%d pixels_gt2=%llu\n",orbit,pixels,double(localSum)/(3*pixels),localPeak,(unsigned long long)localOver2);
+  std::snprintf(line,sizeof line,"[CVNative] depth_prepass_parity orbit=%.1f pixels=%zu mae_rgb=%.6f max_channel=%d pixels_gt2=%llu\n",orbit,pixels,double(localSum)/(3*pixels),localPeak,(unsigned long long)localOver2);
   result+=line;
  }
  // Conservative acceptance: candidate must never deviate by more than two
  // 8-bit levels in these sampled images. Always benchmark, never auto-promote.
  char line[384];
- std::snprintf(line,sizeof line,"[CVNative] pcf_parity verdict=%s pixels=%llu mae_rgb=%.6f max_channel=%d pixels_gt1=%llu pixels_gt2=%llu pixels_gt4=%llu",peak<=2?"PASS":"FAIL",(unsigned long long)count,double(sum)/(3*count),peak,(unsigned long long)over1,(unsigned long long)over2,(unsigned long long)over4);
+ std::snprintf(line,sizeof line,"[CVNative] depth_prepass_parity verdict=%s pixels=%llu mae_rgb=%.6f max_channel=%d pixels_gt1=%llu pixels_gt2=%llu pixels_gt4=%llu",peak<=2?"PASS":"FAIL",(unsigned long long)count,double(sum)/(3*count),peak,(unsigned long long)over1,(unsigned long long)over2,(unsigned long long)over4);
  result+=line;
  activePhase=-1;wasMeasuring=false;resetStats();
  return result;

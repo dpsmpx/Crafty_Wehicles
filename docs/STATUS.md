@@ -115,3 +115,5 @@ Build 27 published and tested: GL ~43.8, Vulkan ~39.9 FPS; GPU ~24.3 ms. Build 2
 Build 28 physically launched all three APKs. Native probe mean 49.51 FPS, GPU 17.25 ms; 20-part game GL 42.83 and Vulkan 40.75. Build 29 adds paired renderer variants and per-pass GPU measurements, lossless geometry stream optimizations and shader math moved to vertices. CI/device validation pending; no full engine replacement or 120 FPS claim.
 
 Build 29 physical A/B: +4.1% FPS, color ~82% of GPU time. Build 30 implements mathematically equivalent weighted PCF four-fetch candidate, full-size six-pose readback parity, deterministic CPU kernel regression and balanced ABBA benchmark. CI/device validation pending; no quality or gameplay changes in main game.
+
+Build 30 physically validated PCF4: +19.7% FPS at matched orbit, pixel parity max 1/255. Build 31 uses PCF4 as native reference and tests depth prepass; game starts at 120 Hz by default, restart-only 60/120 selection, time-based steering, calibrated impact window, network cadence and observed tick/CPU telemetry. CI and physical acceptance pending; native probe not yet a playable replacement.

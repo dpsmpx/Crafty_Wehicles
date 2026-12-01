@@ -54,7 +54,7 @@ func percentile(fraction: float) -> int:
 	return 0
 
 func snapshot() -> Dictionary:
-	return {"frames":frames,"seconds":elapsed,"fps":float(frames)/maxf(elapsed,0.000001),"p50_ms_upper":percentile(0.5),"p95_ms_upper":percentile(0.95),"p99_ms_upper":percentile(0.99),"worst_ms":worst,"missed_120":missed_120,"physics_ticks":physics_ticks,"script_tick_mean_us":float(script_us)/maxi(1,physics_ticks),"script_tick_peak_us":script_peak_us}
+	return {"frames":frames,"seconds":elapsed,"fps":float(frames)/maxf(elapsed,0.000001),"p50_ms_upper":percentile(0.5),"p95_ms_upper":percentile(0.95),"p99_ms_upper":percentile(0.99),"worst_ms":worst,"missed_120":missed_120,"physics_ticks":physics_ticks,"observed_physics_hz":float(physics_ticks)/maxf(elapsed,0.000001),"script_cpu_ms_per_second":float(script_us)/1000.0/maxf(elapsed,0.000001),"script_tick_mean_us":float(script_us)/maxi(1,physics_ticks),"script_tick_peak_us":script_peak_us}
 
 func event(name: String, data: Dictionary) -> void:
 	print("[CV] ",Time.get_datetime_string_from_system(true),"Z ",name," ",JSON.stringify(data))

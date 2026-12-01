@@ -17,6 +17,7 @@ func _initialize() -> void:
 	settings.locale = "ru"
 	settings.favorite_parts.assign(["block","servo"])
 	settings.fps = 30
+	settings.physics_hz=60
 	settings.shadows = false
 	settings.graphics_profile="auto"
 	settings.performance_hud=true
@@ -44,6 +45,8 @@ func _initialize() -> void:
 	var bounded=Settings.new()
 	bounded.load_settings(path)
 	check(bounded.gamepad_enabled and is_equal_approx(bounded.gamepad_dead_zone,0.40) and is_equal_approx(bounded.gamepad_trigger_dead_zone,0.05),"invalid setting types and bounded ranges")
+	check(restored.physics_hz==60,"physics preference roundtrip")
+	check(bounded.physics_hz==120,"missing physics setting defaults to 120")
 	check(restored.graphics_profile=="auto" and restored.performance_hud and restored.show_fps,"graphics settings roundtrip")
 	check(restored.locale == "ru" and restored.fps == 30 and not restored.shadows and restored.slot == 2 and is_equal_approx(restored.sensitivity, 1.5) and is_equal_approx(restored.button_size, 1.2), "settings roundtrip")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

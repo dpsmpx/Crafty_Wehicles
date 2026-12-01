@@ -132,8 +132,12 @@ jobs:
         run: bash tools/ci/run-godot-test.sh --script res://tests/baked_chassis_test.gd
       - name: Full-quality rendering and diagnostic log tests
         run: bash tools/ci/run-godot-test.sh --script res://tests/performance_trace_test.gd
-      - name: Physics hot path and topology cache benchmark
-        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/physics_performance_test.gd
+      - name: Physics hot path and topology cache benchmark (60 and 120 Hz)
+        run: |
+          CV_BENCH_PHYSICS_HZ=60 bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/physics_performance_test.gd
+          CV_BENCH_PHYSICS_HZ=120 bash tools/ci/run-godot-test.sh --fixed-fps 120 --script res://tests/physics_performance_test.gd
+      - name: 120 Hz physics and time-invariant steering regression
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 120 --script res://tests/physics_rate_test.gd
       - name: Experimental alternate physics backend benchmark
         continue-on-error: true
         shell: bash
@@ -149,8 +153,8 @@ jobs:
           mkdir -p native_probe/assets
           bash tools/ci/run-godot-test.sh --script res://native_probe/export_fixture.gd
           test -s native_probe/assets/fixture.bin
-      - name: Gameplay smoke test
-        run: bash tools/ci/run-godot-test.sh --fixed-fps 60 --script res://tests/session_test.gd
+      - name: Gameplay smoke test at default 120 Hz
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 120 --script res://tests/session_test.gd
   android:
     needs: test
     runs-on: ubuntu-24.04

@@ -5,6 +5,7 @@ var favorite_parts: Array[String]=[]
 const PATH := "user://settings.cfg"
 var locale := "en"
 var fps := 120
+var physics_hz := 120
 var shadows := true
 var graphics_profile := "high"
 var performance_hud := false
@@ -48,6 +49,9 @@ func load_settings(path: String = PATH) -> void:
 	# Existing 60 FPS default would otherwise cap the new benchmark.
 	if OS.has_feature("mobile") and cfg.get_value("graphics","fps_revision",0)!=1 and fps==60:
 		fps=120
+	var physics_rate: Variant=cfg.get_value("simulation","physics_hz",120)
+	if physics_rate is int and physics_rate in [60,120]:
+		physics_hz=physics_rate
 	var profile: Variant=cfg.get_value("graphics","profile",graphics_profile)
 	if profile is String and profile in ["low","balanced","high","auto"]:
 		graphics_profile=profile
@@ -96,6 +100,7 @@ func save_settings(path: String = PATH) -> bool:
 	cfg.set_value("ui", "slot", slot)
 	cfg.set_value("graphics", "fps", fps)
 	cfg.set_value("graphics","fps_revision",1)
+	cfg.set_value("simulation","physics_hz",physics_hz)
 	cfg.set_value("graphics", "shadows", shadows)
 	cfg.set_value("graphics","profile",graphics_profile)
 	cfg.set_value("graphics","performance_hud",performance_hud)

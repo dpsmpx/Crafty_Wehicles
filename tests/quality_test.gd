@@ -37,7 +37,7 @@ func run_test()->void:
 	q.configure("high",60,false)
 	q.apply(root,light)
 	check(not light.shadow_enabled and is_equal_approx(root.scaling_3d_scale,1.0) and root.msaa_3d==Viewport.MSAA_2X,"manual shadow preference respected")
-	check(Engine.physics_ticks_per_second==60,"unchanged simulation frequency")
+	check(Engine.physics_ticks_per_second==60,"graphics profile does not change current solver frequency")
 	var data:Dictionary=q.report()
 	check(data.has("draw_calls") and data.has("physics_ms"),"performance metrics")
 	var scene=load("res://scenes/main.tscn").instantiate()
