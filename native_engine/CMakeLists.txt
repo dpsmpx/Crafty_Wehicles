@@ -433,3 +433,11 @@ if(ANDROID AND CV_ENABLE_GLES)
   target_compile_options(cv_native PRIVATE -Wall -Wextra -Wpedantic -Werror)
   target_link_options(cv_native PRIVATE "-Wl,-z,max-page-size=16384")
 endif()
+
+# Separate, non-GLES Android dedicated-server APK native library.
+if(ANDROID)
+  add_library(cv_server SHARED android-server/server_jni.cpp)
+  target_link_libraries(cv_server PRIVATE cv_core log)
+  target_compile_options(cv_server PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_options(cv_server PRIVATE "-Wl,-z,max-page-size=16384")
+endif()

@@ -2,6 +2,7 @@
 #include "engineering_presets.h"
 #include "lan_play.h"
 #include "server_admin.h"
+#include "dedicated_room.h"
 #include <thread>
 #include <iostream>
 #include <cstdlib>
@@ -271,5 +272,22 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(service1->receipt()&&!service1->receipt()->accepted&&service1->roster()->members[0].credits==100,"full health no charge");
+    DedicatedConfig dedicated;dedicated.port=0;dedicated.capacity=1;dedicated.grace_seconds=0;
+    dedicated.discover=true;check(!DedicatedRoom::create(dedicated,200),"discovery requires LAN opt-in");
+    dedicated.discover=false;
+    auto headless=DedicatedRoom::create(dedicated,200);check(headless&&headless->host().port(),"headless room");
+    auto headless_peer=LanClient::connect("127.0.0.1",*headless->host().port(),*draft);check(bool(headless_peer),"headless client");
+    for(int i=0;i<200;++i){
+        check(headless_peer->poll()&&headless->advance(std::chrono::nanoseconds(8333334)),"headless fixed step");
+        if(headless_peer->roster())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(headless_peer->roster()&&headless->status().find("Players 1/1")!=std::string::npos,"headless status");
+    headless->lock(true);check(headless->host().admission_locked(),"headless lock");
+    check(headless->kick(headless_peer->greeting()->player)&&headless->host().arena().vehicles().empty(),"headless kick");
+    check(headless->history_text().empty(),"headless initial history");
+    headless.reset();
+    for(int i=0;i<30&&headless_peer->open();++i){headless_peer->poll();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(!headless_peer->open(),"headless destruction closes socket");
     std::cout<<"bounded TCP frames, loopback and LAN play passed\n";
 }

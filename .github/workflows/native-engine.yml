@@ -60,8 +60,9 @@ jobs:
       - name: Cross-compile ARM64 native library
         run: |
           cmake -S native_engine -B build/native-android -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCV_ENABLE_GLES=ON -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static
-          cmake --build build/native-android --target cv_native
+          cmake --build build/native-android --target cv_native cv_server
           test -s build/native-android/libcv_native.so
+          test -s build/native-android/libcv_server.so
       - name: Compile Android Activity
         run: |
           mkdir -p build/native-android/classes
@@ -71,6 +72,11 @@ jobs:
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.InputHudTest
           test -s build/native-android/classes/com/dpsmpx/craftyvehicles/nativepreview/NativeActivity.class
 
+      - name: Compile dedicated server Activity and Service
+        run: |
+          mkdir -p build/native-android/server-classes
+          javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/server-classes native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/*.java
+          test -s build/native-android/server-classes/com/dpsmpx/craftyvehicles/server/ServerService.class
       - name: Package and sign standalone native preview
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -82,6 +88,23 @@ jobs:
         with:
           name: CraftyVehicles-native-preview-arm64
           path: build/native-preview/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Package and verify signed Android dedicated server
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          bash native_engine/android-server/package-server.sh
+          cmp build/native-preview/signing-certificate.txt build/native-server/signing-certificate.txt
+          (cd build/native-server && sha256sum --strict -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftyVehicles-Android-server-arm64
+          path: build/native-server/*
           if-no-files-found: error
           retention-days: 14
 

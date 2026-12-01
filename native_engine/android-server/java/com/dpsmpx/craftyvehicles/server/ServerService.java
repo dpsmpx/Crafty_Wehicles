@@ -1,0 +1,145 @@
+package com.dpsmpx.craftyvehicles.server;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.ServiceInfo;
+import android.os.*;
+import java.io.File;
+import java.net.*;
+import java.util.Enumeration;
+
+public final class ServerService extends Service {
+    static { System.loadLibrary("cv_server"); }
+    static final String START="com.dpsmpx.craftyvehicles.server.START", STOP="com.dpsmpx.craftyvehicles.server.STOP";
+    private static final String CHANNEL="cv_server";
+    private static final int NOTICE=75;
+    static final int IDLE=0, STARTING=1, RUNNING=2, STOPPING=3;
+    private static native long nativeStart(int port,int capacity,int grace,int mode,boolean lan,boolean discover,String journal);
+    private static native boolean nativeAdvance(long handle,long elapsed);
+    private static native String nativeStatus(long handle);
+    private static native String nativeHistory(long handle);
+    private static native boolean nativeAdmin(long handle,int action,int player);
+    private static native void nativeStop(long handle);
+    final class LocalBinder extends Binder { ServerService service(){return ServerService.this;} }
+    private final LocalBinder binder=new LocalBinder();
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private HandlerThread thread;
+    private Handler worker;
+    private PowerManager.WakeLock wake;
+    private volatile int state=IDLE;
+    private volatile String status="Stopped";
+    private volatile String result="";
+    private boolean destroyed;
+    // The following fields and native object are owned only by worker.
+    private long handle,last,statusDue;
+    private String addresses="";
+    private final Runnable tick=new Runnable(){
+        @Override public void run(){
+            if(state!=RUNNING||handle==0)return;
+            long now=SystemClock.elapsedRealtimeNanos(), elapsed=Math.max(0,now-last);last=now;
+            if(!nativeAdvance(handle,elapsed)){
+                main.post(()->stopRoom("Simulation or journal failed"));return;
+            }
+            if(now>=statusDue){status=addresses+nativeStatus(handle);statusDue=now+250000000L;}
+            if(state==RUNNING)worker.postDelayed(this,4);
+        }
+    };
+    @Override public void onCreate(){
+        super.onCreate();
+        thread=new HandlerThread("CV-server");thread.start();worker=new Handler(thread.getLooper());
+        if(Build.VERSION.SDK_INT>=26){
+            NotificationChannel channel=new NotificationChannel(CHANNEL,"Crafty Vehicles server",NotificationManager.IMPORTANCE_LOW);
+            getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        }
+    }
+    @Override public IBinder onBind(Intent intent){return binder;}
+    int state(){return state;}
+    String status(){return status+(result.isEmpty()?"":"\n"+result);}
+    private Notification notification(){
+        PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,ServerActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,ServerService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
+        return b.setSmallIcon(android.R.drawable.ic_menu_manage).setContentTitle("Crafty Vehicles server")
+            .setContentText("Local multiplayer server active").setOngoing(true).setContentIntent(open)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop).build();
+    }
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        if(intent==null){stopSelf();return START_NOT_STICKY;}
+        if(STOP.equals(intent.getAction())){stopRoom("Stopped");return START_NOT_STICKY;}
+        if(!START.equals(intent.getAction())){if(state==IDLE)stopSelf();return START_NOT_STICKY;}
+        if(state!=IDLE)return START_NOT_STICKY;
+        try{
+            if(Build.VERSION.SDK_INT>=34)startForeground(NOTICE,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            else startForeground(NOTICE,notification());
+            PowerManager power=getSystemService(PowerManager.class);
+            wake=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"CraftyVehicles:server");
+            wake.setReferenceCounted(false);wake.acquire();
+        }catch(RuntimeException e){
+            status="Foreground start failed: "+e.getClass().getSimpleName();releaseWake();stopForeground(true);stopSelf();return START_NOT_STICKY;
+        }
+        state=STARTING;status="Starting server";result="";
+        final int port=intent.getIntExtra("port",27851),capacity=intent.getIntExtra("capacity",8),grace=intent.getIntExtra("grace",30),mode=intent.getIntExtra("mode",0);
+        final boolean lan=intent.getBooleanExtra("lan",false),discover=lan&&intent.getBooleanExtra("discover",false);
+        final String journal=new File(getFilesDir(),"matches.jsonl").getAbsolutePath();
+        worker.post(()->{
+            if(state!=STARTING)return;
+            handle=nativeStart(port,capacity,grace,mode,lan,discover,journal);
+            if(handle==0){main.post(()->stopRoom("Start failed: check port, configuration and storage"));return;}
+            addresses=lan?localAddresses():"Loopback only: 127.0.0.1\n";
+            main.post(()->{
+                if(destroyed||state!=STARTING)return;
+                state=RUNNING;worker.post(()->{last=SystemClock.elapsedRealtimeNanos();statusDue=0;tick.run();});
+            });
+        });
+        return START_NOT_STICKY;
+    }
+    private static String localAddresses(){
+        StringBuilder text=new StringBuilder("Local IPv4:");
+        try{
+            Enumeration<NetworkInterface> all=NetworkInterface.getNetworkInterfaces();
+            if(all!=null)while(all.hasMoreElements()){
+                NetworkInterface network=all.nextElement();
+                if(!network.isUp()||network.isLoopback())continue;
+                Enumeration<InetAddress> ips=network.getInetAddresses();
+                while(ips.hasMoreElements()){
+                    InetAddress ip=ips.nextElement();
+                    if(ip instanceof Inet4Address&&!ip.isLoopbackAddress())text.append(' ').append(ip.getHostAddress());
+                }
+            }
+        }catch(SocketException|SecurityException ignored){}
+        return text.append('\n').toString();
+    }
+    void admin(int action,int player){
+        if(state!=RUNNING)return;
+        worker.post(()->{
+            if(state!=RUNNING||handle==0)return;
+            result=nativeAdmin(handle,action,player)?"Command accepted":"Command refused";
+        });
+    }
+    interface HistoryCallback {void result(String text);}
+    void history(HistoryCallback callback){
+        if(state!=RUNNING){callback.result("");return;}
+        worker.post(()->{
+            final String text=state==RUNNING&&handle!=0?nativeHistory(handle):"";
+            main.post(()->callback.result(text));
+        });
+    }
+    void stopRoom(String message){
+        if(destroyed||state==STOPPING)return;
+        if(state==IDLE){stopSelf();return;}
+        state=STOPPING;status="Stopping";worker.removeCallbacks(tick);
+        worker.post(()->{
+            dispose();
+            main.post(()->{
+                if(destroyed)return;
+                releaseWake();stopForeground(true);status=message;result="";state=IDLE;stopSelf();
+            });
+        });
+    }
+    private void dispose(){if(handle!=0){nativeStop(handle);handle=0;}}
+    private void releaseWake(){if(wake!=null){if(wake.isHeld())wake.release();wake=null;}}
+    @Override public void onDestroy(){
+        destroyed=true;state=STOPPING;worker.removeCallbacks(tick);worker.post(this::dispose);thread.quitSafely();
+        releaseWake();stopForeground(true);super.onDestroy();
+    }
+}
