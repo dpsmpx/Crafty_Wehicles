@@ -121,6 +121,11 @@ public:
         auto ids=cv::physics::add_bridge(world_,desc);if(!ids)return false;
         props_.insert(props_.end(),ids->begin(),ids->end());return true;
     }
+    // Runtime connection API for future map loader, tow hook and winch.
+    std::optional<std::size_t> add_rope(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double length,double break_impulse=1e6){
+        return world_.rope(a,b,pa,pb,length,break_impulse);
+    }
+    bool set_rope_length(std::size_t id,double length){return world_.set_rope_length(id,length);}
     const std::vector<BodyId>& props()const{return props_;}
     const std::vector<WheelState>& wheels()const{return wheels_;}
     runtime::Energy& energy(){return energy_;}

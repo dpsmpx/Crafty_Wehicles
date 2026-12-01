@@ -10,7 +10,13 @@ struct Pin {
     bool broken=false;
     Vec3 accumulated{};
 };
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;};
+struct Rope {
+    BodyId a{},b{};
+    Vec3 local_a{},local_b{};
+    double length{},max_impulse{},tension_impulse{};
+    bool broken=false;
+};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
@@ -18,12 +24,36 @@ class World {
     std::map<BodyId,Box> obstacles_;
     std::vector<Pin> pins_;
     std::vector<Actuator> actuators_;
+    std::vector<Rope> ropes_;
     std::vector<ContactConstraint> contacts_;
     CollisionMaterial material_{};
     bool excluded(BodyId a,BodyId b)const{
         for(const auto& p:pins_)if(!p.broken&&((p.a==a&&p.b==b)||(p.a==b&&p.b==a)))return true;
         for(const auto& j:actuators_)if(!j.broken&&((j.a==a&&j.b==b)||(j.a==b&&j.b==a)))return true;
         return false;
+    }
+    void solve_rope(Rope& rope,double dt){
+        if(rope.broken)return;
+        auto& a=bodies_.at(rope.a);
+        auto* b=rope.b?&bodies_.at(rope.b):nullptr;
+        const auto pa=a.point_from_local(rope.local_a),pb=b?b->point_from_local(rope.local_b):rope.local_b;
+        const auto delta=pb-pa;
+        const double distance=norm(delta);
+        if(distance<1e-8)return;
+        const auto axis=delta/distance;
+        const double k=a.point_inverse_mass(pa,axis)+(b?b->point_inverse_mass(pb,axis):0);
+        if(k<=1e-12)return;
+        const double separation=dot((b?b->point_velocity(pb):Vec3{})-a.point_velocity(pa),axis);
+        // No compression. Allow the remaining slack to be used during dt;
+        // correct excess length gradually without a hard position teleport.
+        const double gap=distance-rope.length;
+        const double allowed=gap>0?-std::min(3.0,0.2*gap/dt):-gap/dt;
+        const double next=std::max(0.0,rope.tension_impulse+(separation-allowed)/k);
+        if(next>rope.max_impulse){rope.broken=true;return;}
+        const auto impulse=axis*(next-rope.tension_impulse);
+        rope.tension_impulse=next;
+        a.add_impulse(impulse,pa);
+        if(b)b->add_impulse(impulse*(-1),pb);
     }
     void solve_pin(Pin& pin,double dt){
         if(pin.broken)return;
@@ -67,6 +97,17 @@ public:
     }
     bool id_available(BodyId id)const{return id!=0&&!bodies_.contains(id)&&!obstacles_.contains(id);}
     const std::vector<Pin>& pins()const{return pins_;}
+    // b == 0 denotes an immovable world anchor, not a physical body.
+    std::optional<std::size_t> rope(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double length,double max_impulse=1e6){
+        if(!a||a==b||!body(a)||(b&&!body(b))||!finite(pa)||!finite(pb)||!std::isfinite(length)||length<0.05||length>100||!std::isfinite(max_impulse)||max_impulse<=0||ropes_.size()>=256)return std::nullopt;
+        ropes_.push_back({a,b,body(a)->local_point(pa),b?body(b)->local_point(pb):pb,length,max_impulse,0,false});
+        return ropes_.size()-1;
+    }
+    bool set_rope_length(std::size_t i,double length){
+        if(i>=ropes_.size()||ropes_[i].broken||!std::isfinite(length)||length<0.05||length>100)return false;
+        ropes_[i].length=length;return true;
+    }
+    const std::vector<Rope>& ropes()const{return ropes_;}
     std::optional<std::size_t> actuator(BodyId a,BodyId b,JointKind kind,Vec3 anchor,Vec3 axis,double low,double high,double speed,double force,double break_impulse=1e6){
         if(a==b||!body(a)||!body(b)||excluded(a,b)||actuators_.size()>=128||!finite(anchor)||!finite(axis)||std::abs(norm(axis)-1)>1e-6||!std::isfinite(low)||!std::isfinite(high)||low>0||high<=0||low>=high||!std::isfinite(speed)||speed<=0||!std::isfinite(force)||force<=0||!std::isfinite(break_impulse)||break_impulse<=0)return std::nullopt;
         auto& aa=*body(a);auto& bb=*body(b);
@@ -143,16 +184,19 @@ public:
             }
         }
         for(auto& pin:pins_)pin.accumulated={};
+        for(auto& rope:ropes_)rope.tension_impulse=0;
         for(auto& j:actuators_){j.linear_impulse={};j.angular_impulse={};j.motor_impulse=0;}
         for(int pass=0;pass<12;++pass){
             for(auto& contact:contacts_)contact.solve();
             for(auto& pin:pins_)solve_pin(pin,dt);
+            for(auto& rope:ropes_)solve_rope(rope,dt);
             for(auto& j:actuators_)solve_actuator(bodies_.at(j.a),bodies_.at(j.b),j,dt);
         }
         report.contacts=contacts_.size();
         for(const auto& contact:contacts_)report.normal_impulse+=contact.accumulated;
         for(const auto& pin:pins_)if(pin.broken)++report.broken_pins;
         for(const auto& j:actuators_)if(j.broken)++report.broken_actuators;
+        for(const auto& rope:ropes_)if(rope.broken)++report.broken_ropes;
         return report;
     }
 };
