@@ -1,0 +1,59 @@
+#include "gles_renderer.h"
+#include <EGL/egl.h>
+#include <cstdlib>
+#include <iostream>
+namespace r=cv::render;
+using namespace cv::physics;
+void check(bool pass,const char* message){if(!pass){std::cerr<<message<<'\n';std::exit(1);}}
+int main(){
+    constexpr int width=128,height=128;
+    EGLDisplay display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    check(display!=EGL_NO_DISPLAY&&eglInitialize(display,nullptr,nullptr),"EGL initialization");
+    check(eglBindAPI(EGL_OPENGL_ES_API)==EGL_TRUE,"EGL API");
+    const EGLint ca[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,0x0040,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_DEPTH_SIZE,24,EGL_NONE};
+    EGLConfig config{};EGLint count=0;
+    check(eglChooseConfig(display,ca,&config,1,&count)==EGL_TRUE&&count==1,"ES3 config");
+    const EGLint sa[]={EGL_WIDTH,width,EGL_HEIGHT,height,EGL_NONE};
+    const EGLint ctx[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+    auto surface=eglCreatePbufferSurface(display,config,sa);
+    auto context=eglCreateContext(display,config,EGL_NO_CONTEXT,ctx);
+    check(surface!=EGL_NO_SURFACE&&context!=EGL_NO_CONTEXT&&eglMakeCurrent(display,surface,surface,context)==EGL_TRUE,"EGL context");
+    std::cout<<"GLES renderer: "<<glGetString(GL_RENDERER)<<'\n';
+    r::GlesRenderer renderer;
+    check(renderer.initialize(),renderer.error().c_str());
+    check(renderer.initialize(),"idempotent init");
+    auto mesh=r::terrain_mesh(Ground{},10);
+    check(mesh&&renderer.set_terrain(*mesh),renderer.error().c_str());
+    r::Scene scene;
+    scene.instances.push_back({{r::Kind::prop,1,0},1,{{-1,0.75,0},{0.6,0.75,0.6}},{1,0.05,0.05}});
+    scene.instances.push_back({{r::Kind::prop,2,0},2,{{1,0.75,0},{0.6,0.75,0.6},{{{1,0,0},{0,1,0},{0,0,1}}},ShapeKind::prism24},{0.05,1,0.05}});
+    scene.springs.push_back({{-1,1.7,0},{1,1.7,0}});
+    scene.ropes.push_back({{-1,1.6,0},{1,1.6,0}});
+    r::OrbitCamera camera;camera.target={0,0.9,0};camera.yaw=0;camera.pitch=0.25;camera.distance=5;
+    auto matrix=camera.matrix(1);check(bool(matrix),"camera");
+    auto simple=r::scene_batches(scene,r::SpringStyle::simple);
+    auto stats=renderer.render(simple,*matrix,width,height);
+    check(stats&&stats->draws==3&&stats->instances==7,renderer.error().c_str());
+    std::vector<unsigned char> pixels(width*height*4);
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    check(glGetError()==GL_NO_ERROR,"pixel read");
+    unsigned red=0,green=0;
+    for(std::size_t i=0;i<pixels.size();i+=4){
+        if(pixels[i]>70&&pixels[i]>3*int(pixels[i+1])&&pixels[i]>3*int(pixels[i+2]))++red;
+        if(pixels[i+1]>70&&pixels[i+1]>3*int(pixels[i])&&pixels[i+1]>3*int(pixels[i+2]))++green;
+    }
+    check(red>100&&green>100,"box and cylinder pixels visible");
+    auto coil=r::scene_batches(scene,r::SpringStyle::coil);
+    auto detailed=renderer.render(coil,*matrix,width,height);
+    check(detailed&&detailed->draws==3&&detailed->instances==stats->instances+47&&detailed->triangles>stats->triangles,"coil uses same batch");
+    auto invalid=*mesh;invalid.indices[0]=999999;
+    check(!renderer.set_terrain(invalid),"invalid terrain rejected");
+    check(bool(renderer.render(simple,*matrix,width,height)),"terrain retained");
+    check(!renderer.render(simple,*matrix,0,height),"invalid viewport");
+    renderer.release();check(!renderer.ready()&&renderer.initialize(),"resource recreation");
+    check(bool(renderer.render(simple,*matrix,width,height)),"draw after recreate");
+    renderer.release();
+    eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+    eglDestroyContext(display,context);eglDestroySurface(display,surface);eglTerminate(display);
+    std::cout<<"GLES pixel smoke passed: red="<<red<<" green="<<green<<'\n';
+}

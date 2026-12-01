@@ -1,0 +1,31 @@
+#pragma once
+#include "render_links.h"
+#include "render_camera.h"
+#include <GLES3/gl3.h>
+#include <string>
+namespace cv::render {
+// Caller owns the current GLES3 context and thread. Release before context
+// destruction, or abandon after loss. Destructor never makes GL calls.
+struct DrawStats {std::size_t draws{},instances{},triangles{},uploaded_bytes{};};
+class GlesRenderer {
+    struct GpuMesh {GLuint vao{},vertices{},indices{},instances{};GLsizei count{};std::size_t capacity{};};
+    GLuint program_{};
+    GLint vp_{-1};
+    GpuMesh boxes_,cylinders_,terrain_;
+    std::string error_;
+    bool upload(GpuMesh&,const Mesh&);
+    bool draw(GpuMesh&,const std::vector<PackedInstance>&,DrawStats&);
+    static void destroy(GpuMesh&);
+public:
+    GlesRenderer()=default;
+    GlesRenderer(const GlesRenderer&)=delete;
+    GlesRenderer& operator=(const GlesRenderer&)=delete;
+    bool initialize();
+    void release();
+    void abandon();
+    bool ready()const{return program_!=0;}
+    const std::string& error()const{return error_;}
+    bool set_terrain(const Mesh&);
+    std::optional<DrawStats> render(const Batches&,const Matrix&,int width,int height);
+};
+}

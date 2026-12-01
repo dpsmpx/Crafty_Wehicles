@@ -14,9 +14,11 @@ concurrency:
 jobs:
   host:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S native_engine -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Install EGL and GLES development libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri
+      - run: cmake -S native_engine -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCV_ENABLE_GLES=ON
       - run: cmake --build build/native
       - run: ctest --test-dir build/native --output-on-failure
