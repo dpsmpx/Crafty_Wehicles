@@ -1,6 +1,7 @@
 #include "lan_session.h"
 #include "server_admin.h"
 #include "convoy_session.h"
+#include "match_journal.h"
 #include <charconv>
 #include <csignal>
 #include <cstdlib>
@@ -38,6 +39,7 @@ int main(int argc,char** argv){
         std::string_view option=argv[i];
         if(option=="--help"){
             std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
+                <<"History: up to four 1 MiB append-only segments (base, .1, .2, .3); archive offline when full. No automatic deletion.\n"
                 <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; TLS 1.3; open rooms lack authentication, set CV_ROOM_CODE to a random 64-hex key.\n";
             return 0;
         }
@@ -67,9 +69,18 @@ int main(int argc,char** argv){
     if(competition!=cv::net::Competition::none){if(cooperative||!map_path.empty()){std::cerr<<"Match requires built-in arena and no co-op\n";return 2;}capacity=cv::net::match_capacity(competition);}
     auto map=map_path.empty()?std::optional<cv::maps::Definition>(cooperative?cv::play::convoy_yard():cv::play::match_yard()):load_map(map_path);
     if(!map){std::cerr<<"Invalid map\n";return 2;}
-    if(!history_path.empty()&&history_path==admin_path){std::cerr<<"History and admin files must differ\n";return 2;}
-    std::ofstream journal;
-    if(!history_path.empty()){journal.open(history_path,std::ios::app);if(!journal){std::cerr<<"Cannot open history journal\n";return 2;}}
+    cv::net::MatchJournal journal;
+    if(!history_path.empty()){
+        if(!admin_path.empty())for(unsigned i=0;i<cv::net::MatchJournal::segments;++i){
+            const auto part=cv::net::MatchJournal::segment(history_path,i);
+            std::error_code ec;
+            const bool alias=std::filesystem::equivalent(part,admin_path,ec);
+            if(alias||std::filesystem::absolute(part).lexically_normal()==std::filesystem::absolute(admin_path).lexically_normal()){
+                std::cerr<<"History segments and admin file must differ\n";return 2;
+            }
+        }
+        if(!journal.open(history_path)){std::cerr<<"Cannot open bounded history journal; preserve/export existing segments before repair\n";return 2;}
+    }
     cv::net::LocalAdmin admin;bool admin_stop=false;std::uint32_t written_round=0;
     std::string room_code;
 #ifdef _WIN32
@@ -112,9 +123,8 @@ int main(int argc,char** argv){
         for(unsigned i=0;i<n&&!stopped&&(!limit||server->host().tick()<limit);++i){
             const auto tick_begin=std::chrono::steady_clock::now();
             if(!server->tick()){std::cerr<<"Host simulation failed\n";return 1;}
-            if(journal.is_open())for(const auto& record:server->history())if(record.round>written_round){
-                journal<<cv::net::history_json(record)<<'\n';journal.flush();
-                if(!journal){std::cerr<<"History journal write failed; stopping server\n";return 1;}
+            if(journal.enabled())for(const auto& record:server->history())if(record.round>written_round){
+                if(!journal.append(record)){std::cerr<<"History journal full or write failed; stopping server, export/archive segments before restart\n";return 1;}
                 written_round=record.round;
             }
             const double tick_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-tick_begin).count();
@@ -129,7 +139,7 @@ int main(int argc,char** argv){
             std::cout<<" | TLS wire TX/RX "<<server->wire_tx()<<"/"<<server->wire_rx()<<" B | code "<<server->code_required()<<" | refused "<<server->refused_joins()<<" | socket rejects "<<server->refused_sockets()<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
             if(competition!=cv::net::Competition::none)std::cout<<" | "<<cv::net::competition_name(competition)<<" phase "<<static_cast<unsigned>(server->match_phase())<<" | elapsed "<<server->match_elapsed();
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
-            std::cout<<"\n"<<server->diagnostic_text()<<std::endl;
+            std::cout<<" | journal "<<journal.bytes()<<" B | segments "<<journal.segment_count()<<"\n"<<server->diagnostic_text()<<std::endl;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }

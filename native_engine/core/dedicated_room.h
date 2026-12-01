@@ -2,7 +2,7 @@
 #include "lan_session.h"
 #include "convoy_session.h"
 #include "fixed_step.h"
-#include <fstream>
+#include "match_journal.h"
 #include <memory>
 #include <sstream>
 #include <iomanip>
@@ -31,7 +31,7 @@ class DedicatedRoom {
     SocketRuntime runtime_;
     std::optional<LanHost> host_;
     core::FixedStep clock_;
-    std::ofstream journal_;
+    MatchJournal journal_;
     std::uint32_t written_round_{};
     bool failed_{};
     bool requested_discovery_{},custom_map_{};
@@ -57,8 +57,7 @@ public:
                                    std::uint64_t(config.grace_seconds)*120,config.code);
         if(!room->host_)return {};
         if(!journal_path.empty()){
-            room->journal_.open(journal_path,std::ios::app);
-            if(!room->journal_)return {};
+            if(!room->journal_.open(journal_path))return {};
         }
         room->requested_discovery_=config.discover;
         if(config.discover)room->host_->enable_discovery(bind);
@@ -76,9 +75,8 @@ public:
         for(unsigned i=0;i<n;++i){
             const auto begin=std::chrono::steady_clock::now();
             if(!host_->tick()){failed_=true;return false;}
-            if(journal_.is_open())for(const auto& record:host_->history())if(record.round>written_round_){
-                journal_<<history_json(record)<<'\n';journal_.flush();
-                if(!journal_){failed_=true;return false;}
+            if(journal_.enabled())for(const auto& record:host_->history())if(record.round>written_round_){
+                if(!journal_.append(record)){failed_=true;return false;}
                 written_round_=record.round;
             }
             const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
@@ -119,6 +117,8 @@ public:
            <<"Keyframes "<<host_->keyframes()<<" | deltas "<<host_->deltas()<<" | TX peak "<<host_->peak_pending()<<" B\nPlayers:";
         for(const auto& [id,v]:host_->host().arena().vehicles()){(void)v;out<<" #"<<id;}
         if(host_->cargo())out<<"\nCargo "<<host_->cargo()->completed()<<"/"<<host_->cargo()->total();
+        out<<"\nJournal "<<(journal_.enabled()?"enabled":"off")<<" | "<<journal_.bytes()<<" B | segments "<<journal_.segment_count()<<"/"<<MatchJournal::segments;
+        if(journal_.failed())out<<" | WRITE FAILED / FULL";
         out<<"\n"<<host_->diagnostic_text();
         return out.str();
     }

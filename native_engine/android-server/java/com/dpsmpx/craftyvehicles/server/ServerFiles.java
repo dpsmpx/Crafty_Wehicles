@@ -11,6 +11,38 @@ final class ServerFiles {
     // when required by the map schema and canonical wire encoding.
     static final int MAX_MAP=256*1024-16;
     private static final AtomicBoolean IMPORTING=new AtomicBoolean();
+    private static final AtomicBoolean JOURNAL_BUSY=new AtomicBoolean();
+    static boolean beginJournalOperation(){return JOURNAL_BUSY.compareAndSet(false,true);}
+    static boolean journalBusy(){return JOURNAL_BUSY.get();}
+    static void finishJournalOperation(){JOURNAL_BUSY.set(false);}
+    private static File journalPart(Context c,int index){
+        return new File(c.getFilesDir(),index==0?"matches.jsonl":"matches.jsonl."+index);
+    }
+    static void exportJournal(Context c,OutputStream output)throws IOException{
+        byte[] chunk=new byte[8192];
+        for(int i=0;i<4;i++){
+            File part=journalPart(c,i);
+            if(!part.exists())continue;
+            if(!part.isFile())throw new IOException("Invalid history segment");
+            // Stream even an oversized legacy file; never load it into memory.
+            try(InputStream input=new FileInputStream(part)){
+                long remaining=part.length();
+                while(remaining>0){
+                    int n=input.read(chunk,0,(int)Math.min(chunk.length,remaining));
+                    if(n<=0)throw new IOException("History segment changed or unreadable");
+                    output.write(chunk,0,n);remaining-=n;
+                }
+            }
+        }
+        output.flush();
+    }
+    static void clearJournal(Context c)throws IOException{
+        // Clear newest first, leaving a contiguous prefix if interrupted.
+        for(int i=3;i>=0;i--){
+            File part=journalPart(c,i);
+            if(part.exists()&&(!part.isFile()||!part.delete()))throw new IOException("Could not remove history segment "+i);
+        }
+    }
     static boolean beginImport(){return IMPORTING.compareAndSet(false,true);}
     static boolean importing(){return IMPORTING.get();}
     static void finishImport(){IMPORTING.set(false);}

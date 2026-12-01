@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.os.*;
 import android.net.Uri;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.IOException;
 import android.text.InputType;
 import android.view.View;
@@ -24,19 +25,22 @@ public final class ServerActivity extends Activity {
     private TextView mapStatus;
     private boolean observedImport;
     private Button generateKey;
-    private static final int PICK_MAP=77;
+    private static final int PICK_MAP=77, EXPORT_JOURNAL=78;
+    private Button copyDiagnostics,exportJournal,clearJournal;
     private Button start,stop,lock,unlock,kick,history;
     private final Runnable refresh=new Runnable(){
         @Override public void run(){
             int state=service==null?ServerService.IDLE:service.state();
             boolean importing=ServerFiles.importing();
-            boolean idle=service!=null&&state==ServerService.IDLE&&!importing;
+            boolean storageBusy=ServerFiles.journalBusy();
+            boolean idle=service!=null&&state==ServerService.IDLE&&!importing&&!storageBusy;
             if(observedImport&&!importing){boolean present=ServerFiles.hasMap(ServerActivity.this);mapStatus.setText(present?"Imported map saved in private storage":"No imported map");}
             observedImport=importing;
             boolean running=state==ServerService.RUNNING;
             status.setText(service==null?"Connecting to local service":service.status());
             start.setEnabled(idle);stop.setEnabled(state==ServerService.STARTING||running);
-            lock.setEnabled(running);unlock.setEnabled(running);kick.setEnabled(running);history.setEnabled(running);
+            lock.setEnabled(running);unlock.setEnabled(running);kick.setEnabled(running);history.setEnabled(running||idle);
+            copyDiagnostics.setEnabled(service!=null);exportJournal.setEnabled(idle);clearJournal.setEnabled(idle);
             port.setEnabled(idle);code.setEnabled(idle);generateKey.setEnabled(idle);capacity.setEnabled(idle&&mode.getSelectedItemPosition()<2);
             grace.setEnabled(idle);mode.setEnabled(idle);lan.setEnabled(idle);discover.setEnabled(idle&&lan.isChecked());
             boolean mapMode=mode.getSelectedItemPosition()<2;
@@ -110,12 +114,30 @@ public final class ServerActivity extends Activity {
                 Toast.makeText(this,"History copied",Toast.LENGTH_SHORT).show();
             });
         });
-        TextView journal=new TextView(this);journal.setText("Completed matches are appended to private app storage: matches.jsonl. Copy exports the current room's latest 16 records.");content.addView(journal);
+        copyDiagnostics=button(content,"Copy server diagnostics",v->{
+            if(service==null)return;
+            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Server diagnostics",service.diagnostics()));
+            Toast.makeText(this,"Diagnostics copied (no addresses or invitation keys)",Toast.LENGTH_SHORT).show();
+        });
+        exportJournal=button(content,"Export saved match history (JSONL)",v->{
+            if(!storageIdle())return;
+            Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"crafty-vehicles-matches.jsonl");
+            startActivityForResult(save,EXPORT_JOURNAL);
+        });
+        clearJournal=button(content,"Clear saved match history",v->{
+            if(!storageIdle())return;
+            new AlertDialog.Builder(this).setTitle("Permanently clear saved history?")
+                .setMessage("All four local history segments will be deleted. Export a copy first. Exported files and the current in-memory history are not changed.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Delete",(dialog,which)->journalOperation(null,true)).show();
+        });
+        TextView journal=new TextView(this);journal.setText("History is append-only, up to four 1 MiB segments. No automatic deletion. Stop the server to export or clear saved history. A full or damaged journal prevents further recording; export before clearing. Copy latest exports the latest 16 records held in memory.");content.addView(journal);
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},75);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==EXPORT_JOURNAL){if(result==RESULT_OK&&data!=null&&data.getData()!=null)journalOperation(data.getData(),false);return;}
         if(request!=PICK_MAP||result!=RESULT_OK||data==null||data.getData()==null)return;
         if(service==null||service.state()!=ServerService.IDLE||!ServerFiles.beginImport())return;
         final Uri uri=data.getData();final boolean cooperative=mode.getSelectedItemPosition()==1;
@@ -138,6 +160,30 @@ public final class ServerActivity extends Activity {
             });
         },"CV-map-import").start();
     }
+    private boolean storageIdle(){
+        return service!=null&&service.state()==ServerService.IDLE&&!ServerFiles.importing()&&!ServerFiles.journalBusy();
+    }
+    private void journalOperation(Uri destination,boolean clear){
+        if(!storageIdle()||!ServerFiles.beginJournalOperation()){
+            Toast.makeText(this,"Stop the server and retry the storage operation",Toast.LENGTH_LONG).show();return;
+        }
+        final Context app=getApplicationContext();
+        new Thread(()->{
+            String message=clear?"Saved history cleared":"Saved history exported";
+            try{
+                if(clear){ServerFiles.clearJournal(app);}
+                else{
+                    try(OutputStream output=app.getContentResolver().openOutputStream(destination,"w")){
+                        if(output==null)throw new IOException("Cannot open destination");
+                        ServerFiles.exportJournal(app,output);
+                    }
+                }
+            }catch(IOException|RuntimeException e){message="History operation failed: "+e.getMessage();}
+            finally{ServerFiles.finishJournalOperation();}
+            final String result=message;
+            main.post(()->{if(!isFinishing()&&!isDestroyed())Toast.makeText(this,result,Toast.LENGTH_LONG).show();});
+        },"CV-history-storage").start();
+    }
     private static String invitationKey(){
         byte[] bytes=new byte[32];new java.security.SecureRandom().nextBytes(bytes);
         StringBuilder text=new StringBuilder(64);
@@ -145,7 +191,7 @@ public final class ServerActivity extends Activity {
         return text.toString();
     }
     private void startRoom(){
-        if(service==null||service.state()!=ServerService.IDLE||ServerFiles.importing())return;
+        if(service==null||service.state()!=ServerService.IDLE||ServerFiles.importing()||ServerFiles.journalBusy())return;
         try{
             int m=mode.getSelectedItemPosition();
             int p=Integer.parseInt(port.getText().toString()),c=m>=2?(m==3?4:2):Integer.parseInt(capacity.getText().toString()),g=Integer.parseInt(grace.getText().toString());

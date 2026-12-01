@@ -240,6 +240,41 @@ int main(){
           ((fighter->roster()->phase==MatchPhase::first_wins&&fighter->roster()->members[0].id==winning)||
            (fighter->roster()->phase==MatchPhase::second_wins&&fighter->roster()->members[1].id==winning)),"server forfeit result");
     check(duel_room->history().size()==1&&fighter->history().size()==1&&fighter->history().front().round==1,"reliable terminal history");
+    // Unique private temporary directory; no existing data is overwritten.
+    const auto temp=std::filesystem::temp_directory_path();
+    std::filesystem::path journal_dir;
+    std::random_device journal_random;
+    for(unsigned attempt=0;attempt<32;++attempt){
+        auto candidate=temp/("cv-journal-test-"+std::to_string(journal_random()));
+        std::error_code ec;
+        if(std::filesystem::create_directory(candidate,ec)){journal_dir=candidate;break;}
+    }
+    check(!journal_dir.empty(),"journal test directory");
+    const auto journal_path=journal_dir/"matches.jsonl";
+    const auto record=duel_room->history().front();
+    const auto line=history_json(record)+'\n';
+    {
+        MatchJournal bounded_journal;
+        check(bounded_journal.open(journal_path,line.size()),"open bounded journal");
+        check(bounded_journal.append(record)&&bounded_journal.append(record),"first two segments");
+        check(bounded_journal.segment_count()==2&&bounded_journal.bytes()==2*line.size(),"segment accounting");
+    }
+    {
+        MatchJournal reopened;
+        check(reopened.open(journal_path,line.size())&&reopened.bytes()==2*line.size(),"reopen append-only history");
+        check(reopened.append(record)&&reopened.append(record)&&!reopened.append(record)&&reopened.failed(),"full journal refuses data without deleting records");
+        check(reopened.bytes()==4*line.size()&&reopened.segment_count()==4,"four segment bound");
+    }
+    for(unsigned i=0;i<MatchJournal::segments;++i){
+        std::ifstream in(MatchJournal::segment(journal_path,i),std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+        check(bytes==line,"retained exact journal bytes");
+    }
+    const auto partial=journal_dir/"partial.jsonl";
+    {std::ofstream out(partial,std::ios::binary);out<<"unfinished";}
+    MatchJournal invalid_journal;
+    check(!invalid_journal.open(partial),"partial journal preserved and refused");
+    std::filesystem::remove_all(journal_dir);
     check(fighter->vote(true),"rematch request");
     for(int i=0;i<100&&(!fighter->roster()||fighter->roster()->round!=2);++i){
         check(fighter->poll()&&duel_room->tick(),"rematch pump");std::this_thread::sleep_for(std::chrono::milliseconds(1));
