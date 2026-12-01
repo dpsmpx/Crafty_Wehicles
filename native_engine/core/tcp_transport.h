@@ -101,6 +101,30 @@ public:
         if(!s.open()||!s.tune())return std::nullopt;
         return s;
     }
+    // Initiate a nonblocking connection; caller polls without waiting.
+    static std::optional<TcpSocket> begin_connect(std::string_view ip,std::uint16_t port,bool& pending){
+        pending=false;auto a=address(ip,port);if(!a||!port)return std::nullopt;
+        TcpSocket s(::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP));
+        if(!s.open()||!s.tune())return std::nullopt;
+        if(::connect(s.fd_,reinterpret_cast<const sockaddr*>(&*a),static_cast<AddressLength>(sizeof(*a)))!=0){
+            if(!would_block())return std::nullopt;
+            pending=true;
+        }
+        return s;
+    }
+    IoStatus connect_status()const{
+        if(!open())return IoStatus::closed;
+#ifdef _WIN32
+        fd_set writable,errors;FD_ZERO(&writable);FD_ZERO(&errors);FD_SET(fd_,&writable);FD_SET(fd_,&errors);
+        timeval timeout{};const auto ready=select(0,nullptr,&writable,&errors,&timeout);
+#else
+        pollfd p{fd_,POLLOUT,0};const auto ready=poll(&p,1,0);
+#endif
+        if(ready==0)return IoStatus::again;
+        if(ready<0)return would_block()?IoStatus::again:IoStatus::error;
+        int error=0;AddressLength size=static_cast<AddressLength>(sizeof(error));
+        return getsockopt(fd_,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&error),&size)==0&&error==0?IoStatus::progress:IoStatus::error;
+    }
     static std::optional<TcpSocket> connect(std::string_view ip,std::uint16_t port,unsigned timeout_ms=1000){
         auto a=address(ip,port);
         if(!a||port==0||timeout_ms==0||timeout_ms>5000)return std::nullopt;

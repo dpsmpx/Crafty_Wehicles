@@ -238,6 +238,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             out<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status()<<" | port "<<lan.port()
                <<" | player "<<lan.player()<<" | snapshot "<<lan.snapshot_tick()<<" | shapes "<<lan.shapes();
             if(lan.hosting())out<<" | discovery "<<(lan.discoverable()?"on":"off/unavailable");
+            else out<<" | reconnects "<<lan.reconnects()<<" | retry "<<lan.retry_attempts()<<" | visual lead "<<lan.visual_lead_ms()<<" ms";
+            if(lan.connected()&&!lan.controls_armed())out<<" | release controls";
             if(lan.connected()){
                 const auto& link=lan.telemetry();
                 out<<"\nRTT ";

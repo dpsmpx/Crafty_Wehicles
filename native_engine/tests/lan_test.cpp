@@ -112,7 +112,20 @@ int main(){
     }
     check(hosted->connected()&&guest->connected()&&guest->terrain_ready()&&hosted->player()!=guest->player(),"play handshake");
     check(guest->shapes()>=34,"shared render replica");
-    guest->suspend();check(!guest->connected()&&std::string_view(guest->status())=="disconnected","lifecycle close");
+    const auto prior_player=guest->player();const auto prior_generation=guest->terrain_generation();
+    check(guest->reconnect()&&!guest->connected()&&std::string_view(guest->status())=="reconnecting","explicit reconnect");
+    for(int i=0;i<600&&!guest->connected();++i){
+        check(hosted->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&
+              guest->advance(std::chrono::nanoseconds(8333334),{1,0,false}).has_value(),"nonblocking reconnect pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(guest->connected()&&guest->reconnects()==1&&guest->player()!=prior_player&&
+          guest->terrain_generation()>prior_generation&&!guest->controls_armed(),"rejoin fresh identity with neutral gate");
+    for(int i=0;i<12;++i){
+        check(hosted->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&guest->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"neutral pump");
+    }
+    check(guest->controls_armed(),"neutral input rearms");
+    guest->suspend();check(!guest->connected()&&std::string_view(guest->status())=="disconnected"&&!guest->reconnect(),"lifecycle close cancels reconnect");
     hosted->suspend();check(!hosted->connected(),"host close");
     auto coop_map=cv::play::convoy_yard();
     auto coop=LanHost::create(coop_map,99,"127.0.0.1",0,true);check(coop&&coop->port(),"cooperative room");

@@ -151,9 +151,9 @@ public:
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
         if(editing_){if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
         if(lan_){
-            lan_->spring_style=spring_style;const bool before=lan_->terrain_ready();
+            lan_->spring_style=spring_style;const auto before=lan_->terrain_generation();
             auto f=lan_->advance(elapsed,input);
-            if(!before&&lan_->terrain_ready())++terrain_revision_;
+            if(before!=lan_->terrain_generation())++terrain_revision_;
             return f;
         }
         if(convoy_){convoy_->spring_style=spring_style;return convoy_->advance(elapsed,input);}
@@ -181,12 +181,10 @@ public:
             std::optional<play::LanPlay> candidate;
             if(action=="lan_host"||action=="lan_host_coop"){
                 int capacity=8,selected=0,discover=0;
-                if(const auto* row=value.as<json::Value::Array>()){
-                    if((row->size()!=3&&row->size()!=4)||!domain::integer(&(*row)[0],1024,65535,port)||
-                       !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,1,selected)||
-                       (row->size()==4&&!domain::integer(&(*row)[3],0,1,discover)))
-                        return "Invalid room settings";
-                }else if(!domain::integer(&value,1024,65535,port))return "Invalid port";
+                const auto* row=value.as<json::Value::Array>();
+                if(!row||row->size()!=4||!domain::integer(&(*row)[0],1024,65535,port)||
+                   !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,1,selected)||
+                   !domain::integer(&(*row)[3],0,1,discover))return "Invalid room settings";
                 const bool cooperative=action=="lan_host_coop";
                 if(selected&&!map_enabled_)return "Select or import a map first";
                 const auto* map=selected?&map_editor_.design():nullptr;

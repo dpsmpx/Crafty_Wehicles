@@ -118,5 +118,24 @@ int main(){
     bundle->push_back(0);check(!n::decode_bundle(*bundle),"bundle trailing data");
     auto request_full=n::encode_resync(55,1);
     check(request_full&&n::decode_resync(*request_full)->serial==1&&!n::encode_resync(55,0),"resync codec");
+    // Stable cab displacement is bounded and never changes the replica.
+    auto motion_before=*rotation_before;
+    auto motion_after=motion_before;motion_after.tick+=6;
+    auto& moving=motion_after.scene.instances.front();
+    moving.key.kind=cv::render::Kind::part;moving.key.player=1;
+    motion_before.scene.instances.front().key=moving.key;
+    // Isolate the fixture so a changed key cannot collide with another shape.
+    motion_before.scene.instances={motion_before.scene.instances.front()};
+    const auto moving_copy=moving;motion_after.scene.instances={moving_copy};
+    motion_after.scene.instances.front().shape.center.x+=1;
+    auto mb=n::encode(motion_before),ma=n::encode(motion_after);n::Replica motion(55);
+    check(mb&&ma&&motion.receive(*mb)&&motion.receive(*ma),"motion fixture");
+    const auto key=motion_after.scene.instances.front().key;
+    check(std::abs(motion.motion_lead(1,key.id,0.01).x-0.2)<0.001,"visual velocity");
+    check(std::abs(norm(motion.motion_lead(1,key.id,1))-0.75)<0.001,"bounded lead");
+    check(norm(motion.motion_lead(2,key.id,0.05))==0,"other player not predicted");
+    check(norm(motion.scene(1).instances.front().shape.center-motion_after.scene.instances.front().shape.center)<0.001,"authoritative replica unchanged");
+    motion_after.tick+=24;auto mg=n::encode(motion_after);
+    check(mg&&motion.receive(*mg)&&norm(motion.motion_lead(1,key.id,0.05))==0,"no prediction across gaps");
     std::cout<<"network protocol, authority and equipment checks passed\n";
 }

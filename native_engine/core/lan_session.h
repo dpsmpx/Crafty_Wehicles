@@ -239,10 +239,13 @@ class LanClient {
     }
     explicit LanClient(TcpSocket socket):socket_(std::move(socket)){}
 public:
+    static std::optional<LanClient> from_socket(TcpSocket socket,const frame::Design& design){
+        auto packet=hello(design);if(!packet||!socket.open())return std::nullopt;
+        LanClient c(std::move(socket));if(!c.socket_.queue(*packet))return std::nullopt;return c;
+    }
     static std::optional<LanClient> connect(std::string_view ip,std::uint16_t port,const frame::Design& design){
-        auto packet=hello(design);if(!packet)return std::nullopt;
         auto socket=TcpSocket::connect(ip,port);if(!socket)return std::nullopt;
-        LanClient c(std::move(*socket));if(!c.socket_.queue(*packet))return std::nullopt;return c;
+        return from_socket(std::move(*socket),design);
     }
     bool open()const{return socket_.open();}
     void close(){socket_.close();}

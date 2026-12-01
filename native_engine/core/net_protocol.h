@@ -336,6 +336,26 @@ public:
     }
     const std::optional<Snapshot>& current()const{return current_;}
     std::uint64_t interval_ticks()const{return previous_&&current_?current_->tick-previous_->tick:0;}
+    // Bounded visual lead from authoritative motion, never a new physics
+    // state. Restrict to a stable cab; no prediction across topology gaps.
+    Vec3 motion_lead(PlayerId player,PartId cab,double seconds)const{
+        if(!previous_||!current_||!player||!cab||interval_ticks()==0||interval_ticks()>12||
+           !std::isfinite(seconds)||seconds<=0)return {};
+        const render::Instance* before=nullptr;const render::Instance* after=nullptr;
+        for(const auto& i:current_->scene.instances)if(i.key.player==player&&i.key.kind==render::Kind::part&&i.key.id==cab){
+            after=&i;break;
+        }
+        if(!after)return {};
+        for(const auto& i:previous_->scene.instances)if(i.key==after->key&&i.owner==after->owner){before=&i;break;}
+        if(!before||before->shape.kind!=after->shape.kind||norm(before->shape.half-after->shape.half)>0.001)return {};
+        const auto displacement=after->shape.center-before->shape.center;
+        if(norm(displacement)>5)return {};
+        const auto velocity=displacement*(120.0/double(interval_ticks()));
+        if(norm(velocity)>100)return {};
+        auto lead=velocity*std::min(seconds,0.05);
+        const auto distance=norm(lead);if(distance>0.75)lead=lead*(0.75/distance);
+        return lead;
+    }
     render::Scene scene(double alpha=1)const{
         if(!current_)return {};
         auto out=current_->scene;if(!previous_||interval_ticks()>12)return out;

@@ -15,23 +15,63 @@ class LanPlay {
     std::uint16_t port_{};
     double since_input_{1},snapshot_age_{},connecting_time_{};
     std::optional<std::uint64_t> snapshot_tick_;
+    std::optional<frame::Design> reconnect_design_;
+    std::string reconnect_ip_;
+    std::optional<net::TcpSocket> dialing_;
+    std::optional<std::uint64_t> expected_epoch_;
+    unsigned retry_attempts_{},reconnects_{};
+    bool retrying_{},dial_pending_{},neutral_required_{},stopped_{},camera_initialized_{};
+    double retry_delay_{},dial_age_{},visual_lead_ms_{};
+    std::uint64_t terrain_generation_{};
+    static constexpr unsigned max_retries=5;
     LanPlay(std::unique_ptr<net::SocketRuntime> runtime,std::optional<net::LanHost> server,net::LanClient client,PartId cab,std::uint16_t port)
         :runtime_(std::move(runtime)),server_(std::move(server)),client_(std::move(client)),cab_(cab),hosting_(server_.has_value()),port_(port){}
     static PartId cab(const frame::Design& d){
         for(const auto& p:d.blocks.parts)if(p.kind=="cab")return p.id;
         return 0;
     }
-    void disconnect(){client_.close();server_.reset();}
+    void disconnect(){
+        client_.close();server_.reset();dialing_.reset();retrying_=false;stopped_=true;
+    }
+    void lost(){
+        client_.close();dialing_.reset();visual_lead_ms_=0;
+        if(hosting_||stopped_||!expected_epoch_||!reconnect_design_||retry_attempts_>=max_retries){disconnect();return;}
+        retrying_=true;neutral_required_=true;
+        retry_delay_=0.5*double(1u<<std::min(retry_attempts_,3u));dial_age_=0;
+    }
+    void retry(double seconds){
+        if(!retrying_||client_.open()||stopped_)return;
+        if(!dialing_){
+            retry_delay_-=seconds;if(retry_delay_>0)return;
+            if(retry_attempts_>=max_retries){disconnect();return;}
+            ++retry_attempts_;dial_age_=0;
+            dialing_=net::TcpSocket::begin_connect(reconnect_ip_,port_,dial_pending_);
+            if(!dialing_){lost();return;}
+        }
+        dial_age_+=seconds;
+        const auto result=dial_pending_?dialing_->connect_status():net::IoStatus::progress;
+        if(result==net::IoStatus::again&&dial_age_<2)return;
+        if(result!=net::IoStatus::progress){lost();return;}
+        auto next=net::LanClient::from_socket(std::move(*dialing_),*reconnect_design_);dialing_.reset();
+        if(!next){lost();return;}
+        client_=std::move(*next);snapshot_tick_.reset();snapshot_age_=0;connecting_time_=0;since_input_=1;
+        terrain_ready_=false;camera_initialized_=false;
+    }
     void receive(){
-        if(!client_.poll()){disconnect();return;}
+        if(!client_.poll()){lost();return;}
+        if(client_.greeting()&&expected_epoch_&&client_.greeting()->epoch!=*expected_epoch_){disconnect();return;}
         if(!terrain_ready_&&client_.greeting()){
             auto g=maps::ground(client_.greeting()->map);
             if(!g){disconnect();return;}
-            ground_=std::move(*g);terrain_ready_=true;
+            ground_=std::move(*g);terrain_ready_=true;++terrain_generation_;
         }
         if(client_.replica()&&client_.replica()->current()){
             const auto tick=client_.replica()->current()->tick;
-            if(snapshot_tick_!=tick){snapshot_tick_=tick;snapshot_age_=0;}
+            if(snapshot_tick_!=tick){
+                snapshot_tick_=tick;snapshot_age_=0;
+                expected_epoch_=client_.greeting()->epoch;
+                if(retrying_){retrying_=false;retry_attempts_=0;++reconnects_;}
+            }
         }
     }
 public:
@@ -58,18 +98,28 @@ public:
         auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
         auto client=net::LanClient::connect(ip,port,design);if(!client)return std::nullopt;
         LanPlay p(std::move(runtime),{},std::move(*client),cab(design),port);
+        p.reconnect_design_=design;p.reconnect_ip_=ip;
         p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;
     }
     const Ground& ground()const{return ground_;}
     bool terrain_ready()const{return terrain_ready_;}
-    bool connected()const{return client_.open()&&client_.greeting().has_value()&&snapshot_tick_.has_value();}
+    bool connected()const{return !retrying_&&client_.open()&&client_.greeting().has_value()&&snapshot_tick_.has_value();}
+    std::uint64_t terrain_generation()const{return terrain_generation_;}
+    unsigned reconnects()const{return reconnects_;}
+    unsigned retry_attempts()const{return retry_attempts_;}
+    double visual_lead_ms()const{return visual_lead_ms_;}
+    bool controls_armed()const{return connected()&&!neutral_required_&&!client_.resyncing();}
+    bool reconnect(){
+        if(hosting_||stopped_||!connected()||!expected_epoch_)return false;
+        lost();return retrying_;
+    }
     bool hosting()const{return hosting_;}
     bool discoverable()const{return server_&&server_->discovery_endpoint().has_value();}
     std::uint16_t port()const{return port_;}
     PlayerId player()const{return client_.greeting()?client_.greeting()->player:0;}
     std::uint64_t snapshot_tick()const{return snapshot_tick_.value_or(0);}
     std::size_t shapes()const{return client_.replica()&&client_.replica()->current()?client_.replica()->current()->scene.instances.size():0;}
-    const char* status()const{return !client_.open()?"disconnected":client_.resyncing()?"resynchronizing":connected()?"connected":"connecting";}
+    const char* status()const{return retrying_?"reconnecting":!client_.open()?"disconnected":client_.resyncing()?"resynchronizing":connected()?"connected":"connecting";}
     const std::optional<net::Modules>& modules()const{return client_.modules();}
     const std::optional<net::CargoProgress>& cargo()const{return client_.cargo();}
     const std::optional<net::Roster>& roster()const{return client_.roster();}
@@ -87,6 +137,7 @@ public:
     std::uint64_t slow_disconnects()const{return server_?server_->slow_disconnects():0;}
     const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
     std::string command(std::string_view action,std::string_view payload={}){
+        if(action=="lan_reconnect")return reconnect()?"Reconnecting":"Reconnect unavailable";
         if(action=="equipment_list"){
             std::string out="EQUIPMENT\n";
             if(modules())for(const auto& m:modules()->entries){
@@ -97,7 +148,7 @@ public:
         }
         using A=net::EquipmentAction;
         if(!connected())return "LAN not connected";
-        if(client_.resyncing())return "LAN resynchronizing";
+        if(!controls_armed())return "LAN controls awaiting synchronization or neutral input";
         if(action=="shift_up"||action=="shift_down")return client_.equipment(action=="shift_up"?A::shift_up:A::shift_down,0)?"Request queued":"Request failed";
         const std::map<std::string_view,A> actions{{"winch_attach",A::attach},{"winch_release",A::release},{"winch_in",A::reel_in},{"winch_out",A::reel_out},{"winch_stop",A::reel_stop},
             {"grip_close",A::grip_close},{"grip_open",A::grip_open},{"mechanism_min",A::mechanism_min},{"mechanism_mid",A::mechanism_mid},{"mechanism_max",A::mechanism_max},{"mechanism_hold",A::mechanism_hold}};
@@ -115,10 +166,12 @@ public:
         since_input_+=seconds;snapshot_age_+=seconds;connecting_time_+=seconds;
         const auto before=clock_.dropped_ticks();
         unsigned ticks=0;
+        retry(seconds);
         if(client_.open()){
             receive();
-            if(client_.open()&&client_.greeting()&&!client_.resyncing()&&since_input_>=0.05){
-                if(!client_.input(input))disconnect();
+            if(connected()&&!client_.resyncing()&&since_input_>=0.05){
+                if(neutral_required_&&std::abs(input.throttle)<0.001&&std::abs(input.steer)<0.001)neutral_required_=false;
+                if(!client_.input(neutral_required_?DriverInput{0,0,true}:input))lost();
                 since_input_=0;
             }
             if(server_){
@@ -129,16 +182,32 @@ public:
                 }
             }
             if(client_.open())receive();
-            if((!connected()&&connecting_time_>5)||(connected()&&snapshot_age_>5))disconnect();
+            if(client_.open()&&((!connected()&&connecting_time_>5)||(connected()&&snapshot_age_>5)))lost();
         }
         const auto gap=client_.replica()?client_.replica()->interval_ticks():0;
         const double interval=gap?double(gap)/120:0.05;
         const double alpha=std::clamp(snapshot_age_/interval,0.0,1.0);
         render::Scene scene;
+        visual_lead_ms_=0;
         if(client_.replica())scene=client_.replica()->scene(alpha);
-        for(const auto& i:scene.instances)if(i.key.player==player()&&i.key.kind==render::Kind::part&&i.key.id==cab_){
-            camera.target=i.shape.center+Vec3{0,0.3,0};break;
+        Vec3 lead{};
+        if(connected()&&!hosting_&&!client_.resyncing()&&snapshot_age_<0.15&&client_.replica()){
+            // Half RTT is only an estimate. Limit the visual lookahead and
+            // never move the authoritative replica or send predicted poses.
+            const double horizon=std::clamp(snapshot_age_-interval+telemetry().rtt().value_or(0)/2000,0.0,0.05);
+            lead=client_.replica()->motion_lead(player(),cab_,horizon);
+            if(norm(lead)>0)visual_lead_ms_=horizon*1000;
         }
+        for(const auto& i:scene.instances)if(i.key.player==player()&&i.key.kind==render::Kind::part&&i.key.id==cab_){
+            const auto target=i.shape.center+Vec3{0,0.3,0}+lead;
+            if(!camera_initialized_||norm(target-camera.target)>5){camera.target=target;camera_initialized_=true;}
+            else if(connected())camera.target=camera.target+(target-camera.target)*(1-std::exp(-std::min(seconds,0.1)*25));
+            break;
+        }
+        // Unowned rope/spring endpoints cannot be translated safely.
+        // In that case compensate the chase camera only.
+        if(scene.ropes.empty()&&scene.springs.empty()&&norm(lead)>0)
+            for(auto& i:scene.instances)if(i.key.player==player())i.shape.center=i.shape.center+lead;
         auto batches=render::scene_batches(scene,spring_style);
         if(client_.open()&&cargo()&&cargo()->result==maps::Result::running&&client_.greeting()&&cargo()->completed<cargo()->total){
             const auto& goal=client_.greeting()->map.goals[cargo()->completed];
