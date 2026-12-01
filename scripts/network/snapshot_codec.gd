@@ -39,6 +39,7 @@ static func encode(rows: Array) -> PackedByteArray:
 		stream.put_u32(row["id"])
 		put_vector(stream,row["velocity"])
 		stream.put_float(row["health"])
+		stream.put_u8(int(row.get("gear",5))+1)
 		stream.put_u8(groups.size())
 		stream.put_u8(links.size())
 		stream.put_u8(fragments.size())
@@ -78,15 +79,16 @@ static func decode(payload: PackedByteArray) -> Dictionary:
 		return {}
 	var rows: Array=[]
 	for i in range(count):
-		if stream.get_available_bytes()<23:
+		if stream.get_available_bytes()<24:
 			return {}
 		var id:=stream.get_u32()
 		var velocity:=read_vector(stream)
 		var hp:=stream.get_float()
+		var gear:=stream.get_u8()-1
 		var group_count:=stream.get_u8()
 		var link_count:=stream.get_u8()
 		var fragment_count:=stream.get_u8()
-		if id<1 or id>2147483647 or group_count<1 or group_count>MAX_GROUPS or link_count!=group_count-1 or fragment_count>MAX_DEBRIS:
+		if gear< -1 or gear>5 or id<1 or id>2147483647 or group_count<1 or group_count>MAX_GROUPS or link_count!=group_count-1 or fragment_count>MAX_DEBRIS:
 			return {}
 		var groups: Array=[]
 		var total_parts:=0
@@ -123,7 +125,7 @@ static func decode(payload: PackedByteArray) -> Dictionary:
 			var part:=stream.get_u32()
 			var fragment_pose:=read_pose(stream)
 			debris.append([part,fragment_pose[0],fragment_pose[1]])
-		rows.append({"id":id,"groups":groups,"velocity":velocity,"health":hp,"links":links,"debris":debris})
+		rows.append({"id":id,"groups":groups,"velocity":velocity,"health":hp,"gear":gear,"links":links,"debris":debris})
 	if stream.get_available_bytes()!=0:
 		return {}
 	return {"rows":rows}

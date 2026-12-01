@@ -7,7 +7,8 @@ const LogicConfig = preload("res://scripts/domain/logic_config.gd")
 const Paint=preload("res://scripts/domain/paint.gd")
 const WeaponConfig=preload("res://scripts/domain/weapon_config.gd")
 const WheelConfig=preload("res://scripts/domain/wheel_config.gd")
-const SCHEMA = 6
+const TransmissionConfig=preload("res://scripts/domain/transmission_config.gd")
+const SCHEMA = 7
 const LIMIT = 128
 const DIRECTIONS = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]
 var parts: Dictionary = {}
@@ -183,6 +184,14 @@ func decode(payload: Variant) -> bool:
 				return false
 			candidate_occupied[point] = cell
 		candidate[cell] = {"id": int(id), "kind": kind, "yaw": int(yaw)}
+		if row.has("transmission"):
+			if kind!="cab":
+				return false
+			var transmission:=TransmissionConfig.normalize(row["transmission"])
+			if transmission.is_empty():
+				return false
+			if transmission!=TransmissionConfig.DEFAULT:
+				candidate[cell]["transmission"]=transmission
 		if row.has("wheel_config"):
 			if not Catalog.is_wheel(kind):
 				return false
@@ -271,4 +280,19 @@ func configure_wheel(cell: Vector3i,config: Dictionary) -> bool:
 		parts[anchor].erase("wheel_config")
 	else:
 		parts[anchor]["wheel_config"]=normalized
+	return true
+
+func configure_transmission(cell: Vector3i,config: Dictionary) -> bool:
+	if not has_cell(cell):
+		return false
+	var anchor:=anchor_at(cell)
+	if parts[anchor]["kind"]!="cab":
+		return false
+	var normalized:=TransmissionConfig.normalize(config)
+	if normalized.is_empty():
+		return false
+	if normalized==TransmissionConfig.DEFAULT:
+		parts[anchor].erase("transmission")
+	else:
+		parts[anchor]["transmission"]=normalized
 	return true

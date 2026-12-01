@@ -342,6 +342,7 @@ func show_editor() -> void:
 	button(tools,"Paint",show_paint_dialog)
 	button(tools,"Weapon setup",show_weapon_setup)
 	button(tools,"Wheel setup",show_wheel_setup)
+	button(tools,"Transmission",show_transmission_setup)
 	button(tools,"Logic settings",edit_logic)
 	button(tools,"Logic board",show_logic_board)
 	if shared_editing:
@@ -537,6 +538,9 @@ func start_test() -> void:
 	button(top,"Graphics",show_graphics_settings)
 	button(top,"Device report",show_device_report)
 	button(top,"Touch controls",show_touch_settings)
+	if assembly.transmission.config["mode"]=="manual":
+		button(top,"Gear -",func(): assembly.shift_gear(-1))
+		button(top,"Gear +",func(): assembly.shift_gear(1))
 	for link in assembly.link_states:
 		if link["type"] == "hitch":
 			button(top, "Hitch", toggle_hitch)
@@ -751,6 +755,9 @@ func _process(delta: float) -> void:
 			return
 		local_hud_elapsed=0.0
 		telemetry.text = l("%.1f km/h | %d FPS | %s") % [vehicle.linear_velocity.length() * 3.6, Engine.get_frames_per_second(), mode_summary() + " | " + l("Integrity") + " %d%%" % roundi(assembly.damage.total_ratio() * 100.0)]
+		telemetry.text+=" | "+gear_label(assembly.transmission.config["mode"],assembly.transmission.displayed_gear)
+		if assembly.transmission.shift_left>0:
+			telemetry.text+=" | "+l("Shifting")
 		if assembly.energy.has_electric():
 			telemetry.text += " | " + l("Energy") + " %d%%" % roundi(assembly.energy.storage_ratio() * 100.0)
 		if not assembly.actuators().is_empty():
@@ -1576,6 +1583,9 @@ func network_drive_changed() -> void:
 		button(top,"Graphics",show_graphics_settings)
 		button(top,"Device report",show_device_report)
 		button(top,"Touch controls",show_touch_settings)
+		if network.drive.transmission_modes.get(network.local_id(),"direct")=="manual":
+			button(top,"Gear -",func(): network.submit_action("gear_down"))
+			button(top,"Gear +",func(): network.submit_action("gear_up"))
 		button(top,"Leave drive",func():
 			if network.state=="Hosting":
 				network.stop_drive()
@@ -1645,6 +1655,7 @@ func update_network_camera(delta: float) -> void:
 		var ping_text := "—" if network.rtt_ms<0 else str(roundi(network.rtt_ms))
 		telemetry.text += " | "+l("RTT %s ms · jitter %.0f ms · missed %.1f%%") % [ping_text,buffer.jitter,buffer.loss_percent()]
 	telemetry.text += " | "+l("Snapshot %d B")%network.snapshot_bytes
+	telemetry.text += " | "+gear_label(network.drive.transmission_modes.get(id,"direct"),int(network.drive.gears.get(id,5)))
 
 func refresh_lan_dialog() -> void:
 	if not is_instance_valid(lan_rooms) or not is_instance_valid(lan_status):
@@ -2741,3 +2752,62 @@ func show_wheel_setup() -> void:
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(680,550))
+
+func gear_label(mode: String,gear: int) -> String:
+	if mode=="direct":
+		return l("Direct drive")
+	var selected: String="R" if gear==-1 else ("N" if gear==0 else str(gear))
+	return l("Gear %s")%selected+" ("+l("Automatic gearbox" if mode=="auto" else "Manual gearbox")+")"
+
+func show_transmission_setup() -> void:
+	if driving or not model.has_cell(cursor):
+		status.text=l("Select the cab to configure transmission.")
+		return
+	var anchor: Vector3i=model.anchor_at(cursor)
+	var part: Dictionary=model.parts[anchor]
+	if part["kind"]!="cab":
+		status.text=l("Select the cab to configure transmission.")
+		return
+	var edit_model=model
+	var id: int=part["id"]
+	var shared:=shared_editing
+	var token: int=network.build_token
+	var revision: int=network.build_revision
+	var config:=Blueprint.TransmissionConfig.normalize(part.get("transmission",{}))
+	var dialog:=ConfirmationDialog.new()
+	dialog.title=l("Transmission")
+	var contents:=VBoxContainer.new()
+	contents.custom_minimum_size=Vector2(590,280)
+	dialog.add_child(contents)
+	var mode:=OptionButton.new()
+	for title in ["Direct drive","Automatic gearbox","Manual gearbox"]:
+		mode.add_item(l(title))
+	mode.select(Blueprint.TransmissionConfig.MODES.find(config["mode"]))
+	contents.add_child(mode)
+	var profile:=OptionButton.new()
+	for title in ["Road gearing","Crawl gearing","Sport gearing"]:
+		profile.add_item(l(title))
+	profile.select(Blueprint.TransmissionConfig.PROFILES.find(config["profile"]))
+	profile.disabled=mode.selected==0
+	contents.add_child(profile)
+	mode.item_selected.connect(func(index: int): profile.disabled=index==0)
+	var hint:=Label.new()
+	hint.text=l("Four forward gears. Manual mode includes neutral. Use reverse input for reverse gear. Gear changes briefly interrupt traction.")
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	contents.add_child(hint)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		if not driving and shared_editing==shared and model==edit_model and model.parts.has(anchor) and model.parts[anchor]["id"]==id:
+			var updated: Dictionary={"mode":Blueprint.TransmissionConfig.MODES[mode.selected],"profile":Blueprint.TransmissionConfig.PROFILES[profile.selected]}
+			if shared:
+				if network.build_token==token:
+					network.submit_build({"type":"transmission","cell":[anchor.x,anchor.y,anchor.z],"part":id,"config":updated},revision)
+			else:
+				var before: Dictionary=model.encode()
+				if model.configure_transmission(anchor,updated) and before!=model.encode():
+					history.record(before,model.encode())
+					redraw()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(640,350))

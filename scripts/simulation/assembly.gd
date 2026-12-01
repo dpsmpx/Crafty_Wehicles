@@ -10,6 +10,8 @@ const Orientation = preload("res://scripts/domain/orientation.gd")
 const LogicRuntime = preload("res://scripts/simulation/logic_runtime.gd")
 const Energy = preload("res://scripts/simulation/energy.gd")
 const Damage = preload("res://scripts/simulation/damage_state.gd")
+const Transmission=preload("res://scripts/simulation/transmission.gd")
+var transmission=Transmission.new()
 const Factory = preload("res://scripts/simulation/vehicle_factory.gd")
 
 var bodies: Array[VehicleBody3D] = []
@@ -55,6 +57,10 @@ func setup(model, spawn: Vector3) -> bool:
 		impact_cooldown[body] = 0.0
 	driver = bodies[plan["root"]]
 	driver.set_meta("requires_cab", true)
+	for part in model.parts.values():
+		if part["kind"]=="cab":
+			transmission.setup(part.get("transmission",{}))
+			break
 	for link in plan["links"]:
 		var state := {"a": bodies[link["a"]], "b": bodies[link["b"]], "part_a": link["part_a"], "part_b": link["part_b"], "pivot": link["pivot"], "type": link["type"], "basis": link["basis"], "joint": null, "broken": false, "manual": false, "target": 0.0, "position": 0.0, "powered": 0.0}
 		var joint := make_joint(state, spawn + link["pivot"])
@@ -72,7 +78,7 @@ func apply_input(throttle: float, steer: float, braking: bool, delta: float = 1.
 	for body in bodies:
 		Surface.update(body)
 	step_energy(throttle if not braking else 0.0, delta, braking)
-	Factory.apply_input(driver, effective_throttle, steer, effective_braking)
+	Factory.apply_input(driver, effective_throttle, steer, effective_braking,transmission.multiplier)
 	for body in bodies:
 		if body != driver:
 			Factory.apply_input(body, 0, 0, effective_braking)
@@ -290,6 +296,9 @@ func step_energy(throttle: float, delta: float, braking: bool = false) -> void:
 	var command: Vector2 = automation.drive_command(self, throttle, braking)
 	effective_throttle = command.x
 	effective_braking = command.y > 0.5
+	effective_throttle=transmission.step(effective_throttle,driver.linear_velocity.dot(driver.global_basis.z.normalized()),delta,effective_braking)
+	if transmission.direction_blocked:
+		effective_braking=true
 	for body in bodies:
 		var parts: Dictionary = body.get_meta("runtime_parts", {})
 		var power := 0.0
@@ -449,3 +458,6 @@ func switch_summary() -> String:
 	switch_index = posmod(switch_index, ids.size())
 	var id := ids[switch_index]
 	return "%d/%d: %s" % [switch_index + 1, ids.size(), "1" if energy.switch_closed(id) else "0"]
+
+func shift_gear(direction: int) -> bool:
+	return not combat_disabled() and transmission.shift(direction)

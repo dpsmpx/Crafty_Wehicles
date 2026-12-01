@@ -44,6 +44,8 @@ var visuals: Dictionary = {}
 var last_surviving: Dictionary = {}
 var speeds: Dictionary = {}
 var integrity: Dictionary = {}
+var gears: Dictionary={}
+var transmission_modes: Dictionary={}
 var last_tick := -1
 const INPUT_TIMEOUT := 600
 const INPUT_INTERVAL := 30
@@ -112,6 +114,12 @@ func setup(roster: Dictionary, is_host: bool, game_mode: String = "sandbox", own
 			paints[part["id"]]=part.get("paint",0)
 		part_kinds[id] = kinds
 		part_paints[id]=paints
+		transmission_modes[id]="direct"
+		for part in model.parts.values():
+			if part["kind"]=="cab":
+				transmission_modes[id]=part.get("transmission",{}).get("mode","direct")
+				break
+		gears[id]=5 if transmission_modes[id]=="direct" else 1
 		var body: Node3D
 		if authoritative:
 			var car := Assembly.new()
@@ -222,6 +230,8 @@ func remove_player(id: int) -> void:
 	visuals.erase(id)
 	speeds.erase(id)
 	integrity.erase(id)
+	gears.erase(id)
+	transmission_modes.erase(id)
 
 func accept_input(id: int, seq: int, throttle: float, steer: float, brake: bool, now: int, local: bool = false, fire: bool = false) -> bool:
 	if not authoritative or not commands.has(id) or seq<0 or seq>2147483647 or not is_finite(throttle) or not is_finite(steer) or absf(throttle)>1 or absf(steer)>1:
@@ -243,6 +253,7 @@ func step_host(delta: float, now: int) -> void:
 		else:
 			car.apply_input(command["throttle"],command["steer"],command["brake"],delta)
 		speeds[id] = body.linear_velocity.length()
+		gears[id]=car.transmission.displayed_gear
 		integrity[id] = car.damage.total_ratio()
 		link_states[id] = encode_links(car)
 	if is_instance_valid(race):
@@ -279,7 +290,7 @@ func snapshot() -> Array:
 			var fragment: RigidBody3D = car.debris[i]
 			if is_instance_valid(fragment):
 				fragments.append([int(fragment.get_meta("part_id")),fragment.global_position,fragment.global_basis.get_rotation_quaternion()])
-		rows.append({"id":id,"groups":groups,"velocity":car.driver.linear_velocity,"health":integrity[id],"links":encode_links(car),"debris":fragments})
+		rows.append({"id":id,"groups":groups,"velocity":car.driver.linear_velocity,"health":integrity[id],"gear":car.transmission.displayed_gear,"links":encode_links(car),"debris":fragments})
 	return rows
 
 static func valid_pose(value: Variant, max_position: float = 100000.0) -> bool:
@@ -303,12 +314,15 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 		var id: Variant = row.get("id")
 		var vel: Variant = row.get("velocity")
 		var hp: Variant = row.get("health")
+		var gear: Variant=row.get("gear")
 		var groups: Variant = row.get("groups")
 		var links: Variant = row.get("links")
 		var fragments: Variant = row.get("debris")
 		if not id is int or not cars.has(id) or staged.has(id) or not vel is Vector3 or not vel.is_finite() or vel.length()>1000:
 			return false
 		if not (hp is float or hp is int) or not is_finite(float(hp)) or hp<0 or hp>1 or not groups is Array or groups.size()!=replica_groups[id].size() or not links is Array or links.size()!=link_counts[id] or not fragments is Array or fragments.size()>MAX_SYNC_DEBRIS:
+			return false
+		if not gear is int or gear< -1 or gear>5 or (transmission_modes[id]=="direct" and gear!=5) or (transmission_modes[id]!="direct" and gear==5):
 			return false
 		var surviving: Dictionary = {}
 		var poses: Array[Transform3D] = []
@@ -342,7 +356,7 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 			if not fragment is Array or fragment.size()!=3 or not fragment[0] is int or not part_kinds[id].has(fragment[0]) or surviving.has(fragment[0]) or debris.has(fragment[0]) or not valid_pose([fragment[1],fragment[2]]):
 				return false
 			debris[fragment[0]] = transform_of([fragment[1],fragment[2]])
-		staged[id] = {"poses":poses,"velocity":vel,"speed":vel.length(),"health":float(hp),"parts":surviving,"wheels":wheels,"links":links,"debris":debris}
+		staged[id] = {"poses":poses,"velocity":vel,"speed":vel.length(),"health":float(hp),"gear":gear,"parts":surviving,"wheels":wheels,"links":links,"debris":debris}
 	last_tick = tick
 	buffer.push(tick,staged,Time.get_ticks_msec())
 	for id in staged:
@@ -350,6 +364,7 @@ func receive_snapshot(tick: int, rows: Array) -> bool:
 		targets[id] = entry["poses"]
 		speeds[id] = entry["speed"]
 		integrity[id] = entry["health"]
+		gears[id]=entry["gear"]
 		link_states[id] = entry["links"]
 		wheel_targets[id] = entry["wheels"]
 		if last_surviving.get(id,{})!=entry["parts"]:
@@ -437,6 +452,11 @@ func action(id: int, command: String, now: int) -> bool:
 			return false
 		last_action[id]=now
 		return battle.reload(id,cars)
+	if command in ["gear_up","gear_down"]:
+		if (is_instance_valid(freight) and freight.blocked()) or cars[id].combat_disabled():
+			return false
+		last_action[id]=now
+		return cars[id].shift_gear(1 if command=="gear_up" else -1)
 	if command not in ["hitch","select","up","down","power","switch_select","switch_toggle","channel","signal"]:
 		return false
 	var car: Node3D = cars[id]

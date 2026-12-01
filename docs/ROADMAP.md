@@ -140,3 +140,6 @@ Added bilingual search, exclusive categories, favorites, availability filtering,
 
 ### Individual wheel tuning
 Added seven bounded per-wheel parameters, mirrored editing, defaults/reset, undo and clipboard preservation, schema 6 migration and protocol 15 host-validated shared editing. Applied to existing wheel physics and surface grip. Pending CI. This is per-wheel tuning, not a multi-speed gearbox; next transmission and further mechanisms, plus actual Android acceptance.
+
+### Configurable transmission
+Added optional cab-based direct/automatic/manual drive, road/crawl/sport presets, four forward bands, manual neutral, reverse input, speed-dependent taper, automatic shift hysteresis, 250 ms interruption and directional guard. Blueprint schema 7, protocol 16, authoritative gear actions and one-byte gear snapshot, RU/EN controls, tests. Pending CI. Simplified arcade force model, not mechanical gearbox simulation. Next mechanism extension and device acceptance.

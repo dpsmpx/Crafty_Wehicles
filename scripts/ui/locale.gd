@@ -378,7 +378,20 @@ const RU := {
 	"Brake response (%)":"Тормозное усилие (%)",
 	"Tune mirrored wheel":"Настроить зеркальное колесо",
 	"Reset wheel settings":"Сбросить настройки колеса",
-	"100% is the factory setting. Negative steering reverses steering direction. Drive and steering apply only to wheels with those roles.":"100% — заводская настройка. Отрицательный угол меняет направление руления. Тяга и руление действуют только на колёса соответствующего назначения."
+	"100% is the factory setting. Negative steering reverses steering direction. Drive and steering apply only to wheels with those roles.":"100% — заводская настройка. Отрицательный угол меняет направление руления. Тяга и руление действуют только на колёса соответствующего назначения.",
+	"Transmission":"Трансмиссия",
+	"Direct drive":"Прямой привод",
+	"Automatic gearbox":"Автоматическая КПП",
+	"Manual gearbox":"Ручная КПП",
+	"Road gearing":"Дорожные передачи",
+	"Crawl gearing":"Тяговые передачи",
+	"Sport gearing":"Скоростные передачи",
+	"Gear -":"Передача −",
+	"Gear +":"Передача +",
+	"Gear %s":"Передача %s",
+	"Shifting":"Переключение",
+	"Select the cab to configure transmission.":"Выберите кабину для настройки трансмиссии.",
+	"Four forward gears. Manual mode includes neutral. Use reverse input for reverse gear. Gear changes briefly interrupt traction.":"Четыре передние передачи. Ручной режим включает нейтраль. Задний ход включается командой движения назад. Переключение кратковременно прерывает тягу."
 }
 
 static func text(key: String, language: String) -> String:

@@ -31,6 +31,7 @@ func run_test() -> void:
 	check(not host.start_drive(),"requires published designs")
 	var model = Blueprint.new()
 	model.starter()
+	model.configure_transmission(Vector3i(0,1,0),{"mode":"manual","profile":"road"})
 	host.publish(model)
 	client.publish(model)
 	var id := client.local_id()
@@ -41,6 +42,12 @@ func run_test() -> void:
 	if not await until(func(): return is_instance_valid(client.drive) and client.drive.last_tick>=1):
 		quit(1)
 		return
+	check(client.submit_action("gear_up"),"remote shift request")
+	check(await until(func():return client.drive.gears.get(id,0)==2),"remote gear replicated")
+	await create_timer(0.35).timeout
+	check(client.submit_action("gear_down"),"remote downshift")
+	check(await until(func():return client.drive.gears.get(id,0)==1),"remote downshift replicated")
+	check(host.drive.cars[1].transmission.gear==1,"only sender gearbox affected")
 	check(host.drive.cars.size()==2 and client.drive.cars.size()==2,"two vehicles")
 	check(host.drive.body_for(id) is VehicleBody3D and not client.drive.body_for(id) is VehicleBody3D,"authority only on host")
 	var start: Vector3 = host.drive.body_for(id).position

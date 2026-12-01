@@ -91,8 +91,8 @@ static func create(blueprint) -> VehicleBody3D:
 	body.max_contacts_reported = 8
 	return body
 
-static func apply_input(body: VehicleBody3D, throttle: float, steer: float, braking: bool) -> void:
-	body.engine_force = clampf(throttle, -1.0, 1.0) * float(body.get_meta("drive_power", 0.0)) if not braking else 0.0
+static func apply_input(body: VehicleBody3D, throttle: float, steer: float, braking: bool,force_multiplier: float=1.0) -> void:
+	body.engine_force = clampf(throttle, -1.0, 1.0) * float(body.get_meta("drive_power", 0.0))*force_multiplier if not braking else 0.0
 	body.steering = move_toward(body.steering, clampf(steer, -1.0, 1.0) * 0.48, 0.055)
 	body.brake = 35.0 if braking else 0.0
 	# Body properties preserve legacy API and aggregate telemetry. Per-wheel
