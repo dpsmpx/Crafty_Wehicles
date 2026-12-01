@@ -60,26 +60,12 @@ inline Vec3 support(const Box& b,Vec3 n){
     }
     return p;
 }
-struct BoxContact {Vec3 normal,point;double depth;};
-// Separating-axis theorem: six face axes and nine cross axes.
-// Normal points from A towards B. Degenerate cross axes are skipped.
-inline std::optional<BoxContact> intersect(const Box& a,const Box& b){
-    if(!overlaps(bounds(a),bounds(b)))return std::nullopt;
-    const auto delta=b.center-a.center;
-    double depth=1e100;Vec3 normal{};
-    const auto check=[&](Vec3 axis){
-        double length=norm(axis);if(length<1e-9)return true;
-        axis=axis/length;
-        const double signed_distance=dot(delta,axis);
-        const double overlap=radius(a,axis)+radius(b,axis)-std::abs(signed_distance);
-        if(overlap<=0)return false;
-        if(overlap<depth){depth=overlap;normal=axis*(signed_distance<0?-1:1);}
-        return true;
-    };
+template<class Check>
+inline bool separating_axes(const Box& a,const Box& b,Check check){
     if(a.kind==ShapeKind::box&&b.kind==ShapeKind::box){
-        for(auto axis:a.axes)if(!check(axis))return std::nullopt;
-        for(auto axis:b.axes)if(!check(axis))return std::nullopt;
-        for(auto x:a.axes)for(auto y:b.axes)if(!check(cross(x,y)))return std::nullopt;
+        for(auto axis:a.axes)if(!check(axis))return false;
+        for(auto axis:b.axes)if(!check(axis))return false;
+        for(auto x:a.axes)for(auto y:b.axes)if(!check(cross(x,y)))return false;
     }else{
         // SAT for two centrally symmetric convex polyhedra: face normals
         // and cross products of unique edge directions (opposites omitted).
@@ -97,31 +83,72 @@ inline std::optional<BoxContact> intersect(const Box& a,const Box& b){
             return d;
         };
         auto x=directions(a),y=directions(b);
-        for(std::size_t i=0;i<x.count;++i)if(!check(x.faces[i]))return std::nullopt;
-        for(std::size_t j=0;j<y.count;++j)if(!check(y.faces[j]))return std::nullopt;
-        for(std::size_t i=0;i<x.count;++i)for(std::size_t j=0;j<y.count;++j)if(!check(cross(x.edges[i],y.edges[j])))return std::nullopt;
+        for(std::size_t i=0;i<x.count;++i)if(!check(x.faces[i]))return false;
+        for(std::size_t j=0;j<y.count;++j)if(!check(y.faces[j]))return false;
+        for(std::size_t i=0;i<x.count;++i)for(std::size_t j=0;j<y.count;++j)if(!check(cross(x.edges[i],y.edges[j])))return false;
     }
+    return true;
+}
+struct BoxContact {Vec3 normal,point;double depth;};
+// Separating-axis theorem: six face axes and nine cross axes.
+// Normal points from A towards B. Degenerate cross axes are skipped.
+inline std::optional<BoxContact> intersect(const Box& a,const Box& b){
+    if(!overlaps(bounds(a),bounds(b)))return std::nullopt;
+    const auto delta=b.center-a.center;
+    double depth=1e100;Vec3 normal{};
+    const auto check=[&](Vec3 axis){
+        double length=norm(axis);if(length<1e-9)return true;
+        axis=axis/length;
+        const double signed_distance=dot(delta,axis);
+        const double overlap=radius(a,axis)+radius(b,axis)-std::abs(signed_distance);
+        if(overlap<=0)return false;
+        if(overlap<depth){depth=overlap;normal=axis*(signed_distance<0?-1:1);}
+        return true;
+    };
+    if(!separating_axes(a,b,check))return std::nullopt;
     return BoxContact{normal,(support(a,normal)+support(b,normal*(-1)))*0.5,depth};
+}
+struct SweepHit {double fraction;Vec3 normal,point;};
+// Continuous SAT for translation of fixed-orientation convex shapes.
+// The normal is A -> B. Already penetrating pairs use discrete correction.
+inline std::optional<SweepHit> sweep(const Box& a,const Box& b,Vec3 da,Vec3 db){
+    const auto relative=db-da,delta=b.center-a.center;
+    double enter=-1e100,exit=1;Vec3 normal{};
+    const auto check=[&](Vec3 axis){
+        const double len=norm(axis);if(len<1e-9)return true;
+        axis=axis/len;
+        const double p=dot(delta,axis),v=dot(relative,axis),r=radius(a,axis)+radius(b,axis);
+        if(std::abs(v)<1e-12)return std::abs(p)<=r;
+        double lo=(-r-p)/v,hi=(r-p)/v;
+        if(lo>hi)std::swap(lo,hi);
+        if(lo>enter){enter=lo;normal=axis*(v>0?-1:1);}
+        exit=std::min(exit,hi);return enter<=exit;
+    };
+    if(!separating_axes(a,b,check)||enter<-1e-9||enter>1||exit<0||norm(normal)<0.5||dot(relative,normal)>=0)return std::nullopt;
+    const double t=std::max(0.0,enter);
+    auto aa=a,bb=b;aa.center=aa.center+da*t;bb.center=bb.center+db*t;
+    return SweepHit{t,normal,(support(aa,normal)+support(bb,normal*(-1)))*0.5};
 }
 struct Compound {
     std::vector<Box> boxes;
     Aabb bounds{};
 };
-inline Compound collider(const Body& body){
+inline Compound collider_at(const Body& body,const Pose& pose){
     Compound result;
     result.boxes.reserve(body.local_cells().size());
-    const auto q=body.pose().rotation;
+    const auto q=pose.rotation;
     const std::array<Vec3,3> axes{rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};
     for(std::size_t i=0;i<body.local_cells().size();++i){
         auto orientation=axes;
         if(!body.local_axes().empty())for(std::size_t k=0;k<3;++k)orientation[k]=rotate(q,body.local_axes()[i][k]);
-        Box b{body.point_from_local(body.local_cells()[i]),body.local_half_extents()[i],orientation,body.shape_kind()};
+        Box b{pose.center+rotate(q,body.local_cells()[i]),body.local_half_extents()[i],orientation,body.shape_kind()};
         const auto bb=bounds(b);
         result.bounds=result.boxes.empty()?bb:unite(result.bounds,bb);
         result.boxes.push_back(b);
     }
     return result;
 }
+inline Compound collider(const Body& body){return collider_at(body,body.pose());}
 struct CollisionMaterial {double friction=0.6,restitution=0;};
 inline bool valid(CollisionMaterial m){return std::isfinite(m.friction)&&m.friction>=0&&m.friction<=2&&std::isfinite(m.restitution)&&m.restitution>=0&&m.restitution<=1;}
 struct ContactConstraint {

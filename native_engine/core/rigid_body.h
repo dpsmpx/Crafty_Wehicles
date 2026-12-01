@@ -25,6 +25,8 @@ class Body {
     std::vector<Vec3> half_extents_;
     std::vector<std::array<Vec3,3>> local_axes_;
     ShapeKind shape_=ShapeKind::box;
+    bool sleeping_=false;
+    double quiet_seconds_=0;
     struct Contact {Vec3 r,axis;double friction{},target{},normal{};Vec3 tangent{};double closing{};};
     std::vector<Contact> contacts_;
     Vec3 world_inverse(Vec3 v)const{
@@ -131,15 +133,37 @@ public:
     const std::vector<std::array<Vec3,3>>& local_axes()const{return local_axes_;}
     ShapeKind shape_kind()const{return shape_;}
     const std::vector<Vec3>& local_half_extents()const{return half_extents_;}
+    bool sleeping()const{return sleeping_;}
+    void wake(){sleeping_=false;quiet_seconds_=0;}
+    // Conservative ground-only sleep. No suspended, linked, stacked or
+    // sloped bodies are considered. Revalidate support on each skipped tick.
+    bool flat_support(const Ground& ground)const{
+        if(cells_.size()!=1)return false;
+        unsigned supported=0;
+        for(auto v:vertices_){
+            const auto p=point_from_local(v);const auto g=ground.sample(p);
+            const double gap=p.y-g.height;
+            if(gap<-0.004)return false;
+            if(gap<=0.004&&g.normal.y>0.9999)++supported;
+        }
+        return supported>=3;
+    }
+    void rest_update(double dt,bool eligible){
+        if(!eligible||norm(velocity_)>0.025||norm(angular_velocity())>0.025){wake();return;}
+        if(sleeping_)return;
+        quiet_seconds_+=dt;
+        if(quiet_seconds_>=0.75){sleeping_=true;velocity_=angular_momentum_=force_=torque_={};previous_=pose_;}
+    }
+    void rest_tick(){previous_=pose_;}
     const Pose& pose()const{return pose_;}
     const std::vector<Vec3>& local_cells()const{return cells_;}
     double inverse_mass()const{return inverse_mass_;}
     double angular_inverse_mass(Vec3 axis)const{return dot(axis,world_inverse(axis));}
-    bool add_angular_impulse(Vec3 j){auto l=angular_momentum_+j;if(!finite(l))return false;angular_momentum_=l;return true;}
+    bool add_angular_impulse(Vec3 j){auto l=angular_momentum_+j;if(!finite(l))return false;if(norm(j)>1e-12)wake();angular_momentum_=l;return true;}
     double point_inverse_mass(Vec3 point,Vec3 axis)const{return effective(point-pose_.center,axis);}
     Vec3 local_point(Vec3 point)const{return rotate(conjugate(pose_.rotation),point-pose_.center);}
     Vec3 point_from_local(Vec3 point)const{return pose_.center+rotate(pose_.rotation,point);}
-    bool translate(Vec3 delta){auto p=pose_.center+delta;if(!finite(p))return false;pose_.center=p;return true;}
+    bool translate(Vec3 delta){auto p=pose_.center+delta;if(!finite(p))return false;if(norm(delta)>1e-12)wake();pose_.center=p;return true;}
     const Pose& previous_pose()const{return previous_;}
     Vec3 velocity()const{return velocity_;}
     Vec3 angular_momentum()const{return angular_momentum_;}
@@ -149,22 +173,22 @@ public:
     bool reset(Pose pose,Vec3 velocity={},Vec3 momentum={}){
         auto q=normalized(pose.rotation);
         if(!q||!finite(pose.center)||!finite(velocity)||!finite(momentum))return false;
-        pose.rotation=*q;pose_=previous_=pose;velocity_=velocity;angular_momentum_=momentum;force_=torque_={};return true;
+        wake();pose.rotation=*q;pose_=previous_=pose;velocity_=velocity;angular_momentum_=momentum;force_=torque_={};return true;
     }
     bool add_force(Vec3 force,Vec3 point){
         if(!finite(force)||!finite(point))return false;
         const auto f=force_+force,t=torque_+cross(point-pose_.center,force);
         if(!finite(f)||!finite(t))return false;
-        force_=f;torque_=t;return true;
+        if(norm(force)>1e-12)wake();force_=f;torque_=t;return true;
     }
     bool add_torque(Vec3 torque){
-        auto t=torque_+torque;if(!finite(t))return false;torque_=t;return true;
+        auto t=torque_+torque;if(!finite(t))return false;if(norm(torque)>1e-12)wake();torque_=t;return true;
     }
     bool add_impulse(Vec3 j,Vec3 point){
         if(!finite(j)||!finite(point))return false;
         const auto r=point-pose_.center;
         if(!finite(velocity_+j*inverse_mass_)||!finite(angular_momentum_+cross(r,j)))return false;
-        impulse(j,r);return true;
+        if(norm(j)>1e-12)wake();impulse(j,r);return true;
     }
     std::optional<StepReport> step(double dt,Vec3 gravity={0,-9.81,0},std::optional<Plane> plane=Plane{}){
         if(plane&&(!std::isfinite(plane->height)||!std::isfinite(plane->friction)||plane->friction<0||plane->friction>2||!std::isfinite(plane->restitution)||plane->restitution<0||plane->restitution>1))return std::nullopt;

@@ -33,7 +33,7 @@ struct JointBinding {
 struct WorldMerge {std::map<BodyId,BodyId> ids;std::size_t pin{},actuator{},rope{},spring{};};
 struct FlexBinding {bool rope{};std::size_t index{};BodyId a{},b{};};
 struct Impact {BodyId a{},b{};Vec3 point{};double speed{},impulse{};double severity()const{return std::max(0.0,speed-4)*impulse;}};
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{};};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
@@ -45,6 +45,7 @@ class World {
     std::vector<Spring> springs_;
     std::vector<ContactConstraint> contacts_;
     CollisionMaterial material_{};
+    bool sleep_enabled_=true,ccd_enabled_=true;
     bool excluded(BodyId a,BodyId b)const{
         for(const auto& p:pins_)if(!p.broken&&((p.a==a&&p.b==b)||(p.a==b&&p.b==a)))return true;
         for(const auto& j:actuators_)if(!j.broken&&((j.a==a&&j.b==b)||(j.a==b&&j.b==a)))return true;
@@ -169,12 +170,14 @@ public:
     bool add_obstacle(BodyId id,Vec3 center,Vec3 half,Quat orientation={}){
         if(!id||obstacles_.size()>=256||bodies_.contains(id))return false;
         auto box=make_box(center,half,orientation);
-        return box&&obstacles_.emplace(id,*box).second;
+        if(!box||!obstacles_.emplace(id,*box).second)return false;
+        for(auto& [key,b]:bodies_){(void)key;b.wake();}return true;
     }
     bool add_static_cylinder(BodyId id,Vec3 center,double radius,double half_height,Quat orientation={}){
         if(!id||obstacles_.size()>=256||bodies_.contains(id))return false;
         auto shape=make_cylinder(center,radius,half_height,orientation);
-        return shape&&obstacles_.emplace(id,*shape).second;
+        if(!shape||!obstacles_.emplace(id,*shape).second)return false;
+        for(auto& [key,b]:bodies_){(void)key;b.wake();}return true;
     }
     Body* body(BodyId id){auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
     const Body* body(BodyId id)const{auto it=bodies_.find(id);return it==bodies_.end()?nullptr:&it->second;}
@@ -233,6 +236,8 @@ public:
         pins_=std::move(next_pins);actuators_=std::move(next_actuators);ropes_=std::move(next_ropes);springs_=std::move(next_springs);
         return true;
     }
+    void enable_sleep(bool enabled){sleep_enabled_=enabled;if(!enabled)for(auto& [id,b]:bodies_){(void)id;b.wake();}}
+    void enable_ccd(bool enabled){ccd_enabled_=enabled;}
     bool set_material(CollisionMaterial m){if(!valid(m))return false;material_=m;return true;}
     bool pin(BodyId a,BodyId b,Vec3 world_anchor,double max_impulse=1e6){
         if(a==b||!body(a)||!body(b)||!finite(world_anchor)||!std::isfinite(max_impulse)||max_impulse<=0||pins_.size()>=128||excluded(a,b))return false;
@@ -337,35 +342,108 @@ public:
             auto [it,inserted]=strongest.try_emplace(std::minmax(event.a,event.b),event);
             if(!inserted&&event.severity()>it->second.severity())it->second=event;
         };
+        std::set<BodyId> linked,touched;
+        const auto collect=[&](const auto& links){for(const auto& l:links)if(!l.broken){linked.insert(l.a);if(l.b)linked.insert(l.b);}};
+        collect(pins_);collect(actuators_);collect(ropes_);collect(springs_);
+        const bool can_sleep=sleep_enabled_&&ground&&std::abs(gravity.x)<1e-9&&std::abs(gravity.z)<1e-9&&gravity.y<-0.1;
         for(auto& [id,b]:bodies_){
-            (void)id;
+            if(b.sleeping()&&can_sleep&&!linked.contains(id)&&b.flat_support(*ground)){
+                b.rest_tick();++report.skipped_integrations;continue;
+            }
+            if(b.sleeping())b.wake();
             auto r=ground?b.step_ground(dt,gravity,*ground):b.step(dt,gravity,std::nullopt);
             if(!r)return std::nullopt;
             report.ground_reports.emplace(id,*r);
             if(r->impact_speed>4)impact({id,0,r->impact_point,r->impact_speed,r->impact_impulse});
         }
-        struct Proxy {BodyId id;Body* body;Compound shape;};
+        struct Proxy {BodyId id;Body* body;Compound shape;std::vector<Aabb> boxes;};
         std::vector<Proxy> proxies;
         proxies.reserve(bodies_.size()+obstacles_.size());
-        for(auto& [id,b]:bodies_)proxies.push_back({id,&b,collider(b)});
-        for(const auto& [id,b]:obstacles_)proxies.push_back({id,nullptr,Compound{{b},bounds(b)}});
-        std::sort(proxies.begin(),proxies.end(),[](const auto& a,const auto& b){return a.shape.bounds.low.x==b.shape.bounds.low.x?a.id<b.id:a.shape.bounds.low.x<b.shape.bounds.low.x;});
+        for(auto& [id,b]:bodies_)proxies.push_back({id,&b,collider(b),{}});
+        for(const auto& [id,b]:obstacles_)proxies.push_back({id,nullptr,Compound{{b},bounds(b)},{}});
         contacts_.clear();
         std::vector<std::pair<std::size_t,Impact>> candidates;
+        std::set<std::pair<BodyId,BodyId>> swept_pairs;
+        if(ccd_enabled_){
+            struct Motion {Vec3 delta{};bool linear=true;};
+            std::vector<Motion> motion(proxies.size());
+            bool fast=false;
+            for(std::size_t k=0;k<proxies.size();++k)if(auto* b=proxies[k].body){
+                const auto& a=b->previous_pose();const auto& z=b->pose();
+                motion[k].delta=z.center-a.center;
+                const auto q=a.rotation,r=z.rotation;
+                motion[k].linear=std::abs(q.w*r.w+q.x*r.x+q.y*r.y+q.z*r.z)>0.99995;
+                fast|=norm(motion[k].delta)>0.025;
+            }
+            if(fast){
+                // Sweep broad phase uses the union of endpoint bounds.
+                // Fixed-orientation tests are limited to significant relative
+                // displacement. One earliest event per body per tick.
+                std::vector<Compound> starts;std::vector<Aabb> swept;
+                starts.reserve(proxies.size());swept.reserve(proxies.size());
+                for(const auto& p:proxies){
+                    starts.push_back(p.body?collider_at(*p.body,p.body->previous_pose()):p.shape);
+                    swept.push_back(unite(starts.back().bounds,p.shape.bounds));
+                }
+                struct Event {std::size_t a,b;SweepHit hit;};
+                std::vector<Event> events;
+                for(std::size_t a=0;a<proxies.size();++a)for(std::size_t b=a+1;b<proxies.size();++b){
+                    const auto& x=proxies[a];const auto& y=proxies[b];
+                    if((!x.body&&!y.body)||!motion[a].linear||!motion[b].linear||!overlaps(swept[a],swept[b])||excluded(x.id,y.id)||
+                       norm(motion[b].delta-motion[a].delta)<=0.05)continue;
+                    std::optional<SweepHit> earliest;
+                    for(std::size_t u=0;u<starts[a].boxes.size();++u)for(std::size_t v=0;v<starts[b].boxes.size();++v){
+                        const auto& aa=starts[a].boxes[u];const auto& bb=starts[b].boxes[v];
+                        if(!overlaps(unite(bounds(aa),bounds(x.shape.boxes[u])),unite(bounds(bb),bounds(y.shape.boxes[v]))))continue;
+                        // End-overlap uses the normal discrete solver unless
+                        // it is the exit side of an earlier swept crossing.
+                        ++report.sweep_tests;
+                        if(auto hit=sweep(aa,bb,motion[a].delta,motion[b].delta);hit&&(!earliest||hit->fraction<earliest->fraction))earliest=hit;
+                    }
+                    if(earliest)events.push_back({a,b,*earliest});
+                }
+                std::sort(events.begin(),events.end(),[&](const auto& a,const auto& b){
+                    if(a.hit.fraction!=b.hit.fraction)return a.hit.fraction<b.hit.fraction;
+                    return std::pair{proxies[a.a].id,proxies[a.b].id}<std::pair{proxies[b.a].id,proxies[b.b].id};
+                });
+                std::set<BodyId> clipped;
+                for(const auto& e:events){
+                    auto* a=&proxies[e.a];auto* b=&proxies[e.b];
+                    if((a->body&&clipped.contains(a->id))||(b->body&&clipped.contains(b->id)))continue;
+                    auto hit=e.hit;
+                    const auto clip=[&](Proxy& p,Vec3 delta){
+                        if(!p.body)return;
+                        p.body->translate(delta*(hit.fraction-1));
+                        p.body->wake();p.shape=collider(*p.body);
+                        clipped.insert(p.id);touched.insert(p.id);
+                    };
+                    clip(*a,motion[e.a].delta);clip(*b,motion[e.b].delta);
+                    if(!a->body||(b->body&&b->id<a->id)){std::swap(a,b);hit.normal=hit.normal*(-1);}
+                    swept_pairs.insert(std::minmax(a->id,b->id));
+                    contacts_.push_back({a->body,b->body,{hit.normal,hit.point,0},material_,0,0,{}});
+                    contacts_.back().prepare();++report.ccd_contacts;
+                    const double closing=-dot(contacts_.back().relative_velocity(),hit.normal);
+                    if(closing>4)candidates.emplace_back(contacts_.size()-1,Impact{a->id,b->id,hit.point,closing,0});
+                }
+            }
+        }
+        for(auto& p:proxies){p.boxes.reserve(p.shape.boxes.size());for(const auto& b:p.shape.boxes)p.boxes.push_back(bounds(b));}
+        std::sort(proxies.begin(),proxies.end(),[](const auto& a,const auto& b){return a.shape.bounds.low.x==b.shape.bounds.low.x?a.id<b.id:a.shape.bounds.low.x<b.shape.bounds.low.x;});
         for(std::size_t i=0;i<proxies.size();++i)for(std::size_t j=i+1;j<proxies.size();++j){
             auto& x=proxies[i];auto& y=proxies[j];
             if(y.shape.bounds.low.x>x.shape.bounds.high.x)break;
-            if((!x.body&&!y.body)||!overlaps(x.shape.bounds,y.shape.bounds)||excluded(x.id,y.id))continue;
+            if((!x.body&&!y.body)||!overlaps(x.shape.bounds,y.shape.bounds)||excluded(x.id,y.id)||swept_pairs.contains(std::minmax(x.id,y.id)))continue;
+            if((!x.body||x.body->sleeping())&&(!y.body||y.body->sleeping()))continue;
             ++report.broad_pairs;
             // Put dynamic A first; stable ID order for two dynamic bodies.
             auto* a=&x;auto* b=&y;
             if(!a->body||(b->body&&b->id<a->id))std::swap(a,b);
             std::vector<BoxContact> best;
             best.reserve(8);
-            for(const auto& aa:a->shape.boxes)for(const auto& bb:b->shape.boxes){
-                if(!overlaps(bounds(aa),bounds(bb)))continue;
+            for(std::size_t u=0;u<a->shape.boxes.size();++u)for(std::size_t v=0;v<b->shape.boxes.size();++v){
+                if(!overlaps(a->boxes[u],b->boxes[v]))continue;
                 ++report.box_tests;
-                auto hit=intersect(aa,bb);if(!hit)continue;
+                auto hit=intersect(a->shape.boxes[u],b->shape.boxes[v]);if(!hit)continue;
                 bool duplicate=false;
                 for(auto& h:best)if(norm(h.point-hit->point)<0.02&&dot(h.normal,hit->normal)>0.99){
                     if(hit->depth>h.depth)h=*hit;
@@ -388,6 +466,7 @@ public:
             // One positional correction per pair, not one full correction per
             // overlapping cell. Velocity impulses retain all selected contacts.
             if(!best.empty()){
+                a->body->wake();touched.insert(a->id);if(b->body){b->body->wake();touched.insert(b->id);}
                 auto deepest=std::max_element(contacts_.begin()+static_cast<std::ptrdiff_t>(start),contacts_.end(),[](const auto& u,const auto& v){return u.geometry.depth<v.geometry.depth;});
                 deepest->correct(0.75);
             }
@@ -409,6 +488,10 @@ public:
         if(report.impacts.size()>64)report.impacts.resize(64);
         report.contacts=contacts_.size();
         for(const auto& contact:contacts_)report.normal_impulse+=contact.accumulated;
+        for(auto& [id,b]:bodies_){
+            b.rest_update(dt,can_sleep&&!linked.contains(id)&&!touched.contains(id)&&b.flat_support(*ground));
+            if(b.sleeping())++report.sleeping;
+        }
         for(const auto& pin:pins_)if(pin.broken)++report.broken_pins;
         for(const auto& j:actuators_)if(j.broken)++report.broken_actuators;
         for(const auto& rope:ropes_)if(rope.broken)++report.broken_ropes;
