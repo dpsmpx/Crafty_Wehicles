@@ -36,4 +36,33 @@ inline std::optional<frame::Design> merge_drafts(const frame::Design& base,const
     if(frame::replace(canonical,std::move(candidate))!=frame::Fault::none)return std::nullopt;
     return canonical;
 }
+// Remap only colliding newly added IDs, never existing elements.
+template<class T>
+bool remap_additions(const std::vector<T>& base,std::vector<T>& local,const std::vector<T>& remote,std::map<frame::Id,frame::Id>& remap){
+    std::set<frame::Id> original;
+    std::map<frame::Id,const T*> current;
+    frame::Id highest=0;
+    for(const auto& item:base){original.insert(item.id);highest=std::max(highest,item.id);}
+    for(const auto& item:remote){current.emplace(item.id,&item);highest=std::max(highest,item.id);}
+    for(const auto& item:local)highest=std::max(highest,item.id);
+    for(auto& item:local){
+        auto it=current.find(item.id);
+        if(original.contains(item.id)||it==current.end()||item==*it->second)continue;
+        if(highest>=100000000)return false;
+        const auto id=++highest;remap.emplace(item.id,id);item.id=id;
+    }
+    return true;
+}
+inline std::optional<frame::Design> merge_with_new_ids(const frame::Design& base,frame::Design local,const frame::Design& remote){
+    std::map<frame::Id,frame::Id> parts,nodes,beams,flex;
+    if(!remap_additions(base.blocks.parts,local.blocks.parts,remote.blocks.parts,parts))return std::nullopt;
+    for(auto& p:local.blocks.parts)local.blocks.next_id=std::max(local.blocks.next_id,p.id+1);
+    const auto rewrite=[](frame::Id& id,const auto& mapping){auto it=mapping.find(id);if(it!=mapping.end())id=it->second;};
+    for(auto& node:local.nodes)if(node.port)rewrite(node.port->part,parts);
+    if(!remap_additions(base.nodes,local.nodes,remote.nodes,nodes))return std::nullopt;
+    for(auto& beam:local.beams){rewrite(beam.a,nodes);rewrite(beam.b,nodes);}
+    for(auto& link:local.flex){rewrite(link.a,nodes);rewrite(link.b,nodes);}
+    if(!remap_additions(base.beams,local.beams,remote.beams,beams)||!remap_additions(base.flex,local.flex,remote.flex,flex))return std::nullopt;
+    return merge_drafts(base,local,remote);
+}
 }

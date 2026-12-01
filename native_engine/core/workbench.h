@@ -56,6 +56,9 @@ class Workbench {
     Editor editor_;
     std::optional<Editor> private_editor_;
     std::optional<net::SharedEditorRoom> shared_;
+    bool shared_auto_{};
+    std::string shared_submitted_;
+    std::chrono::steady_clock::time_point shared_due_{};
     maps::Editor map_editor_;
     bool map_enabled_=false,map_editing_=false;
     render::OrbitCamera map_camera_;
@@ -85,6 +88,37 @@ class Workbench {
     std::set<Selection> group_;
     static constexpr Vec3 lift_{0,0.5,0};
     void invalidate(){dirty_=true;}
+    void stop_shared_auto(){shared_auto_=false;shared_submitted_.clear();}
+    bool pull_shared(){
+        if(!shared_||!shared_->ready()||shared_->pending())return false;
+        Editor workspace;if(!workspace.load(shared_->latest())||!shared_->pulled())return false;
+        editor_=std::move(workspace);clear_selection();return true;
+    }
+    void sync_shared(){
+        if(!shared_||!shared_->open()){stop_shared_auto();return;}
+        shared_->pump();
+        if(!shared_auto_||shared_->pending())return;
+        const auto now=std::chrono::steady_clock::now();if(now<shared_due_)return;
+        shared_due_=now+std::chrono::milliseconds(200);
+        if(!shared_->ready()||!shared_->base()){stop_shared_auto();return;}
+        auto local=editor_.save();if(!local){stop_shared_auto();return;}
+        if(!shared_submitted_.empty()){
+            const auto answer=shared_->result();
+            if(answer!=net::DraftResult::accepted&&answer!=net::DraftResult::merged){stop_shared_auto();return;}
+            if(shared_->needs_pull()){
+                if(*local!=shared_submitted_||!pull_shared()){stop_shared_auto();return;}
+                local=editor_.save();if(!local){stop_shared_auto();return;}
+            }
+            shared_submitted_.clear();
+        }
+        if(shared_->needs_pull()){stop_shared_auto();return;}
+        if(*local==shared_->base_json()){
+            if(shared_->revision()!=shared_->base()&&!pull_shared())stop_shared_auto();
+            return;
+        }
+        if(shared_->publish(editor_.design(),true))shared_submitted_=std::move(*local);
+        else stop_shared_auto();
+    }
     void clear_selection(){selected_.reset();beam_start_.reset();group_.clear();invalidate();}
     std::string apply(Fault f){
         if(f==Fault::none){invalidate();return "OK";}
@@ -138,6 +172,7 @@ public:
     const Design& design()const{return editor_.design();}
     const std::optional<Selection>& selected()const{return selected_;}
     bool map_editing()const{return map_editing_;}
+    std::string shared_status()const{return shared_?shared_->status()+(shared_auto_?" | AUTO ON":" | AUTO OFF"):std::string{};}
     std::uint64_t terrain_revision()const{return terrain_revision_;}
     const std::optional<maps::Mission>& mission()const{static const std::optional<maps::Mission> empty;return lan_?empty:convoy_?convoy_->mission():match_?empty:session_.mission();}
     const std::optional<VehicleReport>& report()const{static const std::optional<VehicleReport> empty;return lan_?empty:convoy_?convoy_->report():match_?match_->report():session_.report();}
@@ -145,14 +180,14 @@ public:
     const std::optional<play::MatchSession>& match()const{return match_;}
     const std::optional<play::ConvoySession>& convoy()const{return convoy_;}
     const std::optional<play::LanPlay>& lan()const{return lan_;}
-    void suspend_network(){if(lan_)lan_->suspend();if(shared_)shared_->close();}
+    void suspend_network(){if(lan_)lan_->suspend();if(shared_)shared_->close();stop_shared_auto();}
     unsigned selected_group()const{return convoy_?1:match_?match_->selected_group():session_.selected_group();}
     render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(lan_?lan_->camera:convoy_?convoy_->camera:match_?match_->camera:session_.camera);}
     const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(lan_?lan_->ground():convoy_?convoy_->ground():match_?match_->ground():session_.ground());}
     const Vehicle& vehicle()const{return convoy_?convoy_->vehicle():match_?match_->vehicle():session_.vehicle();}
     void resume(){if(lan_)lan_->resume();else if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
-        if(editing_){if(shared_&&shared_->open())shared_->pump();if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
+        if(editing_){if(shared_)sync_shared();if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
         if(lan_){
             lan_->spring_style=spring_style;const auto before=lan_->terrain_generation();
             auto f=lan_->advance(elapsed,input);
@@ -196,23 +231,27 @@ public:
         }
         if(action.starts_with("shared_")){
             if(!shared_)return "No shared editor room";
-            if(action=="shared_status")return "SHARED EDITOR\n"+shared_->status();
+            if(action=="shared_status")return "SHARED EDITOR\n"+shared_status();
+            if(action=="shared_auto"){
+                if(shared_auto_){stop_shared_auto();return "Automatic sync OFF";}
+                if(!shared_->ready()||!shared_->base()||shared_->pending()||shared_->needs_pull())return "Pull latest draft and wait for pending changes first";
+                shared_auto_=true;shared_due_={};return "Automatic sync ON; conflicts pause synchronization";
+            }
             if(action=="shared_pull"){
-                if(!shared_->ready()||shared_->pending())return "Wait for room synchronization";
-                Editor workspace;
-                if(!workspace.load(shared_->latest())||!shared_->pulled())return "Could not load shared draft";
-                editor_=std::move(workspace);clear_selection();return "Shared revision loaded";
+                stop_shared_auto();return pull_shared()?"Shared revision loaded":"Wait for room synchronization";
             }
             if(action=="shared_publish"||action=="shared_merge"){
+                stop_shared_auto();
                 return shared_->publish(editor_.design(),action=="shared_merge")?"Proposal submitted; check room status":shared_->status();
             }
             if(action=="shared_undo"||action=="shared_redo"){
                 if(!shared_->hosting())return "Only host can change room history";
+                stop_shared_auto();
                 return shared_->history_step(action=="shared_redo")?"New room revision; pull latest to update workspace":"No room history operation available";
             }
             if(action=="shared_leave"||action=="shared_keep"){
                 if(action=="shared_leave")editor_=std::move(*private_editor_);
-                shared_.reset();private_editor_.reset();clear_selection();
+                stop_shared_auto();shared_.reset();private_editor_.reset();clear_selection();
                 return action=="shared_keep"?"Local workspace kept; disconnected":"Original private draft restored";
             }
             return "Unknown shared editor command";

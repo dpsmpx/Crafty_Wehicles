@@ -4,6 +4,7 @@
 #include "server_admin.h"
 #include "dedicated_room.h"
 #include "shared_editor.h"
+#include "workbench.h"
 #include <thread>
 #include <iostream>
 #include <cstdlib>
@@ -640,6 +641,26 @@ int main(){
     check(merge_drafts(base_draft,left,left)==left,"identical edits idempotent");
     auto same_id=right;same_id.nodes.front().id=1;
     check(!merge_drafts(base_draft,left,same_id),"colliding element IDs conflict");
+    auto remapped=merge_with_new_ids(base_draft,left,same_id);
+    check(remapped&&remapped->nodes.size()==2&&remapped->nodes[0].id!=remapped->nodes[1].id,"new ID collision remapped");
+    auto moving=left,remote_nodes=left;
+    moving.nodes[0].quarter.x=-4;remote_nodes.nodes[0].quarter.x=4;
+    check(!merge_with_new_ids(left,moving,remote_nodes),"existing ID conflict remains rejected");
+    auto local_links=left;local_links.nodes.push_back({2,{0,4,8},{}});
+    local_links.beams.push_back({1,1,2});
+    auto linked=merge_with_new_ids(base_draft,local_links,same_id);
+    check(linked&&linked->nodes.size()==3&&linked->beams.size()==1&&linked->beams[0].a==2&&linked->beams[0].b==3,"remap rewrites link references");
+    auto patch_base=cv::frame::encode_json(*draft);
+    auto patch_changed=*draft;
+    patch_changed.nodes.push_back({9999,{60,60,60},{}});
+    auto patch_target=cv::frame::encode_json(patch_changed);
+    check(patch_base&&patch_target,"patch fixture");
+    auto compact_patch=encode_draft_patch(*patch_base,*patch_target);
+    check(compact_patch&&compact_patch->size()<patch_target->size()&&apply_draft_patch(*patch_base,*compact_patch)==patch_target,"compact patch reconstructs canonical draft");
+    auto delete_patch=encode_draft_patch(*patch_target,*patch_base);
+    check(delete_patch&&apply_draft_patch(*patch_target,*delete_patch)==patch_base,"compact deletion");
+    check(!apply_draft_patch(*patch_base,"[1,[[1,9999,null]]]"),"missing removal rejected");
+    check(!apply_draft_patch(*patch_base,"[1,[[1,9,{}],[1,9,null]]]"),"invalid patch rejected");
     auto same_position=right;same_position.nodes.front().quarter=left.nodes.front().quarter;
     check(!merge_drafts(base_draft,left,same_position),"joint validation rejects spatial collision");
     auto removed_node=*combined;removed_node.nodes.pop_back();
@@ -669,7 +690,7 @@ int main(){
     check(pump_merge([&]{return merging_guest->ready();})&&merging_guest->pulled(),"initial merge revision");
     check(merge_room->publish(left)&&merge_room->revision()==2,"host first edit");
     check(pump_merge([&]{return merging_guest->revision()==2;}),"guest learns newer revision");
-    check(merging_guest->base()==1&&merging_guest->publish(right,true),"stale independent patch");
+    check(merging_guest->base()==1&&merging_guest->publish(right,true)&&merging_guest->last_patch(),"stale independent compact patch");
     check(pump_merge([&]{return !merging_guest->pending();}),"merge response");
     check(merging_guest->result()==DraftResult::merged&&merging_guest->revision()==3&&merging_guest->latest()==merge_room->latest(),"merged revision converges");
     check(!merging_guest->publish(right,true)&&merging_guest->pulled(),"merge requires explicit pull");
@@ -691,5 +712,27 @@ int main(){
     check(merging_guest->publish(right,true)&&pump_merge([&]{return !merging_guest->pending();}),"expired proposal response");
     check(merging_guest->result()==DraftResult::base_expired&&merge_room->revision()==newest_revision,"expired base does not mutate room");
     merge_room->close();
+    // Workbench auto-sync over real TLS, including passive remote pull.
+    auto auto_room=SharedEditorRoom::host(base_draft,0,invite,"127.0.0.1");
+    auto auto_board=cv::editor::Workbench::create();
+    check(auto_room&&auto_board,"automatic sync fixture");
+    check(auto_board->command("edit")=="OK EDIT","auto editor mode");
+    check(auto_board->command("shared_join","[\"127.0.0.1\","+std::to_string(auto_room->port())+",\""+invite+"\"]").starts_with("Shared editor opened"),"auto editor joins");
+    const auto pump_board=[&](auto done){
+        for(unsigned i=0;i<1200;++i){
+            check(auto_room->pump()&&auto_board->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"auto workspace pump");
+            if(done())return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    };
+    check(pump_board([&]{return auto_board->command("shared_status").find("room revision 1")!=std::string::npos;}),"auto workspace initial state");
+    check(auto_board->command("shared_pull")=="Shared revision loaded"&&auto_board->command("shared_auto").starts_with("Automatic sync ON"),"enable auto sync");
+    check(auto_board->command("preset","rover")=="OK","local edit for auto publish");
+    check(pump_board([&]{return auto_room->revision()==2&&auto_board->shared_status().find("local base 2")!=std::string::npos;}),"automatic publish accepted");
+    check(auto_room->pulled()&&auto_room->publish(base_draft),"remote edit after local acknowledgment");
+    check(pump_board([&]{return auto_board->design().blocks.parts.empty()&&auto_board->shared_status().find("local base 3")!=std::string::npos;}),"clean workspace auto pulls remote revision");
+    check(auto_board->command("shared_auto")=="Automatic sync OFF","auto toggle off");
+    auto_room->close();
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
 }

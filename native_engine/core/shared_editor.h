@@ -1,6 +1,7 @@
 #pragma once
 #include "lan_session.h"
 #include "draft_merge.h"
+#include "draft_patch.h"
 #include <deque>
 namespace cv::net {
 // A separate, non-physics room. Complete draft proposals are transactional:
@@ -41,7 +42,9 @@ class SharedEditorRoom {
     struct Peer {FramedSocket socket;Time opened;std::optional<Time> proposal;std::uint64_t serial{};bool joined{};};
     std::vector<Peer> peers_;
     std::optional<FramedSocket> guest_;
-    std::string draft_;
+    std::string draft_,base_json_;
+    std::size_t last_proposal_bytes_{};
+    bool last_patch_{};
     static constexpr std::size_t history_limit=16;
     struct Revision {std::uint64_t number;std::string json;};
     std::deque<Revision> revisions_;
@@ -79,7 +82,7 @@ class SharedEditorRoom {
             if(base==revisions_.end())return DraftResult::base_expired;
             frame::Design b,l,r;
             if(!frame::decode_json(base->json,b)||!frame::decode_json(*canonical,l)||!frame::decode_json(draft_,r))return DraftResult::invalid;
-            auto merged=merge_drafts(b,l,r);
+            auto merged=merge_with_new_ids(b,std::move(l),r);
             if(!merged)return DraftResult::conflict;
             canonical=frame::encode_json(std::move(*merged));
             if(!canonical||canonical->size()>draft_limit)return DraftResult::invalid;
@@ -93,7 +96,7 @@ public:
         auto json=frame::encode_json(d);auto token=new_resume_token();
         room.tls_=TlsContext::create(true,code);room.listener_=TcpSocket::listen(bind,port);
         if(!json||json->size()>draft_limit||!token.valid()||!room.tls_||!room.listener_)return std::nullopt;
-        room.epoch_=token.first?token.first:token.second;room.revision_=room.base_=1;room.draft_=std::move(*json);room.hosting_=true;room.remember();return room;
+        room.epoch_=token.first?token.first:token.second;room.revision_=room.base_=1;room.draft_=std::move(*json);room.hosting_=true;room.base_json_=room.draft_;room.remember();return room;
     }
     static std::optional<SharedEditorRoom> join(std::string_view ip,std::uint16_t port,std::string_view code){
         SharedEditorRoom room;if(!room.runtime_->ready())return std::nullopt;
@@ -115,7 +118,11 @@ public:
     std::size_t participants()const{return hosting_?1+static_cast<std::size_t>(std::count_if(peers_.begin(),peers_.end(),[](const auto& peer){return peer.joined&&peer.socket.open();})):0;}
     void close(){if(listener_)listener_->close();if(guest_)guest_->close();peers_.clear();tls_.reset();pending_=0;}
     const std::string& latest()const{return draft_;}
-    bool pulled(){if(!ready()||pending())return false;base_=revision_;needs_pull_=false;result_=DraftResult::state;return true;}
+    bool pulled(){if(!ready()||pending())return false;base_=revision_;base_json_=draft_;needs_pull_=false;result_=DraftResult::state;return true;}
+    bool needs_pull()const{return needs_pull_;}
+    const std::string& base_json()const{return base_json_;}
+    std::size_t last_proposal_bytes()const{return last_proposal_bytes_;}
+    bool last_patch()const{return last_patch_;}
     bool history_step(bool redo){
         if(!hosting_||!ready()||revision_==UINT64_MAX)return false;
         auto& from=redo?redo_:undo_;auto& to=redo?undo_:redo_;
@@ -128,14 +135,18 @@ public:
         auto json=frame::encode_json(d);if(!json||json->size()>draft_limit)return false;
         if(hosting_){
             result_=replace(base_,*json,allow_merge);
-            if(result_==DraftResult::accepted){base_=revision_;broadcast();}
+            if(result_==DraftResult::accepted){base_=revision_;base_json_=draft_;broadcast();}
             else if(result_==DraftResult::merged){needs_pull_=true;broadcast();}
             return result_==DraftResult::accepted||result_==DraftResult::merged;
         }
         if(serial_==UINT64_MAX)return false;
-        auto bytes=draft_message(allow_merge?Kind::draft_merge:Kind::draft_proposal,{epoch_,base_,serial_+1,DraftResult::state,std::move(*json)});
+        auto kind=allow_merge?Kind::draft_merge:Kind::draft_proposal;
+        auto patch=encode_draft_patch(base_json_,*json);
+        const bool compact=patch&&patch->size()<json->size();
+        if(compact){kind=allow_merge?Kind::draft_patch_merge:Kind::draft_patch;json=std::move(patch);}
+        auto bytes=draft_message(kind,{epoch_,base_,serial_+1,DraftResult::state,std::move(*json)});
         if(!bytes||!guest_->queue(*bytes))return false;
-        pending_=++serial_;return true;
+        last_patch_=compact;last_proposal_bytes_=bytes->size();pending_=++serial_;return true;
     }
     bool pump(){
         if(!open())return false;
@@ -153,13 +164,22 @@ public:
                     if(!version||*version!=handshake_version||!r.done()){peer.socket.close();continue;}
                     peer.joined=true;if(!send(peer))peer.socket.close();continue;
                 }
-                const bool merge=packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::draft_merge);
-                auto proposal=decode_draft(merge?Kind::draft_merge:Kind::draft_proposal,*packet);
+                const auto kind=packet->size()>4?static_cast<Kind>((*packet)[4]):Kind::hello;
+                const bool compact=kind==Kind::draft_patch||kind==Kind::draft_patch_merge;
+                const bool merge=kind==Kind::draft_merge||kind==Kind::draft_patch_merge;
+                if(!compact&&!merge&&kind!=Kind::draft_proposal){peer.socket.close();continue;}
+                auto proposal=decode_draft(kind,*packet);
                 if(!proposal||proposal->epoch!=epoch_||proposal->serial<=peer.serial||proposal->result!=DraftResult::state){peer.socket.close();continue;}
                 peer.serial=proposal->serial;
                 DraftResult answer=DraftResult::rate_limited;
                 if(!peer.proposal||now-*peer.proposal>=std::chrono::milliseconds(100)){
-                    peer.proposal=now;answer=replace(proposal->revision,proposal->json,merge);
+                    peer.proposal=now;
+                    if(compact){
+                        auto base=std::find_if(revisions_.begin(),revisions_.end(),[&](const auto& item){return item.number==proposal->revision;});
+                        if(base==revisions_.end())answer=DraftResult::base_expired;
+                        else if(auto candidate=apply_draft_patch(base->json,proposal->json))answer=replace(proposal->revision,*candidate,merge);
+                        else answer=DraftResult::invalid;
+                    }else answer=replace(proposal->revision,proposal->json,merge);
                 }
                 if(!send(peer,peer.serial,answer))peer.socket.close();
                 if(answer==DraftResult::accepted||answer==DraftResult::merged)broadcast(&peer);
@@ -177,7 +197,7 @@ public:
             auto canonical=canonical_draft(msg->json);
             if(!canonical||(msg->revision==revision_&&*canonical!=draft_)){close();return false;}
             epoch_=msg->epoch;revision_=msg->revision;draft_=std::move(*canonical);
-            if(msg->serial){pending_=0;result_=msg->result;if(result_==DraftResult::accepted)base_=revision_;else if(result_==DraftResult::merged)needs_pull_=true;}
+            if(msg->serial){pending_=0;result_=msg->result;if(result_==DraftResult::accepted){base_=revision_;base_json_=draft_;}else if(result_==DraftResult::merged)needs_pull_=true;}
         }
         return open();
     }

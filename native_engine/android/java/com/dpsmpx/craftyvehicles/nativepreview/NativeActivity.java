@@ -616,10 +616,11 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision"};
+        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision","Toggle automatic sync"};
         new AlertDialog.Builder(this).setTitle("Shared vehicle editor").setItems(options,(dialog,i)->{
             if(i<2){sharedEditorDialog(i==0);return;}
             if(i==2){editCommand("shared_status","");return;}
+            if(i==10){editCommand("shared_auto","");return;}
             if(i==3||i==7){editCommand(i==3?"shared_publish":"shared_merge","");return;}
             if(i==8||i==9){new AlertDialog.Builder(this).setMessage("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.").setPositiveButton("Confirm",(d,n)->editCommand(i==8?"shared_undo":"shared_redo","")).setNegativeButton("Cancel",null).show();return;}
             String action=i==4?"shared_pull":i==5?"shared_keep":"shared_leave";

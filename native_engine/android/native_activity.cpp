@@ -194,6 +194,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                <<" | mode "<<(a->session.editing()?"edit":"play")
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
+        if(a->session.editing()){auto shared=a->session.shared_status();if(!shared.empty())out<<"\nShared editor | "<<shared;}
         if(!a->session.editing()&&a->session.report()){
             const auto& r=*a->session.report();
             out<<"\nHeat "<<r.heat*100<<"% | overheated "<<r.overheated<<" | speed "<<r.speed<<" m/s";

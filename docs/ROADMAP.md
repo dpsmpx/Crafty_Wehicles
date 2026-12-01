@@ -275,3 +275,5 @@ Build 32: reject depth prepass on pixel mismatch; test immutable front-to-back o
 Native 97–98: collaborative editor first vertical slice: distinct TLS draft room, canonical validated whole-draft revisions, conflict detection, explicit pull/publish, private workspace isolation and late join. Fine-grained concurrent editing/merge and shared undo, persistent room state and device acceptance remain open. Native 95–96 candidate bundle passed CI 46749856605. New CI pending.
 
 Native 99–100: optional server-side three-way merge of per-element changes from retained revisions, bounded shared undo/redo and explicit conflict/expired-base response. Whole-draft transport and explicit publish/pull remain; compact operation stream, automatic edits and conflict UI refinement remain open. Native 97–98 CI 46751573823 passed; new CI pending.
+
+Native 101–102: compact element upsert/delete proposals, new-ID collision remapping with reference validation, opt-in automatic publish/pull and conflict stop. Server broadcasts complete canonical states; automatic reconnect and device validation remain open. New CI pending.

@@ -43,7 +43,7 @@ class TlsContext {
     std::unique_ptr<SSL_CTX,decltype(&SSL_CTX_free)> ctx_{nullptr,SSL_CTX_free};
     Fingerprint key_{};
     bool protected_{};
-    static constexpr unsigned char identity_[]="cv-room-v14";
+    static constexpr unsigned char identity_[]="cv-room-v15";
     static SSL_SESSION* session(SSL* ssl,const TlsContext& context){
         const unsigned char suite[]={0x13,0x01};
         const auto* cipher=SSL_CIPHER_find(ssl,suite);
