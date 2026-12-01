@@ -119,8 +119,9 @@ func update(delta: float) -> void:
 		var electric := false
 		var combustion := false
 		for part in body.get_meta("runtime_parts",{}).values():
-			electric = electric or part["kind"]=="electric_motor"
-			combustion = combustion or part["kind"]=="motor"
+			var spec: Dictionary=Catalog.TYPES[part["kind"]]
+			electric=electric or (spec.has("power") and spec.get("electric",false))
+			combustion=combustion or (spec.has("power") and not spec.get("electric",false))
 		var engine_kind := "electric" if electric and not combustion else "engine"
 		var surface: String = body.get_meta("surface","")
 		var road_kind := surface if surface in ["gravel","mud","ice"] else "road"

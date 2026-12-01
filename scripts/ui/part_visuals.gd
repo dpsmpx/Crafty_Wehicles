@@ -102,7 +102,7 @@ static func part(kind: String,paint: int=0) -> Node3D:
 			var drum := cylinder(0.25,0.65, Color(0.85,0.70,0.36))
 			drum.position.y = 0.37
 			node.add_child(drum)
-		if kind == "battery":
+		if Catalog.TYPES[kind].has("capacity"):
 			for x in [-0.22,0.22]:
 				var terminal := box(Vector3(0.14,0.13,0.17), Color(0.9,0.77,0.34) if x > 0 else Color(0.18,0.23,0.25))
 				terminal.position = Vector3(x,0.49,0)

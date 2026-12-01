@@ -50,7 +50,24 @@ const TYPES = {
 	"motor_heavy":{"mass":85.0,"power":1250.0,"color":Color(0.53,0.24,0.15),"name":"Heavy motor"},
 	"wheel_offroad_drive":{"mass":15.0,"wheel":true,"drive":true,"offroad":true,"color":Color(0.18,0.18,0.15),"name":"Off-road drive wheel"},
 	"wheel_offroad_steer":{"mass":15.0,"wheel":true,"steer":true,"offroad":true,"color":Color(0.18,0.18,0.15),"name":"Off-road steering wheel"},
-	"wheel_offroad_free":{"mass":15.0,"wheel":true,"offroad":true,"color":Color(0.18,0.18,0.15),"name":"Off-road free wheel"}
+	"wheel_offroad_free":{"mass":15.0,"wheel":true,"offroad":true,"color":Color(0.18,0.18,0.15),"name":"Off-road free wheel"},
+	"logic_xor":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"xor","draw":0.5,"name":"XOR gate"},
+	"logic_nand":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"nand","draw":0.5,"name":"NAND gate"},
+	"logic_nor":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"nor","draw":0.5,"name":"NOR gate"},
+	"logic_add":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"add","draw":0.5,"name":"Signal addition"},
+	"logic_subtract":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"subtract","draw":0.5,"name":"Signal subtraction"},
+	"logic_multiply":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"multiply","draw":0.5,"name":"Signal multiplication"},
+	"logic_min":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"min","draw":0.5,"name":"Signal minimum"},
+	"logic_max":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"max","draw":0.5,"name":"Signal maximum"},
+	"logic_latch":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"latch","draw":0.5,"name":"Set/reset latch"},
+	"logic_edge":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"edge","draw":0.5,"name":"Rising edge detector"},
+	"logic_constant":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"constant","draw":0.5,"name":"Constant signal"},
+	"sensor_charge":{"mass":5.0,"color":Color(0.46,0.40,0.68),"electric":true,"logic":"charge","draw":0.5,"name":"Charge sensor"},
+	"battery_light":{"mass":16.0,"capacity":50.0,"color":Color(0.35,0.70,0.48),"electric":true,"name":"Light battery"},
+	"battery_large":{"mass":65.0,"capacity":300.0,"color":Color(0.19,0.49,0.31),"electric":true,"name":"Large battery"},
+	"generator_heavy":{"mass":80.0,"generation":32.0,"color":Color(0.62,0.44,0.20),"electric":true,"name":"Heavy generator"},
+	"electric_motor_light":{"mass":20.0,"power":450.0,"draw":9.0,"color":Color(0.38,0.62,0.66),"electric":true,"name":"Light electric motor"},
+	"electric_motor_heavy":{"mass":70.0,"power":1500.0,"draw":40.0,"color":Color(0.18,0.44,0.52),"electric":true,"name":"Heavy electric motor"}
 }
 
 static func is_wheel(kind: String) -> bool:

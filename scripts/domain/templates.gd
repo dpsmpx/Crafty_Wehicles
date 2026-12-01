@@ -19,7 +19,9 @@ const SPECS={
 	"hauler":{"name":"Heavy hauler","category":"freight","mode":"cargo","track":"circuit","description":"Four-wheel trailer with two fixed cargo modules."},
 	"siege":{"name":"Heavy assault","category":"combat","mode":"arena","track":"circuit","description":"Heavy pulse, rapid weapon and armor."},
 	"crane":{"name":"Rotating crane","category":"engineering","mode":"sandbox","track":"circuit","description":"Powered servo rotates an elevated boom."},
-	"recovery":{"name":"Recovery truck","category":"freight","mode":"freight","track":"circuit","description":"Twin winches and generator for recovery work."}
+	"recovery":{"name":"Recovery truck","category":"freight","mode":"freight","track":"circuit","description":"Twin winches and generator for recovery work."},
+	"electric_hauler":{"name":"Electric hauler","category":"engineering","mode":"track","track":"marsh","description":"Heavy electric drive with large battery and generator."},
+	"charge_indicator":{"name":"Charge indicator","category":"engineering","mode":"sandbox","track":"circuit","description":"Charge sensor and comparator control a warning lamp."}
 }
 const CATEGORIES:=["all","road","freight","combat","engineering"]
 
@@ -217,6 +219,18 @@ static func create(id: String):
 			if not model.add(Vector3i(-1,1,0),"generator"):
 				return null
 			if not model.add(Vector3i(1,1,-1),"motor"):
+				return null
+		"electric_hauler":
+			if not model.remove(Vector3i(0,1,-1)) or not model.add(Vector3i(0,1,-1),"electric_motor_heavy"):
+				return null
+			if not model.add(Vector3i(-1,1,-1),"battery_large") or not model.add(Vector3i(-1,1,0),"generator_heavy"):
+				return null
+			if not model.add(Vector3i(-1,1,1),"wire") or not model.add(Vector3i(0,1,1),"lamp"):
+				return null
+		"charge_indicator":
+			if not model.add(Vector3i(-1,1,-1),"battery_light") or not model.add(Vector3i(-1,1,0),"sensor_charge") or not model.add(Vector3i(-1,1,1),"logic_compare") or not model.add(Vector3i(0,1,1),"logic_not") or not model.add(Vector3i(1,1,1),"lamp"):
+				return null
+			if not model.configure_logic(Vector3i(-1,1,0),{"out":1}) or not model.configure_logic(Vector3i(-1,1,1),{"a":1,"out":2,"threshold":0.25}) or not model.configure_logic(Vector3i(0,1,1),{"a":2,"out":3}) or not model.configure_logic(Vector3i(1,1,1),{"a":3}):
 				return null
 	if not model.drive_error().is_empty():
 		return null

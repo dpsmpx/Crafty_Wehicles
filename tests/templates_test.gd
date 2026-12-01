@@ -11,7 +11,7 @@ func check(ok:bool,message:String)->void:
 func _initialize()->void:
 	call_deferred("run_test")
 func run_test()->void:
-	check(Templates.SPECS.size()==15,"15 templates")
+	check(Templates.SPECS.size()==17,"17 templates")
 	check(Templates.create("unknown")==null,"unknown template")
 	for id in Templates.SPECS:
 		var model=Templates.create(id)

@@ -164,3 +164,15 @@ func spend_stored(id: int, amount: float, bodies: Array) -> bool:
 		if remaining<=0.000001:
 			break
 	return true
+
+# Samples only storage in the sensor's conductive component, not the whole car.
+func circuit_storage_ratio(id: int) -> float:
+	if not membership.has(id):
+		return 0.0
+	var total:=0.0
+	var capacity:=0.0
+	for part in networks[membership[id]]["ids"]:
+		if charge.has(part):
+			total+=float(charge[part])
+			capacity+=float(capacities[part])
+	return clampf(total/maxf(1.0,capacity),0.0,1.0)

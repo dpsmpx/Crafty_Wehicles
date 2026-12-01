@@ -1,5 +1,6 @@
 extends RefCounted
 const Catalog = preload("res://scripts/domain/catalog.gd")
+const SignalOps=preload("res://scripts/domain/signal_ops.gd")
 const Config = preload("res://scripts/domain/logic_config.gd")
 
 # A channel is the bus, not a direct wire. Every producer and subscriber
@@ -18,9 +19,9 @@ static func build(model) -> Array[Dictionary]:
 		if not op.is_empty() and config["out"] > 0:
 			rows[config["out"] - 1]["sources"].append({"cell": cell, "kind": kind, "port": "OUT", "id": part["id"]})
 		var ports: Array[String] = []
-		if op in ["and","or"]:
+		if op in SignalOps.BINARY:
 			ports = ["a","b"]
-		elif op in ["not","timer","compare"] or kind in ["servo","piston","lamp","switch","gripper"]:
+		elif op in SignalOps.UNARY or kind in ["servo","piston","lamp","switch","gripper"]:
 			ports = ["a"]
 		elif kind in ["cab","winch"]:
 			ports = ["a","b"]

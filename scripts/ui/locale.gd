@@ -333,10 +333,43 @@ const RU := {
 	"Off-road steering wheel":"Внедорожное рулевое колесо",
 	"Off-road free wheel":"Внедорожное свободное колесо",
 	"Suspension travel %.2f m | stiffness %.0f":"Ход подвески %.2f м | жёсткость %.0f",
-	"Off-road grip profile":"Внедорожный профиль сцепления"
+	"Off-road grip profile":"Внедорожный профиль сцепления",
+	"XOR gate":"Исключающее ИЛИ",
+	"NAND gate":"И-НЕ",
+	"NOR gate":"ИЛИ-НЕ",
+	"Signal addition":"Сложение сигналов",
+	"Signal subtraction":"Вычитание сигналов",
+	"Signal multiplication":"Умножение сигналов",
+	"Signal minimum":"Минимум сигналов",
+	"Signal maximum":"Максимум сигналов",
+	"Set/reset latch":"RS-триггер",
+	"Rising edge detector":"Детектор переднего фронта",
+	"Constant signal":"Постоянный сигнал",
+	"Charge sensor":"Датчик заряда",
+	"Light battery":"Лёгкий аккумулятор",
+	"Large battery":"Ёмкий аккумулятор",
+	"Heavy generator":"Мощный генератор",
+	"Light electric motor":"Лёгкий электродвигатель",
+	"Heavy electric motor":"Тяжёлый электродвигатель",
+	"Electric hauler":"Электрический тягач",
+	"Charge indicator":"Индикатор заряда",
+	"Heavy electric drive with large battery and generator.":"Тяжёлый электропривод с ёмким аккумулятором и генератором.",
+	"Charge sensor and comparator control a warning lamp.":"Датчик заряда и компаратор управляют сигнальной лампой.",
+	"signal_xor":"XOR: высокий уровень только на одном входе.",
+	"signal_nand":"И-НЕ: низкий уровень, когда оба входа высокие.",
+	"signal_nor":"ИЛИ-НЕ: высокий уровень, когда оба входа низкие.",
+	"signal_add":"A + B, не более 1.",
+	"signal_subtract":"A − B, не менее 0.",
+	"signal_multiply":"A × B.",
+	"signal_min":"Минимум A и B.",
+	"signal_max":"Максимум A и B.",
+	"signal_latch":"A устанавливает, B сбрасывает (приоритет). Память сбрасывается без питания.",
+	"signal_edge":"Импульс на один такт при повышении A.",
+	"signal_constant":"Выдаёт настроенный порог.",
+	"signal_charge":"Выдаёт долю заряда подключённых аккумуляторов."
 }
 
 static func text(key: String, language: String) -> String:
 	if language=="ru":
 		return RU.get(key,key)
-	return {"catalog_all":"All","catalog_structure":"Structure","catalog_drive":"Drivetrain","catalog_combat":"Weapons and armor","catalog_cargo":"Cargo equipment","catalog_power":"Electrical","catalog_mechanisms":"Mechanisms","catalog_logic":"Logic and sensors","catalog_favorites":"Favorites"}.get(key,key)
+	return {"catalog_all":"All","catalog_structure":"Structure","catalog_drive":"Drivetrain","catalog_combat":"Weapons and armor","catalog_cargo":"Cargo equipment","catalog_power":"Electrical","catalog_mechanisms":"Mechanisms","catalog_logic":"Logic and sensors","catalog_favorites":"Favorites","signal_xor":"XOR: exactly one input is high.","signal_nand":"NAND: low only if both inputs are high.","signal_nor":"NOR: high only if both inputs are low.","signal_add":"A + B, limited to 1.","signal_subtract":"A − B, limited to 0.","signal_multiply":"A × B.","signal_min":"Minimum of A and B.","signal_max":"Maximum of A and B.","signal_latch":"A sets, B resets (priority). Loses memory without power.","signal_edge":"One tick pulse on a rising input A.","signal_constant":"Outputs the configured threshold.","signal_charge":"Outputs charge fraction of connected storage."}.get(key,key)

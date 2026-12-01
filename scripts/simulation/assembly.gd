@@ -298,7 +298,7 @@ func step_energy(throttle: float, delta: float, braking: bool = false) -> void:
 		for id in ids:
 			var entry: Dictionary = parts[id]
 			var spec: Dictionary = Catalog.TYPES[entry["kind"]]
-			if entry["kind"] == "electric_motor":
+			if spec.get("electric",false) and spec.has("power"):
 				var demand := float(spec["draw"]) * absf(effective_throttle) * delta
 				var fraction: float = energy.consume(id, demand)
 				power += float(spec["power"]) * damage.ratio(id) * fraction

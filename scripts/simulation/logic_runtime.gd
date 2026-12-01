@@ -2,12 +2,16 @@ extends RefCounted
 
 const Catalog = preload("res://scripts/domain/catalog.gd")
 const Orientation = preload("res://scripts/domain/orientation.gd")
+const SignalOps=preload("res://scripts/domain/signal_ops.gd")
 const Config = preload("res://scripts/domain/logic_config.gd")
 var enabled := true
 var drive_enabled := false
 var channels: Dictionary = {}
 var manual: Dictionary = {}
 var timers: Dictionary = {}
+var memory: Dictionary={}
+var energized: Dictionary={}
+var configured_signatures: Dictionary={}
 var sensor_cache: Dictionary = {}
 var sensor_clock := 0.0
 var configured := false
@@ -43,6 +47,11 @@ func position_signal(channel: int, assembly) -> float:
 
 func tick(assembly, delta: float) -> void:
 	var next: Dictionary = {}
+	var active_memory: Dictionary={}
+	var active_timers: Dictionary={}
+	var active_signatures: Dictionary={}
+	var active_sensors: Dictionary={}
+	var next_energized: Dictionary={}
 	sensor_clock += delta
 	var sample := sensor_clock >= 0.1
 	if sample:
@@ -63,8 +72,11 @@ func tick(assembly, delta: float) -> void:
 				continue
 			var power: float = assembly.energy.consume(id, float(Catalog.TYPES[entry["kind"]]["draw"]) * delta)
 			if power < 0.99:
-				timers.erase(id)
 				continue
+			next_energized[id]=true
+			var signature: Array=[entry["kind"],config["a"],config["b"],config["out"],config["threshold"]]
+			active_signatures[id]=signature
+			var same: bool=configured_signatures.get(id,[])==signature
 			var a := read(config["a"])
 			var b := read(config["b"])
 			var value := 0.0
@@ -75,27 +87,36 @@ func tick(assembly, delta: float) -> void:
 					if sample or not sensor_cache.has(id):
 						sensor_cache[id] = sample_distance(body, entry, assembly)
 					value = sensor_cache[id]
+					active_sensors[id]=value
 				"speed":
 					value = clampf(body.linear_velocity.length() / 20.0, 0.0, 1.0)
 				"tilt":
 					value = clampf(acos(clampf(body.global_basis.y.normalized().dot(Vector3.UP), -1, 1)) / (PI / 2.0), 0.0, 1.0)
 				"position":
 					value = position_signal(config["a"], assembly)
-				"and":
-					value = float(a >= 0.5 and b >= 0.5)
-				"or":
-					value = float(a >= 0.5 or b >= 0.5)
-				"not":
-					value = float(a < 0.5)
-				"compare":
-					value = float(a >= float(config["threshold"]))
+				"charge":
+					value=assembly.energy.circuit_storage_ratio(id)
 				"timer":
-					timers[id] = float(timers.get(id, 0.0)) + delta if a >= 0.5 else 0.0
-					value = float(timers[id] >= maxf(0.1, float(config["threshold"]) * 10.0))
+					var threshold:=maxf(0.1,float(config["threshold"])*10.0)
+					var age:=minf(threshold,float(timers.get(id,0.0) if same else 0.0)+delta) if a>=0.5 else 0.0
+					active_timers[id]=age
+					value=float(age>=threshold)
+				_:
+					# A rising-edge detector initializes from its current input after
+					# power loss or first activation to avoid a spurious pulse.
+					var prior:=float(memory.get(id,0.0)) if same and energized.has(id) else (a if operation=="edge" else 0.0)
+					var result:=SignalOps.evaluate(operation,a,b,float(config["threshold"]),prior)
+					value=result.x
+					if operation in ["edge","latch"]:
+						active_memory[id]=result.y
 			next[output] = maxf(float(next.get(output, 0.0)), value)
 	channels = next
+	memory=active_memory
+	timers=active_timers
+	configured_signatures=active_signatures
+	sensor_cache=active_sensors
+	energized=next_energized
 	if not enabled:
-		timers.clear()
 		return
 	for link in assembly.actuators():
 		var parts: Dictionary = link["a"].get_meta("runtime_parts", {})

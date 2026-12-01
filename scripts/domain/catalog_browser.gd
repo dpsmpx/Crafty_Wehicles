@@ -88,6 +88,11 @@ static func details(kind: String,language: String) -> String:
 		if Catalog.TYPES[kind].get("offroad",false):
 			lines.append(Locale.text("Off-road grip profile",language))
 		lines.append(Locale.text("Driven wheel" if data.get("drive",false) else ("Steering wheel" if data.get("steer",false) else "Free rolling wheel"),language))
+	if data.has("logic"):
+		var key: String="signal_"+str(data["logic"])
+		var explanation:=Locale.text(key,language)
+		if explanation!=key:
+			lines.append(explanation)
 	if data.get("electric",false):
 		lines.append(Locale.text("Electrical component",language))
 	if data["logic_config"]:

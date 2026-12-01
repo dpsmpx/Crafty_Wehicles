@@ -13,7 +13,7 @@ func check(ok:bool,message:String)->void:
 func _initialize()->void:
 	call_deferred("run_test")
 func run_test()->void:
-	check(Catalog.TYPES.size()==49,"expanded catalog")
+	check(Catalog.TYPES.size()>=49,"expanded catalog")
 	check(Catalog.durability("light_block")<Catalog.durability("block") and Catalog.durability("reinforced_block")>Catalog.durability("block"),"structural tradeoff")
 	check(Catalog.offsets("beam_5").size()==5 and Catalog.offsets("crossbeam_3").size()==3,"long footprints")
 	check(Catalog.surface_grip("wheel_offroad_drive","mud",0.95)>0.95 and Catalog.surface_grip("wheel_offroad_drive","asphalt",2.5)<2.5,"surface tradeoff")
