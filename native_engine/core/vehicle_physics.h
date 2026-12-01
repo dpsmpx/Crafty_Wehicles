@@ -30,8 +30,11 @@ struct VehicleReport {
     double heat{};
     std::size_t overheated{},damage_events{};
 };
+class Arena;
 class Vehicle {
-    World world_;
+    friend class Arena;
+    std::shared_ptr<World> world_;
+    bool shared_=false;
     domain::Blueprint design_;
     std::optional<frame::Design> hybrid_;
     frame::FrameDamage frame_damage_;
@@ -59,15 +62,15 @@ class Vehicle {
                     if(visited.insert(other).second)queue.push_back(other);
                 }
             };
-            follow(world_.pins());follow(world_.actuators());follow(world_.ropes());follow(world_.springs());
+            follow(world_->pins());follow(world_->actuators());follow(world_->ropes());follow(world_->springs());
         }
         return visited;
     }
     bool apply_hybrid_fracture(BodyId old,Damage next_damage,runtime::Energy next_energy,frame::FrameDamage next_frame){
-        if(!hybrid_||!world_.body(old)||!clusters_.contains(old))return false;
+        if(!hybrid_||!world_->body(old)||!clusters_.contains(old))return false;
         std::vector<frame::Id> beams;
         for(auto [id,owner]:beam_owners_)if(owner==old)beams.push_back(id);
-        auto fragments=frame::split(*hybrid_,clusters_.at(old).parts,beams,*world_.body(old),next_damage,next_frame,65-world_.body_count());
+        auto fragments=frame::split(*hybrid_,clusters_.at(old).parts,beams,*world_->body(old),next_damage,next_frame,65-world_->body_count());
         if(!fragments)return false;
         std::size_t keep=0;
         if(old==root_)for(std::size_t i=0;i<fragments->size();++i)
@@ -78,7 +81,7 @@ class Vehicle {
         BodyId next=1;
         for(std::size_t i=0;i<fragments->size();++i){
             BodyId id=old;
-            if(i!=keep){while(!world_.id_available(next))++next;id=next++;}
+            if(i!=keep){while(!world_->id_available(next))++next;id=next++;}
             auto& f=(*fragments)[i];
             for(auto part:f.cluster.parts){
                 owners[part]=id;
@@ -118,9 +121,9 @@ class Vehicle {
                 const auto a=node_owner(p.a),b=node_owner(p.b);
                 if(a&&b&&*a!=*b)bindings.push_back({p.rope,p.index,*a,*b});
             };
-            if(p.rope)collect(world_.ropes().at(p.index));else collect(world_.springs().at(p.index));
+            if(p.rope)collect(world_->ropes().at(p.index));else collect(world_->springs().at(p.index));
         }
-        if(!world_.replace_body(old,std::move(pieces),{},bindings))return false;
+        if(!world_->replace_body(old,std::move(pieces),{},bindings))return false;
         owners_=std::move(owners);beam_owners_=std::move(beam_owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
         damage_=std::move(next_damage);energy_=std::move(next_energy);frame_damage_=std::move(next_frame);
         for(auto& [id,owner]:speed_sensors_)owner=owners_.at(id);
@@ -131,8 +134,8 @@ class Vehicle {
         const auto& source=clusters_.at(old);
         std::set<PartId> destroyed;
         for(auto id:source.parts)if(next_damage.destroyed().contains(id))destroyed.insert(id);
-        const auto budget=65-world_.body_count();
-        auto fragments=fracture(design_,source,*world_.body(old),destroyed,next_damage.broken(),budget,true);
+        const auto budget=65-world_->body_count();
+        auto fragments=fracture(design_,source,*world_->body(old),destroyed,next_damage.broken(),budget,true);
         if(!fragments)return false;
         // Cab fragment keeps the root identity, otherwise stable first group.
         std::size_t keep=0;
@@ -145,7 +148,7 @@ class Vehicle {
         BodyId next=1;
         for(std::size_t i=0;i<fragments->size();++i){
             BodyId id=old;
-            if(i!=keep){while(!world_.id_available(next))++next;id=next++;}
+            if(i!=keep){while(!world_->id_available(next))++next;id=next++;}
             auto& f=(*fragments)[i];
             for(auto part:f.cluster.parts){
                 owners[part]=id;
@@ -156,7 +159,7 @@ class Vehicle {
         }
         std::vector<JointBinding> links;
         for(const auto& ports:link_ports_){
-            if(ports.actuator?world_.actuators().at(ports.index).broken:world_.pins().at(ports.index).broken)continue;
+            if(ports.actuator?world_->actuators().at(ports.index).broken:world_->pins().at(ports.index).broken)continue;
             if(owners_.at(ports.a)!=old&&owners_.at(ports.b)!=old)continue;
             const bool broken=!next_energy.alive(ports.a)||!next_energy.alive(ports.b)||next_damage.broken().contains(bond(ports.a,ports.b));
             links.push_back({ports.actuator,ports.index,owners.at(ports.a),owners.at(ports.b),broken});
@@ -175,7 +178,7 @@ class Vehicle {
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
         }
-        if(!world_.replace_body(old,std::move(pieces),links))return false;
+        if(!world_->replace_body(old,std::move(pieces),links))return false;
         owners_=std::move(owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
         damage_=std::move(next_damage);energy_=std::move(next_energy);
         for(auto& [id,owner]:speed_sensors_)owner=owners_.at(id);
@@ -197,8 +200,12 @@ class Vehicle {
     std::vector<std::pair<runtime::Id,unsigned>> position_sensors_;
     double steer_{};
     Vehicle(World world,BodyId root,runtime::Energy energy,runtime::Logic logic,Transmission transmission)
-        :world_(std::move(world)),root_(root),energy_(std::move(energy)),logic_(std::move(logic)),transmission_(std::move(transmission)){}
+        :world_(std::make_shared<World>(std::move(world))),root_(root),energy_(std::move(energy)),logic_(std::move(logic)),transmission_(std::move(transmission)){}
 public:
+    Vehicle(Vehicle&&)=default;
+    Vehicle& operator=(Vehicle&&)=default;
+    Vehicle(const Vehicle&)=delete;
+    Vehicle& operator=(const Vehicle&)=delete;
     static std::optional<Vehicle> create(const domain::Blueprint& input,Vec3 origin={0,1,0}){
         return create_impl(input,origin,nullptr);
     }
@@ -312,13 +319,13 @@ private:
             w.max_force=w.offroad?9000:8000;
             w.grip=factor("grip");w.steer_factor=factor("steering");
             w.drive=factor("drive");w.brake=factor("brake");
-            w.center=v.world_.body(owner)->world_point(w.mount);
+            w.center=v.world_->body(owner)->world_point(w.mount);
             v.wheels_.push_back(w);
         }
         return v;
     }
 public:
-    const Body& body()const{return *world_.body(root_);}
+    const Body& body()const{return *world_->body(root_);}
     const std::optional<frame::Design>& hybrid_design()const{return hybrid_;}
     const frame::FrameDamage& frame_damage()const{return frame_damage_;}
     const runtime::Heat& thermal()const{return heat_;}
@@ -338,7 +345,7 @@ public:
     // Localize a physical impact to the nearest surviving solid shape.
     // The part/beam is identified from its actual body's current transform.
     bool hit_at(BodyId owner,Vec3 point,double amount){
-        const auto* b=world_.body(owner);
+        const auto* b=world_->body(owner);
         if(!b||!finite(point)||!std::isfinite(amount)||amount<=0||!clusters_.contains(owner))return false;
         const auto q=conjugate(b->pose().rotation);
         const auto p=rotate(q,point-b->world_point({}));
@@ -365,7 +372,7 @@ public:
         if(beam)return hit_beam(beam,amount);
         return false;
     }
-    bool impulse(BodyId id,Vec3 j,Vec3 point){auto* b=world_.body(id);return b&&b->add_impulse(j,point);}
+    bool impulse(BodyId id,Vec3 j,Vec3 point){auto* b=world_->body(id);return b&&b->add_impulse(j,point);}
     const std::vector<frame::BeamGeometry>& beam_geometry()const{return beam_geometry_;}
     std::optional<BodyId> beam_owner(frame::Id id)const{
         auto i=beam_owners_.find(id);return i==beam_owners_.end()?std::nullopt:std::optional<BodyId>(i->second);
@@ -414,27 +421,27 @@ public:
         return apply_fracture(*owner,std::move(next),std::move(e));
     }
     BodyId root_id()const{return root_;}
-    const World& world()const{return world_;}
-    bool add_obstacle(BodyId id,Vec3 center,Vec3 half,Quat orientation={}){return world_.add_obstacle(id,center,half,orientation);}
-    bool add_static_cylinder(BodyId id,Vec3 center,double radius,double half_height,Quat orientation={}){return world_.add_static_cylinder(id,center,radius,half_height,orientation);}
+    const World& world()const{return *world_;}
+    bool add_obstacle(BodyId id,Vec3 center,Vec3 half,Quat orientation={}){return world_->add_obstacle(id,center,half,orientation);}
+    bool add_static_cylinder(BodyId id,Vec3 center,double radius,double half_height,Quat orientation={}){return world_->add_static_cylinder(id,center,radius,half_height,orientation);}
     bool add_prop(const PropDesc& desc){
-        if(!cv::physics::add_prop(world_,desc))return false;
+        if(!cv::physics::add_prop(*world_,desc))return false;
         props_.push_back(desc.id);return true;
     }
     bool add_bridge(const BridgeDesc& desc){
-        auto ids=cv::physics::add_bridge(world_,desc);if(!ids)return false;
+        auto ids=cv::physics::add_bridge(*world_,desc);if(!ids)return false;
         props_.insert(props_.end(),ids->begin(),ids->end());return true;
     }
     // Runtime connection API for future map loader, tow hook and winch.
     std::optional<std::size_t> add_rope(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double length,double break_impulse=1e6){
-        return world_.rope(a,b,pa,pb,length,break_impulse);
+        return world_->rope(a,b,pa,pb,length,break_impulse);
     }
     std::optional<std::size_t> add_force_rope(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double length,double max_force,double break_force){
-        return world_.force_rope(a,b,pa,pb,length,max_force,break_force);
+        return world_->force_rope(a,b,pa,pb,length,max_force,break_force);
     }
-    bool set_rope_length(std::size_t id,double length){return world_.set_rope_length(id,length);}
+    bool set_rope_length(std::size_t id,double length){return world_->set_rope_length(id,length);}
     std::optional<std::size_t> add_spring(BodyId a,BodyId b,Vec3 pa,Vec3 pb,double rest,double stiffness,double damping,double max_force,double break_force){
-        return world_.spring(a,b,pa,pb,rest,stiffness,damping,max_force,break_force);
+        return world_->spring(a,b,pa,pb,rest,stiffness,damping,max_force,break_force);
     }
     const std::vector<BodyId>& props()const{return props_;}
     const std::vector<WheelState>& wheels()const{return wheels_;}
@@ -442,22 +449,44 @@ public:
     runtime::Logic& logic(){return logic_;}
     bool set_actuator_target(runtime::Id id,double target){
         if(!std::isfinite(target))return false;
-        for(auto& m:mechanisms_)if(m.id==id){const auto& j=world_.actuators()[m.joint];if(j.broken)return false;m.target=std::clamp(target,j.low,j.high);return true;}
+        for(auto& m:mechanisms_)if(m.id==id){const auto& j=world_->actuators()[m.joint];if(j.broken)return false;m.target=std::clamp(target,j.low,j.high);return true;}
         return false;
     }
-    std::optional<double> actuator_position(runtime::Id id)const{for(const auto& m:mechanisms_)if(m.id==id&&!world_.actuators()[m.joint].broken)return world_.actuator_position(m.joint);return std::nullopt;}
+    std::optional<double> actuator_position(runtime::Id id)const{for(const auto& m:mechanisms_)if(m.id==id&&!world_->actuators()[m.joint].broken)return world_->actuator_position(m.joint);return std::nullopt;}
     bool shift(int direction){return transmission_.shift(direction);}
-    std::optional<VehicleReport> step(double dt,DriverInput input={},const Ground& ground={}){
+    std::set<BodyId> owned_bodies()const{
+        std::set<BodyId> out;for(const auto& [id,g]:clusters_){(void)g;out.insert(id);}return out;
+    }
+private:
+    bool join_world(const std::shared_ptr<World>& target){
+        if(!target||target==world_||shared_||!props_.empty())return false;
+        auto m=target->absorb(std::move(*world_));if(!m)return false;
+        const auto remap=[&](BodyId id){return m->ids.at(id);};
+        root_=remap(root_);
+        for(auto& [id,owner]:owners_){owner=remap(owner);if(energy_.alive(id))energy_.set_group(id,owner);}
+        for(auto& [id,owner]:beam_owners_){(void)id;owner=remap(owner);}
+        std::map<BodyId,domain::Cluster> clusters;
+        for(auto& [id,g]:clusters_)clusters.emplace(remap(id),std::move(g));
+        clusters_=std::move(clusters);
+        for(auto& w:wheels_)w.owner=remap(w.owner);
+        for(auto& [id,owner]:speed_sensors_){(void)id;owner=remap(owner);}
+        for(auto& [id,owner]:tilt_sensors_){(void)id;owner=remap(owner);}
+        for(auto& p:link_ports_)p.index+=p.actuator?m->actuator:m->pin;
+        for(auto& p:flex_ports_)p.index+=p.rope?m->rope:m->spring;
+        for(auto& mechanism:mechanisms_)mechanism.joint+=m->actuator;
+        world_=target;shared_=true;return true;
+    }
+    std::optional<VehicleReport> prepare_step(double dt,DriverInput input,const Ground& ground){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!std::isfinite(input.throttle)||!std::isfinite(input.steer)||!ground.valid())return std::nullopt;
         const auto& root=body();
         const double signed_speed=dot(root.velocity(),rotate(root.pose().rotation,{0,0,1}));
         runtime::SensorFrame sensors;
-        for(auto [id,owner]:speed_sensors_)sensors[id]=runtime::signal(norm(world_.body(owner)->velocity())/20);
+        for(auto [id,owner]:speed_sensors_)sensors[id]=runtime::signal(norm(world_->body(owner)->velocity())/20);
         for(auto [id,owner]:tilt_sensors_){
-            const auto up=rotate(world_.body(owner)->pose().rotation,{0,1,0});
+            const auto up=rotate(world_->body(owner)->pose().rotation,{0,1,0});
             sensors[id]=runtime::signal(std::acos(std::clamp(up.y,-1.0,1.0))/(std::acos(-1.0)*0.5));
         }
-        for(auto [id,channel]:position_sensors_)if(channel>0)for(const auto& m:mechanisms_)if(m.channel==channel&&!world_.actuators()[m.joint].broken){sensors[id]=runtime::signal(std::abs(world_.actuator_position(m.joint))/m.limit);break;}
+        for(auto [id,channel]:position_sensors_)if(channel>0)for(const auto& m:mechanisms_)if(m.channel==channel&&!world_->actuators()[m.joint].broken){sensors[id]=runtime::signal(std::abs(world_->actuator_position(m.joint))/m.limit);break;}
         heat_.begin();
         for(auto id:generators_)energy_.generation_scale(id,heat_.factor(id));
         if(!logic_.apply_relays(energy_)||!energy_.begin(dt))return std::nullopt;
@@ -482,12 +511,12 @@ public:
         }
         for(auto id:lamps_)if(energy_.alive(id)&&logic_.lamp_enabled(id))energy_.consume(id,2*dt);
         for(auto& m:mechanisms_){
-            if(world_.actuators()[m.joint].broken)continue;
+            if(world_->actuators()[m.joint].broken)continue;
             if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
             const double fraction=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))?energy_.consume(m.id,m.draw*dt)*energy_.health(m.id):0;
             const double thermal=heat_.factor(m.id);
             heat_.load(m.id,thermal>0?std::clamp(fraction,0.0,1.0):0);
-            world_.command_actuator(m.joint,m.target,fraction*thermal);
+            world_->command_actuator(m.joint,m.target,fraction*thermal);
         }
         std::map<BodyId,double> cooling;
         for(auto id:radiators_)if(energy_.alive(id)){
@@ -506,8 +535,12 @@ public:
         steer_+=std::clamp(target-steer_,-3.3*dt,3.3*dt);
         VehicleReport report;
         report.motor_force=available;report.requested_energy=energy_.requested();report.delivered_energy=energy_.delivered();report.gear=gear.gear;
+        auto supports=props_;
+        if(shared_)for(const auto& [id,body]:world_->bodies()){
+            (void)body;if(!clusters_.contains(id))supports.push_back(id);
+        }
         for(auto& w:wheels_){
-            auto& chassis=*world_.body(w.owner);
+            auto& chassis=*world_->body(w.owner);
             const auto orientation=chassis.pose().rotation;
             const auto up=rotate(orientation,{0,1,0});
             const double share=w.mass_share;
@@ -520,10 +553,10 @@ public:
             if(!energy_.alive(w.id)||up.y<0.15)continue;
             // Ray along suspension axis. The radius is a vertical support
             // approximation, not a finite cylinder contact manifold.
-            const auto scene=dynamic_wheel_contact(world_,ground,mount,up,w.radius,w.rest+w.travel,props_);
+            const auto scene=dynamic_wheel_contact(*world_,ground,mount,up,w.radius,w.rest+w.travel,supports);
             if(!scene)continue;
             const auto* hit=&scene->hit;
-            auto* support_body=scene->dynamic_body?world_.body(scene->dynamic_body):nullptr;
+            auto* support_body=scene->dynamic_body?world_->body(scene->dynamic_body):nullptr;
             const double length=hit->length;
             const double used=std::clamp(length,w.rest-w.travel,w.rest+w.travel);
             w.suspension_length=used;
@@ -557,21 +590,27 @@ public:
             if(!chassis.add_force(force,point))return std::nullopt;
             if(support_body&&!support_body->add_force(force*(-1),point))return std::nullopt;
         }
-        auto result=world_.step(dt,{0,-9.81,0},&ground);
-        if(!result)return std::nullopt;
-        report.chassis=result->ground_reports.at(root_);
+        return report;
+    }
+    void finish_step(VehicleReport& report,const WorldReport& result){
+        report.chassis=result.ground_reports.at(root_);
         report.heat=heat_.maximum();report.overheated=heat_.overheated();
         if(collision_damage_){
-            for(const auto& event:result->impacts){
+            for(const auto& event:result.impacts){
                 const double amount=std::clamp(event.severity()*0.015,0.0,500.0);
                 if(amount<2)continue;
                 if(hit_at(event.a,event.point,amount))++report.damage_events;
                 if(event.b&&hit_at(event.b,event.point,amount))++report.damage_events;
             }
         }
-        report.world=std::move(*result);
         report.speed=dot(body().velocity(),rotate(body().pose().rotation,{0,0,1}));
-        return report;
+    }
+public:
+    std::optional<VehicleReport> step(double dt,DriverInput input={},const Ground& ground={}){
+        if(shared_)return std::nullopt; // shared worlds are stepped only by Arena
+        auto report=prepare_step(dt,input,ground);if(!report)return std::nullopt;
+        auto result=world_->step(dt,{0,-9.81,0},&ground);if(!result)return std::nullopt;
+        finish_step(*report,*result);report->world=std::move(*result);return report;
     }
 };
 } // namespace cv::physics

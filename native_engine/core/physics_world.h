@@ -30,6 +30,7 @@ struct JointBinding {
     BodyId a{},b{};
     bool broken{};
 };
+struct WorldMerge {std::map<BodyId,BodyId> ids;std::size_t pin{},actuator{},rope{},spring{};};
 struct FlexBinding {bool rope{};std::size_t index{};BodyId a{},b{};};
 struct Impact {BodyId a{},b{};Vec3 point{};double speed{},impulse{};double severity()const{return std::max(0.0,speed-4)*impulse;}};
 struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;};
@@ -115,6 +116,52 @@ class World {
         }
     }
 public:
+    // Append a fresh vehicle while retaining every constraint index.
+    std::optional<WorldMerge> absorb(World&& source){
+        if(this==&source||source.bodies_.empty()||!source.obstacles_.empty()||
+           bodies_.size()+source.bodies_.size()>64||pins_.size()+source.pins_.size()>128||
+           actuators_.size()+source.actuators_.size()>128||ropes_.size()+source.ropes_.size()>256||
+           springs_.size()+source.springs_.size()>256)return std::nullopt;
+        WorldMerge m;m.pin=pins_.size();m.actuator=actuators_.size();m.rope=ropes_.size();m.spring=springs_.size();
+        BodyId next=1;
+        for(const auto& [id,b]:source.bodies_){
+            (void)b;while(next<1000&&!id_available(next))++next;
+            if(next>=1000)return std::nullopt;
+            m.ids.emplace(id,next++);
+        }
+        // Reject intersecting spawns before mutating the shared world.
+        for(const auto& [id,b]:source.bodies_){
+            (void)id;const auto incoming=collider(b);
+            for(const auto& [other,p]:bodies_){
+                (void)other;const auto existing=collider(p);
+                if(!overlaps(incoming.bounds,existing.bounds))continue;
+                for(const auto& a:incoming.boxes)for(const auto& z:existing.boxes)
+                    if(auto hit=intersect(a,z);hit&&hit->depth>0.02)return std::nullopt;
+            }
+            for(const auto& [other,p]:obstacles_){
+                (void)other;if(!overlaps(incoming.bounds,bounds(p)))continue;
+                for(const auto& a:incoming.boxes)if(auto hit=intersect(a,p);hit&&hit->depth>0.02)return std::nullopt;
+            }
+        }
+        const auto append=[&](auto& target,auto& joints){
+            for(auto& j:joints){j.a=m.ids.at(j.a);if(j.b)j.b=m.ids.at(j.b);target.push_back(std::move(j));}
+        };
+        pins_.reserve(pins_.size()+source.pins_.size());actuators_.reserve(actuators_.size()+source.actuators_.size());
+        ropes_.reserve(ropes_.size()+source.ropes_.size());springs_.reserve(springs_.size()+source.springs_.size());
+        contacts_.clear();source.contacts_.clear();
+        while(!source.bodies_.empty()){
+            auto n=source.bodies_.extract(source.bodies_.begin());n.key()=m.ids.at(n.key());bodies_.insert(std::move(n));
+        }
+        append(pins_,source.pins_);append(actuators_,source.actuators_);append(ropes_,source.ropes_);append(springs_,source.springs_);
+        return m;
+    }
+    bool remove_bodies(const std::set<BodyId>& ids){
+        if(ids.empty())return false;
+        for(auto id:ids)if(!bodies_.contains(id))return false;
+        const auto release=[&](auto& joints){for(auto& j:joints)if(ids.contains(j.a)||ids.contains(j.b))j.broken=true;};
+        release(pins_);release(actuators_);release(ropes_);release(springs_);
+        contacts_.clear();for(auto id:ids)bodies_.erase(id);return true;
+    }
     bool add_body(BodyId id,Body body){
         if(!id||bodies_.size()>=64||obstacles_.contains(id)||body.local_cells().empty()||body.inverse_mass()<=0)return false;
         return bodies_.emplace(id,std::move(body)).second;
@@ -318,7 +365,7 @@ public:
             for(auto& pin:pins_)solve_pin(pin,dt);
             for(auto& rope:ropes_)solve_rope(rope,dt);
             for(auto& s:springs_)solve_spring(s,dt);
-            for(auto& j:actuators_)solve_actuator(bodies_.at(j.a),bodies_.at(j.b),j,dt);
+            for(auto& j:actuators_)if(!j.broken)solve_actuator(bodies_.at(j.a),bodies_.at(j.b),j,dt);
         }
         for(auto& [index,event]:candidates){event.impulse=contacts_[index].accumulated;impact(event);}
         for(const auto& [key,event]:strongest){(void)key;report.impacts.push_back(event);}
