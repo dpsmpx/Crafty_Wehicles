@@ -507,7 +507,7 @@ public final class NativeActivity extends Activity {
                     if(portNumber<1024||portNumber>65535){editorMessage("Unsupported port");return;}
                     if("1".equals(fields[5])){
                         EditText code=new EditText(this);code.setSingleLine(true);code.setSaveEnabled(false);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-                        new AlertDialog.Builder(this).setTitle("Room code").setView(code).setPositiveButton("Join",(dialog,which)->{
+                        new AlertDialog.Builder(this).setTitle("Room code").setView(code).setPositiveButton("Join",(codeDialog,which)->{
                             String access=code.getText().toString();if(!access.matches("[A-Za-z0-9_-]{8,32}")){editorMessage("Invalid room code");return;}
                             clearInput();modePending=true;editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).put(access).toString());
                         }).setNegativeButton("Cancel",null).show();
