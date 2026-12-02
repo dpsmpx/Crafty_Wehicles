@@ -53,4 +53,50 @@ public:
         }
     }
 };
+// Aggregate mission state for maps containing both checkpoints and targets.
+// Component results remain visible, but only the aggregate can be recorded.
+class CombinedObjective {
+    maps::Result result_=maps::Result::running;
+    maps::Medal medal_=maps::Medal::none;
+    std::size_t done_{},total_{};
+    double elapsed_{},limit_{};
+    maps::Rules rules_;
+public:
+    explicit CombinedObjective(const maps::Definition& map):total_(map.goals.size()+map.targets.size()),limit_(map.time_limit),rules_(map.rules){}
+    maps::Result result()const{return result_;}
+    std::size_t completed()const{return done_;}
+    std::size_t total()const{return total_;}
+    double elapsed()const{return elapsed_;}
+    const char* status()const{
+        switch(result_){
+            case maps::Result::success:return "complete";
+            case maps::Result::failed:return "failed";
+            case maps::Result::timeout:return "timeout";
+            default:return "running";
+        }
+    }
+    void tick(double dt,bool operational,double integrity,const maps::Mission& mission,const Training& training){
+        if(result_!=maps::Result::running||!std::isfinite(dt)||dt<=0||dt>1.0/30)return;
+        elapsed_+=dt;
+        if(!operational||!std::isfinite(integrity)||integrity+1e-9<rules_.min_block_integrity||
+           mission.result()==maps::Result::failed||training.result()==TrainingResult::failed){
+            result_=maps::Result::failed;return;
+        }
+        if((limit_>0&&elapsed_>=limit_)||mission.result()==maps::Result::timeout||training.result()==TrainingResult::timeout){
+            result_=maps::Result::timeout;return;
+        }
+        done_=mission.completed()+training.completed();
+        if(mission.result()==maps::Result::success&&training.result()==TrainingResult::complete){
+            result_=maps::Result::success;
+            medal_=rules_.gold_seconds>0&&elapsed_<=rules_.gold_seconds?maps::Medal::gold:
+                rules_.silver_seconds>0&&elapsed_<=rules_.silver_seconds?maps::Medal::silver:maps::Medal::bronze;
+        }
+    }
+    std::optional<std::string> career_record()const{
+        if(result_==maps::Result::running||!total_||elapsed_<=0||elapsed_>86400)return std::nullopt;
+        const char* outcome=result_==maps::Result::success?"SUCCESS":result_==maps::Result::timeout?"TIMEOUT":"FAILED";
+        return std::string("COMBINED\t")+outcome+"\t"+std::to_string(std::llround(elapsed_*120))+
+            "\t"+std::to_string(static_cast<unsigned>(medal_))+"\t"+std::to_string(done_)+"\t"+std::to_string(total_)+"\t0";
+    }
+};
 }

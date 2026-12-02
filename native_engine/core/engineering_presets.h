@@ -200,6 +200,22 @@ inline std::optional<maps::Definition> contract(std::string_view key){
                  {1000,{-1,2,20},1.3,0.5,0.5,1,maps::CargoCondition::released},
                  {0,{5,1,24},3,3,0.8,1}};
         d.time_limit=360;d.rules={64,4500,0.75,150,240};
+    }else if(key=="combined_patrol"||key=="combined_freight"){
+        // Offline course: drive/transport plus physical target exercise.
+        // Targets are fixed scenery, not autonomous opponents.
+        d=pulse_yard();
+        d.targets.resize(3);
+        d.targets[0].health=25;d.targets[1].health=25;d.targets[2].health=25;
+        d.goals={{0,{0,1,5},3,3,100,0},{0,{5,1,15},3,3,2,0.5},{0,{0,1,24},3,3,0.8,1}};
+        d.time_limit=240;d.rules={64,4500,0.75,90,160};
+        if(key=="combined_freight"){
+            d.objects.push_back({{1200,PropKind::crate,{0,0.5,-5},{0.5,0.5,0.5},20,{}},false});
+            d.goals={{1200,{0,0.5,-5},3,2,2,0.1,maps::CargoCondition::attached},
+                     {1200,{7,0.5,20},3,2,2,0.25,maps::CargoCondition::attached},
+                     {1200,{7,0.5,20},3,1,0.5,1,maps::CargoCondition::released},
+                     {0,{0,1,24},3,3,0.8,1}};
+            d.time_limit=360;d.rules={64,4500,0.7,150,240};
+        }
     }else return std::nullopt;
     if(!maps::valid(d))return std::nullopt;
     return d;
@@ -215,7 +231,7 @@ inline std::string career_map_id(const maps::Definition& map){
     else if(same(yard(true)))key="crane";
     else if(same(pulse_yard()))key="pulse";
     else {
-        for(const auto name:{"mixed_surface","parking","two_cargo","hill_haul","recovery","bridge_freight","high_transfer"}){
+        for(const auto name:{"mixed_surface","parking","two_cargo","hill_haul","recovery","bridge_freight","high_transfer","combined_patrol","combined_freight"}){
             auto d=contract(name);if(d&&same(*d)){key=name;break;}
         }
         if(key=="custom")for(const auto name:{"engineering","freight","training"}){

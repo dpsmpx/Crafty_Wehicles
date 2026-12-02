@@ -42,6 +42,7 @@ class Session {
     std::optional<maps::Mission> mission_;
     std::optional<VehicleReport> last_report_;
     std::optional<Training> training_;
+    std::optional<CombinedObjective> combined_;
     unsigned selected_group_=1;
     bool guide_=true;
 public:
@@ -52,12 +53,15 @@ public:
     static std::optional<Session> from_map(const maps::Definition& map,const frame::Design& design){
         auto v=maps::instantiate(map,design);auto g=maps::ground(map);
         if(!v||!g)return std::nullopt;
-        Session s(std::move(*v));s.ground_=std::move(*g);s.mission_.emplace(map);if(!map.targets.empty())s.training_.emplace(map);return s;
+        Session s(std::move(*v));s.ground_=std::move(*g);s.mission_.emplace(map);if(!map.targets.empty())s.training_.emplace(map);
+        if(!map.targets.empty()&&!map.goals.empty())s.combined_.emplace(map);
+        return s;
     }
     const std::optional<maps::Mission>& mission()const{return mission_;}
     const std::optional<VehicleReport>& report()const{return last_report_;}
     const Vehicle& vehicle()const{return vehicle_;}
     const std::optional<Training>& training()const{return training_;}
+    const std::optional<CombinedObjective>& combined()const{return combined_;}
     unsigned selected_group()const{return selected_group_;}
     std::string winch_command(std::string_view action,std::optional<PartId> selected={}){
         auto id=selected?selected:vehicle_.first_winch();if(!id)return "Install a winch part first";
@@ -151,16 +155,22 @@ public:
         for(unsigned i=0;i<n;++i){
             auto report=vehicle_.step(clock_.step_seconds(),input,ground_);if(!report)return std::nullopt;
             audio.observe(report->motor_force,report->speed,report->pulse_activations>0,report->damage_events>0);
+            if(combined_&&combined_->result()!=maps::Result::running){last_report_=std::move(report);continue;}
             if(training_){
                 const auto before_targets=training_->completed();const auto previous=training_->result();
                 training_->tick(clock_.step_seconds(),vehicle_.cab_operational(),report->pulse_events);
-                audio.objective(static_cast<unsigned>(before_targets),static_cast<unsigned>(training_->completed()),previous==TrainingResult::running&&training_->result()!=TrainingResult::running,training_->result()==TrainingResult::complete);
+                audio.objective(static_cast<unsigned>(before_targets),static_cast<unsigned>(training_->completed()),!combined_&&previous==TrainingResult::running&&training_->result()!=TrainingResult::running,training_->result()==TrainingResult::complete);
             }
             last_report_=std::move(report);
             if(mission_){
                 const auto before_goals=mission_->completed();const auto previous=mission_->result();
                 mission_->tick(vehicle_,clock_.step_seconds());
-                if(mission_->total()>0)audio.objective(static_cast<unsigned>(before_goals),static_cast<unsigned>(mission_->completed()),previous==maps::Result::running&&mission_->result()!=maps::Result::running,mission_->result()==maps::Result::success);
+                if(mission_->total()>0)audio.objective(static_cast<unsigned>(before_goals),static_cast<unsigned>(mission_->completed()),!combined_&&previous==maps::Result::running&&mission_->result()!=maps::Result::running,mission_->result()==maps::Result::success);
+            }
+            if(combined_){
+                const auto prior=combined_->result();
+                combined_->tick(clock_.step_seconds(),vehicle_.cab_operational(),vehicle_.block_integrity(),*mission_,*training_);
+                audio.objective(0,0,prior==maps::Result::running&&combined_->result()!=maps::Result::running,combined_->result()==maps::Result::success);
             }
         }
         const auto pose=render::interpolated(vehicle_.body(),clock_.alpha());

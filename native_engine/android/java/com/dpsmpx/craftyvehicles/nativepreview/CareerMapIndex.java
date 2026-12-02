@@ -19,10 +19,16 @@ final class CareerMapIndex {
         return (label.equals("convoy_recovery")||label.equals("convoy_supply")||label.equals("convoy_route")||label.equals("convoy_peaceful"))
             &&id.endsWith("_0000000000000001");
     }
+    static boolean officialCombinedId(String id){
+        return validId(id)&&(id.startsWith("combined_patrol_")||id.startsWith("combined_freight_"));
+    }
+    static boolean combinedId(String id){return officialCombinedId(id)||(validId(id)&&id.startsWith("custom_"));}
     static boolean validEntry(String entry){
         if(entry==null)return false;
         int split=entry.indexOf(':');if(split<0)return false;
         String category=entry.substring(0,split),id=entry.substring(split+1);
+        if(category.equals("COMBINED"))return combinedId(id);
+        if(officialCombinedId(id))return false;
         return validId(id)&&(category.equals("CONVOY")?convoyId(id):!convoyId(id)&&(category.equals("RACING")?raceId(id):!raceId(id)&&(category.equals("ENGINEERING")||category.equals("FREIGHT")||category.equals("TRAINING"))));
     }
     static String entry(CareerRecord r){return r.category+":"+r.mapId;}

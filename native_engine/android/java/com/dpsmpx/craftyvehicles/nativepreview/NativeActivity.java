@@ -524,7 +524,7 @@ public final class NativeActivity extends Activity {
             if(training)trainingRecorded=true;else missionRecorded=true;
             long after=c.getLong(prefix+"SUCCESS",0);
             String notice=CareerProgress.level(after)>CareerProgress.level(before)?" | "+tr(CareerProgress.rank(after)):"";
-            if(!record.category.equals("CONVOY")&&!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | "+tr("Challenge unlocked");
+            if(!record.category.equals("CONVOY")&&!record.category.equals("COMBINED")&&!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | "+tr("Challenge unlocked");
             if(!mapStored)notice+=" | "+tr("Map record library full; branch result saved");
             Toast.makeText(this,tr("Local objective recorded")+notice,Toast.LENGTH_LONG).show();
         }else Toast.makeText(this,tr("Could not save objective"),Toast.LENGTH_SHORT).show();
@@ -569,11 +569,11 @@ public final class NativeActivity extends Activity {
             .append("\n").append(careerTime("Play time",c.getLong("ticks",0)))
             .append("\n").append(careerCount("Activations",c.getLong("activations",0))).append(" | ").append(careerCount("Contacts",c.getLong("contacts",0)))
             .append("\n").append(careerCount("Service actions",c.getLong("services",0)));
-        for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING","RACING","CONVOY"}){
+        for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING","RACING","CONVOY","COMBINED"}){
             String p="objective_"+category+"_";
             long completed=c.getLong(p+"SUCCESS",0),failed=c.getLong(p+"FAILED",0),timeout=c.getLong(p+"TIMEOUT",0);
             message.append("\n\n").append(tr(category)).append(" — ").append(tr(CareerProgress.rank(completed)))
-                .append("\n").append(careerProgress(completed,!category.equals("CONVOY")))
+                .append("\n").append(careerProgress(completed,!category.equals("CONVOY")&&!category.equals("COMBINED")))
                 .append("\n").append(careerCount("Attempts",CareerProgress.attempts(completed,failed,timeout)))
                 .append("\n").append(careerCount("Complete",completed)).append(" | ").append(careerCount("Failed",failed)).append(" | ").append(careerCount("Timeout",timeout))
                 .append("\n").append(careerTime("Time",c.getLong(p+"ticks",0))).append(" | ").append(careerTime("Fastest completion",c.getLong(p+"best_ticks",0)));
@@ -605,6 +605,8 @@ public final class NativeActivity extends Activity {
             case "recovery":label="Lowland cargo recovery";break;
             case "bridge_freight":label="Bridge freight contract";break;
             case "high_transfer":label="Elevated cargo transfer";break;
+            case "combined_patrol":label="Combined patrol exercise";break;
+            case "combined_freight":label="Combined freight exercise";break;
             case "challenge_engineering":label="Bridge precision";break;
             case "challenge_freight":label="Crane integrity";break;
             case "challenge_training":label="Target endurance";break;
@@ -1029,7 +1031,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise"};
         new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -1076,6 +1078,8 @@ public final class NativeActivity extends Activity {
                 case 41:editCommand("convoy_route","");break;
                 case 42:editCommand("convoy_supply","");break;
                 case 43:editCommand("convoy_recovery","");break;
+                case 44:editCommand("map_contract","combined_patrol");break;
+                case 45:editCommand("map_contract","combined_freight");break;
                 default:break;
             }
         }).show();

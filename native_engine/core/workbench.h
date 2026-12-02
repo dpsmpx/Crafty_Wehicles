@@ -206,6 +206,7 @@ public:
     const std::optional<maps::Mission>& mission()const{static const std::optional<maps::Mission> empty;return lan_?empty:convoy_?convoy_->mission():match_?empty:session_.mission();}
     const std::optional<VehicleReport>& report()const{static const std::optional<VehicleReport> empty;return lan_?empty:convoy_?convoy_->report():match_?match_->report():session_.report();}
     const std::optional<play::Training>& training()const{static const std::optional<play::Training> empty;return (lan_||convoy_||match_)?empty:session_.training();}
+    const std::optional<play::CombinedObjective>& combined()const{static const std::optional<play::CombinedObjective> empty;return (lan_||convoy_||match_)?empty:session_.combined();}
     const std::optional<play::MatchSession>& match()const{return match_;}
     const std::optional<play::ConvoySession>& convoy()const{return convoy_;}
     const std::optional<play::LanPlay>& lan()const{return lan_;}
@@ -249,6 +250,11 @@ public:
             if(editing_||lan_||match_)return "Local mission or training required";
             if(convoy_){
                 if(action=="mission_record")if(auto record=convoy_->career_record())return "CAREER RECORD\n"+*record;
+                return "No completed objective to record";
+            }
+            if(combined()){
+                if(action=="training_record")return "Record combined result in mission results";
+                if(auto record=combined()->career_record())return "CAREER RECORD\n"+*record+"\t"+career_map_;
                 return "No completed objective to record";
             }
             if(action=="mission_record"){

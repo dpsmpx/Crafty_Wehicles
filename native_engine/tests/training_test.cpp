@@ -36,6 +36,35 @@ int main(){
     check(s->training()->score()==100&&s->training()->completed()==1,"session target hit");
     for(int i=0;i<30;++i)check(bool(s->advance(8333334ns,{})),"render trace aging");
     check(s->training()->attempts()==1&&s->training()->score()==100,"visual traces do not rescore");
+    // Aggregate result requires both independent physical evaluators.
+    auto mixed=map;
+    mixed.goals={{0,s->vehicle().body().pose().center,3,3,100,0}};
+    mixed.rules={64,4500,0.5,30,60};
+    cv::maps::Mission mixedMission(mixed);cv::play::Training mixedTraining(mixed);
+    cv::play::CombinedObjective aggregate(mixed);
+    mixedMission.tick(s->vehicle(),1.0/120);
+    aggregate.tick(1.0/120,true,1,mixedMission,mixedTraining);
+    check(aggregate.completed()==1&&!aggregate.career_record(),"checkpoints alone not combined success");
+    mixedTraining.tick(1.0/120,true,{{{},{},1002,true,25,0.12}});
+    aggregate.tick(1.0/120,true,1,mixedMission,mixedTraining);
+    check(aggregate.result()==cv::maps::Result::success&&aggregate.career_record()==std::optional<std::string>("COMBINED\tSUCCESS\t2\t3\t2\t2\t0"),"aggregate success");
+    cv::play::CombinedObjective broken(mixed);
+    broken.tick(1.0/120,true,0.1,mixedMission,mixedTraining);
+    check(broken.result()==cv::maps::Result::failed,"integrity failure after checkpoint success");
+    auto limitMap=mixed;limitMap.time_limit=0.01;
+    cv::play::CombinedObjective timedCombined(limitMap);
+    timedCombined.tick(1.0/120,true,1,mixedMission,cv::play::Training(mixed));
+    timedCombined.tick(1.0/120,true,1,mixedMission,mixedTraining);
+    check(timedCombined.result()==cv::maps::Result::timeout,"shared deadline");
+    for(auto key:{"combined_patrol","combined_freight"}){
+        auto course=cv::engineering::contract(key);
+        check(course&&cv::maps::valid(*course)&&!course->goals.empty()&&!course->targets.empty(),"mixed course valid");
+        auto encoded=cv::maps::encode(*course);cv::maps::Definition copy;
+        check(encoded&&cv::maps::decode(*encoded,copy)&&cv::maps::encode(copy)==encoded,"mixed map exchange");
+        auto candidate=cv::play::Session::from_map(*course,*draft);
+        check(candidate&&candidate->combined()&&candidate->combined()->total()==course->goals.size()+course->targets.size(),"mixed session");
+        check(candidate->advance(8333334ns,{}).has_value()&&!candidate->combined()->career_record(),"mixed session tick");
+    }
     auto fresh=cv::play::Session::from_map(map,*draft);check(fresh&&fresh->training()->score()==0&&fresh->training()->completed()==0,"restart reset");
     World wall;Ground ground;
     check(wall.add_obstacle(100,{0,2,4},{1,1,0.5}),"packet obstacle");

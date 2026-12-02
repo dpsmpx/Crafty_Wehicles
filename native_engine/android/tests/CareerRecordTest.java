@@ -52,6 +52,13 @@ public final class CareerRecordTest {
         check(CareerRecord.parse("FREIGHT\tSUCCESS\t120\t3\t3\t3\t0\t"+convoy)==null);
         check(CareerRecord.parse("CONVOY\tSUCCESS\t120\t3\t3\t3\t0\t"+custom)==null);
         check(CareerMapIndex.validEntry("CONVOY:"+convoy)&&!CareerMapIndex.validEntry("FREIGHT:"+convoy));
+        String combined="combined_patrol_0123456789abcdef";
+        check(CareerRecord.parse("COMBINED\tSUCCESS\t120\t3\t96\t96\t0\t"+combined)!=null);
+        check(CareerRecord.parse("COMBINED\tFAILED\t120\t0\t1\t6\t0\t"+custom)!=null);
+        check(CareerRecord.parse("COMBINED\tSUCCESS\t120\t3\t97\t97\t0\t"+combined)==null);
+        check(CareerRecord.parse("TRAINING\tSUCCESS\t120\t0\t3\t3\t100\t"+combined)==null);
+        check(CareerRecord.parse("COMBINED\tSUCCESS\t120\t3\t3\t3\t0\t"+race)==null);
+        check(CareerMapIndex.validEntry("COMBINED:"+combined)&&!CareerMapIndex.validEntry("FREIGHT:"+combined));
         System.out.println("Career records and branch progression validated");
     }
 }
