@@ -66,7 +66,7 @@ public final class ServerService extends Service {
         super.onCreate();
         thread=new HandlerThread("CV-server");thread.start();worker=new Handler(thread.getLooper());
         if(Build.VERSION.SDK_INT>=26){
-            NotificationChannel channel=new NotificationChannel(CHANNEL,"Crafty Vehicles server",NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel channel=new NotificationChannel(CHANNEL,ServerLanguage.text("Crafty Vehicles server"),NotificationManager.IMPORTANCE_LOW);
             getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
     }
@@ -78,9 +78,9 @@ public final class ServerService extends Service {
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,ServerActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,ServerService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-        return b.setSmallIcon(android.R.drawable.ic_menu_manage).setContentTitle("Crafty Vehicles server")
-            .setContentText("Local multiplayer server active").setOngoing(true).setContentIntent(open)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop).build();
+        return b.setSmallIcon(android.R.drawable.ic_menu_manage).setContentTitle(ServerLanguage.text("Crafty Vehicles server"))
+            .setContentText(ServerLanguage.text("Local multiplayer server active")).setOngoing(true).setContentIntent(open)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel,ServerLanguage.text("Stop"),stop).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null){stopSelf();return START_NOT_STICKY;}

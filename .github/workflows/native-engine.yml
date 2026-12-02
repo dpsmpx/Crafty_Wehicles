@@ -126,7 +126,7 @@ jobs:
       - name: Compile Android Activity
         run: |
           mkdir -p build/native-android/classes
-          javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/classes native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/*.java
+          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/classes native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/*.java
           mkdir -p build/native-android/input-tests
           javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ControlState.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudInsets.java native_engine/android/tests/InputHudTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.InputHudTest
@@ -141,11 +141,13 @@ jobs:
       - name: Compile dedicated server Activity and Service
         run: |
           mkdir -p build/native-android/server-classes
-          javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/server-classes native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/*.java
+          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/server-classes native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/*.java
           test -s build/native-android/server-classes/com/dpsmpx/craftyvehicles/server/ServerService.class
           mkdir -p build/native-android/server-tests
           javac --release 8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/RoomConfig.java native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/RunRequests.java native_engine/android-server/tests/RoomConfigTest.java
           java -cp build/native-android/server-tests com.dpsmpx.craftyvehicles.server.RoomConfigTest
+          javac --release 8 -encoding UTF-8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/ServerLanguage.java native_engine/android-server/tests/ServerLanguageTest.java
+          java -cp build/native-android/server-tests com.dpsmpx.craftyvehicles.server.ServerLanguageTest
       - name: Package and sign standalone native preview
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}

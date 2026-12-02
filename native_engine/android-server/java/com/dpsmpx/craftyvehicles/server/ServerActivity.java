@@ -34,10 +34,10 @@ public final class ServerActivity extends Activity {
             boolean importing=ServerFiles.importing();
             boolean storageBusy=ServerFiles.journalBusy();
             boolean idle=service!=null&&state==ServerService.IDLE&&!importing&&!storageBusy;
-            if(observedImport&&!importing){boolean present=ServerFiles.hasMap(ServerActivity.this);mapStatus.setText(present?"Imported map saved in private storage":"No imported map");}
+            if(observedImport&&!importing){boolean present=ServerFiles.hasMap(ServerActivity.this);mapStatus.setText(ServerLanguage.text(present?"Imported map saved in private storage":"No imported map"));}
             observedImport=importing;
             boolean running=state==ServerService.RUNNING;
-            status.setText(service==null?"Connecting to local service":service.status());
+            status.setText(ServerLanguage.status(service==null?"Connecting to local service":service.status()));
             start.setEnabled(idle);stop.setEnabled(state==ServerService.STARTING||running);
             lock.setEnabled(running);unlock.setEnabled(running);kick.setEnabled(running);history.setEnabled(running||idle);
             copyDiagnostics.setEnabled(service!=null);exportJournal.setEnabled(idle);clearJournal.setEnabled(idle);
@@ -54,29 +54,29 @@ public final class ServerActivity extends Activity {
         @Override public void onServiceDisconnected(ComponentName name){service=null;}
     };
     private EditText field(LinearLayout layout,String label,String initial){
-        TextView caption=new TextView(this);caption.setText(label);layout.addView(caption);
+        TextView caption=new TextView(this);caption.setText(ServerLanguage.text(label));layout.addView(caption);
         EditText edit=new EditText(this);edit.setSingleLine(true);edit.setInputType(InputType.TYPE_CLASS_NUMBER);edit.setText(initial);layout.addView(edit);return edit;
     }
     private Button button(LinearLayout layout,String text,View.OnClickListener action){
-        Button b=new Button(this);b.setText(text);b.setOnClickListener(action);layout.addView(b);return b;
+        Button b=new Button(this);b.setText(ServerLanguage.text(text));b.setOnClickListener(action);layout.addView(b);return b;
     }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         ScrollView scroll=new ScrollView(this);LinearLayout content=new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);int padding=(int)(16*getResources().getDisplayMetrics().density);content.setPadding(padding,padding,padding,padding);
         scroll.addView(content);setContentView(scroll);
-        TextView title=new TextView(this);title.setText("Crafty Vehicles Server");title.setTextSize(24);content.addView(title);
-        TextView note=new TextView(this);note.setText("Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery.");content.addView(note);
-        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Sandbox","Cargo co-op","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"}));content.addView(mode);
+        TextView title=new TextView(this);title.setText(ServerLanguage.text("Crafty Vehicles Server"));title.setTextSize(24);content.addView(title);
+        TextView note=new TextView(this);note.setText(ServerLanguage.text("Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery."));content.addView(note);
+        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,ServerLanguage.labels(new String[]{"Sandbox","Cargo co-op","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"})));content.addView(mode);
         port=field(content,"TCP port (1024–65535)","27851");
         capacity=field(content,"Player limit (1–8; match modes use fixed capacity)","8");
         grace=field(content,"Reconnect grace seconds (0–30)","30");
         code=field(content,"Optional invitation key (64 hex characters)","");
         code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);
         generateKey=button(content,"Generate and copy private invitation key",v->{if(ServerFiles.importing()||service==null||service.state()!=ServerService.IDLE)return;String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});
-        lan=new CheckBox(this);lan.setText("Allow connections from trusted LAN (all IPv4 interfaces)");content.addView(lan);
-        discover=new CheckBox(this);discover.setText("Advertise room by UDP");content.addView(discover);
-        custom=new CheckBox(this);custom.setText("Use imported map (sandbox / cargo co-op)");content.addView(custom);
+        lan=new CheckBox(this);lan.setText(ServerLanguage.text("Allow connections from trusted LAN (all IPv4 interfaces)"));content.addView(lan);
+        discover=new CheckBox(this);discover.setText(ServerLanguage.text("Advertise room by UDP"));content.addView(discover);
+        custom=new CheckBox(this);custom.setText(ServerLanguage.text("Use imported map (sandbox / cargo co-op)"));content.addView(custom);
         mapStatus=new TextView(this);content.addView(mapStatus);
         importMap=button(content,"Import map JSON",v->{
             Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -84,14 +84,14 @@ public final class ServerActivity extends Activity {
         });
         clearMap=button(content,"Clear imported map",v->{
             if(ServerFiles.importing()||service==null||service.state()!=ServerService.IDLE)return;
-            ServerFiles.clearMap(this);custom.setChecked(false);mapStatus.setText("No imported map");
+            ServerFiles.clearMap(this);custom.setChecked(false);mapStatus.setText(ServerLanguage.text("No imported map"));
             ServerFiles.prefs(this).edit().putBoolean("custom",false).apply();
         });
         RoomConfig savedConfig=ServerFiles.load(this);
         port.setText(Integer.toString(savedConfig.port));capacity.setText(Integer.toString(savedConfig.capacity));grace.setText(Integer.toString(savedConfig.grace));
         mode.setSelection(savedConfig.mode);lan.setChecked(savedConfig.lan);discover.setChecked(savedConfig.discover);
         boolean hasMap=ServerFiles.hasMap(this);observedImport=ServerFiles.importing();
-        custom.setChecked(savedConfig.custom&&hasMap);mapStatus.setText(observedImport?"Validating map...":hasMap?"Imported map saved in private storage":savedConfig.custom?"Selected map is missing; import again":"No imported map");
+        custom.setChecked(savedConfig.custom&&hasMap);mapStatus.setText(ServerLanguage.text(observedImport?"Validating map...":hasMap?"Imported map saved in private storage":savedConfig.custom?"Selected map is missing; import again":"No imported map"));
         start=button(content,"Start server",v->startRoom());
         stop=button(content,"Stop server",v->{if(service!=null)service.stopRoom("Stopped");});
         status=new TextView(this);status.setTextIsSelectable(true);status.setTextSize(14);content.addView(status);
@@ -102,22 +102,22 @@ public final class ServerActivity extends Activity {
             try{
                 int id=Integer.parseInt(player.getText().toString());
                 if(id<1||id>1000000)throw new NumberFormatException();
-                new AlertDialog.Builder(this).setMessage("Remove player #"+id+" without reconnect reservation?")
-                    .setPositiveButton("Remove",(d,w)->{if(service!=null)service.admin(2,id);}).setNegativeButton("Cancel",null).show();
-            }catch(NumberFormatException e){Toast.makeText(this,"Invalid player ID",Toast.LENGTH_SHORT).show();}
+                new AlertDialog.Builder(this).setMessage(ServerLanguage.text("Remove player #")+id+ServerLanguage.text(" without reconnect reservation?"))
+                    .setPositiveButton(ServerLanguage.text("Remove"),(d,w)->{if(service!=null)service.admin(2,id);}).setNegativeButton(ServerLanguage.text("Cancel"),null).show();
+            }catch(NumberFormatException e){Toast.makeText(this,ServerLanguage.text("Invalid player ID"),Toast.LENGTH_SHORT).show();}
         });
         history=button(content,"Copy latest match history (JSONL)",v->{
             if(service!=null)service.history(text->{
                 if(isFinishing()||isDestroyed())return;
-                if(text.isEmpty()){Toast.makeText(this,"No completed matches",Toast.LENGTH_SHORT).show();return;}
+                if(text.isEmpty()){Toast.makeText(this,ServerLanguage.text("No completed matches"),Toast.LENGTH_SHORT).show();return;}
                 getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Server history",text));
-                Toast.makeText(this,"History copied",Toast.LENGTH_SHORT).show();
+                Toast.makeText(this,ServerLanguage.text("History copied"),Toast.LENGTH_SHORT).show();
             });
         });
         copyDiagnostics=button(content,"Copy server diagnostics",v->{
             if(service==null)return;
             getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Server diagnostics",service.diagnostics()));
-            Toast.makeText(this,"Diagnostics copied (no addresses or invitation keys)",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,ServerLanguage.text("Diagnostics copied (no addresses or invitation keys)"),Toast.LENGTH_SHORT).show();
         });
         exportJournal=button(content,"Export saved match history (JSONL)",v->{
             if(!storageIdle())return;
@@ -127,11 +127,11 @@ public final class ServerActivity extends Activity {
         });
         clearJournal=button(content,"Clear saved match history",v->{
             if(!storageIdle())return;
-            new AlertDialog.Builder(this).setTitle("Permanently clear saved history?")
-                .setMessage("All four local history segments will be deleted. Export a copy first. Exported files and the current in-memory history are not changed.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Delete",(dialog,which)->journalOperation(null,true)).show();
+            new AlertDialog.Builder(this).setTitle(ServerLanguage.text("Permanently clear saved history?"))
+                .setMessage(ServerLanguage.text("All four local history segments will be deleted. Export a copy first. Exported files and the current in-memory history are not changed."))
+                .setNegativeButton(ServerLanguage.text("Cancel"),null).setPositiveButton(ServerLanguage.text("Delete"),(dialog,which)->journalOperation(null,true)).show();
         });
-        TextView journal=new TextView(this);journal.setText("History is append-only, up to four 1 MiB segments. No automatic deletion. Stop the server to export or clear saved history. A full or damaged journal prevents further recording; export before clearing. Copy latest exports the latest 16 records held in memory.");content.addView(journal);
+        TextView journal=new TextView(this);journal.setText(ServerLanguage.text("History is append-only, up to four 1 MiB segments. No automatic deletion. Stop the server to export or clear saved history. A full or damaged journal prevents further recording; export before clearing. Copy latest exports the latest 16 records held in memory."));content.addView(journal);
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},75);
     }
@@ -141,7 +141,7 @@ public final class ServerActivity extends Activity {
         if(request!=PICK_MAP||result!=RESULT_OK||data==null||data.getData()==null)return;
         if(service==null||service.state()!=ServerService.IDLE||!ServerFiles.beginImport())return;
         final Uri uri=data.getData();final boolean cooperative=mode.getSelectedItemPosition()==1;
-        observedImport=true;mapStatus.setText("Validating map...");
+        observedImport=true;mapStatus.setText(ServerLanguage.text("Validating map..."));
         final Context app=getApplicationContext();
         new Thread(()->{
             String failure=null;
@@ -155,8 +155,8 @@ public final class ServerActivity extends Activity {
             final String message=failure;
             main.post(()->{
                 observedImport=false;if(isFinishing()||isDestroyed())return;
-                if(message==null){custom.setChecked(true);mapStatus.setText("Imported map saved");}
-                else mapStatus.setText("Import rejected: "+message+" (previous map retained)");
+                if(message==null){custom.setChecked(true);mapStatus.setText(ServerLanguage.text("Imported map saved"));}
+                else mapStatus.setText(ServerLanguage.text("Import rejected: ")+message+ServerLanguage.text(" (previous map retained)"));
             });
         },"CV-map-import").start();
     }
@@ -165,7 +165,7 @@ public final class ServerActivity extends Activity {
     }
     private void journalOperation(Uri destination,boolean clear){
         if(!storageIdle()||!ServerFiles.beginJournalOperation()){
-            Toast.makeText(this,"Stop the server and retry the storage operation",Toast.LENGTH_LONG).show();return;
+            Toast.makeText(this,ServerLanguage.text("Stop the server and retry the storage operation"),Toast.LENGTH_LONG).show();return;
         }
         final Context app=getApplicationContext();
         new Thread(()->{
@@ -181,7 +181,7 @@ public final class ServerActivity extends Activity {
             }catch(IOException|RuntimeException e){message="History operation failed: "+e.getMessage();}
             finally{ServerFiles.finishJournalOperation();}
             final String result=message;
-            main.post(()->{if(!isFinishing()&&!isDestroyed())Toast.makeText(this,result,Toast.LENGTH_LONG).show();});
+            main.post(()->{if(!isFinishing()&&!isDestroyed())Toast.makeText(this,ServerLanguage.status(result),Toast.LENGTH_LONG).show();});
         },"CV-history-storage").start();
     }
     private static String invitationKey(){
@@ -200,8 +200,8 @@ public final class ServerActivity extends Activity {
             Intent intent=new Intent(this,ServerService.class).setAction(ServerService.START).putExtra("port",config.port).putExtra("capacity",config.capacity).putExtra("grace",config.grace)
                 .putExtra("mode",config.mode).putExtra("lan",config.lan).putExtra("discover",config.discover).putExtra("custom",config.custom).putExtra("code",access);
             if(Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);
-        }catch(IllegalArgumentException e){Toast.makeText(this,"Invalid server settings",Toast.LENGTH_SHORT).show();}
-        catch(RuntimeException e){Toast.makeText(this,"Unable to start foreground server",Toast.LENGTH_LONG).show();}
+        }catch(IllegalArgumentException e){Toast.makeText(this,ServerLanguage.text("Invalid server settings"),Toast.LENGTH_SHORT).show();}
+        catch(RuntimeException e){Toast.makeText(this,ServerLanguage.text("Unable to start foreground server"),Toast.LENGTH_LONG).show();}
     }
     @Override protected void onStart(){
         super.onStart();bound=bindService(new Intent(this,ServerService.class),connection,BIND_AUTO_CREATE);main.post(refresh);

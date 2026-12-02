@@ -69,3 +69,5 @@ Native 120 (CI passed): offline motor, pulse, damage, objective and result audio
 Native 121 (CI pending): equipment coupling/movement, authoritative LAN competitive/co-op cues and approximate stereo remote pulse. Native 120 passed [CI 46858340779](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/46858340779). Physical audio acceptance remains open.
 
 Native 122 (CI pending): native client language choice System/English/Russian, primary controls and menu translations without resetting the active workspace. Technical diagnostics remain canonical English; full RU/EN parity is not yet complete.
+
+Native 123 (CI pending): RU catalogue and HUD labels, common client feedback, system-locale dedicated Android server interface/notification. Native 121 and 122 CI passed. Some dynamic technical text remains English.

@@ -1,0 +1,100 @@
+package com.dpsmpx.craftyvehicles.server;
+import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
+// System locale only; room settings, key material, native logs and export data remain untouched.
+final class ServerLanguage {
+    private static final Map<String,String> RU=new HashMap<>();
+    static {
+        RU.put("Crafty Vehicles Server","Сервер Crafty Vehicles");
+        RU.put("Crafty Vehicles server","Сервер Crafty Vehicles");
+        RU.put("Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery.","Только доверенная локальная сеть. TLS 1.3. Открытые комнаты не аутентифицируются; для закрытых используйте случайный ключ приглашения. Не открывайте порт в Интернет. Работа с выключенным экраном может расходовать заряд.");
+        RU.put("Sandbox","Песочница");
+        RU.put("Cargo co-op","Совместная доставка");
+        RU.put("Duel","Дуэль");
+        RU.put("Teams 2x2","Команды 2×2");
+        RU.put("Service duel","Сервисная дуэль");
+        RU.put("Sprint race","Спринт");
+        RU.put("Capture 2x2","Захват зон 2×2");
+        RU.put("Slalom race","Слалом");
+        RU.put("TCP port (1024–65535)","Порт TCP (1024–65535)");
+        RU.put("Player limit (1–8; match modes use fixed capacity)","Лимит игроков (1–8; в матчах фиксированный)");
+        RU.put("Reconnect grace seconds (0–30)","Резерв места при переподключении (0–30 с)");
+        RU.put("Optional invitation key (64 hex characters)","Необязательный ключ приглашения (64 шестнадцатеричных символа)");
+        RU.put("Generate and copy private invitation key","Создать и скопировать закрытый ключ приглашения");
+        RU.put("Allow connections from trusted LAN (all IPv4 interfaces)","Разрешить подключения из доверенной LAN (все интерфейсы IPv4)");
+        RU.put("Advertise room by UDP","Объявлять комнату по UDP");
+        RU.put("Use imported map (sandbox / cargo co-op)","Использовать импортированную карту (песочница / доставка)");
+        RU.put("Import map JSON","Импорт карты JSON");
+        RU.put("Clear imported map","Удалить импортированную карту");
+        RU.put("No imported map","Нет импортированной карты");
+        RU.put("Imported map saved in private storage","Карта сохранена в закрытом хранилище");
+        RU.put("Validating map...","Проверка карты…");
+        RU.put("Selected map is missing; import again","Выбранная карта отсутствует; импортируйте снова");
+        RU.put("Imported map saved","Импортированная карта сохранена");
+        RU.put("Start server","Запустить сервер");
+        RU.put("Stop server","Остановить сервер");
+        RU.put("Lock admission","Закрыть вход");
+        RU.put("Unlock admission","Открыть вход");
+        RU.put("Player ID to remove","ID удаляемого игрока");
+        RU.put("Remove player","Удалить игрока");
+        RU.put("Remove player #","Удалить игрока #");
+        RU.put(" without reconnect reservation?"," без резерва для переподключения?");
+        RU.put("Remove","Удалить");
+        RU.put("Cancel","Отмена");
+        RU.put("Delete","Удалить");
+        RU.put("Invalid player ID","Некорректный ID игрока");
+        RU.put("Copy latest match history (JSONL)","Копировать последние матчи (JSONL)");
+        RU.put("No completed matches","Нет завершённых матчей");
+        RU.put("History copied","История скопирована");
+        RU.put("Copy server diagnostics","Копировать диагностику сервера");
+        RU.put("Diagnostics copied (no addresses or invitation keys)","Диагностика скопирована (без адресов и ключей приглашения)");
+        RU.put("Export saved match history (JSONL)","Экспорт сохранённой истории матчей (JSONL)");
+        RU.put("Clear saved match history","Очистить сохранённую историю матчей");
+        RU.put("Permanently clear saved history?","Безвозвратно очистить сохранённую историю?");
+        RU.put("All four local history segments will be deleted. Export a copy first. Exported files and the current in-memory history are not changed.","Все четыре локальных сегмента истории будут удалены. Сначала экспортируйте копию. Экспортированные файлы и текущая история в памяти не изменятся.");
+        RU.put("History is append-only, up to four 1 MiB segments. No automatic deletion. Stop the server to export or clear saved history. A full or damaged journal prevents further recording; export before clearing. Copy latest exports the latest 16 records held in memory.","История дописывается, до четырёх сегментов по 1 МиБ. Автоматического удаления нет. Остановите сервер для экспорта или очистки. Заполненный или повреждённый журнал блокирует дальнейшую запись; экспортируйте его перед очисткой. Копирование последних матчей сохраняет 16 записей из памяти.");
+        RU.put("Connecting to local service","Подключение к локальному сервису");
+        RU.put("Stop the server and retry the storage operation","Остановите сервер и повторите операцию с хранилищем");
+        RU.put("Invalid server settings","Некорректные настройки сервера");
+        RU.put("Unable to start foreground server","Не удалось запустить фоновый сервер");
+        RU.put("Stopped","Остановлен");
+        RU.put("Starting server","Запуск сервера");
+        RU.put("Stopping","Остановка");
+        RU.put("Foreground start failed","Не удалось запустить фоновый сервис");
+        RU.put("Invalid room settings or storage operation active","Некорректные настройки комнаты или выполняется операция с хранилищем");
+        RU.put("Selected map cannot be read","Не удалось прочитать выбранную карту");
+        RU.put("Selected map is invalid for this mode","Выбранная карта не подходит для режима");
+        RU.put("Start failed: check port, configuration and storage","Не удалось запустить: проверьте порт, настройки и хранилище");
+        RU.put("Simulation or journal failed. Copy recent history and diagnostics; export saved history before clearing or restarting.","Ошибка симуляции или журнала. Скопируйте историю и диагностику; экспортируйте сохранённую историю перед очисткой или перезапуском.");
+        RU.put("Command accepted","Команда принята");
+        RU.put("Command refused","Команда отклонена");
+        RU.put("Local multiplayer server active","Локальный многопользовательский сервер работает");
+        RU.put("Stop","Стоп");
+        RU.put("Import rejected: ","Импорт отклонён: ");
+        RU.put(" (previous map retained)"," (предыдущая карта сохранена)");
+        RU.put("Foreground start failed: ","Не удалось запустить фоновый сервис: ");
+    }
+    static boolean russian(Locale locale){return locale!=null&&"ru".equals(locale.getLanguage());}
+    static String text(String value,Locale locale){
+        if(value==null||!russian(locale))return value;
+        String translated=RU.get(value);return translated==null?value:translated;
+    }
+    static String text(String value){return text(value,Locale.getDefault());}
+    static String[] labels(String[] values){
+        String[] out=values.clone();for(int i=0;i<out.length;i++)out[i]=text(out[i]);return out;
+    }
+    static String status(String value){
+        if(value==null||!russian(Locale.getDefault()))return value;
+        String[] lines=value.split("\\n",-1);
+        StringBuilder out=new StringBuilder(value.length()+32);
+        for(int i=0;i<lines.length;i++){
+            if(i>0)out.append('\n');
+            String line=lines[i];
+            String prefix="Foreground start failed: ";
+            if(line.startsWith(prefix))out.append(text(prefix)).append(line.substring(prefix.length()));
+            else out.append(text(line));
+        }
+        return out.toString();
+    }
+}

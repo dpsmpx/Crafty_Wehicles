@@ -95,9 +95,9 @@ public final class NativeActivity extends Activity {
             int newline=s.indexOf('\n');
             if(s.startsWith("FPS ")){
                 fps.setText(newline<0?s:s.substring(0,newline));
-                status.setText(newline<0?"":s.substring(newline+1));
+                status.setText(UiLanguage.hud(newline<0?"":s.substring(newline+1),russian));
             }else{
-                fps.setText("FPS --");status.setText(s);
+                fps.setText("FPS --");status.setText(tr(s));
             }
             detailsScroll.setVisibility(status.length()==0?View.GONE:View.VISIBLE);
         });
@@ -191,9 +191,9 @@ public final class NativeActivity extends Activity {
             fps.setText("FPS --");
             hud.requestLayout();
         }else{
-            if(modePending){modePending=false;Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
-            if(!editing)Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
-            editorHint.setText(message);
+            if(modePending){modePending=false;Toast.makeText(this,tr(message),Toast.LENGTH_LONG).show();}
+            if(!editing)Toast.makeText(this,tr(message),Toast.LENGTH_SHORT).show();
+            editorHint.setText(tr(message));
         }
     }
     private void editCommand(String command,String payload){
@@ -305,7 +305,7 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void recordMatch(String row){
-        if(matchRecorded){Toast.makeText(this,"Match already recorded",Toast.LENGTH_SHORT).show();return;}
+        if(matchRecorded){Toast.makeText(this,tr("Match already recorded"),Toast.LENGTH_SHORT).show();return;}
         String[] fields=row.split("\t");if(fields.length!=5)return;
         String result=fields[0];
         if(!result.equals("WIN")&&!result.equals("LOSS")&&!result.equals("DRAW"))return;
@@ -319,15 +319,15 @@ public final class NativeActivity extends Activity {
                 .putLong("activations",CareerRecord.add(career.getLong("activations",0),activations))
                 .putLong("contacts",CareerRecord.add(career.getLong("contacts",0),contacts))
                 .putLong("services",CareerRecord.add(career.getLong("services",0),services)).commit();
-            if(ok){matchRecorded=true;Toast.makeText(this,"Result recorded",Toast.LENGTH_SHORT).show();}
-            else Toast.makeText(this,"Could not save result",Toast.LENGTH_SHORT).show();
-        }catch(NumberFormatException e){Toast.makeText(this,"Invalid match result",Toast.LENGTH_SHORT).show();}
+            if(ok){matchRecorded=true;Toast.makeText(this,tr("Result recorded"),Toast.LENGTH_SHORT).show();}
+            else Toast.makeText(this,tr("Could not save result"),Toast.LENGTH_SHORT).show();
+        }catch(NumberFormatException e){Toast.makeText(this,tr("Invalid match result"),Toast.LENGTH_SHORT).show();}
     }
     private void recordObjective(String row){
         CareerRecord record=CareerRecord.parse(row);
-        if(record==null){Toast.makeText(this,"Invalid objective result",Toast.LENGTH_SHORT).show();return;}
+        if(record==null){Toast.makeText(this,tr("Invalid objective result"),Toast.LENGTH_SHORT).show();return;}
         boolean training=record.category.equals("TRAINING");
-        if(training?trainingRecorded:missionRecorded){Toast.makeText(this,"Objective already recorded",Toast.LENGTH_SHORT).show();return;}
+        if(training?trainingRecorded:missionRecorded){Toast.makeText(this,tr("Objective already recorded"),Toast.LENGTH_SHORT).show();return;}
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
         String prefix="objective_"+record.category+"_";
         SharedPreferences.Editor e=c.edit();
@@ -342,24 +342,24 @@ public final class NativeActivity extends Activity {
             long after=c.getLong(prefix+"SUCCESS",0);
             String notice=CareerProgress.level(after)>CareerProgress.level(before)?" | "+CareerProgress.rank(after):"";
             if(!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | Challenge unlocked";
-            Toast.makeText(this,"Local objective recorded"+notice,Toast.LENGTH_LONG).show();
-        }else Toast.makeText(this,"Could not save objective",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,tr("Local objective recorded")+notice,Toast.LENGTH_LONG).show();
+        }else Toast.makeText(this,tr("Could not save objective"),Toast.LENGTH_SHORT).show();
     }
     private void recordLesson(String key){
         if(!key.equals("drive")&&!key.equals("cargo")&&!key.equals("target"))return;
         SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
-        if(lessons.getBoolean(key,false)){Toast.makeText(this,"Lesson already completed",Toast.LENGTH_SHORT).show();return;}
+        if(lessons.getBoolean(key,false)){Toast.makeText(this,tr("Lesson already completed"),Toast.LENGTH_SHORT).show();return;}
         boolean ok=lessons.edit().putBoolean(key,true).commit();
-        Toast.makeText(this,ok?"Lesson completed and saved":"Could not save lesson completion",Toast.LENGTH_SHORT).show();
+        Toast.makeText(this,tr(ok?"Lesson completed and saved":"Could not save lesson completion"),Toast.LENGTH_SHORT).show();
     }
     private void lessonMenu(){
-        if(!editing||mapEditing||modePending||paused){Toast.makeText(this,"Open vehicle editor first",Toast.LENGTH_SHORT).show();return;}
+        if(!editing||mapEditing||modePending||paused){Toast.makeText(this,tr("Open vehicle editor first"),Toast.LENGTH_SHORT).show();return;}
         SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
         String[] keys={"drive","cargo","target"};
         String[] names={"Drive and park","Attach and deliver cargo","Target practice"};
         String[] instructions={"Drive through the first goal, then park in the second. Use DRIVE, LEFT/RIGHT and BRAKE.","Reverse toward the crate. Use TOOLS to attach the winch, tow it to the goal, then stop and release.","Use PULSE group 1 and align the vehicle with the center target. Complete the objective."};
         String[] labels=new String[3];
-        for(int i=0;i<3;i++)labels[i]=names[i]+(lessons.getBoolean(keys[i],false)?" — completed":" — not completed");
+        for(int i=0;i<3;i++)labels[i]=tr(names[i])+tr(lessons.getBoolean(keys[i],false)?" — completed":" — not completed");
         new AlertDialog.Builder(this).setTitle(tr("Interactive lessons")).setItems(tr(labels),(d,i)->{
             new AlertDialog.Builder(this).setTitle(tr(names[i])).setMessage(tr(instructions[i])+"\n\n"+tr("A temporary training vehicle is supplied. Your draft and selected map are kept. Record completion in GROUP after success."))
                 .setPositiveButton(tr("Start"),(a,b)->{
@@ -385,7 +385,7 @@ public final class NativeActivity extends Activity {
             .setNeutralButton(tr("Challenges"),(d,w)->careerChallenges()).show();
     }
     private void careerChallenges(){
-        if(!editing||mapEditing||modePending||paused){Toast.makeText(this,"Open vehicle editor first",Toast.LENGTH_SHORT).show();return;}
+        if(!editing||mapEditing||modePending||paused){Toast.makeText(this,tr("Open vehicle editor first"),Toast.LENGTH_SHORT).show();return;}
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
         String[] categories={"ENGINEERING","FREIGHT","TRAINING"};
         String[] keys={"engineering","freight","training"};
@@ -393,11 +393,11 @@ public final class NativeActivity extends Activity {
         String[] labels=new String[3];
         for(int i=0;i<3;i++){
             long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);
-            labels[i]=names[i]+(CareerProgress.challengeUnlocked(completed)?" — available":" — "+Math.max(0,Math.min(completed,3))+"/3 completions");
+            labels[i]=tr(names[i])+(CareerProgress.challengeUnlocked(completed)?tr(" — available"):" — "+Math.max(0,Math.min(completed,3))+"/3"+tr(" completions"));
         }
         new AlertDialog.Builder(this).setTitle(tr("Optional career challenges")).setItems(tr(labels),(d,i)->{
             long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);
-            if(!CareerProgress.challengeUnlocked(completed)){Toast.makeText(this,"Complete three local objectives in this branch",Toast.LENGTH_SHORT).show();return;}
+            if(!CareerProgress.challengeUnlocked(completed)){Toast.makeText(this,tr("Complete three local objectives in this branch"),Toast.LENGTH_SHORT).show();return;}
             new AlertDialog.Builder(this).setMessage(tr("Select challenge map? Your vehicle draft is kept. Ordinary maps and parts remain available.")).setPositiveButton(tr("Select"),(a,b)->editCommand("map_career_challenge",keys[i])).setNegativeButton(tr("Cancel"),null).show();
         }).setNegativeButton(tr("Close"),null).show();
     }
@@ -412,7 +412,7 @@ public final class NativeActivity extends Activity {
                     int player=Integer.parseInt(id.getText().toString());
                     if(player<1||player>1000000)throw new NumberFormatException();
                     editCommand("lan_kick",Integer.toString(player));
-                }catch(NumberFormatException e){Toast.makeText(this,"Invalid player ID",Toast.LENGTH_SHORT).show();}
+                }catch(NumberFormatException e){Toast.makeText(this,tr("Invalid player ID"),Toast.LENGTH_SHORT).show();}
             }).show();
     }
     private void pulseGroupMenu(){
@@ -843,7 +843,7 @@ public final class NativeActivity extends Activity {
     }
     private void chooseSlot(boolean save){
         String[] labels=new String[3];
-        for(int i=0;i<3;i++)labels[i]="Slot "+(i+1)+(blueprintFile(i+1).getBaseFile().exists()?" — saved":" — empty");
+        for(int i=0;i<3;i++)labels[i]=tr("Slot ")+(i+1)+tr(blueprintFile(i+1).getBaseFile().exists()?" — saved":" — empty");
         new AlertDialog.Builder(this).setTitle(tr(save?"Save blueprint":"Load blueprint")).setItems(tr(labels),(d,i)->{
             final int slot=i+1;
             if(save)new AlertDialog.Builder(this).setMessage("Save current draft in slot "+slot+"?").setPositiveButton(tr("Save"),(a,b)->saveBlueprint(slot)).setNegativeButton(tr("Cancel"),null).show();
@@ -929,11 +929,11 @@ public final class NativeActivity extends Activity {
             if(copy){
                 ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
                 cm.setPrimaryClip(ClipData.newPlainText("Crafty Vehicles diagnostics",report));
-                Toast.makeText(this,"Report copied and saved",Toast.LENGTH_SHORT).show();
+                Toast.makeText(this,tr("Report copied and saved"),Toast.LENGTH_SHORT).show();
             }
         }catch(java.io.IOException e){
             android.util.Log.e("CVNative","Journal save failed",e);
-            if(copy)Toast.makeText(this,"Report save failed",Toast.LENGTH_SHORT).show();
+            if(copy)Toast.makeText(this,tr("Report save failed"),Toast.LENGTH_SHORT).show();
         }
     }
     @Override public void onCreate(Bundle state){

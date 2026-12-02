@@ -262,6 +262,261 @@ final class UiLanguage {
         RU.put("English","English");
         RU.put("Русский","Русский");
     }
+    static {
+        RU.put("Block","Блок");
+        RU.put("Cab","Кабина");
+        RU.put("Motor","Двигатель");
+        RU.put("Drive wheel","Ведущее колесо");
+        RU.put("Steer wheel","Управляемое колесо");
+        RU.put("Free wheel","Свободное колесо");
+        RU.put("Armor","Броня");
+        RU.put("Pulse","Импульс");
+        RU.put("Cargo","Груз");
+        RU.put("Coupler","Сцепка");
+        RU.put("Beam 2","Балка 2");
+        RU.put("Beam 3","Балка 3");
+        RU.put("Platform","Платформа");
+        RU.put("Pillar","Стойка");
+        RU.put("Long armor","Длинная броня");
+        RU.put("Trailer hitch","Прицепное устройство");
+        RU.put("Rapid","Скорострельный импульс");
+        RU.put("Heavy pulse","Тяжёлый импульс");
+        RU.put("Turret","Турель");
+        RU.put("Battery","Аккумулятор");
+        RU.put("Generator","Генератор");
+        RU.put("Wire","Провод");
+        RU.put("Switch","Переключатель");
+        RU.put("Electric motor","Электродвигатель");
+        RU.put("Lamp","Лампа");
+        RU.put("Servo","Сервопривод");
+        RU.put("Piston","Поршень");
+        RU.put("Actuator head","Головка привода");
+        RU.put("Gripper","Захват");
+        RU.put("Winch","Лебёдка");
+        RU.put("Distance sensor","Датчик расстояния");
+        RU.put("Speed sensor","Датчик скорости");
+        RU.put("Tilt sensor","Датчик наклона");
+        RU.put("Position sensor","Датчик положения");
+        RU.put("AND gate","Элемент И");
+        RU.put("OR gate","Элемент ИЛИ");
+        RU.put("NOT gate","Элемент НЕ");
+        RU.put("Comparator","Компаратор");
+        RU.put("Timer","Таймер");
+        RU.put("Input controller","Контроллер ввода");
+        RU.put("Light block","Лёгкий блок");
+        RU.put("Reinforced block","Усиленный блок");
+        RU.put("Beam 5","Балка 5");
+        RU.put("Crossbeam 3","Поперечина 3");
+        RU.put("Light motor","Лёгкий двигатель");
+        RU.put("Heavy motor","Тяжёлый двигатель");
+        RU.put("Off-road drive wheel","Ведущее внедорожное колесо");
+        RU.put("Off-road steering wheel","Управляемое внедорожное колесо");
+        RU.put("Off-road free wheel","Свободное внедорожное колесо");
+        RU.put("XOR gate","Элемент исключающее ИЛИ");
+        RU.put("NAND gate","Элемент И-НЕ");
+        RU.put("NOR gate","Элемент ИЛИ-НЕ");
+        RU.put("Signal addition","Сложение сигналов");
+        RU.put("Signal subtraction","Вычитание сигналов");
+        RU.put("Signal multiplication","Умножение сигналов");
+        RU.put("Signal minimum","Минимум сигналов");
+        RU.put("Signal maximum","Максимум сигналов");
+        RU.put("Set/reset latch","RS-триггер");
+        RU.put("Rising edge detector","Детектор нарастающего фронта");
+        RU.put("Constant signal","Постоянный сигнал");
+        RU.put("Charge sensor","Датчик заряда");
+        RU.put("Light battery","Лёгкий аккумулятор");
+        RU.put("Large battery","Большой аккумулятор");
+        RU.put("Heavy generator","Тяжёлый генератор");
+        RU.put("Light electric motor","Лёгкий электродвигатель");
+        RU.put("Heavy electric motor","Тяжёлый электродвигатель");
+        RU.put("Heavy servo","Тяжёлый сервопривод");
+        RU.put("Long-stroke piston","Длинноходный поршень");
+        RU.put("Powered radiator","Активный радиатор");
+        RU.put("Match already recorded","Матч уже записан");
+        RU.put("Result recorded","Результат записан");
+        RU.put("Could not save result","Не удалось сохранить результат");
+        RU.put("Invalid match result","Некорректный результат матча");
+        RU.put("Invalid objective result","Некорректный результат задачи");
+        RU.put("Objective already recorded","Задача уже записана");
+        RU.put("Local objective recorded","Локальная задача записана");
+        RU.put("Could not save objective","Не удалось сохранить задачу");
+        RU.put("Lesson already completed","Урок уже пройден");
+        RU.put("Lesson completed and saved","Урок пройден и сохранён");
+        RU.put("Could not save lesson completion","Не удалось сохранить прохождение урока");
+        RU.put("Open vehicle editor first","Сначала откройте конструктор");
+        RU.put("Complete three local objectives in this branch","Выполните три локальные задачи этой ветки");
+        RU.put("Invalid player ID","Некорректный ID игрока");
+        RU.put(" — completed"," — выполнено");
+        RU.put(" — not completed"," — не выполнено");
+        RU.put(" — available"," — доступно");
+        RU.put(" completions"," выполнено");
+        RU.put("Slot ","Слот ");
+        RU.put(" — saved"," — сохранено");
+        RU.put(" — empty"," — пусто");
+        RU.put("No rooms found. Check local network or use direct IP.","Комнаты не найдены. Проверьте локальную сеть или введите IP.");
+        RU.put("Selected map must have cargo-only goals.","Выбранная карта должна содержать только грузовые цели.");
+        RU.put("Sandbox uses map physics, not mission scoring.","В песочнице действует физика карты без подсчёта результатов миссии.");
+        RU.put("All players must confirm ready in GROUP menu. 180 second limit. Service duel has repair credits.","Все игроки должны подтвердить готовность в меню ГРУППА. Лимит 180 секунд. В сервисной дуэли есть кредиты на ремонт.");
+        RU.put("Trusted local network only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not forward this port to the Internet. Returning to EDIT or leaving the app disconnects.","Только доверенная локальная сеть. TLS 1.3. Открытые комнаты не аутентифицируются; для закрытых используйте случайный ключ приглашения. Не открывайте порт в Интернет. Возврат в редактор или выход из приложения отключает соединение.");
+    }
+    private static final String[][] HUD_PREFIX={
+        {"Energy packets in flight: ","Энергетические пакеты в полёте: "},
+        {"CPU (process/all cores) ","ЦП (процесс/все ядра) "},
+        {"long intervals (>1.5x) ","Длинные интервалы (>1,5x) "},
+        {"Selected pulse group: ","Выбранная группа импульсов: "},
+        {"Over budget (window) ","Превышения бюджета (окно) "},
+        {"presentation delay ","Задержка отображения "},
+        {"arrival variation ","Разброс прихода "},
+        {"Service credits ","Кредиты обслуживания "},
+        {"block integrity ","Целостность блоков "},
+        {"CPU frame work ","Работа ЦП за кадр "},
+        {"Physics: sleep ","Физика: спящие "},
+        {"arrival stalls ","Задержки доставки "},
+        {"control stalls ","Задержки управления "},
+        {"dropped ticks ","Пропущенные тики "},
+        {"damage events ","Повреждения "},
+        {"rematch votes ","Голоса за реванш "},
+        {"Epoch frames ","Кадры сеанса "},
+        {"swap request ","Запрос синхронизации "},
+        {"Snapshot age ","Возраст снимка "},
+        {"max interval ","Макс. интервал "},
+        {"finish ticks ","Тики финиша "},
+        {"over budget ","Превышения "},
+        {"group wakes ","Пробуждения групп "},
+        {"swept pairs ","Пары траекторий "},
+        {"visual lead ","Опережение "},
+        {"checkpoints ","Контрольные точки "},
+        {"activations ","Активации "},
+        {"Co-op cargo ","Совместная доставка "},
+        {"display Hz ","Частота экрана "},
+        {"overheated ","Перегрето "},
+        {"reconnects ","Переподключения "},
+        {"exhausted ","Исчерпано "},
+        {"LAN client","LAN клиент"},
+        {"discovery ","Обнаружение "},
+        {"GPU draw ","Отрисовка GPU "},
+        {"contacts ","Контакты "},
+        {"cooldown ","Задержка "},
+        {"snapshot ","Снимок "},
+        {"timeouts ","Тайм-ауты "},
+        {"START IN ","СТАРТ ЧЕРЕЗ "},
+        {"Command #","Команда #"},
+        {"restored ","Восстановлено "},
+        {"Training ","Тренировка "},
+        {"freezes ","Зависания "},
+        {"impacts ","Удары "},
+        {"skipped ","Пропущено "},
+        {"Piston #","Поршень #"},
+        {"LAN host","LAN хост"},
+        {"history ","История "},
+        {"Control ","Контроль "},
+        {"credits ","Кредиты "},
+        {"repairs ","Ремонт "},
+        {"Module #","Модуль #"},
+        {"vehicle ","Машина "},
+        {"actions ","Действия "},
+        {"targets ","Мишени "},
+        {"Mission ","Миссия "},
+        {"minimum ","Минимум "},
+        {"window ","Окно "},
+        {"budget ","Бюджет "},
+        {"stalls ","Задержки "},
+        {"bodies ","Тела "},
+        {"spring ","Пружины "},
+        {"groups ","Группы "},
+        {"passes ","Проходы "},
+        {"Pulse #","Импульс #"},
+        {"reload ","Перезарядка "},
+        {"Winch #","Лебёдка #"},
+        {"Sensors","Датчики"},
+        {"Servo #","Сервопривод #"},
+        {"player ","Игрок "},
+        {"shapes ","Формы "},
+        {"jitter ","Джиттер "},
+        {"probes ","Пробы "},
+        {"Racer #","Гонщик #"},
+        {"damage ","Урон "},
+        {"Convoy ","Колонна "},
+        {"pulses ","Импульсы "},
+        {"Draws ","Вызовы отрисовки "},
+        {"speed ","Скорость "},
+        {"Pairs ","Пары "},
+        {"cargo ","Груз "},
+        {"power ","Мощность "},
+        {"Grip #","Захват #"},
+        {"retry ","Попытки "},
+        {"snaps ","Скачки "},
+        {"Round ","Раунд "},
+        {"ready ","Готовы "},
+        {"score ","Очки "},
+        {"medal ","Медаль "},
+        {"Goal: ","Цель: "},
+        {"peak ","Пик "},
+        {"long ","Длинные "},
+        {"tris ","Треугольники "},
+        {"mode ","Режим "},
+        {"Heat ","Нагрев "},
+        {"port ","Порт "},
+        {"gaps ","Пропуски "},
+        {"Room ","Комната "},
+        {"Team ","Команда "},
+        {"hits ","Попадания "},
+        {"hold ","Удержание "},
+        {"Avg ","Среднее "},
+        {"max ","Макс. "},
+        {"cap ","Лимит "},
+    };
+    private static final Map<String,String> HUD_STATE=new HashMap<>();
+    static {
+        HUD_STATE.put("running","выполняется");
+        HUD_STATE.put("complete","завершено");
+        HUD_STATE.put("timeout","время истекло");
+        HUD_STATE.put("failed","неудача");
+        HUD_STATE.put("team 1 wins","победила команда 1");
+        HUD_STATE.put("team 2 wins","победила команда 2");
+        HUD_STATE.put("draw","ничья");
+        HUD_STATE.put("released","освобождён");
+        HUD_STATE.put("pending","ожидание");
+        HUD_STATE.put("open","открыто");
+        HUD_STATE.put("free","свободен");
+        HUD_STATE.put("follow","следовать");
+        HUD_STATE.put("hold","удерживать");
+        HUD_STATE.put("accepted","принято");
+        HUD_STATE.put("refused","отклонено");
+        HUD_STATE.put("awaiting fresh snapshot","ожидание свежего снимка");
+        HUD_STATE.put("release controls","отпустите управление");
+        HUD_STATE.put("reach zone","достичь зоны");
+        HUD_STATE.put("attach/carry","закрепить/перевезти");
+        HUD_STATE.put("release in zone","освободить в зоне");
+        HUD_STATE.put("edit","редактор");
+        HUD_STATE.put("play","игра");
+        HUD_STATE.put("logic","логика");
+        HUD_STATE.put("cargo co-op","совместная доставка");
+        HUD_STATE.put("sandbox","песочница");
+    }
+    // Only the rendered copy of the native HUD: preserve unknown tokens, IDs,
+    // units, numbers and delimiters. Never call this on serialized data.
+    static String hud(String value,boolean russian){
+        if(!russian||value==null||value.isEmpty())return value;
+        StringBuilder out=new StringBuilder(value.length()+64);
+        String[] lines=value.split("\\n",-1);
+        for(int i=0;i<lines.length;i++){
+            if(i>0)out.append('\n');
+            String[] segments=lines[i].split(" \\| ",-1);
+            for(int j=0;j<segments.length;j++){
+                if(j>0)out.append(" | ");
+                String segment=segments[j],translated=HUD_STATE.get(segment);
+                if(translated==null){
+                    translated=segment;
+                    for(String[] prefix:HUD_PREFIX)if(segment.startsWith(prefix[0])){
+                        translated=prefix[1]+segment.substring(prefix[0].length());break;
+                    }
+                }
+                out.append(translated);
+            }
+        }
+        return out.toString();
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}
