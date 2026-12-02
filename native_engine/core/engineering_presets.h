@@ -1,5 +1,6 @@
 #pragma once
 #include "map_json.h"
+#include <cstdint>
 namespace cv::engineering {
 using namespace cv::physics;
 // Built-in recipes use the same validated catalog and blueprint as user cars.
@@ -61,6 +62,31 @@ inline maps::Definition pulse_yard(){
     d.objects.push_back({{1100,PropKind::platform,{5,1.5,6},{1.5,1.5,0.25},100,{}},true});
     d.time_limit=180;return d;
 }
+// Offline checkpoint time trials use the same physical mission evaluator.
+// They are not network gate races and do not grant any multiplayer rewards.
+inline std::optional<maps::Definition> race_trial(std::string_view key){
+    maps::Definition d;
+    auto& t=d.terrain;t.nx=25;t.nz=33;t.x=-24;t.z=-16;t.spacing=2;
+    t.heights.assign(t.nx*t.nz,0);t.materials.assign((t.nx-1)*(t.nz-1),Surface::asphalt);
+    if(key=="sprint"){
+        d.goals={{0,{0,1,7},3,3,100,0},{0,{0,1,17},3,3,100,0},{0,{0,1,30},3,3,100,0}};
+        d.time_limit=90;d.rules={64,4000,0.65,20,45};
+    }else if(key=="slalom"){
+        d.goals={{0,{-5,1,7},3,3,100,0},{0,{5,1,15},3,3,100,0},
+                 {0,{-5,1,23},3,3,100,0},{0,{5,1,31},3,3,100,0},{0,{0,1,40},3,3,100,0}};
+        d.time_limit=120;d.rules={64,4000,0.7,40,75};
+    }else if(key=="endurance"){
+        for(unsigned z=0;z+1<t.nz;++z)for(unsigned x=0;x+1<t.nx;++x){
+            const auto world_z=t.z+t.spacing*z;
+            t.materials[z*(t.nx-1)+x]=world_z<8?Surface::asphalt:world_z<20?Surface::gravel:world_z<32?Surface::mud:Surface::ice;
+        }
+        d.goals={{0,{0,1,8},3,3,100,0},{0,{-5,1,16},3,3,100,0},{0,{5,1,24},3,3,100,0},
+                 {0,{-5,1,32},3,3,100,0},{0,{0,1,43},3,3,100,0}};
+        d.time_limit=150;d.rules={48,3500,0.85,50,100};
+    }else return std::nullopt;
+    if(!maps::valid(d))return std::nullopt;
+    return d;
+}
 // Optional career challenges use the same declarative map and admission
 // path as ordinary missions. No changes to part power or PvP budgets.
 inline std::optional<maps::Definition> career_challenge(std::string_view key){
@@ -70,6 +96,8 @@ inline std::optional<maps::Definition> career_challenge(std::string_view key){
         d.rules={64,4000,0.85,60,90};
     }else if(key=="freight"){
         d=yard(true);d.time_limit=180;d.rules={64,4000,0.8,75,120};
+    }else if(key=="racing"){
+        return race_trial("endurance");
     }else if(key=="training"){
         d=pulse_yard();d.time_limit=120;
         for(auto& t:d.targets){t.health=75;t.points=150;}
@@ -116,6 +144,34 @@ inline std::optional<maps::Definition> contract(std::string_view key){
     }else return std::nullopt;
     if(!maps::valid(d))return std::nullopt;
     return d;
+}
+// Non-security local record identity: canonical validated map bytes plus a
+// stable label for exact built-in courses. Modified maps get a custom ID.
+inline std::string career_map_id(const maps::Definition& map){
+    const auto bytes=maps::encode(map);if(!bytes)return {};
+    std::string key="custom";
+    const auto same=[&](const maps::Definition& candidate){return maps::encode(candidate)==bytes;};
+    if(same(maps::proving_ground()))key="bridge";
+    else if(same(yard(false)))key="delivery";
+    else if(same(yard(true)))key="crane";
+    else if(same(pulse_yard()))key="pulse";
+    else {
+        for(const auto name:{"mixed_surface","parking","two_cargo"}){
+            auto d=contract(name);if(d&&same(*d)){key=name;break;}
+        }
+        if(key=="custom")for(const auto name:{"engineering","freight","training"}){
+            auto d=career_challenge(name);if(d&&same(*d)){key=std::string("challenge_")+name;break;}
+        }
+        if(key=="custom")for(const auto name:{"sprint","slalom","endurance"}){
+            auto d=race_trial(name);if(d&&same(*d)){key=std::string("race_")+name;break;}
+        }
+    }
+    std::uint64_t hash=14695981039346656037ull;
+    for(unsigned char c:*bytes){hash^=c;hash*=1099511628211ull;}
+    const char* hex="0123456789abcdef";
+    std::string suffix(16,'0');
+    for(std::size_t i=16;i>0;--i){suffix[i-1]=hex[hash&15u];hash>>=4;}
+    return key+"_"+suffix;
 }
 struct Lesson {
     std::string_view key,preset_key;

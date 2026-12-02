@@ -70,6 +70,7 @@ class Workbench {
     maps::Preview map_preview_;
     play::Session session_;
     std::string lesson_; // active disposable local lesson; never serialized into a map
+    std::string career_map_; // identity captured at successful local play admission
     std::optional<play::MatchSession> match_;
     std::optional<play::ConvoySession> convoy_;
     std::optional<play::LanPlay> lan_;
@@ -227,7 +228,7 @@ public:
     }
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="edit"){
-            lan_.reset();convoy_.reset();match_.reset();lesson_.clear();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
+            lan_.reset();convoy_.reset();match_.reset();lesson_.clear();career_map_.clear();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
         if(action=="lesson_record"){
             if(!lesson_complete())return "Finish the active lesson first";
@@ -243,11 +244,15 @@ public:
         }
         if(action=="mission_record"||action=="training_record"){
             if(!lesson_.empty())return "Record this lesson separately in GROUP";
-            if(editing_||lan_||match_)return "Local mission or training required";
+            if(editing_||lan_||match_||convoy_)return "Local mission or training required";
             if(action=="mission_record"){
-                const auto& m=mission();if(m)if(auto record=m->career_record())return "CAREER RECORD\n"+*record;
+                const auto& m=mission();if(m)if(auto record=m->career_record()){
+                    if(career_map_.starts_with("race_")&&record->starts_with("ENGINEERING\t"))record->replace(0,11,"RACING");
+                    return "CAREER RECORD\n"+*record+(career_map_.empty()?"":"\t"+career_map_);
+                }
             }else{
-                const auto& t=training();if(t)if(auto record=t->career_record())return "CAREER RECORD\n"+*record;
+                const auto& t=training();if(t)if(auto record=t->career_record())
+                    return "CAREER RECORD\n"+*record+(career_map_.empty()?"":"\t"+career_map_);
             }
             return "No completed objective to record";
         }
@@ -356,6 +361,12 @@ public:
             if(!map||!map_editor_.replace(std::move(*map)))return "Invalid official contract";
             map_enabled_=true;map_changed();return "Official contract selected; choose PLAY";
         }
+        if(action=="map_race_trial"){
+            if(map_editing_)return "Return to vehicle editor first";
+            auto map=engineering::race_trial(payload);
+            if(!map||!map_editor_.replace(std::move(*map)))return "Invalid time trial";
+            map_enabled_=true;map_changed();return "Time trial selected; choose PLAY";
+        }
         if(action=="map_career_challenge"){
             if(map_editing_)return "Return to vehicle editor first";
             auto map=engineering::career_challenge(payload);
@@ -414,11 +425,12 @@ public:
                 auto next=play::Session::from_map(map_editor_.design(),editor_.design());
                 if(!next)return "Map/vehicle invalid or body budget exceeded";
                 session_=std::move(*next);
+                career_map_=engineering::career_map_id(map_editor_.design());
             }else{
                 auto v=editor_.test_drive();
                 if(!v)return "Not driveable: check cab, power, wheels and connections";
                 if(!play::add_demo_props(*v))return "Cannot initialize test map";
-                session_=play::Session(std::move(*v));
+                session_=play::Session(std::move(*v));career_map_.clear();
             }
             // View from behind the forward +Z chassis in driving mode.
             session_.camera.yaw=std::acos(-1.0);

@@ -580,6 +580,20 @@ final class UiLanguage {
         RU.put("Bronze","Бронза");
         RU.put("Personal results across maps; not a leaderboard. Best times and scores start with new recorded results.","Личные результаты по всем картам, не рейтинг. Лучшее время и очки учитываются начиная с новых записей.");
     }
+    static {
+        RU.put("RACING","Гонки на время");
+        RU.put("Sprint time trial","Спринт на время");
+        RU.put("Slalom time trial","Слалом на время");
+        RU.put("Mixed-surface endurance trial","Испытание на разных покрытиях");
+        RU.put("Time trial selected; choose PLAY","Заезд выбран; нажмите PLAY");
+        RU.put("Invalid time trial","Некорректный заезд");
+        RU.put("Map records","Рекорды карт");
+        RU.put("Custom map","Пользовательская карта");
+        RU.put("No recorded maps yet","Нет записанных результатов карт");
+        RU.put("Map record library full; branch result saved","Библиотека рекордов заполнена; результат ветки сохранён");
+        RU.put("Delete map record","Удалить рекорд карты");
+        RU.put("Delete this map's personal record? Branch totals are retained.","Удалить личный рекорд этой карты? Общая статистика ветки сохранится.");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

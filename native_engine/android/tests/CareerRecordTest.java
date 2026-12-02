@@ -31,6 +31,21 @@ public final class CareerRecordTest {
         check(CareerProgress.time(0).equals("—")&&CareerProgress.time(121).equals("1.00 s"));
         check(CareerProgress.time(180).equals("1.50 s")&&CareerProgress.time(239).equals("1.99 s"));
         check(CareerProgress.attempts(Long.MAX_VALUE,1,2)==Long.MAX_VALUE);
+        String race="race_sprint_0123456789abcdef",custom="custom_0123456789abcdef";
+        CareerRecord rr=CareerRecord.parse("RACING\tSUCCESS\t120\t3\t3\t3\t0\t"+race);
+        check(rr!=null&&rr.mapId.equals(race));
+        check(CareerRecord.parse("ENGINEERING\tSUCCESS\t120\t3\t3\t3\t0\t"+race)==null);
+        check(CareerRecord.parse("RACING\tSUCCESS\t120\t3\t3\t3\t0\t"+custom)==null);
+        check(CareerRecord.parse("ENGINEERING\tSUCCESS\t120\t3\t3\t3\t0\t../bad")==null);
+        check(CareerRecord.parse("ENGINEERING\tSUCCESS\t120\t3\t1\t1\t0\t"+custom)!=null);
+        java.util.List<String> index=CareerMapIndex.parse("invalid,RACING:"+race+",RACING:"+race);
+        check(index.size()==1&&CareerMapIndex.admit(index,CareerMapIndex.entry(rr))&&index.size()==1);
+        check(CareerMapIndex.label(index.get(0)).equals("race_sprint"));
+        check(CareerMapIndex.fingerprint(index.get(0)).equals("0123456789abcdef"));
+        for(int i=1;i<CareerMapIndex.LIMIT;i++)check(CareerMapIndex.admit(index,"ENGINEERING:custom_"+String.format(java.util.Locale.ROOT,"%016x",i)));
+        check(!CareerMapIndex.admit(index,"FREIGHT:"+custom)&&index.size()==CareerMapIndex.LIMIT);
+        check(CareerMapIndex.parse(CareerMapIndex.encode(index)).equals(index));
+        check(CareerMapIndex.admit(index,CareerMapIndex.entry(rr)));
         System.out.println("Career records and branch progression validated");
     }
 }

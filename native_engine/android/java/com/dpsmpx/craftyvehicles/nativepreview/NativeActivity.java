@@ -501,12 +501,28 @@ public final class NativeActivity extends Activity {
         e.putLong(prefix+"best_ticks",CareerProgress.bestTime(c.getLong(prefix+"best_ticks",0),record.ticks,success));
         if(training)e.putLong(prefix+"best_score",CareerProgress.bestScore(c.getLong(prefix+"best_score",0),record.score,success));
         if(record.medal>0){String key=prefix+"medal_"+record.medal;e.putLong(key,CareerRecord.add(c.getLong(key,0),1));}
+        boolean mapStored=true;
+        if(!record.mapId.isEmpty()){
+            java.util.List<String> index=CareerMapIndex.parse(c.getString(CareerMapIndex.KEY,""));
+            String entry=CareerMapIndex.entry(record);
+            mapStored=CareerMapIndex.admit(index,entry);
+            if(mapStored){
+                String mp=CareerMapIndex.prefix(entry);
+                e.putString(CareerMapIndex.KEY,CareerMapIndex.encode(index));
+                String outcome=mp+record.outcome;
+                e.putLong(outcome,CareerRecord.add(c.getLong(outcome,0),1));
+                e.putLong(mp+"best_ticks",CareerProgress.bestTime(c.getLong(mp+"best_ticks",0),record.ticks,success));
+                if(training)e.putLong(mp+"best_score",CareerProgress.bestScore(c.getLong(mp+"best_score",0),record.score,success));
+                if(record.medal>0)e.putLong(mp+"medal_"+record.medal,CareerRecord.add(c.getLong(mp+"medal_"+record.medal,0),1));
+            }
+        }
         long before=c.getLong(prefix+"SUCCESS",0);
         if(e.commit()){
             if(training)trainingRecorded=true;else missionRecorded=true;
             long after=c.getLong(prefix+"SUCCESS",0);
             String notice=CareerProgress.level(after)>CareerProgress.level(before)?" | "+tr(CareerProgress.rank(after)):"";
             if(!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | "+tr("Challenge unlocked");
+            if(!mapStored)notice+=" | "+tr("Map record library full; branch result saved");
             Toast.makeText(this,tr("Local objective recorded")+notice,Toast.LENGTH_LONG).show();
         }else Toast.makeText(this,tr("Could not save objective"),Toast.LENGTH_SHORT).show();
     }
@@ -550,7 +566,7 @@ public final class NativeActivity extends Activity {
             .append("\n").append(careerTime("Play time",c.getLong("ticks",0)))
             .append("\n").append(careerCount("Activations",c.getLong("activations",0))).append(" | ").append(careerCount("Contacts",c.getLong("contacts",0)))
             .append("\n").append(careerCount("Service actions",c.getLong("services",0)));
-        for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING"}){
+        for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING","RACING"}){
             String p="objective_"+category+"_";
             long completed=c.getLong(p+"SUCCESS",0),failed=c.getLong(p+"FAILED",0),timeout=c.getLong(p+"TIMEOUT",0);
             message.append("\n\n").append(tr(category)).append(" — ").append(tr(CareerProgress.rank(completed)))
@@ -569,16 +585,64 @@ public final class NativeActivity extends Activity {
         }
         message.append("\n\n").append(tr("Personal results across maps; not a leaderboard. Best times and scores start with new recorded results."));
         new AlertDialog.Builder(this).setTitle(tr("Local career — personal records")).setMessage(message.toString()).setPositiveButton(tr("OK"),null)
-            .setNeutralButton(tr("Challenges"),(d,w)->careerChallenges()).show();
+            .setNeutralButton(tr("Challenges"),(d,w)->careerChallenges()).setNegativeButton(tr("Map records"),(d,w)->mapRecords()).show();
+    }
+    private String mapRecordName(String entry){
+        String key=CareerMapIndex.label(entry);
+        String label;
+        switch(key){
+            case "bridge":label="Official bridge proving ground";break;
+            case "delivery":label="Cargo delivery yard";break;
+            case "crane":label="Crane loading yard";break;
+            case "pulse":label="Pulse training yard";break;
+            case "mixed_surface":label="Mixed-surface contract";break;
+            case "parking":label="Precision parking contract";break;
+            case "two_cargo":label="Two-cargo delivery contract";break;
+            case "challenge_engineering":label="Bridge precision";break;
+            case "challenge_freight":label="Crane integrity";break;
+            case "challenge_training":label="Target endurance";break;
+            case "race_sprint":label="Sprint time trial";break;
+            case "race_slalom":label="Slalom time trial";break;
+            case "race_endurance":label="Mixed-surface endurance trial";break;
+            default:label="Custom map";break;
+        }
+        return tr(label)+" ["+CareerMapIndex.fingerprint(entry)+"]";
+    }
+    private void mapRecords(){
+        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
+        java.util.List<String> index=CareerMapIndex.parse(c.getString(CareerMapIndex.KEY,""));
+        String[] names=new String[index.size()];
+        for(int i=0;i<names.length;i++)names[i]=mapRecordName(index.get(i));
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(tr("Map records")+" ("+index.size()+"/"+CareerMapIndex.LIMIT+")")
+            .setNegativeButton(tr("Close"),null);
+        if(index.isEmpty())dialog.setMessage(tr("No recorded maps yet"));
+        else dialog.setItems(names,(d,i)->{
+            String entry=index.get(i),mp=CareerMapIndex.prefix(entry);
+            long wins=c.getLong(mp+"SUCCESS",0),failed=c.getLong(mp+"FAILED",0),timeout=c.getLong(mp+"TIMEOUT",0);
+            String message=careerCount("Attempts",CareerProgress.attempts(wins,failed,timeout))+"\n"+careerCount("Complete",wins)+"\n"+careerCount("Failed",failed)+"\n"+careerCount("Timeout",timeout)
+                +"\n"+careerTime("Fastest completion",c.getLong(mp+"best_ticks",0));
+            if(entry.startsWith("TRAINING:"))message+="\n"+careerCount("Best successful score",c.getLong(mp+"best_score",0));
+            else message+="\n"+careerCount("Gold",c.getLong(mp+"medal_3",0))+" | "+careerCount("Silver",c.getLong(mp+"medal_2",0))+" | "+careerCount("Bronze",c.getLong(mp+"medal_1",0));
+            new AlertDialog.Builder(this).setTitle(mapRecordName(entry)).setMessage(message).setPositiveButton(tr("OK"),null)
+                .setNeutralButton(tr("Delete map record"),(x,y)->new AlertDialog.Builder(this).setMessage(tr("Delete this map's personal record? Branch totals are retained."))
+                    .setPositiveButton(tr("Delete"),(z,q)->{
+                        java.util.List<String> fresh=CareerMapIndex.parse(c.getString(CareerMapIndex.KEY,""));
+                        if(!fresh.remove(entry))return;
+                        SharedPreferences.Editor edit=c.edit().putString(CareerMapIndex.KEY,CareerMapIndex.encode(fresh));
+                        for(String key:new String[]{"SUCCESS","FAILED","TIMEOUT","best_ticks","best_score","medal_1","medal_2","medal_3"})edit.remove(mp+key);
+                        if(!edit.commit())Toast.makeText(this,tr("Could not save result"),Toast.LENGTH_SHORT).show();
+                    }).setNegativeButton(tr("Cancel"),null).show()).show();
+        });
+        dialog.show();
     }
     private void careerChallenges(){
         if(!editing||mapEditing||modePending||paused){Toast.makeText(this,tr("Open vehicle editor first"),Toast.LENGTH_SHORT).show();return;}
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
-        String[] categories={"ENGINEERING","FREIGHT","TRAINING"};
-        String[] keys={"engineering","freight","training"};
-        String[] names={"Bridge precision","Crane integrity","Target endurance"};
-        String[] labels=new String[3];
-        for(int i=0;i<3;i++){
+        String[] categories={"ENGINEERING","FREIGHT","TRAINING","RACING"};
+        String[] keys={"engineering","freight","training","racing"};
+        String[] names={"Bridge precision","Crane integrity","Target endurance","Mixed-surface endurance trial"};
+        String[] labels=new String[categories.length];
+        for(int i=0;i<categories.length;i++){
             long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);
             labels[i]=tr(names[i])+(CareerProgress.challengeUnlocked(completed)?tr(" — available"):" — "+Math.max(0,Math.min(completed,3))+"/3"+tr(" completions"));
         }
@@ -845,7 +909,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial"};
         new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -882,6 +946,8 @@ public final class NativeActivity extends Activity {
                 case 31:editCommand("map_contract","mixed_surface");break;
                 case 32:editCommand("map_contract","parking");break;
                 case 33:editCommand("map_contract","two_cargo");break;
+                case 34:editCommand("map_race_trial","sprint");break;
+                case 35:editCommand("map_race_trial","slalom");break;
                 default:break;
             }
         }).show();
