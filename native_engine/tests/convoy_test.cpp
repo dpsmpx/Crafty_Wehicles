@@ -178,6 +178,7 @@ int main(){
     check(rollback&&rollback->spawn(1,*towDraft,{0,1,0})&&rollback->prepare_overhaul_damage(1),"rollback fixture");
     auto oldIds=rollback->vehicle(1)->owned_bodies();
     check(!rollback->workshop_overhaul(1,{100,1,0})&&rollback->vehicle(1)->owned_bodies()==oldIds&&!rollback->vehicle(1)->damage().destroyed().empty(),"remote reconstruction refused without mutation");
+    check(rollback->workshop_can_rebuild(1,{0,1,0})&&rollback->vehicle(1)->owned_bodies()==oldIds&&!rollback->vehicle(1)->damage().destroyed().empty(),"staged quote is nonmutating");
     check(rollback->workshop_overhaul(1,{0,1,0})&&rollback->vehicle(1)->damage().destroyed().empty(),"local reconstruction");
     auto general=ConvoySession::create(*draft,true);
     check(general&&general->command("convoy_workshop_purchase","4")=="Vehicle unavailable","invalid workshop target");
@@ -191,6 +192,17 @@ int main(){
     check(general->arena().vehicle(1)->design()==customDesign&&general->arena().vehicle(1)->damage().destroyed().empty()&&general->service_order()==1,"blueprint and staging assignment preserved");
     check(general->command("convoy_workshop_purchase","1")=="No destroyed parts to rebuild"&&general->credits()==20,"repeat purchase refused");
     check(general->order_staging()&&general->staging_order()==1,"rebuilt vehicle can clear pad");
+    auto disabled=ConvoySession::create(*draft,true);
+    check(disabled&&disabled->test_workshop_disable(3,{10,1,0}),"disabled cab away from pad");
+    check(!disabled->arena().vehicle(3)->cab_operational()&&disabled->command("convoy_workshop_purchase","3")=="Stop all damaged parts on a clear workshop pad"&&disabled->credits()==100,"no remote resurrection away from pad");
+    auto disabledAtPad=ConvoySession::create(*draft,true);
+    check(disabledAtPad&&disabledAtPad->test_workshop_disable(3,{0,1,12}),"disabled cab pad fixture");
+    const auto disabledDesign=disabledAtPad->arena().vehicle(3)->design();
+    check(!disabledAtPad->select(3)&&!disabledAtPad->order_service(3),"disabled cab cannot drive");
+    check(disabledAtPad->command("convoy_workshop_quote","3").ends_with("\t80\tReady")&&disabledAtPad->credits()==100,"disabled reconstruction quote");
+    check(disabledAtPad->command("convoy_workshop_purchase","3")=="Vehicle reconstruction complete"&&disabledAtPad->credits()==20&&disabledAtPad->selected()==1,"physical cab restoration");
+    check(disabledAtPad->arena().vehicle(3)->cab_operational()&&disabledAtPad->arena().vehicle(3)->design()==disabledDesign&&disabledAtPad->select(3),"restored cab selectable");
+    check(disabledAtPad->command("convoy_workshop_purchase","3")=="No destroyed parts to rebuild"&&disabledAtPad->credits()==20,"no repeated cab restoration");
     auto armedDraft=cv::engineering::preset("pulse_rover");
     check(bool(armedDraft),"armed fixture");
     auto armedWorkshop=ConvoySession::create(*armedDraft,true);
@@ -198,7 +210,7 @@ int main(){
     auto remoteWorkshop=ConvoySession::create(*draft,false,false,false,false,true);
     check(remoteWorkshop&&remoteWorkshop->select(1)&&remoteWorkshop->order_service(2)&&remoteWorkshop->service_arrived(2),"remote workshop at pad");
     check(remoteWorkshop->command("convoy_remote_overhaul")=="Workshop overhaul complete; freight objective unlocked"&&remoteWorkshop->selected()==1&&remoteWorkshop->credits()==40&&!remoteWorkshop->maintenance_pending(),"remote transactional overhaul");
-    check(remoteWorkshop->arena().vehicle(2)->damage().destroyed().empty()&&remoteWorkshop->command("convoy_remote_overhaul")=="No workshop overhaul required"&&remoteWorkshop->credits()==40,"no duplicate remote reconstruction");
+    check(remoteWorkshop->arena().vehicle(2)->damage().destroyed().empty()&&remoteWorkshop->service_order()==2&&remoteWorkshop->command("convoy_remote_overhaul")=="No workshop overhaul required"&&remoteWorkshop->credits()==40,"no duplicate remote reconstruction");
     auto fundedWorkshopMap=convoy_funded_workshop_yard();
     check(cv::maps::valid(fundedWorkshopMap)&&fundedWorkshopMap.goals.size()==9,"funded workshop map valid");
     auto fundedWorkshop=ConvoySession::create(*draft,false,false,false,false,true,true);

@@ -99,12 +99,12 @@ public:
     // blueprint. Only an offline session can purchase this operation.
     // Rebuild upright at the specified pad; all owned fragments must be
     // stationary and nearby, with no external live constraints.
-    bool workshop_ready(PlayerId player,Vec3 station)const{
+    bool workshop_ready(PlayerId player,Vec3 station,bool allow_disabled=false)const{
         auto it=vehicles_.find(player);
         if(it==vehicles_.end()||!maps::location(station))return false;
         const auto& v=it->second;
-        if(!v.cab_operational()||v.energy_.in_tick()||v.damage_.destroyed().empty())return false;
-        const auto ids=v.owned_bodies();
+        if((!allow_disabled&&!v.cab_operational())||v.energy_.in_tick()||v.damage_.destroyed().empty())return false;
+        const auto ids=v.owned_bodies();if(ids.empty())return false;
         for(auto id:ids){
             const auto* body=world_->body(id);if(!body)return false;
             const auto delta=body->pose().center-station;
@@ -117,22 +117,34 @@ public:
         };
         return !(external(world_->pins())||external(world_->actuators())||external(world_->ropes())||external(world_->springs()));
     }
-    bool workshop_overhaul(PlayerId player,Vec3 station){
-        if(!workshop_ready(player,station))return false;
-        auto it=vehicles_.find(player);auto& v=it->second;
+private:
+    std::optional<Vehicle> workshop_candidate(PlayerId player,Vec3 station,bool allow_disabled)const{
+        if(!workshop_ready(player,station,allow_disabled))return std::nullopt;
+        const auto& v=vehicles_.at(player);
         const auto ids=v.owned_bodies();
         frame::Design design;if(v.hybrid_)design=*v.hybrid_;else design.blocks=v.design_;
         auto replacement=Vehicle::create_hybrid(design,station);
-        if(!replacement)return false;
+        if(!replacement)return std::nullopt;
         // The live shared pointer is retained for every other vehicle.
         // On failed admission no bodies, credits or constraints change.
         auto staged=std::make_shared<World>(*world_);
-        if(!staged->remove_bodies(ids)||!replacement->join_world(staged))return false;
+        if(!staged->remove_bodies(ids)||!replacement->join_world(staged))return std::nullopt;
         replacement->towable_=towable_;
         replacement->collision_damage_=v.collision_damage_;
-        *world_=std::move(*staged);
+        return replacement;
+    }
+public:
+    // Quote and commit use the same staged admission path. A quote never
+    // changes live body IDs, contacts or constraints.
+    bool workshop_can_rebuild(PlayerId player,Vec3 station,bool allow_disabled=false)const{
+        return workshop_candidate(player,station,allow_disabled).has_value();
+    }
+    bool workshop_overhaul(PlayerId player,Vec3 station,bool allow_disabled=false){
+        auto replacement=workshop_candidate(player,station,allow_disabled);
+        if(!replacement)return false;
+        *world_=std::move(*replacement->world_);
         replacement->world_=world_;
-        it->second=std::move(*replacement);
+        vehicles_.at(player)=std::move(*replacement);
         return true;
     }
     // Offline scenario setup only. Use actual damage/fracture, not a

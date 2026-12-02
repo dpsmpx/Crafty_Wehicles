@@ -711,6 +711,7 @@ final class UiLanguage {
         RU.put("Support vehicle","Машина поддержки");
         RU.put("Reconstruct civilian vehicle","Восстановить гражданскую машину");
         RU.put("Complete required repair first","Сначала завершите обязательный ремонт");
+        RU.put("Workshop pad obstructed","Ремонтная площадка загромождена");
         RU.put("No destroyed parts to rebuild","Нет разрушенных деталей для восстановления");
         RU.put("Workshop is for civilian vehicles only","Мастерская предназначена только для гражданских машин");
         RU.put("Vehicle reconstruction complete","Машина восстановлена");

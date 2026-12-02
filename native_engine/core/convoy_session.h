@@ -220,29 +220,37 @@ public:
         if(mission_->result()!=maps::Result::running)return "Convoy mission finished";
         if(funded_repair_&&!supplied())return "Deliver supplies first";
         if(maintenance_pending()&&(!overhaul_||id!=repair_vehicle_))return "Complete required repair first";
-        if(!v||!v->cab_operational())return "Vehicle unavailable";
-        if(id!=selected_&&!service_arrived(id))return "Wait for dispatched vehicle at service pad";
+        if(!v)return "Vehicle unavailable";
+        const bool disabled=!v->cab_operational();
+        if(disabled){
+            // Never replace a runtime recovery objective body, or resurrect
+            // a convoy when no operational operator remains.
+            if(recovery_||!vehicle().cab_operational())return "Vehicle unavailable";
+        }else if(id!=selected_&&!service_arrived(id))return "Wait for dispatched vehicle at service pad";
         if(v->damage().destroyed().empty())return "No destroyed parts to rebuild";
         for(const auto& part:v->design().parts)if(domain::find_spec(part.kind)->has(domain::Flag::weapon))return "Workshop is for civilian vehicles only";
         if(carrying(*v))return "Release cargo before service";
         if(credits_<overhaul_cost_)return "No service credits";
-        if(!arena_.workshop_ready(id,station_))return "Stop all damaged parts on a clear workshop pad";
+        if(!arena_.workshop_ready(id,station_,disabled))return "Stop all damaged parts on a clear workshop pad";
         return {};
     }
     std::string purchase_workshop(PlayerId id){
         if(const auto reason=workshop_blocker(id);!reason.empty())return std::string(reason);
-        if(!arena_.workshop_overhaul(id,station_))return "Stop all damaged parts on a clear workshop pad";
+        if(!arena_.workshop_overhaul(id,station_,true))return "Stop all damaged parts on a clear workshop pad";
         credits_-=overhaul_cost_;++services_;
         const bool required=maintenance_pending()&&id==repair_vehicle_;
         if(required)maintenance_complete_=true;
         // Retain a dispatched rebuilt vehicle at the pad for staging, and
         // preserve other assignments. Only a reconstructed manual cab rearms.
-        navigation_.clear();report_.reset();if(id==selected_)neutral_rearm_=true;
+        navigation_.clear();report_.reset();followers_.erase(id);if(id==selected_)neutral_rearm_=true;
         return required?"Workshop overhaul complete; freight objective unlocked":"Vehicle reconstruction complete";
     }
 #ifdef CV_NETWORK_TEST_HOOKS
     bool test_workshop_damage_at_pad(PlayerId id){
         return arena_.test_place(id,station_)&&arena_.prepare_overhaul_damage(id);
+    }
+    bool test_workshop_disable(PlayerId id,Vec3 at){
+        return arena_.test_place(id,at)&&arena_.disable_recovery_cab(id);
     }
 #endif
     void resume(){clock_.reset_phase();}
@@ -348,7 +356,8 @@ public:
             if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,raw))return "Vehicle unavailable";
             const auto id=static_cast<PlayerId>(raw);
             if(action=="convoy_workshop_purchase")return purchase_workshop(id);
-            const auto reason=workshop_blocker(id);
+            auto reason=workshop_blocker(id);
+            if(reason.empty()&&!arena_.workshop_can_rebuild(id,station_,true))reason="Workshop pad obstructed";
             const auto* v=arena_.vehicle(id);
             return "CONVOY WORKSHOP\n"+std::to_string(id)+"\t"+std::to_string(v?v->damage().destroyed().size():0)+"\t"+std::to_string(reason.empty()?overhaul_cost_:0)+"\t"+std::string(reason.empty()?std::string_view("Ready"):reason);
         }
@@ -391,12 +400,7 @@ public:
             if(remote&&(!service_order_||!service_arrived(*service_order_)))return "Wait for dispatched vehicle at service pad";
             const auto id=remote?*service_order_:selected_;
             if(id!=repair_vehicle_)return "Select the damaged tow truck first";
-            if(credits_<overhaul_cost_)return "No service credits";
-            if(carrying(*arena_.vehicle(id)))return "Release cargo before service";
-            if(!arena_.workshop_overhaul(id,station_))return "Stop all damaged parts on a clear workshop pad";
-            credits_-=overhaul_cost_;++services_;maintenance_complete_=true;
-            report_.reset();followers_.clear();service_order_.reset();staging_order_.reset();navigation_.clear();neutral_rearm_=true;
-            return "Workshop overhaul complete; freight objective unlocked";
+            return purchase_workshop(id);
         }
         if(action=="match_service"||action=="convoy_remote_service"){
             const bool remote=action=="convoy_remote_service";
