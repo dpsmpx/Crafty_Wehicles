@@ -45,5 +45,29 @@ int main(){
     check(w->command("map_race_trial","sprint")=="Time trial selected; choose PLAY","race selection");
     check(w->command("play")=="OK PLAY","race play");
     check(w->command("mission_record")=="No completed objective to record","no premature record");
+    check(w->command("edit")=="OK EDIT","return from race");
+    for(const auto name:{"hill_haul","recovery","bridge_freight","high_transfer"}){
+        auto map=cv::engineering::contract(name);
+        check(map&&cv::maps::valid(*map),"valid combined contract");
+        auto bytes2=cv::maps::encode(*map);cv::maps::Definition decoded2;
+        check(bytes2&&cv::maps::decode(*bytes2,decoded2)&&cv::maps::encode(decoded2)==bytes2,"combined map roundtrip");
+        check(cv::engineering::career_map_id(*map).starts_with(std::string(name)+"_"),"combined map identity");
+        check(map->goals.size()>=4&&map->rules.min_block_integrity>0,"combined contract constraints");
+        const auto attached=std::count_if(map->goals.begin(),map->goals.end(),[](const auto& g){return g.condition==cv::maps::CargoCondition::attached;});
+        const auto released=std::count_if(map->goals.begin(),map->goals.end(),[](const auto& g){return g.condition==cv::maps::CargoCondition::released;});
+        check(attached>=2&&released>=1,"cargo stages");
+        auto draft=cv::engineering::preset(std::string_view(name)=="high_transfer"?"crane":"tow");
+        check(draft&&cv::maps::admission(*map,*draft).empty(),"reference draft admission");
+        auto run=cv::play::Session::from_map(*map,*draft);
+        check(run&&run->mission()&&run->mission()->freight(),"combined freight instantiation");
+        for(int i=0;i<24;++i)check(bool(run->advance(8333334ns,{})),"combined physics");
+        check(run->mission()->result()==cv::maps::Result::running,"no premature outcome");
+        check(w->command("map_contract",name)=="Official contract selected; choose PLAY","select combined contract");
+        auto briefing=w->command("map_briefing");
+        check(briefing.starts_with("MAP BRIEFING\n")&&briefing.ends_with("\nOK"),"briefing from actual map and admission");
+        auto invalid=*map;invalid.goals[0].body=999999;
+        check(!cv::maps::valid(invalid),"invalid goal body rejected");
+    }
+    check(w->command("map_demo")=="OK EDIT"&&w->command("map_briefing")=="Select or import a map first","no stale briefing");
     std::cout<<"workbench checks passed\n";
 }

@@ -141,6 +141,65 @@ inline std::optional<maps::Definition> contract(std::string_view key){
             d.goals.push_back({id,destinations[i],3,1,0.5,1,maps::CargoCondition::released});
         }
         d.time_limit=360;d.rules={64,4000,0.7,150,240};
+    }else if(key=="hill_haul"){
+        // A broad graded freight corridor, with a level loading and unloading area.
+        for(unsigned z=0;z<t.nz;++z)for(unsigned x=0;x<t.nx;++x){
+            const auto wz=t.z+t.spacing*z;
+            t.heights[z*t.nx+x]=std::max(0.0,2.4-std::abs(wz-16)*0.2);
+        }
+        for(unsigned z=0;z+1<t.nz;++z)for(unsigned x=0;x+1<t.nx;++x){
+            const auto wz=t.z+t.spacing*z;
+            t.materials[z*(t.nx-1)+x]=wz<6?Surface::asphalt:wz<20?Surface::gravel:wz<30?Surface::mud:Surface::asphalt;
+        }
+        d.objects.push_back({{1000,PropKind::crate,{0,0.5,-5},{0.5,0.5,0.5},35,{}},false});
+        d.goals={{1000,{0,0.5,-5},2,1.5,2,0.1,maps::CargoCondition::attached},
+                 {1000,{0,2.9,16},4,3,8,0,maps::CargoCondition::attached},
+                 {1000,{0,0.5,38},3,2,2,0.25,maps::CargoCondition::attached},
+                 {1000,{0,0.5,38},3,1,0.5,1,maps::CargoCondition::released},
+                 {0,{5,1,42},3,3,0.8,1}};
+        d.time_limit=300;d.rules={64,4000,0.75,120,200};
+    }else if(key=="recovery"){
+        // Recover a loose cargo prop from a shallow depression, not a disabled vehicle.
+        for(unsigned z=0;z<t.nz;++z)for(unsigned x=0;x<t.nx;++x){
+            const auto wx=t.x+t.spacing*x,wz=t.z+t.spacing*z;
+            t.heights[z*t.nx+x]=-std::max(0.0,1.5-std::hypot(wx-8,wz-10)*0.25);
+        }
+        for(unsigned z=0;z+1<t.nz;++z)for(unsigned x=0;x+1<t.nx;++x){
+            const auto wx=t.x+t.spacing*x,wz=t.z+t.spacing*z;
+            if(std::hypot(wx-8,wz-10)<8)t.materials[z*(t.nx-1)+x]=Surface::mud;
+        }
+        d.objects.push_back({{1000,PropKind::crate,{8,-1,10},{0.5,0.5,0.5},25,{}},false});
+        d.objects.push_back({{1001,PropKind::container,{-4,1,12},{1,1,2},100,{}},true});
+        d.goals={{0,{3,1,5},3,3,2,0.5},
+                 {1000,{8,-1,10},3,2,2,0.1,maps::CargoCondition::attached},
+                 {1000,{-7,0.5,24},3,2,2,0.25,maps::CargoCondition::attached},
+                 {1000,{-7,0.5,24},3,1,0.5,1,maps::CargoCondition::released}};
+        d.time_limit=300;d.rules={64,4000,0.8,110,200};
+    }else if(key=="bridge_freight"){
+        d=maps::proving_ground();
+        auto& terrain=d.terrain;terrain.nx=17;terrain.x=-16;
+        terrain.heights.clear();terrain.materials.clear();
+        for(unsigned z=0;z<terrain.nz;++z)for(unsigned x=0;x<terrain.nx;++x){
+            const auto wz=terrain.z+terrain.spacing*z;
+            terrain.heights.push_back(wz>=16&&wz<=28?-2.0:0);
+        }
+        terrain.materials.assign((terrain.nx-1)*(terrain.nz-1),Surface::asphalt);
+        d.objects.clear();
+        d.objects.push_back({{1000,PropKind::crate,{0,0.5,-5},{0.5,0.5,0.5},20,{}},false});
+        d.goals={{1000,{0,0.5,-5},2,1.5,2,0.1,maps::CargoCondition::attached},
+                 {1000,{0,0.5,22},3,2,5,0,maps::CargoCondition::attached},
+                 {1000,{0,0.5,38},3,2,2,0.25,maps::CargoCondition::attached},
+                 {1000,{0,0.5,38},3,1,0.5,1,maps::CargoCondition::released}};
+        d.time_limit=300;d.rules={48,3500,0.85,120,200};
+    }else if(key=="high_transfer"){
+        d.objects.push_back({{1000,PropKind::crate,{-1,3,2.4},{0.5,0.5,0.5},20,{}},false});
+        d.objects.push_back({{1001,PropKind::platform,{-1,2.25,2.4},{0.6,0.25,0.6},100,{}},true});
+        d.objects.push_back({{1002,PropKind::platform,{-1,1.25,20},{2,0.25,2},100,{}},true});
+        d.goals={{1000,{-1,3,2.4},2,1.5,2,0.1,maps::CargoCondition::attached},
+                 {1000,{-1,2,20},2,1.5,2,0.25,maps::CargoCondition::attached},
+                 {1000,{-1,2,20},1.3,0.5,0.5,1,maps::CargoCondition::released},
+                 {0,{5,1,24},3,3,0.8,1}};
+        d.time_limit=360;d.rules={64,4500,0.75,150,240};
     }else return std::nullopt;
     if(!maps::valid(d))return std::nullopt;
     return d;
@@ -156,7 +215,7 @@ inline std::string career_map_id(const maps::Definition& map){
     else if(same(yard(true)))key="crane";
     else if(same(pulse_yard()))key="pulse";
     else {
-        for(const auto name:{"mixed_surface","parking","two_cargo"}){
+        for(const auto name:{"mixed_surface","parking","two_cargo","hill_haul","recovery","bridge_freight","high_transfer"}){
             auto d=contract(name);if(d&&same(*d)){key=name;break;}
         }
         if(key=="custom")for(const auto name:{"engineering","freight","training"}){

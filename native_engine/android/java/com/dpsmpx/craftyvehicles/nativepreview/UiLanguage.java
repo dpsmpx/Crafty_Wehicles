@@ -594,6 +594,29 @@ final class UiLanguage {
         RU.put("Delete map record","Удалить рекорд карты");
         RU.put("Delete this map's personal record? Branch totals are retained.","Удалить личный рекорд этой карты? Общая статистика ветки сохранится.");
     }
+    static {
+        RU.put("Hill freight contract","Груз через подъём");
+        RU.put("Lowland cargo recovery","Извлечение груза из низины");
+        RU.put("Bridge freight contract","Груз через мост");
+        RU.put("Elevated cargo transfer","Перегрузка на высоте");
+        RU.put("Mission briefing","Условия задания");
+        RU.put("Time limit","Лимит времени");
+        RU.put("Component limit","Лимит компонентов");
+        RU.put("Mass limit","Лимит массы");
+        RU.put("Minimum block integrity","Минимальная целостность блоков");
+        RU.put("Gold time","Время на золото");
+        RU.put("Silver time","Время на серебро");
+        RU.put("Zero means no limit or no timed medal.","Ноль означает отсутствие лимита или медали за время.");
+        RU.put("Design contract limits","Соответствие ограничениям конструкции");
+        RU.put("Training targets","Учебные мишени");
+        RU.put("Cargo / object","Груз / объект");
+        RU.put("Must be attached","Должен быть закреплён");
+        RU.put("Must be released","Должен быть освобождён");
+        RU.put("Goal radius","Радиус цели");
+        RU.put("Vertical tolerance","Допуск по высоте");
+        RU.put("Maximum goal speed","Максимальная скорость в цели");
+        RU.put("Hold duration","Время удержания");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

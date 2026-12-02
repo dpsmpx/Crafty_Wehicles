@@ -302,6 +302,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
         if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
         if(message.startsWith("SHARED EDITOR\n")){
             new AlertDialog.Builder(this).setTitle(tr("Shared editor")).setMessage(message.substring("SHARED EDITOR\n".length())).setPositiveButton(tr("OK"),null).show();return;
@@ -598,6 +599,10 @@ public final class NativeActivity extends Activity {
             case "mixed_surface":label="Mixed-surface contract";break;
             case "parking":label="Precision parking contract";break;
             case "two_cargo":label="Two-cargo delivery contract";break;
+            case "hill_haul":label="Hill freight contract";break;
+            case "recovery":label="Lowland cargo recovery";break;
+            case "bridge_freight":label="Bridge freight contract";break;
+            case "high_transfer":label="Elevated cargo transfer";break;
             case "challenge_engineering":label="Bridge precision";break;
             case "challenge_freight":label="Crane integrity";break;
             case "challenge_training":label="Target endurance";break;
@@ -906,10 +911,42 @@ public final class NativeActivity extends Activity {
             });
         },"CV-LAN-discovery").start();
     }
+    private void mapBriefing(String raw){
+        String[] rows=raw.split("\\n",-1);
+        String[] h=rows[0].split("\\t",-1);
+        if(h.length!=8)return;
+        try{
+            int goals=Integer.parseInt(h[6]),targets=Integer.parseInt(h[7]);
+            if(goals<0||goals>64||targets<0||targets>32||rows.length!=goals+2)return;
+            StringBuilder details=new StringBuilder(tr("Time limit")).append(": ").append(briefNumber(h[0])).append(" s")
+                .append("\n").append(tr("Component limit")).append(": ").append(h[1])
+                .append("\n").append(tr("Mass limit")).append(": ").append(briefNumber(h[2])).append(" kg")
+                .append("\n").append(tr("Minimum block integrity")).append(": ").append(briefNumber(h[3]))
+                .append("\n").append(tr("Gold time")).append(": ").append(briefNumber(h[4])).append(" s | ").append(tr("Silver time")).append(": ").append(briefNumber(h[5])).append(" s")
+                .append("\n").append(tr("Zero means no limit or no timed medal."))
+                .append("\n").append(tr("Design contract limits")).append(": ").append(tr(rows[rows.length-1]))
+                .append("\n").append(tr("Training targets")).append(": ").append(targets);
+            for(int i=0;i<goals;i++){
+                String[] g=rows[i+1].split("\\t",-1);if(g.length!=9)return;
+                long body=Long.parseLong(g[0]);int condition=Integer.parseInt(g[8]);if(body<0||condition<0||condition>2)return;
+                details.append("\n\n").append(i+1).append("/").append(goals).append(" — ").append(body==0?tr("Vehicle"):tr("Cargo / object")+" #"+body);
+                if(condition!=0)details.append(" — ").append(tr(condition==1?"Must be attached":"Must be released"));
+                details.append("\nXYZ: ").append(briefNumber(g[1])).append(", ").append(briefNumber(g[2])).append(", ").append(briefNumber(g[3]))
+                    .append("\n").append(tr("Goal radius")).append(": ").append(briefNumber(g[4])).append(" m | ").append(tr("Vertical tolerance")).append(": ").append(briefNumber(g[5])).append(" m")
+                    .append("\n").append(tr("Maximum goal speed")).append(": ").append(briefNumber(g[6])).append(" m/s | ").append(tr("Hold duration")).append(": ").append(briefNumber(g[7])).append(" s");
+            }
+            new AlertDialog.Builder(this).setTitle(tr("Mission briefing")).setMessage(details.toString()).setPositiveButton(tr("OK"),null).show();
+        }catch(NumberFormatException ignored){}
+    }
+    private static String briefNumber(String number){
+        double value=Double.parseDouble(number);
+        if(Double.isNaN(value)||Double.isInfinite(value))throw new NumberFormatException();
+        return String.format(java.util.Locale.US,"%.2f",value);
+    }
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing"};
         new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -948,6 +985,11 @@ public final class NativeActivity extends Activity {
                 case 33:editCommand("map_contract","two_cargo");break;
                 case 34:editCommand("map_race_trial","sprint");break;
                 case 35:editCommand("map_race_trial","slalom");break;
+                case 36:editCommand("map_contract","hill_haul");break;
+                case 37:editCommand("map_contract","recovery");break;
+                case 38:editCommand("map_contract","bridge_freight");break;
+                case 39:editCommand("map_contract","high_transfer");break;
+                case 40:editCommand("map_briefing","");break;
                 default:break;
             }
         }).show();

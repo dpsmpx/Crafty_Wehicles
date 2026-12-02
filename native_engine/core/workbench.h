@@ -384,6 +384,20 @@ public:
         if(action=="map_edit"){map_enabled_=true;map_editing_=true;map_changed();return "OK MAP";}
         if(action=="map_exit"){map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
         if(action=="map_import"){if(!map_editor_.import(payload))return "Invalid map";map_enabled_=true;map_changed();return "Map imported";}
+        if(action=="map_briefing"){
+            if(!map_enabled_)return "Select or import a map first";
+            const auto& d=map_editor_.design();const auto& r=d.rules;
+            std::string out="MAP BRIEFING\n"+std::to_string(d.time_limit)+"\t"+std::to_string(r.max_components)+"\t"+
+                std::to_string(r.max_mass)+"\t"+std::to_string(r.min_block_integrity)+"\t"+
+                std::to_string(r.gold_seconds)+"\t"+std::to_string(r.silver_seconds)+"\t"+
+                std::to_string(d.goals.size())+"\t"+std::to_string(d.targets.size());
+            for(const auto& g:d.goals)out+="\n"+std::to_string(g.body)+"\t"+std::to_string(g.center.x)+"\t"+
+                std::to_string(g.center.y)+"\t"+std::to_string(g.center.z)+"\t"+std::to_string(g.radius)+"\t"+
+                std::to_string(g.vertical)+"\t"+std::to_string(g.max_speed)+"\t"+std::to_string(g.dwell)+"\t"+
+                std::to_string(static_cast<unsigned>(g.condition));
+            const auto reason=maps::admission(d,editor_.design());
+            return out+"\n"+(reason.empty()?"OK":reason);
+        }
         if(action=="map_rules_get"){
             const auto& d=map_editor_.design();const auto& r=d.rules;
             return "MAP RULES\n"+std::to_string(d.time_limit)+"\t"+std::to_string(r.max_components)+"\t"+
