@@ -34,6 +34,12 @@ int main(){
     ++cargo.tick;++cargo.completed;a.cargo(cargo,f);check(f.cues==AudioFrame::goal);
     f={};++cargo.tick;++cargo.completed;cargo.result=maps::Result::success;a.cargo(cargo,f);check(f.cues==(AudioFrame::goal|AudioFrame::success));
     f={};a.cargo(cargo,f);check(f.cues==0);
+    net::Roster sandbox;sandbox.epoch=8;sandbox.tick=1;sandbox.players={1,2};sandbox.sounds={{1,10,10,10,10},{2,10,10,10,10}};
+    a.reset();f={};a.roster(sandbox,1,locate,f);check(f.cues==0&&f.remote_equipment==0);
+    ++sandbox.tick;++sandbox.sounds[0].impact;++sandbox.sounds[0].coupling;++sandbox.sounds[1].pulse;++sandbox.sounds[1].mechanism;
+    a.roster(sandbox,1,locate,f);check(f.cues==(AudioFrame::impact|AudioFrame::coupling|AudioFrame::remote_pulse)&&f.remote_equipment==2);
+    f={};a.roster(sandbox,1,locate,f);check(f.cues==0&&f.remote_equipment==0);
+    a.reset();a.roster(sandbox,1,locate,f);check(f.cues==0&&f.remote_equipment==0);
     check(rolling_level(0)==0&&rolling_level(2)>0&&rolling_level(101)==0);
     rolling_source(f,2,left);check(f.rolling>0&&f.rolling_pan==0);
     rolling_source(f,1,right);check(f.rolling_pan==0);

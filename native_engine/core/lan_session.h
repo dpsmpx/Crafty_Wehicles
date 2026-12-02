@@ -425,6 +425,7 @@ public:
             roster.competition=competition_;roster.phase=phase_;roster.elapsed=match_elapsed_;roster.members=members_;roster.round=round_;roster.capture=capture_;roster.countdown=countdown_;
             for(const auto& c:connections_)if(c.id&&c.ready)roster.ready.push_back(c.id);
             std::sort(roster.ready.begin(),roster.ready.end());
+            roster.sounds=host_.sounds();
             auto roster_packet=encode(roster);if(!roster_packet)return false;
             std::shared_ptr<const Baseline> new_base;
             PublicationDeltas delta_cache(*snapshot);
@@ -484,7 +485,7 @@ class LanClient {
         auto cargo=bundle->cargo.empty()?std::nullopt:decode_cargo_progress(bundle->cargo);
         if(!modules||modules->epoch!=bundle->epoch||modules->tick!=bundle->tick||
            !roster||roster->epoch!=bundle->epoch||roster->tick!=bundle->tick||
-           !std::binary_search(roster->players.begin(),roster->players.end(),welcome_->player)||
+           !std::binary_search(roster->players.begin(),roster->players.end(),welcome_->player)||roster->sounds.size()!=roster->players.size()||
            (roster_&&!advances(*roster_,*roster))||
            roster->cooperative!=cargo.has_value()||(!bundle->cargo.empty()&&!cargo))return false;
         if(cargo&&(cargo->epoch!=bundle->epoch||cargo->tick!=bundle->tick||cargo->total!=welcome_->map.goals.size()||

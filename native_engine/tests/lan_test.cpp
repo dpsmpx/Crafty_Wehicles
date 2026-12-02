@@ -332,6 +332,7 @@ static int regression_test(){
     check(client->telemetry().samples()>0&&client->telemetry().rtt()&&client->telemetry().snapshot_samples()>1,"actual TCP echo and snapshot telemetry");
     check(client->keyframes()>0&&client->deltas()>0&&server->state_bytes()<server->full_equivalent_bytes(),"real delta transport");
     check(client->roster()&&client->modules()&&client->roster()->tick==client->replica()->current()->tick&&client->modules()->tick==client->roster()->tick,"atomic published state");
+    check(client->roster()->sounds.size()==client->roster()->players.size()&&client->roster()->sounds.front().id==client->roster()->players.front(),"authoritative sound counters in live TLS bundle");
     check(client->request_full_state()&&client->resyncing()&&!client->input({1,0,false}),"request keyframe freezes controls");
     for(int i=0;i<100&&client->resyncing();++i){
         check(client->poll()&&second->poll()&&server->tick(),"resync pump");

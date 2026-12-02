@@ -59,6 +59,7 @@ int main(){
     check(denied&&!denied->accepted&&!authority.arena().vehicle(1)->cargo_attached(1000),"remote peer cannot use other winch");
     auto accepted=authority.receive_equipment(1,*request);
     check(accepted&&accepted->accepted&&authority.arena().vehicle(1)->cargo_attached(1000)&&!authority.receive_equipment(1,*request),"bound command and replay");
+    check(authority.sounds().size()==2&&authority.sounds()[0].id==1&&authority.sounds()[0].coupling==0,"sound baseline is not a command receipt");
     auto state=authority.modules(1);auto decoded=state?n::decode_modules(*state):std::nullopt;
     check(decoded&&decoded->entries.size()==1&&decoded->entries.front().cargo==1000,"own module state");
     auto release=n::encode(n::EquipmentCommand{91,2,0,n::EquipmentAction::release,part});
@@ -75,6 +76,19 @@ int main(){
     check(authority.step().has_value(),"next tick");
     auto next_attach=n::encode(n::EquipmentCommand{91,7,1,n::EquipmentAction::attach,part});
     check(next_attach&&authority.receive_equipment(1,*next_attach)->accepted,"next tick allowance");
+    // Independent physical fixture: one attachment and one release sampled
+    // by the authoritative host; the other player's counter stays silent.
+    auto audio_world=Arena::create(cargo);check(bool(audio_world),"audio cargo world");
+    n::Host audio_host(std::move(*audio_world),92);
+    check(audio_host.join(1,*tow,{0,1,0})&&audio_host.join(2,*tow,{15,1,0}),"audio peers");
+    auto sound_attach=n::encode(n::EquipmentCommand{92,1,0,n::EquipmentAction::attach,part});
+    check(sound_attach&&audio_host.receive_equipment(1,*sound_attach)->accepted,"audio attach");
+    for(int i=0;i<6;++i)check(audio_host.step().has_value(),"audio sample tick");
+    check(audio_host.sounds()[0].coupling==1&&audio_host.sounds()[1].coupling==0,"authoritative coupling sampled");
+    auto sound_release=n::encode(n::EquipmentCommand{92,2,audio_host.tick(),n::EquipmentAction::release,part});
+    check(sound_release&&audio_host.receive_equipment(1,*sound_release)->accepted,"audio release");
+    for(int i=0;i<6;++i)check(audio_host.step().has_value(),"audio release tick");
+    check(audio_host.sounds()[0].coupling==2&&audio_host.sounds()[1].coupling==0,"authoritative release sampled once");
     // A cooperative goal follows the actual shared cargo across peers.
     cargo.goals={{1000,{0,1.8,-5},3,3,100,0,cv::maps::CargoCondition::attached},
                  {1000,{0,1.8,-5},3,3,100,0,cv::maps::CargoCondition::released}};
@@ -96,6 +110,13 @@ int main(){
     check(!n::encode(n::Roster{91,8,1,false,{1,3}}),"room limit guard");
     check(!n::encode(n::Roster{91,8,4,false,{3,1}})&&!n::encode(n::Roster{91,8,4,false,{1,1}}),"ordered unique identities");
     roster->push_back(0);check(!n::decode_roster(*roster),"roster trailing bytes");
+    n::Roster audio{91,8,4,true,{1,3}};audio.sounds={{1,2,3,4,5},{3,0,0,0,0}};
+    auto audio_wire=n::encode(audio);
+    check(audio_wire&&audio_wire->size()==41+8+1+40&&n::decode_roster(*audio_wire)->sounds==audio.sounds,"bounded live sound counters");
+    auto next_audio=audio;++next_audio.tick;++next_audio.sounds[1].coupling;
+    check(n::advances(audio,next_audio)&&!n::advances(next_audio,audio),"sound counter monotonicity");
+    next_audio.sounds[1].id=2;check(!n::encode(next_audio),"sound identity mismatch");
+    audio_wire->pop_back();check(!n::decode_roster(*audio_wire),"truncated sound extension");
     auto ping=n::encode_echo(n::Kind::ping,{91,1});
     check(ping&&n::decode_echo(n::Kind::ping,*ping)&&!n::decode_echo(n::Kind::pong,*ping),"echo kind guard");
     check(!n::encode_echo(n::Kind::ping,{91,0})&&!n::encode_echo(n::Kind::snapshot,{91,1}),"echo bounds");

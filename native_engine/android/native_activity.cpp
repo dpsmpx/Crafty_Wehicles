@@ -58,6 +58,7 @@ struct App {
     play::AudioPresentation audio_presentation;
     unsigned audio_vehicle=0;
     std::optional<std::uint64_t> audio_module_tick;
+    std::uint64_t audio_recoveries=0;
     double interval_ms=0,peak_fps=0,target_hz=0;
     double display_hz=0;
     int last_width=0,last_height=0;
@@ -65,7 +66,7 @@ struct App {
     explicit App(editor::Workbench s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
     void reset_clock(){
         started=false;session.resume();monitor.reset();gpu.reset_samples();metrics=Metrics{};report={};last_event={};
-        interval_frames=0;interval_ms=peak_fps=0;audio_cues=audio_engine=0;audio_presentation.reset();audio_vehicle=0;audio_module_tick.reset();
+        interval_frames=0;interval_ms=peak_fps=0;audio_cues=audio_engine=0;audio_presentation.reset();audio_vehicle=0;audio_module_tick.reset();audio_recoveries=0;
     }
 };
 App* get(jlong handle){return reinterpret_cast<App*>(static_cast<std::uintptr_t>(handle));}
@@ -389,13 +390,16 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_
         bool sample_equipment=true;
         if(const auto& lan=a->session.lan()){
             if(!lan->audio_ready()){a->audio_presentation.reset();a->audio_module_tick.reset();return 0;}
+            if(a->audio_recoveries!=lan->recoveries()){
+                a->audio_recoveries=lan->recoveries();a->audio_presentation.reset();a->audio_module_tick.reset();
+            }
             if(lan->roster())a->audio_presentation.roster(*lan->roster(),lan->player(),[&](physics::PlayerId id){
                 const auto source=lan->audio_source(id);
                 return source?play::audio_location(*source,lan->camera.target,lan->camera.yaw):play::AudioLocation{};
             },audio);
             if(lan->cargo())a->audio_presentation.cargo(*lan->cargo(),audio);
             lan->audio_rolling(audio);
-            sample_equipment=lan->modules()&&a->audio_module_tick!=lan->modules()->tick;
+            sample_equipment=lan->roster()&&lan->roster()->sounds.empty()&&lan->modules()&&a->audio_module_tick!=lan->modules()->tick;
             if(sample_equipment){
                 a->audio_module_tick=lan->modules()->tick;
                 for(const auto& m:lan->modules()->entries){

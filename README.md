@@ -73,3 +73,5 @@ Native 122 (CI pending): native client language choice System/English/Russian, p
 Native 123 (CI pending): RU catalogue and HUD labels, common client feedback, system-locale dedicated Android server interface/notification. Native 121 and 122 CI passed. Some dynamic technical text remains English.
 
 Native 124 (CI pending): LAN rolling audio from successive authoritative wheel snapshots (including sandbox), one distance-attenuated stereo remote rolling loop in LAN/offline group play, and sampled remote offline equipment. No wire-format changes; speed is a motion proxy, not measured RPM. Native 123 passed CI 46864809324.
+
+Native 125 (CI pending): protocol V18 publishes bounded cumulative authoritative audio counters in live roster; local/remote equipment, damage and pulse feedback from server simulation, no new command permissions. Update both client and dedicated server together. Native 124 CI 46866994400 passed.

@@ -96,18 +96,34 @@ public:
         const auto& previous=*roster_;
         if(current.tick<previous.tick)return;
         // A ready/countdown update may share the tick; identical counters are silent.
+        for(const auto& s:current.sounds){
+            const auto old=std::find_if(previous.sounds.begin(),previous.sounds.end(),[&](const auto& x){return x.id==s.id;});
+            if(old==previous.sounds.end())continue;
+            if(s.id==local){
+                if(s.pulse>old->pulse)out.cues|=AudioFrame::pulse;
+                if(s.impact>old->impact)out.cues|=AudioFrame::impact;
+                if(s.coupling>old->coupling)out.cues|=AudioFrame::coupling;
+                if(s.mechanism>old->mechanism)out.cues|=AudioFrame::mechanism;
+            }else{
+                const auto at=locate(s.id);
+                if(s.pulse>old->pulse&&at.gain>out.remote_gain){out.cues|=AudioFrame::remote_pulse;out.remote_gain=at.gain;out.remote_pan=at.pan;}
+                if(at.gain>out.equipment_gain&&(s.coupling>old->coupling||s.mechanism>old->mechanism)){
+                    out.remote_equipment=s.coupling>old->coupling?1u:2u;out.equipment_gain=at.gain;out.equipment_pan=at.pan;
+                }
+            }
+        }
         for(const auto& m:current.members){
             auto old=std::find_if(previous.members.begin(),previous.members.end(),[&](const auto& x){return x.id==m.id;});
             if(old==previous.members.end())continue;
             if(m.id==local){
-                if(m.activations>old->activations)out.cues|=AudioFrame::pulse;
-                if(m.damage_events>old->damage_events)out.cues|=AudioFrame::impact;
+                if(current.sounds.empty()&&m.activations>old->activations)out.cues|=AudioFrame::pulse;
+                if(current.sounds.empty()&&m.damage_events>old->damage_events)out.cues|=AudioFrame::impact;
                 if(m.checkpoints>old->checkpoints||m.repairs>old->repairs)out.cues|=AudioFrame::goal;
                 if(previous.phase==net::MatchPhase::running&&current.phase>=net::MatchPhase::first_wins){
                     const bool won=(m.team==1&&current.phase==net::MatchPhase::first_wins)||(m.team==2&&current.phase==net::MatchPhase::second_wins);
                     out.objective(0,0,true,won);
                 }
-            }else if(m.activations>old->activations){
+            }else if(current.sounds.empty()&&m.activations>old->activations){
                 const auto at=locate(m.id);
                 if(at.gain>out.remote_gain){out.cues|=AudioFrame::remote_pulse;out.remote_gain=at.gain;out.remote_pan=at.pan;}
             }
