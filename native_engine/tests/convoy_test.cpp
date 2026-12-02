@@ -211,6 +211,21 @@ int main(){
     check(general->arena().vehicle(1)->design()==customDesign&&general->arena().vehicle(1)->damage().destroyed().empty()&&general->service_order()==1,"blueprint and staging assignment preserved");
     check(general->command("convoy_workshop_purchase","1")=="No destroyed parts to rebuild"&&general->credits()==20,"repeat purchase refused");
     check(general->order_staging()&&general->staging_order()==1,"rebuilt vehicle can clear pad");
+    const auto relayMap=convoy_relay_route();
+    check(cv::maps::valid(relayMap)&&relayMap.goals.size()==6,"relay map admission");
+    for(const auto& g:relayMap.goals)check(g.body==1000,"single physical relay cargo");
+    check(relayMap.goals[2].condition==cv::maps::CargoCondition::released&&relayMap.goals[3].condition==cv::maps::CargoCondition::attached&&norm(relayMap.goals[2].center-relayMap.goals[3].center)<1e-8,"release and reacquire at same pad");
+    for(unsigned n=0;n<6;++n)check(convoy_relay_vehicle(n)==(n<3?2u:3u),"fixed relay role per stage");
+    check(convoy_relay_vehicle(6)==0,"terminal relay role");
+    auto relay=ConvoySession::create(*draft,false,false,false,false,false,false,true);
+    check(relay&&relay->relay()&&relay->selected()==2&&relay->relay_vehicle()==2&&relay->mission()->total()==6,"relay session");
+    check(relay->select(3)&&relay->command("winch_attach",std::to_string(*relay->vehicle().first_winch()))=="Select assigned relay vehicle","wrong initial carrier refused");
+    check(relay->select(2)&&relay->command("winch_attach",std::to_string(*relay->vehicle().first_winch()))=="Cargo attached","first leg pickup");
+    for(unsigned i=0;i<15;++i)check(relay->tick({0,0,true}),"relay pickup physics");
+    check(relay->mission()->completed()==1&&relay->cargo_owner()==2&&relay->relay_vehicle()==2,"first leg ownership");
+    check(relay->select(3)&&relay->command("winch_attach",std::to_string(*relay->vehicle().first_winch()))=="Select assigned relay vehicle","cab switch cannot skip first leg");
+    check(relay->command("convoy_status").ends_with("\t2")&&relay->credits()==100,"relay status and no free reward");
+    check(relay->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"relay scene");
     auto generalTow=ConvoySession::create(*draft,true);
     check(generalTow&&generalTow->command("convoy_recover_vehicle","4")=="Vehicle unavailable","invalid rescue target");
     check(generalTow->command("convoy_recover_vehicle","3")=="Select a disabled vehicle","live target refused");
@@ -282,5 +297,7 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"funded draft preserved");
     check(wb->command("convoy_funded_workshop")=="OK PLAY"&&wb->convoy()->overhaul()&&wb->convoy()->funded_repair(),"funded workshop menu");
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"funded workshop draft preserved");
+    check(wb->command("convoy_relay")=="OK PLAY"&&wb->convoy()->relay(),"relay workbench");
+    check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"relay draft preserved");
     std::cout<<"convoy shared cargo, switching and session checks passed\n";
 }

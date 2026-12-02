@@ -626,6 +626,7 @@ public final class NativeActivity extends Activity {
             case "convoy_overhaul":label="Workshop reconstruction convoy";break;
             case "convoy_funded_repair":label="Supply-funded repair convoy";break;
             case "convoy_funded_workshop":label="Supply-funded workshop convoy";break;
+            case "convoy_relay":label="Two-vehicle cargo relay";break;
             default:label="Custom map";break;
         }
         return tr(label)+" ["+CareerMapIndex.fingerprint(entry)+"]";
@@ -1068,13 +1069,15 @@ public final class NativeActivity extends Activity {
             String[] row=rows[i].split("\\t",-1);if(row.length!=2||!row[0].equals(Integer.toString(i+1)))return;
             text.append(tr(roles[i])).append(": ").append(tr(row[1])).append("\n");
         }
-        String[] stats=rows[3].split("\\t",-1);if(stats.length!=6&&stats.length!=8&&stats.length!=9)return;
+        String[] stats=rows[3].split("\\t",-1);if(stats.length!=6&&stats.length!=7&&stats.length!=8&&stats.length!=9)return;
         text.append("\n").append(tr("Active cargo")).append(": ").append(stats[0])
             .append("\n").append(tr("Cargo owner")).append(": ").append("0".equals(stats[1])?tr("Free"):stats[1])
             .append("\n").append(tr("Service credits")).append(": ").append(stats[2])
             .append("\n").append(tr("Service actions")).append(": ").append(stats[3])
             .append("\n").append(tr("Supply delivery")).append(": ").append(tr(stats[4]))
             .append("\n").append(tr("Emergency cab switches")).append(": ").append(stats[5]);
+        if(stats.length==7){int assigned;try{assigned=Integer.parseInt(stats[6]);}catch(NumberFormatException e){return;}if(assigned!=0&&assigned!=2&&assigned!=3)return;
+            text.append("\n").append(tr("Assigned relay vehicle")).append(": ").append(assigned==0?tr("N/A"):tr(roles[assigned-1]));}
         if(stats.length>=8)text.append("\n").append(tr("Required repair")).append(": ").append(tr(stats[6])).append("\n").append(tr("Repair points remaining")).append(": ").append(stats[7]);
         if(stats.length==9)text.append("\n").append(tr("Workshop overhaul cost")).append(": ").append(stats[8]);
         new AlertDialog.Builder(this).setTitle(tr("Convoy status")).setMessage(text.toString()).setPositiveButton(tr("OK"),null).show();
@@ -1082,7 +1085,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise","Combat patrol","Contested freight","Repair and freight convoy","Workshop reconstruction convoy","Supply-funded repair convoy","Supply-funded workshop convoy"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise","Combat patrol","Contested freight","Repair and freight convoy","Workshop reconstruction convoy","Supply-funded repair convoy","Supply-funded workshop convoy","Two-vehicle cargo relay"};
         new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -1137,6 +1140,7 @@ public final class NativeActivity extends Activity {
                 case 49:editCommand("convoy_workshop","");break;
                 case 50:editCommand("convoy_funded_repair","");break;
                 case 51:editCommand("convoy_funded_workshop","");break;
+                case 52:editCommand("convoy_relay","");break;
                 default:break;
             }
         }).show();

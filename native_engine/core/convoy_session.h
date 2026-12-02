@@ -29,6 +29,21 @@ inline maps::Definition convoy_route(){
         {1003,{10,0.5,22},3,1,0.5,1,maps::CargoCondition::released}});
     d.time_limit=600;return d;
 }
+inline maps::Definition convoy_relay_route(){
+    auto d=convoy_yard();
+    // One persistent physical cargo: the first tow truck must deliver and
+    // release at the exchange pad before the support truck can take over.
+    const Vec3 origin{-10,0.5,-5},exchange{-10,0.5,8},destination{10,0.5,22};
+    d.goals={{1000,origin,3,3,100,0.1,maps::CargoCondition::attached},
+             {1000,exchange,3,3,2,0.25,maps::CargoCondition::attached},
+             {1000,exchange,3,1,0.5,1.0,maps::CargoCondition::released},
+             {1000,exchange,3,3,2,0.1,maps::CargoCondition::attached},
+             {1000,destination,3,3,2,0.25,maps::CargoCondition::attached},
+             {1000,destination,3,1,0.5,1.0,maps::CargoCondition::released}};
+    d.time_limit=600;d.rules.gold_seconds=180;d.rules.silver_seconds=360;
+    return d;
+}
+inline PlayerId convoy_relay_vehicle(std::size_t completed){return completed<3?2:completed<6?3:0;}
 inline maps::Definition convoy_supply_route(){
     auto d=convoy_route();
     // Supply is a separate physical crate. Move the original load back
@@ -83,7 +98,7 @@ class ConvoySession {
     std::set<PlayerId> followers_;
     std::optional<PlayerId> service_order_,staging_order_;
     std::map<PlayerId,BotNavigation> navigation_;
-    bool route_{},supply_route_{},recovery_{},neutral_rearm_{},maintenance_{},maintenance_complete_{},overhaul_{},funded_repair_{};
+    bool route_{},supply_route_{},recovery_{},neutral_rearm_{},maintenance_{},maintenance_complete_{},overhaul_{},funded_repair_{},relay_{};
     static constexpr unsigned overhaul_cost_=80;
     static constexpr PlayerId repair_vehicle_=2;
     BodyId recovery_body_{};
@@ -97,14 +112,15 @@ public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
     static constexpr BodyId cargo_id=1000;
-    static std::optional<ConvoySession> create(const frame::Design& player,bool route=false,bool supply=false,bool recovery=false,bool maintenance=false,bool overhaul=false,bool fundedRepair=false){
+    static std::optional<ConvoySession> create(const frame::Design& player,bool route=false,bool supply=false,bool recovery=false,bool maintenance=false,bool overhaul=false,bool fundedRepair=false,bool relay=false){
         if(fundedRepair&&recovery)return std::nullopt;
+        if(relay&&(route||supply||recovery||maintenance||overhaul||fundedRepair))return std::nullopt;
         const bool fundedWorkshop=fundedRepair&&overhaul;
         maintenance=maintenance||overhaul||fundedRepair;
         supply=supply||fundedRepair;
-        auto map=fundedWorkshop?convoy_funded_workshop_yard():fundedRepair?convoy_supply_route():maintenance?convoy_maintenance_yard():recovery?convoy_recovery_yard():supply?convoy_supply_route():route?convoy_route():convoy_yard();
+        auto map=relay?convoy_relay_route():fundedWorkshop?convoy_funded_workshop_yard():fundedRepair?convoy_supply_route():maintenance?convoy_maintenance_yard():recovery?convoy_recovery_yard():supply?convoy_supply_route():route?convoy_route():convoy_yard();
         auto arena=Arena::create(map);
-        auto tow=engineering::preset("tow"),carrier=engineering::preset(fundedWorkshop?"tow":recovery?"rover":"carrier");
+        auto tow=engineering::preset("tow"),carrier=engineering::preset(fundedWorkshop||relay?"tow":recovery?"rover":"carrier");
         if(!arena||!tow||!carrier||!arena->spawn(1,player,{0,1,-10})||
            !arena->spawn(2,*tow,maintenance&&(!fundedRepair||fundedWorkshop)?station_:Vec3{-10,1,0})||!arena->spawn(3,*carrier,fundedWorkshop?Vec3{-10,1,0}:recovery?Vec3{-10,1,-7}:Vec3{10,1,0}))return std::nullopt;
         if(overhaul){if(!arena->prepare_overhaul_damage(repair_vehicle_))return std::nullopt;}
@@ -122,7 +138,8 @@ public:
                        {recoveryBody,station_,4,3,2,0.25,maps::CargoCondition::attached},
                        {recoveryBody,station_,4,3,0.5,1,maps::CargoCondition::released}};
         }
-        ConvoySession s(std::move(*arena),map,route||maintenance,supply);
+        ConvoySession s(std::move(*arena),map,route||maintenance||relay,supply);
+        s.relay_=relay;if(relay)s.selected_=2;
         if(maintenance){s.maintenance_=true;s.overhaul_=overhaul;s.funded_repair_=fundedRepair;s.credits_=fundedWorkshop?5:fundedRepair?0:overhaul?120:60;s.selected_=fundedWorkshop?3:repair_vehicle_;}
         s.recovery_=recovery;s.recovery_body_=recoveryBody;
         s.camera.distance=14;s.camera.pitch=0.48;s.camera.yaw=std::acos(-1.0);return s;
@@ -136,6 +153,15 @@ public:
     bool following()const{return std::any_of(followers_.begin(),followers_.end(),[&](PlayerId id){return id!=selected_;});}
     bool following(PlayerId id)const{return id!=selected_&&followers_.contains(id);}
     bool route()const{return route_;}
+    bool relay()const{return relay_;}
+    PlayerId relay_vehicle()const{return relay_&&mission_->result()==maps::Result::running?convoy_relay_vehicle(mission_->completed()):0;}
+    std::string_view relay_attachment_blocker()const{
+        if(!relay_)return {};
+        const auto* goal=mission_->active_goal();if(!goal)return "Convoy mission finished";
+        if(goal->condition==maps::CargoCondition::released)return "Release cargo at relay checkpoint";
+        if(selected_!=relay_vehicle())return "Select assigned relay vehicle";
+        return {};
+    }
     bool maintenance()const{return maintenance_;}
     bool overhaul()const{return overhaul_;}
     unsigned overhaul_price()const{return overhaul_&&maintenance_pending()?overhaul_cost_:0;}
@@ -385,6 +411,7 @@ public:
             (void)id;if(v.cab_operational()){responsible=&v;break;}
         }
         if(repair_gate())responsible=arena_.vehicle(repair_vehicle_);
+        if(const auto assigned=relay_vehicle())responsible=arena_.vehicle(assigned);
         mission_->tick(*responsible,1.0/120,!repair_gate());
         if(supply_route_)supply_.observe(mission_->completed(),credits_);
         validate_order(service_order_);validate_order(staging_order_);
@@ -395,7 +422,7 @@ public:
         if(!row->starts_with("FREIGHT\t"))return std::nullopt;
         row->replace(0,7,"CONVOY");
         // Stable scenario-version identities, not transient runtime body IDs.
-        const char* key=funded_repair_&&overhaul_?"convoy_funded_workshop_0000000000000001":funded_repair_?"convoy_funded_repair_0000000000000001":overhaul_?"convoy_overhaul_0000000000000001":maintenance_?"convoy_maintenance_0000000000000001":recovery_?"convoy_recovery_0000000000000001":
+        const char* key=relay_?"convoy_relay_0000000000000001":funded_repair_&&overhaul_?"convoy_funded_workshop_0000000000000001":funded_repair_?"convoy_funded_repair_0000000000000001":overhaul_?"convoy_overhaul_0000000000000001":maintenance_?"convoy_maintenance_0000000000000001":recovery_?"convoy_recovery_0000000000000001":
             supply_route_?"convoy_supply_0000000000000001":
             route_?"convoy_route_0000000000000001":"convoy_peaceful_0000000000000001";
         return *row+"\t"+key;
@@ -476,6 +503,7 @@ public:
             out+=std::to_string(active_cargo())+"\t"+std::to_string(cargo_owner().value_or(0))+"\t"+std::to_string(credits_)+"\t"+std::to_string(services_)+"\t"+(supply_route_?(supplied()?"Delivered":"Pending"):"N/A")+"\t"+std::to_string(automatic_switches_);
             if(maintenance_)out+="\t"+std::string(maintenance_pending()?(funded_repair_&&!supplied()?"Deliver supplies first":overhaul_?"Overhaul required":"Pending"):"Repaired")+"\t"+std::to_string(static_cast<unsigned>(std::ceil(maintenance_damage()-1e-8)));
             if(overhaul_)out+="\t"+std::to_string(overhaul_price());
+            if(relay_)out+="\t"+std::to_string(relay_vehicle());
             return out;
         }
         if(action=="convoy_overhaul"||action=="convoy_remote_overhaul"){
@@ -520,6 +548,7 @@ public:
         if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Choose convoy equipment in TOOLS";
         const auto part=static_cast<PartId>(id);
         if(action=="winch_attach"){
+            if(const auto reason=relay_attachment_blocker();!reason.empty())return std::string(reason);
             if(repair_gate())return "Repair the tow truck before loading cargo";
             if(recovery_)return active_cargo()&&active_cargo()==arena_.recovery_body(casualty_)&&arena_.recovery_attach(selected_,part,casualty_)?"Disabled vehicle attached":"No reachable disabled vehicle";
             return active_cargo()&&arena_.winch_attach(selected_,part,active_cargo())?"Cargo attached":"No reachable free cargo";
@@ -531,7 +560,7 @@ public:
             const auto target=action=="winch_stop"?state->length:state->target+(action=="winch_in"?-1:1);
             return arena_.winch_target(selected_,part,std::clamp(target,0.6,8.0))?"Winch target updated":"Unavailable";
         }
-        if(action=="grip_close"){if(repair_gate())return "Repair the tow truck before loading cargo";if(recovery_)return "Use winch for vehicle recovery";return active_cargo()&&arena_.grip_close(selected_,part,active_cargo())?"Grip requested":"No reachable free cargo";}
+        if(action=="grip_close"){if(const auto reason=relay_attachment_blocker();!reason.empty())return std::string(reason);if(repair_gate())return "Repair the tow truck before loading cargo";if(recovery_)return "Use winch for vehicle recovery";return active_cargo()&&arena_.grip_close(selected_,part,active_cargo())?"Grip requested":"No reachable free cargo";}
         if(action=="grip_open")return arena_.grip_open(selected_,part)?"Grip released":"No manual grip";
         if(action=="mechanism_hold")return arena_.mechanism_hold(selected_,part)?"Position held":"Unavailable";
         if(action=="mechanism_min"||action=="mechanism_mid"||action=="mechanism_max"){

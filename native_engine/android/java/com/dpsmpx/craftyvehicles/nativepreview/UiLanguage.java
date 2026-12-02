@@ -714,6 +714,10 @@ final class UiLanguage {
         RU.put("Repair quote changed; request another quote","Стоимость изменилась; запросите новый расчёт");
         RU.put("Component repaired","Деталь отремонтирована");
         RU.put("No repairable components","Нет деталей, доступных для ремонта");
+        RU.put("Two-vehicle cargo relay","Эстафетная перевозка двумя машинами");
+        RU.put("Assigned relay vehicle","Назначенная машина эстафеты");
+        RU.put("Release cargo at relay checkpoint","Освободите груз в контрольной точке эстафеты");
+        RU.put("Select assigned relay vehicle","Выберите назначенную машину эстафеты");
         RU.put("Tow disabled vehicle","Буксировать обездвиженную машину");
         RU.put("General recovery is unavailable in this mission","Свободная эвакуация недоступна в этом задании");
         RU.put("Select a disabled vehicle","Выберите обездвиженную машину");
