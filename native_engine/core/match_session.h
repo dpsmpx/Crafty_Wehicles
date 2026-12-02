@@ -2,6 +2,7 @@
 #include "play_session.h"
 #include "arena_scene.h"
 #include "engineering_presets.h"
+#include "bot_navigation.h"
 namespace cv::play {
 using namespace cv::physics;
 enum class MatchMode {duel,teams,service_duel,patrol,freight};
@@ -35,6 +36,8 @@ inline bool combined_match(MatchMode mode){return mode==MatchMode::patrol||mode=
 inline maps::Definition combat_course(MatchMode mode,unsigned seconds){
     auto d=match_yard();d.time_limit=seconds;
     d.rules={64,5000,0.6,seconds*0.4,seconds*0.75};
+    d.objects.push_back({{1100,PropKind::platform,{0,1,3},{4,1,0.6},100,{}},true});
+    d.objects.push_back({{1101,PropKind::platform,{12,1,-3},{0.6,1,4},100,{}},true});
     if(mode==MatchMode::patrol)d.goals={{0,{0,1,-2},3,3,100,0},{0,{-12,1,6},3,3,2,0.5},{0,{0,1,23},3,3,0.8,1}};
     else{
         d.objects.push_back({{1200,PropKind::crate,{0,0.5,-17},{0.5,0.5,0.5},20,{}},false});
@@ -80,6 +83,7 @@ class MatchSession {
     std::optional<VehicleReport> report_;
     MatchStats stats_;
     std::optional<maps::Mission> objectives_;
+    std::map<PlayerId,BotNavigation> navigation_;
     unsigned initial_enemies_{};
     std::size_t recorded_done_{};
     unsigned group_=1;
@@ -120,6 +124,7 @@ public:
     const std::optional<VehicleReport>& report()const{return report_;}
     const MatchStats& stats()const{return stats_;}
     MatchMode mode()const{return mode_;}
+    const auto& navigation()const{return navigation_;}
     const std::optional<maps::Mission>& objectives()const{return objectives_;}
     std::size_t objective_done()const{return objectives_?objectives_->completed()+initial_enemies_-stats_.enemy_alive:0;}
     std::size_t objective_total()const{return objectives_?objectives_->total()+initial_enemies_:0;}
@@ -151,12 +156,15 @@ public:
         for(const auto& [id,v]:arena_.vehicles())if(id!=1){
             const auto waypoint=route[(stats_.ticks/480+id)%route.size()];
             if(objectives_){
-                input.emplace(id,pursuit_drive(v,vehicle().body().pose().center));
+                const auto goal=vehicle().body().pose().center;
+                const auto waypoint=navigation_[id].update(arena_,v,goal,stats_.ticks);
+                input.emplace(id,waypoint?pursuit_drive(v,*waypoint):DriverInput{0,0,true});
                 if(v.cab_operational()&&(stats_.ticks+id*31)%120==0){
                     arena_.reload_group(id,1);arena_.fire_group(id,1);
                 }
             }else{
-                input.emplace(id,bot_drive(v,waypoint));
+                const auto next=navigation_[id].update(arena_,v,waypoint,stats_.ticks);
+                input.emplace(id,next?bot_drive(v,*next):DriverInput{0,0,true});
                 if(v.cab_operational()&&(stats_.ticks+id*31)%120==0)arena_.fire_group(id,1);
             }
         }

@@ -70,6 +70,7 @@ class ConvoySession {
     core::FixedStep clock_;
     PlayerId selected_=1;
     std::set<PlayerId> followers_;
+    std::map<PlayerId,BotNavigation> navigation_;
     bool route_{},supply_route_{},recovery_{},neutral_rearm_{};
     BodyId recovery_body_{};
     ConvoySupply supply_;
@@ -135,13 +136,13 @@ public:
     std::optional<PlayerId> cargo_owner()const{return cargo_owner(active_cargo());}
     bool order(PlayerId id,bool follow){
         if(id==selected_||!arena_.vehicle(id)||!arena_.vehicle(id)->cab_operational())return false;
-        if(follow)followers_.insert(id);else followers_.erase(id);
+        if(follow)followers_.insert(id);else{followers_.erase(id);navigation_.erase(id);}
         return true;
     }
     bool select(PlayerId id){
         const auto* v=arena_.vehicle(id);
         if(!v||!v->cab_operational())return false;
-        selected_=id;followers_.erase(id);report_.reset();return true;
+        selected_=id;followers_.erase(id);navigation_.clear();report_.reset();return true;
     }
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
@@ -173,7 +174,8 @@ public:
                     if(!carrying(v)){
                         const auto offset=Vec3{heading.z,0,-heading.x}*(id<selected_?-5.0:5.0);
                         const auto distance=8.0+4.0*std::abs(int(id)-int(selected_)-1);
-                        input=bot_drive(v,leader.pose().center-heading*distance+offset);
+                        const auto next=navigation_[id].update(arena_,v,leader.pose().center-heading*distance+offset,ticks_);
+                        if(next)input=bot_drive(v,*next);
                         if(norm(v.body().velocity())>5)input={0,0,true};
                     }
                 }
@@ -214,7 +216,7 @@ public:
             for(const auto& [id,v]:arena_.vehicles()){(void)v;order(id,true);}
             return "Unselected vehicles follow";
         }
-        if(action=="convoy_hold"){followers_.clear();return "Unselected vehicles hold";}
+        if(action=="convoy_hold"){followers_.clear();navigation_.clear();return "Unselected vehicles hold";}
         if(action=="convoy_follow_one"||action=="convoy_hold_one"){
             json::Value value;int id=0;
             if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,id)||!order(static_cast<PlayerId>(id),action=="convoy_follow_one"))

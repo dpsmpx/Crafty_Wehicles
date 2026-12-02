@@ -8,6 +8,15 @@ int main(){
     check(match_result(1,0,false)==MatchResult::win&&match_result(0,1,false)==MatchResult::loss&&
           match_result(0,0,false)==MatchResult::draw&&match_result(1,1,true)==MatchResult::draw&&
           match_result(2,1,true)==MatchResult::win&&match_result(1,2,false)==MatchResult::running,"match rules");
+    const std::vector<NavRect> wall{{-3,-1,3,1}};
+    check(nav_clear({-10,0,-10},{-10,0,10},wall),"clear segment");
+    check(!nav_clear({0,0,-10},{0,0,10},wall),"blocked segment");
+    const auto detour=navigation_waypoint({0,0,-10},{0,0,10},wall);
+    check(detour&&nav_clear({0,0,-10},*detour,wall)&&std::abs(detour->x)>3,"wall detour");
+    check(!navigation_waypoint({0,0,-10},{0,0,10},{{-30,-1,30,1}}),"no route through sealed barrier");
+    check(!navigation_waypoint({0,0,0},{31,0,0},{}),"bounded arena");
+    auto direct=navigation_waypoint({0,0,0},{4,0,4},{});
+    check(direct&&direct->x==4&&direct->z==4,"direct route");
     auto d=cv::engineering::preset("pulse_rover");check(bool(d),"design");
     auto duel=MatchSession::create(*d,MatchMode::duel,1);
     check(duel&&duel->arena().vehicles().size()==2&&duel->stats().friendly_alive==1&&duel->stats().enemy_alive==1,"duel setup");
@@ -48,6 +57,7 @@ int main(){
     auto patrol=MatchSession::create(*d,MatchMode::patrol,1);
     check(patrol&&patrol->objectives()&&patrol->objective_total()==5&&patrol->stats().enemy_alive==2&&!patrol->career_record(),"patrol setup");
     for(unsigned i=0;i<120;++i)check(patrol->tick({0,0,true}),"patrol NPC physics");
+    check(patrol->navigation().size()==2&&patrol->navigation().at(2).plans>0,"NPC route planning");
     check(patrol->stats().result==MatchResult::loss&&patrol->career_record()->starts_with("COMBINED\tTIMEOUT\t"),"combined timeout record");
     check(patrol->command("match_result")=="Record combined result in mission results","no duplicate combat record");
     auto armed=cv::engineering::preset("armed_tow");check(bool(armed),"armed tow draft");
