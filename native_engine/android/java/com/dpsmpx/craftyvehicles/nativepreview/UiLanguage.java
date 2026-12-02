@@ -670,6 +670,7 @@ final class UiLanguage {
         RU.put("No reachable disabled vehicle","Нет доступной обездвиженной машины");
         RU.put("Use winch for vehicle recovery","Для эвакуации машины используйте лебёдку");
     }
+    static { RU.put("CONVOY","Конвой"); }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

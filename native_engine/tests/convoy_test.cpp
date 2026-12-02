@@ -69,10 +69,38 @@ int main(){
     auto targetBody=testArena->vehicle(2)->root_id();
     check(!testArena->winch_attach(1,towPart,targetBody)&&!testArena->recovery_attach(1,towPart,2)&&!testArena->recovery_attach(1,towPart,1),"live/self tow rejected");
     check(testArena->disable_recovery_cab(2)&&!testArena->vehicle(2)->cab_operational(),"actual cab destruction");
+    targetBody=testArena->recovery_body(2);
+    check(targetBody&&testArena->world().body(targetBody),"surviving chassis selected");
     check(!testArena->winch_attach(1,towPart,targetBody),"normal cargo still rejects casualty");
+    // Positive physical rope attachment; test positions preserve the
+    // vehicle assemblies. No gameplay or wire teleport command.
+    check(testArena->recovery_attach(1,towPart,2),"physical recovery attachment");
+    check(testArena->vehicle(1)->cargo_attached(targetBody)&&!testArena->vehicle(1)->cargo_free(targetBody),"recovery constraint");
+    check(!testArena->recovery_attach(1,towPart,2),"duplicate tow refused");
+    for(unsigned i=0;i<12;++i)check(testArena->step({{1,{0,0,true}}}).has_value(),"recovery rope physics");
+    check(testArena->vehicle(1)->cargo_attached(targetBody),"rope survives initial physics");
+    cv::maps::Definition fixture;
+    const auto start=testArena->world().body(targetBody)->pose().center;
+    const Vec3 delta{0,0,20},destination=start+delta;
+    fixture.goals={{targetBody,start,3,3,100,0,cv::maps::CargoCondition::attached},
+        {targetBody,destination,3,3,2,0.25,cv::maps::CargoCondition::attached},
+        {targetBody,destination,3,3,0.5,1,cv::maps::CargoCondition::released}};
+    cv::maps::Mission testMission(fixture);
+    testMission.tick(*testArena->vehicle(1),1.0/120);
+    check(testMission.completed()==1,"pickup counted");
+    check(testArena->test_place(1,testArena->vehicle(1)->body().pose().center+delta)&&
+          testArena->test_place(2,testArena->vehicle(2)->body().pose().center+delta),"controlled delivery positions");
+    for(unsigned i=0;i<30;++i)testMission.tick(*testArena->vehicle(1),1.0/120);
+    check(testMission.completed()==2,"transport stage counted");
+    for(unsigned i=0;i<120;++i)testMission.tick(*testArena->vehicle(1),1.0/120);
+    check(testMission.completed()==2,"attached load cannot finish");
+    check(testArena->winch_release(1,towPart)&&testArena->vehicle(1)->cargo_free(targetBody),"physical release");
+    for(unsigned i=0;i<120;++i)testMission.tick(*testArena->vehicle(1),1.0/120);
+    check(testMission.result()==cv::maps::Result::success&&testMission.career_record().has_value(),"released recovery goal completed");
     auto recovery=ConvoySession::create(*draft,false,false,true);
     check(recovery&&recovery->recovery()&&recovery->mission()->total()==3,"recovery session");
-    check(!recovery->arena().vehicle(3)->cab_operational()&&recovery->active_cargo()==recovery->arena().vehicle(3)->root_id(),"actual disabled vehicle goal");
+    check(!recovery->arena().vehicle(3)->cab_operational()&&recovery->active_cargo()==recovery->arena().recovery_body(3),"actual disabled vehicle goal");
+    check(!recovery->career_record(),"running convoy record rejected");
     check(!recovery->select(3)&&recovery->select(2),"disabled cab not selectable");
     auto recoveryWinch=*recovery->vehicle().first_winch();
     check(recovery->command("grip_close","1")=="Use winch for vehicle recovery","gripper refused");

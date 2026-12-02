@@ -13,11 +13,17 @@ final class CareerMapIndex {
         String label=id.substring(0,id.length()-17);
         return label.equals("race_sprint")||label.equals("race_slalom")||label.equals("race_endurance");
     }
+    static boolean convoyId(String id){
+        if(!validId(id))return false;
+        String label=id.substring(0,id.length()-17);
+        return (label.equals("convoy_recovery")||label.equals("convoy_supply")||label.equals("convoy_route")||label.equals("convoy_peaceful"))
+            &&id.endsWith("_0000000000000001");
+    }
     static boolean validEntry(String entry){
         if(entry==null)return false;
         int split=entry.indexOf(':');if(split<0)return false;
         String category=entry.substring(0,split),id=entry.substring(split+1);
-        return validId(id)&&(category.equals("RACING")?raceId(id):!raceId(id)&&(category.equals("ENGINEERING")||category.equals("FREIGHT")||category.equals("TRAINING")));
+        return validId(id)&&(category.equals("CONVOY")?convoyId(id):!convoyId(id)&&(category.equals("RACING")?raceId(id):!raceId(id)&&(category.equals("ENGINEERING")||category.equals("FREIGHT")||category.equals("TRAINING"))));
     }
     static String entry(CareerRecord r){return r.category+":"+r.mapId;}
     static String prefix(String entry){return "map_record_"+entry.replace(':','_')+"_";}

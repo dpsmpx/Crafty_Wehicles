@@ -78,13 +78,27 @@ public:
         auto& v=it->second;
         return v.cab_operational()&&v.hit_part(v.cab_,10000)&&!v.cab_operational()&&world_->body(v.root_id());
     }
+    // The destroyed cab may retain root identity. Recover the largest
+    // surviving wheel-bearing chassis, not the cab fragment.
+    BodyId recovery_body(PlayerId player)const{
+        const auto* v=vehicle(player);
+        if(!v||v->cab_operational())return 0;
+        BodyId best=0;double mass=0;
+        for(const auto& wheel:v->wheels()){
+            const auto* body=world_->body(wheel.owner);
+            if(!body||body->inverse_mass()<=0)continue;
+            const auto m=1.0/body->inverse_mass();
+            if(m>mass||(m==mass&&wheel.owner<best)){best=wheel.owner;mass=m;}
+        }
+        return best;
+    }
     // Explicit recovery attachment: never widen the ordinary cargo list
     // permanently and never allow towing an operational rival or self.
     bool recovery_attach(PlayerId player,PartId part,PlayerId casualty){
         if(player==casualty)return false;
         auto source=vehicles_.find(player),target=vehicles_.find(casualty);
         if(source==vehicles_.end()||target==vehicles_.end()||target->second.cab_operational())return false;
-        auto& v=source->second;const auto body=target->second.root_id();
+        auto& v=source->second;const auto body=recovery_body(casualty);
         if(!world_->body(body)||!v.cargo_free(body))return false;
         const bool inserted=v.towable_.insert(body).second;
         const bool attached=v.winch_attach(part,body);

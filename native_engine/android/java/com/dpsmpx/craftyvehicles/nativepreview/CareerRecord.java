@@ -14,9 +14,9 @@ final class CareerRecord {
         String map=p.length==8?p[7]:"";
         if(p.length==8&&!CareerMapIndex.validId(map))return null;
         boolean training=p[0].equals("TRAINING");
-        boolean racing=p[0].equals("RACING");
-        if(!training&&!racing&&!p[0].equals("ENGINEERING")&&!p[0].equals("FREIGHT"))return null;
-        if(racing!=CareerMapIndex.raceId(map))return null;
+        boolean racing=p[0].equals("RACING"),convoy=p[0].equals("CONVOY");
+        if(!training&&!racing&&!convoy&&!p[0].equals("ENGINEERING")&&!p[0].equals("FREIGHT"))return null;
+        if(racing!=CareerMapIndex.raceId(map)||convoy!=CareerMapIndex.convoyId(map))return null;
         boolean success=p[1].equals("SUCCESS");
         if(!success&&!p[1].equals("FAILED")&&!p[1].equals("TIMEOUT"))return null;
         try{

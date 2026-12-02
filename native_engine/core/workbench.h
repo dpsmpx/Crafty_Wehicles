@@ -246,7 +246,11 @@ public:
         }
         if(action=="mission_record"||action=="training_record"){
             if(!lesson_.empty())return "Record this lesson separately in GROUP";
-            if(editing_||lan_||match_||convoy_)return "Local mission or training required";
+            if(editing_||lan_||match_)return "Local mission or training required";
+            if(convoy_){
+                if(action=="mission_record")if(auto record=convoy_->career_record())return "CAREER RECORD\n"+*record;
+                return "No completed objective to record";
+            }
             if(action=="mission_record"){
                 const auto& m=mission();if(m)if(auto record=m->career_record()){
                     if(career_map_.starts_with("race_")&&record->starts_with("ENGINEERING\t"))record->replace(0,11,"RACING");

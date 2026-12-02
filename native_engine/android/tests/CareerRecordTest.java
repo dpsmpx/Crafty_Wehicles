@@ -46,6 +46,12 @@ public final class CareerRecordTest {
         check(!CareerMapIndex.admit(index,"FREIGHT:"+custom)&&index.size()==CareerMapIndex.LIMIT);
         check(CareerMapIndex.parse(CareerMapIndex.encode(index)).equals(index));
         check(CareerMapIndex.admit(index,CareerMapIndex.entry(rr)));
+        String convoy="convoy_recovery_0000000000000001";
+        check(CareerRecord.parse("CONVOY\tSUCCESS\t120\t3\t3\t3\t0\t"+convoy)!=null);
+        check(CareerRecord.parse("CONVOY\tFAILED\t120\t0\t1\t3\t0\t"+convoy)!=null);
+        check(CareerRecord.parse("FREIGHT\tSUCCESS\t120\t3\t3\t3\t0\t"+convoy)==null);
+        check(CareerRecord.parse("CONVOY\tSUCCESS\t120\t3\t3\t3\t0\t"+custom)==null);
+        check(CareerMapIndex.validEntry("CONVOY:"+convoy)&&!CareerMapIndex.validEntry("FREIGHT:"+convoy));
         System.out.println("Career records and branch progression validated");
     }
 }

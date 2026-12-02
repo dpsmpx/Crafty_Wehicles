@@ -91,8 +91,10 @@ public:
         BodyId recoveryBody=0;
         if(recovery){
             if(!arena->disable_recovery_cab(casualty_))return std::nullopt;
-            recoveryBody=arena->vehicle(casualty_)->root_id();
-            const auto start=arena->vehicle(casualty_)->body().pose().center;
+            recoveryBody=arena->recovery_body(casualty_);
+            if(!recoveryBody)return std::nullopt;
+            const auto start=arena->world().body(recoveryBody)->pose().center;
+            map.rules.gold_seconds=120;map.rules.silver_seconds=240;
             // Runtime-only goal references the actual Arena body, not an
             // exported map object. Existing Mission checks rope and speed.
             map.goals={{recoveryBody,start,3,3,2,0.1,maps::CargoCondition::attached},
@@ -192,6 +194,16 @@ public:
         if(supply_route_)supply_.observe(mission_->completed(),credits_);
         return true;
     }
+    std::optional<std::string> career_record()const{
+        auto row=mission_->career_record();if(!row)return std::nullopt;
+        if(!row->starts_with("FREIGHT\t"))return std::nullopt;
+        row->replace(0,7,"CONVOY");
+        // Stable scenario-version identities, not transient runtime body IDs.
+        const char* key=recovery_?"convoy_recovery_0000000000000001":
+            supply_route_?"convoy_supply_0000000000000001":
+            route_?"convoy_route_0000000000000001":"convoy_peaceful_0000000000000001";
+        return *row+"\t"+key;
+    }
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="convoy_select"){
             json::Value value;int id=0;
@@ -239,7 +251,7 @@ public:
         if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Choose convoy equipment in TOOLS";
         const auto part=static_cast<PartId>(id);
         if(action=="winch_attach"){
-            if(recovery_)return active_cargo()&&arena_.recovery_attach(selected_,part,casualty_)?"Disabled vehicle attached":"No reachable disabled vehicle";
+            if(recovery_)return active_cargo()&&active_cargo()==arena_.recovery_body(casualty_)&&arena_.recovery_attach(selected_,part,casualty_)?"Disabled vehicle attached":"No reachable disabled vehicle";
             return active_cargo()&&arena_.winch_attach(selected_,part,active_cargo())?"Cargo attached":"No reachable free cargo";
         }
         if(action=="winch_release")return arena_.winch_release(selected_,part)?"Cargo released":"No attached cargo";

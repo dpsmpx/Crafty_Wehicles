@@ -524,7 +524,7 @@ public final class NativeActivity extends Activity {
             if(training)trainingRecorded=true;else missionRecorded=true;
             long after=c.getLong(prefix+"SUCCESS",0);
             String notice=CareerProgress.level(after)>CareerProgress.level(before)?" | "+tr(CareerProgress.rank(after)):"";
-            if(!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | "+tr("Challenge unlocked");
+            if(!record.category.equals("CONVOY")&&!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | "+tr("Challenge unlocked");
             if(!mapStored)notice+=" | "+tr("Map record library full; branch result saved");
             Toast.makeText(this,tr("Local objective recorded")+notice,Toast.LENGTH_LONG).show();
         }else Toast.makeText(this,tr("Could not save objective"),Toast.LENGTH_SHORT).show();
@@ -569,11 +569,11 @@ public final class NativeActivity extends Activity {
             .append("\n").append(careerTime("Play time",c.getLong("ticks",0)))
             .append("\n").append(careerCount("Activations",c.getLong("activations",0))).append(" | ").append(careerCount("Contacts",c.getLong("contacts",0)))
             .append("\n").append(careerCount("Service actions",c.getLong("services",0)));
-        for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING","RACING"}){
+        for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING","RACING","CONVOY"}){
             String p="objective_"+category+"_";
             long completed=c.getLong(p+"SUCCESS",0),failed=c.getLong(p+"FAILED",0),timeout=c.getLong(p+"TIMEOUT",0);
             message.append("\n\n").append(tr(category)).append(" — ").append(tr(CareerProgress.rank(completed)))
-                .append("\n").append(careerProgress(completed,true))
+                .append("\n").append(careerProgress(completed,!category.equals("CONVOY")))
                 .append("\n").append(careerCount("Attempts",CareerProgress.attempts(completed,failed,timeout)))
                 .append("\n").append(careerCount("Complete",completed)).append(" | ").append(careerCount("Failed",failed)).append(" | ").append(careerCount("Timeout",timeout))
                 .append("\n").append(careerTime("Time",c.getLong(p+"ticks",0))).append(" | ").append(careerTime("Fastest completion",c.getLong(p+"best_ticks",0)));
@@ -611,6 +611,10 @@ public final class NativeActivity extends Activity {
             case "race_sprint":label="Sprint time trial";break;
             case "race_slalom":label="Slalom time trial";break;
             case "race_endurance":label="Mixed-surface endurance trial";break;
+            case "convoy_peaceful":label="Peaceful convoy";break;
+            case "convoy_route":label="Convoy freight and service route";break;
+            case "convoy_supply":label="Convoy supply route";break;
+            case "convoy_recovery":label="Disabled vehicle recovery";break;
             default:label="Custom map";break;
         }
         return tr(label)+" ["+CareerMapIndex.fingerprint(entry)+"]";
