@@ -106,18 +106,36 @@ static int objective_test(bool race,bool slalom=false,bool dedicated=false){
         check(bool(client),"objective connect");peers.push_back(std::move(*client));
     }
     const auto tick=[&]{
-        for(auto& peer:peers)if(peer.open())check(peer.poll(),"objective poll");
+        for(auto& peer:peers)if(peer.open()){check(peer.poll(),"objective poll");if(peer.roster())check(peer.input({0,0,true}),"objective keepalive drive");}
         check(dedicated?server->advance(std::chrono::nanoseconds(8333334)):local->tick(),"objective tick");
     };
     const auto until=[&](auto done){
-        for(unsigned i=0;i<200;++i){tick();if(done())return true;std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+        for(unsigned i=0;i<800;++i){tick();if(done())return true;std::this_thread::sleep_for(std::chrono::milliseconds(1));}
         return false;
     };
     std::set<PlayerId> ready;
     check(until([&]{
         for(auto& peer:peers)if(peer.roster()&&ready.insert(peer.greeting()->player).second)check(peer.vote(true),"objective ready");
-        return std::all_of(peers.begin(),peers.end(),[](const auto& p){return p.roster()&&p.roster()->phase==MatchPhase::running;});
-    }),"objective running");
+        return std::all_of(peers.begin(),peers.end(),[&](const auto& p){return p.roster()&&(race?p.roster()->countdown>0:p.roster()->phase==MatchPhase::running);});
+    }),"objective ready phase");
+    if(race){
+        check(room->match_phase()==MatchPhase::waiting&&room->countdown()>0&&room->match_elapsed()==0,"race countdown excludes elapsed");
+        const auto id=peers.front().greeting()->player;
+        check(peers.front().input({1,0,false}),"prestart throttle");
+        tick();
+        const auto drive=room->host().effective_drive(id);
+        check(drive&&drive->throttle==0,"prestart throttle inhibited");
+        check(peers.front().vote(false),"cancel race countdown");
+        check(until([&]{return room->countdown()==0&&peers.front().roster()->countdown==0;}),"countdown canceled");
+        check(room->match_phase()==MatchPhase::waiting&&room->match_elapsed()==0,"cancel leaves lobby");
+        check(peers.front().vote(true),"restart race countdown");
+        check(until([&]{return room->countdown()>0;}),"countdown restarts");
+        const auto begin=room->host().tick();
+        const auto remaining=room->countdown();
+        check(until([&]{return room->match_phase()==MatchPhase::running;}),"countdown reaches start");
+        check(room->host().tick()-begin==remaining&&room->match_elapsed()==1,"exact server start tick");
+        check(until([&]{return std::all_of(peers.begin(),peers.end(),[](const auto& p){return p.roster()&&p.roster()->phase==MatchPhase::running&&p.roster()->countdown==0;});}),"running replicated");
+    }
     const auto initial=*peers.front().roster();
     const auto first=initial.members[0].id,second=initial.members[1].id;
     const auto find_peer=[&](PlayerId id)->LanClient&{
@@ -557,7 +575,7 @@ static int regression_test(){
     auto racer2=LanClient::connect("127.0.0.1",race_port,*draft);
     check(racer1&&racer2,"race clients");
     bool race_ready1=false,race_ready2=false;
-    for(unsigned i=0;i<200;++i){
+    for(unsigned i=0;i<800;++i){
         check(racer1->poll()&&racer2->poll()&&race_room->advance(std::chrono::nanoseconds(8333334)),"race TLS pump");
         if(racer1->roster()&&!race_ready1){check(racer1->vote(true),"race ready 1");race_ready1=true;}
         if(racer2->roster()&&!race_ready2){check(racer2->vote(true),"race ready 2");race_ready2=true;}

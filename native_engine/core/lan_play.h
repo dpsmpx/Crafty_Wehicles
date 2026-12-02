@@ -211,6 +211,7 @@ public:
             const auto& r=*roster();
             std::string out="LAN RESULTS\nRound "+std::to_string(r.round)+" | "+net::competition_name(r.competition)+"\n";
             out+=r.phase==net::MatchPhase::first_wins?"Team 1 wins":r.phase==net::MatchPhase::second_wins?"Team 2 wins":r.phase==net::MatchPhase::draw?"Draw":r.phase==net::MatchPhase::running?"Running":"Waiting";
+            if(r.countdown)out+=" | Start in "+std::to_string((r.countdown+119)/120)+" s";
             out+=" | "+std::to_string(r.elapsed/120)+" s\n";
             if(r.competition==net::Competition::capture)out+="\nControl ticks "+std::to_string(r.capture.first)+" : "+std::to_string(r.capture.second)+" / "+std::to_string(net::capture_target);
             if(net::is_race(r.competition)){for(const auto& m:r.members)out+="\n#"+std::to_string(m.id)+" | checkpoints "+std::to_string(m.checkpoints)+"/"+std::to_string(net::gate_count(r.competition))+" | finish ticks "+std::to_string(m.finish_tick);return out;}

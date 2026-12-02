@@ -202,6 +202,7 @@ struct MatchMember {
     std::uint32_t activations{},hits{},damage_events{};
     unsigned checkpoints{};std::uint32_t finish_tick{};
 };
+inline constexpr unsigned race_countdown_ticks=360;
 inline constexpr unsigned race_checkpoints=3;
 inline constexpr unsigned slalom_checkpoints=5;
 struct RaceGate {double x,z,half_width;};
@@ -278,10 +279,13 @@ struct Roster {
     std::uint32_t round{};
     std::vector<PlayerId> ready{};
     CaptureState capture{};
+    unsigned countdown{}; // remaining server ticks, only in race waiting phase
 };
 inline bool valid(const Roster& r){
     if(!r.epoch||r.capacity<1||r.capacity>8||r.players.size()>r.capacity||r.detached.size()>r.players.size()||
        static_cast<unsigned>(r.competition)>6||static_cast<unsigned>(r.phase)>5||r.elapsed>r.tick||r.elapsed>21600)return false;
+    if(r.countdown&&(!is_race(r.competition)||r.phase!=MatchPhase::waiting||r.countdown>race_countdown_ticks||
+        r.players.size()!=r.capacity||r.ready!=r.players||!r.detached.empty()))return false;
     if(r.competition==Competition::capture){
         if(r.capture.first>capture_target||r.capture.second>capture_target||r.capture.occupancy>capture_mask_limit||
            r.capture.first>2*r.elapsed||r.capture.second>2*r.elapsed||
@@ -327,6 +331,7 @@ inline std::optional<Bytes> encode(const Roster& r){
     for(auto id:r.detached)w.u32(id);
     for(auto id:r.ready)w.u32(id);
     for(const auto& m:r.members){w.u32(m.id);w.u8(static_cast<std::uint8_t>(m.team));w.u8(static_cast<std::uint8_t>(m.credits));w.u8(static_cast<std::uint8_t>(m.repairs));w.u8(m.alive?1:0);w.u32(m.activations);w.u32(m.hits);w.u32(m.damage_events);if(is_race(r.competition)){w.u8(static_cast<std::uint8_t>(m.checkpoints));w.u32(m.finish_tick);}}
+    if(is_race(r.competition))w.u32(r.countdown);
     if(r.competition==Competition::capture){w.u32(r.capture.first);w.u32(r.capture.second);w.u8(static_cast<std::uint8_t>(r.capture.occupancy));}
     return w.finish();
 }
@@ -335,7 +340,7 @@ inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
     Reader r(data);auto epoch=r.header(Kind::roster);if(!epoch)return std::nullopt;
     Roster out;out.epoch=*epoch;out.tick=r.u64();out.capacity=r.u8();const auto mode=r.u8(),count=r.u8(),detached=r.u8();
     out.competition=static_cast<Competition>(r.u8());out.phase=static_cast<MatchPhase>(r.u8());out.elapsed=r.u64();const auto members=r.u8();out.round=r.u32();const auto ready=r.u8();
-    if(mode>1||count>8||detached>count||ready>count||members>4||data.size()!=41+std::size_t(count+detached+ready)*4+std::size_t(members)*(is_race(out.competition)?25u:20u)+(out.competition==Competition::capture?9u:0u))return std::nullopt;
+    if(mode>1||count>8||detached>count||ready>count||members>4||data.size()!=41+std::size_t(count+detached+ready)*4+std::size_t(members)*(is_race(out.competition)?25u:20u)+(out.competition==Competition::capture?9u:0u)+(is_race(out.competition)?4u:0u))return std::nullopt;
     out.cooperative=mode!=0;
     for(unsigned i=0;i<count;++i)out.players.push_back(r.u32());
     for(unsigned i=0;i<detached;++i)out.detached.push_back(r.u32());
@@ -344,6 +349,7 @@ inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
         MatchMember m{r.u32(),r.u8(),r.u8(),r.u8(),false};const auto alive=r.u8();if(alive>1)return std::nullopt;
         m.alive=alive!=0;m.activations=r.u32();m.hits=r.u32();m.damage_events=r.u32();if(is_race(out.competition)){m.checkpoints=r.u8();m.finish_tick=r.u32();}out.members.push_back(m);
     }
+    if(is_race(out.competition))out.countdown=r.u32();
     if(out.competition==Competition::capture){out.capture.first=r.u32();out.capture.second=r.u32();out.capture.occupancy=r.u8();}
     return r.done()&&valid(out)?std::optional<Roster>(std::move(out)):std::nullopt;
 }

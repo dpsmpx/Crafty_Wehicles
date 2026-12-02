@@ -113,7 +113,7 @@ public:
            <<"Admission "<<(host_->admission_locked()?"locked":"open")<<" | code "<<(host_->code_required()?"required":"off")<<" | refused "<<host_->refused_joins()<<" | socket rejects "<<host_->refused_sockets()<<" | discovery "
            <<(host_->discovery_endpoint()?"enabled":requested_discovery_?"unavailable":"off")<<"\n"
            <<"Mode "<<competition_name(host_->competition())<<" | round "<<host_->round()<<" | phase "<<static_cast<unsigned>(host_->match_phase())
-           <<" | elapsed "<<host_->match_elapsed()/120<<" s | history "<<host_->history().size()<<"\n"
+           <<" | countdown ticks "<<host_->countdown()<<" | elapsed "<<host_->match_elapsed()/120<<" s | history "<<host_->history().size()<<"\n"
            <<"TLS 1.3 | wire TX "<<host_->wire_tx()<<" B | RX "<<host_->wire_rx()<<" B\n"
            <<"Delta builds/reuses "<<host_->delta_builds()<<"/"<<host_->delta_reuses()<<" | no-peer publication skips "<<host_->skipped_state_ticks()<<"\n"
            <<"Adaptive peers "<<host_->throttled_peers()<<" | state skips "<<host_->adaptive_skips()<<" | queue deferrals "<<host_->deferred_frames()<<"\n"

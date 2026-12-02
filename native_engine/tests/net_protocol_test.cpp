@@ -190,6 +190,12 @@ int main(){
     forged=race_roster;forged.members[0].finish_tick=0;check(!n::encode(forged),"reject incomplete finish");
     forged=race_roster;forged.members[0].finish_tick=4;check(!n::encode(forged),"reject finish before terminal tick");
     forged=race_roster;forged.members[0].alive=false;check(!n::encode(forged),"reject eliminated finisher");
+    auto countdown=race_roster;countdown.phase=n::MatchPhase::waiting;countdown.elapsed=0;countdown.members.clear();countdown.ready=countdown.players;countdown.countdown=n::race_countdown_ticks;
+    auto countdown_wire=n::encode(countdown);check(countdown_wire&&n::decode_roster(*countdown_wire)->countdown==n::race_countdown_ticks,"race countdown codec");
+    auto invalid_countdown=countdown;invalid_countdown.countdown++;check(!n::encode(invalid_countdown),"countdown bound");
+    invalid_countdown=countdown;invalid_countdown.ready.pop_back();check(!n::encode(invalid_countdown),"countdown requires all ready");
+    invalid_countdown=countdown;invalid_countdown.competition=n::Competition::duel;check(!n::encode(invalid_countdown),"nonrace countdown forbidden");
+    invalid_countdown=race_roster;invalid_countdown.countdown=1;check(!n::encode(invalid_countdown),"terminal countdown forbidden");
     auto tied=race_roster;tied.members[1].checkpoints=n::race_checkpoints;tied.members[1].finish_tick=5;tied.phase=n::MatchPhase::draw;
     check(n::encode(tied).has_value(),"same tick finish draw");
     auto timed=duel_roster;timed.competition=n::Competition::race;timed.elapsed=timed.tick=21600;timed.members[1].checkpoints=2;timed.phase=n::MatchPhase::second_wins;

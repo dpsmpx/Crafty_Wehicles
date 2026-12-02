@@ -78,6 +78,7 @@ class LanHost {
     Competition competition_=Competition::none;
     std::vector<MatchMember> members_;
     CaptureState capture_{};
+    unsigned countdown_{};
     std::vector<Roster> history_;
     bool admission_locked_{};
     std::shared_ptr<TlsContext> tls_;
@@ -106,7 +107,7 @@ class LanHost {
             auto it=designs_.find(c.id);if(it==designs_.end()||!fresh->spawn(c.id,it->second,match_spawn(c.slot)))return false;
         }
         if(!host_.reset_world(std::move(*fresh)))return false;
-        ++round_;phase_=MatchPhase::waiting;match_elapsed_=0;members_.clear();capture_={};
+        ++round_;phase_=MatchPhase::waiting;match_elapsed_=0;members_.clear();capture_={};countdown_=0;
         for(auto& c:connections_)if(c.id){c.ready=false;c.force_full=true;}
         return true;
     }
@@ -280,6 +281,7 @@ public:
     const std::vector<MatchMember>& match_members()const{return members_;}
     std::uint32_t round()const{return round_;}
     std::uint64_t match_elapsed()const{return match_elapsed_;}
+    unsigned countdown()const{return countdown_;}
     std::uint64_t replaced_snapshots()const{
         auto count=retired_replaced_;for(const auto& c:connections_)count+=c.socket.replaced();return count;
     }
@@ -363,8 +365,15 @@ public:
             designs_.erase(it->second.id);it=detached_.erase(it);++expired_;
         }
         const bool all_ready=std::all_of(connections_.begin(),connections_.end(),[](const auto& c){return !c.id||c.ready;});
+        const bool lobby_ready=phase_==MatchPhase::waiting&&host_.arena().vehicles().size()==capacity_&&detached_.empty()&&all_ready;
+        bool start=lobby_ready;
+        if(is_race(competition_)){
+            if(!lobby_ready)countdown_=0;
+            else if(!countdown_){countdown_=race_countdown_ticks;start=false;}
+            else {--countdown_;start=countdown_==0;}
+        }
         if(phase_>=MatchPhase::first_wins&&detached_.empty()&&all_ready){if(!new_round())return false;}
-        else if(phase_==MatchPhase::waiting&&host_.arena().vehicles().size()==capacity_&&detached_.empty()&&all_ready){
+        else if(start){
             members_.resize(capacity_);
             for(const auto& c:connections_)if(c.id){
                 auto member=host_.member(c.id);if(!member||c.slot>=members_.size())return false;
@@ -413,7 +422,7 @@ public:
             for(const auto& [id,vehicle]:host_.arena().vehicles()){(void)vehicle;roster.players.push_back(id);}
             for(const auto& [token,reservation]:detached_){(void)token;roster.detached.push_back(reservation.id);}
             std::sort(roster.detached.begin(),roster.detached.end());
-            roster.competition=competition_;roster.phase=phase_;roster.elapsed=match_elapsed_;roster.members=members_;roster.round=round_;roster.capture=capture_;
+            roster.competition=competition_;roster.phase=phase_;roster.elapsed=match_elapsed_;roster.members=members_;roster.round=round_;roster.capture=capture_;roster.countdown=countdown_;
             for(const auto& c:connections_)if(c.id&&c.ready)roster.ready.push_back(c.id);
             std::sort(roster.ready.begin(),roster.ready.end());
             auto roster_packet=encode(roster);if(!roster_packet)return false;
