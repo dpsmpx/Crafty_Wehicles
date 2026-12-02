@@ -153,6 +153,8 @@ int main(){
     const auto secondHealth=cv->damage().health(second);
     const auto firstPrice=static_cast<unsigned>(std::ceil(cv->repairable_damage(first)));
     const auto secondPrice=static_cast<unsigned>(std::ceil(cv->repairable_damage(second)));
+    check(firstPrice==20&&secondPrice==20,"exact durability deficit must not round 20 up to 21");
+    check(cv->repairable_damage(first)==cv->damage().repairable(first),"quote uses exact damage ledger");
     check(components->command("convoy_component_list","2").starts_with("CONVOY COMPONENTS\n2\n")&&components->credits()==60,"component quote read only");
     const auto tuple=[&](auto part,unsigned price){return "[2,"+std::to_string(part)+","+std::to_string(price)+"]";};
     check(components->command("convoy_component_purchase","[2,0,1]")=="Vehicle unavailable","invalid component id");

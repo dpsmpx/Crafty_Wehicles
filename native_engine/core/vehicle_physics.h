@@ -636,7 +636,7 @@ public:
         const auto connected=attached_groups();
         double total=0;
         for(const auto& p:design_.parts)if((!only||p.id==only)&&energy_.alive(p.id)&&connected.contains(owners_.at(p.id)))
-            total+=domain::find_spec(p.kind)->durability*(1-damage_.health(p.id));
+            total+=damage_.repairable(p.id);
         return std::max(0.0,total);
     }
     // Restore only existing attached parts. Geometry, bonds, energy

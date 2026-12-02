@@ -124,10 +124,16 @@ public:
         if(it->second==0)destroyed_.insert(id);
         return true;
     }
+    // Exact durability deficit, shared by service quotes and repair debit.
+    double repairable(PartId id)const{
+        const auto it=hp_.find(id);
+        if(it==hp_.end()||destroyed_.contains(id))return 0;
+        return std::max(0.0,maximum_.at(id)-it->second);
+    }
     double repair(PartId id,double amount){
         auto it=hp_.find(id);
         if(it==hp_.end()||destroyed_.contains(id)||!std::isfinite(amount)||amount<=0)return 0;
-        const double restored=std::min(amount,maximum_.at(id)-it->second);
+        const double restored=std::min(amount,repairable(id));
         it->second+=restored;return restored;
     }
     bool break_bond(PartId a,PartId b){
