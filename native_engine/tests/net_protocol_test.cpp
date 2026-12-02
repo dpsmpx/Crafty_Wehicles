@@ -213,6 +213,17 @@ int main(){
     auto capture_done=capture;capture_done.tick=capture_done.elapsed=n::capture_target+1;capture_done.capture={n::capture_target,1,1};capture_done.phase=n::MatchPhase::first_wins;
     check(n::encode(capture_done).has_value(),"capture goal wins");
     capture_done.phase=n::MatchPhase::second_wins;check(!n::encode(capture_done),"reject forged capture winner");
+    auto slalom=race_roster;slalom.competition=n::Competition::slalom;slalom.members[0].checkpoints=0;slalom.members[0].finish_tick=0;slalom.phase=n::MatchPhase::running;
+    n::race_observe(slalom.members[0],{10,1,-13},1,n::Competition::slalom);
+    check(slalom.members[0].checkpoints==0,"wrong slalom lane rejected");
+    for(unsigned i=0;i<n::slalom_checkpoints;++i){
+        auto gate=n::race_gate(n::Competition::slalom,i);
+        n::race_observe(slalom.members[0],{gate.x,1,gate.z},i+1,n::Competition::slalom);
+    }
+    slalom.phase=n::MatchPhase::first_wins;
+    auto slalom_wire=n::encode(slalom);
+    check(slalom_wire&&n::decode_roster(*slalom_wire)->members[0].checkpoints==5,"slalom result codec");
+    slalom.competition=n::Competition::race;check(!n::encode(slalom),"reject slalom progress in sprint");
     auto duel_packet=n::encode(duel_roster);
     check(duel_packet&&n::decode_roster(*duel_packet)->detached==std::vector<PlayerId>{2},"duel and reserved roster");
     duel_roster.capacity=3;check(!n::encode(duel_roster),"invalid duel capacity");

@@ -62,7 +62,7 @@ inline std::string history_json(const Roster& r){
         first=false;
         out+="{\"id\":"+std::to_string(m.id)+",\"team\":"+std::to_string(m.team)+",\"alive\":"+(m.alive?"true":"false")+
             ",\"activations\":"+std::to_string(m.activations)+",\"hits\":"+std::to_string(m.hits)+",\"damage_events\":"+std::to_string(m.damage_events)+
-            ",\"repairs\":"+std::to_string(m.repairs)+",\"credits\":"+std::to_string(m.credits)+(r.competition==Competition::race?",\"checkpoints\":"+std::to_string(m.checkpoints)+",\"finish_tick\":"+std::to_string(m.finish_tick):std::string{})+"}";
+            ",\"repairs\":"+std::to_string(m.repairs)+",\"credits\":"+std::to_string(m.credits)+(is_race(r.competition)?",\"checkpoints\":"+std::to_string(m.checkpoints)+",\"finish_tick\":"+std::to_string(m.finish_tick):std::string{})+"}";
     }
     out+="]";
     if(r.competition==Competition::capture)out+=",\"capture_first\":"+std::to_string(r.capture.first)+",\"capture_second\":"+std::to_string(r.capture.second)+",\"capture_zones\":"+std::to_string(r.capture.occupancy);

@@ -201,7 +201,7 @@ public:
             for(auto it=client_.history().rbegin();it!=client_.history().rend();++it){
                 out+="\nRound "+std::to_string(it->round)+" | "+net::competition_name(it->competition)+" | "+net::match_outcome(it->phase)+" | "+std::to_string(it->elapsed/120)+" s";
                 if(it->competition==net::Competition::capture)out+="\n  Control ticks "+std::to_string(it->capture.first)+" : "+std::to_string(it->capture.second);
-                if(it->competition==net::Competition::race){for(const auto& m:it->members)out+="\n  #"+std::to_string(m.id)+" | checkpoints "+std::to_string(m.checkpoints)+"/3 | finish ticks "+std::to_string(m.finish_tick);continue;}
+                if(net::is_race(it->competition)){for(const auto& m:it->members)out+="\n  #"+std::to_string(m.id)+" | checkpoints "+std::to_string(m.checkpoints)+"/"+std::to_string(net::gate_count(it->competition))+" | finish ticks "+std::to_string(m.finish_tick);continue;}
                 for(const auto& m:it->members)out+="\n  Team "+std::to_string(m.team)+" #"+std::to_string(m.id)+" | hits "+std::to_string(m.hits)+" | activations "+std::to_string(m.activations)+" | damage "+std::to_string(m.damage_events)+" | repairs "+std::to_string(m.repairs)+" | credits "+std::to_string(m.credits);
             }
             return out;
@@ -213,7 +213,7 @@ public:
             out+=r.phase==net::MatchPhase::first_wins?"Team 1 wins":r.phase==net::MatchPhase::second_wins?"Team 2 wins":r.phase==net::MatchPhase::draw?"Draw":r.phase==net::MatchPhase::running?"Running":"Waiting";
             out+=" | "+std::to_string(r.elapsed/120)+" s\n";
             if(r.competition==net::Competition::capture)out+="\nControl ticks "+std::to_string(r.capture.first)+" : "+std::to_string(r.capture.second)+" / "+std::to_string(net::capture_target);
-            if(r.competition==net::Competition::race){for(const auto& m:r.members)out+="\n#"+std::to_string(m.id)+" | checkpoints "+std::to_string(m.checkpoints)+"/3 | finish ticks "+std::to_string(m.finish_tick);return out;}
+            if(net::is_race(r.competition)){for(const auto& m:r.members)out+="\n#"+std::to_string(m.id)+" | checkpoints "+std::to_string(m.checkpoints)+"/"+std::to_string(net::gate_count(r.competition))+" | finish ticks "+std::to_string(m.finish_tick);return out;}
             auto sorted=r.members;
             std::sort(sorted.begin(),sorted.end(),[](const auto& x,const auto& y){
                 if(x.team!=y.team)return x.team<y.team;
@@ -326,10 +326,15 @@ public:
             }
             }
         }
-        if(roster()&&roster()->competition==net::Competition::race){
-            for(unsigned k=0;k<net::race_checkpoints;++k){
-                const Vec3 point{0,ground_.sample({0,0,net::race_z[k]}).height+0.07,net::race_z[k]};
-                render::append_link(batches,point+Vec3{-14,0,0},point+Vec3{14,0,0},0.08,{0.25,0.85,0.35});
+        if(roster()&&net::is_race(roster()->competition)){
+            const auto mode=roster()->competition;
+            unsigned progress=0;
+            for(const auto& member:roster()->members)if(member.id==player())progress=member.checkpoints;
+            for(unsigned k=0;k<net::gate_count(mode);++k){
+                const auto gate=net::race_gate(mode,k);
+                const Vec3 point{gate.x,ground_.sample({gate.x,0,gate.z}).height+0.07,gate.z};
+                const Vec3 tint=k<progress?Vec3{0.35,0.4,0.4}:k==progress?Vec3{0.25,0.85,0.35}:Vec3{0.8,0.65,0.25};
+                render::append_link(batches,point+Vec3{-gate.half_width,0,0},point+Vec3{gate.half_width,0,0},0.08,tint);
             }
         }
         if(roster()&&roster()->competition==net::Competition::service_duel){

@@ -77,11 +77,11 @@ static int capture_test(bool dedicated){
     std::cerr<<"capture fixtures released\n";
     return 0;
 }
-static int objective_test(bool race){
+static int objective_test(bool race,bool slalom=false){
     SocketRuntime sockets;check(sockets.ready(),"objective socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"objective draft");
     const std::string invite="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    const auto mode=race?Competition::race:Competition::capture;
+    const auto mode=slalom?Competition::slalom:race?Competition::race:Competition::capture;
     auto room=LanHost::create(cv::play::match_yard(),110,"127.0.0.1",0,false,match_capacity(mode),false,mode,360,invite);
     check(room&&room->port(),"objective room");
     const auto port=*room->port();
@@ -121,7 +121,17 @@ static int objective_test(bool race){
         check(bool(resumed),"objective reconnect TLS");peer=std::move(*resumed);
         check(until([&]{return peer.roster()&&peer.greeting()->player==id&&room->reserved()==0;}),"objective identity resumed");
     };
-    if(race){
+    if(slalom){
+        const auto last=race_gate(mode,gate_count(mode)-1);place(first,last.x,last.z);
+        for(unsigned i=0;i<8;++i)tick();
+        check(observer.roster()->members[0].checkpoints==0,"slalom rejects skipped finish");
+        for(unsigned i=0;i<gate_count(mode);++i){
+            const auto gate=race_gate(mode,i);place(first,gate.x,gate.z);
+            check(until([&]{return observer.roster()->members[0].checkpoints==i+1;}),"slalom ordered physical gate");
+        }
+        check(until([&]{return !observer.history().empty()&&observer.roster()->phase==MatchPhase::first_wins;}),"slalom finish replicated");
+        check(observer.history().back().members[0].checkpoints==slalom_checkpoints,"slalom history complete");
+    }else if(race){
         place(first,-8,23);
         for(unsigned i=0;i<8;++i)tick();
         check(observer.roster()->members[0].checkpoints==0,"server rejects skipped finish");
@@ -993,6 +1003,7 @@ int main(int argc,char** argv){
     if(argc==2&&std::string_view(argv[1])=="--capture")return capture_test(false);
     if(argc==2&&std::string_view(argv[1])=="--dedicated-capture")return capture_test(true);
     if(argc==2&&std::string_view(argv[1])=="--race-objectives")return objective_test(true);
+    if(argc==2&&std::string_view(argv[1])=="--slalom-objectives")return objective_test(true,true);
     if(argc==2&&std::string_view(argv[1])=="--capture-objectives")return objective_test(false);
     if(argc!=1)return 2;
     const auto result=regression_test();

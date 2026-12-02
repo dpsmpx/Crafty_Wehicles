@@ -281,7 +281,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                         for(unsigned zone=0;zone<net::capture_x.size();++zone)out<<" | "<<net::capture_zone_name(zone)<<": "<<net::capture_occupancy_name(roster.capture.zone(zone));
                     }
                     for(const auto& member:roster.members){
-                        if(roster.competition==net::Competition::race){out<<"\nRacer #"<<member.id<<" | checkpoints "<<member.checkpoints<<"/3 | finish ticks "<<member.finish_tick;continue;}
+                        if(net::is_race(roster.competition)){out<<"\nRacer #"<<member.id<<" | checkpoints "<<member.checkpoints<<"/"<<net::gate_count(roster.competition)<<" | finish ticks "<<member.finish_tick;continue;}
                         out<<"\nTeam "<<member.team<<" | #"<<member.id<<(member.alive?" alive":" eliminated")<<" | hits "<<member.hits<<" | activations "<<member.activations<<" | damage "<<member.damage_events;
                         if(roster.competition==net::Competition::service_duel)out<<" | credits "<<member.credits<<" | repairs "<<member.repairs;
                     }
