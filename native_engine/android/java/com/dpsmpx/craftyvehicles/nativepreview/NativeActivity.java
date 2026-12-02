@@ -468,12 +468,20 @@ public final class NativeActivity extends Activity {
             if(ticks<0||ticks>72000||activations<0||contacts<0||services<0)return;
             SharedPreferences career=getSharedPreferences("native_career",MODE_PRIVATE);
             String key="result_"+result;
+            long winsBefore=career.getLong("result_WIN",0);
+            boolean win=result.equals("WIN");
             boolean ok=career.edit().putLong(key,CareerRecord.add(career.getLong(key,0),1))
+                .putLong("combat_best_ticks",CareerProgress.bestTime(career.getLong("combat_best_ticks",0),ticks,win))
                 .putLong("ticks",CareerRecord.add(career.getLong("ticks",0),ticks))
                 .putLong("activations",CareerRecord.add(career.getLong("activations",0),activations))
                 .putLong("contacts",CareerRecord.add(career.getLong("contacts",0),contacts))
                 .putLong("services",CareerRecord.add(career.getLong("services",0),services)).commit();
-            if(ok){matchRecorded=true;Toast.makeText(this,tr("Result recorded"),Toast.LENGTH_SHORT).show();}
+            if(ok){
+                matchRecorded=true;
+                long after=career.getLong("result_WIN",0);
+                String rank=CareerProgress.level(after)>CareerProgress.level(winsBefore)?" | "+tr(CareerProgress.rank(after)):"";
+                Toast.makeText(this,tr("Result recorded")+rank,Toast.LENGTH_SHORT).show();
+            }
             else Toast.makeText(this,tr("Could not save result"),Toast.LENGTH_SHORT).show();
         }catch(NumberFormatException e){Toast.makeText(this,tr("Invalid match result"),Toast.LENGTH_SHORT).show();}
     }
@@ -489,13 +497,16 @@ public final class NativeActivity extends Activity {
         e.putLong(resultKey,CareerRecord.add(c.getLong(resultKey,0),1));
         e.putLong(prefix+"ticks",CareerRecord.add(c.getLong(prefix+"ticks",0),record.ticks));
         e.putLong(prefix+"score",CareerRecord.add(c.getLong(prefix+"score",0),record.score));
+        boolean success=record.outcome.equals("SUCCESS");
+        e.putLong(prefix+"best_ticks",CareerProgress.bestTime(c.getLong(prefix+"best_ticks",0),record.ticks,success));
+        if(training)e.putLong(prefix+"best_score",CareerProgress.bestScore(c.getLong(prefix+"best_score",0),record.score,success));
         if(record.medal>0){String key=prefix+"medal_"+record.medal;e.putLong(key,CareerRecord.add(c.getLong(key,0),1));}
         long before=c.getLong(prefix+"SUCCESS",0);
         if(e.commit()){
             if(training)trainingRecorded=true;else missionRecorded=true;
             long after=c.getLong(prefix+"SUCCESS",0);
-            String notice=CareerProgress.level(after)>CareerProgress.level(before)?" | "+CareerProgress.rank(after):"";
-            if(!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | Challenge unlocked";
+            String notice=CareerProgress.level(after)>CareerProgress.level(before)?" | "+tr(CareerProgress.rank(after)):"";
+            if(!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | "+tr("Challenge unlocked");
             Toast.makeText(this,tr("Local objective recorded")+notice,Toast.LENGTH_LONG).show();
         }else Toast.makeText(this,tr("Could not save objective"),Toast.LENGTH_SHORT).show();
     }
@@ -522,20 +533,42 @@ public final class NativeActivity extends Activity {
                 }).setNegativeButton(tr("Cancel"),null).show();
         }).setNegativeButton(tr("Close"),null).show();
     }
+    private String careerProgress(long completed,boolean challenge){
+        int level=CareerProgress.level(completed);
+        String rank=level==3?tr("Max rank"):Math.max(0,completed)+"/"+(level==2?10:level==1?3:1)+" "+tr("to next rank");
+        return challenge?rank+" | "+tr(CareerProgress.challengeUnlocked(completed)?"Challenge available":"Challenge unlock: 3"):rank;
+    }
+    private String careerCount(String label,long count){return tr(label)+": "+Math.max(0,count);}
+    private String careerTime(String label,long ticks){return tr(label)+": "+CareerProgress.time(ticks);}
     private void careerDialog(){
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
-        String message="Wins: "+c.getLong("result_WIN",0)+"\nLosses: "+c.getLong("result_LOSS",0)+"\nDraws: "+c.getLong("result_DRAW",0)
-            +"\nPlay time: "+(c.getLong("ticks",0)/120)+" s\nActivations: "+c.getLong("activations",0)
-            +"\nContacts: "+c.getLong("contacts",0)+"\nService actions: "+c.getLong("services",0);
+        long wins=c.getLong("result_WIN",0),losses=c.getLong("result_LOSS",0),draws=c.getLong("result_DRAW",0);
+        StringBuilder message=new StringBuilder(tr("COMBAT")+" — "+tr(CareerProgress.rank(wins))+"\n"+careerProgress(wins,false))
+            .append("\n").append(careerCount("Attempts",CareerProgress.attempts(wins,losses,draws)))
+            .append("\n").append(careerCount("Wins",wins)).append(" | ").append(careerCount("Losses",losses)).append(" | ").append(careerCount("Draws",draws))
+            .append("\n").append(careerTime("Fastest win",c.getLong("combat_best_ticks",0)))
+            .append("\n").append(careerTime("Play time",c.getLong("ticks",0)))
+            .append("\n").append(careerCount("Activations",c.getLong("activations",0))).append(" | ").append(careerCount("Contacts",c.getLong("contacts",0)))
+            .append("\n").append(careerCount("Service actions",c.getLong("services",0)));
         for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING"}){
             String p="objective_"+category+"_";
-            long completed=c.getLong(p+"SUCCESS",0);
-            message+="\n\n"+category+" — "+CareerProgress.rank(completed)+"\n"+CareerProgress.progress(completed)+"\nComplete: "+completed+" | Failed: "+c.getLong(p+"FAILED",0)+" | Timeout: "+c.getLong(p+"TIMEOUT",0)
-                +"\nTime: "+c.getLong(p+"ticks",0)/120+" s";
-            if(category.equals("TRAINING"))message+=" | Score: "+c.getLong(p+"score",0);
-            else message+="\nGold: "+c.getLong(p+"medal_3",0)+" | Silver: "+c.getLong(p+"medal_2",0)+" | Bronze: "+c.getLong(p+"medal_1",0);
+            long completed=c.getLong(p+"SUCCESS",0),failed=c.getLong(p+"FAILED",0),timeout=c.getLong(p+"TIMEOUT",0);
+            message.append("\n\n").append(tr(category)).append(" — ").append(tr(CareerProgress.rank(completed)))
+                .append("\n").append(careerProgress(completed,true))
+                .append("\n").append(careerCount("Attempts",CareerProgress.attempts(completed,failed,timeout)))
+                .append("\n").append(careerCount("Complete",completed)).append(" | ").append(careerCount("Failed",failed)).append(" | ").append(careerCount("Timeout",timeout))
+                .append("\n").append(careerTime("Time",c.getLong(p+"ticks",0))).append(" | ").append(careerTime("Fastest completion",c.getLong(p+"best_ticks",0)));
+            if(category.equals("TRAINING")){
+                message.append("\n").append(careerCount("Score",c.getLong(p+"score",0))).append(" | ").append(careerCount("Best successful score",c.getLong(p+"best_score",0)));
+            }else{
+                long gold=c.getLong(p+"medal_3",0),silver=c.getLong(p+"medal_2",0),bronze=c.getLong(p+"medal_1",0);
+                String[] medals={"—","Bronze","Silver","Gold"};
+                message.append("\n").append(tr("Best medal")).append(": ").append(tr(medals[CareerProgress.bestMedal(gold,silver,bronze)]))
+                    .append("\n").append(careerCount("Gold",gold)).append(" | ").append(careerCount("Silver",silver)).append(" | ").append(careerCount("Bronze",bronze));
+            }
         }
-        new AlertDialog.Builder(this).setTitle(tr("Local career — personal records")).setMessage(message).setPositiveButton(tr("OK"),null)
+        message.append("\n\n").append(tr("Personal results across maps; not a leaderboard. Best times and scores start with new recorded results."));
+        new AlertDialog.Builder(this).setTitle(tr("Local career — personal records")).setMessage(message.toString()).setPositiveButton(tr("OK"),null)
             .setNeutralButton(tr("Challenges"),(d,w)->careerChallenges()).show();
     }
     private void careerChallenges(){

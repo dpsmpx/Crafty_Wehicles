@@ -544,6 +544,42 @@ final class UiLanguage {
         RU.put("Invert camera vertical","Инверсия камеры по вертикали");
         RU.put("Signed trigger range (only if resting at minimum)","Знаковый диапазон курков (только если в покое на минимуме)");
     }
+    static {
+        RU.put("COMBAT","Бои");
+        RU.put("ENGINEERING","Инженерия");
+        RU.put("FREIGHT","Логистика");
+        RU.put("TRAINING","Тренировки");
+        RU.put("Novice","Новичок");
+        RU.put("Apprentice","Ученик");
+        RU.put("Specialist","Специалист");
+        RU.put("Expert","Эксперт");
+        RU.put("Max rank","Максимальный ранг");
+        RU.put("to next rank","до следующего ранга");
+        RU.put("Challenge available","Испытание доступно");
+        RU.put("Challenge unlock: 3","Испытание после 3 завершений");
+        RU.put("Challenge unlocked","Испытание открыто");
+        RU.put("Attempts","Попытки");
+        RU.put("Wins","Победы");
+        RU.put("Losses","Поражения");
+        RU.put("Draws","Ничьи");
+        RU.put("Fastest win","Быстрейшая победа");
+        RU.put("Play time","Время игры");
+        RU.put("Activations","Активации");
+        RU.put("Contacts","Контакты");
+        RU.put("Service actions","Обслуживание");
+        RU.put("Complete","Завершено");
+        RU.put("Failed","Провалено");
+        RU.put("Timeout","Истекло время");
+        RU.put("Time","Время");
+        RU.put("Fastest completion","Лучшее время");
+        RU.put("Score","Очки");
+        RU.put("Best successful score","Лучший успешный результат");
+        RU.put("Best medal","Лучшая медаль");
+        RU.put("Gold","Золото");
+        RU.put("Silver","Серебро");
+        RU.put("Bronze","Бронза");
+        RU.put("Personal results across maps; not a leaderboard. Best times and scores start with new recorded results.","Личные результаты по всем картам, не рейтинг. Лучшее время и очки учитываются начиная с новых записей.");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}
