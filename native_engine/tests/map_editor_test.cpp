@@ -48,7 +48,7 @@ int main(){
     check(w->command("map_goal_set",payload)=="Goal settings saved","goal command");
     check(w->command("map_goal_set",payload)=="Map changed; reopen goal settings","stale goal edit refused");
     check(w->command("undo")=="OK","restore map");
-    check(w->command("map_paint_config","[2,3]")=="Surface brush ready","surface config");
+    check(w->command("map_paint_config","[3,3]")=="Surface brush ready","surface config");
     check(w->command("map_paint_config","[5,3]")=="Invalid surface brush","invalid surface config");
     check(w->command("map_exit")=="OK EDIT"&&!w->map_editing(),"return vehicle");
     check(w->ground().sample({0,0,22}).height==0,"flat editor ground");
