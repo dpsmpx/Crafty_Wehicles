@@ -302,6 +302,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("CONVOY SERVICE\n")){if(!editing)convoyServiceQuote(message.substring("CONVOY SERVICE\n".length()));return;}
         if(message.startsWith("CONVOY STATUS\n")){if(!editing)convoyStatus(message.substring("CONVOY STATUS\n".length()));return;}
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()));return;}
         if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
@@ -695,7 +696,7 @@ public final class NativeActivity extends Activity {
     private void fleetMenu(){
         if(editing||paused||modePending)return;
         clearInput();
-        String[] names={"Custom vehicle","Tow truck","Cargo carrier","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad"};
+        String[] names={"Custom vehicle","Tow truck","Cargo carrier","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad","Service quote","Repair dispatched vehicle","Send serviced vehicle to staging area"};
         new AlertDialog.Builder(this).setTitle(tr("Convoy")).setItems(tr(names),(d,i)->{
             clearInput();
             if(i<3)editCommand("convoy_select",Integer.toString(i+1));
@@ -703,6 +704,9 @@ public final class NativeActivity extends Activity {
             else if(i<7)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Cargo carrier"}),(x,j)->editCommand(i==5?"convoy_follow_one":"convoy_hold_one",Integer.toString(j+1))).show();
             else if(i==9)new AlertDialog.Builder(this).setMessage(tr("Rebuild damaged tow truck for 80 credits? All its fragments will be replaced by the original vehicle.")).setPositiveButton(tr("OK"),(x,y)->editCommand("convoy_overhaul","")).setNegativeButton(tr("Cancel"),null).show();
             else if(i==10)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Cargo carrier"}),(x,j)->editCommand("convoy_service_order",Integer.toString(j+1))).show();
+            else if(i==11)editCommand("convoy_service_quote","");
+            else if(i==12)new AlertDialog.Builder(this).setMessage(tr("Repair the dispatched vehicle for up to 25 credits?")).setPositiveButton(tr("OK"),(x,y)->editCommand("convoy_remote_service","")).setNegativeButton(tr("Cancel"),null).show();
+            else if(i==13)editCommand("convoy_stage_order","");
             else editCommand(i==7?"convoy_status":"match_service","");
         }).show();
     }
@@ -1018,6 +1022,13 @@ public final class NativeActivity extends Activity {
         double value=Double.parseDouble(number);
         if(Double.isNaN(value)||Double.isInfinite(value))throw new NumberFormatException();
         return String.format(java.util.Locale.US,"%.2f",value);
+    }
+    private void convoyServiceQuote(String raw){
+        String[] parts=raw.split("\\t",-1);if(parts.length!=4)return;
+        int id;try{id=Integer.parseInt(parts[0]);}catch(NumberFormatException e){return;}
+        String[] roles={"Custom vehicle","Tow truck","Cargo carrier"};if(id<1||id>roles.length)return;
+        String message=tr(roles[id-1])+"\n"+tr("Repair points remaining")+": "+parts[1]+"\n"+tr("Maximum repair charge")+": "+parts[2]+"\n"+tr(parts[3]);
+        new AlertDialog.Builder(this).setTitle(tr("Service quote")).setMessage(message).setPositiveButton(tr("OK"),null).show();
     }
     private void convoyStatus(String raw){
         String[] rows=raw.split("\\n",-1);if(rows.length!=4)return;

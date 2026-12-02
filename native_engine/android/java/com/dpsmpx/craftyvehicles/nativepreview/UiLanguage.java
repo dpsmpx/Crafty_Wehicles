@@ -692,6 +692,16 @@ final class UiLanguage {
         RU.put("Repair the tow truck before loading cargo","Отремонтируйте тягач перед погрузкой");
     }
     static {
+        RU.put("Service quote","Расчёт стоимости ремонта");
+        RU.put("Maximum repair charge","Максимальная стоимость ремонта");
+        RU.put("Repair dispatched vehicle","Отремонтировать отправленную машину");
+        RU.put("Repair the dispatched vehicle for up to 25 credits?","Отремонтировать отправленную машину за сумму до 25 кредитов?");
+        RU.put("Wait for dispatched vehicle at service pad","Дождитесь машины на ремонтной площадке");
+        RU.put("Send serviced vehicle to staging area","Отправить обслуженную машину на стоянку");
+        RU.put("Vehicle ordered to staging area","Машина направлена на стоянку");
+        RU.put("Staging dispatch unavailable","Отправка на стоянку недоступна");
+        RU.put("At staging area","На стоянке");
+        RU.put("To staging area","Едет на стоянку");
         RU.put("Send vehicle to service pad","Отправить машину на ремонтную площадку");
         RU.put("Vehicle ordered to service pad","Машина направлена на ремонтную площадку");
         RU.put("Service dispatch unavailable","Отправка на ремонтную площадку недоступна");

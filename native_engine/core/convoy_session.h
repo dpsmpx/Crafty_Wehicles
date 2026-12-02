@@ -75,7 +75,7 @@ class ConvoySession {
     core::FixedStep clock_;
     PlayerId selected_=1;
     std::set<PlayerId> followers_;
-    std::optional<PlayerId> service_order_;
+    std::optional<PlayerId> service_order_,staging_order_;
     std::map<PlayerId,BotNavigation> navigation_;
     bool route_{},supply_route_{},recovery_{},neutral_rearm_{},maintenance_{},maintenance_complete_{},overhaul_{},funded_repair_{};
     static constexpr unsigned overhaul_cost_=80;
@@ -84,7 +84,7 @@ class ConvoySession {
     ConvoySupply supply_;
     unsigned credits_{},services_{},automatic_switches_{};
     std::uint64_t ticks_{};
-    static constexpr Vec3 station_{0,1,12};
+    static constexpr Vec3 station_{0,1,12},staging_{8,1,26};
     static constexpr PlayerId casualty_=3;
     ConvoySession(Arena arena,const maps::Definition& map,bool route,bool supply):arena_(std::move(arena)),mission_(map),route_(route||supply),supply_route_(supply),credits_(supply?25:route?100:0){}
 public:
@@ -157,31 +157,44 @@ public:
     }
     std::optional<PlayerId> cargo_owner()const{return cargo_owner(active_cargo());}
     std::optional<PlayerId> service_order()const{return service_order_;}
+    std::optional<PlayerId> staging_order()const{return staging_order_;}
+    static bool stopped_at(const Vehicle& v,Vec3 target,double radius){
+        const auto d=v.body().pose().center-target;
+        return std::hypot(d.x,d.z)<=radius&&std::abs(d.y)<=3&&norm(v.body().velocity())<=0.5&&norm(v.body().angular_velocity())<=0.3;
+    }
     bool service_pad_close(const Vehicle& v)const{
         const auto d=v.body().pose().center-station_;
         return std::hypot(d.x,d.z)<=2.5&&std::abs(d.y)<=3;
     }
     bool service_arrived(PlayerId id)const{
         const auto* v=arena_.vehicle(id);
-        return service_order_==id&&v&&service_pad_close(*v)&&norm(v->body().velocity())<=0.5&&norm(v->body().angular_velocity())<=0.3;
+        return service_order_==id&&v&&stopped_at(*v,station_,2.5);
     }
     bool order_service(PlayerId id){
         const auto* v=arena_.vehicle(id);
         if(!route_||mission_->result()!=maps::Result::running||id==selected_||!v||!v->cab_operational()||carrying(*v))return false;
         // Serialize dispatches to the shared pad; do not silently replace an order.
         if(service_order_)return *service_order_==id;
+        if(staging_order_==id)staging_order_.reset();
         followers_.erase(id);navigation_.erase(id);service_order_=id;return true;
+    }
+    bool order_staging(){
+        if(!route_||mission_->result()!=maps::Result::running||!service_order_||staging_order_)return false;
+        const auto id=*service_order_;const auto* v=arena_.vehicle(id);
+        if(!v||!v->cab_operational()||carrying(*v)||!service_arrived(id)||(maintenance_pending()&&id==repair_vehicle_))return false;
+        service_order_.reset();navigation_.erase(id);staging_order_=id;return true;
     }
     bool order(PlayerId id,bool follow){
         if(id==selected_||!arena_.vehicle(id)||!arena_.vehicle(id)->cab_operational())return false;
         if(service_order_==id){service_order_.reset();navigation_.erase(id);}
+        if(staging_order_==id){staging_order_.reset();navigation_.erase(id);}
         if(follow)followers_.insert(id);else{followers_.erase(id);navigation_.erase(id);}
         return true;
     }
     bool select(PlayerId id){
         const auto* v=arena_.vehicle(id);
         if(!v||!v->cab_operational())return false;
-        selected_=id;followers_.erase(id);if(service_order_==id)service_order_.reset();navigation_.clear();report_.reset();return true;
+        selected_=id;followers_.erase(id);if(service_order_==id)service_order_.reset();if(staging_order_==id)staging_order_.reset();navigation_.clear();report_.reset();return true;
     }
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
@@ -191,7 +204,7 @@ public:
             for(const auto& [id,v]:arena_.vehicles())operational.emplace(id,v.cab_operational());
             const auto next=convoy_control_choice(selected_,operational);
             if(next&&next!=selected_&&select(next)){
-                ++automatic_switches_;followers_.clear();service_order_.reset();neutral_rearm_=true;
+                ++automatic_switches_;followers_.clear();service_order_.reset();staging_order_.reset();neutral_rearm_=true;
             }
         }
         // Never apply held driving input to a newly selected emergency cab.
@@ -199,12 +212,14 @@ public:
             if(std::abs(human.throttle)<0.05&&std::abs(human.steer)<0.05)neutral_rearm_=false;
             human={0,0,true};
         }
-        if(service_order_){
-            const auto* assigned=arena_.vehicle(*service_order_);
+        const auto validate_order=[&](auto& order){
+            if(!order)return;
+            const auto* assigned=arena_.vehicle(*order);
             if(mission_->result()!=maps::Result::running||!assigned||!assigned->cab_operational()||carrying(*assigned)){
-                navigation_.erase(*service_order_);service_order_.reset();
+                navigation_.erase(*order);order.reset();
             }
-        }
+        };
+        validate_order(service_order_);validate_order(staging_order_);
         std::map<PlayerId,DriverInput> inputs;
         const auto& leader=vehicle().body();
         auto heading=rotate(leader.pose().rotation,{0,0,1});heading.y=0;
@@ -213,11 +228,13 @@ public:
             DriverInput input{0,0,true};
             if(v.cab_operational()){
                 if(id==selected_)input=human;
-                else if(service_order_==id){
-                    if(!service_pad_close(v)){
+                else if(service_order_==id||staging_order_==id){
+                    const auto destination=service_order_==id?station_:staging_;
+                    const auto delta=v.body().pose().center-destination;
+                    if(std::hypot(delta.x,delta.z)>2.5||std::abs(delta.y)>3){
                         auto& nav=navigation_[id];
-                        const auto next=nav.update(arena_,v,station_,ticks_);
-                        if(nav.recover(arena_,v,station_,ticks_,2.5))input={-0.25,0,false};
+                        const auto next=nav.update(arena_,v,destination,ticks_);
+                        if(nav.recover(arena_,v,destination,ticks_,2.5))input={-0.25,0,false};
                         else if(next)input=bot_drive(v,*next,nav.detour()?0.8:2.5);
                         if(norm(v.body().velocity())>3)input={0,0,true};
                     }else navigation_.erase(id);
@@ -252,7 +269,7 @@ public:
         if(repair_gate())responsible=arena_.vehicle(repair_vehicle_);
         mission_->tick(*responsible,1.0/120,!repair_gate());
         if(supply_route_)supply_.observe(mission_->completed(),credits_);
-        if(service_order_&&mission_->result()!=maps::Result::running){navigation_.erase(*service_order_);service_order_.reset();}
+        validate_order(service_order_);validate_order(staging_order_);
         return true;
     }
     std::optional<std::string> career_record()const{
@@ -275,7 +292,16 @@ public:
             for(const auto& [id,v]:arena_.vehicles()){(void)v;order(id,true);}
             return "Unselected vehicles follow";
         }
-        if(action=="convoy_hold"){followers_.clear();service_order_.reset();navigation_.clear();return "Unselected vehicles hold";}
+        if(action=="convoy_hold"){followers_.clear();service_order_.reset();staging_order_.reset();navigation_.clear();return "Unselected vehicles hold";}
+        if(action=="convoy_stage_order")return order_staging()?"Vehicle ordered to staging area":"Staging dispatch unavailable";
+        if(action=="convoy_service_quote"){
+            const auto id=service_order_.value_or(selected_);const auto* v=arena_.vehicle(id);
+            const auto damage=v->repairable_damage();
+            const auto price=static_cast<unsigned>(std::ceil(std::min({damage,25.0,double(credits_)})));
+            const bool arrived=stopped_at(*v,station_,service_order_?2.5:4.0);
+            const bool ready=route_&&mission_->result()==maps::Result::running&&v->cab_operational()&&arrived&&!carrying(*v)&&price>0&&(!funded_repair_||supplied())&&(!maintenance_pending()||(!overhaul_&&id==repair_vehicle_));
+            return "CONVOY SERVICE\n"+std::to_string(id)+"\t"+std::to_string(static_cast<unsigned>(std::ceil(damage)))+"\t"+std::to_string(ready?price:0)+"\t"+(ready?"Ready":"Unavailable");
+        }
         if(action=="convoy_service_order"){
             json::Value value;int id=0;
             if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,id))return "Vehicle unavailable";
@@ -290,7 +316,7 @@ public:
         if(action=="convoy_status"){
             std::string out="CONVOY STATUS\n";
             for(const auto& [id,v]:arena_.vehicles()){
-                const char* state=!v.cab_operational()?"Disabled":id==selected_?"Manual":carrying(v)?"Cargo hold":service_order_==id?(service_arrived(id)?"At service pad":"To service pad"):following(id)?"Follow":"Hold";
+                const char* state=!v.cab_operational()?"Disabled":id==selected_?"Manual":carrying(v)?"Cargo hold":service_order_==id?(service_arrived(id)?"At service pad":"To service pad"):staging_order_==id?(stopped_at(v,staging_,2.5)?"At staging area":"To staging area"):following(id)?"Follow":"Hold";
                 out+=std::to_string(id)+"\t"+state+"\n";
             }
             out+=std::to_string(active_cargo())+"\t"+std::to_string(cargo_owner().value_or(0))+"\t"+std::to_string(credits_)+"\t"+std::to_string(services_)+"\t"+(supply_route_?(supplied()?"Delivered":"Pending"):"N/A")+"\t"+std::to_string(automatic_switches_);
@@ -306,21 +332,24 @@ public:
             if(carrying(vehicle()))return "Release cargo before service";
             if(!arena_.workshop_overhaul(selected_,station_))return "Stop all damaged parts on a clear workshop pad";
             credits_-=overhaul_cost_;++services_;maintenance_complete_=true;
-            report_.reset();followers_.clear();service_order_.reset();navigation_.clear();neutral_rearm_=true;
+            report_.reset();followers_.clear();service_order_.reset();staging_order_.reset();navigation_.clear();neutral_rearm_=true;
             return "Workshop overhaul complete; freight objective unlocked";
         }
-        if(action=="match_service"){
+        if(action=="match_service"||action=="convoy_remote_service"){
+            const bool remote=action=="convoy_remote_service";
+            if(remote&&(!service_order_||!service_arrived(*service_order_)))return "Wait for dispatched vehicle at service pad";
+            const auto id=remote?*service_order_:selected_;const auto& target=*arena_.vehicle(id);
             if(!route_)return "Service mode not enabled";
             if(mission_->result()!=maps::Result::running)return "Convoy mission finished";
             if(funded_repair_&&!supplied())return "Deliver supplies first";
-            if(maintenance_pending()&&selected_!=repair_vehicle_)return "Select the damaged tow truck first";
+            if(maintenance_pending()&&id!=repair_vehicle_)return "Select the damaged tow truck first";
             if(overhaul_&&maintenance_pending())return "Use workshop overhaul for destroyed parts";
             if(!credits_)return "No service credits";
-            if(carrying(vehicle()))return "Release cargo before service";
-            const auto restored=arena_.service(selected_,station_,std::min(25.0,double(credits_)));
+            if(carrying(target))return "Release cargo before service";
+            const auto restored=arena_.service(id,station_,std::min(25.0,double(credits_)));
             if(restored<=0)return "Stop on the green service pad with damaged attached parts";
             credits_-=std::min(credits_,static_cast<unsigned>(std::ceil(restored)));++services_;
-            if(maintenance_pending()&&selected_==repair_vehicle_&&vehicle().block_integrity()>=1-1e-8&&maintenance_damage()<1e-6){
+            if(maintenance_pending()&&id==repair_vehicle_&&target.block_integrity()>=1-1e-8&&maintenance_damage()<1e-6){
                 maintenance_complete_=true;
                 return "Tow truck repaired; freight objective unlocked";
             }
@@ -378,6 +407,11 @@ public:
                 const double a=2*std::acos(-1.0)*k/24,b=2*std::acos(-1.0)*(k+1)/24;
                 render::append_link(batches,p+Vec3{4*std::cos(a),0,4*std::sin(a)},p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.06,{0.15,0.85,0.4});
             }
+        }
+        if(staging_order_){
+            const Vec3 p{staging_.x,ground().sample(staging_).height+0.07,staging_.z};
+            const std::array<Vec3,4> corners{p+Vec3{-2.5,0,-2.5},p+Vec3{2.5,0,-2.5},p+Vec3{2.5,0,2.5},p+Vec3{-2.5,0,2.5}};
+            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.06,{0.2,0.6,0.95});
         }
         if(!repair_gate())if(const auto* goal=mission_->active_goal()){
             const Vec3 p{goal->center.x,ground().sample(goal->center).height+0.07,goal->center.z};
