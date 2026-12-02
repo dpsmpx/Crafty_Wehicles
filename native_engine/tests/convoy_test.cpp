@@ -137,8 +137,12 @@ int main(){
     check(remote->order_staging()&&remote->staging_order()==2&&!remote->service_order(),"staging releases service assignment");
     check(remote->command("convoy_status").find("2\tTo staging area")!=std::string::npos,"staging status");
     check(remote->order_service(3)&&remote->service_order()==3&&remote->staging_order()==2,"independent service and staging");
+    check(remote->service_waiting()&&!remote->service_arrived(3),"wait for departing chassis to clear approach");
+    check(remote->command("convoy_status").find("3\tWaiting for clear service pad")!=std::string::npos,"queued dispatch status");
+    check(remote->command("convoy_service_quote").ends_with("\t0\tUnavailable"),"queued dispatch cannot be charged");
+    check(remote->command("convoy_remote_service")=="Wait for dispatched vehicle at service pad"&&remote->credits()==remoteCredits,"queued repair rejected");
     check(remote->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&remote->credits()==remoteCredits,"staging physics and marker no charge");
-    check(remote->select(2)&&!remote->staging_order()&&remote->service_order()==3,"manual selection cancels only own assignment");
+    check(remote->select(2)&&!remote->staging_order()&&remote->service_order()==3&&!remote->service_waiting(),"manual selection cancels only own assignment");
     check(remote->command("convoy_hold")=="Unselected vehicles hold"&&!remote->service_order(),"global hold clears orders");
     auto maintenance=ConvoySession::create(*draft,false,false,false,true);
     check(maintenance&&maintenance->maintenance_pending()&&maintenance->selected()==2&&maintenance->credits()==60,"maintenance session");

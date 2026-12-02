@@ -166,9 +166,18 @@ public:
         const auto d=v.body().pose().center-station_;
         return std::hypot(d.x,d.z)<=2.5&&std::abs(d.y)<=3;
     }
+    bool service_waiting()const{
+        if(!service_order_||!staging_order_)return false;
+        const auto* v=arena_.vehicle(*staging_order_);
+        if(!v)return false;
+        // A staged vehicle must clear the approach before a second dispatch
+        // moves. Use the actual chassis pose, not a timer or predicted arrival.
+        const auto d=v->body().pose().center-station_;
+        return std::hypot(d.x,d.z)<8.0&&std::abs(d.y)<=3;
+    }
     bool service_arrived(PlayerId id)const{
         const auto* v=arena_.vehicle(id);
-        return service_order_==id&&v&&stopped_at(*v,station_,2.5);
+        return service_order_==id&&v&&!service_waiting()&&stopped_at(*v,station_,2.5);
     }
     bool order_service(PlayerId id){
         const auto* v=arena_.vehicle(id);
@@ -228,6 +237,7 @@ public:
             DriverInput input{0,0,true};
             if(v.cab_operational()){
                 if(id==selected_)input=human;
+                else if(service_order_==id&&service_waiting())navigation_.erase(id);
                 else if(service_order_==id||staging_order_==id){
                     const auto destination=service_order_==id?station_:staging_;
                     const auto delta=v.body().pose().center-destination;
@@ -298,7 +308,7 @@ public:
             const auto id=service_order_.value_or(selected_);const auto* v=arena_.vehicle(id);
             const auto damage=v->repairable_damage();
             const auto price=static_cast<unsigned>(std::ceil(std::min({damage,25.0,double(credits_)})));
-            const bool arrived=stopped_at(*v,station_,service_order_?2.5:4.0);
+            const bool arrived=service_order_?service_arrived(id):stopped_at(*v,station_,4.0);
             const bool ready=route_&&mission_->result()==maps::Result::running&&v->cab_operational()&&arrived&&!carrying(*v)&&price>0&&(!funded_repair_||supplied())&&(!maintenance_pending()||(!overhaul_&&id==repair_vehicle_));
             return "CONVOY SERVICE\n"+std::to_string(id)+"\t"+std::to_string(static_cast<unsigned>(std::ceil(damage)))+"\t"+std::to_string(ready?price:0)+"\t"+(ready?"Ready":"Unavailable");
         }
@@ -316,7 +326,7 @@ public:
         if(action=="convoy_status"){
             std::string out="CONVOY STATUS\n";
             for(const auto& [id,v]:arena_.vehicles()){
-                const char* state=!v.cab_operational()?"Disabled":id==selected_?"Manual":carrying(v)?"Cargo hold":service_order_==id?(service_arrived(id)?"At service pad":"To service pad"):staging_order_==id?(stopped_at(v,staging_,2.5)?"At staging area":"To staging area"):following(id)?"Follow":"Hold";
+                const char* state=!v.cab_operational()?"Disabled":id==selected_?"Manual":carrying(v)?"Cargo hold":service_order_==id?(service_waiting()?"Waiting for clear service pad":service_arrived(id)?"At service pad":"To service pad"):staging_order_==id?(stopped_at(v,staging_,2.5)?"At staging area":"To staging area"):following(id)?"Follow":"Hold";
                 out+=std::to_string(id)+"\t"+state+"\n";
             }
             out+=std::to_string(active_cargo())+"\t"+std::to_string(cargo_owner().value_or(0))+"\t"+std::to_string(credits_)+"\t"+std::to_string(services_)+"\t"+(supply_route_?(supplied()?"Delivered":"Pending"):"N/A")+"\t"+std::to_string(automatic_switches_);

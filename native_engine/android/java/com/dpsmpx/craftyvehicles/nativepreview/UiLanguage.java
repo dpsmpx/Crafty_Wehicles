@@ -700,6 +700,7 @@ final class UiLanguage {
         RU.put("Send serviced vehicle to staging area","Отправить обслуженную машину на стоянку");
         RU.put("Vehicle ordered to staging area","Машина направлена на стоянку");
         RU.put("Staging dispatch unavailable","Отправка на стоянку недоступна");
+        RU.put("Waiting for clear service pad","Ожидает освобождения ремонтной площадки");
         RU.put("At staging area","На стоянке");
         RU.put("To staging area","Едет на стоянку");
         RU.put("Send vehicle to service pad","Отправить машину на ремонтную площадку");
