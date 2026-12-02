@@ -29,6 +29,36 @@ inline maps::Definition convoy_route(){
         {1003,{10,0.5,22},3,1,0.5,1,maps::CargoCondition::released}});
     d.time_limit=600;return d;
 }
+inline maps::Definition convoy_supply_route(){
+    auto d=convoy_route();
+    // Supply is a separate physical crate. Move the original load back
+    // so the first pickup has a clear approach from the tow truck.
+    d.objects.front().prop.center={-10,0.5,-12};
+    d.goals.front().center={-10,0.5,-12};
+    d.objects.push_back({{1004,PropKind::crate,{-10,0.5,-5},{0.5,0.5,0.5},25,{}},false});
+    d.goals.insert(d.goals.begin(),{
+        {1004,{-10,0.5,-5},3,2,2,0.1,maps::CargoCondition::attached},
+        {1004,{0,0.5,12},3,2,2,0.25,maps::CargoCondition::attached},
+        {1004,{0,0.5,12},3,1,0.5,1,maps::CargoCondition::released}});
+    d.time_limit=900;return d;
+}
+// A completed physical delivery is credited at most once per run.
+struct ConvoySupply {
+    bool delivered{};
+    static constexpr unsigned reward=75,capacity=100;
+    bool observe(std::size_t completed,unsigned& credits){
+        if(delivered||completed<3)return false;
+        delivered=true;credits=std::min(capacity,credits+reward);return true;
+    }
+};
+// Prefer the current operational cab, otherwise the first available
+// cab in deterministic roster order. Zero means no operational cab.
+inline PlayerId convoy_control_choice(PlayerId selected,const std::map<PlayerId,bool>& operational){
+    auto it=operational.find(selected);
+    if(it!=operational.end()&&it->second)return selected;
+    for(const auto& [id,alive]:operational)if(alive)return id;
+    return 0;
+}
 class ConvoySession {
     Arena arena_;
     std::optional<maps::Mission> mission_;
@@ -36,21 +66,22 @@ class ConvoySession {
     core::FixedStep clock_;
     PlayerId selected_=1;
     std::set<PlayerId> followers_;
-    bool route_{};
-    unsigned credits_{},services_{};
+    bool route_{},supply_route_{},neutral_rearm_{};
+    ConvoySupply supply_;
+    unsigned credits_{},services_{},automatic_switches_{};
     std::uint64_t ticks_{};
     static constexpr Vec3 station_{0,1,12};
-    ConvoySession(Arena arena,const maps::Definition& map,bool route):arena_(std::move(arena)),mission_(map),route_(route),credits_(route?100:0){}
+    ConvoySession(Arena arena,const maps::Definition& map,bool route,bool supply):arena_(std::move(arena)),mission_(map),route_(route||supply),supply_route_(supply),credits_(supply?25:route?100:0){}
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
     static constexpr BodyId cargo_id=1000;
-    static std::optional<ConvoySession> create(const frame::Design& player,bool route=false){
-        auto map=route?convoy_route():convoy_yard();auto arena=Arena::create(map);
+    static std::optional<ConvoySession> create(const frame::Design& player,bool route=false,bool supply=false){
+        auto map=supply?convoy_supply_route():route?convoy_route():convoy_yard();auto arena=Arena::create(map);
         auto tow=engineering::preset("tow"),carrier=engineering::preset("carrier");
         if(!arena||!tow||!carrier||!arena->spawn(1,player,{0,1,-10})||
            !arena->spawn(2,*tow,{-10,1,0})||!arena->spawn(3,*carrier,{10,1,0}))return std::nullopt;
-        ConvoySession s(std::move(*arena),map,route);s.camera.distance=14;s.camera.pitch=0.48;s.camera.yaw=std::acos(-1.0);return s;
+        ConvoySession s(std::move(*arena),map,route,supply);s.camera.distance=14;s.camera.pitch=0.48;s.camera.yaw=std::acos(-1.0);return s;
     }
     const Arena& arena()const{return arena_;}
     const Vehicle& vehicle()const{return *arena_.vehicle(selected_);}
@@ -63,11 +94,14 @@ public:
     bool route()const{return route_;}
     unsigned credits()const{return credits_;}
     unsigned services()const{return services_;}
+    bool supply_route()const{return supply_route_;}
+    bool supplied()const{return supply_.delivered;}
+    unsigned automatic_switches()const{return automatic_switches_;}
     BodyId active_cargo()const{
         const auto* goal=mission_->active_goal();
         return goal?goal->body:0;
     }
-    bool carrying(const Vehicle& v)const{return v.cargo_attached(cargo_id)||(route_&&v.cargo_attached(1003));}
+    bool carrying(const Vehicle& v)const{return v.cargo_attached(cargo_id)||(route_&&v.cargo_attached(1003))||(supply_route_&&v.cargo_attached(1004));}
     std::uint64_t ticks()const{return ticks_;}
     std::optional<PlayerId> cargo_owner(BodyId cargo)const{
         if(!cargo)return std::nullopt;
@@ -88,6 +122,19 @@ public:
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
         if(!std::isfinite(human.throttle)||!std::isfinite(human.steer)||std::abs(human.throttle)>1||std::abs(human.steer)>1)return false;
+        if(!vehicle().cab_operational()){
+            std::map<PlayerId,bool> operational;
+            for(const auto& [id,v]:arena_.vehicles())operational.emplace(id,v.cab_operational());
+            const auto next=convoy_control_choice(selected_,operational);
+            if(next&&next!=selected_&&select(next)){
+                ++automatic_switches_;followers_.clear();neutral_rearm_=true;
+            }
+        }
+        // Never apply held driving input to a newly selected emergency cab.
+        if(neutral_rearm_){
+            if(std::abs(human.throttle)<0.05&&std::abs(human.steer)<0.05)neutral_rearm_=false;
+            human={0,0,true};
+        }
         std::map<PlayerId,DriverInput> inputs;
         const auto& leader=vehicle().body();
         auto heading=rotate(leader.pose().rotation,{0,0,1});heading.y=0;
@@ -120,6 +167,7 @@ public:
             (void)id;if(v.cab_operational()){responsible=&v;break;}
         }
         mission_->tick(*responsible,1.0/120);
+        if(supply_route_)supply_.observe(mission_->completed(),credits_);
         return true;
     }
     std::string command(std::string_view action,std::string_view payload={}){
@@ -145,7 +193,7 @@ public:
                 const char* state=!v.cab_operational()?"Disabled":id==selected_?"Manual":carrying(v)?"Cargo hold":following(id)?"Follow":"Hold";
                 out+=std::to_string(id)+"\t"+state+"\n";
             }
-            return out+std::to_string(active_cargo())+"\t"+std::to_string(cargo_owner().value_or(0))+"\t"+std::to_string(credits_)+"\t"+std::to_string(services_);
+            return out+std::to_string(active_cargo())+"\t"+std::to_string(cargo_owner().value_or(0))+"\t"+std::to_string(credits_)+"\t"+std::to_string(services_)+"\t"+(supply_route_?(supplied()?"Delivered":"Pending"):"N/A")+"\t"+std::to_string(automatic_switches_);
         }
         if(action=="match_service"){
             if(!route_)return "Service mode not enabled";

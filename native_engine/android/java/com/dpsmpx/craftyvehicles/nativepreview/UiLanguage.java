@@ -657,6 +657,13 @@ final class UiLanguage {
         RU.put("Release cargo before service","Освободите груз перед обслуживанием");
         RU.put("Convoy mission finished","Задание конвоя завершено");
     }
+    static {
+        RU.put("Convoy supply route","Конвой снабжения");
+        RU.put("Supply delivery","Доставка снабжения");
+        RU.put("Emergency cab switches","Аварийные переключения кабины");
+        RU.put("Delivered","Доставлено");
+        RU.put("Pending","Ожидается");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}
