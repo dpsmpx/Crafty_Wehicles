@@ -175,12 +175,14 @@ public:
                         const auto offset=Vec3{heading.z,0,-heading.x}*(id<selected_?-5.0:5.0);
                         const auto distance=8.0+4.0*std::abs(int(id)-int(selected_)-1);
                         auto& nav=navigation_[id];
-                        const auto next=nav.update(arena_,v,leader.pose().center-heading*distance+offset,ticks_);
-                        if(next)input=bot_drive(v,*next,nav.detour()?0.8:3.0);
+                        const auto destination=leader.pose().center-heading*distance+offset;
+                        const auto next=nav.update(arena_,v,destination,ticks_);
+                        if(nav.recover(arena_,v,destination,ticks_,3))input={-0.35,0,false};
+                        else if(next)input=bot_drive(v,*next,nav.detour()?0.8:3.0);
                         if(norm(v.body().velocity())>5)input={0,0,true};
-                    }
+                    }else navigation_.erase(id);
                 }
-            }
+            }else navigation_.erase(id);
             inputs.emplace(id,input);
         }
         auto r=arena_.step(inputs);if(!r)return false;

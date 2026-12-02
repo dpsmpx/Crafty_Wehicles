@@ -158,15 +158,17 @@ public:
             if(objectives_){
                 const auto goal=vehicle().body().pose().center;
                 auto& nav=navigation_[id];
-                const auto waypoint=nav.update(arena_,v,goal,stats_.ticks);
-                input.emplace(id,waypoint?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*waypoint,0.8)):pursuit_drive(v,*waypoint)):DriverInput{0,0,true});
+                const auto next=nav.update(arena_,v,goal,stats_.ticks,1);
+                if(nav.recover(arena_,v,goal,stats_.ticks,6))input.emplace(id,DriverInput{-0.35,0,false});
+                else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):pursuit_drive(v,*next)):DriverInput{0,0,true});
                 if(v.cab_operational()&&(stats_.ticks+id*31)%120==0){
                     arena_.reload_group(id,1);arena_.fire_group(id,1);
                 }
             }else{
                 auto& nav=navigation_[id];
                 const auto next=nav.update(arena_,v,waypoint,stats_.ticks);
-                input.emplace(id,next?bot_drive(v,*next,nav.detour()?0.8:3.0):DriverInput{0,0,true});
+                if(nav.recover(arena_,v,waypoint,stats_.ticks,3))input.emplace(id,DriverInput{-0.35,0,false});
+                else input.emplace(id,next?bot_drive(v,*next,nav.detour()?0.8:3.0):DriverInput{0,0,true});
                 if(v.cab_operational()&&(stats_.ticks+id*31)%120==0)arena_.fire_group(id,1);
             }
         }
