@@ -67,3 +67,5 @@ Godot-референс: открыть `project.godot` в Godot 4.5.1 (Compatibi
 Native 120 (CI passed): offline motor, pulse, damage, objective and result audio; SET → Game sound / Sound volume. Native 119 passed CI [46854330119](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/46854330119). LAN/spatial audio and device validation are not yet complete.
 
 Native 121 (CI pending): equipment coupling/movement, authoritative LAN competitive/co-op cues and approximate stereo remote pulse. Native 120 passed [CI 46858340779](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/46858340779). Physical audio acceptance remains open.
+
+Native 122 (CI pending): native client language choice System/English/Russian, primary controls and menu translations without resetting the active workspace. Technical diagnostics remain canonical English; full RU/EN parity is not yet complete.

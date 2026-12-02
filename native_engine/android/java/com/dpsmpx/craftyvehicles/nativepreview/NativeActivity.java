@@ -65,6 +65,18 @@ public final class NativeActivity extends Activity {
     private volatile boolean coil,extended=true,vsync;
     private volatile int fpsCap;
     private SharedPreferences prefs;
+    private String language="system";
+    private boolean russian;
+    private final java.util.ArrayList<Button> localizedButtons=new java.util.ArrayList<>();
+    private String tr(String value){return UiLanguage.text(value,russian);}
+    private String[] tr(String[] values){return UiLanguage.labels(values,russian);}
+    private void labelButton(Button b,String key){b.setTag(key);b.setText(tr(key));localizedButtons.add(b);}
+    private void refreshLanguage(){
+        russian=UiLanguage.russian(language,java.util.Locale.getDefault());
+        for(Button b:localizedButtons)if(b.getTag() instanceof String)b.setText(tr((String)b.getTag()));
+        if(modeButton!=null){String key=editing?"PLAY":"EDIT";modeButton.setTag(key);modeButton.setText(tr(key));}
+        if(editorHint!=null)editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
+    }
     private GameAudio audio;
     private boolean soundEnabled=true;
     private int soundVolume=60;
@@ -95,7 +107,7 @@ public final class NativeActivity extends Activity {
         cameraPointer=-1;
     }
     private Button hold(String text,int bit){
-        Button b=new Button(this);b.setText(text);b.setMinWidth(dp(56));b.setMinimumHeight(dp(48));
+        Button b=new Button(this);labelButton(b,text);b.setMinWidth(dp(56));b.setMinimumHeight(dp(48));
         driveButtons.add(b);
         b.setOnTouchListener((v,e)->{
             int a=e.getActionMasked();
@@ -132,50 +144,50 @@ public final class NativeActivity extends Activity {
         hud.setPadding(margin.left,margin.top,margin.right,margin.bottom);
     }
     private Button toggle(String text,Runnable action){
-        Button b=new Button(this);b.setText(text);b.setTextSize(12);b.setMinWidth(dp(44));b.setMinimumWidth(dp(44));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setOnClickListener(v->action.run());return b;
+        Button b=new Button(this);labelButton(b,text);b.setTextSize(12);b.setMinWidth(dp(44));b.setMinimumWidth(dp(44));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setOnClickListener(v->action.run());return b;
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
         if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
         if(message.startsWith("SHARED EDITOR\n")){
-            new AlertDialog.Builder(this).setTitle("Shared editor").setMessage(message.substring("SHARED EDITOR\n".length())).setPositiveButton("OK",null).show();return;
+            new AlertDialog.Builder(this).setTitle(tr("Shared editor")).setMessage(message.substring("SHARED EDITOR\n".length())).setPositiveButton(tr("OK"),null).show();return;
         }
         if(message.startsWith("LAN ADMIN\n")){
             if(editing||paused)return;
             clearInput();
             final String details=message.substring("LAN ADMIN\n".length());
-            new AlertDialog.Builder(this).setTitle("Local room administration").setMessage(details)
-                .setPositiveButton("Lock admission",(dialog,which)->editCommand("lan_lock",""))
-                .setNegativeButton("Unlock admission",(dialog,which)->editCommand("lan_unlock",""))
-                .setNeutralButton("Remove player",(dialog,which)->lanKickDialog()).show();
+            new AlertDialog.Builder(this).setTitle(tr("Local room administration")).setMessage(details)
+                .setPositiveButton(tr("Lock admission"),(dialog,which)->editCommand("lan_lock",""))
+                .setNegativeButton(tr("Unlock admission"),(dialog,which)->editCommand("lan_unlock",""))
+                .setNeutralButton(tr("Remove player"),(dialog,which)->lanKickDialog()).show();
             return;
         }
         if(message.startsWith("LAN RESULTS\n")){
             String result=message.substring("LAN RESULTS\n".length());
-            new AlertDialog.Builder(this).setTitle("Server scoreboard").setMessage(result).setPositiveButton("OK",null)
-                .setNeutralButton("Copy",(d,w)->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("LAN scoreboard",result));}).show();return;
+            new AlertDialog.Builder(this).setTitle(tr("Server scoreboard")).setMessage(result).setPositiveButton(tr("OK"),null)
+                .setNeutralButton(tr("Copy"),(d,w)->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("LAN scoreboard",result));}).show();return;
         }
         if(message.startsWith("MATCH RESULT\n")){recordMatch(message.substring("MATCH RESULT\n".length()));return;}
         if(message.startsWith("CAREER RECORD\n")){recordObjective(message.substring("CAREER RECORD\n".length()));return;}
         if(message.startsWith("LESSON COMPLETE\n")){recordLesson(message.substring("LESSON COMPLETE\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
-        if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle("Construction diagnostics").setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton("OK",null).show();return;}
+        if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton(tr("OK"),null).show();return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
         if(message.startsWith("LOGIC CHANNELS\n")){if(!editing)logicChannelsDialog(message);return;}
         if(message.startsWith("EQUIPMENT\n")){if(!editing)equipmentDialog(message);return;}
         if(message.startsWith("MAP JSON\n")||message.startsWith("BLUEPRINT JSON\n")){
             ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("Crafty Vehicles JSON",message.substring(message.indexOf('\n')+1)));
-            editorHint.setText("JSON copied");return;
+            editorHint.setText(tr("JSON copied"));return;
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
             if(message.equals("OK PLAY")){matchRecorded=false;missionRecorded=false;trainingRecorded=false;}
             editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
-            modeButton.setText(editing?"PLAY":"EDIT");
+            modeButton.setTag(editing?"PLAY":"EDIT");modeButton.setText(tr(editing?"PLAY":"EDIT"));
             drive.setVisibility(editing?View.GONE:View.VISIBLE);
             pedals.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
-            editorHint.setText(mapEditing?"Map editor — choose tool":"Select or choose a tool");
+            editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
             fps.setText("FPS --");
             hud.requestLayout();
         }else{
@@ -203,20 +215,20 @@ public final class NativeActivity extends Activity {
         String[] choices=new String[17];choices[0]="None";for(int i=1;i<=16;i++)choices[i]="Channel "+i;
         Spinner[] channels=new Spinner[3];String[] captions={"Input A","Input B","Output"};
         for(int i=0;i<3;i++){
-            TextView label=new TextView(this);label.setText(captions[i]);form.addView(label);
+            TextView label=new TextView(this);label.setText(tr(captions[i]));form.addView(label);
             Spinner spin=new Spinner(this);spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,choices));
             spin.setSelection((int)Double.parseDouble(parts[i+1]));form.addView(spin);channels[i]=spin;
         }
-        TextView label=new TextView(this);label.setText("Threshold (0–1)");form.addView(label);
+        TextView label=new TextView(this);label.setText(tr("Threshold (0–1)"));form.addView(label);
         EditText threshold=new EditText(this);threshold.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         threshold.setText(parts[4]);form.addView(threshold);
-        new AlertDialog.Builder(this).setTitle("Logic #"+parts[0]).setView(form).setPositiveButton("Apply",(d,w)->{
+        new AlertDialog.Builder(this).setTitle("Logic #"+parts[0]).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
             try{
                 double t=Double.parseDouble(threshold.getText().toString());
                 if(!Double.isFinite(t)||t<0||t>1)throw new NumberFormatException();
                 editCommand("logic_set","["+parts[0]+","+channels[0].getSelectedItemPosition()+","+channels[1].getSelectedItemPosition()+","+channels[2].getSelectedItemPosition()+","+t+"]");
             }catch(NumberFormatException e){editorMessage("Threshold must be 0–1");}
-        }).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void logicChannelsDialog(String message){
         java.util.ArrayList<String> labels=new java.util.ArrayList<>(),ids=new java.util.ArrayList<>();
@@ -225,16 +237,16 @@ public final class NativeActivity extends Activity {
             ids.add(fields[0]);labels.add("CH "+fields[0]+"  input "+fields[1]+"  output "+fields[2]);
         }
         labels.add("Enable automatic driving");labels.add("Disable automatic driving");
-        new AlertDialog.Builder(this).setTitle("Logic signals").setItems(labels.toArray(new String[0]),(d,n)->{
+        new AlertDialog.Builder(this).setTitle(tr("Logic signals")).setItems(tr(labels.toArray(new String[0])),(d,n)->{
             if(n>=ids.size()){editCommand("logic_drive",n==ids.size()?"true":"false");return;}
             String[] levels={"0 (off)","0.5","1 (on)"},values={"0","0.5","1"};
-            new AlertDialog.Builder(this).setTitle("Manual CH "+ids.get(n)).setItems(levels,(dialog,i)->editCommand("logic_manual","["+ids.get(n)+","+values[i]+"]")).show();
+            new AlertDialog.Builder(this).setTitle("Manual CH "+ids.get(n)).setItems(tr(levels),(dialog,i)->editCommand("logic_manual","["+ids.get(n)+","+values[i]+"]")).show();
         }).show();
     }
     private void groupMenu(){
         if(!editing||mapEditing||modePending)return;
         String[] labels={"Toggle mirrored placement","Toggle group selection","Move selection","Copy selection","Delete selection"};
-        new AlertDialog.Builder(this).setTitle("Construction tools").setItems(labels,(d,i)->{
+        new AlertDialog.Builder(this).setTitle(tr("Construction tools")).setItems(tr(labels),(d,i)->{
             if(i==0)editCommand("mirror","");
             else if(i==1)editCommand("group","");
             else if(i==4)editCommand("erase","");
@@ -249,12 +261,12 @@ public final class NativeActivity extends Activity {
             EditText field=new EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
             field.setText(i==0?"3":"0");form.addView(field);fields[i]=field;
         }
-        new AlertDialog.Builder(this).setTitle(copy?"Copy group":"Move group").setView(form).setPositiveButton("Apply",(d,w)->{
+        new AlertDialog.Builder(this).setTitle(tr(copy?"Copy group":"Move group")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
             try{
                 int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
                 editCommand(copy?"group_copy":"group_move","["+x+","+y+","+z+"]");
             }catch(NumberFormatException e){editorMessage("Invalid offset");}
-        }).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void tuningDialog(String message){
         String[] rows=message.substring("TUNING\n".length()).split("\n");
@@ -278,7 +290,7 @@ public final class NativeActivity extends Activity {
                 field.setText(Integer.toString((int)Double.parseDouble(value)));form.addView(field);inputs.add(field);
             }
         }
-        new AlertDialog.Builder(this).setTitle("Part tuning #"+header[0]).setView(scroll).setPositiveButton("Apply",(d,w)->{
+        new AlertDialog.Builder(this).setTitle("Part tuning #"+header[0]).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
             try{
                 org.json.JSONObject obj=new org.json.JSONObject();
                 for(int i=0;i<keys.size();i++){
@@ -290,7 +302,7 @@ public final class NativeActivity extends Activity {
                 }
                 editCommand("tune_set","["+header[0]+","+obj.toString()+"]");
             }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid tuning");}
-        }).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void recordMatch(String row){
         if(matchRecorded){Toast.makeText(this,"Match already recorded",Toast.LENGTH_SHORT).show();return;}
@@ -348,13 +360,13 @@ public final class NativeActivity extends Activity {
         String[] instructions={"Drive through the first goal, then park in the second. Use DRIVE, LEFT/RIGHT and BRAKE.","Reverse toward the crate. Use TOOLS to attach the winch, tow it to the goal, then stop and release.","Use PULSE group 1 and align the vehicle with the center target. Complete the objective."};
         String[] labels=new String[3];
         for(int i=0;i<3;i++)labels[i]=names[i]+(lessons.getBoolean(keys[i],false)?" — completed":" — not completed");
-        new AlertDialog.Builder(this).setTitle("Interactive lessons").setItems(labels,(d,i)->{
-            new AlertDialog.Builder(this).setTitle(names[i]).setMessage(instructions[i]+"\n\nA temporary training vehicle is supplied. Your draft and selected map are kept. Record completion in GROUP after success.")
-                .setPositiveButton("Start",(a,b)->{
+        new AlertDialog.Builder(this).setTitle(tr("Interactive lessons")).setItems(tr(labels),(d,i)->{
+            new AlertDialog.Builder(this).setTitle(tr(names[i])).setMessage(tr(instructions[i])+"\n\n"+tr("A temporary training vehicle is supplied. Your draft and selected map are kept. Record completion in GROUP after success."))
+                .setPositiveButton(tr("Start"),(a,b)->{
                     if(!editing||mapEditing||modePending||paused)return;
                     clearInput();modePending=true;editCommand("lesson_start",keys[i]);
-                }).setNegativeButton("Cancel",null).show();
-        }).setNegativeButton("Close",null).show();
+                }).setNegativeButton(tr("Cancel"),null).show();
+        }).setNegativeButton(tr("Close"),null).show();
     }
     private void careerDialog(){
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
@@ -369,8 +381,8 @@ public final class NativeActivity extends Activity {
             if(category.equals("TRAINING"))message+=" | Score: "+c.getLong(p+"score",0);
             else message+="\nGold: "+c.getLong(p+"medal_3",0)+" | Silver: "+c.getLong(p+"medal_2",0)+" | Bronze: "+c.getLong(p+"medal_1",0);
         }
-        new AlertDialog.Builder(this).setTitle("Local career — personal records").setMessage(message).setPositiveButton("OK",null)
-            .setNeutralButton("Challenges",(d,w)->careerChallenges()).show();
+        new AlertDialog.Builder(this).setTitle(tr("Local career — personal records")).setMessage(message).setPositiveButton(tr("OK"),null)
+            .setNeutralButton(tr("Challenges"),(d,w)->careerChallenges()).show();
     }
     private void careerChallenges(){
         if(!editing||mapEditing||modePending||paused){Toast.makeText(this,"Open vehicle editor first",Toast.LENGTH_SHORT).show();return;}
@@ -383,19 +395,19 @@ public final class NativeActivity extends Activity {
             long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);
             labels[i]=names[i]+(CareerProgress.challengeUnlocked(completed)?" — available":" — "+Math.max(0,Math.min(completed,3))+"/3 completions");
         }
-        new AlertDialog.Builder(this).setTitle("Optional career challenges").setItems(labels,(d,i)->{
+        new AlertDialog.Builder(this).setTitle(tr("Optional career challenges")).setItems(tr(labels),(d,i)->{
             long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);
             if(!CareerProgress.challengeUnlocked(completed)){Toast.makeText(this,"Complete three local objectives in this branch",Toast.LENGTH_SHORT).show();return;}
-            new AlertDialog.Builder(this).setMessage("Select challenge map? Your vehicle draft is kept. Ordinary maps and parts remain available.").setPositiveButton("Select",(a,b)->editCommand("map_career_challenge",keys[i])).setNegativeButton("Cancel",null).show();
-        }).setNegativeButton("Close",null).show();
+            new AlertDialog.Builder(this).setMessage(tr("Select challenge map? Your vehicle draft is kept. Ordinary maps and parts remain available.")).setPositiveButton(tr("Select"),(a,b)->editCommand("map_career_challenge",keys[i])).setNegativeButton(tr("Cancel"),null).show();
+        }).setNegativeButton(tr("Close"),null).show();
     }
     private void lanKickDialog(){
         if(editing||paused||modePending)return;
         clearInput();
         EditText id=new EditText(this);id.setSingleLine(true);id.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         id.setHint("Player ID (not the local host)");
-        new AlertDialog.Builder(this).setTitle("Remove player without reconnect reservation?").setView(id)
-            .setNegativeButton("Cancel",null).setPositiveButton("Remove",(dialog,which)->{
+        new AlertDialog.Builder(this).setTitle(tr("Remove player without reconnect reservation?")).setView(id)
+            .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Remove"),(dialog,which)->{
                 try{
                     int player=Integer.parseInt(id.getText().toString());
                     if(player<1||player>1000000)throw new NumberFormatException();
@@ -406,7 +418,7 @@ public final class NativeActivity extends Activity {
     private void pulseGroupMenu(){
         if(editing||paused||modePending)return;
         String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history","LAN room administration","Record mission result","Record training result","Record lesson completion"};
-        new AlertDialog.Builder(this).setTitle("Pulse controls").setItems(names,(d,i)->{
+        new AlertDialog.Builder(this).setTitle(tr("Pulse controls")).setItems(tr(names),(d,i)->{
             if(i<4)editCommand("weapon_select",Integer.toString(i+1));
             else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":i==10?"lan_results":i==11?"lan_history":i==12?"lan_admin":i==13?"mission_record":i==14?"training_record":"lesson_record","");
         }).show();
@@ -415,7 +427,7 @@ public final class NativeActivity extends Activity {
         if(editing||paused||modePending)return;
         clearInput();
         String[] names={"Custom vehicle","Tow truck","Cargo carrier","Follow selected","Hold other vehicles"};
-        new AlertDialog.Builder(this).setTitle("Convoy").setItems(names,(d,i)->{
+        new AlertDialog.Builder(this).setTitle(tr("Convoy")).setItems(tr(names),(d,i)->{
             clearInput();
             if(i<3)editCommand("convoy_select",Integer.toString(i+1));
             else editCommand(i==3?"convoy_follow":"convoy_hold","");
@@ -433,7 +445,7 @@ public final class NativeActivity extends Activity {
             ids.add(id);kinds.add(kind);labels.add("#"+id+" "+kind);
         }
         labels.add("Logic signals");labels.add("Gear +");labels.add("Gear -");
-        new AlertDialog.Builder(this).setTitle("Vehicle equipment").setItems(labels.toArray(new String[0]),(d,n)->{
+        new AlertDialog.Builder(this).setTitle(tr("Vehicle equipment")).setItems(tr(labels.toArray(new String[0])),(d,n)->{
             if(n>=ids.size()){editCommand(n==ids.size()?"logic_list":n==ids.size()+1?"shift_up":"shift_down","");return;}
             String id=ids.get(n),kind=kinds.get(n);
             String[] names,actions;
@@ -448,7 +460,7 @@ public final class NativeActivity extends Activity {
             }else{
                 names=new String[]{"Minimum","Middle","Maximum","Hold position"};actions=new String[]{"mechanism_min","mechanism_mid","mechanism_max","mechanism_hold"};
             }
-            new AlertDialog.Builder(this).setTitle("#"+id+" "+kind).setItems(names,(dialog,k)->editCommand(actions[k],id)).show();
+            new AlertDialog.Builder(this).setTitle("#"+id+" "+kind).setItems(tr(names),(dialog,k)->editCommand(actions[k],id)).show();
         }).show();
     }
     private void switchMode(){
@@ -462,13 +474,13 @@ public final class NativeActivity extends Activity {
         String[] defaults={"1.0",kind.equals("spring")?"800":"0",kind.equals("rope")?"0":"80","4000","8000"};
         EditText[] fields=new EditText[5];
         for(int i=0;i<fields.length;++i){
-            TextView label=new TextView(this);label.setText(labels[i]);form.addView(label);
+            TextView label=new TextView(this);label.setText(tr(labels[i]));form.addView(label);
             fields[i]=new EditText(this);fields[i].setSingleLine(true);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
             fields[i].setText(defaults[i]);form.addView(fields[i]);
         }
         fields[1].setEnabled(kind.equals("spring"));fields[2].setEnabled(!kind.equals("rope"));
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(kind+" — parameters").setView(scroll).setPositiveButton("Apply",null).setNegativeButton("Cancel",null).create();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(kind+" — parameters").setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
             double[] values=new double[5];StringBuilder data=new StringBuilder("[");
             for(int i=0;i<values.length;++i){
@@ -485,11 +497,11 @@ public final class NativeActivity extends Activity {
         String[] materials={"Steel","Aluminium","Composite"},sections={"Light","Standard","Heavy"};
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         Spinner mat=new Spinner(this),sec=new Spinner(this);
-        mat.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,materials));
-        sec.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,sections));sec.setSelection(1);
+        mat.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(materials)));
+        sec.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(sections)));sec.setSelection(1);
         form.addView(mat);form.addView(sec);
-        new AlertDialog.Builder(this).setTitle("Beam profile").setView(form).setPositiveButton("Apply",(d,w)->
-            editCommand(existing?"beam_profile":"beam","["+mat.getSelectedItemPosition()+","+sec.getSelectedItemPosition()+"]")).setNegativeButton("Cancel",null).show();
+        new AlertDialog.Builder(this).setTitle(tr("Beam profile")).setView(form).setPositiveButton(tr("Apply"),(d,w)->
+            editCommand(existing?"beam_profile":"beam","["+mat.getSelectedItemPosition()+","+sec.getSelectedItemPosition()+"]")).setNegativeButton(tr("Cancel"),null).show();
     }
     private void pasteJson(String command){
         ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -506,17 +518,17 @@ public final class NativeActivity extends Activity {
         ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);scroll.addView(form);
         EditText[] fields=new EditText[6];
         for(int i=0;i<6;i++){
-            TextView label=new TextView(this);label.setText(labels[i]);form.addView(label);
+            TextView label=new TextView(this);label.setText(tr(labels[i]));form.addView(label);
             EditText field=new EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
             field.setText(values[i]);form.addView(field);fields[i]=field;
         }
-        new AlertDialog.Builder(this).setTitle("Contract rules").setView(scroll).setPositiveButton("Apply",(d,w)->{
+        new AlertDialog.Builder(this).setTitle(tr("Contract rules")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
             try{
                 org.json.JSONArray a=new org.json.JSONArray();
                 for(EditText f:fields)a.put(Double.parseDouble(f.getText().toString()));
                 editCommand("map_rules_set",a.toString());
             }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid rules");}
-        }).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private AtomicFile mapFile(int slot){
         if(slot<1||slot>4)throw new IllegalArgumentException("Invalid map slot");
@@ -526,12 +538,12 @@ public final class NativeActivity extends Activity {
         if(!editing||modePending||paused)return;
         String[] slots=new String[4];
         for(int i=0;i<4;i++)slots[i]="Map "+(i+1)+(mapFile(i+1).getBaseFile().exists()?" — saved":" — empty");
-        new AlertDialog.Builder(this).setTitle(save?"Save map":"Load map").setItems(slots,(d,i)->{
+        new AlertDialog.Builder(this).setTitle(tr(save?"Save map":"Load map")).setItems(tr(slots),(d,i)->{
             final int slot=i+1;
             new AlertDialog.Builder(this).setMessage(save?"Replace this local map slot?":"Replace current map with this slot? Undo is available.")
-                .setPositiveButton(save?"Save":"Load",(a,b)->{
+                .setPositiveButton(tr(save?"Save":"Load"),(a,b)->{
                     if(save)saveMap(slot);else loadMap(slot);
-                }).setNegativeButton("Cancel",null).show();
+                }).setNegativeButton(tr("Cancel"),null).show();
         }).show();
     }
     private void saveMap(int slot){
@@ -573,20 +585,20 @@ public final class NativeActivity extends Activity {
         form.addView(warning);
         EditText address=new EditText(this);address.setSingleLine(true);address.setHint("Host IPv4 address");
         if(!host)form.addView(address);
-        TextView label=new TextView(this);label.setText("TCP port (1024–65535)");form.addView(label);
+        TextView label=new TextView(this);label.setText(tr("TCP port (1024–65535)"));form.addView(label);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
         EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText((competition==2||competition==5)?"4":match?"2":"8");capacity.setEnabled(!match);
-        CheckBox selectedMap=new CheckBox(this);selectedMap.setText("Use selected / imported map");selectedMap.setEnabled(!match);
-        CheckBox advertise=new CheckBox(this);advertise.setText("Advertise room on local network");advertise.setChecked(true);
+        CheckBox selectedMap=new CheckBox(this);selectedMap.setText(tr("Use selected / imported map"));selectedMap.setEnabled(!match);
+        CheckBox advertise=new CheckBox(this);advertise.setText(tr("Advertise room on local network"));advertise.setChecked(true);
         EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Optional invitation key (64 hex characters)");
         code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);form.addView(code);
-        if(host){Button generate=new Button(this);generate.setText("Generate and copy private invitation key");generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});form.addView(generate);}
+        if(host){Button generate=new Button(this);generate.setText(tr("Generate and copy private invitation key"));generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});form.addView(generate);}
         if(host){
-            TextView capacityLabel=new TextView(this);capacityLabel.setText("Maximum players including host (1–8)");
+            TextView capacityLabel=new TextView(this);capacityLabel.setText(tr("Maximum players including host (1–8)"));
             form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
             TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":match?"All players must confirm ready in GROUP menu. 180 second limit. Service duel has repair credits.":"Sandbox uses map physics, not mission scoring.");form.addView(note);
         }
-        new AlertDialog.Builder(this).setTitle(host?(cooperative?"Host LAN cargo co-op":match?"Host LAN match":"Host LAN driving session"):"Join LAN session").setView(form).setPositiveButton(host?"Host":"Join",(d,w)->{
+        new AlertDialog.Builder(this).setTitle(tr(host?(cooperative?"Host LAN cargo co-op":match?"Host LAN match":"Host LAN driving session"):"Join LAN session")).setView(form).setPositiveButton(tr(host?"Host":"Join"),(d,w)->{
             try{
                 int p=Integer.parseInt(port.getText().toString());
                 if(p<1024||p>65535){editorMessage("Invalid port");return;}
@@ -598,14 +610,14 @@ public final class NativeActivity extends Activity {
                 if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":competition==4?"lan_host_race":competition==5?"lan_host_capture":competition==6?"lan_host_slalom":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).put(advertise.isChecked()?1:0).put(access).toString());
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).put(access).toString());
             }catch(NumberFormatException e){editorMessage("Invalid room settings");}
-        }).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void findLanRooms(){
         if(!editing||mapEditing||modePending||paused||discovering)return;
         clearInput();discovering=true;
         final int generation=++discoveryGeneration;
-        AlertDialog scanning=new AlertDialog.Builder(this).setTitle("Find LAN rooms")
-            .setMessage("Searching local IPv4 network…").setNegativeButton("Cancel",(dialog,which)->{
+        AlertDialog scanning=new AlertDialog.Builder(this).setTitle(tr("Find LAN rooms"))
+            .setMessage(tr("Searching local IPv4 network…")).setNegativeButton(tr("Cancel"),(dialog,which)->{
                 if(generation==discoveryGeneration){++discoveryGeneration;discovering=false;}
             }).create();
         scanning.setOnCancelListener(dialog->{if(generation==discoveryGeneration){++discoveryGeneration;discovering=false;}});
@@ -618,8 +630,8 @@ public final class NativeActivity extends Activity {
                 discovering=false;
                 if(paused||isFinishing()||isDestroyed()||!editing||mapEditing||modePending)return;
                 if(result==null||result.isEmpty()||result.startsWith("ERROR:")){
-                    new AlertDialog.Builder(this).setTitle("LAN rooms").setMessage(result==null||result.isEmpty()?"No rooms found. Check local network or use direct IP.":result)
-                        .setPositiveButton("Direct IP",(dialog,which)->lanDialog(false,false,0)).setNegativeButton("Close",null).show();return;
+                    new AlertDialog.Builder(this).setTitle(tr("LAN rooms")).setMessage(result==null||result.isEmpty()?"No rooms found. Check local network or use direct IP.":result)
+                        .setPositiveButton(tr("Direct IP"),(dialog,which)->lanDialog(false,false,0)).setNegativeButton(tr("Close"),null).show();return;
                 }
                 java.util.ArrayList<String[]> rows=new java.util.ArrayList<>();
                 java.util.ArrayList<String> labels=new java.util.ArrayList<>();
@@ -627,19 +639,19 @@ public final class NativeActivity extends Activity {
                     String[] fields=line.split("\t");if(fields.length!=6)continue;
                     rows.add(fields);labels.add(fields[0]+":"+fields[1]+"  |  "+fields[4]+"  |  "+fields[2]+"/"+fields[3]+("1".equals(fields[5])?" | code required":""));
                 }
-                new AlertDialog.Builder(this).setTitle("Discovered LAN rooms (unverified)").setItems(labels.toArray(new String[0]),(dialog,index)->{
+                new AlertDialog.Builder(this).setTitle(tr("Discovered LAN rooms (unverified)")).setItems(tr(labels.toArray(new String[0])),(dialog,index)->{
                     if(paused||!editing||mapEditing||modePending)return;
                     String[] fields=rows.get(index);
                     int portNumber=Integer.parseInt(fields[1]);
                     if(portNumber<1024||portNumber>65535){editorMessage("Unsupported port");return;}
                     if("1".equals(fields[5])){
                         EditText code=new EditText(this);code.setSingleLine(true);code.setSaveEnabled(false);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-                        new AlertDialog.Builder(this).setTitle("Room code").setView(code).setPositiveButton("Join",(codeDialog,which)->{
+                        new AlertDialog.Builder(this).setTitle(tr("Room code")).setView(code).setPositiveButton(tr("Join"),(codeDialog,which)->{
                             String access=code.getText().toString();if(!access.matches("[0-9a-fA-F]{64}")){editorMessage("Invalid room code");return;}
                             clearInput();modePending=true;editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).put(access).toString());
-                        }).setNegativeButton("Cancel",null).show();
+                        }).setNegativeButton(tr("Cancel"),null).show();
                     }else{clearInput();modePending=true;editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).put("").toString());}
-                }).setNeutralButton("Direct IP",(dialog,which)->lanDialog(false,false,0)).setNegativeButton("Close",null).show();
+                }).setNeutralButton(tr("Direct IP"),(dialog,which)->lanDialog(false,false,0)).setNegativeButton(tr("Close"),null).show();
             });
         },"CV-LAN-discovery").start();
     }
@@ -647,7 +659,7 @@ public final class NativeActivity extends Activity {
         if(!editing||modePending)return;
         clearInput();
         String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract"};
-        new AlertDialog.Builder(this).setTitle("Maps and exchange").setItems(labels,(d,i)->{
+        new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
                 case 1:editCommand("map_proving","");break;
@@ -693,7 +705,7 @@ public final class NativeActivity extends Activity {
         if(mapEditing){
             String[] names={"Select","Crate","Barrel","Static platform","Suspended bridge (two taps)","Checkpoint","Vehicle spawn","Raise terrain","Lower terrain","Moving lift","Moving shuttle","Training target"};
             String[] kinds={"select","crate","barrel","platform","bridge","goal","spawn","raise","lower","lift","shuttle","target"};
-            new AlertDialog.Builder(this).setTitle("Map tools").setItems(names,(d,i)->editCommand("map_tool",kinds[i])).show();
+            new AlertDialog.Builder(this).setTitle(tr("Map tools")).setItems(tr(names),(d,i)->editCommand("map_tool",kinds[i])).show();
             return;
         }
         java.util.ArrayList<String> names=new java.util.ArrayList<>();
@@ -705,7 +717,7 @@ public final class NativeActivity extends Activity {
             if(tab<=0)continue;
             kinds.add(row.substring(0,tab));names.add(row.substring(tab+1));
         }
-        new AlertDialog.Builder(this).setTitle("Construction tool").setItems(names.toArray(new String[0]),(d,i)->{
+        new AlertDialog.Builder(this).setTitle(tr("Construction tool")).setItems(tr(names.toArray(new String[0])),(d,i)->{
             if(i==0)editCommand("select","");
             else if(i==1)editCommand("node","");
             else if(i==2)beamSettings(false);
@@ -716,19 +728,19 @@ public final class NativeActivity extends Activity {
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;
         String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision","Toggle automatic sync","Host: save room checkpoint","Host: restore saved room","Host: toggle automatic checkpoint","Host: restore automatic checkpoint"};
-        new AlertDialog.Builder(this).setTitle("Shared vehicle editor").setItems(options,(dialog,i)->{
+        new AlertDialog.Builder(this).setTitle(tr("Shared vehicle editor")).setItems(tr(options),(dialog,i)->{
             if(i<2){sharedEditorDialog(i==0);return;}
             if(i==2){editCommand("shared_status","");return;}
             if(i==10){editCommand("shared_auto","");return;}
-            if(i==11){new AlertDialog.Builder(this).setMessage("Save the published room draft? This replaces the previous room checkpoint, not your personal blueprints. Unpublished edits are excluded.").setPositiveButton("Save",(a,b)->saveSharedRoom()).setNegativeButton("Cancel",null).show();return;}
+            if(i==11){new AlertDialog.Builder(this).setMessage("Save the published room draft? This replaces the previous room checkpoint, not your personal blueprints. Unpublished edits are excluded.").setPositiveButton(tr("Save"),(a,b)->saveSharedRoom()).setNegativeButton(tr("Cancel"),null).show();return;}
             if(i==12){sharedEditorDialog(true,true);return;}
             if(i==13){toggleAutoCheckpoint();return;}
             if(i==14){sharedEditorDialog(true,true,true);return;}
             if(i==3||i==7){editCommand(i==3?"shared_publish":"shared_merge","");return;}
-            if(i==8||i==9){new AlertDialog.Builder(this).setMessage("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.").setPositiveButton("Confirm",(d,n)->editCommand(i==8?"shared_undo":"shared_redo","")).setNegativeButton("Cancel",null).show();return;}
+            if(i==8||i==9){new AlertDialog.Builder(this).setMessage("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.").setPositiveButton(tr("Confirm"),(d,n)->editCommand(i==8?"shared_undo":"shared_redo","")).setNegativeButton(tr("Cancel"),null).show();return;}
             String action=i==4?"shared_pull":i==5?"shared_keep":"shared_leave";
             new AlertDialog.Builder(this).setMessage(i==4?"Replace local workspace with the latest room revision? Unpublished changes will be lost.":i==5?"Disconnect and keep this local workspace as your draft?":"Disconnect and discard workspace changes? Your original private draft will be restored.")
-                .setPositiveButton("Continue",(d,n)->editCommand(action,"")).setNegativeButton("Cancel",null).show();
+                .setPositiveButton(tr("Continue"),(d,n)->editCommand(action,"")).setNegativeButton(tr("Cancel"),null).show();
         }).show();
     }
     private void sharedEditorDialog(boolean host){sharedEditorDialog(host,false);}
@@ -741,12 +753,12 @@ public final class NativeActivity extends Activity {
         if(handle==0||paused)return;
         long h=handle;
         new AlertDialog.Builder(this).setMessage("Toggle automatic checkpoints for this hosted room? Enabling replaces the previous automatic checkpoint after a successful save. Manual checkpoints are separate. Only published edits and room history are saved.")
-            .setPositiveButton("Toggle",(d,n)->view.queueEvent(()->{
+            .setPositiveButton(tr("Toggle"),(d,n)->view.queueEvent(()->{
                 if(autoCheckpoint){stopAutoCheckpoint();runOnUiThread(()->editorMessage("Automatic checkpoint OFF"));return;}
                 if(sharedRoomRevision(h)==0){runOnUiThread(()->editorMessage("Only the active host can enable checkpoints"));return;}
                 autoCheckpointGeneration.incrementAndGet();autoCheckpointSaved=0;autoCheckpointDue=0;autoCheckpoint=true;
                 pollAutoCheckpoint(h,true);runOnUiThread(()->editorMessage("Automatic checkpoint ON"));
-            })).setNegativeButton("Cancel",null).show();
+            })).setNegativeButton(tr("Cancel"),null).show();
     }
     // Called on GL owner thread, or after GLSurfaceView has paused.
     // One background write in flight, no unbounded write queue.
@@ -808,22 +820,22 @@ public final class NativeActivity extends Activity {
         EditText ip=new EditText(this);ip.setSingleLine(true);ip.setHint("Host IPv4");if(!host)form.addView(ip);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27853");form.addView(port);
         EditText code=new EditText(this);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setHint("Optional 64-hex invitation key");code.setSaveEnabled(false);form.addView(code);
-        if(host){Button generate=new Button(this);generate.setText("Generate and copy invitation");generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Editor invitation",key));});form.addView(generate);}
-        new AlertDialog.Builder(this).setTitle(restore?"Restore checkpoint as new room":host?"Host shared editor":"Join shared editor").setView(form).setPositiveButton(host?"Host":"Join",(dialog,which)->{
+        if(host){Button generate=new Button(this);generate.setText(tr("Generate and copy invitation"));generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Editor invitation",key));});form.addView(generate);}
+        new AlertDialog.Builder(this).setTitle(tr(restore?"Restore checkpoint as new room":host?"Host shared editor":"Join shared editor")).setView(form).setPositiveButton(tr(host?"Host":"Join"),(dialog,which)->{
             try{
                 int p=Integer.parseInt(port.getText().toString());String access=code.getText().toString();
                 if(p<1024||p>65535||(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")))throw new IllegalArgumentException();
                 if(restore)loadSharedRoom(p,access,automatic);
                 else editCommand(host?"shared_host":"shared_join",new org.json.JSONArray().put(host?"":ip.getText().toString().trim()).put(p).put(access).toString());
             }catch(IllegalArgumentException e){editorMessage("Invalid shared editor settings");}
-        }).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void libraryMenu(){
         if(!editing||mapEditing||modePending||paused)return;
         String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Save to slot","Load from slot","Construction diagnostics","Shared editor"};
         String[] ids={"rover","tow","carrier","crane","pulse_rover","orb_rover"};
-        new AlertDialog.Builder(this).setTitle("Vehicle library").setItems(names,(d,i)->{
-            if(i<ids.length)new AlertDialog.Builder(this).setMessage("Replace draft with "+names[i]+"? Undo is available.").setPositiveButton("Load",(a,b)->editCommand("preset",ids[i])).setNegativeButton("Cancel",null).show();
+        new AlertDialog.Builder(this).setTitle(tr("Vehicle library")).setItems(tr(names),(d,i)->{
+            if(i<ids.length)new AlertDialog.Builder(this).setMessage("Replace draft with "+names[i]+"? Undo is available.").setPositiveButton(tr("Load"),(a,b)->editCommand("preset",ids[i])).setNegativeButton(tr("Cancel"),null).show();
             else if(i==ids.length+3)sharedEditorMenu();
             else if(i==ids.length+2)editCommand("design_stats","");
             else chooseSlot(i==ids.length);
@@ -832,9 +844,9 @@ public final class NativeActivity extends Activity {
     private void chooseSlot(boolean save){
         String[] labels=new String[3];
         for(int i=0;i<3;i++)labels[i]="Slot "+(i+1)+(blueprintFile(i+1).getBaseFile().exists()?" — saved":" — empty");
-        new AlertDialog.Builder(this).setTitle(save?"Save blueprint":"Load blueprint").setItems(labels,(d,i)->{
+        new AlertDialog.Builder(this).setTitle(tr(save?"Save blueprint":"Load blueprint")).setItems(tr(labels),(d,i)->{
             final int slot=i+1;
-            if(save)new AlertDialog.Builder(this).setMessage("Save current draft in slot "+slot+"?").setPositiveButton("Save",(a,b)->saveBlueprint(slot)).setNegativeButton("Cancel",null).show();
+            if(save)new AlertDialog.Builder(this).setMessage("Save current draft in slot "+slot+"?").setPositiveButton(tr("Save"),(a,b)->saveBlueprint(slot)).setNegativeButton(tr("Cancel"),null).show();
             else loadBlueprint(slot);
         }).show();
     }
@@ -872,30 +884,35 @@ public final class NativeActivity extends Activity {
         }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).apply();
+        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settings(){
         clearInput();
         final String[] caps={"Unlimited","30","60","90","120","144"};
         final int[] values={0,30,60,90,120,144};
+        final String[] languages={"system","en","ru"};
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView label=new TextView(this);label.setText("FPS limit");form.addView(label);
+        TextView label=new TextView(this);label.setText(tr("FPS limit"));form.addView(label);
         Spinner spinner=new Spinner(this);
-        spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,caps));
+        spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(caps)));
         int selected=0;for(int i=0;i<values.length;i++)if(values[i]==fpsCap)selected=i;
         spinner.setSelection(selected);form.addView(spinner);
-        CheckBox sync=new CheckBox(this);sync.setText("Request VSync");sync.setChecked(vsync);form.addView(sync);
-        CheckBox detail=new CheckBox(this);detail.setText("Extended diagnostics");detail.setChecked(extended);form.addView(detail);
-        CheckBox spiral=new CheckBox(this);spiral.setText("Detailed coil springs");spiral.setChecked(coil);form.addView(spiral);
-        CheckBox sound=new CheckBox(this);sound.setText("Game sound");sound.setChecked(soundEnabled);form.addView(sound);
-        TextView volumeLabel=new TextView(this);volumeLabel.setText("Sound volume");form.addView(volumeLabel);
+        CheckBox sync=new CheckBox(this);sync.setText(tr("Request VSync"));sync.setChecked(vsync);form.addView(sync);
+        CheckBox detail=new CheckBox(this);detail.setText(tr("Extended diagnostics"));detail.setChecked(extended);form.addView(detail);
+        CheckBox spiral=new CheckBox(this);spiral.setText(tr("Detailed coil springs"));spiral.setChecked(coil);form.addView(spiral);
+        CheckBox sound=new CheckBox(this);sound.setText(tr("Game sound"));sound.setChecked(soundEnabled);form.addView(sound);
+        TextView volumeLabel=new TextView(this);volumeLabel.setText(tr("Sound volume"));form.addView(volumeLabel);
         SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(soundVolume);form.addView(volume);
-        new AlertDialog.Builder(this).setTitle("Graphics, sound and diagnostics").setView(form)
-            .setPositiveButton("Apply",(d,w)->{
+        TextView languageLabel=new TextView(this);languageLabel.setText(tr("Language"));form.addView(languageLabel);
+        Spinner lang=new Spinner(this);lang.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"System language","English","Русский"})));
+        lang.setSelection("en".equals(language)?1:"ru".equals(language)?2:0);form.addView(lang);
+        ScrollView settingsScroll=new ScrollView(this);settingsScroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(tr("Graphics, sound and diagnostics")).setView(settingsScroll)
+            .setPositiveButton(tr("Apply"),(d,w)->{
                 fpsCap=values[spinner.getSelectedItemPosition()];vsync=sync.isChecked();extended=detail.isChecked();coil=spiral.isChecked();
-                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();applyAudioSettings();saveSettings();resetTiming();
-            }).setNegativeButton("Cancel",null).setNeutralButton("Defaults",(d,w)->{
+                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();language=languages[lang.getSelectedItemPosition()];refreshLanguage();applyAudioSettings();saveSettings();resetTiming();
+            }).setNegativeButton(tr("Cancel"),null).setNeutralButton(tr("Defaults"),(d,w)->{
                 fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;soundEnabled=true;soundVolume=60;applyAudioSettings();saveSettings();resetTiming();
             }).show();
     }
@@ -926,6 +943,7 @@ public final class NativeActivity extends Activity {
         // Current shell is a development preview. Release uses an explicit
         // distribution channel, not the Java or CMake debug flag.
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
+        language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
         coil=prefs.getBoolean("coil",false);extended=prefs.getBoolean("extended",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
@@ -937,7 +955,7 @@ public final class NativeActivity extends Activity {
         fps=new TextView(this);fps.setTextColor(Color.WHITE);fps.setTypeface(null,Typeface.BOLD);fps.setTextSize(24);
         fps.setBackgroundColor(0xcc101820);fps.setPadding(dp(8),dp(3),dp(8),dp(3));fps.setText("FPS --");fps.setSingleLine(true);
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setBackgroundColor(0xa6101820);
-        status.setPadding(dp(6),dp(2),dp(6),dp(2));status.setTextSize(11);status.setText("Initializing native scene");
+        status.setPadding(dp(6),dp(2),dp(6),dp(2));status.setTextSize(11);status.setText(tr("Initializing native scene"));
         detailsScroll=new ScrollView(this);detailsScroll.setFillViewport(false);detailsScroll.addView(status,new ScrollView.LayoutParams(-1,-2));
         view=new GLSurfaceView(this);
         view.setEGLContextClientVersion(3);
@@ -1018,7 +1036,9 @@ public final class NativeActivity extends Activity {
         options.addView(toggle("SET",()->settings()));
         options.addView(toggle("LOG",()->saveJournal(true)));
         options.addView(toggle("CAREER",()->careerDialog()));
-        header.addView(options,new LinearLayout.LayoutParams(-2,-2));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        HorizontalScrollView headerScroll=new HorizontalScrollView(this);headerScroll.setHorizontalScrollBarEnabled(false);
+        headerScroll.addView(options,new HorizontalScrollView.LayoutParams(-2,-2));
+        header.addView(headerScroll,new LinearLayout.LayoutParams(0,-2,3));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
         // Bound diagnostic height so text can scroll without covering controls.
         top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(72)));
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
@@ -1034,7 +1054,7 @@ public final class NativeActivity extends Activity {
         hud.addView(pedals,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END));
         editorPanel=new LinearLayout(this);editorPanel.setOrientation(LinearLayout.VERTICAL);
         editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xa6101820);editorHint.setTextSize(13);
-        editorHint.setText("Select or choose a tool");editorPanel.addView(editorHint,new LinearLayout.LayoutParams(-1,-2));
+        editorHint.setText(tr("Select or choose a tool"));editorPanel.addView(editorHint,new LinearLayout.LayoutParams(-1,-2));
         HorizontalScrollView toolsScroll=new HorizontalScrollView(this);
         LinearLayout tools=new LinearLayout(this);
         tools.addView(toggle("TOOL",()->chooseTool()));
@@ -1054,7 +1074,7 @@ public final class NativeActivity extends Activity {
         tools.addView(toggle("REDO",()->editCommand("redo","")));
         tools.addView(toggle("SAVE",()->saveBlueprint()));
         tools.addView(toggle("LOAD",()->loadBlueprint()));
-        tools.addView(toggle("CLEAR",()->new AlertDialog.Builder(this).setMessage("Clear construction? Undo is available.").setPositiveButton("Clear",(d,w)->editCommand("clear","")).setNegativeButton("Cancel",null).show()));
+        tools.addView(toggle("CLEAR",()->new AlertDialog.Builder(this).setMessage(tr("Clear construction? Undo is available.")).setPositiveButton(tr("Clear"),(d,w)->editCommand("clear","")).setNegativeButton(tr("Cancel"),null).show()));
         toolsScroll.addView(tools,new HorizontalScrollView.LayoutParams(-2,-2));
         editorPanel.addView(toolsScroll,new LinearLayout.LayoutParams(-1,-2));
         editorPanel.setVisibility(View.GONE);
