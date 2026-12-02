@@ -5,6 +5,7 @@
 #include "render_camera.h"
 #include "map_json.h"
 #include "training_mode.h"
+#include "audio_frame.h"
 namespace cv::play {
 using namespace cv::physics;
 // Small playable vertical slice, independent of OS, GL and wall clock.
@@ -12,6 +13,7 @@ struct Frame {
     unsigned ticks{},dropped{};
     double alpha{};
     render::Batches batches;
+    AudioFrame audio{};
 };
 inline bool add_demo_props(Vehicle& v){
     if(!v.add_prop({80,PropKind::crate,{0,0.6,6},{0.5,0.5,0.5},25,{}})||
@@ -145,11 +147,21 @@ public:
         if(!std::isfinite(input.throttle)||!std::isfinite(input.steer))return std::nullopt;
         const auto before=clock_.dropped_ticks();
         const auto n=clock_.advance(elapsed);
+        AudioFrame audio;
         for(unsigned i=0;i<n;++i){
             auto report=vehicle_.step(clock_.step_seconds(),input,ground_);if(!report)return std::nullopt;
-            if(training_)training_->tick(clock_.step_seconds(),vehicle_.cab_operational(),report->pulse_events);
+            audio.observe(report->motor_force,report->speed,report->pulse_activations>0,report->damage_events>0);
+            if(training_){
+                const auto before_targets=training_->completed();const auto previous=training_->result();
+                training_->tick(clock_.step_seconds(),vehicle_.cab_operational(),report->pulse_events);
+                audio.objective(static_cast<unsigned>(before_targets),static_cast<unsigned>(training_->completed()),previous==TrainingResult::running&&training_->result()!=TrainingResult::running,training_->result()==TrainingResult::complete);
+            }
             last_report_=std::move(report);
-            if(mission_)mission_->tick(vehicle_,clock_.step_seconds());
+            if(mission_){
+                const auto before_goals=mission_->completed();const auto previous=mission_->result();
+                mission_->tick(vehicle_,clock_.step_seconds());
+                if(mission_->total()>0)audio.objective(static_cast<unsigned>(before_goals),static_cast<unsigned>(mission_->completed()),previous==maps::Result::running&&mission_->result()!=maps::Result::running,mission_->result()==maps::Result::success);
+            }
         }
         const auto pose=render::interpolated(vehicle_.body(),clock_.alpha());
         camera.target=pose.center+Vec3{0,0.6,0};
@@ -185,7 +197,7 @@ public:
             for(std::size_t i=0;i<corners.size();++i)render::append_link(batches,corners[i],corners[(i+1)%corners.size()],0.04,color);
             render::append_link(batches,p,p+Vec3{0,1.5,0},0.04,color);
         }
-        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),clock_.alpha(),std::move(batches)};
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),clock_.alpha(),std::move(batches),audio};
     }
 };
 }

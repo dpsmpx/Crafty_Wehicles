@@ -132,6 +132,8 @@ jobs:
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.InputHudTest
           javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerRecord.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerProgress.java native_engine/android/tests/CareerRecordTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.CareerRecordTest
+          javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/AudioSamples.java native_engine/android/tests/AudioSamplesTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.AudioSamplesTest
           test -s build/native-android/classes/com/dpsmpx/craftyvehicles/nativepreview/NativeActivity.class
 
       - name: Compile dedicated server Activity and Service

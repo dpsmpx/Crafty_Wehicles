@@ -53,6 +53,7 @@ struct App {
     Clock::time_point last{},report{},last_event{};
     bool started=false,swap_ok=false;
     unsigned interval_frames=0;
+    unsigned audio_cues=0,audio_engine=0;
     double interval_ms=0,peak_fps=0,target_hz=0;
     double display_hz=0;
     int last_width=0,last_height=0;
@@ -60,7 +61,7 @@ struct App {
     explicit App(editor::Workbench s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
     void reset_clock(){
         started=false;session.resume();monitor.reset();gpu.reset_samples();metrics=Metrics{};report={};last_event={};
-        interval_frames=0;interval_ms=peak_fps=0;
+        interval_frames=0;interval_ms=peak_fps=0;audio_cues=audio_engine=0;
     }
 };
 App* get(jlong handle){return reinterpret_cast<App*>(static_cast<std::uintptr_t>(handle));}
@@ -146,6 +147,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE});
         auto matrix=a->session.camera().matrix(double(width)/height);
         if(!frame||!matrix)return str(env,"ERROR: simulation");
+        if(a->session.editing()||a->session.lan())a->audio_cues=a->audio_engine=0;
+        else{
+            a->audio_cues|=frame->audio.cues;
+            if(frame->ticks)a->audio_engine=frame->audio.engine;
+        }
         if(details)a->gpu.begin();
         auto stats=a->renderer.render(frame->batches,*matrix,width,height);
         a->gpu.end();
@@ -353,6 +359,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     }catch(...){return str(env,"ERROR: frame exception");}
 }
 
+// GL owner only. Destructive read of the bounded coalesced cue mask.
+extern "C" JNIEXPORT jint JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_audioSample(JNIEnv*,jclass,jlong handle){
+    auto* a=get(handle);if(!a)return 0;
+    const auto sample=(a->audio_engine<<8)|a->audio_cues;
+    a->audio_cues=0;return static_cast<jint>(sample);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_suspendNetwork(JNIEnv*,jclass,jlong handle){
     if(auto* a=get(handle))a->session.suspend_network();
 }

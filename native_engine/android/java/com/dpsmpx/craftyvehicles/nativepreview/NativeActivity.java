@@ -30,6 +30,7 @@ public final class NativeActivity extends Activity {
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
         float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz);
     private static native String exportJournal(long handle);
+    private static native int audioSample(long handle);
     private static native String catalog();
     private static native String discoverLan();
     private static native String editorCommand(long handle,String command,String payload);
@@ -64,6 +65,11 @@ public final class NativeActivity extends Activity {
     private volatile boolean coil,extended=true,vsync;
     private volatile int fpsCap;
     private SharedPreferences prefs;
+    private GameAudio audio;
+    private boolean soundEnabled=true;
+    private int soundVolume=60;
+    private final java.util.concurrent.atomic.AtomicBoolean audioQueued=new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile int audioGeneration;
     private final boolean prerelease=true;
     private final Object cameraLock=new Object();
     private float yaw,pitch,zoom=1,lastX,lastY;
@@ -866,7 +872,7 @@ public final class NativeActivity extends Activity {
         }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).apply();
+        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settings(){
@@ -882,13 +888,20 @@ public final class NativeActivity extends Activity {
         CheckBox sync=new CheckBox(this);sync.setText("Request VSync");sync.setChecked(vsync);form.addView(sync);
         CheckBox detail=new CheckBox(this);detail.setText("Extended diagnostics");detail.setChecked(extended);form.addView(detail);
         CheckBox spiral=new CheckBox(this);spiral.setText("Detailed coil springs");spiral.setChecked(coil);form.addView(spiral);
-        new AlertDialog.Builder(this).setTitle("Graphics and diagnostics").setView(form)
+        CheckBox sound=new CheckBox(this);sound.setText("Game sound");sound.setChecked(soundEnabled);form.addView(sound);
+        TextView volumeLabel=new TextView(this);volumeLabel.setText("Sound volume");form.addView(volumeLabel);
+        SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(soundVolume);form.addView(volume);
+        new AlertDialog.Builder(this).setTitle("Graphics, sound and diagnostics").setView(form)
             .setPositiveButton("Apply",(d,w)->{
                 fpsCap=values[spinner.getSelectedItemPosition()];vsync=sync.isChecked();extended=detail.isChecked();coil=spiral.isChecked();
-                saveSettings();resetTiming();
+                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();applyAudioSettings();saveSettings();resetTiming();
             }).setNegativeButton("Cancel",null).setNeutralButton("Defaults",(d,w)->{
-                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;saveSettings();resetTiming();
+                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;soundEnabled=true;soundVolume=60;applyAudioSettings();saveSettings();resetTiming();
             }).show();
+    }
+    private void applyAudioSettings(){
+        ++audioGeneration;
+        if(audio!=null){audio.configure(soundEnabled,soundVolume);audio.setActive(!paused&&hasWindowFocus());}
     }
     private void saveJournal(boolean copy){
         if(handle==0)return;
@@ -915,6 +928,9 @@ public final class NativeActivity extends Activity {
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
         coil=prefs.getBoolean("coil",false);extended=prefs.getBoolean("extended",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
+        soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        audio=new GameAudio(this);audio.configure(soundEnabled,soundVolume);
         handle=create(prerelease);
         FrameLayout root=new FrameLayout(this);root.setMotionEventSplittingEnabled(true);
         hud=new FrameLayout(this);hud.setMotionEventSplittingEnabled(true);hud.setPadding(dp(20),dp(20),dp(20),dp(20));
@@ -930,7 +946,7 @@ public final class NativeActivity extends Activity {
         view.setRenderer(new GLSurfaceView.Renderer(){
             private int width,height;
             private boolean ready;
-            private long lastDisplaySample;
+            private long lastDisplaySample,lastAudioSample;
             private float displayHz;
             @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
                 String s=surface(handle);ready=s.startsWith("OK ");update(s);
@@ -948,8 +964,20 @@ public final class NativeActivity extends Activity {
                 }
                 int input=controls.snapshot();
                 String s=frame(handle,width,height,ControlState.throttle(input),ControlState.steer(input),ControlState.held(input,ControlState.BRAKE),y,p,z,coil,restart,extended,fpsCap,vsync,displayHz);
-                if(s!=null&&s.startsWith("ERROR:"))ready=false;
+                if(s!=null&&s.startsWith("ERROR:")){
+                    ready=false;
+                    runOnUiThread(()->{if(audio!=null)audio.accept(0);});
+                }
                 if(ready)pollAutoCheckpoint(handle,false);
+                if(displayNow-lastAudioSample>=50&&audioQueued.compareAndSet(false,true)){
+                    lastAudioSample=displayNow;
+                    final int generation=audioGeneration;
+                    final int sample=ready?audioSample(handle):0;
+                    runOnUiThread(()->{
+                        try{if(generation==audioGeneration&&!paused&&!isDestroyed()&&audio!=null)audio.accept(sample);}
+                        finally{audioQueued.set(false);}
+                    });
+                }
                 update(s);
             }
         });
@@ -1040,18 +1068,21 @@ public final class NativeActivity extends Activity {
         if(handle==0)status.setText("ERROR: demo creation");
     }
     @Override protected void onResume(){
-        super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();
+        super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
         ++discoveryGeneration;discovering=false;
         clearInput();
+        ++audioGeneration;
+        if(audio!=null)audio.setActive(false);
         view.onPause();paused=true;if(handle!=0){pollAutoCheckpoint(handle,true);stopAutoCheckpoint();suspendNetwork(handle);}saveJournal(false);super.onPause();
     }
     @Override public void onWindowFocusChanged(boolean focused){
-        super.onWindowFocusChanged(focused);if(!focused)clearInput();
+        super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
     }
     @Override protected void onDestroy(){
         if(!paused){view.onPause();paused=true;}
+        if(audio!=null){audio.close();audio=null;}
         long h=handle;handle=0;if(h!=0)destroy(h);
         super.onDestroy();
     }

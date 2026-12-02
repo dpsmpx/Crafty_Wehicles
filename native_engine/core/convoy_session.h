@@ -125,7 +125,13 @@ public:
     }
     std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
         const auto before=clock_.dropped_ticks();const auto n=clock_.advance(elapsed);
-        for(unsigned i=0;i<n;++i)if(!tick(input))return std::nullopt;
+        AudioFrame audio;
+        for(unsigned i=0;i<n;++i){
+            const auto prior=mission_->result();const auto goals=mission_->completed();
+            if(!tick(input))return std::nullopt;
+            if(report_)audio.observe(report_->motor_force,report_->speed,report_->pulse_activations>0,report_->damage_events>0);
+            audio.objective(static_cast<unsigned>(goals),static_cast<unsigned>(mission_->completed()),prior==maps::Result::running&&mission_->result()!=maps::Result::running,mission_->result()==maps::Result::success);
+        }
         const auto alpha=clock_.alpha();
         camera.target=render::interpolated(vehicle().body(),alpha).center+Vec3{0,0.6,0};
         auto scene=render::capture(arena_,alpha);
@@ -137,7 +143,7 @@ public:
             const std::array<Vec3,4> corners{p+Vec3{-r,0,-r},p+Vec3{r,0,-r},p+Vec3{r,0,r},p+Vec3{-r,0,r}};
             for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
         }
-        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches)};
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio};
     }
 };
 }

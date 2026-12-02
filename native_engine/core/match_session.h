@@ -160,7 +160,13 @@ public:
         const auto before=clock_.dropped_ticks();
         const auto n=stats_.result==MatchResult::running?clock_.advance(elapsed):0u;
         unsigned ran=0;
-        for(unsigned i=0;i<n&&stats_.result==MatchResult::running;++i){if(!tick(input))return std::nullopt;++ran;}
+        AudioFrame audio;
+        for(unsigned i=0;i<n&&stats_.result==MatchResult::running;++i){
+            if(!tick(input))return std::nullopt;
+            ++ran;
+            if(report_)audio.observe(report_->motor_force,report_->speed,report_->pulse_activations>0,report_->damage_events>0);
+            if(stats_.result!=MatchResult::running)audio.objective(0,0,true,stats_.result==MatchResult::win);
+        }
         const double alpha=stats_.result==MatchResult::running?clock_.alpha():1.0;
         camera.target=render::interpolated(vehicle().body(),alpha).center+Vec3{0,0.6,0};
         auto scene=render::capture(arena_,alpha);
@@ -185,7 +191,7 @@ public:
             }
         }
         if(guide_)for(const auto& [a,b]:vehicle().pulse_guides(group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
-        return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches)};
+        return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio};
     }
 };
 }
