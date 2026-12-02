@@ -314,14 +314,16 @@ public:
             for(auto& i:scene.instances)if(i.key.player==player())i.shape.center=i.shape.center+lead;
         auto batches=render::scene_batches(scene,spring_style);
         if(roster()&&roster()->competition==net::Competition::capture){
-            const auto mask=roster()->capture.occupancy;
+            for(unsigned zone=0;zone<net::capture_x.size();++zone){
+            const auto mask=roster()->capture.zone(zone);
             const Vec3 tint=mask==1?Vec3{0.25,0.55,1}:mask==2?Vec3{1,0.35,0.25}:mask==3?Vec3{1,0.8,0.2}:Vec3{0.5,0.8,0.5};
             constexpr unsigned segments=32;
             for(unsigned k=0;k<segments;++k){
                 const double a=6.283185307179586*double(k)/segments,b=6.283185307179586*double(k+1)/segments;
-                Vec3 from{net::capture_radius*std::cos(a),0,net::capture_radius*std::sin(a)},to{net::capture_radius*std::cos(b),0,net::capture_radius*std::sin(b)};
+                Vec3 from{net::capture_x[zone]+net::capture_radius*std::cos(a),0,net::capture_radius*std::sin(a)},to{net::capture_x[zone]+net::capture_radius*std::cos(b),0,net::capture_radius*std::sin(b)};
                 from.y=ground_.sample(from).height+0.07;to.y=ground_.sample(to).height+0.07;
                 render::append_link(batches,from,to,0.08,tint);
+            }
             }
         }
         if(roster()&&roster()->competition==net::Competition::race){

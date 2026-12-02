@@ -223,24 +223,31 @@ inline MatchPhase race_outcome(const MatchMember& a,const MatchMember& b,std::ui
 }
 inline constexpr std::uint32_t capture_target=3600;
 inline constexpr double capture_radius=6.0;
+inline constexpr std::array<double,3> capture_x{0,-20,20};
+inline constexpr unsigned capture_mask_limit=(1u<<(2*capture_x.size()))-1;
+inline const char* capture_zone_name(unsigned zone){return zone==0?"Center":zone==1?"West":"East";}
 struct CaptureState {
     std::uint32_t first{},second{};
-    unsigned occupancy{}; // bit 0: team 1; bit 1: team 2
+    unsigned occupancy{}; // two bits per zone: 0 empty, 1 team 1, 2 team 2, 3 contested
     bool operator==(const CaptureState&)const=default;
+    unsigned zone(unsigned index)const{return index<capture_x.size()?(occupancy>>(2*index))&3u:0u;}
     void step(unsigned mask){
-        occupancy=mask&3u;
+        occupancy=mask&capture_mask_limit;
         if(first>=capture_target||second>=capture_target)return;
-        if(occupancy==1)++first;
-        else if(occupancy==2)++second;
+        std::uint32_t a=0,b=0;
+        for(unsigned i=0;i<capture_x.size();++i){if(zone(i)==1)++a;else if(zone(i)==2)++b;}
+        first=std::min(capture_target,first+a);second=std::min(capture_target,second+b);
     }
 };
-inline bool inside_capture(Vec3 center){
-    return finite(center)&&std::abs(center.y-1)<=3&&std::hypot(center.x,center.z)<=capture_radius;
+inline bool inside_capture(Vec3 center,unsigned zone=0){
+    return zone<capture_x.size()&&finite(center)&&std::abs(center.y-1)<=3&&std::hypot(center.x-capture_x[zone],center.z)<=capture_radius;
 }
+inline const char* capture_occupancy_name(unsigned mask){return mask==1?"team 1":mask==2?"team 2":mask==3?"contested":"empty";}
 inline MatchPhase capture_outcome(const CaptureState& score,unsigned first_alive,unsigned second_alive,std::uint64_t elapsed){
     if(!first_alive&&!second_alive)return MatchPhase::draw;
     if(!first_alive)return MatchPhase::second_wins;
     if(!second_alive)return MatchPhase::first_wins;
+    if(score.first>=capture_target&&score.second>=capture_target)return MatchPhase::draw;
     if(score.first>=capture_target)return MatchPhase::first_wins;
     if(score.second>=capture_target)return MatchPhase::second_wins;
     if(elapsed<21600)return MatchPhase::running;
@@ -264,9 +271,9 @@ inline bool valid(const Roster& r){
     if(!r.epoch||r.capacity<1||r.capacity>8||r.players.size()>r.capacity||r.detached.size()>r.players.size()||
        static_cast<unsigned>(r.competition)>5||static_cast<unsigned>(r.phase)>5||r.elapsed>r.tick||r.elapsed>21600)return false;
     if(r.competition==Competition::capture){
-        if(r.capture.first>capture_target||r.capture.second>capture_target||r.capture.occupancy>3||
-           std::uint64_t(r.capture.first)+r.capture.second>r.elapsed||
-           (r.capture.first==capture_target&&r.capture.second==capture_target)||
+        if(r.capture.first>capture_target||r.capture.second>capture_target||r.capture.occupancy>capture_mask_limit||
+           r.capture.first>2*r.elapsed||r.capture.second>2*r.elapsed||
+           std::uint64_t(r.capture.first)+r.capture.second>capture_x.size()*r.elapsed||
            (r.phase==MatchPhase::waiting&&r.capture!=CaptureState{}))return false;
     }else if(r.capture!=CaptureState{})return false;
     PlayerId previous=0;
@@ -334,7 +341,9 @@ inline bool advances(const Roster& before,const Roster& after){
     if(after.elapsed<before.elapsed||after.phase<before.phase)return false;
     if(before.competition==Competition::capture){
         if(after.capture.first<before.capture.first||after.capture.second<before.capture.second||
-           std::uint64_t(after.capture.first-before.capture.first)+(after.capture.second-before.capture.second)>after.elapsed-before.elapsed)return false;
+           after.capture.first-before.capture.first>2*(after.elapsed-before.elapsed)||
+           after.capture.second-before.capture.second>2*(after.elapsed-before.elapsed)||
+           std::uint64_t(after.capture.first-before.capture.first)+(after.capture.second-before.capture.second)>capture_x.size()*(after.elapsed-before.elapsed))return false;
         if(before.phase>=MatchPhase::first_wins&&after.capture!=before.capture)return false;
     }
     if(before.phase>=MatchPhase::first_wins&&

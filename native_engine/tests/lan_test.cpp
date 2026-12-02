@@ -158,6 +158,14 @@ static int objective_test(bool race){
         const auto empty=room->capture_state();check(empty.occupancy==0,"empty zone");
         for(unsigned i=0;i<6;++i)tick();
         check(room->capture_state()==empty,"empty ticks freeze score");
+        place(first,-20,0);place(second,20,0);tick();
+        const auto parallel=room->capture_state();
+        check(parallel.zone(0)==0&&parallel.zone(1)==1&&parallel.zone(2)==2&&parallel.first==empty.first+1&&parallel.second==empty.second+1,"opposite side zones score simultaneously");
+        const auto ally=initial.members[2].id;
+        place(ally,0,0);tick();
+        const auto triple=room->capture_state();
+        check(triple.zone(0)==1&&triple.first==parallel.first+2&&triple.second==parallel.second+1,"two controlled zones double score");
+        check(until([&]{return player.roster()->capture.zone(0)==1&&player.roster()->capture.zone(1)==1&&player.roster()->capture.zone(2)==2;}),"three zone state replicated");
     }
     for(auto& peer:peers)peer.close();
     peers.clear();room.reset();

@@ -65,7 +65,7 @@ inline std::string history_json(const Roster& r){
             ",\"repairs\":"+std::to_string(m.repairs)+",\"credits\":"+std::to_string(m.credits)+(r.competition==Competition::race?",\"checkpoints\":"+std::to_string(m.checkpoints)+",\"finish_tick\":"+std::to_string(m.finish_tick):std::string{})+"}";
     }
     out+="]";
-    if(r.competition==Competition::capture)out+=",\"capture_first\":"+std::to_string(r.capture.first)+",\"capture_second\":"+std::to_string(r.capture.second);
+    if(r.competition==Competition::capture)out+=",\"capture_first\":"+std::to_string(r.capture.first)+",\"capture_second\":"+std::to_string(r.capture.second)+",\"capture_zones\":"+std::to_string(r.capture.occupancy);
     return out+"}";
 }
 }

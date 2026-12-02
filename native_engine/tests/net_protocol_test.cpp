@@ -199,7 +199,17 @@ int main(){
     auto capture_wire=n::encode(capture);check(capture_wire&&n::decode_roster(*capture_wire)->capture==control,"capture score roundtrip");
     auto next_capture=capture;next_capture.tick++;next_capture.elapsed++;next_capture.capture.step(2);
     check(n::advances(capture,next_capture),"legal score increment");
-    next_capture.capture.first+=2;check(!n::advances(capture,next_capture),"reject impossible score jump");
+    next_capture.capture.first+=3;check(!n::advances(capture,next_capture),"reject impossible score jump");
+    n::CaptureState multi;multi.step(1u|(2u<<2)|(1u<<4));
+    check(multi.first==2&&multi.second==1&&multi.zone(0)==1&&multi.zone(1)==2&&multi.zone(2)==1,"three independent zones");
+    multi.step(3u|(2u<<2));check(multi.first==2&&multi.second==2,"contested zone does not stop others");
+    check(n::inside_capture({-20,1,0},1)&&n::inside_capture({20,1,0},2)&&!n::inside_capture({-20,1,0},0),"side zone bounds");
+    auto parallel=capture;parallel.tick++;parallel.elapsed++;parallel.capture.step(1u|(2u<<2)|(1u<<4));
+    check(n::advances(capture,parallel)&&n::encode(parallel).has_value(),"parallel score increments accepted");
+    parallel.capture.occupancy=64;check(!n::encode(parallel),"reject unknown occupancy bits");
+    auto simultaneous=capture;simultaneous.tick=simultaneous.elapsed=n::capture_target;simultaneous.capture={n::capture_target-1,n::capture_target-1,0};
+    simultaneous.capture.step(1u|(2u<<2));simultaneous.phase=n::MatchPhase::draw;
+    check(n::encode(simultaneous).has_value(),"simultaneous capture target draw");
     auto capture_done=capture;capture_done.tick=capture_done.elapsed=n::capture_target+1;capture_done.capture={n::capture_target,1,1};capture_done.phase=n::MatchPhase::first_wins;
     check(n::encode(capture_done).has_value(),"capture goal wins");
     capture_done.phase=n::MatchPhase::second_wins;check(!n::encode(capture_done),"reject forged capture winner");

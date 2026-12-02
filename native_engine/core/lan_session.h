@@ -385,7 +385,8 @@ public:
                 if(m.alive){
                     if(m.team==1)++first;else ++second;
                     if(competition_==Competition::capture&&attached)
-                        if(const auto* v=host_.arena().vehicle(m.id);v&&inside_capture(v->body().pose().center))capture_mask|=1u<<(m.team-1);
+                        if(const auto* v=host_.arena().vehicle(m.id))for(unsigned zone=0;zone<capture_x.size();++zone)
+                            if(inside_capture(v->body().pose().center,zone))capture_mask|=1u<<(2*zone+m.team-1);
                 }
             }
             if(competition_==Competition::capture)capture_.step(capture_mask);

@@ -116,7 +116,7 @@ public:
            <<"Adaptive peers "<<host_->throttled_peers()<<" | state skips "<<host_->adaptive_skips()<<" | queue deferrals "<<host_->deferred_frames()<<"\n"
            <<"Keyframes "<<host_->keyframes()<<" | deltas "<<host_->deltas()<<" | TX peak "<<host_->peak_pending()<<" B\nPlayers:";
         for(const auto& [id,v]:host_->host().arena().vehicles()){(void)v;out<<" #"<<id;}
-        if(host_->competition()==Competition::capture){const auto& score=host_->capture_state();out<<"\nControl ticks "<<score.first<<" : "<<score.second<<" / "<<capture_target<<" | occupancy "<<score.occupancy;}
+        if(host_->competition()==Competition::capture){const auto& score=host_->capture_state();out<<"\nControl ticks "<<score.first<<" : "<<score.second<<" / "<<capture_target<<" | occupancy "<<score.occupancy;for(unsigned zone=0;zone<capture_x.size();++zone)out<<" | "<<capture_zone_name(zone)<<": "<<capture_occupancy_name(score.zone(zone));}
         if(host_->cargo())out<<"\nCargo "<<host_->cargo()->completed()<<"/"<<host_->cargo()->total();
         out<<"\nJournal "<<(journal_.enabled()?"enabled":"off")<<" | "<<journal_.bytes()<<" B | segments "<<journal_.segment_count()<<"/"<<MatchJournal::segments;
         if(journal_.failed())out<<" | WRITE FAILED / FULL";

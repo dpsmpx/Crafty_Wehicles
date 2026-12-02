@@ -320,3 +320,6 @@ Native 108 repeat CI 46819059727 passed Linux, Windows, Android and candidate bu
 
 ## Native 110 — objective integration coverage
 Native 109 CI 46821405070 passed. Two independent CTest cases exercise server physical positions through actual TLS clients, ordered race finish, capture scoring/contesting, detachment and secure same-player resume. Only the test binary exposes rigid-body fixture placement; production client protocol unchanged. Disconnected racers no longer advance checkpoints during reservation. CI pending. These fixtures are not a full driven course or Android hardware test.
+
+## Native 111 — three-zone capture
+Native 110 CI 46824732916 passed. Capture 2x2 now has center/west/east zones on the built-in arena. Each exclusive zone contributes one control tick; contested zones alone stop scoring, simultaneous target completion draws. Target 30 zone-seconds, timeout 180 s. Protocol v16 requires matching clients/servers; packed occupancy byte, no larger roster. HUD and ground rings show zone states, dedicated diagnostics and history include occupancy. Codec and physical-fixture TLS checks added. CI pending; full driver and device tests remain open.
