@@ -43,5 +43,24 @@ int main(){
     check(!cv::engineering::career_challenge("invalid"),"unknown challenge");
     check(wb->command("map_career_challenge","engineering")=="Career challenge selected; choose PLAY to start","challenge selection");
     check(wb->command("map_career_challenge","bad")=="Invalid career challenge","invalid challenge selection");
+    for(auto key:{"drive","cargo","target"}){
+        auto lesson=cv::engineering::lesson(key);check(lesson&&valid(lesson->map),"valid lesson map");
+        auto vehicle=cv::engineering::preset(lesson->preset_key);check(vehicle&&instantiate(lesson->map,*vehicle),"lesson vehicle admission");
+    }
+    check(!cv::engineering::lesson("invalid"),"unknown lesson");
+    const auto draft_before=wb->command("blueprint_export"),map_before=wb->command("map_export");
+    check(wb->command("lesson_start","invalid")=="Unknown lesson"&&wb->editing(),"invalid lesson atomic");
+    check(wb->command("lesson_start","drive")=="OK PLAY"&&!wb->editing()&&wb->lesson_hint().find("1/2")!=std::string::npos,"drive lesson starts");
+    check(wb->command("lesson_record")=="Finish the active lesson first","unfinished lesson not recorded");
+    check(wb->command("mission_record")=="Record this lesson separately in GROUP","lesson excluded from career");
+    // Real vehicle control and brake, not a fixture teleport or synthetic objective.
+    for(unsigned i=0;i<3600&&!wb->lesson_complete();++i){
+        const auto z=wb->vehicle().body().pose().center.z;
+        const auto velocity=wb->vehicle().body().velocity().z;
+        const double throttle=z<8.5?std::clamp((8.5-z)*0.45-velocity*0.25,0.0,0.65):0.0;
+        check(bool(wb->advance(std::chrono::nanoseconds(8333334),{throttle,0,z>=8.5})), "lesson driver tick");
+    }
+    check(wb->lesson_complete()&&wb->command("lesson_record")=="LESSON COMPLETE\ndrive","driver-operated lesson completed");
+    check(wb->command("edit")=="OK EDIT"&&wb->lesson_hint().empty()&&wb->command("blueprint_export")==draft_before&&wb->command("map_export")==map_before,"lesson preserves workspace");
     std::cout<<"contract schema, admission, integrity, medals and editor checks passed\n";
 }

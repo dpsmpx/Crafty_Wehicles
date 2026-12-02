@@ -77,6 +77,26 @@ inline std::optional<maps::Definition> career_challenge(std::string_view key){
     if(!maps::valid(d))return std::nullopt;
     return d;
 }
+struct Lesson {
+    std::string_view key,preset_key;
+    maps::Definition map;
+};
+inline std::optional<Lesson> lesson(std::string_view key){
+    maps::Definition d;
+    if(key=="drive"){
+        auto& t=d.terrain;t.nx=t.nz=17;t.x=t.z=-16;t.spacing=2;
+        t.heights.assign(17*17,0);t.materials.assign(16*16,Surface::asphalt);
+        d.goals={{0,{0,1,4},2,3,100,0},{0,{0,1,9},2.5,3,0.8,0.5}};
+        d.time_limit=120;
+        return Lesson{"drive","rover",std::move(d)};
+    }
+    if(key=="cargo")return Lesson{"cargo","tow",yard(false)};
+    if(key=="target"){
+        d=pulse_yard();d.targets={{1002,25,100}};d.time_limit=120;
+        return Lesson{"target","pulse_rover",std::move(d)};
+    }
+    return std::nullopt;
+}
 struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};
     double mass{},motor_power{},storage{},generation{},beam_cost{};

@@ -57,5 +57,12 @@ int main(){
     check(training->training()->score()==100&&training->training()->attempts()==1&&training->vehicle().pulse_orbs().empty(),"delayed target score");
     auto reset=cv::play::Session::from_map(map,*heavy);
     check(reset&&reset->vehicle().pulse_orbs().empty()&&reset->training()->score()==0,"reset flight");
+    auto wb=cv::editor::Workbench::create();
+    check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("lesson_start","target")=="OK PLAY","target lesson start");
+    check(wb->command("lesson_record")=="Finish the active lesson first","target unfinished");
+    check(wb->command("weapon_selected","")=="Pulse requested","lesson pulse");
+    check(bool(wb->advance(8333334ns,{})),"target lesson tick");
+    check(wb->lesson_complete()&&wb->command("lesson_record")=="LESSON COMPLETE\ntarget","real target lesson result");
+    check(wb->command("training_record")=="Record this lesson separately in GROUP","no training career double credit");
     std::cout<<"training map, scoring, session events and packets passed\n";
 }

@@ -69,6 +69,7 @@ class Workbench {
     std::optional<Vec3> bridge_start_;
     maps::Preview map_preview_;
     play::Session session_;
+    std::string lesson_; // active disposable local lesson; never serialized into a map
     std::optional<play::MatchSession> match_;
     std::optional<play::ConvoySession> convoy_;
     std::optional<play::LanPlay> lan_;
@@ -170,6 +171,30 @@ public:
     }
     static std::optional<Workbench> create(){auto s=play::Session::create();if(!s)return std::nullopt;return Workbench(std::move(*s));}
     bool editing()const{return editing_;}
+    bool lesson_complete()const{
+        if(editing_||lesson_.empty()||lan_||match_||convoy_)return false;
+        if(lesson_=="target")return session_.training()&&session_.training()->result()==play::TrainingResult::complete;
+        return session_.mission()&&session_.mission()->result()==maps::Result::success;
+    }
+    std::string lesson_hint()const{
+        if(editing_||lesson_.empty()||lan_||match_||convoy_)return {};
+        if(lesson_complete())return "LESSON COMPLETE — GROUP > Record lesson completion";
+        if(lesson_=="target"){
+            const auto& t=session_.training();
+            if(!t||t->result()!=play::TrainingResult::running)return "Lesson ended — return to EDIT and retry";
+            return "LESSON 1/1: PULSE group 1 toward center target. Align vehicle with target; reload if needed.";
+        }
+        const auto& m=session_.mission();
+        if(!m||m->result()!=maps::Result::running)return "Lesson ended — return to EDIT and retry";
+        const auto step=m->completed();
+        if(lesson_=="drive")return step==0?"LESSON 1/2: Hold DRIVE toward the first green goal. LEFT/RIGHT steer.":"LESSON 2/2: Approach the next goal slowly, hold BRAKE inside for half a second.";
+        if(lesson_=="cargo"){
+            if(step==0)return "LESSON 1/3: Reverse toward the crate; TOOLS > winch attach.";
+            if(step==1)return "LESSON 2/3: Tow the attached crate to the marked delivery zone.";
+            return "LESSON 3/3: Stop and release the winch inside the delivery zone.";
+        }
+        return {};
+    }
     const Design& design()const{return editor_.design();}
     const std::optional<Selection>& selected()const{return selected_;}
     bool map_editing()const{return map_editing_;}
@@ -202,9 +227,22 @@ public:
     }
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="edit"){
-            lan_.reset();convoy_.reset();match_.reset();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
+            lan_.reset();convoy_.reset();match_.reset();lesson_.clear();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
+        }
+        if(action=="lesson_record"){
+            if(!lesson_complete())return "Finish the active lesson first";
+            return "LESSON COMPLETE\n"+lesson_;
+        }
+        if(action=="lesson_start"){
+            if(!editing_||map_editing_||shared_)return "Open the private vehicle editor first";
+            auto spec=engineering::lesson(payload);if(!spec)return "Unknown lesson";
+            auto draft=engineering::preset(spec->preset_key);if(!draft)return "Lesson vehicle invalid";
+            auto next=play::Session::from_map(spec->map,*draft);if(!next)return "Lesson unavailable";
+            session_=std::move(*next);session_.camera.yaw=std::acos(-1.0);lesson_=std::string(spec->key);
+            editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(action=="mission_record"||action=="training_record"){
+            if(!lesson_.empty())return "Record this lesson separately in GROUP";
             if(editing_||lan_||match_)return "Local mission or training required";
             if(action=="mission_record"){
                 const auto& m=mission();if(m)if(auto record=m->career_record())return "CAREER RECORD\n"+*record;

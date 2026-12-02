@@ -319,6 +319,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                <<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
             if(m.service_enabled())out<<"\nService credits "<<stats.credits<<" | restored "<<stats.restored<<" | actions "<<stats.service_actions;
         }
+        if(const auto hint=a->session.lesson_hint();!hint.empty())out<<"\n"<<hint;
         if(!a->session.editing()&&a->session.training()){
             const auto& t=*a->session.training();
             out<<"\nTraining "<<t.status()<<" | targets "<<t.completed()<<"/"<<t.targets().size()<<" | score "<<t.score()

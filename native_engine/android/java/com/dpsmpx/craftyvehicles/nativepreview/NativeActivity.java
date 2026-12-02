@@ -151,6 +151,7 @@ public final class NativeActivity extends Activity {
         }
         if(message.startsWith("MATCH RESULT\n")){recordMatch(message.substring("MATCH RESULT\n".length()));return;}
         if(message.startsWith("CAREER RECORD\n")){recordObjective(message.substring("CAREER RECORD\n".length()));return;}
+        if(message.startsWith("LESSON COMPLETE\n")){recordLesson(message.substring("LESSON COMPLETE\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle("Construction diagnostics").setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton("OK",null).show();return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
@@ -326,6 +327,29 @@ public final class NativeActivity extends Activity {
             Toast.makeText(this,"Local objective recorded"+notice,Toast.LENGTH_LONG).show();
         }else Toast.makeText(this,"Could not save objective",Toast.LENGTH_SHORT).show();
     }
+    private void recordLesson(String key){
+        if(!key.equals("drive")&&!key.equals("cargo")&&!key.equals("target"))return;
+        SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
+        if(lessons.getBoolean(key,false)){Toast.makeText(this,"Lesson already completed",Toast.LENGTH_SHORT).show();return;}
+        boolean ok=lessons.edit().putBoolean(key,true).commit();
+        Toast.makeText(this,ok?"Lesson completed and saved":"Could not save lesson completion",Toast.LENGTH_SHORT).show();
+    }
+    private void lessonMenu(){
+        if(!editing||mapEditing||modePending||paused){Toast.makeText(this,"Open vehicle editor first",Toast.LENGTH_SHORT).show();return;}
+        SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
+        String[] keys={"drive","cargo","target"};
+        String[] names={"Drive and park","Attach and deliver cargo","Target practice"};
+        String[] instructions={"Drive through the first goal, then park in the second. Use DRIVE, LEFT/RIGHT and BRAKE.","Reverse toward the crate. Use TOOLS to attach the winch, tow it to the goal, then stop and release.","Use PULSE group 1 and align the vehicle with the center target. Complete the objective."};
+        String[] labels=new String[3];
+        for(int i=0;i<3;i++)labels[i]=names[i]+(lessons.getBoolean(keys[i],false)?" — completed":" — not completed");
+        new AlertDialog.Builder(this).setTitle("Interactive lessons").setItems(labels,(d,i)->{
+            new AlertDialog.Builder(this).setTitle(names[i]).setMessage(instructions[i]+"\n\nA temporary training vehicle is supplied. Your draft and selected map are kept. Record completion in GROUP after success.")
+                .setPositiveButton("Start",(a,b)->{
+                    if(!editing||mapEditing||modePending||paused)return;
+                    clearInput();modePending=true;editCommand("lesson_start",keys[i]);
+                }).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton("Close",null).show();
+    }
     private void careerDialog(){
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
         String message="Wins: "+c.getLong("result_WIN",0)+"\nLosses: "+c.getLong("result_LOSS",0)+"\nDraws: "+c.getLong("result_DRAW",0)
@@ -375,10 +399,10 @@ public final class NativeActivity extends Activity {
     }
     private void pulseGroupMenu(){
         if(editing||paused||modePending)return;
-        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history","LAN room administration","Record mission result","Record training result"};
+        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history","LAN room administration","Record mission result","Record training result","Record lesson completion"};
         new AlertDialog.Builder(this).setTitle("Pulse controls").setItems(names,(d,i)->{
             if(i<4)editCommand("weapon_select",Integer.toString(i+1));
-            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":i==10?"lan_results":i==11?"lan_history":i==12?"lan_admin":i==13?"mission_record":"training_record","");
+            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":i==10?"lan_results":i==11?"lan_history":i==12?"lan_admin":i==13?"mission_record":i==14?"training_record":"lesson_record","");
         }).show();
     }
     private void fleetMenu(){
@@ -985,6 +1009,7 @@ public final class NativeActivity extends Activity {
         tools.addView(toggle("TOOL",()->chooseTool()));
         tools.addView(toggle("LIB",()->libraryMenu()));
         tools.addView(toggle("MAP",()->mapMenu()));
+        tools.addView(toggle("LESSONS",()->lessonMenu()));
         tools.addView(toggle("BEAM",()->beamSettings(true)));
         tools.addView(toggle("LOGIC",()->editCommand("logic_get","")));
         tools.addView(toggle("GROUP",()->groupMenu()));
