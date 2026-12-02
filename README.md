@@ -79,3 +79,5 @@ Native 125 (CI pending): protocol V18 publishes bounded cumulative authoritative
 Native 126 (CI pending): Android keyboard WASD/arrows/Space, standard gamepad left stick, D-pad, triggers and A brake, adjustable dead zone, optional stick throttle, independent input devices, neutral rearm and unplug/focus reset. Touch remains available. Native 125 CI 46869617524 passed.
 
 Native 127 (CI pending): configurable keyboard/gamepad action banks, gear/pulse/equipment/group shortcuts, editor hotkeys, adjustable right-stick camera; native 126 CI 46871162460 passed. Physical controllers and device-specific axis layouts still unverified.
+
+Native 128 (CI pending): alternate right-stick axis pairs (auto/Z-RZ/RX-RY), independent camera inversion, optional signed trigger normalization, camera-only joystick input in editor, bounded range validation and host Java regressions. Physical controller layouts remain unverified.

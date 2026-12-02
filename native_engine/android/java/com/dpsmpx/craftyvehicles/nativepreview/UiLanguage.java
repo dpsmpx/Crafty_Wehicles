@@ -537,6 +537,13 @@ final class UiLanguage {
         RU.put("Assign buttons to actions. A conflicting key swaps assignments. Keyboard arrows remain fallback movement keys.","Назначьте кнопки действиям. При конфликте назначения меняются местами. Стрелки остаются резервным управлением.");
         RU.put("Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo. Binding changes save separately.","По умолчанию: WASD / стрелки, пробел — тормоз, F/R — импульс, E/Q — передачи. Редактор: R — поворот, G — сетка, Page Up/Down — слои, Delete — удалить, Ctrl+Z/Y — отмена/повтор. Назначения сохраняются отдельно.");
     }
+    static {
+        RU.put("Right stick axes","Оси правого стика");
+        RU.put("Automatic axis pair","Автоматический выбор осей");
+        RU.put("Invert camera horizontal","Инверсия камеры по горизонтали");
+        RU.put("Invert camera vertical","Инверсия камеры по вертикали");
+        RU.put("Signed trigger range (only if resting at minimum)","Знаковый диапазон курков (только если в покое на минимуме)");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

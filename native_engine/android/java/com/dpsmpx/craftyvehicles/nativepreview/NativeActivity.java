@@ -60,6 +60,8 @@ public final class NativeActivity extends Activity {
     private ScrollView detailsScroll;
     private final ControlState controls=new ControlState();
     private boolean externalEnabled=true,stickThrottle=true,cameraStick=true;
+    private int cameraAxes=AxisProfile.AUTO;
+    private boolean invertCameraX=false,invertCameraY=false,signedTriggers=false;
     private volatile int cameraSensitivity=100;
     private int inputDeadzone=15;
     private InputManager inputManager;
@@ -179,26 +181,33 @@ public final class NativeActivity extends Activity {
             .setNeutralButton(tr("Defaults"),(d,w)->{source.reset();clearInput();saveSettings();})
             .setNegativeButton(tr("Cancel"),null).show();
     }
-    private static float axis(MotionEvent event,int axis){
+    private static InputDevice.MotionRange axisRange(MotionEvent event,int axis){
         InputDevice device=event.getDevice();
-        InputDevice.MotionRange range=device==null?null:device.getMotionRange(axis,event.getSource());
-        if(range==null)return 0;
-        float value=event.getAxisValue(axis);
-        if(Float.isNaN(value)||Float.isInfinite(value))return 0;
-        float flat=Math.max(0,range.getFlat());
-        if(Math.abs(value)<=flat)return 0;
-        // Android axes normally already use [-1,1] or [0,1].
-        float limit=value>=0?range.getMax():-range.getMin();
-        return limit>0?Math.max(-1,Math.min(1,value/limit)):0;
+        return device==null?null:device.getMotionRange(axis,event.getSource());
     }
+    private static boolean centeredAxis(MotionEvent event,int axis){
+        InputDevice.MotionRange range=axisRange(event,axis);
+        return range!=null&&AxisProfile.centered(range.getMin(),range.getMax());
+    }
+    private static float axis(MotionEvent event,int axis,boolean pedal,boolean signed){
+        InputDevice.MotionRange range=axisRange(event,axis);
+        return range==null?0:AxisProfile.normalize(event.getAxisValue(axis),range.getMin(),range.getMax(),range.getFlat(),pedal,signed);
+    }
+    private static float axis(MotionEvent event,int axis){return axis(event,axis,false,false);}
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
-        if(acceptsExternal()&&event.getActionMasked()==MotionEvent.ACTION_MOVE&&
+        if(acceptsKeys()&&event.getActionMasked()==MotionEvent.ACTION_MOVE&&
             (event.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK){
+            int pair=cameraStick?AxisProfile.select(cameraAxes,
+                centeredAxis(event,MotionEvent.AXIS_Z)&&centeredAxis(event,MotionEvent.AXIS_RZ),
+                centeredAxis(event,MotionEvent.AXIS_RX)&&centeredAxis(event,MotionEvent.AXIS_RY)):0;
+            float cx=pair==0?0:AxisProfile.invert(axis(event,pair==AxisProfile.Z_RZ?MotionEvent.AXIS_Z:MotionEvent.AXIS_RX),invertCameraX);
+            float cy=pair==0?0:AxisProfile.invert(axis(event,pair==AxisProfile.Z_RZ?MotionEvent.AXIS_RZ:MotionEvent.AXIS_RY),invertCameraY);
+            // The editor never forwards driving axes to the native simulation.
+            if(editing){controls.externalAxes(event.getDeviceId(),0,0,0,0,0,0,cx,cy);return true;}
             controls.externalAxes(event.getDeviceId(),axis(event,MotionEvent.AXIS_X),axis(event,MotionEvent.AXIS_Y),
-                Math.max(axis(event,MotionEvent.AXIS_RTRIGGER),axis(event,MotionEvent.AXIS_GAS)),
-                Math.max(axis(event,MotionEvent.AXIS_LTRIGGER),axis(event,MotionEvent.AXIS_BRAKE)),
-                axis(event,MotionEvent.AXIS_HAT_X),axis(event,MotionEvent.AXIS_HAT_Y),
-                cameraStick?axis(event,MotionEvent.AXIS_Z):0,cameraStick?axis(event,MotionEvent.AXIS_RZ):0);
+                Math.max(axis(event,MotionEvent.AXIS_RTRIGGER,true,signedTriggers),axis(event,MotionEvent.AXIS_GAS,true,signedTriggers)),
+                Math.max(axis(event,MotionEvent.AXIS_LTRIGGER,true,signedTriggers),axis(event,MotionEvent.AXIS_BRAKE,true,signedTriggers)),
+                axis(event,MotionEvent.AXIS_HAT_X),axis(event,MotionEvent.AXIS_HAT_Y),cx,cy);
             return true;
         }
         return super.dispatchGenericMotionEvent(event);
@@ -1029,7 +1038,7 @@ public final class NativeActivity extends Activity {
         }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settings(){
@@ -1064,6 +1073,12 @@ public final class NativeActivity extends Activity {
         CheckBox camera=new CheckBox(this);camera.setText(tr("Right stick camera"));camera.setChecked(cameraStick);form.addView(camera);
         TextView cameraLabel=new TextView(this);cameraLabel.setText(tr("Camera sensitivity")+" (25–200%)");form.addView(cameraLabel);
         SeekBar cameraSpeed=new SeekBar(this);cameraSpeed.setMax(175);cameraSpeed.setProgress(cameraSensitivity-25);form.addView(cameraSpeed);
+        TextView axesLabel=new TextView(this);axesLabel.setText(tr("Right stick axes"));form.addView(axesLabel);
+        Spinner axes=new Spinner(this);axes.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Automatic axis pair","Z / RZ","RX / RY"})));
+        axes.setSelection(cameraAxes);form.addView(axes);
+        CheckBox invertX=new CheckBox(this);invertX.setText(tr("Invert camera horizontal"));invertX.setChecked(invertCameraX);form.addView(invertX);
+        CheckBox invertY=new CheckBox(this);invertY.setText(tr("Invert camera vertical"));invertY.setChecked(invertCameraY);form.addView(invertY);
+        CheckBox signed=new CheckBox(this);signed.setText(tr("Signed trigger range (only if resting at minimum)"));signed.setChecked(signedTriggers);form.addView(signed);
         form.addView(toggle("Keyboard bindings",()->bindingsDialog(false)));
         form.addView(toggle("Gamepad bindings",()->bindingsDialog(true)));
         TextView inputHelp=new TextView(this);inputHelp.setText(tr("Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo. Binding changes save separately."));form.addView(inputHelp);
@@ -1071,9 +1086,9 @@ public final class NativeActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(tr("Graphics, sound and diagnostics")).setView(settingsScroll)
             .setPositiveButton(tr("Apply"),(d,w)->{
                 fpsCap=values[spinner.getSelectedItemPosition()];vsync=sync.isChecked();extended=detail.isChecked();coil=spiral.isChecked();
-                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();language=languages[lang.getSelectedItemPosition()];externalEnabled=external.isChecked();stickThrottle=stick.isChecked();inputDeadzone=deadzone.getProgress();cameraStick=camera.isChecked();cameraSensitivity=cameraSpeed.getProgress()+25;controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);refreshLanguage();applyAudioSettings();saveSettings();resetTiming();
+                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();language=languages[lang.getSelectedItemPosition()];externalEnabled=external.isChecked();stickThrottle=stick.isChecked();inputDeadzone=deadzone.getProgress();cameraStick=camera.isChecked();cameraSensitivity=cameraSpeed.getProgress()+25;cameraAxes=AxisProfile.sanitize(axes.getSelectedItemPosition());invertCameraX=invertX.isChecked();invertCameraY=invertY.isChecked();signedTriggers=signed.isChecked();controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);refreshLanguage();applyAudioSettings();saveSettings();resetTiming();
             }).setNegativeButton(tr("Cancel"),null).setNeutralButton(tr("Defaults"),(d,w)->{
-                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;soundEnabled=true;soundVolume=60;externalEnabled=true;stickThrottle=true;inputDeadzone=15;cameraStick=true;cameraSensitivity=100;keyboard.reset();gamepad.reset();controls.configureExternal(true,15,true);applyAudioSettings();saveSettings();resetTiming();
+                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;soundEnabled=true;soundVolume=60;externalEnabled=true;stickThrottle=true;inputDeadzone=15;cameraStick=true;cameraSensitivity=100;cameraAxes=AxisProfile.AUTO;invertCameraX=invertCameraY=signedTriggers=false;keyboard.reset();gamepad.reset();controls.configureExternal(true,15,true);applyAudioSettings();saveSettings();resetTiming();
             }).show();
     }
     private void applyAudioSettings(){
@@ -1109,6 +1124,7 @@ public final class NativeActivity extends Activity {
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
         externalEnabled=prefs.getBoolean("externalEnabled",true);stickThrottle=prefs.getBoolean("stickThrottle",true);inputDeadzone=AudioSamples.clamp(prefs.getInt("inputDeadzone",15),0,40);
         cameraStick=prefs.getBoolean("cameraStick",true);cameraSensitivity=AudioSamples.clamp(prefs.getInt("cameraSensitivity",100),25,200);
+        cameraAxes=AxisProfile.sanitize(prefs.getInt("cameraAxes",AxisProfile.AUTO));invertCameraX=prefs.getBoolean("invertCameraX",false);invertCameraY=prefs.getBoolean("invertCameraY",false);signedTriggers=prefs.getBoolean("signedTriggers",false);
         keyboard.load(prefs.getString("keyboardBindings",""));gamepad.load(prefs.getString("gamepadBindings",""));
         controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);
         inputManager=(InputManager)getSystemService(INPUT_SERVICE);if(inputManager!=null)inputManager.registerInputDeviceListener(inputListener,new android.os.Handler(android.os.Looper.getMainLooper()));

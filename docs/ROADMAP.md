@@ -333,3 +333,5 @@ Native 125: Native 124 CI 46866994400 green. Server-authoritative bounded cumula
 Native 126: Native 125 CI 46869617524 passed. Add Android keyboard/gamepad driving, WASD/arrows, A/Space brake, stick/D-pad/triggers, independent key/device state, bounded analog mixer, persisted dead zone and stick throttle, neutral rearm, focus and unplug reset, RU/EN controls settings, atomic drive snapshot and Java regression tests. No arbitrary remapping or physical device acceptance yet. CI pending.
 
 Native 127: Native 126 CI 46871162460 passed. Persistent independent keyboard/gamepad bindings for 13 actions, conflicts swap, unbind/defaults, pulse/gear/equipment/group/zoom shortcuts, fixed editor shortcuts and adjustable right-stick camera, RU/EN UI and Java tests. Physical input acceptance and nonstandard controller layouts open. CI pending.
+
+Native 128 (CI pending): alternate right-stick axis pairs (auto/Z-RZ/RX-RY), independent camera inversion, optional signed trigger normalization, camera-only joystick input in editor, bounded range validation and host Java regressions. Physical controller layouts remain unverified.
