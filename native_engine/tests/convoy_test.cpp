@@ -156,6 +156,8 @@ int main(){
     check(components->command("convoy_component_list","2").starts_with("CONVOY COMPONENTS\n2\n")&&components->credits()==60,"component quote read only");
     const auto tuple=[&](auto part,unsigned price){return "[2,"+std::to_string(part)+","+std::to_string(price)+"]";};
     check(components->command("convoy_component_purchase","[2,0,1]")=="Vehicle unavailable","invalid component id");
+    for(const auto* malformed:{"null","{}","2","[]","[2,1]","[2,1,1,1]","[2,1.5,1]","[2,1,true]","[2,1,26]","[2,1,0]","[2,1,1]junk"})
+        check(components->command("convoy_component_purchase",malformed)=="Vehicle unavailable"&&components->credits()==60,"malformed component purchase cannot mutate credits");
     check(components->command("convoy_component_purchase",tuple(first,1))=="Repair quote changed; request another quote"&&components->credits()==60,"price cap refusal");
     check(components->command("convoy_component_purchase",tuple(first,firstPrice))=="Component repaired"&&components->credits()==60-firstPrice,"targeted actual repair");
     check(cv->repairable_damage(first)<1e-8&&cv->damage().health(second)==secondHealth&&components->maintenance_pending(),"other damaged part untouched");

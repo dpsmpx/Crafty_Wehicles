@@ -470,7 +470,7 @@ public:
             // Fixed numeric tuple; reject extra fields, fractional values and zero cost.
             json::Value value;int id=0,part=0,maxCharge=0;
             if(!json::Parser(payload).parse(value))return "Vehicle unavailable";
-            const auto* a=value.array();
+            const auto* a=value.as<json::Value::Array>();
             if(!a||a->size()!=3||!domain::integer(&(*a)[0],1,3,id)||!domain::integer(&(*a)[1],1,100000000,part)||!domain::integer(&(*a)[2],1,25,maxCharge))return "Vehicle unavailable";
             return purchase_component(static_cast<PlayerId>(id),static_cast<PartId>(part),static_cast<unsigned>(maxCharge));
         }
