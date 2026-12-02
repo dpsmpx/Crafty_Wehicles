@@ -11,7 +11,42 @@
 using namespace cv::physics;
 using namespace cv::net;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
-int main(){
+static int capture_test(){
+    SocketRuntime sockets;check(sockets.ready(),"capture socket runtime");
+    auto draft=cv::engineering::preset("rover");check(bool(draft),"capture draft");
+    std::cerr<<"capture fixture start\n";
+    auto capture_room=LanHost::create(cv::play::match_yard(),109,"127.0.0.1",0,false,4,false,Competition::capture,0);
+    check(capture_room&&capture_room->port(),"capture lobby");
+    std::vector<LanClient> capture_clients;
+    for(unsigned i=0;i<4;++i){
+        auto peer=LanClient::connect("127.0.0.1",*capture_room->port(),*draft);check(bool(peer),"capture peer");capture_clients.push_back(std::move(*peer));
+    }
+    std::set<PlayerId> capture_ready;
+    for(unsigned i=0;i<200;++i){
+        for(auto& peer:capture_clients){check(peer.poll(),"capture poll");if(peer.roster()&&capture_ready.insert(peer.greeting()->player).second)check(peer.vote(true),"capture ready");}
+        check(capture_room->tick(),"capture tick");
+        if(std::all_of(capture_clients.begin(),capture_clients.end(),[](const auto& peer){return peer.roster()&&peer.roster()->phase==MatchPhase::running;}))break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const auto capture_roster=capture_clients.front().roster();
+    check(capture_roster&&capture_roster->phase==MatchPhase::running&&capture_roster->competition==Competition::capture&&capture_roster->capture==CaptureState{},"capture begins unclaimed");
+    std::cerr<<"capture lobby running\n";
+    const auto enemy1=capture_roster->members[1].id,enemy2=capture_roster->members[3].id;
+    check(capture_room->kick(enemy1)&&capture_room->kick(enemy2),"capture team removal");
+    for(unsigned i=0;i<100&&capture_room->match_phase()==MatchPhase::running;++i){
+        for(auto& peer:capture_clients)if(peer.greeting()->player!=enemy1&&peer.greeting()->player!=enemy2)check(peer.poll(),"capture result poll");
+        check(capture_room->tick(),"capture result tick");
+    }
+    check(capture_room->match_phase()==MatchPhase::first_wins&&capture_room->history().size()==1,"capture elimination result");
+    // Close clients before destroying the room and socket runtime.
+    for(auto& peer:capture_clients)peer.close();
+    capture_clients.clear();
+    capture_room.reset();
+    std::cerr<<"capture fixtures released\n";
+    return 0;
+}
+static int regression_test(){
+    std::cerr<<"LAN regression start\n";
     FrameWriter writer;FrameReader reader;Bytes a{1,2,3},b{4,5};
     check(writer.push(a)&&writer.push(b),"frame queue");
     while(writer.pending()){
@@ -321,6 +356,7 @@ int main(){
     auto kick=parse_admin("104 3 kick "+std::to_string(newcomer->greeting()->player));
     check(kick&&admin.apply(*duel_room,*kick,stop_requested)==true&&duel_room->reserved()==0&&duel_room->host().arena().vehicles().size()==1,"kick removes without grace");
     auto stop=parse_admin("104 4 stop");check(stop&&admin.apply(*duel_room,*stop,stop_requested)==true&&stop_requested,"local stop");
+    std::cerr<<"LAN team fixture\n";
     auto team_room=LanHost::create(cv::play::match_yard(),105,"127.0.0.1",0,false,4,false,Competition::teams,0);
     check(team_room&&team_room->match_phase()==MatchPhase::waiting,"team lobby");
     std::vector<LanClient> team_clients;
@@ -346,29 +382,7 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(team_room->match_phase()==MatchPhase::first_wins,"team elimination result");
-    auto capture_room=LanHost::create(cv::play::match_yard(),109,"127.0.0.1",0,false,4,false,Competition::capture,0);
-    check(capture_room&&capture_room->port(),"capture lobby");
-    std::vector<LanClient> capture_clients;
-    for(unsigned i=0;i<4;++i){
-        auto peer=LanClient::connect("127.0.0.1",*capture_room->port(),*draft);check(bool(peer),"capture peer");capture_clients.push_back(std::move(*peer));
-    }
-    std::set<PlayerId> capture_ready;
-    for(unsigned i=0;i<200;++i){
-        for(auto& peer:capture_clients){check(peer.poll(),"capture poll");if(peer.roster()&&capture_ready.insert(peer.greeting()->player).second)check(peer.vote(true),"capture ready");}
-        check(capture_room->tick(),"capture tick");
-        if(std::all_of(capture_clients.begin(),capture_clients.end(),[](const auto& peer){return peer.roster()&&peer.roster()->phase==MatchPhase::running;}))break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    const auto& capture_roster=capture_clients.front().roster();
-    check(capture_roster&&capture_roster->phase==MatchPhase::running&&capture_roster->competition==Competition::capture&&capture_roster->capture==CaptureState{},"capture begins unclaimed");
-    const auto enemy1=capture_roster->members[1].id,enemy2=capture_roster->members[3].id;
-    check(capture_room->kick(enemy1)&&capture_room->kick(enemy2),"capture team removal");
-    for(unsigned i=0;i<100&&capture_room->match_phase()==MatchPhase::running;++i){
-        for(auto& peer:capture_clients)if(peer.greeting()->player!=enemy1&&peer.greeting()->player!=enemy2)check(peer.poll(),"capture result poll");
-        check(capture_room->tick(),"capture result tick");
-    }
-    check(capture_room->match_phase()==MatchPhase::first_wins&&capture_room->history().size()==1,"capture elimination result");
-    capture_room.reset();
+    std::cerr<<"LAN race fixture\n";
     DedicatedConfig race_config;race_config.port=0;race_config.grace_seconds=0;race_config.competition=Competition::race;
     auto race_room=DedicatedRoom::create(race_config,107);
     check(race_room&&race_room->host().port()&&race_room->host().capacity()==2,"dedicated race lobby");
@@ -507,6 +521,7 @@ int main(){
     check(raw->write(plain).status==IoStatus::progress,"raw send");
     for(unsigned i=0;i<20;++i){for(auto& c:load_clients){check(c.poll(),"raw isolation poll");if(i%6==0)check(c.input({0,0,true}),"raw isolation input");}check(protected_room->tick(),"raw isolation tick");}
     check(protected_room->host().arena().vehicles().size()==8,"raw traffic never admitted");
+    std::cerr<<"LAN impairment fixture\n";
     // Real TLS sockets with deterministic server-side send backpressure.
     auto impaired=LanHost::create(cv::play::match_yard(),205,"127.0.0.1",0,false,2,false,Competition::none,3600,invite);
     check(bool(impaired),"impairment room");
@@ -646,6 +661,7 @@ int main(){
     }
     check(!fake_client->open()&&!fake_client->greeting()&&!fake_client->replica()&&fake_client->pending_bytes()==0,"reject mismatched resume before publication");
     fake_server.close();check(!fake_server.open()&&!fake_server.secure()&&fake_server.pending()==0&&fake_server.buffered_receive()==0,"closed TLS frees buffered state");
+    std::cerr<<"LAN shared editor fixture\n";
     // Independent editor room: two guests start from the same revision.
     auto shared=SharedEditorRoom::host(*draft,0,invite,"127.0.0.1");
     check(bool(shared),"shared editor host");
@@ -784,6 +800,7 @@ int main(){
     check(merging_guest->publish(right,true)&&pump_merge([&]{return !merging_guest->pending();}),"expired proposal response");
     check(merging_guest->result()==DraftResult::base_expired&&merge_room->revision()==newest_revision,"expired base does not mutate room");
     merge_room->close();
+    std::cerr<<"LAN editor checkpoint fixture\n";
     // Workbench auto-sync over real TLS, including passive remote pull.
     auto auto_room=SharedEditorRoom::host(base_draft,0,invite,"127.0.0.1");
     auto auto_board=cv::editor::Workbench::create();
@@ -843,5 +860,13 @@ int main(){
     check(recovered->command("shared_redo").starts_with("New room revision")&&recovered->shared_snapshot()==published,"restored redo recovers published design");
     check(recovered->command("shared_undo").starts_with("New room revision")&&recovered->shared_snapshot()==saved_room,"restored undo recovers prior design");
     check(recovered->command("shared_leave")=="Original private draft restored"&&recovered->save()==private_before,"history restore leaves private draft intact");
+    std::cerr<<"LAN assertions passed; releasing fixtures\n";
+    return 0;
+}
+int main(int argc,char** argv){
+    if(argc==2&&std::string_view(argv[1])=="--capture")return capture_test();
+    if(argc!=1)return 2;
+    const auto result=regression_test();
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";
+    return result;
 }

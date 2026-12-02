@@ -312,3 +312,5 @@ Native 106 passed CI 46812391744. Dedicated server accepts --race on Linux/Windo
 
 ## Native 108 — team control point foundation
 Native 107 CI 46814631460 passed. New capture 2x2 mode uses a single radius-six center zone, 30 accumulated uncontested seconds, 180-second timeout and team elimination. Detached players do not score or contest. Capture scores and occupancy are authoritative and bounded, with history, HUD, zone visualization and listen-server menu. Existing mode roster bytes unchanged. New CI pending; dedicated server configuration and actual driven capture tests remain open.
+
+Native 108 Windows follow-up: CI 46817253907 compiled on all platforms but Windows cv_lan crashed without stack. Capture scenario now runs independently as cv_lan_capture, client resources explicitly released, existing regression assertions retained with diagnostic markers. Root cause unconfirmed until repeat CI. Linux/Android passed.
