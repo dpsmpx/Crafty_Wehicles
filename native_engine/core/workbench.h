@@ -365,9 +365,10 @@ public:
             if(!row||row->size()!=3||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid port";
             const auto* ip=(*row)[0].as<std::string>();const auto* code=(*row)[2].as<std::string>();
             if(!ip||!code||!net::valid_room_code(*code))return "Invalid address or invitation";
+            std::string failure;
             auto room=action=="shared_host"?net::SharedEditorRoom::host(editor_.design(),static_cast<std::uint16_t>(port),*code):
-                net::SharedEditorRoom::join(*ip,static_cast<std::uint16_t>(port),*code);
-            if(!room)return "Could not open shared editor";
+                net::SharedEditorRoom::join(*ip,static_cast<std::uint16_t>(port),*code,&failure);
+            if(!room)return failure.empty()?"Could not open shared editor":failure;
             private_editor_=editor_;shared_=std::move(*room);
             Editor workspace;
             if(action=="shared_host")workspace.set_design(editor_.design());

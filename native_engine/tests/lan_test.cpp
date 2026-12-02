@@ -982,7 +982,16 @@ static int regression_test(){
     auto auto_board=cv::editor::Workbench::create();
     check(auto_room&&auto_board,"automatic sync fixture");
     check(auto_board->command("edit")=="OK EDIT","auto editor mode");
-    check(auto_board->command("shared_join","[\"127.0.0.1\","+std::to_string(auto_room->port())+",\""+invite+"\"]").starts_with("Shared editor opened"),"auto editor joins");
+    const auto private_auto=auto_board->save();
+    std::string join_failure;
+    check(!SharedEditorRoom::join("127.0.0.1",auto_room->port(),"invalid",&join_failure)&&join_failure=="Shared editor TLS initialization failed","invalid invitation rejected before TCP");
+    check(!SharedEditorRoom::join("127.0.0.999",auto_room->port(),invite,&join_failure)&&join_failure=="Shared editor TCP connection failed","invalid TCP address diagnosed");
+    check(auto_board->command("shared_join","[\"127.0.0.999\","+std::to_string(auto_room->port())+",\""+invite+"\"]")=="Shared editor TCP connection failed"&&auto_board->save()==private_auto,"failed join preserves private draft");
+    const auto auto_port=auto_room->port();
+    check(auto_port>=1024,"auto editor listener port");
+    const auto auto_join_result=auto_board->command("shared_join","[\"127.0.0.1\","+std::to_string(auto_port)+",\""+invite+"\"]");
+    if(!auto_join_result.starts_with("Shared editor opened"))std::cerr<<"auto editor join failed at local port "<<auto_port<<": "<<auto_join_result<<'\n';
+    check(auto_join_result.starts_with("Shared editor opened"),"auto editor joins");
     const auto pump_board=[&](auto done){
         for(unsigned i=0;i<1200;++i){
             check(auto_room->pump()&&auto_board->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"auto workspace pump");

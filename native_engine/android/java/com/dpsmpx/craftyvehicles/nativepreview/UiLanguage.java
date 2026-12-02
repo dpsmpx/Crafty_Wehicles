@@ -124,6 +124,10 @@ final class UiLanguage {
         RU.put("Grip limited","На пределе сцепления");
         RU.put("Local vehicle required","Требуется локальная машина");
         RU.put("No wheels available","Нет доступных колёс");
+        RU.put("Shared editor socket initialization failed","Не удалось инициализировать сокеты общего редактора");
+        RU.put("Shared editor TLS initialization failed","Не удалось инициализировать TLS общего редактора");
+        RU.put("Shared editor TCP connection failed","Не удалось установить TCP-соединение с общим редактором");
+        RU.put("Shared editor handshake setup failed","Не удалось подготовить рукопожатие общего редактора");
         RU.put("Placement settings","Настройки размещения");
         RU.put("Spatial orientation","Пространственная ориентация");
         RU.put("Placement layer","Слой размещения");

@@ -198,12 +198,21 @@ public:
         if(!hosting_||!ready())return std::nullopt;
         return encode_room_checkpoint({draft_,undo_,redo_});
     }
-    static std::optional<SharedEditorRoom> join(std::string_view ip,std::uint16_t port,std::string_view code){
-        SharedEditorRoom room;if(!room.runtime_->ready())return std::nullopt;
-        room.tls_=TlsContext::create(false,code);auto socket=TcpSocket::connect(ip,port);
-        if(!room.tls_||!socket)return std::nullopt;
+    static std::optional<SharedEditorRoom> join(std::string_view ip,std::uint16_t port,std::string_view code,std::string* failure=nullptr){
+        if(failure)failure->clear();
+        const auto fail=[&](const char* reason)->std::optional<SharedEditorRoom>{
+            if(failure)*failure=reason;
+            return std::nullopt;
+        };
+        SharedEditorRoom room;
+        if(!room.runtime_->ready())return fail("Shared editor socket initialization failed");
+        // Validate the invitation and construct TLS before opening a socket.
+        room.tls_=TlsContext::create(false,code);
+        if(!room.tls_)return fail("Shared editor TLS initialization failed");
+        auto socket=TcpSocket::connect(ip,port);
+        if(!socket)return fail("Shared editor TCP connection failed");
         room.address_=ip;room.guest_port_=port;
-        if(!room.attach(std::move(*socket)))return std::nullopt;
+        if(!room.attach(std::move(*socket)))return fail("Shared editor handshake setup failed");
         return room;
     }
     bool open()const{return hosting_?listener_&&listener_->open():guest_&&guest_->open();}
