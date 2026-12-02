@@ -17,6 +17,8 @@ int main(){
     check(ed.add_mirrored("block",{2,0,0},0)==f::Fault::none,"pair");
     check(ed.add_part("block",{-3,0,0})==f::Fault::none,"obstacle");
     const auto before=ed.design();
+    check(ed.placement_fault("block",{3,0,0},0,true)!=f::Fault::none&&ed.design()==before,"mirrored preview collision read only");
+    check(ed.placement_fault("block",{4,0,0},0,true)==f::Fault::none&&ed.design()==before,"valid mirrored preview read only");
     check(ed.add_mirrored("block",{3,0,0},0)!=f::Fault::none&&ed.design()==before,"atomic mirror");
     check(ed.add_mirrored("block",{0,0,0},0)==f::Fault::none&&ed.design().blocks.parts.size()==4,"center once");
     e::Editor group;

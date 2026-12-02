@@ -1177,15 +1177,30 @@ public final class NativeActivity extends Activity {
             new AlertDialog.Builder(this).setTitle(tr("Map tools")).setItems(tr(names),(d,i)->{if(i==kinds.length)editCommand("map_goals_get","");else if(i==kinds.length+1)surfaceBrush();else editCommand("map_tool",kinds[i]);}).show();
             return;
         }
-        String[] special={"Select","Node / face port","Beam","Spring","Rope","Damper","Browse parts","Placement settings"};
+        String[] special={"Select","Node / face port","Beam","Spring","Rope","Damper","Browse parts","Placement settings","Toggle precision placement","Place at coordinates"};
         new AlertDialog.Builder(this).setTitle(tr("Construction tool")).setItems(tr(special),(d,i)->{
             if(i==0)editCommand("select","");
             else if(i==1)editCommand("node","");
             else if(i==2)beamSettings(false);
             else if(i<=5)flexSettings(new String[]{"spring","rope","damper"}[i-3]);
             else if(i==6)partBrowser();
-            else editCommand("placement_get","");
+            else if(i==7)editCommand("placement_get","");
+            else if(i==8)editCommand("placement_preview","");
+            else placementCoordinates();
         }).show();
+    }
+    private void placementCoordinates(){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        EditText[] fields=new EditText[3];
+        for(int i=0;i<3;i++){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(new String[]{"X","Y","Z"}[i]);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);field.setText("0");form.addView(field);fields[i]=field;}
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(tr("Place at coordinates")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
+            if(!editing||mapEditing||paused||modePending)return;
+            try{
+                int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
+                editCommand("placement_at","["+x+","+y+","+z+"]");
+            }catch(NumberFormatException e){editorMessage("Invalid placement coordinates");}
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void partBrowser(){
         if(!editing||mapEditing||modePending||paused)return;
@@ -1616,6 +1631,8 @@ public final class NativeActivity extends Activity {
         HorizontalScrollView toolsScroll=new HorizontalScrollView(this);
         LinearLayout tools=new LinearLayout(this);
         tools.addView(toggle("TOOL",()->chooseTool()));
+        tools.addView(toggle("PLACE",()->{if(!mapEditing)editCommand("placement_confirm","");}));
+        tools.addView(toggle("CANCEL",()->{if(!mapEditing)editCommand("placement_cancel","");}));
         tools.addView(toggle("LIB",()->libraryMenu()));
         tools.addView(toggle("MAP",()->mapMenu()));
         tools.addView(toggle("LESSONS",()->lessonMenu()));

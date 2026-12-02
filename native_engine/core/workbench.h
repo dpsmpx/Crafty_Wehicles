@@ -90,8 +90,25 @@ class Workbench {
     frame::Section beam_section_=frame::Section::standard;
     bool grid_=true,mirror_=false,multi_=false;
     std::set<Selection> group_;
+    bool precise_placement_{};
+    std::optional<Cell> placement_pending_;
+    Fault placement_fault_=Fault::none;
     static constexpr Vec3 lift_{0,0.5,0};
-    void invalidate(){dirty_=true;}
+    // Draft/tool changes invalidate the staged coordinates.
+    void invalidate(){placement_pending_.reset();dirty_=true;}
+    std::string stage_placement(Cell at){
+        placement_pending_=at;placement_fault_=editor_.placement_fault(part_,at,orientation_,mirror_);dirty_=true;
+        return placement_fault_==Fault::none?"Preview ready; choose PLACE":std::string("Placement rejected: ")+fault_text(placement_fault_);
+    }
+    std::string confirm_placement(){
+        if(tool_!=Tool::part||!placement_pending_)return "No placement preview";
+        const auto at=*placement_pending_;
+        const auto result=place(at);
+        if(result==Fault::none)invalidate();
+        else{placement_fault_=result;dirty_=true;}
+        return fault_text(result);
+    }
+    std::string tap_place(Cell at){return precise_placement_?stage_placement(at):apply(place(at));}
     void stop_shared_auto(){shared_auto_=false;shared_submitted_.clear();}
     bool pull_shared(){
         if(!shared_||!shared_->ready()||shared_->pending())return false;
@@ -161,6 +178,26 @@ class Workbench {
             }
         }
         if(mirror_)render::append_link(cache_,{0,double(layer_)+0.04,-16},{0,double(layer_)+0.04,16},0.035,{0.8,0.3,0.75});
+        if(placement_pending_&&tool_==Tool::part){
+            const auto color=placement_fault_==Fault::none?Vec3{0.12,0.95,0.28}:Vec3{1,0.12,0.16};
+            const auto outline=[&](Cell at,unsigned yaw){
+                auto cells=domain::footprint(*domain::find_spec(part_),at,yaw);
+                if(cells.empty())cells.push_back(at);
+                for(const auto& cell:cells){
+                    const Vec3 center=Vec3{double(cell.x),double(cell.y),double(cell.z)}+lift_;
+                    constexpr double h=0.525;
+                    for(int axis=0;axis<3;++axis)for(int a:{-1,1})for(int b:{-1,1}){
+                        Vec3 from=center,to=center;
+                        if(axis==0){from=from+Vec3{-h,a*h,b*h};to=to+Vec3{h,a*h,b*h};}
+                        else if(axis==1){from=from+Vec3{a*h,-h,b*h};to=to+Vec3{a*h,h,b*h};}
+                        else{from=from+Vec3{a*h,b*h,-h};to=to+Vec3{a*h,b*h,h};}
+                        render::append_link(cache_,from,to,0.018,color);
+                    }
+                }
+            };
+            const auto at=*placement_pending_;outline(at,orientation_);
+            if(mirror_&&at.x!=0)if(const auto reflected=Editor::reflected_orientation(orientation_))outline({-at.x,at.y,at.z},*reflected);
+        }
         dirty_=false;
     }
     Fault place(Cell p){return mirror_?editor_.add_mirrored(part_,p,orientation_):editor_.add_part(part_,p,orientation_);}
@@ -642,6 +679,20 @@ public:
             if(!frame::valid_flex(f))return "Invalid link limits or parameters";
             pending_flex_=f;tool_=Tool::flex;clear_selection();return "Tap two nodes for "+std::string(action);
         }
+        if(action=="placement_preview"){
+            precise_placement_=!precise_placement_;invalidate();
+            return precise_placement_?"Precision placement ON":"Precision placement OFF";
+        }
+        if(action=="placement_cancel"){invalidate();return "Placement preview cleared";}
+        if(action=="placement_confirm")return confirm_placement();
+        if(action=="placement_at"){
+            if(tool_!=Tool::part)return "Choose a part first";
+            json::Value value;int x=0,y=0,z=0;
+            if(!json::Parser(payload).parse(value))return "Invalid placement coordinates";
+            const auto* row=value.as<json::Value::Array>();
+            if(!row||row->size()!=3||!domain::integer(&(*row)[0],-16,16,x)||!domain::integer(&(*row)[1],0,16,y)||!domain::integer(&(*row)[2],-16,16,z))return "Invalid placement coordinates";
+            return stage_placement({x,y,z});
+        }
         if(action=="placement_get")return "PLACEMENT\n"+std::to_string(orientation_)+"\t"+std::to_string(layer_);
         if(action=="placement_set"){
             json::Value value;int orientation=0,layer=0;
@@ -650,7 +701,7 @@ public:
             if(!row||row->size()!=2||!domain::integer(&(*row)[0],0,23,orientation)||!domain::integer(&(*row)[1],0,16,layer))return "Invalid placement settings";
             orientation_=static_cast<unsigned>(orientation);layer_=layer;invalidate();return "OK";
         }
-        if(action=="rotate"||action=="rotate_back"){orientation_=(orientation_+(action=="rotate"?1:23))%24;return "Placement orientation "+std::to_string(orientation_);}
+        if(action=="rotate"||action=="rotate_back"){orientation_=(orientation_+(action=="rotate"?1:23))%24;invalidate();return "Placement orientation "+std::to_string(orientation_);}
         if(action=="layer_up"||action=="layer_down"){
             layer_=std::clamp(layer_+(action=="layer_up"?1:-1),0,16);
             invalidate();return "Placement layer "+std::to_string(layer_);
@@ -744,12 +795,12 @@ public:
         if(tool_==Tool::part&&hit){
             if(hit->object.kind!=ObjectKind::part)return "Choose a block face or empty grid";
             const auto cell=snap(hit->point-hit->normal*0.001);
-            return apply(place(vehicle::add(cell,snap(hit->normal))));
+            return tap_place(vehicle::add(cell,snap(hit->normal)));
         }
         auto p=plane_hit(*ray,double(layer_));
         if(!p)return "No placement point";
         if(tool_==Tool::node)return apply(editor_.add_node(snap(*p,4)));
-        return apply(place(snap(*p)));
+        return tap_place(snap(*p));
     }
     // Only the authoritative, published draft is checkpointed. Restore starts
     // a new room/epoch; guest messages and keys are not restored.

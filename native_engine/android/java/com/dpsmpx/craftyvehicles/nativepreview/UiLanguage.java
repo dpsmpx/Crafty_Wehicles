@@ -80,6 +80,17 @@ final class UiLanguage {
         RU.put("Rotation angle","Угол поворота");
         RU.put("Pivot (grid coordinates)","Центр вращения (координаты сетки)");
         RU.put("Invalid group rotation","Недопустимый поворот группы");
+        RU.put("Toggle precision placement","Переключить точную установку");
+        RU.put("Place at coordinates","Установить по координатам");
+        RU.put("PLACE","УСТ.");
+        RU.put("CANCEL","ОТМ.");
+        RU.put("Preview ready; choose PLACE","Предпросмотр готов; нажмите УСТ.");
+        RU.put("Precision placement ON","Точная установка включена");
+        RU.put("Precision placement OFF","Точная установка выключена");
+        RU.put("Placement preview cleared","Предпросмотр отменён");
+        RU.put("No placement preview","Нет предпросмотра установки");
+        RU.put("Choose a part first","Сначала выберите деталь");
+        RU.put("Invalid placement coordinates","Недопустимые координаты установки");
         RU.put("Placement settings","Настройки размещения");
         RU.put("Spatial orientation","Пространственная ориентация");
         RU.put("Placement layer","Слой размещения");

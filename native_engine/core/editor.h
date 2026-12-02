@@ -59,18 +59,30 @@ public:
         if(domain::add_part(d.blocks,std::move(kind),at,orientation)!=domain::Fault::none)return Fault::blocks;
         return commit(std::move(d));
     }
+    static std::optional<unsigned> reflected_orientation(unsigned orientation){
+        if(orientation>=domain::bases.size())return std::nullopt;
+        const auto mirror=[](Cell c){return Cell{-c.x,c.y,c.z};};
+        const auto r=domain::bases[orientation];auto x=mirror(r.x);x={-x.x,-x.y,-x.z};
+        const domain::Rotation reflected{x,mirror(r.y),mirror(r.z)};
+        auto it=std::find(domain::bases.begin(),domain::bases.end(),reflected);
+        if(it==domain::bases.end())return std::nullopt;
+        return static_cast<unsigned>(it-domain::bases.begin());
+    }
+    // Read-only trial uses the same validation and ID allocator as commit.
+    Fault placement_fault(std::string_view kind,Cell at,unsigned orientation,bool mirrored)const{
+        Editor scratch;scratch.design_=design_;scratch.next_part_=next_part_;
+        return mirrored?scratch.add_mirrored(std::string(kind),at,orientation):scratch.add_part(std::string(kind),at,orientation);
+    }
     Fault add_mirrored(std::string kind,Cell at,unsigned orientation){
         if(!vehicle::inside(at)||orientation>=domain::bases.size())return Fault::bounds;
         if(at.x==0)return add_part(std::move(kind),at,orientation);
         if(kind=="cab")return Fault::drive;
         const auto mirror=[](Cell c){return Cell{-c.x,c.y,c.z};};
-        const auto r=domain::bases[orientation];auto x=mirror(r.x);x={-x.x,-x.y,-x.z};
-        const domain::Rotation reflected{x,mirror(r.y),mirror(r.z)};
-        auto it=std::find(domain::bases.begin(),domain::bases.end(),reflected);
-        if(it==domain::bases.end())return Fault::bounds;
+        const auto reflected=reflected_orientation(orientation);
+        if(!reflected)return Fault::bounds;
         auto d=design_;d.blocks.next_id=next_part_;
         if(domain::add_part(d.blocks,kind,at,orientation)!=domain::Fault::none||
-           domain::add_part(d.blocks,std::move(kind),mirror(at),static_cast<unsigned>(it-domain::bases.begin()))!=domain::Fault::none)return Fault::blocks;
+           domain::add_part(d.blocks,std::move(kind),mirror(at),*reflected)!=domain::Fault::none)return Fault::blocks;
         return commit(std::move(d));
     }
     // Parts carry their ports. Copies include only internal connections;
