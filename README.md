@@ -80,4 +80,6 @@ Native 126 (CI pending): Android keyboard WASD/arrows/Space, standard gamepad le
 
 Native 127 (CI pending): configurable keyboard/gamepad action banks, gear/pulse/equipment/group shortcuts, editor hotkeys, adjustable right-stick camera; native 126 CI 46871162460 passed. Physical controllers and device-specific axis layouts still unverified.
 
-Native 128 (CI pending): alternate right-stick axis pairs (auto/Z-RZ/RX-RY), independent camera inversion, optional signed trigger normalization, camera-only joystick input in editor, bounded range validation and host Java regressions. Physical controller layouts remain unverified.
+Native 128 (CI 46873674494 passed): alternate right-stick axis pairs (auto/Z-RZ/RX-RY), independent camera inversion, optional signed trigger normalization, camera-only joystick input in editor, bounded range validation and host Java regressions. Physical controller layouts remain unverified.
+
+Native 129 (CI pending): dedicated Android server System/English/Russian preference, live UI and mode relabeling without rebuilding forms or restarting rooms, retained map feedback, notification/channel language refresh, history/import presentation translations and independent Java regression tests. Canonical native diagnostics, room settings, credentials and exports remain unchanged. Device notification/lifecycle validation remains open.

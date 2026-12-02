@@ -2,9 +2,17 @@ package com.dpsmpx.craftyvehicles.server;
 import java.util.Locale;
 import java.util.HashMap;
 import java.util.Map;
-// System locale only; room settings, key material, native logs and export data remain untouched.
+// Presentation preference only; room settings, keys and native export data remain untouched.
 final class ServerLanguage {
     private static final Map<String,String> RU=new HashMap<>();
+    private static volatile String choice="system";
+    static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
+    static void choose(String value){choice=normalize(value);}
+    static String choice(){return choice;}
+    static Locale effective(String value,Locale system){
+        return "ru".equals(value)?new Locale("ru"):"en".equals(value)?Locale.ENGLISH:system;
+    }
+    private static Locale effective(){return effective(choice,Locale.getDefault());}
     static {
         RU.put("Crafty Vehicles Server","Сервер Crafty Vehicles");
         RU.put("Crafty Vehicles server","Сервер Crafty Vehicles");
@@ -74,25 +82,37 @@ final class ServerLanguage {
         RU.put("Import rejected: ","Импорт отклонён: ");
         RU.put(" (previous map retained)"," (предыдущая карта сохранена)");
         RU.put("Foreground start failed: ","Не удалось запустить фоновый сервис: ");
+        RU.put("Language","Язык");
+        RU.put("System language","Язык системы");
+        RU.put("Apply","Применить");
+        RU.put("Saved history cleared","Сохранённая история очищена");
+        RU.put("Saved history exported","Сохранённая история экспортирована");
+        RU.put("History operation failed: ","Ошибка операции с историей: ");
+        RU.put("Cannot open destination","Не удалось открыть файл назначения");
+        RU.put("Cannot open map","Не удалось открыть карту");
+        RU.put("Invalid map or unsupported mission","Некорректная карта или неподдерживаемая миссия");
+        RU.put("Import failed","Ошибка импорта");
+        RU.put("Server starting","Запуск сервера");
+        RU.put("No server session yet","Сеанс сервера ещё не запускался");
     }
     static boolean russian(Locale locale){return locale!=null&&"ru".equals(locale.getLanguage());}
     static String text(String value,Locale locale){
         if(value==null||!russian(locale))return value;
         String translated=RU.get(value);return translated==null?value:translated;
     }
-    static String text(String value){return text(value,Locale.getDefault());}
+    static String text(String value){return text(value,effective());}
     static String[] labels(String[] values){
         String[] out=values.clone();for(int i=0;i<out.length;i++)out[i]=text(out[i]);return out;
     }
     static String status(String value){
-        if(value==null||!russian(Locale.getDefault()))return value;
+        if(value==null||!russian(effective()))return value;
         String[] lines=value.split("\\n",-1);
         StringBuilder out=new StringBuilder(value.length()+32);
         for(int i=0;i<lines.length;i++){
             if(i>0)out.append('\n');
             String line=lines[i];
-            String prefix="Foreground start failed: ";
-            if(line.startsWith(prefix))out.append(text(prefix)).append(line.substring(prefix.length()));
+            String prefix=line.startsWith("Foreground start failed: ")?"Foreground start failed: ":line.startsWith("History operation failed: ")?"History operation failed: ":null;
+            if(prefix!=null)out.append(text(prefix)).append(text(line.substring(prefix.length())));
             else out.append(text(line));
         }
         return out.toString();

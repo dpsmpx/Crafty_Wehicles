@@ -24,6 +24,34 @@ public final class ServerActivity extends Activity {
     private Button importMap,clearMap;
     private TextView mapStatus;
     private boolean observedImport;
+    private static final String[] MODES={"Sandbox","Cargo co-op","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"};
+    private final java.util.Map<TextView,String> labels=new java.util.LinkedHashMap<>();
+    private String mapMessage="No imported map",mapError=null;
+    private void label(TextView view,String key){labels.put(view,key);view.setText(ServerLanguage.text(key));}
+    private void mapMessage(String key){mapMessage=key;mapError=null;refreshMapMessage();}
+    private void refreshMapMessage(){
+        mapStatus.setText(mapError==null?ServerLanguage.text(mapMessage):ServerLanguage.text("Import rejected: ")+ServerLanguage.text(mapError)+ServerLanguage.text(" (previous map retained)"));
+    }
+    private void modeLabels(int selected){
+        mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,ServerLanguage.labels(MODES)));
+        mode.setSelection(Math.max(0,Math.min(MODES.length-1,selected)));
+    }
+    private void languageDialog(){
+        String[] choices={"system","en","ru"};
+        int[] selected={"en".equals(ServerLanguage.choice())?1:"ru".equals(ServerLanguage.choice())?2:0};
+        new AlertDialog.Builder(this).setTitle(ServerLanguage.text("Language"))
+            .setSingleChoiceItems(ServerLanguage.labels(new String[]{"System language","English","Русский"}),selected[0],(dialog,which)->selected[0]=which)
+            .setPositiveButton(ServerLanguage.text("Apply"),(dialog,which)->{
+                String choice=choices[selected[0]];
+                ServerFiles.prefs(this).edit().putString("uiLanguage",choice).apply();
+                ServerLanguage.choose(choice);
+                int current=mode.getSelectedItemPosition();
+                for(java.util.Map.Entry<TextView,String> entry:labels.entrySet())entry.getKey().setText(ServerLanguage.text(entry.getValue()));
+                modeLabels(current);refreshMapMessage();
+                status.setText(ServerLanguage.status(service==null?"Connecting to local service":service.status()));
+                if(service!=null)service.refreshLanguage();
+            }).setNegativeButton(ServerLanguage.text("Cancel"),null).show();
+    }
     private Button generateKey;
     private static final int PICK_MAP=77, EXPORT_JOURNAL=78;
     private Button copyDiagnostics,exportJournal,clearJournal;
@@ -34,7 +62,7 @@ public final class ServerActivity extends Activity {
             boolean importing=ServerFiles.importing();
             boolean storageBusy=ServerFiles.journalBusy();
             boolean idle=service!=null&&state==ServerService.IDLE&&!importing&&!storageBusy;
-            if(observedImport&&!importing){boolean present=ServerFiles.hasMap(ServerActivity.this);mapStatus.setText(ServerLanguage.text(present?"Imported map saved in private storage":"No imported map"));}
+            if(observedImport&&!importing){boolean present=ServerFiles.hasMap(ServerActivity.this);mapMessage(present?"Imported map saved in private storage":"No imported map");}
             observedImport=importing;
             boolean running=state==ServerService.RUNNING;
             status.setText(ServerLanguage.status(service==null?"Connecting to local service":service.status()));
@@ -50,33 +78,35 @@ public final class ServerActivity extends Activity {
         }
     };
     private final ServiceConnection connection=new ServiceConnection(){
-        @Override public void onServiceConnected(ComponentName name,IBinder binder){service=((ServerService.LocalBinder)binder).service();}
+        @Override public void onServiceConnected(ComponentName name,IBinder binder){service=((ServerService.LocalBinder)binder).service();service.refreshLanguage();}
         @Override public void onServiceDisconnected(ComponentName name){service=null;}
     };
     private EditText field(LinearLayout layout,String label,String initial){
-        TextView caption=new TextView(this);caption.setText(ServerLanguage.text(label));layout.addView(caption);
+        TextView caption=new TextView(this);label(caption,label);layout.addView(caption);
         EditText edit=new EditText(this);edit.setSingleLine(true);edit.setInputType(InputType.TYPE_CLASS_NUMBER);edit.setText(initial);layout.addView(edit);return edit;
     }
     private Button button(LinearLayout layout,String text,View.OnClickListener action){
-        Button b=new Button(this);b.setText(ServerLanguage.text(text));b.setOnClickListener(action);layout.addView(b);return b;
+        Button b=new Button(this);label(b,text);b.setOnClickListener(action);layout.addView(b);return b;
     }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
+        ServerLanguage.choose(ServerFiles.prefs(this).getString("uiLanguage","system"));
         ScrollView scroll=new ScrollView(this);LinearLayout content=new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);int padding=(int)(16*getResources().getDisplayMetrics().density);content.setPadding(padding,padding,padding,padding);
         scroll.addView(content);setContentView(scroll);
-        TextView title=new TextView(this);title.setText(ServerLanguage.text("Crafty Vehicles Server"));title.setTextSize(24);content.addView(title);
-        TextView note=new TextView(this);note.setText(ServerLanguage.text("Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery."));content.addView(note);
-        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,ServerLanguage.labels(new String[]{"Sandbox","Cargo co-op","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"})));content.addView(mode);
+        TextView title=new TextView(this);label(title,"Crafty Vehicles Server");title.setTextSize(24);content.addView(title);
+        TextView note=new TextView(this);label(note,"Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery.");content.addView(note);
+        button(content,"Language",v->languageDialog());
+        mode=new Spinner(this);modeLabels(0);content.addView(mode);
         port=field(content,"TCP port (1024–65535)","27851");
         capacity=field(content,"Player limit (1–8; match modes use fixed capacity)","8");
         grace=field(content,"Reconnect grace seconds (0–30)","30");
         code=field(content,"Optional invitation key (64 hex characters)","");
         code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);
         generateKey=button(content,"Generate and copy private invitation key",v->{if(ServerFiles.importing()||service==null||service.state()!=ServerService.IDLE)return;String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});
-        lan=new CheckBox(this);lan.setText(ServerLanguage.text("Allow connections from trusted LAN (all IPv4 interfaces)"));content.addView(lan);
-        discover=new CheckBox(this);discover.setText(ServerLanguage.text("Advertise room by UDP"));content.addView(discover);
-        custom=new CheckBox(this);custom.setText(ServerLanguage.text("Use imported map (sandbox / cargo co-op)"));content.addView(custom);
+        lan=new CheckBox(this);label(lan,"Allow connections from trusted LAN (all IPv4 interfaces)");content.addView(lan);
+        discover=new CheckBox(this);label(discover,"Advertise room by UDP");content.addView(discover);
+        custom=new CheckBox(this);label(custom,"Use imported map (sandbox / cargo co-op)");content.addView(custom);
         mapStatus=new TextView(this);content.addView(mapStatus);
         importMap=button(content,"Import map JSON",v->{
             Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -84,14 +114,14 @@ public final class ServerActivity extends Activity {
         });
         clearMap=button(content,"Clear imported map",v->{
             if(ServerFiles.importing()||service==null||service.state()!=ServerService.IDLE)return;
-            ServerFiles.clearMap(this);custom.setChecked(false);mapStatus.setText(ServerLanguage.text("No imported map"));
+            ServerFiles.clearMap(this);custom.setChecked(false);mapMessage("No imported map");
             ServerFiles.prefs(this).edit().putBoolean("custom",false).apply();
         });
         RoomConfig savedConfig=ServerFiles.load(this);
         port.setText(Integer.toString(savedConfig.port));capacity.setText(Integer.toString(savedConfig.capacity));grace.setText(Integer.toString(savedConfig.grace));
         mode.setSelection(savedConfig.mode);lan.setChecked(savedConfig.lan);discover.setChecked(savedConfig.discover);
         boolean hasMap=ServerFiles.hasMap(this);observedImport=ServerFiles.importing();
-        custom.setChecked(savedConfig.custom&&hasMap);mapStatus.setText(ServerLanguage.text(observedImport?"Validating map...":hasMap?"Imported map saved in private storage":savedConfig.custom?"Selected map is missing; import again":"No imported map"));
+        custom.setChecked(savedConfig.custom&&hasMap);mapMessage(observedImport?"Validating map...":hasMap?"Imported map saved in private storage":savedConfig.custom?"Selected map is missing; import again":"No imported map");
         start=button(content,"Start server",v->startRoom());
         stop=button(content,"Stop server",v->{if(service!=null)service.stopRoom("Stopped");});
         status=new TextView(this);status.setTextIsSelectable(true);status.setTextSize(14);content.addView(status);
@@ -131,7 +161,7 @@ public final class ServerActivity extends Activity {
                 .setMessage(ServerLanguage.text("All four local history segments will be deleted. Export a copy first. Exported files and the current in-memory history are not changed."))
                 .setNegativeButton(ServerLanguage.text("Cancel"),null).setPositiveButton(ServerLanguage.text("Delete"),(dialog,which)->journalOperation(null,true)).show();
         });
-        TextView journal=new TextView(this);journal.setText(ServerLanguage.text("History is append-only, up to four 1 MiB segments. No automatic deletion. Stop the server to export or clear saved history. A full or damaged journal prevents further recording; export before clearing. Copy latest exports the latest 16 records held in memory."));content.addView(journal);
+        TextView journal=new TextView(this);label(journal,"History is append-only, up to four 1 MiB segments. No automatic deletion. Stop the server to export or clear saved history. A full or damaged journal prevents further recording; export before clearing. Copy latest exports the latest 16 records held in memory.");content.addView(journal);
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},75);
     }
@@ -141,7 +171,7 @@ public final class ServerActivity extends Activity {
         if(request!=PICK_MAP||result!=RESULT_OK||data==null||data.getData()==null)return;
         if(service==null||service.state()!=ServerService.IDLE||!ServerFiles.beginImport())return;
         final Uri uri=data.getData();final boolean cooperative=mode.getSelectedItemPosition()==1;
-        observedImport=true;mapStatus.setText(ServerLanguage.text("Validating map..."));
+        observedImport=true;mapMessage("Validating map...");
         final Context app=getApplicationContext();
         new Thread(()->{
             String failure=null;
@@ -155,8 +185,8 @@ public final class ServerActivity extends Activity {
             final String message=failure;
             main.post(()->{
                 observedImport=false;if(isFinishing()||isDestroyed())return;
-                if(message==null){custom.setChecked(true);mapStatus.setText(ServerLanguage.text("Imported map saved"));}
-                else mapStatus.setText(ServerLanguage.text("Import rejected: ")+message+ServerLanguage.text(" (previous map retained)"));
+                if(message==null){custom.setChecked(true);mapMessage("Imported map saved");}
+                else {mapError=message;refreshMapMessage();}
             });
         },"CV-map-import").start();
     }

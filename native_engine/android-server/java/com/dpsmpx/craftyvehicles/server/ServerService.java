@@ -64,10 +64,22 @@ public final class ServerService extends Service {
     };
     @Override public void onCreate(){
         super.onCreate();
+        ServerLanguage.choose(ServerFiles.prefs(this).getString("uiLanguage","system"));
         thread=new HandlerThread("CV-server");thread.start();worker=new Handler(thread.getLooper());
-        if(Build.VERSION.SDK_INT>=26){
-            NotificationChannel channel=new NotificationChannel(CHANNEL,ServerLanguage.text("Crafty Vehicles server"),NotificationManager.IMPORTANCE_LOW);
-            getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        refreshLanguage();
+    }
+    // Main-thread presentation update only. Never restart or reconfigure the room.
+    void refreshLanguage(){
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        if(manager==null)return;
+        try{
+            if(Build.VERSION.SDK_INT>=26){
+                NotificationChannel channel=new NotificationChannel(CHANNEL,ServerLanguage.text("Crafty Vehicles server"),NotificationManager.IMPORTANCE_LOW);
+                manager.createNotificationChannel(channel);
+            }
+            if(state==STARTING||state==RUNNING)manager.notify(NOTICE,notification());
+        }catch(RuntimeException ignored){
+            // Notification permission or platform restrictions must not stop simulation.
         }
     }
     @Override public IBinder onBind(Intent intent){return binder;}
