@@ -99,10 +99,10 @@ public:
     // blueprint. Only an offline session can purchase this operation.
     // Rebuild upright at the specified pad; all owned fragments must be
     // stationary and nearby, with no external live constraints.
-    bool workshop_overhaul(PlayerId player,Vec3 station){
+    bool workshop_ready(PlayerId player,Vec3 station)const{
         auto it=vehicles_.find(player);
         if(it==vehicles_.end()||!maps::location(station))return false;
-        auto& v=it->second;
+        const auto& v=it->second;
         if(!v.cab_operational()||v.energy_.in_tick()||v.damage_.destroyed().empty())return false;
         const auto ids=v.owned_bodies();
         for(auto id:ids){
@@ -115,7 +115,12 @@ public:
             for(const auto& link:links)if(!link.broken&&(ids.contains(link.a)!=ids.contains(link.b)))return true;
             return false;
         };
-        if(external(world_->pins())||external(world_->actuators())||external(world_->ropes())||external(world_->springs()))return false;
+        return !(external(world_->pins())||external(world_->actuators())||external(world_->ropes())||external(world_->springs()));
+    }
+    bool workshop_overhaul(PlayerId player,Vec3 station){
+        if(!workshop_ready(player,station))return false;
+        auto it=vehicles_.find(player);auto& v=it->second;
+        const auto ids=v.owned_bodies();
         frame::Design design;if(v.hybrid_)design=*v.hybrid_;else design.blocks=v.design_;
         auto replacement=Vehicle::create_hybrid(design,station);
         if(!replacement)return false;

@@ -709,6 +709,13 @@ final class UiLanguage {
         RU.put("To service pad","Едет к ремонтной площадке");
         RU.put("At service pad","На ремонтной площадке");
         RU.put("Support vehicle","Машина поддержки");
+        RU.put("Reconstruct civilian vehicle","Восстановить гражданскую машину");
+        RU.put("Complete required repair first","Сначала завершите обязательный ремонт");
+        RU.put("No destroyed parts to rebuild","Нет разрушенных деталей для восстановления");
+        RU.put("Workshop is for civilian vehicles only","Мастерская предназначена только для гражданских машин");
+        RU.put("Vehicle reconstruction complete","Машина восстановлена");
+        RU.put("Destroyed parts","Разрушенные детали");
+        RU.put("Replace all fragments with the original blueprint?","Заменить все обломки исходной конструкцией?");
         RU.put("Rebuild dispatched tow truck","Восстановить отправленный тягач");
         RU.put("Supply-funded workshop convoy","Конвой: снабжение и капитальный ремонт");
         RU.put("Supply-funded repair convoy","Конвой: снабжение и ремонт");
