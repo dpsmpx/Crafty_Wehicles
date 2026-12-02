@@ -71,6 +71,21 @@ public:
     bool winch_attach(PlayerId player,PartId part,BodyId cargo=0){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.winch_attach(part,cargo);
     }
+    // Local scenario setup: reproducible partial damage to two surviving
+    // chassis blocks. No arbitrary part-damage command on the network.
+    bool prepare_service_damage(PlayerId player){
+        auto it=vehicles_.find(player);if(it==vehicles_.end())return false;
+        auto& v=it->second;
+        if(!v.cab_operational())return false;
+        unsigned count=0;
+        for(const auto& p:v.design().parts){
+            if(p.kind!="block"||v.damage().health(p.id)<1)continue;
+            const auto amount=std::min(20.0,domain::find_spec(p.kind)->durability*0.4);
+            if(!v.hit_part(p.id,amount))return false;
+            if(++count==2)return true;
+        }
+        return false;
+    }
     // Offline scenario setup only. Use actual damage/fracture, not a
     // detached cargo proxy. No corresponding network command is exposed.
     bool disable_recovery_cab(PlayerId player){

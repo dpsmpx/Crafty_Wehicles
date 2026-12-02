@@ -16,7 +16,7 @@ final class CareerMapIndex {
     static boolean convoyId(String id){
         if(!validId(id))return false;
         String label=id.substring(0,id.length()-17);
-        return (label.equals("convoy_recovery")||label.equals("convoy_supply")||label.equals("convoy_route")||label.equals("convoy_peaceful"))
+        return (label.equals("convoy_recovery")||label.equals("convoy_supply")||label.equals("convoy_route")||label.equals("convoy_peaceful")||label.equals("convoy_maintenance"))
             &&id.endsWith("_0000000000000001");
     }
     static boolean officialCombinedId(String id){

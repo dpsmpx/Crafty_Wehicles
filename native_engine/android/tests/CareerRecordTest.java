@@ -62,6 +62,8 @@ public final class CareerRecordTest {
         check(CareerRecord.parse("COMBINED\tTIMEOUT\t120\t0\t0\t5\t0\tcombat_patrol_0000000000000001")!=null);
         check(CareerMapIndex.validEntry("COMBINED:combat_freight_0000000000000001"));
         check(!CareerMapIndex.validEntry("FREIGHT:combat_freight_0000000000000001"));
+        check(CareerMapIndex.validEntry("CONVOY:convoy_maintenance_0000000000000001"));
+        check(CareerRecord.parse("CONVOY\tSUCCESS\t120\t3\t3\t3\t0\tconvoy_maintenance_0000000000000001")!=null);
         System.out.println("Career records and branch progression validated");
     }
 }

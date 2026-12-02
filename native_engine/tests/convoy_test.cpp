@@ -110,6 +110,22 @@ int main(){
     check(recovery->mission()->completed()==0&&!recovery->cargo_owner(),"no unearned recovery");
     check(recovery->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"recovery rendering");
     check(recovery->command("winch_release",std::to_string(recoveryWinch))=="No attached cargo","release without attachment");
+    auto maintenance=ConvoySession::create(*draft,false,false,false,true);
+    check(maintenance&&maintenance->maintenance_pending()&&maintenance->selected()==2&&maintenance->credits()==60,"maintenance session");
+    check(maintenance->maintenance_damage()>0&&maintenance->vehicle().block_integrity()<1&&maintenance->active_cargo()==0,"actual repair required");
+    auto maintenanceWinch=*maintenance->vehicle().first_winch();
+    check(maintenance->command("winch_attach",std::to_string(maintenanceWinch))=="Repair the tow truck before loading cargo","repair gate");
+    check(maintenance->select(1)&&maintenance->command("match_service")=="Select the damaged tow truck first","wrong vehicle refused");
+    check(maintenance->select(2),"select damaged tow");
+    const auto beforeRepair=maintenance->maintenance_damage();
+    for(unsigned i=0;i<2&&maintenance->maintenance_pending();++i)maintenance->command("match_service");
+    check(!maintenance->maintenance_pending()&&maintenance->maintenance_damage()<1e-6&&maintenance->vehicle().block_integrity()>0.99999,"paid repair unlocks cargo");
+    check(maintenance->credits()<60&&maintenance->credits()>=60-std::ceil(beforeRepair)-1&&maintenance->services()>0,"repair ledger");
+    check(maintenance->active_cargo()==1000&&maintenance->mission()->completed()==0&&!maintenance->career_record(),"repair is not delivery");
+    const auto balance=maintenance->credits();
+    check(maintenance->command("match_service").starts_with("Stop on")&&maintenance->credits()==balance,"no charge after full repair");
+    check(maintenance->command("convoy_status").ends_with("\tRepaired\t0"),"maintenance status");
+    check(maintenance->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"maintenance frame");
     auto wb=cv::editor::Workbench::create();
     check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("convoy_start")=="OK PLAY"&&wb->convoy().has_value(),"workbench");
     const auto before=wb->design();
@@ -120,5 +136,7 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"supply draft preserved");
     check(wb->command("convoy_recovery")=="OK PLAY"&&wb->convoy()->recovery(),"recovery workbench");
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"recovery draft preserved");
+    check(wb->command("convoy_maintenance")=="OK PLAY"&&wb->convoy()->maintenance(),"maintenance workbench");
+    check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"maintenance draft preserved");
     std::cout<<"convoy shared cargo, switching and session checks passed\n";
 }

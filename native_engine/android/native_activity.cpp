@@ -325,6 +325,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(c.route())out<<" | credits "<<c.credits();
             if(c.supply_route())out<<" | supply "<<(c.supplied()?"delivered":"pending");
             if(c.recovery())out<<" | recovery #"<<c.recovery_body();
+            if(c.maintenance())out<<" | maintenance "<<(c.maintenance_pending()?"pending":"repaired")<<" | repair "<<c.maintenance_damage();
             if(c.automatic_switches())out<<" | auto switches "<<c.automatic_switches();
         }
         if(!a->session.editing()&&a->session.match()){
@@ -357,7 +358,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             out<<" | block integrity "<<m.integrity()*100<<"%";
             if(m.result()==maps::Result::success)out<<" | medal "<<m.medal_name();
             if(m.rules().min_block_integrity>0)out<<" | minimum "<<m.rules().min_block_integrity*100<<"%";
-            if(const auto* g=m.active_goal()){
+            if(!a->session.convoy()||!a->session.convoy()->maintenance_pending())if(const auto* g=m.active_goal()){
                 out<<"\nGoal: "<<(g->body?"cargo "+std::to_string(g->body):"vehicle")<<" | ";
                 switch(g->condition){
                     case maps::CargoCondition::any:out<<"reach zone";break;

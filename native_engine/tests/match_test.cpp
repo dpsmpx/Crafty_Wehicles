@@ -61,12 +61,18 @@ int main(){
     const auto part=d->blocks.parts.front().id;
     check(repaired->hit_part(part,10),"damage");
     const double damaged=repaired->damage().health(part);
+    check(std::abs(repaired->repairable_damage()-10)<1e-6,"repair quote");
     check(repaired->repair_attached(5)>4.99&&repaired->damage().health(part)>damaged,"bounded repair");
     check(repaired->repair_attached(100)>4.99&&repaired->damage().health(part)==1&&repaired->repair_attached(5)==0,"repair cap");
     Damage destroyed=*Damage::create(d->blocks);
     check(destroyed.hit(part,10000)&&destroyed.repair(part,100)==0&&destroyed.health(part)==0,"no resurrection");
     auto shop=Arena::create();check(shop&&shop->spawn(1,*d,{0,1,0}),"service arena");
     check(shop->service(1,{100,1,0},25)==0&&shop->service(99,{0,1,0},25)==0,"station and player checks");
+    check(shop->prepare_service_damage(1)&&shop->vehicle(1)->repairable_damage()>0,"actual damage for service");
+    const auto quote=shop->vehicle(1)->repairable_damage();
+    check(shop->service(1,{100,1,0},25)==0&&std::abs(shop->vehicle(1)->repairable_damage()-quote)<1e-6,"remote repair refused");
+    const auto pad=shop->vehicle(1)->body().pose().center;
+    check(shop->service(1,pad,25)>0&&shop->vehicle(1)->repairable_damage()<quote,"physical service at pad");
     check(combined_match_result(true,0,cv::maps::Result::running,false,true)==MatchResult::running,"elimination alone insufficient");
     check(combined_match_result(true,1,cv::maps::Result::success,false,true)==MatchResult::running,"route alone insufficient");
     check(combined_match_result(true,0,cv::maps::Result::success,false,true)==MatchResult::win,"combined victory");

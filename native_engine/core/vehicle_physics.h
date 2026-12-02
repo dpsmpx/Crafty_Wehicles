@@ -630,6 +630,15 @@ public:
         }
         damage_=std::move(next);energy_=std::move(e);return true;
     }
+    // Read-only cost in the same durability units as repair_attached.
+    double repairable_damage()const{
+        if(!cab_operational())return 0;
+        const auto connected=attached_groups();
+        double total=0;
+        for(const auto& p:design_.parts)if(energy_.alive(p.id)&&connected.contains(owners_.at(p.id)))
+            total+=domain::find_spec(p.kind)->durability*(1-damage_.health(p.id));
+        return std::max(0.0,total);
+    }
     // Restore only existing attached parts. Geometry, bonds, energy
     // charge and ammunition are never recreated by a service operation.
     double repair_attached(double budget){

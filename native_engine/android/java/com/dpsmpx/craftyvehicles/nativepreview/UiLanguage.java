@@ -682,6 +682,15 @@ final class UiLanguage {
         RU.put("Contested freight","Грузовой рейс с противниками");
         RU.put("Armed tow truck","Боевой эвакуатор");
     }
+    static {
+        RU.put("Repair and freight convoy","Ремонтно-грузовой конвой");
+        RU.put("Required repair","Обязательный ремонт");
+        RU.put("Repair points remaining","Осталось очков ремонта");
+        RU.put("Repaired","Отремонтировано");
+        RU.put("Select the damaged tow truck first","Сначала выберите повреждённый тягач");
+        RU.put("Tow truck repaired; freight objective unlocked","Тягач отремонтирован; перевозка доступна");
+        RU.put("Repair the tow truck before loading cargo","Отремонтируйте тягач перед погрузкой");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

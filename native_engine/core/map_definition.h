@@ -217,13 +217,14 @@ public:
             (g->condition==CargoCondition::attached?v.cargo_attached(g->body):v.cargo_free(g->body));
         return GoalStatus{distance,height,speed,condition,distance<=g->radius&&height<=g->vertical};
     }
-    Result tick(const Vehicle& v,double dt){
+    Result tick(const Vehicle& v,double dt,bool progress_allowed=true){
         if(result_!=Result::running||!range(dt,0,1.0/30))return result_;
         elapsed_+=dt;
         if(limit_>0&&elapsed_>=limit_){result_=Result::timeout;return result_;}
         if(next_==goals_.size())return result_; // sandbox without objectives
         integrity_=v.block_integrity();
         if(!v.cab_operational()||integrity_+1e-9<rules_.min_block_integrity){result_=Result::failed;return result_;}
+        if(!progress_allowed){hold_=0;return result_;}
         const auto& g=goals_[next_];
         const auto status=goal_status(v);
         if(!status){result_=Result::failed;return result_;}
