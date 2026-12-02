@@ -130,7 +130,7 @@ jobs:
           mkdir -p build/native-android/input-tests
           javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ControlState.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudInsets.java native_engine/android/tests/InputHudTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.InputHudTest
-          javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerRecord.java native_engine/android/tests/CareerRecordTest.java
+          javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerRecord.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerProgress.java native_engine/android/tests/CareerRecordTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.CareerRecordTest
           test -s build/native-android/classes/com/dpsmpx/craftyvehicles/nativepreview/NativeActivity.class
 

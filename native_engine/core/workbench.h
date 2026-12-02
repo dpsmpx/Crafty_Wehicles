@@ -312,6 +312,12 @@ public:
             match_=std::move(*m);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(action=="map_demo"){map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
+        if(action=="map_career_challenge"){
+            if(map_editing_)return "Return to vehicle editor first";
+            auto map=engineering::career_challenge(payload);
+            if(!map||!map_editor_.replace(std::move(*map)))return "Invalid career challenge";
+            map_enabled_=true;map_changed();return "Career challenge selected; choose PLAY to start";
+        }
         if(action=="map_pulse"){if(!map_editor_.replace(engineering::pulse_yard()))return "Invalid pulse yard";map_enabled_=true;map_changed();return "Pulse training yard selected";}
         if(action=="map_stress"){if(!map_editor_.replace(maps::stress_yard()))return "Invalid stress yard";map_enabled_=true;map_changed();return "Physics stress yard selected";}
         if(action=="map_moving"){if(!map_editor_.replace(maps::moving_yard()))return "Invalid moving yard";map_enabled_=true;map_changed();return "Moving platform yard selected";}

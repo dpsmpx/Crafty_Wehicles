@@ -34,5 +34,14 @@ int main(){
     check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("map_import",*bytes)=="Map imported","import contract");
     check(wb->command("map_rules_get").starts_with("MAP RULES\n")&&wb->command("map_rules_set","[30,1,4000,0.8,5,15]")=="Contract rules saved","rules command");
     check(wb->command("play")=="Contract component limit exceeded"&&wb->editing(),"specific admission failure");
+    auto challenge=cv::engineering::career_challenge("engineering");
+    auto freight_challenge=cv::engineering::career_challenge("freight");
+    auto training_challenge=cv::engineering::career_challenge("training");
+    check(challenge&&challenge->rules.min_block_integrity==0.85&&challenge->time_limit==120&&challenge->goals.size()==3,"engineering challenge");
+    check(freight_challenge&&freight_challenge->rules.min_block_integrity==0.8&&freight_challenge->goals.front().body!=0,"freight challenge");
+    check(training_challenge&&training_challenge->targets.size()==5&&training_challenge->targets.front().health==75,"training challenge");
+    check(!cv::engineering::career_challenge("invalid"),"unknown challenge");
+    check(wb->command("map_career_challenge","engineering")=="Career challenge selected; choose PLAY to start","challenge selection");
+    check(wb->command("map_career_challenge","bad")=="Invalid career challenge","invalid challenge selection");
     std::cout<<"contract schema, admission, integrity, medals and editor checks passed\n";
 }

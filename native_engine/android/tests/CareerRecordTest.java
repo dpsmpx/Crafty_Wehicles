@@ -13,6 +13,12 @@ public final class CareerRecordTest {
         check(CareerRecord.parse("TRAINING\tSUCCESS\t-1\t0\t1\t1\t100")==null);
         check(CareerRecord.add(Long.MAX_VALUE-1,2)==Long.MAX_VALUE);
         check(CareerRecord.add(2,3)==5);
-        System.out.println("Career records validated");
+        check(CareerProgress.level(-1)==0&&CareerProgress.level(0)==0);
+        check(CareerProgress.level(1)==1&&CareerProgress.level(2)==1);
+        check(CareerProgress.level(3)==2&&CareerProgress.level(9)==2);
+        check(CareerProgress.level(10)==3&&CareerProgress.level(Long.MAX_VALUE)==3);
+        check(!CareerProgress.challengeUnlocked(2)&&CareerProgress.challengeUnlocked(3));
+        check(CareerProgress.progress(3).contains("10")&&CareerProgress.progress(10).contains("Max"));
+        System.out.println("Career records and branch progression validated");
     }
 }

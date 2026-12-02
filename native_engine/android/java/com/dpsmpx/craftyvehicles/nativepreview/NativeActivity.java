@@ -295,11 +295,11 @@ public final class NativeActivity extends Activity {
             if(ticks<0||ticks>72000||activations<0||contacts<0||services<0)return;
             SharedPreferences career=getSharedPreferences("native_career",MODE_PRIVATE);
             String key="result_"+result;
-            boolean ok=career.edit().putLong(key,career.getLong(key,0)+1)
-                .putLong("ticks",career.getLong("ticks",0)+ticks)
-                .putLong("activations",career.getLong("activations",0)+activations)
-                .putLong("contacts",career.getLong("contacts",0)+contacts)
-                .putLong("services",career.getLong("services",0)+services).commit();
+            boolean ok=career.edit().putLong(key,CareerRecord.add(career.getLong(key,0),1))
+                .putLong("ticks",CareerRecord.add(career.getLong("ticks",0),ticks))
+                .putLong("activations",CareerRecord.add(career.getLong("activations",0),activations))
+                .putLong("contacts",CareerRecord.add(career.getLong("contacts",0),contacts))
+                .putLong("services",CareerRecord.add(career.getLong("services",0),services)).commit();
             if(ok){matchRecorded=true;Toast.makeText(this,"Result recorded",Toast.LENGTH_SHORT).show();}
             else Toast.makeText(this,"Could not save result",Toast.LENGTH_SHORT).show();
         }catch(NumberFormatException e){Toast.makeText(this,"Invalid match result",Toast.LENGTH_SHORT).show();}
@@ -317,9 +317,13 @@ public final class NativeActivity extends Activity {
         e.putLong(prefix+"ticks",CareerRecord.add(c.getLong(prefix+"ticks",0),record.ticks));
         e.putLong(prefix+"score",CareerRecord.add(c.getLong(prefix+"score",0),record.score));
         if(record.medal>0){String key=prefix+"medal_"+record.medal;e.putLong(key,CareerRecord.add(c.getLong(key,0),1));}
+        long before=c.getLong(prefix+"SUCCESS",0);
         if(e.commit()){
             if(training)trainingRecorded=true;else missionRecorded=true;
-            Toast.makeText(this,"Local objective recorded",Toast.LENGTH_SHORT).show();
+            long after=c.getLong(prefix+"SUCCESS",0);
+            String notice=CareerProgress.level(after)>CareerProgress.level(before)?" | "+CareerProgress.rank(after):"";
+            if(!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | Challenge unlocked";
+            Toast.makeText(this,"Local objective recorded"+notice,Toast.LENGTH_LONG).show();
         }else Toast.makeText(this,"Could not save objective",Toast.LENGTH_SHORT).show();
     }
     private void careerDialog(){
@@ -329,12 +333,31 @@ public final class NativeActivity extends Activity {
             +"\nContacts: "+c.getLong("contacts",0)+"\nService actions: "+c.getLong("services",0);
         for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING"}){
             String p="objective_"+category+"_";
-            message+="\n\n"+category+"\nComplete: "+c.getLong(p+"SUCCESS",0)+" | Failed: "+c.getLong(p+"FAILED",0)+" | Timeout: "+c.getLong(p+"TIMEOUT",0)
+            long completed=c.getLong(p+"SUCCESS",0);
+            message+="\n\n"+category+" — "+CareerProgress.rank(completed)+"\n"+CareerProgress.progress(completed)+"\nComplete: "+completed+" | Failed: "+c.getLong(p+"FAILED",0)+" | Timeout: "+c.getLong(p+"TIMEOUT",0)
                 +"\nTime: "+c.getLong(p+"ticks",0)/120+" s";
             if(category.equals("TRAINING"))message+=" | Score: "+c.getLong(p+"score",0);
             else message+="\nGold: "+c.getLong(p+"medal_3",0)+" | Silver: "+c.getLong(p+"medal_2",0)+" | Bronze: "+c.getLong(p+"medal_1",0);
         }
-        new AlertDialog.Builder(this).setTitle("Local career — personal records").setMessage(message).setPositiveButton("OK",null).show();
+        new AlertDialog.Builder(this).setTitle("Local career — personal records").setMessage(message).setPositiveButton("OK",null)
+            .setNeutralButton("Challenges",(d,w)->careerChallenges()).show();
+    }
+    private void careerChallenges(){
+        if(!editing||mapEditing||modePending||paused){Toast.makeText(this,"Open vehicle editor first",Toast.LENGTH_SHORT).show();return;}
+        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
+        String[] categories={"ENGINEERING","FREIGHT","TRAINING"};
+        String[] keys={"engineering","freight","training"};
+        String[] names={"Bridge precision","Crane integrity","Target endurance"};
+        String[] labels=new String[3];
+        for(int i=0;i<3;i++){
+            long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);
+            labels[i]=names[i]+(CareerProgress.challengeUnlocked(completed)?" — available":" — "+Math.max(0,Math.min(completed,3))+"/3 completions");
+        }
+        new AlertDialog.Builder(this).setTitle("Optional career challenges").setItems(labels,(d,i)->{
+            long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);
+            if(!CareerProgress.challengeUnlocked(completed)){Toast.makeText(this,"Complete three local objectives in this branch",Toast.LENGTH_SHORT).show();return;}
+            new AlertDialog.Builder(this).setMessage("Select challenge map? Your vehicle draft is kept. Ordinary maps and parts remain available.").setPositiveButton("Select",(a,b)->editCommand("map_career_challenge",keys[i])).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton("Close",null).show();
     }
     private void lanKickDialog(){
         if(editing||paused||modePending)return;

@@ -61,6 +61,22 @@ inline maps::Definition pulse_yard(){
     d.objects.push_back({{1100,PropKind::platform,{5,1.5,6},{1.5,1.5,0.25},100,{}},true});
     d.time_limit=180;return d;
 }
+// Optional career challenges use the same declarative map and admission
+// path as ordinary missions. No changes to part power or PvP budgets.
+inline std::optional<maps::Definition> career_challenge(std::string_view key){
+    maps::Definition d;
+    if(key=="engineering"){
+        d=maps::proving_ground();d.time_limit=120;
+        d.rules={64,4000,0.85,60,90};
+    }else if(key=="freight"){
+        d=yard(true);d.time_limit=180;d.rules={64,4000,0.8,75,120};
+    }else if(key=="training"){
+        d=pulse_yard();d.time_limit=120;
+        for(auto& t:d.targets){t.health=75;t.points=150;}
+    }else return std::nullopt;
+    if(!maps::valid(d))return std::nullopt;
+    return d;
+}
 struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};
     double mass{},motor_power{},storage{},generation{},beam_cost{};
