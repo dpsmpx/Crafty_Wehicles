@@ -23,6 +23,18 @@ int main(){
     check(c->select(3)&&c->vehicle().gripper_ids().size()==1,"carrier switch");
     auto frame=c->advance(std::chrono::nanoseconds(8333334),{});check(frame&&frame->ticks==1,"convoy render");
     auto fresh=ConvoySession::create(*draft);check(fresh&&fresh->mission()->completed()==0&&!fresh->cargo_owner(),"restart");
+    check(c->command("convoy_service_order","2")=="Service dispatch unavailable","peaceful mode has no service dispatch");
+    auto dispatch=ConvoySession::create(*draft,true);
+    check(dispatch&&dispatch->command("convoy_service_order","1")=="Service dispatch unavailable","manual cab not dispatched");
+    check(dispatch->command("convoy_service_order","4")=="Vehicle unavailable","invalid dispatch");
+    check(dispatch->order(2,true)&&dispatch->command("convoy_service_order","2")=="Vehicle ordered to service pad"&&dispatch->service_order()==2&&!dispatch->following(2),"dispatch replaces follow");
+    check(dispatch->command("convoy_service_order","2")=="Vehicle ordered to service pad"&&dispatch->command("convoy_service_order","3")=="Service dispatch unavailable","single idempotent dispatch");
+    check(dispatch->command("convoy_status").find("2\tTo service pad")!=std::string::npos,"dispatch status");
+    for(unsigned i=0;i<30;++i)check(dispatch->tick({0,0,true}),"dispatch physics");
+    check(dispatch->service_order()==2&&dispatch->credits()==100&&dispatch->services()==0,"dispatch never purchases repair");
+    check(dispatch->order(2,false)&&!dispatch->service_order(),"individual hold cancels dispatch");
+    check(dispatch->order_service(3)&&dispatch->select(3)&&!dispatch->service_order(),"manual selection cancels dispatch");
+    check(dispatch->order_service(2)&&dispatch->command("convoy_hold")=="Unselected vehicles hold"&&!dispatch->service_order(),"global hold cancels dispatch");
     auto route=ConvoySession::create(*draft,true);
     check(route&&route->route()&&route->credits()==100&&route->mission()->total()==6,"service freight route");
     check(route->arena().world().body(1003)!=nullptr&&route->active_cargo()==1000,"two real cargo bodies");
@@ -33,6 +45,7 @@ int main(){
     check(route->command("match_service")=="Stop on the green service pad with damaged attached parts"&&route->credits()==100,"invalid service no charge");
     check(route->select(2)&&route->command("winch_attach",std::to_string(*route->vehicle().first_winch()))=="Cargo attached","active cargo pickup");
     check(route->cargo_owner(1000)==2&&!route->cargo_owner(1003),"separate cargo custody");
+    check(route->select(1)&&!route->order_service(2)&&route->select(2),"loaded vehicle cannot be dispatched");
     check(route->command("match_service")=="Release cargo before service"&&route->credits()==100,"loaded service blocked");
     check(route->command("convoy_status").starts_with("CONVOY STATUS\n"),"status");
     for(unsigned i=0;i<15;++i)check(route->tick({0,0,true}),"route tick");

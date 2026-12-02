@@ -695,13 +695,14 @@ public final class NativeActivity extends Activity {
     private void fleetMenu(){
         if(editing||paused||modePending)return;
         clearInput();
-        String[] names={"Custom vehicle","Tow truck","Cargo carrier","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul"};
+        String[] names={"Custom vehicle","Tow truck","Cargo carrier","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad"};
         new AlertDialog.Builder(this).setTitle(tr("Convoy")).setItems(tr(names),(d,i)->{
             clearInput();
             if(i<3)editCommand("convoy_select",Integer.toString(i+1));
             else if(i<5)editCommand(i==3?"convoy_follow":"convoy_hold","");
             else if(i<7)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Cargo carrier"}),(x,j)->editCommand(i==5?"convoy_follow_one":"convoy_hold_one",Integer.toString(j+1))).show();
             else if(i==9)new AlertDialog.Builder(this).setMessage(tr("Rebuild damaged tow truck for 80 credits? All its fragments will be replaced by the original vehicle.")).setPositiveButton(tr("OK"),(x,y)->editCommand("convoy_overhaul","")).setNegativeButton(tr("Cancel"),null).show();
+            else if(i==10)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Cargo carrier"}),(x,j)->editCommand("convoy_service_order",Integer.toString(j+1))).show();
             else editCommand(i==7?"convoy_status":"match_service","");
         }).show();
     }

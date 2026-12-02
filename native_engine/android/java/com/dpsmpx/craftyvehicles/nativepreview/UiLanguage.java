@@ -692,6 +692,11 @@ final class UiLanguage {
         RU.put("Repair the tow truck before loading cargo","Отремонтируйте тягач перед погрузкой");
     }
     static {
+        RU.put("Send vehicle to service pad","Отправить машину на ремонтную площадку");
+        RU.put("Vehicle ordered to service pad","Машина направлена на ремонтную площадку");
+        RU.put("Service dispatch unavailable","Отправка на ремонтную площадку недоступна");
+        RU.put("To service pad","Едет к ремонтной площадке");
+        RU.put("At service pad","На ремонтной площадке");
         RU.put("Supply-funded repair convoy","Конвой: снабжение и ремонт");
         RU.put("Deliver supplies first","Сначала доставьте груз снабжения");
         RU.put("Workshop reconstruction convoy","Конвой с капитальным ремонтом");
