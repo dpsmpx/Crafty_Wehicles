@@ -71,3 +71,5 @@ Native 121 (CI pending): equipment coupling/movement, authoritative LAN competit
 Native 122 (CI pending): native client language choice System/English/Russian, primary controls and menu translations without resetting the active workspace. Technical diagnostics remain canonical English; full RU/EN parity is not yet complete.
 
 Native 123 (CI pending): RU catalogue and HUD labels, common client feedback, system-locale dedicated Android server interface/notification. Native 121 and 122 CI passed. Some dynamic technical text remains English.
+
+Native 124 (CI pending): LAN rolling audio from successive authoritative wheel snapshots (including sandbox), one distance-attenuated stereo remote rolling loop in LAN/offline group play, and sampled remote offline equipment. No wire-format changes; speed is a motion proxy, not measured RPM. Native 123 passed CI 46864809324.

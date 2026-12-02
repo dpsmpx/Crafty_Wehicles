@@ -364,33 +364,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
 }
 
 // GL owner only. Destructive read of the bounded coalesced cue mask.
-extern "C" JNIEXPORT jint JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_audioSample(JNIEnv*,jclass,jlong handle){
+extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_audioSample(JNIEnv*,jclass,jlong handle){
     auto* a=get(handle);if(!a)return 0;
     try{
         play::AudioFrame audio;audio.cues=a->audio_cues;audio.engine=a->audio_engine;a->audio_cues=0;
         if(a->session.editing()){a->audio_presentation.reset();a->audio_vehicle=0;a->audio_module_tick.reset();return 0;}
-        std::vector<play::AudioEquipment> modules;modules.reserve(128);
-        bool sample_equipment=true;
-        if(const auto& lan=a->session.lan()){
-            if(!lan->audio_ready()){a->audio_presentation.reset();a->audio_module_tick.reset();return 0;}
-            if(lan->roster())a->audio_presentation.roster(*lan->roster(),lan->player(),[&](physics::PlayerId id){
-                const auto source=lan->audio_source(id);
-                return source?play::audio_location(*source,lan->camera.target,lan->camera.yaw):play::AudioLocation{};
-            },audio);
-            if(lan->cargo())a->audio_presentation.cargo(*lan->cargo(),audio);
-            sample_equipment=lan->modules()&&a->audio_module_tick!=lan->modules()->tick;
-            if(sample_equipment){
-                a->audio_module_tick=lan->modules()->tick;
-                for(const auto& m:lan->modules()->entries){
-                    const bool winch=m.kind==net::ModuleKind::winch;
-                    const bool actuator=m.kind==net::ModuleKind::servo||m.kind==net::ModuleKind::piston;
-                    modules.push_back({m.part,m.cargo,m.position,actuator||(winch&&m.cargo!=0),false});
-                }
-            }
-        }else{
-            const auto selected=a->session.convoy()?a->session.convoy()->selected():0u;
-            if(selected!=a->audio_vehicle){a->audio_presentation.reset_equipment();a->audio_vehicle=selected;}
-            const auto& vehicle=a->session.vehicle();
+        const auto read_equipment=[](const physics::Vehicle& vehicle){
+            std::vector<play::AudioEquipment> modules;modules.reserve(128);
             for(auto id:vehicle.winch_ids())if(auto w=vehicle.winch_state(id)){
                 if(modules.size()>=128)break;
                 modules.push_back({id,w->cargo,w->length,w->attached,false});
@@ -403,9 +383,48 @@ extern "C" JNIEXPORT jint JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_N
                 if(modules.size()>=128)break;
                 modules.push_back({m.part,0,m.position,true,false});
             }
+            return modules;
+        };
+        std::vector<play::AudioEquipment> modules;
+        bool sample_equipment=true;
+        if(const auto& lan=a->session.lan()){
+            if(!lan->audio_ready()){a->audio_presentation.reset();a->audio_module_tick.reset();return 0;}
+            if(lan->roster())a->audio_presentation.roster(*lan->roster(),lan->player(),[&](physics::PlayerId id){
+                const auto source=lan->audio_source(id);
+                return source?play::audio_location(*source,lan->camera.target,lan->camera.yaw):play::AudioLocation{};
+            },audio);
+            if(lan->cargo())a->audio_presentation.cargo(*lan->cargo(),audio);
+            lan->audio_rolling(audio);
+            sample_equipment=lan->modules()&&a->audio_module_tick!=lan->modules()->tick;
+            if(sample_equipment){
+                a->audio_module_tick=lan->modules()->tick;
+                for(const auto& m:lan->modules()->entries){
+                    const bool winch=m.kind==net::ModuleKind::winch;
+                    const bool actuator=m.kind==net::ModuleKind::servo||m.kind==net::ModuleKind::piston;
+                    modules.push_back({m.part,m.cargo,m.position,actuator||(winch&&m.cargo!=0),false});
+                }
+            }
+        }else{
+            const auto selected=a->session.convoy()?a->session.convoy()->selected():0u;
+            if(selected!=a->audio_vehicle){a->audio_presentation.reset_equipment();a->audio_vehicle=selected;}
+            modules=read_equipment(a->session.vehicle());
+            const auto* arena=a->session.convoy()?&a->session.convoy()->arena():a->session.match()?&a->session.match()->arena():nullptr;
+            if(arena&&(!a->session.match()||a->session.match()->stats().result==play::MatchResult::running)){
+                const auto local=selected?selected:1u;
+                const auto& camera=a->session.camera();
+                for(const auto& [id,v]:arena->vehicles())if(id!=local){
+                    const auto at=play::audio_location(v.body().pose().center,camera.target,camera.yaw);
+                    if(!v.wheels().empty()&&v.cab_operational()){
+                        auto velocity=v.body().velocity();velocity.y=0;
+                        play::rolling_source(audio,physics::norm(velocity),at);
+                    }
+                    a->audio_presentation.remote_equipment(id,read_equipment(v),at,audio);
+                }
+            }
         }
         if(sample_equipment)a->audio_presentation.equipment(std::move(modules),audio);
-        return static_cast<jint>(audio.packed());
+        if((audio.cues&(play::AudioFrame::success|play::AudioFrame::failure))!=0){audio.engine=0;audio.rolling=0;}
+        return static_cast<jlong>(audio.packed());
     }catch(...){a->audio_presentation.reset();a->audio_module_tick.reset();return 0;}
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_suspendNetwork(JNIEnv*,jclass,jlong handle){

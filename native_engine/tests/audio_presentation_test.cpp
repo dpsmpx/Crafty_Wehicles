@@ -34,4 +34,22 @@ int main(){
     ++cargo.tick;++cargo.completed;a.cargo(cargo,f);check(f.cues==AudioFrame::goal);
     f={};++cargo.tick;++cargo.completed;cargo.result=maps::Result::success;a.cargo(cargo,f);check(f.cues==(AudioFrame::goal|AudioFrame::success));
     f={};a.cargo(cargo,f);check(f.cues==0);
+    check(rolling_level(0)==0&&rolling_level(2)>0&&rolling_level(101)==0);
+    rolling_source(f,2,left);check(f.rolling>0&&f.rolling_pan==0);
+    rolling_source(f,1,right);check(f.rolling_pan==0);
+    rolling_source(f,5,right);check(f.rolling_pan==100);
+    a.remote_equipment(2,{{1,0,0,true,false}},right,f);check(f.remote_equipment==0);
+    a.remote_equipment(2,{{1,9,0,true,false}},right,f);check(f.remote_equipment==1&&f.equipment_gain==75);
+    check(((f.packed()>>50)&3u)==1&&((f.packed()>>43)&127u)==100);
+    net::Snapshot before,after;before.epoch=after.epoch=9;before.tick=100;after.tick=106;
+    render::Instance wheel;wheel.key={render::Kind::wheel,1,0,2};wheel.owner=3;wheel.shape.center={0,0,0};wheel.shape.half={1,1,1};
+    before.scene.instances={wheel};wheel.shape.center={0.1,0.2,0};after.scene.instances={wheel};
+    const auto speed=wheel_motion(before,after,2);check(speed&&std::abs(*speed-2)<0.001);
+    check(!wheel_motion(before,after,1));
+    after.scene.instances[0].owner=4;check(!wheel_motion(before,after,2));
+    auto second=wheel;second.key.id=2;after.scene.instances.push_back(second);before.scene.instances.push_back(second);
+    check(!wheel_motion(before,after,2)); // representative changed owner; no substitution
+    before.scene.instances.pop_back();after.scene.instances.pop_back();
+    after.scene.instances[0].owner=3;after.tick=130;check(!wheel_motion(before,after,2));
+    after.tick=106;after.scene.instances[0].shape.center={10,0,0};check(!wheel_motion(before,after,2));
 }

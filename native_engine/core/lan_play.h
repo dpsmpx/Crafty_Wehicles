@@ -2,6 +2,7 @@
 #include "lan_session.h"
 #include "convoy_session.h"
 #include "presentation_clock.h"
+#include "audio_presentation.h"
 #include <random>
 namespace cv::play {
 class LanPlay {
@@ -131,6 +132,18 @@ public:
     bool controls_armed()const{return connected()&&!stalled_&&!neutral_required_&&!client_.resyncing();}
     bool stalled()const{return stalled_;}
     bool audio_ready()const{return connected()&&!stalled_&&!client_.resyncing();}
+    void audio_rolling(AudioFrame& audio)const{
+        if(!audio_ready()||!roster()||!client_.replica()||!client_.replica()->current()||!client_.replica()->previous())return;
+        const auto& r=*roster();
+        if(r.competition!=net::Competition::none&&r.phase!=net::MatchPhase::running)return;
+        for(const auto id:r.players){
+            if(std::binary_search(r.detached.begin(),r.detached.end(),id))continue;
+            if(auto speed=wheel_motion(*client_.replica()->previous(),*client_.replica()->current(),id)){
+                if(id==player())audio.engine=rolling_level(*speed);
+                else if(const auto source=audio_source(id))rolling_source(audio,*speed,audio_location(*source,camera.target,camera.yaw));
+            }
+        }
+    }
     std::optional<Vec3> audio_source(PlayerId id)const{
         if(!audio_ready()||!client_.replica()||!client_.replica()->current())return std::nullopt;
         for(const auto& i:client_.replica()->current()->scene.instances)

@@ -21,23 +21,56 @@ inline AudioLocation audio_location(Vec3 source,Vec3 listener,double yaw){
     return {static_cast<unsigned>(std::clamp((1-distance/40)*100,0.0,100.0)),
             static_cast<unsigned>(std::clamp(50+50*side,0.0,100.0))};
 }
+// A speed proxy, not measured engine RPM. Only horizontally moving
+// wheels/vehicles generate a rolling loop. Reject teleports and stale gaps.
+inline unsigned rolling_level(double speed){
+    if(!std::isfinite(speed)||speed<0.35||speed>100)return 0;
+    return static_cast<unsigned>(std::clamp(15+speed*5,0.0,100.0));
+}
+inline void rolling_source(AudioFrame& out,double speed,AudioLocation at){
+    const auto level=rolling_level(speed);
+    if(!level||!at.gain)return;
+    if(level*at.gain>out.rolling*out.rolling_gain){
+        out.rolling=level;out.rolling_gain=at.gain;out.rolling_pan=at.pan;
+    }
+}
+inline std::optional<double> wheel_motion(const net::Snapshot& before,const net::Snapshot& after,PlayerId player){
+    if(before.epoch!=after.epoch||after.tick<=before.tick||after.tick-before.tick>24||!player)return std::nullopt;
+    // One deterministic representative per player, two bounded linear
+    // scans rather than a nested search through every wheel.
+    const render::Instance* current=nullptr;
+    for(const auto& i:after.scene.instances)if(i.key.player==player&&i.key.kind==render::Kind::wheel&&(!current||i.key<current->key))current=&i;
+    if(!current)return std::nullopt;
+    for(const auto& prior:before.scene.instances){
+        if(prior.key!=current->key)continue;
+        if(prior.owner!=current->owner||prior.shape.kind!=current->shape.kind||norm(prior.shape.half-current->shape.half)>0.001)return std::nullopt;
+        auto displacement=current->shape.center-prior.shape.center;
+        if(!finite(displacement)||norm(displacement)>5)return std::nullopt;
+        displacement.y=0;
+        const double speed=norm(displacement)*120/double(after.tick-before.tick);
+        if(std::isfinite(speed)&&speed<=100)return speed;
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
 class AudioPresentation {
     std::vector<AudioEquipment> equipment_;
+    std::map<PlayerId,std::vector<AudioEquipment>> remote_equipment_;
     std::optional<net::Roster> roster_;
     std::optional<net::CargoProgress> cargo_;
 public:
-    void reset(){equipment_.clear();roster_.reset();cargo_.reset();}
-    void reset_equipment(){equipment_.clear();}
-    void equipment(std::vector<AudioEquipment> current,AudioFrame& out){
-        if(current.size()>128){equipment_.clear();return;}
+    void reset(){equipment_.clear();remote_equipment_.clear();roster_.reset();cargo_.reset();}
+    void reset_equipment(){equipment_.clear();remote_equipment_.clear();}
+    static void equipment_delta(std::vector<AudioEquipment>& baseline,std::vector<AudioEquipment> current,AudioFrame& out){
+        if(current.size()>128){baseline.clear();return;}
         std::sort(current.begin(),current.end(),[](const auto& a,const auto& b){return a.part<b.part;});
         for(std::size_t i=0;i<current.size();++i){
             auto& e=current[i];
-            if(!e.part||!std::isfinite(e.position)||(i&&current[i-1].part==e.part)){equipment_.clear();return;}
+            if(!e.part||!std::isfinite(e.position)||(i&&current[i-1].part==e.part)){baseline.clear();return;}
         }
         for(auto& e:current){
-            const auto prior=std::lower_bound(equipment_.begin(),equipment_.end(),e.part,[](const auto& a,PartId b){return a.part<b;});
-            if(prior==equipment_.end()||prior->part!=e.part)continue;
+            const auto prior=std::lower_bound(baseline.begin(),baseline.end(),e.part,[](const auto& a,PartId b){return a.part<b;});
+            if(prior==baseline.end()||prior->part!=e.part)continue;
             if(prior->cargo!=e.cargo)out.cues|=AudioFrame::coupling;
             // Measured displacement, not a requested target: a stalled
             // actuator does not play a start sound. Two thresholds limit chatter.
@@ -45,7 +78,16 @@ public:
             e.moving=e.movable&&prior->movable&&delta>(prior->moving?0.001:0.004);
             if(e.moving&&!prior->moving)out.cues|=AudioFrame::mechanism;
         }
-        equipment_=std::move(current);
+        baseline=std::move(current);
+    }
+    void equipment(std::vector<AudioEquipment> current,AudioFrame& out){equipment_delta(equipment_,std::move(current),out);}
+    void remote_equipment(PlayerId id,std::vector<AudioEquipment> current,AudioLocation at,AudioFrame& out){
+        if(!id||(!remote_equipment_.contains(id)&&remote_equipment_.size()>=8))return;
+        AudioFrame delta;equipment_delta(remote_equipment_[id],std::move(current),delta);
+        if(at.gain>out.equipment_gain&&(delta.cues&(AudioFrame::coupling|AudioFrame::mechanism))){
+            out.remote_equipment=(delta.cues&AudioFrame::coupling)?1u:2u;
+            out.equipment_gain=at.gain;out.equipment_pan=at.pan;
+        }
     }
     template<class Location> void roster(const net::Roster& current,PlayerId local,Location locate,AudioFrame& out){
         if(!roster_||roster_->epoch!=current.epoch||roster_->round!=current.round||roster_->competition!=current.competition){

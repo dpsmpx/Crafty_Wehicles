@@ -20,6 +20,10 @@ public final class AudioSamplesTest {
         check(AudioSamples.stereoLeft(0)==1&&AudioSamples.stereoRight(0)==0);
         check(AudioSamples.stereoLeft(50)==1&&AudioSamples.stereoRight(50)==1);
         check(AudioSamples.stereoLeft(100)==0&&AudioSamples.stereoRight(100)==1);
+        long motion=(65L<<29)|(80L<<36)|(95L<<43)|(2L<<50)|(31L<<52)|(15L<<57);
+        check(AudioSamples.rolling(motion)==65&&AudioSamples.rollingGain(motion)==80&&AudioSamples.rollingPan(motion)==95);
+        check(AudioSamples.remoteEquipment(motion)==2&&AudioSamples.equipmentGain(motion)==100&&AudioSamples.equipmentPan(motion)==48);
+        check(AudioSamples.cues(motion)==0&&AudioSamples.engine(motion)==0);
         check(AudioSamples.engine(-1)==100&&AudioSamples.clamp(-2,0,100)==0);
         check(AudioSamples.pitch(0)<AudioSamples.pitch(100)&&AudioSamples.gain(0)<AudioSamples.gain(100));
         try{AudioSamples.wav(AudioSamples.COUNT);throw new AssertionError();}catch(IllegalArgumentException expected){}

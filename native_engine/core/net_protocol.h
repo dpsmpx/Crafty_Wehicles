@@ -567,6 +567,7 @@ public:
         if(reset_history)previous_.reset();else previous_=std::move(current_);current_=std::move(*s);return true;
     }
     const std::optional<Snapshot>& current()const{return current_;}
+    const std::optional<Snapshot>& previous()const{return previous_;}
     std::uint64_t interval_ticks()const{return previous_&&current_?current_->tick-previous_->tick:0;}
     // Bounded visual lead from authoritative motion, never a new physics
     // state. Restrict to a stable cab; no prediction across topology gaps.

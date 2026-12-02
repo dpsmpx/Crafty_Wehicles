@@ -30,7 +30,7 @@ public final class NativeActivity extends Activity {
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
         float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz);
     private static native String exportJournal(long handle);
-    private static native int audioSample(long handle);
+    private static native long audioSample(long handle);
     private static native String catalog();
     private static native String discoverLan();
     private static native String editorCommand(long handle,String command,String payload);
@@ -990,7 +990,7 @@ public final class NativeActivity extends Activity {
                 if(displayNow-lastAudioSample>=50&&audioQueued.compareAndSet(false,true)){
                     lastAudioSample=displayNow;
                     final int generation=audioGeneration;
-                    final int sample=ready?audioSample(handle):0;
+                    final long sample=ready?audioSample(handle):0;
                     runOnUiThread(()->{
                         try{if(generation==audioGeneration&&!paused&&!isDestroyed()&&audio!=null)audio.accept(sample);}
                         finally{audioQueued.set(false);}

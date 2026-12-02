@@ -7,10 +7,16 @@ import java.nio.ByteOrder;
 final class AudioSamples {
     static final int RATE=16000, ENGINE=0, PULSE=1, IMPACT=2, GOAL=3, SUCCESS=4, FAILURE=5, COUPLING=6, MECHANISM=7, REMOTE_PULSE=8, COUNT=9;
     static int clamp(int value,int low,int high){return Math.max(low,Math.min(high,value));}
-    static int engine(int sample){return clamp((sample>>>8)&127,0,100);}
-    static int cues(int sample){return sample&255;}
-    static int remoteGain(int sample){return clamp((sample>>>15)&127,0,100);}
-    static int remotePan(int sample){return clamp((sample>>>22)&127,0,100);}
+    static int engine(long sample){return clamp((int)((sample>>>8)&127),0,100);}
+    static int cues(long sample){return (int)(sample&255);}
+    static int remoteGain(long sample){return clamp((int)((sample>>>15)&127),0,100);}
+    static int remotePan(long sample){return clamp((int)((sample>>>22)&127),0,100);}
+    static int rolling(long sample){return clamp((int)((sample>>>29)&127),0,100);}
+    static int rollingGain(long sample){return clamp((int)((sample>>>36)&127),0,100);}
+    static int rollingPan(long sample){return clamp((int)((sample>>>43)&127),0,100);}
+    static int remoteEquipment(long sample){return (int)((sample>>>50)&3);}
+    static int equipmentGain(long sample){return (int)((sample>>>52)&31)*100/31;}
+    static int equipmentPan(long sample){return (int)((sample>>>57)&31)*100/31;}
     static float stereoLeft(int pan){return Math.min(1,2*(100-clamp(pan,0,100))/100f);}
     static float stereoRight(int pan){return Math.min(1,2*clamp(pan,0,100)/100f);}
     static float pitch(int level){return 0.65f+0.009f*clamp(level,0,100);}
