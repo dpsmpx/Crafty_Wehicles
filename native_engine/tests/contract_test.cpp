@@ -18,6 +18,7 @@ int main(){
     invalid=m;invalid.rules.max_mass=1;check(!admission(invalid,*d).empty()&&!instantiate(invalid,*d),"mass limit");
     auto v=instantiate(m,*d);check(bool(v)&&v->block_integrity()==1,"initial integrity");
     Mission mission(m);check(!mission.career_record(),"running mission not recordable");
+    const auto status=mission.goal_status(*v);check(status&&status->inside&&status->condition&&status->speed==0,"mission goal diagnostics");
     check(mission.tick(*v,1.0/120)==Result::success&&mission.medal()==Medal::gold,"gold medal");
     check(mission.career_record()==std::optional<std::string>("ENGINEERING\tSUCCESS\t1\t3\t1\t1\t0"),"terminal engineering career record");
     auto freight_map=m;freight_map.goals.front().body=123;Mission freight(freight_map);
@@ -62,5 +63,21 @@ int main(){
     }
     check(wb->lesson_complete()&&wb->command("lesson_record")=="LESSON COMPLETE\ndrive","driver-operated lesson completed");
     check(wb->command("edit")=="OK EDIT"&&wb->lesson_hint().empty()&&wb->command("blueprint_export")==draft_before&&wb->command("map_export")==map_before,"lesson preserves workspace");
+    for(auto key:{"mixed_surface","parking","two_cargo"}){
+        auto map=cv::engineering::contract(key);check(map&&valid(*map),"official contract valid");
+        auto json=encode(*map);Definition roundtrip;
+        check(json&&decode(*json,roundtrip)&&encode(roundtrip)==json,"official contract canonical map exchange");
+        auto vehicle=cv::engineering::preset(std::string_view(key)=="two_cargo"?"tow":"rover");
+        check(vehicle&&instantiate(*map,*vehicle),"official contract vehicle admission");
+        check(wb->command("map_contract",key)=="Official contract selected; choose PLAY","contract selection");
+    }
+    auto mixed=cv::engineering::contract("mixed_surface");
+    check(mixed&&mixed->goals.size()==5&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::mud)>0&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::ice)>0,"mixed surface objectives");
+    auto parking=cv::engineering::contract("parking");
+    check(parking&&parking->goals.back().max_speed==0.5&&parking->goals.back().dwell==2,"precision parking dwell");
+    auto multi=cv::engineering::contract("two_cargo");
+    check(multi&&multi->goals.size()==6&&multi->goals[2].body!=multi->goals[5].body&&multi->goals[2].condition==CargoCondition::released&&multi->goals[5].condition==CargoCondition::released,"two independent cargo deliveries");
+    const auto selected_map=wb->command("map_export");
+    check(wb->command("map_contract","invalid")=="Invalid official contract"&&wb->command("map_export")==selected_map,"invalid contract preserves map");
     std::cout<<"contract schema, admission, integrity, medals and editor checks passed\n";
 }

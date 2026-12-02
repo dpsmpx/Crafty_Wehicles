@@ -77,6 +77,46 @@ inline std::optional<maps::Definition> career_challenge(std::string_view key){
     if(!maps::valid(d))return std::nullopt;
     return d;
 }
+// Standalone contracts remain editable and use the same validated schema
+// and authoritative mission evaluator as user-authored maps.
+inline std::optional<maps::Definition> contract(std::string_view key){
+    maps::Definition d;
+    auto& t=d.terrain;t.nx=25;t.nz=33;t.x=-24;t.z=-16;t.spacing=2;
+    t.heights.assign(t.nx*t.nz,0);t.materials.assign((t.nx-1)*(t.nz-1),Surface::asphalt);
+    if(key=="mixed_surface"){
+        for(unsigned z=0;z+1<t.nz;++z)for(unsigned x=0;x+1<t.nx;++x){
+            const auto world_z=t.z+t.spacing*z;
+            t.materials[z*(t.nx-1)+x]=world_z<8?Surface::asphalt:world_z<18?Surface::gravel:world_z<28?Surface::mud:world_z<38?Surface::ice:Surface::grass;
+        }
+        // Broad low rise across the route, no discontinuous height steps.
+        for(unsigned z=0;z<t.nz;++z)for(unsigned x=0;x<t.nx;++x){
+            const auto world_z=t.z+t.spacing*z;
+            t.heights[z*t.nx+x]=std::max(0.0,1.5-std::abs(world_z-14)*0.15);
+        }
+        d.goals={{0,{0,1,6},4,3,100,0},{0,{0,2.5,14},4,3,100,0},
+                 {0,{0,1,24},4,3,100,0},{0,{0,1,34},4,3,100,0},{0,{0,1,44},4,3,1,1}};
+        d.time_limit=180;d.rules={64,4000,0.8,70,120};
+    }else if(key=="parking"){
+        for(int z:{10,18})for(int x:{-6,6})
+            d.objects.push_back({{static_cast<BodyId>(1000+d.objects.size()),PropKind::container,{double(x),1,double(z)},{1,1,2},100,{}},true});
+        d.goals={{0,{-3,1,6},2.5,3,100,0},{0,{3,1,14},2.5,3,100,0},
+                 {0,{0,1,24},2,3,0.5,2}};
+        d.time_limit=120;d.rules={48,3500,0.9,45,80};
+    }else if(key=="two_cargo"){
+        const std::array<Vec3,2> origins{{{0,0.5,-5},{10,0.5,4}}};
+        const std::array<Vec3,2> destinations{{{-7,0.5,20},{7,0.5,20}}};
+        for(unsigned i=0;i<2;++i){
+            const BodyId id=1000+i;
+            d.objects.push_back({{id,PropKind::crate,origins[i],{0.5,0.5,0.5},20+10.0*i,{}},false});
+            d.goals.push_back({id,origins[i],2,1.5,2,0.1,maps::CargoCondition::attached});
+            d.goals.push_back({id,destinations[i],3,3,2,0.25,maps::CargoCondition::attached});
+            d.goals.push_back({id,destinations[i],3,1,0.5,1,maps::CargoCondition::released});
+        }
+        d.time_limit=360;d.rules={64,4000,0.7,150,240};
+    }else return std::nullopt;
+    if(!maps::valid(d))return std::nullopt;
+    return d;
+}
 struct Lesson {
     std::string_view key,preset_key;
     maps::Definition map;

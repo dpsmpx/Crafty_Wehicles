@@ -206,6 +206,17 @@ public:
     Medal medal()const{return medal_;}
     const char* medal_name()const{switch(medal_){case Medal::gold:return "gold";case Medal::silver:return "silver";case Medal::bronze:return "bronze";default:return "none";}}
     const Goal* active_goal()const{return result_==Result::running&&next_<goals_.size()?&goals_[next_]:nullptr;}
+    struct GoalStatus {double distance{},height_error{},speed{};bool condition{},inside{};};
+    std::optional<GoalStatus> goal_status(const Vehicle& v)const{
+        const auto* g=active_goal();if(!g)return std::nullopt;
+        const Body* b=g->body?v.world().body(g->body):&v.body();
+        if(!b)return std::nullopt;
+        const auto delta=b->pose().center-g->center;
+        const double distance=std::hypot(delta.x,delta.z),height=std::abs(delta.y),speed=norm(b->velocity());
+        const bool condition=g->condition==CargoCondition::any||
+            (g->condition==CargoCondition::attached?v.cargo_attached(g->body):v.cargo_free(g->body));
+        return GoalStatus{distance,height,speed,condition,distance<=g->radius&&height<=g->vertical};
+    }
     Result tick(const Vehicle& v,double dt){
         if(result_!=Result::running||!range(dt,0,1.0/30))return result_;
         elapsed_+=dt;
@@ -214,12 +225,9 @@ public:
         integrity_=v.block_integrity();
         if(!v.cab_operational()||integrity_+1e-9<rules_.min_block_integrity){result_=Result::failed;return result_;}
         const auto& g=goals_[next_];
-        const Body* b=g.body?v.world().body(g.body):&v.body();
-        if(!b){result_=Result::failed;return result_;}
-        const auto delta=b->pose().center-g.center;
-        const bool condition=g.condition==CargoCondition::any||
-            (g.condition==CargoCondition::attached?v.cargo_attached(g.body):v.cargo_free(g.body));
-        if(condition&&std::hypot(delta.x,delta.z)<=g.radius&&std::abs(delta.y)<=g.vertical&&norm(b->velocity())<=g.max_speed){
+        const auto status=goal_status(v);
+        if(!status){result_=Result::failed;return result_;}
+        if(status->condition&&status->inside&&status->speed<=g.max_speed){
             hold_+=dt;
             if(hold_+1e-9>=g.dwell){hold_=0;if(++next_==goals_.size()){
                 result_=Result::success;medal_=rules_.gold_seconds>0&&elapsed_<=rules_.gold_seconds?Medal::gold:

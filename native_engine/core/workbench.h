@@ -350,6 +350,12 @@ public:
             match_=std::move(*m);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(action=="map_demo"){map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
+        if(action=="map_contract"){
+            if(map_editing_)return "Return to vehicle editor first";
+            auto map=engineering::contract(payload);
+            if(!map||!map_editor_.replace(std::move(*map)))return "Invalid official contract";
+            map_enabled_=true;map_changed();return "Official contract selected; choose PLAY";
+        }
         if(action=="map_career_challenge"){
             if(map_editing_)return "Return to vehicle editor first";
             auto map=engineering::career_challenge(payload);

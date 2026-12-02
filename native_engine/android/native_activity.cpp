@@ -345,6 +345,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                     case maps::CargoCondition::released:out<<"release in zone";break;
                 }
                 out<<" | hold "<<m.hold()<<"/"<<g->dwell<<" s";
+                if(auto status=m.goal_status(a->session.vehicle()))out<<"\nGoal distance "<<status->distance<<" / "<<g->radius<<" m | speed "<<status->speed<<" / "<<g->max_speed<<" m/s | "<<(status->inside?"inside":"outside")<<" | "<<(status->condition?"condition OK":"condition pending");
             }
         }
         if(details)log(*a,out.str());
