@@ -126,6 +126,25 @@ int main(){
     check(maintenance->command("match_service").starts_with("Stop on")&&maintenance->credits()==balance,"no charge after full repair");
     check(maintenance->command("convoy_status").ends_with("\tRepaired\t0"),"maintenance status");
     check(maintenance->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"maintenance frame");
+    auto workshop=ConvoySession::create(*draft,false,false,false,false,true);
+    check(workshop&&workshop->overhaul()&&workshop->maintenance_pending()&&workshop->credits()==120,"workshop scenario");
+    check(!workshop->vehicle().damage().destroyed().empty()&&workshop->overhaul_price()==80,"real destroyed component");
+    const auto originalDesign=workshop->vehicle().design();
+    const auto otherRoot=workshop->arena().vehicle(1)->root_id();
+    const auto otherCenter=workshop->arena().vehicle(1)->body().pose().center;
+    check(workshop->command("match_service")=="Use workshop overhaul for destroyed parts","ordinary repair not reconstruction");
+    check(workshop->select(1)&&workshop->command("convoy_overhaul")=="Select the damaged tow truck first"&&workshop->credits()==120,"wrong player rejected");
+    check(workshop->select(2)&&workshop->command("convoy_overhaul")=="Workshop overhaul complete; freight objective unlocked","transactional reconstruction");
+    check(workshop->vehicle().damage().destroyed().empty()&&workshop->vehicle().block_integrity()>0.99999&&workshop->vehicle().design()==originalDesign,"original design restored");
+    check(workshop->arena().vehicle(1)->root_id()==otherRoot&&norm(workshop->arena().vehicle(1)->body().pose().center-otherCenter)<1e-8,"other vehicle unchanged");
+    check(workshop->credits()==40&&workshop->services()==1&&workshop->active_cargo()==1000,"single purchase");
+    check(workshop->command("convoy_overhaul")=="No workshop overhaul required"&&workshop->credits()==40,"no repeated purchase");
+    check(workshop->tick({0,0,true})&&workshop->mission()->completed()==0&&!workshop->career_record(),"new vehicle shares world and no free completion");
+    auto rollback=Arena::create(convoy_recovery_yard());
+    check(rollback&&rollback->spawn(1,*towDraft,{0,1,0})&&rollback->prepare_overhaul_damage(1),"rollback fixture");
+    auto oldIds=rollback->vehicle(1)->owned_bodies();
+    check(!rollback->workshop_overhaul(1,{100,1,0})&&rollback->vehicle(1)->owned_bodies()==oldIds&&!rollback->vehicle(1)->damage().destroyed().empty(),"remote reconstruction refused without mutation");
+    check(rollback->workshop_overhaul(1,{0,1,0})&&rollback->vehicle(1)->damage().destroyed().empty(),"local reconstruction");
     auto wb=cv::editor::Workbench::create();
     check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("convoy_start")=="OK PLAY"&&wb->convoy().has_value(),"workbench");
     const auto before=wb->design();
@@ -138,5 +157,7 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"recovery draft preserved");
     check(wb->command("convoy_maintenance")=="OK PLAY"&&wb->convoy()->maintenance(),"maintenance workbench");
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"maintenance draft preserved");
+    check(wb->command("convoy_workshop")=="OK PLAY"&&wb->convoy()->overhaul(),"workshop workbench");
+    check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"workshop draft preserved");
     std::cout<<"convoy shared cargo, switching and session checks passed\n";
 }

@@ -223,7 +223,9 @@ public:
         for(auto id:ids)if(!bodies_.contains(id))return false;
         const auto release=[&](auto& joints){for(auto& j:joints)if(ids.contains(j.a)||ids.contains(j.b))j.broken=true;};
         release(pins_);release(actuators_);release(ropes_);release(springs_);
-        contacts_.clear();for(auto id:ids)bodies_.erase(id);return true;
+        contacts_.clear();sleeping_stacks_.clear();stack_quiet_.clear();
+        for(auto id:ids){bodies_.erase(id);shape_indices_.erase(id);}
+        return true;
     }
     bool add_body(BodyId id,Body body){
         if(!id||bodies_.size()>=64||obstacles_.contains(id)||body.local_cells().empty()||body.inverse_mass()<=0)return false;

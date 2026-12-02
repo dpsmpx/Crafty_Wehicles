@@ -86,6 +86,50 @@ public:
         }
         return false;
     }
+    // Offline workshop scenario setup: destroy a driven wheel using
+    // normal damage and fracture. No network action exposes this method.
+    bool prepare_overhaul_damage(PlayerId player){
+        auto it=vehicles_.find(player);if(it==vehicles_.end())return false;
+        auto& v=it->second;
+        for(const auto& p:v.design().parts)if(p.kind=="wheel_drive"&&v.damage().health(p.id)>0)
+            return v.hit_part(p.id,10000)&&v.damage().destroyed().contains(p.id)&&v.cab_operational();
+        return false;
+    }
+    // One transactional workshop replacement using the original validated
+    // blueprint. Only an offline session can purchase this operation.
+    // Rebuild upright at the specified pad; all owned fragments must be
+    // stationary and nearby, with no external live constraints.
+    bool workshop_overhaul(PlayerId player,Vec3 station){
+        auto it=vehicles_.find(player);
+        if(it==vehicles_.end()||!maps::location(station))return false;
+        auto& v=it->second;
+        if(!v.cab_operational()||v.energy_.in_tick()||v.damage_.destroyed().empty())return false;
+        const auto ids=v.owned_bodies();
+        for(auto id:ids){
+            const auto* body=world_->body(id);if(!body)return false;
+            const auto delta=body->pose().center-station;
+            if(std::hypot(delta.x,delta.z)>4||std::abs(delta.y)>3||
+               norm(body->velocity())>0.5||norm(body->angular_velocity())>0.3)return false;
+        }
+        const auto external=[&](const auto& links){
+            for(const auto& link:links)if(!link.broken&&(ids.contains(link.a)!=ids.contains(link.b)))return true;
+            return false;
+        };
+        if(external(world_->pins())||external(world_->actuators())||external(world_->ropes())||external(world_->springs()))return false;
+        frame::Design design;if(v.hybrid_)design=*v.hybrid_;else design.blocks=v.design_;
+        auto replacement=Vehicle::create_hybrid(design,station);
+        if(!replacement)return false;
+        // The live shared pointer is retained for every other vehicle.
+        // On failed admission no bodies, credits or constraints change.
+        auto staged=std::make_shared<World>(*world_);
+        if(!staged->remove_bodies(ids)||!replacement->join_world(staged))return false;
+        replacement->towable_=towable_;
+        replacement->collision_damage_=v.collision_damage_;
+        *world_=std::move(*staged);
+        replacement->world_=world_;
+        it->second=std::move(*replacement);
+        return true;
+    }
     // Offline scenario setup only. Use actual damage/fracture, not a
     // detached cargo proxy. No corresponding network command is exposed.
     bool disable_recovery_cab(PlayerId player){

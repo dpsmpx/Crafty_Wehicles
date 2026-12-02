@@ -691,6 +691,17 @@ final class UiLanguage {
         RU.put("Tow truck repaired; freight objective unlocked","Тягач отремонтирован; перевозка доступна");
         RU.put("Repair the tow truck before loading cargo","Отремонтируйте тягач перед погрузкой");
     }
+    static {
+        RU.put("Workshop reconstruction convoy","Конвой с капитальным ремонтом");
+        RU.put("Workshop overhaul","Капитальный ремонт");
+        RU.put("Workshop overhaul cost","Стоимость капитального ремонта");
+        RU.put("Overhaul required","Требуется капитальный ремонт");
+        RU.put("No workshop overhaul required","Капитальный ремонт не требуется");
+        RU.put("Stop all damaged parts on a clear workshop pad","Остановите все повреждённые части на свободной ремонтной площадке");
+        RU.put("Workshop overhaul complete; freight objective unlocked","Капитальный ремонт завершён; перевозка доступна");
+        RU.put("Use workshop overhaul for destroyed parts","Для разрушенных деталей используйте капитальный ремонт");
+        RU.put("Rebuild damaged tow truck for 80 credits? All its fragments will be replaced by the original vehicle.","Восстановить тягач за 80 кредитов? Все его обломки будут заменены исходной машиной.");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

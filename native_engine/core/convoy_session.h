@@ -76,7 +76,8 @@ class ConvoySession {
     PlayerId selected_=1;
     std::set<PlayerId> followers_;
     std::map<PlayerId,BotNavigation> navigation_;
-    bool route_{},supply_route_{},recovery_{},neutral_rearm_{},maintenance_{},maintenance_complete_{};
+    bool route_{},supply_route_{},recovery_{},neutral_rearm_{},maintenance_{},maintenance_complete_{},overhaul_{};
+    static constexpr unsigned overhaul_cost_=80;
     static constexpr PlayerId repair_vehicle_=2;
     BodyId recovery_body_{};
     ConvoySupply supply_;
@@ -89,13 +90,15 @@ public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
     static constexpr BodyId cargo_id=1000;
-    static std::optional<ConvoySession> create(const frame::Design& player,bool route=false,bool supply=false,bool recovery=false,bool maintenance=false){
+    static std::optional<ConvoySession> create(const frame::Design& player,bool route=false,bool supply=false,bool recovery=false,bool maintenance=false,bool overhaul=false){
+        maintenance=maintenance||overhaul;
         auto map=maintenance?convoy_maintenance_yard():recovery?convoy_recovery_yard():supply?convoy_supply_route():route?convoy_route():convoy_yard();
         auto arena=Arena::create(map);
         auto tow=engineering::preset("tow"),carrier=engineering::preset(recovery?"rover":"carrier");
         if(!arena||!tow||!carrier||!arena->spawn(1,player,{0,1,-10})||
            !arena->spawn(2,*tow,maintenance?station_:Vec3{-10,1,0})||!arena->spawn(3,*carrier,recovery?Vec3{-10,1,-7}:Vec3{10,1,0}))return std::nullopt;
-        if(maintenance&&!arena->prepare_service_damage(repair_vehicle_))return std::nullopt;
+        if(overhaul){if(!arena->prepare_overhaul_damage(repair_vehicle_))return std::nullopt;}
+        else if(maintenance&&!arena->prepare_service_damage(repair_vehicle_))return std::nullopt;
         BodyId recoveryBody=0;
         if(recovery){
             if(!arena->disable_recovery_cab(casualty_))return std::nullopt;
@@ -110,7 +113,7 @@ public:
                        {recoveryBody,station_,4,3,0.5,1,maps::CargoCondition::released}};
         }
         ConvoySession s(std::move(*arena),map,route||maintenance,supply);
-        if(maintenance){s.maintenance_=true;s.credits_=60;s.selected_=repair_vehicle_;}
+        if(maintenance){s.maintenance_=true;s.overhaul_=overhaul;s.credits_=overhaul?120:60;s.selected_=repair_vehicle_;}
         s.recovery_=recovery;s.recovery_body_=recoveryBody;
         s.camera.distance=14;s.camera.pitch=0.48;s.camera.yaw=std::acos(-1.0);return s;
     }
@@ -124,6 +127,8 @@ public:
     bool following(PlayerId id)const{return id!=selected_&&followers_.contains(id);}
     bool route()const{return route_;}
     bool maintenance()const{return maintenance_;}
+    bool overhaul()const{return overhaul_;}
+    unsigned overhaul_price()const{return overhaul_&&maintenance_pending()?overhaul_cost_:0;}
     bool maintenance_pending()const{return maintenance_&&!maintenance_complete_;}
     double maintenance_damage()const{return maintenance_?arena_.vehicle(repair_vehicle_)->repairable_damage():0;}
     unsigned credits()const{return credits_;}
@@ -217,7 +222,7 @@ public:
         if(!row->starts_with("FREIGHT\t"))return std::nullopt;
         row->replace(0,7,"CONVOY");
         // Stable scenario-version identities, not transient runtime body IDs.
-        const char* key=maintenance_?"convoy_maintenance_0000000000000001":recovery_?"convoy_recovery_0000000000000001":
+        const char* key=overhaul_?"convoy_overhaul_0000000000000001":maintenance_?"convoy_maintenance_0000000000000001":recovery_?"convoy_recovery_0000000000000001":
             supply_route_?"convoy_supply_0000000000000001":
             route_?"convoy_route_0000000000000001":"convoy_peaceful_0000000000000001";
         return *row+"\t"+key;
@@ -246,13 +251,26 @@ public:
                 out+=std::to_string(id)+"\t"+state+"\n";
             }
             out+=std::to_string(active_cargo())+"\t"+std::to_string(cargo_owner().value_or(0))+"\t"+std::to_string(credits_)+"\t"+std::to_string(services_)+"\t"+(supply_route_?(supplied()?"Delivered":"Pending"):"N/A")+"\t"+std::to_string(automatic_switches_);
-            if(maintenance_)out+="\t"+std::string(maintenance_pending()?"Pending":"Repaired")+"\t"+std::to_string(static_cast<unsigned>(std::ceil(maintenance_damage()-1e-8)));
+            if(maintenance_)out+="\t"+std::string(maintenance_pending()?(overhaul_?"Overhaul required":"Pending"):"Repaired")+"\t"+std::to_string(static_cast<unsigned>(std::ceil(maintenance_damage()-1e-8)));
+            if(overhaul_)out+="\t"+std::to_string(overhaul_price());
             return out;
+        }
+        if(action=="convoy_overhaul"){
+            if(!overhaul_||!maintenance_pending())return "No workshop overhaul required";
+            if(mission_->result()!=maps::Result::running)return "Convoy mission finished";
+            if(selected_!=repair_vehicle_)return "Select the damaged tow truck first";
+            if(credits_<overhaul_cost_)return "No service credits";
+            if(carrying(vehicle()))return "Release cargo before service";
+            if(!arena_.workshop_overhaul(selected_,station_))return "Stop all damaged parts on a clear workshop pad";
+            credits_-=overhaul_cost_;++services_;maintenance_complete_=true;
+            report_.reset();followers_.clear();navigation_.clear();neutral_rearm_=true;
+            return "Workshop overhaul complete; freight objective unlocked";
         }
         if(action=="match_service"){
             if(!route_)return "Service mode not enabled";
             if(mission_->result()!=maps::Result::running)return "Convoy mission finished";
             if(maintenance_pending()&&selected_!=repair_vehicle_)return "Select the damaged tow truck first";
+            if(overhaul_&&maintenance_pending())return "Use workshop overhaul for destroyed parts";
             if(!credits_)return "No service credits";
             if(carrying(vehicle()))return "Release cargo before service";
             const auto restored=arena_.service(selected_,station_,std::min(25.0,double(credits_)));
