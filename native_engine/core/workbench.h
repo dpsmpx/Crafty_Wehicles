@@ -339,6 +339,15 @@ public:
             }
             return "No completed objective to record";
         }
+        if(action=="wheel_diagnostics"){
+            if(editing_||lan_)return "Local vehicle required";
+            const auto axles=axle_loads(vehicle().wheels());
+            if(axles.empty())return "No wheels available";
+            std::string out="WHEEL DIAGNOSTICS";
+            for(const auto& a:axles)
+                out+="\n"+std::to_string(a.owner)+"\t"+std::to_string(a.z)+"\t"+std::to_string(a.load)+"\t"+std::to_string(a.left)+"\t"+std::to_string(a.right)+"\t"+std::to_string(a.center)+"\t"+std::to_string(a.grounded)+"\t"+std::to_string(a.wheels)+"\t"+std::to_string(a.bottomed)+"\t"+std::to_string(a.limited);
+            return out;
+        }
         if(!editing_&&lan_)return lan_->command(action,payload);
         if(!editing_&&convoy_)return convoy_->command(action,payload);
         if(!editing_&&match_)return match_->command(action,payload);

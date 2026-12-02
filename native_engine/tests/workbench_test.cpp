@@ -20,7 +20,9 @@ int main(){
     auto w=e::Workbench::create();check(bool(w),"workbench");
     const auto initial=w->design();
     auto f=w->advance(16666667ns,{});check(f&&f->ticks==2,"play ticks");
+    check(w->command("wheel_diagnostics").starts_with("WHEEL DIAGNOSTICS\n"),"local wheel diagnostics");
     check(w->command("edit")=="OK EDIT"&&w->editing(),"enter editor");
+    check(w->command("wheel_diagnostics")=="Local vehicle required","wheel diagnostics requires active local simulation");
     const auto pose=w->vehicle().body().pose().center;
     f=w->advance(1s,{1,1,false});check(f&&f->ticks==0&&norm(w->vehicle().body().pose().center-pose)<1e-10,"simulation paused");
     auto ray=e::screen_ray(w->camera(),0.5,0.5,2);

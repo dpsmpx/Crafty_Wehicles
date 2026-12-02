@@ -115,6 +115,15 @@ final class UiLanguage {
         RU.put("Actuator faces the wrong group","Привод направлен к неверной группе");
         RU.put("Vehicle initialization failed","Не удалось создать физическую машину");
         RU.put("steering_mode","Тип руления (axle / differential)");
+        RU.put("Wheel diagnostics","Диагностика колёс");
+        RU.put("Physical group","Физическая группа");
+        RU.put("Axle load","Нагрузка на ось");
+        RU.put("Left / right / center","Слева / справа / по центру");
+        RU.put("Grounded wheels","Колёса в контакте");
+        RU.put("At suspension limit","Подвеска на упоре");
+        RU.put("Grip limited","На пределе сцепления");
+        RU.put("Local vehicle required","Требуется локальная машина");
+        RU.put("No wheels available","Нет доступных колёс");
         RU.put("Placement settings","Настройки размещения");
         RU.put("Spatial orientation","Пространственная ориентация");
         RU.put("Placement layer","Слой размещения");

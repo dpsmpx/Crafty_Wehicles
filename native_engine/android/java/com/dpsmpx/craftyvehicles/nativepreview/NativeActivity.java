@@ -332,6 +332,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("LESSON COMPLETE\n")){recordLesson(message.substring("LESSON COMPLETE\n".length()));return;}
         if(message.startsWith("ELEMENT LIST\n")){if(editing&&!mapEditing&&!paused)elementListDialog(message.substring("ELEMENT LIST\n".length()));return;}
         if(message.startsWith("ELEMENT POSITION\n")){if(editing&&!mapEditing&&!paused)elementPositionDialog(message.substring("ELEMENT POSITION\n".length()));return;}
+        if(message.startsWith("WHEEL DIAGNOSTICS\n")){if(!editing&&!paused)wheelDiagnostics(message.substring("WHEEL DIAGNOSTICS\n".length()));return;}
         if(message.startsWith("PLACEMENT\n")){if(editing&&!mapEditing&&!paused)placementDialog(message.substring("PLACEMENT\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton(tr("OK"),null).show();return;}
@@ -787,9 +788,9 @@ public final class NativeActivity extends Activity {
             String id=row.substring(0,tab),kind=row.substring(tab+1);
             ids.add(id);kinds.add(kind);labels.add("#"+id+" "+kind);
         }
-        labels.add("Logic signals");labels.add("Gear +");labels.add("Gear -");
+        labels.add("Logic signals");labels.add("Gear +");labels.add("Gear -");labels.add("Wheel diagnostics");
         new AlertDialog.Builder(this).setTitle(tr("Vehicle equipment")).setItems(tr(labels.toArray(new String[0])),(d,n)->{
-            if(n>=ids.size()){editCommand(n==ids.size()?"logic_list":n==ids.size()+1?"shift_up":"shift_down","");return;}
+            if(n>=ids.size()){editCommand(n==ids.size()?"logic_list":n==ids.size()+1?"shift_up":n==ids.size()+2?"shift_down":"wheel_diagnostics","");return;}
             String id=ids.get(n),kind=kinds.get(n);
             String[] names,actions;
             if(kind.equals("winch")){
@@ -805,6 +806,20 @@ public final class NativeActivity extends Activity {
             }
             new AlertDialog.Builder(this).setTitle("#"+id+" "+kind).setItems(tr(names),(dialog,k)->editCommand(actions[k],id)).show();
         }).show();
+    }
+    private void wheelDiagnostics(String raw){
+        StringBuilder out=new StringBuilder();java.text.DecimalFormat number=new java.text.DecimalFormat("0.##");
+        try{
+            for(String line:raw.split("\n")){
+                String[] p=line.split("\t",-1);if(p.length!=10)return;
+                out.append(tr("Physical group")).append(" #").append(p[0]).append(" · Z=").append(number.format(Double.parseDouble(p[1]))).append("\n");
+                out.append(tr("Axle load")).append(": ").append(number.format(Double.parseDouble(p[2]))).append(" N\n");
+                out.append(tr("Left / right / center")).append(": ").append(number.format(Double.parseDouble(p[3]))).append(" / ").append(number.format(Double.parseDouble(p[4]))).append(" / ").append(number.format(Double.parseDouble(p[5]))).append(" N\n");
+                out.append(tr("Grounded wheels")).append(": ").append(p[6]).append("/").append(p[7]).append("\n");
+                out.append(tr("At suspension limit")).append(": ").append(p[8]).append(" · ").append(tr("Grip limited")).append(": ").append(p[9]).append("\n\n");
+            }
+        }catch(NumberFormatException e){return;}
+        new AlertDialog.Builder(this).setTitle(tr("Wheel diagnostics")).setMessage(out.toString()).setPositiveButton(tr("OK"),null).show();
     }
     private void switchMode(){
         if(modePending||handle==0||paused)return;

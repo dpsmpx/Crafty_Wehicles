@@ -23,6 +23,11 @@ VehicleReport run(Vehicle& v,int ticks,DriverInput input={},Ground ground={}){
     return r;
 }
 int main(){
+    check(suspension_bump(0.20,0.30,0.24)==0,"no bump within travel");
+    check(std::abs(suspension_load(0.20,0.30,0.24,1000,100,0,8000)-100)<1e-8,"linear spring within travel");
+    check(suspension_load(-0.1,0.30,0.24,1000,100,0,8000)>400,"progressive bump stop below travel");
+    check(suspension_load(-0.5,0.30,0.24,100000,1000,-10,8000)==8000,"bump load cap");
+    check(suspension_load(0.5,0.30,0.24,1000,100,10,8000)==0,"no tensile support");
     // Same motor, three different driven-wheel counts. More tire contacts
     // improve traction, but must not multiply the engine force budget.
     for(unsigned count:{2u,4u,6u}){
@@ -84,6 +89,21 @@ int main(){
     check(r.grounded==6&&norm(v->body().velocity())<0.15,"suspension equilibrium");
     double total=0;for(auto& w:v->wheels())total+=w.load;
     check(total>1000&&std::isfinite(total),"supported weight");
+    const auto axles=axle_loads(v->wheels());
+    check(axles.size()==3,"three physical axles");
+    double measured=0;
+    for(const auto& a:axles){
+        check(a.wheels==2&&a.grounded==2&&a.left>0&&a.right>0&&a.center==0,"axle contact distribution");
+        check(std::abs(a.load-a.left-a.right-a.center)<1e-8,"axle load conserved");
+        measured+=a.load;
+    }
+    check(std::abs(total-measured)<1e-8,"vehicle support equals axle loads");
+    {
+        auto wheels=v->wheels();auto separate=wheels.front();separate.owner+=1000;
+        separate.contact=false;separate.load=500;separate.bump_penetration=1;separate.grip_limited=true;wheels.push_back(separate);
+        auto groups=axle_loads(wheels);
+        check(groups.size()==4&&groups.back().wheels==1&&groups.back().grounded==0&&groups.back().load==0&&groups.back().bottomed==0&&groups.back().limited==0,"exclude stale airborne telemetry and separate rigid bodies");
+    }
     r=run(*v,240,{0.6,0,false});
     check(r.speed>1&&v->body().pose().center.z>1,"forward motion");
     r=run(*v,120,{0.4,0.35,false});

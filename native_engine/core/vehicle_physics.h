@@ -10,6 +10,16 @@
 #include "combat_pulse.h"
 namespace cv::physics {
 struct DriverInput {double throttle{},steer{};bool brake{};};
+// Progressive bump stop supplements the existing linear spring only
+// below its mechanical minimum travel. Keep the same bounded load budget.
+inline double suspension_bump(double length,double rest,double travel){
+    return std::max(0.0,rest-travel-length);
+}
+inline double suspension_load(double length,double rest,double travel,double spring,double damping,double speed,double max_force){
+    const double bump=suspension_bump(length,rest,travel);
+    const double progress=std::min(1.0,bump/std::max(0.01,travel));
+    return std::clamp(spring*(rest-length)+spring*bump*progress-damping*speed,0.0,max_force);
+}
 struct WheelState {
     runtime::Id id{};
     BodyId owner{};
@@ -21,10 +31,32 @@ struct WheelState {
     double drive_request{}; // signed force before combined tire friction limit
     double longitudinal_speed{},lateral_speed{},friction_utilization{};
     bool grip_limited{};
+    double bump_penetration{};
     double suspension_length{},previous_length{},previous_angle{},previous_rotation{};
     Surface surface=Surface::asphalt;
     Vec3 normal{0,1,0};
 };
+struct AxleLoad {
+    BodyId owner{};
+    double z{},load{},left{},right{},center{};
+    unsigned wheels{},grounded{},bottomed{},limited{};
+};
+// Snapshot of the last physics step. Separate rigid bodies even when
+// their design coordinates share an axle; no prediction of static balance.
+inline std::vector<AxleLoad> axle_loads(const std::vector<WheelState>& wheels){
+    std::map<std::pair<BodyId,double>,AxleLoad> groups;
+    for(const auto& w:wheels){
+        auto& a=groups[{w.owner,w.mount.z}];
+        a.owner=w.owner;a.z=w.mount.z;++a.wheels;
+        if(!w.contact)continue;
+        ++a.grounded;a.load+=w.load;
+        if(w.mount.x<0)a.left+=w.load;else if(w.mount.x>0)a.right+=w.load;else a.center+=w.load;
+        a.bottomed+=w.bump_penetration>1e-8;a.limited+=w.grip_limited;
+    }
+    std::vector<AxleLoad> out;out.reserve(groups.size());
+    for(const auto& [key,value]:groups){(void)key;out.push_back(value);}
+    return out;
+}
 struct WinchTelemetry {
     PartId part{};
     BodyId cargo{};
@@ -300,7 +332,7 @@ class Vehicle {
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
-            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=0;w.grip_limited=false;
+            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=0;w.grip_limited=false;
         }
         // Resolve node ownership from surviving rigid ports and beam ends.
         // Ambiguous or destroyed nodes release the constraint, never guess.
@@ -375,7 +407,7 @@ class Vehicle {
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
-            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=0;w.grip_limited=false;
+            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=0;w.grip_limited=false;
         }
         if(!world_->replace_body(old,std::move(pieces),links))return false;
         owners_=std::move(owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
@@ -998,7 +1030,7 @@ private:
             const auto up=rotate(orientation,{0,1,0});
             const double share=w.mass_share;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
-            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=0;w.grip_limited=false;
+            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=0;w.grip_limited=false;
             w.previous_length=w.suspension_length;w.previous_angle=w.angle;w.previous_rotation=w.rotation;
             w.suspension_length=w.rest;
             w.angle=!transmission_.differential()&&w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
@@ -1020,11 +1052,18 @@ private:
             w.compression=std::max(0.0,w.rest-used);
             const auto pv=chassis.point_velocity(point)-(support_body?support_body->point_velocity(point):scene->surface_velocity);
             const double vertical=dot(pv,normal);
-            w.load=std::clamp(w.spring*(w.rest-length)-w.damping*vertical,0.0,w.max_force);
+            w.bump_penetration=suspension_bump(length,w.rest,w.travel);
+            w.load=suspension_load(length,w.rest,w.travel,w.spring,w.damping,vertical,w.max_force);
             Vec3 local{std::sin(w.angle),0,std::cos(w.angle)};
             auto heading=rotate(orientation,local);heading=heading-normal*dot(heading,normal);
             const double length_h=norm(heading);
-            if(length_h<1e-8)continue;
+            if(length_h<1e-8){
+                // A degenerate tangent basis cannot cancel the suspension.
+                const auto force=normal*w.load;
+                if(!chassis.add_force(force,point))return std::nullopt;
+                if(support_body&&!support_body->add_force(force*(-1),point))return std::nullopt;
+                continue;
+            }
             heading=heading/length_h;
             const auto lateral=cross(normal,heading);
             const double long_speed=dot(pv,heading),lat_speed=dot(pv,lateral);
