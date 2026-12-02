@@ -240,6 +240,37 @@ public:
         if(!v||!v->cab_operational())return false;
         selected_=id;followers_.erase(id);if(service_order_==id)service_order_.reset();if(staging_order_==id)staging_order_.reset();navigation_.clear();report_.reset();return true;
     }
+    // Component service uses the same physical station and mission gates as
+    // bulk service. The explicit vehicle and part IDs bind each confirmation.
+    std::string_view component_service_blocker(PlayerId id)const{
+        const auto* v=arena_.vehicle(id);
+        if(!route_)return "Service mode not enabled";
+        if(mission_->result()!=maps::Result::running)return "Convoy mission finished";
+        if(funded_repair_&&!supplied())return "Deliver supplies first";
+        if(maintenance_pending()&&id!=repair_vehicle_)return "Select the damaged tow truck first";
+        if(overhaul_&&maintenance_pending())return "Use workshop overhaul for destroyed parts";
+        if(!v||!v->cab_operational())return "Vehicle unavailable";
+        if(id!=selected_&&!service_arrived(id))return "Wait for dispatched vehicle at service pad";
+        if(!stopped_at(*v,station_,4.0))return "Stop on the green service pad with damaged attached parts";
+        if(carrying(*v))return "Release cargo before service";
+        if(!credits_)return "No service credits";
+        return {};
+    }
+    std::string purchase_component(PlayerId id,PartId part,unsigned max_charge){
+        if(const auto reason=component_service_blocker(id);!reason.empty())return std::string(reason);
+        const auto* target=arena_.vehicle(id);
+        const auto points=target->repairable_damage(part);
+        if(!part||points<=1e-8)return "Component cannot be repaired";
+        const auto cost=static_cast<unsigned>(std::ceil(std::min({points,25.0,double(credits_)})));
+        if(cost>max_charge)return "Repair quote changed; request another quote";
+        const auto restored=arena_.service(id,station_,std::min({25.0,double(credits_),double(max_charge)}),part);
+        if(restored<=0)return "Component cannot be repaired";
+        credits_-=std::min(credits_,static_cast<unsigned>(std::ceil(restored)));++services_;
+        if(maintenance_pending()&&id==repair_vehicle_&&target->block_integrity()>=1-1e-8&&maintenance_damage()<1e-6){
+            maintenance_complete_=true;return "Tow truck repaired; freight objective unlocked";
+        }
+        return "Component repaired";
+    }
     // Workshop purchases name the actual target rather than following a changed
     // dispatch or cab selection after a confirmation dialog was opened.
     std::string_view workshop_blocker(PlayerId id)const{
@@ -394,6 +425,27 @@ public:
             json::Value value;int id=0;
             if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,id))return "Vehicle unavailable";
             return recover_vehicle(static_cast<PlayerId>(id));
+        }
+        if(action=="convoy_component_list"){
+            json::Value value;int raw=0;
+            if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,raw))return "Vehicle unavailable";
+            const auto id=static_cast<PlayerId>(raw);
+            if(const auto reason=component_service_blocker(id);!reason.empty())return std::string(reason);
+            const auto* v=arena_.vehicle(id);std::string out="CONVOY COMPONENTS\n"+std::to_string(id);
+            for(const auto& p:v->design().parts){
+                const auto points=v->repairable_damage(p.id);if(points<=1e-8)continue;
+                const auto price=static_cast<unsigned>(std::ceil(std::min({points,25.0,double(credits_)})));
+                out+="\n"+std::to_string(p.id)+"\t"+p.kind+"\t"+std::to_string(static_cast<unsigned>(std::ceil(points)))+"\t"+std::to_string(price);
+            }
+            return out=="CONVOY COMPONENTS\n"+std::to_string(id)?"No repairable components":out;
+        }
+        if(action=="convoy_component_purchase"){
+            // Fixed numeric tuple; reject extra fields, fractional values and zero cost.
+            json::Value value;int id=0,part=0,maxCharge=0;
+            if(!json::Parser(payload).parse(value))return "Vehicle unavailable";
+            const auto* a=value.array();
+            if(!a||a->size()!=3||!domain::integer(&(*a)[0],1,3,id)||!domain::integer(&(*a)[1],1,100000000,part)||!domain::integer(&(*a)[2],1,25,maxCharge))return "Vehicle unavailable";
+            return purchase_component(static_cast<PlayerId>(id),static_cast<PartId>(part),static_cast<unsigned>(maxCharge));
         }
         if(action=="convoy_stage_order")return order_staging()?"Vehicle ordered to staging area":"Staging dispatch unavailable";
         if(action=="convoy_service_quote"){

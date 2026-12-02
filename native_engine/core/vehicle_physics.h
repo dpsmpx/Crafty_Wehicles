@@ -631,24 +631,24 @@ public:
         damage_=std::move(next);energy_=std::move(e);return true;
     }
     // Read-only cost in the same durability units as repair_attached.
-    double repairable_damage()const{
+    double repairable_damage(PartId only=0)const{
         if(!cab_operational())return 0;
         const auto connected=attached_groups();
         double total=0;
-        for(const auto& p:design_.parts)if(energy_.alive(p.id)&&connected.contains(owners_.at(p.id)))
+        for(const auto& p:design_.parts)if((!only||p.id==only)&&energy_.alive(p.id)&&connected.contains(owners_.at(p.id)))
             total+=domain::find_spec(p.kind)->durability*(1-damage_.health(p.id));
         return std::max(0.0,total);
     }
     // Restore only existing attached parts. Geometry, bonds, energy
     // charge and ammunition are never recreated by a service operation.
-    double repair_attached(double budget){
+    double repair_attached(double budget,PartId only=0){
         if(!cab_operational()||energy_.in_tick()||!std::isfinite(budget)||budget<=0)return 0;
         auto next=damage_;auto energy=energy_;
         const auto connected=attached_groups();
         double restored=0;
         for(const auto& p:design_.parts){
             if(restored>=budget)break;
-            if(!energy.alive(p.id)||!connected.contains(owners_.at(p.id)))continue;
+            if((only&&p.id!=only)||!energy.alive(p.id)||!connected.contains(owners_.at(p.id)))continue;
             const auto used=next.repair(p.id,budget-restored);
             if(used>0&&!energy.set_health(p.id,next.health(p.id)))return 0;
             restored+=used;

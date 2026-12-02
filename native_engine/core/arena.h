@@ -202,13 +202,13 @@ public:
     bool shift(PlayerId player,int direction){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.shift(direction);
     }
-    double service(PlayerId player,Vec3 station,double budget){
+    double service(PlayerId player,Vec3 station,double budget,PartId only=0){
         auto it=vehicles_.find(player);if(it==vehicles_.end()||!finite(station))return 0;
         auto& v=it->second;const auto& b=v.body();
         const auto delta=b.pose().center-station;
         if(std::hypot(delta.x,delta.z)>4||std::abs(delta.y)>3||
            norm(b.velocity())>0.5||norm(b.angular_velocity())>0.3)return 0;
-        return v.repair_attached(budget);
+        return v.repair_attached(budget,only);
     }
     bool fire_group(PlayerId player,unsigned group){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.fire_group(group);

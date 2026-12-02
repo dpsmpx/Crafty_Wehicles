@@ -709,6 +709,11 @@ final class UiLanguage {
         RU.put("To service pad","Едет к ремонтной площадке");
         RU.put("At service pad","На ремонтной площадке");
         RU.put("Support vehicle","Машина поддержки");
+        RU.put("Repair individual component","Ремонт отдельной детали");
+        RU.put("Component cannot be repaired","Деталь не подлежит ремонту");
+        RU.put("Repair quote changed; request another quote","Стоимость изменилась; запросите новый расчёт");
+        RU.put("Component repaired","Деталь отремонтирована");
+        RU.put("No repairable components","Нет деталей, доступных для ремонта");
         RU.put("Tow disabled vehicle","Буксировать обездвиженную машину");
         RU.put("General recovery is unavailable in this mission","Свободная эвакуация недоступна в этом задании");
         RU.put("Select a disabled vehicle","Выберите обездвиженную машину");
