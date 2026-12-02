@@ -114,6 +114,7 @@ final class UiLanguage {
         RU.put("Disconnected construction or joint cycle","Разорванная конструкция или цикл шарниров");
         RU.put("Actuator faces the wrong group","Привод направлен к неверной группе");
         RU.put("Vehicle initialization failed","Не удалось создать физическую машину");
+        RU.put("steering_mode","Тип руления (axle / differential)");
         RU.put("Placement settings","Настройки размещения");
         RU.put("Spatial orientation","Пространственная ориентация");
         RU.put("Placement layer","Слой размещения");

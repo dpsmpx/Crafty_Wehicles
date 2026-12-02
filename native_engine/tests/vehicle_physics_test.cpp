@@ -55,6 +55,30 @@ int main(){
         for(const auto& w:t->wheels())if(w.driven){requested+=w.drive_request;if(w.drive==0&&w.drive_request==0)++zero;}
         check(zero==1&&std::abs(requested-report.motor_force*0.75)<1e-8,"disabled wheel share is not redistributed");
     }
+    // Differential mode is opt-in. Test steering sign, centreline and
+    // preservation of the force budget, including reverse and braking.
+    check(Transmission::differential_share(-2,-2,2,1)==1&&Transmission::differential_share(2,-2,2,1)==0,"right turn inner side");
+    check(Transmission::differential_share(-2,-2,2,-1)==0&&Transmission::differential_share(2,-2,2,-1)==1,"left turn inner side");
+    check(Transmission::differential_share(0,-2,2,1)==1&&Transmission::differential_share(0,0,0,1)==1,"centreline and narrow drive");
+    {
+        auto d=car();
+        for(auto& p:d.parts)if(p.kind=="cab")p.settings["transmission"]={{"steering_mode",std::string("differential")}};
+        auto t=Vehicle::create(d);check(bool(t),"differential layout");
+        run(*t,360);
+        run(*t,30,{0,1,true});
+        const auto report=run(*t,1,{0.8,1,false});
+        double left=0,right=0;
+        for(const auto& w:t->wheels()){
+            check(w.angle==0,"differential does not steer axles");
+            check(w.friction_utilization>=0&&w.friction_utilization<=1,"bounded friction utilization");
+            if(w.mount.x<0)left+=w.drive_request;else right+=w.drive_request;
+        }
+        check(left>0&&std::abs(right)<1e-8&&left+right<=report.motor_force*0.8+1e-8,"inner drive cut without force multiplication");
+        run(*t,1,{-0.5,1,false});
+        for(const auto& w:t->wheels())check(w.drive_request<=0,"differential reverse");
+        run(*t,1,{1,1,true});
+        for(const auto& w:t->wheels())check(w.drive_request==0,"differential brake");
+    }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);
     check(r.grounded==6&&norm(v->body().velocity())<0.15,"suspension equilibrium");

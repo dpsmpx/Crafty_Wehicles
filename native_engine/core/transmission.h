@@ -5,6 +5,7 @@ struct GearOutput {double demand{},multiplier=1;bool brake{},blocked{};int gear=
 class Transmission {
     enum class Mode {direct,automatic,manual};
     Mode mode_=Mode::direct;
+    bool differential_=false;
     std::array<double,4> force_{1.45,1.15,0.90,0.68},speed_{8,15,24,35};
     int gear_=1;
     double shift_left_=0;
@@ -16,10 +17,19 @@ public:
             auto p=std::get_if<std::string>(&x->second);return p?std::string_view(*p):fallback;
         };
         auto mode=get("mode","direct"),profile=get("profile","road");
+        differential_=get("steering_mode","axle")=="differential";
         if(mode=="auto")mode_=Mode::automatic;
         else if(mode=="manual")mode_=Mode::manual;
         if(profile=="crawl"){force_={1.80,1.40,1.05,0.80};speed_={5,10,16,24};}
         else if(profile=="sport"){force_={1.25,1.05,0.85,0.72};speed_={11,20,31,45};}
+    }
+    bool differential()const{return differential_;}
+    // Reduce the inner side only. No turn can create extra motor force,
+    // and throttle remains required (no unpowered stationary pivot).
+    static double differential_share(double x,double low,double high,double steer){
+        if(high-low<1e-8)return 1;
+        const double side=std::clamp((2*x-low-high)/(high-low),-1.0,1.0);
+        return 1-std::max(0.0,side*std::clamp(steer,-1.0,1.0));
     }
     bool shift(int direction){
         if(mode_!=Mode::manual||shift_left_>0||(direction!=1&&direction!=-1))return false;

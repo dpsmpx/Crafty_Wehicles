@@ -68,6 +68,12 @@ int main(){
     auto trans=ed.tuning(cab,"transmission");check(bool(trans),"gear defaults");
     (*trans)["mode"]=std::string("manual");(*trans)["profile"]=std::string("crawl");
     check(ed.set_tuning(cab,"transmission",*trans)==f::Fault::none,"transmission");
+    const auto axle=ed.design();(*trans)["steering_mode"]=std::string("differential");
+    check(ed.set_tuning(cab,"transmission",*trans)==f::Fault::none,"differential configuration");
+    auto diff=ed.save();e::Editor diffCopy;check(diff&&diffCopy.load(*diff)&&diffCopy.design()==ed.design(),"differential roundtrip");
+    (*trans)["steering_mode"]=std::string("invalid");const auto goodDiff=ed.design();
+    check(ed.set_tuning(cab,"transmission",*trans)!=f::Fault::none&&ed.design()==goodDiff,"reject invalid steering mode");
+    check(ed.undo()&&ed.design()==axle,"undo differential");
     auto v=ed.test_drive();check(v&&v->shift(1),"runtime manual gear");
     auto stats=cv::engineering::inspect(ed.design());check(stats&&stats->support_valid&&stats->support_margin>0&&stats->track==4&&stats->wheelbase==2,"support hull");
     auto bytes=ed.save();e::Editor restored;check(bytes&&restored.load(*bytes)&&restored.design()==ed.design(),"settings save");

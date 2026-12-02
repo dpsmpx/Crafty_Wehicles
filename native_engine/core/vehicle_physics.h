@@ -19,6 +19,8 @@ struct WheelState {
     bool offroad{},steering{},driven{},contact{};
     double angle{},compression{},load{},longitudinal{},lateral{},rotation{};
     double drive_request{}; // signed force before combined tire friction limit
+    double longitudinal_speed{},lateral_speed{},friction_utilization{};
+    bool grip_limited{};
     double suspension_length{},previous_length{},previous_angle{},previous_rotation{};
     Surface surface=Surface::asphalt;
     Vec3 normal{0,1,0};
@@ -298,6 +300,7 @@ class Vehicle {
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
+            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=0;w.grip_limited=false;
         }
         // Resolve node ownership from surviving rigid ports and beam ends.
         // Ambiguous or destroyed nodes release the constraint, never guess.
@@ -372,6 +375,7 @@ class Vehicle {
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
+            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=0;w.grip_limited=false;
         }
         if(!world_->replace_body(old,std::move(pieces),links))return false;
         owners_=std::move(owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
@@ -980,16 +984,24 @@ private:
         // shares across intact driven wheels; the individual drive setting
         // limits its share. Airborne wheels do not donate unused force.
         std::map<BodyId,unsigned> driven_count;
-        for(const auto& w:wheels_)if(w.driven&&energy_.alive(w.id)&&power.contains(w.owner))++driven_count[w.owner];
+        std::map<BodyId,std::pair<double,double>> driven_span;
+        for(const auto& w:wheels_)if(w.driven&&energy_.alive(w.id)&&power.contains(w.owner)){
+            ++driven_count[w.owner];
+            if(transmission_.differential()){
+                auto [it,inserted]=driven_span.try_emplace(w.owner,w.mount.x,w.mount.x);
+                if(!inserted){it->second.first=std::min(it->second.first,w.mount.x);it->second.second=std::max(it->second.second,w.mount.x);}
+            }
+        }
         for(auto& w:wheels_){
             auto& chassis=*world_->body(w.owner);
             const auto orientation=chassis.pose().rotation;
             const auto up=rotate(orientation,{0,1,0});
             const double share=w.mass_share;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
+            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=0;w.grip_limited=false;
             w.previous_length=w.suspension_length;w.previous_angle=w.angle;w.previous_rotation=w.rotation;
             w.suspension_length=w.rest;
-            w.angle=w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
+            w.angle=!transmission_.differential()&&w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
             auto mount=chassis.world_point(w.mount);
             w.center=mount-up*w.rest;
             if(!energy_.alive(w.id)||up.y<0.15)continue;
@@ -1016,6 +1028,7 @@ private:
             heading=heading/length_h;
             const auto lateral=cross(normal,heading);
             const double long_speed=dot(pv,heading),lat_speed=dot(pv,lateral);
+            w.longitudinal_speed=long_speed;w.lateral_speed=lat_speed;
             const auto profile=surface_profile(w.surface);
             const double mu=profile.grip*0.6*w.grip*(w.offroad?profile.offroad:1);
             // Bounded per-wheel slip correction; force model (not full
@@ -1023,11 +1036,22 @@ private:
             const double resist=(0.04+profile.drag)*share*long_speed;
             if(w.driven&&!gear.brake&&driven_count.contains(w.owner))
                 w.drive_request=power.at(w.owner)*gear.demand*gear.multiplier*w.drive/double(driven_count.at(w.owner));
+            if(transmission_.differential()&&driven_span.contains(w.owner)){
+                const auto [low,high]=driven_span.at(w.owner);
+                w.drive_request*=Transmission::differential_share(w.mount.x,low,high,steer_/0.48);
+            }
             double longitudinal=w.drive_request-resist;
-            if(gear.brake&&connected.contains(w.owner))longitudinal=-long_speed*share*w.brake*0.35/dt;
+            if(gear.brake&&connected.contains(w.owner)){
+                // Brake supplements rolling resistance but cannot reverse
+                // longitudinal motion by itself in one isolated wheel share.
+                const double stop=-long_speed*share/dt;
+                longitudinal=std::clamp(-long_speed*share*w.brake*0.35/dt-resist,std::min(0.0,stop),std::max(0.0,stop));
+            }
             double side=-lat_speed*share*0.22/dt;
             const double limit=mu*w.load,combined=std::hypot(longitudinal,side);
-            if(combined>limit){longitudinal*=limit/combined;side*=limit/combined;}
+            w.grip_limited=combined>limit;
+            if(w.grip_limited){longitudinal*=limit/combined;side*=limit/combined;}
+            w.friction_utilization=limit>1e-9?std::min(1.0,combined/limit):0;
             w.longitudinal=longitudinal;w.lateral=side;
             w.rotation=std::remainder(w.rotation+long_speed*dt/w.radius,2*std::acos(-1.0));
             const auto force=normal*w.load+heading*longitudinal+lateral*side;
