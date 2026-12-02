@@ -183,6 +183,12 @@ int main(){
     auto race_wire=n::encode(race_roster);check(race_wire&&n::decode_roster(*race_wire)->members[0].finish_tick==5,"authoritative race result codec");
     auto forged=race_roster;forged.phase=n::MatchPhase::second_wins;check(!n::encode(forged),"reject inconsistent winner");
     forged=race_roster;forged.members[0].finish_tick=0;check(!n::encode(forged),"reject incomplete finish");
+    auto tied=race_roster;tied.members[1].checkpoints=n::race_checkpoints;tied.members[1].finish_tick=5;tied.phase=n::MatchPhase::draw;
+    check(n::encode(tied).has_value(),"same tick finish draw");
+    auto timed=duel_roster;timed.competition=n::Competition::race;timed.elapsed=timed.tick=21600;timed.members[1].checkpoints=2;timed.phase=n::MatchPhase::second_wins;
+    check(n::encode(timed).has_value(),"race timeout compares progress");
+    auto rewind=timed;rewind.members[1].checkpoints=1;
+    check(!n::advances(timed,rewind),"race terminal progress cannot regress");
     auto duel_packet=n::encode(duel_roster);
     check(duel_packet&&n::decode_roster(*duel_packet)->detached==std::vector<PlayerId>{2},"duel and reserved roster");
     duel_roster.capacity=3;check(!n::encode(duel_roster),"invalid duel capacity");

@@ -135,7 +135,7 @@ class LanHost {
         if(admission_locked_||(phase_!=MatchPhase::none&&phase_!=MatchPhase::waiting))return false;
         auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
         if(host_.arena().vehicles().size()>=capacity_)return false;
-        if(competition_==Competition::race&&std::any_of(design->blocks.parts.begin(),design->blocks.parts.end(),[](const auto& p){return p.kind.find("pulse")!=std::string::npos||p.kind.find("orb")!=std::string::npos;}))return false;
+        if(competition_==Competition::race&&std::any_of(design->blocks.parts.begin(),design->blocks.parts.end(),[](const auto& p){const auto* spec=domain::find_spec(p.kind);return !spec||spec->has(domain::Flag::weapon);}))return false;
         // Slots are bounded and non-overlapping for ordinary cars. The
         // physical world validates actual construction overlap.
         std::set<unsigned> used;

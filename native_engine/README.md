@@ -306,3 +306,6 @@ Native 104 passed CI 46767261930. CVR1 bounded binary checkpoints contain the pu
 
 ## Native 106 — authoritative sprint race foundation
 Native 105 CI 46768849386 passed. Two-player sprint mode, host samples physical vehicle center in three ordered gates; first finish wins, equal tick draws, timeout compares completed gates and loss of vehicle forfeits. Race-specific roster fields and history, visible gates, listen-server selection. Direct fire/reload disabled; pulse/orb designs rejected. Existing modes retain wire layout; old clients cannot join race rooms. Loopback and codec tests added. New CI pending; dedicated server controls, full physical driving acceptance, countdown, multi-track catalogue and balance remain open.
+
+## Native 107 — dedicated sprint mode
+Native 106 passed CI 46812391744. Dedicated server accepts --race on Linux/Windows and Sprint race in the Android mode selector; fixed capacity two, built-in arena, no co-op/custom map. Weapon admission uses catalogue flags. Headless TLS race and negative armed admission, result export, tie/timeout validation and CLI smoke tests added. New CI pending; actual Android driving and full race completion still require acceptance.

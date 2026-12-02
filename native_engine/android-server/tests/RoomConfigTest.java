@@ -4,6 +4,10 @@ public final class RoomConfigTest {
     public static void main(String[] args){
         RoomConfig c=new RoomConfig(27851,8,30,3,false,true,false);
         check(c.capacity==4&&!c.discover&&!c.lan);
+        check(new RoomConfig(27851,8,30,5,true,true,false).capacity==2);
+        boolean invalidRace=false;
+        try{new RoomConfig(27851,8,30,5,true,true,true);}catch(IllegalArgumentException e){invalidRace=true;}
+        check(invalidRace);
         check(new RoomConfig(1024,1,0,1,true,true,true).custom);
         int rejected=0;
         try{new RoomConfig(1023,1,0,0,false,false,false);}catch(IllegalArgumentException e){rejected++;}

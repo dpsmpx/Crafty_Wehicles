@@ -38,15 +38,15 @@ int main(int argc,char** argv){
     for(int i=1;i<argc;++i){
         std::string_view option=argv[i];
         if(option=="--help"){
-            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
+            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel | --race] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
                 <<"History: up to four 1 MiB append-only segments (base, .1, .2, .3); archive offline when full. No automatic deletion.\n"
                 <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; TLS 1.3; open rooms lack authentication, set CV_ROOM_CODE to a random 64-hex key.\n";
             return 0;
         }
         if(option=="--coop"){cooperative=true;continue;}
-        if(option=="--duel"||option=="--teams"||option=="--service-duel"){
+        if(option=="--duel"||option=="--teams"||option=="--service-duel"||option=="--race"){
             if(competition!=cv::net::Competition::none){std::cerr<<"Choose one match mode\n";return 2;}
-            competition=option=="--duel"?cv::net::Competition::duel:option=="--teams"?cv::net::Competition::teams:cv::net::Competition::service_duel;continue;
+            competition=option=="--duel"?cv::net::Competition::duel:option=="--teams"?cv::net::Competition::teams:option=="--race"?cv::net::Competition::race:cv::net::Competition::service_duel;continue;
         }
         if(option=="--discover"){discover=true;continue;}
         if(i+1>=argc){std::cerr<<"Missing option argument\n";return 2;}

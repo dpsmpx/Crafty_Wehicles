@@ -43,7 +43,7 @@ class DedicatedRoom {
 public:
     static std::unique_ptr<DedicatedRoom> create(DedicatedConfig config,std::uint64_t epoch,const std::string& journal_path={},std::string_view map_bytes={}){
         if(!epoch||config.capacity<1||config.capacity>8||config.grace_seconds>30||
-           static_cast<unsigned>(config.competition)>3||
+           static_cast<unsigned>(config.competition)>4||
            (config.cooperative&&config.competition!=Competition::none)||
            (config.discover&&!config.lan)||(!map_bytes.empty()&&config.competition!=Competition::none))return {};
         if(config.competition!=Competition::none)config.capacity=match_capacity(config.competition);
