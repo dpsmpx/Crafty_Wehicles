@@ -15,13 +15,14 @@ int main(){
     const auto id=ed.design().targets.back().body;
     check(ed.erase({cv::maps::Element::object,id})&&ed.design().targets.size()==5&&ed.undo()&&ed.design().targets.size()==6,"target cascade and undo");
     cv::maps::Definition one;one.targets={{1000,50,100}};
-    cv::play::Training t(one);
+    cv::play::Training t(one);check(!t.career_record(),"running training not recordable");
     PulseTrace miss{{},{},0,false,25,0.12},hit{{},{},1000,true,25,0.12};
     t.tick(1.0/120,true,{miss,hit});
     check(t.hits()==1&&t.attempts()==2&&t.score()==0&&t.targets().at(1000).health==25,"partial score");
     t.tick(1.0/120,true,{hit,hit});
     check(t.completed()==1&&t.score()==100&&t.hits()==2&&t.result()==cv::play::TrainingResult::complete,"no duplicate points");
     t.tick(1.0/120,true,{hit});check(t.score()==100&&t.attempts()==4,"terminal state");
+    check(t.career_record()==std::optional<std::string>("TRAINING\tSUCCESS\t2\t0\t1\t1\t100"),"training career record");
     one.time_limit=0.01;cv::play::Training timed(one);
     timed.tick(1.0/120,true,{});timed.tick(1.0/120,true,{hit});
     check(timed.result()==cv::play::TrainingResult::timeout&&timed.hits()==0,"timeout");

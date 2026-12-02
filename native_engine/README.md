@@ -338,3 +338,6 @@ Native 113 CI 46830388530 passed. Sprint/slalom now score forward swept intersec
 
 ## Native 115 — race start countdown
 Native 114 CI 46831385021 passed. Sprint/slalom lobby uses a server-owned 360-tick countdown with zero race elapsed and inactive driver/equipment commands; any unready or missing participant cancels it. Full readiness restarts the countdown; GO activates the existing fresh-input gate, and elapsed starts at one. Roster countdown field only for races, protocol V17 and matching TLS identity. UI and dedicated status show remaining time. Codec and TLS objective tests cover cancel/restart, command gating and exact start tick. New CI pending. Physics continues in lobby; full actual driving/device acceptance remains open.
+
+## Native 116 — local objective records
+Native 115 CI 46833677380 passed all required jobs. Add native terminal objective records for engineering/freight missions and training; reject running, sandbox and LAN results. Android GROUP menu records once per objective type per active play session after successful preference commit. CAREER shows separate totals, medals and training scores; bounded parser and saturating counters. Imported maps are personal records, not a verified leaderboard. New CI pending. Career unlocks, per-map best times, tutorials, content and device acceptance remain open.

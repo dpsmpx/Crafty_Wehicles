@@ -51,7 +51,7 @@ public final class NativeActivity extends Activity {
     private TextView status,fps,editorHint;
     private Button modeButton;
     private LinearLayout drive,pedals,editorPanel;
-    private boolean editing,modePending,mapEditing,matchRecorded;
+    private boolean editing,modePending,mapEditing,matchRecorded,missionRecorded,trainingRecorded;
     private float downX,downY;
     private boolean moved;
     private FrameLayout hud;
@@ -150,6 +150,7 @@ public final class NativeActivity extends Activity {
                 .setNeutralButton("Copy",(d,w)->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("LAN scoreboard",result));}).show();return;
         }
         if(message.startsWith("MATCH RESULT\n")){recordMatch(message.substring("MATCH RESULT\n".length()));return;}
+        if(message.startsWith("CAREER RECORD\n")){recordObjective(message.substring("CAREER RECORD\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle("Construction diagnostics").setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton("OK",null).show();return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
@@ -161,7 +162,7 @@ public final class NativeActivity extends Activity {
             editorHint.setText("JSON copied");return;
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
-            if(message.equals("OK PLAY"))matchRecorded=false;
+            if(message.equals("OK PLAY")){matchRecorded=false;missionRecorded=false;trainingRecorded=false;}
             editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             modeButton.setText(editing?"PLAY":"EDIT");
             drive.setVisibility(editing?View.GONE:View.VISIBLE);
@@ -303,12 +304,37 @@ public final class NativeActivity extends Activity {
             else Toast.makeText(this,"Could not save result",Toast.LENGTH_SHORT).show();
         }catch(NumberFormatException e){Toast.makeText(this,"Invalid match result",Toast.LENGTH_SHORT).show();}
     }
+    private void recordObjective(String row){
+        CareerRecord record=CareerRecord.parse(row);
+        if(record==null){Toast.makeText(this,"Invalid objective result",Toast.LENGTH_SHORT).show();return;}
+        boolean training=record.category.equals("TRAINING");
+        if(training?trainingRecorded:missionRecorded){Toast.makeText(this,"Objective already recorded",Toast.LENGTH_SHORT).show();return;}
+        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
+        String prefix="objective_"+record.category+"_";
+        SharedPreferences.Editor e=c.edit();
+        String resultKey=prefix+record.outcome;
+        e.putLong(resultKey,CareerRecord.add(c.getLong(resultKey,0),1));
+        e.putLong(prefix+"ticks",CareerRecord.add(c.getLong(prefix+"ticks",0),record.ticks));
+        e.putLong(prefix+"score",CareerRecord.add(c.getLong(prefix+"score",0),record.score));
+        if(record.medal>0){String key=prefix+"medal_"+record.medal;e.putLong(key,CareerRecord.add(c.getLong(key,0),1));}
+        if(e.commit()){
+            if(training)trainingRecorded=true;else missionRecorded=true;
+            Toast.makeText(this,"Local objective recorded",Toast.LENGTH_SHORT).show();
+        }else Toast.makeText(this,"Could not save objective",Toast.LENGTH_SHORT).show();
+    }
     private void careerDialog(){
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
         String message="Wins: "+c.getLong("result_WIN",0)+"\nLosses: "+c.getLong("result_LOSS",0)+"\nDraws: "+c.getLong("result_DRAW",0)
             +"\nPlay time: "+(c.getLong("ticks",0)/120)+" s\nActivations: "+c.getLong("activations",0)
             +"\nContacts: "+c.getLong("contacts",0)+"\nService actions: "+c.getLong("services",0);
-        new AlertDialog.Builder(this).setTitle("Local career — recorded matches").setMessage(message).setPositiveButton("OK",null).show();
+        for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING"}){
+            String p="objective_"+category+"_";
+            message+="\n\n"+category+"\nComplete: "+c.getLong(p+"SUCCESS",0)+" | Failed: "+c.getLong(p+"FAILED",0)+" | Timeout: "+c.getLong(p+"TIMEOUT",0)
+                +"\nTime: "+c.getLong(p+"ticks",0)/120+" s";
+            if(category.equals("TRAINING"))message+=" | Score: "+c.getLong(p+"score",0);
+            else message+="\nGold: "+c.getLong(p+"medal_3",0)+" | Silver: "+c.getLong(p+"medal_2",0)+" | Bronze: "+c.getLong(p+"medal_1",0);
+        }
+        new AlertDialog.Builder(this).setTitle("Local career — personal records").setMessage(message).setPositiveButton("OK",null).show();
     }
     private void lanKickDialog(){
         if(editing||paused||modePending)return;
@@ -326,10 +352,10 @@ public final class NativeActivity extends Activity {
     }
     private void pulseGroupMenu(){
         if(editing||paused||modePending)return;
-        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history","LAN room administration"};
+        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history","LAN room administration","Record mission result","Record training result"};
         new AlertDialog.Builder(this).setTitle("Pulse controls").setItems(names,(d,i)->{
             if(i<4)editCommand("weapon_select",Integer.toString(i+1));
-            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":i==10?"lan_results":i==11?"lan_history":"lan_admin","");
+            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":i==10?"lan_results":i==11?"lan_history":i==12?"lan_admin":i==13?"mission_record":"training_record","");
         }).show();
     }
     private void fleetMenu(){

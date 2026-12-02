@@ -38,6 +38,12 @@ public:
         }
         if(completed()==targets_.size())result_=TrainingResult::complete;
     }
+    std::optional<std::string> career_record()const{
+        if(targets_.empty()||result_==TrainingResult::running||!std::isfinite(elapsed_)||elapsed_<0||elapsed_>86400)return std::nullopt;
+        const char* outcome=result_==TrainingResult::complete?"SUCCESS":result_==TrainingResult::timeout?"TIMEOUT":"FAILED";
+        return std::string("TRAINING\t")+outcome+"\t"+std::to_string(std::llround(elapsed_*120))+"\t0\t"+
+            std::to_string(completed())+"\t"+std::to_string(targets_.size())+"\t"+std::to_string(score_);
+    }
     const char* status()const{
         switch(result_){
             case TrainingResult::complete:return "complete";

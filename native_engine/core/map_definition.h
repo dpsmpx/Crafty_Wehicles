@@ -196,6 +196,13 @@ public:
     double hold()const{return hold_;}
     double integrity()const{return integrity_;}
     const Rules& rules()const{return rules_;}
+    bool freight()const{return std::any_of(goals_.begin(),goals_.end(),[](const auto& g){return g.body!=0;});}
+    std::optional<std::string> career_record()const{
+        if(goals_.empty()||result_==Result::running||!std::isfinite(elapsed_)||elapsed_<0||elapsed_>86400)return std::nullopt;
+        const char* outcome=result_==Result::success?"SUCCESS":result_==Result::timeout?"TIMEOUT":"FAILED";
+        return std::string(freight()?"FREIGHT":"ENGINEERING")+"\t"+outcome+"\t"+std::to_string(std::llround(elapsed_*120))+
+            "\t"+std::to_string(static_cast<unsigned>(medal_))+"\t"+std::to_string(next_)+"\t"+std::to_string(goals_.size())+"\t0";
+    }
     Medal medal()const{return medal_;}
     const char* medal_name()const{switch(medal_){case Medal::gold:return "gold";case Medal::silver:return "silver";case Medal::bronze:return "bronze";default:return "none";}}
     const Goal* active_goal()const{return result_==Result::running&&next_<goals_.size()?&goals_[next_]:nullptr;}

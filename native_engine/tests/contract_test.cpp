@@ -17,10 +17,14 @@ int main(){
     invalid=m;invalid.rules.max_components=1;check(!admission(invalid,*d).empty()&&!instantiate(invalid,*d),"component limit");
     invalid=m;invalid.rules.max_mass=1;check(!admission(invalid,*d).empty()&&!instantiate(invalid,*d),"mass limit");
     auto v=instantiate(m,*d);check(bool(v)&&v->block_integrity()==1,"initial integrity");
-    Mission mission(m);
+    Mission mission(m);check(!mission.career_record(),"running mission not recordable");
     check(mission.tick(*v,1.0/120)==Result::success&&mission.medal()==Medal::gold,"gold medal");
+    check(mission.career_record()==std::optional<std::string>("ENGINEERING\tSUCCESS\t1\t3\t1\t1\t0"),"terminal engineering career record");
+    auto freight_map=m;freight_map.goals.front().body=123;Mission freight(freight_map);
+    check(freight.freight()&&!freight.career_record(),"freight classified separately");
     auto part=d->blocks.parts.front().id;check(v->hit_part(part,10)&&v->block_integrity()<1,"damage affects integrity");
     m.rules.min_block_integrity=1;Mission failed(m);check(failed.tick(*v,1.0/120)==Result::failed,"integrity failure");
+    check(failed.career_record()==std::optional<std::string>("ENGINEERING\tFAILED\t1\t0\t0\t1\t0"),"failed career record");
     auto regular=Definition{};auto old=encode(regular);check(old&&old->find("\"version\":1")!=std::string::npos,"legacy schema unchanged");
     Editor editor;check(editor.replace(restored),"map edit");
     auto before=editor.save();check(!editor.rules({1,1,2,0,0},30)&&editor.save()==before,"invalid edit rollback");

@@ -204,6 +204,15 @@ public:
         if(action=="edit"){
             lan_.reset();convoy_.reset();match_.reset();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
+        if(action=="mission_record"||action=="training_record"){
+            if(editing_||lan_||match_)return "Local mission or training required";
+            if(action=="mission_record"){
+                const auto& m=mission();if(m)if(auto record=m->career_record())return "CAREER RECORD\n"+*record;
+            }else{
+                const auto& t=training();if(t)if(auto record=t->career_record())return "CAREER RECORD\n"+*record;
+            }
+            return "No completed objective to record";
+        }
         if(!editing_&&lan_)return lan_->command(action,payload);
         if(!editing_&&convoy_)return convoy_->command(action,payload);
         if(!editing_&&match_)return match_->command(action,payload);
