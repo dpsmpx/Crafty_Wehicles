@@ -20,7 +20,7 @@ final class CareerMapIndex {
             &&id.endsWith("_0000000000000001");
     }
     static boolean officialCombinedId(String id){
-        return validId(id)&&(id.startsWith("combined_patrol_")||id.startsWith("combined_freight_"));
+        return validId(id)&&(id.startsWith("combined_patrol_")||id.startsWith("combined_freight_")||id.equals("combat_patrol_0000000000000001")||id.equals("combat_freight_0000000000000001"));
     }
     static boolean combinedId(String id){return officialCombinedId(id)||(validId(id)&&id.startsWith("custom_"));}
     static boolean validEntry(String entry){

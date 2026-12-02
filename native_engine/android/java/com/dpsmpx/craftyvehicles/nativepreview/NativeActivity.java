@@ -607,6 +607,8 @@ public final class NativeActivity extends Activity {
             case "high_transfer":label="Elevated cargo transfer";break;
             case "combined_patrol":label="Combined patrol exercise";break;
             case "combined_freight":label="Combined freight exercise";break;
+            case "combat_patrol":label="Combat patrol";break;
+            case "combat_freight":label="Contested freight";break;
             case "challenge_engineering":label="Bridge precision";break;
             case "challenge_freight":label="Crane integrity";break;
             case "challenge_training":label="Target endurance";break;
@@ -1031,7 +1033,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise","Combat patrol","Contested freight"};
         new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -1080,6 +1082,8 @@ public final class NativeActivity extends Activity {
                 case 43:editCommand("convoy_recovery","");break;
                 case 44:editCommand("map_contract","combined_patrol");break;
                 case 45:editCommand("map_contract","combined_freight");break;
+                case 46:editCommand("match_patrol","");break;
+                case 47:editCommand("match_freight","");break;
                 default:break;
             }
         }).show();
@@ -1217,8 +1221,8 @@ public final class NativeActivity extends Activity {
     }
     private void libraryMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Save to slot","Load from slot","Construction diagnostics","Shared editor"};
-        String[] ids={"rover","tow","carrier","crane","pulse_rover","orb_rover"};
+        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Save to slot","Load from slot","Construction diagnostics","Shared editor"};
+        String[] ids={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow"};
         new AlertDialog.Builder(this).setTitle(tr("Vehicle library")).setItems(tr(names),(d,i)->{
             if(i<ids.length)new AlertDialog.Builder(this).setMessage("Replace draft with "+names[i]+"? Undo is available.").setPositiveButton(tr("Load"),(a,b)->editCommand("preset",ids[i])).setNegativeButton(tr("Cancel"),null).show();
             else if(i==ids.length+3)sharedEditorMenu();

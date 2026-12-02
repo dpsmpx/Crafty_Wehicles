@@ -40,5 +40,24 @@ int main(){
     check(destroyed.hit(part,10000)&&destroyed.repair(part,100)==0&&destroyed.health(part)==0,"no resurrection");
     auto shop=Arena::create();check(shop&&shop->spawn(1,*d,{0,1,0}),"service arena");
     check(shop->service(1,{100,1,0},25)==0&&shop->service(99,{0,1,0},25)==0,"station and player checks");
+    check(combined_match_result(true,0,cv::maps::Result::running,false,true)==MatchResult::running,"elimination alone insufficient");
+    check(combined_match_result(true,1,cv::maps::Result::success,false,true)==MatchResult::running,"route alone insufficient");
+    check(combined_match_result(true,0,cv::maps::Result::success,false,true)==MatchResult::win,"combined victory");
+    check(combined_match_result(true,0,cv::maps::Result::success,true,true)==MatchResult::loss,"deadline");
+    check(combined_match_result(true,0,cv::maps::Result::success,false,false)==MatchResult::loss,"integrity");
+    auto patrol=MatchSession::create(*d,MatchMode::patrol,1);
+    check(patrol&&patrol->objectives()&&patrol->objective_total()==5&&patrol->stats().enemy_alive==2&&!patrol->career_record(),"patrol setup");
+    for(unsigned i=0;i<120;++i)check(patrol->tick({0,0,true}),"patrol NPC physics");
+    check(patrol->stats().result==MatchResult::loss&&patrol->career_record()->starts_with("COMBINED\tTIMEOUT\t"),"combined timeout record");
+    check(patrol->command("match_result")=="Record combined result in mission results","no duplicate combat record");
+    auto armed=cv::engineering::preset("armed_tow");check(bool(armed),"armed tow draft");
+    auto freight=MatchSession::create(*armed,MatchMode::freight);
+    check(freight&&freight->objective_total()==6&&freight->arena().world().body(1200),"contested freight setup");
+    check(freight->command("equipment_list").find("winch")!=std::string::npos,"freight equipment");
+    auto winch=*freight->vehicle().first_winch();
+    check(freight->command("winch_attach",std::to_string(winch))=="Cargo attached"&&freight->vehicle().cargo_attached(1200),"physical freight pickup");
+    for(unsigned i=0;i<15;++i)check(freight->tick({0,0,true}),"freight NPC physics");
+    check(freight->objectives()->completed()==1&&!freight->career_record(),"pickup only");
+    check(freight->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"combined rendering");
     std::cout<<"match rules, repair, NPC controls and session checks passed\n";
 }

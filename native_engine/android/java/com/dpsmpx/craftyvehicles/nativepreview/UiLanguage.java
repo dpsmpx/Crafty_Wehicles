@@ -677,6 +677,11 @@ final class UiLanguage {
         RU.put("Combined freight exercise","Комбинированное грузовое упражнение");
         RU.put("Record combined result in mission results","Сохраните общий итог в результатах задания");
     }
+    static {
+        RU.put("Combat patrol","Боевой патруль");
+        RU.put("Contested freight","Грузовой рейс с противниками");
+        RU.put("Armed tow truck","Боевой эвакуатор");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

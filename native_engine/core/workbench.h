@@ -247,7 +247,11 @@ public:
         }
         if(action=="mission_record"||action=="training_record"){
             if(!lesson_.empty())return "Record this lesson separately in GROUP";
-            if(editing_||lan_||match_)return "Local mission or training required";
+            if(editing_||lan_)return "Local mission or training required";
+            if(match_){
+                if(action=="mission_record")if(auto record=match_->career_record())return "CAREER RECORD\n"+*record;
+                return "No completed objective to record";
+            }
             if(convoy_){
                 if(action=="mission_record")if(auto record=convoy_->career_record())return "CAREER RECORD\n"+*record;
                 return "No completed objective to record";
@@ -360,9 +364,9 @@ public:
             auto c=play::ConvoySession::create(editor_.design(),action=="convoy_route",action=="convoy_supply",action=="convoy_recovery");if(!c)return "Convoy spawn invalid or body budget exceeded";
             convoy_=std::move(*c);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
-        if(action=="match_duel"||action=="match_teams"||action=="match_service_duel"){
+        if(action=="match_duel"||action=="match_teams"||action=="match_service_duel"||action=="match_patrol"||action=="match_freight"){
             if(map_editing_)return "Return to vehicle editor first";
-            auto m=play::MatchSession::create(editor_.design(),action=="match_duel"?play::MatchMode::duel:action=="match_teams"?play::MatchMode::teams:play::MatchMode::service_duel);
+            auto m=play::MatchSession::create(editor_.design(),action=="match_duel"?play::MatchMode::duel:action=="match_teams"?play::MatchMode::teams:action=="match_patrol"?play::MatchMode::patrol:action=="match_freight"?play::MatchMode::freight:play::MatchMode::service_duel);
             if(!m)return "Match spawn invalid; check design and body budget";
             match_=std::move(*m);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
