@@ -77,3 +77,5 @@ Native 124 (CI pending): LAN rolling audio from successive authoritative wheel s
 Native 125 (CI pending): protocol V18 publishes bounded cumulative authoritative audio counters in live roster; local/remote equipment, damage and pulse feedback from server simulation, no new command permissions. Update both client and dedicated server together. Native 124 CI 46866994400 passed.
 
 Native 126 (CI pending): Android keyboard WASD/arrows/Space, standard gamepad left stick, D-pad, triggers and A brake, adjustable dead zone, optional stick throttle, independent input devices, neutral rearm and unplug/focus reset. Touch remains available. Native 125 CI 46869617524 passed.
+
+Native 127 (CI pending): configurable keyboard/gamepad action banks, gear/pulse/equipment/group shortcuts, editor hotkeys, adjustable right-stick camera; native 126 CI 46871162460 passed. Physical controllers and device-specific axis layouts still unverified.

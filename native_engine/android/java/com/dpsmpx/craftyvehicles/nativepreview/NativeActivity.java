@@ -59,7 +59,8 @@ public final class NativeActivity extends Activity {
     private FrameLayout hud;
     private ScrollView detailsScroll;
     private final ControlState controls=new ControlState();
-    private boolean externalEnabled=true,stickThrottle=true;
+    private boolean externalEnabled=true,stickThrottle=true,cameraStick=true;
+    private volatile int cameraSensitivity=100;
     private int inputDeadzone=15;
     private InputManager inputManager;
     private final InputManager.InputDeviceListener inputListener=new InputManager.InputDeviceListener(){
@@ -67,24 +68,116 @@ public final class NativeActivity extends Activity {
         public void onInputDeviceChanged(int id){controls.removeDevice(id);}
         public void onInputDeviceRemoved(int id){controls.removeDevice(id);}
     };
-    private boolean acceptsExternal(){return externalEnabled&&!paused&&!editing&&!modePending&&handle!=0&&hasWindowFocus();}
-    private static int drivingKey(int key){
+    private static final String[] ACTION_NAMES={"Turn left","Turn right","Forward","Reverse","Brake","Fire pulse","Reload pulse","Shift up","Shift down","Equipment menu","Pulse group menu","Zoom in","Zoom out"};
+    private static final int[] KEY_CHOICES={
+        KeyEvent.KEYCODE_A,KeyEvent.KEYCODE_B,KeyEvent.KEYCODE_C,KeyEvent.KEYCODE_D,KeyEvent.KEYCODE_E,KeyEvent.KEYCODE_F,KeyEvent.KEYCODE_G,KeyEvent.KEYCODE_H,KeyEvent.KEYCODE_I,KeyEvent.KEYCODE_J,KeyEvent.KEYCODE_K,KeyEvent.KEYCODE_L,KeyEvent.KEYCODE_M,KeyEvent.KEYCODE_N,KeyEvent.KEYCODE_O,KeyEvent.KEYCODE_P,KeyEvent.KEYCODE_Q,KeyEvent.KEYCODE_R,KeyEvent.KEYCODE_S,KeyEvent.KEYCODE_T,KeyEvent.KEYCODE_U,KeyEvent.KEYCODE_V,KeyEvent.KEYCODE_W,KeyEvent.KEYCODE_X,KeyEvent.KEYCODE_Y,KeyEvent.KEYCODE_Z,
+        KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN,KeyEvent.KEYCODE_SPACE,KeyEvent.KEYCODE_PLUS,KeyEvent.KEYCODE_MINUS,KeyEvent.KEYCODE_PAGE_UP,KeyEvent.KEYCODE_PAGE_DOWN};
+    private static final int[] PAD_CHOICES={KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_L1,KeyEvent.KEYCODE_BUTTON_R1,KeyEvent.KEYCODE_BUTTON_L2,KeyEvent.KEYCODE_BUTTON_R2,KeyEvent.KEYCODE_BUTTON_THUMBL,KeyEvent.KEYCODE_BUTTON_THUMBR,KeyEvent.KEYCODE_BUTTON_START,KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN};
+    private final KeyBindings keyboard=new KeyBindings(new int[]{KeyEvent.KEYCODE_A,KeyEvent.KEYCODE_D,KeyEvent.KEYCODE_W,KeyEvent.KEYCODE_S,KeyEvent.KEYCODE_SPACE,KeyEvent.KEYCODE_F,KeyEvent.KEYCODE_R,KeyEvent.KEYCODE_E,KeyEvent.KEYCODE_Q,KeyEvent.KEYCODE_T,KeyEvent.KEYCODE_G,KeyEvent.KEYCODE_PLUS,KeyEvent.KEYCODE_MINUS},KEY_CHOICES);
+    private final KeyBindings gamepad=new KeyBindings(new int[]{KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN,KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_R1,KeyEvent.KEYCODE_BUTTON_L1,KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_BUTTON_THUMBR,KeyEvent.KEYCODE_BUTTON_THUMBL},PAD_CHOICES);
+    private boolean acceptsKeys(){return externalEnabled&&!paused&&!modePending&&handle!=0&&hasWindowFocus();}
+    private boolean acceptsExternal(){return acceptsKeys()&&!editing;}
+    private static boolean padKey(KeyEvent event){return (event.getSource()&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD||(event.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK;}
+    private static int drivingAction(int action){
+        switch(action){
+            case KeyBindings.LEFT:return ControlState.LEFT;case KeyBindings.RIGHT:return ControlState.RIGHT;
+            case KeyBindings.FORWARD:return ControlState.DRIVE;case KeyBindings.REVERSE:return ControlState.REVERSE;
+            case KeyBindings.BRAKE:return ControlState.BRAKE;default:return 0;
+        }
+    }
+    private void zoomStep(boolean in){synchronized(cameraLock){zoom*=in?0.85f:1.18f;}}
+    private void inputAction(int action){
+        switch(action){
+            case KeyBindings.FIRE:editCommand("weapon_selected","");break;
+            case KeyBindings.RELOAD:editCommand("weapon_reload_selected","");break;
+            case KeyBindings.UP:editCommand("shift_up","");break;
+            case KeyBindings.DOWN:editCommand("shift_down","");break;
+            case KeyBindings.EQUIPMENT:equipmentMenu();break;
+            case KeyBindings.GROUP:pulseGroupMenu();break;
+            case KeyBindings.ZOOM_IN:zoomStep(true);break;
+            case KeyBindings.ZOOM_OUT:zoomStep(false);break;
+            default:break;
+        }
+    }
+    private String editorShortcut(KeyEvent event){
+        int key=event.getKeyCode();
+        if(event.isCtrlPressed())return key==KeyEvent.KEYCODE_Z?(event.isShiftPressed()?"redo":"undo"):key==KeyEvent.KEYCODE_Y?"redo":null;
+        if(!event.hasNoModifiers())return null;
         switch(key){
-            case KeyEvent.KEYCODE_A:case KeyEvent.KEYCODE_DPAD_LEFT:return ControlState.LEFT;
-            case KeyEvent.KEYCODE_D:case KeyEvent.KEYCODE_DPAD_RIGHT:return ControlState.RIGHT;
-            case KeyEvent.KEYCODE_W:case KeyEvent.KEYCODE_DPAD_UP:return ControlState.DRIVE;
-            case KeyEvent.KEYCODE_S:case KeyEvent.KEYCODE_DPAD_DOWN:return ControlState.REVERSE;
-            case KeyEvent.KEYCODE_SPACE:case KeyEvent.KEYCODE_BUTTON_A:return ControlState.BRAKE;
-            default:return 0;
+            case KeyEvent.KEYCODE_R:return "rotate";case KeyEvent.KEYCODE_G:return "grid";
+            case KeyEvent.KEYCODE_PAGE_UP:return "layer_up";case KeyEvent.KEYCODE_PAGE_DOWN:return "layer_down";
+            case KeyEvent.KEYCODE_FORWARD_DEL:return "erase";default:return null;
         }
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
-        int bit=drivingKey(event.getKeyCode());
-        if(bit!=0&&acceptsExternal()&&(event.getAction()==KeyEvent.ACTION_DOWN||event.getAction()==KeyEvent.ACTION_UP)){
-            controls.externalKey(event.getDeviceId(),event.getKeyCode(),bit,event.getAction()==KeyEvent.ACTION_DOWN&&!event.isCanceled(),event.getRepeatCount()!=0);
-            return true;
+        boolean down=event.getAction()==KeyEvent.ACTION_DOWN,up=event.getAction()==KeyEvent.ACTION_UP;
+        if(acceptsKeys()&&(down||up)){
+            if(editing&&!padKey(event)){
+                String command=editorShortcut(event);
+                if(command!=null){if(down&&!event.isCanceled()&&event.getRepeatCount()==0)editCommand(command,"");return true;}
+            }else if(!editing){
+                int code=event.getKeyCode();boolean pad=padKey(event);
+                int action=(pad?gamepad:keyboard).action(code);
+                if(action<0&&!pad){
+                    // Arrow aliases are used only if not explicitly rebound.
+                    switch(code){
+                        case KeyEvent.KEYCODE_DPAD_LEFT:action=KeyBindings.LEFT;break;
+                        case KeyEvent.KEYCODE_DPAD_RIGHT:action=KeyBindings.RIGHT;break;
+                        case KeyEvent.KEYCODE_DPAD_UP:action=KeyBindings.FORWARD;break;
+                        case KeyEvent.KEYCODE_DPAD_DOWN:action=KeyBindings.REVERSE;break;
+                        default:break;
+                    }
+                }
+                if(action>=0){
+                    int bit=drivingAction(action);
+                    if(bit!=0)controls.externalKey(event.getDeviceId(),code,bit,down&&!event.isCanceled(),event.getRepeatCount()!=0);
+                    else if(down&&!event.isCanceled()&&event.getRepeatCount()==0)inputAction(action);
+                    return true;
+                }
+            }
         }
         return super.dispatchKeyEvent(event);
+    }
+    private void bindingsDialog(boolean pad){
+        clearInput();
+        KeyBindings source=pad?gamepad:keyboard;
+        int[] choices=pad?PAD_CHOICES:KEY_CHOICES;
+        String[] values=new String[choices.length+1];values[0]=tr("Unbound");
+        for(int i=0;i<choices.length;i++)values[i+1]=KeyEvent.keyCodeToString(choices[i]).replace("KEYCODE_","");
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        TextView note=new TextView(this);note.setText(tr("Assign buttons to actions. A conflicting key swaps assignments. Keyboard arrows remain fallback movement keys."));form.addView(note);
+        KeyBindings draft=new KeyBindings(new int[KeyBindings.COUNT],choices);draft.load(source.save());
+        Spinner[] rows=new Spinner[KeyBindings.COUNT];
+        final boolean[] syncing={false};
+        Runnable refresh=()->{
+            syncing[0]=true;
+            for(int i=0;i<rows.length;i++){
+                int pos=0;for(int j=0;j<choices.length;j++)if(choices[j]==draft.get(i))pos=j+1;
+                if(rows[i].getSelectedItemPosition()!=pos)rows[i].setSelection(pos);
+            }
+            syncing[0]=false;
+        };
+        for(int i=0;i<rows.length;i++){
+            TextView label=new TextView(this);label.setText(tr(ACTION_NAMES[i]));form.addView(label);
+            rows[i]=new Spinner(this);rows[i].setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,values));form.addView(rows[i]);
+        }
+        refresh.run();
+        for(int i=0;i<rows.length;i++){
+            final int action=i;
+            rows[i].setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(AdapterView<?> parent,View view,int position,long id){
+                    if(syncing[0]||position!=rows[action].getSelectedItemPosition())return;
+                    int code=position==0?0:choices[position-1];
+                    if(code!=draft.get(action)){draft.bind(action,code);refresh.run();}
+                }
+                public void onNothingSelected(AdapterView<?> parent){}
+            });
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(tr(pad?"Gamepad bindings":"Keyboard bindings")).setView(scroll)
+            .setPositiveButton(tr("Apply"),(d,w)->{source.load(draft.save());clearInput();saveSettings();})
+            .setNeutralButton(tr("Defaults"),(d,w)->{source.reset();clearInput();saveSettings();})
+            .setNegativeButton(tr("Cancel"),null).show();
     }
     private static float axis(MotionEvent event,int axis){
         InputDevice device=event.getDevice();
@@ -104,7 +197,8 @@ public final class NativeActivity extends Activity {
             controls.externalAxes(event.getDeviceId(),axis(event,MotionEvent.AXIS_X),axis(event,MotionEvent.AXIS_Y),
                 Math.max(axis(event,MotionEvent.AXIS_RTRIGGER),axis(event,MotionEvent.AXIS_GAS)),
                 Math.max(axis(event,MotionEvent.AXIS_LTRIGGER),axis(event,MotionEvent.AXIS_BRAKE)),
-                axis(event,MotionEvent.AXIS_HAT_X),axis(event,MotionEvent.AXIS_HAT_Y));
+                axis(event,MotionEvent.AXIS_HAT_X),axis(event,MotionEvent.AXIS_HAT_Y),
+                cameraStick?axis(event,MotionEvent.AXIS_Z):0,cameraStick?axis(event,MotionEvent.AXIS_RZ):0);
             return true;
         }
         return super.dispatchGenericMotionEvent(event);
@@ -935,7 +1029,7 @@ public final class NativeActivity extends Activity {
         }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).apply();
+        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settings(){
@@ -967,14 +1061,19 @@ public final class NativeActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){}
             public void onStopTrackingTouch(SeekBar bar){}
         });
-        TextView inputHelp=new TextView(this);inputHelp.setText(tr("WASD / arrows: drive and steer; Space / gamepad A: brake. Left stick or D-pad: steer; right / left trigger: forward / reverse. Center controls after focus changes."));form.addView(inputHelp);
+        CheckBox camera=new CheckBox(this);camera.setText(tr("Right stick camera"));camera.setChecked(cameraStick);form.addView(camera);
+        TextView cameraLabel=new TextView(this);cameraLabel.setText(tr("Camera sensitivity")+" (25–200%)");form.addView(cameraLabel);
+        SeekBar cameraSpeed=new SeekBar(this);cameraSpeed.setMax(175);cameraSpeed.setProgress(cameraSensitivity-25);form.addView(cameraSpeed);
+        form.addView(toggle("Keyboard bindings",()->bindingsDialog(false)));
+        form.addView(toggle("Gamepad bindings",()->bindingsDialog(true)));
+        TextView inputHelp=new TextView(this);inputHelp.setText(tr("Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo. Binding changes save separately."));form.addView(inputHelp);
         ScrollView settingsScroll=new ScrollView(this);settingsScroll.addView(form);
         new AlertDialog.Builder(this).setTitle(tr("Graphics, sound and diagnostics")).setView(settingsScroll)
             .setPositiveButton(tr("Apply"),(d,w)->{
                 fpsCap=values[spinner.getSelectedItemPosition()];vsync=sync.isChecked();extended=detail.isChecked();coil=spiral.isChecked();
-                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();language=languages[lang.getSelectedItemPosition()];externalEnabled=external.isChecked();stickThrottle=stick.isChecked();inputDeadzone=deadzone.getProgress();controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);refreshLanguage();applyAudioSettings();saveSettings();resetTiming();
+                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();language=languages[lang.getSelectedItemPosition()];externalEnabled=external.isChecked();stickThrottle=stick.isChecked();inputDeadzone=deadzone.getProgress();cameraStick=camera.isChecked();cameraSensitivity=cameraSpeed.getProgress()+25;controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);refreshLanguage();applyAudioSettings();saveSettings();resetTiming();
             }).setNegativeButton(tr("Cancel"),null).setNeutralButton(tr("Defaults"),(d,w)->{
-                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;soundEnabled=true;soundVolume=60;externalEnabled=true;stickThrottle=true;inputDeadzone=15;controls.configureExternal(true,15,true);applyAudioSettings();saveSettings();resetTiming();
+                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;soundEnabled=true;soundVolume=60;externalEnabled=true;stickThrottle=true;inputDeadzone=15;cameraStick=true;cameraSensitivity=100;keyboard.reset();gamepad.reset();controls.configureExternal(true,15,true);applyAudioSettings();saveSettings();resetTiming();
             }).show();
     }
     private void applyAudioSettings(){
@@ -1009,6 +1108,8 @@ public final class NativeActivity extends Activity {
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
         externalEnabled=prefs.getBoolean("externalEnabled",true);stickThrottle=prefs.getBoolean("stickThrottle",true);inputDeadzone=AudioSamples.clamp(prefs.getInt("inputDeadzone",15),0,40);
+        cameraStick=prefs.getBoolean("cameraStick",true);cameraSensitivity=AudioSamples.clamp(prefs.getInt("cameraSensitivity",100),25,200);
+        keyboard.load(prefs.getString("keyboardBindings",""));gamepad.load(prefs.getString("gamepadBindings",""));
         controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);
         inputManager=(InputManager)getSystemService(INPUT_SERVICE);if(inputManager!=null)inputManager.registerInputDeviceListener(inputListener,new android.os.Handler(android.os.Looper.getMainLooper()));
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
@@ -1028,7 +1129,7 @@ public final class NativeActivity extends Activity {
         view.setRenderer(new GLSurfaceView.Renderer(){
             private int width,height;
             private boolean ready;
-            private long lastDisplaySample,lastAudioSample;
+            private long lastDisplaySample,lastAudioSample,lastCameraSample;
             private float displayHz;
             @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
                 String s=surface(handle);ready=s.startsWith("OK ");update(s);
@@ -1045,6 +1146,10 @@ public final class NativeActivity extends Activity {
                     lastDisplaySample=displayNow;
                 }
                 ControlState.Drive input=controls.drive();
+                float dt=restart||lastCameraSample==0?0:Math.min(50,Math.max(0,displayNow-lastCameraSample))/1000f;
+                lastCameraSample=displayNow;
+                float scale=dt*cameraSensitivity/100f;
+                y-=input.cameraX*2.4f*scale;p+=input.cameraY*1.6f*scale;
                 String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,coil,restart,extended,fpsCap,vsync,displayHz);
                 if(s!=null&&s.startsWith("ERROR:")){
                     ready=false;

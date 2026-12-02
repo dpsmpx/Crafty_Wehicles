@@ -11,10 +11,10 @@ final class ControlState {
     private volatile int mask;
     private final ExternalInput external=new ExternalInput();
     static final class Drive {
-        final float throttle,steer;final boolean brake;
-        Drive(float throttle,float steer,boolean brake){this.throttle=throttle;this.steer=steer;this.brake=brake;}
+        final float throttle,steer,cameraX,cameraY;final boolean brake;
+        Drive(float throttle,float steer,boolean brake,float cameraX,float cameraY){this.throttle=throttle;this.steer=steer;this.brake=brake;this.cameraX=cameraX;this.cameraY=cameraY;}
     }
-    private volatile Drive drive=new Drive(0,0,false);
+    private volatile Drive drive=new Drive(0,0,false,0,0);
     ControlState(){for(int i=0;i<5;i++)fingers.add(new HashSet<Integer>());}
     private HashSet<Integer> set(int bit){return fingers.get(Integer.numberOfTrailingZeros(bit));}
     private void publish(){
@@ -24,7 +24,7 @@ final class ControlState {
         float t=(combined&(DRIVE|REVERSE))!=0?throttle(combined):external.axis(true);
         float s=(combined&(LEFT|RIGHT))!=0?steer(combined):external.axis(false);
         boolean brake=held(combined,BRAKE);
-        drive=new Drive(brake?0:t,s,brake);
+        drive=new Drive(brake?0:t,s,brake,external.camera(true),external.camera(false));
     }
     void down(int bit,int id){set(bit).add(id);publish();}
     void up(int bit,int id){set(bit).remove(id);publish();}
@@ -32,7 +32,8 @@ final class ControlState {
     void clear(){for(HashSet<Integer> f:fingers)f.clear();external.clear();publish();}
     void configureExternal(boolean enabled,int deadzone,boolean stick){external.configure(enabled,deadzone,stick);publish();}
     void externalKey(int device,int key,int bit,boolean down,boolean repeat){external.key(device,key,bit,down,repeat);publish();}
-    void externalAxes(int device,float x,float y,float gas,float reverse,float hatX,float hatY){external.axes(device,x,y,gas,reverse,hatX,hatY);publish();}
+    void externalAxes(int device,float x,float y,float gas,float reverse,float hatX,float hatY){externalAxes(device,x,y,gas,reverse,hatX,hatY,0,0);}
+    void externalAxes(int device,float x,float y,float gas,float reverse,float hatX,float hatY,float cameraX,float cameraY){external.axes(device,x,y,gas,reverse,hatX,hatY,cameraX,cameraY);publish();}
     void removeDevice(int device){external.remove(device);publish();}
     Drive drive(){return drive;}
     int snapshot(){return mask;}

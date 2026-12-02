@@ -523,6 +523,20 @@ final class UiLanguage {
         RU.put("Gamepad dead zone","Мёртвая зона геймпада");
         RU.put("WASD / arrows: drive and steer; Space / gamepad A: brake. Left stick or D-pad: steer; right / left trigger: forward / reverse. Center controls after focus changes.","WASD / стрелки: движение и поворот; пробел / A геймпада: тормоз. Левый стик или крестовина: поворот; правый / левый курок: вперёд / назад. После смены фокуса верните органы управления в нейтраль.");
     }
+    static {
+        RU.put("Keyboard bindings","Назначения клавиатуры");
+        RU.put("Gamepad bindings","Назначения геймпада");
+        RU.put("Unbound","Не назначено");
+        RU.put("Turn left","Поворот влево");RU.put("Turn right","Поворот вправо");
+        RU.put("Forward","Вперёд");RU.put("Reverse","Назад");RU.put("Brake","Тормоз");
+        RU.put("Fire pulse","Импульс");RU.put("Reload pulse","Перезарядка импульса");
+        RU.put("Shift up","Повысить передачу");RU.put("Shift down","Понизить передачу");
+        RU.put("Equipment menu","Меню оборудования");RU.put("Pulse group menu","Меню групп импульсов");
+        RU.put("Zoom in","Приблизить");RU.put("Zoom out","Отдалить");
+        RU.put("Right stick camera","Камера правым стиком");RU.put("Camera sensitivity","Чувствительность камеры");
+        RU.put("Assign buttons to actions. A conflicting key swaps assignments. Keyboard arrows remain fallback movement keys.","Назначьте кнопки действиям. При конфликте назначения меняются местами. Стрелки остаются резервным управлением.");
+        RU.put("Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo. Binding changes save separately.","По умолчанию: WASD / стрелки, пробел — тормоз, F/R — импульс, E/Q — передачи. Редактор: R — поворот, G — сетка, Page Up/Down — слои, Delete — удалить, Ctrl+Z/Y — отмена/повтор. Назначения сохраняются отдельно.");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

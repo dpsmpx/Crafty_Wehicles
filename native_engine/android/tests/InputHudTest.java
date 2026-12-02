@@ -43,6 +43,17 @@ public final class InputHudTest {
         s.configureExternal(false,15,true);s.externalKey(7,10,ControlState.DRIVE,true,false);
         check(s.drive().throttle==0,"disabled external");
         s.down(ControlState.DRIVE,1);check(s.drive().throttle==1,"touch unchanged");
+        s.clear();s.configureExternal(true,15,true);
+        s.externalAxes(1,0,0,0,0,0,0,1,1);check(s.drive().cameraX==0,"camera neutral gate");
+        s.externalAxes(1,0,0,0,0,0,0,0,0);
+        s.externalAxes(1,0,0,0,0,0,0,1,-1);check(s.drive().cameraX==1&&s.drive().cameraY==-1&&s.drive().throttle==0,"camera independent");
+        s.removeDevice(1);check(s.drive().cameraX==0&&s.drive().cameraY==0,"camera unplug");
+        int[] defaults=new int[KeyBindings.COUNT];defaults[0]=10;defaults[1]=11;
+        KeyBindings bindings=new KeyBindings(defaults,new int[]{10,11,12});
+        bindings.bind(0,11);check(bindings.get(0)==11&&bindings.get(1)==10,"conflict swaps");
+        bindings.bind(2,12);bindings.bind(0,0);check(bindings.action(0)==-1&&bindings.action(12)==2,"unbind");
+        String stored=bindings.save();bindings.reset();check(bindings.get(0)==10&&bindings.load(stored)&&bindings.get(0)==0,"persist");
+        check(!bindings.load("10,10")&&bindings.save().equals(stored),"invalid preference unchanged");
         HudInsets p=HudInsets.corners(30,40,50,60).merge(new HudInsets(70,0,0,12)).padded(20);
         check(p.left==90&&p.top==60&&p.right==70&&p.bottom==80,"all corners and cutout");
         System.out.println("Input and HUD tests passed");
