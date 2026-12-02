@@ -522,7 +522,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_catalog(JNIEnv* env,jclass){
     std::string out;
     for(const auto& part:cv::domain::specs){
-        out+=part.id;out+='\t';out+=part.name;out+='\n';
+        const char* category=part.has(cv::domain::Flag::wheel)||part.power>0?"Drive and wheels":part.has(cv::domain::Flag::weapon)||part.armor>0?"Combat and armor":!part.logic.empty()?"Sensors and logic":!part.actuator.empty()||!part.equipment.empty()||part.has(cv::domain::Flag::freight)||part.has(cv::domain::Flag::coupler)?"Mechanisms and freight":part.has(cv::domain::Flag::electric)||part.capacity>0||part.generation>0||part.draw>0?"Power and electricity":"Structure and cab";
+        out+=part.id;out+='\t';out+=part.name;out+='\t';out+=category;out+='\t';out+=std::to_string(part.size.x)+"×"+std::to_string(part.size.y)+"×"+std::to_string(part.size.z);out+='\t';out+=std::to_string(part.mass);out+='\n';
     }
     return str(env,out);
 }

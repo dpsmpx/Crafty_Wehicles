@@ -15,6 +15,11 @@ int main(){
     auto ray=e::screen_ray(w->camera(),0.5,0.5,2);
     check(ray&&norm(cross(ray->direction,w->camera().target-ray->origin))<1e-7,"center ray");
     check(!e::screen_ray(w->camera(),-0.1,0.5,2),"invalid ray");
+    check(w->command("placement_get")=="PLACEMENT\n0\t0","initial placement");
+    check(w->command("placement_set","[23,16]")=="OK"&&w->command("placement_get")=="PLACEMENT\n23\t16","direct bounded placement");
+    check(w->command("rotate")=="Placement orientation 0"&&w->command("rotate_back")=="Placement orientation 23","rotation wrap");
+    for(const auto* bad:{"[24,0]","[0,17]","[-1,0]","[1,2.5]","[1]","{}"})check(w->command("placement_set",bad)=="Invalid placement settings"&&w->command("placement_get")=="PLACEMENT\n23\t16","invalid placement preserves state");
+    check(w->command("placement_set","[0,0]")=="OK"&&w->design()==initial,"placement settings do not mutate draft");
     check(w->command("clear")=="OK"&&w->design().blocks.parts.empty(),"clear");
     check(w->command("play")!="OK PLAY"&&w->editing(),"invalid play preserves editor");
     check(w->command("part","block")=="Place block","tool");

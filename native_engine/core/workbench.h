@@ -619,7 +619,15 @@ public:
             if(!frame::valid_flex(f))return "Invalid link limits or parameters";
             pending_flex_=f;tool_=Tool::flex;clear_selection();return "Tap two nodes for "+std::string(action);
         }
-        if(action=="rotate"){orientation_=(orientation_+1)%24;return "Placement orientation "+std::to_string(orientation_);}
+        if(action=="placement_get")return "PLACEMENT\n"+std::to_string(orientation_)+"\t"+std::to_string(layer_);
+        if(action=="placement_set"){
+            json::Value value;int orientation=0,layer=0;
+            if(!json::Parser(payload).parse(value))return "Invalid placement settings";
+            const auto* row=value.as<json::Value::Array>();
+            if(!row||row->size()!=2||!domain::integer(&(*row)[0],0,23,orientation)||!domain::integer(&(*row)[1],0,16,layer))return "Invalid placement settings";
+            orientation_=static_cast<unsigned>(orientation);layer_=layer;invalidate();return "OK";
+        }
+        if(action=="rotate"||action=="rotate_back"){orientation_=(orientation_+(action=="rotate"?1:23))%24;return "Placement orientation "+std::to_string(orientation_);}
         if(action=="layer_up"||action=="layer_down"){
             layer_=std::clamp(layer_+(action=="layer_up"?1:-1),0,16);
             invalidate();return "Placement layer "+std::to_string(layer_);

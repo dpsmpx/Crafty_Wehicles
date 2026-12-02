@@ -330,6 +330,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("MATCH RESULT\n")){recordMatch(message.substring("MATCH RESULT\n".length()));return;}
         if(message.startsWith("CAREER RECORD\n")){recordObjective(message.substring("CAREER RECORD\n".length()));return;}
         if(message.startsWith("LESSON COMPLETE\n")){recordLesson(message.substring("LESSON COMPLETE\n".length()));return;}
+        if(message.startsWith("PLACEMENT\n")){if(editing&&!mapEditing&&!paused)placementDialog(message.substring("PLACEMENT\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton(tr("OK"),null).show();return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
@@ -1154,22 +1155,80 @@ public final class NativeActivity extends Activity {
             new AlertDialog.Builder(this).setTitle(tr("Map tools")).setItems(tr(names),(d,i)->{if(i==kinds.length)editCommand("map_goals_get","");else if(i==kinds.length+1)surfaceBrush();else editCommand("map_tool",kinds[i]);}).show();
             return;
         }
-        java.util.ArrayList<String> names=new java.util.ArrayList<>();
-        java.util.ArrayList<String> kinds=new java.util.ArrayList<>();
-        String[] special={"Select","Node / face port","Beam","Spring","Rope","Damper"};
-        for(String name:special)names.add(name);
-        for(String row:catalog().split("\n")){
-            int tab=row.indexOf('\t');
-            if(tab<=0)continue;
-            kinds.add(row.substring(0,tab));names.add(row.substring(tab+1));
-        }
-        new AlertDialog.Builder(this).setTitle(tr("Construction tool")).setItems(tr(names.toArray(new String[0])),(d,i)->{
+        String[] special={"Select","Node / face port","Beam","Spring","Rope","Damper","Browse parts","Placement settings"};
+        new AlertDialog.Builder(this).setTitle(tr("Construction tool")).setItems(tr(special),(d,i)->{
             if(i==0)editCommand("select","");
             else if(i==1)editCommand("node","");
             else if(i==2)beamSettings(false);
-            else if(i>=3&&i<=5)flexSettings(new String[]{"spring","rope","damper"}[i-3]);
-            else editCommand("part",kinds.get(i-special.length));
+            else if(i<=5)flexSettings(new String[]{"spring","rope","damper"}[i-3]);
+            else if(i==6)partBrowser();
+            else editCommand("placement_get","");
         }).show();
+    }
+    private void partBrowser(){
+        if(!editing||mapEditing||modePending||paused)return;
+        final java.util.ArrayList<String[]> parts=new java.util.ArrayList<>();
+        for(String row:catalog().split("\n")){
+            String[] p=row.split("\t",-1);
+            if(p.length==5)parts.add(p);
+        }
+        final String[] categories={"All parts","Favorites","Structure and cab","Drive and wheels","Mechanisms and freight","Power and electricity","Sensors and logic","Combat and armor"};
+        final java.util.Set<String> favorites=new java.util.HashSet<>(prefs.getStringSet("construction_favorites",java.util.Collections.emptySet()));
+        final java.util.Set<String> valid=new java.util.HashSet<>();for(String[] p:parts)valid.add(p[0]);favorites.retainAll(valid);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search parts"));form.addView(search);
+        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(categories)));form.addView(filter);
+        TextView hint=new TextView(this);hint.setText(tr("Tap to place; hold to toggle favorite"));form.addView(hint);
+        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.ArrayList<String[]> visible=new java.util.ArrayList<>();
+        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new java.util.ArrayList<String>());list.setAdapter(adapter);
+        Runnable refresh=()->{
+            String q=search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            int cat=filter.getSelectedItemPosition();visible.clear();adapter.clear();
+            for(String[] p:parts){
+                if(cat==1&&!favorites.contains(p[0]))continue;
+                if(cat>=2&&!categories[cat].equals(p[2]))continue;
+                String name=tr(p[1]);String hay=(p[0]+" "+p[1]+" "+name+" "+tr(p[2])).toLowerCase(java.util.Locale.ROOT);
+                if(!hay.contains(q))continue;
+                visible.add(p);
+                String mass=p[4];try{mass=new java.text.DecimalFormat("0.##").format(Double.parseDouble(mass));}catch(NumberFormatException ignored){}
+                adapter.add((favorites.contains(p[0])?"★ ":"")+name+" — "+p[3]+" · "+mass+" kg");
+            }
+            hint.setText(tr("Tap to place; hold to toggle favorite")+" ("+visible.size()+")");
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){refresh.run();}
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Browse parts")).setView(form).setNegativeButton(tr("Close"),null).create();
+        list.setOnItemClickListener((parent,view,position,id)->{
+            if(position<visible.size()){String part=visible.get(position)[0];dialog.dismiss();if(editing&&!mapEditing&&!modePending&&!paused)editCommand("part",part);}
+        });
+        list.setOnItemLongClickListener((parent,view,position,id)->{
+            if(position>=visible.size())return true;
+            String part=visible.get(position)[0];if(!favorites.remove(part))favorites.add(part);
+            prefs.edit().putStringSet("construction_favorites",new java.util.HashSet<>(favorites)).apply();refresh.run();return true;
+        });
+        refresh.run();dialog.show();
+        android.view.Window window=dialog.getWindow();if(window!=null){window.setLayout(-1,-1);window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
+    }
+    private void placementDialog(String raw){
+        String[] row=raw.split("\t",-1);if(row.length!=2)return;
+        int orientation,layer;try{orientation=Integer.parseInt(row[0]);layer=Integer.parseInt(row[1]);}catch(NumberFormatException e){return;}
+        if(orientation<0||orientation>23||layer<0||layer>16)return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        TextView angleLabel=new TextView(this);angleLabel.setText(tr("Spatial orientation"));form.addView(angleLabel);
+        NumberPicker angles=new NumberPicker(this);angles.setMinValue(0);angles.setMaxValue(23);angles.setValue(orientation);form.addView(angles);
+        TextView layerLabel=new TextView(this);layerLabel.setText(tr("Placement layer"));form.addView(layerLabel);
+        NumberPicker layers=new NumberPicker(this);layers.setMinValue(0);layers.setMaxValue(16);layers.setValue(layer);form.addView(layers);
+        new AlertDialog.Builder(this).setTitle(tr("Placement settings")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
+            angles.clearFocus();layers.clearFocus();if(editing&&!mapEditing&&!paused)editCommand("placement_set","["+angles.getValue()+","+layers.getValue()+"]");
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;
