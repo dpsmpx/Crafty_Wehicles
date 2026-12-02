@@ -302,6 +302,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("CONVOY STATUS\n")){if(!editing)convoyStatus(message.substring("CONVOY STATUS\n".length()));return;}
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()));return;}
         if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
         if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
@@ -683,11 +684,13 @@ public final class NativeActivity extends Activity {
     private void fleetMenu(){
         if(editing||paused||modePending)return;
         clearInput();
-        String[] names={"Custom vehicle","Tow truck","Cargo carrier","Follow selected","Hold other vehicles"};
+        String[] names={"Custom vehicle","Tow truck","Cargo carrier","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle"};
         new AlertDialog.Builder(this).setTitle(tr("Convoy")).setItems(tr(names),(d,i)->{
             clearInput();
             if(i<3)editCommand("convoy_select",Integer.toString(i+1));
-            else editCommand(i==3?"convoy_follow":"convoy_hold","");
+            else if(i<5)editCommand(i==3?"convoy_follow":"convoy_hold","");
+            else if(i<7)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Cargo carrier"}),(x,j)->editCommand(i==5?"convoy_follow_one":"convoy_hold_one",Integer.toString(j+1))).show();
+            else editCommand(i==7?"convoy_status":"match_service","");
         }).show();
     }
     private void equipmentMenu(){
@@ -1003,10 +1006,24 @@ public final class NativeActivity extends Activity {
         if(Double.isNaN(value)||Double.isInfinite(value))throw new NumberFormatException();
         return String.format(java.util.Locale.US,"%.2f",value);
     }
+    private void convoyStatus(String raw){
+        String[] rows=raw.split("\\n",-1);if(rows.length!=4)return;
+        StringBuilder text=new StringBuilder();String[] roles={"Custom vehicle","Tow truck","Cargo carrier"};
+        for(int i=0;i<3;i++){
+            String[] row=rows[i].split("\\t",-1);if(row.length!=2||!row[0].equals(Integer.toString(i+1)))return;
+            text.append(tr(roles[i])).append(": ").append(tr(row[1])).append("\n");
+        }
+        String[] stats=rows[3].split("\\t",-1);if(stats.length!=4)return;
+        text.append("\n").append(tr("Active cargo")).append(": ").append(stats[0])
+            .append("\n").append(tr("Cargo owner")).append(": ").append("0".equals(stats[1])?tr("Free"):stats[1])
+            .append("\n").append(tr("Service credits")).append(": ").append(stats[2])
+            .append("\n").append(tr("Service actions")).append(": ").append(stats[3]);
+        new AlertDialog.Builder(this).setTitle(tr("Convoy status")).setMessage(text.toString()).setPositiveButton(tr("OK"),null).show();
+    }
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route"};
         new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -1050,6 +1067,7 @@ public final class NativeActivity extends Activity {
                 case 38:editCommand("map_contract","bridge_freight");break;
                 case 39:editCommand("map_contract","high_transfer");break;
                 case 40:editCommand("map_briefing","");break;
+                case 41:editCommand("convoy_route","");break;
                 default:break;
             }
         }).show();

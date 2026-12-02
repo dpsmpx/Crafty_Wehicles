@@ -15,25 +15,42 @@ inline maps::Definition convoy_yard(){
              {1000,{-10,0.5,20},3,1,0.5,1.0,maps::CargoCondition::released}};
     d.time_limit=300;return d;
 }
+inline maps::Definition convoy_route(){
+    auto d=convoy_yard();
+    d.objects.push_back({{1003,PropKind::crate,{10,0.5,-5},{0.5,0.5,0.5},30,{}},false});
+    for(unsigned z=0;z+1<d.terrain.nz;++z)for(unsigned x=0;x+1<d.terrain.nx;++x){
+        const auto wz=d.terrain.z+d.terrain.spacing*z;
+        if(wz>=4&&wz<12)d.terrain.materials[z*(d.terrain.nx-1)+x]=Surface::gravel;
+        if(wz>=12&&wz<18)d.terrain.materials[z*(d.terrain.nx-1)+x]=Surface::mud;
+    }
+    d.goals.insert(d.goals.end(),{
+        {1003,{10,0.5,-5},3,2,2,0.1,maps::CargoCondition::attached},
+        {1003,{10,0.5,22},3,2,2,0.25,maps::CargoCondition::attached},
+        {1003,{10,0.5,22},3,1,0.5,1,maps::CargoCondition::released}});
+    d.time_limit=600;return d;
+}
 class ConvoySession {
     Arena arena_;
     std::optional<maps::Mission> mission_;
     std::optional<VehicleReport> report_;
     core::FixedStep clock_;
     PlayerId selected_=1;
-    bool follow_=false;
+    std::set<PlayerId> followers_;
+    bool route_{};
+    unsigned credits_{},services_{};
     std::uint64_t ticks_{};
-    ConvoySession(Arena arena,const maps::Definition& map):arena_(std::move(arena)),mission_(map){}
+    static constexpr Vec3 station_{0,1,12};
+    ConvoySession(Arena arena,const maps::Definition& map,bool route):arena_(std::move(arena)),mission_(map),route_(route),credits_(route?100:0){}
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
     static constexpr BodyId cargo_id=1000;
-    static std::optional<ConvoySession> create(const frame::Design& player){
-        auto map=convoy_yard();auto arena=Arena::create(map);
+    static std::optional<ConvoySession> create(const frame::Design& player,bool route=false){
+        auto map=route?convoy_route():convoy_yard();auto arena=Arena::create(map);
         auto tow=engineering::preset("tow"),carrier=engineering::preset("carrier");
         if(!arena||!tow||!carrier||!arena->spawn(1,player,{0,1,-10})||
            !arena->spawn(2,*tow,{-10,1,0})||!arena->spawn(3,*carrier,{10,1,0}))return std::nullopt;
-        ConvoySession s(std::move(*arena),map);s.camera.distance=14;s.camera.pitch=0.48;s.camera.yaw=std::acos(-1.0);return s;
+        ConvoySession s(std::move(*arena),map,route);s.camera.distance=14;s.camera.pitch=0.48;s.camera.yaw=std::acos(-1.0);return s;
     }
     const Arena& arena()const{return arena_;}
     const Vehicle& vehicle()const{return *arena_.vehicle(selected_);}
@@ -41,16 +58,32 @@ public:
     const std::optional<maps::Mission>& mission()const{return mission_;}
     const std::optional<VehicleReport>& report()const{return report_;}
     PlayerId selected()const{return selected_;}
-    bool following()const{return follow_;}
+    bool following()const{return std::any_of(followers_.begin(),followers_.end(),[&](PlayerId id){return id!=selected_;});}
+    bool following(PlayerId id)const{return id!=selected_&&followers_.contains(id);}
+    bool route()const{return route_;}
+    unsigned credits()const{return credits_;}
+    unsigned services()const{return services_;}
+    BodyId active_cargo()const{
+        const auto* goal=mission_->active_goal();
+        return goal?goal->body:0;
+    }
+    bool carrying(const Vehicle& v)const{return v.cargo_attached(cargo_id)||(route_&&v.cargo_attached(1003));}
     std::uint64_t ticks()const{return ticks_;}
-    std::optional<PlayerId> cargo_owner()const{
-        for(const auto& [id,v]:arena_.vehicles())if(v.cargo_attached(cargo_id))return id;
+    std::optional<PlayerId> cargo_owner(BodyId cargo)const{
+        if(!cargo)return std::nullopt;
+        for(const auto& [id,v]:arena_.vehicles())if(v.cargo_attached(cargo))return id;
         return std::nullopt;
+    }
+    std::optional<PlayerId> cargo_owner()const{return cargo_owner(active_cargo());}
+    bool order(PlayerId id,bool follow){
+        if(id==selected_||!arena_.vehicle(id)||!arena_.vehicle(id)->cab_operational())return false;
+        if(follow)followers_.insert(id);else followers_.erase(id);
+        return true;
     }
     bool select(PlayerId id){
         const auto* v=arena_.vehicle(id);
         if(!v||!v->cab_operational())return false;
-        selected_=id;report_.reset();return true;
+        selected_=id;followers_.erase(id);report_.reset();return true;
     }
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
@@ -63,12 +96,14 @@ public:
             DriverInput input{0,0,true};
             if(v.cab_operational()){
                 if(id==selected_)input=human;
-                else if(follow_){
-                    // Ordinary driving to a spaced formation waypoint.
-                    // Hold attached cargo vehicles unless explicitly driven.
-                    if(!v.cargo_attached(cargo_id)){
-                        const auto offset=Vec3{heading.z,0,-heading.x}*(id==2?-5.0:5.0);
-                        input=bot_drive(v,leader.pose().center-heading*8+offset);
+                else if(following(id)){
+                    // Distinct stable lanes for every leader choice. A vehicle
+                    // carrying any mission cargo always waits for manual control.
+                    if(!carrying(v)){
+                        const auto offset=Vec3{heading.z,0,-heading.x}*(id<selected_?-5.0:5.0);
+                        const auto distance=8.0+4.0*std::abs(int(id)-int(selected_)-1);
+                        input=bot_drive(v,leader.pose().center-heading*distance+offset);
+                        if(norm(v.body().velocity())>5)input={0,0,true};
                     }
                 }
             }
@@ -93,8 +128,35 @@ public:
             if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,id)||!select(static_cast<PlayerId>(id)))return "Vehicle unavailable";
             return "Controlling vehicle "+std::to_string(id);
         }
-        if(action=="convoy_follow"){follow_=true;return "Unselected vehicles follow";}
-        if(action=="convoy_hold"){follow_=false;return "Unselected vehicles hold";}
+        if(action=="convoy_follow"){
+            for(const auto& [id,v]:arena_.vehicles()){(void)v;order(id,true);}
+            return "Unselected vehicles follow";
+        }
+        if(action=="convoy_hold"){followers_.clear();return "Unselected vehicles hold";}
+        if(action=="convoy_follow_one"||action=="convoy_hold_one"){
+            json::Value value;int id=0;
+            if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,id)||!order(static_cast<PlayerId>(id),action=="convoy_follow_one"))
+                return "Vehicle unavailable";
+            return action=="convoy_follow_one"?"Vehicle follows":"Vehicle holds";
+        }
+        if(action=="convoy_status"){
+            std::string out="CONVOY STATUS\n";
+            for(const auto& [id,v]:arena_.vehicles()){
+                const char* state=!v.cab_operational()?"Disabled":id==selected_?"Manual":carrying(v)?"Cargo hold":following(id)?"Follow":"Hold";
+                out+=std::to_string(id)+"\t"+state+"\n";
+            }
+            return out+std::to_string(active_cargo())+"\t"+std::to_string(cargo_owner().value_or(0))+"\t"+std::to_string(credits_)+"\t"+std::to_string(services_);
+        }
+        if(action=="match_service"){
+            if(!route_)return "Service mode not enabled";
+            if(mission_->result()!=maps::Result::running)return "Convoy mission finished";
+            if(!credits_)return "No service credits";
+            if(carrying(vehicle()))return "Release cargo before service";
+            const auto restored=arena_.service(selected_,station_,std::min(25.0,double(credits_)));
+            if(restored<=0)return "Stop on the green service pad with damaged attached parts";
+            credits_-=std::min(credits_,static_cast<unsigned>(std::ceil(restored)));++services_;
+            return "Service completed; credits "+std::to_string(credits_);
+        }
         if(action=="equipment_list"){
             std::string out="EQUIPMENT\n";
             for(auto id:vehicle().winch_ids())out+=std::to_string(id)+"\twinch\n";
@@ -106,7 +168,7 @@ public:
         json::Value value;int id=0;
         if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Choose convoy equipment in TOOLS";
         const auto part=static_cast<PartId>(id);
-        if(action=="winch_attach")return arena_.winch_attach(selected_,part,cargo_id)?"Cargo attached":"No reachable free cargo";
+        if(action=="winch_attach")return active_cargo()&&arena_.winch_attach(selected_,part,active_cargo())?"Cargo attached":"No reachable free cargo";
         if(action=="winch_release")return arena_.winch_release(selected_,part)?"Cargo released":"No attached cargo";
         if(action=="winch_in"||action=="winch_out"||action=="winch_stop"){
             const auto state=vehicle().winch_state(part);
@@ -114,7 +176,7 @@ public:
             const auto target=action=="winch_stop"?state->length:state->target+(action=="winch_in"?-1:1);
             return arena_.winch_target(selected_,part,std::clamp(target,0.6,8.0))?"Winch target updated":"Unavailable";
         }
-        if(action=="grip_close")return arena_.grip_close(selected_,part,cargo_id)?"Grip requested":"No reachable free cargo";
+        if(action=="grip_close")return active_cargo()&&arena_.grip_close(selected_,part,active_cargo())?"Grip requested":"No reachable free cargo";
         if(action=="grip_open")return arena_.grip_open(selected_,part)?"Grip released":"No manual grip";
         if(action=="mechanism_hold")return arena_.mechanism_hold(selected_,part)?"Position held":"Unavailable";
         if(action=="mechanism_min"||action=="mechanism_mid"||action=="mechanism_max"){
@@ -137,6 +199,13 @@ public:
         auto scene=render::capture(arena_,alpha);
         for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=selected_)inst.color=inst.color*0.65+Vec3{0.12,0.25,0.35};
         auto batches=render::scene_batches(scene,spring_style);
+        if(route_){
+            const Vec3 p{station_.x,ground().sample(station_).height+0.07,station_.z};
+            for(unsigned k=0;k<24;++k){
+                const double a=2*std::acos(-1.0)*k/24,b=2*std::acos(-1.0)*(k+1)/24;
+                render::append_link(batches,p+Vec3{4*std::cos(a),0,4*std::sin(a)},p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.06,{0.15,0.85,0.4});
+            }
+        }
         if(const auto* goal=mission_->active_goal()){
             const Vec3 p{goal->center.x,ground().sample(goal->center).height+0.07,goal->center.z};
             const double r=goal->radius;

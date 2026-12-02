@@ -638,6 +638,25 @@ final class UiLanguage {
         RU.put("Ice","Лёд");
         RU.put("Grass","Трава");
     }
+    static {
+        RU.put("Convoy freight and service route","Грузовой конвой с обслуживанием");
+        RU.put("Individual follow order","Команда следования отдельной машине");
+        RU.put("Individual hold order","Команда остановки отдельной машине");
+        RU.put("Convoy status","Состояние конвоя");
+        RU.put("Vehicle follows","Машина следует");
+        RU.put("Vehicle holds","Машина ожидает");
+        RU.put("Disabled","Неисправна");
+        RU.put("Manual","Ручное управление");
+        RU.put("Cargo hold","Ожидание с грузом");
+        RU.put("Follow","Следование");
+        RU.put("Hold","Ожидание");
+        RU.put("Active cargo","Активный груз");
+        RU.put("Cargo owner","Владелец груза");
+        RU.put("Free","Свободен");
+        RU.put("Service credits","Ресурсы обслуживания");
+        RU.put("Release cargo before service","Освободите груз перед обслуживанием");
+        RU.put("Convoy mission finished","Задание конвоя завершено");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

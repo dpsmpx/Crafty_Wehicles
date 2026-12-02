@@ -321,7 +321,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(!a->session.editing()&&a->session.convoy()){
             const auto& c=*a->session.convoy();
             out<<"\nConvoy | vehicle "<<c.selected()<<"/3 | "<<(c.following()?"follow":"hold")
-               <<" | cargo "<<(c.cargo_owner()?std::to_string(*c.cargo_owner()):"free");
+               <<" | cargo #"<<c.active_cargo()<<" | "<<(c.cargo_owner()?std::to_string(*c.cargo_owner()):"free");
+            if(c.route())out<<" | credits "<<c.credits();
         }
         if(!a->session.editing()&&a->session.match()){
             const auto& m=*a->session.match();const auto& stats=m.stats();
