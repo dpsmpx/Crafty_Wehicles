@@ -317,3 +317,6 @@ Native 108 Windows follow-up: CI 46817253907 compiled on all platforms but Windo
 
 ## Native 109 — dedicated capture mode
 Native 108 repeat CI 46819059727 passed Linux, Windows, Android and candidate bundle. Dedicated --capture on Windows/Linux and Capture 2x2 in Android server app use the same authoritative room kernel, fixed four-player capacity and built-in arena. Status includes mode/control ticks, discovery validates competition bounds. Independent dedicated and listen-server TLS capture tests validate final replicated result; CLI smoke added. New CI pending. Physical driven capture, multiple zones and earlier Windows crash root cause remain open.
+
+## Native 110 — objective integration coverage
+Native 109 CI 46821405070 passed. Two independent CTest cases exercise server physical positions through actual TLS clients, ordered race finish, capture scoring/contesting, detachment and secure same-player resume. Only the test binary exposes rigid-body fixture placement; production client protocol unchanged. Disconnected racers no longer advance checkpoints during reservation. CI pending. These fixtures are not a full driven course or Android hardware test.

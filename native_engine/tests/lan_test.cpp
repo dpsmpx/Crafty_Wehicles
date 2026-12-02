@@ -77,6 +77,92 @@ static int capture_test(bool dedicated){
     std::cerr<<"capture fixtures released\n";
     return 0;
 }
+static int objective_test(bool race){
+    SocketRuntime sockets;check(sockets.ready(),"objective socket runtime");
+    auto draft=cv::engineering::preset("rover");check(bool(draft),"objective draft");
+    const std::string invite="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const auto mode=race?Competition::race:Competition::capture;
+    auto room=LanHost::create(cv::play::match_yard(),110,"127.0.0.1",0,false,match_capacity(mode),false,mode,360,invite);
+    check(room&&room->port(),"objective room");
+    const auto port=*room->port();
+    std::vector<LanClient> peers;peers.reserve(match_capacity(mode));
+    for(unsigned i=0;i<match_capacity(mode);++i){
+        auto client=LanClient::connect("127.0.0.1",port,*draft,invite);
+        check(bool(client),"objective connect");peers.push_back(std::move(*client));
+    }
+    const auto tick=[&]{
+        for(auto& peer:peers)if(peer.open())check(peer.poll(),"objective poll");
+        check(room->tick(),"objective tick");
+    };
+    const auto until=[&](auto done){
+        for(unsigned i=0;i<200;++i){tick();if(done())return true;std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+        return false;
+    };
+    std::set<PlayerId> ready;
+    check(until([&]{
+        for(auto& peer:peers)if(peer.roster()&&ready.insert(peer.greeting()->player).second)check(peer.vote(true),"objective ready");
+        return std::all_of(peers.begin(),peers.end(),[](const auto& p){return p.roster()&&p.roster()->phase==MatchPhase::running;});
+    }),"objective running");
+    const auto initial=*peers.front().roster();
+    const auto first=initial.members[0].id,second=initial.members[1].id;
+    const auto find_peer=[&](PlayerId id)->LanClient&{
+        auto it=std::find_if(peers.begin(),peers.end(),[&](const auto& peer){return peer.greeting()&&peer.greeting()->player==id;});
+        check(it!=peers.end(),"objective player identity");return *it;
+    };
+    auto& player=find_peer(first);auto& observer=find_peer(second);
+    // The only injected input is server-side fixture placement, never score or result.
+    const auto place=[&](PlayerId id,double x,double z){
+        const auto* vehicle=room->host().arena().vehicle(id);check(vehicle!=nullptr,"objective vehicle");
+        check(room->test_place(id,{x,vehicle->body().pose().center.y,z}),"objective physical fixture");
+    };
+    const auto rejoin=[&](LanClient& peer,PlayerId id,ResumeToken token){
+        auto socket=TcpSocket::connect("127.0.0.1",port);check(bool(socket),"objective reconnect socket");
+        auto resumed=LanClient::resume_socket(std::move(*socket),room->epoch(),token,invite);
+        check(bool(resumed),"objective reconnect TLS");peer=std::move(*resumed);
+        check(until([&]{return peer.roster()&&peer.greeting()->player==id&&room->reserved()==0;}),"objective identity resumed");
+    };
+    if(race){
+        place(first,-8,23);
+        for(unsigned i=0;i<8;++i)tick();
+        check(observer.roster()->members[0].checkpoints==0,"server rejects skipped finish");
+        place(first,-8,-8);
+        check(until([&]{return observer.roster()->members[0].checkpoints==1;}),"server records first gate");
+        const auto token=player.greeting()->token;player.close();
+        check(until([&]{return room->reserved()==1;}),"race reservation");
+        place(first,-8,7);
+        for(unsigned i=0;i<12;++i)tick();
+        check(observer.roster()->members[0].checkpoints==1,"detached racer cannot score");
+        rejoin(player,first,token);
+        check(until([&]{return observer.roster()->members[0].checkpoints==2;}),"resumed racer progresses");
+        place(first,-8,23);
+        check(until([&]{return !observer.history().empty()&&observer.roster()->phase==MatchPhase::first_wins;}),"physical gate finish replicated");
+        const auto result=observer.history().back();
+        check(result.members[0].checkpoints==race_checkpoints&&result.members[0].finish_tick>0&&result.members[1].checkpoints==0,"authoritative race history");
+    }else{
+        place(first,-3.5,0);tick();
+        check(room->capture_state().first>0&&room->capture_state().occupancy==1,"physical exclusive control scores");
+        place(second,3.5,0);tick();
+        check(room->capture_state().occupancy==3,"both teams contest");
+        const auto contested=room->capture_state();
+        for(unsigned i=0;i<6;++i)tick();
+        check(room->capture_state()==contested,"contested ticks freeze score");
+        const auto token=observer.greeting()->token;observer.close();
+        check(until([&]{return room->reserved()==1;}),"capture reservation");
+        check(room->capture_state().occupancy==1&&room->capture_state().first>contested.first,"detached vehicle cannot contest");
+        rejoin(observer,second,token);
+        check(room->capture_state().occupancy==3,"resumed player contests again");
+        place(first,-10,-12);tick();
+        check(room->capture_state().occupancy==2&&room->capture_state().second>contested.second,"opposing team gains control");
+        check(until([&]{return player.roster()->capture.second>contested.second&&player.roster()->capture.occupancy==2;}),"capture progress replicated");
+        place(second,10,12);tick();
+        const auto empty=room->capture_state();check(empty.occupancy==0,"empty zone");
+        for(unsigned i=0;i<6;++i)tick();
+        check(room->capture_state()==empty,"empty ticks freeze score");
+    }
+    for(auto& peer:peers)peer.close();
+    peers.clear();room.reset();
+    std::cerr<<"objective physical fixtures passed\n";return 0;
+}
 static int regression_test(){
     std::cerr<<"LAN regression start\n";
     FrameWriter writer;FrameReader reader;Bytes a{1,2,3},b{4,5};
@@ -898,6 +984,8 @@ static int regression_test(){
 int main(int argc,char** argv){
     if(argc==2&&std::string_view(argv[1])=="--capture")return capture_test(false);
     if(argc==2&&std::string_view(argv[1])=="--dedicated-capture")return capture_test(true);
+    if(argc==2&&std::string_view(argv[1])=="--race-objectives")return objective_test(true);
+    if(argc==2&&std::string_view(argv[1])=="--capture-objectives")return objective_test(false);
     if(argc!=1)return 2;
     const auto result=regression_test();
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";

@@ -398,6 +398,9 @@ class Host {
 public:
     explicit Host(Arena arena,std::uint64_t epoch):arena_(std::move(arena)),epoch_(epoch){}
     const Arena& arena()const{return arena_;}
+#ifdef CV_NETWORK_TEST_HOOKS
+    bool test_place(PlayerId id,Vec3 center){return arena_.test_place(id,center);}
+#endif
     std::uint64_t tick()const{return tick_;}
     bool join(PlayerId peer,const frame::Design& d,Vec3 spawn){
         if(!epoch_||peers_.contains(peer)||!arena_.spawn(peer,d,spawn))return false;

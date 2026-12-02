@@ -45,6 +45,20 @@ public:
         auto x=teams_.find(a),y=teams_.find(b);
         return x!=teams_.end()&&y!=teams_.end()&&x->second==y->second;
     }
+#ifdef CV_NETWORK_TEST_HOOKS
+    // Integration fixture only: reposition every owned rigid body together.
+    // This is not a gameplay action or a wire command.
+    bool test_place(PlayerId id,Vec3 center){
+        const auto* v=vehicle(id);if(!v||!finite(center))return false;
+        const auto delta=center-v->body().pose().center;
+        for(auto body_id:v->owned_bodies()){
+            auto* body=world_->body(body_id);if(!body)return false;
+            auto pose=body->pose();pose.center=pose.center+delta;
+            if(!body->reset(pose))return false;
+        }
+        return true;
+    }
+#endif
     const World& world()const{return *world_;}
     const Ground& ground()const{return ground_;}
     const std::map<PlayerId,Vehicle>& vehicles()const{return vehicles_;}

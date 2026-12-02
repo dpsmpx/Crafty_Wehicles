@@ -195,6 +195,7 @@ public:
     unsigned peer_snapshot_interval(PlayerId id)const{for(const auto& c:connections_)if(c.id==id&&c.socket.open())return c.pacing.interval();return 0;}
 #ifdef CV_NETWORK_TEST_HOOKS
     // Test-only deterministic application-level TX backpressure; no public network command.
+    bool test_place(PlayerId id,Vec3 center){return host_.test_place(id,center);}
     bool test_send_budget(PlayerId id,std::size_t bytes){
         for(auto& c:connections_)if(c.id==id&&c.socket.open()){c.send_budget=std::min<std::size_t>(bytes,65536);return true;}
         return false;
@@ -376,13 +377,14 @@ public:
         if(phase_==MatchPhase::running){
             ++match_elapsed_;unsigned first=0,second=0,capture_mask=0;
             for(auto& m:members_){
+                const bool attached=std::any_of(connections_.begin(),connections_.end(),[&](const auto& c){return c.id==m.id&&c.socket.open();});
                 if(auto actual=host_.member(m.id)){
                     actual->checkpoints=m.checkpoints;actual->finish_tick=m.finish_tick;m=*actual;
-                    if(competition_==Competition::race)if(const auto* v=host_.arena().vehicle(m.id))race_observe(m,v->body().pose().center,match_elapsed_);
+                    if(competition_==Competition::race&&attached)if(const auto* v=host_.arena().vehicle(m.id))race_observe(m,v->body().pose().center,match_elapsed_);
                 }else m.alive=false;
                 if(m.alive){
                     if(m.team==1)++first;else ++second;
-                    if(competition_==Competition::capture&&std::any_of(connections_.begin(),connections_.end(),[&](const auto& c){return c.id==m.id&&c.socket.open();}))
+                    if(competition_==Competition::capture&&attached)
                         if(const auto* v=host_.arena().vehicle(m.id);v&&inside_capture(v->body().pose().center))capture_mask|=1u<<(m.team-1);
                 }
             }
