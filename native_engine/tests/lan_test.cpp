@@ -77,13 +77,28 @@ static int capture_test(bool dedicated){
     std::cerr<<"capture fixtures released\n";
     return 0;
 }
-static int objective_test(bool race,bool slalom=false){
+static int objective_test(bool race,bool slalom=false,bool dedicated=false){
     SocketRuntime sockets;check(sockets.ready(),"objective socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"objective draft");
     const std::string invite="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const auto mode=slalom?Competition::slalom:race?Competition::race:Competition::capture;
-    auto room=LanHost::create(cv::play::match_yard(),110,"127.0.0.1",0,false,match_capacity(mode),false,mode,360,invite);
-    check(room&&room->port(),"objective room");
+    std::optional<LanHost> local;
+    std::unique_ptr<DedicatedRoom> server;
+    if(dedicated){
+        DedicatedConfig config;config.port=0;config.capacity=8;config.grace_seconds=3;config.competition=mode;config.code=invite;
+        auto invalid=config;invalid.cooperative=true;
+        check(!DedicatedRoom::create(invalid,110),"dedicated objective rejects mixed mode");
+        auto map=cv::maps::encode(cv::play::match_yard());
+        check(map&&!DedicatedRoom::create(config,110,"",*map),"dedicated objective rejects custom arena");
+        server=DedicatedRoom::create(config,110);
+        check(server&&server->host().capacity()==match_capacity(mode),"dedicated objective capacity");
+        check(server->status().find("Mode slalom race")!=std::string::npos,"dedicated slalom mode");
+    }else{
+        local=LanHost::create(cv::play::match_yard(),110,"127.0.0.1",0,false,match_capacity(mode),false,mode,360,invite);
+        check(bool(local),"objective room");
+    }
+    const auto* room=dedicated?&server->host():&*local;
+    check(bool(room->port()),"objective room port");
     const auto port=*room->port();
     std::vector<LanClient> peers;peers.reserve(match_capacity(mode));
     for(unsigned i=0;i<match_capacity(mode);++i){
@@ -92,7 +107,7 @@ static int objective_test(bool race,bool slalom=false){
     }
     const auto tick=[&]{
         for(auto& peer:peers)if(peer.open())check(peer.poll(),"objective poll");
-        check(room->tick(),"objective tick");
+        check(dedicated?server->advance(std::chrono::nanoseconds(8333334)):local->tick(),"objective tick");
     };
     const auto until=[&](auto done){
         for(unsigned i=0;i<200;++i){tick();if(done())return true;std::this_thread::sleep_for(std::chrono::milliseconds(1));}
@@ -113,7 +128,8 @@ static int objective_test(bool race,bool slalom=false){
     // The only injected input is server-side fixture placement, never score or result.
     const auto place=[&](PlayerId id,double x,double z){
         const auto* vehicle=room->host().arena().vehicle(id);check(vehicle!=nullptr,"objective vehicle");
-        check(room->test_place(id,{x,vehicle->body().pose().center.y,z}),"objective physical fixture");
+        const Vec3 center{x,vehicle->body().pose().center.y,z};
+        check(dedicated?server->test_place(id,center):local->test_place(id,center),"objective physical fixture");
     };
     const auto rejoin=[&](LanClient& peer,PlayerId id,ResumeToken token){
         auto socket=TcpSocket::connect("127.0.0.1",port);check(bool(socket),"objective reconnect socket");
@@ -131,6 +147,10 @@ static int objective_test(bool race,bool slalom=false){
         }
         check(until([&]{return !observer.history().empty()&&observer.roster()->phase==MatchPhase::first_wins;}),"slalom finish replicated");
         check(observer.history().back().members[0].checkpoints==slalom_checkpoints,"slalom history complete");
+        if(dedicated){
+            check(server->history_text().find("\"checkpoints\":5")!=std::string::npos,"dedicated slalom result export");
+            check(server->status().find("gates 5/5")!=std::string::npos,"dedicated slalom progress");
+        }
     }else if(race){
         place(first,-8,23);
         for(unsigned i=0;i<8;++i)tick();
@@ -178,7 +198,7 @@ static int objective_test(bool race,bool slalom=false){
         check(until([&]{return player.roster()->capture.zone(0)==1&&player.roster()->capture.zone(1)==1&&player.roster()->capture.zone(2)==2;}),"three zone state replicated");
     }
     for(auto& peer:peers)peer.close();
-    peers.clear();room.reset();
+    peers.clear();local.reset();server.reset();
     std::cerr<<"objective physical fixtures passed\n";return 0;
 }
 static int regression_test(){
@@ -1004,6 +1024,7 @@ int main(int argc,char** argv){
     if(argc==2&&std::string_view(argv[1])=="--dedicated-capture")return capture_test(true);
     if(argc==2&&std::string_view(argv[1])=="--race-objectives")return objective_test(true);
     if(argc==2&&std::string_view(argv[1])=="--slalom-objectives")return objective_test(true,true);
+    if(argc==2&&std::string_view(argv[1])=="--dedicated-slalom")return objective_test(true,true,true);
     if(argc==2&&std::string_view(argv[1])=="--capture-objectives")return objective_test(false);
     if(argc!=1)return 2;
     const auto result=regression_test();

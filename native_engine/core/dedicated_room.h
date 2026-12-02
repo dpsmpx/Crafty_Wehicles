@@ -43,7 +43,7 @@ class DedicatedRoom {
 public:
     static std::unique_ptr<DedicatedRoom> create(DedicatedConfig config,std::uint64_t epoch,const std::string& journal_path={},std::string_view map_bytes={}){
         if(!epoch||config.capacity<1||config.capacity>8||config.grace_seconds>30||
-           static_cast<unsigned>(config.competition)>5||
+           static_cast<unsigned>(config.competition)>6||
            (config.cooperative&&config.competition!=Competition::none)||
            (config.discover&&!config.lan)||(!map_bytes.empty()&&config.competition!=Competition::none))return {};
         if(config.competition!=Competition::none)config.capacity=match_capacity(config.competition);
@@ -64,6 +64,9 @@ public:
         return room;
     }
     const LanHost& host()const{return *host_;}
+#ifdef CV_NETWORK_TEST_HOOKS
+    bool test_place(PlayerId id,Vec3 center){return host_->test_place(id,center);}
+#endif
     bool advance(std::chrono::nanoseconds elapsed){
         if(failed_)return false;
         const double seconds=std::max(0.0,std::chrono::duration<double>(elapsed).count());
@@ -116,6 +119,7 @@ public:
            <<"Adaptive peers "<<host_->throttled_peers()<<" | state skips "<<host_->adaptive_skips()<<" | queue deferrals "<<host_->deferred_frames()<<"\n"
            <<"Keyframes "<<host_->keyframes()<<" | deltas "<<host_->deltas()<<" | TX peak "<<host_->peak_pending()<<" B\nPlayers:";
         for(const auto& [id,v]:host_->host().arena().vehicles()){(void)v;out<<" #"<<id;}
+        if(is_race(host_->competition()))for(const auto& member:host_->match_members())out<<"\nRacer #"<<member.id<<" | gates "<<member.checkpoints<<"/"<<gate_count(host_->competition())<<" | finish ticks "<<member.finish_tick;
         if(host_->competition()==Competition::capture){const auto& score=host_->capture_state();out<<"\nControl ticks "<<score.first<<" : "<<score.second<<" / "<<capture_target<<" | occupancy "<<score.occupancy;for(unsigned zone=0;zone<capture_x.size();++zone)out<<" | "<<capture_zone_name(zone)<<": "<<capture_occupancy_name(score.zone(zone));}
         if(host_->cargo())out<<"\nCargo "<<host_->cargo()->completed()<<"/"<<host_->cargo()->total();
         out<<"\nJournal "<<(journal_.enabled()?"enabled":"off")<<" | "<<journal_.bytes()<<" B | segments "<<journal_.segment_count()<<"/"<<MatchJournal::segments;

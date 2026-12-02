@@ -13,6 +13,13 @@ public final class RoomConfigTest {
         boolean invalidCapture=false;
         try{new RoomConfig(27851,8,30,6,true,true,true);}catch(IllegalArgumentException e){invalidCapture=true;}
         check(invalidCapture);
+        check(new RoomConfig(27851,8,30,7,true,true,false).capacity==2);
+        boolean invalidSlalom=false;
+        try{new RoomConfig(27851,8,30,7,true,true,true);}catch(IllegalArgumentException e){invalidSlalom=true;}
+        check(invalidSlalom);
+        boolean unknownMode=false;
+        try{new RoomConfig(27851,8,30,8,true,true,false);}catch(IllegalArgumentException e){unknownMode=true;}
+        check(unknownMode);
         check(new RoomConfig(1024,1,0,1,true,true,true).custom);
         int rejected=0;
         try{new RoomConfig(1023,1,0,0,false,false,false);}catch(IllegalArgumentException e){rejected++;}

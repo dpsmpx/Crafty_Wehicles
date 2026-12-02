@@ -38,15 +38,15 @@ int main(int argc,char** argv){
     for(int i=1;i<argc;++i){
         std::string_view option=argv[i];
         if(option=="--help"){
-            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel | --race | --capture] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
+            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel | --race | --capture | --slalom] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
                 <<"History: up to four 1 MiB append-only segments (base, .1, .2, .3); archive offline when full. No automatic deletion.\n"
                 <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; TLS 1.3; open rooms lack authentication, set CV_ROOM_CODE to a random 64-hex key.\n";
             return 0;
         }
         if(option=="--coop"){cooperative=true;continue;}
-        if(option=="--duel"||option=="--teams"||option=="--service-duel"||option=="--race"||option=="--capture"){
+        if(option=="--duel"||option=="--teams"||option=="--service-duel"||option=="--race"||option=="--capture"||option=="--slalom"){
             if(competition!=cv::net::Competition::none){std::cerr<<"Choose one match mode\n";return 2;}
-            competition=option=="--duel"?cv::net::Competition::duel:option=="--teams"?cv::net::Competition::teams:option=="--race"?cv::net::Competition::race:option=="--capture"?cv::net::Competition::capture:cv::net::Competition::service_duel;continue;
+            competition=option=="--duel"?cv::net::Competition::duel:option=="--teams"?cv::net::Competition::teams:option=="--race"?cv::net::Competition::race:option=="--capture"?cv::net::Competition::capture:option=="--slalom"?cv::net::Competition::slalom:cv::net::Competition::service_duel;continue;
         }
         if(option=="--discover"){discover=true;continue;}
         if(i+1>=argc){std::cerr<<"Missing option argument\n";return 2;}
@@ -138,6 +138,7 @@ int main(int argc,char** argv){
             std::cout<<" | keyframes "<<server->keyframes()<<" | deltas "<<server->deltas()<<" | full "<<server->full_frames()<<" | state "<<server->state_bytes()<<"/"<<server->full_equivalent_bytes()<<" B | resync "<<server->resyncs()<<" | throttled "<<server->throttled_peers()<<" | state skips "<<server->adaptive_skips()<<" | deferrals "<<server->deferred_frames();
             std::cout<<" | TLS wire TX/RX "<<server->wire_tx()<<"/"<<server->wire_rx()<<" B | code "<<server->code_required()<<" | refused "<<server->refused_joins()<<" | socket rejects "<<server->refused_sockets()<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
             if(competition!=cv::net::Competition::none)std::cout<<" | "<<cv::net::competition_name(competition)<<" phase "<<static_cast<unsigned>(server->match_phase())<<" | elapsed "<<server->match_elapsed();
+            if(cv::net::is_race(competition))for(const auto& member:server->match_members())std::cout<<" | #"<<member.id<<" gates "<<member.checkpoints<<"/"<<cv::net::gate_count(competition)<<" finish "<<member.finish_tick;
             if(competition==cv::net::Competition::capture){const auto& score=server->capture_state();std::cout<<" | control "<<score.first<<":"<<score.second<<" / "<<cv::net::capture_target<<" | occupancy "<<score.occupancy;}
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
             std::cout<<" | journal "<<journal.bytes()<<" B | segments "<<journal.segment_count()<<"\n"<<server->diagnostic_text()<<std::endl;

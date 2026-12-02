@@ -277,6 +277,7 @@ public:
     MatchPhase match_phase()const{return phase_;}
     Competition competition()const{return competition_;}
     const CaptureState& capture_state()const{return capture_;}
+    const std::vector<MatchMember>& match_members()const{return members_;}
     std::uint32_t round()const{return round_;}
     std::uint64_t match_elapsed()const{return match_elapsed_;}
     std::uint64_t replaced_snapshots()const{

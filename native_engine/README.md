@@ -1,5 +1,11 @@
 # Crafty Vehicles — Native engine
 
+## Current status (2026-12-02)
+
+This is the active C++20 native implementation, not merely a physics prototype. See the [project README](../README.md), [ROADMAP](../docs/ROADMAP.md) and [CI](https://github.com/dpsmpx/Crafty_Wehicles/actions/workflows/native-engine.yml). The entries below are historical stage records; limitations and pending checks in old entries describe those stages, not necessarily the current implementation.
+
+Verified through Native 111 (CI 46826708930): signed candidate bundle, Linux host and Windows LAN, Android build, native editor and hybrid vehicles, standalone no-root Android server, Linux/Windows dedicated server, TLS 1.3 gameplay and shared editing, recovery/checkpoints, sprint and three-zone capture. Native 112 adds five-gate slalom to listen-server with platform checks passed; bundle status separate. Native 113 adds dedicated slalom selection, live race progress and dedicated TLS regression; new CI pending. Published release and candidate builds are different; see GitHub Releases for downloads. Current protocol V16; matching mode support required. Full Android device acceptance and 120 FPS at full quality are not established.
+
 ## Decision (2026-12-01)
 Author proposed replacing Godot with a dedicated C++ engine and explicitly authorized reuse of the author's own Galdhold and other project code. Third-party components retain their own license obligations. Godot alpha.10 remains the functional reference and signed playable fallback until native parity and physical acceptance. No claim of completed migration.
 
@@ -323,3 +329,6 @@ Native 109 CI 46821405070 passed. Two independent CTest cases exercise server ph
 
 ## Native 111 — three-zone capture
 Native 110 CI 46824732916 passed. Capture 2x2 now has center/west/east zones on the built-in arena. Each exclusive zone contributes one control tick; contested zones alone stop scoring, simultaneous target completion draws. Target 30 zone-seconds, timeout 180 s. Protocol v16 requires matching clients/servers; packed occupancy byte, no larger roster. HUD and ground rings show zone states, dedicated diagnostics and history include occupancy. Codec and physical-fixture TLS checks added. CI pending; full driver and device tests remain open.
+
+## Native 112–113 — race catalogue and dedicated slalom
+Native 111 CI 46826708930 passed. Native 112 Linux, Windows and Android checks passed in CI 46829306746; candidate packaging was in progress at documentation update. Keep sprint (3 gates), add slalom (5 gates) using shared ordered gate geometry and progress rendering. Native 113 adds --slalom on Linux/Windows, Slalom race on Android server, fixed two-player capacity, live race progress, TLS physical-fixture end-to-end dedicated test, export verification and CLI smoke/invalid mixed-mode tests. New CI pending. No change to published releases. Physical driving and performance acceptance remain open.
