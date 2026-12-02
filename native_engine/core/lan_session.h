@@ -77,6 +77,7 @@ class LanHost {
     MatchPhase phase_=MatchPhase::none;
     Competition competition_=Competition::none;
     std::vector<MatchMember> members_;
+    CaptureState capture_{};
     std::vector<Roster> history_;
     bool admission_locked_{};
     std::shared_ptr<TlsContext> tls_;
@@ -105,7 +106,7 @@ class LanHost {
             auto it=designs_.find(c.id);if(it==designs_.end()||!fresh->spawn(c.id,it->second,match_spawn(c.slot)))return false;
         }
         if(!host_.reset_world(std::move(*fresh)))return false;
-        ++round_;phase_=MatchPhase::waiting;match_elapsed_=0;members_.clear();
+        ++round_;phase_=MatchPhase::waiting;match_elapsed_=0;members_.clear();capture_={};
         for(auto& c:connections_)if(c.id){c.ready=false;c.force_full=true;}
         return true;
     }
@@ -115,7 +116,7 @@ class LanHost {
     }
     bool record_result(){
         Roster result{epoch_,host_.tick(),capacity_,false,{}};
-        result.competition=competition_;result.phase=phase_;result.elapsed=match_elapsed_;result.members=members_;result.round=round_;
+        result.competition=competition_;result.phase=phase_;result.elapsed=match_elapsed_;result.members=members_;result.round=round_;result.capture=capture_;
         if(!valid(result)||(!history_.empty()&&history_.back().round>=round_))return false;
         if(history_.size()==history_limit)history_.erase(history_.begin());
         history_.push_back(std::move(result));
@@ -173,7 +174,7 @@ class LanHost {
     }
 public:
     static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false,unsigned capacity=8,bool map_spawns=false,Competition competition=Competition::none,std::uint64_t grace=3600,std::string_view code={}){
-        if(!valid_room_code(code)||!epoch||capacity<1||capacity>8||grace>3600||static_cast<unsigned>(competition)>4||(competition!=Competition::none&&(cooperative||capacity!=match_capacity(competition)||map_spawns)))return std::nullopt;
+        if(!valid_room_code(code)||!epoch||capacity<1||capacity>8||grace>3600||static_cast<unsigned>(competition)>5||(competition!=Competition::none&&(cooperative||capacity!=match_capacity(competition)||map_spawns)))return std::nullopt;
         auto cargo=cooperative?CoopCargo::create(map):std::nullopt;
         if(cooperative&&!cargo)return std::nullopt;
         auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
@@ -371,15 +372,20 @@ public:
         }
         if(!host_.step())return false;
         if(phase_==MatchPhase::running){
-            ++match_elapsed_;unsigned first=0,second=0;
+            ++match_elapsed_;unsigned first=0,second=0,capture_mask=0;
             for(auto& m:members_){
                 if(auto actual=host_.member(m.id)){
                     actual->checkpoints=m.checkpoints;actual->finish_tick=m.finish_tick;m=*actual;
                     if(competition_==Competition::race)if(const auto* v=host_.arena().vehicle(m.id))race_observe(m,v->body().pose().center,match_elapsed_);
                 }else m.alive=false;
-                if(m.alive){if(m.team==1)++first;else ++second;}
+                if(m.alive){
+                    if(m.team==1)++first;else ++second;
+                    if(competition_==Competition::capture&&std::any_of(connections_.begin(),connections_.end(),[&](const auto& c){return c.id==m.id&&c.socket.open();}))
+                        if(const auto* v=host_.arena().vehicle(m.id);v&&inside_capture(v->body().pose().center))capture_mask|=1u<<(m.team-1);
+                }
             }
-            const auto outcome=competition_==Competition::race?race_outcome(members_[0],members_[1],match_elapsed_):
+            if(competition_==Competition::capture)capture_.step(capture_mask);
+            const auto outcome=competition_==Competition::capture?capture_outcome(capture_,first,second,match_elapsed_):competition_==Competition::race?race_outcome(members_[0],members_[1],match_elapsed_):
                 (!first||!second||match_elapsed_>=21600?first==second?MatchPhase::draw:first>second?MatchPhase::first_wins:MatchPhase::second_wins:MatchPhase::running);
             if(outcome!=MatchPhase::running){
                 phase_=outcome;host_.active(false);if(!record_result())return false;
@@ -401,7 +407,7 @@ public:
             for(const auto& [id,vehicle]:host_.arena().vehicles()){(void)vehicle;roster.players.push_back(id);}
             for(const auto& [token,reservation]:detached_){(void)token;roster.detached.push_back(reservation.id);}
             std::sort(roster.detached.begin(),roster.detached.end());
-            roster.competition=competition_;roster.phase=phase_;roster.elapsed=match_elapsed_;roster.members=members_;roster.round=round_;
+            roster.competition=competition_;roster.phase=phase_;roster.elapsed=match_elapsed_;roster.members=members_;roster.round=round_;roster.capture=capture_;
             for(const auto& c:connections_)if(c.id&&c.ready)roster.ready.push_back(c.id);
             std::sort(roster.ready.begin(),roster.ready.end());
             auto roster_packet=encode(roster);if(!roster_packet)return false;

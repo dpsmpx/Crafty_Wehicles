@@ -191,11 +191,11 @@ inline std::optional<CargoProgress> decode_cargo_progress(std::span<const std::u
     CargoProgress p{*epoch,r.u64(),r.u64(),r.u64(),r.u32(),r.u32(),static_cast<maps::Result>(r.u8())};
     return r.done()&&valid(p)?std::optional<CargoProgress>(p):std::nullopt;
 }
-enum class Competition:std::uint8_t {none,duel,teams,service_duel,race};
+enum class Competition:std::uint8_t {none,duel,teams,service_duel,race,capture};
 enum class MatchPhase:std::uint8_t {none,waiting,running,first_wins,second_wins,draw};
-inline unsigned match_capacity(Competition mode){return mode==Competition::teams?4u:mode==Competition::none?0u:2u;}
+inline unsigned match_capacity(Competition mode){return (mode==Competition::teams||mode==Competition::capture)?4u:mode==Competition::none?0u:2u;}
 inline const char* competition_name(Competition mode){
-    switch(mode){case Competition::duel:return "duel";case Competition::teams:return "teams 2x2";case Competition::service_duel:return "service duel";case Competition::race:return "sprint race";default:return "sandbox";}
+    switch(mode){case Competition::duel:return "duel";case Competition::teams:return "teams 2x2";case Competition::service_duel:return "service duel";case Competition::race:return "sprint race";case Competition::capture:return "capture 2x2";default:return "sandbox";}
 }
 struct MatchMember {
     PlayerId id{};unsigned team{},credits{},repairs{};bool alive{};
@@ -221,6 +221,31 @@ inline MatchPhase race_outcome(const MatchMember& a,const MatchMember& b,std::ui
     if(elapsed<21600)return MatchPhase::running;
     return a.checkpoints==b.checkpoints?MatchPhase::draw:a.checkpoints>b.checkpoints?MatchPhase::first_wins:MatchPhase::second_wins;
 }
+inline constexpr std::uint32_t capture_target=3600;
+inline constexpr double capture_radius=6.0;
+struct CaptureState {
+    std::uint32_t first{},second{};
+    unsigned occupancy{}; // bit 0: team 1; bit 1: team 2
+    bool operator==(const CaptureState&)const=default;
+    void step(unsigned mask){
+        occupancy=mask&3u;
+        if(first>=capture_target||second>=capture_target)return;
+        if(occupancy==1)++first;
+        else if(occupancy==2)++second;
+    }
+};
+inline bool inside_capture(Vec3 center){
+    return finite(center)&&std::abs(center.y-1)<=3&&std::hypot(center.x,center.z)<=capture_radius;
+}
+inline MatchPhase capture_outcome(const CaptureState& score,unsigned first_alive,unsigned second_alive,std::uint64_t elapsed){
+    if(!first_alive&&!second_alive)return MatchPhase::draw;
+    if(!first_alive)return MatchPhase::second_wins;
+    if(!second_alive)return MatchPhase::first_wins;
+    if(score.first>=capture_target)return MatchPhase::first_wins;
+    if(score.second>=capture_target)return MatchPhase::second_wins;
+    if(elapsed<21600)return MatchPhase::running;
+    return score.first==score.second?MatchPhase::draw:score.first>score.second?MatchPhase::first_wins:MatchPhase::second_wins;
+}
 struct Roster {
     std::uint64_t epoch{},tick{};
     unsigned capacity{};
@@ -233,10 +258,17 @@ struct Roster {
     std::vector<MatchMember> members{};
     std::uint32_t round{};
     std::vector<PlayerId> ready{};
+    CaptureState capture{};
 };
 inline bool valid(const Roster& r){
     if(!r.epoch||r.capacity<1||r.capacity>8||r.players.size()>r.capacity||r.detached.size()>r.players.size()||
-       static_cast<unsigned>(r.competition)>4||static_cast<unsigned>(r.phase)>5||r.elapsed>r.tick||r.elapsed>21600)return false;
+       static_cast<unsigned>(r.competition)>5||static_cast<unsigned>(r.phase)>5||r.elapsed>r.tick||r.elapsed>21600)return false;
+    if(r.competition==Competition::capture){
+        if(r.capture.first>capture_target||r.capture.second>capture_target||r.capture.occupancy>3||
+           std::uint64_t(r.capture.first)+r.capture.second>r.elapsed||
+           (r.capture.first==capture_target&&r.capture.second==capture_target)||
+           (r.phase==MatchPhase::waiting&&r.capture!=CaptureState{}))return false;
+    }else if(r.capture!=CaptureState{})return false;
     PlayerId previous=0;
     for(auto id:r.players){if(id<=previous||id>1000000)return false;previous=id;}
     previous=0;
@@ -259,6 +291,7 @@ inline bool valid(const Roster& r){
         if(m.alive){if(m.team==1)++alive1;else ++alive2;}
     }
     for(auto id:r.players)if(!ids.contains(id))return false;
+    if(r.competition==Competition::capture)return r.phase==capture_outcome(r.capture,alive1,alive2,r.elapsed);
     if(r.competition==Competition::race)return r.phase==race_outcome(r.members[0],r.members[1],r.elapsed);
     if(r.phase==MatchPhase::running)return alive1&&alive2&&r.elapsed<21600;
     if(r.phase==MatchPhase::first_wins)return alive1>alive2;
@@ -275,6 +308,7 @@ inline std::optional<Bytes> encode(const Roster& r){
     for(auto id:r.detached)w.u32(id);
     for(auto id:r.ready)w.u32(id);
     for(const auto& m:r.members){w.u32(m.id);w.u8(static_cast<std::uint8_t>(m.team));w.u8(static_cast<std::uint8_t>(m.credits));w.u8(static_cast<std::uint8_t>(m.repairs));w.u8(m.alive?1:0);w.u32(m.activations);w.u32(m.hits);w.u32(m.damage_events);if(r.competition==Competition::race){w.u8(static_cast<std::uint8_t>(m.checkpoints));w.u32(m.finish_tick);}}
+    if(r.competition==Competition::capture){w.u32(r.capture.first);w.u32(r.capture.second);w.u8(static_cast<std::uint8_t>(r.capture.occupancy));}
     return w.finish();
 }
 inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
@@ -282,7 +316,7 @@ inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
     Reader r(data);auto epoch=r.header(Kind::roster);if(!epoch)return std::nullopt;
     Roster out;out.epoch=*epoch;out.tick=r.u64();out.capacity=r.u8();const auto mode=r.u8(),count=r.u8(),detached=r.u8();
     out.competition=static_cast<Competition>(r.u8());out.phase=static_cast<MatchPhase>(r.u8());out.elapsed=r.u64();const auto members=r.u8();out.round=r.u32();const auto ready=r.u8();
-    if(mode>1||count>8||detached>count||ready>count||members>4||data.size()!=41+std::size_t(count+detached+ready)*4+std::size_t(members)*(out.competition==Competition::race?25u:20u))return std::nullopt;
+    if(mode>1||count>8||detached>count||ready>count||members>4||data.size()!=41+std::size_t(count+detached+ready)*4+std::size_t(members)*(out.competition==Competition::race?25u:20u)+(out.competition==Competition::capture?9u:0u))return std::nullopt;
     out.cooperative=mode!=0;
     for(unsigned i=0;i<count;++i)out.players.push_back(r.u32());
     for(unsigned i=0;i<detached;++i)out.detached.push_back(r.u32());
@@ -291,12 +325,18 @@ inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
         MatchMember m{r.u32(),r.u8(),r.u8(),r.u8(),false};const auto alive=r.u8();if(alive>1)return std::nullopt;
         m.alive=alive!=0;m.activations=r.u32();m.hits=r.u32();m.damage_events=r.u32();if(out.competition==Competition::race){m.checkpoints=r.u8();m.finish_tick=r.u32();}out.members.push_back(m);
     }
+    if(out.competition==Competition::capture){out.capture.first=r.u32();out.capture.second=r.u32();out.capture.occupancy=r.u8();}
     return r.done()&&valid(out)?std::optional<Roster>(std::move(out)):std::nullopt;
 }
 inline bool advances(const Roster& before,const Roster& after){
     if(before.capacity!=after.capacity||before.cooperative!=after.cooperative||before.competition!=after.competition)return false;
     if(after.round!=before.round)return before.round<UINT32_MAX&&after.round==before.round+1&&before.phase>=MatchPhase::first_wins&&after.phase==MatchPhase::waiting;
     if(after.elapsed<before.elapsed||after.phase<before.phase)return false;
+    if(before.competition==Competition::capture){
+        if(after.capture.first<before.capture.first||after.capture.second<before.capture.second||
+           std::uint64_t(after.capture.first-before.capture.first)+(after.capture.second-before.capture.second)>after.elapsed-before.elapsed)return false;
+        if(before.phase>=MatchPhase::first_wins&&after.capture!=before.capture)return false;
+    }
     if(before.phase>=MatchPhase::first_wins&&
        (after.phase!=before.phase||after.elapsed!=before.elapsed))return false;
     if(!before.members.empty()){

@@ -276,6 +276,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                         default:break;
                     }
                     if(roster.phase>=net::MatchPhase::first_wins)out<<" | rematch votes "<<roster.ready.size();
+                    if(roster.competition==net::Competition::capture)out<<"\nControl "<<double(roster.capture.first)/120<<" : "<<double(roster.capture.second)/120<<" / 30 s | "<<(roster.capture.occupancy==3?"contested":roster.capture.occupancy==1?"team 1":roster.capture.occupancy==2?"team 2":"empty");
                     for(const auto& member:roster.members){
                         if(roster.competition==net::Competition::race){out<<"\nRacer #"<<member.id<<" | checkpoints "<<member.checkpoints<<"/3 | finish ticks "<<member.finish_tick;continue;}
                         out<<"\nTeam "<<member.team<<" | #"<<member.id<<(member.alive?" alive":" eliminated")<<" | hits "<<member.hits<<" | activations "<<member.activations<<" | damage "<<member.damage_events;

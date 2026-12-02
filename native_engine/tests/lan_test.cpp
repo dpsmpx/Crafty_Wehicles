@@ -346,6 +346,29 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(team_room->match_phase()==MatchPhase::first_wins,"team elimination result");
+    auto capture_room=LanHost::create(cv::play::match_yard(),109,"127.0.0.1",0,false,4,false,Competition::capture,0);
+    check(capture_room&&capture_room->port(),"capture lobby");
+    std::vector<LanClient> capture_clients;
+    for(unsigned i=0;i<4;++i){
+        auto peer=LanClient::connect("127.0.0.1",*capture_room->port(),*draft);check(bool(peer),"capture peer");capture_clients.push_back(std::move(*peer));
+    }
+    std::set<PlayerId> capture_ready;
+    for(unsigned i=0;i<200;++i){
+        for(auto& peer:capture_clients){check(peer.poll(),"capture poll");if(peer.roster()&&capture_ready.insert(peer.greeting()->player).second)check(peer.vote(true),"capture ready");}
+        check(capture_room->tick(),"capture tick");
+        if(std::all_of(capture_clients.begin(),capture_clients.end(),[](const auto& peer){return peer.roster()&&peer.roster()->phase==MatchPhase::running;}))break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const auto& capture_roster=capture_clients.front().roster();
+    check(capture_roster&&capture_roster->phase==MatchPhase::running&&capture_roster->competition==Competition::capture&&capture_roster->capture==CaptureState{},"capture begins unclaimed");
+    const auto enemy1=capture_roster->members[1].id,enemy2=capture_roster->members[3].id;
+    check(capture_room->kick(enemy1)&&capture_room->kick(enemy2),"capture team removal");
+    for(unsigned i=0;i<100&&capture_room->match_phase()==MatchPhase::running;++i){
+        for(auto& peer:capture_clients)if(peer.greeting()->player!=enemy1&&peer.greeting()->player!=enemy2)check(peer.poll(),"capture result poll");
+        check(capture_room->tick(),"capture result tick");
+    }
+    check(capture_room->match_phase()==MatchPhase::first_wins&&capture_room->history().size()==1,"capture elimination result");
+    capture_room.reset();
     DedicatedConfig race_config;race_config.port=0;race_config.grace_seconds=0;race_config.competition=Competition::race;
     auto race_room=DedicatedRoom::create(race_config,107);
     check(race_room&&race_room->host().port()&&race_room->host().capacity()==2,"dedicated race lobby");

@@ -309,3 +309,6 @@ Native 105 CI 46768849386 passed. Two-player sprint mode, host samples physical 
 
 ## Native 107 — dedicated sprint mode
 Native 106 passed CI 46812391744. Dedicated server accepts --race on Linux/Windows and Sprint race in the Android mode selector; fixed capacity two, built-in arena, no co-op/custom map. Weapon admission uses catalogue flags. Headless TLS race and negative armed admission, result export, tie/timeout validation and CLI smoke tests added. New CI pending; actual Android driving and full race completion still require acceptance.
+
+## Native 108 — team control point foundation
+Native 107 CI 46814631460 passed. New capture 2x2 mode uses a single radius-six center zone, 30 accumulated uncontested seconds, 180-second timeout and team elimination. Detached players do not score or contest. Capture scores and occupancy are authoritative and bounded, with history, HUD, zone visualization and listen-server menu. Existing mode roster bytes unchanged. New CI pending; dedicated server configuration and actual driven capture tests remain open.
