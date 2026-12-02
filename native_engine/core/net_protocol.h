@@ -210,10 +210,15 @@ inline constexpr std::array<RaceGate,slalom_checkpoints> slalom_gates{{{-10,-13,
 inline bool is_race(Competition mode){return mode==Competition::race||mode==Competition::slalom;}
 inline unsigned gate_count(Competition mode){return mode==Competition::slalom?slalom_checkpoints:race_checkpoints;}
 inline RaceGate race_gate(Competition mode,unsigned index){return mode==Competition::slalom?slalom_gates.at(index):sprint_gates.at(index);}
-inline void race_observe(MatchMember& m,Vec3 center,std::uint64_t elapsed,Competition mode=Competition::race){
-    if(!is_race(mode)||!m.alive||m.checkpoints>=gate_count(mode)||!finite(center)||!elapsed||elapsed>21600)return;
+// Score only a forward crossing of the rendered gate plane; interpolate
+// the crossing point so fast vehicles cannot tunnel through a thin gate.
+inline void race_observe(MatchMember& m,Vec3 previous,Vec3 center,std::uint64_t elapsed,Competition mode=Competition::race){
+    if(!is_race(mode)||!m.alive||m.checkpoints>=gate_count(mode)||!finite(previous)||!finite(center)||!elapsed||elapsed>21600)return;
     const auto gate=race_gate(mode,m.checkpoints);
-    if(std::abs(center.x-gate.x)<=gate.half_width&&std::abs(center.z-gate.z)<=2&&std::abs(center.y-1)<=3){
+    if(previous.z>=gate.z||center.z<gate.z)return;
+    const double fraction=(gate.z-previous.z)/(center.z-previous.z);
+    const auto crossing=previous+(center-previous)*fraction;
+    if(std::abs(crossing.x-gate.x)<=gate.half_width&&std::abs(crossing.y-1)<=3){
         ++m.checkpoints;if(m.checkpoints==gate_count(mode))m.finish_tick=static_cast<std::uint32_t>(elapsed);
     }
 }
@@ -300,7 +305,7 @@ inline bool valid(const Roster& r){
            (r.competition!=Competition::service_duel&&(m.credits||m.repairs))||
            (r.competition==Competition::service_duel&&m.repairs>100-m.credits))return false;
         if(is_race(r.competition)){
-            if(m.checkpoints>gate_count(r.competition)||(m.checkpoints==gate_count(r.competition))!=(m.finish_tick!=0)||m.finish_tick>r.elapsed||m.activations||m.hits)return false;
+            if(m.checkpoints>gate_count(r.competition)||(m.checkpoints==gate_count(r.competition))!=(m.finish_tick!=0)||(m.finish_tick&&(m.finish_tick!=r.elapsed||!m.alive))||m.checkpoints>r.elapsed||m.activations||m.hits)return false;
         }else if(m.checkpoints||m.finish_tick)return false;
         if(m.alive){if(m.team==1)++alive1;else ++alive2;}
     }
@@ -360,6 +365,7 @@ inline bool advances(const Roster& before,const Roster& after){
         for(std::size_t i=0;i<before.members.size();++i){
             const auto& a=before.members[i];const auto& b=after.members[i];
             if(a.id!=b.id||a.team!=b.team||b.credits>a.credits||b.repairs<a.repairs||b.activations<a.activations||b.hits<a.hits||b.damage_events<a.damage_events||(!a.alive&&b.alive)||b.checkpoints<a.checkpoints||(a.finish_tick&&a.finish_tick!=b.finish_tick))return false;
+            if(is_race(before.competition)&&b.checkpoints-a.checkpoints>after.elapsed-before.elapsed)return false;
             if(before.phase>=MatchPhase::first_wins&&(a.credits!=b.credits||a.repairs!=b.repairs||a.alive!=b.alive||a.activations!=b.activations||a.hits!=b.hits||a.damage_events!=b.damage_events||a.checkpoints!=b.checkpoints||a.finish_tick!=b.finish_tick))return false;
         }
     }
@@ -415,7 +421,7 @@ public:
     explicit Host(Arena arena,std::uint64_t epoch):arena_(std::move(arena)),epoch_(epoch){}
     const Arena& arena()const{return arena_;}
 #ifdef CV_NETWORK_TEST_HOOKS
-    bool test_place(PlayerId id,Vec3 center){return arena_.test_place(id,center);}
+    bool test_place(PlayerId id,Vec3 center,Vec3 velocity={}){return arena_.test_place(id,center,velocity);}
 #endif
     std::uint64_t tick()const{return tick_;}
     bool join(PlayerId peer,const frame::Design& d,Vec3 spawn){

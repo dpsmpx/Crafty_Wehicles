@@ -65,7 +65,7 @@ public:
     }
     const LanHost& host()const{return *host_;}
 #ifdef CV_NETWORK_TEST_HOOKS
-    bool test_place(PlayerId id,Vec3 center){return host_->test_place(id,center);}
+    bool test_place(PlayerId id,Vec3 center,Vec3 velocity={}){return host_->test_place(id,center,velocity);}
 #endif
     bool advance(std::chrono::nanoseconds elapsed){
         if(failed_)return false;

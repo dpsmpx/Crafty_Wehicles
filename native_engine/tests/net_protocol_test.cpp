@@ -176,13 +176,20 @@ int main(){
     n::Roster duel_roster{55,120,2,false,{1,2},{2},n::Competition::duel,n::MatchPhase::running,60,{{1,1,0,0,true},{2,2,0,0,true}},1};
     auto race_roster=duel_roster;race_roster.competition=n::Competition::race;race_roster.detached.clear();
     auto& racer=race_roster.members[0];
-    n::race_observe(racer,{0,1,23},1);check(racer.checkpoints==0,"cannot skip race gates");
-    n::race_observe(racer,{0,1,-8},2);n::race_observe(racer,{0,1,-8},3);check(racer.checkpoints==1,"one ordered gate only");
-    n::race_observe(racer,{0,1,7},4);n::race_observe(racer,{0,1,23},5);
-    race_roster.phase=n::MatchPhase::first_wins;
+    n::race_observe(racer,{0,1,22},{0,1,24},1);check(racer.checkpoints==0,"cannot skip race gates");
+    n::race_observe(racer,{0,1,-7},{0,1,-9},1);check(racer.checkpoints==0,"reverse crossing rejected");
+    n::race_observe(racer,{0,1,-8},{0,1,-8},1);check(racer.checkpoints==0,"stationary gate rejected");
+    n::race_observe(racer,{20,1,-9},{20,1,-7},1);check(racer.checkpoints==0,"outside gate rejected");
+    n::race_observe(racer,{0,6,-9},{0,6,-7},1);check(racer.checkpoints==0,"above gate rejected");
+    n::race_observe(racer,{0,1,-11},{0,1,-5},2);
+    n::race_observe(racer,{0,1,-9},{0,1,-7},3);check(racer.checkpoints==1,"swept gate and ordered progress");
+    n::race_observe(racer,{0,1,6},{0,1,8},4);n::race_observe(racer,{0,1,22},{0,1,24},5);
+    race_roster.elapsed=5;race_roster.phase=n::MatchPhase::first_wins;
     auto race_wire=n::encode(race_roster);check(race_wire&&n::decode_roster(*race_wire)->members[0].finish_tick==5,"authoritative race result codec");
     auto forged=race_roster;forged.phase=n::MatchPhase::second_wins;check(!n::encode(forged),"reject inconsistent winner");
     forged=race_roster;forged.members[0].finish_tick=0;check(!n::encode(forged),"reject incomplete finish");
+    forged=race_roster;forged.members[0].finish_tick=4;check(!n::encode(forged),"reject finish before terminal tick");
+    forged=race_roster;forged.members[0].alive=false;check(!n::encode(forged),"reject eliminated finisher");
     auto tied=race_roster;tied.members[1].checkpoints=n::race_checkpoints;tied.members[1].finish_tick=5;tied.phase=n::MatchPhase::draw;
     check(n::encode(tied).has_value(),"same tick finish draw");
     auto timed=duel_roster;timed.competition=n::Competition::race;timed.elapsed=timed.tick=21600;timed.members[1].checkpoints=2;timed.phase=n::MatchPhase::second_wins;
@@ -214,11 +221,11 @@ int main(){
     check(n::encode(capture_done).has_value(),"capture goal wins");
     capture_done.phase=n::MatchPhase::second_wins;check(!n::encode(capture_done),"reject forged capture winner");
     auto slalom=race_roster;slalom.competition=n::Competition::slalom;slalom.members[0].checkpoints=0;slalom.members[0].finish_tick=0;slalom.phase=n::MatchPhase::running;
-    n::race_observe(slalom.members[0],{10,1,-13},1,n::Competition::slalom);
+    n::race_observe(slalom.members[0],{10,1,-14},{10,1,-12},1,n::Competition::slalom);
     check(slalom.members[0].checkpoints==0,"wrong slalom lane rejected");
     for(unsigned i=0;i<n::slalom_checkpoints;++i){
         auto gate=n::race_gate(n::Competition::slalom,i);
-        n::race_observe(slalom.members[0],{gate.x,1,gate.z},i+1,n::Competition::slalom);
+        n::race_observe(slalom.members[0],{gate.x,1,gate.z-1},{gate.x,1,gate.z+1},i+1,n::Competition::slalom);
     }
     slalom.phase=n::MatchPhase::first_wins;
     auto slalom_wire=n::encode(slalom);

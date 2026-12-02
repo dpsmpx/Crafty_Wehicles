@@ -48,13 +48,13 @@ public:
 #ifdef CV_NETWORK_TEST_HOOKS
     // Integration fixture only: reposition every owned rigid body together.
     // This is not a gameplay action or a wire command.
-    bool test_place(PlayerId id,Vec3 center){
+    bool test_place(PlayerId id,Vec3 center,Vec3 velocity={}){
         const auto* v=vehicle(id);if(!v||!finite(center))return false;
         const auto delta=center-v->body().pose().center;
         for(auto body_id:v->owned_bodies()){
             auto* body=world_->body(body_id);if(!body)return false;
             auto pose=body->pose();pose.center=pose.center+delta;
-            if(!body->reset(pose))return false;
+            if(!body->reset(pose,velocity))return false;
         }
         return true;
     }

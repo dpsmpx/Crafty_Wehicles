@@ -126,10 +126,10 @@ static int objective_test(bool race,bool slalom=false,bool dedicated=false){
     };
     auto& player=find_peer(first);auto& observer=find_peer(second);
     // The only injected input is server-side fixture placement, never score or result.
-    const auto place=[&](PlayerId id,double x,double z){
+    const auto place=[&](PlayerId id,double x,double z,double speed=0){
         const auto* vehicle=room->host().arena().vehicle(id);check(vehicle!=nullptr,"objective vehicle");
         const Vec3 center{x,vehicle->body().pose().center.y,z};
-        check(dedicated?server->test_place(id,center):local->test_place(id,center),"objective physical fixture");
+        check(dedicated?server->test_place(id,center,{0,0,speed}):local->test_place(id,center,{0,0,speed}),"objective physical fixture");
     };
     const auto rejoin=[&](LanClient& peer,PlayerId id,ResumeToken token){
         auto socket=TcpSocket::connect("127.0.0.1",port);check(bool(socket),"objective reconnect socket");
@@ -138,11 +138,11 @@ static int objective_test(bool race,bool slalom=false,bool dedicated=false){
         check(until([&]{return peer.roster()&&peer.greeting()->player==id&&room->reserved()==0;}),"objective identity resumed");
     };
     if(slalom){
-        const auto last=race_gate(mode,gate_count(mode)-1);place(first,last.x,last.z);
+        const auto last=race_gate(mode,gate_count(mode)-1);place(first,last.x,last.z-0.01,12);
         for(unsigned i=0;i<8;++i)tick();
         check(observer.roster()->members[0].checkpoints==0,"slalom rejects skipped finish");
         for(unsigned i=0;i<gate_count(mode);++i){
-            const auto gate=race_gate(mode,i);place(first,gate.x,gate.z);
+            const auto gate=race_gate(mode,i);place(first,gate.x,gate.z-0.01,12);
             check(until([&]{return observer.roster()->members[0].checkpoints==i+1;}),"slalom ordered physical gate");
         }
         check(until([&]{return !observer.history().empty()&&observer.roster()->phase==MatchPhase::first_wins;}),"slalom finish replicated");
@@ -152,19 +152,20 @@ static int objective_test(bool race,bool slalom=false,bool dedicated=false){
             check(server->status().find("gates 5/5")!=std::string::npos,"dedicated slalom progress");
         }
     }else if(race){
-        place(first,-8,23);
+        place(first,-8,22.99,12);
         for(unsigned i=0;i<8;++i)tick();
         check(observer.roster()->members[0].checkpoints==0,"server rejects skipped finish");
-        place(first,-8,-8);
+        place(first,-8,-8.01,12);
         check(until([&]{return observer.roster()->members[0].checkpoints==1;}),"server records first gate");
         const auto token=player.greeting()->token;player.close();
         check(until([&]{return room->reserved()==1;}),"race reservation");
-        place(first,-8,7);
+        place(first,-8,6.99,12);
         for(unsigned i=0;i<12;++i)tick();
         check(observer.roster()->members[0].checkpoints==1,"detached racer cannot score");
         rejoin(player,first,token);
+        place(first,-8,6.99,12);
         check(until([&]{return observer.roster()->members[0].checkpoints==2;}),"resumed racer progresses");
-        place(first,-8,23);
+        place(first,-8,22.99,12);
         check(until([&]{return !observer.history().empty()&&observer.roster()->phase==MatchPhase::first_wins;}),"physical gate finish replicated");
         const auto result=observer.history().back();
         check(result.members[0].checkpoints==race_checkpoints&&result.members[0].finish_tick>0&&result.members[1].checkpoints==0,"authoritative race history");
