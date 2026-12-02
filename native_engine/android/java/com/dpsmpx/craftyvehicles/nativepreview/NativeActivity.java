@@ -623,6 +623,7 @@ public final class NativeActivity extends Activity {
             case "convoy_maintenance":label="Repair and freight convoy";break;
             case "convoy_overhaul":label="Workshop reconstruction convoy";break;
             case "convoy_funded_repair":label="Supply-funded repair convoy";break;
+            case "convoy_funded_workshop":label="Supply-funded workshop convoy";break;
             default:label="Custom map";break;
         }
         return tr(label)+" ["+CareerMapIndex.fingerprint(entry)+"]";
@@ -696,17 +697,18 @@ public final class NativeActivity extends Activity {
     private void fleetMenu(){
         if(editing||paused||modePending)return;
         clearInput();
-        String[] names={"Custom vehicle","Tow truck","Cargo carrier","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad","Service quote","Repair dispatched vehicle","Send serviced vehicle to staging area"};
+        String[] names={"Custom vehicle","Tow truck","Support vehicle","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad","Service quote","Repair dispatched vehicle","Send serviced vehicle to staging area","Rebuild dispatched tow truck"};
         new AlertDialog.Builder(this).setTitle(tr("Convoy")).setItems(tr(names),(d,i)->{
             clearInput();
             if(i<3)editCommand("convoy_select",Integer.toString(i+1));
             else if(i<5)editCommand(i==3?"convoy_follow":"convoy_hold","");
-            else if(i<7)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Cargo carrier"}),(x,j)->editCommand(i==5?"convoy_follow_one":"convoy_hold_one",Integer.toString(j+1))).show();
+            else if(i<7)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"}),(x,j)->editCommand(i==5?"convoy_follow_one":"convoy_hold_one",Integer.toString(j+1))).show();
             else if(i==9)new AlertDialog.Builder(this).setMessage(tr("Rebuild damaged tow truck for 80 credits? All its fragments will be replaced by the original vehicle.")).setPositiveButton(tr("OK"),(x,y)->editCommand("convoy_overhaul","")).setNegativeButton(tr("Cancel"),null).show();
-            else if(i==10)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Cargo carrier"}),(x,j)->editCommand("convoy_service_order",Integer.toString(j+1))).show();
+            else if(i==10)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"}),(x,j)->editCommand("convoy_service_order",Integer.toString(j+1))).show();
             else if(i==11)editCommand("convoy_service_quote","");
             else if(i==12)new AlertDialog.Builder(this).setMessage(tr("Repair the dispatched vehicle for up to 25 credits?")).setPositiveButton(tr("OK"),(x,y)->editCommand("convoy_remote_service","")).setNegativeButton(tr("Cancel"),null).show();
             else if(i==13)editCommand("convoy_stage_order","");
+            else if(i==14)new AlertDialog.Builder(this).setMessage(tr("Rebuild damaged tow truck for 80 credits? All its fragments will be replaced by the original vehicle.")).setPositiveButton(tr("OK"),(x,y)->editCommand("convoy_remote_overhaul","")).setNegativeButton(tr("Cancel"),null).show();
             else editCommand(i==7?"convoy_status":"match_service","");
         }).show();
     }
@@ -1026,13 +1028,13 @@ public final class NativeActivity extends Activity {
     private void convoyServiceQuote(String raw){
         String[] parts=raw.split("\\t",-1);if(parts.length!=4)return;
         int id;try{id=Integer.parseInt(parts[0]);}catch(NumberFormatException e){return;}
-        String[] roles={"Custom vehicle","Tow truck","Cargo carrier"};if(id<1||id>roles.length)return;
+        String[] roles={"Custom vehicle","Tow truck","Support vehicle"};if(id<1||id>roles.length)return;
         String message=tr(roles[id-1])+"\n"+tr("Repair points remaining")+": "+parts[1]+"\n"+tr("Maximum repair charge")+": "+parts[2]+"\n"+tr(parts[3]);
         new AlertDialog.Builder(this).setTitle(tr("Service quote")).setMessage(message).setPositiveButton(tr("OK"),null).show();
     }
     private void convoyStatus(String raw){
         String[] rows=raw.split("\\n",-1);if(rows.length!=4)return;
-        StringBuilder text=new StringBuilder();String[] roles={"Custom vehicle","Tow truck","Cargo carrier"};
+        StringBuilder text=new StringBuilder();String[] roles={"Custom vehicle","Tow truck","Support vehicle"};
         for(int i=0;i<3;i++){
             String[] row=rows[i].split("\\t",-1);if(row.length!=2||!row[0].equals(Integer.toString(i+1)))return;
             text.append(tr(roles[i])).append(": ").append(tr(row[1])).append("\n");
@@ -1051,7 +1053,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise","Combat patrol","Contested freight","Repair and freight convoy","Workshop reconstruction convoy","Supply-funded repair convoy"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise","Combat patrol","Contested freight","Repair and freight convoy","Workshop reconstruction convoy","Supply-funded repair convoy","Supply-funded workshop convoy"};
         new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -1105,6 +1107,7 @@ public final class NativeActivity extends Activity {
                 case 48:editCommand("convoy_maintenance","");break;
                 case 49:editCommand("convoy_workshop","");break;
                 case 50:editCommand("convoy_funded_repair","");break;
+                case 51:editCommand("convoy_funded_workshop","");break;
                 default:break;
             }
         }).show();

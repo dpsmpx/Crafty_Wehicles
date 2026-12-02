@@ -179,6 +179,19 @@ int main(){
     auto oldIds=rollback->vehicle(1)->owned_bodies();
     check(!rollback->workshop_overhaul(1,{100,1,0})&&rollback->vehicle(1)->owned_bodies()==oldIds&&!rollback->vehicle(1)->damage().destroyed().empty(),"remote reconstruction refused without mutation");
     check(rollback->workshop_overhaul(1,{0,1,0})&&rollback->vehicle(1)->damage().destroyed().empty(),"local reconstruction");
+    auto remoteWorkshop=ConvoySession::create(*draft,false,false,false,false,true);
+    check(remoteWorkshop&&remoteWorkshop->select(1)&&remoteWorkshop->order_service(2)&&remoteWorkshop->service_arrived(2),"remote workshop at pad");
+    check(remoteWorkshop->command("convoy_remote_overhaul")=="Workshop overhaul complete; freight objective unlocked"&&remoteWorkshop->selected()==1&&remoteWorkshop->credits()==40&&!remoteWorkshop->maintenance_pending(),"remote transactional overhaul");
+    check(remoteWorkshop->arena().vehicle(2)->damage().destroyed().empty()&&remoteWorkshop->command("convoy_remote_overhaul")=="No workshop overhaul required"&&remoteWorkshop->credits()==40,"no duplicate remote reconstruction");
+    auto fundedWorkshopMap=convoy_funded_workshop_yard();
+    check(cv::maps::valid(fundedWorkshopMap)&&fundedWorkshopMap.goals.size()==9,"funded workshop map valid");
+    auto fundedWorkshop=ConvoySession::create(*draft,false,false,false,false,true,true);
+    check(fundedWorkshop&&fundedWorkshop->selected()==3&&fundedWorkshop->credits()==5&&fundedWorkshop->overhaul()&&fundedWorkshop->funded_repair()&&!fundedWorkshop->repair_gate(),"funded workshop session");
+    check(!fundedWorkshop->arena().vehicle(2)->damage().destroyed().empty()&&fundedWorkshop->active_cargo()==1004,"real damaged truck and supply crate");
+    check(fundedWorkshop->command("convoy_overhaul")=="Deliver supplies first"&&fundedWorkshop->credits()==5,"workshop cannot spend before delivery");
+    check(fundedWorkshop->command("winch_attach",std::to_string(*fundedWorkshop->vehicle().first_winch()))=="Cargo attached","support tow collects supply");
+    for(unsigned i=0;i<15;++i)check(fundedWorkshop->tick({0,0,true}),"funded workshop pickup ticks");
+    check(fundedWorkshop->mission()->completed()==1&&!fundedWorkshop->supplied()&&fundedWorkshop->credits()==5,"no credit for pickup alone");
     auto funded=ConvoySession::create(*draft,false,false,false,false,false,true);
     check(funded&&funded->funded_repair()&&funded->maintenance_pending()&&!funded->repair_gate()&&funded->supply_route()&&funded->credits()==0&&funded->selected()==2,"funded repair scenario");
     check(funded->maintenance_damage()>0&&funded->active_cargo()==1004&&funded->mission()->total()==9,"physical supply before repair");
@@ -204,5 +217,7 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"workshop draft preserved");
     check(wb->command("convoy_funded_repair")=="OK PLAY"&&wb->convoy()->funded_repair(),"funded workbench");
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"funded draft preserved");
+    check(wb->command("convoy_funded_workshop")=="OK PLAY"&&wb->convoy()->overhaul()&&wb->convoy()->funded_repair(),"funded workshop menu");
+    check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"funded workshop draft preserved");
     std::cout<<"convoy shared cargo, switching and session checks passed\n";
 }

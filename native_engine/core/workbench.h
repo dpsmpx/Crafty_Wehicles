@@ -359,9 +359,9 @@ public:
             if(!candidate)return "LAN start failed: check draft, address, port and network";
             lan_=std::move(*candidate);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
-        if(action=="convoy_start"||action=="convoy_route"||action=="convoy_supply"||action=="convoy_recovery"||action=="convoy_maintenance"||action=="convoy_workshop"||action=="convoy_funded_repair"){
+        if(action=="convoy_start"||action=="convoy_route"||action=="convoy_supply"||action=="convoy_recovery"||action=="convoy_maintenance"||action=="convoy_workshop"||action=="convoy_funded_repair"||action=="convoy_funded_workshop"){
             if(map_editing_)return "Return to vehicle editor first";
-            auto c=play::ConvoySession::create(editor_.design(),action=="convoy_route",action=="convoy_supply",action=="convoy_recovery",action=="convoy_maintenance",action=="convoy_workshop",action=="convoy_funded_repair");if(!c)return "Convoy spawn invalid or body budget exceeded";
+            auto c=play::ConvoySession::create(editor_.design(),action=="convoy_route",action=="convoy_supply",action=="convoy_recovery",action=="convoy_maintenance",action=="convoy_workshop"||action=="convoy_funded_workshop",action=="convoy_funded_repair"||action=="convoy_funded_workshop");if(!c)return "Convoy spawn invalid or body budget exceeded";
             convoy_=std::move(*c);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(action=="match_duel"||action=="match_teams"||action=="match_service_duel"||action=="match_patrol"||action=="match_freight"){
