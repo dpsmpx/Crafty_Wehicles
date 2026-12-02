@@ -31,6 +31,15 @@ inline std::optional<Vec3> plane_hit(const Ray& r,double y){
 inline Cell snap(Vec3 v,double scale=1){
     return {int(std::lround(v.x*scale)),int(std::lround(v.y*scale)),int(std::lround(v.z*scale))};
 }
+// Snap the nearest occupied cell of a rotated multi-cell part to the
+// clicked face, rather than snapping its anchor into adjacent geometry.
+inline Cell face_anchor(const domain::Spec& spec,Cell face,Cell normal,unsigned orientation){
+    int nearest=0;
+    for(const auto& offset:domain::footprint(spec,{},orientation))
+        nearest=std::min(nearest,vehicle::dot(offset,normal));
+    const int distance=1-nearest;
+    return vehicle::add(face,{normal.x*distance,normal.y*distance,normal.z*distance});
+}
 inline const char* fault_text(Fault fault){
     switch(fault){
         case Fault::none:return "OK";
@@ -752,6 +761,8 @@ public:
         if(action=="placement_cancel"){invalidate();return "Placement preview cleared";}
         if(action=="placement_confirm")return confirm_placement();
         if(action=="placement_at"){
+            // A new placement request supersedes the old one even when invalid.
+            invalidate();
             if(tool_!=Tool::part)return "Choose a part first";
             json::Value value;int x=0,y=0,z=0;
             if(!json::Parser(payload).parse(value))return "Invalid placement coordinates";
@@ -825,6 +836,7 @@ public:
             if(ok)map_changed();
             return ok?"Map updated":"Map edit rejected (geometry or budget)";
         }
+        if(tool_==Tool::part&&precise_placement_)invalidate();
         auto ray=screen_ray(edit_camera_,x,y,aspect);
         if(!ray)return "Invalid touch";
         ray->origin=ray->origin-lift_;
@@ -861,7 +873,7 @@ public:
         if(tool_==Tool::part&&hit){
             if(hit->object.kind!=ObjectKind::part)return "Choose a block face or empty grid";
             const auto cell=snap(hit->point-hit->normal*0.001);
-            return tap_place(vehicle::add(cell,snap(hit->normal)));
+            return tap_place(face_anchor(*domain::find_spec(part_),cell,snap(hit->normal),orientation_));
         }
         auto p=plane_hit(*ray,double(layer_));
         if(!p)return "No placement point";

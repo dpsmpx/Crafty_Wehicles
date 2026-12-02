@@ -1611,6 +1611,8 @@ public final class NativeActivity extends Activity {
         view.setOnTouchListener((v,e)->{
             int a=e.getActionMasked();
             if(a==MotionEvent.ACTION_DOWN){cameraPointer=e.getPointerId(0);lastX=downX=e.getX();lastY=downY=e.getY();moved=false;return true;}
+            // A multi-pointer gesture must never end as a construction tap.
+            if(a==MotionEvent.ACTION_POINTER_DOWN)moved=true;
             if(a==MotionEvent.ACTION_MOVE&&cameraPointer>=0){
                 int i=e.findPointerIndex(cameraPointer);
                 if(i>=0){float x=e.getX(i),y=e.getY(i);
@@ -1619,7 +1621,7 @@ public final class NativeActivity extends Activity {
                     lastX=x;lastY=y;
                 }
             }
-            if(a==MotionEvent.ACTION_UP&&editing&&!modePending&&!moved&&cameraPointer>=0&&handle!=0&&v.getWidth()>0&&v.getHeight()>0){
+            if(a==MotionEvent.ACTION_UP&&editing&&!paused&&!modePending&&!moved&&cameraPointer>=0&&handle!=0&&v.getWidth()>0&&v.getHeight()>0&&Math.hypot(e.getX()-downX,e.getY()-downY)<=dp(8)){
                 final float x=e.getX()/v.getWidth(),y=e.getY()/v.getHeight(),aspect=(float)v.getWidth()/v.getHeight();
                 long h=handle;
                 view.queueEvent(()->{String result=editorTap(h,x,y,aspect);runOnUiThread(()->editorMessage(result));});

@@ -6,6 +6,17 @@ using namespace std::chrono_literals;
 namespace e=cv::editor;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 int main(){
+    // Every rotated catalog footprint must meet the chosen face at
+    // exactly one cell distance, without any footprint crossing it.
+    for(const auto& spec:cv::domain::specs)for(unsigned orientation=0;orientation<24;++orientation)for(const auto normal:cv::vehicle::axes){
+        const cv::domain::Cell face{0,8,0};
+        const auto anchor=e::face_anchor(spec,face,normal,orientation);
+        const auto cells=cv::domain::footprint(spec,anchor,orientation);
+        check(!cells.empty(),"face snap footprint");
+        int closest=1000;
+        for(const auto cell:cells)closest=std::min(closest,cv::vehicle::dot({cell.x-face.x,cell.y-face.y,cell.z-face.z},normal));
+        check(closest==1,"rotated footprint must touch without crossing face");
+    }
     auto w=e::Workbench::create();check(bool(w),"workbench");
     const auto initial=w->design();
     auto f=w->advance(16666667ns,{});check(f&&f->ticks==2,"play ticks");
@@ -32,6 +43,9 @@ int main(){
     check(bool(w->advance(0ns,{})),"render outline");
     check(w->command("placement_cancel")=="Placement preview cleared"&&w->command("placement_confirm")=="No placement preview"&&w->design()==empty,"cancel preview");
     check(w->command("placement_at","[0,0,0]")=="Preview ready; choose PLACE"&&w->design()==empty,"exact coordinate preview");
+    check(w->command("placement_at","[17,0,0]")=="Invalid placement coordinates"&&w->command("placement_confirm")=="No placement preview"&&w->design()==empty,"invalid request invalidates earlier valid preview");
+    check(w->command("placement_at","[0,0,0]")=="Preview ready; choose PLACE"&&w->tap(-1,0.5,2)=="Invalid touch"&&w->command("placement_confirm")=="No placement preview"&&w->design()==empty,"invalid touch cannot confirm old preview");
+    check(w->command("placement_at","[0,0,0]")=="Preview ready; choose PLACE","restage after invalid request");
     check(w->command("rotate")=="Placement orientation 1"&&w->command("placement_confirm")=="No placement preview","rotate clears stale preview");
     check(w->command("placement_set","[0,0]")=="OK","reset placement orientation");
     check(w->command("placement_at","[0,0,0]")=="Preview ready; choose PLACE"&&w->command("placement_confirm")=="OK"&&w->design().blocks.parts.size()==1,"commit exact placement");
