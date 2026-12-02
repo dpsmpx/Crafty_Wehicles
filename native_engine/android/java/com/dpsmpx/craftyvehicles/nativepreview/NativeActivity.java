@@ -621,6 +621,7 @@ public final class NativeActivity extends Activity {
             case "convoy_recovery":label="Disabled vehicle recovery";break;
             case "convoy_maintenance":label="Repair and freight convoy";break;
             case "convoy_overhaul":label="Workshop reconstruction convoy";break;
+            case "convoy_funded_repair":label="Supply-funded repair convoy";break;
             default:label="Custom map";break;
         }
         return tr(label)+" ["+CareerMapIndex.fingerprint(entry)+"]";
@@ -1038,7 +1039,7 @@ public final class NativeActivity extends Activity {
     private void mapMenu(){
         if(!editing||modePending)return;
         clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise","Combat patrol","Contested freight","Repair and freight convoy","Workshop reconstruction convoy"};
+        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise","Combat patrol","Contested freight","Repair and freight convoy","Workshop reconstruction convoy","Supply-funded repair convoy"};
         new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
             switch(i){
                 case 0:editCommand("map_demo","");break;
@@ -1091,6 +1092,7 @@ public final class NativeActivity extends Activity {
                 case 47:editCommand("match_freight","");break;
                 case 48:editCommand("convoy_maintenance","");break;
                 case 49:editCommand("convoy_workshop","");break;
+                case 50:editCommand("convoy_funded_repair","");break;
                 default:break;
             }
         }).show();

@@ -66,6 +66,9 @@ public final class CareerRecordTest {
         check(CareerRecord.parse("CONVOY\tSUCCESS\t120\t3\t3\t3\t0\tconvoy_maintenance_0000000000000001")!=null);
         check(CareerMapIndex.validEntry("CONVOY:convoy_overhaul_0000000000000001"));
         check(CareerRecord.parse("CONVOY\tSUCCESS\t120\t3\t3\t3\t0\tconvoy_overhaul_0000000000000001")!=null);
+        check(CareerMapIndex.validEntry("CONVOY:convoy_funded_repair_0000000000000001"));
+        check(CareerRecord.parse("CONVOY\tSUCCESS\t120\t3\t9\t9\t0\tconvoy_funded_repair_0000000000000001")!=null);
+        check(!CareerMapIndex.validEntry("FREIGHT:convoy_funded_repair_0000000000000001"));
         System.out.println("Career records and branch progression validated");
     }
 }

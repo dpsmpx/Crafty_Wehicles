@@ -145,6 +145,15 @@ int main(){
     auto oldIds=rollback->vehicle(1)->owned_bodies();
     check(!rollback->workshop_overhaul(1,{100,1,0})&&rollback->vehicle(1)->owned_bodies()==oldIds&&!rollback->vehicle(1)->damage().destroyed().empty(),"remote reconstruction refused without mutation");
     check(rollback->workshop_overhaul(1,{0,1,0})&&rollback->vehicle(1)->damage().destroyed().empty(),"local reconstruction");
+    auto funded=ConvoySession::create(*draft,false,false,false,false,false,true);
+    check(funded&&funded->funded_repair()&&funded->maintenance_pending()&&!funded->repair_gate()&&funded->supply_route()&&funded->credits()==0&&funded->selected()==2,"funded repair scenario");
+    check(funded->maintenance_damage()>0&&funded->active_cargo()==1004&&funded->mission()->total()==9,"physical supply before repair");
+    check(funded->command("match_service")=="Deliver supplies first"&&funded->credits()==0,"no unfunded repair");
+    check(funded->command("winch_attach",std::to_string(*funded->vehicle().first_winch()))=="Cargo attached","funded route pickup");
+    for(unsigned i=0;i<15;++i)check(funded->tick({0,0,true}),"funded pickup tick");
+    check(funded->mission()->completed()==1&&!funded->supplied()&&funded->credits()==0&&!funded->repair_gate(),"pickup cannot fund repair");
+    check(!funded->career_record()&&funded->command("convoy_status").find("Deliver supplies first")!=std::string::npos,"funded route status");
+    check(funded->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"funded route render");
     auto wb=cv::editor::Workbench::create();
     check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("convoy_start")=="OK PLAY"&&wb->convoy().has_value(),"workbench");
     const auto before=wb->design();
@@ -159,5 +168,7 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"maintenance draft preserved");
     check(wb->command("convoy_workshop")=="OK PLAY"&&wb->convoy()->overhaul(),"workshop workbench");
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"workshop draft preserved");
+    check(wb->command("convoy_funded_repair")=="OK PLAY"&&wb->convoy()->funded_repair(),"funded workbench");
+    check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"funded draft preserved");
     std::cout<<"convoy shared cargo, switching and session checks passed\n";
 }

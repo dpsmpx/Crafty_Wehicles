@@ -692,6 +692,8 @@ final class UiLanguage {
         RU.put("Repair the tow truck before loading cargo","Отремонтируйте тягач перед погрузкой");
     }
     static {
+        RU.put("Supply-funded repair convoy","Конвой: снабжение и ремонт");
+        RU.put("Deliver supplies first","Сначала доставьте груз снабжения");
         RU.put("Workshop reconstruction convoy","Конвой с капитальным ремонтом");
         RU.put("Workshop overhaul","Капитальный ремонт");
         RU.put("Workshop overhaul cost","Стоимость капитального ремонта");
