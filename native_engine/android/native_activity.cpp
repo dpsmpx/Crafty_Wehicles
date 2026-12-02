@@ -324,6 +324,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                <<" | cargo #"<<c.active_cargo()<<" | "<<(c.cargo_owner()?std::to_string(*c.cargo_owner()):"free");
             if(c.route())out<<" | credits "<<c.credits();
             if(c.supply_route())out<<" | supply "<<(c.supplied()?"delivered":"pending");
+            if(c.recovery())out<<" | recovery #"<<c.recovery_body();
             if(c.automatic_switches())out<<" | auto switches "<<c.automatic_switches();
         }
         if(!a->session.editing()&&a->session.match()){

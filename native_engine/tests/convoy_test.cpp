@@ -60,6 +60,28 @@ int main(){
     check(supply->command("match_service")=="Release cargo before service","supply carrier service blocked");
     check(supply->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"supply render");
     check(supply->command("convoy_status").ends_with("\tPending\t0"),"supply status");
+    // Normal cargo interfaces cannot attach vehicles; the explicit
+    // recovery interface also rejects live and self targets.
+    auto testArena=Arena::create(convoy_recovery_yard());
+    auto towDraft=cv::engineering::preset("tow");
+    check(testArena&&towDraft&&testArena->spawn(1,*towDraft,{0,1,0})&&testArena->spawn(2,*draft,{0,1,-7}),"recovery fixture");
+    auto towPart=*testArena->vehicle(1)->first_winch();
+    auto targetBody=testArena->vehicle(2)->root_id();
+    check(!testArena->winch_attach(1,towPart,targetBody)&&!testArena->recovery_attach(1,towPart,2)&&!testArena->recovery_attach(1,towPart,1),"live/self tow rejected");
+    check(testArena->disable_recovery_cab(2)&&!testArena->vehicle(2)->cab_operational(),"actual cab destruction");
+    check(!testArena->winch_attach(1,towPart,targetBody),"normal cargo still rejects casualty");
+    auto recovery=ConvoySession::create(*draft,false,false,true);
+    check(recovery&&recovery->recovery()&&recovery->mission()->total()==3,"recovery session");
+    check(!recovery->arena().vehicle(3)->cab_operational()&&recovery->active_cargo()==recovery->arena().vehicle(3)->root_id(),"actual disabled vehicle goal");
+    check(!recovery->select(3)&&recovery->select(2),"disabled cab not selectable");
+    auto recoveryWinch=*recovery->vehicle().first_winch();
+    check(recovery->command("grip_close","1")=="Use winch for vehicle recovery","gripper refused");
+    // Run native physics with the damaged body; attaching and completing
+    // the full route depend on approach/line of sight and driver control.
+    for(unsigned i=0;i<30;++i)check(recovery->tick({0,0,true}),"recovery physical tick");
+    check(recovery->mission()->completed()==0&&!recovery->cargo_owner(),"no unearned recovery");
+    check(recovery->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"recovery rendering");
+    check(recovery->command("winch_release",std::to_string(recoveryWinch))=="No attached cargo","release without attachment");
     auto wb=cv::editor::Workbench::create();
     check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("convoy_start")=="OK PLAY"&&wb->convoy().has_value(),"workbench");
     const auto before=wb->design();
@@ -68,5 +90,7 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"route draft preserved");
     check(wb->command("convoy_supply")=="OK PLAY"&&wb->convoy()->supply_route(),"supply workbench");
     check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"supply draft preserved");
+    check(wb->command("convoy_recovery")=="OK PLAY"&&wb->convoy()->recovery(),"recovery workbench");
+    check(wb->command("edit")=="OK EDIT"&&wb->design()==before,"recovery draft preserved");
     std::cout<<"convoy shared cargo, switching and session checks passed\n";
 }

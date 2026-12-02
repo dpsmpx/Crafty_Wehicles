@@ -42,6 +42,10 @@ inline maps::Definition convoy_supply_route(){
         {1004,{0,0.5,12},3,1,0.5,1,maps::CargoCondition::released}});
     d.time_limit=900;return d;
 }
+inline maps::Definition convoy_recovery_yard(){
+    auto d=convoy_yard();d.objects.clear();d.goals.clear();
+    d.time_limit=420;return d;
+}
 // A completed physical delivery is credited at most once per run.
 struct ConvoySupply {
     bool delivered{};
@@ -66,22 +70,38 @@ class ConvoySession {
     core::FixedStep clock_;
     PlayerId selected_=1;
     std::set<PlayerId> followers_;
-    bool route_{},supply_route_{},neutral_rearm_{};
+    bool route_{},supply_route_{},recovery_{},neutral_rearm_{};
+    BodyId recovery_body_{};
     ConvoySupply supply_;
     unsigned credits_{},services_{},automatic_switches_{};
     std::uint64_t ticks_{};
     static constexpr Vec3 station_{0,1,12};
+    static constexpr PlayerId casualty_=3;
     ConvoySession(Arena arena,const maps::Definition& map,bool route,bool supply):arena_(std::move(arena)),mission_(map),route_(route||supply),supply_route_(supply),credits_(supply?25:route?100:0){}
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
     static constexpr BodyId cargo_id=1000;
-    static std::optional<ConvoySession> create(const frame::Design& player,bool route=false,bool supply=false){
-        auto map=supply?convoy_supply_route():route?convoy_route():convoy_yard();auto arena=Arena::create(map);
-        auto tow=engineering::preset("tow"),carrier=engineering::preset("carrier");
+    static std::optional<ConvoySession> create(const frame::Design& player,bool route=false,bool supply=false,bool recovery=false){
+        auto map=recovery?convoy_recovery_yard():supply?convoy_supply_route():route?convoy_route():convoy_yard();
+        auto arena=Arena::create(map);
+        auto tow=engineering::preset("tow"),carrier=engineering::preset(recovery?"rover":"carrier");
         if(!arena||!tow||!carrier||!arena->spawn(1,player,{0,1,-10})||
-           !arena->spawn(2,*tow,{-10,1,0})||!arena->spawn(3,*carrier,{10,1,0}))return std::nullopt;
-        ConvoySession s(std::move(*arena),map,route,supply);s.camera.distance=14;s.camera.pitch=0.48;s.camera.yaw=std::acos(-1.0);return s;
+           !arena->spawn(2,*tow,{-10,1,0})||!arena->spawn(3,*carrier,recovery?Vec3{-10,1,-7}:Vec3{10,1,0}))return std::nullopt;
+        BodyId recoveryBody=0;
+        if(recovery){
+            if(!arena->disable_recovery_cab(casualty_))return std::nullopt;
+            recoveryBody=arena->vehicle(casualty_)->root_id();
+            const auto start=arena->vehicle(casualty_)->body().pose().center;
+            // Runtime-only goal references the actual Arena body, not an
+            // exported map object. Existing Mission checks rope and speed.
+            map.goals={{recoveryBody,start,3,3,2,0.1,maps::CargoCondition::attached},
+                       {recoveryBody,station_,4,3,2,0.25,maps::CargoCondition::attached},
+                       {recoveryBody,station_,4,3,0.5,1,maps::CargoCondition::released}};
+        }
+        ConvoySession s(std::move(*arena),map,route,supply);
+        s.recovery_=recovery;s.recovery_body_=recoveryBody;
+        s.camera.distance=14;s.camera.pitch=0.48;s.camera.yaw=std::acos(-1.0);return s;
     }
     const Arena& arena()const{return arena_;}
     const Vehicle& vehicle()const{return *arena_.vehicle(selected_);}
@@ -95,13 +115,15 @@ public:
     unsigned credits()const{return credits_;}
     unsigned services()const{return services_;}
     bool supply_route()const{return supply_route_;}
+    bool recovery()const{return recovery_;}
+    BodyId recovery_body()const{return recovery_body_;}
     bool supplied()const{return supply_.delivered;}
     unsigned automatic_switches()const{return automatic_switches_;}
     BodyId active_cargo()const{
         const auto* goal=mission_->active_goal();
         return goal?goal->body:0;
     }
-    bool carrying(const Vehicle& v)const{return v.cargo_attached(cargo_id)||(route_&&v.cargo_attached(1003))||(supply_route_&&v.cargo_attached(1004));}
+    bool carrying(const Vehicle& v)const{return v.cargo_attached(cargo_id)||(route_&&v.cargo_attached(1003))||(supply_route_&&v.cargo_attached(1004))||(recovery_&&v.cargo_attached(recovery_body_));}
     std::uint64_t ticks()const{return ticks_;}
     std::optional<PlayerId> cargo_owner(BodyId cargo)const{
         if(!cargo)return std::nullopt;
@@ -216,7 +238,10 @@ public:
         json::Value value;int id=0;
         if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Choose convoy equipment in TOOLS";
         const auto part=static_cast<PartId>(id);
-        if(action=="winch_attach")return active_cargo()&&arena_.winch_attach(selected_,part,active_cargo())?"Cargo attached":"No reachable free cargo";
+        if(action=="winch_attach"){
+            if(recovery_)return active_cargo()&&arena_.recovery_attach(selected_,part,casualty_)?"Disabled vehicle attached":"No reachable disabled vehicle";
+            return active_cargo()&&arena_.winch_attach(selected_,part,active_cargo())?"Cargo attached":"No reachable free cargo";
+        }
         if(action=="winch_release")return arena_.winch_release(selected_,part)?"Cargo released":"No attached cargo";
         if(action=="winch_in"||action=="winch_out"||action=="winch_stop"){
             const auto state=vehicle().winch_state(part);
@@ -224,7 +249,7 @@ public:
             const auto target=action=="winch_stop"?state->length:state->target+(action=="winch_in"?-1:1);
             return arena_.winch_target(selected_,part,std::clamp(target,0.6,8.0))?"Winch target updated":"Unavailable";
         }
-        if(action=="grip_close")return active_cargo()&&arena_.grip_close(selected_,part,active_cargo())?"Grip requested":"No reachable free cargo";
+        if(action=="grip_close"){if(recovery_)return "Use winch for vehicle recovery";return active_cargo()&&arena_.grip_close(selected_,part,active_cargo())?"Grip requested":"No reachable free cargo";}
         if(action=="grip_open")return arena_.grip_open(selected_,part)?"Grip released":"No manual grip";
         if(action=="mechanism_hold")return arena_.mechanism_hold(selected_,part)?"Position held":"Unavailable";
         if(action=="mechanism_min"||action=="mechanism_mid"||action=="mechanism_max"){
@@ -247,7 +272,7 @@ public:
         auto scene=render::capture(arena_,alpha);
         for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=selected_)inst.color=inst.color*0.65+Vec3{0.12,0.25,0.35};
         auto batches=render::scene_batches(scene,spring_style);
-        if(route_){
+        if(route_||recovery_){
             const Vec3 p{station_.x,ground().sample(station_).height+0.07,station_.z};
             for(unsigned k=0;k<24;++k){
                 const double a=2*std::acos(-1.0)*k/24,b=2*std::acos(-1.0)*(k+1)/24;

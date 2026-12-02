@@ -71,6 +71,26 @@ public:
     bool winch_attach(PlayerId player,PartId part,BodyId cargo=0){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.winch_attach(part,cargo);
     }
+    // Offline scenario setup only. Use actual damage/fracture, not a
+    // detached cargo proxy. No corresponding network command is exposed.
+    bool disable_recovery_cab(PlayerId player){
+        auto it=vehicles_.find(player);if(it==vehicles_.end())return false;
+        auto& v=it->second;
+        return v.cab_operational()&&v.hit_part(v.cab_,10000)&&!v.cab_operational()&&world_->body(v.root_id());
+    }
+    // Explicit recovery attachment: never widen the ordinary cargo list
+    // permanently and never allow towing an operational rival or self.
+    bool recovery_attach(PlayerId player,PartId part,PlayerId casualty){
+        if(player==casualty)return false;
+        auto source=vehicles_.find(player),target=vehicles_.find(casualty);
+        if(source==vehicles_.end()||target==vehicles_.end()||target->second.cab_operational())return false;
+        auto& v=source->second;const auto body=target->second.root_id();
+        if(!world_->body(body)||!v.cargo_free(body))return false;
+        const bool inserted=v.towable_.insert(body).second;
+        const bool attached=v.winch_attach(part,body);
+        if(inserted)v.towable_.erase(body);
+        return attached;
+    }
     bool winch_target(PlayerId player,PartId part,double length){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.winch_target(part,length);
     }
