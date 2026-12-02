@@ -79,6 +79,7 @@ struct BotNavigation {
     Vec3 destination{};
     std::uint64_t next_plan{};
     unsigned plans{},blocked{};
+    bool detour()const{return waypoint&&std::hypot(waypoint->x-destination.x,waypoint->z-destination.z)>0.1;}
     std::optional<Vec3> update(const Arena& arena,const Vehicle& v,Vec3 target,std::uint64_t tick){
         if(tick>=next_plan||std::hypot(target.x-destination.x,target.z-destination.z)>3||
             (waypoint&&std::hypot(waypoint->x-v.body().pose().center.x,waypoint->z-v.body().pose().center.z)<1.5)){

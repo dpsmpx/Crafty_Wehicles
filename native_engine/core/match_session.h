@@ -55,10 +55,10 @@ inline MatchResult combined_match_result(bool alive,unsigned enemies,maps::Resul
 }
 // A deliberately simple fictional arcade controller. It only emits normal
 // driver input, cannot teleport, repair, change charge or bypass cooldown.
-inline DriverInput bot_drive(const Vehicle& v,Vec3 destination){
+inline DriverInput bot_drive(const Vehicle& v,Vec3 destination,double stop_radius=3){
     if(!v.cab_operational()||!finite(destination))return {0,0,true};
     const auto& b=v.body();auto delta=destination-b.pose().center;delta.y=0;
-    const auto length=norm(delta);if(length<3)return {0,0,true};
+    const auto length=norm(delta);if(length<stop_radius)return {0,0,true};
     auto f=rotate(b.pose().rotation,{0,0,1});f.y=0;
     if(norm(f)<1e-6)return {0,0,true};
     f=f/norm(f);delta=delta/length;
@@ -157,14 +157,16 @@ public:
             const auto waypoint=route[(stats_.ticks/480+id)%route.size()];
             if(objectives_){
                 const auto goal=vehicle().body().pose().center;
-                const auto waypoint=navigation_[id].update(arena_,v,goal,stats_.ticks);
-                input.emplace(id,waypoint?pursuit_drive(v,*waypoint):DriverInput{0,0,true});
+                auto& nav=navigation_[id];
+                const auto waypoint=nav.update(arena_,v,goal,stats_.ticks);
+                input.emplace(id,waypoint?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*waypoint,0.8)):pursuit_drive(v,*waypoint)):DriverInput{0,0,true});
                 if(v.cab_operational()&&(stats_.ticks+id*31)%120==0){
                     arena_.reload_group(id,1);arena_.fire_group(id,1);
                 }
             }else{
-                const auto next=navigation_[id].update(arena_,v,waypoint,stats_.ticks);
-                input.emplace(id,next?bot_drive(v,*next):DriverInput{0,0,true});
+                auto& nav=navigation_[id];
+                const auto next=nav.update(arena_,v,waypoint,stats_.ticks);
+                input.emplace(id,next?bot_drive(v,*next,nav.detour()?0.8:3.0):DriverInput{0,0,true});
                 if(v.cab_operational()&&(stats_.ticks+id*31)%120==0)arena_.fire_group(id,1);
             }
         }

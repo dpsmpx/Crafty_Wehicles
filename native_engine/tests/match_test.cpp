@@ -21,6 +21,8 @@ int main(){
     auto duel=MatchSession::create(*d,MatchMode::duel,1);
     check(duel&&duel->arena().vehicles().size()==2&&duel->stats().friendly_alive==1&&duel->stats().enemy_alive==1,"duel setup");
     check(duel->command("weapon_select","5")=="Match: select a pulse group in TOOLS","group bounds");
+    const auto near=duel->vehicle().body().pose().center+Vec3{0,0,2};
+    check(bot_drive(duel->vehicle(),near).brake&&!bot_drive(duel->vehicle(),near,0.8).brake,"detour uses smaller stop radius");
     auto drive=bot_drive(duel->vehicle(),{0,1,0});check(drive.throttle>0&&std::abs(drive.steer)<0.1,"forward waypoint");
     check(duel->command("weapon_selected")=="Pulse requested","player activation");
     for(int i=0;i<120;++i)check(duel->tick({0,0,true}),"match tick");
