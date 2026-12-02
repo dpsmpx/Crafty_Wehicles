@@ -52,7 +52,7 @@ Godot-референс: открыть `project.godot` в Godot 4.5.1 (Compatibi
 
 Нативный CI собирает ARM64 APK игры и отдельного сервера, проверяет подпись и формирует кандидаты с контрольными суммами. Секреты подписи: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` (значения не публикуются). Не менять идентификатор пакета и ключ подписанной установленной версии без необходимости. Перед тестированием сохраняйте чертежи.
 
-Успешный CI не означает официальный релиз или физическую приёмку. Этапы до 119 включительно прошли CI ([CI 46854330119](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/46854330119)). Этап 120 добавляет первую нативную офлайн-аудиоподсистему; новый CI ожидается.
+Успешный CI не означает официальный релиз или физическую приёмку. Этапы до 119 включительно прошли CI ([CI 46854330119](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/46854330119)). Этап 120 (офлайн-аудио) прошёл CI 46858340779; этап 121 добавляет оборудование и LAN-звук, новый CI ожидается.
 
 Цель нативной миграции — 120 Гц физики и стабильные 120 FPS на целевом Android при полном качестве, без подмены реальных измерений синтетическими. Фактические 120 FPS в полном игровом сценарии пока не подтверждены. Стабильный выпуск только после регрессий, проверки обновления, сохранений, сети, ввода и длительного испытания на устройстве.
 
@@ -64,4 +64,6 @@ Godot-референс: открыть `project.godot` в Godot 4.5.1 (Compatibi
 
 Этап 119: три новых офлайн-контракта в MAP — смешанные покрытия, точная парковка, последовательная доставка двух грузов. Редактирование и обмен используют обычный формат карт; HUD показывает расстояние, скорость, условие цели и выдержку. CI пройден.
 
-Native 120 (development, CI pending): offline motor, pulse, damage, objective and result audio; SET → Game sound / Sound volume. Native 119 passed CI [46854330119](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/46854330119). LAN/spatial audio and device validation are not yet complete.
+Native 120 (CI passed): offline motor, pulse, damage, objective and result audio; SET → Game sound / Sound volume. Native 119 passed CI [46854330119](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/46854330119). LAN/spatial audio and device validation are not yet complete.
+
+Native 121 (CI pending): equipment coupling/movement, authoritative LAN competitive/co-op cues and approximate stereo remote pulse. Native 120 passed [CI 46858340779](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/46858340779). Physical audio acceptance remains open.

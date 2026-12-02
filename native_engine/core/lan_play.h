@@ -130,6 +130,13 @@ public:
     std::uint64_t presentation_discontinuities()const{return presentation_.discontinuities();}
     bool controls_armed()const{return connected()&&!stalled_&&!neutral_required_&&!client_.resyncing();}
     bool stalled()const{return stalled_;}
+    bool audio_ready()const{return connected()&&!stalled_&&!client_.resyncing();}
+    std::optional<Vec3> audio_source(PlayerId id)const{
+        if(!audio_ready()||!client_.replica()||!client_.replica()->current())return std::nullopt;
+        for(const auto& i:client_.replica()->current()->scene.instances)
+            if(i.key.player==id&&i.key.kind==render::Kind::part)return i.shape.center;
+        return std::nullopt;
+    }
     std::uint64_t control_stalls()const{return control_stalls_;}
     std::uint64_t delta_reuses()const{return server_?server_->delta_reuses():0;}
     std::uint64_t delta_builds()const{return server_?server_->delta_builds():0;}

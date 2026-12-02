@@ -1,4 +1,5 @@
 #include "workbench.h"
+#include "audio_presentation.h"
 #include "gles_renderer.h"
 #include "gpu_timer.h"
 #include "diagnostic_journal.h"
@@ -54,6 +55,9 @@ struct App {
     bool started=false,swap_ok=false;
     unsigned interval_frames=0;
     unsigned audio_cues=0,audio_engine=0;
+    play::AudioPresentation audio_presentation;
+    unsigned audio_vehicle=0;
+    std::optional<std::uint64_t> audio_module_tick;
     double interval_ms=0,peak_fps=0,target_hz=0;
     double display_hz=0;
     int last_width=0,last_height=0;
@@ -61,7 +65,7 @@ struct App {
     explicit App(editor::Workbench s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
     void reset_clock(){
         started=false;session.resume();monitor.reset();gpu.reset_samples();metrics=Metrics{};report={};last_event={};
-        interval_frames=0;interval_ms=peak_fps=0;audio_cues=audio_engine=0;
+        interval_frames=0;interval_ms=peak_fps=0;audio_cues=audio_engine=0;audio_presentation.reset();audio_vehicle=0;audio_module_tick.reset();
     }
 };
 App* get(jlong handle){return reinterpret_cast<App*>(static_cast<std::uintptr_t>(handle));}
@@ -362,8 +366,47 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
 // GL owner only. Destructive read of the bounded coalesced cue mask.
 extern "C" JNIEXPORT jint JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_audioSample(JNIEnv*,jclass,jlong handle){
     auto* a=get(handle);if(!a)return 0;
-    const auto sample=(a->audio_engine<<8)|a->audio_cues;
-    a->audio_cues=0;return static_cast<jint>(sample);
+    try{
+        play::AudioFrame audio;audio.cues=a->audio_cues;audio.engine=a->audio_engine;a->audio_cues=0;
+        if(a->session.editing()){a->audio_presentation.reset();a->audio_vehicle=0;a->audio_module_tick.reset();return 0;}
+        std::vector<play::AudioEquipment> modules;modules.reserve(128);
+        bool sample_equipment=true;
+        if(const auto& lan=a->session.lan()){
+            if(!lan->audio_ready()){a->audio_presentation.reset();a->audio_module_tick.reset();return 0;}
+            if(lan->roster())a->audio_presentation.roster(*lan->roster(),lan->player(),[&](physics::PlayerId id){
+                const auto source=lan->audio_source(id);
+                return source?play::audio_location(*source,lan->camera.target,lan->camera.yaw):play::AudioLocation{};
+            },audio);
+            if(lan->cargo())a->audio_presentation.cargo(*lan->cargo(),audio);
+            sample_equipment=lan->modules()&&a->audio_module_tick!=lan->modules()->tick;
+            if(sample_equipment){
+                a->audio_module_tick=lan->modules()->tick;
+                for(const auto& m:lan->modules()->entries){
+                    const bool winch=m.kind==net::ModuleKind::winch;
+                    const bool actuator=m.kind==net::ModuleKind::servo||m.kind==net::ModuleKind::piston;
+                    modules.push_back({m.part,m.cargo,m.position,actuator||(winch&&m.cargo!=0),false});
+                }
+            }
+        }else{
+            const auto selected=a->session.convoy()?a->session.convoy()->selected():0u;
+            if(selected!=a->audio_vehicle){a->audio_presentation.reset_equipment();a->audio_vehicle=selected;}
+            const auto& vehicle=a->session.vehicle();
+            for(auto id:vehicle.winch_ids())if(auto w=vehicle.winch_state(id)){
+                if(modules.size()>=128)break;
+                modules.push_back({id,w->cargo,w->length,w->attached,false});
+            }
+            for(auto id:vehicle.gripper_ids())if(auto g=vehicle.grip_state(id)){
+                if(modules.size()>=128)break;
+                modules.push_back({id,g->cargo,0,false,false});
+            }
+            for(const auto& m:vehicle.mechanism_states()){
+                if(modules.size()>=128)break;
+                modules.push_back({m.part,0,m.position,true,false});
+            }
+        }
+        if(sample_equipment)a->audio_presentation.equipment(std::move(modules),audio);
+        return static_cast<jint>(audio.packed());
+    }catch(...){a->audio_presentation.reset();a->audio_module_tick.reset();return 0;}
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_suspendNetwork(JNIEnv*,jclass,jlong handle){
     if(auto* a=get(handle))a->session.suspend_network();

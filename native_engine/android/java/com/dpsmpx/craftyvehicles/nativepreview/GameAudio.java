@@ -10,7 +10,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 
 // All calls on the Activity UI thread. SoundPool owns mixing/playback.
-// At most four streams, six tiny generated assets, no per-frame allocation here.
+// At most four streams, nine tiny generated assets, no per-frame allocation here.
 final class GameAudio implements AutoCloseable {
     private final AudioManager manager;
     private SoundPool pool;
@@ -80,8 +80,15 @@ final class GameAudio implements AutoCloseable {
             if((cues&(1<<(id-1)))==0||!loaded[id]||(lastCue[id]!=0&&now-lastCue[id]<180))continue;
             lastCue[id]=now;
             if(streams[id]!=0)pool.stop(streams[id]);
-            float gain=volume*0.65f;
-            streams[id]=pool.play(ids[id],gain,gain,1,0,1);
+            float gain=volume*0.65f,left=gain,right=gain;
+            if(id==AudioSamples.REMOTE_PULSE){
+                gain*=AudioSamples.remoteGain(sample)/100f;
+                left=gain*AudioSamples.stereoLeft(AudioSamples.remotePan(sample));
+                right=gain*AudioSamples.stereoRight(AudioSamples.remotePan(sample));
+            }
+            // Never let a distant event evict the local engine or terminal cue.
+            int priority=id==AudioSamples.SUCCESS||id==AudioSamples.FAILURE?3:id==AudioSamples.REMOTE_PULSE?0:1;
+            streams[id]=pool.play(ids[id],left,right,priority,0,1);
         }
     }
     private void stopEngine(){if(pool!=null&&engineStream!=0)pool.stop(engineStream);engineStream=0;}

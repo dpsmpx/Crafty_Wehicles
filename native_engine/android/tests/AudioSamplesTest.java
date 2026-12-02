@@ -14,8 +14,14 @@ public final class AudioSamplesTest {
             boolean audible=false;for(int p=44;p<wave.length;p+=2){int sample=b.getShort(p);check(Math.abs(sample)<=20000);audible|=sample!=0;}check(audible);
         }
         check(AudioSamples.cues((76<<8)|19)==19&&AudioSamples.engine((76<<8)|19)==76);
+        int packed=128|32|(72<<8)|(90<<15)|(25<<22);
+        check(AudioSamples.cues(packed)==160&&AudioSamples.engine(packed)==72);
+        check(AudioSamples.remoteGain(packed)==90&&AudioSamples.remotePan(packed)==25);
+        check(AudioSamples.stereoLeft(0)==1&&AudioSamples.stereoRight(0)==0);
+        check(AudioSamples.stereoLeft(50)==1&&AudioSamples.stereoRight(50)==1);
+        check(AudioSamples.stereoLeft(100)==0&&AudioSamples.stereoRight(100)==1);
         check(AudioSamples.engine(-1)==100&&AudioSamples.clamp(-2,0,100)==0);
         check(AudioSamples.pitch(0)<AudioSamples.pitch(100)&&AudioSamples.gain(0)<AudioSamples.gain(100));
-        try{AudioSamples.wav(6);throw new AssertionError();}catch(IllegalArgumentException expected){}
+        try{AudioSamples.wav(AudioSamples.COUNT);throw new AssertionError();}catch(IllegalArgumentException expected){}
     }
 }
