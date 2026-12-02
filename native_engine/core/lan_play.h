@@ -200,6 +200,7 @@ public:
             if(client_.history().empty())out+="No completed rounds yet";
             for(auto it=client_.history().rbegin();it!=client_.history().rend();++it){
                 out+="\nRound "+std::to_string(it->round)+" | "+net::competition_name(it->competition)+" | "+net::match_outcome(it->phase)+" | "+std::to_string(it->elapsed/120)+" s";
+                if(it->competition==net::Competition::race){for(const auto& m:it->members)out+="\n  #"+std::to_string(m.id)+" | checkpoints "+std::to_string(m.checkpoints)+"/3 | finish ticks "+std::to_string(m.finish_tick);continue;}
                 for(const auto& m:it->members)out+="\n  Team "+std::to_string(m.team)+" #"+std::to_string(m.id)+" | hits "+std::to_string(m.hits)+" | activations "+std::to_string(m.activations)+" | damage "+std::to_string(m.damage_events)+" | repairs "+std::to_string(m.repairs)+" | credits "+std::to_string(m.credits);
             }
             return out;
@@ -210,6 +211,7 @@ public:
             std::string out="LAN RESULTS\nRound "+std::to_string(r.round)+" | "+net::competition_name(r.competition)+"\n";
             out+=r.phase==net::MatchPhase::first_wins?"Team 1 wins":r.phase==net::MatchPhase::second_wins?"Team 2 wins":r.phase==net::MatchPhase::draw?"Draw":r.phase==net::MatchPhase::running?"Running":"Waiting";
             out+=" | "+std::to_string(r.elapsed/120)+" s\n";
+            if(r.competition==net::Competition::race){for(const auto& m:r.members)out+="\n#"+std::to_string(m.id)+" | checkpoints "+std::to_string(m.checkpoints)+"/3 | finish ticks "+std::to_string(m.finish_tick);return out;}
             auto sorted=r.members;
             std::sort(sorted.begin(),sorted.end(),[](const auto& x,const auto& y){
                 if(x.team!=y.team)return x.team<y.team;
@@ -309,6 +311,12 @@ public:
         if(scene.ropes.empty()&&scene.springs.empty()&&norm(lead)>0)
             for(auto& i:scene.instances)if(i.key.player==player())i.shape.center=i.shape.center+lead;
         auto batches=render::scene_batches(scene,spring_style);
+        if(roster()&&roster()->competition==net::Competition::race){
+            for(unsigned k=0;k<net::race_checkpoints;++k){
+                const Vec3 point{0,ground_.sample({0,0,net::race_z[k]}).height+0.07,net::race_z[k]};
+                render::append_link(batches,point+Vec3{-14,0,0},point+Vec3{14,0,0},0.08,{0.25,0.85,0.35});
+            }
+        }
         if(roster()&&roster()->competition==net::Competition::service_duel){
             for(unsigned team=1;team<=2;++team){
                 const auto station=net::service_station(team);const Vec3 point{station.x,ground_.sample(station).height+0.07,station.z};

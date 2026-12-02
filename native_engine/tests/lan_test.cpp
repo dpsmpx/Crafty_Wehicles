@@ -346,6 +346,28 @@ int main(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(team_room->match_phase()==MatchPhase::first_wins,"team elimination result");
+    auto race_room=LanHost::create(cv::play::match_yard(),107,"127.0.0.1",0,false,2,false,Competition::race,0);
+    check(race_room&&race_room->port(),"race lobby");
+    auto racer1=LanClient::connect("127.0.0.1",*race_room->port(),*draft);
+    auto racer2=LanClient::connect("127.0.0.1",*race_room->port(),*draft);
+    check(racer1&&racer2,"race clients");
+    bool race_ready1=false,race_ready2=false;
+    for(unsigned i=0;i<200;++i){
+        check(racer1->poll()&&racer2->poll()&&race_room->tick(),"race TLS pump");
+        if(racer1->roster()&&!race_ready1){check(racer1->vote(true),"race ready 1");race_ready1=true;}
+        if(racer2->roster()&&!race_ready2){check(racer2->vote(true),"race ready 2");race_ready2=true;}
+        if(racer1->roster()&&racer2->roster()&&racer1->roster()->phase==MatchPhase::running)break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(racer1->roster()&&racer1->roster()->phase==MatchPhase::running&&racer1->roster()->members[0].checkpoints==0,"race starts at zero");
+    const auto race_loser=racer2->greeting()->player;
+    check(race_room->kick(race_loser),"race removal");
+    for(unsigned i=0;i<100;++i){
+        check(racer1->poll()&&race_room->tick(),"race terminal pump");
+        if(racer1->roster()->phase>=MatchPhase::first_wins&&!racer1->history().empty())break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(racer1->roster()->phase>=MatchPhase::first_wins&&!racer1->history().empty(),"race forfeit replicated and recorded");
     auto service_room=LanHost::create(cv::play::match_yard(),106,"127.0.0.1",0,false,2,false,Competition::service_duel,0);
     check(service_room&&service_room->port(),"service room");
     auto service1=LanClient::connect("127.0.0.1",*service_room->port(),*draft),service2=LanClient::connect("127.0.0.1",*service_room->port(),*draft);

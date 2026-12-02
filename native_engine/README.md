@@ -303,3 +303,6 @@ Native 104 follow-up: CI 46765516255 confirmed Linux recovery and Android build;
 
 ## Native 105 — history checkpoint and opt-in autosave
 Native 104 passed CI 46767261930. CVR1 bounded binary checkpoints contain the published canonical draft and bounded undo/redo stacks, never credentials, private work or old network merge bases. Legacy JSON saves are readable. Restore resets the network epoch/revision. Android automatic checkpoints are opt-in per hosted room, separate from manual saves, revision-based at two-second intervals, one background writer, best-effort on pause/leave. A crash or busy writer may lose recent revisions. New CI and device lifecycle/IO profiling pending.
+
+## Native 106 — authoritative sprint race foundation
+Native 105 CI 46768849386 passed. Two-player sprint mode, host samples physical vehicle center in three ordered gates; first finish wins, equal tick draws, timeout compares completed gates and loss of vehicle forfeits. Race-specific roster fields and history, visible gates, listen-server selection. Direct fire/reload disabled; pulse/orb designs rejected. Existing modes retain wire layout; old clients cannot join race rooms. Loopback and codec tests added. New CI pending; dedicated server controls, full physical driving acceptance, countdown, multi-track catalogue and balance remain open.

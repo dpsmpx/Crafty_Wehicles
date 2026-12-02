@@ -22,7 +22,7 @@ inline std::optional<DiscoveryInfo> decode_discovery(std::span<const std::uint8_
     if(r.u32()!=discovery_magic||r.u32()!=handshake_version)return std::nullopt;
     DiscoveryInfo info;info.nonce=r.u64();info.epoch=r.u64();
     const auto port=r.u32();info.players=r.u8();info.capacity=r.u8();const auto mode=r.u8(),competition=r.u8();
-    if(!r.done()||!info.nonce||competition>3||port>65535||mode>3||((mode&1)&&competition))return std::nullopt;
+    if(!r.done()||!info.nonce||competition>4||port>65535||mode>3||((mode&1)&&competition))return std::nullopt;
     info.tcp_port=static_cast<std::uint16_t>(port);info.cooperative=(mode&1)!=0;info.code_required=(mode&2)!=0;info.competition=static_cast<Competition>(competition);
     if(reply){
         if(!info.epoch||!info.tcp_port||info.capacity<1||info.capacity>8||info.players>info.capacity||(info.competition!=Competition::none&&(info.capacity!=match_capacity(info.competition)||info.cooperative)))return std::nullopt;

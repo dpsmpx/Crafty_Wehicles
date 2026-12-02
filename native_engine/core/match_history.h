@@ -62,7 +62,7 @@ inline std::string history_json(const Roster& r){
         first=false;
         out+="{\"id\":"+std::to_string(m.id)+",\"team\":"+std::to_string(m.team)+",\"alive\":"+(m.alive?"true":"false")+
             ",\"activations\":"+std::to_string(m.activations)+",\"hits\":"+std::to_string(m.hits)+",\"damage_events\":"+std::to_string(m.damage_events)+
-            ",\"repairs\":"+std::to_string(m.repairs)+",\"credits\":"+std::to_string(m.credits)+"}";
+            ",\"repairs\":"+std::to_string(m.repairs)+",\"credits\":"+std::to_string(m.credits)+(r.competition==Competition::race?",\"checkpoints\":"+std::to_string(m.checkpoints)+",\"finish_tick\":"+std::to_string(m.finish_tick):std::string{})+"}";
     }
     return out+"]}";
 }

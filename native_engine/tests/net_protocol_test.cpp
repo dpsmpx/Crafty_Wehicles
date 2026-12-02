@@ -174,6 +174,15 @@ int main(){
     motion_after.tick+=24;auto mg=n::encode(motion_after);
     check(mg&&motion.receive(*mg)&&norm(motion.motion_lead(1,key.id,0.05))==0,"no prediction across gaps");
     n::Roster duel_roster{55,120,2,false,{1,2},{2},n::Competition::duel,n::MatchPhase::running,60,{{1,1,0,0,true},{2,2,0,0,true}},1};
+    auto race_roster=duel_roster;race_roster.competition=n::Competition::race;race_roster.detached.clear();
+    auto& racer=race_roster.members[0];
+    n::race_observe(racer,{0,1,23},1);check(racer.checkpoints==0,"cannot skip race gates");
+    n::race_observe(racer,{0,1,-8},2);n::race_observe(racer,{0,1,-8},3);check(racer.checkpoints==1,"one ordered gate only");
+    n::race_observe(racer,{0,1,7},4);n::race_observe(racer,{0,1,23},5);
+    race_roster.phase=n::MatchPhase::first_wins;
+    auto race_wire=n::encode(race_roster);check(race_wire&&n::decode_roster(*race_wire)->members[0].finish_tick==5,"authoritative race result codec");
+    auto forged=race_roster;forged.phase=n::MatchPhase::second_wins;check(!n::encode(forged),"reject inconsistent winner");
+    forged=race_roster;forged.members[0].finish_tick=0;check(!n::encode(forged),"reject incomplete finish");
     auto duel_packet=n::encode(duel_roster);
     check(duel_packet&&n::decode_roster(*duel_packet)->detached==std::vector<PlayerId>{2},"duel and reserved roster");
     duel_roster.capacity=3;check(!n::encode(duel_roster),"invalid duel capacity");

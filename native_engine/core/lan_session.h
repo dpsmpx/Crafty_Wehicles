@@ -97,7 +97,7 @@ class LanHost {
     std::uint64_t keyframes_{},deltas_{},full_frames_{},state_bytes_{},full_equivalent_bytes_{},resyncs_{};
     LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns,Competition competition,std::uint64_t grace)
         :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns),grace_ticks_(grace),phase_(competition!=Competition::none?MatchPhase::waiting:MatchPhase::none),competition_(competition),round_(competition==Competition::none?0u:1u){host_.set_competition(competition);}
-    Vec3 match_spawn(unsigned slot)const{return {capacity_==4?(slot<2?-10.0:10.0):0.0,1,slot%2==0?-12.0:12.0};}
+    Vec3 match_spawn(unsigned slot)const{if(competition_==Competition::race)return {slot==0?-8.0:8.0,1,-22};return {capacity_==4?(slot<2?-10.0:10.0):0.0,1,slot%2==0?-12.0:12.0};}
     bool new_round(){
         if(round_==UINT32_MAX)return false;
         auto fresh=Arena::create(map_);if(!fresh)return false;
@@ -135,6 +135,7 @@ class LanHost {
         if(admission_locked_||(phase_!=MatchPhase::none&&phase_!=MatchPhase::waiting))return false;
         auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
         if(host_.arena().vehicles().size()>=capacity_)return false;
+        if(competition_==Competition::race&&std::any_of(design->blocks.parts.begin(),design->blocks.parts.end(),[](const auto& p){return p.kind.find("pulse")!=std::string::npos||p.kind.find("orb")!=std::string::npos;}))return false;
         // Slots are bounded and non-overlapping for ordinary cars. The
         // physical world validates actual construction overlap.
         std::set<unsigned> used;
@@ -172,7 +173,7 @@ class LanHost {
     }
 public:
     static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false,unsigned capacity=8,bool map_spawns=false,Competition competition=Competition::none,std::uint64_t grace=3600,std::string_view code={}){
-        if(!valid_room_code(code)||!epoch||capacity<1||capacity>8||grace>3600||static_cast<unsigned>(competition)>3||(competition!=Competition::none&&(cooperative||capacity!=match_capacity(competition)||map_spawns)))return std::nullopt;
+        if(!valid_room_code(code)||!epoch||capacity<1||capacity>8||grace>3600||static_cast<unsigned>(competition)>4||(competition!=Competition::none&&(cooperative||capacity!=match_capacity(competition)||map_spawns)))return std::nullopt;
         auto cargo=cooperative?CoopCargo::create(map):std::nullopt;
         if(cooperative&&!cargo)return std::nullopt;
         auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
@@ -372,12 +373,16 @@ public:
         if(phase_==MatchPhase::running){
             ++match_elapsed_;unsigned first=0,second=0;
             for(auto& m:members_){
-                if(auto actual=host_.member(m.id))m=*actual;else m.alive=false;
+                if(auto actual=host_.member(m.id)){
+                    actual->checkpoints=m.checkpoints;actual->finish_tick=m.finish_tick;m=*actual;
+                    if(competition_==Competition::race)if(const auto* v=host_.arena().vehicle(m.id))race_observe(m,v->body().pose().center,match_elapsed_);
+                }else m.alive=false;
                 if(m.alive){if(m.team==1)++first;else ++second;}
             }
-            if(!first||!second||match_elapsed_>=21600){
-                phase_=first==second?MatchPhase::draw:first>second?MatchPhase::first_wins:MatchPhase::second_wins;
-                host_.active(false);if(!record_result())return false;
+            const auto outcome=competition_==Competition::race?race_outcome(members_[0],members_[1],match_elapsed_):
+                (!first||!second||match_elapsed_>=21600?first==second?MatchPhase::draw:first>second?MatchPhase::first_wins:MatchPhase::second_wins:MatchPhase::running);
+            if(outcome!=MatchPhase::running){
+                phase_=outcome;host_.active(false);if(!record_result())return false;
             }
         }
         if(cargo_)cargo_->step(host_.arena());
