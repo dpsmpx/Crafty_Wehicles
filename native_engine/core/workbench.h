@@ -50,6 +50,27 @@ inline const char* fault_text(Fault fault){
     }
     return "Invalid construction";
 }
+// Use the same compiler selected by Vehicle::create_hybrid. These are
+// construction admission diagnostics, not a guarantee of road performance.
+inline const char* design_admission(const Design& d){
+    if(!d.flex.empty()){frame::MultiAssembly p;return fault_text(frame::compile_multi(d,p));}
+    if(!d.nodes.empty()||!d.beams.empty()){frame::Assembly p;return fault_text(frame::compile(d,p));}
+    domain::Plan p;
+    switch(domain::plan(d.blocks,p)){
+        case domain::Fault::none:return "OK";
+        case domain::Fault::cab:return "Exactly one cab required";
+        case domain::Fault::wheel_attachment:return "Wheel must connect to exactly one physical group";
+        case domain::Fault::root_drive:return "Cab group requires drive power and wheels";
+        case domain::Fault::trailer_drive:return "Trailer drive configuration invalid";
+        case domain::Fault::trailer_wheels:return "Trailer requires wheels";
+        case domain::Fault::mechanism_wheels:return "Mechanism group wheel configuration invalid";
+        case domain::Fault::bypass:return "Joint bypassed by rigid connection";
+        case domain::Fault::link_limit:return "Too many articulated groups";
+        case domain::Fault::link_tree:return "Disconnected construction or joint cycle";
+        case domain::Fault::actuator_direction:return "Actuator faces the wrong group";
+        default:return "Invalid or occupied block";
+    }
+}
 // Owns both the editable design and a disposable simulation. Only the GL
 // thread mutates it. Editor never writes into an active physical vehicle.
 class Workbench {
@@ -536,8 +557,10 @@ public:
                 session_=std::move(*next);
                 career_map_=engineering::career_map_id(map_editor_.design());
             }else{
+                const std::string_view reason=design_admission(editor_.design());
+                if(reason!="OK")return std::string(reason);
                 auto v=editor_.test_drive();
-                if(!v)return "Not driveable: check cab, power, wheels and connections";
+                if(!v)return "Vehicle initialization failed";
                 if(!play::add_demo_props(*v))return "Cannot initialize test map";
                 session_=play::Session(std::move(*v));career_map_.clear();
             }
@@ -551,6 +574,7 @@ public:
             const auto f=editor_.set_design(std::move(*d));if(f==Fault::none)clear_selection();
             return fault_text(f);
         }
+        if(action=="design_check")return design_admission(editor_.design());
         if(action=="design_stats"){
             auto s=engineering::inspect(editor_.design());if(!s)return "Invalid design";
             const auto vec=[](Vec3 v){return std::to_string(v.x)+", "+std::to_string(v.y)+", "+std::to_string(v.z);};
@@ -581,6 +605,48 @@ public:
         }
         if(action=="mirror"){mirror_=!mirror_;invalidate();return mirror_?"Mirror X ON":"Mirror X OFF";}
         if(action=="group"){multi_=!multi_;tool_=Tool::select;clear_selection();return multi_?"Group ON: tap parts and nodes":"Group OFF";}
+        if(action=="element_list"){
+            std::string out="ELEMENT LIST";
+            for(const auto& p:editor_.design().blocks.parts)
+                out+="\n0\t"+std::to_string(p.id)+"\t"+std::string(domain::find_spec(p.kind)->name)+"\t"+std::to_string(p.anchor.x)+"\t"+std::to_string(p.anchor.y)+"\t"+std::to_string(p.anchor.z);
+            for(const auto& n:editor_.design().nodes)
+                out+="\n1\t"+std::to_string(n.id)+"\t"+(n.port?"Face port":"Free node")+"\t"+std::to_string(n.quarter.x)+"\t"+std::to_string(n.quarter.y)+"\t"+std::to_string(n.quarter.z);
+            return out=="ELEMENT LIST"?"No elements to select":out;
+        }
+        if(action=="element_select"){
+            json::Value value;int kind=0,id=0;
+            if(!json::Parser(payload).parse(value))return "Missing element";
+            const auto* row=value.as<json::Value::Array>();
+            if(!row||row->size()!=2||!domain::integer(&(*row)[0],0,1,kind)||!domain::integer(&(*row)[1],1,100000000,id))return "Missing element";
+            const auto key=static_cast<Id>(id);
+            if(kind==0&&!std::any_of(editor_.design().blocks.parts.begin(),editor_.design().blocks.parts.end(),[&](const auto& p){return p.id==key;}))return "Missing element";
+            if(kind==1&&!std::any_of(editor_.design().nodes.begin(),editor_.design().nodes.end(),[&](const auto& n){return n.id==key;}))return "Missing element";
+            clear_selection();multi_=false;tool_=Tool::select;selected_=Selection{kind==0?ObjectKind::part:ObjectKind::node,key};invalidate();return "Selected #"+std::to_string(key);
+        }
+        if(action=="element_position"||action=="element_move"){
+            if(!selected_||!group_.empty())return "Select one part or free node";
+            const auto id=selected_->id;
+            int kind=-1,orientation=0;Cell at{};
+            if(selected_->kind==ObjectKind::part){
+                for(const auto& p:editor_.design().blocks.parts)if(p.id==id){kind=0;at=p.anchor;orientation=static_cast<int>(p.yaw);break;}
+            }else if(selected_->kind==ObjectKind::node){
+                for(const auto& n:editor_.design().nodes)if(n.id==id){
+                    if(n.port)return "Move the part owning this port";
+                    kind=1;at=n.quarter;break;
+                }
+            }
+            if(kind<0)return "Select one part or free node";
+            if(action=="element_position")return "ELEMENT POSITION\n"+std::to_string(kind)+"\t"+std::to_string(id)+"\t"+std::to_string(at.x)+"\t"+std::to_string(at.y)+"\t"+std::to_string(at.z)+"\t"+std::to_string(orientation);
+            json::Value value;
+            if(!json::Parser(payload).parse(value))return "Invalid element position";
+            const auto* row=value.as<json::Value::Array>();int k=0,rawId=0,ox=0,oy=0,oz=0,oldYaw=0,x=0,y=0,z=0,yaw=0;
+            if(!row||row->size()!=10||!domain::integer(&(*row)[0],0,1,k)||!domain::integer(&(*row)[1],1,100000000,rawId)||
+               !domain::integer(&(*row)[2],-66,66,ox)||!domain::integer(&(*row)[3],-2,66,oy)||!domain::integer(&(*row)[4],-66,66,oz)||!domain::integer(&(*row)[5],0,23,oldYaw)||
+               !domain::integer(&(*row)[6],-66,66,x)||!domain::integer(&(*row)[7],-2,66,y)||!domain::integer(&(*row)[8],-66,66,z)||!domain::integer(&(*row)[9],0,23,yaw))return "Invalid element position";
+            if(k!=kind||static_cast<Id>(rawId)!=id||at!=Cell{ox,oy,oz}||oldYaw!=orientation)return "Selection changed; reopen position";
+            if(kind==1&&yaw!=0)return "Invalid element position";
+            return apply(kind==0?editor_.move_part(id,{x,y,z},static_cast<unsigned>(yaw)):editor_.move_node(id,{x,y,z}));
+        }
         if(action=="group_select_all"){
             clear_selection();multi_=true;tool_=Tool::select;
             for(const auto& p:editor_.design().blocks.parts)group_.insert({ObjectKind::part,p.id});

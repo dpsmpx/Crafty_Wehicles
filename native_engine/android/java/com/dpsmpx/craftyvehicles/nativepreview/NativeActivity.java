@@ -330,6 +330,8 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("MATCH RESULT\n")){recordMatch(message.substring("MATCH RESULT\n".length()));return;}
         if(message.startsWith("CAREER RECORD\n")){recordObjective(message.substring("CAREER RECORD\n".length()));return;}
         if(message.startsWith("LESSON COMPLETE\n")){recordLesson(message.substring("LESSON COMPLETE\n".length()));return;}
+        if(message.startsWith("ELEMENT LIST\n")){if(editing&&!mapEditing&&!paused)elementListDialog(message.substring("ELEMENT LIST\n".length()));return;}
+        if(message.startsWith("ELEMENT POSITION\n")){if(editing&&!mapEditing&&!paused)elementPositionDialog(message.substring("ELEMENT POSITION\n".length()));return;}
         if(message.startsWith("PLACEMENT\n")){if(editing&&!mapEditing&&!paused)placementDialog(message.substring("PLACEMENT\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton(tr("OK"),null).show();return;}
@@ -406,7 +408,7 @@ public final class NativeActivity extends Activity {
     }
     private void groupMenu(){
         if(!editing||mapEditing||modePending)return;
-        String[] labels={"Toggle mirrored placement","Toggle group selection","Move selection","Copy selection","Delete selection","Rotate selection","Select entire design","Clear selection"};
+        String[] labels={"Toggle mirrored placement","Toggle group selection","Move selection","Copy selection","Delete selection","Rotate selection","Select entire design","Clear selection","Select element by ID","Edit selected position","Check construction"};
         new AlertDialog.Builder(this).setTitle(tr("Construction tools")).setItems(tr(labels),(d,i)->{
             if(i==0)editCommand("mirror","");
             else if(i==1)editCommand("group","");
@@ -414,8 +416,41 @@ public final class NativeActivity extends Activity {
             else if(i==5)groupRotateDialog();
             else if(i==6)editCommand("group_select_all","");
             else if(i==7)editCommand("group_clear","");
+            else if(i==8)editCommand("element_list","");
+            else if(i==9)editCommand("element_position","");
+            else if(i==10)editCommand("design_check","");
             else offsetDialog(i==3);
         }).show();
+    }
+    private void elementListDialog(String raw){
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>(),payloads=new java.util.ArrayList<>();
+        for(String row:raw.split("\n")){
+            String[] p=row.split("\t",-1);if(p.length!=6)return;
+            if(!p[0].equals("0")&&!p[0].equals("1"))return;
+            int id;try{id=Integer.parseInt(p[1]);}catch(NumberFormatException e){return;}if(id<1)return;
+            labels.add("#"+id+" "+tr(p[2])+" ("+p[3]+", "+p[4]+", "+p[5]+")"+(p[0].equals("1")?" · "+tr("Quarter-grid units"):""));
+            payloads.add("["+p[0]+","+id+"]");
+        }
+        new AlertDialog.Builder(this).setTitle(tr("Select element by ID")).setItems(labels.toArray(new String[0]),(d,i)->{if(editing&&!mapEditing&&!paused&&!modePending)editCommand("element_select",payloads.get(i));}).show();
+    }
+    private void elementPositionDialog(String raw){
+        String[] p=raw.split("\t",-1);if(p.length!=6)return;
+        int[] old=new int[6];try{for(int i=0;i<6;i++)old[i]=Integer.parseInt(p[i]);}catch(NumberFormatException e){return;}
+        if(old[0]<0||old[0]>1||old[1]<1||old[5]<0||old[5]>23)return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        TextView units=new TextView(this);units.setText(tr(old[0]==1?"Quarter-grid units":"Grid coordinates"));form.addView(units);
+        EditText[] fields=new EditText[3];
+        for(int i=0;i<3;i++){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(new String[]{"X","Y","Z"}[i]);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);field.setText(Integer.toString(old[i+2]));form.addView(field);fields[i]=field;}
+        NumberPicker yaw=new NumberPicker(this);yaw.setMinValue(0);yaw.setMaxValue(23);yaw.setValue(old[5]);
+        if(old[0]==0){TextView label=new TextView(this);label.setText(tr("Spatial orientation"));form.addView(label);form.addView(yaw);}
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(tr("Edit selected position")+" #"+old[1]).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
+            if(!editing||mapEditing||paused||modePending)return;
+            try{
+                yaw.clearFocus();int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
+                editCommand("element_move","["+old[0]+","+old[1]+","+old[2]+","+old[3]+","+old[4]+","+old[5]+","+x+","+y+","+z+","+(old[0]==0?yaw.getValue():0)+"]");
+            }catch(NumberFormatException e){editorMessage("Invalid element position");}
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void groupRotateDialog(){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
