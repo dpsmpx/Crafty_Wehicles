@@ -65,6 +65,8 @@ class Workbench {
     Ground edit_ground_,map_ground_;
     std::uint64_t terrain_revision_=1;
     std::string map_tool_="select";
+    Surface map_surface_=Surface::asphalt;
+    unsigned map_brush_=0;
     std::optional<maps::Selection> map_selected_;
     std::optional<Vec3> bridge_start_;
     maps::Preview map_preview_;
@@ -398,6 +400,45 @@ public:
             const auto reason=maps::admission(d,editor_.design());
             return out+"\n"+(reason.empty()?"OK":reason);
         }
+        if(action=="map_goals_get"){
+            if(!map_editing_)return "Open map editor first";
+            const auto& d=map_editor_.design();
+            std::string out="MAP GOALS\n"+std::to_string(terrain_revision_)+"\t"+std::to_string(d.goals.size());
+            for(const auto& g:d.goals)out+="\n"+std::to_string(g.body)+"\t"+std::to_string(g.center.x)+"\t"+
+                std::to_string(g.center.y)+"\t"+std::to_string(g.center.z)+"\t"+std::to_string(g.radius)+"\t"+
+                std::to_string(g.vertical)+"\t"+std::to_string(g.max_speed)+"\t"+std::to_string(g.dwell)+"\t"+
+                std::to_string(static_cast<unsigned>(g.condition));
+            // Include only dynamic cargo candidates; zero is the vehicle.
+            out+="\n0";
+            for(const auto& o:d.objects)if(!o.fixed&&!o.motion&&o.prop.kind!=PropKind::platform)out+="\t"+std::to_string(o.prop.id);
+            return out;
+        }
+        if(action=="map_goal_set"){
+            if(!map_editing_)return "Open map editor first";
+            json::Value value;
+            if(!json::Parser(payload).parse(value))return "Invalid goal settings";
+            const auto* a=value.as<json::Value::Array>();
+            if(!a||a->size()!=12)return "Invalid goal settings";
+            const auto* rev=(*a)[0].as<std::string>();
+            if(!rev||*rev!=std::to_string(terrain_revision_))return "Map changed; reopen goal settings";
+            unsigned index=0,destination=0,condition=0;maps::Goal g;
+            if(!maps::uint((*a)[1],1,64,index)||!maps::uint((*a)[2],1,64,destination)||
+               !maps::uint((*a)[3],0,1000000,g.body)||!maps::vec(*a,4,g.center)||
+               !maps::number((*a)[7],g.radius)||!maps::number((*a)[8],g.vertical)||
+               !maps::number((*a)[9],g.max_speed)||!maps::number((*a)[10],g.dwell)||
+               !maps::uint((*a)[11],0,2,condition))return "Invalid goal settings";
+            g.condition=static_cast<maps::CargoCondition>(condition);
+            if(!map_editor_.configure_goal(index-1,destination-1,g))return "Invalid goal settings";
+            map_changed();return "Goal settings saved";
+        }
+        if(action=="map_paint_config"){
+            if(!map_editing_)return "Open map editor first";
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid surface brush";
+            const auto* a=value.as<json::Value::Array>();unsigned surface=0,radius=0;
+            if(!a||a->size()!=2||!maps::uint((*a)[0],0,4,surface)||!maps::uint((*a)[1],0,3,radius))return "Invalid surface brush";
+            map_surface_=static_cast<Surface>(surface);map_brush_=radius;map_tool_="paint";
+            map_selected_.reset();bridge_start_.reset();invalidate();return "Surface brush ready";
+        }
         if(action=="map_rules_get"){
             const auto& d=map_editor_.design();const auto& r=d.rules;
             return "MAP RULES\n"+std::to_string(d.time_limit)+"\t"+std::to_string(r.max_components)+"\t"+
@@ -609,6 +650,7 @@ public:
             else if(map_tool_=="shuttle")ok=map_editor_.moving_platform(*point,{{0,0,8},20});
             else if(map_tool_=="target")ok=map_editor_.target(*point);
             else if(map_tool_=="goal")ok=map_editor_.goal(*point);
+            else if(map_tool_=="paint")ok=map_editor_.paint(*point,map_surface_,map_brush_);
             else if(map_tool_=="spawn")ok=map_editor_.spawn(*point);
             else if(map_tool_=="raise"||map_tool_=="lower")ok=map_editor_.height(*point,map_tool_=="raise"?0.5:-0.5);
             else if(map_tool_=="bridge"){

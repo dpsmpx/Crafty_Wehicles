@@ -617,6 +617,27 @@ final class UiLanguage {
         RU.put("Maximum goal speed","Максимальная скорость в цели");
         RU.put("Hold duration","Время удержания");
     }
+    static {
+        RU.put("Open map editor first","Сначала откройте редактор карты");
+        RU.put("Edit checkpoints","Редактировать контрольные точки");
+        RU.put("Add a checkpoint using the map tool first","Сначала добавьте контрольную точку инструментом карты");
+        RU.put("Goal object","Объект цели");
+        RU.put("Attachment condition","Условие крепления");
+        RU.put("Any attachment state","Любое состояние крепления");
+        RU.put("Checkpoint order","Порядок контрольной точки");
+        RU.put("Checkpoint settings","Настройки контрольной точки");
+        RU.put("Invalid goal settings","Некорректные настройки цели");
+        RU.put("Map changed; reopen goal settings","Карта изменилась; откройте настройки цели снова");
+        RU.put("Goal settings saved","Настройки цели сохранены");
+        RU.put("Surface brush","Кисть покрытия");
+        RU.put("Invalid surface brush","Некорректная кисть покрытия");
+        RU.put("Surface brush ready","Кисть покрытия готова");
+        RU.put("Asphalt","Асфальт");
+        RU.put("Gravel","Гравий");
+        RU.put("Mud","Грязь");
+        RU.put("Ice","Лёд");
+        RU.put("Grass","Трава");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

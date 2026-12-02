@@ -101,6 +101,30 @@ public:
     bool goal(Vec3 p,BodyId body=0,double radius=3,double speed=100,double dwell=0){
         auto d=map_;d.goals.push_back({body,p,radius,3,speed,dwell});return replace(std::move(d));
     }
+    // One atomic undo item for editing and reordering a goal. Indices
+    // are zero based here; the UI presents one-based positions.
+    bool configure_goal(std::size_t index,std::size_t destination,const Goal& goal){
+        auto d=map_;
+        if(index>=d.goals.size()||destination>=d.goals.size())return false;
+        d.goals.erase(d.goals.begin()+static_cast<std::ptrdiff_t>(index));
+        d.goals.insert(d.goals.begin()+static_cast<std::ptrdiff_t>(destination),goal);
+        return replace(std::move(d));
+    }
+    bool paint(Vec3 p,Surface surface,unsigned radius=0){
+        if(!location(p)||static_cast<unsigned>(surface)>4||radius>3)return false;
+        auto d=map_;auto& t=d.terrain;
+        const double fx=(p.x-t.x)/t.spacing,fz=(p.z-t.z)/t.spacing;
+        if(fx<0||fz<0||fx>=double(t.nx-1)||fz>=double(t.nz-1))return false;
+        const auto cx=static_cast<int>(std::floor(fx)),cz=static_cast<int>(std::floor(fz));
+        const int r=static_cast<int>(radius);
+        bool changed=false;
+        for(int z=std::max(0,cz-r);z<=std::min(static_cast<int>(t.nz)-2,cz+r);++z)
+            for(int x=std::max(0,cx-r);x<=std::min(static_cast<int>(t.nx)-2,cx+r);++x){
+                auto& cell=t.materials[static_cast<std::size_t>(z)*(t.nx-1)+static_cast<std::size_t>(x)];
+                if(cell!=surface){cell=surface;changed=true;}
+            }
+        return changed&&replace(std::move(d));
+    }
     bool rules(Rules rules,double limit){
         auto d=map_;d.rules=rules;d.time_limit=limit;return replace(std::move(d));
     }

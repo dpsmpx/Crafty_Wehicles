@@ -302,6 +302,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()));return;}
         if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
         if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
         if(message.startsWith("SHARED EDITOR\n")){
@@ -767,6 +768,65 @@ public final class NativeActivity extends Activity {
         if(value==null||value.length()>256*1024){editorMessage("Missing or oversized JSON");return;}
         editCommand(command,value.toString());
     }
+    private void mapGoalsDialog(String raw){
+        String[] rows=raw.split("\\n",-1),header=rows[0].split("\\t",-1);
+        if(header.length!=2)return;
+        try{
+            int count=Integer.parseInt(header[1]);if(count<0||count>64||rows.length!=count+2)return;
+            String[] names=new String[count];String[][] values=new String[count][];
+            for(int i=0;i<count;i++){
+                values[i]=rows[i+1].split("\\t",-1);if(values[i].length!=9)return;
+                String[] g=values[i];
+                names[i]=(i+1)+" — "+("0".equals(g[0])?tr("Vehicle"):tr("Cargo / object")+" #"+g[0])+" ("+briefNumber(g[1])+", "+briefNumber(g[3])+")";
+            }
+            String[] cargo=rows[count+1].split("\\t",-1);
+            if(cargo.length<1||cargo.length>129)return;
+            AlertDialog.Builder list=new AlertDialog.Builder(this).setTitle(tr("Edit checkpoints")).setNegativeButton(tr("Close"),null);
+            if(count==0)list.setMessage(tr("Add a checkpoint using the map tool first"));
+            else list.setItems(names,(d,i)->goalSettings(header[0],count,i,values[i],cargo));
+            list.show();
+        }catch(NumberFormatException ignored){}
+    }
+    private void goalSettings(String revision,int count,int index,String[] g,String[] cargo){
+        if(!editing||!mapEditing||modePending||paused)return;
+        java.util.ArrayList<String> ids=new java.util.ArrayList<>(java.util.Arrays.asList(cargo));
+        if(!ids.contains(g[0]))ids.add(g[0]); // preserve existing imported object/bridge goals
+        String[] choices=new String[ids.size()];
+        for(int i=0;i<choices.length;i++)choices[i]="0".equals(ids.get(i))?tr("Vehicle"):tr("Cargo / object")+" #"+ids.get(i);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        TextView bodyLabel=new TextView(this);bodyLabel.setText(tr("Goal object"));form.addView(bodyLabel);
+        Spinner body=new Spinner(this);body.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,choices));body.setSelection(ids.indexOf(g[0]));form.addView(body);
+        TextView condLabel=new TextView(this);condLabel.setText(tr("Attachment condition"));form.addView(condLabel);
+        Spinner condition=new Spinner(this);condition.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Any attachment state","Must be attached","Must be released"})));
+        condition.setSelection(Math.max(0,Math.min(2,Integer.parseInt(g[8]))));form.addView(condition);
+        String[] positions=new String[count];for(int i=0;i<count;i++)positions[i]=Integer.toString(i+1);
+        TextView orderLabel=new TextView(this);orderLabel.setText(tr("Checkpoint order"));form.addView(orderLabel);
+        Spinner order=new Spinner(this);order.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,positions));order.setSelection(index);form.addView(order);
+        String[] labels={"X (m)","Y (m)","Z (m)","Goal radius","Vertical tolerance","Maximum goal speed","Hold duration"};
+        EditText[] fields=new EditText[labels.length];
+        for(int i=0;i<labels.length;i++){
+            TextView label=new TextView(this);label.setText(tr(labels[i]));form.addView(label);
+            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+            field.setText(g[i+1]);form.addView(field);fields[i]=field;
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(tr("Checkpoint settings")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
+            if(!editing||!mapEditing||modePending||paused)return;
+            try{
+                org.json.JSONArray args=new org.json.JSONArray().put(revision).put(index+1).put(order.getSelectedItemPosition()+1).put(Long.parseLong(ids.get(body.getSelectedItemPosition())));
+                for(EditText field:fields)args.put(Double.parseDouble(field.getText().toString()));
+                args.put(condition.getSelectedItemPosition());editCommand("map_goal_set",args.toString());
+            }catch(org.json.JSONException|NumberFormatException ex){editorMessage("Invalid goal settings");}
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void surfaceBrush(){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        Spinner surface=new Spinner(this);surface.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Asphalt","Gravel","Mud","Ice","Grass"})));form.addView(surface);
+        Spinner radius=new Spinner(this);radius.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"1 × 1","3 × 3","5 × 5","7 × 7"}));form.addView(radius);
+        new AlertDialog.Builder(this).setTitle(tr("Surface brush")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
+            if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_paint_config",new org.json.JSONArray().put(surface.getSelectedItemPosition()).put(radius.getSelectedItemPosition()).toString());
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
     private void mapRulesDialog(String row){
         String[] values=row.split("\t");if(values.length!=6)return;
         String[] labels={"Time limit (seconds; 0 unlimited)","Max blocks + beams (0 unlimited)","Max mass (kg; 0 unlimited)",
@@ -998,9 +1058,9 @@ public final class NativeActivity extends Activity {
         if(!editing||modePending)return;
         clearInput();
         if(mapEditing){
-            String[] names={"Select","Crate","Barrel","Static platform","Suspended bridge (two taps)","Checkpoint","Vehicle spawn","Raise terrain","Lower terrain","Moving lift","Moving shuttle","Training target"};
+            String[] names={"Select","Crate","Barrel","Static platform","Suspended bridge (two taps)","Checkpoint","Vehicle spawn","Raise terrain","Lower terrain","Moving lift","Moving shuttle","Training target","Edit checkpoints","Surface brush"};
             String[] kinds={"select","crate","barrel","platform","bridge","goal","spawn","raise","lower","lift","shuttle","target"};
-            new AlertDialog.Builder(this).setTitle(tr("Map tools")).setItems(tr(names),(d,i)->editCommand("map_tool",kinds[i])).show();
+            new AlertDialog.Builder(this).setTitle(tr("Map tools")).setItems(tr(names),(d,i)->{if(i==kinds.length)editCommand("map_goals_get","");else if(i==kinds.length+1)surfaceBrush();else editCommand("map_tool",kinds[i]);}).show();
             return;
         }
         java.util.ArrayList<String> names=new java.util.ArrayList<>();
