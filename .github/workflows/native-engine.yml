@@ -128,7 +128,7 @@ jobs:
           mkdir -p build/native-android/classes
           javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/classes native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/*.java
           mkdir -p build/native-android/input-tests
-          javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ControlState.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudInsets.java native_engine/android/tests/InputHudTest.java
+          javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ControlState.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ExternalInput.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudInsets.java native_engine/android/tests/InputHudTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.InputHudTest
           javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerRecord.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerProgress.java native_engine/android/tests/CareerRecordTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.CareerRecordTest

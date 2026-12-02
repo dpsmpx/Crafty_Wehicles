@@ -517,6 +517,12 @@ final class UiLanguage {
         }
         return out.toString();
     }
+    static {
+        RU.put("Keyboard and gamepad","Клавиатура и геймпад");
+        RU.put("Left stick controls throttle","Левый стик управляет газом");
+        RU.put("Gamepad dead zone","Мёртвая зона геймпада");
+        RU.put("WASD / arrows: drive and steer; Space / gamepad A: brake. Left stick or D-pad: steer; right / left trigger: forward / reverse. Center controls after focus changes.","WASD / стрелки: движение и поворот; пробел / A геймпада: тормоз. Левый стик или крестовина: поворот; правый / левый курок: вперёд / назад. После смены фокуса верните органы управления в нейтраль.");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

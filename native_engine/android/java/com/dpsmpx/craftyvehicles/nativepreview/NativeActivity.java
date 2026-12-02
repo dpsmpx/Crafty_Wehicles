@@ -16,6 +16,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.opengl.GLSurfaceView;
 import android.view.*;
+import android.hardware.input.InputManager;
 import android.widget.*;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
@@ -58,6 +59,56 @@ public final class NativeActivity extends Activity {
     private FrameLayout hud;
     private ScrollView detailsScroll;
     private final ControlState controls=new ControlState();
+    private boolean externalEnabled=true,stickThrottle=true;
+    private int inputDeadzone=15;
+    private InputManager inputManager;
+    private final InputManager.InputDeviceListener inputListener=new InputManager.InputDeviceListener(){
+        public void onInputDeviceAdded(int id){}
+        public void onInputDeviceChanged(int id){controls.removeDevice(id);}
+        public void onInputDeviceRemoved(int id){controls.removeDevice(id);}
+    };
+    private boolean acceptsExternal(){return externalEnabled&&!paused&&!editing&&!modePending&&handle!=0&&hasWindowFocus();}
+    private static int drivingKey(int key){
+        switch(key){
+            case KeyEvent.KEYCODE_A:case KeyEvent.KEYCODE_DPAD_LEFT:return ControlState.LEFT;
+            case KeyEvent.KEYCODE_D:case KeyEvent.KEYCODE_DPAD_RIGHT:return ControlState.RIGHT;
+            case KeyEvent.KEYCODE_W:case KeyEvent.KEYCODE_DPAD_UP:return ControlState.DRIVE;
+            case KeyEvent.KEYCODE_S:case KeyEvent.KEYCODE_DPAD_DOWN:return ControlState.REVERSE;
+            case KeyEvent.KEYCODE_SPACE:case KeyEvent.KEYCODE_BUTTON_A:return ControlState.BRAKE;
+            default:return 0;
+        }
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        int bit=drivingKey(event.getKeyCode());
+        if(bit!=0&&acceptsExternal()&&(event.getAction()==KeyEvent.ACTION_DOWN||event.getAction()==KeyEvent.ACTION_UP)){
+            controls.externalKey(event.getDeviceId(),event.getKeyCode(),bit,event.getAction()==KeyEvent.ACTION_DOWN&&!event.isCanceled(),event.getRepeatCount()!=0);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+    private static float axis(MotionEvent event,int axis){
+        InputDevice device=event.getDevice();
+        InputDevice.MotionRange range=device==null?null:device.getMotionRange(axis,event.getSource());
+        if(range==null)return 0;
+        float value=event.getAxisValue(axis);
+        if(Float.isNaN(value)||Float.isInfinite(value))return 0;
+        float flat=Math.max(0,range.getFlat());
+        if(Math.abs(value)<=flat)return 0;
+        // Android axes normally already use [-1,1] or [0,1].
+        float limit=value>=0?range.getMax():-range.getMin();
+        return limit>0?Math.max(-1,Math.min(1,value/limit)):0;
+    }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
+        if(acceptsExternal()&&event.getActionMasked()==MotionEvent.ACTION_MOVE&&
+            (event.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK){
+            controls.externalAxes(event.getDeviceId(),axis(event,MotionEvent.AXIS_X),axis(event,MotionEvent.AXIS_Y),
+                Math.max(axis(event,MotionEvent.AXIS_RTRIGGER),axis(event,MotionEvent.AXIS_GAS)),
+                Math.max(axis(event,MotionEvent.AXIS_LTRIGGER),axis(event,MotionEvent.AXIS_BRAKE)),
+                axis(event,MotionEvent.AXIS_HAT_X),axis(event,MotionEvent.AXIS_HAT_Y));
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
     private final java.util.ArrayList<Button> driveButtons=new java.util.ArrayList<>();
     private boolean paused=true;
     private boolean discovering;
@@ -884,7 +935,7 @@ public final class NativeActivity extends Activity {
         }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).apply();
+        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settings(){
@@ -907,13 +958,23 @@ public final class NativeActivity extends Activity {
         TextView languageLabel=new TextView(this);languageLabel.setText(tr("Language"));form.addView(languageLabel);
         Spinner lang=new Spinner(this);lang.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"System language","English","Русский"})));
         lang.setSelection("en".equals(language)?1:"ru".equals(language)?2:0);form.addView(lang);
+        CheckBox external=new CheckBox(this);external.setText(tr("Keyboard and gamepad"));external.setChecked(externalEnabled);form.addView(external);
+        CheckBox stick=new CheckBox(this);stick.setText(tr("Left stick controls throttle"));stick.setChecked(stickThrottle);form.addView(stick);
+        TextView deadLabel=new TextView(this);deadLabel.setText(tr("Gamepad dead zone")+": "+inputDeadzone+"%");form.addView(deadLabel);
+        SeekBar deadzone=new SeekBar(this);deadzone.setMax(40);deadzone.setProgress(inputDeadzone);form.addView(deadzone);
+        deadzone.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){deadLabel.setText(tr("Gamepad dead zone")+": "+progress+"%");}
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){}
+        });
+        TextView inputHelp=new TextView(this);inputHelp.setText(tr("WASD / arrows: drive and steer; Space / gamepad A: brake. Left stick or D-pad: steer; right / left trigger: forward / reverse. Center controls after focus changes."));form.addView(inputHelp);
         ScrollView settingsScroll=new ScrollView(this);settingsScroll.addView(form);
         new AlertDialog.Builder(this).setTitle(tr("Graphics, sound and diagnostics")).setView(settingsScroll)
             .setPositiveButton(tr("Apply"),(d,w)->{
                 fpsCap=values[spinner.getSelectedItemPosition()];vsync=sync.isChecked();extended=detail.isChecked();coil=spiral.isChecked();
-                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();language=languages[lang.getSelectedItemPosition()];refreshLanguage();applyAudioSettings();saveSettings();resetTiming();
+                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();language=languages[lang.getSelectedItemPosition()];externalEnabled=external.isChecked();stickThrottle=stick.isChecked();inputDeadzone=deadzone.getProgress();controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);refreshLanguage();applyAudioSettings();saveSettings();resetTiming();
             }).setNegativeButton(tr("Cancel"),null).setNeutralButton(tr("Defaults"),(d,w)->{
-                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;soundEnabled=true;soundVolume=60;applyAudioSettings();saveSettings();resetTiming();
+                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;soundEnabled=true;soundVolume=60;externalEnabled=true;stickThrottle=true;inputDeadzone=15;controls.configureExternal(true,15,true);applyAudioSettings();saveSettings();resetTiming();
             }).show();
     }
     private void applyAudioSettings(){
@@ -947,6 +1008,9 @@ public final class NativeActivity extends Activity {
         coil=prefs.getBoolean("coil",false);extended=prefs.getBoolean("extended",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
+        externalEnabled=prefs.getBoolean("externalEnabled",true);stickThrottle=prefs.getBoolean("stickThrottle",true);inputDeadzone=AudioSamples.clamp(prefs.getInt("inputDeadzone",15),0,40);
+        controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);
+        inputManager=(InputManager)getSystemService(INPUT_SERVICE);if(inputManager!=null)inputManager.registerInputDeviceListener(inputListener,new android.os.Handler(android.os.Looper.getMainLooper()));
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         audio=new GameAudio(this);audio.configure(soundEnabled,soundVolume);
         handle=create(prerelease);
@@ -980,8 +1044,8 @@ public final class NativeActivity extends Activity {
                     displayHz=display==null?0:display.getRefreshRate();
                     lastDisplaySample=displayNow;
                 }
-                int input=controls.snapshot();
-                String s=frame(handle,width,height,ControlState.throttle(input),ControlState.steer(input),ControlState.held(input,ControlState.BRAKE),y,p,z,coil,restart,extended,fpsCap,vsync,displayHz);
+                ControlState.Drive input=controls.drive();
+                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,coil,restart,extended,fpsCap,vsync,displayHz);
                 if(s!=null&&s.startsWith("ERROR:")){
                     ready=false;
                     runOnUiThread(()->{if(audio!=null)audio.accept(0);});
@@ -1102,6 +1166,7 @@ public final class NativeActivity extends Activity {
     }
     @Override protected void onDestroy(){
         if(!paused){view.onPause();paused=true;}
+        clearInput();if(inputManager!=null){inputManager.unregisterInputDeviceListener(inputListener);inputManager=null;}
         if(audio!=null){audio.close();audio=null;}
         long h=handle;handle=0;if(h!=0)destroy(h);
         super.onDestroy();
