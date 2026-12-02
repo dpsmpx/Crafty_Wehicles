@@ -33,6 +33,28 @@ int main(){
     check(group.transform_group(both,{2,0,0},false)==f::Fault::none&&group.design().nodes.front().quarter.x==8,"translate ports");
     check(group.erase_group(both)==f::Fault::none&&group.design().blocks.parts.empty()&&group.design().nodes.empty()&&group.design().beams.empty(),"cascade group");
     check(group.undo()&&group.design().beams.size()==1,"group undo");
+    // Rotating the complete hybrid group moves ports and normals as well as
+    // block anchors. Selecting the beam alone includes its attached endpoints.
+    e::Editor rotated;
+    check(rotated.add_part("block",{0,4,0})==f::Fault::none&&rotated.add_part("block",{0,4,3})==f::Fault::none,"rotation blocks");
+    check(rotated.add_port(1,{0,4,0},{0,0,1})==f::Fault::none&&rotated.add_port(2,{0,4,3},{0,0,-1})==f::Fault::none,"rotation ports");
+    check(rotated.add_beam(1,2)==f::Fault::none,"rotation beam");
+    const auto unrotated=rotated.design();
+    for(unsigned angle=0;angle<24;++angle){
+        check(rotated.set_design(unrotated)==f::Fault::none,"reset rotation fixture");
+        check(rotated.transform_group({{e::ObjectKind::beam,1}},{},false,angle,{0,4,0})==f::Fault::none,"all orientations preserve hybrid topology");
+        const auto& result=rotated.design();
+        check(result.blocks.parts[1].anchor==cv::vehicle::add(d::Cell{0,4,0},cv::vehicle::transform(d::bases[angle],{0,0,3})),"rotated anchor");
+        check(result.blocks.parts[0].yaw==angle&&result.nodes[0].port->normal==d::bases[angle].z&&result.beams==unrotated.beams,"port direction and link identity");
+        auto encoded=rotated.save();e::Editor restoredRotation;check(encoded&&restoredRotation.load(*encoded)&&restoredRotation.design()==result,"rotated design roundtrip");
+    }
+    check(rotated.set_design(unrotated)==f::Fault::none,"reset rotation");
+    check(rotated.transform_group(both,{},false,1,{0,4,0})==f::Fault::none&&rotated.undo()&&rotated.design()==unrotated,"atomic rotate undo");
+    check(rotated.redo()&&rotated.design().blocks.parts[1].anchor==d::Cell{3,4,0},"atomic rotate redo");
+    check(rotated.set_design(unrotated)==f::Fault::none&&rotated.add_part("block",{3,4,0})==f::Fault::none,"rotation obstacle");
+    const auto blockedRotation=rotated.design();
+    check(rotated.transform_group(both,{},false,1,{0,4,0})!=f::Fault::none&&rotated.design()==blockedRotation,"overlap rollback");
+    check(rotated.transform_group({{e::ObjectKind::part,1}},{},false,1,{0,4,0})!=f::Fault::none&&rotated.design()==blockedRotation,"external beam boundary rejected");
     auto rover=cv::engineering::preset("rover");check(bool(rover),"rover");
     check(ed.set_design(*rover)==f::Fault::none,"draft");
     auto wheel=std::find_if(rover->blocks.parts.begin(),rover->blocks.parts.end(),[](const auto& p){return p.kind=="wheel_drive";})->id;

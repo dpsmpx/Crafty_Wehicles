@@ -406,13 +406,35 @@ public final class NativeActivity extends Activity {
     }
     private void groupMenu(){
         if(!editing||mapEditing||modePending)return;
-        String[] labels={"Toggle mirrored placement","Toggle group selection","Move selection","Copy selection","Delete selection"};
+        String[] labels={"Toggle mirrored placement","Toggle group selection","Move selection","Copy selection","Delete selection","Rotate selection","Select entire design","Clear selection"};
         new AlertDialog.Builder(this).setTitle(tr("Construction tools")).setItems(tr(labels),(d,i)->{
             if(i==0)editCommand("mirror","");
             else if(i==1)editCommand("group","");
             else if(i==4)editCommand("erase","");
+            else if(i==5)groupRotateDialog();
+            else if(i==6)editCommand("group_select_all","");
+            else if(i==7)editCommand("group_clear","");
             else offsetDialog(i==3);
         }).show();
+    }
+    private void groupRotateDialog(){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        TextView axisLabel=new TextView(this);axisLabel.setText(tr("Rotation axis"));form.addView(axisLabel);
+        Spinner axis=new Spinner(this);axis.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"X","Y","Z"}));axis.setSelection(1);form.addView(axis);
+        TextView turnLabel=new TextView(this);turnLabel.setText(tr("Rotation angle"));form.addView(turnLabel);
+        Spinner angle=new Spinner(this);angle.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"90°","180°","270°"}));form.addView(angle);
+        TextView pivotLabel=new TextView(this);pivotLabel.setText(tr("Pivot (grid coordinates)"));form.addView(pivotLabel);
+        LinearLayout coordinates=new LinearLayout(this);EditText[] fields=new EditText[3];
+        for(int i=0;i<3;i++){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(new String[]{"X","Y","Z"}[i]);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);field.setText("0");coordinates.addView(field,new LinearLayout.LayoutParams(0,-2,1));fields[i]=field;}
+        form.addView(coordinates);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(tr("Rotate selection")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
+            if(!editing||mapEditing||paused||modePending)return;
+            try{
+                int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
+                editCommand("group_rotate","["+axis.getSelectedItemPosition()+","+(angle.getSelectedItemPosition()+1)+","+x+","+y+","+z+"]");
+            }catch(NumberFormatException e){editorMessage("Invalid group rotation");}
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void offsetDialog(boolean copy){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);

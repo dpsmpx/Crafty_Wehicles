@@ -20,6 +20,9 @@ int main(){
     check(w->command("rotate")=="Placement orientation 0"&&w->command("rotate_back")=="Placement orientation 23","rotation wrap");
     for(const auto* bad:{"[24,0]","[0,17]","[-1,0]","[1,2.5]","[1]","{}"})check(w->command("placement_set",bad)=="Invalid placement settings"&&w->command("placement_get")=="PLACEMENT\n23\t16","invalid placement preserves state");
     check(w->command("placement_set","[0,0]")=="OK"&&w->design()==initial,"placement settings do not mutate draft");
+    check(w->command("group_select_all").starts_with("Selected group: "),"select entire design");
+    for(const auto* bad:{"[3,1,0,0,0]","[1,0,0,0,0]","[1,1,17,0,0]","[1,1,0,-1,0]","[]","{}"})check(w->command("group_rotate",bad)=="Invalid group rotation"&&w->design()==initial,"rotation rejects invalid input");
+    check(w->command("group_clear")=="No selection"&&w->design()==initial,"clear group leaves design intact");
     check(w->command("clear")=="OK"&&w->design().blocks.parts.empty(),"clear");
     check(w->command("play")!="OK PLAY"&&w->editing(),"invalid play preserves editor");
     check(w->command("part","block")=="Place block","tool");

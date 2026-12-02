@@ -73,6 +73,13 @@ final class UiLanguage {
         RU.put("Combat and armor","Бой и броня");
         RU.put("Search parts","Поиск деталей");
         RU.put("Tap to place; hold to toggle favorite","Нажмите для установки; удерживайте для избранного");
+        RU.put("Rotate selection","Повернуть выделенное");
+        RU.put("Select entire design","Выделить всю конструкцию");
+        RU.put("Clear selection","Снять выделение");
+        RU.put("Rotation axis","Ось вращения");
+        RU.put("Rotation angle","Угол поворота");
+        RU.put("Pivot (grid coordinates)","Центр вращения (координаты сетки)");
+        RU.put("Invalid group rotation","Недопустимый поворот группы");
         RU.put("Placement settings","Настройки размещения");
         RU.put("Spatial orientation","Пространственная ориентация");
         RU.put("Placement layer","Слой размещения");

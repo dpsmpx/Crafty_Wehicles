@@ -544,6 +544,29 @@ public:
         }
         if(action=="mirror"){mirror_=!mirror_;invalidate();return mirror_?"Mirror X ON":"Mirror X OFF";}
         if(action=="group"){multi_=!multi_;tool_=Tool::select;clear_selection();return multi_?"Group ON: tap parts and nodes":"Group OFF";}
+        if(action=="group_select_all"){
+            clear_selection();multi_=true;tool_=Tool::select;
+            for(const auto& p:editor_.design().blocks.parts)group_.insert({ObjectKind::part,p.id});
+            for(const auto& n:editor_.design().nodes)group_.insert({ObjectKind::node,n.id});
+            invalidate();return "Selected group: "+std::to_string(group_.size());
+        }
+        if(action=="group_clear"){clear_selection();return "No selection";}
+        if(action=="group_rotate"){
+            // Explicit axis, quarter turns, integer-cell pivot. No floating
+            // point rounding or implicit translation of existing attachments.
+            json::Value value;int axis=0,turns=0,x=0,y=0,z=0;
+            if(!json::Parser(payload).parse(value))return "Invalid group rotation";
+            const auto* row=value.as<json::Value::Array>();
+            if(!row||row->size()!=5||!domain::integer(&(*row)[0],0,2,axis)||!domain::integer(&(*row)[1],1,3,turns)||!domain::integer(&(*row)[2],-16,16,x)||!domain::integer(&(*row)[3],0,16,y)||!domain::integer(&(*row)[4],-16,16,z))return "Invalid group rotation";
+            const auto step=[&](Cell p){return axis==0?Cell{p.x,-p.z,p.y}:axis==1?Cell{p.z,p.y,-p.x}:Cell{-p.y,p.x,p.z};};
+            domain::Rotation r=domain::bases[0];for(int i=0;i<turns;++i)r={step(r.x),step(r.y),step(r.z)};
+            const auto it=std::find(domain::bases.begin(),domain::bases.end(),r);
+            if(it==domain::bases.end())return "Invalid group rotation";
+            auto set=group_;if(set.empty()&&selected_)set.insert(*selected_);
+            const auto result=editor_.transform_group(set,{},false,static_cast<unsigned>(it-domain::bases.begin()),{x,y,z});
+            if(result==Fault::none)invalidate();
+            return fault_text(result);
+        }
         if(action=="group_move"||action=="group_copy"){
             json::Value value;if(!json::Parser(payload).parse(value))return "Invalid offset";
             const auto* row=value.as<json::Value::Array>();int x=0,y=0,z=0;
