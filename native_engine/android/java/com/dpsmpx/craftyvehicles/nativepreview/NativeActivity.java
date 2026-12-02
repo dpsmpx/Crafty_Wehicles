@@ -698,7 +698,7 @@ public final class NativeActivity extends Activity {
     private void fleetMenu(){
         if(editing||paused||modePending)return;
         clearInput();
-        String[] names={"Custom vehicle","Tow truck","Support vehicle","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad","Service quote","Repair dispatched vehicle","Send serviced vehicle to staging area","Rebuild dispatched tow truck","Reconstruct civilian vehicle"};
+        String[] names={"Custom vehicle","Tow truck","Support vehicle","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad","Service quote","Repair dispatched vehicle","Send serviced vehicle to staging area","Rebuild dispatched tow truck","Reconstruct civilian vehicle","Tow disabled vehicle"};
         new AlertDialog.Builder(this).setTitle(tr("Convoy")).setItems(tr(names),(d,i)->{
             clearInput();
             if(i<3)editCommand("convoy_select",Integer.toString(i+1));
@@ -711,6 +711,7 @@ public final class NativeActivity extends Activity {
             else if(i==13)editCommand("convoy_stage_order","");
             else if(i==14)new AlertDialog.Builder(this).setMessage(tr("Rebuild damaged tow truck for 80 credits? All its fragments will be replaced by the original vehicle.")).setPositiveButton(tr("OK"),(x,y)->editCommand("convoy_remote_overhaul","")).setNegativeButton(tr("Cancel"),null).show();
             else if(i==15)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"}),(x,j)->editCommand("convoy_workshop_quote",Integer.toString(j+1))).show();
+            else if(i==16)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"}),(x,j)->editCommand("convoy_recover_vehicle",Integer.toString(j+1))).show();
             else editCommand(i==7?"convoy_status":"match_service","");
         }).show();
     }

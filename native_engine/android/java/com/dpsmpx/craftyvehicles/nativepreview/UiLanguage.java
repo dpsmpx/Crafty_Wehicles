@@ -709,6 +709,14 @@ final class UiLanguage {
         RU.put("To service pad","Едет к ремонтной площадке");
         RU.put("At service pad","На ремонтной площадке");
         RU.put("Support vehicle","Машина поддержки");
+        RU.put("Tow disabled vehicle","Буксировать обездвиженную машину");
+        RU.put("General recovery is unavailable in this mission","Свободная эвакуация недоступна в этом задании");
+        RU.put("Select a disabled vehicle","Выберите обездвиженную машину");
+        RU.put("Disabled vehicle already attached","Обездвиженная машина уже закреплена");
+        RU.put("Release cargo before recovery","Освободите груз перед эвакуацией");
+        RU.put("Recovery requires a working winch","Для эвакуации нужна исправная лебёдка");
+        RU.put("Under tow","Буксируется");
+        RU.put("Recovery tow","Эвакуирует машину");
         RU.put("Reconstruct civilian vehicle","Восстановить гражданскую машину");
         RU.put("Complete required repair first","Сначала завершите обязательный ремонт");
         RU.put("Workshop pad obstructed","Ремонтная площадка загромождена");

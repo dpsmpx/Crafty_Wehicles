@@ -155,7 +155,35 @@ public:
         const auto* goal=mission_->active_goal();
         return goal?goal->body:0;
     }
-    bool carrying(const Vehicle& v)const{return v.cargo_attached(cargo_id)||(route_&&v.cargo_attached(1003))||(supply_route_&&v.cargo_attached(1004))||(recovery_&&v.cargo_attached(recovery_body_));}
+    bool carrying(const Vehicle& v)const{
+        // Include explicit recovery ropes and any surviving physical equipment
+        // attachment, even when it is not the active mission objective.
+        for(auto id:v.winch_ids())if(auto w=v.winch_state(id);w&&w->attached)return true;
+        for(auto id:v.gripper_ids())if(auto g=v.grip_state(id);g&&(g->attached||g->queued))return true;
+        return false;
+    }
+    std::optional<PlayerId> recovery_custodian(PlayerId casualty)const{
+        const auto* v=arena_.vehicle(casualty);if(!v||v->cab_operational())return std::nullopt;
+        for(auto body:v->owned_bodies())for(const auto& [id,other]:arena_.vehicles())
+            if(id!=casualty&&other.cargo_attached(body))return id;
+        return std::nullopt;
+    }
+    bool towing_casualty(PlayerId id)const{
+        for(const auto& [other,v]:arena_.vehicles())if(!v.cab_operational()&&recovery_custodian(other)==id)return true;
+        return false;
+    }
+    std::string recover_vehicle(PlayerId casualty){
+        if(!route_||recovery_)return "General recovery is unavailable in this mission";
+        if(mission_->result()!=maps::Result::running)return "Convoy mission finished";
+        const auto* target=arena_.vehicle(casualty);
+        if(casualty==selected_||!target||target->cab_operational()||!vehicle().cab_operational())return "Select a disabled vehicle";
+        if(recovery_custodian(casualty))return "Disabled vehicle already attached";
+        if(carrying(vehicle()))return "Release cargo before recovery";
+        const auto winches=vehicle().winch_ids();
+        if(winches.empty())return "Recovery requires a working winch";
+        for(auto part:winches)if(arena_.recovery_attach(selected_,part,casualty))return "Disabled vehicle attached";
+        return "No reachable disabled vehicle";
+    }
     std::uint64_t ticks()const{return ticks_;}
     std::optional<PlayerId> cargo_owner(BodyId cargo)const{
         if(!cargo)return std::nullopt;
@@ -252,6 +280,7 @@ public:
     bool test_workshop_disable(PlayerId id,Vec3 at){
         return arena_.test_place(id,at)&&arena_.disable_recovery_cab(id);
     }
+    bool test_recovery_place(PlayerId id,Vec3 at){return arena_.test_place(id,at);}
 #endif
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
@@ -361,6 +390,11 @@ public:
             const auto* v=arena_.vehicle(id);
             return "CONVOY WORKSHOP\n"+std::to_string(id)+"\t"+std::to_string(v?v->damage().destroyed().size():0)+"\t"+std::to_string(reason.empty()?overhaul_cost_:0)+"\t"+std::string(reason.empty()?std::string_view("Ready"):reason);
         }
+        if(action=="convoy_recover_vehicle"){
+            json::Value value;int id=0;
+            if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,id))return "Vehicle unavailable";
+            return recover_vehicle(static_cast<PlayerId>(id));
+        }
         if(action=="convoy_stage_order")return order_staging()?"Vehicle ordered to staging area":"Staging dispatch unavailable";
         if(action=="convoy_service_quote"){
             const auto id=service_order_.value_or(selected_);const auto* v=arena_.vehicle(id);
@@ -384,7 +418,7 @@ public:
         if(action=="convoy_status"){
             std::string out="CONVOY STATUS\n";
             for(const auto& [id,v]:arena_.vehicles()){
-                const char* state=!v.cab_operational()?"Disabled":id==selected_?"Manual":carrying(v)?"Cargo hold":service_order_==id?(service_waiting()?"Waiting for clear service pad":service_arrived(id)?"At service pad":"To service pad"):staging_order_==id?(stopped_at(v,staging_,2.5)?"At staging area":"To staging area"):following(id)?"Follow":"Hold";
+                const char* state=!v.cab_operational()?(recovery_custodian(id)?"Under tow":"Disabled"):towing_casualty(id)?"Recovery tow":id==selected_?"Manual":carrying(v)?"Cargo hold":service_order_==id?(service_waiting()?"Waiting for clear service pad":service_arrived(id)?"At service pad":"To service pad"):staging_order_==id?(stopped_at(v,staging_,2.5)?"At staging area":"To staging area"):following(id)?"Follow":"Hold";
                 out+=std::to_string(id)+"\t"+state+"\n";
             }
             out+=std::to_string(active_cargo())+"\t"+std::to_string(cargo_owner().value_or(0))+"\t"+std::to_string(credits_)+"\t"+std::to_string(services_)+"\t"+(supply_route_?(supplied()?"Delivered":"Pending"):"N/A")+"\t"+std::to_string(automatic_switches_);
@@ -473,6 +507,16 @@ public:
             for(unsigned k=0;k<24;++k){
                 const double a=2*std::acos(-1.0)*k/24,b=2*std::acos(-1.0)*(k+1)/24;
                 render::append_link(batches,p+Vec3{4*std::cos(a),0,4*std::sin(a)},p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.06,{0.15,0.85,0.4});
+            }
+        }
+        if(route_&&!recovery_)for(const auto& [id,v]:arena_.vehicles())if(!v.cab_operational()){
+            const auto body=arena_.world().body(arena_.recovery_body(id));if(!body)continue;
+            const auto center=render::interpolated(*body,alpha).center;
+            const Vec3 p{center.x,ground().sample(center).height+0.09,center.z};
+            const Vec3 color=recovery_custodian(id)?Vec3{0.25,0.65,0.95}:Vec3{0.95,0.55,0.12};
+            for(unsigned k=0;k<16;++k){
+                const double a=2*std::acos(-1.0)*k/16,b=2*std::acos(-1.0)*(k+1)/16;
+                render::append_link(batches,p+Vec3{3*std::cos(a),0,3*std::sin(a)},p+Vec3{3*std::cos(b),0,3*std::sin(b)},0.06,color);
             }
         }
         if(staging_order_){
