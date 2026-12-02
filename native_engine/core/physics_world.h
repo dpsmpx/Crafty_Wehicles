@@ -223,7 +223,15 @@ public:
         for(auto id:ids)if(!bodies_.contains(id))return false;
         const auto release=[&](auto& joints){for(auto& j:joints)if(ids.contains(j.a)||ids.contains(j.b))j.broken=true;};
         release(pins_);release(actuators_);release(ropes_);release(springs_);
-        contacts_.clear();sleeping_stacks_.clear();stack_quiet_.clear();
+        contacts_.clear();
+        // Keep sleeping islands until step() can revalidate and wake all
+        // surviving members of a removed support. Unaffected islands stay asleep.
+        for(auto it=stack_quiet_.begin();it!=stack_quiet_.end();){
+            const bool affected=std::any_of(it->first.begin(),it->first.end(),[&](const auto& member){
+                return ids.contains(member.first)||ids.contains(member.second);
+            });
+            if(affected)it=stack_quiet_.erase(it);else ++it;
+        }
         for(auto id:ids){bodies_.erase(id);shape_indices_.erase(id);}
         return true;
     }

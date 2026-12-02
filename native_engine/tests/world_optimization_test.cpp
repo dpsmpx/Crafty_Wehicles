@@ -128,6 +128,13 @@ int main(){
     World removal;
     check(removal.add_body(1,box({0,0.5,0},{1,0.5,1}))&&removal.add_body(2,box({0,1.49,0},{0.5,0.5,0.5})),"removal fixture");
     for(int i=0;i<720;++i)check(bool(removal.step(dt,{0,-9.81,0},&g)),"removal settle");
+    check(removal.body(2)->sleeping(),"removal stack asleep");
+    check(removal.add_body(3,box({8,0.5,0},{0.5,0.5,0.5}))&&removal.remove_bodies({3}),"remove unrelated body");
+    r=removal.step(dt,{0,-9.81,0},&g);
+    check(r&&r->group_wakes==0&&r->sleeping_groups==1&&removal.body(2)->sleeping(),"unrelated removal preserves sleeping stack");
+    check(removal.add_body(3,box({8,3,0},{0.25,0.25,0.25})),"reuse removed id");
+    r=removal.step(dt,{0,-9.81,0},&g);
+    check(r&&r->group_wakes==0&&removal.body(2)->sleeping()&&removal.body(3)->velocity().y<0,"reused id integrates independently");
     check(removal.body(2)->sleeping()&&removal.remove_bodies({1}),"remove base");
     r=removal.step(dt,{0,-9.81,0},&g);
     check(r&&r->group_wakes==1&&!removal.body(2)->sleeping()&&removal.body(2)->velocity().y<0,"fall after base removed");
