@@ -18,6 +18,7 @@ struct WheelState {
     double radius=0.49,rest{},travel{},spring{},damping{},max_force{},grip{},steer_factor{},drive{},brake{};
     bool offroad{},steering{},driven{},contact{};
     double angle{},compression{},load{},longitudinal{},lateral{},rotation{};
+    double drive_request{}; // signed force before combined tire friction limit
     double suspension_length{},previous_length{},previous_angle{},previous_rotation{};
     Surface surface=Surface::asphalt;
     Vec3 normal{0,1,0};
@@ -296,7 +297,7 @@ class Vehicle {
             const double share=g.properties.mass/double(g.wheels.size());
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
-            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
+            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
         }
         // Resolve node ownership from surviving rigid ports and beam ends.
         // Ambiguous or destroyed nodes release the constraint, never guess.
@@ -370,7 +371,7 @@ class Vehicle {
             const double share=g.properties.mass/double(g.wheels.size());
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
-            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
+            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
         }
         if(!world_->replace_body(old,std::move(pieces),links))return false;
         owners_=std::move(owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
@@ -974,12 +975,18 @@ private:
         if(shared_)for(const auto& [id,body]:world_->bodies()){
             (void)body;if(!clusters_.contains(id))supports.push_back(id);
         }
+        // A motor's catalog force is the budget for its rigid group,
+        // not an independent force source for every wheel. Allocate equal
+        // shares across intact driven wheels; the individual drive setting
+        // limits its share. Airborne wheels do not donate unused force.
+        std::map<BodyId,unsigned> driven_count;
+        for(const auto& w:wheels_)if(w.driven&&energy_.alive(w.id)&&power.contains(w.owner))++driven_count[w.owner];
         for(auto& w:wheels_){
             auto& chassis=*world_->body(w.owner);
             const auto orientation=chassis.pose().rotation;
             const auto up=rotate(orientation,{0,1,0});
             const double share=w.mass_share;
-            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=0;
+            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
             w.previous_length=w.suspension_length;w.previous_angle=w.angle;w.previous_rotation=w.rotation;
             w.suspension_length=w.rest;
             w.angle=w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
@@ -1014,7 +1021,9 @@ private:
             // Bounded per-wheel slip correction; force model (not full
             // rotating tire dynamics). Normalize combined force to friction circle.
             const double resist=(0.04+profile.drag)*share*long_speed;
-            double longitudinal=(w.driven&&power.contains(w.owner)?power.at(w.owner)*gear.demand*gear.multiplier*w.drive:0)-resist;
+            if(w.driven&&!gear.brake&&driven_count.contains(w.owner))
+                w.drive_request=power.at(w.owner)*gear.demand*gear.multiplier*w.drive/double(driven_count.at(w.owner));
+            double longitudinal=w.drive_request-resist;
             if(gear.brake&&connected.contains(w.owner))longitudinal=-long_speed*share*w.brake*0.35/dt;
             double side=-lat_speed*share*0.22/dt;
             const double limit=mu*w.load,combined=std::hypot(longitudinal,side);

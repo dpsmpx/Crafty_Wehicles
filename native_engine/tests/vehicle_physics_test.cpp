@@ -23,6 +23,38 @@ VehicleReport run(Vehicle& v,int ticks,DriverInput input={},Ground ground={}){
     return r;
 }
 int main(){
+    // Same motor, three different driven-wheel counts. More tire contacts
+    // improve traction, but must not multiply the engine force budget.
+    for(unsigned count:{2u,4u,6u}){
+        auto d=car();unsigned driven=0;
+        for(auto& p:d.parts)if(cv::domain::is_wheel(p))p.kind=driven++<count?"wheel_drive":"wheel_free";
+        auto t=Vehicle::create(d);check(bool(t),"variable drive layout");
+        run(*t,360);
+        auto report=run(*t,1,{0.8,0,false});
+        check(report.grounded==6&&report.motor_force>0,"settled drive budget fixture");
+        double requested=0;unsigned active=0;
+        for(const auto& w:t->wheels()){
+            requested+=w.drive_request;
+            if(w.driven){++active;check(std::abs(w.drive_request-report.motor_force*0.8/count)<1e-8,"equal intact driven-wheel share");}
+            else check(w.drive_request==0,"free wheel has no motor force");
+        }
+        check(active==count&&std::abs(requested-report.motor_force*0.8)<1e-8,"engine force conserved across driven-wheel counts");
+        report=run(*t,1,{-0.5,0,false});requested=0;
+        for(const auto& w:t->wheels())requested+=w.drive_request;
+        check(std::abs(requested+report.motor_force*0.5)<1e-8,"reverse force budget");
+        run(*t,1,{1,0,true});
+        for(const auto& w:t->wheels())check(w.drive_request==0,"braking cancels drive request");
+    }
+    {
+        auto d=car();unsigned disabled=0;
+        for(auto& p:d.parts)if(p.kind=="wheel_drive"&&disabled++==0)p.settings["wheel_config"]={{"drive",0.0}};
+        auto t=Vehicle::create(d);check(bool(t),"individual drive setting");
+        run(*t,360);
+        const auto report=run(*t,1,{1,0,false});
+        double requested=0;unsigned zero=0;
+        for(const auto& w:t->wheels())if(w.driven){requested+=w.drive_request;if(w.drive==0&&w.drive_request==0)++zero;}
+        check(zero==1&&std::abs(requested-report.motor_force*0.75)<1e-8,"disabled wheel share is not redistributed");
+    }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);
     check(r.grounded==6&&norm(v->body().velocity())<0.15,"suspension equilibrium");
