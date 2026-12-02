@@ -43,7 +43,7 @@ class DedicatedRoom {
 public:
     static std::unique_ptr<DedicatedRoom> create(DedicatedConfig config,std::uint64_t epoch,const std::string& journal_path={},std::string_view map_bytes={}){
         if(!epoch||config.capacity<1||config.capacity>8||config.grace_seconds>30||
-           static_cast<unsigned>(config.competition)>4||
+           static_cast<unsigned>(config.competition)>5||
            (config.cooperative&&config.competition!=Competition::none)||
            (config.discover&&!config.lan)||(!map_bytes.empty()&&config.competition!=Competition::none))return {};
         if(config.competition!=Competition::none)config.capacity=match_capacity(config.competition);
@@ -109,13 +109,14 @@ public:
            <<" | reserved "<<host_->reserved()<<" | sockets "<<host_->connections()<<"\n"
            <<"Admission "<<(host_->admission_locked()?"locked":"open")<<" | code "<<(host_->code_required()?"required":"off")<<" | refused "<<host_->refused_joins()<<" | socket rejects "<<host_->refused_sockets()<<" | discovery "
            <<(host_->discovery_endpoint()?"enabled":requested_discovery_?"unavailable":"off")<<"\n"
-           <<"Round "<<host_->round()<<" | phase "<<static_cast<unsigned>(host_->match_phase())
+           <<"Mode "<<competition_name(host_->competition())<<" | round "<<host_->round()<<" | phase "<<static_cast<unsigned>(host_->match_phase())
            <<" | elapsed "<<host_->match_elapsed()/120<<" s | history "<<host_->history().size()<<"\n"
            <<"TLS 1.3 | wire TX "<<host_->wire_tx()<<" B | RX "<<host_->wire_rx()<<" B\n"
            <<"Delta builds/reuses "<<host_->delta_builds()<<"/"<<host_->delta_reuses()<<" | no-peer publication skips "<<host_->skipped_state_ticks()<<"\n"
            <<"Adaptive peers "<<host_->throttled_peers()<<" | state skips "<<host_->adaptive_skips()<<" | queue deferrals "<<host_->deferred_frames()<<"\n"
            <<"Keyframes "<<host_->keyframes()<<" | deltas "<<host_->deltas()<<" | TX peak "<<host_->peak_pending()<<" B\nPlayers:";
         for(const auto& [id,v]:host_->host().arena().vehicles()){(void)v;out<<" #"<<id;}
+        if(host_->competition()==Competition::capture){const auto& score=host_->capture_state();out<<"\nControl ticks "<<score.first<<" : "<<score.second<<" / "<<capture_target<<" | occupancy "<<score.occupancy;}
         if(host_->cargo())out<<"\nCargo "<<host_->cargo()->completed()<<"/"<<host_->cargo()->total();
         out<<"\nJournal "<<(journal_.enabled()?"enabled":"off")<<" | "<<journal_.bytes()<<" B | segments "<<journal_.segment_count()<<"/"<<MatchJournal::segments;
         if(journal_.failed())out<<" | WRITE FAILED / FULL";

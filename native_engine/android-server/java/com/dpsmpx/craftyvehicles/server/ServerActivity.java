@@ -67,7 +67,7 @@ public final class ServerActivity extends Activity {
         scroll.addView(content);setContentView(scroll);
         TextView title=new TextView(this);title.setText("Crafty Vehicles Server");title.setTextSize(24);content.addView(title);
         TextView note=new TextView(this);note.setText("Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery.");content.addView(note);
-        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Sandbox","Cargo co-op","Duel","Teams 2x2","Service duel","Sprint race"}));content.addView(mode);
+        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Sandbox","Cargo co-op","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2"}));content.addView(mode);
         port=field(content,"TCP port (1024–65535)","27851");
         capacity=field(content,"Player limit (1–8; match modes use fixed capacity)","8");
         grace=field(content,"Reconnect grace seconds (0–30)","30");
@@ -194,7 +194,7 @@ public final class ServerActivity extends Activity {
         if(service==null||service.state()!=ServerService.IDLE||ServerFiles.importing()||ServerFiles.journalBusy())return;
         try{
             int m=mode.getSelectedItemPosition();
-            int p=Integer.parseInt(port.getText().toString()),c=m>=2?(m==3?4:2):Integer.parseInt(capacity.getText().toString()),g=Integer.parseInt(grace.getText().toString());
+            int p=Integer.parseInt(port.getText().toString()),c=m>=2?RoomConfig.matchCapacity(m):Integer.parseInt(capacity.getText().toString()),g=Integer.parseInt(grace.getText().toString());
             RoomConfig config=new RoomConfig(p,c,g,m,lan.isChecked(),discover.isChecked(),custom.isChecked());
             String access=code.getText().toString();if(!RoomConfig.validInvite(access))throw new IllegalArgumentException();
             Intent intent=new Intent(this,ServerService.class).setAction(ServerService.START).putExtra("port",config.port).putExtra("capacity",config.capacity).putExtra("grace",config.grace)

@@ -11,20 +11,38 @@
 using namespace cv::physics;
 using namespace cv::net;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
-static int capture_test(){
+static int capture_test(bool dedicated){
     SocketRuntime sockets;check(sockets.ready(),"capture socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"capture draft");
     std::cerr<<"capture fixture start\n";
-    auto capture_room=LanHost::create(cv::play::match_yard(),109,"127.0.0.1",0,false,4,false,Competition::capture,0);
-    check(capture_room&&capture_room->port(),"capture lobby");
+    std::optional<LanHost> capture_room;
+    std::unique_ptr<DedicatedRoom> dedicated_room;
+    if(dedicated){
+        DedicatedConfig config;config.port=0;config.capacity=1;config.grace_seconds=0;config.competition=Competition::capture;
+        auto invalid=config;invalid.cooperative=true;
+        check(!DedicatedRoom::create(invalid,109),"reject mixed capture and cargo");
+        const auto map=cv::maps::encode(cv::play::match_yard());
+        check(map&&!DedicatedRoom::create(config,109,"",*map),"reject custom competitive map");
+        dedicated_room=DedicatedRoom::create(config,109);
+        check(dedicated_room&&dedicated_room->host().capacity()==4&&dedicated_room->host().port(),"dedicated capture lobby");
+        check(dedicated_room->status().find("Mode capture 2x2")!=std::string::npos,"dedicated capture mode status");
+    }else{
+        capture_room=LanHost::create(cv::play::match_yard(),109,"127.0.0.1",0,false,4,false,Competition::capture,0);
+        check(capture_room&&capture_room->port(),"capture lobby");
+    }
+    const auto& room=dedicated?dedicated_room->host():*capture_room;
+    const auto step=[&]{return dedicated?dedicated_room->advance(std::chrono::nanoseconds(8333334)):capture_room->tick();};
+    const auto kick=[&](PlayerId id){return dedicated?dedicated_room->kick(id):capture_room->kick(id);};
+    auto discovery=discovery_reply(DiscoveryInfo{321,room.epoch(),*room.port(),0,4,false,Competition::capture,false});
+    check(discovery&&decode_discovery(*discovery,true)&&decode_discovery(*discovery,true)->competition==Competition::capture,"capture discovery roundtrip");
     std::vector<LanClient> capture_clients;
     for(unsigned i=0;i<4;++i){
-        auto peer=LanClient::connect("127.0.0.1",*capture_room->port(),*draft);check(bool(peer),"capture peer");capture_clients.push_back(std::move(*peer));
+        auto peer=LanClient::connect("127.0.0.1",*room.port(),*draft);check(bool(peer),"capture peer");capture_clients.push_back(std::move(*peer));
     }
     std::set<PlayerId> capture_ready;
     for(unsigned i=0;i<200;++i){
         for(auto& peer:capture_clients){check(peer.poll(),"capture poll");if(peer.roster()&&capture_ready.insert(peer.greeting()->player).second)check(peer.vote(true),"capture ready");}
-        check(capture_room->tick(),"capture tick");
+        check(step(),"capture tick");
         if(std::all_of(capture_clients.begin(),capture_clients.end(),[](const auto& peer){return peer.roster()&&peer.roster()->phase==MatchPhase::running;}))break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -32,16 +50,30 @@ static int capture_test(){
     check(capture_roster&&capture_roster->phase==MatchPhase::running&&capture_roster->competition==Competition::capture&&capture_roster->capture==CaptureState{},"capture begins unclaimed");
     std::cerr<<"capture lobby running\n";
     const auto enemy1=capture_roster->members[1].id,enemy2=capture_roster->members[3].id;
-    check(capture_room->kick(enemy1)&&capture_room->kick(enemy2),"capture team removal");
-    for(unsigned i=0;i<100&&capture_room->match_phase()==MatchPhase::running;++i){
+    check(kick(enemy1)&&kick(enemy2),"capture team removal");
+    for(unsigned i=0;i<100&&room.match_phase()==MatchPhase::running;++i){
         for(auto& peer:capture_clients)if(peer.greeting()->player!=enemy1&&peer.greeting()->player!=enemy2)check(peer.poll(),"capture result poll");
-        check(capture_room->tick(),"capture result tick");
+        check(step(),"capture result tick");
     }
-    check(capture_room->match_phase()==MatchPhase::first_wins&&capture_room->history().size()==1,"capture elimination result");
+    check(room.match_phase()==MatchPhase::first_wins&&room.history().size()==1,"capture elimination result");
+    if(dedicated){
+        check(dedicated_room->history_text().find("\"capture_first\":0")!=std::string::npos&&dedicated_room->history_text().find("\"capture_second\":0")!=std::string::npos,"dedicated capture result export");
+        check(dedicated_room->status().find("Control ticks 0 : 0")!=std::string::npos,"dedicated capture score diagnostics");
+    }
+    for(unsigned i=0;i<100;++i){
+        for(auto& peer:capture_clients)if(peer.greeting()->player!=enemy1&&peer.greeting()->player!=enemy2)check(peer.poll(),"capture final result poll");
+        check(step(),"capture final publication");
+        if(std::all_of(capture_clients.begin(),capture_clients.end(),[&](const auto& peer){
+            const auto id=peer.greeting()->player;return id==enemy1||id==enemy2||(!peer.history().empty()&&peer.roster()&&peer.roster()->phase==MatchPhase::first_wins);
+        }))break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    for(const auto& peer:capture_clients)if(peer.greeting()->player!=enemy1&&peer.greeting()->player!=enemy2)
+        check(!peer.history().empty()&&peer.roster()&&peer.roster()->phase==MatchPhase::first_wins&&peer.history().back().capture==room.capture_state(),"capture final state and history agree");
     // Close clients before destroying the room and socket runtime.
     for(auto& peer:capture_clients)peer.close();
     capture_clients.clear();
-    capture_room.reset();
+    capture_room.reset();dedicated_room.reset();
     std::cerr<<"capture fixtures released\n";
     return 0;
 }
@@ -864,7 +896,8 @@ static int regression_test(){
     return 0;
 }
 int main(int argc,char** argv){
-    if(argc==2&&std::string_view(argv[1])=="--capture")return capture_test();
+    if(argc==2&&std::string_view(argv[1])=="--capture")return capture_test(false);
+    if(argc==2&&std::string_view(argv[1])=="--dedicated-capture")return capture_test(true);
     if(argc!=1)return 2;
     const auto result=regression_test();
     std::cout<<"bounded TLS TCP frames, loopback and LAN play passed\n";

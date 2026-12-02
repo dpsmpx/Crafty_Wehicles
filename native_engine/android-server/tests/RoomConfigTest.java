@@ -8,6 +8,11 @@ public final class RoomConfigTest {
         boolean invalidRace=false;
         try{new RoomConfig(27851,8,30,5,true,true,true);}catch(IllegalArgumentException e){invalidRace=true;}
         check(invalidRace);
+        check(new RoomConfig(27851,1,30,6,true,true,false).capacity==4);
+        check(RoomConfig.matchCapacity(3)==4&&RoomConfig.matchCapacity(5)==2&&RoomConfig.matchCapacity(6)==4);
+        boolean invalidCapture=false;
+        try{new RoomConfig(27851,8,30,6,true,true,true);}catch(IllegalArgumentException e){invalidCapture=true;}
+        check(invalidCapture);
         check(new RoomConfig(1024,1,0,1,true,true,true).custom);
         int rejected=0;
         try{new RoomConfig(1023,1,0,0,false,false,false);}catch(IllegalArgumentException e){rejected++;}

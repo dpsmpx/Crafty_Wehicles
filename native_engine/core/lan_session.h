@@ -274,6 +274,8 @@ public:
     unsigned capacity()const{return capacity_;}
     std::size_t reserved()const{return detached_.size();}
     MatchPhase match_phase()const{return phase_;}
+    Competition competition()const{return competition_;}
+    const CaptureState& capture_state()const{return capture_;}
     std::uint32_t round()const{return round_;}
     std::uint64_t match_elapsed()const{return match_elapsed_;}
     std::uint64_t replaced_snapshots()const{

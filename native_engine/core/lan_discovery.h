@@ -30,7 +30,7 @@ inline std::optional<DiscoveryInfo> decode_discovery(std::span<const std::uint8_
     return info;
 }
 inline std::optional<Bytes> discovery_reply(const DiscoveryInfo& info){
-    if(!info.nonce||!info.epoch||!info.tcp_port||info.capacity<1||info.capacity>8||info.players>info.capacity||(info.competition!=Competition::none&&(info.capacity!=match_capacity(info.competition)||info.cooperative)))return std::nullopt;
+    if(static_cast<unsigned>(info.competition)>5||!info.nonce||!info.epoch||!info.tcp_port||info.capacity<1||info.capacity>8||info.players>info.capacity||(info.competition!=Competition::none&&(info.capacity!=match_capacity(info.competition)||info.cooperative)))return std::nullopt;
     Writer w;w.u32(discovery_magic);w.u32(static_cast<std::uint32_t>(handshake_version));w.u64(info.nonce);w.u64(info.epoch);
     w.u32(info.tcp_port);w.u8(static_cast<std::uint8_t>(info.players));w.u8(static_cast<std::uint8_t>(info.capacity));
     w.u8(static_cast<std::uint8_t>((info.cooperative?1:0)|(info.code_required?2:0)));w.u8(static_cast<std::uint8_t>(info.competition));return w.finish();
