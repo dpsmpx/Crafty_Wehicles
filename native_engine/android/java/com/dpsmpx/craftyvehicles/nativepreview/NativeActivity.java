@@ -65,6 +65,10 @@ public final class NativeActivity extends Activity {
     private LinearLayout drive,pedals,editorPanel,drivingHud,driveRow;
     private FrameLayout mainMenu;
     private LinearLayout editorToolbar;
+    private LinearLayout hudTop;
+    private View inspectorDock;
+    private String partSearch="";
+    private int partCategory;
     private volatile int editorStateBits; // immutable bit snapshot, written on UI thread
     private int renderedEditorBits=-1;
     private final UiNavigation navigation=new UiNavigation();
@@ -348,7 +352,7 @@ public final class NativeActivity extends Activity {
         for(Button b:localizedButtons)if(b.getTag() instanceof String)b.setText(tr((String)b.getTag()));
         if(modeButton!=null){String key=editing?"PLAY":"EDIT";modeButton.setTag(key);modeButton.setText(tr(key));}
         if(editorHint!=null)editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
-        refreshEditorToolbar(true);
+        closeInspector();refreshEditorToolbar(true);
         if(menuVisible())buildMainMenu();
     }
     private GameAudio audio;
@@ -536,7 +540,7 @@ public final class NativeActivity extends Activity {
     }
     private void showMenuRoot(Page page){
         if(mainMenu==null||paused||modePending)return;
-        clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
+        closeInspector();clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
         mainMenu.setVisibility(View.VISIBLE);buildMainMenu();mainMenu.requestFocus();
     }
     private void menuBack(){
@@ -662,10 +666,12 @@ public final class NativeActivity extends Activity {
     @Override public void onBackPressed(){
         if(benchmarkRunning){benchmarkStop=true;return;}
         if(modePending)return;
+        if(inspectorDock!=null){closeInspector();return;}
         if(menuVisible())menuBack();else openMainMenu();
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("INSPECTOR1\n")){if(inspectorContext())showSelectionInspector(message);return;}
         if(message.startsWith("CONVOY COMPONENTS\n")){if(!editing&&!paused)convoyComponentList(message.substring("CONVOY COMPONENTS\n".length()));return;}
         if(message.startsWith("CONVOY WORKSHOP\n")){if(!editing&&!paused)convoyWorkshopQuote(message.substring("CONVOY WORKSHOP\n".length()));return;}
         if(message.startsWith("CONVOY SERVICE\n")){if(!editing)convoyServiceQuote(message.substring("CONVOY SERVICE\n".length()));return;}
@@ -719,7 +725,7 @@ public final class NativeActivity extends Activity {
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
             if(message.equals("OK PLAY")){matchRecorded=false;missionRecorded=false;trainingRecorded=false;}
-            editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
+            closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             modeButton.setTag(editing?"PLAY":"EDIT");modeButton.setText(tr(editing?"PLAY":"EDIT"));
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
@@ -787,6 +793,7 @@ public final class NativeActivity extends Activity {
     }
     private void editCommand(String command,String payload){
         if(handle==0||paused)return;
+        if(!command.equals("editor_inspect"))closeInspector();
         if(command.equals("shared_host")||command.equals("shared_join")||command.equals("shared_leave")||command.equals("shared_keep"))++sharedInvitationGeneration;
         if(command.equals("lan_join")||command.equals("shared_join")){startLanJoin(payload,command.equals("shared_join"));return;}
         long h=handle;
@@ -835,52 +842,7 @@ public final class NativeActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("Manual CH "+ids.get(n)).setItems(tr(levels),(dialog,i)->editCommand("logic_manual","["+ids.get(n)+","+values[i]+"]")).show();
         }).show();
     }
-    private void groupMenu(){
-        if(!editing||mapEditing||modePending)return;
-        String[] labels={"Toggle mirrored placement","Toggle group selection","Move selection","Copy selection","Delete selection","Rotate selection","Select entire design","Clear selection","Select element by ID","Edit selected position","Check construction"};
-        new AlertDialog.Builder(this).setTitle(tr("Construction tools")).setItems(tr(labels),(d,i)->{
-            if(i==0)editCommand("mirror","");
-            else if(i==1)editCommand("group","");
-            else if(i==4)editCommand("erase","");
-            else if(i==5)groupRotateDialog();
-            else if(i==6)editCommand("group_select_all","");
-            else if(i==7)editCommand("group_clear","");
-            else if(i==8)editCommand("element_list","");
-            else if(i==9)editCommand("element_position","");
-            else if(i==10)editCommand("design_check","");
-            else offsetDialog(i==3);
-        }).show();
-    }
-    private void elementListDialog(String raw){
-        java.util.ArrayList<String> labels=new java.util.ArrayList<>(),payloads=new java.util.ArrayList<>();
-        for(String row:raw.split("\n")){
-            String[] p=row.split("\t",-1);if(p.length!=6)return;
-            if(!p[0].equals("0")&&!p[0].equals("1"))return;
-            int id;try{id=Integer.parseInt(p[1]);}catch(NumberFormatException e){return;}if(id<1)return;
-            labels.add("#"+id+" "+tr(p[2])+" ("+p[3]+", "+p[4]+", "+p[5]+")"+(p[0].equals("1")?" · "+tr("Quarter-grid units"):""));
-            payloads.add("["+p[0]+","+id+"]");
-        }
-        new AlertDialog.Builder(this).setTitle(tr("Select element by ID")).setItems(labels.toArray(new String[0]),(d,i)->{if(editing&&!mapEditing&&!paused&&!modePending)editCommand("element_select",payloads.get(i));}).show();
-    }
-    private void elementPositionDialog(String raw){
-        String[] p=raw.split("\t",-1);if(p.length!=6)return;
-        int[] old=new int[6];try{for(int i=0;i<6;i++)old[i]=Integer.parseInt(p[i]);}catch(NumberFormatException e){return;}
-        if(old[0]<0||old[0]>1||old[1]<1||old[5]<0||old[5]>23)return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView units=new TextView(this);units.setText(tr(old[0]==1?"Quarter-grid units":"Grid coordinates"));form.addView(units);
-        EditText[] fields=new EditText[3];
-        for(int i=0;i<3;i++){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(new String[]{"X","Y","Z"}[i]);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);field.setText(Integer.toString(old[i+2]));form.addView(field);fields[i]=field;}
-        NumberPicker yaw=new NumberPicker(this);yaw.setMinValue(0);yaw.setMaxValue(23);yaw.setValue(old[5]);
-        if(old[0]==0){TextView label=new TextView(this);label.setText(tr("Spatial orientation"));form.addView(label);form.addView(yaw);}
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle(tr("Edit selected position")+" #"+old[1]).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
-            if(!editing||mapEditing||paused||modePending)return;
-            try{
-                yaw.clearFocus();int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
-                editCommand("element_move","["+old[0]+","+old[1]+","+old[2]+","+old[3]+","+old[4]+","+old[5]+","+x+","+y+","+z+","+(old[0]==0?yaw.getValue():0)+"]");
-            }catch(NumberFormatException e){editorMessage("Invalid element position");}
-        }).setNegativeButton(tr("Cancel"),null).show();
-    }
+    // Group commands now share the structured selection inspector.
     private void groupRotateDialog(){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView axisLabel=new TextView(this);axisLabel.setText(tr("Rotation axis"));form.addView(axisLabel);
@@ -1693,6 +1655,7 @@ public final class NativeActivity extends Activity {
         showMenuRoot(Page.MAP_STUDIO);
     }
     private void applyEditorState(int bits){
+        if(bits!=editorStateBits&&inspectorDock!=null)closeInspector();
         editorStateBits=bits;refreshEditorToolbar(false);
     }
     private void refreshEditorToolbar(boolean force){
@@ -1730,7 +1693,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorChoices(String title,String[] names,Runnable[] actions,boolean map){
         if(!editing||mapEditing!=map||paused||modePending||names.length!=actions.length)return;
-        clearInput();
+        closeInspector();clearInput();
         new AlertDialog.Builder(this).setTitle(tr(title)).setItems(tr(names),(d,i)->{
             if(editing&&mapEditing==map&&!paused&&!modePending)actions[i].run();
         }).setNegativeButton(tr("Cancel"),null).show();
@@ -1743,27 +1706,98 @@ public final class NativeActivity extends Activity {
         editorChoices("Connections",new String[]{"Node / face port","Beam","Spring","Rope","Damper"},
             new Runnable[]{()->editCommand("node",""),()->beamSettings(false),()->flexSettings("spring"),()->flexSettings("rope"),()->flexSettings("damper")},false);
     }
-    private void selectionPanel(){
-        if(!editing||mapEditing||paused||modePending)return;
-        java.util.ArrayList<String> names=new java.util.ArrayList<>();
-        java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
-        names.add("Select");actions.add(()->editCommand("select",""));
-        names.add("Construction tools");actions.add(()->groupMenu());
-        int bits=editorStateBits;
-        if(EditorUiState.has(bits,EditorUiState.SELECTION)){
-            names.add("Delete selection");actions.add(()->editCommand("erase",""));
-            if(!EditorUiState.has(bits,EditorUiState.GROUP)&&!EditorUiState.has(bits,EditorUiState.BEAM)){
-                names.add("Edit selected position");actions.add(()->editCommand("element_position",""));
-            }
-            if(EditorUiState.has(bits,EditorUiState.BEAM)){
-                names.add("Beam profile");actions.add(()->beamSettings(true));
-            }
-            if(EditorUiState.has(bits,EditorUiState.PART)){
-                names.add("Logic settings");actions.add(()->editCommand("logic_get",""));
-                names.add("Part tuning");actions.add(()->editCommand("tune_get",""));
-            }
+    private void closeInspector(){
+        if(inspectorDock!=null&&hud!=null)hud.removeView(inspectorDock);
+        inspectorDock=null;
+    }
+    private boolean inspectorContext(){return editing&&!mapEditing&&!paused&&!modePending&&!menuVisible()&&handle!=0;}
+    private int inspectorWidth(){
+        if(hud==null||hudTop==null||editorPanel==null)return 0;
+        int width=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
+        int height=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom()-hudTop.getMeasuredHeight()-editorPanel.getMeasuredHeight()-dp(8);
+        float density=getResources().getDisplayMetrics().density;
+        return SelectionInspector.dockWidth((int)(width/density),(int)(height/density));
+    }
+    private void layoutInspector(){
+        if(inspectorDock==null)return;
+        int width=inspectorWidth();if(width==0){closeInspector();return;}
+        int top=hudTop.getMeasuredHeight()+dp(4);
+        int height=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom()-top-editorPanel.getMeasuredHeight()-dp(4);
+        FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)inspectorDock.getLayoutParams();
+        if(old.width!=dp(width)||old.height!=height||old.topMargin!=top){
+            FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(width),height,Gravity.TOP|Gravity.RIGHT);p.topMargin=top;
+            inspectorDock.setLayoutParams(p);
         }
-        editorChoices("Selection",names.toArray(new String[0]),actions.toArray(new Runnable[0]),false);
+    }
+    private void selectionPanel(){
+        if(!inspectorContext())return;
+        if(inspectorDock!=null){closeInspector();return;}
+        clearInput();editCommand("editor_inspect","");
+    }
+    private void inspectorAction(LinearLayout body,String key,Runnable action,boolean primary,Runnable dismiss){
+        menuAction(body,key,()->{if(!inspectorContext())return;dismiss.run();action.run();},primary);
+    }
+    private String inspectorValue(String key,String value){
+        try{
+            if("Material".equals(key)){int i=Integer.parseInt(value);if(i>=0&&i<3)return tr(new String[]{"Steel","Aluminium","Composite"}[i]);}
+            if("Section".equals(key)){int i=Integer.parseInt(value);if(i>=0&&i<3)return tr(new String[]{"Light","Standard","Heavy"}[i]);}
+            if("Mass (kg)".equals(key)||"Free length (m)".equals(key)||"Stiffness".equals(key)||"Damping".equals(key)||"Force limit (N)".equals(key)||"Break force (N)".equals(key))
+                return new java.text.DecimalFormat("0.##").format(Double.parseDouble(value));
+        }catch(NumberFormatException ignored){}
+        return value;
+    }
+    private void showSelectionInspector(String raw){
+        SelectionInspector info=SelectionInspector.parse(raw);
+        if(info==null||!inspectorContext())return;
+        closeInspector();
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(CvPalette.PANEL);shell.setPadding(dp(8),dp(6),dp(8),dp(6));shell.setClickable(true);
+        boolean docked=inspectorWidth()>0;
+        AlertDialog[] dialog=new AlertDialog[1];
+        Runnable dismiss=()->{if(docked)closeInspector();else if(dialog[0]!=null)dialog[0].dismiss();};
+        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title=new TextView(this);title.setText(tr("Properties"));title.setTextColor(CvPalette.TEXT);title.setTextSize(20);title.setTypeface(null,Typeface.BOLD);
+        head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        Button close=menuButton("Close",dismiss,false);close.setTextSize(13);head.addView(close);shell.addView(head);
+        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        TextView name=new TextView(this);name.setText(tr(info.name)+(info.id>0?" #"+info.id:info.count>0?" · "+info.count:""));
+        name.setTextColor(CvPalette.ACCENT);name.setTextSize(18);name.setPadding(dp(4),dp(4),dp(4),dp(6));body.addView(name);
+        for(java.util.Map.Entry<String,String> field:info.properties.entrySet())menuNote(body,tr(field.getKey())+": "+inspectorValue(field.getKey(),field.getValue()));
+        if(info.kind!=SelectionInspector.Kind.NONE){
+            if(info.has(SelectionInspector.POSITION))inspectorAction(body,"Edit selected position",()->editCommand("element_position",""),true,dismiss);
+            if(info.has(SelectionInspector.BEAM_PROFILE))inspectorAction(body,"Beam profile",()->editBeamProfile(info),true,dismiss);
+            if(info.has(SelectionInspector.LOGIC))inspectorAction(body,"Logic settings",()->editCommand("logic_get",""),false,dismiss);
+            if(info.has(SelectionInspector.TUNING))inspectorAction(body,"Part tuning",()->editCommand("tune_get",""),false,dismiss);
+            inspectorAction(body,"Move selection",()->offsetDialog(false),false,dismiss);
+            inspectorAction(body,"Copy selection",()->offsetDialog(true),false,dismiss);
+            inspectorAction(body,"Rotate selection",()->groupRotateDialog(),false,dismiss);
+            inspectorAction(body,"Delete selection",()->editCommand("erase",""),false,dismiss);
+            inspectorAction(body,"Clear selection",()->editCommand("group_clear",""),false,dismiss);
+        }
+        inspectorAction(body,"Select",()->editCommand("select",""),false,dismiss);
+        inspectorAction(body,"Toggle group selection",()->editCommand("group",""),false,dismiss);
+        inspectorAction(body,"Select entire design",()->editCommand("group_select_all",""),false,dismiss);
+        inspectorAction(body,"Select element by ID",()->editCommand("element_list",""),false,dismiss);
+        inspectorAction(body,"Check construction",()->editCommand("design_check",""),false,dismiss);
+        if(docked){
+            inspectorDock=shell;hud.addView(shell,new FrameLayout.LayoutParams(dp(inspectorWidth()),dp(180),Gravity.TOP|Gravity.RIGHT));layoutInspector();
+        }else{
+            dialog[0]=new AlertDialog.Builder(this).setView(shell).create();dialog[0].show();
+            if(dialog[0].getWindow()!=null)dialog[0].getWindow().setLayout(Math.min(hud.getWidth(),dp(480)),Math.max(dp(180),hud.getHeight()-dp(40)));
+        }
+    }
+    private void editBeamProfile(SelectionInspector info){
+        if(!inspectorContext()||info.kind!=SelectionInspector.Kind.BEAM)return;
+        String[] materials={"Steel","Aluminium","Composite"},sections={"Light","Standard","Heavy"};
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        Spinner mat=new Spinner(this),sec=new Spinner(this);
+        mat.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(materials)));
+        sec.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(sections)));
+        mat.setSelection(Integer.parseInt(info.properties.get("Material")));sec.setSelection(Integer.parseInt(info.properties.get("Section")));
+        form.addView(mat);form.addView(sec);
+        new AlertDialog.Builder(this).setTitle(tr("Beam profile")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
+            if(inspectorContext())editCommand("beam_profile_checked","["+info.id+","+mat.getSelectedItemPosition()+","+sec.getSelectedItemPosition()+"]");
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void workspaceMenu(){
         editorChoices("Workspace",new String[]{"Vehicle library","Save blueprint as","Clear construction","Construction diagnostics","Map studio","Interactive lessons","Shared editor"},
@@ -1801,56 +1835,77 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void partBrowser(){
-        if(!editing||mapEditing||modePending||paused)return;
-        final java.util.ArrayList<String[]> parts=new java.util.ArrayList<>();
-        for(String row:catalog().split("\n")){
-            String[] p=row.split("\t",-1);
-            if(p.length==5)parts.add(p);
-        }
-        final String[] categories={"All parts","Favorites","Structure and cab","Drive and wheels","Mechanisms and freight","Power and electricity","Sensors and logic","Combat and armor"};
-        final java.util.Set<String> favorites=new java.util.HashSet<>(prefs.getStringSet("construction_favorites",java.util.Collections.emptySet()));
-        final java.util.Set<String> valid=new java.util.HashSet<>();for(String[] p:parts)valid.add(p[0]);favorites.retainAll(valid);
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search parts"));form.addView(search);
-        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(categories)));form.addView(filter);
-        TextView hint=new TextView(this);hint.setText(tr("Tap to place; hold to toggle favorite"));form.addView(hint);
+        if(!inspectorContext())return;
+        closeInspector();clearInput();
+        PartCatalog parts=PartCatalog.parse(catalog());
+        final java.util.Set<String> favorites=parts.validFavorites(prefs.getStringSet("construction_favorites",java.util.Collections.emptySet()));
+        final java.util.List<String> recent=parts.recent(prefs.getString("construction_recent",""));
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search parts"));search.setText(partSearch);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);form.addView(search);
+        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(PartCatalog.CATEGORIES)));
+        filter.setSelection(Math.max(0,Math.min(PartCatalog.CATEGORIES.length-1,partCategory)));form.addView(filter);
+        TextView hint=new TextView(this);hint.setTextColor(CvPalette.MUTED);form.addView(hint);
         ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.ArrayList<String[]> visible=new java.util.ArrayList<>();
-        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new java.util.ArrayList<String>());list.setAdapter(adapter);
-        Runnable refresh=()->{
-            String q=search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
-            int cat=filter.getSelectedItemPosition();visible.clear();adapter.clear();
-            for(String[] p:parts){
-                if(cat==1&&!favorites.contains(p[0]))continue;
-                if(cat>=2&&!categories[cat].equals(p[2]))continue;
-                String name=tr(p[1]);String hay=(p[0]+" "+p[1]+" "+name+" "+tr(p[2])).toLowerCase(java.util.Locale.ROOT);
-                if(!hay.contains(q))continue;
-                visible.add(p);
-                String mass=p[4];try{mass=new java.text.DecimalFormat("0.##").format(Double.parseDouble(mass));}catch(NumberFormatException ignored){}
-                adapter.add((favorites.contains(p[0])?"★ ":"")+name+" — "+p[3]+" · "+mass+" kg");
+        final java.util.ArrayList<PartCatalog.Part> visible=new java.util.ArrayList<>();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Browse parts")).setView(form).setNegativeButton(tr("Close"),null).create();
+        final Runnable[] refresh=new Runnable[1];
+        java.util.function.Consumer<PartCatalog.Part> choose=p->{
+            if(!inspectorContext())return;
+            prefs.edit().putString("construction_recent",android.text.TextUtils.join(",",parts.remember(recent,p.id))).apply();
+            dialog.dismiss();editCommand("part",p.id);
+        };
+        android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
+            public int getCount(){return visible.size();}
+            public Object getItem(int position){return visible.get(position);}
+            public long getItemId(int position){return position;}
+            public View getView(int position,View convert,android.view.ViewGroup parent){
+                PartCatalog.Part part=visible.get(position);
+                LinearLayout row;
+                TextView details;Button star;
+                if(convert==null){
+                    row=new LinearLayout(NativeActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(4),dp(2),dp(4),dp(2));
+                    details=new TextView(NativeActivity.this);details.setTextColor(CvPalette.TEXT);details.setTextSize(15);details.setMinHeight(dp(48));details.setGravity(Gravity.CENTER_VERTICAL);
+                    row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+                    star=new Button(NativeActivity.this);star.setTextSize(23);star.setMinWidth(0);star.setMinimumWidth(dp(48));star.setMinimumHeight(dp(48));
+                    row.addView(star,new LinearLayout.LayoutParams(dp(52),-2));row.setTag(new View[]{details,star});
+                }else{row=(LinearLayout)convert;View[] views=(View[])row.getTag();details=(TextView)views[0];star=(Button)views[1];}
+                details.setText(tr(part.name)+"\n"+part.dimensions+" · "+new java.text.DecimalFormat("0.##").format(part.mass)+" kg");
+                details.setOnClickListener(v->choose.accept(part));
+                boolean favorite=favorites.contains(part.id);star.setText(favorite?"★":"☆");star.setContentDescription(tr(favorite?"Remove from favorites":"Add to favorites")+" — "+tr(part.name));
+                CvUiStyle.button(star,dp(8),dp(1),255,favorite,false);
+                star.setOnClickListener(v->{
+                    if(!favorites.remove(part.id))favorites.add(part.id);
+                    prefs.edit().putStringSet("construction_favorites",new java.util.HashSet<>(favorites)).apply();refresh[0].run();
+                });
+                return row;
             }
-            hint.setText(tr("Tap to place; hold to toggle favorite")+" ("+visible.size()+")");
+        };
+        list.setAdapter(adapter);
+        refresh[0]=()->{
+            partSearch=search.getText().toString();partCategory=filter.getSelectedItemPosition();
+            visible.clear();visible.addAll(parts.filter(partCategory,partSearch,favorites,recent,this::tr));adapter.notifyDataSetChanged();
+            hint.setText(visible.isEmpty()?tr("No matching parts"):tr("Choose a part to place; use the star for favorites")+" ("+visible.size()+")");
         };
         search.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refresh[0].run();}
             public void afterTextChanged(android.text.Editable e){}
         });
         filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){refresh.run();}
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){refresh[0].run();}
             public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Browse parts")).setView(form).setNegativeButton(tr("Close"),null).create();
-        list.setOnItemClickListener((parent,view,position,id)->{
-            if(position<visible.size()){String part=visible.get(position)[0];dialog.dismiss();if(editing&&!mapEditing&&!modePending&&!paused)editCommand("part",part);}
-        });
-        list.setOnItemLongClickListener((parent,view,position,id)->{
-            if(position>=visible.size())return true;
-            String part=visible.get(position)[0];if(!favorites.remove(part))favorites.add(part);
-            prefs.edit().putStringSet("construction_favorites",new java.util.HashSet<>(favorites)).apply();refresh.run();return true;
-        });
-        refresh.run();dialog.show();
-        android.view.Window window=dialog.getWindow();if(window!=null){window.setLayout(-1,-1);window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
+        list.setOnItemClickListener((parent,v,position,id)->{if(position<visible.size())choose.accept(visible.get(position));});
+        refresh[0].run();dialog.show();
+        android.view.Window window=dialog.getWindow();
+        if(window!=null){
+            int width=hud.getWidth();int height=hud.getHeight();
+            int safeWidth=width-hud.getPaddingLeft()-hud.getPaddingRight();
+            window.setLayout(safeWidth>=dp(720)?dp(420):-1,Math.max(dp(180),height-dp(24)));
+            if(safeWidth>=dp(720))window.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
     }
     private void placementDialog(String raw){
         String[] row=raw.split("\t",-1);if(row.length!=2)return;
@@ -2431,7 +2486,7 @@ public final class NativeActivity extends Activity {
         view.setOnTouchListener((v,e)->{
             if(menuVisible()||paused||modePending)return true;
             int a=e.getActionMasked();
-            if(a==MotionEvent.ACTION_DOWN){cameraPointer=e.getPointerId(0);lastX=downX=e.getX();lastY=downY=e.getY();moved=false;return true;}
+            if(a==MotionEvent.ACTION_DOWN){closeInspector();cameraPointer=e.getPointerId(0);lastX=downX=e.getX();lastY=downY=e.getY();moved=false;return true;}
             // A multi-pointer gesture must never end as a construction tap.
             if(a==MotionEvent.ACTION_POINTER_DOWN)moved=true;
             if(a==MotionEvent.ACTION_MOVE&&cameraPointer>=0){
@@ -2457,7 +2512,7 @@ public final class NativeActivity extends Activity {
         root.addView(view,new FrameLayout.LayoutParams(-1,-1));
         root.addView(hud,new FrameLayout.LayoutParams(-1,-1));
         root.setOnApplyWindowInsetsListener((v,insets)->{applyInsets(insets);if(mainMenu!=null)mainMenu.setPadding(hud.getPaddingLeft(),hud.getPaddingTop(),hud.getPaddingRight(),hud.getPaddingBottom());fitTouchButtons();return insets;});
-        LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.VERTICAL);top.setMotionEventSplittingEnabled(true);
+        LinearLayout top=new LinearLayout(this);hudTop=top;top.setOrientation(LinearLayout.VERTICAL);top.setMotionEventSplittingEnabled(true);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setMotionEventSplittingEnabled(true);
         header.addView(fps,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout options=new LinearLayout(this);options.setMotionEventSplittingEnabled(true);
@@ -2498,6 +2553,7 @@ public final class NativeActivity extends Activity {
             fitTouchButtons();
             int height=Math.max(0,Math.min(dp(84),available));
             if(detailsScroll.getLayoutParams().height!=height){detailsScroll.getLayoutParams().height=height;detailsScroll.requestLayout();}
+            layoutInspector();
         });
         mainMenu=new FrameLayout(this);mainMenu.setBackgroundColor(CvPalette.BACKGROUND);mainMenu.setClickable(true);mainMenu.setFocusableInTouchMode(true);mainMenu.setPadding(dp(20),dp(20),dp(20),dp(20));
         root.addView(mainMenu,new FrameLayout.LayoutParams(-1,-1));hud.setVisibility(View.INVISIBLE);buildMainMenu();mainMenu.requestFocus();
@@ -2513,6 +2569,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
+        closeInspector();
         ++sharedInvitationGeneration;
         ++discoveryGeneration;discovering=false;
         final boolean interruptedJoin=joinActive;

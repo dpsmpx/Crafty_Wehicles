@@ -8,6 +8,23 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Selection changed","Выделение изменилось");
+        RU.put("Choose a part to place; use the star for favorites","Выберите деталь для установки; звезда добавляет в избранное");
+        RU.put("No matching parts","Детали не найдены");
+        RU.put("Recently used","Недавно использованные");
+        RU.put("Force limit (N)","Предел силы (Н)");
+        RU.put("Damping","Демпфирование");
+        RU.put("Stiffness","Жёсткость");
+        RU.put("Section","Сечение");
+        RU.put("Material","Материал");
+        RU.put("Endpoint nodes","Конечные узлы");
+        RU.put("Attached part","Деталь крепления");
+        RU.put("Quarter-cell coordinates","Координаты (¼ клетки)");
+        RU.put("Mass (kg)","Масса (кг)");
+        RU.put("Dimensions","Размеры");
+        RU.put("Orientation","Ориентация");
+        RU.put("Position","Положение");
+        RU.put("Group selection","Групповое выделение");
         RU.put("Invalid saves retained: ","Некорректных сохранений оставлено: ");
         RU.put("Imported: ","Перенесено: ");
         RU.put("No readable unmigrated saves","Нет читаемых неперенесённых сохранений");

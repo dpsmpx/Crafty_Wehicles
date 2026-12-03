@@ -392,6 +392,50 @@ public:
         if(precise_placement_)state|=ui_precise;
         return state;
     }
+    // Read-only structured inspector, queried on demand on the GL owner thread.
+    std::string selection_inspector()const{
+        if(!editing_||map_editing_)return {};
+        constexpr unsigned pos=1,beam=2,logic=4,tune=8;
+        const auto header=[](std::string_view kind,Id id,std::size_t count,unsigned caps,std::string_view name){
+            return std::string("INSPECTOR1\n")+std::string(kind)+"\t"+std::to_string(id)+"\t"+std::to_string(count)+"\t"+std::to_string(caps)+"\t"+std::string(name);
+        };
+        const auto cell=[](Cell c){return std::to_string(c.x)+", "+std::to_string(c.y)+", "+std::to_string(c.z);};
+        const auto& d=editor_.design();
+        if(!group_.empty())return header("GROUP",0,group_.size(),0,"Group selection");
+        if(!selected_)return header("NONE",0,0,0,"No selection");
+        const auto id=selected_->id;
+        switch(selected_->kind){
+            case ObjectKind::part:
+                for(const auto& p:d.blocks.parts)if(p.id==id){
+                    const auto* spec=domain::find_spec(p.kind);if(!spec)break;
+                    unsigned caps=pos;
+                    if(editor_.logic_config(id))caps|=logic;
+                    for(const auto* k:{"wheel_config","transmission","actuator_config","weapon_config"})
+                        if(editor_.tuning(id,k)){caps|=tune;break;}
+                    return header("PART",id,1,caps,spec->name)+"\nPosition\t"+cell(p.anchor)+
+                        "\nOrientation\t"+std::to_string(p.yaw)+"\nDimensions\t"+std::to_string(spec->size.x)+"x"+std::to_string(spec->size.y)+"x"+std::to_string(spec->size.z)+
+                        "\nMass (kg)\t"+std::to_string(spec->mass);
+                }
+                break;
+            case ObjectKind::node:
+                for(const auto& n:d.nodes)if(n.id==id)
+                    return header(n.port?"PORT":"NODE",id,1,n.port?0u:pos,n.port?"Face port":"Free node")+
+                        "\nQuarter-cell coordinates\t"+cell(n.quarter)+(n.port?"\nAttached part\t"+std::to_string(n.port->part):std::string{});
+                break;
+            case ObjectKind::beam:
+                for(const auto& b:d.beams)if(b.id==id)
+                    return header("BEAM",id,1,beam,"Beam")+"\nEndpoint nodes\t"+std::to_string(b.a)+" / "+std::to_string(b.b)+
+                        "\nMaterial\t"+std::to_string(static_cast<unsigned>(b.material))+"\nSection\t"+std::to_string(static_cast<unsigned>(b.section));
+                break;
+            case ObjectKind::flex:
+                for(const auto& f:d.flex)if(f.id==id)
+                    return header("FLEX",id,1,0,f.kind==frame::FlexKind::spring?"Spring":f.kind==frame::FlexKind::rope?"Rope":"Damper")+
+                        "\nEndpoint nodes\t"+std::to_string(f.a)+" / "+std::to_string(f.b)+"\nFree length (m)\t"+std::to_string(f.rest)+
+                        "\nStiffness\t"+std::to_string(f.stiffness)+"\nDamping\t"+std::to_string(f.damping)+"\nForce limit (N)\t"+std::to_string(f.max_force)+"\nBreak force (N)\t"+std::to_string(f.break_force);
+                break;
+        }
+        return header("NONE",0,0,0,"No selection");
+    }
     std::string shared_status()const{return shared_?shared_->status()+(shared_auto_?" | AUTO ON":" | AUTO OFF"):std::string{};}
     std::uint64_t terrain_revision()const{return terrain_revision_;}
     const std::optional<maps::Mission>& mission()const{static const std::optional<maps::Mission> empty;return lan_?empty:convoy_?convoy_->mission():match_?empty:session_.mission();}
@@ -738,6 +782,7 @@ public:
             editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(map_editing_)return "Use map tools or return to vehicle editor";
+        if(action=="editor_inspect")return selection_inspector();
         if(action=="preset"){
             auto d=engineering::preset(payload);if(!d)return "Unknown or invalid preset";
             const auto f=editor_.set_design(std::move(*d));if(f==Fault::none)clear_selection();
@@ -883,6 +928,15 @@ public:
             part_=std::string(payload);tool_=Tool::part;clear_selection();return "Place "+part_;
         }
         if(action=="node"){tool_=Tool::node;clear_selection();return "Tap a face or empty grid to add a node";}
+        if(action=="beam_profile_checked"){
+            json::Value value;int id=0,m=0,s=0;
+            if(!json::Parser(payload).parse(value))return "Invalid beam profile";
+            const auto* row=value.as<json::Value::Array>();
+            if(!row||row->size()!=3||!domain::integer(&(*row)[0],1,100000000,id)||
+                !domain::integer(&(*row)[1],0,2,m)||!domain::integer(&(*row)[2],0,2,s))return "Invalid beam profile";
+            if(!group_.empty()||!selected_||selected_->kind!=ObjectKind::beam||selected_->id!=static_cast<Id>(id))return "Selection changed";
+            return apply(editor_.set_beam(selected_->id,static_cast<frame::Material>(m),static_cast<frame::Section>(s)));
+        }
         if(action=="beam"||action=="beam_profile"){
             if(!payload.empty()){
                 json::Value value;if(!json::Parser(payload).parse(value))return "Invalid beam profile";

@@ -56,6 +56,7 @@ int main(){
     for(const auto* bad:{"[24,0]","[0,17]","[-1,0]","[1,2.5]","[1]","{}"})check(w->command("placement_set",bad)=="Invalid placement settings"&&w->command("placement_get")=="PLACEMENT\n23\t16","invalid placement preserves state");
     check(w->command("placement_set","[0,0]")=="OK"&&w->design()==initial,"placement settings do not mutate draft");
     check(w->command("group_select_all").starts_with("Selected group: "),"select entire design");
+    check(w->command("editor_inspect").starts_with("INSPECTOR1\nGROUP\t0\t"),"group inspector");
     for(const auto* bad:{"[3,1,0,0,0]","[1,0,0,0,0]","[1,1,17,0,0]","[1,1,0,-1,0]","[]","{}"})check(w->command("group_rotate",bad)=="Invalid group rotation"&&w->design()==initial,"rotation rejects invalid input");
     check(w->command("group_clear")=="No selection"&&w->design()==initial,"clear group leaves design intact");
     check(w->command("clear")=="OK"&&w->design().blocks.parts.empty(),"clear");
@@ -87,6 +88,9 @@ int main(){
     const auto idText=std::to_string(elementId);
     check(w->command("element_list").starts_with("ELEMENT LIST\n0\t"+idText+"\t"),"element listing");
     check(w->command("element_select","[0,"+idText+"]")=="Selected #"+idText,"exact ID selection");
+    const auto inspector=w->command("editor_inspect");
+    check(inspector.starts_with("INSPECTOR1\nPART\t"+idText+"\t1\t1\t")&&inspector.find("\nMass (kg)\t")!=std::string::npos,"block inspector exposes position but no unsupported logic or tuning");
+    check(w->command("beam_profile_checked","[1,0,1]")=="Selection changed","beam inspector rejects stale selection");
     check((w->editor_ui_state()&(e::Workbench::ui_selection|e::Workbench::ui_part))==(e::Workbench::ui_selection|e::Workbench::ui_part),"part inspector capability");
     check(w->command("element_position")=="ELEMENT POSITION\n0\t"+idText+"\t0\t0\t0\t0","exact current position");
     const auto move="[0,"+idText+",0,0,0,0,2,1,0,1]";
