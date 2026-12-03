@@ -12,6 +12,17 @@ public final class EditorUiStateTest {
         check(enabled(EDIT|PREVIEW|VALID,Action.CONFIRM)&&!toolbar(EDIT).contains(Action.CONFIRM),"valid preview only");
         check(enabled(EDIT|MAP|PREVIEW|VALID,Action.CONFIRM)&&!enabled(EDIT|MAP|PREVIEW,Action.CONFIRM),"valid map preview only");
         check(enabled(EDIT|MAP|PREVIEW,Action.CANCEL)&&!enabled(EDIT|MAP|PREVIEW|UNDO,Action.UNDO)&&!enabled(EDIT|MAP|PREVIEW,Action.PARTS),"map preview actions");
+        check(enabled(EDIT|MAP|SELECTION,Action.MAP_PROPERTIES)&&!enabled(EDIT|MAP,Action.MAP_PROPERTIES),"direct map properties");
+        check(enabled(EDIT|MAP|PREVIEW,Action.MAP_COORDINATES)&&!enabled(EDIT|PREVIEW,Action.MAP_COORDINATES),"map coordinates context");
+        check(MapTool.filter(0,"",x->x).size()==24,"complete map palette");
+        check(MapTool.filter(1,"",x->x).size()==4&&MapTool.filter(3,"",x->x).size()==6,"palette categories");
+        check(MapTool.filter(0,"контейнер",x->x.equals("Container")?"Контейнер":x).size()==1,"localized map search");
+        check(MapTool.filter(0,"plank",x->x).get(0).active("plank"),"active tool marker");
+        check(MapTool.filter(0,"surface brush",x->x).get(0).active("paint"),"active paint marker");
+        MapSelection direct=MapSelection.parse("MAP SELECTED1\nobject\t1000\nMAP OBJECTS1\n42");
+        check(direct!=null&&direct.id==1000&&direct.kind.equals("object"),"direct selected object envelope");
+        check(MapSelection.parse("MAP SELECTED1\ngoal\t64\nMAP GOALS\n42\t0")!=null,"goal envelope");
+        check(MapSelection.parse("MAP SELECTED1\nbridge\t1100\nMAP OBJECTS1\n42")==null&&MapSelection.parse("MAP SELECTED1\ngoal\t65\nMAP GOALS\n42\t0")==null,"reject invalid selection envelope");
         MapHud hud=MapHud.parse("MAP HUD1\tpaint\t1\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t3\t2\t0.5\t0");
         check(hud!=null&&hud.grid&&hud.radius==2&&hud.material==3&&hud.toolName().equals("Surface brush"),"map HUD brush");
         MapHud selected=MapHud.parse("MAP HUD1\tselect\t0\t0\tbridge\t1100\t0\t0.14\t22\t4\t1\t3\t0\t0\t0.5\t0");

@@ -217,6 +217,11 @@ final class UiLanguage {
         RU.put("Terrain and surfaces","Рельеф и поверхности");
         RU.put("Map objects","Объекты карты");
         RU.put("Object inspector","Инспектор объектов");
+        RU.put("All map tools","Все инструменты карты");
+        RU.put("Inspect and view","Инспекторы и обзор");
+        RU.put("Map tool category","Категория инструментов карты");
+        RU.put("Search map tools","Поиск инструментов карты");
+        RU.put("Invalid map selection","Некорректное выделение на карте");
         RU.put("Active tool","Активный инструмент");
         RU.put("Grid on","Сетка вкл.");
         RU.put("Grid off","Сетка выкл.");

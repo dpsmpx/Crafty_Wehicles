@@ -834,11 +834,12 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("CONVOY WORKSHOP\n")){if(!editing&&!paused)convoyWorkshopQuote(message.substring("CONVOY WORKSHOP\n".length()));return;}
         if(message.startsWith("CONVOY SERVICE\n")){if(!editing)convoyServiceQuote(message.substring("CONVOY SERVICE\n".length()));return;}
         if(message.startsWith("CONVOY STATUS\n")){if(!editing)convoyStatus(message.substring("CONVOY STATUS\n".length()));return;}
-        if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()));return;}
+        if(message.startsWith("MAP SELECTED1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapSelectedProperties(message);return;}
+        if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()),0);return;}
         if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
         if(message.startsWith("MAP RULES1\n")){if(editing&&mapEditing)mapRulesDialog(message.substring("MAP RULES1\n".length()));return;}
-        if(message.startsWith("MAP BRIDGES1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapBridgesDialog(message);return;}
-        if(message.startsWith("MAP OBJECTS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapObjectsDialog(message);return;}
+        if(message.startsWith("MAP BRIDGES1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapBridgesDialog(message,0);return;}
+        if(message.startsWith("MAP OBJECTS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapObjectsDialog(message,0);return;}
         if(message.startsWith("MAP HEIGHT1\n")){if(editing&&mapEditing)heightBrush(message.substring("MAP HEIGHT1\n".length()));return;}
         if(message.startsWith("MAP BRUSH1\n")){if(editing&&mapEditing)surfaceBrush(message.substring("MAP BRUSH1\n".length()));return;}
         if(message.startsWith("LAN_ROOM1\n")){if(!editing&&!paused&&!modePending)showActiveGameRoom(message);return;}
@@ -1972,7 +1973,14 @@ public final class NativeActivity extends Activity {
         if(value==null||value.length()>256*1024){editorMessage("Missing or oversized JSON");return;}
         editCommand(command,value.toString());
     }
-    private void mapGoalsDialog(String raw){
+    private void mapSelectedProperties(String raw){
+        EditorUiState.MapSelection s=EditorUiState.MapSelection.parse(raw);
+        if(s==null){editorMessage("Invalid map selection");return;}
+        if(s.kind.equals("object"))mapObjectsDialog(s.snapshot,s.id);
+        else if(s.kind.equals("bridge"))mapBridgesDialog(s.snapshot,s.id);
+        else mapGoalsDialog(s.snapshot.substring("MAP GOALS\n".length()),s.id);
+    }
+    private void mapGoalsDialog(String raw,int selectedId){
         String[] rows=raw.split("\\n",-1),header=rows[0].split("\\t",-1);
         if(header.length!=2)return;
         try{
@@ -1985,6 +1993,11 @@ public final class NativeActivity extends Activity {
             }
             String[] cargo=rows[count+1].split("\\t",-1);
             if(cargo.length<1||cargo.length>129)return;
+            if(selectedId!=0){
+                if(selectedId<=count)goalSettings(header[0],count,selectedId-1,values[selectedId-1],cargo);
+                else editorMessage("Invalid map selection");
+                return;
+            }
             AlertDialog.Builder list=new AlertDialog.Builder(this).setTitle(tr("Edit checkpoints")).setNegativeButton(tr("Close"),null);
             if(count==0)list.setMessage(tr("Add a checkpoint using the map tool first"));
             else list.setItems(names,(d,i)->goalSettings(header[0],count,i,values[i],cargo));
@@ -2541,6 +2554,8 @@ public final class NativeActivity extends Activity {
                 case WORKSPACE:key="Workspace";run=()->workspaceMenu();break;
                 case MAP_TOOLS:key="Map tools";run=()->mapToolMenu();break;
                 case MAP_STUDIO:key="Map studio";run=()->openMapStudio();break;
+                case MAP_PROPERTIES:key="Properties";run=()->editCommand("map_selection_ui","");break;
+                case MAP_COORDINATES:key="Placement coordinates";run=()->mapPlacementCoordinates(false);break;
                 case ERASE:key="Delete selection";run=()->editCommand("erase","");break;
                 case UNDO:key="Undo";run=()->editCommand("undo","");break;
                 case REDO:key="Redo";run=()->editCommand("redo","");break;
@@ -2654,8 +2669,55 @@ public final class NativeActivity extends Activity {
                 ()->editCommand("design_stats",""),()->editCommand("logic_graph",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
     private void mapToolMenu(){
-        editorChoices("Map tools",new String[]{"Select","Map objects","Terrain and surfaces","Map objectives","Placement coordinates","Map camera and grid"},
-            new Runnable[]{()->editCommand("map_tool","select"),()->mapObjectTools(),()->mapTerrainTools(),()->mapObjectiveTools(),()->mapPlacementCoordinates(false),()->mapViewTools()},true);
+        if(!editing||!mapEditing||modePending||paused)return;
+        closePartBrowser();closeInspector();clearInput();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        LinearLayout filters=new LinearLayout(this);
+        Spinner category=new Spinner(this);category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(EditorUiState.MapTool.CATEGORIES)));
+        category.setContentDescription(tr("Map tool category"));filters.addView(category,new LinearLayout.LayoutParams(0,-2,1));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search map tools"));
+        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);filters.addView(search,new LinearLayout.LayoutParams(0,-2,1));
+        form.addView(filters);
+        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.ArrayList<EditorUiState.MapTool> visible=new java.util.ArrayList<>();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Map tools")).setView(form).setNegativeButton(tr("Close"),null).create();
+        android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
+            public int getCount(){return visible.size();}
+            public Object getItem(int i){return visible.get(i);}
+            public long getItemId(int i){return i;}
+            public View getView(int i,View old,android.view.ViewGroup parent){
+                TextView text=old instanceof TextView?(TextView)old:new TextView(NativeActivity.this);
+                EditorUiState.MapTool tool=visible.get(i);
+                boolean active=mapStatusModel!=null&&tool.active(mapStatusModel.tool);
+                text.setText((active?"● ":"")+tr(tool.label)+"  ·  "+tr(EditorUiState.MapTool.CATEGORIES[tool.category]));
+                text.setTextColor(active?0xffa4efbb:CvPalette.TEXT);text.setTextSize(15);text.setPadding(dp(8),dp(6),dp(8),dp(6));text.setMinHeight(dp(48));return text;
+            }
+        };
+        list.setAdapter(adapter);
+        Runnable refresh=()->{visible.clear();visible.addAll(EditorUiState.MapTool.filter(category.getSelectedItemPosition(),search.getText().toString(),this::tr));adapter.notifyDataSetChanged();};
+        category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){refresh.run();}
+            public void onNothingSelected(android.widget.AdapterView<?> p){}
+        });
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        list.setOnItemClickListener((parent,v,i,id)->{
+            if(!editing||!mapEditing||modePending||paused||i>=visible.size())return;
+            EditorUiState.MapTool tool=visible.get(i);dialog.dismiss();
+            if(tool.command.equals("coordinates"))mapPlacementCoordinates(false);
+            else if(tool.command.equals("brush_coordinates"))mapPlacementCoordinates(true);
+            else if(tool.command.equals("view"))mapViewTools();
+            else editCommand(tool.command,tool.payload);
+        });
+        refresh.run();dialog.show();
+        if(dialog.getWindow()!=null){
+            dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(640)),Math.max(dp(180),hud.getHeight()-dp(24)));
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
     }
     private void mapViewTools(){
         editorChoices("Map camera and grid",new String[]{"Fit map","Top view","Focus spawn","Focus selection","Pan west","Pan east","Pan north","Pan south","Toggle terrain grid"},
@@ -2671,7 +2733,8 @@ public final class NativeActivity extends Activity {
         for(int i=0;i<2;i++){
             TextView label=new TextView(this);label.setText(tr(i==0?"X (m)":"Z (m)"));form.addView(label);
             fields[i]=new EditText(this);fields[i].setSingleLine(true);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-            fields[i].setText("0");form.addView(fields[i]);
+            EditorUiState.MapHud current=mapStatusModel;
+            fields[i].setText(!brush&&current!=null&&current.stage!=0?java.math.BigDecimal.valueOf(i==0?current.x:current.z).toPlainString():"0");form.addView(fields[i]);
         }
         TextView note=new TextView(this);form.addView(note);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(brush?"Brush coordinates":"Placement coordinates")).setView(form).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
@@ -2684,22 +2747,14 @@ public final class NativeActivity extends Activity {
             }catch(NumberFormatException ex){note.setText(tr("Invalid map placement coordinates"));}
         });
     }
-    private void mapObjectTools(){
-        editorChoices("Map objects",new String[]{"Object inspector","Bridge inspector","Cargo objects","Platforms and bridges","Training target"},
-            new Runnable[]{()->editCommand("map_objects_ui",""),()->editCommand("map_bridges_ui",""),()->mapCargoTools(),()->mapStructureTools(),()->editCommand("map_tool","target")},true);
-    }
-    private void mapCargoTools(){
-        editorChoices("Cargo objects",new String[]{"Crate","Barrel","Container","Plank"},
-            new Runnable[]{()->editCommand("map_tool","crate"),()->editCommand("map_tool","barrel"),()->editCommand("map_tool","container"),()->editCommand("map_tool","plank")},true);
-    }
-    private void mapStructureTools(){
-        editorChoices("Platforms and bridges",new String[]{"Static platform","Moving lift","Moving shuttle","Suspended bridge (two taps)"},
-            new Runnable[]{()->editCommand("map_tool","platform"),()->editCommand("map_tool","lift"),()->editCommand("map_tool","shuttle"),()->editCommand("map_tool","bridge")},true);
-    }
-    private void mapBridgesDialog(String message){
+    private void mapBridgesDialog(String message,int selectedId){
         SelectionInspector.MapBridges model=SelectionInspector.MapBridges.parse(message);
         if(model==null){editorMessage("Invalid bridge settings");return;}
         clearInput();
+        if(selectedId!=0){
+            for(SelectionInspector.MapBridges.Item item:model.items)if(item.id==selectedId){mapBridgeSettings(model,item);return;}
+            editorMessage("Invalid map selection");return;
+        }
         String[] names=new String[model.items.size()];
         for(int i=0;i<names.length;i++){
             SelectionInspector.MapBridges.Item item=model.items.get(i);double[] v=item.values;
@@ -2747,10 +2802,14 @@ public final class NativeActivity extends Activity {
             }catch(IllegalArgumentException ex){note.setText(tr("Invalid bridge settings"));}
         });
     }
-    private void mapObjectsDialog(String message){
+    private void mapObjectsDialog(String message,int selectedId){
         SelectionInspector.MapObjects model=SelectionInspector.MapObjects.parse(message);
         if(model==null){editorMessage("Invalid map object settings");return;}
         clearInput();
+        if(selectedId!=0){
+            for(SelectionInspector.MapObjects.Item item:model.items)if(item.id==selectedId){mapObjectSettings(model,item);return;}
+            editorMessage("Invalid map selection");return;
+        }
         String[] names=new String[model.items.size()];
         for(int i=0;i<names.length;i++){
             SelectionInspector.MapObjects.Item item=model.items.get(i);
@@ -2796,15 +2855,6 @@ public final class NativeActivity extends Activity {
                 String payload=model.payload(item,next);dialog.dismiss();editCommand("map_object_checked",payload);
             }catch(IllegalArgumentException ex){note.setText(tr("Invalid map object settings"));}
         });
-    }
-    private void mapTerrainTools(){
-        editorChoices("Terrain and surfaces",new String[]{"Raise terrain","Lower terrain","Height brush settings","Surface brush","Brush coordinates"},
-            new Runnable[]{()->editCommand("map_tool","raise"),()->editCommand("map_tool","lower"),()->editCommand("map_height_get",""),
-                ()->editCommand("map_paint_get",""),()->mapPlacementCoordinates(true)},true);
-    }
-    private void mapObjectiveTools(){
-        editorChoices("Map objectives",new String[]{"Checkpoint","Vehicle spawn","Edit checkpoints","Contract rules"},
-            new Runnable[]{()->editCommand("map_tool","goal"),()->editCommand("map_tool","spawn"),()->editCommand("map_goals_get",""),()->editCommand("map_rules_ui","")},true);
     }
     private void closePartBrowser(){
         if(partDock!=null&&hud!=null)hud.removeView(partDock);

@@ -95,6 +95,7 @@ int main(){
     check(w->map_hud().empty(),"no map HUD in garage");
     check(w->command("map_edit")=="OK MAP"&&w->map_editing(),"map edit mode");
     check(w->map_hud()=="MAP HUD1\tselect\t0\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t0\t0\t0.5\t0","initial map HUD");
+    check(w->command("map_selection_ui")=="Select a map element first","no selection properties");
     check(w->ground().sample({0,0,22}).height==-2,"map terrain");
     auto frame=w->advance(0ns,{});check(frame&&frame->ticks==0&&!frame->batches.boxes.empty(),"map preview");
     check(w->command("map_export").starts_with("MAP JSON\n"),"map export");
@@ -105,6 +106,7 @@ int main(){
     auto selection="[\""+objectRev+"\",1000]";
     check(w->command("map_object_select",selection)=="Selected map element #1000"&&
           w->command("map_export")==objectBefore&&std::to_string(w->terrain_revision())==objectRev,"read-only selection");
+    check(w->command("map_selection_ui").starts_with("MAP SELECTED1\nobject\t1000\nMAP OBJECTS1\n"+objectRev),"direct object properties");
     auto editObject="[\""+objectRev+"\",1000,-4,1,7,0.75,0.5,0.5,40,0,0,0,0,0,0]";
     check(w->command("map_object_checked",editObject)=="Map object settings saved","object edit");
     auto objectChanged=w->command("map_export");check(objectChanged!=objectBefore,"object updated");
@@ -122,6 +124,7 @@ int main(){
     auto bridgeSelection="[\""+bridgeRev+"\",1100]";
     check(w->command("map_bridge_select",bridgeSelection)=="Selected map element #1100"&&w->command("map_export")==bridgeOriginal,"bridge select");
     check(w->map_hud().starts_with("MAP HUD1\tselect\t0\t0\tbridge\t1100\t"),"selected bridge HUD");
+    check(w->command("map_selection_ui").starts_with("MAP SELECTED1\nbridge\t1100\nMAP BRIDGES1\n"+bridgeRev),"direct bridge properties");
     auto bridgeEdit="[\""+bridgeRev+"\",1100,0,0.14,14,0,0.14,30,8,4,0.25,180,1000000,2,1.03,1000000]";
     check(w->command("map_bridge_checked",bridgeEdit)=="Bridge settings saved","bridge edit command");
     auto bridgeChanged=w->command("map_export");
@@ -145,7 +148,10 @@ int main(){
     check(w->command("undo")=="OK"&&w->command("map_export")==stageBefore,"placement atomic undo");
     check(w->command("map_tool","bridge")=="Map tool: bridge"&&w->command("map_stage_at","[1,2]")=="Tap second bridge endpoint","bridge first point");
     check((w->editor_ui_state()&W::ui_preview)&&!(w->editor_ui_state()&W::ui_valid),"incomplete bridge invalid");
+    check(w->map_hud().starts_with("MAP HUD1\tbridge\t0\t1\t"),"bridge waiting HUD");
     check(w->command("map_stage_at","[1,2]")=="Map edit rejected (geometry or budget)"&&w->command("placement_confirm")=="No valid map placement","invalid bridge blocked");
+    check(w->map_hud().starts_with("MAP HUD1\tbridge\t0\t2\t"),"invalid bridge HUD");
+    check(w->command("map_selection_ui")=="Select a map element first","pending placement has no properties");
     check(w->command("map_stage_at","[1,8]")=="Map placement ready; confirm to apply","bridge second point");
     check(w->command("map_tool","select")=="Map tool: select"&&w->command("map_export")==stageBefore&&!(w->editor_ui_state()&W::ui_preview),"tool switch cancels");
     check(w->command("map_stage_at","[1001,0]")=="Invalid map placement coordinates","coordinate bounds");

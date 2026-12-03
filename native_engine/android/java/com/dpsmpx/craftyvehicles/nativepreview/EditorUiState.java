@@ -7,11 +7,12 @@ import java.util.List;
 // Presentation capabilities only. The native workbench is authoritative.
 final class EditorUiState {
     static final int EDIT=1,MAP=2,PREVIEW=4,VALID=8,SELECTION=16,BEAM=32,PART=64,UNDO=128,REDO=256,GROUP=512,PRECISE=1024;
-    enum Action {PARTS,TOOLS,SELECTION,WORKSPACE,MAP_TOOLS,MAP_STUDIO,ERASE,UNDO,REDO,CONFIRM,CANCEL}
+    enum Action {PARTS,TOOLS,SELECTION,WORKSPACE,MAP_TOOLS,MAP_STUDIO,MAP_PROPERTIES,MAP_COORDINATES,ERASE,UNDO,REDO,CONFIRM,CANCEL}
     static List<Action> toolbar(int state){
         if(!has(state,EDIT))return Collections.emptyList();
         if(has(state,MAP)){
-            if(has(state,PREVIEW))return Arrays.asList(Action.CONFIRM,Action.CANCEL,Action.MAP_TOOLS,Action.MAP_STUDIO);
+            if(has(state,PREVIEW))return Arrays.asList(Action.CONFIRM,Action.CANCEL,Action.MAP_COORDINATES,Action.MAP_TOOLS,Action.MAP_STUDIO);
+            if(has(state,SELECTION))return Arrays.asList(Action.MAP_TOOLS,Action.MAP_PROPERTIES,Action.ERASE,Action.MAP_STUDIO,Action.UNDO,Action.REDO);
             return Arrays.asList(Action.MAP_TOOLS,Action.MAP_STUDIO,Action.ERASE,Action.UNDO,Action.REDO);
         }
         if(has(state,PREVIEW))return Arrays.asList(Action.CONFIRM,Action.CANCEL,Action.TOOLS,Action.UNDO,Action.REDO);
@@ -56,6 +57,49 @@ final class EditorUiState {
     static boolean transformCoordinates(int mode,int x,int y,int z){
         if(mode==2)return x>=-16&&x<=16&&y>=0&&y<=16&&z>=-16&&z<=16;
         return (mode==0||mode==1)&&x>=-32&&x<=32&&y>=-16&&y<=16&&z>=-32&&z<=32;
+    }
+    static final class MapSelection {
+        final String kind,snapshot;final int id;
+        MapSelection(String kind,int id,String snapshot){this.kind=kind;this.id=id;this.snapshot=snapshot;}
+        static MapSelection parse(String raw){
+            if(raw==null||raw.length()>65536||!raw.startsWith("MAP SELECTED1\n"))return null;
+            int end=raw.indexOf('\n',"MAP SELECTED1\n".length());if(end<0)return null;
+            String[] header=raw.substring("MAP SELECTED1\n".length(),end).split("\\t",-1);
+            if(header.length!=2)return null;
+            String snapshot=raw.substring(end+1);
+            String expected=header[0].equals("object")?"MAP OBJECTS1\n":header[0].equals("bridge")?"MAP BRIDGES1\n":header[0].equals("goal")?"MAP GOALS\n":"";
+            if(expected.isEmpty()||!snapshot.startsWith(expected))return null;
+            try{
+                int id=Integer.parseInt(header[1]);boolean goal=header[0].equals("goal");
+                if(id<(goal?1:1000)||id>(goal?64:1000000))return null;
+                return new MapSelection(header[0],id,snapshot);
+            }catch(NumberFormatException e){return null;}
+        }
+    }
+    static final class MapTool {
+        static final String[] CATEGORIES={"All map tools","Cargo objects","Platforms and bridges","Terrain and surfaces","Map objectives","Inspect and view"};
+        final int category;final String label,command,payload;
+        MapTool(int category,String label,String command,String payload){this.category=category;this.label=label;this.command=command;this.payload=payload;}
+        static MapTool tool(int c,String label,String payload){return new MapTool(c,label,"map_tool",payload);}
+        static MapTool action(int c,String label,String command){return new MapTool(c,label,command,"");}
+        private static final List<MapTool> ALL=Arrays.asList(
+            tool(5,"Select","select"),tool(1,"Crate","crate"),tool(1,"Barrel","barrel"),tool(1,"Container","container"),tool(1,"Plank","plank"),
+            tool(2,"Static platform","platform"),tool(2,"Moving lift","lift"),tool(2,"Moving shuttle","shuttle"),tool(2,"Suspended bridge (two taps)","bridge"),
+            tool(3,"Raise terrain","raise"),tool(3,"Lower terrain","lower"),tool(3,"Level terrain","level"),
+            action(3,"Height brush settings","map_height_get"),action(3,"Surface brush","map_paint_get"),action(3,"Brush coordinates","brush_coordinates"),
+            tool(4,"Training target","target"),tool(4,"Checkpoint","goal"),tool(4,"Vehicle spawn","spawn"),
+            action(4,"Edit checkpoints","map_goals_get"),action(4,"Contract rules","map_rules_ui"),
+            action(5,"Object inspector","map_objects_ui"),action(5,"Bridge inspector","map_bridges_ui"),
+            action(5,"Placement coordinates","coordinates"),action(5,"Map camera and grid","view"));
+        boolean active(String tool){return command.equals("map_tool")&&payload.equals(tool)||command.equals("map_paint_get")&&"paint".equals(tool);}
+        static List<MapTool> filter(int category,String search,java.util.function.Function<String,String> translate){
+            String q=search==null?"":search.trim().toLowerCase(java.util.Locale.ROOT);
+            java.util.ArrayList<MapTool> result=new java.util.ArrayList<>();
+            for(MapTool t:ALL)if((category<=0||category==t.category)&&
+                (t.label.toLowerCase(java.util.Locale.ROOT).contains(q)||translate.apply(t.label).toLowerCase(java.util.Locale.ROOT).contains(q)||
+                t.payload.toLowerCase(java.util.Locale.ROOT).contains(q)))result.add(t);
+            return result;
+        }
     }
     static final class MapHud {
         private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level"};
@@ -137,6 +181,7 @@ final class EditorUiState {
     static boolean enabled(int state,Action action){
         if(!toolbar(state).contains(action))return false;
         switch(action){
+            case MAP_PROPERTIES:
             case ERASE:return has(state,SELECTION);
             case UNDO:return has(state,UNDO);
             case REDO:return has(state,REDO);

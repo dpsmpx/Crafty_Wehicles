@@ -121,7 +121,8 @@ class Workbench {
     maps::Preview map_preview_;
     std::optional<Vec3> map_stage_point_;
     std::optional<maps::Editor> map_stage_candidate_;
-    void clear_map_stage(){map_stage_point_.reset();map_stage_candidate_.reset();bridge_start_.reset();}
+    bool bridge_waiting_second_=false;
+    void clear_map_stage(){map_stage_point_.reset();map_stage_candidate_.reset();bridge_start_.reset();bridge_waiting_second_=false;}
     bool map_place_tool()const{
         return map_tool_=="crate"||map_tool_=="container"||map_tool_=="plank"||map_tool_=="barrel"||
             map_tool_=="platform"||map_tool_=="lift"||map_tool_=="shuttle"||map_tool_=="target"||
@@ -131,7 +132,8 @@ class Workbench {
         if(!map_place_tool())return "Choose a map placement tool first";
         if(!maps::location(p))return "Invalid map placement coordinates";
         map_selected_.reset();map_stage_candidate_.reset();map_stage_point_=p;invalidate();
-        if(map_tool_=="bridge"&&!bridge_start_){bridge_start_=p;return "Tap second bridge endpoint";}
+        if(map_tool_=="bridge"&&!bridge_start_){bridge_start_=p;bridge_waiting_second_=true;return "Tap second bridge endpoint";}
+        bridge_waiting_second_=false;
         auto candidate=map_editor_;
         bool ok=false;
         if(map_tool_=="crate")ok=candidate.object(PropKind::crate,p,{0.5,0.5,0.5},25,false);
@@ -348,7 +350,7 @@ class Workbench {
                     for(unsigned z=0;z+1<t.nz;++z)render::append_link(cache_,node(x,z),node(x,z+1),0.018,{0.32,0.46,0.52});
             }
             if(map_stage_point_){
-                const auto color=map_stage_candidate_?Vec3{0.12,0.95,0.28}:bridge_start_?Vec3{1,0.65,0.12}:Vec3{1,0.12,0.16};
+                const auto color=map_stage_candidate_?Vec3{0.12,0.95,0.28}:bridge_waiting_second_?Vec3{1,0.65,0.12}:Vec3{1,0.12,0.16};
                 const auto marker=[&](Vec3 p,Vec3 c){
                     p.y+=0.12;
                     render::append_link(cache_,p+Vec3{-0.5,0,0},p+Vec3{0.5,0,0},0.04,c);
@@ -477,7 +479,7 @@ public:
         }
         unsigned stage=0;
         if(map_stage_point_){
-            stage=map_stage_candidate_?3u:bridge_start_?1u:2u;
+            stage=map_stage_candidate_?3u:bridge_waiting_second_?1u:2u;
             point=*map_stage_point_;
         }
         return "MAP HUD1\t"+map_tool_+"\t"+std::to_string(map_grid_)+"\t"+std::to_string(stage)+"\t"+kind+"\t"+
@@ -904,6 +906,16 @@ public:
                 std::to_string(static_cast<unsigned>(g.condition));
             const auto reason=maps::admission(d,editor_.design());
             return out+"\n"+(reason.empty()?"OK":reason);
+        }
+        if(action=="map_selection_ui"){
+            if(!map_editing_)return "Open map editor first";
+            if(!map_selected_||map_stage_point_)return "Select a map element first";
+            // Selection and the inspector's revision are captured together on the
+            // GL owner thread; the client does not infer a target from old HUD text.
+            const auto s=*map_selected_;
+            const char* kind=s.kind==maps::Element::object?"object":s.kind==maps::Element::bridge?"bridge":"goal";
+            const char* getter=s.kind==maps::Element::object?"map_objects_ui":s.kind==maps::Element::bridge?"map_bridges_ui":"map_goals_get";
+            return "MAP SELECTED1\n"+std::string(kind)+"\t"+std::to_string(s.id)+"\n"+command(getter);
         }
         if(action=="map_goals_get"){
             if(!map_editing_)return "Open map editor first";
