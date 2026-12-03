@@ -127,7 +127,7 @@ final class EditorUiState {
             tool(4,"Training target","target"),tool(4,"Checkpoint","goal"),tool(4,"Vehicle spawn","spawn"),
             action(4,"Edit checkpoints","map_goals_get"),action(4,"Contract rules","map_rules_ui"),
             action(5,"Object inspector","map_objects_ui"),action(5,"Bridge inspector","map_bridges_ui"),
-            new MapTool(5,"Duplicate map element","map_operation_ui","duplicate"),action(5,"Map link inspector","map_links_ui"),tool(5,"Place rope visually","link_create"),tool(5,"Select map link","link_pick"),
+            new MapTool(5,"Duplicate map element","map_operation_ui","duplicate"),action(5,"Map link inspector","map_links_ui"),tool(5,"Place rope visually","link_create"),tool(5,"Place spring visually","link_spring"),tool(5,"Place damper visually","link_damper"),tool(5,"Select map link","link_pick"),
             action(5,"Placement coordinates","coordinates"),action(5,"Map camera and grid","view"));
         boolean active(String tool){return command.equals("map_tool")&&payload.equals(tool)||command.equals("map_paint_get")&&"paint".equals(tool);}
         static List<MapTool> filter(int category,String search,java.util.function.Function<String,String> translate){
@@ -140,8 +140,8 @@ final class EditorUiState {
         }
     }
     static final class MapHud {
-        private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level","link_create","link_pick"};
-        private static final String[] TOOL_NAMES={"Select","Crate","Container","Plank","Barrel","Static platform","Moving lift","Moving shuttle","Training target","Checkpoint","Vehicle spawn","Bridge","Surface brush","Raise terrain","Lower terrain","Level terrain","Place rope visually","Select map link"};
+        private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level","link_create","link_spring","link_damper","link_pick"};
+        private static final String[] TOOL_NAMES={"Select","Crate","Container","Plank","Barrel","Static platform","Moving lift","Moving shuttle","Training target","Checkpoint","Vehicle spawn","Bridge","Surface brush","Raise terrain","Lower terrain","Level terrain","Place rope visually","Place spring visually","Place damper visually","Select map link"};
         private static final String[] KINDS={"none","crate","container","plank","barrel","platform","target","moving","bridge","goal"};
         private static final String[] KIND_NAMES={"None","Crate","Container","Plank","Barrel","Platform","Training target","Moving platform","Bridge","Checkpoint"};
         final String tool,kind;final boolean grid;
@@ -151,6 +151,7 @@ final class EditorUiState {
             this.tool=tool;this.kind=kind;this.grid=grid;this.stage=stage;this.id=id;this.objects=objects;this.bridges=bridges;this.goals=goals;
             this.material=material;this.radius=radius;this.x=x;this.y=y;this.z=z;this.step=step;this.level=level;
         }
+        static boolean linkTool(String tool){return "link_create".equals(tool)||"link_spring".equals(tool)||"link_damper".equals(tool);}
         String toolName(){return TOOL_NAMES[Arrays.asList(TOOLS).indexOf(tool)];}
         String selectionName(){return KIND_NAMES[Arrays.asList(KINDS).indexOf(kind)];}
         static MapHud parse(String raw){
@@ -164,7 +165,7 @@ final class EditorUiState {
                 double step=Double.parseDouble(p[14]),level=Double.parseDouble(p[15]);
                 if(grid<0||grid>1||stage<0||stage>3||id<0||id>1000000||("none".equals(p[4])!=(id==0))||
                     id!=0&&stage!=0||"goal".equals(p[4])&&id>goals||id!=0&&!"goal".equals(p[4])&&id<1000||
-                    stage==1&&!"bridge".equals(p[1])&&!"link_create".equals(p[1])||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||
+                    stage==1&&!"bridge".equals(p[1])&&!linkTool(p[1])||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||
                     objects<0||objects>128||bridges<0||bridges>8||goals<0||goals>64||material<0||material>4||
                     !HeightBrush.valid(0,radius,step,level))return null;
                 return new MapHud(p[1],p[4],grid!=0,stage,id,objects,bridges,goals,material,radius,x,y,z,step,level);

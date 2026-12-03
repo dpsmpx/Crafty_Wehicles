@@ -168,6 +168,25 @@ int main(){
     check(w->command("map_tool","link_pick")=="Map tool: link_pick","visual link selection tool");
     w->camera().target={-3,1,8};check(w->tap(0.5,0.5,1).starts_with("MAP LINK SELECTED1\n1\nMAP LINKS1\n"),"direct visual link inspector");
     check(w->command("undo")=="OK"&&w->command("map_export")==visualBefore,"visual rope atomic undo");
+    for(const std::string tool:{"link_spring","link_damper"}){
+        check(w->command("map_tool",tool)=="Map tool: "+tool,"visual spring/damper tool");
+        check(w->command("map_stage_at","[-4,8]")=="Tap a dynamic map body first","world anchor cannot start link");
+        w->camera().target={-3,0.6,6};
+        check(w->tap(0.5,0.5,1)=="Tap second body or terrain anchor"&&w->map_hud().starts_with("MAP HUD1\t"+tool+"\t0\t1\t"),"typed link start HUD");
+        w->camera().target={-3,0.6,6};
+        check(w->tap(0.5,0.5,1)=="Invalid map links"&&w->command("placement_confirm")=="No valid map placement","self link cannot commit");
+        w->camera().target={-3,0.6,10};
+        if(tool=="link_spring")check(w->tap(0.5,0.5,1)=="Map placement ready; confirm to apply","spring second body");
+        else check(w->command("map_stage_at","[-4,8]")=="Map placement ready; confirm to apply","damper fixed anchor");
+        check(w->command("map_export")==visualBefore,"typed link preview remains uncommitted");
+        check(w->command("placement_confirm")=="Map updated","confirm typed link");
+        const auto snapshot=w->command("map_links_ui");
+        check(snapshot.find(tool=="link_spring"?"\nL\t1000\t1002\t0\t":"\nL\t1000\t0\t2\t")!=std::string::npos,"typed link kind and endpoint");
+        const auto committed=w->command("map_export");
+        check(w->command("undo")=="OK"&&w->command("map_export")==visualBefore,"typed link undo");
+        check(w->command("redo")=="OK"&&w->command("map_export")==committed,"typed link redo");
+        check(w->command("undo")=="OK"&&w->command("map_export")==visualBefore,"restore map after typed link test");
+    }
     check(w->command("map_tool","select")=="Map tool: select","restore selection tool");
     auto objectBefore=w->command("map_export");
     auto objectRev=std::to_string(w->terrain_revision());

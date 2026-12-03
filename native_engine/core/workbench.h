@@ -127,6 +127,7 @@ class Workbench {
     bool link_waiting_second_=false;
     void clear_map_stage(){map_stage_point_.reset();map_stage_candidate_.reset();bridge_start_.reset();bridge_waiting_second_=false;
         link_start_.reset();map_link_selected_.reset();link_waiting_second_=false;}
+    bool map_link_tool()const{return map_tool_=="link_create"||map_tool_=="link_spring"||map_tool_=="link_damper";}
     std::string stage_map_link(maps::LinkEndpoint endpoint){
         if(!maps::location(endpoint.point))return "Invalid map links";
         if(!link_start_){
@@ -137,6 +138,8 @@ class Workbench {
         link_waiting_second_=false;map_stage_candidate_.reset();map_stage_point_=endpoint.point;invalidate();
         if(link_start_->id==endpoint.id)return "Invalid map links";
         maps::Link l;l.a=link_start_->id;l.b=endpoint.id;l.pa=link_start_->point;l.pb=endpoint.point;
+        if(map_tool_=="link_spring"){l.kind=frame::FlexKind::spring;l.stiffness=800;l.damping=80;}
+        else if(map_tool_=="link_damper"){l.kind=frame::FlexKind::damper;l.damping=80;}
         l.rest=norm(l.pb-l.pa);
         if(!maps::range(l.rest,0.05,100))return "Invalid map links";
         auto candidate=map_editor_;
@@ -1236,7 +1239,7 @@ public:
             if(!a||a->size()!=2||!maps::number((*a)[0],p.x)||!maps::number((*a)[1],p.z)||
                 !maps::location(p))return "Invalid map placement coordinates";
             p.y=map_ground_.sample(p).height;
-            if(map_tool_=="link_create")return stage_map_link({0,p});
+            if(map_link_tool())return stage_map_link({0,p});
             return stage_map_point(p);
         }
         if(map_editing_&&action=="placement_cancel"){clear_map_stage();invalidate();return "Placement preview cleared";}
@@ -1245,7 +1248,7 @@ public:
             map_editor_=std::move(*map_stage_candidate_);map_changed();return "Map updated";
         }
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_pick")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();clear_map_stage();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){
@@ -1637,7 +1640,7 @@ public:
                 if(!map_link_selected_)return "No map link selected";
                 return "MAP LINK SELECTED1\n"+std::to_string(*map_link_selected_)+"\n"+command("map_links_ui");
             }
-            if(map_tool_=="link_create"){
+            if(map_link_tool()){
                 if(auto endpoint=maps::pick_link_endpoint(map_preview_,ray->origin,ray->direction))
                     return stage_map_link(*endpoint);
                 if(!link_start_)return "Tap a dynamic map body first";
@@ -1653,7 +1656,7 @@ public:
                 point=ray->origin+ray->direction*hi;point->y=map_ground_.sample(*point).height;break;
             }
             if(!point)return "No terrain point";
-            if(map_tool_=="link_create")return stage_map_link({0,*point});
+            if(map_link_tool())return stage_map_link({0,*point});
             if(map_place_tool())return stage_map_point(*point);
             return apply_map_brush(*point);
         }

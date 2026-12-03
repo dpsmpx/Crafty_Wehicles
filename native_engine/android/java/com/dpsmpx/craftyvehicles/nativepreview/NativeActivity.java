@@ -2636,7 +2636,7 @@ public final class NativeActivity extends Activity {
         }
         label.append(" · ").append(tr(m.grid?"Grid on":"Grid off"));
         if(m.stage!=0){
-            label.append("\n").append(tr(m.stage==3?"Placement ready":m.stage==1?(m.tool.equals("link_create")?"Tap second body or terrain anchor":"Choose or adjust bridge endpoint"):"Invalid placement"));
+            label.append("\n").append(tr(m.stage==3?"Placement ready":m.stage==1?(EditorUiState.MapHud.linkTool(m.tool)?"Tap second body or terrain anchor":"Choose or adjust bridge endpoint"):"Invalid placement"));
         }else if(m.id!=0){
             label.append("\n").append(tr(m.selectionName())).append(" #").append(m.id);
         }else{
@@ -2848,7 +2848,7 @@ public final class NativeActivity extends Activity {
     private void mapPlacementCoordinates(boolean brush){
         if(!editing||!mapEditing||modePending||paused)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        final boolean linkAnchor=!brush&&mapStatusModel!=null&&"link_create".equals(mapStatusModel.tool);
+        final boolean linkAnchor=!brush&&mapStatusModel!=null&&EditorUiState.MapHud.linkTool(mapStatusModel.tool);
         TextView help=new TextView(this);help.setText(tr(brush?"Choose a terrain brush first. Set X and Z to apply one stroke.":linkAnchor?"Tap the first body, then set X and Z for a fixed terrain anchor.":"Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
         EditText[] fields=new EditText[2];
         for(int i=0;i<2;i++){

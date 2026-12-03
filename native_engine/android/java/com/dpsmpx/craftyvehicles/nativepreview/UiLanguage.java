@@ -219,6 +219,8 @@ final class UiLanguage {
         RU.put("Object inspector","Инспектор объектов");
         RU.put("Tap the first body, then set X and Z for a fixed terrain anchor.","Нажмите на первое тело, затем задайте X и Z неподвижного крепления на рельефе.");
         RU.put("Place rope visually","Разместить трос на карте");
+        RU.put("Place spring visually","Разместить пружину на карте");
+        RU.put("Place damper visually","Разместить демпфер на карте");
         RU.put("Select map link","Выбрать связь на карте");
         RU.put("Tap a dynamic map body first","Сначала нажмите на динамическое тело");
         RU.put("Tap second body or terrain anchor","Нажмите на второе тело или точку рельефа");
