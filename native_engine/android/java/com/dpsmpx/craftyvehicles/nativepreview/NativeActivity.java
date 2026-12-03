@@ -230,6 +230,8 @@ public final class NativeActivity extends Activity {
     private java.util.List<BenchmarkPlan.Case> benchmarkCases;
     private int benchmarkIndex; // GL owner while active
     private long benchmarkHandle,benchmarkStart,benchmarkLast;
+    private int benchmarkWidth,benchmarkHeight;
+    private float benchmarkRefresh;
     private boolean benchmarkMeasuring;
     private LinearLayout benchmarkOverlay;
     private TextView benchmarkProgress;
@@ -241,6 +243,7 @@ public final class NativeActivity extends Activity {
                 if(paused||modePending||handle==0)return;
                 clearInput();modePending=true;benchmarkStop=false;
                 benchmarkCases=BenchmarkPlan.full();benchmarkIndex=0;benchmarkHandle=benchmarkStart=benchmarkLast=0;benchmarkMeasuring=false;
+                benchmarkWidth=benchmarkHeight=0;benchmarkRefresh=0;
                 benchmarkReport=buildStamp()+"\nCVNative benchmark v1 | device="+android.os.Build.MODEL+" android="+android.os.Build.VERSION.SDK_INT+" cases="+benchmarkCases.size()+" warm_ms="+BenchmarkPlan.WARM_MS+" measure_ms="+BenchmarkPlan.MEASURE_MS+"\n";
                 mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
                 benchmarkProgress.setText(tr("Automatic benchmark"));benchmarkOverlay.setVisibility(View.VISIBLE);
@@ -248,20 +251,32 @@ public final class NativeActivity extends Activity {
                 benchmarkRunning=true;
             }).show();
     }
+    private String benchmarkEnvironment(){
+        int thermal=-1;
+        if(Build.VERSION.SDK_INT>=29){
+            android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);
+            if(pm!=null)thermal=pm.getCurrentThermalStatus();
+        }
+        android.content.Intent battery=registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        int temp=battery==null?Integer.MIN_VALUE:battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
+        return " thermal_status="+(thermal<0?"N/A":Integer.toString(thermal))+" battery_temp_c="+(temp==Integer.MIN_VALUE?"N/A":Float.toString(temp/10f));
+    }
     private void saveBenchmark(boolean copy){
         if(benchmarkReport.isEmpty()){
             try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(openFileInput("native-benchmark.txt"),StandardCharsets.UTF_8))){
                 StringBuilder b=new StringBuilder();String line;while((line=reader.readLine())!=null&&b.length()<262144)b.append(line).append('\n');benchmarkReport=b.toString();
             }catch(java.io.IOException e){Toast.makeText(this,tr("No benchmark report"),Toast.LENGTH_SHORT).show();return;}
         }
-        try(FileOutputStream file=openFileOutput("native-benchmark.txt",MODE_PRIVATE)){
-            file.write(benchmarkReport.getBytes(StandardCharsets.UTF_8));
+        AtomicFile target=new AtomicFile(new File(getFilesDir(),"native-benchmark.txt"));
+        FileOutputStream file=null;
+        try{
+            file=target.startWrite();file.write(benchmarkReport.getBytes(StandardCharsets.UTF_8));target.finishWrite(file);file=null;
             if(copy){
                 ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
                 cm.setPrimaryClip(ClipData.newPlainText("Crafty Vehicles benchmark",benchmarkReport));
                 Toast.makeText(this,tr("Report copied and saved"),Toast.LENGTH_SHORT).show();
             }
-        }catch(java.io.IOException e){Toast.makeText(this,tr("Report save failed"),Toast.LENGTH_SHORT).show();}
+        }catch(java.io.IOException e){if(file!=null)target.failWrite(file);if(copy)Toast.makeText(this,tr("Report save failed"),Toast.LENGTH_SHORT).show();}
     }
     private void finishBenchmarkUi(){
         modePending=false;benchmarkOverlay.setVisibility(View.GONE);resetTiming();
@@ -274,6 +289,10 @@ public final class NativeActivity extends Activity {
     }
     private void benchmarkFrame(int width,int height,float refresh){
         if(benchmarkStop){finishBenchmarkGl("cancelled");return;}
+        if(benchmarkWidth==0){benchmarkWidth=width;benchmarkHeight=height;benchmarkRefresh=refresh;}
+        if(benchmarkWidth!=width||benchmarkHeight!=height||Math.abs(benchmarkRefresh-refresh)>0.25f){
+            finishBenchmarkGl("viewport or refresh changed");return;
+        }
         if(benchmarkIndex>=benchmarkCases.size()){finishBenchmarkGl("complete");return;}
         BenchmarkPlan.Case c=benchmarkCases.get(benchmarkIndex);
         if(benchmarkHandle==0){
@@ -281,7 +300,7 @@ public final class NativeActivity extends Activity {
             if(benchmarkHandle==0){finishBenchmarkGl("fixture unavailable or multiplayer active");return;}
             String setup=surface(benchmarkHandle);
             if(!setup.startsWith("OK ")){finishBenchmarkGl(setup);return;}
-            benchmarkReport+="BEGIN "+(benchmarkIndex+1)+" "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" "+setup+"\n";
+            benchmarkReport+="BEGIN "+(benchmarkIndex+1)+" "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" "+setup+benchmarkEnvironment()+"\n";
             benchmarkStart=benchmarkLast=android.os.SystemClock.elapsedRealtime();benchmarkMeasuring=false;
             final String label=(benchmarkIndex+1)+"/"+benchmarkCases.size()+" · "+c.name+" / "+BenchmarkPlan.sceneName(c.scene);
             runOnUiThread(()->benchmarkProgress.setText(label));
@@ -290,8 +309,11 @@ public final class NativeActivity extends Activity {
         if(!benchmarkMeasuring&&elapsed>=BenchmarkPlan.WARM_MS){benchmarkBegin(benchmarkHandle);benchmarkMeasuring=true;}
         if(elapsed>=BenchmarkPlan.WARM_MS+BenchmarkPlan.MEASURE_MS){
             GraphicsSettings q=c.quality;
-            benchmarkReport+="RESULT "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" scale="+q.scale+" linear="+q.linear+" material="+q.material+" coil="+q.coil+" fxaa="+q.fxaa+" texture="+q.texture+" brightness="+q.brightness+" msaa="+q.msaa+" cap="+c.cap+" vsync="+c.vsync+" extended="+c.details+" "+benchmarkResult(benchmarkHandle)+"\n";
-            benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;++benchmarkIndex;return;
+            String measured=benchmarkResult(benchmarkHandle);
+            benchmarkReport+="RESULT "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" scale="+q.scale+" linear="+q.linear+" material="+q.material+" coil="+q.coil+" fxaa="+q.fxaa+" texture="+q.texture+" brightness="+q.brightness+" msaa="+q.msaa+" cap="+c.cap+" vsync="+c.vsync+" extended="+c.details+" "+measured+benchmarkEnvironment()+"\n";
+            if(measured.startsWith("ERROR:")){finishBenchmarkGl("measurement failed");return;}
+            benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;++benchmarkIndex;
+            runOnUiThread(()->saveBenchmark(false));return;
         }
         GraphicsSettings q=c.quality;
         float dt=Math.min(50,Math.max(0,now-benchmarkLast))/1000f;benchmarkLast=now;
@@ -1923,6 +1945,11 @@ public final class NativeActivity extends Activity {
             private ControlState.Drive previousInput;
             private float displayHz;
             @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
+                if(benchmarkRunning){
+                    // Old context handles cannot be deleted in the new context.
+                    if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
+                    finishBenchmarkGl("context changed");
+                }
                 String s=surface(handle);ready=s.startsWith("OK ");update(s);
             }
             @Override public void onSurfaceChanged(GL10 unused,int w,int h){width=w;height=h;}
@@ -2095,6 +2122,7 @@ public final class NativeActivity extends Activity {
     }
     @Override protected void onDestroy(){
         if(!paused){view.onPause();paused=true;}
+        if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
         clearInput();if(inputManager!=null){inputManager.unregisterInputDeviceListener(inputListener);inputManager=null;}
         if(audio!=null){audio.close();audio=null;}
         long h=handle;handle=0;if(h!=0)destroy(h);

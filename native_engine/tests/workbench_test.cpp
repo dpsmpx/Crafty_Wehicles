@@ -6,6 +6,23 @@ using namespace std::chrono_literals;
 namespace e=cv::editor;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 int main(){
+    // The automatic device benchmark uses these exact independent local
+    // fixture transitions, so fail CI before shipping an unavailable case.
+    for(int scene=0;scene<3;++scene){
+        auto fixture=e::Workbench::create();check(bool(fixture),"benchmark fixture");
+        check(fixture->command("edit")=="OK EDIT","benchmark editor");
+        if(scene==1){
+            check(fixture->command("map_stress")=="Physics stress yard selected","benchmark stress map");
+            check(fixture->command("play")=="OK PLAY","benchmark stress start");
+            check(fixture->vehicle().world().body_count()>=30,"benchmark stress body count");
+        }else if(scene==2){
+            check(fixture->command("convoy_route")=="OK PLAY","benchmark convoy start");
+        }
+        for(int i=0;i<120;++i){
+            auto frame=fixture->advance(8333334ns,{0.4,0.2,false});
+            check(frame&&frame->ticks==unsigned(scene!=0),"benchmark fixture tick");
+        }
+    }
     // Every rotated catalog footprint must meet the chosen face at
     // exactly one cell distance, without any footprint crossing it.
     for(const auto& spec:cv::domain::specs)for(unsigned orientation=0;orientation<24;++orientation)for(const auto normal:cv::vehicle::axes){

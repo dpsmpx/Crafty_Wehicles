@@ -51,7 +51,10 @@ int main(){
     auto miss=finite_tire_contact(edge,Ground{},{-0.25,1.0,0},up,forward,0.49,0.7,{});
     check(miss&&near(miss->hit.length,0.51),"no false support beyond tread");
     World curb;
-    check(curb.add_obstacle(92,{0,0.1,0.50},{0.4,0.1,0.1}),"curb");
+    // Near edge z=0.30: the raised corner actually intersects the round
+    // tread above its flat-ground tangent. At z=0.40 and height 0.20
+    // the corner is outside the tire when it is on the ground.
+    check(curb.add_obstacle(92,{0,0.1,0.40},{0.4,0.1,0.1}),"curb");
     auto curb_hit=finite_tire_contact(curb,Ground{},{0,0.9,0},up,forward,0.49,0.6,{});
     check(curb_hit&&curb_hit->hit.length<0.41&&curb_hit->hit.normal.y>0.15,"leading tread contacts curb before central ray");
     World wall;

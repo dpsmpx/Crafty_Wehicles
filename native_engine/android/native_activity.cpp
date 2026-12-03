@@ -472,10 +472,10 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_
     }catch(...){return 0;}
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_benchmarkBegin(JNIEnv*,jclass,jlong handle){
-    if(auto* a=get(handle))a->begin_bench();
+    if(auto* a=get(handle))try{a->begin_bench();}catch(...){a->bench_measure=false;}
 }
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_benchmarkResult(JNIEnv* env,jclass,jlong handle){
-    auto* a=get(handle);if(!a||!a->bench_frames||a->bench_ms<=0)return str(env,"ERROR: no samples");
+    auto* a=get(handle);if(!a||!a->bench_frames||a->bench_ms<=0||a->bench_times.empty())return str(env,"ERROR: no samples");
     a->bench_measure=false;
     auto& times=a->bench_times;std::sort(times.begin(),times.end());
     const auto low=[&](double fraction){
@@ -496,6 +496,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
       <<" actual_fxaa="<<s.fxaa<<" actual_texture="<<s.texture<<" actual_msaa="<<s.samples<<" actual_brightness="<<s.brightness
       <<" fallback_frames="<<a->bench_fallbacks<<" base_shader="<<s.base_shader<<" draws="<<s.draws<<" tris="<<s.triangles
       <<" bodies="<<(a->session.editing()?0:a->session.vehicle().world().body_count());
+    if(!a->session.editing()){
+        unsigned grounded=0,sides=0;double max_side=0,max_bump=0;
+        for(const auto& w:a->session.vehicle().wheels()){
+            grounded+=w.contact;sides+=w.side_contact;max_side=std::max(max_side,w.side_penetration);max_bump=std::max(max_bump,w.bump_penetration);
+        }
+        o<<" wheel_grounded_last="<<grounded<<" wheel_side_last="<<sides<<" wheel_side_depth_last="<<max_side<<" wheel_bump_last="<<max_bump;
+    }
     return str(env,o.str());
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_benchmarkClose(JNIEnv*,jclass,jlong handle,jlong live){

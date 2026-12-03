@@ -81,3 +81,5 @@ Finite tire contact physical gate (a087760 baseline, CI 47065515689 passed): ful
 
 
 Automatic benchmark: main menu, 54 cases, 4s warmup/8s measured. Isolated fresh local fixture for each run, editor/stress/convoy; settings preserved. Full-run average, bounded 65536 frame tail sample, p99, GPU sample count, actual flags, fallback frames, physics ticks/drop rate and 120Hz budget. Report copies on normal completion, partial on cancel/pause; manually copy last report from main menu. Device lifecycle, same resolution, repeat baseline drift, cancel, restart, and physical timing acceptance pending. Not an exhaustive Cartesian product, actual display presents, hardware touch or network validation.
+
+Benchmark lifecycle: per-case atomic checkpoint, thermal status and battery temperature before/after each case, abort on viewport/refresh/context changes. Host fixture smoke tests verify the exact three scenes initialize and advance. Corrected the curb fixture: its original raised corner was geometrically outside the round tread at ground contact; the corrected corner lies within the tread footprint. Device acceptance remains pending.
