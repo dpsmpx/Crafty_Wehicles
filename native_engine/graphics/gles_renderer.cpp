@@ -45,14 +45,17 @@ layout(location=7) in mat3 normalMatrix;
 layout(location=10) in vec3 tint;
 uniform mat4 viewProjection;
 out highp vec3 worldNormal;
-out highp vec3 worldPosition;
+out highp vec3 materialPosition;
 out highp vec3 localPosition;
 out mediump vec3 localNormal;
 out mediump vec3 color;
 void main(){
     vec4 world=model*vec4(position,1.0);
     gl_Position=viewProjection*world;
-    worldPosition=world.xyz;
+    // Object-space metres: scale with the part dimensions, never with
+    // world translation or rotation. Terrain uses an identity transform.
+    vec3 partScale=vec3(length(model[0].xyz),length(model[1].xyz),length(model[2].xyz));
+    materialPosition=position*partScale;
     localPosition=position;localNormal=normal;
     worldNormal=normalMatrix*normal;
     color=vertexColor*tint;
@@ -61,7 +64,7 @@ void main(){
 constexpr char fs_source[]=R"GLSL(#version 300 es
 precision mediump float;
 in highp vec3 worldNormal;
-in highp vec3 worldPosition;
+in highp vec3 materialPosition;
 uniform bool materialDetail;
 uniform bool textureEnabled;
 uniform sampler2D materialTexture;
@@ -75,7 +78,7 @@ void main(){
     vec3 surfaceColor=color;
     if(materialDetail){
         // Bounded, derivative-filtered procedural finish; no external textures.
-        highp vec3 phase=worldPosition*18.0;
+        highp vec3 phase=materialPosition*18.0;
         highp float footprint=max(max(fwidth(phase.x),fwidth(phase.y)),fwidth(phase.z));
         float visibility=1.0-smoothstep(0.35,1.7,footprint);
         float grain=sin(phase.x+0.7*sin(phase.z))*sin(phase.y+phase.z);
@@ -85,7 +88,14 @@ void main(){
         vec3 weights=abs(normalize(localNormal));
         weights/=max(weights.x+weights.y+weights.z,0.001);
         highp vec3 uv=localPosition*2.0;
-        float grain=dot(weights,vec3(texture(materialTexture,uv.yz).r,texture(materialTexture,uv.xz).r,texture(materialTexture,uv.xy).r));
+        // Most block faces are axis aligned in part space. A projection with
+        // exactly zero weight contributes nothing. Explicit gradients keep
+        // mip selection defined even when adjacent fragments take other paths.
+        highp vec3 dx=dFdx(uv),dy=dFdy(uv);
+        float grain=0.0;
+        if(weights.x>0.0)grain+=weights.x*textureGrad(materialTexture,uv.yz,dx.yz,dy.yz).r;
+        if(weights.y>0.0)grain+=weights.y*textureGrad(materialTexture,uv.xz,dx.xz,dy.xz).r;
+        if(weights.z>0.0)grain+=weights.z*textureGrad(materialTexture,uv.xy,dx.xy,dy.xy).r;
         surfaceColor*=0.86+0.28*grain;
     }
     fragColor=vec4(clamp(surfaceColor*(0.38+0.62*diffuse),0.0,1.0),1.0);
@@ -110,7 +120,9 @@ uniform bool enableFxaa;
 uniform float brightness;
 out vec4 fragColor;
 float luma(vec3 c){return dot(c,vec3(0.299,0.587,0.114));}
-vec3 fetch(highp vec2 p){return texture(scene,clamp(p,sceneTexel*0.5,vec2(1.0)-sceneTexel*0.5)).rgb;}
+// scene uses CLAMP_TO_EDGE and non-mipmapped nearest/linear filtering.
+// Hardware edge clamping gives the same border texels without shader clamps.
+vec3 fetch(highp vec2 p){return texture(scene,p).rgb;}
 const float FXAA_EDGE_MIN = 1.0 / 24.0;   // ниже — плоское, не трогаем
 const float FXAA_EDGE_REL = 1.0 / 8.0;    // доля от яркости соседства
 const float FXAA_SPAN_MAX = 6.0;          // длина размытия вдоль края, текселей

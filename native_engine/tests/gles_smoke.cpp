@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <utility>
 namespace r=cv::render;
 using namespace cv::physics;
 void check(bool pass,const char* message){if(!pass){std::cerr<<message<<'\n';std::exit(1);}}
@@ -160,6 +161,50 @@ int main(){
         timer.poll();
         if(auto ms=timer.latest())check(*ms>=0,"GPU time valid");
         timer.reset_samples();check(!timer.latest(),"timer reset");
+    }
+    // Isolate a part against a constant clear color, and move the camera
+    // with it. Its projected image must retain its material pattern.
+    renderer.release();check(renderer.initialize(),"material motion test initialization");
+    r::Scene part_scene;
+    part_scene.instances.push_back({{r::Kind::prop,1,0},1,{{0,0,0},{0.5,0.375,0.25}},{0.8,0.7,0.6}});
+    auto part=r::batches(part_scene);
+    r::Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    auto shifted=part;
+    shifted.boxes.front().model[12]=0.375f;
+    shifted.boxes.front().model[13]=-0.25f;
+    auto inverse_shift=identity;inverse_shift[12]=-0.375f;inverse_shift[13]=0.25f;
+    auto rotated=part;
+    auto& rp=rotated.boxes.front();
+    for(unsigned i:{0u,1u}){
+        for(unsigned j=0;j<3;++j)rp.model[i*4+j]*=-1;
+        for(unsigned j=0;j<3;++j)rp.normal[i*3+j]*=-1;
+    }
+    auto inverse_rotation=identity;inverse_rotation[0]=-1;inverse_rotation[5]=-1;
+    auto capture=[&](const r::Batches& b,const r::Matrix& m,bool material,bool texture){
+        auto result=renderer.render(b,m,width,height,100,true,material,false,texture);
+        check(result&&result->texture==texture,"material motion render");
+        std::vector<unsigned char> data(width*height*4);
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,data.data());
+        check(glGetError()==GL_NO_ERROR,"material motion pixels");
+        return data;
+    };
+    const auto plain=capture(part,identity,false,false);
+    for(const auto& effect:std::array<std::pair<bool,bool>,3>{{{true,false},{false,true},{true,true}}}){
+        const auto initial=capture(part,identity,effect.first,effect.second);
+        const auto translated=capture(shifted,inverse_shift,effect.first,effect.second);
+        const auto turned=capture(rotated,inverse_rotation,effect.first,effect.second);
+        unsigned detailed_pixels=0;
+        // Interior of the front face; exclude edges and rasterization ties.
+        for(int y=44;y<84;++y)for(int x=36;x<92;++x){
+            auto i=static_cast<std::size_t>((y*width+x)*4);
+            for(unsigned channel=0;channel<3;++channel){
+                const auto k=i+channel;
+                if(std::abs(int(initial[k])-int(plain[k]))>1)++detailed_pixels;
+                check(std::abs(int(initial[k])-int(translated[k]))<=1,"material stays attached during translation");
+                check(std::abs(int(initial[k])-int(turned[k]))<=1,"material stays attached during rotation");
+            }
+        }
+        check(detailed_pixels>100,"visible material, not disabled");
     }
     timer.release();
     renderer.release();
