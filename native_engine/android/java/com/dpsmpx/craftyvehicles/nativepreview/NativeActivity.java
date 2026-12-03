@@ -1032,9 +1032,10 @@ public final class NativeActivity extends Activity {
         java.util.ArrayList<String> labels=new java.util.ArrayList<>(),payloads=new java.util.ArrayList<>();
         for(String row:raw.split("\n")){
             String[] p=row.split("\t",-1);if(p.length!=6)return;
-            if(!p[0].equals("0")&&!p[0].equals("1"))return;
+            if(!p[0].equals("0")&&!p[0].equals("1")&&!p[0].equals("2")&&!p[0].equals("3"))return;
             int id;try{id=Integer.parseInt(p[1]);}catch(NumberFormatException e){return;}if(id<1)return;
-            labels.add("#"+id+" "+tr(p[2])+" ("+p[3]+", "+p[4]+", "+p[5]+")"+(p[0].equals("1")?" · "+tr("Quarter-grid units"):""));
+            boolean link=p[0].equals("2")||p[0].equals("3");
+            labels.add("#"+id+" "+tr(p[2])+" ("+(link?tr("Endpoint nodes")+": "+p[3]+" / "+p[4]:p[3]+", "+p[4]+", "+p[5])+")"+(p[0].equals("1")?" · "+tr("Quarter-grid units"):""));
             payloads.add("["+p[0]+","+id+"]");
         }
         new AlertDialog.Builder(this).setTitle(tr("Select element by ID")).setItems(labels.toArray(new String[0]),(d,i)->{if(editing&&!mapEditing&&!paused&&!modePending)editCommand("element_select",payloads.get(i));}).show();
@@ -1793,40 +1794,67 @@ public final class NativeActivity extends Activity {
         Button b=menuButton(key,action,false);b.setTextSize(13);b.setMinWidth(0);b.setMinimumWidth(dp(48));b.setMinimumHeight(dp(48));
         b.setPadding(dp(4),dp(4),dp(4),dp(4));b.setContentDescription(tr(key));return b;
     }
-    private void flexSettings(String kind){
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        String[] labels={"Free length (m)","Stiffness (N/m)","Damping (N s/m)","Maximum force (N)","Break force (N)"};
-        String[] defaults={"1.0",kind.equals("spring")?"800":"0",kind.equals("rope")?"0":"80","4000","8000"};
-        EditText[] fields=new EditText[5];
-        for(int i=0;i<fields.length;++i){
-            TextView label=new TextView(this);label.setText(tr(labels[i]));form.addView(label);
-            fields[i]=new EditText(this);fields[i].setSingleLine(true);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-            fields[i].setText(defaults[i]);form.addView(fields[i]);
-        }
-        fields[1].setEnabled(kind.equals("spring"));fields[2].setEnabled(!kind.equals("rope"));
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(kind+" — parameters").setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
-            double[] values=new double[5];StringBuilder data=new StringBuilder("[");
-            for(int i=0;i<values.length;++i){
-                try{values[i]=Double.parseDouble(fields[i].getText().toString().trim().replace(',','.'));}
-                catch(NumberFormatException e){fields[i].setError("Invalid number");return;}
-                if(!Double.isFinite(values[i])){fields[i].setError("Invalid number");return;}
-                if(i>0)data.append(',');data.append(Double.toString(values[i]));
-            }
-            data.append(']');dialog.dismiss();editCommand(kind,data.toString());
-        }));
-        dialog.show();
-    }
-    private void beamSettings(boolean existing){
+    private void connectionProfile(SelectionInspector existing){
+        if(!inspectorContext())return;
+        final boolean edit=existing!=null;
+        final boolean flexEdit=edit&&existing.has(SelectionInspector.FLEX_PROFILE);
+        if(edit&&!flexEdit&&!existing.has(SelectionInspector.BEAM_PROFILE))return;
+        String[] names={"Beam","Spring","Rope","Damper"},commands={"beam","spring","rope","damper"};
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
+        Spinner type=new Spinner(this);type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(names)));
+        type.setSelection(flexEdit?SelectionInspector.flexKind(existing.name)+1:0);type.setEnabled(!edit);
+        type.setContentDescription(tr("Connection type"));form.addView(type);
+        LinearLayout beam=new LinearLayout(this);beam.setOrientation(LinearLayout.VERTICAL);
         String[] materials={"Steel","Aluminium","Composite"},sections={"Light","Standard","Heavy"};
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         Spinner mat=new Spinner(this),sec=new Spinner(this);
         mat.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(materials)));
-        sec.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(sections)));sec.setSelection(1);
-        form.addView(mat);form.addView(sec);
-        new AlertDialog.Builder(this).setTitle(tr("Beam profile")).setView(form).setPositiveButton(tr("Apply"),(d,w)->
-            editCommand(existing?"beam_profile":"beam","["+mat.getSelectedItemPosition()+","+sec.getSelectedItemPosition()+"]")).setNegativeButton(tr("Cancel"),null).show();
+        sec.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(sections)));
+        if(edit&&!flexEdit){mat.setSelection(Integer.parseInt(existing.properties.get("Material")));sec.setSelection(Integer.parseInt(existing.properties.get("Section")));}else sec.setSelection(1);
+        TextView ml=new TextView(this);ml.setText(tr("Material"));beam.addView(ml);beam.addView(mat);
+        TextView sl=new TextView(this);sl.setText(tr("Section"));beam.addView(sl);beam.addView(sec);form.addView(beam);
+        LinearLayout flex=new LinearLayout(this);flex.setOrientation(LinearLayout.VERTICAL);
+        String[] labels={"Free length (m)","Stiffness (N/m)","Damping (N s/m)","Maximum force (N)","Break force (N)"};
+        EditText[] fields=new EditText[5];
+        for(int i=0;i<fields.length;i++){
+            TextView label=new TextView(this);label.setText(tr(labels[i]));flex.addView(label);
+            fields[i]=new EditText(this);fields[i].setSingleLine(true);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            fields[i].setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(32)});flex.addView(fields[i]);
+        }
+        form.addView(flex);
+        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr(edit?"Connection endpoints are preserved.":"Choose two nodes after applying the profile."));form.addView(note);
+        int[] previous={-1};
+        Runnable refresh=()->{
+            int mode=type.getSelectedItemPosition();
+            beam.setVisibility(mode==0?View.VISIBLE:View.GONE);flex.setVisibility(mode==0?View.GONE:View.VISIBLE);
+            if(mode>0&&previous[0]!=mode){
+                double[] values=flexEdit?existing.flexValues():new double[]{1,mode==1?800:0,mode==2?0:80,4000,8000};
+                for(int i=0;i<5;i++){fields[i].setText(java.math.BigDecimal.valueOf(values[i]).stripTrailingZeros().toPlainString());fields[i].setError(null);}
+                fields[1].setEnabled(mode==1);fields[2].setEnabled(mode!=2);
+            }
+            previous[0]=mode;
+        };
+        type.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){refresh.run();}
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
+        refresh.run();ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(edit?"Connection profile":"New connection")).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!inspectorContext()){dialog.dismiss();return;}
+            int mode=type.getSelectedItemPosition();String command,payload;
+            if(mode==0){
+                command=edit?"beam_profile_checked":"beam";
+                payload="["+(edit?existing.id+",":"")+mat.getSelectedItemPosition()+","+sec.getSelectedItemPosition()+"]";
+            }else{
+                double[] values=new double[5];
+                for(int i=0;i<5;i++)try{values[i]=Double.parseDouble(fields[i].getText().toString().trim().replace(',','.'));}
+                catch(NumberFormatException ex){fields[i].setError(tr("Invalid number"));return;}
+                if(!SelectionInspector.validFlex(mode-1,values)){note.setText(tr("Invalid link limits or parameters"));return;}
+                command=edit?"flex_profile_checked":commands[mode];
+                payload=edit?existing.flexPayload(values):"["+SelectionInspector.numbers(values)+"]";
+            }
+            dialog.dismiss();editCommand(command,payload);
+        });
     }
     private void pasteJson(String command){
         ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -2344,8 +2372,8 @@ public final class NativeActivity extends Activity {
             new Runnable[]{()->editCommand("select",""),()->connectionTools(),()->editCommand("placement_ui","")},false);
     }
     private void connectionTools(){
-        editorChoices("Connections",new String[]{"Node / face port","Beam","Spring","Rope","Damper"},
-            new Runnable[]{()->editCommand("node",""),()->beamSettings(false),()->flexSettings("spring"),()->flexSettings("rope"),()->flexSettings("damper")},false);
+        editorChoices("Connections",new String[]{"Node / face port","New connection"},
+            new Runnable[]{()->editCommand("node",""),()->connectionProfile(null)},false);
     }
     private void closeInspector(){
         if(inspectorDock!=null&&hud!=null)hud.removeView(inspectorDock);
@@ -2406,7 +2434,7 @@ public final class NativeActivity extends Activity {
         for(java.util.Map.Entry<String,String> field:info.properties.entrySet())menuNote(body,tr(field.getKey())+": "+inspectorValue(field.getKey(),field.getValue()));
         if(info.kind!=SelectionInspector.Kind.NONE){
             if(info.has(SelectionInspector.POSITION))inspectorAction(body,"Edit selected position",()->editCommand("element_position",""),true,dismiss);
-            if(info.has(SelectionInspector.BEAM_PROFILE))inspectorAction(body,"Beam profile",()->editBeamProfile(info),true,dismiss);
+            if(info.has(SelectionInspector.BEAM_PROFILE)||info.has(SelectionInspector.FLEX_PROFILE))inspectorAction(body,"Connection profile",()->connectionProfile(info),true,dismiss);
             if(info.has(SelectionInspector.LOGIC))inspectorAction(body,"Logic settings",()->editCommand("logic_get",""),false,dismiss);
             if(info.has(SelectionInspector.TUNING))inspectorAction(body,"Part tuning",()->editCommand("tune_get",""),false,dismiss);
             inspectorAction(body,"Transform selection",()->transformSelection(),false,dismiss);
@@ -2424,19 +2452,6 @@ public final class NativeActivity extends Activity {
             dialog[0]=new AlertDialog.Builder(this).setView(shell).create();dialog[0].show();
             if(dialog[0].getWindow()!=null)dialog[0].getWindow().setLayout(Math.min(hud.getWidth(),dp(480)),Math.max(dp(180),hud.getHeight()-dp(40)));
         }
-    }
-    private void editBeamProfile(SelectionInspector info){
-        if(!inspectorContext()||info.kind!=SelectionInspector.Kind.BEAM)return;
-        String[] materials={"Steel","Aluminium","Composite"},sections={"Light","Standard","Heavy"};
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        Spinner mat=new Spinner(this),sec=new Spinner(this);
-        mat.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(materials)));
-        sec.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(sections)));
-        mat.setSelection(Integer.parseInt(info.properties.get("Material")));sec.setSelection(Integer.parseInt(info.properties.get("Section")));
-        form.addView(mat);form.addView(sec);
-        new AlertDialog.Builder(this).setTitle(tr("Beam profile")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
-            if(inspectorContext())editCommand("beam_profile_checked","["+info.id+","+mat.getSelectedItemPosition()+","+sec.getSelectedItemPosition()+"]");
-        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void workspaceMenu(){
         editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Recover draft","Clear construction","Construction diagnostics","Mission briefing","Map studio","Interactive lessons","Shared editor"},

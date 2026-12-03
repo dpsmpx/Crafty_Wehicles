@@ -1276,6 +1276,15 @@ final class UiLanguage {
         RU.put("Coordinates outside allowed range","Координаты вне допустимого диапазона");
         RU.put("Reset orientation","Сбросить ориентацию");
     }
+    static {
+        RU.put("Connection type","Тип соединения");
+        RU.put("Connection profile","Параметры соединения");
+        RU.put("New connection","Новое соединение");
+        RU.put("Connection endpoints are preserved.","Узлы соединения сохраняются.");
+        RU.put("Choose two nodes after applying the profile.","После применения выберите два узла.");
+        RU.put("Invalid number","Некорректное число");
+        RU.put("Invalid link limits or parameters","Некорректные параметры или пределы соединения");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

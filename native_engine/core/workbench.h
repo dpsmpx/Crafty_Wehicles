@@ -8,6 +8,9 @@
 #include "lan_play.h"
 #include "shared_editor.h"
 #include <string_view>
+#include <sstream>
+#include <iomanip>
+#include <locale>
 namespace cv::editor {
 enum class Tool {select,part,node,beam,flex};
 struct Ray {Vec3 origin,direction;};
@@ -396,7 +399,8 @@ public:
     // Read-only structured inspector, queried on demand on the GL owner thread.
     std::string selection_inspector()const{
         if(!editing_||map_editing_)return {};
-        constexpr unsigned pos=1,beam=2,logic=4,tune=8;
+        constexpr unsigned pos=1,beam=2,logic=4,tune=8,flex=16;
+        const auto number=[](double n){std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17)<<n;return s.str();};
         const auto header=[](std::string_view kind,Id id,std::size_t count,unsigned caps,std::string_view name){
             return std::string("INSPECTOR1\n")+std::string(kind)+"\t"+std::to_string(id)+"\t"+std::to_string(count)+"\t"+std::to_string(caps)+"\t"+std::string(name);
         };
@@ -430,9 +434,9 @@ public:
                 break;
             case ObjectKind::flex:
                 for(const auto& f:d.flex)if(f.id==id)
-                    return header("FLEX",id,1,0,f.kind==frame::FlexKind::spring?"Spring":f.kind==frame::FlexKind::rope?"Rope":"Damper")+
-                        "\nEndpoint nodes\t"+std::to_string(f.a)+" / "+std::to_string(f.b)+"\nFree length (m)\t"+std::to_string(f.rest)+
-                        "\nStiffness\t"+std::to_string(f.stiffness)+"\nDamping\t"+std::to_string(f.damping)+"\nForce limit (N)\t"+std::to_string(f.max_force)+"\nBreak force (N)\t"+std::to_string(f.break_force);
+                    return header("FLEX",id,1,flex,f.kind==frame::FlexKind::spring?"Spring":f.kind==frame::FlexKind::rope?"Rope":"Damper")+
+                        "\nEndpoint nodes\t"+std::to_string(f.a)+" / "+std::to_string(f.b)+"\nFree length (m)\t"+number(f.rest)+
+                        "\nStiffness\t"+number(f.stiffness)+"\nDamping\t"+number(f.damping)+"\nForce limit (N)\t"+number(f.max_force)+"\nBreak force (N)\t"+number(f.break_force);
                 break;
         }
         return header("NONE",0,0,0,"No selection");
@@ -925,17 +929,24 @@ public:
                 out+="\n0\t"+std::to_string(p.id)+"\t"+std::string(domain::find_spec(p.kind)->name)+"\t"+std::to_string(p.anchor.x)+"\t"+std::to_string(p.anchor.y)+"\t"+std::to_string(p.anchor.z);
             for(const auto& n:editor_.design().nodes)
                 out+="\n1\t"+std::to_string(n.id)+"\t"+(n.port?"Face port":"Free node")+"\t"+std::to_string(n.quarter.x)+"\t"+std::to_string(n.quarter.y)+"\t"+std::to_string(n.quarter.z);
+            for(const auto& b:editor_.design().beams)
+                out+="\n2\t"+std::to_string(b.id)+"\tBeam\t"+std::to_string(b.a)+"\t"+std::to_string(b.b)+"\t0";
+            for(const auto& f:editor_.design().flex)
+                out+="\n3\t"+std::to_string(f.id)+"\t"+(f.kind==frame::FlexKind::spring?"Spring":f.kind==frame::FlexKind::rope?"Rope":"Damper")+"\t"+std::to_string(f.a)+"\t"+std::to_string(f.b)+"\t0";
             return out=="ELEMENT LIST"?"No elements to select":out;
         }
         if(action=="element_select"){
             json::Value value;int kind=0,id=0;
             if(!json::Parser(payload).parse(value))return "Missing element";
             const auto* row=value.as<json::Value::Array>();
-            if(!row||row->size()!=2||!domain::integer(&(*row)[0],0,1,kind)||!domain::integer(&(*row)[1],1,100000000,id))return "Missing element";
+            if(!row||row->size()!=2||!domain::integer(&(*row)[0],0,3,kind)||!domain::integer(&(*row)[1],1,100000000,id))return "Missing element";
             const auto key=static_cast<Id>(id);
             if(kind==0&&!std::any_of(editor_.design().blocks.parts.begin(),editor_.design().blocks.parts.end(),[&](const auto& p){return p.id==key;}))return "Missing element";
             if(kind==1&&!std::any_of(editor_.design().nodes.begin(),editor_.design().nodes.end(),[&](const auto& n){return n.id==key;}))return "Missing element";
-            clear_selection();multi_=false;tool_=Tool::select;selected_=Selection{kind==0?ObjectKind::part:ObjectKind::node,key};invalidate();return "Selected #"+std::to_string(key);
+            if(kind==2&&!std::any_of(editor_.design().beams.begin(),editor_.design().beams.end(),[&](const auto& b){return b.id==key;}))return "Missing element";
+            if(kind==3&&!std::any_of(editor_.design().flex.begin(),editor_.design().flex.end(),[&](const auto& f){return f.id==key;}))return "Missing element";
+            const ObjectKind kinds[]={ObjectKind::part,ObjectKind::node,ObjectKind::beam,ObjectKind::flex};
+            clear_selection();multi_=false;tool_=Tool::select;selected_=Selection{kinds[kind],key};invalidate();return "Selected #"+std::to_string(key);
         }
         if(action=="element_position"||action=="element_move"){
             if(!selected_||!group_.empty())return "Select one part or free node";
@@ -1028,6 +1039,31 @@ public:
             part_=std::string(payload);tool_=Tool::part;clear_selection();return "Place "+part_;
         }
         if(action=="node"){tool_=Tool::node;clear_selection();return "Tap a face or empty grid to add a node";}
+        if(action=="flex_profile_checked"){
+            // Compare exact original parameters as well as identity/endpoints.
+            json::Value value;int id=0,kind=0,a=0,b=0;
+            if(!json::Parser(payload).parse(value))return "Invalid link parameters";
+            const auto* row=value.as<json::Value::Array>();
+            if(!row||row->size()!=14||!domain::integer(&(*row)[0],1,100000000,id)||
+                !domain::integer(&(*row)[1],0,2,kind)||!domain::integer(&(*row)[2],1,100000000,a)||
+                !domain::integer(&(*row)[3],1,100000000,b))return "Invalid link parameters";
+            if(!group_.empty()||!selected_||selected_->kind!=ObjectKind::flex||selected_->id!=static_cast<Id>(id))return "Selection changed";
+            const auto& links=editor_.design().flex;
+            const auto it=std::find_if(links.begin(),links.end(),[&](const auto& f){return f.id==static_cast<Id>(id);});
+            if(it==links.end()||static_cast<int>(it->kind)!=kind||it->a!=static_cast<Id>(a)||it->b!=static_cast<Id>(b))return "Selection changed";
+            auto next=*it;
+            const std::array<double,5> old{it->rest,it->stiffness,it->damping,it->max_force,it->break_force};
+            std::array<double*,5> fields{&next.rest,&next.stiffness,&next.damping,&next.max_force,&next.break_force};
+            for(std::size_t i=0;i<5;++i){
+                const auto* before=(*row)[4+i].as<double>();const auto* after=(*row)[9+i].as<double>();
+                if(!before||!after)return "Invalid link parameters";
+                if(*before!=old[i])return "Selection changed";
+                *fields[i]=*after;
+            }
+            if(!frame::valid_flex(next))return "Invalid link limits or parameters";
+            if(next==*it)return "OK";
+            return apply(editor_.set_flex(next.id,next));
+        }
         if(action=="beam_profile_checked"){
             json::Value value;int id=0,m=0,s=0;
             if(!json::Parser(payload).parse(value))return "Invalid beam profile";

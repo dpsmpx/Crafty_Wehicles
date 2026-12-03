@@ -28,6 +28,15 @@ public final class EditorInspectorTest {
         check(c.filter(0,"легкое",f,rec,key->key.equals("Wheel")?"Лёгкое колесо":key,false,0).size()==1,"Russian yo normalization");
         check(c.filter(0,"absent wheel",f,rec,key->key,false,0).isEmpty(),"all tokens required");
         check(c.filter(0,"",f,rec,key->key.equals("Wheel")?"A":key.equals("Block")?"Z":key,false,1).get(0).id.equals("wheel"),"translated name sort");
-        System.out.println("Editor inspector, adaptive layout and part catalog passed");
+        SelectionInspector link=SelectionInspector.parse("INSPECTOR1\nFLEX\t1\t1\t16\tSpring\nEndpoint nodes\t1 / 2\nFree length (m)\t3.125\nStiffness\t1234.56789\nDamping\t80\nForce limit (N)\t4000\nBreak force (N)\t8000");
+        check(link!=null&&link.has(SelectionInspector.FLEX_PROFILE),"editable spring");
+        check(link.flexPayload(new double[]{2,1500,100,5000,9000}).equals("[1,0,1,2,3.125,1234.56789,80.0,4000.0,8000.0,2.0,1500.0,100.0,5000.0,9000.0]"),"exact old values");
+        check(SelectionInspector.validFlex(1,new double[]{1,0,0,10,20}),"rope");
+        check(!SelectionInspector.validFlex(1,new double[]{1,0,1,10,20}),"rope no damping");
+        check(SelectionInspector.validFlex(2,new double[]{1,0,1,10,20}),"damper");
+        check(!SelectionInspector.validFlex(0,new double[]{1,1,0,20,10}),"force ordering");
+        check(!SelectionInspector.validFlex(0,new double[]{Double.NaN,1,0,10,20}),"finite limits");
+        check(SelectionInspector.parse("INSPECTOR1\nFLEX\t1\t1\t16\tSpring")==null,"incomplete flex rejected");
+        System.out.println("Editor inspector, connection profiles, adaptive layout and part catalog passed");
     }
 }

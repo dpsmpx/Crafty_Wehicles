@@ -38,5 +38,18 @@ int main(){
     check(wb->command("spring","[1,800,80,4000,8000]")=="Tap two nodes for spring","configured tool");
     check(wb->command("rope","[1,1,0,4000,8000]")=="Invalid link limits or parameters","reject rope stiffness");
     check(wb->load(*bytes)&&wb->command("play")!="OK PLAY"&&wb->editing(),"explicit preview restriction");
+    check(wb->command("element_list").find("\n3\t1\tSpring\t1\t2\t0")!=std::string::npos,"list links by typed ID");
+    check(wb->command("element_select","[3,1]")=="Selected #1","select spring");
+    check(wb->command("editor_inspect").starts_with("INSPECTOR1\nFLEX\t1\t1\t16\tSpring"),"editable flex inspector");
+    const auto original=wb->design();
+    const std::string update="[1,0,1,2,3.125,1234.56789,80,4000,8000,2,1500,100,5000,9000]";
+    check(wb->command("flex_profile_checked",update)=="OK","update selected spring");
+    check(wb->design().flex.front().rest==2&&wb->design().flex.front().stiffness==1500&&wb->design().flex.front().a==1&&wb->design().flex.front().b==2,"preserve endpoints");
+    const auto updated=wb->design();
+    check(wb->command("flex_profile_checked",update)=="Selection changed"&&wb->design()==updated,"reject stale original");
+    check(wb->command("flex_profile_checked","[1,0,1,2,2,1500,100,5000,9000,2,0,100,5000,9000]")=="Invalid link limits or parameters"&&wb->design()==updated,"invalid update atomic");
+    check(wb->command("undo")=="OK"&&wb->design()==original,"undo profile");
+    check(wb->command("redo")=="OK"&&wb->design()==updated,"redo profile");
+    check(wb->command("element_select","[3,2]")=="Selected #2"&&wb->command("flex_profile_checked",update)=="Selection changed","wrong selection rejected");
     std::cout<<"flex editor checks passed\n";
 }
