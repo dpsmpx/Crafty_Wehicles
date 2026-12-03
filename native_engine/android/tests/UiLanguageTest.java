@@ -17,6 +17,8 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Game sound",false).equals("Game sound"));
         check(UiLanguage.text(null,true)==null);
         check(UiLanguage.text("Garage",true).equals("Гараж"));
+        check(UiLanguage.text("Import file",true).equals("Импорт файла"));
+        check(UiLanguage.text("Sort designs",true).equals("Сортировка сохранений"));
         check(UiLanguage.text("Touch controls",true).equals("Сенсорное управление"));
         check(UiLanguage.text("Control opacity",false).equals("Control opacity"));
         check(UiLanguage.text("Off-road steering wheel",true).equals("Управляемое внедорожное колесо"));

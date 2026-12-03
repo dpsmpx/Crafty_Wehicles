@@ -16,6 +16,14 @@ public final class NamedLibraryTest {
         check(data.entries().size()==1&&data.migrated(0),"idempotent migration");
         data=data.add("  Test rover  ",other,3).favorite(2,4).rename(2,"Ровер",5);
         check(data.search("РОВЕР",true).size()==1,"case independent search");
+        check(data.payloadBytes()==5,"payload accounting");
+        check(data.search("",false,NamedLibrary.Sort.NEWEST).get(0).id==2,"newest sort");
+        check(data.search("",false,NamedLibrary.Sort.OLDEST).get(0).id==1,"oldest sort");
+        check(data.search("",false,NamedLibrary.Sort.NAME).get(0).id==2,"name sort");
+        check(data.search("",false,NamedLibrary.Sort.SIZE).get(0).id==1,"size sort");
+        check(data.search("РОВЕР",true,NamedLibrary.Sort.SIZE).get(0).id==2,"filters survive sorting");
+        check(NamedLibrary.exportName("../Rover🚙",false).equals("_Rover_.cvvehicle.json")||NamedLibrary.exportName("../Rover🚙",false).equals("_Rover__.cvvehicle.json"),"safe suggested filename");
+        check(NamedLibrary.exportName("...",true).equals("map.cvmap.json"),"empty filename fallback");
         data=data.duplicate(2,"Copy",6).replace(3,payload,7).remove(1);
         check(data.entries().size()==2&&data.migrated(0)&&data.find(1)==null,"deletion retains migration marker");
         data=data.migrate(0,"Do not resurrect",payload,8);

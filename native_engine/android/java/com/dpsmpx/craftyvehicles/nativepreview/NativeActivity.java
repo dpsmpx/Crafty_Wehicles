@@ -2704,6 +2704,12 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).create());
     }
     private boolean libraryBusy;
+    private static final int LIB_IMPORT_VEHICLE=181,LIB_IMPORT_MAP=182,LIB_EXPORT_VEHICLE=183,LIB_EXPORT_MAP=184;
+    private int libraryPicker,libraryExportId;
+    private String libraryImportName;
+    private final String[] librarySearch={"",""};
+    private final boolean[] libraryFavorites={false,false};
+    private final int[] librarySort={0,0};
     private boolean libraryAllowed(boolean maps){
         return editing&&(maps||!mapEditing)&&!paused&&!modePending&&handle!=0&&!isFinishing()&&!isDestroyed()&&!libraryBusy;
     }
@@ -2718,16 +2724,27 @@ public final class NativeActivity extends Activity {
         try{data=libraryStore(maps).read();}catch(java.io.IOException ex){libraryFailure();return;}
         clearInput();
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search saved designs"));form.addView(search);
-        CheckBox favorites=new CheckBox(this);favorites.setText(tr("Favorites"));form.addView(favorites);
+        final int kind=maps?1:0;
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search saved designs"));search.setText(librarySearch[kind]);form.addView(search);
+        LinearLayout filters=new LinearLayout(this);filters.setGravity(Gravity.CENTER_VERTICAL);
+        CheckBox favorites=new CheckBox(this);favorites.setText(tr("Favorites"));favorites.setChecked(libraryFavorites[kind]);filters.addView(favorites,new LinearLayout.LayoutParams(0,-2,1));
+        Spinner order=new Spinner(this);order.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Newest first","Oldest first","Name A–Z","Largest first"})));
+        order.setSelection(librarySort[kind]);order.setContentDescription(tr("Sort designs"));filters.addView(order,new LinearLayout.LayoutParams(0,-2,1));form.addView(filters);
         TextView count=new TextView(this);count.setTextColor(CvPalette.MUTED);form.addView(count);
         ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         java.util.ArrayList<NamedLibrary.Entry> visible=new java.util.ArrayList<>();
         ArrayAdapter<String> rows=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new java.util.ArrayList<String>());list.setAdapter(rows);
+        TextView empty=new TextView(this);empty.setTextColor(CvPalette.MUTED);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(8),dp(8),dp(8),dp(8));
+        form.addView(empty,new LinearLayout.LayoutParams(-1,-2));list.setEmptyView(empty);
+        java.text.DateFormat date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT);
         Runnable refresh=()->{
-            visible.clear();visible.addAll(data.search(search.getText().toString(),favorites.isChecked()));
-            rows.clear();for(NamedLibrary.Entry e:visible)rows.add((e.favorite?"★ ":"")+e.name+"  #"+e.id);
-            count.setText(visible.size()+" / "+data.entries().size()+" · "+NamedLibrary.MAX_ENTRIES+" "+tr("maximum entries"));
+            librarySearch[kind]=search.getText().toString();libraryFavorites[kind]=favorites.isChecked();librarySort[kind]=Math.max(0,order.getSelectedItemPosition());
+            visible.clear();visible.addAll(data.search(librarySearch[kind],libraryFavorites[kind],NamedLibrary.Sort.values()[librarySort[kind]]));
+            rows.setNotifyOnChange(false);rows.clear();
+            for(NamedLibrary.Entry e:visible)rows.add((e.favorite?"★ ":"")+e.name+"  #"+e.id+"\n"+date.format(new java.util.Date(e.modified))+" · "+e.size()+" B");
+            rows.notifyDataSetChanged();
+            empty.setText(tr(data.entries().isEmpty()?"No saved designs":"No matching designs"));
+            count.setText(visible.size()+" / "+data.entries().size()+" · "+NamedLibrary.MAX_ENTRIES+" "+tr("maximum entries")+"\n"+tr("Saved JSON payload")+": "+data.payloadBytes()+" B");
         };
         search.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -2735,6 +2752,10 @@ public final class NativeActivity extends Activity {
             public void afterTextChanged(android.text.Editable e){}
         });
         favorites.setOnCheckedChangeListener((b,checked)->refresh.run());
+        order.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(AdapterView<?> parent,View child,int position,long id){refresh.run();}
+            @Override public void onNothingSelected(AdapterView<?> parent){}
+        });
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(maps?"Map library":"Vehicle library")).setView(form).setNegativeButton(tr("Close"),null).create();
         list.setOnItemClickListener((parent,v,position,id)->{
             if(position>=visible.size())return;
@@ -2743,7 +2764,8 @@ public final class NativeActivity extends Activity {
         LinearLayout actions=new LinearLayout(this);
         Button save=menuButton(maps?"Save map as":"Save blueprint as",()->{dialog.dismiss();saveNamedDialog(maps);},true);
         Button more=menuButton("Library tools",()->{dialog.dismiss();libraryTools(maps);},false);
-        actions.addView(save,new LinearLayout.LayoutParams(0,-2,1));actions.addView(more,new LinearLayout.LayoutParams(0,-2,1));form.addView(actions);
+        Button importFile=menuButton("Import file",()->{dialog.dismiss();importLibraryFile(maps);},false);
+        actions.addView(save,new LinearLayout.LayoutParams(0,-2,1));actions.addView(importFile,new LinearLayout.LayoutParams(0,-2,1));actions.addView(more,new LinearLayout.LayoutParams(0,-2,1));form.addView(actions);
         refresh.run();dialog.show();
         if(dialog.getWindow()!=null){dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
     }
@@ -2812,20 +2834,21 @@ public final class NativeActivity extends Activity {
         final NamedLibrary.Entry entry;
         try{entry=libraryStore(maps).read().find(id);}catch(java.io.IOException ex){libraryFailure();return;}
         if(entry==null){libraryFailure();return;}
-        String[] names={"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Delete"};
+        String[] names={"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Export file","Delete"};
         new AlertDialog.Builder(this).setTitle(entry.name).setItems(tr(names),(d,i)->{
             if(!libraryAllowed(maps))return;
-            if(i==0||i==1||i==6){
+            if(i==0||i==1||i==7){
                 String question=i==0?"Replace current draft? Undo is available.":i==1?"Replace this saved design with the current draft?":"Delete this saved design?";
                 new AlertDialog.Builder(this).setTitle(entry.name).setMessage(tr(question))
-                    .setPositiveButton(tr(i==6?"Delete":i==0?"Load":"Save"),(a,b)->{
+                    .setPositiveButton(tr(i==7?"Delete":i==0?"Load":"Save"),(a,b)->{
                         if(!libraryAllowed(maps))return;
                         if(i==0)loadNamed(maps,id);else if(i==1)captureLibrary(maps,id,null);
                         else mutateLibrary(maps,id,3,null);
                     }).setNegativeButton(tr("Cancel"),null).show();
             }else if(i==2||i==3)libraryName(i==2?"Rename":"Duplicate",entry.name,n->mutateLibrary(maps,id,i==2?0:1,n));
             else if(i==4)mutateLibrary(maps,id,2,null);
-            else copyLibraryEntry(maps,id);
+            else if(i==5)copyLibraryEntry(maps,id);
+            else exportLibraryFile(maps,entry);
         }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
     }
     private void mutateLibrary(boolean maps,int id,int action,String name){
@@ -2840,6 +2863,83 @@ public final class NativeActivity extends Activity {
             }
             store.write(data);showLibrary(maps);
         }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
+    }
+    private void importLibraryFile(boolean maps){
+        if(!libraryAllowed(maps))return;
+        libraryName("Name imported design","",name->{
+            if(!libraryAllowed(maps))return;
+            libraryImportName=name;
+            android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*");
+            launchLibraryPicker(pick,maps?LIB_IMPORT_MAP:LIB_IMPORT_VEHICLE);
+        });
+    }
+    private void exportLibraryFile(boolean maps,NamedLibrary.Entry entry){
+        if(!libraryAllowed(maps))return;
+        libraryExportId=entry.id;
+        android.content.Intent create=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("application/json")
+            .putExtra(android.content.Intent.EXTRA_TITLE,NamedLibrary.exportName(entry.name,maps));
+        launchLibraryPicker(create,maps?LIB_EXPORT_MAP:LIB_EXPORT_VEHICLE);
+    }
+    private void launchLibraryPicker(android.content.Intent intent,int request){
+        libraryBusy=true;libraryPicker=request;clearInput();
+        try{startActivityForResult(intent,request);}
+        catch(RuntimeException ex){libraryPicker=0;libraryBusy=false;libraryImportName=null;libraryExportId=0;libraryFailure();}
+    }
+    @Override protected void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);
+        out.putInt("libraryPicker",libraryPicker);out.putInt("libraryExportId",libraryExportId);
+        out.putString("libraryImportName",libraryImportName);
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        if(request<LIB_IMPORT_VEHICLE||request>LIB_EXPORT_MAP||request!=libraryPicker)return;
+        final boolean maps=request==LIB_IMPORT_MAP||request==LIB_EXPORT_MAP;
+        final boolean importing=request==LIB_IMPORT_VEHICLE||request==LIB_IMPORT_MAP;
+        final int entryId=libraryExportId;final String name=libraryImportName;
+        libraryPicker=0;libraryExportId=0;libraryImportName=null;
+        if(result!=RESULT_OK||data==null||data.getData()==null){libraryBusy=false;return;}
+        final android.net.Uri uri=data.getData();
+        if(importing){
+            if(NamedLibrary.cleanName(name)==null){libraryBusy=false;libraryFailure();return;}
+            new Thread(()->{
+                byte[] validated=null;
+                try(java.io.InputStream input=getContentResolver().openInputStream(uri)){
+                    if(input==null)throw new java.io.IOException();
+                    byte[] bytes=NamedLibrary.readBounded(input,NamedLibrary.MAX_PAYLOAD);
+                    // Independent native scratch editor; no live handle or GL state.
+                    if(validateLibraryPayload(maps,bytes))validated=bytes;
+                }catch(java.io.IOException|RuntimeException ex){/* reject without touching storage */}
+                final byte[] payload=validated;
+                runOnUiThread(()->{
+                    libraryBusy=false;
+                    if(isDestroyed()||isFinishing())return;
+                    if(payload==null){Toast.makeText(this,tr("Invalid or unreadable design file"),Toast.LENGTH_LONG).show();return;}
+                    try{
+                        LibraryStore store=libraryStore(maps);
+                        store.write(store.read().add(name,payload,System.currentTimeMillis()));
+                        Toast.makeText(this,tr("Design imported into library. Current draft unchanged."),Toast.LENGTH_LONG).show();
+                        if(libraryAllowed(maps)&&!menuVisible())showLibrary(maps);
+                    }catch(java.io.IOException|RuntimeException ex){libraryFailure();}
+                });
+            },"CV-library-import").start();
+        }else{
+            final byte[] payload;
+            try{
+                NamedLibrary.Entry entry=libraryStore(maps).read().find(entryId);
+                if(entry==null)throw new java.io.IOException();
+                payload=entry.bytes();
+            }catch(java.io.IOException|RuntimeException ex){libraryBusy=false;libraryFailure();return;}
+            new Thread(()->{
+                try(java.io.OutputStream output=getContentResolver().openOutputStream(uri,"wt")){
+                    if(output==null)throw new java.io.IOException();output.write(payload);output.flush();
+                }catch(java.io.IOException|RuntimeException ex){
+                    runOnUiThread(()->{libraryBusy=false;if(!isDestroyed()&&!isFinishing())Toast.makeText(this,tr("Export failed. Destination may contain an incomplete file."),Toast.LENGTH_LONG).show();});return;
+                }
+                runOnUiThread(()->{libraryBusy=false;if(!isDestroyed()&&!isFinishing())Toast.makeText(this,tr("Design exported"),Toast.LENGTH_SHORT).show();});
+            },"CV-library-export").start();
+        }
     }
     private void copyLibraryEntry(boolean maps,int id){
         try{
@@ -3175,6 +3275,10 @@ public final class NativeActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        if(state!=null){
+            libraryPicker=state.getInt("libraryPicker");libraryExportId=state.getInt("libraryExportId");libraryImportName=state.getString("libraryImportName");
+            libraryBusy=libraryPicker>=LIB_IMPORT_VEHICLE&&libraryPicker<=LIB_EXPORT_MAP;
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(5894|1024|512);
         // Current shell is a development preview. Release uses an explicit

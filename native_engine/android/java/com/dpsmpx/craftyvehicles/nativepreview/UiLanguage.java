@@ -1187,6 +1187,23 @@ final class UiLanguage {
         RU.put("LESSON 1/1: Game actions > Group 1; align with center target and use Fire pulse. Reload if needed.","УРОК 1/1: Игровые действия → группа 1; направьте машину на центральную мишень и нажмите «Импульс». При необходимости перезарядитесь.");
         RU.put("LESSON 1/3: Reverse toward the crate; Equipment > winch attach.","УРОК 1/3: подъедьте задним ходом к ящику; Оборудование → закрепить лебёдку.");
     }
+    static {
+        RU.put("Newest first","Сначала новые");
+        RU.put("Oldest first","Сначала старые");
+        RU.put("Name A–Z","По названию");
+        RU.put("Largest first","Сначала большие");
+        RU.put("Sort designs","Сортировка сохранений");
+        RU.put("No saved designs","Нет сохранений");
+        RU.put("No matching designs","Ничего не найдено");
+        RU.put("Saved JSON payload","Объём сохранённых JSON");
+        RU.put("Import file","Импорт файла");
+        RU.put("Export file","Экспорт файла");
+        RU.put("Name imported design","Название импортируемой конструкции");
+        RU.put("Invalid or unreadable design file","Некорректный или нечитаемый файл конструкции");
+        RU.put("Design imported into library. Current draft unchanged.","Конструкция импортирована в библиотеку. Текущий чертёж не изменён.");
+        RU.put("Export failed. Destination may contain an incomplete file.","Ошибка экспорта. В выбранном файле могут остаться неполные данные.");
+        RU.put("Design exported","Конструкция экспортирована");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

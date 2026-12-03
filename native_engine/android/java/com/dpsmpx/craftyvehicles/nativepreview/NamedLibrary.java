@@ -84,12 +84,28 @@ final class NamedLibrary {
         for(int i=0;i<rows.size();i++)if(rows.get(i).id==replacement.id){rows.set(i,replacement);return checked(migrated,nextId,rows);}
         throw new IllegalArgumentException("Missing entry");
     }
-    List<Entry> search(String query,boolean favorites){
+    enum Sort {NEWEST,OLDEST,NAME,SIZE}
+    long payloadBytes(){long total=0;for(Entry e:entries)total+=e.size();return total;}
+    List<Entry> search(String query,boolean favorites){return search(query,favorites,Sort.NEWEST);}
+    List<Entry> search(String query,boolean favorites,Sort sort){
         String q=query==null?"":query.trim().toLowerCase(Locale.ROOT);
         List<Entry> rows=new ArrayList<>();
         for(Entry e:entries)if((!favorites||e.favorite)&&e.name.toLowerCase(Locale.ROOT).contains(q))rows.add(e);
-        rows.sort(Comparator.comparingLong((Entry e)->e.modified).reversed().thenComparingInt(e->e.id));
+        Comparator<Entry> order;
+        switch(sort){
+            case OLDEST:order=Comparator.comparingLong(e->e.modified);break;
+            case NAME:order=Comparator.comparing((Entry e)->e.name.toLowerCase(Locale.ROOT));break;
+            case SIZE:order=Comparator.comparingInt(Entry::size).reversed();break;
+            default:order=Comparator.comparingLong((Entry e)->e.modified).reversed();break;
+        }
+        rows.sort(order.thenComparingInt(e->e.id));
         return rows;
+    }
+    // A suggested document name, not a local filesystem path.
+    static String exportName(String name,boolean maps){
+        String clean=requireName(name).replaceAll("[^\\p{L}\\p{N} _.-]","_").replaceAll("^[. ]+|[. ]+$","");
+        if(clean.isEmpty())clean=maps?"map":"vehicle";
+        return clean+(maps?".cvmap.json":".cvvehicle.json");
     }
     byte[] encode()throws IOException{
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
