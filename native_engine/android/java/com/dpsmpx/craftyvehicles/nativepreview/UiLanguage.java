@@ -8,6 +8,22 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo.","Клавиши по умолчанию: WASD / стрелки, пробел — тормоз, F/R — импульс, E/Q — передачи. Редактор: R — поворот, G — сетка, Page Up/Down — слои, Delete — удалить, Ctrl+Z/Y — отмена/повтор.");
+        RU.put("Actual GPU samples and rendering fallback are shown in the diagnostic report.","Фактические параметры GPU и резервные режимы рендера отображаются в отчёте диагностики.");
+        RU.put("Language and sound change when settings are applied.","Язык и звук изменятся при применении настроек.");
+        RU.put("Changes are staged until Apply. Back from a category keeps the draft.","Изменения вступят в силу после применения. Возврат из раздела сохраняет черновик.");
+        RU.put("Reset this category in the draft?","Восстановить значения этого раздела в черновике?");
+        RU.put("Reset all settings in the draft?","Восстановить значения всех настроек в черновике?");
+        RU.put("Reset category","Сбросить раздел");
+        RU.put("Reset all","Сбросить всё");
+        RU.put("Keep editing","Продолжить настройку");
+        RU.put("Discard","Отменить изменения");
+        RU.put("Discard unapplied settings changes?","Отменить неприменённые изменения настроек?");
+        RU.put("Diagnostics and benchmark","Диагностика и бенчмарк");
+        RU.put("Diagnostic settings","Настройки диагностики");
+        RU.put("Sound and language","Звук и язык");
+        RU.put("Controller settings","Настройки контроллера");
+        RU.put("Graphics and display","Графика и экран");
         RU.put("Mode","Режим");
         RU.put("Lesson","Урок");
         RU.put("Lesson result","Результат урока");

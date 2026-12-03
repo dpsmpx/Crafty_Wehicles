@@ -30,6 +30,7 @@ final class KeyBindings {
         keys[action]=code;
     }
     void reset(){keys=defaults.clone();}
+    KeyBindings copy(){KeyBindings result=new KeyBindings(defaults,allowed);result.keys=keys.clone();return result;}
     String save(){
         StringBuilder s=new StringBuilder();for(int i=0;i<COUNT;i++){if(i>0)s.append(',');s.append(keys[i]);}return s.toString();
     }

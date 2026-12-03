@@ -78,6 +78,9 @@ public final class NativeActivity extends Activity {
     private int renderedEditorBits=-1;
     private final UiNavigation navigation=new UiNavigation();
     private TouchLayout touchLayout=TouchLayout.defaults();
+    private SettingsDraft settingsDraft;
+    private SettingsDraft.Category settingsCategory=SettingsDraft.Category.OVERVIEW;
+    private Runnable captureSettings=()->{};
     private int lastTouchWidth=-1;
     private boolean menuVisible(){return mainMenu!=null&&mainMenu.getVisibility()==View.VISIBLE;}
     private boolean editing,modePending,mapEditing,matchRecorded,missionRecorded,trainingRecorded;
@@ -167,15 +170,12 @@ public final class NativeActivity extends Activity {
         }
         return super.dispatchKeyEvent(event);
     }
-    private void bindingsDialog(boolean pad){
-        clearInput();
-        KeyBindings source=pad?gamepad:keyboard;
+    private void settingsBindings(LinearLayout form,SettingsDraft transaction,boolean pad){
+        KeyBindings draft=pad?transaction.gamepad:transaction.keyboard;
         int[] choices=pad?PAD_CHOICES:KEY_CHOICES;
         String[] values=new String[choices.length+1];values[0]=tr("Unbound");
         for(int i=0;i<choices.length;i++)values[i+1]=KeyEvent.keyCodeToString(choices[i]).replace("KEYCODE_","");
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView note=new TextView(this);note.setText(tr("Assign buttons to actions. A conflicting key swaps assignments. Keyboard arrows remain fallback movement keys."));form.addView(note);
-        KeyBindings draft=new KeyBindings(new int[KeyBindings.COUNT],choices);draft.load(source.save());
         Spinner[] rows=new Spinner[KeyBindings.COUNT];
         final boolean[] syncing={false};
         Runnable refresh=()->{
@@ -195,18 +195,14 @@ public final class NativeActivity extends Activity {
             final int action=i;
             rows[i].setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
                 public void onItemSelected(AdapterView<?> parent,View view,int position,long id){
-                    if(syncing[0]||position!=rows[action].getSelectedItemPosition())return;
+                    if(settingsDraft!=transaction||settingsCategory!=(pad?SettingsDraft.Category.GAMEPAD:SettingsDraft.Category.KEYBOARD)||!rows[action].isAttachedToWindow()||syncing[0]||position!=rows[action].getSelectedItemPosition())return;
                     int code=position==0?0:choices[position-1];
                     if(code!=draft.get(action)){draft.bind(action,code);refresh.run();}
                 }
                 public void onNothingSelected(AdapterView<?> parent){}
             });
         }
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle(tr(pad?"Gamepad bindings":"Keyboard bindings")).setView(scroll)
-            .setPositiveButton(tr("Apply"),(d,w)->{source.load(draft.save());clearInput();saveSettings();})
-            .setNeutralButton(tr("Defaults"),(d,w)->{source.reset();clearInput();saveSettings();})
-            .setNegativeButton(tr("Cancel"),null).show();
+        captureSettings=()->{};
     }
     private static InputDevice.MotionRange axisRange(MotionEvent event,int axis){
         InputDevice device=event.getDevice();
@@ -520,13 +516,11 @@ public final class NativeActivity extends Activity {
             CvUiStyle.button(b,dp(9),dp(1),touchLayout.alpha(),false,"BRAKE".equals(b.getTag()));
         }
     }
-    private void touchLayoutDialog(){
-        clearInput();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));
+    private void settingsTouch(LinearLayout form,SettingsDraft transaction){
         TextView sizeLabel=new TextView(this),opacityLabel=new TextView(this);
-        SeekBar size=new SeekBar(this);size.setMax(65);size.setProgress(touchLayout.size-85);
-        SeekBar opacity=new SeekBar(this);opacity.setMax(65);opacity.setProgress(touchLayout.opacity-35);
-        CheckBox mirror=new CheckBox(this);mirror.setText(tr("Swap steering and pedals"));mirror.setChecked(touchLayout.mirrored);
+        SeekBar size=new SeekBar(this);size.setMax(65);size.setProgress(transaction.touch.size-85);
+        SeekBar opacity=new SeekBar(this);opacity.setMax(65);opacity.setProgress(transaction.touch.opacity-35);
+        CheckBox mirror=new CheckBox(this);mirror.setText(tr("Swap steering and pedals"));mirror.setChecked(transaction.touch.mirrored);
         form.addView(sizeLabel);form.addView(size);form.addView(opacityLabel);form.addView(opacity);form.addView(mirror);
         TextView hint=new TextView(this);hint.setText(tr("Preview — controls are inactive"));form.addView(hint);
         HorizontalScrollView previewScroll=new HorizontalScrollView(this);LinearLayout preview=new LinearLayout(this);previewScroll.addView(preview);form.addView(previewScroll);
@@ -548,11 +542,7 @@ public final class NativeActivity extends Activity {
             public void onStopTrackingTouch(SeekBar bar){}
         };
         size.setOnSeekBarChangeListener(listener);opacity.setOnSeekBarChangeListener(listener);mirror.setOnCheckedChangeListener((b,v)->refresh.run());refresh.run();
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle(tr("Touch controls")).setView(scroll)
-            .setPositiveButton(tr("Apply"),(d,w)->{clearInput();touchLayout=new TouchLayout(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());applyTouchLayout();saveSettings();})
-            .setNeutralButton(tr("Defaults"),(d,w)->{clearInput();touchLayout=TouchLayout.defaults();applyTouchLayout();saveSettings();})
-            .setNegativeButton(tr("Cancel"),null).show();
+        captureSettings=()->transaction.touch=new TouchLayout(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());
     }
     private Button menuButton(String key,Runnable action,boolean primary){
         Button b=new Button(this);b.setText(tr(key));b.setTextSize(16);b.setMinimumHeight(dp(CvPalette.PRIMARY_DP));b.setPadding(dp(12),dp(8),dp(12),dp(8));
@@ -597,10 +587,11 @@ public final class NativeActivity extends Activity {
     }
     private void showMenuRoot(Page page){
         if(mainMenu==null||paused||modePending)return;
-        closeInspector();closeEquipmentPanel();clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
+        clearSettingsDraft();closeInspector();closeEquipmentPanel();clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
         mainMenu.setVisibility(View.VISIBLE);buildMainMenu();mainMenu.requestFocus();
     }
     private void menuBack(){
+        if(navigation.current()==Page.SETTINGS){settingsBack();return;}
         if(navigation.back())buildMainMenu();else closeMainMenu();
     }
     private void catalogRows(LinearLayout body,UiActionCatalog.Group group){
@@ -611,6 +602,7 @@ public final class NativeActivity extends Activity {
         if(mainMenu==null)return;
         mainMenu.removeAllViews();
         Page page=navigation.current();
+        if(page==Page.SETTINGS){buildSettingsPage();return;}
         LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);
         shell.setPadding(dp(12),dp(8),dp(12),dp(8));
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
@@ -659,10 +651,7 @@ public final class NativeActivity extends Activity {
                 menuAction(body,"Local career — personal records",()->careerDialog(),true);
                 menuAction(body,"Interactive lessons",()->menuGarage(()->lessonMenu()),false);
                 break;
-            case SETTINGS:
-                menuAction(body,"Graphics, sound and diagnostics",()->settings(),true);
-                menuAction(body,"Diagnostics",()->openPage(Page.DIAGNOSTICS),false);
-                break;
+            case SETTINGS:break; // rendered by the settings transaction page
             case DIAGNOSTICS:
                 menuAction(body,"Diagnostics",()->saveJournal(true),false);
                 menuAction(body,"Automatic benchmark",()->startBenchmark(),true);
@@ -675,7 +664,7 @@ public final class NativeActivity extends Activity {
     private void openMainMenu(){showMenuRoot(Page.HOME);}
     private void closeMainMenu(){
         if(mainMenu==null)return;
-        clearInput();navigation.reset(Page.HOME);mainMenu.setVisibility(View.GONE);hud.setVisibility(View.VISIBLE);hud.requestLayout();
+        clearSettingsDraft();clearInput();navigation.reset(Page.HOME);mainMenu.setVisibility(View.GONE);hud.setVisibility(View.VISIBLE);hud.requestLayout();
     }
     private void runCatalogAction(UiActionCatalog.Action action){
         if(paused||modePending||handle==0||!action.available(mapEditing))return;
@@ -2425,10 +2414,11 @@ public final class NativeActivity extends Activity {
         prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
-    private void graphicsDialog(){
-        clearInput();
-        GraphicsSettings current=graphics;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));
+    private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
+        GraphicsSettings current=transaction.graphics;
+        final int[] caps={0,30,60,90,120,144};
+        Spinner limit=settingsSpinner(form,"FPS limit",new String[]{"Unlimited","30","60","90","120","144"},indexOf(caps,transaction.fpsCap));
+        CheckBox sync=settingsCheck(form,"Request VSync",transaction.vsync);
         String[] names={"Economy","Balanced","Base quality","High quality","Maximum quality","Custom quality"};
         Spinner preset=new Spinner(this);preset.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(names)));
         int match=current.matchingPreset();preset.setSelection(match<0?GraphicsSettings.CUSTOM:match);form.addView(preset);
@@ -2484,61 +2474,151 @@ public final class NativeActivity extends Activity {
         });
         TextView help=new TextView(this);help.setText(tr("Graphics changes affect the 3D view only; physics and touch UI stay unchanged. Choose a preset and load it, or adjust settings manually."));form.addView(help);
         refresh.run();
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle(tr("Graphics quality")).setView(scroll)
-            .setPositiveButton(tr("Apply"),(d,w)->{graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80,samples[msaa.getSelectedItemPosition()]);saveSettings();resetTiming();})
-            .setNegativeButton(tr("Cancel"),null).setNeutralButton(tr("Defaults"),(d,w)->{graphics=GraphicsSettings.defaults();saveSettings();resetTiming();}).show();
+        captureSettings=()->{
+            transaction.graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80,samples[msaa.getSelectedItemPosition()]);
+            transaction.fpsCap=caps[limit.getSelectedItemPosition()];transaction.vsync=sync.isChecked();
+        };
     }
-    private void settings(){
-        clearInput();
-        final String[] caps={"Unlimited","30","60","90","120","144"};
-        final int[] values={0,30,60,90,120,144};
-        final String[] languages={"system","en","ru"};
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView label=new TextView(this);label.setText(tr("FPS limit"));form.addView(label);
-        Spinner spinner=new Spinner(this);
-        spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(caps)));
-        int selected=0;for(int i=0;i<values.length;i++)if(values[i]==fpsCap)selected=i;
-        spinner.setSelection(selected);form.addView(spinner);
-        CheckBox sync=new CheckBox(this);sync.setText(tr("Request VSync"));sync.setChecked(vsync);form.addView(sync);
-        CheckBox detail=new CheckBox(this);detail.setText(tr("Extended diagnostics"));detail.setChecked(extended);form.addView(detail);
-        form.addView(toggle("Graphics quality",()->graphicsDialog()));
-        CheckBox sound=new CheckBox(this);sound.setText(tr("Game sound"));sound.setChecked(soundEnabled);form.addView(sound);
-        TextView volumeLabel=new TextView(this);volumeLabel.setText(tr("Sound volume"));form.addView(volumeLabel);
-        SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(soundVolume);form.addView(volume);
-        TextView languageLabel=new TextView(this);languageLabel.setText(tr("Language"));form.addView(languageLabel);
-        Spinner lang=new Spinner(this);lang.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"System language","English","Русский"})));
-        lang.setSelection("en".equals(language)?1:"ru".equals(language)?2:0);form.addView(lang);
-        CheckBox external=new CheckBox(this);external.setText(tr("Keyboard and gamepad"));external.setChecked(externalEnabled);form.addView(external);
-        CheckBox stick=new CheckBox(this);stick.setText(tr("Left stick controls throttle"));stick.setChecked(stickThrottle);form.addView(stick);
-        TextView deadLabel=new TextView(this);deadLabel.setText(tr("Gamepad dead zone")+": "+inputDeadzone+"%");form.addView(deadLabel);
-        SeekBar deadzone=new SeekBar(this);deadzone.setMax(40);deadzone.setProgress(inputDeadzone);form.addView(deadzone);
-        deadzone.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){deadLabel.setText(tr("Gamepad dead zone")+": "+progress+"%");}
-            public void onStartTrackingTouch(SeekBar bar){}
-            public void onStopTrackingTouch(SeekBar bar){}
-        });
-        CheckBox camera=new CheckBox(this);camera.setText(tr("Right stick camera"));camera.setChecked(cameraStick);form.addView(camera);
-        TextView cameraLabel=new TextView(this);cameraLabel.setText(tr("Camera sensitivity")+" (25–200%)");form.addView(cameraLabel);
-        SeekBar cameraSpeed=new SeekBar(this);cameraSpeed.setMax(175);cameraSpeed.setProgress(cameraSensitivity-25);form.addView(cameraSpeed);
-        TextView axesLabel=new TextView(this);axesLabel.setText(tr("Right stick axes"));form.addView(axesLabel);
-        Spinner axes=new Spinner(this);axes.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Automatic axis pair","Z / RZ","RX / RY"})));
-        axes.setSelection(cameraAxes);form.addView(axes);
-        CheckBox invertX=new CheckBox(this);invertX.setText(tr("Invert camera horizontal"));invertX.setChecked(invertCameraX);form.addView(invertX);
-        CheckBox invertY=new CheckBox(this);invertY.setText(tr("Invert camera vertical"));invertY.setChecked(invertCameraY);form.addView(invertY);
-        CheckBox signed=new CheckBox(this);signed.setText(tr("Signed trigger range (only if resting at minimum)"));signed.setChecked(signedTriggers);form.addView(signed);
-        form.addView(toggle("Touch controls",()->touchLayoutDialog()));
-        form.addView(toggle("Keyboard bindings",()->bindingsDialog(false)));
-        form.addView(toggle("Gamepad bindings",()->bindingsDialog(true)));
-        TextView inputHelp=new TextView(this);inputHelp.setText(tr("Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo. Binding changes save separately."));form.addView(inputHelp);
-        ScrollView settingsScroll=new ScrollView(this);settingsScroll.addView(form);
-        new AlertDialog.Builder(this).setTitle(tr("Graphics, sound and diagnostics")).setView(settingsScroll)
-            .setPositiveButton(tr("Apply"),(d,w)->{
-                fpsCap=values[spinner.getSelectedItemPosition()];vsync=sync.isChecked();extended=detail.isChecked();
-                soundEnabled=sound.isChecked();soundVolume=volume.getProgress();language=languages[lang.getSelectedItemPosition()];externalEnabled=external.isChecked();stickThrottle=stick.isChecked();inputDeadzone=deadzone.getProgress();cameraStick=camera.isChecked();cameraSensitivity=cameraSpeed.getProgress()+25;cameraAxes=AxisProfile.sanitize(axes.getSelectedItemPosition());invertCameraX=invertX.isChecked();invertCameraY=invertY.isChecked();signedTriggers=signed.isChecked();controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);refreshLanguage();applyAudioSettings();saveSettings();resetTiming();
-            }).setNegativeButton(tr("Cancel"),null).setNeutralButton(tr("Defaults"),(d,w)->{
-                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;soundEnabled=true;soundVolume=60;externalEnabled=true;stickThrottle=true;inputDeadzone=15;cameraStick=true;cameraSensitivity=100;cameraAxes=AxisProfile.AUTO;invertCameraX=invertCameraY=signedTriggers=false;keyboard.reset();gamepad.reset();controls.configureExternal(true,15,true);applyAudioSettings();saveSettings();resetTiming();
-            }).show();
+    private SettingsDraft snapshotSettings(){
+        SettingsDraft d=new SettingsDraft(graphics,touchLayout,keyboard,gamepad);
+        d.fpsCap=fpsCap;d.vsync=vsync;d.extended=extended;d.sound=soundEnabled;d.volume=soundVolume;d.language=language;
+        d.external=externalEnabled;d.stickThrottle=stickThrottle;d.deadzone=inputDeadzone;d.cameraStick=cameraStick;
+        d.cameraSensitivity=cameraSensitivity;d.cameraAxes=cameraAxes;d.invertX=invertCameraX;d.invertY=invertCameraY;d.signedTriggers=signedTriggers;
+        d.normalize();return d;
+    }
+    private void clearSettingsDraft(){
+        settingsDraft=null;settingsCategory=SettingsDraft.Category.OVERVIEW;captureSettings=()->{};
+    }
+    private void leaveSettings(){
+        clearSettingsDraft();
+        if(navigation.back())buildMainMenu();else closeMainMenu();
+    }
+    private void applySettingsDraft(){
+        if(settingsDraft==null||paused||modePending)return;
+        captureSettings.run();SettingsDraft d=settingsDraft;d.normalize();
+        if(!d.same(snapshotSettings())){
+            clearInput();graphics=d.graphics;touchLayout=d.touch;fpsCap=d.fpsCap;vsync=d.vsync;extended=d.extended;
+            soundEnabled=d.sound;soundVolume=d.volume;language=d.language;externalEnabled=d.external;stickThrottle=d.stickThrottle;
+            inputDeadzone=d.deadzone;cameraStick=d.cameraStick;cameraSensitivity=d.cameraSensitivity;cameraAxes=d.cameraAxes;
+            invertCameraX=d.invertX;invertCameraY=d.invertY;signedTriggers=d.signedTriggers;
+            keyboard.load(d.keyboard.save());gamepad.load(d.gamepad.save());
+            controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);applyTouchLayout();applyAudioSettings();saveSettings();resetTiming();
+        }
+        leaveSettings();refreshLanguage();
+    }
+    private void confirmDiscardSettings(Runnable action){
+        if(settingsDraft==null){action.run();return;}
+        captureSettings.run();
+        if(settingsDraft.same(snapshotSettings())){action.run();return;}
+        new AlertDialog.Builder(this).setMessage(tr("Discard unapplied settings changes?"))
+            .setPositiveButton(tr("Discard"),(d,w)->action.run()).setNegativeButton(tr("Keep editing"),null).show();
+    }
+    private void settingsBack(){
+        if(settingsCategory!=SettingsDraft.Category.OVERVIEW){
+            captureSettings.run();settingsCategory=SettingsDraft.Category.OVERVIEW;buildMainMenu();
+        }else confirmDiscardSettings(()->leaveSettings());
+    }
+    private void openSettingsCategory(SettingsDraft.Category category){
+        captureSettings.run();settingsCategory=category;buildMainMenu();
+    }
+    private String settingsTitle(SettingsDraft.Category category){
+        switch(category){
+            case GRAPHICS:return "Graphics and display";
+            case TOUCH:return "Touch controls";
+            case CONTROLLERS:return "Controller settings";
+            case KEYBOARD:return "Keyboard bindings";
+            case GAMEPAD:return "Gamepad bindings";
+            case AUDIO_LANGUAGE:return "Sound and language";
+            case DIAGNOSTICS:return "Diagnostic settings";
+            default:return "Settings";
+        }
+    }
+    private CheckBox settingsCheck(LinearLayout body,String key,boolean checked){
+        CheckBox field=new CheckBox(this);field.setText(tr(key));field.setChecked(checked);field.setMinHeight(dp(48));body.addView(field);return field;
+    }
+    private Spinner settingsSpinner(LinearLayout body,String key,String[] labels,int selected){
+        menuNote(body,key);Spinner field=new Spinner(this);field.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(labels)));
+        field.setMinimumHeight(dp(48));field.setSelection(Math.max(0,Math.min(selected,labels.length-1)));body.addView(field);return field;
+    }
+    private static int indexOf(int[] values,int target){for(int i=0;i<values.length;i++)if(values[i]==target)return i;return 0;}
+    private SeekBar settingsSlider(LinearLayout body,String key,int min,int max,int value){
+        TextView label=new TextView(this);label.setTextColor(CvPalette.MUTED);body.addView(label);
+        SeekBar field=new SeekBar(this);field.setMax(max-min);field.setProgress(value-min);field.setMinimumHeight(dp(48));body.addView(field);
+        label.setText(tr(key)+": "+(field.getProgress()+min)+"%");
+        field.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int v,boolean user){label.setText(tr(key)+": "+(v+min)+"%");}
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){}
+        });return field;
+    }
+    private void settingsControllers(LinearLayout body,SettingsDraft d){
+        CheckBox external=settingsCheck(body,"Keyboard and gamepad",d.external),stick=settingsCheck(body,"Left stick controls throttle",d.stickThrottle);
+        SeekBar dead=settingsSlider(body,"Gamepad dead zone",0,40,d.deadzone);
+        CheckBox camera=settingsCheck(body,"Right stick camera",d.cameraStick);
+        SeekBar sensitivity=settingsSlider(body,"Camera sensitivity",25,200,d.cameraSensitivity);
+        Spinner axes=settingsSpinner(body,"Right stick axes",new String[]{"Automatic axis pair","Z / RZ","RX / RY"},d.cameraAxes);
+        CheckBox ix=settingsCheck(body,"Invert camera horizontal",d.invertX),iy=settingsCheck(body,"Invert camera vertical",d.invertY);
+        CheckBox signed=settingsCheck(body,"Signed trigger range (only if resting at minimum)",d.signedTriggers);
+        menuNote(body,"Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo.");
+        captureSettings=()->{
+            d.external=external.isChecked();d.stickThrottle=stick.isChecked();d.deadzone=dead.getProgress();
+            d.cameraStick=camera.isChecked();d.cameraSensitivity=sensitivity.getProgress()+25;d.cameraAxes=AxisProfile.sanitize(axes.getSelectedItemPosition());
+            d.invertX=ix.isChecked();d.invertY=iy.isChecked();d.signedTriggers=signed.isChecked();
+        };
+    }
+    private void settingsAudio(LinearLayout body,SettingsDraft d){
+        CheckBox sound=settingsCheck(body,"Game sound",d.sound);
+        SeekBar volume=settingsSlider(body,"Sound volume",0,100,d.volume);
+        String[] languages={"system","en","ru"};
+        Spinner lang=settingsSpinner(body,"Language",new String[]{"System language","English","Русский"},"en".equals(d.language)?1:"ru".equals(d.language)?2:0);
+        menuNote(body,"Language and sound change when settings are applied.");
+        captureSettings=()->{d.sound=sound.isChecked();d.volume=volume.getProgress();d.language=languages[lang.getSelectedItemPosition()];};
+    }
+    private void settingsDiagnostics(LinearLayout body,SettingsDraft d){
+        CheckBox detail=settingsCheck(body,"Extended diagnostics",d.extended);
+        menuNote(body,"Actual GPU samples and rendering fallback are shown in the diagnostic report.");
+        captureSettings=()->d.extended=detail.isChecked();
+        menuAction(body,"Diagnostics and benchmark",()->confirmDiscardSettings(()->{
+            clearSettingsDraft();openPage(Page.DIAGNOSTICS);
+        }),false);
+    }
+    private void buildSettingsPage(){
+        if(settingsDraft==null){settingsDraft=snapshotSettings();settingsCategory=SettingsDraft.Category.OVERVIEW;}
+        SettingsDraft d=settingsDraft;SettingsDraft.Category category=settingsCategory;captureSettings=()->{};
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setPadding(dp(12),dp(8),dp(12),dp(8));
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(menuButton("Back",()->settingsBack(),false));
+        TextView title=new TextView(this);title.setText(tr(settingsTitle(category)));title.setTextColor(CvPalette.TEXT);title.setTextSize(22);title.setTypeface(null,Typeface.BOLD);
+        title.setPadding(dp(8),0,dp(8),0);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));shell.addView(header);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        switch(category){
+            case GRAPHICS:settingsGraphics(body,d);break;
+            case TOUCH:settingsTouch(body,d);break;
+            case CONTROLLERS:settingsControllers(body,d);break;
+            case KEYBOARD:settingsBindings(body,d,false);break;
+            case GAMEPAD:settingsBindings(body,d,true);break;
+            case AUDIO_LANGUAGE:settingsAudio(body,d);break;
+            case DIAGNOSTICS:settingsDiagnostics(body,d);break;
+            default:
+                menuNote(body,"Changes are staged until Apply. Back from a category keeps the draft.");
+                for(SettingsDraft.Category c:SettingsDraft.Category.values())if(c!=SettingsDraft.Category.OVERVIEW)
+                    menuAction(body,settingsTitle(c),()->openSettingsCategory(c),false);
+                break;
+        }
+        scroll.addView(body,new ScrollView.LayoutParams(-1,-2));shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout footer=new LinearLayout(this);
+        String reset=category==SettingsDraft.Category.OVERVIEW?"Reset all":"Reset category";
+        Button defaults=menuButton(reset,()->{
+            captureSettings.run();
+            new AlertDialog.Builder(this).setMessage(tr(category==SettingsDraft.Category.OVERVIEW?"Reset all settings in the draft?":"Reset this category in the draft?"))
+                .setPositiveButton(tr("Defaults"),(x,y)->{if(settingsDraft==d){d.reset(category,prerelease);buildMainMenu();}})
+                .setNegativeButton(tr("Cancel"),null).show();
+        },false);
+        for(Button b:new Button[]{defaults,menuButton("Cancel",()->confirmDiscardSettings(()->leaveSettings()),false),menuButton("Apply",()->applySettingsDraft(),true)}){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));footer.addView(b,lp);
+        }
+        shell.addView(footer);mainMenu.addView(shell,new FrameLayout.LayoutParams(-1,-1));
     }
     private void applyAudioSettings(){
         ++audioGeneration;

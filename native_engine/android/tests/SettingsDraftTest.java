@@ -1,0 +1,30 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+public final class SettingsDraftTest {
+    static void check(boolean b,String label){if(!b)throw new AssertionError(label);}
+    public static void main(String[] args){
+        int[] defaults=new int[KeyBindings.COUNT];defaults[0]=1;defaults[1]=2;
+        KeyBindings keyboard=new KeyBindings(defaults,new int[]{1,2,3});
+        KeyBindings gamepad=new KeyBindings(defaults,new int[]{1,2,3});
+        SettingsDraft baseline=new SettingsDraft(GraphicsSettings.defaults(),TouchLayout.defaults(),keyboard,gamepad);
+        baseline.reset(SettingsDraft.Category.OVERVIEW,true);
+        SettingsDraft d=new SettingsDraft(GraphicsSettings.defaults(),TouchLayout.defaults(),keyboard,gamepad);
+        d.reset(SettingsDraft.Category.OVERVIEW,true);
+        check(d.same(baseline),"same defaults");
+        d.keyboard.bind(0,2);
+        check(keyboard.get(0)==1&&keyboard.get(1)==2&&d.keyboard.get(0)==2&&d.keyboard.get(1)==1,"isolated key swap");
+        d.graphics=GraphicsSettings.preset(GraphicsSettings.MAXIMUM);d.touch=new TouchLayout(150,35,true);d.volume=10;d.language="ru";
+        check(!d.same(baseline),"dirty draft");
+        d.reset(SettingsDraft.Category.GRAPHICS,true);
+        check(d.graphics.matchingPreset()==GraphicsSettings.BASE&&d.touch.mirrored&&d.volume==10&&d.keyboard.get(0)==2&&d.language.equals("ru"),"category reset isolated");
+        d.reset(SettingsDraft.Category.KEYBOARD,true);
+        check(d.keyboard.get(0)==1&&d.gamepad.get(0)==1&&d.touch.mirrored,"binding defaults");
+        d.fpsCap=59;d.volume=120;d.deadzone=-5;d.cameraSensitivity=999;d.cameraAxes=7;d.language="unknown";d.normalize();
+        check(d.fpsCap==0&&d.volume==100&&d.deadzone==0&&d.cameraSensitivity==200&&d.cameraAxes==AxisProfile.AUTO&&d.language.equals("system"),"validation");
+        d.reset(SettingsDraft.Category.OVERVIEW,true);
+        check(d.same(baseline),"reset all");
+        d.reset(SettingsDraft.Category.OVERVIEW,false);
+        check(d.fpsCap==120&&d.vsync&&!d.extended,"release defaults");
+        check(baseline.fpsCap==0&&!baseline.vsync&&baseline.extended,"original snapshot unchanged");
+        System.out.println("Transactional settings draft and category defaults passed");
+    }
+}

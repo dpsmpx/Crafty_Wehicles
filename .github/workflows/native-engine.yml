@@ -150,6 +150,8 @@ jobs:
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.EquipmentResultTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/GraphicsSettings.java native_engine/android/tests/GraphicsSettingsTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.GraphicsSettingsTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/SettingsDraft.java native_engine/android/tests/SettingsDraftTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.SettingsDraftTest
           javac --release 8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/BenchmarkPlan.java native_engine/android/tests/BenchmarkPlanTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.BenchmarkPlanTest
           javac --release 8 -d build/native-android/input-tests native_engine/android-common/java/com/dpsmpx/craftyvehicles/net/LanInvitation.java native_engine/android/tests/LanInvitationTest.java
