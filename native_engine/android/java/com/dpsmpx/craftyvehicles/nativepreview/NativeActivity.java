@@ -62,7 +62,9 @@ public final class NativeActivity extends Activity {
     private GLSurfaceView view;
     private TextView status,fps,editorHint;
     private Button modeButton;
-    private LinearLayout drive,pedals,editorPanel,drivingHud,driveRow;
+    private LinearLayout drive,pedals,editorPanel,drivingHud,driveRow,quickActions;
+    private HudState currentHud;
+    private int renderedGameFlags=-1;
     private FrameLayout mainMenu;
     private LinearLayout editorToolbar;
     private LinearLayout hudTop;
@@ -352,7 +354,8 @@ public final class NativeActivity extends Activity {
         for(Button b:localizedButtons)if(b.getTag() instanceof String)b.setText(tr((String)b.getTag()));
         if(modeButton!=null){String key=editing?"PLAY":"EDIT";modeButton.setTag(key);modeButton.setText(tr(key));}
         if(editorHint!=null)editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
-        closeInspector();refreshEditorToolbar(true);
+        closeInspector();refreshEditorToolbar(true);refreshQuickActions(true);
+        if(currentHud!=null)renderGameHud(currentHud);
         if(menuVisible())buildMainMenu();
     }
     private GameAudio audio;
@@ -380,17 +383,67 @@ public final class NativeActivity extends Activity {
             String s=pendingHud.getAndSet(null);
             if(s==null)return;
             if(isFinishing()||isDestroyed())return;
-            int newline=s.indexOf('\n');
-            if(s.startsWith("FPS ")){
-                fps.setText(newline<0?s:s.substring(0,newline));
-                status.setText(UiLanguage.hud(newline<0?"":s.substring(newline+1),russian));
+            HudState parsed=HudState.parse(s);
+            if(parsed!=null){
+                // Ignore a queued report from the previous editor/drive mode.
+                if(HudState.has(parsed.flags,HudState.DRIVING)==editing)return;
+                currentHud=parsed;renderGameHud(parsed);refreshQuickActions(false);
             }else{
-                fps.setText("FPS --");status.setText(tr(s));
+                currentHud=null;fps.setText("FPS --");status.setText(tr(s));
+                detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
             }
-            int visibility=status.length()==0?View.GONE:View.VISIBLE;
-            if(detailsScroll.getVisibility()!=visibility)detailsScroll.setVisibility(visibility);
             }finally{hudQueued.set(false);if(pendingHud.get()!=null)scheduleHud();}
         });
+    }
+    private void renderGameHud(HudState state){
+        fps.setText(state.fps);
+        String game=UiLanguage.hud(state.gameplay(),russian);
+        if(!game.contentEquals(status.getText()))status.setText(game);
+        int visibility=game.isEmpty()?View.GONE:View.VISIBLE;
+        if(detailsScroll.getVisibility()!=visibility)detailsScroll.setVisibility(visibility);
+    }
+    private void showHudDetails(){
+        if(paused||modePending)return;
+        clearInput();
+        HudState snapshot=currentHud;
+        if(snapshot==null){new AlertDialog.Builder(this).setMessage(tr("Waiting for game status")).setPositiveButton(tr("OK"),null).show();return;}
+        new AlertDialog.Builder(this).setTitle(tr("Details"))
+            .setItems(tr(new String[]{"Game information","Diagnostics"}),(d,i)->{
+                if(paused||isDestroyed())return;
+                String value=i==0?snapshot.gameplay():snapshot.diagnostics;
+                if(value.isEmpty())value=tr(i==0?"No game information":"Enable extended diagnostics in Settings for more metrics");
+                String report=UiLanguage.hud(value,russian);
+                ScrollView scroll=new ScrollView(this);TextView text=new TextView(this);
+                text.setText(report);text.setTextColor(CvPalette.TEXT);text.setTextSize(14);text.setTextIsSelectable(true);
+                text.setPadding(dp(16),dp(8),dp(16),dp(8));scroll.addView(text);
+                new AlertDialog.Builder(this).setTitle(tr(i==0?"Game information":"Diagnostics")).setView(scroll)
+                    .setPositiveButton(tr("Close"),null).setNeutralButton(tr("Copy"),(x,w)->{
+                        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Crafty Vehicles HUD",report));
+                    }).show();
+            }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void refreshQuickActions(boolean force){
+        if(quickActions==null)return;
+        int flags=editing?0:currentHud==null?HudState.DRIVING:currentHud.flags;
+        if(!force&&flags==renderedGameFlags)return;
+        renderedGameFlags=flags;quickActions.removeAllViews();
+        for(HudState.Quick action:HudState.quick(flags)){
+            String key;Runnable run;
+            switch(action){
+                case EQUIPMENT:key="TOOLS";run=()->equipmentMenu();break;
+                case FIRE:key="PULSE";run=()->editCommand("weapon_selected","");break;
+                case FLEET:key="FLEET";run=()->fleetMenu();break;
+                default:key="GROUP";run=()->pulseGroupMenu();break;
+            }
+            Button button=menuButton(key,()->{
+                if(editing||paused||modePending||menuVisible())return;
+                int actual=currentHud==null?HudState.DRIVING:currentHud.flags;
+                if(HudState.quick(actual).contains(action))run.run();
+            },action==HudState.Quick.FIRE);
+            button.setTextSize(13);button.setMinWidth(0);button.setMinimumWidth(dp(48));button.setMinimumHeight(dp(48));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));quickActions.addView(button,lp);
+        }
+        hud.requestLayout();
     }
     private void clearInput(){
         controls.clear();for(Button b:driveButtons)b.setPressed(false);
@@ -726,6 +779,7 @@ public final class NativeActivity extends Activity {
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
             if(message.equals("OK PLAY")){matchRecorded=false;missionRecorded=false;trainingRecorded=false;}
             closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
+            currentHud=null;status.setText("");detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             modeButton.setTag(editing?"PLAY":"EDIT");modeButton.setText(tr(editing?"PLAY":"EDIT"));
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
@@ -1169,13 +1223,23 @@ public final class NativeActivity extends Activity {
             }).show();
     }
     private void pulseGroupMenu(){
-        if(editing||paused||modePending)return;
-        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history","LAN room administration","Record mission result","Record training result","Record lesson completion","Share LAN invitation"};
-        new AlertDialog.Builder(this).setTitle(tr("Pulse controls")).setItems(tr(names),(d,i)->{
-            if(i<4)editCommand("weapon_select",Integer.toString(i+1));
-            else if(i==16)editCommand("lan_invitation","");
-            else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":i==10?"lan_results":i==11?"lan_history":i==12?"lan_admin":i==13?"mission_record":i==14?"training_record":"lesson_record","");
-        }).show();
+        if(editing||paused||modePending||menuVisible())return;
+        clearInput();
+        java.util.List<HudState.Action> actions=HudState.actions(currentHud==null?HudState.DRIVING:currentHud.flags);
+        if(actions.isEmpty()){
+            Toast.makeText(this,tr(currentHud==null?"Waiting for game status":"No contextual actions"),Toast.LENGTH_SHORT).show();return;
+        }
+        String[] names=new String[actions.size()];
+        for(int i=0;i<names.length;i++)names[i]=tr(actions.get(i).label);
+        new AlertDialog.Builder(this).setTitle(tr("Game actions")).setItems(names,(d,i)->{
+            if(editing||paused||modePending||menuVisible()||currentHud==null)return;
+            HudState.Action chosen=actions.get(i);
+            for(HudState.Action available:HudState.actions(currentHud.flags)){
+                if(available.command.equals(chosen.command)&&available.payload.equals(chosen.payload)){
+                    editCommand(chosen.command,chosen.payload);return;
+                }
+            }
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void fleetMenu(){
         if(editing||paused||modePending)return;
@@ -2551,6 +2615,7 @@ public final class NativeActivity extends Activity {
         options.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
         options.addView(toggle("-",()->{synchronized(cameraLock){zoom*=1.18f;}}));
         options.addView(toggle("SET",()->showMenuRoot(Page.SETTINGS)));
+        options.addView(toggle("Details",()->showHudDetails()));
         HorizontalScrollView headerScroll=new HorizontalScrollView(this);headerScroll.setHorizontalScrollBarEnabled(false);
         headerScroll.addView(options,new HorizontalScrollView.LayoutParams(-2,-2));
         header.addView(headerScroll,new LinearLayout.LayoutParams(0,-2,3));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
@@ -2558,13 +2623,8 @@ public final class NativeActivity extends Activity {
         top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(72)));
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drivingHud=new LinearLayout(this);drivingHud.setOrientation(LinearLayout.VERTICAL);drivingHud.setMotionEventSplittingEnabled(true);
-        LinearLayout actions=new LinearLayout(this);actions.setMotionEventSplittingEnabled(true);
-        actions.addView(toggle("TOOLS",()->equipmentMenu()));
-        actions.addView(toggle("FLEET",()->fleetMenu()));
-        actions.addView(toggle("PULSE",()->editCommand("weapon_selected","")));
-        actions.addView(toggle("GROUP",()->pulseGroupMenu()));
-        HorizontalScrollView actionScroll=new HorizontalScrollView(this);actionScroll.setHorizontalScrollBarEnabled(false);
-        actionScroll.addView(actions,new HorizontalScrollView.LayoutParams(-2,-2));drivingHud.addView(actionScroll,new LinearLayout.LayoutParams(-1,-2));
+        quickActions=new LinearLayout(this);quickActions.setMotionEventSplittingEnabled(true);
+        drivingHud.addView(quickActions,new LinearLayout.LayoutParams(-1,-2));refreshQuickActions(true);
         drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
         pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);

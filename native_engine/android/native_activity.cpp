@@ -266,20 +266,24 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         a->peak_fps=std::max(a->peak_fps,current);
         a->interval_frames=0;a->interval_ms=0;
         std::ostringstream out;out<<std::fixed<<std::setprecision(1)<<"FPS "<<current;
+        std::ostringstream diagnostic,gameplay,priority;
+        diagnostic<<std::fixed<<std::setprecision(1);
+        gameplay<<std::fixed<<std::setprecision(1);
+        priority<<std::fixed<<std::setprecision(1);
         if(details){
-            out<<"\nRender "<<stats->render_width<<"x"<<stats->render_height<<" | scale "<<quality_scale<<"% | fallback "<<stats->scale_fallback<<" | FXAA "<<stats->fxaa<<" | texture "<<stats->texture<<" | brightness "<<stats->brightness<<"% | post fallback "<<stats->post_fallback<<" | post draws "<<stats->post_draws<<" | MSAA "<<stats->samples<<"/"<<samples<<" | MSAA fallback "<<stats->msaa_fallback;
+            diagnostic<<"\nRender "<<stats->render_width<<"x"<<stats->render_height<<" | scale "<<quality_scale<<"% | fallback "<<stats->scale_fallback<<" | FXAA "<<stats->fxaa<<" | texture "<<stats->texture<<" | brightness "<<stats->brightness<<"% | post fallback "<<stats->post_fallback<<" | post draws "<<stats->post_draws<<" | MSAA "<<stats->samples<<"/"<<samples<<" | MSAA fallback "<<stats->msaa_fallback;
             const auto s=a->monitor.snapshot();
-            out<<"\nAvg "<<s.fps<<" | peak "<<a->peak_fps<<" | 1% "<<s.low1<<" | 0.1% "<<s.low01<<" | window "<<s.count
+            diagnostic<<"\nAvg "<<s.fps<<" | peak "<<a->peak_fps<<" | 1% "<<s.low1<<" | 0.1% "<<s.low01<<" | window "<<s.count
                <<"\nCPU (process/all cores) ";
-            if(a->metrics.cpu)out<<*a->metrics.cpu<<"%";else out<<"N/A";
-            out<<" | GPU N/A | RSS ";
-            if(a->metrics.rss)out<<double(*a->metrics.rss)/(1024*1024)<<" MiB";else out<<"N/A";
-            out<<"\nCPU frame work "<<submit_ms<<" ms | GPU draw ";
-            if(auto gpu=a->gpu.latest())out<<*gpu<<" ms";else out<<"N/A";
-            out<<" | max "<<s.max_ms
+            if(a->metrics.cpu)diagnostic<<*a->metrics.cpu<<"%";else diagnostic<<"N/A";
+            diagnostic<<" | GPU N/A | RSS ";
+            if(a->metrics.rss)diagnostic<<double(*a->metrics.rss)/(1024*1024)<<" MiB";else diagnostic<<"N/A";
+            diagnostic<<"\nCPU frame work "<<submit_ms<<" ms | GPU draw ";
+            if(auto gpu=a->gpu.latest())diagnostic<<*gpu<<" ms";else diagnostic<<"N/A";
+            diagnostic<<" | max "<<s.max_ms
                <<" ms | budget "<<s.budget_ms<<" ms | display Hz ";
-            if(a->display_hz>0)out<<a->display_hz;else out<<"N/A";
-            out<<"\nOver budget (window) "<<s.window_over_budget<<"/"<<s.count
+            if(a->display_hz>0)diagnostic<<a->display_hz;else diagnostic<<"N/A";
+            diagnostic<<"\nOver budget (window) "<<s.window_over_budget<<"/"<<s.count
                <<" | long intervals (>1.5x) "<<s.window_long_intervals<<"/"<<s.count
                <<"\nEpoch frames "<<s.total_frames<<" | over budget "<<s.over_budget<<" | long "<<s.long_intervals
                <<" | stalls "<<s.stutters<<" | freezes "<<s.freezes<<" | dropped ticks "<<s.dropped_ticks
@@ -287,13 +291,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                <<" | mode "<<(a->session.editing()?"edit":"play")
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
-        if(a->session.editing()){auto shared=a->session.shared_status();if(!shared.empty())out<<"\nShared editor | "<<shared;}
+        if(a->session.editing()){auto shared=a->session.shared_status();if(!shared.empty())gameplay<<"\nShared editor | "<<shared;}
         if(!a->session.editing()&&a->session.report()){
             const auto& r=*a->session.report();
-            out<<"\nHeat "<<r.heat*100<<"% | overheated "<<r.overheated<<" | speed "<<r.speed<<" m/s";
+            gameplay<<"\nHeat "<<r.heat*100<<"% | overheated "<<r.overheated<<" | speed "<<r.speed<<" m/s";
             if(details){
                 const auto& w=r.world;
-                out<<" | impacts "<<w.impacts.size()<<" | damage events "<<r.damage_events
+                diagnostic<<"\nVehicle impacts "<<w.impacts.size()<<" | damage events "<<r.damage_events
                    <<"\nPhysics: sleep "<<w.sleeping<<" | skipped "<<w.skipped_integrations
                    <<" | groups "<<w.sleeping_groups<<"/"<<w.group_sleeping<<" | group wakes "<<w.group_wakes
                    <<"\nPairs "<<w.broad_pairs<<" | SAT "<<w.box_tests<<" | contacts "<<w.contacts
@@ -306,154 +310,161 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         }
         if(!a->session.editing()&&!a->session.lan()){
             const auto& vehicle=a->session.vehicle();
-            if(!vehicle.weapon_states().empty())out<<"\nSelected pulse group: "<<a->session.selected_group();
-            if(!vehicle.pulse_orbs().empty())out<<"\nEnergy packets in flight: "<<vehicle.pulse_orbs().size();
+            if(!vehicle.weapon_states().empty())gameplay<<"\nSelected pulse group: "<<a->session.selected_group();
+            if(!vehicle.pulse_orbs().empty())gameplay<<"\nEnergy packets in flight: "<<vehicle.pulse_orbs().size();
             for(const auto& w:vehicle.weapon_states())if(w.available)
-                out<<"\nPulse #"<<w.part<<" G"<<w.group<<" | "<<w.loaded<<"/"<<w.reserve<<" | reload "<<w.reload<<" | cooldown "<<w.cooldown;
+                gameplay<<"\nPulse #"<<w.part<<" G"<<w.group<<" | "<<w.loaded<<"/"<<w.reserve<<" | reload "<<w.reload<<" | cooldown "<<w.cooldown;
             if(auto id=vehicle.first_winch())if(auto w=vehicle.winch_state(*id)){
-                out<<"\nWinch #"<<w->part<<" | ";
-                if(w->attached)out<<"cargo "<<w->cargo<<" | "<<w->length<<"/"<<w->target<<" m | "<<w->force<<" N | power "<<w->power*100<<"%";
-                else out<<"released";
+                gameplay<<"\nWinch #"<<w->part<<" | ";
+                if(w->attached)gameplay<<"cargo "<<w->cargo<<" | "<<w->length<<"/"<<w->target<<" m | "<<w->force<<" N | power "<<w->power*100<<"%";
+                else gameplay<<"released";
             }
         }
         if(!a->session.editing()&&!a->session.lan()){
             const auto& vehicle=a->session.vehicle();
             for(auto id:vehicle.gripper_ids())if(auto g=vehicle.grip_state(id)){
-                out<<"\nGrip #"<<id<<" | "<<(g->attached?"cargo "+std::to_string(g->cargo):g->queued?"pending":"open")<<" | power "<<g->power*100<<"%";
+                gameplay<<"\nGrip #"<<id<<" | "<<(g->attached?"cargo "+std::to_string(g->cargo):g->queued?"pending":"open")<<" | power "<<g->power*100<<"%";
             }
             if(details&&!vehicle.sensor_values().empty()){
-                out<<"\nSensors";for(const auto& [id,value]:vehicle.sensor_values())out<<" #"<<id<<"="<<value;
+                gameplay<<"\nSensors";for(const auto& [id,value]:vehicle.sensor_values())gameplay<<" #"<<id<<"="<<value;
             }
             for(const auto& m:vehicle.mechanism_states())
-                out<<"\n"<<(m.kind==physics::JointKind::hinge?"Servo #":"Piston #")<<m.part<<" | "<<m.position<<" / "<<m.target<<(m.automatic?" | logic":"");
+                gameplay<<"\n"<<(m.kind==physics::JointKind::hinge?"Servo #":"Piston #")<<m.part<<" | "<<m.position<<" / "<<m.target<<(m.automatic?" | logic":"");
         }
         if(!a->session.editing()&&a->session.lan()){
             const auto& lan=*a->session.lan();
-            out<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status()<<" | port "<<lan.port()
+            priority<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status();
+            if(lan.connected()&&!lan.controls_armed())priority<<(lan.stalled()?" | awaiting fresh snapshot":" | release controls");
+            diagnostic<<"\nLAN "<<(lan.hosting()?"host":"client")<<" | "<<lan.status()<<" | port "<<lan.port()
                <<" | player "<<lan.player()<<" | snapshot "<<lan.snapshot_tick()<<" | shapes "<<lan.shapes();
-            if(lan.hosting())out<<" | discovery "<<(lan.discoverable()?"on":"off/unavailable");
-            else out<<" | reconnects "<<lan.reconnects()<<" | retry "<<lan.retry_attempts()<<" | visual lead "<<lan.visual_lead_ms()<<" ms | presentation delay "<<lan.presentation_delay_ms()<<" ms | snaps "<<lan.presentation_discontinuities();
-            if(lan.connected()&&!lan.controls_armed())out<<(lan.stalled()?" | awaiting fresh snapshot":" | release controls");
+            if(lan.hosting())diagnostic<<" | discovery "<<(lan.discoverable()?"on":"off/unavailable");
+            else diagnostic<<" | reconnects "<<lan.reconnects()<<" | retry "<<lan.retry_attempts()<<" | visual lead "<<lan.visual_lead_ms()<<" ms | presentation delay "<<lan.presentation_delay_ms()<<" ms | snaps "<<lan.presentation_discontinuities();
+            if(lan.connected()&&!lan.controls_armed())diagnostic<<(lan.stalled()?" | awaiting fresh snapshot":" | release controls");
             if(lan.connected()){
-                out<<" | TLS 1.3 "<<(lan.authenticated()?"PSK":"open")<<" | wire TX/RX "<<lan.wire_tx()<<"/"<<lan.wire_rx()<<" B";
+                diagnostic<<" | TLS 1.3 "<<(lan.authenticated()?"PSK":"open")<<" | wire TX/RX "<<lan.wire_tx()<<"/"<<lan.wire_rx()<<" B";
                 const auto& link=lan.telemetry();
-                out<<"\nRTT ";
-                if(link.rtt())out<<*link.rtt()<<" ms";else out<<"N/A";
-                out<<" | jitter ";
-                if(link.jitter())out<<*link.jitter()<<" ms";else out<<"N/A";
-                out<<" | probes "<<link.samples()<<" | timeouts "<<link.timeouts();
-                if(auto p95=link.rtt_p95())out<<" | RTT p95 "<<*p95<<" ms";
-                out<<"\nSnapshot age ";
-                if(auto age=link.snapshot_age())out<<*age<<" ms";else out<<"N/A";
-                out<<" | arrival variation ";
-                if(link.arrival_variation())out<<*link.arrival_variation()<<" ms";else out<<"N/A";
-                out<<" | gaps "<<link.gap_events()<<" | 20Hz gap estimate "<<link.skipped_snapshots()<<" | arrival stalls "<<link.stall_events()<<" | control stalls "<<lan.control_stalls();
-                if(auto maximum=link.max_arrival_ms())out<<" | max interval "<<*maximum<<" ms";
-                out<<"\nState keyframes "<<lan.keyframes()<<" | deltas "<<lan.deltas()<<" | RX state "<<lan.state_bytes()<<" B | recovered "<<lan.recoveries();
-                if(lan.hosting())out<<" | encoded "<<lan.host_state_bytes()<<"/"<<lan.host_full_equivalent()<<" B (full equivalent) | delta builds/reuses "<<lan.delta_builds()<<"/"<<lan.delta_reuses()<<" | throttled "<<lan.throttled_peers()<<" | state skips "<<lan.adaptive_skips()<<" | deferrals "<<lan.deferred_frames();
-                out<<"\nTX queued "<<lan.pending_bytes()<<" B | superseded inputs "<<lan.replaced_inputs();
-                if(lan.hosting())out<<" | host peak "<<lan.host_peak_pending()<<" B | superseded snapshots "<<lan.replaced_snapshots()<<" | slow disconnects "<<lan.slow_disconnects()<<"\n"<<lan.host_diagnostics();
+                diagnostic<<"\nRTT ";
+                if(link.rtt())diagnostic<<*link.rtt()<<" ms";else diagnostic<<"N/A";
+                diagnostic<<" | jitter ";
+                if(link.jitter())diagnostic<<*link.jitter()<<" ms";else diagnostic<<"N/A";
+                diagnostic<<" | probes "<<link.samples()<<" | timeouts "<<link.timeouts();
+                if(auto p95=link.rtt_p95())diagnostic<<" | RTT p95 "<<*p95<<" ms";
+                diagnostic<<"\nSnapshot age ";
+                if(auto age=link.snapshot_age())diagnostic<<*age<<" ms";else diagnostic<<"N/A";
+                diagnostic<<" | arrival variation ";
+                if(link.arrival_variation())diagnostic<<*link.arrival_variation()<<" ms";else diagnostic<<"N/A";
+                diagnostic<<" | gaps "<<link.gap_events()<<" | 20Hz gap estimate "<<link.skipped_snapshots()<<" | arrival stalls "<<link.stall_events()<<" | control stalls "<<lan.control_stalls();
+                if(auto maximum=link.max_arrival_ms())diagnostic<<" | max interval "<<*maximum<<" ms";
+                diagnostic<<"\nState keyframes "<<lan.keyframes()<<" | deltas "<<lan.deltas()<<" | RX state "<<lan.state_bytes()<<" B | recovered "<<lan.recoveries();
+                if(lan.hosting())diagnostic<<" | encoded "<<lan.host_state_bytes()<<"/"<<lan.host_full_equivalent()<<" B (full equivalent) | delta builds/reuses "<<lan.delta_builds()<<"/"<<lan.delta_reuses()<<" | throttled "<<lan.throttled_peers()<<" | state skips "<<lan.adaptive_skips()<<" | deferrals "<<lan.deferred_frames();
+                diagnostic<<"\nTX queued "<<lan.pending_bytes()<<" B | superseded inputs "<<lan.replaced_inputs();
+                if(lan.hosting())diagnostic<<" | host peak "<<lan.host_peak_pending()<<" B | superseded snapshots "<<lan.replaced_snapshots()<<" | slow disconnects "<<lan.slow_disconnects()<<"\n"<<lan.host_diagnostics();
             }
             if(lan.roster()){
                 const auto& roster=*lan.roster();
-                out<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":net::competition_name(roster.competition))<<" | players";
-                for(auto id:roster.players)out<<" #"<<id<<(std::binary_search(roster.detached.begin(),roster.detached.end(),id)?" (reconnecting)":"");
+                priority<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":net::competition_name(roster.competition))<<" | players";
+                for(auto id:roster.players)priority<<" #"<<id<<(std::binary_search(roster.detached.begin(),roster.detached.end(),id)?" (reconnecting)":"");
                 if(roster.competition!=net::Competition::none){
-                    out<<"\nRound "<<roster.round<<" | history "<<lan.history_count()<<" | "<<double(roster.elapsed)/120<<"/180 s | ";
+                    priority<<"\nRound "<<roster.round<<" | history "<<lan.history_count()<<" | "<<double(roster.elapsed)/120<<"/180 s | ";
                     switch(roster.phase){
-                        case net::MatchPhase::waiting:if(roster.countdown)out<<"START IN "<<(roster.countdown+119)/120;else out<<"ready "<<roster.ready.size()<<"/"<<roster.capacity<<" (GROUP menu)";break;
-                        case net::MatchPhase::running:out<<"running";break;
-                        case net::MatchPhase::first_wins:out<<"team 1 wins";break;
-                        case net::MatchPhase::second_wins:out<<"team 2 wins";break;
-                        case net::MatchPhase::draw:out<<"draw";break;
+                        case net::MatchPhase::waiting:if(roster.countdown)priority<<"START IN "<<(roster.countdown+119)/120;else priority<<"ready "<<roster.ready.size()<<"/"<<roster.capacity<<" (GROUP menu)";break;
+                        case net::MatchPhase::running:priority<<"running";break;
+                        case net::MatchPhase::first_wins:priority<<"team 1 wins";break;
+                        case net::MatchPhase::second_wins:priority<<"team 2 wins";break;
+                        case net::MatchPhase::draw:priority<<"draw";break;
                         default:break;
                     }
-                    if(roster.phase>=net::MatchPhase::first_wins)out<<" | rematch votes "<<roster.ready.size();
+                    if(roster.phase>=net::MatchPhase::first_wins)priority<<" | rematch votes "<<roster.ready.size();
                     if(roster.competition==net::Competition::capture){
-                        out<<"\nControl "<<double(roster.capture.first)/120<<" : "<<double(roster.capture.second)/120<<" / 30 zone-s";
-                        for(unsigned zone=0;zone<net::capture_x.size();++zone)out<<" | "<<net::capture_zone_name(zone)<<": "<<net::capture_occupancy_name(roster.capture.zone(zone));
+                        priority<<"\nControl "<<double(roster.capture.first)/120<<" : "<<double(roster.capture.second)/120<<" / 30 zone-s";
+                        for(unsigned zone=0;zone<net::capture_x.size();++zone)priority<<" | "<<net::capture_zone_name(zone)<<": "<<net::capture_occupancy_name(roster.capture.zone(zone));
                     }
                     for(const auto& member:roster.members){
-                        if(net::is_race(roster.competition)){out<<"\nRacer #"<<member.id<<" | checkpoints "<<member.checkpoints<<"/"<<net::gate_count(roster.competition)<<" | finish ticks "<<member.finish_tick;continue;}
-                        out<<"\nTeam "<<member.team<<" | #"<<member.id<<(member.alive?" alive":" eliminated")<<" | hits "<<member.hits<<" | activations "<<member.activations<<" | damage "<<member.damage_events;
-                        if(roster.competition==net::Competition::service_duel)out<<" | credits "<<member.credits<<" | repairs "<<member.repairs;
+                        if(net::is_race(roster.competition)){priority<<"\nRacer #"<<member.id<<" | checkpoints "<<member.checkpoints<<"/"<<net::gate_count(roster.competition)<<" | finish ticks "<<member.finish_tick;continue;}
+                        priority<<"\nTeam "<<member.team<<" | #"<<member.id<<(member.alive?" alive":" eliminated")<<" | hits "<<member.hits<<" | activations "<<member.activations<<" | damage "<<member.damage_events;
+                        if(roster.competition==net::Competition::service_duel)priority<<" | credits "<<member.credits<<" | repairs "<<member.repairs;
                     }
                 }
             }
             if(lan.cargo()){
                 const auto& progress=*lan.cargo();
-                out<<"\nCo-op cargo "<<progress.completed<<"/"<<progress.total<<" | "<<double(progress.elapsed_ticks)/120<<" s | ";
+                priority<<"\nCo-op cargo "<<progress.completed<<"/"<<progress.total<<" | "<<double(progress.elapsed_ticks)/120<<" s | ";
                 switch(progress.result){
-                    case maps::Result::running:out<<"running";break;
-                    case maps::Result::success:out<<"complete";break;
-                    case maps::Result::timeout:out<<"timeout";break;
-                    case maps::Result::failed:out<<"failed";break;
+                    case maps::Result::running:priority<<"running";break;
+                    case maps::Result::success:priority<<"complete";break;
+                    case maps::Result::timeout:priority<<"timeout";break;
+                    case maps::Result::failed:priority<<"failed";break;
                 }
-                out<<" | hold "<<double(progress.hold_ticks)/120<<" s";
+                priority<<" | hold "<<double(progress.hold_ticks)/120<<" s";
             }
-            if(auto receipt=lan.receipt())out<<"\nCommand #"<<receipt->sequence<<" | "<<(receipt->accepted?"accepted":"refused");
+            if(auto receipt=lan.receipt())priority<<"\nCommand #"<<receipt->sequence<<" | "<<(receipt->accepted?"accepted":"refused");
             if(lan.modules())for(const auto& m:lan.modules()->entries){
-                out<<"\nModule #"<<m.part;
-                if(m.kind==net::ModuleKind::winch)out<<" winch "<<m.position<<"/"<<m.target<<" m";
-                else if(m.kind==net::ModuleKind::gripper)out<<" grip";
-                else out<<" actuator "<<m.position<<"/"<<m.target;
-                if(m.cargo)out<<" cargo "<<m.cargo;
+                priority<<"\nModule #"<<m.part;
+                if(m.kind==net::ModuleKind::winch)priority<<" winch "<<m.position<<"/"<<m.target<<" m";
+                else if(m.kind==net::ModuleKind::gripper)priority<<" grip";
+                else priority<<" actuator "<<m.position<<"/"<<m.target;
+                if(m.cargo)priority<<" cargo "<<m.cargo;
             }
         }
         if(!a->session.editing()&&a->session.convoy()){
             const auto& c=*a->session.convoy();
-            out<<"\nConvoy | vehicle "<<c.selected()<<"/3 | "<<(c.following()?"follow":"hold")
+            priority<<"\nConvoy | vehicle "<<c.selected()<<"/3 | "<<(c.following()?"follow":"hold")
                <<" | cargo #"<<c.active_cargo()<<" | "<<(c.cargo_owner()?std::to_string(*c.cargo_owner()):"free");
-            if(c.route())out<<" | credits "<<c.credits();
-            if(c.supply_route())out<<" | supply "<<(c.supplied()?"delivered":"pending");
-            if(c.recovery())out<<" | recovery #"<<c.recovery_body();
-            if(c.maintenance())out<<" | maintenance "<<(c.maintenance_pending()?"pending":"repaired")<<" | repair "<<c.maintenance_damage();
-            if(c.overhaul_price())out<<" | overhaul "<<c.overhaul_price()<<" credits";
-            if(c.automatic_switches())out<<" | auto switches "<<c.automatic_switches();
+            if(c.route())priority<<" | credits "<<c.credits();
+            if(c.supply_route())priority<<" | supply "<<(c.supplied()?"delivered":"pending");
+            if(c.recovery())priority<<" | recovery #"<<c.recovery_body();
+            if(c.maintenance())priority<<" | maintenance "<<(c.maintenance_pending()?"pending":"repaired")<<" | repair "<<c.maintenance_damage();
+            if(c.overhaul_price())priority<<" | overhaul "<<c.overhaul_price()<<" credits";
+            if(c.automatic_switches())priority<<" | auto switches "<<c.automatic_switches();
         }
         if(!a->session.editing()&&a->session.match()){
             const auto& m=*a->session.match();const auto& stats=m.stats();
-            out<<"\n"<<m.mode_name()<<" | "<<m.status()
+            priority<<"\n"<<m.mode_name()<<" | "<<m.status()
                <<" | "<<m.remaining()<<" s\nTeam "<<stats.friendly_alive<<" vs "<<stats.enemy_alive
                <<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
-            if(m.objectives())out<<"\nCombined mission "<<m.objective_done()<<"/"<<m.objective_total()<<" | checkpoints "<<m.objectives()->completed()<<"/"<<m.objectives()->total();
-            if(m.service_enabled())out<<"\nService credits "<<stats.credits<<" | restored "<<stats.restored<<" | actions "<<stats.service_actions;
+            if(m.objectives())priority<<"\nCombined mission "<<m.objective_done()<<"/"<<m.objective_total()<<" | checkpoints "<<m.objectives()->completed()<<"/"<<m.objectives()->total();
+            if(m.service_enabled())priority<<"\nService credits "<<stats.credits<<" | restored "<<stats.restored<<" | actions "<<stats.service_actions;
         }
-        if(const auto hint=a->session.lesson_hint();!hint.empty())out<<"\n"<<hint;
+        if(const auto hint=a->session.lesson_hint();!hint.empty())priority<<"\n"<<hint;
         if(!a->session.editing()&&a->session.combined()){
             const auto& c=*a->session.combined();
-            out<<"\nCombined mission "<<c.completed()<<"/"<<c.total()<<" | "<<c.status()<<" | "<<c.elapsed()<<" s";
+            priority<<"\nCombined mission "<<c.completed()<<"/"<<c.total()<<" | "<<c.status()<<" | "<<c.elapsed()<<" s";
         }
         if(!a->session.editing()&&a->session.training()){
             const auto& t=*a->session.training();
-            out<<"\nTraining "<<t.status()<<" | targets "<<t.completed()<<"/"<<t.targets().size()<<" | score "<<t.score()
+            priority<<"\nTraining "<<t.status()<<" | targets "<<t.completed()<<"/"<<t.targets().size()<<" | score "<<t.score()
                <<" | hits "<<t.hits()<<"/"<<t.attempts()<<" | "<<t.elapsed()<<" s";
         }
         if(!a->session.editing()&&a->session.mission()&&a->session.mission()->total()>0){
             const auto& m=*a->session.mission();
-            out<<"\nMission "<<m.completed()<<"/"<<m.total()<<" | "<<m.elapsed()<<" s | ";
+            priority<<"\nMission "<<m.completed()<<"/"<<m.total()<<" | "<<m.elapsed()<<" s | ";
             switch(m.result()){
-                case maps::Result::running:out<<"running";break;
-                case maps::Result::success:out<<"complete";break;
-                case maps::Result::timeout:out<<"timeout";break;
-                case maps::Result::failed:out<<"failed";break;
+                case maps::Result::running:priority<<"running";break;
+                case maps::Result::success:priority<<"complete";break;
+                case maps::Result::timeout:priority<<"timeout";break;
+                case maps::Result::failed:priority<<"failed";break;
             }
-            out<<" | block integrity "<<m.integrity()*100<<"%";
-            if(m.result()==maps::Result::success)out<<" | medal "<<m.medal_name();
-            if(m.rules().min_block_integrity>0)out<<" | minimum "<<m.rules().min_block_integrity*100<<"%";
+            priority<<" | block integrity "<<m.integrity()*100<<"%";
+            if(m.result()==maps::Result::success)priority<<" | medal "<<m.medal_name();
+            if(m.rules().min_block_integrity>0)priority<<" | minimum "<<m.rules().min_block_integrity*100<<"%";
             if(!a->session.convoy()||!a->session.convoy()->maintenance_pending())if(const auto* g=m.active_goal()){
-                out<<"\nGoal: "<<(g->body?"cargo "+std::to_string(g->body):"vehicle")<<" | ";
+                priority<<"\nGoal: "<<(g->body?"cargo "+std::to_string(g->body):"vehicle")<<" | ";
                 switch(g->condition){
-                    case maps::CargoCondition::any:out<<"reach zone";break;
-                    case maps::CargoCondition::attached:out<<"attach/carry";break;
-                    case maps::CargoCondition::released:out<<"release in zone";break;
+                    case maps::CargoCondition::any:priority<<"reach zone";break;
+                    case maps::CargoCondition::attached:priority<<"attach/carry";break;
+                    case maps::CargoCondition::released:priority<<"release in zone";break;
                 }
-                out<<" | hold "<<m.hold()<<"/"<<g->dwell<<" s";
-                if(auto status=m.goal_status(a->session.vehicle()))out<<"\nGoal distance "<<status->distance<<" / "<<g->radius<<" m | speed "<<status->speed<<" / "<<g->max_speed<<" m/s | "<<(status->inside?"inside":"outside")<<" | "<<(status->condition?"condition OK":"condition pending");
+                priority<<" | hold "<<m.hold()<<"/"<<g->dwell<<" s";
+                if(auto status=m.goal_status(a->session.vehicle()))priority<<"\nGoal distance "<<status->distance<<" / "<<g->radius<<" m | speed "<<status->speed<<" / "<<g->max_speed<<" m/s | "<<(status->inside?"inside":"outside")<<" | "<<(status->condition?"condition OK":"condition pending");
             }
         }
-        if(details)log(*a,out.str());
-        return str(env,out.str());
+        // Keep all original gameplay/technical fields accessible and in
+        // extended journal reports. The Android UI no longer displays diagnostics
+        // by default or infers actions from translated telemetry.
+        const std::string fps_text=out.str(),objectives=priority.str(),equipment=gameplay.str(),technical=diagnostic.str();
+        if(details)log(*a,fps_text+technical+objectives+equipment);
+        return str(env,std::string("HUD1\n")+fps_text+"\n"+std::to_string(a->session.game_ui_flags())+
+            "\nHUD_PRIMARY"+objectives+"\nHUD_GAME"+equipment+"\nHUD_DIAG"+technical);
     }catch(...){return str(env,"ERROR: frame exception");}
 }
 

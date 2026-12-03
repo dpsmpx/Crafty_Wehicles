@@ -450,6 +450,39 @@ public:
     render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(lan_?lan_->camera:convoy_?convoy_->camera:match_?match_->camera:session_.camera);}
     const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(lan_?lan_->ground():convoy_?convoy_->ground():match_?match_->ground():session_.ground());}
     const Vehicle& vehicle()const{return convoy_?convoy_->vehicle():match_?match_->vehicle():session_.vehicle();}
+    // Android HUD capabilities; separate from gameplay commands and permissions.
+    enum GameUiFlag : std::uint32_t {
+        hud_driving=1u,hud_lan=2u,hud_host=4u,hud_competitive=8u,hud_pulse=16u,
+        hud_fleet=32u,hud_match=64u,hud_service=128u,hud_mission=256u,
+        hud_training=512u,hud_lesson=1024u,hud_guide=2048u
+    };
+    std::uint32_t game_ui_flags()const{
+        if(editing_)return 0;
+        std::uint32_t flags=hud_driving;
+        if(lan_){
+            flags|=hud_lan;
+            if(lan_->hosting())flags|=hud_host;
+            if(lan_->roster()&&lan_->roster()->competition!=net::Competition::none){
+                flags|=hud_competitive;
+                if(!net::is_race(lan_->roster()->competition))flags|=hud_pulse;
+                if(lan_->roster()->competition==net::Competition::service_duel)flags|=hud_service;
+            }
+            return flags;
+        }
+        if(convoy_)return flags|hud_fleet|hud_mission;
+        flags|=hud_guide;
+        if(!vehicle().weapon_states().empty())flags|=hud_pulse;
+        if(match_){
+            flags|=hud_match|hud_mission;
+            if(match_->service_enabled())flags|=hud_service;
+        }
+        if(!lesson_.empty())flags|=hud_lesson;
+        else{
+            if(combined()||mission())flags|=hud_mission;
+            if(!combined()&&training())flags|=hud_training;
+        }
+        return flags;
+    }
     void resume(){if(lan_)lan_->resume();else if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
         if(editing_){if(shared_)sync_shared();if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}

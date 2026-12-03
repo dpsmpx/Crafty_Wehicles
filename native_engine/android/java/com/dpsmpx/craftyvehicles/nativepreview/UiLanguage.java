@@ -8,6 +8,13 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Game actions","Игровые действия");
+        RU.put("Enable extended diagnostics in Settings for more metrics","Включите расширенную диагностику в настройках для дополнительных показателей");
+        RU.put("No game information","Нет игровой информации");
+        RU.put("No contextual actions","Нет доступных действий");
+        RU.put("Waiting for game status","Ожидание состояния игры");
+        RU.put("Game information","Игровая информация");
+        RU.put("Details","Подробности");
         RU.put("Selection changed","Выделение изменилось");
         RU.put("Choose a part to place; use the star for favorites","Выберите деталь для установки; звезда добавляет в избранное");
         RU.put("No matching parts","Детали не найдены");

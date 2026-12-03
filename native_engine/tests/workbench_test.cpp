@@ -17,6 +17,7 @@ int main(){
             check(fixture->vehicle().world().body_count()>=30,"benchmark stress body count");
         }else if(scene==2){
             check(fixture->command("convoy_route")=="OK PLAY","benchmark convoy start");
+            check((fixture->game_ui_flags()&e::Workbench::hud_fleet)&&!(fixture->game_ui_flags()&e::Workbench::hud_pulse),"convoy HUD");
         }
         for(int i=0;i<120;++i){
             auto frame=fixture->advance(8333334ns,{0.4,0.2,false});
@@ -36,6 +37,7 @@ int main(){
     }
     auto w=e::Workbench::create();check(bool(w),"workbench");
     check(w->editor_ui_state()==0,"no editor controls while driving");
+    check((w->game_ui_flags()&e::Workbench::hud_driving)&&!(w->game_ui_flags()&(e::Workbench::hud_lan|e::Workbench::hud_fleet|e::Workbench::hud_pulse)),"default rover HUD capabilities");
     const auto initial=w->design();
     auto f=w->advance(16666667ns,{});check(f&&f->ticks==2,"play ticks");
     check(w->command("wheel_diagnostics").starts_with("WHEEL DIAGNOSTICS\n"),"local wheel diagnostics");
@@ -114,6 +116,7 @@ int main(){
     const auto bytes=w->save();check(bool(bytes),"save");
     check(!w->load("invalid")&&w->design()==initial,"invalid import");
     check(w->command("clear")=="OK"&&w->load(*bytes)&&w->design()==initial,"load");
+    check(w->game_ui_flags()==0,"no driving capabilities in editor");
     check(w->command("play")=="OK PLAY"&&!w->editing()&&w->vehicle().world().body_count()==5,"fresh test drive");
     check(w->command("clear")=="Open EDIT first","cannot edit running session");
     for(const auto name:{"sprint","slalom","endurance"}){
@@ -134,6 +137,7 @@ int main(){
     check(w->command("edit")=="OK EDIT","editor for race");
     check(w->command("map_race_trial","sprint")=="Time trial selected; choose PLAY","race selection");
     check(w->command("play")=="OK PLAY","race play");
+    check((w->game_ui_flags()&e::Workbench::hud_mission)&&!(w->game_ui_flags()&e::Workbench::hud_training),"race mission HUD");
     check(w->command("mission_record")=="No completed objective to record","no premature record");
     check(w->command("edit")=="OK EDIT","return from race");
     for(const auto name:{"hill_haul","recovery","bridge_freight","high_transfer"}){
