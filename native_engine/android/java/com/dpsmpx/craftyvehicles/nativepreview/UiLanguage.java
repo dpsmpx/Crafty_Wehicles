@@ -8,6 +8,25 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Invalid IPv4 address","Некорректный IPv4-адрес");
+        RU.put("Review connection","Проверить подключение");
+        RU.put("Invitation keys are never saved in connection history.","Ключи приглашений не сохраняются в истории подключений.");
+        RU.put("This discovered room reports that an invitation key is required.","Найденная комната сообщает, что требуется ключ приглашения.");
+        RU.put("Optional invitation key (64 hex characters)","Ключ приглашения (64 шестнадцатеричных символа, необязательно)");
+        RU.put("Host IPv4 address","IPv4-адрес хоста");
+        RU.put("LAN discovery unavailable","Поиск комнат LAN недоступен");
+        RU.put("Clear recent connections while keeping favorites?","Очистить историю подключений, сохранив избранное?");
+        RU.put("Clear non-favorite history","Очистить историю без избранного");
+        RU.put("Last connection was open","Последнее подключение было открытым");
+        RU.put("Last connection was private","Последнее подключение было защищённым");
+        RU.put("Recent connections","Недавние подключения");
+        RU.put("No successful connections recorded","Нет успешных подключений");
+        RU.put("Saved endpoints — last successful connection, not current availability","Сохранённые адреса — последнее успешное подключение, не текущая доступность");
+        RU.put("Direct shared editor IP","Общий конструктор по IP");
+        RU.put("Direct game IP","Игровая комната по IP");
+        RU.put("Choose a game mode or a shared construction room.","Выберите игровой режим или комнату совместного строительства.");
+        RU.put("Shared editor workspace","Рабочая область общего конструктора");
+        RU.put("Join room","Войти в комнату");
         RU.put("No rendering fallback reported","Резервный режим не обнаружен");
         RU.put("Rendering fallback active","Активен резервный режим рендера");
         RU.put("VSync request","Запрос VSync");

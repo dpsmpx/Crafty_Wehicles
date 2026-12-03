@@ -240,6 +240,11 @@ public final class NativeActivity extends Activity {
     private boolean paused=true;
     private boolean discovering;
     private int discoveryGeneration;
+    private AlertDialog roomBrowser;
+    private RoomDirectory.Endpoint pendingRoom;
+    private java.util.List<RoomDirectory.Found> discoveredRooms=java.util.Collections.emptyList();
+    private boolean roomScanDone;
+    private String roomScanStatus="";
     private volatile int joinGeneration;
     private boolean joinActive;
     private AlertDialog joinProgress;
@@ -647,12 +652,16 @@ public final class NativeActivity extends Activity {
             case CONVOY:catalogRows(body,UiActionCatalog.Group.CONVOY);break;
             case MAP_STUDIO:catalogRows(body,UiActionCatalog.Group.MAP_STUDIO);break;
             case MULTIPLAYER:
-                catalogRows(body,UiActionCatalog.Group.NETWORK);
-                menuAction(body,"Create room",()->openPage(Page.HOST),true);
-                menuAction(body,"Join from invitation",()->menuGarage(()->joinInvitationDialog()),false);
-                menuAction(body,"Shared editor",()->menuGarage(()->sharedEditorMenu()),false);
+                menuNote(body,"Trusted local network only. Do not expose the port to the Internet.");
+                menuAction(body,"Join room",()->showRoomBrowser(false),true);
+                menuAction(body,"Create room",()->openPage(Page.HOST),false);
+                menuAction(body,"Shared editor workspace",()->menuGarage(()->sharedEditorMenu()),false);
                 break;
-            case HOST:catalogRows(body,UiActionCatalog.Group.HOST);break;
+            case HOST:
+                menuNote(body,"Choose a game mode or a shared construction room.");
+                catalogRows(body,UiActionCatalog.Group.HOST);
+                menuAction(body,"Host shared editor",()->menuGarage(()->sharedEditorDialog(true)),false);
+                break;
             case CAREER:
                 menuAction(body,"Local career — personal records",()->careerDialog(),true);
                 menuAction(body,"Interactive lessons",()->menuGarage(()->lessonMenu()),false);
@@ -684,14 +693,15 @@ public final class NativeActivity extends Activity {
                 case PASTE:pasteJson(action.command);break;
                 case SAVE_MAP:saveNamedDialog(true);break;
                 case LOAD_MAP:mapLibrary();break;
-                case JOIN:lanDialog(false,false,0);break;
+                case JOIN:showRoomBrowser(false);break;
                 case DISCOVER:findLanRooms();break;
                 case HOST:lanDialog(true,action.hostMode==-1,Math.max(0,action.hostMode));break;
             }
         };
         // Map Studio actions deliberately keep the active map editor open.
         // Game starts and network admission use the existing confirmed garage path.
-        if(action.group==UiActionCatalog.Group.MAP_STUDIO&&editing){closeMainMenu();execute.run();}
+        if(action.kind==UiActionCatalog.Kind.JOIN||action.kind==UiActionCatalog.Kind.DISCOVER)execute.run();
+        else if(action.group==UiActionCatalog.Group.MAP_STUDIO&&editing){closeMainMenu();execute.run();}
         else menuGarage(execute);
     }
     private void menuGarage(Runnable next){
@@ -799,6 +809,11 @@ public final class NativeActivity extends Activity {
     private void startLanJoin(String payload,boolean shared){
         if(joinActive)return;
         if(handle==0||paused||!editing){modePending=false;return;}
+        pendingRoom=null;
+        try{
+            org.json.JSONArray fields=new org.json.JSONArray(payload);
+            if(fields.length()==3)pendingRoom=RoomDirectory.Endpoint.create(fields.getString(0),fields.getInt(1),shared,!fields.getString(2).isEmpty());
+        }catch(org.json.JSONException ignored){}
         sharedJoin=shared;joinActive=true;modePending=true;
         final int generation=++joinGeneration;
         final long h=handle;
@@ -830,7 +845,13 @@ public final class NativeActivity extends Activity {
                     view.postDelayed(()->joinStep(h,generation,"lan_join_poll",""),25);
                     return;
                 }
-                joinActive=false;dismissJoinProgress();if(sharedJoin&&result!=null&&result.startsWith("Shared editor opened"))modePending=false;editorMessage(result==null?"LAN join failed: internal error":result);
+                joinActive=false;dismissJoinProgress();
+                boolean admitted=sharedJoin?"Shared editor opened. Latest draft loaded.".equals(result):"OK PLAY".equals(result);
+                if(admitted&&pendingRoom!=null){
+                    RoomDirectory directory=readRoomDirectory();directory.record(pendingRoom,System.currentTimeMillis());saveRoomDirectory(directory);
+                }
+                pendingRoom=null;
+                if(sharedJoin&&result!=null&&result.startsWith("Shared editor opened"))modePending=false;editorMessage(result==null?"LAN join failed: internal error":result);
             });
         });
     }
@@ -839,7 +860,7 @@ public final class NativeActivity extends Activity {
     }
     private void cancelLanJoin(){
         if(!joinActive)return;
-        joinActive=false;++joinGeneration;dismissJoinProgress();modePending=false;
+        pendingRoom=null;joinActive=false;++joinGeneration;dismissJoinProgress();modePending=false;
         long h=handle;
         final String cancel=sharedJoin?"shared_join_cancel":"lan_join_cancel";
         if(h!=0&&!paused)view.queueEvent(()->editorCommand(h,cancel,""));
@@ -1554,7 +1575,7 @@ public final class NativeActivity extends Activity {
     }
     private void joinInvitationDialog(){joinInvitationDialog(false);}
     private void joinInvitationDialog(boolean sharedOnly){
-        if(!editing||mapEditing||modePending||paused)return;
+        if(modePending||paused||isDestroyed()||isFinishing())return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView note=new TextView(this);note.setText(tr("Paste an invitation from a trusted host. Nothing connects until you confirm."));form.addView(note);
         EditText token=new EditText(this);token.setSingleLine(true);token.setSaveEnabled(false);
@@ -1581,8 +1602,8 @@ public final class NativeActivity extends Activity {
                 "\n"+tr("Trusted local network only. Do not expose the port to the Internet.");
             AlertDialog confirm=new AlertDialog.Builder(this).setTitle(tr("Confirm LAN connection")).setMessage(summary)
                 .setPositiveButton(tr("Join"),(d,w)->{
-                    if(!editing||mapEditing||modePending||paused)return;
-                    clearInput();editCommand(invite.sharedEditor?"shared_join":"lan_join",new org.json.JSONArray().put(invite.address).put(invite.port).put(invite.code).toString());
+                    if(modePending||paused)return;
+                    menuGarage(()->editCommand(invite.sharedEditor?"shared_join":"lan_join",new org.json.JSONArray().put(invite.address).put(invite.port).put(invite.code).toString()));
                 }).setNegativeButton(tr("Cancel"),null).create();
             secureDialog(confirm);
         });
@@ -1649,6 +1670,7 @@ public final class NativeActivity extends Activity {
         secureDialog(pick);
     }
     private void lanDialog(boolean host,boolean cooperative,int competition){
+        if(!host){directRoomDialog(false,"",27851,false);return;}
         final boolean match=competition!=0;
         if(!editing||mapEditing||modePending||paused)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
@@ -1679,7 +1701,8 @@ public final class NativeActivity extends Activity {
             form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
             TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":match?"All players must confirm ready in GROUP menu. 180 second limit. Service duel has repair credits.":"Sandbox uses map physics, not mission scoring.");form.addView(note);
         }
-        new AlertDialog.Builder(this).setTitle(tr(host?(cooperative?"Host LAN cargo co-op":match?"Host LAN match":"Host LAN driving session"):"Join LAN session")).setView(form).setPositiveButton(tr(host?"Host":"Join"),(d,w)->{
+        ScrollView hostScroll=new ScrollView(this);hostScroll.addView(form);
+        secureDialog(new AlertDialog.Builder(this).setTitle(tr(host?(cooperative?"Host LAN cargo co-op":match?"Host LAN match":"Host LAN driving session"):"Join LAN session")).setView(hostScroll).setPositiveButton(tr(host?"Host":"Join"),(d,w)->{
             try{
                 int p=Integer.parseInt(port.getText().toString());
                 if(p<1024||p>65535){editorMessage("Invalid port");return;}
@@ -1691,51 +1714,131 @@ public final class NativeActivity extends Activity {
                 if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":competition==4?"lan_host_race":competition==5?"lan_host_capture":competition==6?"lan_host_slalom":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).put(advertise.isChecked()?1:0).put(access).toString());
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).put(access).toString());
             }catch(NumberFormatException e){editorMessage("Invalid room settings");}
-        }).setNegativeButton(tr("Cancel"),null).show();
+        }).setNegativeButton(tr("Cancel"),null).create());
     }
-    private void findLanRooms(){
-        if(!editing||mapEditing||modePending||paused||discovering)return;
-        clearInput();discovering=true;
-        final int generation=++discoveryGeneration;
-        AlertDialog scanning=new AlertDialog.Builder(this).setTitle(tr("Find LAN rooms"))
-            .setMessage(tr("Searching local IPv4 network…")).setNegativeButton(tr("Cancel"),(dialog,which)->{
-                if(generation==discoveryGeneration){++discoveryGeneration;discovering=false;}
-            }).create();
-        scanning.setOnCancelListener(dialog->{if(generation==discoveryGeneration){++discoveryGeneration;discovering=false;}});
-        scanning.show();
+    private RoomDirectory readRoomDirectory(){
+        return RoomDirectory.parse(getSharedPreferences("native_room_directory",MODE_PRIVATE).getString("endpoints",""));
+    }
+    private void saveRoomDirectory(RoomDirectory directory){
+        getSharedPreferences("native_room_directory",MODE_PRIVATE).edit().putString("endpoints",directory.encode()).apply();
+    }
+    private void closeRoomBrowser(){
+        ++discoveryGeneration;discovering=false;
+        if(roomBrowser!=null){AlertDialog old=roomBrowser;roomBrowser=null;old.dismiss();}
+        discoveredRooms=java.util.Collections.emptyList();roomScanDone=false;roomScanStatus="";
+    }
+    private void findLanRooms(){showRoomBrowser(true);}
+    private void showRoomBrowser(boolean scan){
+        if(paused||modePending||isFinishing()||isDestroyed())return;
+        closeRoomBrowser();clearInput();
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setPadding(dp(8),dp(6),dp(8),dp(6));
+        shell.setBackgroundColor(CvPalette.BACKGROUND);
+        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Join room")).setView(shell).setNegativeButton(tr("Close"),null).create();
+        roomBrowser=dialog;
+        dialog.setOnDismissListener(d->{if(roomBrowser==dialog){roomBrowser=null;++discoveryGeneration;discovering=false;discoveredRooms=java.util.Collections.emptyList();}});
+        renderRoomBrowser(body,dialog);dialog.show();
+        if(dialog.getWindow()!=null){
+            int available=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
+            dialog.getWindow().setLayout(-1,Math.max(dp(180),available));
+        }
+        if(scan)scanRoomBrowser(body,dialog);
+    }
+    private void renderRoomBrowser(LinearLayout body,AlertDialog owner){
+        if(roomBrowser!=owner)return;
+        body.removeAllViews();
+        menuNote(body,"Trusted local network only. Do not expose the port to the Internet.");
+        menuAction(body,"Join from invitation",()->{closeRoomBrowser();joinInvitationDialog();},true);
+        menuRow(body,"Direct game IP",()->{closeRoomBrowser();directRoomDialog(false,"",27851,false);},
+            "Direct shared editor IP",()->{closeRoomBrowser();directRoomDialog(true,"",27853,false);});
+        menuAction(body,discovering?"Searching local IPv4 network…":"Find LAN rooms",()->scanRoomBrowser(body,owner),false);
+        if(roomScanDone){
+            menuNote(body,"Discovered LAN rooms (unverified)");
+            if(discoveredRooms.isEmpty())menuNote(body,roomScanStatus.isEmpty()?"No rooms found. Check local network or use direct IP.":roomScanStatus);
+            for(RoomDirectory.Found room:discoveredRooms){
+                RoomDirectory.Endpoint e=room.endpoint;
+                menuNote(body,e.display()+" · "+tr(room.mode)+" · "+room.players+"/"+room.capacity);
+                menuAction(body,tr("Join")+" · "+tr(e.protectedRoom?"Private room (invitation key)":"Open room (not authenticated)"),()->{
+                    closeRoomBrowser();directRoomDialog(false,e.ip,e.port,e.protectedRoom);
+                },false);
+            }
+        }
+        RoomDirectory directory=readRoomDirectory();
+        menuNote(body,"Saved endpoints — last successful connection, not current availability");
+        if(directory.entries.isEmpty())menuNote(body,"No successful connections recorded");
+        for(boolean favorite:new boolean[]{true,false}){
+            boolean heading=false;
+            for(RoomDirectory.Recent item:directory.entries){
+                if(item.favorite!=favorite)continue;
+                if(!heading){menuNote(body,favorite?"Favorites":"Recent connections");heading=true;}
+                RoomDirectory.Endpoint e=item.endpoint;
+                menuNote(body,e.display()+" · "+tr(e.shared?"Shared vehicle editor":"LAN driving session"));
+                menuNote(body,tr(e.protectedRoom?"Last connection was private":"Last connection was open"));
+                LinearLayout row=new LinearLayout(this);
+                Button join=menuButton("Join",()->{closeRoomBrowser();directRoomDialog(e.shared,e.ip,e.port,false);},false);
+                row.addView(join,new LinearLayout.LayoutParams(0,-2,1));
+                Button star=menuButton(item.favorite?"Remove from favorites":"Add to favorites",()->{
+                    RoomDirectory latest=readRoomDirectory();latest.toggle(e.id());saveRoomDirectory(latest);renderRoomBrowser(body,owner);
+                },false);row.addView(star,new LinearLayout.LayoutParams(0,-2,2));
+                Button remove=menuButton("Remove",()->{
+                    RoomDirectory latest=readRoomDirectory();latest.remove(e.id());saveRoomDirectory(latest);renderRoomBrowser(body,owner);
+                },false);row.addView(remove,new LinearLayout.LayoutParams(0,-2,1));body.addView(row);
+            }
+        }
+        if(!directory.entries.isEmpty())menuAction(body,"Clear non-favorite history",()->new AlertDialog.Builder(this)
+            .setMessage(tr("Clear recent connections while keeping favorites?")).setPositiveButton(tr("Clear"),(d,w)->{
+                RoomDirectory latest=readRoomDirectory();latest.clearRecent();saveRoomDirectory(latest);renderRoomBrowser(body,owner);
+            }).setNegativeButton(tr("Cancel"),null).show(),false);
+    }
+    private void scanRoomBrowser(LinearLayout body,AlertDialog owner){
+        if(roomBrowser!=owner||paused||discovering||modePending)return;
+        discovering=true;roomScanDone=false;roomScanStatus="";discoveredRooms=java.util.Collections.emptyList();
+        final int generation=++discoveryGeneration;renderRoomBrowser(body,owner);
         new Thread(()->{
             String result=discoverLan();
+            java.util.List<RoomDirectory.Found> rows=RoomDirectory.discovery(result);
             runOnUiThread(()->{
-                scanning.dismiss();
-                if(generation!=discoveryGeneration)return;
-                discovering=false;
-                if(paused||isFinishing()||isDestroyed()||!editing||mapEditing||modePending)return;
-                if(result==null||result.isEmpty()||result.startsWith("ERROR:")){
-                    new AlertDialog.Builder(this).setTitle(tr("LAN rooms")).setMessage(result==null||result.isEmpty()?"No rooms found. Check local network or use direct IP.":result)
-                        .setPositiveButton(tr("Direct IP"),(dialog,which)->lanDialog(false,false,0))
-                        .setNeutralButton(tr("Join from invitation"),(dialog,which)->joinInvitationDialog()).setNegativeButton(tr("Close"),null).show();return;
-                }
-                java.util.ArrayList<String[]> rows=new java.util.ArrayList<>();
-                java.util.ArrayList<String> labels=new java.util.ArrayList<>();
-                for(String line:result.split("\n")){
-                    String[] fields=line.split("\t");if(fields.length!=6)continue;
-                    rows.add(fields);labels.add(fields[0]+":"+fields[1]+"  |  "+fields[4]+"  |  "+fields[2]+"/"+fields[3]+("1".equals(fields[5])?" | code required":""));
-                }
-                new AlertDialog.Builder(this).setTitle(tr("Discovered LAN rooms (unverified)")).setItems(tr(labels.toArray(new String[0])),(dialog,index)->{
-                    if(paused||!editing||mapEditing||modePending)return;
-                    String[] fields=rows.get(index);
-                    int portNumber=Integer.parseInt(fields[1]);
-                    if(portNumber<1024||portNumber>65535){editorMessage("Unsupported port");return;}
-                    if("1".equals(fields[5])){
-                        EditText code=new EditText(this);code.setSingleLine(true);code.setSaveEnabled(false);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-                        new AlertDialog.Builder(this).setTitle(tr("Room code")).setView(code).setPositiveButton(tr("Join"),(codeDialog,which)->{
-                            String access=code.getText().toString();if(!access.matches("[0-9a-fA-F]{64}")){editorMessage("Invalid room code");return;}
-                            clearInput();modePending=true;editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).put(access).toString());
-                        }).setNegativeButton(tr("Cancel"),null).show();
-                    }else{clearInput();modePending=true;editCommand("lan_join",new org.json.JSONArray().put(fields[0]).put(portNumber).put("").toString());}
-                }).setNeutralButton(tr("Direct IP"),(dialog,which)->lanDialog(false,false,0)).setNegativeButton(tr("Close"),null).show();
+                if(generation!=discoveryGeneration||roomBrowser!=owner||paused||isFinishing()||isDestroyed())return;
+                discovering=false;roomScanDone=true;discoveredRooms=rows;
+                if(result!=null&&result.startsWith("ERROR:"))roomScanStatus="LAN discovery unavailable";
+                renderRoomBrowser(body,owner);
             });
         },"CV-LAN-discovery").start();
+    }
+    private void directRoomDialog(boolean shared,String initialAddress,int initialPort,boolean codeRequired){
+        if(paused||modePending||isFinishing()||isDestroyed())return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
+        menuNote(form,"Trusted local network only. Do not expose the port to the Internet.");
+        menuNote(form,shared?"Shared vehicle editor":"LAN driving session");
+        EditText address=new EditText(this);address.setSingleLine(true);address.setHint(tr("Host IPv4 address"));address.setText(initialAddress);
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        address.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(15)});form.addView(address);
+        EditText port=new EditText(this);port.setSingleLine(true);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText(Integer.toString(initialPort));
+        port.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(5)});form.addView(port);
+        EditText code=new EditText(this);code.setSingleLine(true);code.setSaveEnabled(false);code.setHint(tr("Optional invitation key (64 hex characters)"));
+        code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(64)});form.addView(code);
+        if(codeRequired)menuNote(form,"This discovered room reports that an invitation key is required.");
+        menuNote(form,"Invitation keys are never saved in connection history.");
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(shared?"Join shared editor":"Join LAN session")).setView(scroll)
+            .setPositiveButton(tr("Review connection"),null).setNegativeButton(tr("Cancel"),null).create();
+        secureDialog(dialog);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String ip=address.getText().toString().trim(),access=code.getText().toString();
+            if(!RoomDirectory.validAddress(ip)){address.setError(tr("Invalid IPv4 address"));return;}
+            int p;try{p=Integer.parseInt(port.getText().toString());}catch(NumberFormatException ex){port.setError(tr("Invalid port"));return;}
+            if(p<1024||p>65535){port.setError(tr("Invalid port"));return;}
+            if((codeRequired&&access.isEmpty())||(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}"))){code.setError(tr("Invalid room code"));return;}
+            code.setText("");dialog.dismiss();
+            String summary=tr(shared?"Shared vehicle editor":"LAN driving session")+"\n"+ip+":"+p+"\n"+
+                tr(access.isEmpty()?"Open room (not authenticated)":"Private room (invitation key)")+"\n"+tr("Trusted local network only. Do not expose the port to the Internet.");
+            secureDialog(new AlertDialog.Builder(this).setTitle(tr("Confirm LAN connection")).setMessage(summary).setPositiveButton(tr("Join"),(d,w)->{
+                if(paused||modePending)return;
+                menuGarage(()->editCommand(shared?"shared_join":"lan_join",new org.json.JSONArray().put(ip).put(p).put(access).toString()));
+            }).setNegativeButton(tr("Cancel"),null).create());
+        });
     }
     private void mapBriefing(String raw){
         String[] rows=raw.split("\\n",-1);
@@ -2183,6 +2286,7 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorDialog(boolean host,boolean restore){sharedEditorDialog(host,restore,false);}
     private void sharedEditorDialog(boolean host,boolean restore,boolean automatic){
+        if(!host){directRoomDialog(true,"",27853,false);return;}
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView note=new TextView(this);note.setText("Trusted LAN only. Separate editing room. Edits are published explicitly. Merge independent changes by element ID, or preserve your draft before pulling a conflicting revision. The original private draft is kept until you choose to leave and keep the workspace.");form.addView(note);
         EditText ip=new EditText(this);ip.setSingleLine(true);ip.setHint("Host IPv4");if(!host)form.addView(ip);
@@ -2838,7 +2942,7 @@ public final class NativeActivity extends Activity {
     @Override protected void onPause(){
         closeInspector();closeEquipmentPanel();++runUiGeneration;
         ++sharedInvitationGeneration;
-        ++discoveryGeneration;discovering=false;
+        closeRoomBrowser();pendingRoom=null;
         final boolean interruptedJoin=joinActive;
         if(interruptedJoin){joinActive=false;++joinGeneration;dismissJoinProgress();modePending=false;}
         clearInput();
@@ -2863,7 +2967,7 @@ public final class NativeActivity extends Activity {
         super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
     }
     @Override protected void onDestroy(){
-        joinActive=false;++joinGeneration;dismissJoinProgress();
+        closeRoomBrowser();pendingRoom=null;joinActive=false;++joinGeneration;dismissJoinProgress();
         if(!paused){view.onPause();paused=true;}
         if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
         clearInput();if(inputManager!=null){inputManager.unregisterInputDeviceListener(inputListener);inputManager=null;}
