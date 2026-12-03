@@ -1,0 +1,220 @@
+# Crafty Vehicles — аудит UX и целевая архитектура интерфейса
+
+Дата: 2026-12-03. База: [4a206c7](https://github.com/dpsmpx/Crafty_Wehicles/commit/4a206c7e2ce4f53382addd05eb406297ff292a11), [CI 47091374556](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/47091374556) success. Запрос автора: убрать перегруженные интерфейсы и устаревшие совместимости, сократить экраны/кнопки без потери функций, единая палитра, стиль и расположение.
+
+**Статус:** аудит исходников и проект целевого UX, не реализация и не физическая приёмка. Предложенные числа, размеры и визуальные токены — цели, не результаты замера APK. Не утверждаем визуальные дефекты, которые невозможно подтвердить без запуска; проверка на Adreno 610, телефонах с вырезами, RU/EN и отдельном сервере обязательна.
+
+## 1. Источники и метод
+
+- [NativeActivity.java](../native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/NativeActivity.java), 2343 строки (с завершающей пустой строкой), 87 вызовов AlertDialog.Builder, 29 setItems, 55 созданий LinearLayout/FrameLayout/ScrollView/HorizontalScrollView. Это статические места создания, не количество уникальных окон и не runtime-частота. 743 RU.put в UiLanguage.java; количество записей не означает полную локализацию.
+- [GameUiStyle.java](../native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/GameUiStyle.java), [TouchLayout.java](../native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/TouchLayout.java), [HudInsets.java](../native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudInsets.java), [GraphicsSettings.java](../native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/GraphicsSettings.java), KeyBindings, ControlState, ExternalInput, AxisProfile, UiLanguage. Стиль применяется главным образом к Button; поля, списки, диалоги, ползунки и серверные виджеты не имеют общей системы.
+- [native_activity.cpp](../native_engine/android/native_activity.cpp) строки 260–458: общий текстовый HUD объединяет графику, симуляцию, механику, оружие, сетевые метрики, цели и результаты. [workbench.h](../native_engine/core/workbench.h) — источник текущих режимов и команд; 119 уникальных буквальных сравнений action=="..." (не исчерпывающий реестр команд).
+- [ServerActivity.java](../native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/ServerActivity.java), 288 строк, 14 кнопок через button(content,...), 5 вызовов AlertDialog.Builder; RoomConfig/ServerService, ServerFiles, ServerLanguage. Серверный манифест использует светлую Theme.Material.Light.NoActionBar, клиент — полноэкранную Theme.Material.NoActionBar.Fullscreen.
+- [Godot main.gd](../scripts/ui/main.gd), 3081 строка, программное построение UI из scenes/main.tscn; быстрые действия, вкладки parts/modes/tools/settings, библиотека, восстановление черновика, настройки и сетевые диалоги. Godot — референс, не вторая цель нового дизайна. [user_library.gd](../scripts/persistence/user_library.gd), touch_layout.gd, quality.gd — полезные собственные референсы. Не считать, что все эти возможности уже есть в Native.
+- [InputHudTest.java](../native_engine/android/tests/InputHudTest.java), UiLanguageTest, GraphicsSettingsTest, LanInvitationTest, native-engine.yml — существующие проверки геометрии и логики, а не инструментальные тесты отрисованного Android UI.
+
+Метод: инвентаризация фактических точек входа, смысловых групп, дубликатов, контекстных ограничений, действий с данными, навигации и состояния. Дальше — матрица команд и визуальная приёмка по сценариям. Оценки P0/P1/P2 в этом документе — тяжесть UX-дефекта, не отмена глобального порядка ROADMAP.
+
+## 2. Инвентаризация, проблемы и целевой владелец функций
+
+| Текущий интерфейс | Наблюдение / риск | Новый владелец | Тяжесть |
+| --- | --- | --- | --- |
+| buildMainMenu (498–514) | 14 равноправных кнопок, включая touch, два benchmark-действия, журнал; скролл в landscape | Home: продолжить, гараж, играть, мультиплеер, карьера; настройки и выход — служебные | P1 |
+| menuModes (543–562) | отдельные частичные списки, переход через garage, карта выбирается без запуска; All maps and exchange ведёт к 53 пунктам | единый каталог режимов и карт + briefing и явное «Играть» | P0 |
+| mapMenu (1632–1694) | 53 пункта, карты/JSON/матчи/конвои/сетевые команды/слоты перемешаны | Play, Map Studio, Garage, Multiplayer; старый агрегатор удалить после матрицы | P0 |
+| editor toolbar (2270+) | 20 кнопок в горизонтальном скролле + 7 верхних; даже при mapEditing видны автомобильные действия; PLACE/CANCEL no-op в редакторе карт | контекстный гараж и Map Studio, 4–6 основных действий и инспектор | P0 |
+| chooseTool | 10 автомобильных или 14 картографических пунктов, части и параметры через модалки | постоянный инструмент и панель каталога; отдельные категории карт | P1 |
+| partBrowser | полноэкранный диалог, spinner-фильтр и скрытая long-press избранность, закрытие на каждом выборе | выдвижная палитра деталей, поиск, видимая звезда, закрепление и выбор/повторная установка | P1 |
+| groupMenu / position / offset / rotate | 11 команд, выбор ID и координат в новых диалогах | панель выделения, инспектор трансформации, точные вводы | P1 |
+| beamSettings / flexSettings / placementDialog / placementCoordinates | связанные операции разорваны; preview, confirm и cancel постоянно присутствуют в toolbar | инструменты балки/упругих связей и единый inspector placement; кнопки только при preview | P1 |
+| logicConfigDialog / tuningDialog | длинные формы, канонические enum-имена и ID; типы/единицы не всегда дружелюбны | инспектор выбранной детали: свойства, механика, питание, логика, вооружение; канонические значения скрыты от UI, не меняются | P1 |
+| libraryMenu / saveBlueprint / chooseSlot | 11 пунктов, 7 presets, обычный slot 0 + 3 слота; shared/diagnostics не принадлежат библиотеке | единая именованная библиотека: мои машины, шаблоны, новый, импорт/экспорт, переименовать/дублировать/удалить; quick save в активную запись | P0 |
+| mapSlots / mapRules / mapGoals / surfaceBrush | 3 слота и отдельные модалки для редактирования целей, правил, поверхностей; риск клавиатуры на коротком экране | Map Studio: библиотека карт, палитра объектов/поверхностей/рельефа, инспектор цели и порядок, правила/проверка | P1 |
+| mapBriefing | текстовые строки целей, ограничений, допуска | карточка задания перед запуском: цель, машина, правила, ограничения, старт | P1 |
+| общая верхняя панель FPS/MENU/EDIT/+/−/SET/LOG/CAREER | 7 кнопок + отдельный FPS; большой scroll HUD до 84dp; меню и настройки дублируются | единая верхняя полоса: назад/пауза, название, режимный статус; FPS только по желанию; камера жестом + альтернативное управление | P0 |
+| drivingHud | 4 общие кнопки TOOLS/FLEET/PULSE/GROUP и 5 постоянных педалей/руля; FLEET и PULSE не всегда применимы | базовые 5 органов + до 3 контекстных быстрых действий и панель оборудования | P0 |
+| pulseGroupMenu | 17 пунктов: оружие, ремонт, ready, LAN история/админ/приглашение, запись карьеры | Combat, Results, Lobby/Pause, Mission/Training, Server admin — отдельные владельцы | P0 |
+| equipmentDialog | динамический список ID деталей + 5 общих пунктов; потом ещё меню команды; диагностика колёс вместе с передачами | панель устройств со статусом, повторяемые действия рядом; передачи и логика по контексту; инженерные метрики в Diagnostics | P1 |
+| fleetMenu / convoyStatus / workshopQuote / componentList / serviceQuote | 18 операций, повторный выбор трёх машин, несколько путей ремонта | единый список машин, выбранная машина, приказы/следование/эвакуация/обслуживание/ремонт; смета и подтверждение | P1 |
+| careerDialog / mapRecords / careerChallenges | текстовые агрегаты, 7 категорий, отдельные списки, ручная фиксация результата в GROUP | карточки прогресса, фильтр рекордов, результаты завершённой сессии, обучение | P1 |
+| lessonMenu | 3 урока + инструкция + ручная запись через GROUP | карточки уроков, контекстная подсказка и завершение после подтверждённого успеха | P1 |
+| menuMultiplayer | 12 пунктов, 7 повторяющихся вариантов хостинга и дублирование MAP | единое лобби: найти, создать, войти по приглашению; режим выбирается внутри создания | P0 |
+| lanDialog / findLanRooms / invitation / joinStep | адрес, ключ, port, режим, вместимость, карта, discovery; длинные предупреждения, раздельные диалоги и IP fallback | список комнат, единая карточка подключения, расширенные настройки сети, защищённое приглашение, отменяемый прогресс | P1 |
+| sharedEditorMenu | 17 пунктов, команды хоста/гостя/до соединения в одном меню | Multiplayer > совместное строительство; активная комната — верхний статус, publish/pull, conflict review, history/checkpoints, leave | P0 |
+| settings (2034–2084) | 15 checkbox/spinner/seekbar + 4 перехода, разные области в одной форме; вложенные настройки сохраняются отдельно от Apply | Settings с категориями и единой черновой транзакцией | P0 |
+| graphicsDialog | preset spinner + Load preset + Apply; вручную 5 флагов, scale, MSAA, brightness; требуемые и фактические GPU параметры разнесены | пресеты как один выбор в draft, Advanced, фактическое состояние, пробное применение/отмена | P1 |
+| touchLayout / bindingsDialog | size/opacity/mirror; 13 строк назначений на каждый input bank; общая высота/ширина ограничена, fixed minimum может быть сброшен; preview не WYSIWYG | редактор HUD + пресеты, единый экран клавиатура/геймпад, capture key с конфликтом и отдельные расширенные оси | P1 |
+| Diagnostics / benchmark / journal | несколько входов, диагностический текст постоянно на игровом экране | Settings > Диагностика: FPS overlay, графики/метрики, экспорт журнала, benchmark и результат | P1 |
+| ServerActivity | 14 кнопок + поля и checkbox в одном вертикальном ScrollView; управление и редактирование не разделены, ID для кика вводится вручную | Server dashboard: состояние/запуск, конфигурация, игроки, история и диагностика | P0 |
+
+### Подтверждённые в исходниках дубли и дефекты
+
+1. LAN host/join/find и competitive modes повторены в mapMenu и menuMultiplayer. Sandbox/боевые/гоночные/грузовые сценарии повторены в menuModes и mapMenu. Не копировать обработчики по двум спискам.
+2. SAVE/LOAD в toolbar используют slot 0, библиотека — 1..3; импорт/экспорт чертежей находится в MAP. Общий каталог машин в Godot уже имеет named library, у Native отдельная реализация — функционал надо перенести, а не объявлять готовым.
+3. GROUP в gameplay не является исключительно оружейной группой; подсказки уроков и native HUD используют этот старый маршрут. Требуется обновление всех подсказок/локализации одновременно.
+4. На всех состояниях drive HUD формируются FLEET/PULSE/GROUP/TOOLS; невыбранное/несуществующее оборудование должно отсутствовать в быстрых действиях, а не давать ошибку.
+5. Native settings содержит дочерние touch/graphics/bindings, которые сохраняют изменения отдельно; Cancel родителя не откатывает эти изменения. Defaults родителя не равнозначен reset всех настроек; сброс должен иметь явную область.
+6. Клиент хранит локализованные кнопки в localizedButtons; toggle() регистрирует даже кнопки временных форм. Из кода не видно удаления этих ссылок при закрытии диалогов — риск удержания View; проверить повторным открытием, не объявлять утечку без профилирования.
+7. Native tuning и часть подтверждений используют необработанные английские строки и enum-значения; заменить UI label ключами с параметрами, сохранить wire/JSON значения.
+8. NativeActivity hardcodes prerelease=true; отделить продуктовые defaults от канала сборки, не полагаться на build type. Не менять существующую физику и графику скрытым образом при переходе к новому UI.
+9. ServerActivity генерирует ключ в обычный ClipData, хотя экспорт приглашения использует sensitive marker. Унифицировать секретный ввод/копирование в обеих сборках.
+10. Native onBackPressed переключает Home, а меню не останавливает симуляцию. Нужен предсказуемый стек и явное различие паузы offline / продолжающейся LAN игры. Не вводить ложную «паузу» сетевой симуляции.
+11. UI тесты сейчас проверяют независимую геометрию/нормализацию и перевод, но не полный сценарий Android, наложения и фокус.
+
+## 3. Целевая информационная архитектура
+
+Единственные верхнеуровневые игровые входы: Continue, Garage, Play, Multiplayer, Career. Settings — отдельная шестерёнка, Exit — вторичное действие. Continue возвращает активный workspace/session; если его нет, открывает безопасный локальный гараж, не обещает автозагрузку незаписанного состояния. Не подключаться к серверу автоматически.
+
+### Home
+Landscape: слева крупная карточка продолжения и последнее состояние, справа 2×2 плитки Garage / Play / Multiplayer / Career; при низкой высоте компактная сетка. Настройки справа сверху, выход вторично. Нет постоянно выставленных FPS, тестов GPU и журнала. Не держать рендерер активным без необходимости только ради фонового декоративного кадра; оценить энергопотребление, сохранить live session semantics.
+
+### Garage
+Вход в библиотеку или продолжить чертёж. Общая top bar: Back, имя/состояние сохранения, Undo/Redo, Test. Слева раскрываемый Parts/Tools, центр — 3D canvas, справа инспектор selected part/group, снизу контекстные действия. Основные группы: выбор, детали, связи (beam/spring/rope/damper/node), трансформация, точность, история. В режиме placement — confirm/cancel; иначе отсутствуют. ID, координаты, слой, зеркальность, сетка, rotate, group copy/move/erase/all/clear сохраняются. Часто используемые команды максимум один жест/тап или панель; опасные действия отменяемы или подтверждаемы. При малой высоте одна панель открыта за раз, центр не перекрыт; закрытие панели возвращает тот же selection и scroll. Сохранять keyboard shortcuts и доступные альтернативы pinch/drag.
+
+Library: мои машины, шаблоны, избранное при реализации, импорт/экспорт. Один путь сохранения, одна именованная запись; существующий slot 0..3 переносить безопасно в понятные имена, с предпросмотром и резервной копией. Отдельно оценить паритет Godot (named library, paint, recovery, шаблоны, catalogue); отсутствие функции в Native не считать выполненным упрощением.
+
+### Play
+Каталог с фильтрами Sandbox/Trials, Race, Combat, Engineering/Freight; Convoy — внутри соответствующего сценария, не новый верхний раздел. Один реестр id, category, label, description, map/mode, availability, launch strategy, restrictions. Список карточек -> briefing -> выбор машины/карты -> явный запуск; по завершении Results -> повторить/гараж/карьера, без ручной записи через оружейное меню. Результаты записывать только из проверенного состояния сессии один раз, не создавать сетевой рейтинг. Технический stress yard остаётся доступен в фильтре испытаний/диагностике через тот же id.
+Map Studio — из Garage/Play > пользовательские карты, отдельный editor context: объекты, рельеф, поверхность, цели, правила, validate, save/export. Не отображать vehicle-only PLACE/BEAM/LOGIC/TUNE/GROUP.
+Список сценариев обязательно включает все ныне доступные mapMenu 53 действия, перенесённые по смыслу (см. приложение).
+
+### Driving / HUD
+Top-left Back/Pause; top-center цель/таймер/счёт в зависимости от режима; top-right connection state если LAN и маленькие выбранные indicators. Не показывать технический scroll по умолчанию. Bottom-left руль; bottom-right reverse/brake/throttle, зеркальная раскладка; центральная область камеры свободна. Context tray: Fire/Reload/Group в бою, gear up/down при ручной коробке, attach/release и механизм в грузовом режиме, fleet при конвое. Доступ к остальному через equipment drawer без открытия серии модалок. Долгое нажатие не единственный путь к функции. Hold/multitouch/brake priority/input release сохранены.
+- Sandbox: speed/gear, релевантная целостность/энергия, reset если доступен.
+- Race: time, checkpoints, place, finish; без оружия если режим не поддерживает.
+- Combat: objective/score/time, team, health, ammo/reload, group.
+- Freight/Engineering: checkpoint progress, goal distance/condition/dwell, cargo state, нужные механизмы.
+- Training: lesson objective, contextual instruction, end state.
+- Convoy: selected vehicle, task, cargo/status, credits only applicable; fleet drawer.
+- LAN: connection/reconnect/readiness and match state; admin only host; no false offline pause. Diagnostics contains RTT/jitter/snapshot details etc.
+- Shared construction: published revision, pending/conflict/auto state, permissions and unsaved state; no gameplay controls.
+Не скрывать критические игровые сигналы при скрытии диагностики. Native HUD сейчас одно строковое сообщение; перед сменой HUD выделить immutable typed HudState с mode/capabilities и типизированными полями; канонический подробный журнал сохранить, не парсить локализованные display strings для определения прав или игровых состояний.
+
+### Multiplayer
+Один lobby screen: Find/Refresh, Create, Join by invitation, shared construction entry. Card: mode, occupancy, endpoint only when needed, compatibility, available measured latency (не выдумывать). Недавние/избранные и QR добавлять по CL-N04/CL-N01; секреты не хранить в истории. Create: mode dropdown, map, capacity; Advanced port/discovery/security, private invitation. Разделить game/shared protocol in CVLAN1/CVEDIT1; validate, review, explicit join, cancel and retry, preserve private draft. Текущие IP-only и trusted LAN ограничения не скрывать; Wi-Fi Direct/Bluetooth/relay не представлять рабочими до реализации. Active lobby: ready/rematch, roster, share, permissions. Admin: lock/unlock switch, kick with confirmation; latest result/history. Shared edit: Publish, Pull, auto toggle, merge/conflict, host undo/redo, checkpoints, leave keep/restore. Manual/auto checkpoint сохраняют отдельный смысл. Не передавать ключ в журнал, историю или discovery, не включать автоматический dialing.
+
+### Career and results
+Обзор прогресса по веткам, личные медали/время/попытки, рекорды карт и обучение в отдельных табах внутри одного экрана. Locked challenge shows requirement. Результаты гонки/боя/миссии/урока в единой карточке с retry/garage; raw records доступны в деталях. Удаление map record сохраняет branch totals. Ручную фиксацию удалить только после реализации атомарной once-per-session записи и тестов. Реплеи CL-R01–09: отдельная библиотека внутри Career/Results или Play; не дублировать верхний вход. До реализации не добавлять кнопки-заглушки.
+
+### Settings
+Одна страница с вкладками Display/Graphics, Controls, Audio, General/Language, Diagnostics. На широком экране navigation rail; на узком короткая вкладка/список. Не создавать Settings внутри Settings как независимую транзакцию.
+Graphics: выбранный preset, resolution, cap/VSync, brightness, FOV и прочие CL-G по фактической реализации; Advanced — FXAA/MSAA, material/texture, coil, light/shadow/filter/effects when supported. Показать выбранное/фактическое и fallback. Выбор preset меняет draft сразу (не требовать Load preset); Apply/Cancel применяет/отбрасывает весь draft, Defaults в выбранной категории; опциональный безопасный timed revert при изменениях, влияющих на экран. Персональные параметры не перезаписываются пресетом. Сохранить возможности снизить качество ниже base и улучшить выше.
+Controls: touch layout preview, size, opacity, mirror, sensitivity, steering variants when implemented; keyboard/gamepad bindings (13 actions each), conflicts, device detection, camera axis/trigger settings in Advanced. Отдельный preview не посылает команды игры. Audio: on/volume. General: RU/EN/System. Diagnostics: overlay toggle, full engineering/physics/render/network metrics, copy/export log, benchmark start/cancel/report. Reset category отдельно от all settings; не сбрасывать файлы/карьеру.
+
+### Dedicated Android server
+Portrait-first responsive dashboard (landscape/tablet adapt): заголовок, current room mode, state Idle/Starting/Running/Stopping/Error, players, compact status, one primary Start/Stop (state-dependent); admin only running. Tabs: Room / Players / History / Settings (Diagnostics in Settings or expandable status details).
+Room: mode, capacity, map, Advanced network/port/grace/advertise/key. Validations inline, lock editing during run. Players: actual roster if exposed; until implemented use explicit ID fallback, not pretend roster available. Lock admission single stateful switch (requires typed actual state), share invitation, remove with confirmation. History: recent and saved separate semantics, copy/export/clear, storage state and capacity. Settings: language, detailed diagnostics, permission status. Notification stop stays; no restart/stop on navigation, service lifecycle preserved. Use same visual tokens and component library as game, no gamepad HUD in server app.
+
+## 4. Design system CV-UI v1 (proposal)
+
+Engineering / modern industrial: dark slate, cool blue accent (author-established #58A6F0), flat layered surfaces, limited outlines, no decorative gradients on all buttons, no glowing effects over scene. Semantic states by icon + text + color. World materials are not UI backgrounds: neutral structural parts, readable team colors, preserve custom paints and material identity. No borrowed game logos/assets; own Galdhold principles may be adapted with license review.
+
+| Token | HEX | Use |
+| --- | --- | --- |
+| canvas | #101B24 | menu background |
+| surface | #20313E | panel/card |
+| raised | #2C414F | elevated inspector/hover |
+| active | #38596A | active/pressed |
+| text | #F1F5F8 | primary text |
+| muted | #B5C5CE | secondary text |
+| border | #617C8B | outline/focus support |
+| accent | #58A6F0 | primary action, selection |
+| success | #69C99A | ready/saved/success |
+| warning | #E8C06A | pending, risk, incompatible |
+| danger | #FF8181 | error/destructive text/icon |
+| danger-fill | #8B3939 | brake/confirmed destructive surface |
+| disabled | #37444E | disabled, explanatory label |
+| on-accent | #101B24 | dark text on blue |
+
+Calculated opaque sRGB contrast: text/canvas 15.91:1; text/surface 12.20; muted/surface 7.54; muted/raised 5.99; dark on accent 6.75; white on accent only 2.36 (do not use); border/surface 3.03; text/danger-fill 6.99; success/surface 6.64; warning/surface 7.76; danger/surface 5.55. Targets normal text >=4.5:1, large text and nontext essential controls >=3:1. These are engineering targets, not certification; alpha HUD over varied 3D scenes needs physical contrast tests, use opaque backing/stroke when needed. State/focus not differentiated by color alone; add icon/check/underline.
+Typography: platform sans-serif, numeric/tabular if available, 24–28sp screen title, 18–20sp section, 14–16sp normal, 12–13sp metadata (not essential tiny text); support font scaling. Grid 4dp, gaps 8/12/16/24dp, safe inset + design margin. Target 48dp touch (driving controls >=48dp when available; alternative compact layout instead of shrinking below), primary 52–56dp, radius 8–12dp, focus ring 2dp. Labels RU/EN wrap; no cryptic TOOL/SET/LOG/GROUP as primary labels. Icons consistent line family 24dp with labels/contentDescription. Keyboard/gamepad focus order, hover/pressed/selected/disabled/error/loading; disable with reason when useful, hide irrelevant controls.
+Common components: top bar, card, action button (primary/secondary/quiet/destructive), icon button, tab/rail, badge, checkbox/switch, numeric field with unit and validation, selector, slider with displayed value, list row, empty/error/progress states, sheet, confirm dialog, toast/snackbar, context tray, stat chip, secure invitation field. Use shared style resources/helpers across Android APKs and bind stable IDs. Avoid hardcoded colors and direct AlertDialog.Builder for ordinary navigation.
+Layout targets: reference 2400x1080 physical, actual dp depends density. Test logical landscape widths 640/720/840/960 and heights 320/360/480dp, portrait server 360/412/600dp, safe-area/corners/keyboard/large font. Adaptive drawer instead of horizontal overflow for essential actions. During gameplay aim unobstructed central 3D area >=60% usable area with drawers closed; editor canvas >=55% on standard landscape with one inspector open. Measure; small-height exception opens modal sheet with explicit close, no shrink-to-unreadability.
+
+## 5. Legacy cleanup policy: remove duplication, not data/functionality
+
+| Candidate | Decision / gate |
+| --- | --- |
+| mapMenu 53-item aggregate, legacy GROUP and fleet flat lists | replace with command registry and routed screens; remove old route after reachability tests |
+| repeated SET/LOG/CAREER and graphics/touch menu buttons | one owner, context links if genuinely useful; delete duplicate handlers |
+| numeric vehicle slots 0..3 and map slots | migrate to named library only after verified import/export and backup; remove slot UI, not files |
+| Godot UI / legacy APK publication | no parallel redesign; freeze historical reference only after native capability matrix, current saved data export and owner release decision. Native lacks some reference UI such as named library/recovery/paint parity; do not delete reference now |
+| legacy blueprint schemas 1..8, cv-hybrid 1..2, cv-map 1..5 | canonical writer/validation first; old schema versions are still emitted conditionally by current writers. Cannot delete decoders until canonical writer, migration and compatibility tests. Prefer one-shot converter and explicit backup, then remove obsolete runtime paths by version and approval. Preserve stable part IDs and rotation order; legacy_catalog.h is live schema dependency, not dead UI |
+| checkpoint raw JSON / CVR1, prefs keys, career data | inventory active data, migrate/test atomically, don't clear settings or records on upgrade |
+| protocol CVLAN1/CVEDIT1, version negotiation, TLS, rootless server | active compatibility/security, retain. No old protocol removed without current client/server migration; do not weaken network constraints |
+| Android API24–35 inset/permission fallbacks, external gamepad axis variants | not obsolete merely because older; retain supported OS/device coverage unless explicit platform policy changes |
+| hard-coded preview defaults / debug screens | replace with explicit channel/user policy, no automatic stripping of diagnostic access |
+| historical menus and redundant translations | remove orphaned strings after stable label-ID map and RU/EN tests, not before |
+
+Owner requested remove old compatibility; scope this first to redundant UI and internal transition paths. Breaking stored data, installed APK update/signature or minimum OS support requires separately documented decision and tests. No destructive changes in audit commit.
+
+## 6. Architecture and implementation contracts
+
+- Keep C++20 authoritative engine, GLES, 120Hz physics, GL owner thread and immutable input. No engine rewrite or new heavy UI runtime for this task. Java 8 source/Android SDK 35 build constraints apply.
+- Split Activity into navigation/session lifecycle, screen controllers (Home/Garage/Play/Multiplayer/Career/Settings), shared components, command registry, typed HudState and capability model. Server dashboard uses shared tokens/components. UI operations async where existing lifecycle requires; no blocking network/file work on GL thread.
+- Navigation state carries route, selected item, filters, scroll, draft, pending generation. Back closes top overlay then returns route, confirm unsaved/leave, not arbitrary Home toggle. Modal only for focused decision, permission or destructive confirmation. No nested independent dialogs for normal route flow. Android Back/keyboard/gamepad support.
+- Define stable ActionSpec: id, label key, icon, category, required mode/capabilities/role, payload builder, existing command adapter, enabled reason, confirmation, input/async policy. Registry is sole launcher of game commands; shortcuts and contextual buttons reference id. Native validation remains authoritative (UI cannot grant permissions). Preserve explicit confirmation and generation cancellation. For data-heavy forms, typed state not display string indices.
+- SettingsDraft snapshot and transaction: separate from persisted preferences until Apply; staged nested pages share same draft; cancel/reset category tested, actual graphics capability readback. Avoid holding temporary views in global registry. Language switch re-renders visible routes preserving state.
+- Distinguish gameplay telemetry from technical metrics; immutable snapshot from native, update only changed presentation at bounded cadence, no per-render frame object creation or text formatting for hidden UI. Journals unchanged, performance compare same scene/preset.
+- Avoid adding screen count by using one persistent destination per job, contextual sheets for editing, one decision per dialog. Proposed base screen limits: Home 5 destinations; top bar <=4 action targets plus contextual status; garage <=6 persistent actions excluding inspector fields; driving 5 movement controls + <=3 visible quick actions, one equipment drawer; no 53-item flat menu. Long inventories/parts lists searchable/filterable, not arbitrary hard cap.
+
+## 7. Lossless migration ledger — mapMenu and critical menus
+
+The following lists explicitly account for all mapMenu indices (0..52) on audit base. IDs/parameters are preserved; destination name is proposed. Each row becomes individual registry assertions, not a bulk deletion.
+
+| Old index | Command or operation | Destination |
+| --- | --- | --- |
+| 0,1,11,12,13 | map_demo, map_proving, map_moving, map_stress, map_pulse | Play / sandbox or training (stress filter also linked Diagnostics) |
+| 2,3,4 | map_edit, map_exit, map_new | Map Studio |
+| 5,6 | map_import, map_export | Map library |
+| 7,8 | blueprint_import, blueprint_export | Vehicle library |
+| 9,10 | map_delivery, map_crane | Play / Freight |
+| 14,15,16 | match_duel, match_teams, match_service_duel | Play / Combat |
+| 17 | map_rules_get | Map Studio rules |
+| 18,19 | mapSlots(true/false) | Map library save/open |
+| 20 | convoy_start | Play / Sandbox convoy |
+| 21,22,23,24 | lanDialog host/join/co-op, findLanRooms | Multiplayer |
+| 25–30 | lanDialog competitive 1..6 (duel, teams, service, race, capture, slalom) | Multiplayer create mode |
+| 31,32,33 | map_contract mixed_surface, parking, two_cargo | Play / Engineering |
+| 34,35 | map_race_trial sprint/slalom | Play / Race |
+| 36–39 | map_contract hill_haul, recovery, bridge_freight, high_transfer | Play / Freight |
+| 40 | map_briefing | Play briefing / Map Studio preview |
+| 41,42,43 | convoy_route, convoy_supply, convoy_recovery | Play / Convoy |
+| 44,45 | map_contract combined_patrol, combined_freight | Play / Engineering |
+| 46,47 | match_patrol, match_freight | Play / Combat |
+| 48–52 | convoy_maintenance, convoy_workshop, convoy_funded_repair, convoy_funded_workshop, convoy_relay | Play / Convoy |
+
+GROUP 17: weapon_select groups 1–4, weapon_reload_selected, weapon_guide -> Combat/equipment. match_service -> applicable repair panel. match_result -> Results. lan_ready, lan_unready, lan_results, lan_history, lan_admin, lan_invitation -> lobby/pause/admin. mission_record, training_record, lesson_record -> Results/automatic record only after proof. Fleet 18: select 3 vehicles; global follow/hold; individual follow/hold; status; service/overhaul; service order, quote, remote service, stage order, remote overhaul, workshop quote/reconstruction, tow order, component repair -> one fleet drawer with selected target and context; preserve costs/confirmation. Shared editor 17: host/join/invitation -> Multiplayer; status/publish/pull/merge/auto -> workspace; leave keep/restore -> leave choice; host undo/redo/manual save/restore/auto checkpoint toggle/restore -> history/checkpoints, host-only. Library: all 7 current native presets retained, slots migrated, design stats in inspector/diagnostics, shared editor linked to multiplayer. Touch and keyboard/gamepad 13 bindings retain behavior, no removal of fallback input by redesign.
+
+Before each deletion, export a full action matrix (old method/index and native command/payload -> stable ActionSpec -> new route, role/mode, expected result, tests). Include all remaining dynamic equipment IDs, tuning fields, map goals/surfaces, career actions, server storage/service and confirmations. The static audit is not itself a complete executable command coverage proof.
+
+## 8. Implementation packages and acceptance
+
+Packages are ordered by dependency, not to delay all other ROADMAP gameplay priorities indefinitely. Large cohesive batches; run existing CI after each, correct red CI before further expansion. No release without physical tests.
+
+- UX-01 (foundation): complete executable command/payload inventory and reachability fixtures; pure UI route and capability state; shared palette/typography/spacing tokens; components including secure dialog, fields and lists; RU/EN label IDs; navigation lifecycle and state restoration. Add Java host tests and CI compilation of shared UI code in both APKs.
+- UX-02 (navigation): Home five destinations, Play registry and briefing, consolidate LAN setup and route duplicates; remove mapMenu only when all 53 mapped and tests pass. No speculative buttons. Maintain existing launch behavior and explicit start.
+- UX-03 (Garage): context panel + catalog/favorites, group transform, part/logic/flex/tuning inspector, precise placement, undo/redo, map studio, named libraries with migration/export/recovery. Prioritize preserving draft and stable selection; remove old slots UI after validation.
+- UX-04 (driving): typed HudState/capabilities; remove persistent raw diagnostics; mode-specific HUD, equipment and fleet controls, results/lobby separation, input/gesture/layout tests. Preserve weapon/mission/convoy functionality and 120Hz.
+- UX-05 (settings): staged draft with category reset, unified graphics/controls/audio/language/diagnostics, full adaptive touch editor, accessible bindings, preview and GPU fallback. No hidden effects or preset change.
+- UX-06 (multiplayer): one create/join flow, discovery/cards, invitation security, active shared room, conflicts/checkpoints/admin; recent/favorite metadata without key; QR/Wi-Fi Direct feasibility separately under existing CL-N.
+- UX-07 (results/career/replays): results presentation, authoritative one-time record, lessons/career, replay library when CL-R implemented.
+- UX-08 (server): shared visual system, dashboard/Room/Players/History/Settings, real state/roster where available, safe lifecycle, import/storage, sensitive keys, notification.
+- UX-09 (cleanup/integration): remove transitional routes/strings/view references and proven obsolete compatibility paths; compare Godot/native capability matrix, migrations, benchmark and full device acceptance. Freeze Godot only after explicit gate.
+
+### Test gates per package
+1. Host: every ActionSpec reachable where allowed and inaccessible elsewhere, exact payload, role/host/guest, no unintended duplicates; all old mapped routes have replacement; invalid commands remain rejected by native.
+2. Navigation: Back, cancellation, pause/resume, language toggle, keyboard open, rotation/configChanges, pending connect, restore private draft, no unintended state transition or hidden autosave.
+3. Layout: screen sizes in §4, RU/EN/large fonts, touch targets, safe insets, no overlap, hidden controls not focusable/tappable, visible text or full accessible label, settings scroll and modal focus. Gamepad/keyboard focus and touch simultaneous inputs.
+4. Data: upgrade from actual existing native version, slot migration idempotent and rollback, corrupt files not overwritten, current library and map roundtrip, career/room checkpoint preservation; no key leak.
+5. Functional walkthrough: Home→Garage→build/configure/save→Play→Results→Garage, each sandbox/race/combat/freight/training/convoy mode; map editing; multiplayer create/join/cancel/reconnect/leave, shared edit publish/pull/conflict; dedicated service start/stop/background/share/lock/kick/history. No account needed offline.
+6. Performance: same scenes, same graphics presets, no simplification; measure CPU/GPU, 1%/0.1% low, UI input publication latency (not touch-to-photon), physical 120Hz, dropped ticks, memory after repeated navigation and thermal stability. Target 120 FPS High on Adreno 610 remains; don't claim from CI. Test menu idle power/rendering separately.
+7. Build: Linux, Windows LAN, Android client/server, signed candidate identity and update path. CI green only verifies automated checks. Physical UI screenshots and tap/gesture/video evidence on real Android, two devices for network, before stable release.
+
+## 9. Decisions and unresolved items
+
+- Proposed UX layout, colors, sizes and navigation grouping chosen as engineering defaults; retain author blue accent. User has not approved final artistic mockup. No screenshot of existing APK inspected in this audit, no measured touch or visual usability.
+- Retain current NativeActivity and legacy menus until individual implementation gates; this document makes no production UI code changes.
+- Need a full executable action matrix and native structured HUD/permission state before deletion. Not all legacy UI capabilities have native equivalents. User library/paint/recovery parity and current storage migration need specific verification.
+- Network discovery and public Internet issues, graphics High performance, CL-R replay implementation, and real-device acceptance are separate open work; no promise that UX will resolve network reachability or FPS.
+- Keep established package IDs/signing and rootless Android server. Existing global ROADMAP priorities and all functional requirements remain mandatory.
