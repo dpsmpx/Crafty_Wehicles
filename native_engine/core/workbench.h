@@ -360,6 +360,38 @@ public:
     const Design& design()const{return editor_.design();}
     const std::optional<Selection>& selected()const{return selected_;}
     bool map_editing()const{return map_editing_;}
+    // Compact presentation-only snapshot. Keep in sync with Android EditorUiState.
+    // Called on the GL owner thread, never derived from translated command text.
+    enum EditorUiFlag : std::uint32_t {
+        ui_edit=1u,ui_map=2u,ui_preview=4u,ui_valid=8u,ui_selection=16u,
+        ui_beam=32u,ui_part=64u,ui_undo=128u,ui_redo=256u,ui_group=512u,
+        ui_precise=1024u
+    };
+    std::uint32_t editor_ui_state()const{
+        if(!editing_)return 0;
+        std::uint32_t state=ui_edit;
+        if(map_editing_){
+            state|=ui_map;
+            if(map_selected_)state|=ui_selection;
+            if(map_editor_.can_undo())state|=ui_undo;
+            if(map_editor_.can_redo())state|=ui_redo;
+            return state;
+        }
+        if(placement_pending_&&tool_==Tool::part){
+            state|=ui_preview;
+            if(placement_fault_==Fault::none)state|=ui_valid;
+        }
+        if(selected_||!group_.empty())state|=ui_selection;
+        if(group_.empty()&&selected_){
+            if(selected_->kind==ObjectKind::beam)state|=ui_beam;
+            if(selected_->kind==ObjectKind::part)state|=ui_part;
+        }
+        if(!group_.empty())state|=ui_group;
+        if(editor_.can_undo())state|=ui_undo;
+        if(editor_.can_redo())state|=ui_redo;
+        if(precise_placement_)state|=ui_precise;
+        return state;
+    }
     std::string shared_status()const{return shared_?shared_->status()+(shared_auto_?" | AUTO ON":" | AUTO OFF"):std::string{};}
     std::uint64_t terrain_revision()const{return terrain_revision_;}
     const std::optional<maps::Mission>& mission()const{static const std::optional<maps::Mission> empty;return lan_?empty:convoy_?convoy_->mission():match_?empty:session_.mission();}

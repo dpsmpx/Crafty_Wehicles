@@ -8,6 +8,26 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Map objectives","Цели карты");
+        RU.put("Terrain and surfaces","Рельеф и поверхности");
+        RU.put("Map objects","Объекты карты");
+        RU.put("Clear construction","Очистить конструкцию");
+        RU.put("Part tuning","Настройка детали");
+        RU.put("Logic settings","Настройки логики");
+        RU.put("Lower placement layer","Слой ниже");
+        RU.put("Raise placement layer","Слой выше");
+        RU.put("Toggle grid","Показать / скрыть сетку");
+        RU.put("Rotate placement","Повернуть деталь");
+        RU.put("Connections","Соединения");
+        RU.put("Cancel placement","Отменить установку");
+        RU.put("Confirm placement","Установить");
+        RU.put("Redo","Повторить");
+        RU.put("Undo","Отменить");
+        RU.put("Workspace","Проект");
+        RU.put("Selection","Выделение");
+        RU.put("Properties","Свойства");
+        RU.put("Tools","Инструменты");
+        RU.put("Parts","Детали");
         RU.put("Create room","Создать комнату");
         RU.put("Map studio","Редактор карт");
         RU.put("Back","Назад");

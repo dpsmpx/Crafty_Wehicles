@@ -60,6 +60,8 @@ public:
         if(!valid(d))return false;
         push(undo_,map_);redo_.clear();map_=std::move(d);observe();return true;
     }
+    bool can_undo()const{return !undo_.empty();}
+    bool can_redo()const{return !redo_.empty();}
     bool undo(){if(undo_.empty())return false;push(redo_,map_);map_=std::move(undo_.back());undo_.pop_back();return true;}
     bool redo(){if(redo_.empty())return false;push(undo_,map_);map_=std::move(redo_.back());redo_.pop_back();return true;}
     bool import(std::string_view bytes){Definition d;return decode(bytes,d)&&replace(std::move(d));}

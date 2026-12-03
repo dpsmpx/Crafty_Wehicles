@@ -35,12 +35,14 @@ int main(){
         check(closest==1,"rotated footprint must touch without crossing face");
     }
     auto w=e::Workbench::create();check(bool(w),"workbench");
+    check(w->editor_ui_state()==0,"no editor controls while driving");
     const auto initial=w->design();
     auto f=w->advance(16666667ns,{});check(f&&f->ticks==2,"play ticks");
     check(w->command("wheel_diagnostics").starts_with("WHEEL DIAGNOSTICS\n"),"local wheel diagnostics");
     const auto wheel_details=w->command("wheel_details");
     check(wheel_details.starts_with("WHEEL DETAILS\n")&&std::count(wheel_details.begin(),wheel_details.end(),'\n')==static_cast<std::ptrdiff_t>(w->vehicle().wheels().size()),"one diagnostic row per wheel");
     check(w->command("edit")=="OK EDIT"&&w->editing(),"enter editor");
+    check((w->editor_ui_state()&e::Workbench::ui_edit)&&!(w->editor_ui_state()&(e::Workbench::ui_map|e::Workbench::ui_preview|e::Workbench::ui_selection)),"private editor capabilities");
     check(w->command("wheel_diagnostics")=="Local vehicle required","wheel diagnostics requires active local simulation");
     check(w->command("wheel_details")=="Local vehicle required","wheel details requires active local simulation");
     const auto pose=w->vehicle().body().pose().center;
@@ -57,13 +59,16 @@ int main(){
     for(const auto* bad:{"[3,1,0,0,0]","[1,0,0,0,0]","[1,1,17,0,0]","[1,1,0,-1,0]","[]","{}"})check(w->command("group_rotate",bad)=="Invalid group rotation"&&w->design()==initial,"rotation rejects invalid input");
     check(w->command("group_clear")=="No selection"&&w->design()==initial,"clear group leaves design intact");
     check(w->command("clear")=="OK"&&w->design().blocks.parts.empty(),"clear");
+    check(w->editor_ui_state()&e::Workbench::ui_undo,"undo capability after mutation");
     check(w->command("play")!="OK PLAY"&&w->editing(),"invalid play preserves editor");
     check(w->command("part","block")=="Place block","tool");
     check(w->command("placement_preview")=="Precision placement ON","precision mode");
     const auto empty=w->design();
     check(w->tap(0.5,0.5,2)=="Preview ready; choose PLACE"&&w->design()==empty,"touch preview is read only");
+    check((w->editor_ui_state()&(e::Workbench::ui_preview|e::Workbench::ui_valid))==(e::Workbench::ui_preview|e::Workbench::ui_valid),"valid pending placement");
     check(bool(w->advance(0ns,{})),"render outline");
     check(w->command("placement_cancel")=="Placement preview cleared"&&w->command("placement_confirm")=="No placement preview"&&w->design()==empty,"cancel preview");
+    check(!(w->editor_ui_state()&e::Workbench::ui_preview),"cancel hides placement buttons");
     check(w->command("placement_at","[0,0,0]")=="Preview ready; choose PLACE"&&w->design()==empty,"exact coordinate preview");
     check(w->command("placement_at","[17,0,0]")=="Invalid placement coordinates"&&w->command("placement_confirm")=="No placement preview"&&w->design()==empty,"invalid request invalidates earlier valid preview");
     check(w->command("placement_at","[0,0,0]")=="Preview ready; choose PLACE"&&w->tap(-1,0.5,2)=="Invalid touch"&&w->command("placement_confirm")=="No placement preview"&&w->design()==empty,"invalid touch cannot confirm old preview");
@@ -73,6 +78,7 @@ int main(){
     check(w->command("placement_at","[0,0,0]")=="Preview ready; choose PLACE"&&w->command("placement_confirm")=="OK"&&w->design().blocks.parts.size()==1,"commit exact placement");
     const auto occupied=w->design();
     check(w->command("placement_at","[0,0,0]").starts_with("Placement rejected: ")&&w->command("placement_confirm")!="OK"&&w->design()==occupied,"occupied preview and confirmation rejected");
+    check((w->editor_ui_state()&e::Workbench::ui_preview)&&!(w->editor_ui_state()&e::Workbench::ui_valid),"invalid preview cannot confirm");
     check(bool(w->advance(0ns,{})),"render invalid outline");
     check(w->command("placement_at","[17,0,0]")=="Invalid placement coordinates"&&w->design()==occupied,"reject coordinates outside grid");
     check(w->command("placement_preview")=="Precision placement OFF","restore immediate placement");
@@ -81,14 +87,18 @@ int main(){
     const auto idText=std::to_string(elementId);
     check(w->command("element_list").starts_with("ELEMENT LIST\n0\t"+idText+"\t"),"element listing");
     check(w->command("element_select","[0,"+idText+"]")=="Selected #"+idText,"exact ID selection");
+    check((w->editor_ui_state()&(e::Workbench::ui_selection|e::Workbench::ui_part))==(e::Workbench::ui_selection|e::Workbench::ui_part),"part inspector capability");
     check(w->command("element_position")=="ELEMENT POSITION\n0\t"+idText+"\t0\t0\t0\t0","exact current position");
     const auto move="[0,"+idText+",0,0,0,0,2,1,0,1]";
     check(w->command("element_move",move)=="OK"&&w->design().blocks.parts.front().anchor==cv::domain::Cell{2,1,0}&&w->design().blocks.parts.front().yaw==1,"move existing part");
     check(w->command("element_move",move)=="Selection changed; reopen position","stale coordinate dialog rejected");
     check(w->command("undo")=="OK"&&w->design()==occupied,"position undo");
+    check((w->editor_ui_state()&e::Workbench::ui_redo)&&!(w->editor_ui_state()&e::Workbench::ui_selection),"undo clears selection and enables redo");
     check(w->command("undo")=="OK"&&w->design().blocks.parts.empty(),"undo placement");
     check(w->command("undo")=="OK"&&w->design()==initial,"restore demo");
     check(w->command("design_check")=="OK","original design admission");
+    check(w->command("map_edit")=="OK MAP"&&(w->editor_ui_state()&e::Workbench::ui_map),"map context");
+    check(w->command("map_exit")=="OK EDIT"&&!(w->editor_ui_state()&e::Workbench::ui_map),"return vehicle context");
     const auto bytes=w->save();check(bool(bytes),"save");
     check(!w->load("invalid")&&w->design()==initial,"invalid import");
     check(w->command("clear")=="OK"&&w->load(*bytes)&&w->design()==initial,"load");

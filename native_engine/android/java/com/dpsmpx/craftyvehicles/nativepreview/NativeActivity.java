@@ -44,6 +44,7 @@ public final class NativeActivity extends Activity {
     private static native String discoverLan();
     private static native String editorCommand(long handle,String command,String payload);
     private static native String editorTap(long handle,float x,float y,float aspect);
+    private static native int editorUiState(long handle);
     private static native byte[] exportBlueprint(long handle);
     private static native boolean importBlueprint(long handle,byte[] data);
     private static native byte[] exportSharedRoom(long handle);
@@ -62,6 +63,9 @@ public final class NativeActivity extends Activity {
     private Button modeButton;
     private LinearLayout drive,pedals,editorPanel,drivingHud,driveRow;
     private FrameLayout mainMenu;
+    private LinearLayout editorToolbar;
+    private volatile int editorStateBits; // immutable bit snapshot, written on UI thread
+    private int renderedEditorBits=-1;
     private final UiNavigation navigation=new UiNavigation();
     private TouchLayout touchLayout=TouchLayout.defaults();
     private int lastTouchWidth=-1;
@@ -343,6 +347,7 @@ public final class NativeActivity extends Activity {
         for(Button b:localizedButtons)if(b.getTag() instanceof String)b.setText(tr((String)b.getTag()));
         if(modeButton!=null){String key=editing?"PLAY":"EDIT";modeButton.setTag(key);modeButton.setText(tr(key));}
         if(editorHint!=null)editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
+        refreshEditorToolbar(true);
         if(menuVisible())buildMainMenu();
     }
     private GameAudio audio;
@@ -641,9 +646,10 @@ public final class NativeActivity extends Activity {
             String command=editing?"map_exit":"edit";
             view.queueEvent(()->{
                 String result=editorCommand(h,command,"");
+                int state=editorUiState(h);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||h!=handle)return;
-                    editorMessage(result);
+                    editorMessage(result);applyEditorState(state);
                     if("OK EDIT".equals(result)&&!paused){closeMainMenu();next.run();}
                     else modePending=false;
                 });
@@ -716,6 +722,7 @@ public final class NativeActivity extends Activity {
             modeButton.setTag(editing?"PLAY":"EDIT");modeButton.setText(tr(editing?"PLAY":"EDIT"));
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
+            refreshEditorToolbar(false);
             editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
             fps.setText("FPS --");
             hud.requestLayout();
@@ -788,7 +795,8 @@ public final class NativeActivity extends Activity {
                 stopAutoCheckpoint();
             }
             String message=editorCommand(h,command,payload);
-            runOnUiThread(()->editorMessage(message));
+            int state=editorUiState(h);
+            runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(message);applyEditorState(state);}});
         });
     }
     private void logicConfigDialog(String message){
@@ -1723,26 +1731,100 @@ public final class NativeActivity extends Activity {
         if(!editing||modePending||paused)return;
         showMenuRoot(Page.MAP_STUDIO);
     }
-    private void chooseTool(){
-        if(!editing||modePending)return;
-        clearInput();
-        if(mapEditing){
-            String[] names={"Select","Crate","Barrel","Static platform","Suspended bridge (two taps)","Checkpoint","Vehicle spawn","Raise terrain","Lower terrain","Moving lift","Moving shuttle","Training target","Edit checkpoints","Surface brush"};
-            String[] kinds={"select","crate","barrel","platform","bridge","goal","spawn","raise","lower","lift","shuttle","target"};
-            new AlertDialog.Builder(this).setTitle(tr("Map tools")).setItems(tr(names),(d,i)->{if(i==kinds.length)editCommand("map_goals_get","");else if(i==kinds.length+1)surfaceBrush();else editCommand("map_tool",kinds[i]);}).show();
-            return;
+    private void applyEditorState(int bits){
+        editorStateBits=bits;refreshEditorToolbar(false);
+    }
+    private void refreshEditorToolbar(boolean force){
+        if(editorToolbar==null)return;
+        // The UI's mode transition can arrive before its snapshot. Never show
+        // controls belonging to a different workspace while that is pending.
+        int bits=editorStateBits;
+        if(!editing)bits=0;
+        else if(!EditorUiState.has(bits,EditorUiState.EDIT)||EditorUiState.has(bits,EditorUiState.MAP)!=mapEditing)
+            bits=EditorUiState.EDIT|(mapEditing?EditorUiState.MAP:0);
+        if(!force&&renderedEditorBits==bits)return;
+        renderedEditorBits=bits;
+        editorToolbar.removeAllViews();
+        for(EditorUiState.Action action:EditorUiState.toolbar(bits)){
+            String key;Runnable run;
+            switch(action){
+                case PARTS:key="Parts";run=()->partBrowser();break;
+                case TOOLS:key="Tools";run=()->vehicleTools();break;
+                case SELECTION:key=EditorUiState.has(bits,EditorUiState.SELECTION)?"Properties":"Selection";run=()->selectionPanel();break;
+                case WORKSPACE:key="Workspace";run=()->workspaceMenu();break;
+                case MAP_TOOLS:key="Map tools";run=()->mapToolMenu();break;
+                case MAP_STUDIO:key="Map studio";run=()->openMapStudio();break;
+                case ERASE:key="Delete selection";run=()->editCommand("erase","");break;
+                case UNDO:key="Undo";run=()->editCommand("undo","");break;
+                case REDO:key="Redo";run=()->editCommand("redo","");break;
+                case CONFIRM:key="Confirm placement";run=()->editCommand("placement_confirm","");break;
+                default:key="Cancel placement";run=()->editCommand("placement_cancel","");break;
+            }
+            Button b=menuButton(key,()->{if(editing&&!paused&&!modePending&&EditorUiState.enabled(editorStateBits,action))run.run();},action==EditorUiState.Action.CONFIRM);
+            b.setTextSize(13);b.setMinWidth(0);b.setMinimumWidth(dp(CvPalette.TOUCH_DP));b.setMinimumHeight(dp(CvPalette.TOUCH_DP));b.setPadding(dp(4),dp(6),dp(4),dp(6));
+            b.setEnabled(EditorUiState.enabled(bits,action));
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(2),dp(2),dp(2));editorToolbar.addView(b,p);
         }
-        String[] special={"Select","Node / face port","Beam","Spring","Rope","Damper","Browse parts","Placement settings","Toggle precision placement","Place at coordinates"};
-        new AlertDialog.Builder(this).setTitle(tr("Construction tool")).setItems(tr(special),(d,i)->{
-            if(i==0)editCommand("select","");
-            else if(i==1)editCommand("node","");
-            else if(i==2)beamSettings(false);
-            else if(i<=5)flexSettings(new String[]{"spring","rope","damper"}[i-3]);
-            else if(i==6)partBrowser();
-            else if(i==7)editCommand("placement_get","");
-            else if(i==8)editCommand("placement_preview","");
-            else placementCoordinates();
-        }).show();
+        hud.requestLayout();
+    }
+    private void editorChoices(String title,String[] names,Runnable[] actions,boolean map){
+        if(!editing||mapEditing!=map||paused||modePending||names.length!=actions.length)return;
+        clearInput();
+        new AlertDialog.Builder(this).setTitle(tr(title)).setItems(tr(names),(d,i)->{
+            if(editing&&mapEditing==map&&!paused&&!modePending)actions[i].run();
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void vehicleTools(){
+        editorChoices("Construction tool",new String[]{"Select","Connections","Placement settings","Toggle precision placement","Place at coordinates","Rotate placement","Toggle grid","Raise placement layer","Lower placement layer","Toggle mirrored placement"},
+            new Runnable[]{()->editCommand("select",""),()->connectionTools(),()->editCommand("placement_get",""),()->editCommand("placement_preview",""),()->placementCoordinates(),()->editCommand("rotate",""),()->editCommand("grid",""),()->editCommand("layer_up",""),()->editCommand("layer_down",""),()->editCommand("mirror","")},false);
+    }
+    private void connectionTools(){
+        editorChoices("Connections",new String[]{"Node / face port","Beam","Spring","Rope","Damper"},
+            new Runnable[]{()->editCommand("node",""),()->beamSettings(false),()->flexSettings("spring"),()->flexSettings("rope"),()->flexSettings("damper")},false);
+    }
+    private void selectionPanel(){
+        if(!editing||mapEditing||paused||modePending)return;
+        java.util.ArrayList<String> names=new java.util.ArrayList<>();
+        java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
+        names.add("Select");actions.add(()->editCommand("select",""));
+        names.add("Construction tools");actions.add(()->groupMenu());
+        int bits=editorStateBits;
+        if(EditorUiState.has(bits,EditorUiState.SELECTION)){
+            names.add("Delete selection");actions.add(()->editCommand("erase",""));
+            if(!EditorUiState.has(bits,EditorUiState.GROUP)&&!EditorUiState.has(bits,EditorUiState.BEAM)){
+                names.add("Edit selected position");actions.add(()->editCommand("element_position",""));
+            }
+            if(EditorUiState.has(bits,EditorUiState.BEAM)){
+                names.add("Beam profile");actions.add(()->beamSettings(true));
+            }
+            if(EditorUiState.has(bits,EditorUiState.PART)){
+                names.add("Logic settings");actions.add(()->editCommand("logic_get",""));
+                names.add("Part tuning");actions.add(()->editCommand("tune_get",""));
+            }
+        }
+        editorChoices("Selection",names.toArray(new String[0]),actions.toArray(new Runnable[0]),false);
+    }
+    private void workspaceMenu(){
+        editorChoices("Workspace",new String[]{"Vehicle library","Save blueprint","Load blueprint","Clear construction","Construction diagnostics","Map studio","Interactive lessons","Shared editor"},
+            new Runnable[]{()->libraryMenu(),()->saveBlueprint(),()->loadBlueprint(),
+                ()->new AlertDialog.Builder(this).setMessage(tr("Clear construction? Undo is available.")).setPositiveButton(tr("Clear"),(d,w)->{if(editing&&!mapEditing&&!paused&&!modePending)editCommand("clear","");}).setNegativeButton(tr("Cancel"),null).show(),
+                ()->editCommand("design_stats",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
+    }
+    private void mapToolMenu(){
+        editorChoices("Map tools",new String[]{"Select","Map objects","Terrain and surfaces","Map objectives"},
+            new Runnable[]{()->editCommand("map_tool","select"),()->mapObjectTools(),()->mapTerrainTools(),()->mapObjectiveTools()},true);
+    }
+    private void mapObjectTools(){
+        editorChoices("Map objects",new String[]{"Crate","Barrel","Static platform","Suspended bridge (two taps)","Moving lift","Moving shuttle","Training target"},
+            new Runnable[]{()->editCommand("map_tool","crate"),()->editCommand("map_tool","barrel"),()->editCommand("map_tool","platform"),()->editCommand("map_tool","bridge"),()->editCommand("map_tool","lift"),()->editCommand("map_tool","shuttle"),()->editCommand("map_tool","target")},true);
+    }
+    private void mapTerrainTools(){
+        editorChoices("Terrain and surfaces",new String[]{"Raise terrain","Lower terrain","Surface brush"},
+            new Runnable[]{()->editCommand("map_tool","raise"),()->editCommand("map_tool","lower"),()->surfaceBrush()},true);
+    }
+    private void mapObjectiveTools(){
+        editorChoices("Map objectives",new String[]{"Checkpoint","Vehicle spawn","Edit checkpoints","Contract rules"},
+            new Runnable[]{()->editCommand("map_tool","goal"),()->editCommand("map_tool","spawn"),()->editCommand("map_goals_get",""),()->editCommand("map_rules_get","")},true);
     }
     private void placementCoordinates(){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
@@ -1989,8 +2071,8 @@ public final class NativeActivity extends Activity {
             byte[] data=bytes.toByteArray();
             long h=handle;
             view.queueEvent(()->{
-                boolean ok=importBlueprint(h,data);
-                runOnUiThread(()->editorMessage(ok?"Blueprint loaded":"Invalid blueprint"));
+                boolean ok=importBlueprint(h,data);int state=editorUiState(h);
+                runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(ok?"Blueprint loaded":"Invalid blueprint");applyEditorState(state);}});
             });
         }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
@@ -2223,7 +2305,11 @@ public final class NativeActivity extends Activity {
                     });
                 }
                 // Native returns a report only about once a second. Never discard it.
-                if(s!=null)update(s);
+                if(s!=null){
+                    update(s);
+                    final long owner=handle;final int state=editorUiState(owner);
+                    if(state!=editorStateBits)runOnUiThread(()->{if(owner==handle&&!isDestroyed())applyEditorState(state);});
+                }
             }
         });
         view.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
@@ -2244,7 +2330,7 @@ public final class NativeActivity extends Activity {
             if(a==MotionEvent.ACTION_UP&&editing&&!paused&&!modePending&&!moved&&cameraPointer>=0&&handle!=0&&v.getWidth()>0&&v.getHeight()>0&&Math.hypot(e.getX()-downX,e.getY()-downY)<=dp(8)){
                 final float x=e.getX()/v.getWidth(),y=e.getY()/v.getHeight(),aspect=(float)v.getWidth()/v.getHeight();
                 long h=handle;
-                view.queueEvent(()->{String result=editorTap(h,x,y,aspect);runOnUiThread(()->editorMessage(result));});
+                view.queueEvent(()->{String result=editorTap(h,x,y,aspect);int state=editorUiState(h);runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(result);applyEditorState(state);}});});
             }
             if(a==MotionEvent.ACTION_CANCEL||a==MotionEvent.ACTION_UP)cameraPointer=-1;
             else if(a==MotionEvent.ACTION_POINTER_UP&&e.getPointerId(e.getActionIndex())==cameraPointer){
@@ -2288,30 +2374,8 @@ public final class NativeActivity extends Activity {
         editorPanel=new LinearLayout(this);editorPanel.setOrientation(LinearLayout.VERTICAL);
         editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xd920313e);editorHint.setTextSize(13);
         editorHint.setText(tr("Select or choose a tool"));editorPanel.addView(editorHint,new LinearLayout.LayoutParams(-1,-2));
-        HorizontalScrollView toolsScroll=new HorizontalScrollView(this);
-        LinearLayout tools=new LinearLayout(this);
-        tools.addView(toggle("TOOL",()->chooseTool()));
-        tools.addView(toggle("PLACE",()->{if(!mapEditing)editCommand("placement_confirm","");}));
-        tools.addView(toggle("CANCEL",()->{if(!mapEditing)editCommand("placement_cancel","");}));
-        tools.addView(toggle("LIB",()->libraryMenu()));
-        tools.addView(toggle("MAP",()->openMapStudio()));
-        tools.addView(toggle("LESSONS",()->lessonMenu()));
-        tools.addView(toggle("BEAM",()->beamSettings(true)));
-        tools.addView(toggle("LOGIC",()->editCommand("logic_get","")));
-        tools.addView(toggle("GROUP",()->groupMenu()));
-        tools.addView(toggle("TUNE",()->editCommand("tune_get","")));
-        tools.addView(toggle("ROT",()->editCommand("rotate","")));
-        tools.addView(toggle("GRID",()->editCommand("grid","")));
-        tools.addView(toggle("Y+",()->editCommand("layer_up","")));
-        tools.addView(toggle("Y-",()->editCommand("layer_down","")));
-        tools.addView(toggle("DEL",()->editCommand("erase","")));
-        tools.addView(toggle("UNDO",()->editCommand("undo","")));
-        tools.addView(toggle("REDO",()->editCommand("redo","")));
-        tools.addView(toggle("SAVE",()->saveBlueprint()));
-        tools.addView(toggle("LOAD",()->loadBlueprint()));
-        tools.addView(toggle("CLEAR",()->new AlertDialog.Builder(this).setMessage(tr("Clear construction? Undo is available.")).setPositiveButton(tr("Clear"),(d,w)->editCommand("clear","")).setNegativeButton(tr("Cancel"),null).show()));
-        toolsScroll.addView(tools,new HorizontalScrollView.LayoutParams(-2,-2));
-        editorPanel.addView(toolsScroll,new LinearLayout.LayoutParams(-1,-2));
+        editorToolbar=new LinearLayout(this);editorToolbar.setOrientation(LinearLayout.HORIZONTAL);editorToolbar.setGravity(Gravity.CENTER_VERTICAL);
+        editorPanel.addView(editorToolbar,new LinearLayout.LayoutParams(-1,-2));refreshEditorToolbar(true);
         editorPanel.setVisibility(View.GONE);
         hud.addView(editorPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         hud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
