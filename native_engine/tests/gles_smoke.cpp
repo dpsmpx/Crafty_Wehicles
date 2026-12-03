@@ -96,6 +96,16 @@ int main(){
     check(textured&&!textured->base_shader&&textured->texture&&textured->draws==stats->draws&&textured->post_draws==0,"texture resource without post");
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
     check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"texture affects pixels");
+    std::array<std::vector<unsigned char>,4> variant_pixels;
+    for(unsigned pass=0;pass<2;++pass)for(unsigned mask:{3u,1u,0u,2u}){
+        auto variant=renderer.render(simple,*matrix,width,height,100,true,bool(mask&1),false,bool(mask&2));
+        check(variant&&variant->base_shader==(mask==0)&&variant->texture==bool(mask&2)&&variant->draws==stats->draws,"specialized shader selection");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+        check(glGetError()==GL_NO_ERROR,"variant pixels");
+        if(!pass)variant_pixels[mask]=baseline;
+        else check(variant_pixels[mask]==baseline,"variant switching pixel parity");
+    }
+    check(variant_pixels[0]==pixels&&variant_pixels[1]!=pixels&&variant_pixels[2]!=pixels&&variant_pixels[3]!=variant_pixels[1]&&variant_pixels[3]!=variant_pixels[2],"all effects remain visible");
     auto bright=renderer.render(simple,*matrix,width,height,100,true,false,false,false,120);
     check(bright&&bright->brightness==120&&bright->post_draws==1&&!bright->post_fallback,"brightness composite");
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());

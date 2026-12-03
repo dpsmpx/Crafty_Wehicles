@@ -45,18 +45,26 @@ layout(location=7) in mat3 normalMatrix;
 layout(location=10) in vec3 tint;
 uniform mat4 viewProjection;
 out highp vec3 worldNormal;
+#if CV_DETAIL
 out highp vec3 materialPosition;
+#endif
+#if CV_TEXTURE
 out highp vec3 localPosition;
 out mediump vec3 localNormal;
+#endif
 out mediump vec3 color;
 void main(){
     vec4 world=model*vec4(position,1.0);
     gl_Position=viewProjection*world;
     // Object-space metres: scale with the part dimensions, never with
     // world translation or rotation. Terrain uses an identity transform.
+#if CV_DETAIL
     vec3 partScale=vec3(length(model[0].xyz),length(model[1].xyz),length(model[2].xyz));
     materialPosition=position*partScale;
+#endif
+#if CV_TEXTURE
     localPosition=position;localNormal=normal;
+#endif
     worldNormal=normalMatrix*normal;
     color=vertexColor*tint;
 }
@@ -64,27 +72,35 @@ void main(){
 constexpr char fs_source[]=R"GLSL(#version 300 es
 precision mediump float;
 in highp vec3 worldNormal;
+#if CV_DETAIL
 in highp vec3 materialPosition;
-uniform bool materialDetail;
-uniform bool textureEnabled;
+#endif
+#if CV_TEXTURE
 uniform sampler2D materialTexture;
 in highp vec3 localPosition;
 in mediump vec3 localNormal;
+#endif
 in mediump vec3 color;
 out vec4 fragColor;
 void main(){
     vec3 n=normalize(worldNormal);
     float diffuse=max(dot(n,normalize(vec3(0.35,0.85,0.4))),0.0);
     vec3 surfaceColor=color;
-    if(materialDetail){
+#if CV_DETAIL
+    {
         // Bounded, derivative-filtered procedural finish; no external textures.
         highp vec3 phase=materialPosition*18.0;
         highp float footprint=max(max(fwidth(phase.x),fwidth(phase.y)),fwidth(phase.z));
         float visibility=1.0-smoothstep(0.35,1.7,footprint);
-        float grain=sin(phase.x+0.7*sin(phase.z))*sin(phase.y+phase.z);
-        surfaceColor*=1.0+0.07*grain*visibility;
+        // A fully filtered-out grain contributes exactly zero.
+        if(visibility>0.0){
+            float grain=sin(phase.x+0.7*sin(phase.z))*sin(phase.y+phase.z);
+            surfaceColor*=1.0+0.07*grain*visibility;
+        }
     }
-    if(textureEnabled){
+#endif
+#if CV_TEXTURE
+    {
         vec3 weights=abs(normalize(localNormal));
         weights/=max(weights.x+weights.y+weights.z,0.001);
         highp vec3 uv=localPosition*2.0;
@@ -98,6 +114,7 @@ void main(){
         if(weights.z>0.0)grain+=weights.z*textureGrad(materialTexture,uv.xy,dx.xy,dy.xy).r;
         surfaceColor*=0.86+0.28*grain;
     }
+#endif
     fragColor=vec4(clamp(surfaceColor*(0.38+0.62*diffuse),0.0,1.0),1.0);
 }
 )GLSL";
@@ -131,10 +148,11 @@ const float FXAA_REDUCE   = 1.0 / 32.0;
 vec3 fxaa(highp vec2 uv) {
     highp vec2 t = sceneTexel;
     vec3 rgbM  = fetch(uv);
-    vec3 rgbNW = fetch(uv + vec2(-1.0, -1.0) * t);
-    vec3 rgbNE = fetch(uv + vec2( 1.0, -1.0) * t);
-    vec3 rgbSW = fetch(uv + vec2(-1.0,  1.0) * t);
-    vec3 rgbSE = fetch(uv + vec2( 1.0,  1.0) * t);
+    // Constant texel offsets use the same linear filter and edge clamp.
+    vec3 rgbNW = textureOffset(scene,uv,ivec2(-1,-1)).rgb;
+    vec3 rgbNE = textureOffset(scene,uv,ivec2( 1,-1)).rgb;
+    vec3 rgbSW = textureOffset(scene,uv,ivec2(-1, 1)).rgb;
+    vec3 rgbSE = textureOffset(scene,uv,ivec2( 1, 1)).rgb;
     float lM  = luma(rgbM);
     float lNW = luma(rgbNW), lNE = luma(rgbNE);
     float lSW = luma(rgbSW), lSE = luma(rgbSE);
@@ -158,7 +176,7 @@ vec3 fxaa(highp vec2 uv) {
 void main(){
     vec3 c=enableFxaa?fxaa(uv):fetch(uv);
     // Galdhold graphics brightness: preserve black and white endpoints.
-    c=clamp(c+2.0*(brightness-1.0)*c*(1.0-c),0.0,1.0);
+    if(brightness!=1.0)c=clamp(c+2.0*(brightness-1.0)*c*(1.0-c),0.0,1.0);
     fragColor=vec4(c,1.0);
 }
 )GLSL";
@@ -200,8 +218,9 @@ void GlesRenderer::destroy(GpuMesh& m){
     glDeleteBuffers(3,buffers);m={};
 }
 void GlesRenderer::abandon(){
-    program_=base_program_=composite_=composite_vao_=material_texture_=0;base_vp_=-1;
-    vp_=detail_=texture_enabled_=texture_sampler_=scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
+    for(auto& variant:variants_)variant={};
+    base_program_=composite_=composite_vao_=material_texture_=0;base_vp_=-1;
+    scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
     composite_failed_=texture_failed_=false;boxes_={};cylinders_={};terrain_={};
     target_=color_=depth_=0;target_width_=target_height_=failed_width_=failed_height_=0;
     msaa_target_=msaa_color_=msaa_depth_=0;msaa_width_=msaa_height_=msaa_samples_=failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;
@@ -342,7 +361,7 @@ bool GlesRenderer::present(int rw,int rh,int width,int height,bool linear,bool f
 }
 void GlesRenderer::release(){
     release_target();destroy(boxes_);destroy(cylinders_);destroy(terrain_);
-    if(program_)glDeleteProgram(program_);
+    for(auto& variant:variants_)if(variant.program)glDeleteProgram(variant.program);
     if(base_program_)glDeleteProgram(base_program_);
     if(composite_)glDeleteProgram(composite_);
     if(composite_vao_)glDeleteVertexArrays(1,&composite_vao_);
@@ -398,16 +417,31 @@ bool GlesRenderer::initialize(){
     GLint major=0,attributes=0;
     glGetIntegerv(GL_MAJOR_VERSION,&major);glGetIntegerv(GL_MAX_VERTEX_ATTRIBS,&attributes);
     if(major<3||attributes<11){error_="GLES 3 with 11 attributes required";return false;}
-    const auto vs=compile(GL_VERTEX_SHADER,vs_source,error_);
-    if(!vs)return false;
-    const auto fs=compile(GL_FRAGMENT_SHADER,fs_source,error_);
-    if(!fs){glDeleteShader(vs);return false;}
-    program_=glCreateProgram();
-    if(!program_){glDeleteShader(vs);glDeleteShader(fs);error_="glCreateProgram failed";return false;}
-    glAttachShader(program_,vs);glAttachShader(program_,fs);glLinkProgram(program_);
-    glDeleteShader(vs);glDeleteShader(fs);
-    GLint ok=0;glGetProgramiv(program_,GL_LINK_STATUS,&ok);
-    if(!ok){error_=info(program_,false);release();return false;}
+    // Bit 0 = procedural detail, bit 1 = texture. Compile all three
+    // effect permutations at initialization, never on a gameplay frame.
+    for(unsigned mask=1;mask<=3;++mask){
+        auto specialize=[mask](const char* source){
+            std::string shader(source);
+            const auto version_end=shader.find('\n');
+            shader.insert(version_end+1,std::string("#define CV_DETAIL ")+(mask&1?"1":"0")+"\n#define CV_TEXTURE "+(mask&2?"1":"0")+"\n");
+            return shader;
+        };
+        const auto vertex=specialize(vs_source),fragment=specialize(fs_source);
+        const auto vs=compile(GL_VERTEX_SHADER,vertex.c_str(),error_);
+        const auto fs=vs?compile(GL_FRAGMENT_SHADER,fragment.c_str(),error_):0;
+        auto& variant=variants_[mask-1];
+        GLint linked=0;
+        if(vs&&fs){
+            variant.program=glCreateProgram();
+            if(variant.program){glAttachShader(variant.program,vs);glAttachShader(variant.program,fs);glLinkProgram(variant.program);glGetProgramiv(variant.program,GL_LINK_STATUS,&linked);}
+        }
+        if(vs)glDeleteShader(vs);
+        if(fs)glDeleteShader(fs);
+        if(!linked){if(variant.program)error_=info(variant.program,false);release();return false;}
+        variant.vp=glGetUniformLocation(variant.program,"viewProjection");
+        if(mask&2)variant.sampler=glGetUniformLocation(variant.program,"materialTexture");
+        if(variant.vp<0||((mask&2)&&variant.sampler<0)){error_="material variant uniforms";release();return false;}
+    }
     const auto bvs=compile(GL_VERTEX_SHADER,base_vs,error_);
     const auto bfs=bvs?compile(GL_FRAGMENT_SHADER,base_fs,error_):0;
     GLint base_ok=0;
@@ -419,10 +453,7 @@ bool GlesRenderer::initialize(){
     if(bfs)glDeleteShader(bfs);
     if(!base_ok){if(base_program_)error_=info(base_program_,false);release();return false;}
     base_vp_=glGetUniformLocation(base_program_,"viewProjection");
-    vp_=glGetUniformLocation(program_,"viewProjection");
-    detail_=glGetUniformLocation(program_,"materialDetail");
-    texture_enabled_=glGetUniformLocation(program_,"textureEnabled");texture_sampler_=glGetUniformLocation(program_,"materialTexture");
-    if(base_vp_<0||vp_<0||detail_<0||texture_enabled_<0||texture_sampler_<0||!upload(boxes_,primitive(ShapeKind::box))||!upload(cylinders_,primitive(ShapeKind::prism24))){
+    if(base_vp_<0||!upload(boxes_,primitive(ShapeKind::box))||!upload(cylinders_,primitive(ShapeKind::prism24))){
         if(error_.empty())error_="renderer initialization failed";
         release();return false;
     }
@@ -497,9 +528,10 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     if(base){
         glUseProgram(base_program_);glUniformMatrix4fv(base_vp_,1,GL_FALSE,vp.data());
     }else{
-        glUseProgram(program_);glUniformMatrix4fv(vp_,1,GL_FALSE,vp.data());glUniform1i(detail_,material?1:0);
-        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,textured?material_texture_:0);
-        glUniform1i(texture_sampler_,0);glUniform1i(texture_enabled_,textured?1:0);
+        const unsigned mask=(material?1u:0u)|(textured?2u:0u);
+        const auto& variant=variants_[mask-1];
+        glUseProgram(variant.program);glUniformMatrix4fv(variant.vp,1,GL_FALSE,vp.data());
+        if(textured){glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,material_texture_);glUniform1i(variant.sampler,0);}
     }
     DrawStats stats;stats.render_width=offscreen?rw:width;stats.render_height=offscreen?rh:height;
     stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;stats.base_shader=base;stats.samples=multisampled?samples:0;stats.msaa_fallback=samples!=0&&!multisampled;bool ok=true;
@@ -511,7 +543,7 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         ok=draw(terrain_,identity,stats);
     }
     if(ok)ok=draw(boxes_,b.boxes,stats)&&draw(cylinders_,b.cylinders,stats);
-    glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);if(!base)glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
+    glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);if(textured)glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
     if(!ok||!gl_ok(error_,"frame")){glBindFramebuffer(GL_FRAMEBUFFER,0);return std::nullopt;}
     if(offscreen){
         // No subsequent pass reads depth. On tile GPUs discard it before leaving

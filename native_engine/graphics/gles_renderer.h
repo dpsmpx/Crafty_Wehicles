@@ -24,9 +24,10 @@ class GlesRenderer {
         std::size_t capacity{};
         std::vector<PackedInstance> resident;
     };
-    GLuint program_{},base_program_{};
+    struct SceneProgram { GLuint program{}; GLint vp{-1},sampler{-1}; };
+    SceneProgram variants_[3]{};
+    GLuint base_program_{};
     GLint base_vp_{-1};
-    GLint vp_{-1},detail_{-1},texture_enabled_{-1},texture_sampler_{-1};
     GLuint composite_{},composite_vao_{},material_texture_{};
     GLint scene_sampler_{-1},scene_texel_{-1},fxaa_uniform_{-1},brightness_uniform_{-1};
     bool composite_failed_{},texture_failed_{};
@@ -53,7 +54,7 @@ public:
     bool initialize();
     void release();
     void abandon();
-    bool ready()const{return program_!=0;}
+    bool ready()const{return base_program_!=0;}
     const std::string& error()const{return error_;}
     bool set_terrain(const Mesh&);
     std::optional<DrawStats> render(const Batches&,const Matrix&,int width,int height,int scale=100,bool linear=true,bool material=false,bool fxaa=false,bool texture=false,int brightness=100,int samples=0);
