@@ -1,6 +1,9 @@
 package com.dpsmpx.craftyvehicles.nativepreview;
 
 import com.dpsmpx.craftyvehicles.net.LanInvitation;
+import com.dpsmpx.craftyvehicles.ui.CvPalette;
+import com.dpsmpx.craftyvehicles.ui.CvUiStyle;
+import com.dpsmpx.craftyvehicles.nativepreview.UiNavigation.Page;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -59,6 +62,7 @@ public final class NativeActivity extends Activity {
     private Button modeButton;
     private LinearLayout drive,pedals,editorPanel,drivingHud,driveRow;
     private FrameLayout mainMenu;
+    private final UiNavigation navigation=new UiNavigation();
     private TouchLayout touchLayout=TouchLayout.defaults();
     private int lastTouchWidth=-1;
     private boolean menuVisible(){return mainMenu!=null&&mainMenu.getVisibility()==View.VISIBLE;}
@@ -284,7 +288,7 @@ public final class NativeActivity extends Activity {
     }
     private void finishBenchmarkUi(){
         modePending=false;benchmarkOverlay.setVisibility(View.GONE);resetTiming();
-        if(!isDestroyed()){hud.setVisibility(View.INVISIBLE);mainMenu.setVisibility(View.VISIBLE);buildMainMenu();saveBenchmark(!paused);}
+        if(!isDestroyed()){navigation.reset(Page.DIAGNOSTICS);hud.setVisibility(View.INVISIBLE);mainMenu.setVisibility(View.VISIBLE);buildMainMenu();saveBenchmark(!paused);}
     }
     private void finishBenchmarkGl(String reason){
         if(benchmarkHandle!=0){benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;}
@@ -330,7 +334,7 @@ public final class NativeActivity extends Activity {
     private SharedPreferences prefs;
     private String language="system";
     private boolean russian;
-    private final java.util.ArrayList<Button> localizedButtons=new java.util.ArrayList<>();
+    private final java.util.Set<Button> localizedButtons=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Button,Boolean>());
     private String tr(String value){return UiLanguage.text(value,russian);}
     private String[] tr(String[] values){return UiLanguage.labels(values,russian);}
     private void labelButton(Button b,String key){b.setTag(key);b.setText(tr(key));localizedButtons.add(b);}
@@ -386,7 +390,7 @@ public final class NativeActivity extends Activity {
     private Button hold(String text,int bit){
         Button b=new Button(this);labelButton(b,text);b.setMinWidth(dp(56));b.setMinimumHeight(dp(48));
         driveButtons.add(b);
-        GameUiStyle.button(b,dp(8),dp(1),touchLayout.alpha(),false,bit==ControlState.BRAKE);
+        CvUiStyle.button(b,dp(8),dp(1),touchLayout.alpha(),false,bit==ControlState.BRAKE);
         b.setOnTouchListener((v,e)->{
             if(paused||editing||modePending||menuVisible()){controls.cancel(bit);b.setPressed(false);return true;}
             int a=e.getActionMasked();
@@ -423,7 +427,7 @@ public final class NativeActivity extends Activity {
         hud.setPadding(margin.left,margin.top,margin.right,margin.bottom);
     }
     private Button toggle(String text,Runnable action){
-        Button b=new Button(this);labelButton(b,text);b.setTextSize(12);b.setMinWidth(dp(44));b.setMinimumWidth(dp(44));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setPadding(dp(7),dp(4),dp(7),dp(4));GameUiStyle.button(b,dp(6),dp(1),230,false,false);b.setOnClickListener(v->action.run());return b;
+        Button b=new Button(this);labelButton(b,text);b.setTextSize(12);b.setMinWidth(dp(44));b.setMinimumWidth(dp(44));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setPadding(dp(7),dp(4),dp(7),dp(4));CvUiStyle.button(b,dp(6),dp(1),230,false,false);b.setOnClickListener(v->action.run());return b;
     }
     private void applyTouchLayout(){
         if(driveRow==null)return;
@@ -446,7 +450,7 @@ public final class NativeActivity extends Activity {
         for(Button b:driveButtons){
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(width,height);p.setMargins(gap,gap,gap,gap);b.setLayoutParams(p);
             b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(12);
-            GameUiStyle.button(b,dp(9),dp(1),touchLayout.alpha(),false,"BRAKE".equals(b.getTag()));
+            CvUiStyle.button(b,dp(9),dp(1),touchLayout.alpha(),false,"BRAKE".equals(b.getTag()));
         }
     }
     private void touchLayoutDialog(){
@@ -467,7 +471,7 @@ public final class NativeActivity extends Activity {
             for(String key:keys){
                 Button b=new Button(this);b.setText(tr(key));b.setTextSize(12);b.setPadding(0,0,0,0);
                 b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);
-                GameUiStyle.button(b,dp(9),dp(1),draft.alpha(),false,"BRAKE".equals(key));b.setClickable(false);b.setFocusable(false);
+                CvUiStyle.button(b,dp(9),dp(1),draft.alpha(),false,"BRAKE".equals(key));b.setClickable(false);b.setFocusable(false);
                 LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(draft.preferredWidth(dp(64)),Math.max(dp(48),draft.preferredWidth(dp(50))));p.setMargins(dp(2),dp(2),dp(2),dp(2));preview.addView(b,p);
             }
         };
@@ -484,41 +488,149 @@ public final class NativeActivity extends Activity {
             .setNegativeButton(tr("Cancel"),null).show();
     }
     private Button menuButton(String key,Runnable action,boolean primary){
-        Button b=new Button(this);b.setText(tr(key));b.setTextSize(16);b.setMinHeight(dp(52));b.setPadding(dp(12),dp(8),dp(12),dp(8));
-        GameUiStyle.button(b,dp(10),dp(1),255,primary,false);b.setOnClickListener(v->{if(!paused&&!modePending)action.run();});return b;
+        Button b=new Button(this);b.setText(tr(key));b.setTextSize(16);b.setMinimumHeight(dp(CvPalette.PRIMARY_DP));b.setPadding(dp(12),dp(8),dp(12),dp(8));
+        CvUiStyle.button(b,dp(10),dp(1),255,primary,false);b.setOnClickListener(v->{if(!paused&&!modePending)action.run();});return b;
     }
     private void menuRow(LinearLayout body,String left,Runnable first,String right,Runnable second){
         LinearLayout row=new LinearLayout(this);
         for(int i=0;i<2;i++){
             Button b=menuButton(i==0?left:right,i==0?first:second,"Continue".equals(i==0?left:right));
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(56),1);p.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(b,p);
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(b,p);
         }
         body.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private void menuAction(LinearLayout body,String key,Runnable action,boolean primary){
+        Button b=menuButton(key,action,primary);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(dp(4),dp(4),dp(4),dp(4));body.addView(b,p);
+    }
+    private void menuNote(LinearLayout body,String key){
+        TextView note=new TextView(this);note.setText(tr(key));note.setTextColor(CvPalette.MUTED);
+        note.setTextSize(14);note.setPadding(dp(4),dp(6),dp(4),dp(6));body.addView(note);
+    }
+    private String pageTitle(Page page){
+        switch(page){
+            case PLAY:return "Play";
+            case SANDBOX:return "Sandbox and proving grounds";
+            case RACE:return "Racing";
+            case COMBAT:return "Combat";
+            case ENGINEERING:return "Engineering missions";
+            case CONVOY:return "Convoy";
+            case MAP_STUDIO:return "Map studio";
+            case MULTIPLAYER:return "Multiplayer";
+            case HOST:return "Create room";
+            case CAREER:return "Career and lessons";
+            case SETTINGS:return "Settings";
+            case DIAGNOSTICS:return "Diagnostics";
+            default:return "CRAFTY VEHICLES";
+        }
+    }
+    private void openPage(Page page){
+        if(!menuVisible()||paused||modePending)return;
+        navigation.push(page);buildMainMenu();
+    }
+    private void showMenuRoot(Page page){
+        if(mainMenu==null||paused||modePending)return;
+        clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
+        mainMenu.setVisibility(View.VISIBLE);buildMainMenu();mainMenu.requestFocus();
+    }
+    private void menuBack(){
+        if(navigation.back())buildMainMenu();else closeMainMenu();
+    }
+    private void catalogRows(LinearLayout body,UiActionCatalog.Group group){
+        for(UiActionCatalog.Action action:UiActionCatalog.in(group))
+            if(action.available(mapEditing))menuAction(body,action.label,()->runCatalogAction(action),false);
     }
     private void buildMainMenu(){
         if(mainMenu==null)return;
         mainMenu.removeAllViews();
+        Page page=navigation.current();
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setPadding(dp(12),dp(8),dp(12),dp(8));
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        if(page!=Page.HOME){
+            Button back=menuButton("Back",()->menuBack(),false);
+            header.addView(back,new LinearLayout.LayoutParams(-2,-2));
+        }
+        TextView title=new TextView(this);title.setText(tr(pageTitle(page)));title.setTextColor(CvPalette.TEXT);
+        title.setTypeface(null,Typeface.BOLD);title.setTextSize(page==Page.HOME?28:22);
+        title.setPadding(dp(8),0,dp(8),0);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        if(page==Page.HOME){
+            header.addView(menuButton("Settings",()->openPage(Page.SETTINGS),false));
+            header.addView(menuButton("Exit game",()->new AlertDialog.Builder(this).setMessage(tr("Exit Crafty Vehicles?"))
+                .setPositiveButton(tr("Exit game"),(d,w)->finish()).setNegativeButton(tr("Cancel"),null).show(),false));
+        }
+        shell.addView(header,new LinearLayout.LayoutParams(-1,-2));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(10),dp(12),dp(10));
-        TextView title=new TextView(this);title.setText("CRAFTY VEHICLES");title.setTextColor(GameUiStyle.ACCENT);title.setTypeface(null,Typeface.BOLD);title.setTextSize(30);body.addView(title);
-        TextView sub=new TextView(this);sub.setText(tr("Build • Test • Compete"));sub.setTextColor(GameUiStyle.MUTED);sub.setTextSize(14);body.addView(sub);
-        menuRow(body,"Continue",()->closeMainMenu(),"Garage",()->menuGarage(()->{}));
-        menuRow(body,"Sandbox and proving grounds",()->menuModes(0),"Racing",()->menuModes(1));
-        menuRow(body,"Combat",()->menuModes(2),"Engineering missions",()->menuModes(3));
-        menuRow(body,"Multiplayer",()->menuMultiplayer(),"Career and lessons",()->menuModes(4));
-        menuRow(body,"Settings",()->settings(),"Touch controls",()->touchLayoutDialog());
-        menuRow(body,"Automatic benchmark",()->startBenchmark(),"Benchmark report",()->saveBenchmark(true));
-        menuRow(body,"Diagnostics",()->saveJournal(true),"Exit game",()->new AlertDialog.Builder(this).setMessage(tr("Exit Crafty Vehicles?")).setPositiveButton(tr("Exit game"),(d,w)->finish()).setNegativeButton(tr("Cancel"),null).show());
-        TextView note=new TextView(this);note.setText(tr("Menu blocks driving input, not the live simulation. Returning to the garage ends the current run or connection."));note.setTextColor(GameUiStyle.MUTED);note.setPadding(dp(4),dp(8),dp(4),0);body.addView(note);
-        scroll.addView(body,new ScrollView.LayoutParams(-1,-2));mainMenu.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        switch(page){
+            case HOME:
+                menuNote(body,"Build • Test • Compete");
+                menuAction(body,"Continue",()->closeMainMenu(),true);
+                menuRow(body,"Garage",()->menuGarage(()->{}),"Play",()->openPage(Page.PLAY));
+                menuRow(body,"Multiplayer",()->openPage(Page.MULTIPLAYER),"Career and lessons",()->openPage(Page.CAREER));
+                menuNote(body,"Menu blocks driving input, not the live simulation. Returning to the garage ends the current run or connection.");
+                break;
+            case PLAY:
+                menuRow(body,"Sandbox and proving grounds",()->openPage(Page.SANDBOX),"Racing",()->openPage(Page.RACE));
+                menuRow(body,"Combat",()->openPage(Page.COMBAT),"Engineering missions",()->openPage(Page.ENGINEERING));
+                menuRow(body,"Convoy",()->openPage(Page.CONVOY),"Map studio",()->openPage(Page.MAP_STUDIO));
+                break;
+            case SANDBOX:catalogRows(body,UiActionCatalog.Group.SANDBOX);break;
+            case RACE:catalogRows(body,UiActionCatalog.Group.RACE);break;
+            case COMBAT:catalogRows(body,UiActionCatalog.Group.COMBAT);break;
+            case ENGINEERING:catalogRows(body,UiActionCatalog.Group.ENGINEERING);break;
+            case CONVOY:catalogRows(body,UiActionCatalog.Group.CONVOY);break;
+            case MAP_STUDIO:catalogRows(body,UiActionCatalog.Group.MAP_STUDIO);break;
+            case MULTIPLAYER:
+                catalogRows(body,UiActionCatalog.Group.NETWORK);
+                menuAction(body,"Create room",()->openPage(Page.HOST),true);
+                menuAction(body,"Join from invitation",()->menuGarage(()->joinInvitationDialog()),false);
+                menuAction(body,"Shared editor",()->menuGarage(()->sharedEditorMenu()),false);
+                break;
+            case HOST:catalogRows(body,UiActionCatalog.Group.HOST);break;
+            case CAREER:
+                menuAction(body,"Local career — personal records",()->careerDialog(),true);
+                menuAction(body,"Interactive lessons",()->menuGarage(()->lessonMenu()),false);
+                break;
+            case SETTINGS:
+                menuAction(body,"Graphics, sound and diagnostics",()->settings(),true);
+                menuAction(body,"Diagnostics",()->openPage(Page.DIAGNOSTICS),false);
+                break;
+            case DIAGNOSTICS:
+                menuAction(body,"Diagnostics",()->saveJournal(true),false);
+                menuAction(body,"Automatic benchmark",()->startBenchmark(),true);
+                menuAction(body,"Benchmark report",()->saveBenchmark(true),false);
+                break;
+        }
+        scroll.addView(body,new ScrollView.LayoutParams(-1,-2));shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        mainMenu.addView(shell,new FrameLayout.LayoutParams(-1,-1));
     }
-    private void openMainMenu(){
-        if(mainMenu==null||paused||modePending)return;
-        clearInput();hud.setVisibility(View.INVISIBLE);mainMenu.setVisibility(View.VISIBLE);buildMainMenu();mainMenu.requestFocus();
-    }
+    private void openMainMenu(){showMenuRoot(Page.HOME);}
     private void closeMainMenu(){
         if(mainMenu==null)return;
-        clearInput();mainMenu.setVisibility(View.GONE);hud.setVisibility(View.VISIBLE);hud.requestLayout();
+        clearInput();navigation.reset(Page.HOME);mainMenu.setVisibility(View.GONE);hud.setVisibility(View.VISIBLE);hud.requestLayout();
+    }
+    private void runCatalogAction(UiActionCatalog.Action action){
+        if(paused||modePending||handle==0||!action.available(mapEditing))return;
+        Runnable execute=()->{
+            switch(action.kind){
+                case COMMAND:
+                    if(action.startsRun()){clearInput();modePending=true;}
+                    editCommand(action.command,action.payload);
+                    if(action.selectsMap())Toast.makeText(this,tr("Map selection: use PLAY to start after checking your vehicle."),Toast.LENGTH_LONG).show();
+                    break;
+                case PASTE:pasteJson(action.command);break;
+                case SAVE_MAP:mapSlots(true);break;
+                case LOAD_MAP:mapSlots(false);break;
+                case JOIN:lanDialog(false,false,0);break;
+                case DISCOVER:findLanRooms();break;
+                case HOST:lanDialog(true,action.hostMode==-1,Math.max(0,action.hostMode));break;
+            }
+        };
+        // Map Studio actions deliberately keep the active map editor open.
+        // Game starts and network admission use the existing confirmed garage path.
+        if(action.group==UiActionCatalog.Group.MAP_STUDIO&&editing){closeMainMenu();execute.run();}
+        else menuGarage(execute);
     }
     private void menuGarage(Runnable next){
         if(paused||modePending||handle==0)return;
@@ -540,33 +652,11 @@ public final class NativeActivity extends Activity {
         if(editing)enter.run();
         else new AlertDialog.Builder(this).setMessage(tr("Return to garage? The current run or network connection will end.")).setPositiveButton(tr("Garage"),(d,w)->enter.run()).setNegativeButton(tr("Cancel"),null).show();
     }
-    private void menuModes(int category){
-        String[] labels,commands,values;
-        if(category==0){labels=new String[]{"Demo sandbox","Official bridge proving ground","Physics stress yard","Moving platform yard","All maps and exchange"};commands=new String[]{"map_demo","map_proving","map_stress","map_moving",""};values=new String[]{"","","","",""};}
-        else if(category==1){labels=new String[]{"Sprint time trial","Slalom time trial"};commands=new String[]{"map_race_trial","map_race_trial"};values=new String[]{"sprint","slalom"};}
-        else if(category==2){labels=new String[]{"Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Combat patrol","Contested freight"};commands=new String[]{"map_pulse","match_duel","match_teams","match_service_duel","match_patrol","match_freight"};values=new String[]{"","","","","",""};}
-        else if(category==3){labels=new String[]{"Cargo delivery yard","Crane loading yard","Mixed-surface contract","Precision parking contract","All maps and exchange"};commands=new String[]{"map_delivery","map_crane","map_contract","map_contract",""};values=new String[]{"","","mixed_surface","parking",""};}
-        else{labels=new String[]{"CAREER","Interactive lessons"};commands=new String[]{"career","lessons"};values=new String[]{"",""};}
-        new AlertDialog.Builder(this).setTitle(tr(new String[]{"Sandbox and proving grounds","Racing","Combat","Engineering missions","Career and lessons"}[category])).setItems(tr(labels),(d,i)->{
-            if("career".equals(commands[i])){careerDialog();return;}
-            menuGarage(()->{
-                if(commands[i].isEmpty())mapMenu();
-                else if("lessons".equals(commands[i]))lessonMenu();
-                else {
-                    if(commands[i].startsWith("match_")){clearInput();modePending=true;}
-                    editCommand(commands[i],values[i]);
-                    if(commands[i].startsWith("map_"))Toast.makeText(this,tr("Map selection: use PLAY to start after checking your vehicle."),Toast.LENGTH_LONG).show();
-                }
-            });
-        }).setNegativeButton(tr("Cancel"),null).show();
+    @Override public void onBackPressed(){
+        if(benchmarkRunning){benchmarkStop=true;return;}
+        if(modePending)return;
+        if(menuVisible())menuBack();else openMainMenu();
     }
-    private void menuMultiplayer(){
-        String[] labels={"Find LAN rooms","Join LAN","Host LAN","Host LAN cargo co-op","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Shared editor","Join from invitation"};
-        new AlertDialog.Builder(this).setTitle(tr("Multiplayer")).setItems(tr(labels),(d,i)->menuGarage(()->{
-            if(i==0)findLanRooms();else if(i==1)lanDialog(false,false,0);else if(i==2)lanDialog(true,false,0);else if(i==3)lanDialog(true,true,0);else if(i==10)sharedEditorMenu();else if(i==11)joinInvitationDialog();else lanDialog(true,false,i-3);
-        })).setNegativeButton(tr("Cancel"),null).show();
-    }
-    @Override public void onBackPressed(){if(benchmarkRunning){benchmarkStop=true;return;}if(modePending)return;if(menuVisible())closeMainMenu();else openMainMenu();}
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
         if(message.startsWith("CONVOY COMPONENTS\n")){if(!editing&&!paused)convoyComponentList(message.substring("CONVOY COMPONENTS\n".length()));return;}
@@ -1629,68 +1719,9 @@ public final class NativeActivity extends Activity {
         if(stats.length==9)text.append("\n").append(tr("Workshop overhaul cost")).append(": ").append(stats[8]);
         new AlertDialog.Builder(this).setTitle(tr("Convoy status")).setMessage(text.toString()).setPositiveButton(tr("OK"),null).show();
     }
-    private void mapMenu(){
-        if(!editing||modePending)return;
-        clearInput();
-        String[] labels={"Demo sandbox","Official bridge proving ground","Edit selected map","Return to vehicle editor","New flat map","Import map JSON","Export map JSON","Import blueprint JSON","Export blueprint JSON","Cargo delivery yard","Crane loading yard","Moving platform yard","Physics stress yard","Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Contract rules","Save map slot","Load map slot","Peaceful convoy","Host LAN","Join LAN","Host LAN cargo co-op","Find LAN rooms","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Mixed-surface contract","Precision parking contract","Two-cargo delivery contract","Sprint time trial","Slalom time trial","Hill freight contract","Lowland cargo recovery","Bridge freight contract","Elevated cargo transfer","Mission briefing","Convoy freight and service route","Convoy supply route","Disabled vehicle recovery","Combined patrol exercise","Combined freight exercise","Combat patrol","Contested freight","Repair and freight convoy","Workshop reconstruction convoy","Supply-funded repair convoy","Supply-funded workshop convoy","Two-vehicle cargo relay"};
-        new AlertDialog.Builder(this).setTitle(tr("Maps and exchange")).setItems(tr(labels),(d,i)->{
-            switch(i){
-                case 0:editCommand("map_demo","");break;
-                case 1:editCommand("map_proving","");break;
-                case 2:editCommand("map_edit","");break;
-                case 3:editCommand("map_exit","");break;
-                case 4:editCommand("map_new","");break;
-                case 5:pasteJson("map_import");break;
-                case 6:editCommand("map_export","");break;
-                case 7:pasteJson("blueprint_import");break;
-                case 8:editCommand("blueprint_export","");break;
-                case 9:editCommand("map_delivery","");break;
-                case 10:editCommand("map_crane","");break;
-                case 11:editCommand("map_moving","");break;
-                case 12:editCommand("map_stress","");break;
-                case 13:editCommand("map_pulse","");break;
-                case 14:editCommand("match_duel","");break;
-                case 15:editCommand("match_teams","");break;
-                case 16:editCommand("match_service_duel","");break;
-                case 17:editCommand("map_rules_get","");break;
-                case 18:mapSlots(true);break;
-                case 19:mapSlots(false);break;
-                case 20:editCommand("convoy_start","");break;
-                case 21:lanDialog(true,false,0);break;
-                case 22:lanDialog(false,false,0);break;
-                case 23:lanDialog(true,true,0);break;
-                case 24:findLanRooms();break;
-                case 25:lanDialog(true,false,1);break;
-                case 26:lanDialog(true,false,2);break;
-                case 27:lanDialog(true,false,3);break;
-                case 28:lanDialog(true,false,4);break;
-                case 29:lanDialog(true,false,5);break;
-                case 30:lanDialog(true,false,6);break;
-                case 31:editCommand("map_contract","mixed_surface");break;
-                case 32:editCommand("map_contract","parking");break;
-                case 33:editCommand("map_contract","two_cargo");break;
-                case 34:editCommand("map_race_trial","sprint");break;
-                case 35:editCommand("map_race_trial","slalom");break;
-                case 36:editCommand("map_contract","hill_haul");break;
-                case 37:editCommand("map_contract","recovery");break;
-                case 38:editCommand("map_contract","bridge_freight");break;
-                case 39:editCommand("map_contract","high_transfer");break;
-                case 40:editCommand("map_briefing","");break;
-                case 41:editCommand("convoy_route","");break;
-                case 42:editCommand("convoy_supply","");break;
-                case 43:editCommand("convoy_recovery","");break;
-                case 44:editCommand("map_contract","combined_patrol");break;
-                case 45:editCommand("map_contract","combined_freight");break;
-                case 46:editCommand("match_patrol","");break;
-                case 47:editCommand("match_freight","");break;
-                case 48:editCommand("convoy_maintenance","");break;
-                case 49:editCommand("convoy_workshop","");break;
-                case 50:editCommand("convoy_funded_repair","");break;
-                case 51:editCommand("convoy_funded_workshop","");break;
-                case 52:editCommand("convoy_relay","");break;
-                default:break;
-            }
-        }).show();
+    private void openMapStudio(){
+        if(!editing||modePending||paused)return;
+        showMenuRoot(Page.MAP_STUDIO);
     }
     private void chooseTool(){
         if(!editing||modePending)return;
@@ -1912,11 +1943,11 @@ public final class NativeActivity extends Activity {
     }
     private void libraryMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Save to slot","Load from slot","Construction diagnostics","Shared editor"};
+        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Save to slot","Load from slot","Construction diagnostics","Import blueprint JSON","Export blueprint JSON"};
         String[] ids={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow"};
         new AlertDialog.Builder(this).setTitle(tr("Vehicle library")).setItems(tr(names),(d,i)->{
             if(i<ids.length)new AlertDialog.Builder(this).setMessage("Replace draft with "+names[i]+"? Undo is available.").setPositiveButton(tr("Load"),(a,b)->editCommand("preset",ids[i])).setNegativeButton(tr("Cancel"),null).show();
-            else if(i==ids.length+3)sharedEditorMenu();
+            else if(i>=ids.length+3)runCatalogAction(UiActionCatalog.byId(i==ids.length+3?"blueprint_import":"blueprint_export"));
             else if(i==ids.length+2)editCommand("design_stats","");
             else chooseSlot(i==ids.length);
         }).show();
@@ -2013,7 +2044,7 @@ public final class NativeActivity extends Activity {
             public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
         // Preset selection is staged. Explicit load avoids overwriting manual controls.
-        Button load=new Button(this);load.setText(tr("Load graphics preset"));GameUiStyle.button(load,dp(8),dp(1),255,false,false);
+        Button load=new Button(this);load.setText(tr("Load graphics preset"));CvUiStyle.button(load,dp(8),dp(1),255,false,false);
         form.addView(load);load.setOnClickListener(v->{
             int i=preset.getSelectedItemPosition();if(i<0||i>GraphicsSettings.MAXIMUM)return;
             Runnable applyPreset=()->{
@@ -2131,7 +2162,7 @@ public final class NativeActivity extends Activity {
         FrameLayout root=new FrameLayout(this);root.setMotionEventSplittingEnabled(true);
         hud=new FrameLayout(this);hud.setMotionEventSplittingEnabled(true);hud.setPadding(dp(20),dp(20),dp(20),dp(20));
         fps=new TextView(this);fps.setTextColor(Color.WHITE);fps.setTypeface(null,Typeface.BOLD);fps.setTextSize(24);
-        fps.setBackgroundColor(GameUiStyle.PANEL);fps.setPadding(dp(8),dp(3),dp(8),dp(3));fps.setText("FPS --");fps.setSingleLine(true);
+        fps.setBackgroundColor(CvPalette.PANEL);fps.setPadding(dp(8),dp(3),dp(8),dp(3));fps.setText("FPS --");fps.setSingleLine(true);
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setBackgroundColor(0xd920313e);
         status.setPadding(dp(6),dp(2),dp(6),dp(2));status.setTextSize(11);status.setText(tr("Initializing native scene"));
         detailsScroll=new ScrollView(this);detailsScroll.setFillViewport(false);detailsScroll.addView(status,new ScrollView.LayoutParams(-1,-2));
@@ -2233,9 +2264,7 @@ public final class NativeActivity extends Activity {
         modeButton=toggle("EDIT",()->switchMode());options.addView(modeButton);
         options.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
         options.addView(toggle("-",()->{synchronized(cameraLock){zoom*=1.18f;}}));
-        options.addView(toggle("SET",()->settings()));
-        options.addView(toggle("LOG",()->saveJournal(true)));
-        options.addView(toggle("CAREER",()->careerDialog()));
+        options.addView(toggle("SET",()->showMenuRoot(Page.SETTINGS)));
         HorizontalScrollView headerScroll=new HorizontalScrollView(this);headerScroll.setHorizontalScrollBarEnabled(false);
         headerScroll.addView(options,new HorizontalScrollView.LayoutParams(-2,-2));
         header.addView(headerScroll,new LinearLayout.LayoutParams(0,-2,3));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
@@ -2265,7 +2294,7 @@ public final class NativeActivity extends Activity {
         tools.addView(toggle("PLACE",()->{if(!mapEditing)editCommand("placement_confirm","");}));
         tools.addView(toggle("CANCEL",()->{if(!mapEditing)editCommand("placement_cancel","");}));
         tools.addView(toggle("LIB",()->libraryMenu()));
-        tools.addView(toggle("MAP",()->mapMenu()));
+        tools.addView(toggle("MAP",()->openMapStudio()));
         tools.addView(toggle("LESSONS",()->lessonMenu()));
         tools.addView(toggle("BEAM",()->beamSettings(true)));
         tools.addView(toggle("LOGIC",()->editCommand("logic_get","")));
@@ -2291,7 +2320,7 @@ public final class NativeActivity extends Activity {
             int height=Math.max(0,Math.min(dp(84),available));
             if(detailsScroll.getLayoutParams().height!=height){detailsScroll.getLayoutParams().height=height;detailsScroll.requestLayout();}
         });
-        mainMenu=new FrameLayout(this);mainMenu.setBackgroundColor(GameUiStyle.BACKGROUND);mainMenu.setClickable(true);mainMenu.setFocusableInTouchMode(true);mainMenu.setPadding(dp(20),dp(20),dp(20),dp(20));
+        mainMenu=new FrameLayout(this);mainMenu.setBackgroundColor(CvPalette.BACKGROUND);mainMenu.setClickable(true);mainMenu.setFocusableInTouchMode(true);mainMenu.setPadding(dp(20),dp(20),dp(20),dp(20));
         root.addView(mainMenu,new FrameLayout.LayoutParams(-1,-1));hud.setVisibility(View.INVISIBLE);buildMainMenu();mainMenu.requestFocus();
         benchmarkOverlay=new LinearLayout(this);benchmarkOverlay.setOrientation(LinearLayout.HORIZONTAL);benchmarkOverlay.setBackgroundColor(0xd920313e);
         benchmarkProgress=new TextView(this);benchmarkProgress.setTextColor(Color.WHITE);benchmarkProgress.setPadding(dp(8),dp(8),dp(8),dp(8));

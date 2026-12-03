@@ -1,6 +1,8 @@
 package com.dpsmpx.craftyvehicles.server;
 
 import com.dpsmpx.craftyvehicles.net.LanInvitation;
+import com.dpsmpx.craftyvehicles.ui.CvPalette;
+import com.dpsmpx.craftyvehicles.ui.CvUiStyle;
 import android.Manifest;
 import android.app.*;
 import android.content.*;
@@ -130,14 +132,16 @@ public final class ServerActivity extends Activity {
         EditText edit=new EditText(this);edit.setSingleLine(true);edit.setInputType(InputType.TYPE_CLASS_NUMBER);edit.setText(initial);layout.addView(edit);return edit;
     }
     private Button button(LinearLayout layout,String text,View.OnClickListener action){
-        Button b=new Button(this);label(b,text);b.setOnClickListener(action);layout.addView(b);return b;
+        Button b=new Button(this);label(b,text);int densityRadius=Math.round(CvPalette.RADIUS_DP*getResources().getDisplayMetrics().density);
+        CvUiStyle.button(b,densityRadius,Math.max(1,Math.round(getResources().getDisplayMetrics().density)),255,"Start server".equals(text),"Stop server".equals(text));
+        b.setMinimumHeight(Math.round(CvPalette.TOUCH_DP*getResources().getDisplayMetrics().density));b.setOnClickListener(action);layout.addView(b);return b;
     }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         ServerLanguage.choose(ServerFiles.prefs(this).getString("uiLanguage","system"));
         ScrollView scroll=new ScrollView(this);LinearLayout content=new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);int padding=(int)(16*getResources().getDisplayMetrics().density);content.setPadding(padding,padding,padding,padding);
-        scroll.addView(content);setContentView(scroll);
+        scroll.setBackgroundColor(CvPalette.BACKGROUND);scroll.addView(content);setContentView(scroll);
         TextView title=new TextView(this);label(title,"Crafty Vehicles Server");title.setTextSize(24);content.addView(title);
         TextView note=new TextView(this);label(note,"Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery.");content.addView(note);
         button(content,"Language",v->languageDialog());
@@ -147,7 +151,7 @@ public final class ServerActivity extends Activity {
         grace=field(content,"Reconnect grace seconds (0–30)","30");
         code=field(content,"Optional invitation key (64 hex characters)","");
         code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);
-        generateKey=button(content,"Generate and copy private invitation key",v->{if(ServerFiles.importing()||service==null||service.state()!=ServerService.IDLE)return;String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});
+        generateKey=button(content,"Generate and copy private invitation key",v->{if(ServerFiles.importing()||service==null||service.state()!=ServerService.IDLE)return;String key=invitationKey();code.setText(key);copySensitive(key);});
         lan=new CheckBox(this);label(lan,"Allow connections from trusted LAN (all IPv4 interfaces)");content.addView(lan);
         discover=new CheckBox(this);label(discover,"Advertise room by UDP");content.addView(discover);
         custom=new CheckBox(this);label(custom,"Use imported map (sandbox / cargo co-op)");content.addView(custom);

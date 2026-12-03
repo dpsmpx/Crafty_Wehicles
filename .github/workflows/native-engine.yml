@@ -126,7 +126,7 @@ jobs:
       - name: Compile Android Activity
         run: |
           mkdir -p build/native-android/classes
-          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/classes native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/*.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/net/LanInvitation.java
+          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/classes native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/*.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/net/LanInvitation.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/ui/*.java
           mkdir -p build/native-android/input-tests
           javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ControlState.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ExternalInput.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/KeyBindings.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/AxisProfile.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudInsets.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/TouchLayout.java native_engine/android/tests/InputHudTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.InputHudTest
@@ -136,6 +136,8 @@ jobs:
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.AudioSamplesTest
           javac --release 8 -encoding UTF-8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/UiLanguage.java native_engine/android/tests/UiLanguageTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.UiLanguageTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/UiActionCatalog.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/UiNavigation.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/ui/CvPalette.java native_engine/android/tests/UiNavigationTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.UiNavigationTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/GraphicsSettings.java native_engine/android/tests/GraphicsSettingsTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.GraphicsSettingsTest
           javac --release 8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/BenchmarkPlan.java native_engine/android/tests/BenchmarkPlanTest.java
@@ -147,7 +149,7 @@ jobs:
       - name: Compile dedicated server Activity and Service
         run: |
           mkdir -p build/native-android/server-classes
-          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/server-classes native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/*.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/net/LanInvitation.java
+          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/server-classes native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/*.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/net/LanInvitation.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/ui/*.java
           test -s build/native-android/server-classes/com/dpsmpx/craftyvehicles/server/ServerService.class
           mkdir -p build/native-android/server-tests
           javac --release 8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/RoomConfig.java native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/RunRequests.java native_engine/android-server/tests/RoomConfigTest.java
