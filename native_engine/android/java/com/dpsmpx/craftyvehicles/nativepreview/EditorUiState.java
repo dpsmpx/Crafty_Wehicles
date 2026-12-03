@@ -58,6 +58,28 @@ final class EditorUiState {
         if(mode==2)return x>=-16&&x<=16&&y>=0&&y<=16&&z>=-16&&z<=16;
         return (mode==0||mode==1)&&x>=-32&&x<=32&&y>=-16&&y<=16&&z>=-32&&z<=32;
     }
+    static final class MapOperation {
+        final String operation,revision;final int kind,id,bodies,links,goals,targets;
+        MapOperation(String operation,String revision,int kind,int id,int bodies,int links,int goals,int targets){
+            this.operation=operation;this.revision=revision;this.kind=kind;this.id=id;this.bodies=bodies;this.links=links;this.goals=goals;this.targets=targets;
+        }
+        static MapOperation parse(String raw){
+            if(raw==null||raw.length()>256)return null;
+            String[] p=raw.split("\\t",-1);
+            if(p.length!=9||!p[0].equals("MAP OP1")||!(p[1].equals("duplicate")||p[1].equals("erase"))||!p[2].matches("[0-9]{1,20}"))return null;
+            try{
+                int k=Integer.parseInt(p[3]),id=Integer.parseInt(p[4]),b=Integer.parseInt(p[5]),l=Integer.parseInt(p[6]),g=Integer.parseInt(p[7]),t=Integer.parseInt(p[8]);
+                if(k<0||k>2||id<(k==2?1:1000)||id>(k==2?64:1000000)||b<0||b>32||
+                    (k==0&&b!=1)||(k==1&&b<2)||(k==2&&b!=0)||l<0||l>128||g<0||g>64||t<0||t>32)return null;
+                return new MapOperation(p[1],p[2],k,id,b,l,g,t);
+            }catch(NumberFormatException e){return null;}
+        }
+        String payload(double x,double y,double z){
+            if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||Math.abs(x)>1000||Math.abs(y)>100||Math.abs(z)>1000||
+                (operation.equals("erase")?(x!=0||y!=0||z!=0):Math.hypot(Math.hypot(x,y),z)<1e-8))throw new IllegalArgumentException("Invalid map operation");
+            return "[\""+operation+"\",\""+revision+"\","+kind+","+id+","+x+","+y+","+z+"]";
+        }
+    }
     static final class MapSelection {
         final String kind,snapshot;final int id;
         MapSelection(String kind,int id,String snapshot){this.kind=kind;this.id=id;this.snapshot=snapshot;}
@@ -90,6 +112,7 @@ final class EditorUiState {
             tool(4,"Training target","target"),tool(4,"Checkpoint","goal"),tool(4,"Vehicle spawn","spawn"),
             action(4,"Edit checkpoints","map_goals_get"),action(4,"Contract rules","map_rules_ui"),
             action(5,"Object inspector","map_objects_ui"),action(5,"Bridge inspector","map_bridges_ui"),
+            new MapTool(5,"Duplicate map element","map_operation_ui","duplicate"),
             action(5,"Placement coordinates","coordinates"),action(5,"Map camera and grid","view"));
         boolean active(String tool){return command.equals("map_tool")&&payload.equals(tool)||command.equals("map_paint_get")&&"paint".equals(tool);}
         static List<MapTool> filter(int category,String search,java.util.function.Function<String,String> translate){

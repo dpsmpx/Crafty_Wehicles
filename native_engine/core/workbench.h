@@ -907,6 +907,42 @@ public:
             const auto reason=maps::admission(d,editor_.design());
             return out+"\n"+(reason.empty()?"OK":reason);
         }
+        if(action=="map_operation_ui"||action=="map_operation_checked"){
+            if(!map_editing_)return "Open map editor first";
+            if(!map_selected_||map_stage_point_)return "Select a map element first";
+            const auto s=*map_selected_;
+            const unsigned kind=s.kind==maps::Element::object?0u:s.kind==maps::Element::bridge?1u:2u;
+            if(action=="map_operation_ui"){
+                if(payload!="duplicate"&&payload!="erase")return "Invalid map operation";
+                const auto& d=map_editor_.design();
+                unsigned count=kind==0?1u:0u;
+                if(kind==1){
+                    auto it=std::find_if(d.bridges.begin(),d.bridges.end(),[&](const auto& b){return b.first_id==s.id;});
+                    if(it==d.bridges.end())return "Invalid map selection";
+                    count=it->segments;
+                }
+                const auto member=[&](BodyId id){return count&&id>=s.id&&id-s.id<count;};
+                const auto links=std::count_if(d.links.begin(),d.links.end(),[&](const auto& l){return member(l.a)||member(l.b);});
+                const auto goals=std::count_if(d.goals.begin(),d.goals.end(),[&](const auto& g){return member(g.body);});
+                const auto targets=std::count_if(d.targets.begin(),d.targets.end(),[&](const auto& t){return member(t.body);});
+                return "MAP OP1\t"+std::string(payload)+"\t"+std::to_string(terrain_revision_)+"\t"+std::to_string(kind)+"\t"+
+                    std::to_string(s.id)+"\t"+std::to_string(count)+"\t"+std::to_string(links)+"\t"+std::to_string(goals)+"\t"+std::to_string(targets);
+            }
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid map operation";
+            const auto* a=value.as<json::Value::Array>();unsigned expectedKind=0,id=0;
+            if(!a||a->size()!=7||!maps::uint((*a)[2],0,2,expectedKind)||!maps::uint((*a)[3],1,1000000,id))return "Invalid map operation";
+            const auto* op=(*a)[0].as<std::string>();const auto* rev=(*a)[1].as<std::string>();
+            if(!op||!rev||(*op!="duplicate"&&*op!="erase"))return "Invalid map operation";
+            if(*rev!=std::to_string(terrain_revision_)||expectedKind!=kind||id!=s.id)return "Map selection changed; reopen action";
+            Vec3 offset{};if(!maps::vec(*a,4,offset))return "Invalid map operation";
+            if(*op=="erase"){
+                if(norm(offset)!=0||!map_editor_.erase(s))return "Invalid map operation";
+                map_changed();return "Map element deleted";
+            }
+            auto copied=map_editor_.duplicate(s,offset);
+            if(!copied)return "Map copy rejected (geometry or budget)";
+            map_changed();map_selected_=*copied;map_tool_="select";invalidate();return "Map element duplicated";
+        }
         if(action=="map_selection_ui"){
             if(!map_editing_)return "Open map editor first";
             if(!map_selected_||map_stage_point_)return "Select a map element first";

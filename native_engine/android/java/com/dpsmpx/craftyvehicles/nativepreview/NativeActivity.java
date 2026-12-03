@@ -834,6 +834,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("CONVOY WORKSHOP\n")){if(!editing&&!paused)convoyWorkshopQuote(message.substring("CONVOY WORKSHOP\n".length()));return;}
         if(message.startsWith("CONVOY SERVICE\n")){if(!editing)convoyServiceQuote(message.substring("CONVOY SERVICE\n".length()));return;}
         if(message.startsWith("CONVOY STATUS\n")){if(!editing)convoyStatus(message.substring("CONVOY STATUS\n".length()));return;}
+        if(message.startsWith("MAP OP1\t")){if(editing&&mapEditing&&!modePending&&!paused)mapOperationDialog(message);return;}
         if(message.startsWith("MAP SELECTED1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapSelectedProperties(message);return;}
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()),0);return;}
         if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
@@ -1973,6 +1974,36 @@ public final class NativeActivity extends Activity {
         if(value==null||value.length()>256*1024){editorMessage("Missing or oversized JSON");return;}
         editCommand(command,value.toString());
     }
+    private void mapOperationDialog(String raw){
+        EditorUiState.MapOperation m=EditorUiState.MapOperation.parse(raw);
+        if(m==null){editorMessage("Invalid map operation");return;}
+        clearInput();
+        String kind=tr(new String[]{"Object","Bridge","Checkpoint"}[m.kind])+" #"+m.id;
+        String dependencies=tr("Dependent links")+": "+m.links+" · "+tr("Dependent checkpoints")+": "+m.goals+" · "+tr("Targets")+": "+m.targets;
+        if(m.operation.equals("erase")){
+            new AlertDialog.Builder(this).setTitle(tr("Delete selection")).setMessage(kind+"\n"+dependencies+"\n"+tr("Delete this element and its dependent references? Undo is available."))
+                .setPositiveButton(tr("Delete"),(d,w)->{if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_operation_checked",m.payload(0,0,0));})
+                .setNegativeButton(tr("Cancel"),null).show();return;
+        }
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        TextView help=new TextView(this);help.setText(kind+"\n"+dependencies+"\n"+tr("Copy preserves element properties. External links and dependent checkpoints are not copied. Checkpoint copies keep their cargo binding."));form.addView(help);
+        EditText[] fields=new EditText[3];
+        for(int i=0;i<3;i++){
+            TextView label=new TextView(this);label.setText(tr(new String[]{"Offset X (m)","Offset Y (m)","Offset Z (m)"}[i]));form.addView(label);
+            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+            field.setText(i==0?"5":"0");form.addView(field);fields[i]=field;
+        }
+        TextView note=new TextView(this);form.addView(note);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Duplicate map element")).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
+            try{
+                double[] offset=new double[3];for(int i=0;i<3;i++)offset[i]=Double.parseDouble(fields[i].getText().toString().trim());
+                String payload=m.payload(offset[0],offset[1],offset[2]);dialog.dismiss();editCommand("map_operation_checked",payload);
+            }catch(IllegalArgumentException ex){note.setText(tr("Invalid map operation"));}
+        });
+    }
     private void mapSelectedProperties(String raw){
         EditorUiState.MapSelection s=EditorUiState.MapSelection.parse(raw);
         if(s==null){editorMessage("Invalid map selection");return;}
@@ -2556,7 +2587,7 @@ public final class NativeActivity extends Activity {
                 case MAP_STUDIO:key="Map studio";run=()->openMapStudio();break;
                 case MAP_PROPERTIES:key="Properties";run=()->editCommand("map_selection_ui","");break;
                 case MAP_COORDINATES:key="Placement coordinates";run=()->mapPlacementCoordinates(false);break;
-                case ERASE:key="Delete selection";run=()->editCommand("erase","");break;
+                case ERASE:key="Delete selection";run=()->{if(mapEditing)editCommand("map_operation_ui","erase");else editCommand("erase","");};break;
                 case UNDO:key="Undo";run=()->editCommand("undo","");break;
                 case REDO:key="Redo";run=()->editCommand("redo","");break;
                 case CONFIRM:key="Confirm placement";run=()->editCommand("placement_confirm","");break;

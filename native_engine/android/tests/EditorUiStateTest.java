@@ -14,7 +14,13 @@ public final class EditorUiStateTest {
         check(enabled(EDIT|MAP|PREVIEW,Action.CANCEL)&&!enabled(EDIT|MAP|PREVIEW|UNDO,Action.UNDO)&&!enabled(EDIT|MAP|PREVIEW,Action.PARTS),"map preview actions");
         check(enabled(EDIT|MAP|SELECTION,Action.MAP_PROPERTIES)&&!enabled(EDIT|MAP,Action.MAP_PROPERTIES),"direct map properties");
         check(enabled(EDIT|MAP|PREVIEW,Action.MAP_COORDINATES)&&!enabled(EDIT|PREVIEW,Action.MAP_COORDINATES),"map coordinates context");
-        check(MapTool.filter(0,"",x->x).size()==24,"complete map palette");
+        check(MapTool.filter(0,"",x->x).size()==25,"complete map palette");
+        MapOperation op=MapOperation.parse("MAP OP1\tduplicate\t42\t1\t1100\t8\t2\t1\t0");
+        check(op!=null&&op.bodies==8&&op.links==2&&op.payload(5,0,0).equals("[\"duplicate\",\"42\",1,1100,5.0,0.0,0.0]"),"copy operation");
+        check(MapOperation.parse("MAP OP1\terase\t42\t2\t65\t0\t0\t0\t0")==null,"invalid goal operation");
+        try{op.payload(0,0,0);throw new AssertionError("zero copy");}catch(IllegalArgumentException expected){}
+        MapOperation erase=MapOperation.parse("MAP OP1\terase\t43\t0\t1000\t1\t1\t2\t0");
+        check(erase!=null&&erase.payload(0,0,0).startsWith("[\"erase\",\"43\""),"erase confirmation");
         check(MapTool.filter(1,"",x->x).size()==4&&MapTool.filter(3,"",x->x).size()==6,"palette categories");
         check(MapTool.filter(0,"контейнер",x->x.equals("Container")?"Контейнер":x).size()==1,"localized map search");
         check(MapTool.filter(0,"plank",x->x).get(0).active("plank"),"active tool marker");

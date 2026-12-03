@@ -217,6 +217,16 @@ final class UiLanguage {
         RU.put("Terrain and surfaces","Рельеф и поверхности");
         RU.put("Map objects","Объекты карты");
         RU.put("Object inspector","Инспектор объектов");
+        RU.put("Duplicate map element","Дублировать элемент карты");
+        RU.put("Invalid map operation","Некорректная операция карты");
+        RU.put("Map selection changed; reopen action","Выделение изменилось; откройте действие снова");
+        RU.put("Map copy rejected (geometry or budget)","Копирование отклонено (геометрия или лимит)");
+        RU.put("Map element deleted","Элемент карты удалён");
+        RU.put("Map element duplicated","Элемент карты скопирован");
+        RU.put("Dependent links","Зависимые связи");
+        RU.put("Dependent checkpoints","Зависимые контрольные точки");
+        RU.put("Delete this element and its dependent references? Undo is available.","Удалить этот элемент и зависимые ссылки? Доступна отмена.");
+        RU.put("Copy preserves element properties. External links and dependent checkpoints are not copied. Checkpoint copies keep their cargo binding.","Копия сохраняет свойства элемента. Внешние связи и зависимые контрольные точки не копируются. Копии контрольных точек сохраняют привязку к грузу.");
         RU.put("All map tools","Все инструменты карты");
         RU.put("Inspect and view","Инспекторы и обзор");
         RU.put("Map tool category","Категория инструментов карты");

@@ -215,6 +215,29 @@ public:
             }
         return changed&&replace(std::move(d));
     }
+    // Duplicate the element itself, never its external references. A goal copy
+    // deliberately keeps its original cargo binding and is appended to the route.
+    std::optional<Selection> duplicate(Selection s,Vec3 offset){
+        if(!finite(offset)||std::abs(offset.x)>1000||std::abs(offset.y)>100||std::abs(offset.z)>1000||norm(offset)<1e-8)return std::nullopt;
+        auto d=map_;Selection result{s.kind,next_};
+        if(s.kind==Element::object){
+            auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==s.id;});
+            if(it==d.objects.end())return std::nullopt;
+            auto copy=*it;copy.prop.id=next_;copy.prop.center=copy.prop.center+offset;
+            if(const auto* t=object_target(d,s.id)){auto target=*t;target.body=next_;d.targets.push_back(target);}
+            d.objects.push_back(copy);
+        }else if(s.kind==Element::bridge){
+            auto it=std::find_if(d.bridges.begin(),d.bridges.end(),[&](const auto& b){return b.first_id==s.id;});
+            if(it==d.bridges.end())return std::nullopt;
+            auto copy=*it;copy.first_id=next_;copy.start=copy.start+offset;copy.end=copy.end+offset;d.bridges.push_back(copy);
+        }else{
+            if(!s.id||s.id>d.goals.size())return std::nullopt;
+            auto copy=d.goals[s.id-1];copy.center=copy.center+offset;d.goals.push_back(copy);
+            result.id=static_cast<BodyId>(d.goals.size());
+        }
+        if(!replace(std::move(d)))return std::nullopt;
+        return result;
+    }
     bool erase(Selection s){
         auto d=map_;std::set<BodyId> removed;
         if(s.kind==Element::object){
