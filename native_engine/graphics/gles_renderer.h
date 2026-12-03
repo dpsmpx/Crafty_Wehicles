@@ -9,12 +9,20 @@ namespace cv::render {
 struct DrawStats {
     std::size_t draws{},instances{},triangles{},uploaded_bytes{};
     int render_width{},render_height{};
-    bool scale_fallback{};
+    bool scale_fallback{},post_fallback{},fxaa{},texture{};
+    int brightness{100};
+    unsigned post_draws{};
 };
 class GlesRenderer {
     struct GpuMesh {GLuint vao{},vertices{},indices{},instances{};GLsizei count{};std::size_t capacity{};};
     GLuint program_{};
-    GLint vp_{-1},detail_{-1};
+    GLint vp_{-1},detail_{-1},texture_enabled_{-1},texture_sampler_{-1};
+    GLuint composite_{},composite_vao_{},material_texture_{};
+    GLint scene_sampler_{-1},scene_texel_{-1},fxaa_uniform_{-1},brightness_uniform_{-1};
+    bool composite_failed_{},texture_failed_{};
+    bool ensure_composite();
+    bool ensure_material_texture();
+    bool present(int,int,int,int,bool,bool,int);
     GLuint target_{},color_{},depth_{};
     int target_width_{},target_height_{},failed_width_{},failed_height_{};
     bool ensure_target(int,int);
@@ -34,6 +42,6 @@ public:
     bool ready()const{return program_!=0;}
     const std::string& error()const{return error_;}
     bool set_terrain(const Mesh&);
-    std::optional<DrawStats> render(const Batches&,const Matrix&,int width,int height,int scale=100,bool linear=true,bool material=false);
+    std::optional<DrawStats> render(const Batches&,const Matrix&,int width,int height,int scale=100,bool linear=true,bool material=false,bool fxaa=false,bool texture=false,int brightness=100);
 };
 }

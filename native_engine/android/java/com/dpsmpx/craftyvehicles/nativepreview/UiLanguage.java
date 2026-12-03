@@ -8,6 +8,11 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Maximum quality","Максимальный");
+        RU.put("FXAA anti-aliasing","Сглаживание FXAA");
+        RU.put("Surface texture","Текстура поверхности");
+        RU.put("Scene brightness","Яркость сцены");
+        RU.put("Maximum quality adds GPU work and may reduce FPS. Load this preset?","Максимальное качество увеличивает нагрузку на GPU и может снизить FPS. Загрузить пресет?");
         RU.put("Graphics quality","Качество графики");
         RU.put("Economy","Экономичный");
         RU.put("Balanced","Сбалансированный");

@@ -29,7 +29,7 @@ public final class NativeActivity extends Activity {
     private static native void suspendNetwork(long handle);
     private static native String surface(long handle);
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
-        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail);
+        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail,boolean fxaa,boolean textureDetail,int brightness);
     private static native String exportJournal(long handle);
     private static native long audioSample(long handle);
     private static native String catalog();
@@ -1649,27 +1649,37 @@ public final class NativeActivity extends Activity {
         }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
     private void saveSettings(){
-        prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void graphicsDialog(){
         clearInput();
         GraphicsSettings current=graphics;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));
-        String[] names={"Economy","Balanced","Base quality","High quality","Custom quality"};
+        String[] names={"Economy","Balanced","Base quality","High quality","Maximum quality","Custom quality"};
         Spinner preset=new Spinner(this);preset.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(names)));
-        int match=current.matchingPreset();preset.setSelection(match<0?4:match);form.addView(preset);
+        int match=current.matchingPreset();preset.setSelection(match<0?GraphicsSettings.CUSTOM:match);form.addView(preset);
         TextView scaleLabel=new TextView(this);form.addView(scaleLabel);
         SeekBar scale=new SeekBar(this);scale.setMax(50);scale.setProgress(current.scale-50);form.addView(scale);
         CheckBox linear=new CheckBox(this);linear.setText(tr("Linear upscaling"));linear.setChecked(current.linear);form.addView(linear);
         CheckBox material=new CheckBox(this);material.setText(tr("Procedural material detail"));material.setChecked(current.material);form.addView(material);
         CheckBox spring=new CheckBox(this);spring.setText(tr("Detailed coil springs"));spring.setChecked(current.coil);form.addView(spring);
+        CheckBox fxaa=new CheckBox(this);fxaa.setText(tr("FXAA anti-aliasing"));fxaa.setChecked(current.fxaa);form.addView(fxaa);
+        CheckBox texture=new CheckBox(this);texture.setText(tr("Surface texture"));texture.setChecked(current.texture);form.addView(texture);
+        TextView brightnessLabel=new TextView(this);form.addView(brightnessLabel);
+        SeekBar brightness=new SeekBar(this);brightness.setMax(40);brightness.setProgress(current.brightness-80);form.addView(brightness);
+        brightnessLabel.setText(tr("Scene brightness")+": "+current.brightness+"%");
+        brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int progress,boolean user){brightnessLabel.setText(tr("Scene brightness")+": "+(progress+80)+"%");}
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){}
+        });
         final boolean[] loading={false};
         Runnable refresh=()->{
             scaleLabel.setText(tr("3D resolution scale")+": "+(scale.getProgress()+50)+"%");
             if(!loading[0]){
-                int m=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked()).matchingPreset();
-                preset.setSelection(m<0?4:m);
+                int m=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80).matchingPreset();
+                preset.setSelection(m<0?GraphicsSettings.CUSTOM:m);
             }
         };
         scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -1677,20 +1687,24 @@ public final class NativeActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){}
             public void onStopTrackingTouch(SeekBar bar){}
         });
-        linear.setOnCheckedChangeListener((b,v)->refresh.run());material.setOnCheckedChangeListener((b,v)->refresh.run());spring.setOnCheckedChangeListener((b,v)->refresh.run());
+        linear.setOnCheckedChangeListener((b,v)->refresh.run());material.setOnCheckedChangeListener((b,v)->refresh.run());spring.setOnCheckedChangeListener((b,v)->refresh.run());fxaa.setOnCheckedChangeListener((b,v)->refresh.run());texture.setOnCheckedChangeListener((b,v)->refresh.run());
         // Preset selection is staged. Explicit load avoids overwriting manual controls.
         Button load=new Button(this);load.setText(tr("Load graphics preset"));GameUiStyle.button(load,dp(8),dp(1),255,false,false);
         form.addView(load);load.setOnClickListener(v->{
-            int i=preset.getSelectedItemPosition();if(i<0||i>GraphicsSettings.HIGH)return;
-            GraphicsSettings q=GraphicsSettings.preset(i);loading[0]=true;
-            scale.setProgress(q.scale-50);linear.setChecked(q.linear);material.setChecked(q.material);spring.setChecked(q.coil);
-            loading[0]=false;refresh.run();
+            int i=preset.getSelectedItemPosition();if(i<0||i>GraphicsSettings.MAXIMUM)return;
+            Runnable applyPreset=()->{
+                GraphicsSettings q=GraphicsSettings.preset(i);loading[0]=true;
+                scale.setProgress(q.scale-50);linear.setChecked(q.linear);material.setChecked(q.material);spring.setChecked(q.coil);fxaa.setChecked(q.fxaa);texture.setChecked(q.texture);
+                loading[0]=false;refresh.run();
+            };
+            if(i==GraphicsSettings.MAXIMUM)new AlertDialog.Builder(this).setTitle(tr("Maximum quality")).setMessage(tr("Maximum quality adds GPU work and may reduce FPS. Load this preset?")).setPositiveButton(tr("Apply"),(d,w)->applyPreset.run()).setNegativeButton(tr("Cancel"),(d,w)->refresh.run()).show();
+            else applyPreset.run();
         });
         TextView help=new TextView(this);help.setText(tr("Graphics changes affect the 3D view only; physics and touch UI stay unchanged. Choose a preset and load it, or adjust settings manually."));form.addView(help);
         refresh.run();
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
         new AlertDialog.Builder(this).setTitle(tr("Graphics quality")).setView(scroll)
-            .setPositiveButton(tr("Apply"),(d,w)->{graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked());saveSettings();resetTiming();})
+            .setPositiveButton(tr("Apply"),(d,w)->{graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80);saveSettings();resetTiming();})
             .setNegativeButton(tr("Cancel"),null).setNeutralButton(tr("Defaults"),(d,w)->{graphics=GraphicsSettings.defaults();saveSettings();resetTiming();}).show();
     }
     private void settings(){
@@ -1773,7 +1787,7 @@ public final class NativeActivity extends Activity {
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
         touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false));
-        graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false));extended=prefs.getBoolean("extended",prerelease);
+        graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100));extended=prefs.getBoolean("extended",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
         externalEnabled=prefs.getBoolean("externalEnabled",true);stickThrottle=prefs.getBoolean("stickThrottle",true);inputDeadzone=AudioSamples.clamp(prefs.getInt("inputDeadzone",15),0,40);
@@ -1821,7 +1835,7 @@ public final class NativeActivity extends Activity {
                 float scale=dt*cameraSensitivity/100f;
                 y-=input.cameraX*2.4f*scale;p+=input.cameraY*1.6f*scale;
                 GraphicsSettings quality=graphics;
-                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material);
+                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material,quality.fxaa,quality.texture,quality.brightness);
                 if(s!=null&&s.startsWith("ERROR:")){
                     ready=false;
                     runOnUiThread(()->{if(audio!=null)audio.accept(0);});

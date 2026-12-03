@@ -1,5 +1,7 @@
 #include "gles_renderer.h"
 #include <cstddef>
+#include <array>
+#include <cstdint>
 #include <type_traits>
 namespace cv::render {
 namespace {
@@ -14,11 +16,14 @@ layout(location=10) in vec3 tint;
 uniform mat4 viewProjection;
 out highp vec3 worldNormal;
 out highp vec3 worldPosition;
+out highp vec3 localPosition;
+out mediump vec3 localNormal;
 out mediump vec3 color;
 void main(){
     vec4 world=model*vec4(position,1.0);
     gl_Position=viewProjection*world;
     worldPosition=world.xyz;
+    localPosition=position;localNormal=normal;
     worldNormal=normalMatrix*normal;
     color=vertexColor*tint;
 }
@@ -28,6 +33,10 @@ precision mediump float;
 in highp vec3 worldNormal;
 in highp vec3 worldPosition;
 uniform bool materialDetail;
+uniform bool textureEnabled;
+uniform sampler2D materialTexture;
+in highp vec3 localPosition;
+in mediump vec3 localNormal;
 in mediump vec3 color;
 out vec4 fragColor;
 void main(){
@@ -42,7 +51,73 @@ void main(){
         float grain=sin(phase.x+0.7*sin(phase.z))*sin(phase.y+phase.z);
         surfaceColor*=1.0+0.07*grain*visibility;
     }
+    if(textureEnabled){
+        vec3 weights=abs(normalize(localNormal));
+        weights/=max(weights.x+weights.y+weights.z,0.001);
+        highp vec3 uv=localPosition*2.0;
+        float grain=dot(weights,vec3(texture(materialTexture,uv.yz).r,texture(materialTexture,uv.xz).r,texture(materialTexture,uv.xy).r));
+        surfaceColor*=0.86+0.28*grain;
+    }
     fragColor=vec4(clamp(surfaceColor*(0.38+0.62*diffuse),0.0,1.0),1.0);
+}
+)GLSL";
+// FXAA adapted from the author's Galdhold composite.frag, f27f6225ee401966716db96ead179b1e58f7187f.
+// Fullscreen triangle, GLES uniforms in place of Vulkan push constants.
+constexpr char composite_vs[]=R"GLSL(#version 300 es
+precision highp float;
+out highp vec2 uv;
+void main(){
+    vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
+    uv=p;gl_Position=vec4(p*2.0-1.0,0.0,1.0);
+}
+)GLSL";
+constexpr char composite_fs[]=R"GLSL(#version 300 es
+precision mediump float;
+in highp vec2 uv;
+uniform sampler2D scene;
+uniform highp vec2 sceneTexel;
+uniform bool enableFxaa;
+uniform float brightness;
+out vec4 fragColor;
+float luma(vec3 c){return dot(c,vec3(0.299,0.587,0.114));}
+vec3 fetch(highp vec2 p){return texture(scene,clamp(p,sceneTexel*0.5,vec2(1.0)-sceneTexel*0.5)).rgb;}
+const float FXAA_EDGE_MIN = 1.0 / 24.0;   // ниже — плоское, не трогаем
+const float FXAA_EDGE_REL = 1.0 / 8.0;    // доля от яркости соседства
+const float FXAA_SPAN_MAX = 6.0;          // длина размытия вдоль края, текселей
+const float FXAA_REDUCE   = 1.0 / 32.0;
+
+vec3 fxaa(highp vec2 uv) {
+    highp vec2 t = sceneTexel;
+    vec3 rgbM  = fetch(uv);
+    vec3 rgbNW = fetch(uv + vec2(-1.0, -1.0) * t);
+    vec3 rgbNE = fetch(uv + vec2( 1.0, -1.0) * t);
+    vec3 rgbSW = fetch(uv + vec2(-1.0,  1.0) * t);
+    vec3 rgbSE = fetch(uv + vec2( 1.0,  1.0) * t);
+    float lM  = luma(rgbM);
+    float lNW = luma(rgbNW), lNE = luma(rgbNE);
+    float lSW = luma(rgbSW), lSE = luma(rgbSE);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    // Ровное место — как есть: так FXAA не мылит поверхности блоков.
+    if (lMax - lMin < max(FXAA_EDGE_MIN, lMax * FXAA_EDGE_REL)) return rgbM;
+
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+    float reduce = max((lNW + lNE + lSW + lSE) * 0.25 * FXAA_REDUCE, 1.0 / 128.0);
+    float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+    dir = clamp(dir * rcpMin, vec2(-FXAA_SPAN_MAX), vec2(FXAA_SPAN_MAX)) * t;
+
+    vec3 a = 0.5 * (fetch(uv + dir * (1.0 / 3.0 - 0.5)) + fetch(uv + dir * (2.0 / 3.0 - 0.5)));
+    vec3 b = a * 0.5 + 0.25 * (fetch(uv - dir * 0.5) + fetch(uv + dir * 0.5));
+    float lB = luma(b);
+    return (lB < lMin || lB > lMax) ? a : b;
+}
+
+
+void main(){
+    vec3 c=enableFxaa?fxaa(uv):fetch(uv);
+    // Galdhold graphics brightness: preserve black and white endpoints.
+    c=clamp(c+2.0*(brightness-1.0)*c*(1.0-c),0.0,1.0);
+    fragColor=vec4(c,1.0);
 }
 )GLSL";
 struct GpuVertex {float position[3],normal[3],color[3];};
@@ -83,12 +158,14 @@ void GlesRenderer::destroy(GpuMesh& m){
     glDeleteBuffers(3,buffers);m={};
 }
 void GlesRenderer::abandon(){
-    program_=0;vp_=detail_=-1;boxes_={};cylinders_={};terrain_={};
+    program_=composite_=composite_vao_=material_texture_=0;
+    vp_=detail_=texture_enabled_=texture_sampler_=scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
+    composite_failed_=texture_failed_=false;boxes_={};cylinders_={};terrain_={};
     target_=color_=depth_=0;target_width_=target_height_=failed_width_=failed_height_=0;
 }
 void GlesRenderer::release_target(){
     if(target_)glDeleteFramebuffers(1,&target_);
-    if(color_)glDeleteRenderbuffers(1,&color_);
+    if(color_)glDeleteTextures(1,&color_);
     if(depth_)glDeleteRenderbuffers(1,&depth_);
     target_=color_=depth_=0;target_width_=target_height_=0;
 }
@@ -96,12 +173,18 @@ bool GlesRenderer::ensure_target(int width,int height){
     if(target_&&width==target_width_&&height==target_height_)return true;
     if(width==failed_width_&&height==failed_height_)return false;
     release_target();failed_width_=failed_height_=0;
-    GLint limit=0;glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,&limit);
+    GLint limit=0,texture_limit=0;glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,&limit);glGetIntegerv(GL_MAX_TEXTURE_SIZE,&texture_limit);
+    limit=std::min(limit,texture_limit);
     if(width>limit||height>limit){failed_width_=width;failed_height_=height;return false;}
     glGenFramebuffers(1,&target_);glBindFramebuffer(GL_FRAMEBUFFER,target_);
-    glGenRenderbuffers(1,&color_);glBindRenderbuffer(GL_RENDERBUFFER,color_);
-    glRenderbufferStorage(GL_RENDERBUFFER,GL_RGBA8,width,height);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,color_);
+    glGenTextures(1,&color_);glBindTexture(GL_TEXTURE_2D,color_);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color_,0);
+    glBindTexture(GL_TEXTURE_2D,0);
     glGenRenderbuffers(1,&depth_);glBindRenderbuffer(GL_RENDERBUFFER,depth_);
     glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,width,height);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depth_);
@@ -116,9 +199,75 @@ bool GlesRenderer::ensure_target(int width,int height){
     }
     target_width_=width;target_height_=height;return true;
 }
+bool GlesRenderer::ensure_composite(){
+    if(composite_)return true;
+    if(composite_failed_)return false;
+    const auto vs=compile(GL_VERTEX_SHADER,composite_vs,error_);
+    const auto fs=vs?compile(GL_FRAGMENT_SHADER,composite_fs,error_):0;
+    GLuint program=0,vao=0;GLint linked=0;
+    if(vs&&fs){
+        program=glCreateProgram();
+        if(program){glAttachShader(program,vs);glAttachShader(program,fs);glLinkProgram(program);glGetProgramiv(program,GL_LINK_STATUS,&linked);}
+    }
+    if(vs)glDeleteShader(vs);
+    if(fs)glDeleteShader(fs);
+    if(linked){
+        scene_sampler_=glGetUniformLocation(program,"scene");
+        scene_texel_=glGetUniformLocation(program,"sceneTexel");
+        fxaa_uniform_=glGetUniformLocation(program,"enableFxaa");
+        brightness_uniform_=glGetUniformLocation(program,"brightness");
+        glGenVertexArrays(1,&vao);
+    }
+    const bool clean=gl_ok(error_,"composite setup");
+    if(!linked||!vao||scene_sampler_<0||scene_texel_<0||fxaa_uniform_<0||brightness_uniform_<0||!clean){
+        if(program)glDeleteProgram(program);
+        if(vao)glDeleteVertexArrays(1,&vao);
+        composite_failed_=true;for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+        return false;
+    }
+    composite_=program;composite_vao_=vao;return true;
+}
+bool GlesRenderer::ensure_material_texture(){
+    if(material_texture_)return true;
+    if(texture_failed_)return false;
+    // Original, deterministic 64x64 seamless repeating grain resource.
+    std::array<unsigned char,64*64> tex{};
+    std::uint32_t seed=0x5d931a7bu;
+    for(auto& pixel:tex){seed=1664525u*seed+1013904223u;pixel=static_cast<unsigned char>(64u+(seed>>25));}
+    glGenTextures(1,&material_texture_);glBindTexture(GL_TEXTURE_2D,material_texture_);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_R8,64,64,0,GL_RED,GL_UNSIGNED_BYTE,tex.data());
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+    glGenerateMipmap(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,0);
+    const bool clean=gl_ok(error_,"material texture");
+    if(!material_texture_||!clean){
+        if(material_texture_)glDeleteTextures(1,&material_texture_);
+        material_texture_=0;texture_failed_=true;
+        for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+        return false;
+    }
+    return true;
+}
+bool GlesRenderer::present(int rw,int rh,int width,int height,bool linear,bool fxaa,int brightness){
+    glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,width,height);
+    glDisable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glDisable(GL_CULL_FACE);
+    glUseProgram(composite_);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,color_);
+    const GLint filter=linear||fxaa?GL_LINEAR:GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,filter);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,filter);
+    glUniform1i(scene_sampler_,0);glUniform2f(scene_texel_,1.0f/rw,1.0f/rh);
+    glUniform1i(fxaa_uniform_,fxaa?1:0);glUniform1f(brightness_uniform_,brightness/100.0f);
+    glBindVertexArray(composite_vao_);glDrawArrays(GL_TRIANGLES,0,3);
+    glBindVertexArray(0);glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);glDepthMask(GL_TRUE);
+    return gl_ok(error_,"composite presentation");
+}
 void GlesRenderer::release(){
     release_target();destroy(boxes_);destroy(cylinders_);destroy(terrain_);
     if(program_)glDeleteProgram(program_);
+    if(composite_)glDeleteProgram(composite_);
+    if(composite_vao_)glDeleteVertexArrays(1,&composite_vao_);
+    if(material_texture_)glDeleteTextures(1,&material_texture_);
     abandon();
 }
 bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
@@ -174,7 +323,8 @@ bool GlesRenderer::initialize(){
     if(!ok){error_=info(program_,false);release();return false;}
     vp_=glGetUniformLocation(program_,"viewProjection");
     detail_=glGetUniformLocation(program_,"materialDetail");
-    if(vp_<0||detail_<0||!upload(boxes_,primitive(ShapeKind::box))||!upload(cylinders_,primitive(ShapeKind::prism24))){
+    texture_enabled_=glGetUniformLocation(program_,"textureEnabled");texture_sampler_=glGetUniformLocation(program_,"materialTexture");
+    if(vp_<0||detail_<0||texture_enabled_<0||texture_sampler_<0||!upload(boxes_,primitive(ShapeKind::box))||!upload(cylinders_,primitive(ShapeKind::prism24))){
         if(error_.empty())error_="renderer initialization failed";
         release();return false;
     }
@@ -207,24 +357,33 @@ bool GlesRenderer::draw(GpuMesh& mesh,const std::vector<PackedInstance>& instanc
     stats.triangles+=static_cast<std::size_t>(mesh.count/3)*instances.size();stats.uploaded_bytes+=bytes;
     return true;
 }
-std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,int width,int height,int scale,bool linear,bool material){
+std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,int width,int height,int scale,bool linear,bool material,bool fxaa,bool texture,int brightness){
     error_.clear();
     if(!ready()||width<=0||height<=0||width>16384||height>16384){error_="invalid renderer or viewport";return std::nullopt;}
     for(float x:vp)if(!std::isfinite(x)){error_="invalid camera matrix";return std::nullopt;}
     scale=std::clamp(scale,50,100);
     const int rw=std::max(1,width*scale/100),rh=std::max(1,height*scale/100);
     const bool wants_scale=rw!=width||rh!=height;
-    if(!wants_scale){release_target();failed_width_=failed_height_=0;}
-    const bool scaled=wants_scale&&ensure_target(rw,rh);
+    brightness=std::clamp(brightness,80,120);
+    const bool wants_post=fxaa||brightness!=100;
+    const bool post=wants_post&&ensure_composite();
+    const bool wants_target=wants_scale||post;
+    if(!wants_target){release_target();failed_width_=failed_height_=0;}
+    const bool offscreen=wants_target&&ensure_target(rw,rh);
+    glActiveTexture(GL_TEXTURE0);
+    const bool textured=texture&&ensure_material_texture();
     error_.clear();
-    glBindFramebuffer(GL_FRAMEBUFFER,scaled?target_:0);
-    glViewport(0,0,scaled?rw:width,scaled?rh:height);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
+    glBindFramebuffer(GL_FRAMEBUFFER,offscreen?target_:0);
+    glViewport(0,0,offscreen?rw:width,offscreen?rh:height);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
     glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CCW);
     glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
     glClearColor(0.16f,0.22f,0.30f,1);glClearDepthf(1);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glUseProgram(program_);glUniformMatrix4fv(vp_,1,GL_FALSE,vp.data());glUniform1i(detail_,material?1:0);
-    DrawStats stats;stats.render_width=scaled?rw:width;stats.render_height=scaled?rh:height;stats.scale_fallback=wants_scale&&!scaled;bool ok=true;
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,textured?material_texture_:0);
+    glUniform1i(texture_sampler_,0);glUniform1i(texture_enabled_,textured?1:0);
+    DrawStats stats;stats.render_width=offscreen?rw:width;stats.render_height=offscreen?rh:height;
+    stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;bool ok=true;
     if(terrain_.vao){
         static const std::vector<PackedInstance> identity=[]{
             PackedInstance p;p.model={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -233,9 +392,18 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         ok=draw(terrain_,identity,stats);
     }
     if(ok)ok=draw(boxes_,b.boxes,stats)&&draw(cylinders_,b.cylinders,stats);
-    glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);glUseProgram(0);
+    glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
     if(!ok||!gl_ok(error_,"frame")){glBindFramebuffer(GL_FRAMEBUFFER,0);return std::nullopt;}
-    if(scaled){
+    if(offscreen){
+        if(post){
+            if(present(rw,rh,width,height,linear,fxaa,brightness)){
+                stats.fxaa=fxaa;stats.brightness=brightness;stats.post_draws=1;
+                return stats;
+            }
+            glDeleteProgram(composite_);glDeleteVertexArrays(1,&composite_vao_);
+            composite_=composite_vao_=0;composite_failed_=true;stats.post_fallback=true;
+            for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+        }
         glBindFramebuffer(GL_READ_FRAMEBUFFER,target_);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
         glBlitFramebuffer(0,0,rw,rh,0,0,width,height,GL_COLOR_BUFFER_BIT,linear?GL_LINEAR:GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,width,height);
@@ -243,9 +411,9 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
             // Re-render this frame at full size; retain a failure marker until settings change.
             release_target();
             for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
-            auto fallback=render(b,vp,width,height,100,linear,material);
+            auto fallback=render(b,vp,width,height,100,linear,material,false,texture,100);
             failed_width_=rw;failed_height_=rh;
-            if(fallback)fallback->scale_fallback=true;
+            if(fallback){fallback->scale_fallback=wants_scale;fallback->post_fallback=wants_post;}
             return fallback;
         }
     }

@@ -66,6 +66,29 @@ int main(){
     check(high&&high->render_width==width&&high->render_height==height,"high returns to full target");
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
     check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"material option changes pixels");
+    auto textured=renderer.render(simple,*matrix,width,height,100,true,false,false,true,100);
+    check(textured&&textured->texture&&textured->draws==stats->draws&&textured->post_draws==0,"texture resource without post");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"texture affects pixels");
+    auto bright=renderer.render(simple,*matrix,width,height,100,true,false,false,false,120);
+    check(bright&&bright->brightness==120&&bright->post_draws==1&&!bright->post_fallback,"brightness composite");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(glGetError()==GL_NO_ERROR,"brightness pixels");
+    unsigned increases=0;
+    for(std::size_t i=0;i<pixels.size();i+=4)for(std::size_t c=0;c<3;++c){
+        check(int(baseline[i+c])+1>=pixels[i+c],"brightening monotonic");
+        if(baseline[i+c]>pixels[i+c]+1)++increases;
+    }
+    check(increases>100,"brightness visibly changes midtones");
+    for(int scale:{50,100}){
+        auto aa=renderer.render(simple,*matrix,width,height,scale,true,false,true,false,100);
+        check(aa&&aa->fxaa&&aa->post_draws==1&&!aa->post_fallback&&aa->draws==stats->draws,"FXAA at both scales");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+        check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"FXAA pixels");
+    }
+    check(bool(renderer.render(simple,*matrix,width,height)),"return to direct path");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline==pixels,"optional effects preserve default pixels");
     auto coil=r::scene_batches(scene,r::SpringStyle::coil);
     auto detailed=renderer.render(coil,*matrix,width,height);
     check(detailed&&detailed->draws==3&&detailed->instances==stats->instances+47&&detailed->triangles>stats->triangles,"coil uses same batch");
@@ -75,6 +98,8 @@ int main(){
     check(!renderer.render(simple,*matrix,0,height),"invalid viewport");
     renderer.release();check(!renderer.ready()&&renderer.initialize(),"resource recreation");
     check(bool(renderer.render(simple,*matrix,width,height)),"draw after recreate");
+    auto recreated=renderer.render(simple,*matrix,width,height,75,true,true,true,true,90);
+    check(recreated&&recreated->texture&&recreated->fxaa&&recreated->brightness==90,"optional resources recreated");
     if(timing){
         glFinish(); // test only; never in production timer path
         timer.poll();
