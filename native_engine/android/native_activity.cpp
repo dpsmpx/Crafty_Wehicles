@@ -64,6 +64,18 @@ struct App {
     double perf_ms=0,perf_sim_ms=0,perf_submit_ms=0,perf_input_ms=0,perf_input_max=0;
     unsigned perf_frames=0,perf_ticks=0,perf_dropped=0,perf_inputs=0;
     void reset_perf(){perf_ms=perf_sim_ms=perf_submit_ms=perf_input_ms=perf_input_max=0;perf_frames=perf_ticks=perf_dropped=perf_inputs=0;}
+    // Only allocated/recorded by the isolated benchmark session.
+    bool bench_measure=false,bench_skip=false;
+    std::vector<double> bench_times;
+    double bench_ms=0,bench_cpu=0,bench_sim=0,bench_gpu=0,bench_max=0;
+    std::uint64_t bench_frames=0,bench_ticks=0,bench_dropped=0,bench_over=0,bench_stalls=0,bench_gpu_count=0,bench_gpu_serial=0,bench_fallbacks=0;
+    render::DrawStats bench_last{};
+    void begin_bench(){
+        bench_times.clear();bench_times.reserve(8192);bench_measure=true;bench_skip=true;
+        bench_ms=bench_cpu=bench_sim=bench_gpu=bench_max=0;
+        bench_frames=bench_ticks=bench_dropped=bench_over=bench_stalls=bench_gpu_count=bench_fallbacks=0;
+        gpu.reset_samples();bench_gpu_serial=gpu.serial();next_gpu_sample={};
+    }
     double display_hz=0;
     int last_width=0,last_height=0,last_scale=-1,last_render_width=0,last_render_height=0;
     bool last_linear=false,last_material=false,last_coil=false,last_scale_fallback=false,last_fxaa=false,last_texture=false;
@@ -204,6 +216,22 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(std::isfinite(input_age_ms)&&input_age_ms>=0&&input_age_ms<=60000){
                 const double age=input_age_ms+std::chrono::duration<double,std::milli>(now-entered).count();
                 ++a->perf_inputs;a->perf_input_ms+=age;a->perf_input_max=std::max(a->perf_input_max,age);
+            }
+            if(a->bench_measure){
+                if(a->bench_skip)a->bench_skip=false;
+                else{
+                    ++a->bench_frames;a->bench_ms+=f.ms;a->bench_cpu+=submit_ms;a->bench_sim+=sim_ms;
+                    a->bench_max=std::max(a->bench_max,f.ms);
+                    a->bench_ticks+=f.physics_ticks;a->bench_dropped+=f.dropped_ticks;
+                    a->bench_over+=f.ms>1000.0/120.0;a->bench_stalls+=f.ms>25;
+                    if(a->bench_times.size()<65536)a->bench_times.push_back(f.ms);
+                    if(a->gpu.serial()!=a->bench_gpu_serial){
+                        a->bench_gpu_serial=a->gpu.serial();
+                        if(auto ms=a->gpu.latest()){a->bench_gpu+=*ms;++a->bench_gpu_count;}
+                    }
+                    a->bench_fallbacks+=stats->scale_fallback||stats->post_fallback||stats->msaa_fallback||stats->texture!=texture||stats->fxaa!=fxaa||stats->samples!=samples||stats->brightness!=brightness;
+                    a->bench_last=*stats;
+                }
             }
             const auto e=a->monitor.record(f);
             if(details&&e&&(e->stutter||e->physics_overrun)&&
@@ -429,6 +457,52 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
 }
 
 // GL owner only. Destructive read of the bounded coalesced cue mask.
+extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_benchmarkCreate(JNIEnv*,jclass,jlong live,jint scene){
+    try{
+        auto* a=get(live);
+        if(!a||a->session.lan()||!a->session.shared_status().empty())return 0;
+        auto work=editor::Workbench::create();if(!work)return 0;
+        if(work->command("edit")!="OK EDIT")return 0;
+        if(scene==1){
+            if(work->command("map_stress")!="Physics stress yard selected"||work->command("play")!="OK PLAY")return 0;
+        }else if(scene==2){
+            if(work->command("convoy_route")!="OK PLAY")return 0;
+        }else if(scene!=0)return 0;
+        return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(new App(std::move(*work),true)));
+    }catch(...){return 0;}
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_benchmarkBegin(JNIEnv*,jclass,jlong handle){
+    if(auto* a=get(handle))a->begin_bench();
+}
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_benchmarkResult(JNIEnv* env,jclass,jlong handle){
+    auto* a=get(handle);if(!a||!a->bench_frames||a->bench_ms<=0)return str(env,"ERROR: no samples");
+    a->bench_measure=false;
+    auto& times=a->bench_times;std::sort(times.begin(),times.end());
+    const auto low=[&](double fraction){
+        const auto n=std::max<std::size_t>(1,static_cast<std::size_t>(std::ceil(times.size()*fraction)));
+        double total=0;for(std::size_t i=0;i<n;++i)total+=times[times.size()-1-i];
+        return 1000.0*n/total;
+    };
+    const auto& s=a->bench_last;
+    std::ostringstream o;o<<std::fixed<<std::setprecision(3)
+      <<"fps="<<1000.0*a->bench_frames/a->bench_ms<<" frames="<<a->bench_frames<<" ms="<<a->bench_ms
+      <<" low1="<<low(.01)<<" low01="<<low(.001)<<" p99_ms="<<times[static_cast<std::size_t>(std::ceil(times.size()*.99))-1]<<" tail_samples="<<times.size()
+      <<" max_ms="<<a->bench_max<<" over120="<<a->bench_over<<" stalls="<<a->bench_stalls
+      <<" cpu_ms="<<a->bench_cpu/a->bench_frames<<" sim_ms="<<a->bench_sim/a->bench_frames<<" gpu_ms=";
+    if(a->bench_gpu_count)o<<a->bench_gpu/a->bench_gpu_count;else o<<"N/A";
+    o<<" gpu_samples="<<a->bench_gpu_count;
+    diagnostics::write_simulation_metrics(o,a->session.editing(),false,a->bench_ticks,a->bench_dropped,a->bench_ms);
+    o<<" display_hz="<<a->display_hz<<" swap_accepted="<<a->swap_ok<<" render="<<s.render_width<<"x"<<s.render_height
+      <<" actual_fxaa="<<s.fxaa<<" actual_texture="<<s.texture<<" actual_msaa="<<s.samples<<" actual_brightness="<<s.brightness
+      <<" fallback_frames="<<a->bench_fallbacks<<" base_shader="<<s.base_shader<<" draws="<<s.draws<<" tris="<<s.triangles
+      <<" bodies="<<(a->session.editing()?0:a->session.vehicle().world().body_count());
+    return str(env,o.str());
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_benchmarkClose(JNIEnv*,jclass,jlong handle,jlong live){
+    if(auto* a=get(handle)){a->gpu.release();a->renderer.release();delete a;}
+    // Swap interval belongs to the EGL surface, not the benchmark App.
+    if(auto* a=get(live)){a->cap=-1;a->swap=-1;}
+}
 extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_audioSample(JNIEnv*,jclass,jlong handle){
     auto* a=get(handle);if(!a)return 0;
     try{

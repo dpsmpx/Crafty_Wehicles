@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstring>
 #include <cstddef>
+#include <cstdint>
 namespace cv::render {
 // GLES EXT_disjoint_timer_query. No glFinish and no blocking result reads.
 // Calls only on the current context's owner thread.
@@ -25,6 +26,7 @@ class GpuTimer {
     bool active_{},supported_{};
     std::optional<double> latest_;
     Clock::time_point sampled_{};
+    std::uint64_t serial_{};
     template<class T> static T proc(const char* name){return reinterpret_cast<T>(eglGetProcAddress(name));}
     bool invalid_clock(){
         GLint value=0;glGetIntegerv(disjoint,&value);
@@ -51,6 +53,7 @@ public:
         supported_=true;invalid_clock();return true;
     }
     bool supported()const{return supported_;}
+    std::uint64_t serial()const{return serial_;}
     void reset_samples(){
         latest_.reset();sampled_={};for(auto& s:slots_)s.valid=false;
     }
@@ -64,7 +67,7 @@ public:
             GLuint64 ns=0;
             if(s.valid){
                 result_(s.id,GL_QUERY_RESULT,&ns);
-                if(!invalid_clock()&&ns<=3600000000000ULL){latest_=double(ns)/1e6;sampled_=Clock::now();}
+                if(!invalid_clock()&&ns<=3600000000000ULL){latest_=double(ns)/1e6;sampled_=Clock::now();++serial_;}
             }
             s.pending=false;s.valid=false;read_=(read_+1)%slots_.size();--pending_;
         }

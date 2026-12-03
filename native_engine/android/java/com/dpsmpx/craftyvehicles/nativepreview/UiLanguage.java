@@ -41,6 +41,10 @@ final class UiLanguage {
         RU.put("Settings","Настройки");
         RU.put("Touch controls","Сенсорное управление");
         RU.put("Diagnostics","Диагностика");
+        RU.put("Automatic benchmark","Автоматический бенчмарк");
+        RU.put("Benchmark report","Отчёт бенчмарка");
+        RU.put("No benchmark report","Нет отчёта бенчмарка");
+        RU.put("Tests all graphics options, frame pacing and local stress scenes. About 11 minutes. Your settings and saved vehicles are not changed. Exit multiplayer first.","Проверка графики, лимитов FPS и нагрузочных сцен. Около 11 минут. Настройки и сохранённые машины не изменяются. Выйдите из мультиплеера перед запуском.");
         RU.put("Exit game","Выйти из игры");
         RU.put("Exit Crafty Vehicles?","Выйти из Crafty Vehicles?");
         RU.put("Menu blocks driving input, not the live simulation. Returning to the garage ends the current run or connection.","Меню блокирует управление, но не останавливает симуляцию. Возврат в гараж завершает текущий заезд или соединение.");

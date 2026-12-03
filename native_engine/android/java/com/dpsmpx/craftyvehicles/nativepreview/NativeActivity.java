@@ -31,6 +31,10 @@ public final class NativeActivity extends Activity {
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
         float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail,boolean fxaa,boolean textureDetail,int brightness,int msaa,float inputAgeMs);
     private static native String exportJournal(long handle);
+    private static native long benchmarkCreate(long live,int scene);
+    private static native void benchmarkBegin(long handle);
+    private static native String benchmarkResult(long handle);
+    private static native void benchmarkClose(long handle,long live);
     private static native long audioSample(long handle);
     private static native String catalog();
     private static native String discoverLan();
@@ -221,6 +225,80 @@ public final class NativeActivity extends Activity {
     private boolean discovering;
     private int discoveryGeneration;
     private volatile GraphicsSettings graphics=GraphicsSettings.defaults();
+    private volatile boolean benchmarkRunning,benchmarkStop;
+    private volatile String benchmarkReport="";
+    private java.util.List<BenchmarkPlan.Case> benchmarkCases;
+    private int benchmarkIndex; // GL owner while active
+    private long benchmarkHandle,benchmarkStart,benchmarkLast;
+    private boolean benchmarkMeasuring;
+    private LinearLayout benchmarkOverlay;
+    private TextView benchmarkProgress;
+    private void startBenchmark(){
+        if(paused||modePending||benchmarkRunning||handle==0)return;
+        new AlertDialog.Builder(this).setTitle(tr("Automatic benchmark"))
+            .setMessage(tr("Tests all graphics options, frame pacing and local stress scenes. About 11 minutes. Your settings and saved vehicles are not changed. Exit multiplayer first."))
+            .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Start"),(d,w)->{
+                if(paused||modePending||handle==0)return;
+                clearInput();modePending=true;benchmarkStop=false;
+                benchmarkCases=BenchmarkPlan.full();benchmarkIndex=0;benchmarkHandle=benchmarkStart=benchmarkLast=0;benchmarkMeasuring=false;
+                benchmarkReport=buildStamp()+"\nCVNative benchmark v1 | device="+android.os.Build.MODEL+" android="+android.os.Build.VERSION.SDK_INT+" cases="+benchmarkCases.size()+" warm_ms="+BenchmarkPlan.WARM_MS+" measure_ms="+BenchmarkPlan.MEASURE_MS+"\n";
+                mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
+                benchmarkProgress.setText(tr("Automatic benchmark"));benchmarkOverlay.setVisibility(View.VISIBLE);
+                ++audioGeneration;if(audio!=null)audio.accept(0);
+                benchmarkRunning=true;
+            }).show();
+    }
+    private void saveBenchmark(boolean copy){
+        if(benchmarkReport.isEmpty()){
+            try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(openFileInput("native-benchmark.txt"),StandardCharsets.UTF_8))){
+                StringBuilder b=new StringBuilder();String line;while((line=reader.readLine())!=null&&b.length()<262144)b.append(line).append('\n');benchmarkReport=b.toString();
+            }catch(java.io.IOException e){Toast.makeText(this,tr("No benchmark report"),Toast.LENGTH_SHORT).show();return;}
+        }
+        try(FileOutputStream file=openFileOutput("native-benchmark.txt",MODE_PRIVATE)){
+            file.write(benchmarkReport.getBytes(StandardCharsets.UTF_8));
+            if(copy){
+                ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("Crafty Vehicles benchmark",benchmarkReport));
+                Toast.makeText(this,tr("Report copied and saved"),Toast.LENGTH_SHORT).show();
+            }
+        }catch(java.io.IOException e){Toast.makeText(this,tr("Report save failed"),Toast.LENGTH_SHORT).show();}
+    }
+    private void finishBenchmarkUi(){
+        modePending=false;benchmarkOverlay.setVisibility(View.GONE);resetTiming();
+        if(!isDestroyed()){hud.setVisibility(View.INVISIBLE);mainMenu.setVisibility(View.VISIBLE);buildMainMenu();saveBenchmark(!paused);}
+    }
+    private void finishBenchmarkGl(String reason){
+        if(benchmarkHandle!=0){benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;}
+        benchmarkReport+="END "+reason+" completed="+benchmarkIndex+"/"+benchmarkCases.size()+"\n";
+        benchmarkRunning=false;runOnUiThread(()->finishBenchmarkUi());
+    }
+    private void benchmarkFrame(int width,int height,float refresh){
+        if(benchmarkStop){finishBenchmarkGl("cancelled");return;}
+        if(benchmarkIndex>=benchmarkCases.size()){finishBenchmarkGl("complete");return;}
+        BenchmarkPlan.Case c=benchmarkCases.get(benchmarkIndex);
+        if(benchmarkHandle==0){
+            benchmarkHandle=benchmarkCreate(handle,c.scene);
+            if(benchmarkHandle==0){finishBenchmarkGl("fixture unavailable or multiplayer active");return;}
+            String setup=surface(benchmarkHandle);
+            if(!setup.startsWith("OK ")){finishBenchmarkGl(setup);return;}
+            benchmarkReport+="BEGIN "+(benchmarkIndex+1)+" "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" "+setup+"\n";
+            benchmarkStart=benchmarkLast=android.os.SystemClock.elapsedRealtime();benchmarkMeasuring=false;
+            final String label=(benchmarkIndex+1)+"/"+benchmarkCases.size()+" · "+c.name+" / "+BenchmarkPlan.sceneName(c.scene);
+            runOnUiThread(()->benchmarkProgress.setText(label));
+        }
+        long now=android.os.SystemClock.elapsedRealtime(),elapsed=now-benchmarkStart;
+        if(!benchmarkMeasuring&&elapsed>=BenchmarkPlan.WARM_MS){benchmarkBegin(benchmarkHandle);benchmarkMeasuring=true;}
+        if(elapsed>=BenchmarkPlan.WARM_MS+BenchmarkPlan.MEASURE_MS){
+            GraphicsSettings q=c.quality;
+            benchmarkReport+="RESULT "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" scale="+q.scale+" linear="+q.linear+" material="+q.material+" coil="+q.coil+" fxaa="+q.fxaa+" texture="+q.texture+" brightness="+q.brightness+" msaa="+q.msaa+" cap="+c.cap+" vsync="+c.vsync+" extended="+c.details+" "+benchmarkResult(benchmarkHandle)+"\n";
+            benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;++benchmarkIndex;return;
+        }
+        GraphicsSettings q=c.quality;
+        float dt=Math.min(50,Math.max(0,now-benchmarkLast))/1000f;benchmarkLast=now;
+        boolean drive=c.scene!=BenchmarkPlan.EDITOR;
+        String result=frame(benchmarkHandle,width,height,drive?BenchmarkPlan.throttle(elapsed):0,drive?BenchmarkPlan.steer(elapsed):0,drive&&BenchmarkPlan.brake(elapsed),drive?0:dt*0.25f,0,1,q.coil,false,c.details,c.cap,c.vsync,refresh,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,-1);
+        if(result!=null&&result.startsWith("ERROR:"))finishBenchmarkGl(result);
+    }
     private volatile boolean extended=true,vsync;
     private volatile int fpsCap;
     private SharedPreferences prefs;
@@ -403,6 +481,7 @@ public final class NativeActivity extends Activity {
         menuRow(body,"Combat",()->menuModes(2),"Engineering missions",()->menuModes(3));
         menuRow(body,"Multiplayer",()->menuMultiplayer(),"Career and lessons",()->menuModes(4));
         menuRow(body,"Settings",()->settings(),"Touch controls",()->touchLayoutDialog());
+        menuRow(body,"Automatic benchmark",()->startBenchmark(),"Benchmark report",()->saveBenchmark(true));
         menuRow(body,"Diagnostics",()->saveJournal(true),"Exit game",()->new AlertDialog.Builder(this).setMessage(tr("Exit Crafty Vehicles?")).setPositiveButton(tr("Exit game"),(d,w)->finish()).setNegativeButton(tr("Cancel"),null).show());
         TextView note=new TextView(this);note.setText(tr("Menu blocks driving input, not the live simulation. Returning to the garage ends the current run or connection."));note.setTextColor(GameUiStyle.MUTED);note.setPadding(dp(4),dp(8),dp(4),0);body.addView(note);
         scroll.addView(body,new ScrollView.LayoutParams(-1,-2));mainMenu.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
@@ -461,7 +540,7 @@ public final class NativeActivity extends Activity {
             if(i==0)findLanRooms();else if(i==1)lanDialog(false,false,0);else if(i==2)lanDialog(true,false,0);else if(i==3)lanDialog(true,true,0);else if(i==10)sharedEditorMenu();else lanDialog(true,false,i-3);
         })).setNegativeButton(tr("Cancel"),null).show();
     }
-    @Override public void onBackPressed(){if(modePending)return;if(menuVisible())closeMainMenu();else openMainMenu();}
+    @Override public void onBackPressed(){if(benchmarkRunning){benchmarkStop=true;return;}if(modePending)return;if(menuVisible())closeMainMenu();else openMainMenu();}
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
         if(message.startsWith("CONVOY COMPONENTS\n")){if(!editing&&!paused)convoyComponentList(message.substring("CONVOY COMPONENTS\n".length()));return;}
@@ -1857,6 +1936,7 @@ public final class NativeActivity extends Activity {
                     displayHz=display==null?0:display.getRefreshRate();
                     lastDisplaySample=displayNow;
                 }
+                if(benchmarkRunning){benchmarkFrame(width,height,displayHz);return;}
                 ControlState.Drive input=controls.drive();
                 // Monotonic publication-to-GL-read latency, not end-to-end display latency.
                 float inputAge=-1;
@@ -1985,6 +2065,11 @@ public final class NativeActivity extends Activity {
         });
         mainMenu=new FrameLayout(this);mainMenu.setBackgroundColor(GameUiStyle.BACKGROUND);mainMenu.setClickable(true);mainMenu.setFocusableInTouchMode(true);mainMenu.setPadding(dp(20),dp(20),dp(20),dp(20));
         root.addView(mainMenu,new FrameLayout.LayoutParams(-1,-1));hud.setVisibility(View.INVISIBLE);buildMainMenu();mainMenu.requestFocus();
+        benchmarkOverlay=new LinearLayout(this);benchmarkOverlay.setOrientation(LinearLayout.HORIZONTAL);benchmarkOverlay.setBackgroundColor(0xd920313e);
+        benchmarkProgress=new TextView(this);benchmarkProgress.setTextColor(Color.WHITE);benchmarkProgress.setPadding(dp(8),dp(8),dp(8),dp(8));
+        benchmarkOverlay.addView(benchmarkProgress,new LinearLayout.LayoutParams(0,-2,1));
+        benchmarkOverlay.addView(toggle("Cancel",()->benchmarkStop=true));benchmarkOverlay.setVisibility(View.GONE);
+        root.addView(benchmarkOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         setContentView(root);root.requestApplyInsets();
         if(handle==0){status.setText("ERROR: demo creation");closeMainMenu();}
     }
@@ -1996,7 +2081,14 @@ public final class NativeActivity extends Activity {
         clearInput();
         ++audioGeneration;
         if(audio!=null)audio.setActive(false);
-        view.onPause();paused=true;if(handle!=0){pollAutoCheckpoint(handle,true);stopAutoCheckpoint();suspendNetwork(handle);}saveJournal(false);super.onPause();
+        view.onPause();paused=true;
+        if(benchmarkRunning){
+            // Context may be destroyed; native destroy deliberately makes no GL calls.
+            if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
+            benchmarkReport+="END interrupted completed="+benchmarkIndex+"/"+benchmarkCases.size()+"\n";
+            benchmarkRunning=false;finishBenchmarkUi();
+        }
+        if(handle!=0){pollAutoCheckpoint(handle,true);stopAutoCheckpoint();suspendNetwork(handle);}saveJournal(false);super.onPause();
     }
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
