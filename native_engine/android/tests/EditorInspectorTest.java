@@ -77,10 +77,10 @@ public final class EditorInspectorTest {
         check(SelectionInspector.MapBridges.parse("MAP BRIDGES1\n42\n1100\t0\t0")==null,"truncated bridge");
         SelectionInspector.MapLinks links=SelectionInspector.MapLinks.parse("MAP LINKS1\n42\nB\t1000\t0\t1\t0\nB\t1002\t0\t1\t4\nL\t1000\t1002\t1\t0\t1\t0\t0\t1\t4\t4\t0\t0\t4000\t8000");
         check(links!=null&&links.items.size()==1&&links.body(1002)!=null,"map link snapshot");
-        SelectionInspector.MapLinks.Item link=links.items.get(0);
-        check(links.payload(1,link.a,link.b,link.kind,link.anchors,link.profile).startsWith("[\"42\",1,1000,1002,1,"),"map link checked payload");
-        check(links.deletion(link).equals("[\"42\",1]"),"link deletion payload");
-        try{links.payload(0,1000,1000,1,link.anchors,link.profile);throw new AssertionError("self link");}catch(IllegalArgumentException expected){}
+        SelectionInspector.MapLinks.Item mapLink=links.items.get(0);
+        check(links.payload(1,mapLink.a,mapLink.b,mapLink.kind,mapLink.anchors,mapLink.profile).startsWith("[\"42\",1,1000,1002,1,"),"map link checked payload");
+        check(links.deletion(mapLink).equals("[\"42\",1]"),"link deletion payload");
+        try{links.payload(0,1000,1000,1,mapLink.anchors,mapLink.profile);throw new AssertionError("self link");}catch(IllegalArgumentException expected){}
         check(SelectionInspector.MapLinks.parse("MAP LINKS1\n42\nB\t1000\tNaN\t0\t0")==null,"nonfinite link body");
         check(SelectionInspector.MapLinks.parse("MAP LINKS1\n42").items.isEmpty(),"empty link map");
         System.out.println("Editor inspector, connection profiles, tuning, logic graph, map objects, bridges and links, adaptive layout and part catalog passed");

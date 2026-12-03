@@ -834,7 +834,13 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("CONVOY WORKSHOP\n")){if(!editing&&!paused)convoyWorkshopQuote(message.substring("CONVOY WORKSHOP\n".length()));return;}
         if(message.startsWith("CONVOY SERVICE\n")){if(!editing)convoyServiceQuote(message.substring("CONVOY SERVICE\n".length()));return;}
         if(message.startsWith("CONVOY STATUS\n")){if(!editing)convoyStatus(message.substring("CONVOY STATUS\n".length()));return;}
-        if(message.startsWith("MAP LINKS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapLinksDialog(message);return;}
+        if(message.startsWith("MAP LINK SELECTED1\n")){
+            if(editing&&mapEditing&&!modePending&&!paused){
+                EditorUiState.MapLinkSelection selected=EditorUiState.MapLinkSelection.parse(message);
+                if(selected!=null)mapLinksDialog(selected.snapshot,selected.index);else editorMessage("Invalid map links");
+            }return;
+        }
+        if(message.startsWith("MAP LINKS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapLinksDialog(message,0);return;}
         if(message.startsWith("MAP OP1\t")){if(editing&&mapEditing&&!modePending&&!paused)mapOperationDialog(message);return;}
         if(message.startsWith("MAP SELECTED1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapSelectedProperties(message);return;}
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()),0);return;}
@@ -1975,10 +1981,15 @@ public final class NativeActivity extends Activity {
         if(value==null||value.length()>256*1024){editorMessage("Missing or oversized JSON");return;}
         editCommand(command,value.toString());
     }
-    private void mapLinksDialog(String raw){
+    private void mapLinksDialog(String raw,int selectedIndex){
         SelectionInspector.MapLinks model=SelectionInspector.MapLinks.parse(raw);
         if(model==null){editorMessage("Invalid map links");return;}
         clearInput();
+        if(selectedIndex!=0){
+            if(selectedIndex<=model.items.size())mapLinkSettings(model,model.items.get(selectedIndex-1));
+            else editorMessage("Invalid map links");
+            return;
+        }
         String[] rows=new String[model.items.size()+1];rows[0]=tr("New map link");
         for(int i=0;i<model.items.size();i++){
             SelectionInspector.MapLinks.Item item=model.items.get(i);
@@ -2625,7 +2636,7 @@ public final class NativeActivity extends Activity {
         }
         label.append(" · ").append(tr(m.grid?"Grid on":"Grid off"));
         if(m.stage!=0){
-            label.append("\n").append(tr(m.stage==3?"Placement ready":m.stage==1?"Choose or adjust bridge endpoint":"Invalid placement"));
+            label.append("\n").append(tr(m.stage==3?"Placement ready":m.stage==1?(m.tool.equals("link_create")?"Tap second body or terrain anchor":"Choose or adjust bridge endpoint"):"Invalid placement"));
         }else if(m.id!=0){
             label.append("\n").append(tr(m.selectionName())).append(" #").append(m.id);
         }else{
@@ -2837,7 +2848,8 @@ public final class NativeActivity extends Activity {
     private void mapPlacementCoordinates(boolean brush){
         if(!editing||!mapEditing||modePending||paused)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        TextView help=new TextView(this);help.setText(tr(brush?"Choose a terrain brush first. Set X and Z to apply one stroke.":"Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
+        final boolean linkAnchor=!brush&&mapStatusModel!=null&&"link_create".equals(mapStatusModel.tool);
+        TextView help=new TextView(this);help.setText(tr(brush?"Choose a terrain brush first. Set X and Z to apply one stroke.":linkAnchor?"Tap the first body, then set X and Z for a fixed terrain anchor.":"Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
         EditText[] fields=new EditText[2];
         for(int i=0;i<2;i++){
             TextView label=new TextView(this);label.setText(tr(i==0?"X (m)":"Z (m)"));form.addView(label);

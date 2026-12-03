@@ -6,7 +6,11 @@
 namespace cv::maps {
 enum class Element {object,bridge,goal};
 struct Selection {Element kind;BodyId id;auto operator<=>(const Selection&)const=default;};
-struct Preview {render::Scene scene;std::vector<std::pair<Selection,Box>> picks;};
+struct Preview {
+    render::Scene scene;std::vector<std::pair<Selection,Box>> picks;
+    std::set<BodyId> link_bodies;
+};
+struct LinkEndpoint {BodyId id{};Vec3 point{};};
 inline Preview preview(const Definition& d){
     Preview p;auto world=compile_world(d);if(!world)return p;
     std::map<BodyId,BodyId> bridge_ids;
@@ -17,8 +21,11 @@ inline Preview preview(const Definition& d){
         const Selection s=bridge==bridge_ids.end()?Selection{Element::object,id}:Selection{Element::bridge,bridge->second};
         p.scene.instances.push_back({{render::Kind::prop,id,0},id,box,color});p.picks.emplace_back(s,box);
     };
-    for(const auto& [id,b]:world->bodies())for(const auto& box:collider(b).boxes)
-        append(id,box,world->moving_platform(id)?Vec3{0.25,0.55,0.8}:bridge_ids.contains(id)?Vec3{0.56,0.42,0.25}:Vec3{0.7,0.5,0.25});
+    for(const auto& [id,b]:world->bodies()){
+        if(!world->moving_platform(id))p.link_bodies.insert(id);
+        for(const auto& box:collider(b).boxes)
+            append(id,box,world->moving_platform(id)?Vec3{0.25,0.55,0.8}:bridge_ids.contains(id)?Vec3{0.56,0.42,0.25}:Vec3{0.7,0.5,0.25});
+    }
     for(const auto& [id,b]:world->obstacles())append(id,b,world->moving_platform(id)?Vec3{0.25,0.55,0.8}:Vec3{0.48,0.51,0.55});
     for(const auto& r:world->ropes()){
         const auto pa=world->body(r.a)->point_from_local(r.local_a);
@@ -42,6 +49,29 @@ inline std::optional<Selection> pick(const Preview& p,Vec3 origin,Vec3 direction
     std::optional<Selection> result;double nearest=200;
     for(const auto& [s,box]:p.picks)if(auto h=ray_box(box,origin,direction,nearest)){
         if(h->distance<nearest){nearest=h->distance;result=s;}
+    }
+    return result;
+}
+// Hit the actual segment/body rather than the aggregate bridge ID. Goal
+// overlays are ignored; an ineligible obstacle cannot be used as a body.
+inline std::optional<LinkEndpoint> pick_link_endpoint(const Preview& p,Vec3 origin,Vec3 direction){
+    BodyId id=0;double nearest=200;
+    for(const auto& instance:p.scene.instances){
+        if(!instance.owner)continue;
+        if(auto h=ray_box(instance.shape,origin,direction,nearest);h&&h->distance<nearest){
+            nearest=h->distance;id=instance.owner;
+        }
+    }
+    if(!p.link_bodies.contains(id))return std::nullopt;
+    return LinkEndpoint{id,origin+direction*nearest};
+}
+inline std::optional<std::size_t> pick_link(const Definition& d,Vec3 origin,Vec3 direction){
+    std::optional<std::size_t> result;double nearest=200;
+    for(std::size_t i=0;i<d.links.size();++i){
+        const auto& l=d.links[i];auto box=render::link_box(l.pa,l.pb,0.18);
+        if(box)if(auto h=ray_box(*box,origin,direction,nearest);h&&h->distance<nearest){
+            nearest=h->distance;result=i+1;
+        }
     }
     return result;
 }
