@@ -65,7 +65,7 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
             const auto orientation=pose.rotation*rotation_delta({0,1,0},steer)*rotation_delta({1,0,0},spin);
             const auto a=axes(orientation);
             auto center=at_design(*body,pose,w.mount)-rotate(pose.rotation,{0,1,0})*length;
-            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,0.16,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},{0.12,0.13,0.15}});
+            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},{0.12,0.13,0.15}});
             continue;
         }
         std::uint32_t piece=0;

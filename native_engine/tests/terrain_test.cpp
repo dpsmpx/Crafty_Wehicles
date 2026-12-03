@@ -20,6 +20,19 @@ int main(){
     check(hit&&near(hit->length,0.21,1e-5)&&near(hit->point.y,0.5)&&hit->surface==Surface::gravel,"wheel ray");
     check(!wheel_contact(g,{0.75,5,0.75},{0,1,0},0.49,0.5),"airborne");
     check(!wheel_contact(g,{0,1,0},{0,-1,0},0.49,0.5),"inverted suspension");
+    // Finite tire flat support and camber; old ray remains a reference
+    // API, not the production vehicle contact path.
+    auto tire=tire_shape({0,1,0},{0,1,0},{0,0,1},0.49);
+    auto flat=tire_ground_contact(Ground{},*tire,{0,1,0},0.7);
+    check(flat&&near(flat->length,0.51)&&near(flat->point.x,0),"flat tread contact");
+    const auto tilted_up=rotate(rotation_delta({0,0,1},0.3),{0,1,0});
+    auto tilted=tire_shape({0,1,0},tilted_up,{0,0,1},0.49);
+    auto camber=tire_ground_contact(Ground{},*tilted,tilted_up,0.7);
+    check(camber&&near(camber->length,(1-0.49*std::cos(0.3)-tire_half_width*std::sin(0.3))/tilted_up.y,0.005)&&std::abs(camber->point.x)>0.03,"cambered tire support extent");
+    auto on_slope=tire_shape({0.75,1.2,0.75},{0,1,0},{0,0,1},0.49);
+    auto slope=tire_ground_contact(g,*on_slope,{0,1,0},0.5);
+    check(slope&&slope->length<hit->length&&slope->surface==Surface::gravel,"finite tread supports slope before centre ray");
+    check(!tire_ground_contact(Ground{},*tire,{0,-1,0},0.7),"no inverted suspension support");
     // Gentle ramp with flat approach and plateau. Materials vary by cell.
     std::vector<double> heights;
     for(int z=-8;z<=32;++z)for(int x=0;x<5;++x){(void)x;heights.push_back(std::clamp((double(z)-3)*0.12,0.0,1.2));}

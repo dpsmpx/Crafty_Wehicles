@@ -59,6 +59,8 @@ struct WheelState {
     double suspension_length{},previous_length{},previous_angle{},previous_rotation{};
     Surface surface=Surface::asphalt;
     Vec3 normal{0,1,0};
+    bool side_contact{};
+    double side_penetration{},side_load{};
 };
 struct AxleLoad {
     BodyId owner{};
@@ -355,7 +357,8 @@ class Vehicle {
             const double share=g.properties.mass/double(g.wheels.size());
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
-            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
+            w.contact=w.side_contact=false;w.side_penetration=w.side_load=0;
+            w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
             w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=w.slip_speed=w.slip_ratio=0;w.grip_limited=false;
         }
         // Resolve node ownership from surviving rigid ports and beam ends.
@@ -1036,6 +1039,8 @@ private:
         if(shared_)for(const auto& [id,body]:world_->bodies()){
             (void)body;if(!clusters_.contains(id))supports.push_back(id);
         }
+        std::sort(supports.begin(),supports.end());
+        supports.erase(std::unique(supports.begin(),supports.end()),supports.end());
         // A motor's catalog force is the budget for its rigid group,
         // not an independent force source for every wheel. Allocate equal
         // shares across intact driven wheels; the individual drive setting
@@ -1078,10 +1083,26 @@ private:
                 w.angular_speed=tire_free_spin(w.angular_speed,w.drive_request,w.radius,w.inertia,brake_torque,dt);
             }
             const auto free_roll=[&](){if(rotational)w.rotation=std::remainder(w.rotation+w.angular_speed*dt,2*std::acos(-1.0));};
-            if(up.y<0.15){free_roll();continue;}
-            // Ray along suspension axis. The radius is a vertical support
-            // approximation, not a finite cylinder contact manifold.
-            const auto scene=dynamic_wheel_contact(*world_,ground,mount,up,w.radius,w.rest+w.travel,supports);
+            const Vec3 local{std::sin(w.angle),0,std::cos(w.angle)};
+            const auto forward=rotate(orientation,local);
+            const auto scene=finite_tire_contact(*world_,ground,mount,up,forward,w.radius,w.rest+w.travel,supports);
+            // Sidewall/curb collision at the mechanically reachable pose,
+            // independent of whether the suspension has ground support.
+            const double side_length=scene?std::clamp(scene->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
+            w.suspension_length=side_length;w.center=mount-up*side_length;
+            if(auto tire=tire_shape(w.center,up,forward,w.radius)){
+                if(auto side=tire_side_contact(*world_,*tire,up,supports)){
+                    auto* other=side->dynamic_body?world_->body(side->dynamic_body):nullptr;
+                    const auto relative=chassis.point_velocity(side->point)-(other?other->point_velocity(side->point):side->surface_velocity);
+                    w.side_contact=true;w.side_penetration=side->depth;
+                    // Compressive, damped, bounded reaction; no adhesion or
+                    // drive force on a wall. Equal reaction on dynamic props.
+                    w.side_load=std::clamp(w.spring*2*side->depth-w.damping*dot(relative,side->normal),0.0,w.max_force);
+                    const auto force=side->normal*w.side_load;
+                    if(!chassis.add_force(force,side->point))return std::nullopt;
+                    if(other&&!other->add_force(force*(-1),side->point))return std::nullopt;
+                }
+            }
             if(!scene){free_roll();continue;}
             const auto* hit=&scene->hit;
             auto* support_body=scene->dynamic_body?world_->body(scene->dynamic_body):nullptr;
@@ -1096,8 +1117,7 @@ private:
             const double vertical=dot(pv,normal);
             w.bump_penetration=suspension_bump(length,w.rest,w.travel);
             w.load=suspension_load(length,w.rest,w.travel,w.spring,w.damping,vertical,w.max_force);
-            Vec3 local{std::sin(w.angle),0,std::cos(w.angle)};
-            auto heading=rotate(orientation,local);heading=heading-normal*dot(heading,normal);
+            auto heading=forward;heading=heading-normal*dot(heading,normal);
             const double length_h=norm(heading);
             if(length_h<1e-8){
                 // A degenerate tangent basis cannot cancel the suspension.

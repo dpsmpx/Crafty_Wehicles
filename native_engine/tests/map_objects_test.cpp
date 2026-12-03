@@ -38,6 +38,31 @@ int main(){
     check(hit&&hit->dynamic_body==30&&near(hit->hit.point.y,0.5),"dynamic support");
     auto excluded=dynamic_wheel_contact(platform,Ground{},{0,1.3,0},{0,1,0},0.49,0.7,{});
     check(!excluded,"unregistered support excluded");
+    // The production tire query must hit an edge even if the centre ray
+    // misses; the force point must remain near the wheel on a broad deck.
+    const Vec3 up{0,1,0},forward{0,0,1};
+    auto wide=finite_tire_contact(platform,Ground{},{0.8,1.3,0},up,forward,0.49,0.7,{30});
+    check(wide&&wide->dynamic_body==30&&near(wide->hit.length,0.31)&&near(wide->hit.point.y,0.5)&&near(wide->hit.point.x,0.8),"finite tire platform support point");
+    check(!finite_tire_contact(platform,Ground{},{0,1.3,0},up,forward,0.49,0.7,{}),"finite tire excludes unregistered body");
+    World edge;
+    check(edge.add_static_box(91,{0.22,0.10,0},{0.10,0.10,0.5}),"edge block");
+    auto edge_hit=finite_tire_contact(edge,Ground{},{0,1.0,0},up,forward,0.49,0.7,{});
+    check(edge_hit&&edge_hit->hit.length<0.4&&near(edge_hit->hit.point.y,0.2),"finite tread catches narrow offset ledge");
+    auto miss=finite_tire_contact(edge,Ground{},{-0.25,1.0,0},up,forward,0.49,0.7,{});
+    check(miss&&near(miss->hit.length,0.51),"no false support beyond tread");
+    World curb;
+    check(curb.add_static_box(92,{0,0.1,0.50},{0.4,0.1,0.1}),"curb");
+    auto curb_hit=finite_tire_contact(curb,Ground{},{0,0.9,0},up,forward,0.49,0.6,{});
+    check(curb_hit&&curb_hit->hit.length<0.41&&curb_hit->hit.normal.y>0.15,"leading tread contacts curb before central ray");
+    World wall;
+    check(wall.add_static_box(93,{0.22,0.6,0},{0.10,0.6,0.6}),"wall");
+    auto tire=tire_shape({0,0.6,0},up,forward,0.49);
+    check(bool(tire),"valid wheel prism");
+    auto side=tire_side_contact(wall,*tire,up,{});
+    check(side&&side->normal.x<-0.99&&near(side->depth,0.04),"sidewall penetration and outward normal");
+    auto turned=tire_shape({0,0.6,0},up,{1,0,0},0.49);
+    check(turned&&tire_side_contact(wall,*turned,up,{}),"steered tire uses rotated geometry");
+    check(!tire_shape({},up,up,0.49)&&!tire_shape({},up,forward,NAN),"invalid tire basis");
     cv::domain::Blueprint b;
     auto add=[&](const char* kind,cv::vehicle::Cell p){check(cv::domain::add_part(b,kind,p)==cv::domain::Fault::none,"part");};
     for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)add("block",{x,0,z});

@@ -100,4 +100,119 @@ inline std::optional<SceneWheelHit> dynamic_wheel_contact(const World& world,con
     }
     return best;
 }
+// Finite-width tire proxy shared with the renderer. The collision prism
+// does not rotate with visual spin: its maximum radius error is <0.9%.
+inline constexpr double tire_half_width=0.16;
+inline std::optional<Box> tire_shape(Vec3 center,Vec3 up,Vec3 forward,double r,double half_width=tire_half_width){
+    if(!finite(center)||!finite(up)||!finite(forward)||!std::isfinite(r)||r<=0||r>2||
+       !std::isfinite(half_width)||half_width<=0||half_width>2||
+       std::abs(norm(up)-1)>1e-6||std::abs(norm(forward)-1)>1e-6||std::abs(dot(up,forward))>1e-6)return std::nullopt;
+    return Box{center,{r,half_width,r},{forward,cross(up,forward),up},ShapeKind::prism24};
+}
+// Terrain support uses the actual tire extent. Flat ground is exact for
+// the proxy. On a heightfield, probe three width lanes and the lower
+// semicircle of prism vertices, preserving the sampled surface material.
+// This is bounded sampling, not an exact triangle/convex sweep.
+inline std::optional<WheelHit> tire_ground_contact(const Ground& ground,const Box& tire,Vec3 up,double max_length){
+    if(!ground.valid()||up.y<0.15||!std::isfinite(max_length)||max_length<0||max_length>4)return std::nullopt;
+    const double min_length=-tire.half.x;
+    if(!ground.field){
+        const auto p=support(tire,{0,-1,0});
+        const double t=(p.y-ground.height)/up.y;
+        if(t>max_length)return std::nullopt;
+        const double length=std::max(min_length,t);
+        const auto q=p-up*length;
+        return WheelHit{length,{q.x,ground.height,q.z},{0,1,0},ground.at(q)};
+    }
+    std::optional<WheelHit> best;
+    const bool vertical=std::abs(up.x)+std::abs(up.z)<1e-8;
+    const auto probe=[&](Vec3 p){
+        double hi=best?best->length:max_length,lo=min_length;
+        const auto gap=[&](double t){const auto q=p-up*t;return q.y-ground.sample(q).height;};
+        if(vertical){
+            hi=std::max(min_length,(p.y-ground.sample(p).height)/up.y);
+            if(hi>(best?best->length:max_length))return;
+        }else if(gap(lo)<=0)hi=lo;
+        else{
+            const double limit=hi;bool found=false;
+            for(int i=1;i<=16;++i){
+                hi=min_length+(limit-min_length)*double(i)/16;
+                if(gap(hi)<=0){found=true;break;}
+                lo=hi;
+            }
+            if(!found)return;
+            for(int i=0;i<14;++i){const double mid=(lo+hi)*0.5;if(gap(mid)>0)lo=mid;else hi=mid;}
+        }
+        // Prefer the central tread on exact ties, avoiding an artificial
+        // roll moment when both edges share the same height.
+        if(best&&hi>=best->length-1e-7)return;
+        const auto q=p-up*hi;const auto sample=ground.sample(q);
+        best=WheelHit{hi,{q.x,sample.height,q.z},sample.normal,sample.surface};
+    };
+    for(double lane:{0.0,-1.0,1.0})for(const auto v:prism_ring()){
+        if(v.z>1e-8)continue;
+        probe(tire.center+tire.axes[1]*(lane*tire.half.y)+radial_world(tire,v)*tire.half.x);
+    }
+    return best;
+}
+// Keep the application point on the tire, not the midpoint of the
+// tire and a possibly very large platform. Clamp to a box face/edge.
+inline Vec3 tire_contact_point(const Box& tire,const Box& obstacle,Vec3 normal){
+    const auto p=support(tire,normal*(-1));
+    if(obstacle.kind!=ShapeKind::box)return p;
+    const auto d=p-obstacle.center;
+    const std::array<double,3> h{obstacle.half.x,obstacle.half.y,obstacle.half.z};
+    auto q=obstacle.center;
+    for(std::size_t i=0;i<3;++i)q=q+obstacle.axes[i]*std::clamp(dot(d,obstacle.axes[i]),-h[i],h[i]);
+    return q;
+}
+template<class Visit>
+inline void visit_tire_obstacles(const World& world,const std::vector<BodyId>& props,const Aabb& area,Visit visit){
+    for(const auto& [id,box]:world.obstacles())if(overlaps(area,bounds(box)))
+        visit(box,BodyId{},world.kinematic_velocity(id).value_or(Vec3{}));
+    for(auto id:props)if(const auto* body=world.body(id)){
+        const auto shape=collider(*body);
+        if(!overlaps(area,shape.bounds))continue;
+        for(const auto& box:shape.boxes)if(overlaps(area,bounds(box)))visit(box,id,Vec3{});
+    }
+}
+inline std::optional<SceneWheelHit> finite_tire_contact(const World& world,const Ground& ground,Vec3 mount,Vec3 up,Vec3 forward,double r,double max_length,const std::vector<BodyId>& props){
+    const auto tire=tire_shape(mount,up,forward,r);
+    if(!tire||!ground.valid()||up.y<0.15||!std::isfinite(max_length)||max_length<0||max_length>4)return std::nullopt;
+    std::optional<SceneWheelHit> best;
+    if(auto h=tire_ground_contact(ground,*tire,up,max_length))best=SceneWheelHit{*h,0,{}};
+    const double start=-r,end=best?best->hit.length:max_length;
+    auto first=*tire;first.center=mount-up*start;
+    auto last=*tire;last.center=mount-up*end;
+    const auto delta=last.center-first.center;
+    const auto area=unite(bounds(first),bounds(last));
+    visit_tire_obstacles(world,props,area,[&](const Box& box,BodyId id,Vec3 velocity){
+        double length=start;Vec3 normal{};
+        if(auto overlap=intersect_narrow(first,box))normal=overlap->normal*(-1);
+        else if(auto h=sweep(first,box,delta,{})){
+            length=start+(end-start)*h->fraction;normal=h->normal*(-1);
+        }else return;
+        // Steep side contacts do not generate drive traction or suspension
+        // support. They are handled separately at the actual tire pose.
+        if(normal.y<0.15||dot(normal,up)<0.15||(best&&length>=best->hit.length-1e-7))return;
+        auto at=*tire;at.center=mount-up*length;
+        best=SceneWheelHit{{length,tire_contact_point(at,box,normal),normal,Surface::asphalt},id,velocity};
+    });
+    return best;
+}
+struct TireSideHit {Vec3 point{},normal{};double depth{};BodyId dynamic_body{};Vec3 surface_velocity{};};
+// One deepest non-supporting side contact per tire, to bound work and
+// avoid multiplying forces at overlapping obstacles. This is discrete,
+// not longitudinal CCD or a separate rigid unsprung wheel body.
+inline std::optional<TireSideHit> tire_side_contact(const World& world,const Box& tire,Vec3 up,const std::vector<BodyId>& props){
+    std::optional<TireSideHit> best;
+    visit_tire_obstacles(world,props,bounds(tire),[&](const Box& box,BodyId id,Vec3 velocity){
+        auto h=intersect_narrow(tire,box);if(!h)return;
+        const auto normal=h->normal*(-1);
+        if(normal.y>=0.15&&dot(normal,up)>=0.15)return;
+        if(best&&h->depth<=best->depth)return;
+        best=TireSideHit{tire_contact_point(tire,box,normal),normal,h->depth,id,velocity};
+    });
+    return best;
+}
 } // namespace cv::physics
