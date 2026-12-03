@@ -62,6 +62,16 @@ inline ObjectValues object_values(const Definition& d,const Object& o){
         o.motion?m.travel.x:0,o.motion?m.travel.y:0,o.motion?m.travel.z:0,o.motion?m.period:0,
         t?t->health:0,t?double(t->points):0};
 }
+using BridgeValues=std::array<double,14>;
+inline BridgeValues bridge_values(const BridgeDesc& b){
+    return {b.start.x,b.start.y,b.start.z,b.end.x,b.end.y,b.end.z,double(b.segments),
+        b.width,b.thickness,b.segment_mass,b.break_impulse,b.cable_height,b.cable_slack,b.cable_break_impulse};
+}
+inline bool bridge_referenced(const Definition& d,const BridgeDesc& b){
+    const auto member=[&](BodyId id){return id>=b.first_id&&id-b.first_id<b.segments;};
+    return std::any_of(d.links.begin(),d.links.end(),[&](const auto& l){return member(l.a)||member(l.b);})||
+        std::any_of(d.goals.begin(),d.goals.end(),[&](const auto& g){return member(g.body);});
+}
 class Editor {
     Definition map_=proving_ground();
     std::deque<Definition> undo_,redo_;
@@ -132,6 +142,23 @@ public:
         point.y=g->sample(point).height+0.25;
         d.objects.push_back({{next_,PropKind::platform,point,{3,0.25,3},100,{}},false,motion});
         return replace(std::move(d));
+    }
+    std::optional<bool> configure_bridge(BodyId id,const BridgeValues& v){
+        auto d=map_;
+        auto it=std::find_if(d.bridges.begin(),d.bridges.end(),[&](const auto& b){return b.first_id==id;});
+        if(it==d.bridges.end()||!std::all_of(v.begin(),v.end(),[](double n){return std::isfinite(n);}))return std::nullopt;
+        const auto old=bridge_values(*it);
+        if(v==old)return false;
+        if(!range(v[6],2,32)||std::floor(v[6])!=v[6])return std::nullopt;
+        if(bridge_referenced(d,*it)&&!std::equal(v.begin(),v.begin()+9,old.begin()))return std::nullopt;
+        // Never reassign existing bodies. The complete candidate also checks
+        // overlap with every other object/bridge and the total body budget.
+        it->start={v[0],v[1],v[2]};it->end={v[3],v[4],v[5]};
+        it->segments=static_cast<unsigned>(v[6]);it->width=v[7];it->thickness=v[8];
+        it->segment_mass=v[9];it->break_impulse=v[10];it->cable_height=v[11];
+        it->cable_slack=v[12];it->cable_break_impulse=v[13];
+        if(!replace(std::move(d)))return std::nullopt;
+        return true;
     }
     bool bridge(Vec3 a,Vec3 b){
         if(!location(a)||!location(b))return false;

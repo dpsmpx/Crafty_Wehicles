@@ -62,6 +62,48 @@ final class SelectionInspector {
         }
         String selection(Item item){return "[\""+revision+"\","+item.id+"]";}
     }
+    static final class MapBridges {
+        static final int REFERENCED=1,SELECTED=2;
+        static final class Item {
+            final int id,flags;final double[] values;
+            Item(int id,int flags,double[] values){this.id=id;this.flags=flags;this.values=values;}
+            boolean has(int flag){return (flags&flag)!=0;}
+            boolean editable(int i){return i>=9||!has(REFERENCED);}
+            boolean valid(double[] v){
+                if(v==null||v.length!=14)return false;
+                for(int i=0;i<v.length;i++)if(!Double.isFinite(v[i])||!editable(i)&&v[i]!=values[i])return false;
+                for(int i=0;i<6;i++)if(Math.abs(v[i])>(i%3==1?100:1000))return false;
+                double span=Math.hypot(Math.hypot(v[3]-v[0],v[4]-v[1]),v[5]-v[2]);
+                return span>=1&&span<=100&&Math.abs(v[4]-v[1])<=1e-8&&
+                    v[6]>=2&&v[6]<=32&&v[6]==Math.floor(v[6])&&span/v[6]>=0.1&&span/v[6]<=40&&
+                    id+v[6]<=1000001&&v[7]>=0.2&&v[7]<=10&&v[8]>=0.1&&v[8]<=2&&
+                    v[9]>=0.1&&v[9]<=100000&&v[10]>0&&v[11]>=0&&v[11]<=10&&v[12]>=1&&v[12]<=1.5&&v[13]>0;
+            }
+        }
+        final String revision;final List<Item> items;
+        MapBridges(String revision,List<Item> items){this.revision=revision;this.items=Collections.unmodifiableList(items);}
+        static MapBridges parse(String raw){
+            if(raw==null||raw.length()>8192)return null;
+            String[] lines=raw.split("\\n",-1);
+            if(lines.length<2||lines.length>10||!"MAP BRIDGES1".equals(lines[0])||!lines[1].matches("[0-9]{1,20}"))return null;
+            List<Item> items=new ArrayList<>();Set<Integer> ids=new HashSet<>();
+            try{
+                for(int i=2;i<lines.length;i++){
+                    String[] row=lines[i].split("\\t",-1);if(row.length!=16)return null;
+                    int id=Integer.parseInt(row[0]),flags=Integer.parseInt(row[1]);
+                    if(id<1000||id>1000000||flags<0||flags>3||!ids.add(id))return null;
+                    double[] v=new double[14];for(int j=0;j<v.length;j++)v[j]=Double.parseDouble(row[j+2]);
+                    Item item=new Item(id,flags,v);if(!item.valid(v))return null;items.add(item);
+                }
+            }catch(NumberFormatException ex){return null;}
+            return new MapBridges(lines[1],items);
+        }
+        String payload(Item item,double[] values){
+            if(!items.contains(item)||!item.valid(values))throw new IllegalArgumentException("Invalid bridge settings");
+            return "[\""+revision+"\","+item.id+","+numbers(values)+"]";
+        }
+        String selection(Item item){return "[\""+revision+"\","+item.id+"]";}
+    }
     static final class Logic {
         final int id,a,b,out;final double threshold;
         Logic(int id,int a,int b,int out,double threshold){this.id=id;this.a=a;this.b=b;this.out=out;this.threshold=threshold;}

@@ -833,6 +833,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()));return;}
         if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
         if(message.startsWith("MAP RULES1\n")){if(editing&&mapEditing)mapRulesDialog(message.substring("MAP RULES1\n".length()));return;}
+        if(message.startsWith("MAP BRIDGES1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapBridgesDialog(message);return;}
         if(message.startsWith("MAP OBJECTS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapObjectsDialog(message);return;}
         if(message.startsWith("MAP BRUSH1\n")){if(editing&&mapEditing)surfaceBrush(message.substring("MAP BRUSH1\n".length()));return;}
         if(message.startsWith("LAN_ROOM1\n")){if(!editing&&!paused&&!modePending)showActiveGameRoom(message);return;}
@@ -2596,8 +2597,67 @@ public final class NativeActivity extends Activity {
             new Runnable[]{()->editCommand("map_tool","select"),()->mapObjectTools(),()->mapTerrainTools(),()->mapObjectiveTools()},true);
     }
     private void mapObjectTools(){
-        editorChoices("Map objects",new String[]{"Object inspector","Crate","Barrel","Static platform","Suspended bridge (two taps)","Moving lift","Moving shuttle","Training target"},
-            new Runnable[]{()->editCommand("map_objects_ui",""),()->editCommand("map_tool","crate"),()->editCommand("map_tool","barrel"),()->editCommand("map_tool","platform"),()->editCommand("map_tool","bridge"),()->editCommand("map_tool","lift"),()->editCommand("map_tool","shuttle"),()->editCommand("map_tool","target")},true);
+        editorChoices("Map objects",new String[]{"Object inspector","Bridge inspector","Cargo objects","Platforms and bridges","Training target"},
+            new Runnable[]{()->editCommand("map_objects_ui",""),()->editCommand("map_bridges_ui",""),()->mapCargoTools(),()->mapStructureTools(),()->editCommand("map_tool","target")},true);
+    }
+    private void mapCargoTools(){
+        editorChoices("Cargo objects",new String[]{"Crate","Barrel","Container","Plank"},
+            new Runnable[]{()->editCommand("map_tool","crate"),()->editCommand("map_tool","barrel"),()->editCommand("map_tool","container"),()->editCommand("map_tool","plank")},true);
+    }
+    private void mapStructureTools(){
+        editorChoices("Platforms and bridges",new String[]{"Static platform","Moving lift","Moving shuttle","Suspended bridge (two taps)"},
+            new Runnable[]{()->editCommand("map_tool","platform"),()->editCommand("map_tool","lift"),()->editCommand("map_tool","shuttle"),()->editCommand("map_tool","bridge")},true);
+    }
+    private void mapBridgesDialog(String message){
+        SelectionInspector.MapBridges model=SelectionInspector.MapBridges.parse(message);
+        if(model==null){editorMessage("Invalid bridge settings");return;}
+        clearInput();
+        String[] names=new String[model.items.size()];
+        for(int i=0;i<names.length;i++){
+            SelectionInspector.MapBridges.Item item=model.items.get(i);double[] v=item.values;
+            names[i]=(item.has(SelectionInspector.MapBridges.SELECTED)?"● ":"")+tr("Bridge")+" #"+item.id+" · "+
+                tr("Bridge segments")+": "+(int)v[6]+" · "+tr("Bridge span (m)")+": "+briefNumber(Double.toString(Math.hypot(v[3]-v[0],v[5]-v[2])));
+        }
+        AlertDialog.Builder list=new AlertDialog.Builder(this).setTitle(tr("Bridge inspector")).setNegativeButton(tr("Close"),null)
+            .setNeutralButton(tr("Refresh"),(d,w)->editCommand("map_bridges_ui",""));
+        if(names.length==0)list.setMessage(tr("No bridges"));
+        else list.setItems(names,(d,i)->mapBridgeSettings(model,model.items.get(i)));
+        list.show();
+    }
+    private void mapBridgeSettings(SelectionInspector.MapBridges model,SelectionInspector.MapBridges.Item item){
+        if(!editing||!mapEditing||modePending||paused)return;
+        String[] labels={"Start X (m)","Start Y (m)","Start Z (m)","End X (m)","End Y (m)","End Z (m)",
+            "Bridge segments","Deck width (m)","Deck thickness (m)","Segment mass (kg)","Pin break impulse",
+            "Cable height (m)","Cable slack ratio","Cable break impulse"};
+        String[] bounds={"−1000 … 1000","−100 … 100","−1000 … 1000","−1000 … 1000","−100 … 100","−1000 … 1000",
+            "2 … 32","0.2 … 10","0.1 … 2","0.1 … 100000","> 0","0 … 10","1 … 1.5","> 0"};
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        TextView help=new TextView(this);help.setText(tr("Bridge ends must be level; zero cable height disables cables."));form.addView(help);
+        if(item.has(SelectionInspector.MapBridges.REFERENCED)){
+            TextView warning=new TextView(this);warning.setText(tr("Referenced bridge: geometry and segment count are locked"));form.addView(warning);
+        }
+        EditText[] fields=new EditText[14];
+        for(int i=0;i<fields.length;i++){
+            TextView label=new TextView(this);label.setText(tr(labels[i])+" ("+bounds[i]+")");form.addView(label);
+            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|
+                (i==6?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)|(i<6?android.text.InputType.TYPE_NUMBER_FLAG_SIGNED:0));
+            field.setText(i==6?Integer.toString((int)item.values[i]):Double.toString(item.values[i]));field.setEnabled(item.editable(i));form.addView(field);fields[i]=field;
+        }
+        TextView note=new TextView(this);form.addView(note);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Bridge inspector")+" #"+item.id).setView(scroll)
+            .setPositiveButton(tr("Apply"),null).setNeutralButton(tr("Select on map"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            dialog.dismiss();if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_bridge_select",model.selection(item));
+        });
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
+            try{
+                double[] next=item.values.clone();
+                for(int i=0;i<next.length;i++)if(item.editable(i))next[i]=Double.parseDouble(fields[i].getText().toString().trim());
+                String payload=model.payload(item,next);dialog.dismiss();editCommand("map_bridge_checked",payload);
+            }catch(IllegalArgumentException ex){note.setText(tr("Invalid bridge settings"));}
+        });
     }
     private void mapObjectsDialog(String message){
         SelectionInspector.MapObjects model=SelectionInspector.MapObjects.parse(message);

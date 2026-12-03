@@ -855,6 +855,39 @@ public:
             map_tool_="select";map_selected_=maps::Selection{maps::Element::object,id};bridge_start_.reset();invalidate();
             return select?"Selected map element #"+std::to_string(id):"Map object settings saved";
         }
+        if(action=="map_bridges_ui"){
+            if(!map_editing_)return "Open map editor first";
+            const auto& d=map_editor_.design();
+            const auto number=[](double n){std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17)<<n;return s.str();};
+            std::string out="MAP BRIDGES1\n"+std::to_string(terrain_revision_);
+            for(const auto& b:d.bridges){
+                const unsigned flags=(maps::bridge_referenced(d,b)?1u:0u)|
+                    (map_selected_&&*map_selected_==maps::Selection{maps::Element::bridge,b.first_id}?2u:0u);
+                out+="\n"+std::to_string(b.first_id)+"\t"+std::to_string(flags);
+                for(double n:maps::bridge_values(b))out+="\t"+number(n);
+            }
+            return out;
+        }
+        if(action=="map_bridge_select"||action=="map_bridge_checked"){
+            if(!map_editing_)return "Open map editor first";
+            const bool select=action=="map_bridge_select";
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid bridge settings";
+            const auto* a=value.as<json::Value::Array>();unsigned id=0;
+            if(!a||a->size()!=(select?2u:16u)||!maps::uint((*a)[1],1000,1000000,id))return "Invalid bridge settings";
+            const auto* rev=(*a)[0].as<std::string>();
+            if(!rev||*rev!=std::to_string(terrain_revision_))return "Map changed; reopen bridge inspector";
+            const auto& d=map_editor_.design();
+            if(std::none_of(d.bridges.begin(),d.bridges.end(),[&](const auto& b){return b.first_id==id;}))return "Invalid bridge settings";
+            if(!select){
+                maps::BridgeValues v{};
+                for(std::size_t i=0;i<v.size();++i)if(!maps::number((*a)[i+2],v[i]))return "Invalid bridge settings";
+                auto changed=map_editor_.configure_bridge(id,v);
+                if(!changed.has_value())return "Invalid bridge settings";
+                if(*changed)map_changed();
+            }
+            map_tool_="select";map_selected_=maps::Selection{maps::Element::bridge,id};bridge_start_.reset();invalidate();
+            return select?"Selected map element #"+std::to_string(id):"Bridge settings saved";
+        }
         if(action=="map_paint_get"){
             if(!map_editing_)return "Open map editor first";
             return "MAP BRUSH1\n"+std::to_string(static_cast<unsigned>(map_surface_))+"\t"+std::to_string(map_brush_);
@@ -910,7 +943,7 @@ public:
         if(action=="blueprint_export"){auto data=editor_.save();return data?"BLUEPRINT JSON\n"+*data:"Blueprint export failed";}
         if(action=="blueprint_import"){return load(payload)?"Blueprint imported":"Invalid blueprint";}
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="target")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="target")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();bridge_start_.reset();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){
@@ -1308,6 +1341,8 @@ public:
             if(!point)return "No terrain point";
             bool ok=false;
             if(map_tool_=="crate")ok=map_editor_.object(PropKind::crate,*point,{0.5,0.5,0.5},25,false);
+            else if(map_tool_=="container")ok=map_editor_.object(PropKind::container,*point,{1,0.75,1.5},100,false);
+            else if(map_tool_=="plank")ok=map_editor_.object(PropKind::plank,*point,{0.25,0.1,2},20,false);
             else if(map_tool_=="barrel")ok=map_editor_.object(PropKind::barrel,*point,{0.5,0.7,0.5},35,false);
             else if(map_tool_=="platform")ok=map_editor_.object(PropKind::platform,*point,{2,0.25,2},100,true);
             else if(map_tool_=="lift")ok=map_editor_.moving_platform(*point,{{0,2,0},10});

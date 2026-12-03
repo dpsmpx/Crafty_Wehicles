@@ -65,6 +65,16 @@ public final class EditorInspectorTest {
         edited[0]=4;check(!obj.valid(edited),"linked position refusal");
         check(SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42\n1000\t0\t0\tNaN\t2\t3\t0.5\t0.5\t0.5\t25\t0\t0\t0\t0\t0\t0")==null,"reject malformed object");
         check(SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42").items.isEmpty(),"empty object list");
-        System.out.println("Editor inspector, connection profiles, tuning, logic graph, map objects, adaptive layout and part catalog passed");
+        SelectionInspector.MapBridges bridge=SelectionInspector.MapBridges.parse("MAP BRIDGES1\n42\n1100\t1\t0\t0.14\t14\t0\t0.14\t30\t8\t6\t0.25\t180\t1000000\t2\t1.03\t1000000");
+        check(bridge!=null&&bridge.items.size()==1,"bridge snapshot");
+        SelectionInspector.MapBridges.Item bi=bridge.items.get(0);
+        check(!bi.editable(6)&&bi.editable(9)&&bridge.selection(bi).equals("[\"42\",1100]"),"bridge reference lock");
+        double[] nextBridge=bi.values.clone();nextBridge[9]=220;
+        check(bridge.payload(bi,nextBridge).startsWith("[\"42\",1100,0.0,0.14,14.0"),"bridge checked payload");
+        nextBridge[6]=9;check(!bi.valid(nextBridge),"bridge reference protects identity");
+        nextBridge[6]=8;nextBridge[12]=0.5;check(!bi.valid(nextBridge),"bridge slack bound");
+        check(SelectionInspector.MapBridges.parse("MAP BRIDGES1\n42").items.isEmpty(),"empty bridge list");
+        check(SelectionInspector.MapBridges.parse("MAP BRIDGES1\n42\n1100\t0\t0")==null,"truncated bridge");
+        System.out.println("Editor inspector, connection profiles, tuning, logic graph, map objects and bridges, adaptive layout and part catalog passed");
     }
 }
