@@ -149,24 +149,37 @@ class Workbench {
         if(candidate.configure_link(0,l)!=std::optional<bool>(true))return "Invalid map links";
         map_stage_candidate_=std::move(candidate);return "Map placement ready; confirm to apply";
     }
+    bool map_transform_tool()const{return map_tool_=="move_object"||map_tool_=="rotate_object";}
+    const char* map_transform_source_hint()const{return map_tool_=="rotate_object"?"Tap a map object to rotate":"Tap a map object to move";}
+    const char* map_transform_locked_hint()const{return map_tool_=="rotate_object"?"Linked object cannot be rotated":"Linked object cannot be moved";}
     std::string start_map_move(std::optional<maps::Selection> hit){
-        if(!hit||hit->kind!=maps::Element::object)return "Tap a map object to move";
+        if(!hit||hit->kind!=maps::Element::object)return map_transform_source_hint();
         const auto& d=map_editor_.design();
         const auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==hit->id;});
-        if(it==d.objects.end())return "Tap a map object to move";
-        if(maps::object_linked(d,hit->id))return "Linked object cannot be moved";
+        if(it==d.objects.end())return map_transform_source_hint();
+        if(maps::object_linked(d,hit->id))return map_transform_locked_hint();
         map_selected_.reset();clear_map_stage();
         move_start_=maps::LinkEndpoint{hit->id,it->prop.center};
         move_waiting_destination_=true;map_stage_point_=it->prop.center;invalidate();
-        return "Choose map move destination";
+        return map_tool_=="rotate_object"?"Choose map rotation direction":"Choose map move destination";
     }
     std::string stage_map_move(Vec3 p){
-        if(!move_start_)return "Tap a map object to move";
+        if(!move_start_)return map_transform_source_hint();
         if(!maps::location(p))return "Invalid map placement coordinates";
         const auto& d=map_editor_.design();
         const auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==move_start_->id;});
         move_waiting_destination_=false;map_stage_candidate_.reset();map_stage_point_=p;invalidate();
-        if(it==d.objects.end()||maps::object_linked(d,move_start_->id))return "Linked object cannot be moved";
+        if(it==d.objects.end()||maps::object_linked(d,move_start_->id))return map_transform_locked_hint();
+        if(map_tool_=="rotate_object"){
+            const auto yaw=maps::visual_yaw(it->prop.rotation,p-it->prop.center);
+            if(!yaw)return "Choose a horizontal direction for rotation";
+            if(std::abs(*yaw)<1e-8)return "Choose a different map rotation direction";
+            auto candidate=map_editor_;
+            const auto values=maps::object_values(d,*it);
+            if(candidate.configure_object(it->prop.id,values,{0,*yaw,0})!=std::optional<bool>(true))
+                return "Map edit rejected (geometry or budget)";
+            map_stage_candidate_=std::move(candidate);return "Map placement ready; confirm to apply";
+        }
         // Same half-metre horizontal snap as new objects; preserve center
         // height relative to the terrain, orientation and every other field.
         p.x=std::round(p.x*2)*0.5;p.z=std::round(p.z*2)*0.5;
@@ -430,6 +443,16 @@ class Workbench {
                     marker(move_start_->point,{1,0.65,0.12});
                     if(norm(*map_stage_point_-move_start_->point)>0.01)
                         render::append_link(cache_,move_start_->point,*map_stage_point_,0.035,color);
+                    if(map_tool_=="rotate_object"&&map_stage_candidate_){
+                        const auto& d=map_stage_candidate_->design();
+                        const auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==move_start_->id;});
+                        if(it!=d.objects.end()){
+                            const auto forward=rotate(it->prop.rotation,{0,0,1});
+                            const auto length=std::max(1.0,norm(it->prop.half)+0.4);
+                            const auto end=it->prop.center+forward*length;
+                            render::append_link(cache_,it->prop.center,end,0.07,{0.15,0.8,1});
+                        }
+                    }
                 }
                 if(bridge_start_){
                     marker(*bridge_start_,{1,0.65,0.12});
@@ -1284,7 +1307,7 @@ public:
             if(!a||a->size()!=2||!maps::number((*a)[0],p.x)||!maps::number((*a)[1],p.z)||
                 !maps::location(p))return "Invalid map placement coordinates";
             p.y=map_ground_.sample(p).height;
-            if(map_tool_=="move_object")return stage_map_move(p);
+            if(map_transform_tool())return stage_map_move(p);
             if(map_link_tool())return stage_map_link({0,p});
             return stage_map_point(p);
         }
@@ -1294,7 +1317,7 @@ public:
             map_editor_=std::move(*map_stage_candidate_);map_changed();return "Map updated";
         }
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object"&&payload!="rotate_object")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();clear_map_stage();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){
@@ -1691,7 +1714,7 @@ public:
                     return stage_map_link(*endpoint);
                 if(!link_start_)return "Tap a dynamic map body first";
             }
-            if(map_tool_=="move_object"&&!move_start_)
+            if(map_transform_tool()&&!move_start_)
                 return start_map_move(maps::pick(map_preview_,ray->origin,ray->direction));
             if(map_tool_=="select"){
                 map_selected_=maps::pick(map_preview_,ray->origin,ray->direction);invalidate();
@@ -1704,7 +1727,7 @@ public:
                 point=ray->origin+ray->direction*hi;point->y=map_ground_.sample(*point).height;break;
             }
             if(!point)return "No terrain point";
-            if(map_tool_=="move_object")return stage_map_move(*point);
+            if(map_transform_tool())return stage_map_move(*point);
             if(map_link_tool())return stage_map_link({0,*point});
             if(map_place_tool())return stage_map_point(*point);
             return apply_map_brush(*point);

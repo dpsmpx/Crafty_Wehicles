@@ -220,6 +220,13 @@ final class UiLanguage {
         RU.put("Tap the first body, then set X and Z for a fixed terrain anchor.","Нажмите на первое тело, затем задайте X и Z неподвижного крепления на рельефе.");
         RU.put("Place rope visually","Разместить трос на карте");
         RU.put("Move object visually","Переместить объект на карте");
+        RU.put("Rotate object visually","Повернуть объект на карте");
+        RU.put("Tap a map object to rotate","Выберите объект для поворота");
+        RU.put("Linked object cannot be rotated","Связанный объект нельзя повернуть");
+        RU.put("Choose map rotation direction","Укажите направление поворота");
+        RU.put("Choose a horizontal direction for rotation","Укажите горизонтальное направление поворота");
+        RU.put("Choose a different map rotation direction","Укажите другое направление поворота");
+        RU.put("Tap a map object, then set a direction point X and Z (15 degree snap).","Выберите объект, затем задайте точку направления X и Z (шаг 15°).");
         RU.put("Tap a map object to move","Выберите объект для перемещения");
         RU.put("Choose map move destination","Выберите новое положение объекта");
         RU.put("Choose a different map move destination","Выберите другое положение объекта");

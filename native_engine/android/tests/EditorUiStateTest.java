@@ -14,7 +14,7 @@ public final class EditorUiStateTest {
         check(enabled(EDIT|MAP|PREVIEW,Action.CANCEL)&&!enabled(EDIT|MAP|PREVIEW|UNDO,Action.UNDO)&&!enabled(EDIT|MAP|PREVIEW,Action.PARTS),"map preview actions");
         check(enabled(EDIT|MAP|SELECTION,Action.MAP_PROPERTIES)&&!enabled(EDIT|MAP,Action.MAP_PROPERTIES),"direct map properties");
         check(enabled(EDIT|MAP|PREVIEW,Action.MAP_COORDINATES)&&!enabled(EDIT|PREVIEW,Action.MAP_COORDINATES),"map coordinates context");
-        check(MapTool.filter(0,"",x->x).size()==31,"complete map palette");
+        check(MapTool.filter(0,"",x->x).size()==32,"complete map palette");
         MapOperation op=MapOperation.parse("MAP OP1\tduplicate\t42\t1\t1100\t8\t2\t1\t0");
         check(op!=null&&op.bodies==8&&op.links==2&&op.payload(5,0,0).equals("[\"duplicate\",\"42\",1,1100,5.0,0.0,0.0]"),"copy operation");
         check(MapOperation.parse("MAP OP1\terase\t42\t2\t65\t0\t0\t0\t0")==null,"invalid goal operation");
@@ -40,6 +40,11 @@ public final class EditorUiStateTest {
         for(int stage=1;stage<=3;stage++){
             MapHud move=MapHud.parse("MAP HUD1\tmove_object\t0\t"+stage+"\tnone\t0\t1\t0\t2\t4\t1\t3\t0\t0\t0.5\t0");
             check(move!=null&&move.stage==stage&&move.toolName().equals("Move object visually"),"visual move HUD");
+        }
+        check(MapTool.filter(5,"rotate object",x->x).size()==1&&MapTool.filter(5,"rotate object",x->x).get(0).active("rotate_object"),"visual rotation palette");
+        for(int stage=1;stage<=3;stage++){
+            MapHud turn=MapHud.parse("MAP HUD1\trotate_object\t0\t"+stage+"\tnone\t0\t1\t0\t2\t4\t1\t3\t0\t0\t0.5\t0");
+            check(turn!=null&&turn.stage==stage&&turn.toolName().equals("Rotate object visually"),"visual rotation HUD");
         }
         MapSelection direct=MapSelection.parse("MAP SELECTED1\nobject\t1000\nMAP OBJECTS1\n42");
         check(direct!=null&&direct.id==1000&&direct.kind.equals("object"),"direct selected object envelope");

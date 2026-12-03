@@ -75,6 +75,17 @@ inline std::optional<std::size_t> pick_link(const Definition& d,Vec3 origin,Vec3
     }
     return result;
 }
+// Aim local +Z toward a horizontal world direction, preserving the existing
+// tilt. Quantize the target heading, not the relative rotation increment.
+inline std::optional<double> visual_yaw(Quat orientation,Vec3 direction){
+    const auto q=normalized(orientation);
+    if(!q||!finite(direction)||std::hypot(direction.x,direction.z)<0.25)return std::nullopt;
+    const auto forward=rotate(*q,{0,0,1});
+    if(std::hypot(forward.x,forward.z)<1e-6)return std::nullopt;
+    constexpr double degrees=180.0/3.14159265358979323846;
+    const auto heading=std::round(std::atan2(direction.x,direction.z)*degrees/15.0)*15.0;
+    return std::remainder(heading-std::atan2(forward.x,forward.z)*degrees,360.0);
+}
 // Editor-only object fields: center, half extents, mass, travel, period,
 // target health and points. Absent motion/target fields are zero.
 using ObjectValues=std::array<double,13>;
