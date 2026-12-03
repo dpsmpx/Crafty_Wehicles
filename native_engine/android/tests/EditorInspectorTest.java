@@ -37,6 +37,15 @@ public final class EditorInspectorTest {
         check(!SelectionInspector.validFlex(0,new double[]{1,1,0,20,10}),"force ordering");
         check(!SelectionInspector.validFlex(0,new double[]{Double.NaN,1,0,10,20}),"finite limits");
         check(SelectionInspector.parse("INSPECTOR1\nFLEX\t1\t1\t16\tSpring")==null,"incomplete flex rejected");
-        System.out.println("Editor inspector, connection profiles, adaptive layout and part catalog passed");
+        SelectionInspector.Logic logic=SelectionInspector.Logic.parse("7\t0\t1\t16\t0.123456789012345");
+        check(logic!=null&&logic.payload(1,2,3,0.75).equals("[7,0,1,16,0.123456789012345,1,2,3,0.75]"),"logic precise snapshot");
+        check(SelectionInspector.Logic.parse("7\t0.5\t1\t16\t0.5")==null,"reject fractional channel");
+        check(SelectionInspector.Logic.parse("7\t0\t1\t16\tNaN")==null,"reject nonfinite threshold");
+        check(SelectionInspector.tuningValue("wheel_config","steering","-100")&&!SelectionInspector.tuningValue("wheel_config","steering","-101"),"signed steering bounds");
+        check(SelectionInspector.tuningValue("wheel_config","spring","150")&&!SelectionInspector.tuningValue("wheel_config","spring","150.5"),"spring bounds");
+        check(SelectionInspector.tuningValue("actuator_config","range","25")&&!SelectionInspector.tuningValue("actuator_config","range","24"),"actuator bounds");
+        check(SelectionInspector.tuningValue("transmission","mode","manual")&&!SelectionInspector.tuningValue("transmission","mode","Manual"),"canonical enum");
+        check(SelectionInspector.tuningValue("weapon_config","powered","true")&&!SelectionInspector.tuningValue("weapon_config","group","5"),"weapon settings");
+        System.out.println("Editor inspector, connection profiles, tuning, logic, adaptive layout and part catalog passed");
     }
 }

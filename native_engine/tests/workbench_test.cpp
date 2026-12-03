@@ -25,6 +25,26 @@ int main(){
             check(frame&&frame->ticks==unsigned(scene!=0),"benchmark fixture tick");
         }
     }
+    // Checked component edits must reject stale values without changing draft.
+    {
+        auto fixture=e::Workbench::create();check(bool(fixture)&&fixture->command("edit")=="OK EDIT","component editor");
+        const auto cab=std::find_if(fixture->design().blocks.parts.begin(),fixture->design().blocks.parts.end(),[](const auto& p){return p.kind=="cab";});
+        check(cab!=fixture->design().blocks.parts.end(),"cab fixture");
+        const auto id=std::to_string(cab->id);
+        check(fixture->command("element_select","[0,"+id+"]")=="Selected #"+id,"cab selected");
+        check(fixture->command("logic_set_checked","["+id+",0,0,0,0.5,1,2,3,0.123456789012345]")=="OK","checked logic");
+        const auto precise=fixture->design();
+        check(fixture->command("logic_get").find("0.123456789012345")!=std::string::npos,"precise logic snapshot");
+        check(fixture->command("logic_set_checked","["+id+",0,0,0,0.5,0,0,0,0.5]")=="Selection changed"&&fixture->design()==precise,"stale logic rejected");
+        const std::string before=R"({"mode":"direct","profile":"road","steering_mode":"axle","tire_model":"force"})";
+        const std::string after=R"({"mode":"manual","profile":"sport","steering_mode":"differential","tire_model":"rotational"})";
+        const auto update="["+id+",\"transmission\","+before+","+after+"]";
+        check(fixture->command("tune_set_checked",update)=="OK","checked transmission");
+        const auto tuned=fixture->design();
+        check(fixture->command("tune_set_checked",update)=="Selection changed"&&fixture->design()==tuned,"stale tuning rejected");
+        check(fixture->command("undo")=="OK"&&fixture->design()==precise,"undo checked tuning");
+        check(fixture->command("redo")=="OK"&&fixture->design()==tuned,"redo checked tuning");
+    }
     // Every rotated catalog footprint must meet the chosen face at
     // exactly one cell distance, without any footprint crossing it.
     for(const auto& spec:cv::domain::specs)for(unsigned orientation=0;orientation<24;++orientation)for(const auto normal:cv::vehicle::axes){

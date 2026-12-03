@@ -25,6 +25,9 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Transform selection",true).equals("Трансформация выделения"));
         check(UiLanguage.text("Reset orientation",true).equals("Сбросить ориентацию"));
         check(UiLanguage.text("Connection profile",true).equals("Параметры соединения"));
+        check(UiLanguage.text("tuning_wheel_config",true).equals("Настройка колеса"));
+        check(UiLanguage.text("tuning_wheel_config",false).equals("Wheel tuning"));
+        check(UiLanguage.text("manual",true).equals("Ручной"));
         check(UiLanguage.text("New connection",true).equals("Новое соединение"));
         check(UiLanguage.text("Sort parts",true).equals("Сортировка деталей"));
         check(UiLanguage.text("Recover draft",true).equals("Восстановить чертёж"));

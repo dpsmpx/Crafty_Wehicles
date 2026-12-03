@@ -993,26 +993,32 @@ public final class NativeActivity extends Activity {
         });
     }
     private void logicConfigDialog(String message){
-        String[] parts=message.substring("LOGIC CONFIG\n".length()).split("\t");
-        if(parts.length!=5)return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        String[] choices=new String[17];choices[0]="None";for(int i=1;i<=16;i++)choices[i]="Channel "+i;
-        Spinner[] channels=new Spinner[3];String[] captions={"Input A","Input B","Output"};
+        if(!inspectorContext())return;
+        SelectionInspector.Logic state=SelectionInspector.Logic.parse(message.substring("LOGIC CONFIG\n".length()));
+        if(state==null){editorMessage("Invalid logic settings");return;}
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
+        String[] choices=new String[17];choices[0]=tr("None");for(int i=1;i<=16;i++)choices[i]=tr("Channel")+" "+i;
+        Spinner[] channels=new Spinner[3];String[] captions={"Input A","Input B","Output"};int[] values={state.a,state.b,state.out};
         for(int i=0;i<3;i++){
             TextView label=new TextView(this);label.setText(tr(captions[i]));form.addView(label);
             Spinner spin=new Spinner(this);spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,choices));
-            spin.setSelection((int)Double.parseDouble(parts[i+1]));form.addView(spin);channels[i]=spin;
+            spin.setSelection(values[i]);spin.setContentDescription(tr(captions[i]));form.addView(spin);channels[i]=spin;
         }
         TextView label=new TextView(this);label.setText(tr("Threshold (0–1)"));form.addView(label);
-        EditText threshold=new EditText(this);threshold.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        threshold.setText(parts[4]);form.addView(threshold);
-        new AlertDialog.Builder(this).setTitle("Logic #"+parts[0]).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
+        EditText threshold=new EditText(this);threshold.setSingleLine(true);threshold.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        threshold.setText(java.math.BigDecimal.valueOf(state.threshold).stripTrailingZeros().toPlainString());form.addView(threshold);
+        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr("Channel 0 means no connection. Matching channel numbers share signals."));form.addView(note);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Logic settings")+" #"+state.id).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!inspectorContext()){dialog.dismiss();return;}
             try{
-                double t=Double.parseDouble(threshold.getText().toString());
-                if(!Double.isFinite(t)||t<0||t>1)throw new NumberFormatException();
-                editCommand("logic_set","["+parts[0]+","+channels[0].getSelectedItemPosition()+","+channels[1].getSelectedItemPosition()+","+channels[2].getSelectedItemPosition()+","+t+"]");
-            }catch(NumberFormatException e){editorMessage("Threshold must be 0–1");}
-        }).setNegativeButton(tr("Cancel"),null).show();
+                double t=Double.parseDouble(threshold.getText().toString().trim().replace(',','.'));
+                if(!SelectionInspector.Logic.validThreshold(t))throw new NumberFormatException();
+                String payload=state.payload(channels[0].getSelectedItemPosition(),channels[1].getSelectedItemPosition(),channels[2].getSelectedItemPosition(),t);
+                dialog.dismiss();editCommand("logic_set_checked",payload);
+            }catch(NumberFormatException ex){threshold.setError(tr("Threshold must be 0–1"));}
+        });
     }
     private void logicChannelsDialog(String message){
         java.util.ArrayList<String> labels=new java.util.ArrayList<>(),ids=new java.util.ArrayList<>();
@@ -1107,40 +1113,56 @@ public final class NativeActivity extends Activity {
         });
     }
     private void tuningDialog(String message){
-        String[] rows=message.substring("TUNING\n".length()).split("\n");
-        String[] header=rows[0].split("\t");if(header.length!=2)return;
-        ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);scroll.addView(form);
+        if(!inspectorContext())return;
+        String[] rows=message.substring("TUNING\n".length()).split("\n",-1);
+        String[] header=rows[0].split("\t",-1);if(header.length!=2||rows.length<2||rows.length>12)return;
+        final int id;
+        try{id=Integer.parseInt(header[0]);if(id<1||id>100000000)return;}catch(NumberFormatException ex){return;}
+        final String kind=header[1];
+        ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));scroll.addView(form);
         java.util.ArrayList<String> keys=new java.util.ArrayList<>();
         java.util.ArrayList<View> inputs=new java.util.ArrayList<>();
+        org.json.JSONObject original=new org.json.JSONObject();
         for(int i=1;i<rows.length;i++){
-            String[] pair=rows[i].split("\t");if(pair.length!=2)continue;
+            String[] pair=rows[i].split("\t",-1);if(pair.length!=2||keys.contains(pair[0])||!SelectionInspector.tuningValue(kind,pair[0],pair[1])){editorMessage("Invalid tuning");return;}
             String key=pair[0],value=pair[1];keys.add(key);
-            TextView label=new TextView(this);label.setText(tr(key));form.addView(label);
-            if(key.equals("mode")||key.equals("profile")||key.equals("steering_mode")||key.equals("tire_model")){
-                String[] choices=key.equals("mode")?new String[]{"direct","auto","manual"}:key.equals("steering_mode")?new String[]{"axle","differential"}:key.equals("tire_model")?new String[]{"force","rotational"}:new String[]{"road","crawl","sport"};
-                Spinner spin=new Spinner(this);spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,choices));
-                for(int n=0;n<choices.length;n++)if(choices[n].equals(value))spin.setSelection(n);
-                form.addView(spin);inputs.add(spin);
-            }else if(value.equals("true")||value.equals("false")){
-                CheckBox box=new CheckBox(this);box.setChecked(Boolean.parseBoolean(value));form.addView(box);inputs.add(box);
-            }else{
-                EditText field=new EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-                field.setText(Integer.toString((int)Double.parseDouble(value)));form.addView(field);inputs.add(field);
-            }
+            TextView label=new TextView(this);int[] range=SelectionInspector.tuningBounds(kind,key);
+            label.setText(tr("tuning_"+key)+(range==null?"":" ("+range[0]+"…"+range[1]+")"));form.addView(label);
+            String[] choices=SelectionInspector.tuningChoices(kind,key);
+            try{
+                if(choices!=null){
+                    Spinner spin=new Spinner(this);spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(choices)));
+                    spin.setSelection(java.util.Arrays.asList(choices).indexOf(value));spin.setContentDescription(tr("tuning_"+key));
+                    form.addView(spin);inputs.add(spin);original.put(key,value);
+                }else if(SelectionInspector.tuningBoolean(kind,key)){
+                    CheckBox box=new CheckBox(this);box.setChecked(Boolean.parseBoolean(value));box.setContentDescription(tr("tuning_"+key));
+                    form.addView(box);inputs.add(box);original.put(key,Boolean.parseBoolean(value));
+                }else{
+                    EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+                    int n=(int)Double.parseDouble(value);field.setText(Integer.toString(n));form.addView(field);inputs.add(field);original.put(key,n);
+                }
+            }catch(org.json.JSONException ex){editorMessage("Invalid tuning");return;}
         }
-        new AlertDialog.Builder(this).setTitle("Part tuning #"+header[0]).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
+        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr("tuning_note_"+kind));form.addView(note);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("tuning_"+kind)+" #"+id).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!inspectorContext()){dialog.dismiss();return;}
             try{
                 org.json.JSONObject obj=new org.json.JSONObject();
                 for(int i=0;i<keys.size();i++){
-                    View input=inputs.get(i);Object value;
-                    if(input instanceof Spinner)value=((Spinner)input).getSelectedItem().toString();
+                    String key=keys.get(i);View input=inputs.get(i);Object value;
+                    if(input instanceof Spinner)value=SelectionInspector.tuningChoices(kind,key)[((Spinner)input).getSelectedItemPosition()];
                     else if(input instanceof CheckBox)value=((CheckBox)input).isChecked();
-                    else value=Integer.parseInt(((EditText)input).getText().toString());
-                    obj.put(keys.get(i),value);
+                    else{
+                        EditText field=(EditText)input;String raw=field.getText().toString().trim();
+                        if(!SelectionInspector.tuningValue(kind,key,raw)){field.setError(tr("Invalid tuning"));return;}
+                        value=(int)Double.parseDouble(raw);
+                    }
+                    obj.put(key,value);
                 }
-                editCommand("tune_set","["+header[0]+","+obj.toString()+"]");
-            }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid tuning");}
-        }).setNegativeButton(tr("Cancel"),null).show();
+                dialog.dismiss();editCommand("tune_set_checked","["+id+","+org.json.JSONObject.quote(kind)+","+original.toString()+","+obj.toString()+"]");
+            }catch(org.json.JSONException|NumberFormatException ex){note.setText(tr("Invalid tuning"));}
+        });
     }
     private void showRunResult(String title,String outcome,int color,String[] labels,String[] values,String saveStatus,boolean saved,int done,int total){
         if(editing||paused||modePending||isFinishing()||isDestroyed()||labels.length!=values.length)return;

@@ -1285,9 +1285,79 @@ final class UiLanguage {
         RU.put("Invalid number","Некорректное число");
         RU.put("Invalid link limits or parameters","Некорректные параметры или пределы соединения");
     }
+    private static final java.util.Map<String,String> TUNING_EN=new java.util.HashMap<>();
+    static {
+        RU.put("Channel","Канал");
+        RU.put("Channel 0 means no connection. Matching channel numbers share signals.","Канал 0 — нет соединения. Одинаковые номера каналов передают общие сигналы.");
+        RU.put("Threshold must be 0–1","Порог должен быть от 0 до 1");
+        RU.put("Invalid tuning","Некорректная настройка");
+        RU.put("Invalid logic settings","Некорректные настройки логики");
+        RU.put("tuning_wheel_config","Настройка колеса");
+        RU.put("tuning_transmission","Трансмиссия");
+        RU.put("tuning_actuator_config","Настройка привода");
+        RU.put("tuning_weapon_config","Настройка вооружения");
+        RU.put("tuning_spring","Жёсткость (%)");
+        RU.put("tuning_travel","Ход подвески (%)");
+        RU.put("tuning_damping","Демпфирование (%)");
+        RU.put("tuning_grip","Сцепление (%)");
+        RU.put("tuning_steering","Руление (%)");
+        RU.put("tuning_drive","Тяга (%)");
+        RU.put("tuning_brake","Тормоз (%)");
+        RU.put("tuning_range","Диапазон (%)");
+        RU.put("tuning_speed","Скорость (%)");
+        RU.put("tuning_force","Усилие (%)");
+        RU.put("tuning_initial","Начальное положение (%)");
+        RU.put("tuning_bipolar","Двухполярный режим");
+        RU.put("tuning_group","Группа оружия");
+        RU.put("tuning_powered","Требовать питание");
+        RU.put("tuning_mode","Режим трансмиссии");
+        RU.put("tuning_profile","Профиль передач");
+        RU.put("tuning_steering_mode","Тип руления");
+        RU.put("tuning_tire_model","Модель шин");
+        RU.put("direct","Прямой привод");
+        RU.put("auto","Автоматический");
+        RU.put("manual","Ручной");
+        RU.put("road","Дорожный");
+        RU.put("crawl","Тяговый");
+        RU.put("sport","Спортивный");
+        RU.put("axle","Осевое");
+        RU.put("differential","Дифференциальное");
+        RU.put("force","Силовая");
+        RU.put("rotational","Вращательная");
+        RU.put("tuning_note_wheel_config","100% — базовое значение; отрицательное руление меняет направление.");
+        RU.put("tuning_note_transmission","Прямой привод использует дорожный профиль.");
+        RU.put("tuning_note_actuator_config","Двухполярный режим доступен только для сервопривода.");
+        RU.put("tuning_note_weapon_config","Группа определяет совместное управление оружием.");
+        TUNING_EN.put("tuning_wheel_config","Wheel tuning");
+        TUNING_EN.put("tuning_transmission","Transmission");
+        TUNING_EN.put("tuning_actuator_config","Actuator tuning");
+        TUNING_EN.put("tuning_weapon_config","Weapon tuning");
+        TUNING_EN.put("tuning_spring","Spring stiffness (%)");
+        TUNING_EN.put("tuning_travel","Suspension travel (%)");
+        TUNING_EN.put("tuning_damping","Damping (%)");
+        TUNING_EN.put("tuning_grip","Grip (%)");
+        TUNING_EN.put("tuning_steering","Steering (%)");
+        TUNING_EN.put("tuning_drive","Drive (%)");
+        TUNING_EN.put("tuning_brake","Brake (%)");
+        TUNING_EN.put("tuning_range","Range (%)");
+        TUNING_EN.put("tuning_speed","Speed (%)");
+        TUNING_EN.put("tuning_force","Force (%)");
+        TUNING_EN.put("tuning_initial","Initial position (%)");
+        TUNING_EN.put("tuning_bipolar","Bipolar mode");
+        TUNING_EN.put("tuning_group","Weapon group");
+        TUNING_EN.put("tuning_powered","Require power");
+        TUNING_EN.put("tuning_mode","Transmission mode");
+        TUNING_EN.put("tuning_profile","Gear profile");
+        TUNING_EN.put("tuning_steering_mode","Steering model");
+        TUNING_EN.put("tuning_tire_model","Tire model");
+        TUNING_EN.put("tuning_note_wheel_config","100% is the base value; negative steering reverses the direction.");
+        TUNING_EN.put("tuning_note_transmission","Direct drive uses the road profile.");
+        TUNING_EN.put("tuning_note_actuator_config","Bipolar mode is available only for servos.");
+        TUNING_EN.put("tuning_note_weapon_config","The group controls which weapons operate together.");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
-    static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}
+    static String text(String value,boolean russian){if(value==null)return null;String translated=(russian?RU:TUNING_EN).get(value);return translated==null?value:translated;}
     static String[] labels(String[] values,boolean russian){
         String[] result=values.clone();for(int i=0;i<result.length;i++)result[i]=text(result[i],russian);return result;
     }

@@ -4,6 +4,62 @@ import java.util.*;
 
 final class SelectionInspector {
     static final int POSITION=1,BEAM_PROFILE=2,LOGIC=4,TUNING=8,FLEX_PROFILE=16;
+    static final class Logic {
+        final int id,a,b,out;final double threshold;
+        Logic(int id,int a,int b,int out,double threshold){this.id=id;this.a=a;this.b=b;this.out=out;this.threshold=threshold;}
+        static Logic parse(String raw){
+            if(raw==null||raw.length()>256)return null;
+            String[] p=raw.split("\\t",-1);if(p.length!=5)return null;
+            try{
+                int id=Integer.parseInt(p[0]);double a=Double.parseDouble(p[1]),b=Double.parseDouble(p[2]),out=Double.parseDouble(p[3]),t=Double.parseDouble(p[4]);
+                if(id<1||id>100000000||!channel(a)||!channel(b)||!channel(out)||!validThreshold(t))return null;
+                return new Logic(id,(int)a,(int)b,(int)out,t);
+            }catch(NumberFormatException ex){return null;}
+        }
+        static boolean channel(double n){return Double.isFinite(n)&&n>=0&&n<=16&&Math.floor(n)==n;}
+        static boolean validThreshold(double n){return Double.isFinite(n)&&n>=0&&n<=1;}
+        String payload(int a,int b,int out,double t){
+            if(!channel(a)||!channel(b)||!channel(out)||!validThreshold(t))throw new IllegalArgumentException("Invalid logic settings");
+            return "["+id+","+this.a+","+this.b+","+this.out+","+threshold+","+a+","+b+","+out+","+t+"]";
+        }
+    }
+    static int[] tuningBounds(String kind,String key){
+        switch(kind){
+            case "wheel_config":
+                switch(key){
+                    case "spring":return new int[]{60,150};case "travel":return new int[]{75,125};
+                    case "damping":return new int[]{70,150};case "grip":return new int[]{80,120};
+                    case "steering":return new int[]{-100,150};case "drive":return new int[]{0,100};case "brake":return new int[]{0,150};
+                }break;
+            case "actuator_config":
+                switch(key){
+                    case "range":return new int[]{25,100};case "speed":case "force":return new int[]{50,150};
+                    case "initial":return new int[]{0,100};
+                }break;
+            case "weapon_config":if(key.equals("group"))return new int[]{1,4};break;
+        }
+        return null;
+    }
+    static String[] tuningChoices(String kind,String key){
+        if(!"transmission".equals(kind))return null;
+        switch(key){
+            case "mode":return new String[]{"direct","auto","manual"};
+            case "profile":return new String[]{"road","crawl","sport"};
+            case "steering_mode":return new String[]{"axle","differential"};
+            case "tire_model":return new String[]{"force","rotational"};
+            default:return null;
+        }
+    }
+    static boolean tuningBoolean(String kind,String key){return kind.equals("actuator_config")&&key.equals("bipolar")||kind.equals("weapon_config")&&key.equals("powered");}
+    static boolean tuningValue(String kind,String key,String value){
+        String[] choices=tuningChoices(kind,key);
+        if(choices!=null)return Arrays.asList(choices).contains(value);
+        if(tuningBoolean(kind,key))return "true".equals(value)||"false".equals(value);
+        int[] range=tuningBounds(kind,key);
+        if(range==null)return false;
+        try{double n=Double.parseDouble(value);return Double.isFinite(n)&&Math.floor(n)==n&&n>=range[0]&&n<=range[1];}
+        catch(NumberFormatException ex){return false;}
+    }
     static final String[] FLEX_FIELDS={"Free length (m)","Stiffness","Damping","Force limit (N)","Break force (N)"};
     static int flexKind(String name){
         return "Spring".equals(name)?0:"Rope".equals(name)?1:"Damper".equals(name)?2:-1;

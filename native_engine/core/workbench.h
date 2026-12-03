@@ -902,23 +902,35 @@ public:
                 "\nNominal drive force: "+std::to_string(s->motor_power)+" N\nStorage: "+std::to_string(s->storage)+"\nGeneration: "+std::to_string(s->generation)+
                 "\nNominal track / wheelbase: "+std::to_string(s->track)+" / "+std::to_string(s->wheelbase)+" m\nStatic support margin: "+(s->support_valid?std::to_string(s->support_margin)+" m":"N/A")+"\nBeam cost: "+std::to_string(s->beam_cost)+"\nDriveable: "+(s->playable?"yes":"no")+"\nPhysical groups: "+std::to_string(s->groups)+"\nEquipment: "+std::to_string(s->mechanisms);
         }
-        if(action=="logic_get"||action=="logic_set"){
+        if(action=="logic_get"||action=="logic_set"||action=="logic_set_checked"){
             if(!selected_||selected_->kind!=ObjectKind::part)return "Select a logic-capable part";
             const auto id=selected_->id;
             if(action=="logic_get"){
                 const auto config=editor_.logic_config(id);
                 if(!config)return "This part has no logic settings";
                 std::string out="LOGIC CONFIG\n"+std::to_string(id);
-                for(const auto* key:{"a","b","out","threshold"})out+="\t"+std::to_string(std::get<double>(config->at(key)));
+                for(const auto* key:{"a","b","out","threshold"}){
+                    std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17)<<std::get<double>(config->at(key));out+="\t"+s.str();
+                }
                 return out;
             }
             json::Value val;
             if(!json::Parser(payload).parse(val))return "Invalid logic settings";
             const auto* row=val.as<json::Value::Array>();
             int part=0,a=0,b=0,out=0;
-            if(!row||row->size()!=5||!domain::integer(&(*row)[0],1,100000000,part)||static_cast<Id>(part)!=id||
-               !domain::integer(&(*row)[1],0,16,a)||!domain::integer(&(*row)[2],0,16,b)||!domain::integer(&(*row)[3],0,16,out))return "Invalid channels or selection changed";
-            const auto* threshold=(*row)[4].as<double>();if(!threshold)return "Invalid threshold";
+            const bool checked=action=="logic_set_checked";const std::size_t offset=checked?5:1;
+            if(!row||row->size()!=(checked?9u:5u)||!domain::integer(&(*row)[0],1,100000000,part)||static_cast<Id>(part)!=id||!group_.empty()||
+               !domain::integer(&(*row)[offset],0,16,a)||!domain::integer(&(*row)[offset+1],0,16,b)||!domain::integer(&(*row)[offset+2],0,16,out))return "Invalid channels or selection changed";
+            const auto* threshold=(*row)[offset+3].as<double>();if(!threshold||!std::isfinite(*threshold)||*threshold<0||*threshold>1)return "Invalid threshold";
+            const auto config=editor_.logic_config(id);if(!config)return "This part has no logic settings";
+            if(checked){
+                std::size_t i=1;
+                for(const auto* key:{"a","b","out","threshold"}){
+                    const auto* n=(*row)[i++].as<double>();
+                    if(!n||*n!=std::get<double>(config->at(key)))return "Selection changed";
+                }
+            }
+            if(std::get<double>(config->at("a"))==a&&std::get<double>(config->at("b"))==b&&std::get<double>(config->at("out"))==out&&std::get<double>(config->at("threshold"))==*threshold)return "OK";
             return apply(editor_.set_logic(id,static_cast<unsigned>(a),static_cast<unsigned>(b),static_cast<unsigned>(out),*threshold));
         }
         if(action=="mirror"){mirror_=!mirror_;invalidate();return mirror_?"Mirror X ON":"Mirror X OFF";}
@@ -1004,7 +1016,7 @@ public:
             if(result==Fault::none)clear_selection();
             return fault_text(result);
         }
-        if(action=="tune_get"||action=="tune_set"){
+        if(action=="tune_get"||action=="tune_set"||action=="tune_set_checked"){
             if(!selected_||selected_->kind!=ObjectKind::part)return "Select wheel, cab or actuator";
             const auto id=selected_->id;
             std::string kind;std::optional<domain::Config> config;
@@ -1022,8 +1034,19 @@ public:
             }
             json::Value val;if(!json::Parser(payload).parse(val))return "Invalid tuning";
             const auto* row=val.as<json::Value::Array>();int target=0;
-            if(!row||row->size()!=2||!domain::integer(&(*row)[0],1,100000000,target)||static_cast<Id>(target)!=id)return "Selection changed";
-            const auto* obj=(*row)[1].as<json::Value::Object>();if(!obj||obj->size()!=config->size())return "Invalid fields";
+            const bool checked=action=="tune_set_checked";
+            if(!row||row->size()!=(checked?4u:2u)||!domain::integer(&(*row)[0],1,100000000,target)||static_cast<Id>(target)!=id||!group_.empty())return "Selection changed";
+            if(checked){
+                const auto* type=(*row)[1].as<std::string>();const auto* old=(*row)[2].as<json::Value::Object>();
+                if(!type||*type!=kind||!old||old->size()!=config->size())return "Selection changed";
+                for(const auto& [key,prior]:*config){
+                    auto it=old->find(key);if(it==old->end())return "Selection changed";
+                    if(const auto* n=std::get_if<double>(&prior)){auto v=it->second.as<double>();if(!v||*v!=*n)return "Selection changed";}
+                    else if(const auto* b=std::get_if<bool>(&prior)){auto v=it->second.as<bool>();if(!v||*v!=*b)return "Selection changed";}
+                    else {auto v=it->second.as<std::string>();if(!v||*v!=std::get<std::string>(prior))return "Selection changed";}
+                }
+            }
+            const auto* obj=(*row)[checked?3:1].as<json::Value::Object>();if(!obj||obj->size()!=config->size())return "Invalid fields";
             domain::Config cfg;
             for(const auto& [key,prior]:*config){
                 auto it=obj->find(key);if(it==obj->end())return "Missing tuning field";
@@ -1031,6 +1054,7 @@ public:
                 else if(std::holds_alternative<bool>(prior)){const auto* b=it->second.as<bool>();if(!b)return "Expected boolean";cfg[key]=*b;}
                 else{const auto* s=it->second.as<std::string>();if(!s)return "Expected text";cfg[key]=*s;}
             }
+            if(cfg==*config)return "OK";
             return apply(editor_.set_tuning(id,kind,std::move(cfg)));
         }
         if(action=="select"){multi_=false;tool_=Tool::select;clear_selection();return "Select an element";}
