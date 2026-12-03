@@ -1,5 +1,6 @@
 package com.dpsmpx.craftyvehicles.server;
 
+import com.dpsmpx.craftyvehicles.net.LanInvitation;
 import android.Manifest;
 import android.app.*;
 import android.content.*;
@@ -36,6 +37,49 @@ public final class ServerActivity extends Activity {
         mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,ServerLanguage.labels(MODES)));
         mode.setSelection(Math.max(0,Math.min(MODES.length-1,selected)));
     }
+    private void copySensitive(String value){
+        ClipData clip=ClipData.newPlainText("Crafty Vehicles invitation",value);
+        if(Build.VERSION.SDK_INT>=24){
+            PersistableBundle extras=new PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+            clip.getDescription().setExtras(extras);
+        }
+        getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+    }
+    private void secureDialog(AlertDialog dialog){
+        dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    private void shareInvitation(){
+        final ServerService owner=service;
+        if(owner==null||owner.state()!=ServerService.RUNNING)return;
+        owner.invitation((run,tokens)->{
+            if(isFinishing()||isDestroyed()||service!=owner||!owner.invitationActive(run))return;
+            java.util.ArrayList<LanInvitation> invites=new java.util.ArrayList<>();
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            for(String token:tokens){LanInvitation invite=LanInvitation.parse(token);if(invite!=null){invites.add(invite);labels.add(invite.endpoint());}}
+            if(invites.isEmpty()){
+                Toast.makeText(this,ServerLanguage.text("Invitation unavailable. Enable LAN, unlock admission and check local IPv4."),Toast.LENGTH_LONG).show();return;
+            }
+            AlertDialog choose=new AlertDialog.Builder(this).setTitle(ServerLanguage.text("Choose address reachable by your player"))
+                .setItems(labels.toArray(new String[0]),(dialog,i)->{
+                    if(service!=owner||!owner.invitationActive(run))return;
+                    LanInvitation invite=invites.get(i);
+                    String detail=invite.endpoint()+"\n"+ServerLanguage.text(invite.protectedRoom()?"Invitation includes the private room key. Share only with intended players.":"Open room (not authenticated)")+
+                        "\n"+ServerLanguage.text("Trusted local network only. Do not expose the port to the Internet.");
+                    AlertDialog share=new AlertDialog.Builder(this).setTitle(ServerLanguage.text("Share LAN invitation")).setMessage(detail)
+                        .setPositiveButton(ServerLanguage.text("Share"),(d,w)->{
+                            if(service!=owner||!owner.invitationActive(run))return;
+                            Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,invite.encode());
+                            try{startActivity(Intent.createChooser(send,ServerLanguage.text("Share LAN invitation")));}
+                            catch(ActivityNotFoundException ex){Toast.makeText(this,ServerLanguage.text("No sharing app available"),Toast.LENGTH_SHORT).show();}
+                        }).setNeutralButton(ServerLanguage.text("Copy"),(d,w)->{
+                            if(service==owner&&owner.invitationActive(run)){copySensitive(invite.encode());Toast.makeText(this,ServerLanguage.text("Invitation copied"),Toast.LENGTH_SHORT).show();}
+                        }).setNegativeButton(ServerLanguage.text("Cancel"),null).create();
+                    secureDialog(share);
+                }).setNegativeButton(ServerLanguage.text("Cancel"),null).create();
+            secureDialog(choose);
+        });
+    }
     private void languageDialog(){
         String[] choices={"system","en","ru"};
         int[] selected={"en".equals(ServerLanguage.choice())?1:"ru".equals(ServerLanguage.choice())?2:0};
@@ -55,7 +99,7 @@ public final class ServerActivity extends Activity {
     private Button generateKey;
     private static final int PICK_MAP=77, EXPORT_JOURNAL=78;
     private Button copyDiagnostics,exportJournal,clearJournal;
-    private Button start,stop,lock,unlock,kick,history;
+    private Button start,stop,lock,unlock,kick,history,shareInvitation;
     private final Runnable refresh=new Runnable(){
         @Override public void run(){
             int state=service==null?ServerService.IDLE:service.state();
@@ -67,7 +111,7 @@ public final class ServerActivity extends Activity {
             boolean running=state==ServerService.RUNNING;
             status.setText(ServerLanguage.status(service==null?"Connecting to local service":service.status()));
             start.setEnabled(idle);stop.setEnabled(state==ServerService.STARTING||running);
-            lock.setEnabled(running);unlock.setEnabled(running);kick.setEnabled(running);history.setEnabled(running||idle);
+            lock.setEnabled(running);unlock.setEnabled(running);kick.setEnabled(running);history.setEnabled(running||idle);shareInvitation.setEnabled(running);
             copyDiagnostics.setEnabled(service!=null);exportJournal.setEnabled(idle);clearJournal.setEnabled(idle);
             port.setEnabled(idle);code.setEnabled(idle);generateKey.setEnabled(idle);capacity.setEnabled(idle&&mode.getSelectedItemPosition()<2);
             grace.setEnabled(idle);mode.setEnabled(idle);lan.setEnabled(idle);discover.setEnabled(idle&&lan.isChecked());
@@ -127,6 +171,7 @@ public final class ServerActivity extends Activity {
         status=new TextView(this);status.setTextIsSelectable(true);status.setTextSize(14);content.addView(status);
         lock=button(content,"Lock admission",v->{if(service!=null)service.admin(0,0);});
         unlock=button(content,"Unlock admission",v->{if(service!=null)service.admin(1,0);});
+        shareInvitation=button(content,"Share LAN invitation",v->shareInvitation());
         player=field(content,"Player ID to remove","");
         kick=button(content,"Remove player",v->{
             try{

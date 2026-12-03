@@ -1,5 +1,6 @@
 package com.dpsmpx.craftyvehicles.nativepreview;
 
+import com.dpsmpx.craftyvehicles.net.LanInvitation;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -1392,40 +1393,32 @@ public final class NativeActivity extends Activity {
         if(fields.length!=3)return;
         final int actualPort;
         try{actualPort=Integer.parseInt(fields[1]);}catch(NumberFormatException e){return;}
-        // Enumerate only current non-loopback local IPv4 interfaces; no external
-        // discovery, guesses, DNS, router configuration or UPnP.
-        java.util.TreeSet<String> addresses=new java.util.TreeSet<>();
-        try{
-            java.util.Enumeration<java.net.NetworkInterface> interfaces=java.net.NetworkInterface.getNetworkInterfaces();
-            while(interfaces!=null&&interfaces.hasMoreElements()){
-                java.net.NetworkInterface network=interfaces.nextElement();
-                if(!network.isUp()||network.isLoopback())continue;
-                java.util.Enumeration<java.net.InetAddress> ips=network.getInetAddresses();
-                while(ips.hasMoreElements()){
-                    java.net.InetAddress ip=ips.nextElement();
-                    if(ip instanceof java.net.Inet4Address&&LanInvitation.usableAddress(ip.getHostAddress()))addresses.add(ip.getHostAddress());
-                }
-            }
-        }catch(java.net.SocketException|SecurityException e){addresses.clear();}
-        if(addresses.isEmpty()){editorMessage("No usable local IPv4 address");return;}
-        final String[] choices=addresses.toArray(new String[0]);
+        offerLanInvitation(actualPort,fields[2],true);
+    }
+    private void offerLanInvitation(int actualPort,String key,boolean active){
+        final String[] choices=LanInvitation.localAddresses();
+        if(choices.length==0){editorMessage("No usable local IPv4 address");return;}
         AlertDialog pick=new AlertDialog.Builder(this).setTitle(tr("Choose address reachable by your player"))
             .setItems(choices,(d,i)->{
-                if(editing||paused)return;
-                LanInvitation invite=LanInvitation.create(choices[i],actualPort,fields[2]);
+                if(paused||editing==active)return;
+                LanInvitation invite=LanInvitation.create(choices[i],actualPort,key);
                 if(invite==null){editorMessage("Invalid or unsupported invitation");return;}
                 String detail=invite.endpoint()+"\n"+tr(invite.protectedRoom()?"Invitation includes the private room key. Share only with intended players.":"Open room (not authenticated)")+
                     "\n"+tr("Trusted local network only. Do not expose the port to the Internet.");
-                AlertDialog export=new AlertDialog.Builder(this).setTitle(tr("Share LAN invitation")).setMessage(detail)
-                    .setPositiveButton(tr("Share"),(x,w)->{
-                        if(editing||paused)return;
-                        android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain");
-                        send.putExtra(android.content.Intent.EXTRA_TEXT,invite.encode());
-                        try{startActivity(android.content.Intent.createChooser(send,tr("Share LAN invitation")));}
-                        catch(android.content.ActivityNotFoundException e){editorMessage("No sharing app available");}
-                    }).setNeutralButton(tr("Copy"),(x,w)->{if(!editing&&!paused){copySensitive("Crafty Vehicles invitation",invite.encode());Toast.makeText(this,tr("Invitation copied"),Toast.LENGTH_SHORT).show();}})
-                    .setNegativeButton(tr("Cancel"),null).create();
-                secureDialog(export);
+                // The listen host intentionally stops when the Activity backgrounds.
+                // Offer sharing BEFORE starting it, or use the foreground-service server.
+                AlertDialog.Builder export=new AlertDialog.Builder(this).setTitle(tr("Share LAN invitation"))
+                    .setMessage(detail+"\n"+tr(active?"Copy only while hosting. Leaving the game disconnects the room.":"Start hosting after sending the invitation."))
+                    .setPositiveButton(tr("Copy"),(x,w)->{if(!paused&&editing!=active){copySensitive("Crafty Vehicles invitation",invite.encode());Toast.makeText(this,tr("Invitation copied"),Toast.LENGTH_SHORT).show();}})
+                    .setNegativeButton(tr("Cancel"),null);
+                if(!active)export.setNeutralButton(tr("Share"),(x,w)->{
+                    if(!editing||paused)return;
+                    android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain");
+                    send.putExtra(android.content.Intent.EXTRA_TEXT,invite.encode());
+                    try{startActivity(android.content.Intent.createChooser(send,tr("Share LAN invitation")));}
+                    catch(android.content.ActivityNotFoundException ex){editorMessage("No sharing app available");}
+                });
+                secureDialog(export.create());
             }).setNegativeButton(tr("Cancel"),null).create();
         secureDialog(pick);
     }
@@ -1446,6 +1439,16 @@ public final class NativeActivity extends Activity {
         code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);form.addView(code);
         if(host){Button generate=new Button(this);generate.setText(tr("Generate and copy private invitation key"));generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);copySensitive("Room invitation",key);});form.addView(generate);}
         if(host){
+            Button prepare=new Button(this);prepare.setText(tr("Prepare invitation before hosting"));form.addView(prepare);
+            prepare.setOnClickListener(v->{
+                try{
+                    int selectedPort=Integer.parseInt(port.getText().toString());
+                    String access=code.getText().toString();
+                    if(selectedPort<1024||selectedPort>65535){port.setError(tr("Invalid port"));return;}
+                    if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")){code.setError(tr("Invalid room code"));return;}
+                    offerLanInvitation(selectedPort,access,false);
+                }catch(NumberFormatException ex){port.setError(tr("Invalid port"));}
+            });
             TextView capacityLabel=new TextView(this);capacityLabel.setText(tr("Maximum players including host (1–8)"));
             form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
             TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":match?"All players must confirm ready in GROUP menu. 180 second limit. Service duel has repair credits.":"Sandbox uses map physics, not mission scoring.");form.addView(note);

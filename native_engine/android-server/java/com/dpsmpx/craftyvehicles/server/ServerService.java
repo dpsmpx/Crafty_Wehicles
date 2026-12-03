@@ -1,5 +1,6 @@
 package com.dpsmpx.craftyvehicles.server;
 
+import com.dpsmpx.craftyvehicles.net.LanInvitation;
 import android.app.*;
 import android.content.*;
 import android.content.pm.ServiceInfo;
@@ -19,6 +20,7 @@ public final class ServerService extends Service {
     private static native boolean nativeAdvance(long handle,long elapsed);
     private static native String nativeStatus(long handle);
     private static native String nativeHistory(long handle);
+    private static native String nativeInvitation(long handle);
     private static native boolean nativeAdmin(long handle,int action,int player);
     private static native void nativeStop(long handle);
     final class LocalBinder extends Binder { ServerService service(){return ServerService.this;} }
@@ -161,6 +163,32 @@ public final class ServerService extends Service {
         worker.post(()->{
             if(state==RUNNING&&generation==run&&handle!=0)result=nativeAdmin(handle,action,player)?"Command accepted":"Command refused";
             main.post(()->{if(generation==run)adminPending=false;});
+        });
+    }
+    interface InvitationCallback {void result(long run,String[] invites);}
+    boolean invitationActive(long run){return !destroyed&&state==RUNNING&&generation==run;}
+    void invitation(InvitationCallback callback){
+        final long run=generation;
+        if(!invitationActive(run)){callback.result(run,new String[0]);return;}
+        worker.post(()->{
+            String[] invites=new String[0];
+            if(state==RUNNING&&generation==run&&handle!=0){
+                String data=nativeInvitation(handle);
+                if(data!=null){
+                    String[] fields=data.split("\n",-1);
+                    if(fields.length==2)try{
+                        int port=Integer.parseInt(fields[0]);
+                        java.util.ArrayList<String> items=new java.util.ArrayList<>();
+                        for(String ip:LanInvitation.localAddresses()){
+                            LanInvitation invite=LanInvitation.create(ip,port,fields[1]);
+                            if(invite!=null)items.add(invite.encode());
+                        }
+                        invites=items.toArray(new String[0]);
+                    }catch(NumberFormatException ignored){}
+                }
+            }
+            final String[] result=invites;
+            main.post(()->{if(invitationActive(run))callback.result(run,result);});
         });
     }
     interface HistoryCallback {void result(String text);}

@@ -14,6 +14,16 @@ final class ServerLanguage {
     }
     private static Locale effective(){return effective(choice,Locale.getDefault());}
     static {
+        RU.put("Share LAN invitation","Поделиться приглашением");
+        RU.put("Invitation unavailable. Enable LAN, unlock admission and check local IPv4.","Приглашение недоступно. Включите LAN, разрешите вход и проверьте IPv4.");
+        RU.put("Choose address reachable by your player","Выберите адрес, доступный другому игроку");
+        RU.put("Invitation includes the private room key. Share only with intended players.","Приглашение содержит ключ закрытой комнаты. Передавайте только нужным игрокам.");
+        RU.put("Open room (not authenticated)","Открытая комната (без проверки подлинности)");
+        RU.put("Trusted local network only. Do not expose the port to the Internet.","Только доверенная локальная сеть. Не открывайте порт в интернет.");
+        RU.put("Share","Поделиться");
+        RU.put("Copy","Копировать");
+        RU.put("No sharing app available","Нет приложения для отправки");
+        RU.put("Invitation copied","Приглашение скопировано");
         RU.put("Crafty Vehicles Server","Сервер Crafty Vehicles");
         RU.put("Crafty Vehicles server","Сервер Crafty Vehicles");
         RU.put("Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery.","Только доверенная локальная сеть. TLS 1.3. Открытые комнаты не аутентифицируются; для закрытых используйте случайный ключ приглашения. Не открывайте порт в Интернет. Работа с выключенным экраном может расходовать заряд.");

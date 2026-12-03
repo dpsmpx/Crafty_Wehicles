@@ -34,7 +34,7 @@ class DedicatedRoom {
     MatchJournal journal_;
     std::uint32_t written_round_{};
     bool failed_{};
-    bool requested_discovery_{},custom_map_{};
+    bool requested_discovery_{},custom_map_{},lan_enabled_{};
     std::uint64_t measured_ticks_{},window_ticks_{},window_dropped_{},long_gaps_{};
     double window_seconds_{},window_work_ms_{},window_max_ms_{},actual_hz_{},mean_ms_{},max_ms_{},load_percent_{};
     std::uint64_t last_window_dropped_{},over_budget_ticks_{};
@@ -59,11 +59,16 @@ public:
         if(!journal_path.empty()){
             if(!room->journal_.open(journal_path))return {};
         }
-        room->requested_discovery_=config.discover;
+        room->requested_discovery_=config.discover;room->lan_enabled_=config.lan;
         if(config.discover)room->host_->enable_discovery(bind);
         return room;
     }
     const LanHost& host()const{return *host_;}
+    // Local owner command, never part of status, history, discovery or protocol.
+    std::optional<std::string> invitation()const{
+        if(failed_||!lan_enabled_||!host_||host_->admission_locked()||!host_->port())return std::nullopt;
+        return std::to_string(*host_->port())+"\n"+host_->local_invitation_code();
+    }
 #ifdef CV_NETWORK_TEST_HOOKS
     bool test_place(PlayerId id,Vec3 center,Vec3 velocity={}){return host_->test_place(id,center,velocity);}
 #endif

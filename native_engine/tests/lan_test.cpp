@@ -226,6 +226,14 @@ static void staged_join_test(){
     auto host=LanHost::create(cv::play::match_yard(),992,"127.0.0.1",0,false,8,false,Competition::none,0,code);
     check(host&&host->port(),"staged join host");
     check(host->local_invitation_code()==code,"private host invitation key preserved");
+    DedicatedConfig config;config.port=0;config.code=code;
+    auto local_only=DedicatedRoom::create(config,993);
+    check(local_only&&!local_only->invitation(),"loopback-only dedicated invitation refused");
+    config.lan=true;
+    auto dedicated=DedicatedRoom::create(config,994);
+    check(dedicated&&dedicated->host().port()&&dedicated->invitation()==std::to_string(*dedicated->host().port())+"\n"+code,"dedicated invitation actual port and key");
+    dedicated->lock(true);check(!dedicated->invitation(),"locked dedicated room invitation refused");
+    dedicated->lock(false);check(dedicated->invitation().has_value(),"unlock dedicated invitation");
     auto board=cv::editor::Workbench::create();check(bool(board),"staged join board");
     check(board->command("edit")=="OK EDIT","staged editor");
     const auto revision=board->terrain_revision();

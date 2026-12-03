@@ -1,5 +1,7 @@
 package com.dpsmpx.craftyvehicles.nativepreview;
 
+import com.dpsmpx.craftyvehicles.net.LanInvitation;
+
 public final class LanInvitationTest {
     private static void check(boolean ok,String name){if(!ok)throw new AssertionError(name);}
     public static void main(String[] args){

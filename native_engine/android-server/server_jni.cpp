@@ -49,6 +49,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_server_Serve
     try{if(room(handle)){const auto text=room(handle)->history_text();return env->NewStringUTF(text.c_str());}}catch(...){}
     return env->NewStringUTF("");
 }
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_server_ServerService_nativeInvitation(JNIEnv* env,jclass,jlong handle){
+    try{if(auto* instance=room(handle)){if(auto text=instance->invitation())return env->NewStringUTF(text->c_str());}}catch(...){}
+    return nullptr;
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_server_ServerService_nativeAdmin(
     JNIEnv*,jclass,jlong handle,jint action,jint player){
     try{
