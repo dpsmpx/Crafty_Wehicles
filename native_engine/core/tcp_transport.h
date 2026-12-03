@@ -24,6 +24,7 @@ using NativeSocket=SOCKET;
 using AddressLength=int;
 inline constexpr NativeSocket invalid_socket=INVALID_SOCKET;
 inline void close_socket(NativeSocket s){closesocket(s);}
+inline int socket_error_code(){return WSAGetLastError();}
 inline bool would_block(){const int e=WSAGetLastError();return e==WSAEWOULDBLOCK||e==WSAEINPROGRESS;}
 inline bool nonblocking(NativeSocket s){u_long value=1;return ioctlsocket(s,FIONBIO,&value)==0;}
 #else
@@ -31,9 +32,27 @@ using NativeSocket=int;
 using AddressLength=socklen_t;
 inline constexpr NativeSocket invalid_socket=-1;
 inline void close_socket(NativeSocket s){::close(s);}
+inline int socket_error_code(){return errno;}
 inline bool would_block(){return errno==EAGAIN||errno==EWOULDBLOCK||errno==EINPROGRESS||errno==EINTR;}
 inline bool nonblocking(NativeSocket s){const int old=fcntl(s,F_GETFL,0);return old>=0&&fcntl(s,F_SETFL,old|O_NONBLOCK)==0;}
 #endif
+// Cross-platform diagnostic classes; no remote address or arbitrary OS text.
+inline const char* tcp_connect_failure(int error){
+#ifdef _WIN32
+    if(error==WSAECONNREFUSED)return "TCP refused";
+    if(error==WSAENETUNREACH||error==WSAEHOSTUNREACH||error==WSAENETDOWN)return "TCP unreachable";
+    if(error==WSAEACCES)return "TCP denied";
+    if(error==WSAECONNRESET)return "TCP reset";
+    if(error==WSAETIMEDOUT)return "TCP timeout";
+#else
+    if(error==ECONNREFUSED)return "TCP refused";
+    if(error==ENETUNREACH||error==EHOSTUNREACH||error==ENETDOWN)return "TCP unreachable";
+    if(error==EACCES||error==EPERM)return "TCP denied";
+    if(error==ECONNRESET)return "TCP reset";
+    if(error==ETIMEDOUT)return "TCP timeout";
+#endif
+    return "TCP connect";
+}
 class SocketRuntime {
     bool ready_{};
 public:
@@ -110,17 +129,19 @@ public:
     }
     static bool valid_ipv4(std::string_view ip){return address(ip,1).has_value();}
     // Initiate a nonblocking connection; caller polls without waiting.
-    static std::optional<TcpSocket> begin_connect(std::string_view ip,std::uint16_t port,bool& pending){
-        pending=false;auto a=address(ip,port);if(!a||!port)return std::nullopt;
+    static std::optional<TcpSocket> begin_connect(std::string_view ip,std::uint16_t port,bool& pending,int* native_error=nullptr){
+        pending=false;if(native_error)*native_error=0;
+        auto a=address(ip,port);if(!a||!port)return std::nullopt;
         TcpSocket s(::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP));
-        if(!s.open()||!s.tune())return std::nullopt;
+        if(!s.open()||!s.tune()){if(native_error)*native_error=socket_error_code();return std::nullopt;}
         if(::connect(s.fd_,reinterpret_cast<const sockaddr*>(&*a),static_cast<AddressLength>(sizeof(*a)))!=0){
-            if(!would_block())return std::nullopt;
+            if(!would_block()){if(native_error)*native_error=socket_error_code();return std::nullopt;}
             pending=true;
         }
         return s;
     }
-    IoStatus connect_status()const{
+    IoStatus connect_status(int* native_error=nullptr)const{
+        if(native_error)*native_error=0;
         if(!open())return IoStatus::closed;
 #ifdef _WIN32
         fd_set writable,errors;FD_ZERO(&writable);FD_ZERO(&errors);FD_SET(fd_,&writable);FD_SET(fd_,&errors);
@@ -129,9 +150,16 @@ public:
         pollfd p{fd_,POLLOUT,0};const auto ready=poll(&p,1,0);
 #endif
         if(ready==0)return IoStatus::again;
-        if(ready<0)return would_block()?IoStatus::again:IoStatus::error;
+        if(ready<0){
+            if(would_block())return IoStatus::again;
+            if(native_error)*native_error=socket_error_code();return IoStatus::error;
+        }
         int error=0;AddressLength size=static_cast<AddressLength>(sizeof(error));
-        return getsockopt(fd_,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&error),&size)==0&&error==0?IoStatus::progress:IoStatus::error;
+        if(getsockopt(fd_,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&error),&size)!=0){
+            if(native_error)*native_error=socket_error_code();return IoStatus::error;
+        }
+        if(native_error)*native_error=error;
+        return error==0?IoStatus::progress:IoStatus::error;
     }
     static std::optional<TcpSocket> connect(std::string_view ip,std::uint16_t port,unsigned timeout_ms=1000){
         auto a=address(ip,port);

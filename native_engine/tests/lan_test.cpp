@@ -264,6 +264,26 @@ static void staged_join_test(){
     check(result=="LAN JOIN TLS","TCP established without TLS");
     check(board->command("lan_join_poll")=="LAN JOIN TLS","silent handshake polling does not commit");
     check(board->command("lan_join_cancel")=="LAN join cancelled"&&board->editing(),"TLS cancellation");
+    silent.reset();
+    result=board->command("lan_join_begin",silent_payload);
+    for(int i=0;i<100&&result=="LAN JOIN TCP";++i){
+        result=board->command("lan_join_poll");
+        if(result=="LAN JOIN TCP")std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(result=="LAN join failed: TCP refused"&&board->editing(),"closed local port classified as refused");
+    // A wrong PSK must never activate the play scene, regardless of which TLS
+    // or transport close the peer reports first.
+    const std::string wrong(64,'b');
+    const auto wrong_payload="[\"127.0.0.1\","+std::to_string(*host->port())+",\""+wrong+"\"]";
+    check(board->command("lan_join_begin",wrong_payload)=="LAN JOIN TCP","wrong key begins");
+    for(int i=0;i<600;++i){
+        check(host->tick(),"host tick during bad key");
+        result=board->command("lan_join_poll");
+        check(board->editing(),"bad key never switches scene");
+        if(!result.starts_with("LAN JOIN "))break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(result.starts_with("LAN join failed:")&&board->command("lan_join_commit")=="LAN join not ready","wrong key rejected");
 }
 static int regression_test(){
     std::cerr<<"LAN regression start\n";

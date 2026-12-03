@@ -139,21 +139,23 @@ class Workbench {
         next->runtime=std::make_unique<net::SocketRuntime>();
         if(!next->runtime->ready())return "LAN join failed: socket runtime";
         next->ip=*ip;next->code=*code;next->port=static_cast<std::uint16_t>(port);
-        next->socket=net::TcpSocket::begin_connect(next->ip,next->port,next->tcp_pending);
-        if(!next->socket)return "LAN join failed: TCP connect";
+        int error=0;
+        next->socket=net::TcpSocket::begin_connect(next->ip,next->port,next->tcp_pending,&error);
+        if(!next->socket)return std::string("LAN join failed: ")+net::tcp_connect_failure(error);
         next->deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
         pending_join_=std::move(next);return pending_join_->stage;
     }
     std::string poll_join(){
         if(!pending_join_)return "LAN join not pending";
         auto& j=*pending_join_;
-        if(j.stage=="LAN JOIN READY")return j.stage;
         const auto now=std::chrono::steady_clock::now();
-        if(now>=j.deadline)return join_failure(j.stage=="LAN JOIN TCP"?"TCP timeout":j.stage=="LAN JOIN TLS"?"TLS timeout":j.stage=="LAN JOIN GAME"?"room admission timeout":"first snapshot timeout");
+        if(now>=j.deadline)return join_failure(j.stage=="LAN JOIN TCP"?"TCP timeout":j.stage=="LAN JOIN TLS"?"TLS timeout":j.stage=="LAN JOIN GAME"?"room admission timeout":j.stage=="LAN JOIN READY"?"commit expired":"first snapshot timeout");
+        if(j.stage=="LAN JOIN READY")return j.stage;
         if(j.socket){
-            const auto state=j.tcp_pending?j.socket->connect_status():net::IoStatus::progress;
+            int error=0;
+            const auto state=j.tcp_pending?j.socket->connect_status(&error):net::IoStatus::progress;
             if(state==net::IoStatus::again)return j.stage;
-            if(state!=net::IoStatus::progress)return join_failure("TCP connect");
+            if(state!=net::IoStatus::progress)return join_failure(net::tcp_connect_failure(error));
             j.candidate=play::LanPlay::join_socket(editor_.design(),j.ip,j.port,j.code,std::move(j.runtime),std::move(*j.socket));
             j.socket.reset();
             if(!j.code.empty())OPENSSL_cleanse(j.code.data(),j.code.size());
@@ -168,7 +170,9 @@ class Workbench {
         return j.stage;
     }
     std::string commit_join(){
-        if(!pending_join_||pending_join_->stage!="LAN JOIN READY"||!pending_join_->candidate||!pending_join_->candidate->connected())return "LAN join not ready";
+        if(!pending_join_||pending_join_->stage!="LAN JOIN READY"||!pending_join_->candidate)return "LAN join not ready";
+        if(std::chrono::steady_clock::now()>=pending_join_->deadline)return join_failure("commit expired");
+        if(!pending_join_->candidate->poll_initial_join()||!pending_join_->candidate->connected())return join_failure("connection closed before commit");
         lan_=std::move(*pending_join_->candidate);pending_join_->candidate.reset();pending_join_.reset();
         editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
     }

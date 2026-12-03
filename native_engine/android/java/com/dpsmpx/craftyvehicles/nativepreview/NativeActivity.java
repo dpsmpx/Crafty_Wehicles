@@ -224,7 +224,7 @@ public final class NativeActivity extends Activity {
     private boolean paused=true;
     private boolean discovering;
     private int discoveryGeneration;
-    private int joinGeneration;
+    private volatile int joinGeneration;
     private boolean joinActive;
     private AlertDialog joinProgress;
     private volatile GraphicsSettings graphics=GraphicsSettings.defaults();
@@ -629,7 +629,8 @@ public final class NativeActivity extends Activity {
     // A modal progress UI owns the request generation. Each native step only polls
     // nonblocking I/O; no 1-second connect wait runs on the GL thread.
     private void startLanJoin(String payload){
-        if(joinActive||handle==0||paused||!editing){modePending=false;return;}
+        if(joinActive)return;
+        if(handle==0||paused||!editing){modePending=false;return;}
         joinActive=true;modePending=true;
         final int generation=++joinGeneration;
         final long h=handle;
@@ -643,6 +644,8 @@ public final class NativeActivity extends Activity {
     private void joinStep(long h,int generation,String command,String payload){
         if(!joinActive||generation!=joinGeneration||paused||handle!=h)return;
         view.queueEvent(()->{
+            // A cancelled or paused request must not execute a stale native command.
+            if(generation!=joinGeneration)return;
             String result=editorCommand(h,command,payload);
             runOnUiThread(()->{
                 if(!joinActive||generation!=joinGeneration||paused||handle!=h||isFinishing()||isDestroyed())return;

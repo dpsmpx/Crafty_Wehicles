@@ -23,6 +23,12 @@ final class UiLanguage {
         RU.put("LAN join failed: invalid vehicle","Ошибка подключения: непригодная машина");
         RU.put("LAN join failed: socket runtime","Ошибка подключения: инициализация сети");
         RU.put("LAN join failed: TCP connect","Ошибка TCP: соединение не установлено");
+        RU.put("LAN join failed: TCP refused","Ошибка TCP: сервер отказал в соединении");
+        RU.put("LAN join failed: TCP unreachable","Ошибка TCP: сетевой маршрут недоступен");
+        RU.put("LAN join failed: TCP denied","Ошибка TCP: соединение запрещено");
+        RU.put("LAN join failed: TCP reset","Ошибка TCP: соединение сброшено");
+        RU.put("LAN join failed: commit expired","Подтверждение подключения просрочено");
+        RU.put("LAN join failed: connection closed before commit","Соединение закрыто до входа в комнату");
         RU.put("LAN join failed: TCP timeout","Ошибка TCP: сервер не ответил вовремя");
         RU.put("LAN join failed: TLS setup","Ошибка инициализации TLS");
         RU.put("LAN join failed: TLS timeout","Ошибка TLS: превышено время ожидания");
