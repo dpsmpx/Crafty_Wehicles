@@ -79,6 +79,12 @@ int main(){
     check(w->command("rotate")=="Placement orientation 0"&&w->command("rotate_back")=="Placement orientation 23","rotation wrap");
     for(const auto* bad:{"[24,0]","[0,17]","[-1,0]","[1,2.5]","[1]","{}"})check(w->command("placement_set",bad)=="Invalid placement settings"&&w->command("placement_get")=="PLACEMENT\n23\t16","invalid placement preserves state");
     check(w->command("placement_set","[0,0]")=="OK"&&w->design()==initial,"placement settings do not mutate draft");
+    const auto placementBefore=w->command("placement_ui");
+    check(placementBefore.starts_with("PLACEMENT_UI1\n0\t0\t1\t0\t0\t"),"structured placement snapshot");
+    for(const auto* bad:{"[24,0,1,0,0,0,0,0,0]","[0,17,1,0,0,0,0,0,0]","[0,0,2,0,0,0,0,0,0]","[0,0,1,0,0,0,0,-1,0]","[0,0,1,0,0,1,17,0,0]","[]","{}"})
+        check(w->command("placement_apply",bad)=="Invalid placement settings"&&w->command("placement_ui")==placementBefore&&w->design()==initial,"combined settings invalid atomic");
+    check(w->command("placement_apply","[23,16,0,1,1,0,0,0,0]")=="OK"&&w->command("placement_ui").starts_with("PLACEMENT_UI1\n23\t16\t0\t1\t1\t")&&w->design()==initial,"combined flags");
+    check(w->command("placement_apply","[0,0,1,0,0,0,0,0,0]")=="OK"&&w->command("placement_ui")==placementBefore,"restore combined defaults");
     check(w->command("group_select_all").starts_with("Selected group: "),"select entire design");
     check(w->command("editor_inspect").starts_with("INSPECTOR1\nGROUP\t0\t"),"group inspector");
     for(const auto* bad:{"[3,1,0,0,0]","[1,0,0,0,0]","[1,1,17,0,0]","[1,1,0,-1,0]","[]","{}"})check(w->command("group_rotate",bad)=="Invalid group rotation"&&w->design()==initial,"rotation rejects invalid input");
@@ -89,6 +95,11 @@ int main(){
     check(w->command("part","block")=="Place block","tool");
     check(w->command("placement_preview")=="Precision placement ON","precision mode");
     const auto empty=w->design();
+    check(w->command("placement_apply","[0,0,1,0,1,1,0,0,0]")=="Preview ready; choose PLACE"&&w->design()==empty,"combined exact preview only");
+    check(w->command("placement_ui")=="PLACEMENT_UI1\n0\t0\t1\t0\t1\t1\t1\t0\t0\t0","preview coordinates snapshot");
+    check(w->command("placement_apply","[0,0,1,0,1,0,0,0,0]")=="OK"&&(w->editor_ui_state()&e::Workbench::ui_preview),"unchanged settings preserve preview");
+    check(w->command("placement_apply","[1,0,1,0,1,0,0,0,0]")=="OK"&&w->command("placement_confirm")=="No placement preview"&&w->design()==empty,"changed settings invalidate preview");
+    check(w->command("placement_apply","[0,0,1,0,1,0,0,0,0]")=="OK","restore precision orientation");
     check(w->tap(0.5,0.5,2)=="Preview ready; choose PLACE"&&w->design()==empty,"touch preview is read only");
     check((w->editor_ui_state()&(e::Workbench::ui_preview|e::Workbench::ui_valid))==(e::Workbench::ui_preview|e::Workbench::ui_valid),"valid pending placement");
     check(bool(w->advance(0ns,{})),"render outline");

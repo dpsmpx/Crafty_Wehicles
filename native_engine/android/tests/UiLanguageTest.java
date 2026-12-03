@@ -20,6 +20,8 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Import file",true).equals("Импорт файла"));
         check(UiLanguage.text("Quick save",true).equals("Быстрое сохранение"));
         check(UiLanguage.text("Keep open",true).equals("Закрепить"));
+        check(UiLanguage.text("Show construction grid",true).equals("Показывать сетку"));
+        check(UiLanguage.text("Preview coordinates",true).equals("Предпросмотр по координатам"));
         check(UiLanguage.text("Sort parts",true).equals("Сортировка деталей"));
         check(UiLanguage.text("Recover draft",true).equals("Восстановить чертёж"));
         check(UiLanguage.text("Recover map draft",true).equals("Восстановить чертёж карты"));

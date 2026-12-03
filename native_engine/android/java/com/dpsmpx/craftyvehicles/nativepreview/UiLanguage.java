@@ -1263,6 +1263,13 @@ final class UiLanguage {
         RU.put("Keep open","Закрепить");
         RU.put("Reset filters","Сбросить фильтры");
     }
+    static {
+        RU.put("Show construction grid","Показывать сетку");
+        RU.put("Mirror placement on X","Симметрия по X");
+        RU.put("Require placement preview","Подтверждать установку");
+        RU.put("Preview coordinates","Предпросмотр по координатам");
+        RU.put("Preview coordinates stages a part without placing it.","Предпросмотр по координатам не устанавливает деталь.");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

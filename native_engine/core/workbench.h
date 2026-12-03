@@ -1084,6 +1084,31 @@ public:
             if(!row||row->size()!=3||!domain::integer(&(*row)[0],-16,16,x)||!domain::integer(&(*row)[1],0,16,y)||!domain::integer(&(*row)[2],-16,16,z))return "Invalid placement coordinates";
             return stage_placement({x,y,z});
         }
+        // Structured local UI transaction. Legacy single commands are retained
+        // for keyboard bindings and existing engine callers.
+        if(action=="placement_ui"){
+            const bool pending=tool_==Tool::part&&placement_pending_.has_value();
+            const auto at=pending?*placement_pending_:Cell{0,layer_,0};
+            return "PLACEMENT_UI1\n"+std::to_string(orientation_)+"\t"+std::to_string(layer_)+"\t"+
+                std::to_string(grid_)+"\t"+std::to_string(mirror_)+"\t"+std::to_string(precise_placement_)+"\t"+
+                std::to_string(tool_==Tool::part)+"\t"+std::to_string(pending)+"\t"+
+                std::to_string(at.x)+"\t"+std::to_string(at.y)+"\t"+std::to_string(at.z);
+        }
+        if(action=="placement_apply"){
+            json::Value value;int orientation=0,layer=0,grid=0,mirror=0,precise=0,stage=0,x=0,y=0,z=0;
+            if(!json::Parser(payload).parse(value))return "Invalid placement settings";
+            const auto* row=value.as<json::Value::Array>();
+            if(!row||row->size()!=9||!domain::integer(&(*row)[0],0,23,orientation)||!domain::integer(&(*row)[1],0,16,layer)||
+               !domain::integer(&(*row)[2],0,1,grid)||!domain::integer(&(*row)[3],0,1,mirror)||!domain::integer(&(*row)[4],0,1,precise)||
+               !domain::integer(&(*row)[5],0,1,stage)||!domain::integer(&(*row)[6],-16,16,x)||
+               !domain::integer(&(*row)[7],0,16,y)||!domain::integer(&(*row)[8],-16,16,z))return "Invalid placement settings";
+            if(stage&&tool_!=Tool::part)return "Choose a part first";
+            const bool changed=orientation_!=static_cast<unsigned>(orientation)||layer_!=layer||grid_!=(grid!=0)||
+                mirror_!=(mirror!=0)||precise_placement_!=(precise!=0);
+            orientation_=static_cast<unsigned>(orientation);layer_=layer;grid_=grid!=0;mirror_=mirror!=0;precise_placement_=precise!=0;
+            if(changed||stage)invalidate();
+            return stage?stage_placement({x,y,z}):"OK";
+        }
         if(action=="placement_get")return "PLACEMENT\n"+std::to_string(orientation_)+"\t"+std::to_string(layer_);
         if(action=="placement_set"){
             json::Value value;int orientation=0,layer=0;

@@ -869,7 +869,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("ELEMENT POSITION\n")){if(editing&&!mapEditing&&!paused)elementPositionDialog(message.substring("ELEMENT POSITION\n".length()));return;}
         if(message.startsWith("WHEEL DETAILS\n")){if(!editing&&!paused)wheelDetails(message.substring("WHEEL DETAILS\n".length()));return;}
         if(message.startsWith("WHEEL DIAGNOSTICS\n")){if(!editing&&!paused)wheelDiagnostics(message.substring("WHEEL DIAGNOSTICS\n".length()));return;}
-        if(message.startsWith("PLACEMENT\n")){if(editing&&!mapEditing&&!paused)placementDialog(message.substring("PLACEMENT\n".length()));return;}
+        if(message.startsWith("PLACEMENT_UI1\n")){if(inspectorContext())placementDialog(message.substring("PLACEMENT_UI1\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton(tr("OK"),null).show();return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
@@ -2325,8 +2325,8 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void vehicleTools(){
-        editorChoices("Construction tool",new String[]{"Select","Connections","Placement settings","Toggle precision placement","Place at coordinates","Rotate placement","Toggle grid","Raise placement layer","Lower placement layer","Toggle mirrored placement"},
-            new Runnable[]{()->editCommand("select",""),()->connectionTools(),()->editCommand("placement_get",""),()->editCommand("placement_preview",""),()->placementCoordinates(),()->editCommand("rotate",""),()->editCommand("grid",""),()->editCommand("layer_up",""),()->editCommand("layer_down",""),()->editCommand("mirror","")},false);
+        editorChoices("Construction tool",new String[]{"Select","Connections","Placement settings"},
+            new Runnable[]{()->editCommand("select",""),()->connectionTools(),()->editCommand("placement_ui","")},false);
     }
     private void connectionTools(){
         editorChoices("Connections",new String[]{"Node / face port","Beam","Spring","Rope","Damper"},
@@ -2446,19 +2446,6 @@ public final class NativeActivity extends Activity {
     private void mapObjectiveTools(){
         editorChoices("Map objectives",new String[]{"Checkpoint","Vehicle spawn","Edit checkpoints","Contract rules"},
             new Runnable[]{()->editCommand("map_tool","goal"),()->editCommand("map_tool","spawn"),()->editCommand("map_goals_get",""),()->editCommand("map_rules_get","")},true);
-    }
-    private void placementCoordinates(){
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        EditText[] fields=new EditText[3];
-        for(int i=0;i<3;i++){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(new String[]{"X","Y","Z"}[i]);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);field.setText("0");form.addView(field);fields[i]=field;}
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle(tr("Place at coordinates")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
-            if(!editing||mapEditing||paused||modePending)return;
-            try{
-                int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
-                editCommand("placement_at","["+x+","+y+","+z+"]");
-            }catch(NumberFormatException e){editorMessage("Invalid placement coordinates");}
-        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void closePartBrowser(){
         if(partDock!=null&&hud!=null)hud.removeView(partDock);
@@ -2581,17 +2568,60 @@ public final class NativeActivity extends Activity {
         }
     }
     private void placementDialog(String raw){
-        String[] row=raw.split("\t",-1);if(row.length!=2)return;
-        int orientation,layer;try{orientation=Integer.parseInt(row[0]);layer=Integer.parseInt(row[1]);}catch(NumberFormatException e){return;}
-        if(orientation<0||orientation>23||layer<0||layer>16)return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView angleLabel=new TextView(this);angleLabel.setText(tr("Spatial orientation"));form.addView(angleLabel);
-        NumberPicker angles=new NumberPicker(this);angles.setMinValue(0);angles.setMaxValue(23);angles.setValue(orientation);form.addView(angles);
-        TextView layerLabel=new TextView(this);layerLabel.setText(tr("Placement layer"));form.addView(layerLabel);
-        NumberPicker layers=new NumberPicker(this);layers.setMinValue(0);layers.setMaxValue(16);layers.setValue(layer);form.addView(layers);
-        new AlertDialog.Builder(this).setTitle(tr("Placement settings")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
-            angles.clearFocus();layers.clearFocus();if(editing&&!mapEditing&&!paused)editCommand("placement_set","["+angles.getValue()+","+layers.getValue()+"]");
-        }).setNegativeButton(tr("Cancel"),null).show();
+        EditorUiState.Placement state=EditorUiState.Placement.parse(raw);
+        if(state==null){editorMessage("Invalid placement settings");return;}
+        if(!inspectorContext())return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
+        LinearLayout values=new LinearLayout(this);values.setGravity(Gravity.CENTER_VERTICAL);
+        NumberPicker angles=new NumberPicker(this);angles.setMinValue(0);angles.setMaxValue(23);angles.setValue(state.orientation);
+        NumberPicker layers=new NumberPicker(this);layers.setMinValue(0);layers.setMaxValue(16);layers.setValue(state.layer);layers.setWrapSelectorWheel(false);
+        NumberPicker[] pickers={angles,layers};String[] captions={"Spatial orientation","Placement layer"};
+        for(int i=0;i<pickers.length;i++){
+            LinearLayout col=new LinearLayout(this);col.setOrientation(LinearLayout.VERTICAL);col.setGravity(Gravity.CENTER_HORIZONTAL);
+            TextView label=new TextView(this);label.setText(tr(captions[i]));label.setTextColor(CvPalette.TEXT);col.addView(label);
+            pickers[i].setContentDescription(tr(captions[i]));col.addView(pickers[i]);values.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        form.addView(values);
+        CheckBox grid=new CheckBox(this);grid.setText(tr("Show construction grid"));grid.setChecked(state.grid);
+        CheckBox mirror=new CheckBox(this);mirror.setText(tr("Mirror placement on X"));mirror.setChecked(state.mirror);
+        CheckBox precise=new CheckBox(this);precise.setText(tr("Require placement preview"));precise.setChecked(state.precise);
+        form.addView(grid);form.addView(mirror);form.addView(precise);
+        TextView coords=new TextView(this);coords.setText(tr("Grid coordinates")+" (X/Z: −16…16; Y: 0…16)");coords.setTextColor(CvPalette.TEXT);form.addView(coords);
+        LinearLayout row=new LinearLayout(this);EditText[] fields=new EditText[3];
+        int[] positions={state.x,state.y,state.z};String[] axes={"X","Y","Z"};
+        for(int i=0;i<3;i++){
+            EditText field=new EditText(this);field.setSingleLine(true);field.setHint(axes[i]);field.setContentDescription(axes[i]);
+            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+            field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+            field.setText(Integer.toString(positions[i]));field.setEnabled(state.part);fields[i]=field;row.addView(field,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        form.addView(row);
+        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);
+        note.setText(tr(state.part?"Preview coordinates stages a part without placing it.":"Choose a part first"));form.addView(note);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr("Placement settings")).setView(scroll)
+            .setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null);
+        if(state.part)builder.setNeutralButton(tr("Preview coordinates"),null);
+        AlertDialog dialog=builder.create();dialog.show();
+        java.util.function.Consumer<Boolean> submit=stage->{
+            if(!inspectorContext()){dialog.dismiss();return;}
+            angles.clearFocus();layers.clearFocus();int x=0,y=0,z=0;
+            if(stage){
+                int[] v=new int[3];boolean valid=true;
+                for(int i=0;i<3;i++){
+                    try{
+                        v[i]=Integer.parseInt(fields[i].getText().toString().trim());
+                        if(v[i]<(i==1?0:-16)||v[i]>16)throw new NumberFormatException();
+                    }catch(NumberFormatException ex){fields[i].setError(tr("Invalid placement coordinates"));valid=false;}
+                }
+                if(!valid)return;
+                x=v[0];y=v[1];z=v[2];
+            }
+            String payload=EditorUiState.Placement.payload(angles.getValue(),layers.getValue(),grid.isChecked(),mirror.isChecked(),precise.isChecked(),stage,x,y,z);
+            dialog.dismiss();editCommand("placement_apply",payload);
+        };
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->submit.accept(false));
+        if(state.part)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->submit.accept(true));
     }
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;
