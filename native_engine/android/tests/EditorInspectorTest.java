@@ -75,6 +75,14 @@ public final class EditorInspectorTest {
         nextBridge[6]=8;nextBridge[12]=0.5;check(!bi.valid(nextBridge),"bridge slack bound");
         check(SelectionInspector.MapBridges.parse("MAP BRIDGES1\n42").items.isEmpty(),"empty bridge list");
         check(SelectionInspector.MapBridges.parse("MAP BRIDGES1\n42\n1100\t0\t0")==null,"truncated bridge");
-        System.out.println("Editor inspector, connection profiles, tuning, logic graph, map objects and bridges, adaptive layout and part catalog passed");
+        SelectionInspector.MapLinks links=SelectionInspector.MapLinks.parse("MAP LINKS1\n42\nB\t1000\t0\t1\t0\nB\t1002\t0\t1\t4\nL\t1000\t1002\t1\t0\t1\t0\t0\t1\t4\t4\t0\t0\t4000\t8000");
+        check(links!=null&&links.items.size()==1&&links.body(1002)!=null,"map link snapshot");
+        SelectionInspector.MapLinks.Item link=links.items.get(0);
+        check(links.payload(1,link.a,link.b,link.kind,link.anchors,link.profile).startsWith("[\"42\",1,1000,1002,1,"),"map link checked payload");
+        check(links.deletion(link).equals("[\"42\",1]"),"link deletion payload");
+        try{links.payload(0,1000,1000,1,link.anchors,link.profile);throw new AssertionError("self link");}catch(IllegalArgumentException expected){}
+        check(SelectionInspector.MapLinks.parse("MAP LINKS1\n42\nB\t1000\tNaN\t0\t0")==null,"nonfinite link body");
+        check(SelectionInspector.MapLinks.parse("MAP LINKS1\n42").items.isEmpty(),"empty link map");
+        System.out.println("Editor inspector, connection profiles, tuning, logic graph, map objects, bridges and links, adaptive layout and part catalog passed");
     }
 }

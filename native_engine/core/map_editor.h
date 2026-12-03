@@ -72,6 +72,11 @@ inline bool bridge_referenced(const Definition& d,const BridgeDesc& b){
     return std::any_of(d.links.begin(),d.links.end(),[&](const auto& l){return member(l.a)||member(l.b);})||
         std::any_of(d.goals.begin(),d.goals.end(),[&](const auto& g){return member(g.body);});
 }
+using LinkValues=std::array<double,14>;
+inline LinkValues link_values(const Link& l){
+    return {double(l.a),double(l.b),double(static_cast<unsigned>(l.kind)),l.pa.x,l.pa.y,l.pa.z,
+        l.pb.x,l.pb.y,l.pb.z,l.rest,l.stiffness,l.damping,l.max_force,l.break_force};
+}
 class Editor {
     Definition map_=proving_ground();
     std::deque<Definition> undo_,redo_;
@@ -237,6 +242,24 @@ public:
         }
         if(!replace(std::move(d)))return std::nullopt;
         return result;
+    }
+    // Index zero appends; otherwise one-based index from a revision-checked
+    // snapshot. Native map compilation remains the final authority.
+    std::optional<bool> configure_link(std::size_t index,const Link& link){
+        auto d=map_;
+        if(index>d.links.size())return std::nullopt;
+        if(index){
+            if(link_values(d.links[index-1])==link_values(link))return false;
+            d.links[index-1]=link;
+        }else d.links.push_back(link);
+        if(!replace(std::move(d)))return std::nullopt;
+        return true;
+    }
+    bool erase_link(std::size_t index){
+        auto d=map_;
+        if(!index||index>d.links.size())return false;
+        d.links.erase(d.links.begin()+static_cast<std::ptrdiff_t>(index-1));
+        return replace(std::move(d));
     }
     bool erase(Selection s){
         auto d=map_;std::set<BodyId> removed;

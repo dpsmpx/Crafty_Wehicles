@@ -834,6 +834,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("CONVOY WORKSHOP\n")){if(!editing&&!paused)convoyWorkshopQuote(message.substring("CONVOY WORKSHOP\n".length()));return;}
         if(message.startsWith("CONVOY SERVICE\n")){if(!editing)convoyServiceQuote(message.substring("CONVOY SERVICE\n".length()));return;}
         if(message.startsWith("CONVOY STATUS\n")){if(!editing)convoyStatus(message.substring("CONVOY STATUS\n".length()));return;}
+        if(message.startsWith("MAP LINKS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapLinksDialog(message);return;}
         if(message.startsWith("MAP OP1\t")){if(editing&&mapEditing&&!modePending&&!paused)mapOperationDialog(message);return;}
         if(message.startsWith("MAP SELECTED1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapSelectedProperties(message);return;}
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()),0);return;}
@@ -1973,6 +1974,83 @@ public final class NativeActivity extends Activity {
         CharSequence value=data.getItemAt(0).getText();
         if(value==null||value.length()>256*1024){editorMessage("Missing or oversized JSON");return;}
         editCommand(command,value.toString());
+    }
+    private void mapLinksDialog(String raw){
+        SelectionInspector.MapLinks model=SelectionInspector.MapLinks.parse(raw);
+        if(model==null){editorMessage("Invalid map links");return;}
+        clearInput();
+        String[] rows=new String[model.items.size()+1];rows[0]=tr("New map link");
+        for(int i=0;i<model.items.size();i++){
+            SelectionInspector.MapLinks.Item item=model.items.get(i);
+            rows[i+1]="#"+item.index+" · "+tr(SelectionInspector.MapLinks.KINDS[item.kind])+" · #"+item.a+" ↔ "+(item.b==0?tr("World anchor"):"#"+item.b);
+        }
+        new AlertDialog.Builder(this).setTitle(tr("Map link inspector")).setItems(rows,(d,i)->{
+            if(!editing||!mapEditing||modePending||paused)return;
+            if(i==0&&model.bodies.isEmpty()){editorMessage("Add a dynamic map object first");return;}
+            mapLinkSettings(model,i==0?null:model.items.get(i-1));
+        }).setNegativeButton(tr("Close"),null).setNeutralButton(tr("Refresh"),(d,w)->editCommand("map_links_ui","")).show();
+    }
+    private void mapLinkSettings(SelectionInspector.MapLinks model,SelectionInspector.MapLinks.Item item){
+        if(!editing||!mapEditing||modePending||paused||model.bodies.isEmpty())return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        TextView help=new TextView(this);help.setText(tr("Anchors are world coordinates. Only dynamic bodies and a fixed world anchor are supported."));form.addView(help);
+        String[] aNames=new String[model.bodies.size()],bNames=new String[model.bodies.size()+1];bNames[0]=tr("World anchor");
+        int aIndex=0,bIndex=model.bodies.size()>1?2:0;
+        for(int i=0;i<model.bodies.size();i++){
+            int id=model.bodies.get(i).id;aNames[i]="#"+id;bNames[i+1]="#"+id;
+            if(item!=null&&item.a==id)aIndex=i;if(item!=null&&item.b==id)bIndex=i+1;
+        }
+        if(item!=null&&item.b==0)bIndex=0;
+        TextView aLabel=new TextView(this);aLabel.setText(tr("Body A"));form.addView(aLabel);
+        Spinner a=new Spinner(this);a.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,aNames));a.setSelection(aIndex);form.addView(a);
+        TextView bLabel=new TextView(this);bLabel.setText(tr("Body B"));form.addView(bLabel);
+        Spinner b=new Spinner(this);b.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,bNames));b.setSelection(bIndex);form.addView(b);
+        Spinner kind=new Spinner(this);kind.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(SelectionInspector.MapLinks.KINDS)));kind.setSelection(item==null?1:item.kind);form.addView(kind);
+        String[] labels={"Anchor A X (m)","Anchor A Y (m)","Anchor A Z (m)","Anchor B X (m)","Anchor B Y (m)","Anchor B Z (m)",
+            "Rest length (m)","Stiffness","Damping","Maximum force","Break force"};
+        double[] initial=new double[11];
+        if(item!=null){System.arraycopy(item.anchors,0,initial,0,6);System.arraycopy(item.profile,0,initial,6,5);}
+        else{
+            double[] p=model.bodies.get(aIndex).center,q=bIndex==0?new double[]{Math.max(-1000,Math.min(1000,p[0]+1)),p[1],p[2]}:model.bodies.get(bIndex-1).center;
+            System.arraycopy(p,0,initial,0,3);System.arraycopy(q,0,initial,3,3);
+            initial[6]=Math.max(0.05,Math.min(100,Math.hypot(Math.hypot(p[0]-q[0],p[1]-q[1]),p[2]-q[2])));initial[9]=4000;initial[10]=8000;
+        }
+        EditText[] fields=new EditText[11];
+        Button centers=menuButton("Use body centers",()->{
+            double[] p=model.bodies.get(a.getSelectedItemPosition()).center;
+            for(int j=0;j<3;j++)fields[j].setText(java.math.BigDecimal.valueOf(p[j]).stripTrailingZeros().toPlainString());
+            int at=b.getSelectedItemPosition();
+            if(at>0){double[] q=model.bodies.get(at-1).center;for(int j=0;j<3;j++)fields[j+3].setText(java.math.BigDecimal.valueOf(q[j]).stripTrailingZeros().toPlainString());}
+        },false);form.addView(centers);
+        for(int i=0;i<fields.length;i++){
+            TextView label=new TextView(this);label.setText(tr(labels[i]));form.addView(label);
+            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|(i<6?android.text.InputType.TYPE_NUMBER_FLAG_SIGNED:0));
+            field.setText(java.math.BigDecimal.valueOf(initial[i]).stripTrailingZeros().toPlainString());form.addView(field);fields[i]=field;
+        }
+        kind.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int i,long id){fields[7].setEnabled(i==0);fields[8].setEnabled(i!=1);}
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
+        TextView note=new TextView(this);form.addView(note);ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr(item==null?"New map link":"Map link inspector")).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null);
+        if(item!=null)builder.setNeutralButton(tr("Delete"),null);
+        AlertDialog dialog=builder.create();dialog.show();
+        if(item!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            new AlertDialog.Builder(this).setTitle(tr("Delete map link?")).setPositiveButton(tr("Delete"),(d,w)->{
+                dialog.dismiss();if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_link_delete",model.deletion(item));
+            }).setNegativeButton(tr("Cancel"),null).show();
+        });
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
+            try{
+                int type=kind.getSelectedItemPosition(),target=b.getSelectedItemPosition();
+                double[] p=new double[6],f=new double[5];
+                for(int i=0;i<6;i++)p[i]=Double.parseDouble(fields[i].getText().toString().trim());
+                for(int i=0;i<5;i++)f[i]=i==1&&type!=0||i==2&&type==1?0:Double.parseDouble(fields[i+6].getText().toString().trim());
+                String payload=model.payload(item==null?0:item.index,model.bodies.get(a.getSelectedItemPosition()).id,target==0?0:model.bodies.get(target-1).id,type,p,f);
+                dialog.dismiss();editCommand("map_link_checked",payload);
+            }catch(IllegalArgumentException ex){note.setText(tr("Invalid map links"));}
+        });
     }
     private void mapOperationDialog(String raw){
         EditorUiState.MapOperation m=EditorUiState.MapOperation.parse(raw);

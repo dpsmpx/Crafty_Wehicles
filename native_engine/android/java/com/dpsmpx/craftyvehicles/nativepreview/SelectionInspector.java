@@ -62,6 +62,59 @@ final class SelectionInspector {
         }
         String selection(Item item){return "[\""+revision+"\","+item.id+"]";}
     }
+    static final class MapLinks {
+        static final String[] KINDS={"Spring","Rope","Damper"};
+        static final class Body {
+            final int id;final double[] center;
+            Body(int id,double[] center){this.id=id;this.center=center;}
+        }
+        static final class Item {
+            final int index,a,b,kind;final double[] anchors,profile;
+            Item(int index,int a,int b,int kind,double[] anchors,double[] profile){this.index=index;this.a=a;this.b=b;this.kind=kind;this.anchors=anchors;this.profile=profile;}
+        }
+        final String revision;final List<Body> bodies;final List<Item> items;
+        MapLinks(String revision,List<Body> bodies,List<Item> items){this.revision=revision;this.bodies=Collections.unmodifiableList(bodies);this.items=Collections.unmodifiableList(items);}
+        static boolean coordinates(double[] v){
+            if(v==null||v.length%3!=0)return false;
+            for(int i=0;i<v.length;i++)if(!Double.isFinite(v[i])||Math.abs(v[i])>(i%3==1?100:1000))return false;
+            return true;
+        }
+        Body body(int id){for(Body b:bodies)if(b.id==id)return b;return null;}
+        static MapLinks parse(String raw){
+            if(raw==null||raw.length()>65536)return null;
+            String[] lines=raw.split("\\n",-1);
+            if(lines.length<2||lines.length>178||!"MAP LINKS1".equals(lines[0])||!lines[1].matches("[0-9]{1,20}"))return null;
+            List<Body> bodies=new ArrayList<>();List<Item> items=new ArrayList<>();Set<Integer> ids=new HashSet<>();
+            try{
+                for(int i=2;i<lines.length;i++){
+                    String[] row=lines[i].split("\\t",-1);
+                    if(row.length==5&&row[0].equals("B")){
+                        int id=Integer.parseInt(row[1]);double[] p=new double[3];
+                        for(int j=0;j<3;j++)p[j]=Double.parseDouble(row[j+2]);
+                        if(id<1000||id>1000000||!ids.add(id)||!coordinates(p)||!items.isEmpty()||bodies.size()>=48)return null;
+                        bodies.add(new Body(id,p));
+                    }else if(row.length==15&&row[0].equals("L")){
+                        int a=Integer.parseInt(row[1]),b=Integer.parseInt(row[2]),kind=Integer.parseInt(row[3]);
+                        double[] p=new double[6],v=new double[5];
+                        for(int j=0;j<6;j++)p[j]=Double.parseDouble(row[j+4]);
+                        for(int j=0;j<5;j++)v[j]=Double.parseDouble(row[j+10]);
+                        if(!ids.contains(a)||b!=0&&!ids.contains(b)||a==b||!coordinates(p)||!validFlex(kind,v)||items.size()>=128)return null;
+                        items.add(new Item(items.size()+1,a,b,kind,p,v));
+                    }else return null;
+                }
+            }catch(NumberFormatException e){return null;}
+            return new MapLinks(lines[1],bodies,items);
+        }
+        String payload(int index,int a,int b,int kind,double[] anchors,double[] profile){
+            if(index<0||index>items.size()||body(a)==null||b!=0&&body(b)==null||a==b||anchors==null||anchors.length!=6||!coordinates(anchors)||!validFlex(kind,profile))
+                throw new IllegalArgumentException("Invalid map links");
+            return "[\""+revision+"\","+index+","+a+","+b+","+kind+","+numbers(anchors)+","+numbers(profile)+"]";
+        }
+        String deletion(Item i){
+            if(!items.contains(i))throw new IllegalArgumentException("Invalid map links");
+            return "[\""+revision+"\","+i.index+"]";
+        }
+    }
     static final class MapBridges {
         static final int REFERENCED=1,SELECTED=2;
         static final class Item {

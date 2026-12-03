@@ -112,7 +112,7 @@ final class EditorUiState {
             tool(4,"Training target","target"),tool(4,"Checkpoint","goal"),tool(4,"Vehicle spawn","spawn"),
             action(4,"Edit checkpoints","map_goals_get"),action(4,"Contract rules","map_rules_ui"),
             action(5,"Object inspector","map_objects_ui"),action(5,"Bridge inspector","map_bridges_ui"),
-            new MapTool(5,"Duplicate map element","map_operation_ui","duplicate"),
+            new MapTool(5,"Duplicate map element","map_operation_ui","duplicate"),action(5,"Map link inspector","map_links_ui"),
             action(5,"Placement coordinates","coordinates"),action(5,"Map camera and grid","view"));
         boolean active(String tool){return command.equals("map_tool")&&payload.equals(tool)||command.equals("map_paint_get")&&"paint".equals(tool);}
         static List<MapTool> filter(int category,String search,java.util.function.Function<String,String> translate){

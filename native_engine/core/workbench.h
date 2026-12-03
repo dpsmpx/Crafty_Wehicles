@@ -907,6 +907,47 @@ public:
             const auto reason=maps::admission(d,editor_.design());
             return out+"\n"+(reason.empty()?"OK":reason);
         }
+        if(action=="map_links_ui"){
+            if(!map_editing_)return "Open map editor first";
+            const auto& d=map_editor_.design();
+            const auto world=maps::compile_world(d);if(!world)return "Invalid map links";
+            const auto number=[](double n){std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17)<<n;return s.str();};
+            std::string out="MAP LINKS1\n"+std::to_string(terrain_revision_);
+            for(const auto& [id,body]:world->bodies()){
+                if(world->moving_platform(id))continue;
+                const auto p=body.pose().center;
+                out+="\nB\t"+std::to_string(id)+"\t"+number(p.x)+"\t"+number(p.y)+"\t"+number(p.z);
+            }
+            for(const auto& l:d.links){
+                out+="\nL";
+                for(double n:maps::link_values(l))out+="\t"+number(n);
+            }
+            return out;
+        }
+        if(action=="map_link_checked"||action=="map_link_delete"){
+            if(!map_editing_)return "Open map editor first";
+            if(map_stage_point_)return "Confirm or cancel map placement first";
+            const bool erase=action=="map_link_delete";
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid map links";
+            const auto* a=value.as<json::Value::Array>();unsigned index=0;
+            if(!a||a->size()!=(erase?2u:16u)||!maps::uint((*a)[1],erase?1u:0u,128,index))return "Invalid map links";
+            const auto* rev=(*a)[0].as<std::string>();
+            if(!rev||*rev!=std::to_string(terrain_revision_))return "Map changed; reopen link inspector";
+            if(erase){
+                if(!map_editor_.erase_link(index))return "Invalid map links";
+                map_changed();return "Map link deleted";
+            }
+            maps::Link l;unsigned kind=0;
+            if(!maps::uint((*a)[2],1000,1000000,l.a)||!maps::uint((*a)[3],0,1000000,l.b)||
+                !maps::uint((*a)[4],0,2,kind)||!maps::vec(*a,5,l.pa)||!maps::vec(*a,8,l.pb)||
+                !maps::number((*a)[11],l.rest)||!maps::number((*a)[12],l.stiffness)||!maps::number((*a)[13],l.damping)||
+                !maps::number((*a)[14],l.max_force)||!maps::number((*a)[15],l.break_force))return "Invalid map links";
+            l.kind=static_cast<frame::FlexKind>(kind);
+            auto changed=map_editor_.configure_link(index,l);
+            if(!changed.has_value())return "Invalid map links";
+            if(*changed)map_changed();
+            return "Map link saved";
+        }
         if(action=="map_operation_ui"||action=="map_operation_checked"){
             if(!map_editing_)return "Open map editor first";
             if(!map_selected_||map_stage_point_)return "Select a map element first";
