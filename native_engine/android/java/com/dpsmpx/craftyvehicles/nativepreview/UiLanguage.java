@@ -219,6 +219,12 @@ final class UiLanguage {
         RU.put("Object inspector","Инспектор объектов");
         RU.put("Tap the first body, then set X and Z for a fixed terrain anchor.","Нажмите на первое тело, затем задайте X и Z неподвижного крепления на рельефе.");
         RU.put("Place rope visually","Разместить трос на карте");
+        RU.put("Move object visually","Переместить объект на карте");
+        RU.put("Tap a map object to move","Выберите объект для перемещения");
+        RU.put("Choose map move destination","Выберите новое положение объекта");
+        RU.put("Choose a different map move destination","Выберите другое положение объекта");
+        RU.put("Linked object cannot be moved","Связанный объект нельзя переместить");
+        RU.put("Tap a map object, then set destination X and Z (0.5 m snap).","Выберите объект, затем задайте X и Z назначения (шаг 0,5 м).");
         RU.put("Place spring visually","Разместить пружину на карте");
         RU.put("Place damper visually","Разместить демпфер на карте");
         RU.put("Select map link","Выбрать связь на карте");
