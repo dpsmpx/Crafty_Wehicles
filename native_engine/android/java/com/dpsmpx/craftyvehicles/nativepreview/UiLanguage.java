@@ -8,6 +8,17 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Graphics quality","Качество графики");
+        RU.put("Economy","Экономичный");
+        RU.put("Balanced","Сбалансированный");
+        RU.put("Base quality","Базовый");
+        RU.put("High quality","Высокий");
+        RU.put("Custom quality","Пользовательский");
+        RU.put("3D resolution scale","Масштаб 3D-разрешения");
+        RU.put("Linear upscaling","Линейное масштабирование");
+        RU.put("Procedural material detail","Детализация материалов");
+        RU.put("Load graphics preset","Загрузить пресет графики");
+        RU.put("Graphics changes affect the 3D view only; physics and touch UI stay unchanged. Choose a preset and load it, or adjust settings manually.","Настройки меняют только 3D-изображение; физика и сенсорный интерфейс не меняются. Выберите и загрузите пресет или настройте параметры вручную.");
         RU.put("MENU","МЕНЮ");
         RU.put("Garage","Гараж");
         RU.put("Build • Test • Compete","Строй • Испытывай • Соревнуйся");

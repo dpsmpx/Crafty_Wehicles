@@ -13,9 +13,12 @@ layout(location=7) in mat3 normalMatrix;
 layout(location=10) in vec3 tint;
 uniform mat4 viewProjection;
 out highp vec3 worldNormal;
+out highp vec3 worldPosition;
 out mediump vec3 color;
 void main(){
-    gl_Position=viewProjection*model*vec4(position,1.0);
+    vec4 world=model*vec4(position,1.0);
+    gl_Position=viewProjection*world;
+    worldPosition=world.xyz;
     worldNormal=normalMatrix*normal;
     color=vertexColor*tint;
 }
@@ -23,12 +26,23 @@ void main(){
 constexpr char fs_source[]=R"GLSL(#version 300 es
 precision mediump float;
 in highp vec3 worldNormal;
+in highp vec3 worldPosition;
+uniform bool materialDetail;
 in mediump vec3 color;
 out vec4 fragColor;
 void main(){
     vec3 n=normalize(worldNormal);
     float diffuse=max(dot(n,normalize(vec3(0.35,0.85,0.4))),0.0);
-    fragColor=vec4(clamp(color*(0.38+0.62*diffuse),0.0,1.0),1.0);
+    vec3 surfaceColor=color;
+    if(materialDetail){
+        // Bounded, derivative-filtered procedural finish; no external textures.
+        highp vec3 phase=worldPosition*18.0;
+        highp float footprint=max(max(fwidth(phase.x),fwidth(phase.y)),fwidth(phase.z));
+        float visibility=1.0-smoothstep(0.35,1.7,footprint);
+        float grain=sin(phase.x+0.7*sin(phase.z))*sin(phase.y+phase.z);
+        surfaceColor*=1.0+0.07*grain*visibility;
+    }
+    fragColor=vec4(clamp(surfaceColor*(0.38+0.62*diffuse),0.0,1.0),1.0);
 }
 )GLSL";
 struct GpuVertex {float position[3],normal[3],color[3];};
@@ -68,9 +82,42 @@ void GlesRenderer::destroy(GpuMesh& m){
     GLuint buffers[]={m.vertices,m.indices,m.instances};
     glDeleteBuffers(3,buffers);m={};
 }
-void GlesRenderer::abandon(){program_=0;vp_=-1;boxes_={};cylinders_={};terrain_={};}
+void GlesRenderer::abandon(){
+    program_=0;vp_=detail_=-1;boxes_={};cylinders_={};terrain_={};
+    target_=color_=depth_=0;target_width_=target_height_=failed_width_=failed_height_=0;
+}
+void GlesRenderer::release_target(){
+    if(target_)glDeleteFramebuffers(1,&target_);
+    if(color_)glDeleteRenderbuffers(1,&color_);
+    if(depth_)glDeleteRenderbuffers(1,&depth_);
+    target_=color_=depth_=0;target_width_=target_height_=0;
+}
+bool GlesRenderer::ensure_target(int width,int height){
+    if(target_&&width==target_width_&&height==target_height_)return true;
+    if(width==failed_width_&&height==failed_height_)return false;
+    release_target();failed_width_=failed_height_=0;
+    GLint limit=0;glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,&limit);
+    if(width>limit||height>limit){failed_width_=width;failed_height_=height;return false;}
+    glGenFramebuffers(1,&target_);glBindFramebuffer(GL_FRAMEBUFFER,target_);
+    glGenRenderbuffers(1,&color_);glBindRenderbuffer(GL_RENDERBUFFER,color_);
+    glRenderbufferStorage(GL_RENDERBUFFER,GL_RGBA8,width,height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,color_);
+    glGenRenderbuffers(1,&depth_);glBindRenderbuffer(GL_RENDERBUFFER,depth_);
+    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,width,height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depth_);
+    const bool complete=target_&&color_&&depth_&&glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    const bool clean=gl_ok(error_,"scaled target");
+    glBindFramebuffer(GL_FRAMEBUFFER,0);glBindRenderbuffer(GL_RENDERBUFFER,0);
+    if(!complete||!clean){
+        release_target();failed_width_=width;failed_height_=height;
+        // Optional target failure must not poison the direct rendering path.
+        for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+        return false;
+    }
+    target_width_=width;target_height_=height;return true;
+}
 void GlesRenderer::release(){
-    destroy(boxes_);destroy(cylinders_);destroy(terrain_);
+    release_target();destroy(boxes_);destroy(cylinders_);destroy(terrain_);
     if(program_)glDeleteProgram(program_);
     abandon();
 }
@@ -126,7 +173,8 @@ bool GlesRenderer::initialize(){
     GLint ok=0;glGetProgramiv(program_,GL_LINK_STATUS,&ok);
     if(!ok){error_=info(program_,false);release();return false;}
     vp_=glGetUniformLocation(program_,"viewProjection");
-    if(vp_<0||!upload(boxes_,primitive(ShapeKind::box))||!upload(cylinders_,primitive(ShapeKind::prism24))){
+    detail_=glGetUniformLocation(program_,"materialDetail");
+    if(vp_<0||detail_<0||!upload(boxes_,primitive(ShapeKind::box))||!upload(cylinders_,primitive(ShapeKind::prism24))){
         if(error_.empty())error_="renderer initialization failed";
         release();return false;
     }
@@ -159,17 +207,24 @@ bool GlesRenderer::draw(GpuMesh& mesh,const std::vector<PackedInstance>& instanc
     stats.triangles+=static_cast<std::size_t>(mesh.count/3)*instances.size();stats.uploaded_bytes+=bytes;
     return true;
 }
-std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,int width,int height){
+std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,int width,int height,int scale,bool linear,bool material){
     error_.clear();
     if(!ready()||width<=0||height<=0||width>16384||height>16384){error_="invalid renderer or viewport";return std::nullopt;}
     for(float x:vp)if(!std::isfinite(x)){error_="invalid camera matrix";return std::nullopt;}
-    glViewport(0,0,width,height);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
+    scale=std::clamp(scale,50,100);
+    const int rw=std::max(1,width*scale/100),rh=std::max(1,height*scale/100);
+    const bool wants_scale=rw!=width||rh!=height;
+    if(!wants_scale){release_target();failed_width_=failed_height_=0;}
+    const bool scaled=wants_scale&&ensure_target(rw,rh);
+    error_.clear();
+    glBindFramebuffer(GL_FRAMEBUFFER,scaled?target_:0);
+    glViewport(0,0,scaled?rw:width,scaled?rh:height);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
     glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CCW);
     glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
     glClearColor(0.16f,0.22f,0.30f,1);glClearDepthf(1);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-    glUseProgram(program_);glUniformMatrix4fv(vp_,1,GL_FALSE,vp.data());
-    DrawStats stats;bool ok=true;
+    glUseProgram(program_);glUniformMatrix4fv(vp_,1,GL_FALSE,vp.data());glUniform1i(detail_,material?1:0);
+    DrawStats stats;stats.render_width=scaled?rw:width;stats.render_height=scaled?rh:height;stats.scale_fallback=wants_scale&&!scaled;bool ok=true;
     if(terrain_.vao){
         static const std::vector<PackedInstance> identity=[]{
             PackedInstance p;p.model={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -179,7 +234,21 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     }
     if(ok)ok=draw(boxes_,b.boxes,stats)&&draw(cylinders_,b.cylinders,stats);
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);glUseProgram(0);
-    if(!ok||!gl_ok(error_,"frame"))return std::nullopt;
+    if(!ok||!gl_ok(error_,"frame")){glBindFramebuffer(GL_FRAMEBUFFER,0);return std::nullopt;}
+    if(scaled){
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,target_);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+        glBlitFramebuffer(0,0,rw,rh,0,0,width,height,GL_COLOR_BUFFER_BIT,linear?GL_LINEAR:GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,width,height);
+        if(!gl_ok(error_,"scaled presentation")){
+            // Re-render this frame at full size; retain a failure marker until settings change.
+            release_target();
+            for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+            auto fallback=render(b,vp,width,height,100,linear,material);
+            failed_width_=rw;failed_height_=rh;
+            if(fallback)fallback->scale_fallback=true;
+            return fallback;
+        }
+    }
     return stats;
 }
 }

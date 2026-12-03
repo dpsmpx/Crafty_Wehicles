@@ -1,0 +1,18 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+public final class GraphicsSettingsTest {
+    static void check(boolean v){if(!v)throw new AssertionError();}
+    public static void main(String[] args){
+        check(GraphicsSettings.defaults().matchingPreset()==GraphicsSettings.BASE);
+        for(int i=0;i<=3;i++)check(GraphicsSettings.preset(i).matchingPreset()==i);
+        check(GraphicsSettings.preset(0).scale==50&&GraphicsSettings.preset(1).scale==75);
+        check(GraphicsSettings.preset(3).scale==100&&GraphicsSettings.preset(3).coil&&GraphicsSettings.preset(3).material);
+        check(new GraphicsSettings(-1,false,true,false).scale==50);
+        check(new GraphicsSettings(999,true,false,false).scale==100);
+        check(new GraphicsSettings(81,false,true,true).matchingPreset()==-1);
+        check(GraphicsSettings.preset(-1).matchingPreset()==GraphicsSettings.BASE);
+        check(GraphicsSettings.preset(99).matchingPreset()==GraphicsSettings.BASE);
+        check(!GraphicsSettings.defaults().material&&!GraphicsSettings.defaults().coil);
+        check(UiLanguage.text("Graphics quality",true).equals("Качество графики"));
+        check(UiLanguage.text("Graphics quality",false).equals("Graphics quality"));
+    }
+}

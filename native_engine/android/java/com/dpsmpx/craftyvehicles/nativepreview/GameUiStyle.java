@@ -9,7 +9,7 @@ import android.widget.Button;
 // Initial engineering-themed palette. Rendering materials are separate.
 final class GameUiStyle {
     static final int BACKGROUND=0xff101b24,PANEL=0xff20313e,TEXT=0xfff1f5f8,MUTED=0xffb5c5ce;
-    static final int BORDER=0xff617c8b,ACCENT=0xffe6ad58,ACTIVE=0xff38596a,DANGER=0xff8b3939,DISABLED=0xff37444e;
+    static final int BORDER=0xff617c8b,ACCENT=0xff58a6f0,ACTIVE=0xff38596a,DANGER=0xff8b3939,DISABLED=0xff37444e;
     private static int withAlpha(int c,int a){return (c&0xffffff)|(Math.max(0,Math.min(255,a))<<24);}
     private static GradientDrawable shape(int color,int border,int radius,int stroke,int alpha){
         GradientDrawable d=new GradientDrawable();d.setColor(withAlpha(color,alpha));d.setCornerRadius(radius);d.setStroke(stroke,border);return d;

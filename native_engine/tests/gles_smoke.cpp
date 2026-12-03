@@ -48,6 +48,24 @@ int main(){
         if(pixels[i+1]>70&&pixels[i+1]>3*int(pixels[i])&&pixels[i+1]>3*int(pixels[i+2]))++green;
     }
     check(red>100&&green>100,"box and cylinder pixels visible");
+    // Default and explicit base remain pixel-identical.
+    check(bool(renderer.render(simple,*matrix,width,height,100,true,false)),"explicit base");
+    std::vector<unsigned char> baseline(pixels.size());
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline==pixels,"base pixel parity");
+    for(bool linear:{false,true}){
+        auto low=renderer.render(simple,*matrix,width,height,50,linear,false);
+        check(low&&low->render_width==64&&low->render_height==64&&!low->scale_fallback,"scaled target");
+        check(low->draws==stats->draws&&low->instances==stats->instances&&low->triangles==stats->triangles,"scale preserves scene");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+        check(glGetError()==GL_NO_ERROR,"scaled presentation read");
+        unsigned visible=0;for(std::size_t i=0;i<baseline.size();i+=4)if(baseline[i]>70&&baseline[i]>3*int(baseline[i+1]))++visible;
+        check(visible>50,"scaled scene visible");
+    }
+    auto high=renderer.render(simple,*matrix,width,height,100,true,true);
+    check(high&&high->render_width==width&&high->render_height==height,"high returns to full target");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"material option changes pixels");
     auto coil=r::scene_batches(scene,r::SpringStyle::coil);
     auto detailed=renderer.render(coil,*matrix,width,height);
     check(detailed&&detailed->draws==3&&detailed->instances==stats->instances+47&&detailed->triangles>stats->triangles,"coil uses same batch");

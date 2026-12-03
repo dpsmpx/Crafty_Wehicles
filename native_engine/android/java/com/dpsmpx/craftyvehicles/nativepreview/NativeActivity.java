@@ -29,7 +29,7 @@ public final class NativeActivity extends Activity {
     private static native void suspendNetwork(long handle);
     private static native String surface(long handle);
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
-        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz);
+        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail);
     private static native String exportJournal(long handle);
     private static native long audioSample(long handle);
     private static native String catalog();
@@ -220,7 +220,8 @@ public final class NativeActivity extends Activity {
     private boolean paused=true;
     private boolean discovering;
     private int discoveryGeneration;
-    private volatile boolean coil,extended=true,vsync;
+    private volatile GraphicsSettings graphics=GraphicsSettings.defaults();
+    private volatile boolean extended=true,vsync;
     private volatile int fpsCap;
     private SharedPreferences prefs;
     private String language="system";
@@ -1648,9 +1649,50 @@ public final class NativeActivity extends Activity {
         }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
     private void saveSettings(){
-        prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
+    private void graphicsDialog(){
+        clearInput();
+        GraphicsSettings current=graphics;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));
+        String[] names={"Economy","Balanced","Base quality","High quality","Custom quality"};
+        Spinner preset=new Spinner(this);preset.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(names)));
+        int match=current.matchingPreset();preset.setSelection(match<0?4:match);form.addView(preset);
+        TextView scaleLabel=new TextView(this);form.addView(scaleLabel);
+        SeekBar scale=new SeekBar(this);scale.setMax(50);scale.setProgress(current.scale-50);form.addView(scale);
+        CheckBox linear=new CheckBox(this);linear.setText(tr("Linear upscaling"));linear.setChecked(current.linear);form.addView(linear);
+        CheckBox material=new CheckBox(this);material.setText(tr("Procedural material detail"));material.setChecked(current.material);form.addView(material);
+        CheckBox spring=new CheckBox(this);spring.setText(tr("Detailed coil springs"));spring.setChecked(current.coil);form.addView(spring);
+        final boolean[] loading={false};
+        Runnable refresh=()->{
+            scaleLabel.setText(tr("3D resolution scale")+": "+(scale.getProgress()+50)+"%");
+            if(!loading[0]){
+                int m=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked()).matchingPreset();
+                preset.setSelection(m<0?4:m);
+            }
+        };
+        scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int progress,boolean user){if(user)refresh.run();else scaleLabel.setText(tr("3D resolution scale")+": "+(progress+50)+"%");}
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){}
+        });
+        linear.setOnCheckedChangeListener((b,v)->refresh.run());material.setOnCheckedChangeListener((b,v)->refresh.run());spring.setOnCheckedChangeListener((b,v)->refresh.run());
+        // Preset selection is staged. Explicit load avoids overwriting manual controls.
+        Button load=new Button(this);load.setText(tr("Load graphics preset"));GameUiStyle.button(load,dp(8),dp(1),255,false,false);
+        form.addView(load);load.setOnClickListener(v->{
+            int i=preset.getSelectedItemPosition();if(i<0||i>GraphicsSettings.HIGH)return;
+            GraphicsSettings q=GraphicsSettings.preset(i);loading[0]=true;
+            scale.setProgress(q.scale-50);linear.setChecked(q.linear);material.setChecked(q.material);spring.setChecked(q.coil);
+            loading[0]=false;refresh.run();
+        });
+        TextView help=new TextView(this);help.setText(tr("Graphics changes affect the 3D view only; physics and touch UI stay unchanged. Choose a preset and load it, or adjust settings manually."));form.addView(help);
+        refresh.run();
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(tr("Graphics quality")).setView(scroll)
+            .setPositiveButton(tr("Apply"),(d,w)->{graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked());saveSettings();resetTiming();})
+            .setNegativeButton(tr("Cancel"),null).setNeutralButton(tr("Defaults"),(d,w)->{graphics=GraphicsSettings.defaults();saveSettings();resetTiming();}).show();
+    }
     private void settings(){
         clearInput();
         final String[] caps={"Unlimited","30","60","90","120","144"};
@@ -1664,7 +1706,7 @@ public final class NativeActivity extends Activity {
         spinner.setSelection(selected);form.addView(spinner);
         CheckBox sync=new CheckBox(this);sync.setText(tr("Request VSync"));sync.setChecked(vsync);form.addView(sync);
         CheckBox detail=new CheckBox(this);detail.setText(tr("Extended diagnostics"));detail.setChecked(extended);form.addView(detail);
-        CheckBox spiral=new CheckBox(this);spiral.setText(tr("Detailed coil springs"));spiral.setChecked(coil);form.addView(spiral);
+        form.addView(toggle("Graphics quality",()->graphicsDialog()));
         CheckBox sound=new CheckBox(this);sound.setText(tr("Game sound"));sound.setChecked(soundEnabled);form.addView(sound);
         TextView volumeLabel=new TextView(this);volumeLabel.setText(tr("Sound volume"));form.addView(volumeLabel);
         SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(soundVolume);form.addView(volume);
@@ -1696,10 +1738,10 @@ public final class NativeActivity extends Activity {
         ScrollView settingsScroll=new ScrollView(this);settingsScroll.addView(form);
         new AlertDialog.Builder(this).setTitle(tr("Graphics, sound and diagnostics")).setView(settingsScroll)
             .setPositiveButton(tr("Apply"),(d,w)->{
-                fpsCap=values[spinner.getSelectedItemPosition()];vsync=sync.isChecked();extended=detail.isChecked();coil=spiral.isChecked();
+                fpsCap=values[spinner.getSelectedItemPosition()];vsync=sync.isChecked();extended=detail.isChecked();
                 soundEnabled=sound.isChecked();soundVolume=volume.getProgress();language=languages[lang.getSelectedItemPosition()];externalEnabled=external.isChecked();stickThrottle=stick.isChecked();inputDeadzone=deadzone.getProgress();cameraStick=camera.isChecked();cameraSensitivity=cameraSpeed.getProgress()+25;cameraAxes=AxisProfile.sanitize(axes.getSelectedItemPosition());invertCameraX=invertX.isChecked();invertCameraY=invertY.isChecked();signedTriggers=signed.isChecked();controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);refreshLanguage();applyAudioSettings();saveSettings();resetTiming();
             }).setNegativeButton(tr("Cancel"),null).setNeutralButton(tr("Defaults"),(d,w)->{
-                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;coil=false;soundEnabled=true;soundVolume=60;externalEnabled=true;stickThrottle=true;inputDeadzone=15;cameraStick=true;cameraSensitivity=100;cameraAxes=AxisProfile.AUTO;invertCameraX=invertCameraY=signedTriggers=false;keyboard.reset();gamepad.reset();controls.configureExternal(true,15,true);applyAudioSettings();saveSettings();resetTiming();
+                fpsCap=prerelease?0:120;vsync=!prerelease;extended=prerelease;soundEnabled=true;soundVolume=60;externalEnabled=true;stickThrottle=true;inputDeadzone=15;cameraStick=true;cameraSensitivity=100;cameraAxes=AxisProfile.AUTO;invertCameraX=invertCameraY=signedTriggers=false;keyboard.reset();gamepad.reset();controls.configureExternal(true,15,true);applyAudioSettings();saveSettings();resetTiming();
             }).show();
     }
     private void applyAudioSettings(){
@@ -1731,7 +1773,7 @@ public final class NativeActivity extends Activity {
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
         touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false));
-        coil=prefs.getBoolean("coil",false);extended=prefs.getBoolean("extended",prerelease);
+        graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false));extended=prefs.getBoolean("extended",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
         externalEnabled=prefs.getBoolean("externalEnabled",true);stickThrottle=prefs.getBoolean("stickThrottle",true);inputDeadzone=AudioSamples.clamp(prefs.getInt("inputDeadzone",15),0,40);
@@ -1778,7 +1820,8 @@ public final class NativeActivity extends Activity {
                 lastCameraSample=displayNow;
                 float scale=dt*cameraSensitivity/100f;
                 y-=input.cameraX*2.4f*scale;p+=input.cameraY*1.6f*scale;
-                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,coil,restart,extended,fpsCap,vsync,displayHz);
+                GraphicsSettings quality=graphics;
+                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material);
                 if(s!=null&&s.startsWith("ERROR:")){
                     ready=false;
                     runOnUiThread(()->{if(audio!=null)audio.accept(0);});

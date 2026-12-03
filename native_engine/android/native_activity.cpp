@@ -61,7 +61,8 @@ struct App {
     std::uint64_t audio_recoveries=0;
     double interval_ms=0,peak_fps=0,target_hz=0;
     double display_hz=0;
-    int last_width=0,last_height=0;
+    int last_width=0,last_height=0,last_scale=-1,last_render_width=0,last_render_height=0;
+    bool last_linear=false,last_material=false,last_coil=false,last_scale_fallback=false;
     std::uint64_t uploaded_terrain=0;
     explicit App(editor::Workbench s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
     void reset_clock(){
@@ -93,7 +94,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     try{
         // GLSurfaceView supplies a newly created current context. Old GL
         // handles no longer belong to it; never delete them in the new context.
-        a->renderer.abandon();a->gpu.abandon();a->reset_clock();a->cap=-1;a->swap=-1;
+        a->renderer.abandon();a->gpu.abandon();a->reset_clock();a->cap=-1;a->swap=-1;a->last_scale=-1;a->last_render_width=a->last_render_height=0;
         auto mesh=cv::render::terrain_mesh(a->session.ground(),120);
         if(!mesh||!a->renderer.initialize()||!a->renderer.set_terrain(*mesh))
             return str(env,"ERROR: "+a->renderer.error());
@@ -107,7 +108,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         log(*a,msg);return str(env,msg);
     }catch(...){return str(env,"ERROR: surface setup");}
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync,jfloat display_hz){
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync,jfloat display_hz,jint render_scale,jboolean linear_upscale,jboolean material_detail){
     auto* a=get(handle);if(!a)return str(env,"ERROR: no session");
     try{
         if(reset==JNI_TRUE){a->reset_clock();log(*a,"timing_epoch reason=resume_or_settings");}
@@ -139,6 +140,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             a->reset_clock();
             log(*a,"viewport="+std::to_string(width)+"x"+std::to_string(height));
         }
+        const int quality_scale=std::clamp(static_cast<int>(render_scale),50,100);
+        const bool linear=linear_upscale==JNI_TRUE,material=material_detail==JNI_TRUE,coils=coil==JNI_TRUE;
+        if(a->last_scale!=quality_scale||a->last_linear!=linear||a->last_material!=material||a->last_coil!=coils){
+            a->last_scale=quality_scale;a->last_linear=linear;a->last_material=material;a->last_coil=coils;
+            a->reset_clock();
+            log(*a,"timing_epoch reason=graphics scale="+std::to_string(quality_scale)+" linear="+std::to_string(linear)+" material="+std::to_string(material)+" coil="+std::to_string(coils));
+        }
         if(a->started&&a->cap>0){
             const auto period=std::chrono::nanoseconds(1000000000/a->cap);
             std::this_thread::sleep_until(a->last+period);
@@ -158,10 +166,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(frame->ticks)a->audio_engine=frame->audio.engine;
         }
         if(details)a->gpu.begin();
-        auto stats=a->renderer.render(frame->batches,*matrix,width,height);
+        auto stats=a->renderer.render(frame->batches,*matrix,width,height,quality_scale,linear,material);
         a->gpu.end();
         if(!details)a->gpu.reset_samples();
         if(!stats)return str(env,"ERROR: "+a->renderer.error());
+        if(a->last_render_width!=stats->render_width||a->last_render_height!=stats->render_height||a->last_scale_fallback!=stats->scale_fallback){
+            a->last_render_width=stats->render_width;a->last_render_height=stats->render_height;a->last_scale_fallback=stats->scale_fallback;
+            log(*a,"render_target="+std::to_string(stats->render_width)+"x"+std::to_string(stats->render_height)+" scale_fallback="+std::to_string(stats->scale_fallback));
+        }
         const double submit_ms=std::chrono::duration<double,std::milli>(Clock::now()-now).count();
         if(details&&(a->metrics.last==Clock::time_point{}||now-a->metrics.last>=std::chrono::seconds(1)))a->metrics.sample(now);
         if(elapsed.count()>0){
@@ -186,6 +198,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         a->interval_frames=0;a->interval_ms=0;
         std::ostringstream out;out<<std::fixed<<std::setprecision(1)<<"FPS "<<current;
         if(details){
+            out<<"\nRender "<<stats->render_width<<"x"<<stats->render_height<<" | scale "<<quality_scale<<"% | fallback "<<stats->scale_fallback;
             const auto s=a->monitor.snapshot();
             out<<"\nAvg "<<s.fps<<" | peak "<<a->peak_fps<<" | 1% "<<s.low1<<" | 0.1% "<<s.low01<<" | window "<<s.count
                <<"\nCPU (process/all cores) ";
