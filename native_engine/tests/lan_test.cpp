@@ -837,6 +837,13 @@ static int regression_test(){
     }
     check(!fake_client->open()&&!fake_client->greeting()&&!fake_client->replica()&&fake_client->pending_bytes()==0,"reject mismatched resume before publication");
     fake_server.close();check(!fake_server.open()&&!fake_server.secure()&&fake_server.pending()==0&&fake_server.buffered_receive()==0,"closed TLS frees buffered state");
+    std::cerr<<"LAN transport assertions passed; releasing fixtures\n";
+    return 0;
+}
+static int shared_editor_test(){
+    SocketRuntime sockets;check(sockets.ready(),"shared editor socket runtime");
+    auto draft=cv::engineering::preset("rover");check(bool(draft),"shared editor draft");
+    const std::string invite="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     std::cerr<<"LAN shared editor fixture\n";
     // Independent editor room: two guests start from the same revision.
     auto shared=SharedEditorRoom::host(*draft,0,invite,"127.0.0.1");
@@ -976,17 +983,28 @@ static int regression_test(){
     check(merging_guest->publish(right,true)&&pump_merge([&]{return !merging_guest->pending();}),"expired proposal response");
     check(merging_guest->result()==DraftResult::base_expired&&merge_room->revision()==newest_revision,"expired base does not mutate room");
     merge_room->close();
+    std::cerr<<"LAN shared editor assertions passed\n";
+    return 0;
+}
+static int editor_checkpoint_test(){
+    SocketRuntime sockets;check(sockets.ready(),"checkpoint socket runtime");
+    const std::string invite="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    cv::frame::Design base_draft;
     std::cerr<<"LAN editor checkpoint fixture\n";
     // Workbench auto-sync over real TLS, including passive remote pull.
     auto auto_room=SharedEditorRoom::host(base_draft,0,invite,"127.0.0.1");
+    check(bool(auto_room),"checkpoint room created");
+    std::cerr<<"checkpoint room ready; creating workbench\n";
     auto auto_board=cv::editor::Workbench::create();
     check(auto_room&&auto_board,"automatic sync fixture");
     check(auto_board->command("edit")=="OK EDIT","auto editor mode");
     const auto private_auto=auto_board->save();
+    std::cerr<<"checkpoint invalid join diagnostics\n";
     std::string join_failure;
     check(!SharedEditorRoom::join("127.0.0.1",auto_room->port(),"invalid",&join_failure)&&join_failure=="Shared editor TLS initialization failed","invalid invitation rejected before TCP");
     check(!SharedEditorRoom::join("127.0.0.999",auto_room->port(),invite,&join_failure)&&join_failure=="Shared editor TCP connection failed","invalid TCP address diagnosed");
     check(auto_board->command("shared_join","[\"127.0.0.999\","+std::to_string(auto_room->port())+",\""+invite+"\"]")=="Shared editor TCP connection failed"&&auto_board->save()==private_auto,"failed join preserves private draft");
+    std::cerr<<"checkpoint valid join\n";
     const auto auto_port=auto_room->port();
     check(auto_port>=1024,"auto editor listener port");
     const auto auto_join_result=auto_board->command("shared_join","[\"127.0.0.1\","+std::to_string(auto_port)+",\""+invite+"\"]");
@@ -1008,6 +1026,7 @@ static int regression_test(){
     check(pump_board([&]{return auto_board->design().blocks.parts.empty()&&auto_board->shared_status().find("local base 3")!=std::string::npos;}),"clean workspace auto pulls remote revision");
     check(auto_board->command("shared_auto")=="Automatic sync OFF","auto toggle off");
     check(!auto_board->shared_snapshot(),"guest cannot checkpoint authoritative room");
+    std::cerr<<"checkpoint auto-sync passed; restoring room\n";
     const auto saved_room=auto_room->latest();
 #ifndef _WIN32
     const auto saved_port=auto_room->port();
@@ -1049,6 +1068,8 @@ static int regression_test(){
     return 0;
 }
 int main(int argc,char** argv){
+    if(argc==2&&std::string_view(argv[1])=="--shared-editor")return shared_editor_test();
+    if(argc==2&&std::string_view(argv[1])=="--editor-checkpoint")return editor_checkpoint_test();
     if(argc==2&&std::string_view(argv[1])=="--capture")return capture_test(false);
     if(argc==2&&std::string_view(argv[1])=="--dedicated-capture")return capture_test(true);
     if(argc==2&&std::string_view(argv[1])=="--race-objectives")return objective_test(true);
