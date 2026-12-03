@@ -835,6 +835,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("MAP RULES1\n")){if(editing&&mapEditing)mapRulesDialog(message.substring("MAP RULES1\n".length()));return;}
         if(message.startsWith("MAP BRIDGES1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapBridgesDialog(message);return;}
         if(message.startsWith("MAP OBJECTS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapObjectsDialog(message);return;}
+        if(message.startsWith("MAP HEIGHT1\n")){if(editing&&mapEditing)heightBrush(message.substring("MAP HEIGHT1\n".length()));return;}
         if(message.startsWith("MAP BRUSH1\n")){if(editing&&mapEditing)surfaceBrush(message.substring("MAP BRUSH1\n".length()));return;}
         if(message.startsWith("LAN_ROOM1\n")){if(!editing&&!paused&&!modePending)showActiveGameRoom(message);return;}
         if(message.startsWith("SHARED_UI1\n")){if(editing&&!mapEditing&&!paused&&!modePending)showSharedWorkspace(message);return;}
@@ -2027,6 +2028,27 @@ public final class NativeActivity extends Activity {
             }catch(org.json.JSONException|NumberFormatException ex){note.setText(tr("Invalid goal settings"));}
         });
     }
+    private void heightBrush(String raw){
+        if(!editing||!mapEditing||modePending||paused)return;
+        EditorUiState.HeightBrush data=EditorUiState.HeightBrush.parse(raw);if(data==null)return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        Spinner mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Raise terrain","Lower terrain","Level terrain"})));mode.setSelection(data.mode);form.addView(mode);
+        Spinner radius=new Spinner(this);radius.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"1 × 1","3 × 3","5 × 5","7 × 7"}));radius.setSelection(data.radius);form.addView(radius);
+        TextView stepLabel=new TextView(this);stepLabel.setText(tr("Height step (m)")+ " (0.1 … 2)");form.addView(stepLabel);
+        EditText step=new EditText(this);step.setSingleLine(true);step.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);step.setText(Double.toString(data.step));form.addView(step);
+        TextView levelLabel=new TextView(this);levelLabel.setText(tr("Level height (m)")+" (−20 … 20)");form.addView(levelLabel);
+        EditText level=new EditText(this);level.setSingleLine(true);level.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);level.setText(Double.toString(data.level));form.addView(level);
+        TextView note=new TextView(this);form.addView(note);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Height brush settings")).setView(form).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
+            try{
+                String payload=EditorUiState.HeightBrush.payload(mode.getSelectedItemPosition(),radius.getSelectedItemPosition(),
+                    Double.parseDouble(step.getText().toString().trim()),Double.parseDouble(level.getText().toString().trim()));
+                dialog.dismiss();editCommand("map_height_config",payload);
+            }catch(IllegalArgumentException ex){note.setText(tr("Invalid height brush"));}
+        });
+    }
     private void surfaceBrush(String raw){
         if(!editing||!mapEditing||modePending||paused)return;
         String[] parts=raw.split("\\t",-1);if(parts.length!=2)return;
@@ -2593,13 +2615,19 @@ public final class NativeActivity extends Activity {
                 ()->editCommand("design_stats",""),()->editCommand("logic_graph",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
     private void mapToolMenu(){
-        editorChoices("Map tools",new String[]{"Select","Map objects","Terrain and surfaces","Map objectives","Placement coordinates"},
-            new Runnable[]{()->editCommand("map_tool","select"),()->mapObjectTools(),()->mapTerrainTools(),()->mapObjectiveTools(),()->mapPlacementCoordinates()},true);
+        editorChoices("Map tools",new String[]{"Select","Map objects","Terrain and surfaces","Map objectives","Placement coordinates","Map camera and grid"},
+            new Runnable[]{()->editCommand("map_tool","select"),()->mapObjectTools(),()->mapTerrainTools(),()->mapObjectiveTools(),()->mapPlacementCoordinates(false),()->mapViewTools()},true);
     }
-    private void mapPlacementCoordinates(){
+    private void mapViewTools(){
+        editorChoices("Map camera and grid",new String[]{"Fit map","Top view","Focus spawn","Focus selection","Pan west","Pan east","Pan north","Pan south","Toggle terrain grid"},
+            new Runnable[]{()->editCommand("map_view","fit"),()->editCommand("map_view","top"),()->editCommand("map_view","spawn"),
+                ()->editCommand("map_view","selection"),()->editCommand("map_view","west"),()->editCommand("map_view","east"),
+                ()->editCommand("map_view","north"),()->editCommand("map_view","south"),()->editCommand("map_view","grid")},true);
+    }
+    private void mapPlacementCoordinates(boolean brush){
         if(!editing||!mapEditing||modePending||paused)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        TextView help=new TextView(this);help.setText(tr("Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
+        TextView help=new TextView(this);help.setText(tr(brush?"Choose a terrain brush first. Set X and Z to apply one stroke.":"Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
         EditText[] fields=new EditText[2];
         for(int i=0;i<2;i++){
             TextView label=new TextView(this);label.setText(tr(i==0?"X (m)":"Z (m)"));form.addView(label);
@@ -2607,13 +2635,13 @@ public final class NativeActivity extends Activity {
             fields[i].setText("0");form.addView(fields[i]);
         }
         TextView note=new TextView(this);form.addView(note);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Placement coordinates")).setView(form).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(brush?"Brush coordinates":"Placement coordinates")).setView(form).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
         dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
             try{
                 double x=Double.parseDouble(fields[0].getText().toString().trim()),z=Double.parseDouble(fields[1].getText().toString().trim());
                 if(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>1000||Math.abs(z)>1000)throw new NumberFormatException();
-                dialog.dismiss();editCommand("map_stage_at","["+x+","+z+"]");
+                dialog.dismiss();editCommand(brush?"map_brush_at":"map_stage_at","["+x+","+z+"]");
             }catch(NumberFormatException ex){note.setText(tr("Invalid map placement coordinates"));}
         });
     }
@@ -2731,8 +2759,9 @@ public final class NativeActivity extends Activity {
         });
     }
     private void mapTerrainTools(){
-        editorChoices("Terrain and surfaces",new String[]{"Raise terrain","Lower terrain","Surface brush"},
-            new Runnable[]{()->editCommand("map_tool","raise"),()->editCommand("map_tool","lower"),()->editCommand("map_paint_get","")},true);
+        editorChoices("Terrain and surfaces",new String[]{"Raise terrain","Lower terrain","Height brush settings","Surface brush","Brush coordinates"},
+            new Runnable[]{()->editCommand("map_tool","raise"),()->editCommand("map_tool","lower"),()->editCommand("map_height_get",""),
+                ()->editCommand("map_paint_get",""),()->mapPlacementCoordinates(true)},true);
     }
     private void mapObjectiveTools(){
         editorChoices("Map objectives",new String[]{"Checkpoint","Vehicle spawn","Edit checkpoints","Contract rules"},

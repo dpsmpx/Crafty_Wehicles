@@ -12,6 +12,10 @@ public final class EditorUiStateTest {
         check(enabled(EDIT|PREVIEW|VALID,Action.CONFIRM)&&!toolbar(EDIT).contains(Action.CONFIRM),"valid preview only");
         check(enabled(EDIT|MAP|PREVIEW|VALID,Action.CONFIRM)&&!enabled(EDIT|MAP|PREVIEW,Action.CONFIRM),"valid map preview only");
         check(enabled(EDIT|MAP|PREVIEW,Action.CANCEL)&&!enabled(EDIT|MAP|PREVIEW|UNDO,Action.UNDO)&&!enabled(EDIT|MAP|PREVIEW,Action.PARTS),"map preview actions");
+        HeightBrush brush=HeightBrush.parse("2\t3\t0.5\t-4");
+        check(brush!=null&&brush.mode==2&&brush.radius==3&&brush.level==-4,"height snapshot");
+        check(HeightBrush.payload(2,1,1.25,3).equals("[2,1,1.25,3.0]"),"height payload");
+        check(HeightBrush.parse("0\t4\t0.5\t0")==null&&HeightBrush.parse("0\t1\tNaN\t0")==null,"height bounds");
         Placement p=Placement.parse("23\t16\t1\t0\t1\t1\t1\t-16\t16\t16");
         check(p!=null&&p.orientation==23&&p.layer==16&&p.grid&&!p.mirror&&p.precise&&p.part&&p.pending&&p.x==-16,"placement snapshot");
         check(Placement.parse("0\t0\t1\t0\t0\t0\t1\t0\t0\t0")==null,"pending requires part");

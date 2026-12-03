@@ -16,6 +16,14 @@ int main(){
     check(e.redo()&&e.design().goals.size()==3,"redo cascade");
     check(e.height({0,0,0},0.5),"terrain edit");
     check(e.undo(),"undo terrain");
+    auto terrainBefore=e.save();
+    check(e.height({-16,0,-16},1,1),"height brush clipped edge");
+    check(e.design().terrain.heights[0]==1&&e.design().terrain.heights[1]==1&&
+        e.design().terrain.heights[e.design().terrain.nx]==1&&e.design().terrain.heights[2]==0,"height brush cells");
+    check(e.height({-16,0,-16},-2,1,true)&&e.design().terrain.heights[0]==-2,"level brush");
+    auto leveled=e.save();check(!e.height({-16,0,-16},-2,1,true)&&e.save()==leveled,"level no-op");
+    check(!e.height({0,0,0},2,4)&&!e.height({0,0,0},21,1,true),"height bounds");
+    check(e.undo()&&e.undo()&&e.save()==terrainBefore,"brush atomic history");
     auto snapshot=e.save();check(snapshot&&!e.import("invalid")&&e.save()==snapshot,"invalid import rollback");
     auto before=e.save();auto goal=e.design().goals.front();
     goal.radius=4;goal.vertical=2;goal.max_speed=1;goal.dwell=1.5;
@@ -160,6 +168,24 @@ int main(){
     check(w->command("map_rules_checked",identicalRules)=="Contract rules saved"&&std::to_string(w->terrain_revision())==freshRev,"identical rules no history");
     check(w->command("undo")=="OK"&&w->command("map_export")==rulesBefore,"rules atomic undo");
     check(w->command("map_paint_config","[5,3]")=="Invalid surface brush","invalid surface config");
+    auto viewBefore=w->command("map_export");auto viewRev=w->terrain_revision();
+    check(w->command("map_view","fit")=="Map camera updated"&&w->camera().target.z==16,"fit camera");
+    check(w->command("map_view","east")=="Map camera updated"&&w->camera().target.x==-4,"pan camera");
+    check(w->command("map_view","top")=="Map camera updated"&&w->camera().pitch==1.45,"top camera");
+    check(w->command("map_view","spawn")=="Map camera updated"&&w->camera().target.y==1,"spawn focus");
+    auto baseFrame=w->advance(0ns,{});
+    check(w->command("map_view","grid")=="Map grid enabled","grid on");
+    auto gridFrame=w->advance(0ns,{});
+    check(baseFrame&&gridFrame&&gridFrame->batches.boxes.size()>baseFrame->batches.boxes.size(),"grid renders");
+    check(w->command("map_view","grid")=="Map grid disabled"&&w->command("map_export")==viewBefore&&w->terrain_revision()==viewRev,"view only");
+    check(w->command("map_height_get")=="MAP HEIGHT1\n0\t0\t0.500000\t0.000000","brush initial");
+    check(w->command("map_height_config","[2,1,1.25,3]")=="Height brush ready"&&
+          w->command("map_height_get")=="MAP HEIGHT1\n2\t1\t1.250000\t3.000000","brush config");
+    check(w->command("map_brush_at","[0,0]")=="Map updated"&&w->ground().sample({0,0,0}).height==3,"numeric brush");
+    auto brushRev=w->terrain_revision();
+    check(w->command("map_brush_at","[0,0]")=="Map edit rejected (geometry or budget)"&&w->terrain_revision()==brushRev,"brush no-op");
+    check(w->command("undo")=="OK"&&w->command("map_export")==viewBefore,"brush undo");
+    check(w->command("map_height_config","[0,4,0.5,0]")=="Invalid height brush","bad radius");
     check(w->command("map_exit")=="OK EDIT"&&!w->map_editing(),"return vehicle");
     check(w->command("map_rules_ui")=="Open map editor first"&&w->command("map_rules_checked",rulePayload)=="Open map editor first"&&w->command("map_paint_get")=="Open map editor first","map form mode guard");
     check(w->ground().sample({0,0,22}).height==0,"flat editor ground");

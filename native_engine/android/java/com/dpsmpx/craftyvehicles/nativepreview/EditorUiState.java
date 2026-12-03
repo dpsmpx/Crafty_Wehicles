@@ -57,6 +57,25 @@ final class EditorUiState {
         if(mode==2)return x>=-16&&x<=16&&y>=0&&y<=16&&z>=-16&&z<=16;
         return (mode==0||mode==1)&&x>=-32&&x<=32&&y>=-16&&y<=16&&z>=-32&&z<=32;
     }
+    static final class HeightBrush {
+        final int mode,radius;final double step,level;
+        HeightBrush(int mode,int radius,double step,double level){this.mode=mode;this.radius=radius;this.step=step;this.level=level;}
+        static boolean valid(int mode,int radius,double step,double level){
+            return mode>=0&&mode<=2&&radius>=0&&radius<=3&&Double.isFinite(step)&&step>=0.1&&step<=2&&Double.isFinite(level)&&level>=-20&&level<=20;
+        }
+        static HeightBrush parse(String raw){
+            if(raw==null||raw.length()>128)return null;
+            String[] p=raw.split("\\t",-1);if(p.length!=4)return null;
+            try{
+                int mode=Integer.parseInt(p[0]),radius=Integer.parseInt(p[1]);double step=Double.parseDouble(p[2]),level=Double.parseDouble(p[3]);
+                return valid(mode,radius,step,level)?new HeightBrush(mode,radius,step,level):null;
+            }catch(NumberFormatException e){return null;}
+        }
+        static String payload(int mode,int radius,double step,double level){
+            if(!valid(mode,radius,step,level))throw new IllegalArgumentException("Invalid height brush");
+            return "["+mode+","+radius+","+step+","+level+"]";
+        }
+    }
     static final class Placement {
         final int orientation,layer,x,y,z;
         final boolean grid,mirror,precise,part,pending;

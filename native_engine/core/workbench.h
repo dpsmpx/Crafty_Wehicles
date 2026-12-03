@@ -100,6 +100,22 @@ class Workbench {
     std::string map_tool_="select";
     Surface map_surface_=Surface::asphalt;
     unsigned map_brush_=0;
+    unsigned map_height_radius_=0;
+    double map_height_step_=0.5,map_level_height_=0;
+    bool map_grid_=false;
+    std::string apply_map_brush(Vec3 p){
+        bool ok=false;
+        if(map_tool_=="paint")ok=map_editor_.paint(p,map_surface_,map_brush_);
+        else if(map_tool_=="raise"||map_tool_=="lower")ok=map_editor_.height(p,map_tool_=="raise"?map_height_step_:-map_height_step_,map_height_radius_);
+        else if(map_tool_=="level")ok=map_editor_.height(p,map_level_height_,map_height_radius_,true);
+        else return "Choose a terrain brush first";
+        if(ok)map_changed();
+        return ok?"Map updated":"Map edit rejected (geometry or budget)";
+    }
+    void focus_map(Vec3 point,double distance,double pitch){
+        map_camera_.target=point;map_camera_.distance=std::clamp(distance,2.0,80.0);
+        map_camera_.pitch=pitch;map_camera_.yaw=0;
+    }
     std::optional<maps::Selection> map_selected_;
     std::optional<Vec3> bridge_start_;
     maps::Preview map_preview_;
@@ -321,6 +337,16 @@ class Workbench {
                 }
                 cache_=render::scene_batches(staged.scene,spring_style);
             }else cache_=render::scene_batches(scene,spring_style);
+            if(map_grid_){
+                const auto& t=map_editor_.design().terrain;
+                const auto node=[&](unsigned x,unsigned z){return Vec3{t.x+x*t.spacing,t.heights[z*t.nx+x]+0.035,t.z+z*t.spacing};};
+                // Bound extra geometry: every fourth row/column and both edges.
+                const auto line=[](unsigned i,unsigned n){return i%4==0||i+1==n;};
+                for(unsigned z=0;z<t.nz;++z)if(line(z,t.nz))
+                    for(unsigned x=0;x+1<t.nx;++x)render::append_link(cache_,node(x,z),node(x+1,z),0.018,{0.32,0.46,0.52});
+                for(unsigned x=0;x<t.nx;++x)if(line(x,t.nx))
+                    for(unsigned z=0;z+1<t.nz;++z)render::append_link(cache_,node(x,z),node(x,z+1),0.018,{0.32,0.46,0.52});
+            }
             if(map_stage_point_){
                 const auto color=map_stage_candidate_?Vec3{0.12,0.95,0.28}:bridge_start_?Vec3{1,0.65,0.12}:Vec3{1,0.12,0.16};
                 const auto marker=[&](Vec3 p,Vec3 c){
@@ -944,6 +970,61 @@ public:
             clear_map_stage();map_tool_="select";map_selected_=maps::Selection{maps::Element::bridge,id};bridge_start_.reset();invalidate();
             return select?"Selected map element #"+std::to_string(id):"Bridge settings saved";
         }
+        if(map_editing_&&action=="map_view"){
+            const auto& d=map_editor_.design();const auto& t=d.terrain;
+            const double span=std::max((t.nx-1)*t.spacing,(t.nz-1)*t.spacing);
+            if(payload=="fit"||payload=="top"){
+                Vec3 p{t.x+(t.nx-1)*t.spacing*0.5,0,t.z+(t.nz-1)*t.spacing*0.5};
+                p.y=map_ground_.sample(p).height;
+                focus_map(p,std::max(8.0,span*1.1),payload=="top"?1.45:0.85);
+            }else if(payload=="spawn")focus_map(d.spawn,16,0.85);
+            else if(payload=="selection"){
+                if(!map_selected_)return "Select a map element first";
+                if(dirty_)rebuild();
+                auto it=std::find_if(map_preview_.picks.begin(),map_preview_.picks.end(),[&](const auto& v){return v.first==*map_selected_;});
+                if(it==map_preview_.picks.end())return "Select a map element first";
+                if(map_selected_->kind==maps::Element::bridge){
+                    auto b=std::find_if(d.bridges.begin(),d.bridges.end(),[&](const auto& row){return row.first_id==map_selected_->id;});
+                    if(b==d.bridges.end())return "Select a map element first";
+                    focus_map((b->start+b->end)*0.5,std::max(12.0,norm(b->end-b->start)*1.5),0.85);
+                }else focus_map(it->second.center,12,0.85);
+            }else if(payload=="grid"){
+                map_grid_=!map_grid_;invalidate();return map_grid_?"Map grid enabled":"Map grid disabled";
+            }else{
+                Vec3 delta{};
+                if(payload=="west")delta.x=-4;else if(payload=="east")delta.x=4;
+                else if(payload=="north")delta.z=-4;else if(payload=="south")delta.z=4;
+                else return "Unknown map view action";
+                auto p=map_camera_.target+delta;
+                p.x=std::clamp(p.x,-1000.0,1000.0);p.z=std::clamp(p.z,-1000.0,1000.0);
+                p.y=map_ground_.sample(p).height;map_camera_.target=p;
+            }
+            return "Map camera updated";
+        }
+        if(action=="map_height_get"){
+            if(!map_editing_)return "Open map editor first";
+            const unsigned mode=map_tool_=="lower"?1u:map_tool_=="level"?2u:0u;
+            return "MAP HEIGHT1\n"+std::to_string(mode)+"\t"+std::to_string(map_height_radius_)+"\t"+
+                std::to_string(map_height_step_)+"\t"+std::to_string(map_level_height_);
+        }
+        if(action=="map_height_config"){
+            if(!map_editing_)return "Open map editor first";
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid height brush";
+            const auto* a=value.as<json::Value::Array>();unsigned mode=0,radius=0;double step=0,level=0;
+            if(!a||a->size()!=4||!maps::uint((*a)[0],0,2,mode)||!maps::uint((*a)[1],0,3,radius)||
+                !maps::number((*a)[2],step)||!maps::range(step,0.1,2)||!maps::number((*a)[3],level)||!maps::range(level,-20,20))return "Invalid height brush";
+            map_height_radius_=radius;map_height_step_=step;map_level_height_=level;
+            map_tool_=mode==0?"raise":mode==1?"lower":"level";
+            map_selected_.reset();clear_map_stage();invalidate();return "Height brush ready";
+        }
+        if(action=="map_brush_at"){
+            if(!map_editing_)return "Open map editor first";
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid map placement coordinates";
+            const auto* a=value.as<json::Value::Array>();Vec3 p{};
+            if(!a||a->size()!=2||!maps::number((*a)[0],p.x)||!maps::number((*a)[1],p.z)||!maps::location(p))return "Invalid map placement coordinates";
+            p.y=map_ground_.sample(p).height;
+            return apply_map_brush(p);
+        }
         if(action=="map_paint_get"){
             if(!map_editing_)return "Open map editor first";
             return "MAP BRUSH1\n"+std::to_string(static_cast<unsigned>(map_surface_))+"\t"+std::to_string(map_brush_);
@@ -1012,7 +1093,7 @@ public:
             map_editor_=std::move(*map_stage_candidate_);map_changed();return "Map updated";
         }
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="target")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();clear_map_stage();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){
@@ -1411,11 +1492,7 @@ public:
             }
             if(!point)return "No terrain point";
             if(map_place_tool())return stage_map_point(*point);
-            bool ok=false;
-            if(map_tool_=="paint")ok=map_editor_.paint(*point,map_surface_,map_brush_);
-            else if(map_tool_=="raise"||map_tool_=="lower")ok=map_editor_.height(*point,map_tool_=="raise"?0.5:-0.5);
-            if(ok)map_changed();
-            return ok?"Map updated":"Map edit rejected (geometry or budget)";
+            return apply_map_brush(*point);
         }
         if(tool_==Tool::part&&precise_placement_)invalidate();
         auto ray=screen_ray(edit_camera_,x,y,aspect);

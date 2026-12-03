@@ -201,13 +201,19 @@ public:
     bool spawn(Vec3 p){
         auto d=map_;d.spawn=p+Vec3{0,1,0};return replace(std::move(d));
     }
-    bool height(Vec3 p,double amount){
-        if(!location(p)||!range(amount,-2,2))return false;
+    bool height(Vec3 p,double amount,unsigned radius=0,bool level=false){
+        if(!location(p)||radius>3||!(level?range(amount,-20,20):range(amount,-2,2)))return false;
         auto d=map_;auto& t=d.terrain;
         const auto x=std::lround((p.x-t.x)/t.spacing),z=std::lround((p.z-t.z)/t.spacing);
         if(x<0||z<0||x>=long(t.nx)||z>=long(t.nz))return false;
-        auto& h=t.heights[static_cast<std::size_t>(z)*t.nx+static_cast<std::size_t>(x)];h=std::clamp(h+amount,-20.0,20.0);
-        return replace(std::move(d));
+        const long r=radius;bool changed=false;
+        for(long j=std::max(0L,z-r);j<=std::min(long(t.nz)-1,z+r);++j)
+            for(long i=std::max(0L,x-r);i<=std::min(long(t.nx)-1,x+r);++i){
+                auto& h=t.heights[static_cast<std::size_t>(j)*t.nx+static_cast<std::size_t>(i)];
+                const double next=level?amount:std::clamp(h+amount,-20.0,20.0);
+                if(next!=h){h=next;changed=true;}
+            }
+        return changed&&replace(std::move(d));
     }
     bool erase(Selection s){
         auto d=map_;std::set<BodyId> removed;
