@@ -77,6 +77,16 @@ public final class NamedLibraryTest {
         check(!NamedLibrary.mayCheckpoint(false,null,payload,mapRecovery,other,null),"map and vehicle isolation");
         check(!NamedLibrary.mayCheckpoint(true,null,other,new NamedLibrary(true),null,other),"discarded unchanged map stays discarded");
         check(NamedLibrary.mayCheckpoint(true,null,payload,new NamedLibrary(true),null,other),"changed map after discard checkpoint");
-        System.out.println("Named library migration, storage, backup merge, recovery and corruption tests passed");
+        check(NamedLibrary.draftState(payload,payload,true).equals("Saved"),"canonical saved");
+        check(NamedLibrary.draftState(payload,other,true).equals("Unsaved changes"),"changed draft");
+        check(NamedLibrary.draftState(payload,payload,false).equals("Not linked to a save"),"unlinked draft");
+        check(NamedLibrary.draftState(null,payload,true).equals("Draft status unavailable"),"unavailable draft");
+        check(NamedLibrary.draftState(payload,null,true).equals("Checking draft"),"missing baseline");
+        check(NamedLibrary.recoveryMatches(payload,payload.clone())&&!NamedLibrary.recoveryMatches(payload,other)&&!NamedLibrary.recoveryMatches(null,null),"durable recovery match");
+        for(String command:new String[]{"map_demo","map_new","map_import","map_contract","map_race_trial","map_career_challenge","map_pulse","map_stress","map_moving","map_proving","map_delivery","map_crane"})
+            check(NamedLibrary.replacesMap(command),"map replacement "+command);
+        for(String command:new String[]{"map_edit","map_exit","map_export","map_paint_config","map_goal_set","undo","redo"})
+            check(!NamedLibrary.replacesMap(command),"retained map binding "+command);
+        System.out.println("Named library migration, storage, backup merge, recovery and draft status tests passed");
     }
 }

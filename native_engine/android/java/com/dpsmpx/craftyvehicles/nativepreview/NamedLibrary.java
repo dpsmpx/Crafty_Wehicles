@@ -123,6 +123,26 @@ final class NamedLibrary {
     static boolean sameSavedPayload(Entry entry,byte[] expected){
         return entry!=null&&expected!=null&&Arrays.equals(entry.payload,expected);
     }
+    // A named save is distinct from a recovery checkpoint. Canonical live
+    // payload is captured after loading, since older JSON may normalize.
+    static String draftState(byte[] live,byte[] baseline,boolean linked){
+        if(live==null)return "Draft status unavailable";
+        if(!linked)return "Not linked to a save";
+        if(baseline==null)return "Checking draft";
+        return Arrays.equals(live,baseline)?"Saved":"Unsaved changes";
+    }
+    static boolean recoveryMatches(byte[] live,byte[] durable){
+        return live!=null&&durable!=null&&Arrays.equals(live,durable);
+    }
+    static boolean replacesMap(String command){
+        switch(command){
+            case "map_demo":case "map_new":case "map_import":case "map_contract":
+            case "map_race_trial":case "map_career_challenge":case "map_pulse":
+            case "map_stress":case "map_moving":case "map_proving":case "map_delivery":case "map_crane":
+                return true;
+            default:return false;
+        }
+    }
     enum Sort {NEWEST,OLDEST,NAME,SIZE}
     long payloadBytes(){long total=0;for(Entry e:entries)total+=e.size();return total;}
     List<Entry> search(String query,boolean favorites){return search(query,favorites,Sort.NEWEST);}

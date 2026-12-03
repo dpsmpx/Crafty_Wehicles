@@ -1235,6 +1235,15 @@ final class UiLanguage {
         RU.put("Restore the map draft? Named maps are unchanged.","Восстановить чертёж карты? Именованные карты не изменятся.");
         RU.put("Map recovery draft restored","Чертёж карты восстановлен");
     }
+    static {
+        RU.put("Quick save map","Быстрое сохранение карты");
+        RU.put("Draft status unavailable","Состояние чертежа недоступно");
+        RU.put("Not linked to a save","Без привязки к сохранению");
+        RU.put("Checking draft","Проверка чертежа");
+        RU.put("Unsaved changes","Несохранённые изменения");
+        RU.put("Saved","Сохранено");
+        RU.put("Recovery current","Резервная копия актуальна");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}
