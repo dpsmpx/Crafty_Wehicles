@@ -8,6 +8,23 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Mode","Режим");
+        RU.put("Lesson","Урок");
+        RU.put("Lesson result","Результат урока");
+        RU.put("Medal","Медаль");
+        RU.put("Objectives","Цели");
+        RU.put("Objective result","Результат задания");
+        RU.put("Match result","Результат матча");
+        RU.put("Defeat","Поражение");
+        RU.put("Victory","Победа");
+        RU.put("Pulse turret","Импульсная турель");
+        RU.put("Vehicle systems","Системы машины");
+        RU.put("Armament","Вооружение");
+        RU.put("Mechanisms","Механизмы");
+        RU.put("Cargo equipment","Грузовое оборудование");
+        RU.put("No installed controllable modules","Управляемые модули не установлены");
+        RU.put("Invalid equipment action","Недопустимое действие оборудования");
+        RU.put("Equipment selection changed","Машина или оборудование изменились");
         RU.put("Maintenance and recovery","Ремонт и эвакуация");
         RU.put("Movement orders","Управление движением");
         RU.put("Choose vehicle","Выбрать машину");

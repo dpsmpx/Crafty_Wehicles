@@ -4,7 +4,8 @@ public final class CareerRecordTest {
     private static void check(boolean ok){if(!ok)throw new AssertionError("career record");}
     public static void main(String[] args){
         check(CareerRecord.parse("ENGINEERING\tSUCCESS\t120\t3\t1\t1\t0")!=null);
-        check(CareerRecord.parse("FREIGHT\tFAILED\t120\t0\t0\t2\t0")!=null);
+        CareerRecord failed=CareerRecord.parse("FREIGHT\tFAILED\t120\t0\t0\t2\t0");
+        check(failed!=null&&failed.done==0&&failed.total==2);
         check(CareerRecord.parse("TRAINING\tSUCCESS\t120\t0\t2\t2\t100")!=null);
         check(CareerRecord.parse("LAN\tSUCCESS\t120\t3\t1\t1\t0")==null);
         check(CareerRecord.parse("FREIGHT\tSUCCESS\t120\t0\t1\t1\t0")==null);

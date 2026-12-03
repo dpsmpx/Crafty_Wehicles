@@ -4,9 +4,9 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 final class CareerRecord {
     final String category,outcome,mapId;
     final long ticks,score;
-    final int medal;
-    private CareerRecord(String category,String outcome,long ticks,int medal,long score,String mapId){
-        this.category=category;this.outcome=outcome;this.ticks=ticks;this.medal=medal;this.score=score;this.mapId=mapId;
+    final int medal,done,total;
+    private CareerRecord(String category,String outcome,long ticks,int medal,int done,int total,long score,String mapId){
+        this.category=category;this.outcome=outcome;this.ticks=ticks;this.medal=medal;this.done=done;this.total=total;this.score=score;this.mapId=mapId;
     }
     static CareerRecord parse(String row){
         if(row==null||row.length()>220)return null;
@@ -27,7 +27,7 @@ final class CareerRecord {
             if(ticks<1||ticks>10368000||score<0||score>1000000000L||medal<0||medal>3||
                total<1||total>(training?32:combined?96:64)||done<0||done>total||success!=(done==total))return null;
             if(training?medal!=0:score!=0||success!=(medal>0))return null;
-            return new CareerRecord(p[0],p[1],ticks,medal,score,map);
+            return new CareerRecord(p[0],p[1],ticks,medal,done,total,score,map);
         }catch(NumberFormatException e){return null;}
     }
     static long add(long current,long delta){

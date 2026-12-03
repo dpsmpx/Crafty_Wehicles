@@ -41,9 +41,16 @@ int main(){
     const auto initial=w->design();
     auto f=w->advance(16666667ns,{});check(f&&f->ticks==2,"play ticks");
     check(w->command("wheel_diagnostics").starts_with("WHEEL DIAGNOSTICS\n"),"local wheel diagnostics");
+    check(w->command("equipment_ui").starts_with("EQUIPMENT_UI1\nlocal\t7\n"),"local equipment context");
+    check(w->command("equipment_ui_apply","local\twheel_details\t").starts_with("WHEEL DETAILS\n"),"context checked auxiliary route");
+    check(w->command("equipment_ui_apply","convoy:2\twheel_details\t")=="Equipment selection changed","stale vehicle context");
+    check(w->command("equipment_ui_apply","local\tedit\t")=="Invalid equipment action","reject unrelated command");
+    check(w->command("equipment_ui_apply","local\twinch_in\t99999999")=="Equipment selection changed","reject missing module");
+    check(e::Workbench::equipment_ui_allowed("pulse turret","weapon_left")&&!e::Workbench::equipment_ui_allowed("pulse","weapon_left"),"module action capability");
     const auto wheel_details=w->command("wheel_details");
     check(wheel_details.starts_with("WHEEL DETAILS\n")&&std::count(wheel_details.begin(),wheel_details.end(),'\n')==static_cast<std::ptrdiff_t>(w->vehicle().wheels().size()),"one diagnostic row per wheel");
     check(w->command("edit")=="OK EDIT"&&w->editing(),"enter editor");
+    check(w->command("equipment_ui_apply","local\tshift_up\t")=="Equipment selection changed","equipment unavailable in editor");
     check((w->editor_ui_state()&e::Workbench::ui_edit)&&!(w->editor_ui_state()&(e::Workbench::ui_map|e::Workbench::ui_preview|e::Workbench::ui_selection)),"private editor capabilities");
     check(w->command("wheel_diagnostics")=="Local vehicle required","wheel diagnostics requires active local simulation");
     check(w->command("wheel_details")=="Local vehicle required","wheel details requires active local simulation");

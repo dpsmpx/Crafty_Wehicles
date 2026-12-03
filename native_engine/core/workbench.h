@@ -450,6 +450,30 @@ public:
     render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(lan_?lan_->camera:convoy_?convoy_->camera:match_?match_->camera:session_.camera);}
     const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(lan_?lan_->ground():convoy_?convoy_->ground():match_?match_->ground():session_.ground());}
     const Vehicle& vehicle()const{return convoy_?convoy_->vehicle():match_?match_->vehicle():session_.vehicle();}
+    // Presentation token binds equipment actions to the current controlled vehicle.
+    // No new wire protocol or remote authorization: existing commands validate
+    // all physics and server permissions after this additional local guard.
+    std::string equipment_ui_context()const{
+        if(editing_)return {};
+        if(lan_)return "lan:"+std::to_string(lan_->player());
+        if(convoy_)return "convoy:"+std::to_string(convoy_->selected());
+        return match_?"match":"local";
+    }
+    unsigned equipment_ui_aux()const{
+        if(editing_)return 0;
+        if(lan_)return 2;
+        if(convoy_)return 2|4;
+        if(match_)return (match_->objectives()?2u:0u)|4u;
+        return 1|2|4; // logic, transmission, wheel inspection
+    }
+    static bool equipment_ui_allowed(std::string_view kind,std::string_view action){
+        if(kind=="winch")return action=="winch_attach"||action=="winch_in"||action=="winch_out"||action=="winch_stop"||action=="winch_release";
+        if(kind=="gripper")return action=="grip_close"||action=="grip_open";
+        if(kind=="servo"||kind=="piston")return action=="mechanism_min"||action=="mechanism_mid"||action=="mechanism_max"||action=="mechanism_hold";
+        if(kind=="pulse"||kind=="pulse turret")return action=="weapon_fire"||action=="weapon_reload"||
+            (kind=="pulse turret"&&(action=="weapon_left"||action=="weapon_right"||action=="weapon_center"));
+        return false;
+    }
     // Android HUD capabilities; separate from gameplay commands and permissions.
     enum GameUiFlag : std::uint32_t {
         hud_driving=1u,hud_lan=2u,hud_host=4u,hud_competitive=8u,hud_pulse=16u,
@@ -578,6 +602,34 @@ public:
             for(const auto& a:axles)
                 out+="\n"+std::to_string(a.owner)+"\t"+std::to_string(a.z)+"\t"+std::to_string(a.load)+"\t"+std::to_string(a.left)+"\t"+std::to_string(a.right)+"\t"+std::to_string(a.center)+"\t"+std::to_string(a.grounded)+"\t"+std::to_string(a.wheels)+"\t"+std::to_string(a.bottomed)+"\t"+std::to_string(a.limited);
             return out;
+        }
+        if(action=="equipment_ui"){
+            const auto context=equipment_ui_context();if(context.empty())return "Open PLAY first";
+            const auto rows=command("equipment_list");
+            if(!rows.starts_with("EQUIPMENT\n"))return rows;
+            return "EQUIPMENT_UI1\n"+context+"\t"+std::to_string(equipment_ui_aux())+"\n"+rows.substr(10);
+        }
+        if(action=="equipment_ui_apply"){
+            if(editing_||payload.size()>256)return "Equipment selection changed";
+            const auto a=payload.find('\t'),b=a==std::string_view::npos?a:payload.find('\t',a+1);
+            if(a==std::string_view::npos||b==std::string_view::npos||payload.find('\t',b+1)!=std::string_view::npos)return "Invalid equipment action";
+            const auto context=payload.substr(0,a),key=payload.substr(a+1,b-a-1),id=payload.substr(b+1);
+            if(context!=equipment_ui_context())return "Equipment selection changed";
+            if(id.empty()){
+                const auto caps=equipment_ui_aux();
+                if((key=="logic_list"&&(caps&1))||((key=="shift_up"||key=="shift_down")&&(caps&2))||
+                   ((key=="wheel_details"||key=="wheel_diagnostics")&&(caps&4)))return command(key);
+                return "Invalid equipment action";
+            }
+            json::Value value;int part=0;
+            if(!json::Parser(id).parse(value)||!domain::integer(&value,1,100000000,part)||std::to_string(part)!=id)return "Invalid part ID";
+            const auto rows=command("equipment_list");
+            if(!rows.starts_with("EQUIPMENT\n"))return "Equipment selection changed";
+            for(const auto* kind:{"winch","gripper","servo","piston","pulse","pulse turret"}){
+                if(equipment_ui_allowed(kind,key)&&rows.find("\n"+std::to_string(part)+"\t"+kind+"\n")!=std::string::npos)
+                    return command(key,id);
+            }
+            return "Equipment selection changed";
         }
         if(!editing_&&lan_)return lan_->command(action,payload);
         if(!editing_&&convoy_)return convoy_->command(action,payload);

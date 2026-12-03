@@ -64,6 +64,8 @@ public final class NativeActivity extends Activity {
     private Button modeButton;
     private LinearLayout drive,pedals,editorPanel,drivingHud,driveRow,quickActions;
     private HudState currentHud;
+    private AlertDialog equipmentPanel;
+    private long runUiGeneration;
     private GameMetricStrip metricStrip;
     private int renderedGameFlags=-1;
     private FrameLayout mainMenu;
@@ -595,7 +597,7 @@ public final class NativeActivity extends Activity {
     }
     private void showMenuRoot(Page page){
         if(mainMenu==null||paused||modePending)return;
-        closeInspector();clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
+        closeInspector();closeEquipmentPanel();clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
         mainMenu.setVisibility(View.VISIBLE);buildMainMenu();mainMenu.requestFocus();
     }
     private void menuBack(){
@@ -772,13 +774,14 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton(tr("OK"),null).show();return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
         if(message.startsWith("LOGIC CHANNELS\n")){if(!editing)logicChannelsDialog(message);return;}
-        if(message.startsWith("EQUIPMENT\n")){if(!editing)equipmentDialog(message);return;}
+        if(message.startsWith("EQUIPMENT_UI1\n")){if(!editing&&!paused&&!modePending&&!menuVisible())equipmentDialog(message);return;}
         if(message.startsWith("MAP JSON\n")||message.startsWith("BLUEPRINT JSON\n")){
             ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("Crafty Vehicles JSON",message.substring(message.indexOf('\n')+1)));
             editorHint.setText(tr("JSON copied"));return;
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
+            ++runUiGeneration;closeEquipmentPanel();
             if(message.equals("OK PLAY")){matchRecorded=false;missionRecorded=false;trainingRecorded=false;}
             closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
@@ -999,38 +1002,72 @@ public final class NativeActivity extends Activity {
             }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid tuning");}
         }).setNegativeButton(tr("Cancel"),null).show();
     }
+    private void showRunResult(String title,String outcome,int color,String[] labels,String[] values,String saveStatus,boolean saved,int done,int total){
+        if(editing||paused||modePending||isFinishing()||isDestroyed()||labels.length!=values.length)return;
+        clearInput();
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(16),dp(8),dp(16),dp(12));
+        TextView heading=new TextView(this);heading.setText(tr(outcome));heading.setTextSize(26);heading.setTextColor(color);heading.setTypeface(null,Typeface.BOLD);body.addView(heading);
+        if(total>0){
+            android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(total);bar.setProgress(done);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(CvPalette.ACCENT));
+            body.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));
+        }
+        StringBuilder report=new StringBuilder(tr(title)).append("\n").append(tr(outcome));
+        for(int i=0;i<labels.length;i++){
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(6),0,dp(6));
+            TextView label=new TextView(this);label.setText(tr(labels[i]));label.setTextColor(CvPalette.MUTED);label.setTextSize(14);
+            TextView value=new TextView(this);value.setText(values[i]);value.setTextColor(CvPalette.TEXT);value.setTextSize(16);value.setTypeface(null,Typeface.BOLD);
+            row.addView(label,new LinearLayout.LayoutParams(0,-2,1));row.addView(value);body.addView(row);
+            report.append("\n").append(tr(labels[i])).append(": ").append(values[i]);
+        }
+        TextView savedText=new TextView(this);savedText.setText(saveStatus);savedText.setTextColor(saved?CvPalette.SUCCESS:CvPalette.WARNING);savedText.setPadding(0,dp(8),0,0);body.addView(savedText);
+        report.append("\n").append(saveStatus);
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        new AlertDialog.Builder(this).setTitle(tr(title)).setView(scroll).setPositiveButton(tr("Continue"),null)
+            .setNegativeButton(tr("Garage"),(d,w)->menuGarage(()->{}))
+            .setNeutralButton(tr("Copy"),(d,w)->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Crafty Vehicles result",report.toString()))).show();
+    }
+    private void showMatchResult(MatchRecord record,String status,boolean saved){
+        String outcome=record.outcome.equals("WIN")?"Victory":record.outcome.equals("LOSS")?"Defeat":"Draw";
+        showRunResult("Match result",outcome,record.outcome.equals("WIN")?CvPalette.SUCCESS:record.outcome.equals("LOSS")?CvPalette.ERROR:CvPalette.WARNING,
+            new String[]{"Time","Activations","Contacts","Service actions"},
+            new String[]{CareerProgress.time(record.ticks),Long.toString(record.activations),Long.toString(record.contacts),Long.toString(record.services)},status,saved,0,0);
+    }
     private void recordMatch(String row){
-        if(matchRecorded){Toast.makeText(this,tr("Match already recorded"),Toast.LENGTH_SHORT).show();return;}
-        String[] fields=row.split("\t");if(fields.length!=5)return;
-        String result=fields[0];
-        if(!result.equals("WIN")&&!result.equals("LOSS")&&!result.equals("DRAW"))return;
-        try{
-            long ticks=Long.parseLong(fields[1]),activations=Long.parseLong(fields[2]),contacts=Long.parseLong(fields[3]),services=Long.parseLong(fields[4]);
-            if(ticks<0||ticks>72000||activations<0||contacts<0||services<0)return;
-            SharedPreferences career=getSharedPreferences("native_career",MODE_PRIVATE);
-            String key="result_"+result;
-            long winsBefore=career.getLong("result_WIN",0);
-            boolean win=result.equals("WIN");
-            boolean ok=career.edit().putLong(key,CareerRecord.add(career.getLong(key,0),1))
-                .putLong("combat_best_ticks",CareerProgress.bestTime(career.getLong("combat_best_ticks",0),ticks,win))
-                .putLong("ticks",CareerRecord.add(career.getLong("ticks",0),ticks))
-                .putLong("activations",CareerRecord.add(career.getLong("activations",0),activations))
-                .putLong("contacts",CareerRecord.add(career.getLong("contacts",0),contacts))
-                .putLong("services",CareerRecord.add(career.getLong("services",0),services)).commit();
-            if(ok){
-                matchRecorded=true;
-                long after=career.getLong("result_WIN",0);
-                String rank=CareerProgress.level(after)>CareerProgress.level(winsBefore)?" | "+tr(CareerProgress.rank(after)):"";
-                Toast.makeText(this,tr("Result recorded")+rank,Toast.LENGTH_SHORT).show();
-            }
-            else Toast.makeText(this,tr("Could not save result"),Toast.LENGTH_SHORT).show();
-        }catch(NumberFormatException e){Toast.makeText(this,tr("Invalid match result"),Toast.LENGTH_SHORT).show();}
+        MatchRecord record=MatchRecord.parse(row);
+        if(record==null){Toast.makeText(this,tr("Invalid match result"),Toast.LENGTH_SHORT).show();return;}
+        if(matchRecorded){showMatchResult(record,tr("Match already recorded"),true);return;}
+        SharedPreferences career=getSharedPreferences("native_career",MODE_PRIVATE);
+        String key="result_"+record.outcome;
+        long winsBefore=career.getLong("result_WIN",0);
+        boolean win=record.outcome.equals("WIN");
+        boolean ok=career.edit().putLong(key,CareerRecord.add(career.getLong(key,0),1))
+            .putLong("combat_best_ticks",CareerProgress.bestTime(career.getLong("combat_best_ticks",0),record.ticks,win))
+            .putLong("ticks",CareerRecord.add(career.getLong("ticks",0),record.ticks))
+            .putLong("activations",CareerRecord.add(career.getLong("activations",0),record.activations))
+            .putLong("contacts",CareerRecord.add(career.getLong("contacts",0),record.contacts))
+            .putLong("services",CareerRecord.add(career.getLong("services",0),record.services)).commit();
+        if(ok){
+            matchRecorded=true;
+            long after=career.getLong("result_WIN",0);
+            String rank=CareerProgress.level(after)>CareerProgress.level(winsBefore)?" | "+tr(CareerProgress.rank(after)):"";
+            showMatchResult(record,tr("Result recorded")+rank,true);
+        }else showMatchResult(record,tr("Could not save result"),false);
+    }
+    private void showObjectiveResult(CareerRecord record,String status,boolean saved){
+        boolean success=record.outcome.equals("SUCCESS"),training=record.category.equals("TRAINING");
+        String outcome=success?"Complete":record.outcome.equals("TIMEOUT")?"Timeout":"Failed";
+        String[] medals={"None","Bronze","Silver","Gold"};
+        showRunResult("Objective result",outcome,success?CvPalette.SUCCESS:record.outcome.equals("TIMEOUT")?CvPalette.WARNING:CvPalette.ERROR,
+            new String[]{"Mode","Time","Objectives",training?"Score":"Medal"},
+            new String[]{tr(record.category),CareerProgress.time(record.ticks),record.done+" / "+record.total,training?Long.toString(record.score):tr(medals[record.medal])},
+            status,saved,record.done,record.total);
     }
     private void recordObjective(String row){
         CareerRecord record=CareerRecord.parse(row);
         if(record==null){Toast.makeText(this,tr("Invalid objective result"),Toast.LENGTH_SHORT).show();return;}
         boolean training=record.category.equals("TRAINING");
-        if(training?trainingRecorded:missionRecorded){Toast.makeText(this,tr("Objective already recorded"),Toast.LENGTH_SHORT).show();return;}
+        if(training?trainingRecorded:missionRecorded){showObjectiveResult(record,tr("Objective already recorded"),true);return;}
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
         String prefix="objective_"+record.category+"_";
         SharedPreferences.Editor e=c.edit();
@@ -1064,15 +1101,17 @@ public final class NativeActivity extends Activity {
             String notice=CareerProgress.level(after)>CareerProgress.level(before)?" | "+tr(CareerProgress.rank(after)):"";
             if(!record.category.equals("CONVOY")&&!record.category.equals("COMBINED")&&!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | "+tr("Challenge unlocked");
             if(!mapStored)notice+=" | "+tr("Map record library full; branch result saved");
-            Toast.makeText(this,tr("Local objective recorded")+notice,Toast.LENGTH_LONG).show();
-        }else Toast.makeText(this,tr("Could not save objective"),Toast.LENGTH_SHORT).show();
+            showObjectiveResult(record,tr("Local objective recorded")+notice,true);
+        }else showObjectiveResult(record,tr("Could not save objective"),false);
     }
     private void recordLesson(String key){
         if(!key.equals("drive")&&!key.equals("cargo")&&!key.equals("target"))return;
         SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
-        if(lessons.getBoolean(key,false)){Toast.makeText(this,tr("Lesson already completed"),Toast.LENGTH_SHORT).show();return;}
-        boolean ok=lessons.edit().putBoolean(key,true).commit();
-        Toast.makeText(this,tr(ok?"Lesson completed and saved":"Could not save lesson completion"),Toast.LENGTH_SHORT).show();
+        boolean already=lessons.getBoolean(key,false);
+        boolean ok=already||lessons.edit().putBoolean(key,true).commit();
+        String lesson=key.equals("drive")?"Drive and park":key.equals("cargo")?"Attach and deliver cargo":"Target practice";
+        showRunResult("Lesson result","Complete",CvPalette.SUCCESS,new String[]{"Lesson"},new String[]{tr(lesson)},
+            tr(already?"Lesson already completed":ok?"Lesson completed and saved":"Could not save lesson completion"),ok,1,1);
     }
     private void lessonMenu(){
         if(!editing||mapEditing||modePending||paused){Toast.makeText(this,tr("Open vehicle editor first"),Toast.LENGTH_SHORT).show();return;}
@@ -1275,33 +1314,64 @@ public final class NativeActivity extends Activity {
     }
     private void equipmentMenu(){
         if(editing||modePending||paused)return;
-        clearInput();editCommand("equipment_list","");
+        clearInput();editCommand("equipment_ui","");
+    }
+    private void closeEquipmentPanel(){
+        if(equipmentPanel!=null){AlertDialog old=equipmentPanel;equipmentPanel=null;old.dismiss();}
+    }
+    private boolean equipmentContext(long generation){
+        return generation==runUiGeneration&&!editing&&!paused&&!modePending&&!menuVisible()&&handle!=0&&!isDestroyed()&&!isFinishing();
     }
     private void equipmentDialog(String message){
-        java.util.ArrayList<String> ids=new java.util.ArrayList<>(),kinds=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
-        for(String row:message.substring("EQUIPMENT\n".length()).split("\n")){
-            int tab=row.indexOf('\t');if(tab<=0)continue;
-            String id=row.substring(0,tab),kind=row.substring(tab+1);
-            ids.add(id);kinds.add(kind);labels.add("#"+id+" "+kind);
-        }
-        labels.add("Logic signals");labels.add("Gear +");labels.add("Gear -");labels.add("Wheel diagnostics");labels.add("Individual wheels");
-        new AlertDialog.Builder(this).setTitle(tr("Vehicle equipment")).setItems(tr(labels.toArray(new String[0])),(d,n)->{
-            if(n>=ids.size()){editCommand(n==ids.size()?"logic_list":n==ids.size()+1?"shift_up":n==ids.size()+2?"shift_down":n==ids.size()+3?"wheel_diagnostics":"wheel_details","");return;}
-            String id=ids.get(n),kind=kinds.get(n);
-            String[] names,actions;
-            if(kind.equals("winch")){
-                names=new String[]{"Attach nearest cargo","Reel in 1 m","Pay out 1 m","Stop","Release cargo"};
-                actions=new String[]{"winch_attach","winch_in","winch_out","winch_stop","winch_release"};
-            }else if(kind.startsWith("pulse")){
-                if(kind.equals("pulse turret")){names=new String[]{"Activate group","Reload group","Aim left","Aim right","Center aim"};actions=new String[]{"weapon_fire","weapon_reload","weapon_left","weapon_right","weapon_center"};}
-                else{names=new String[]{"Activate group","Reload group"};actions=new String[]{"weapon_fire","weapon_reload"};}
-            }else if(kind.equals("gripper")){
-                names=new String[]{"Close on cargo","Release cargo"};actions=new String[]{"grip_close","grip_open"};
-            }else{
-                names=new String[]{"Minimum","Middle","Maximum","Hold position"};actions=new String[]{"mechanism_min","mechanism_mid","mechanism_max","mechanism_hold"};
+        final EquipmentPanelModel data=EquipmentPanelModel.parse(message);
+        final long generation=runUiGeneration;
+        if(data==null||!equipmentContext(generation))return;
+        closeEquipmentPanel();clearInput();
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setPadding(dp(8),dp(6),dp(8),dp(6));
+        shell.setBackgroundColor(CvPalette.BACKGROUND);
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title=new TextView(this);title.setTextColor(CvPalette.TEXT);title.setTextSize(20);title.setTypeface(null,Typeface.BOLD);
+        header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
+        final Runnable[] overview=new Runnable[1];
+        Button back=menuButton("Back",()->overview[0].run(),false);header.addView(back);shell.addView(header);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.function.Consumer<EquipmentPanelModel.Action> execute=action->{
+            if(!equipmentContext(generation))return;
+            closeEquipmentPanel();editCommand("equipment_ui_apply",data.payload(action));
+        };
+        java.util.function.Consumer<EquipmentPanelModel.Module> openModule=module->{
+            if(!equipmentContext(generation))return;
+            body.removeAllViews();title.setText(tr(module.kind.label)+" #"+module.id);back.setVisibility(View.VISIBLE);
+            for(EquipmentPanelModel.Action action:module.actions())menuAction(body,action.label,()->execute.accept(action),false);
+            scroll.scrollTo(0,0);
+        };
+        overview[0]=()->{
+            body.removeAllViews();title.setText(tr("Vehicle equipment"));back.setVisibility(View.GONE);
+            if(data.modules.isEmpty())menuNote(body,"No installed controllable modules");
+            String[] categories={"Cargo equipment","Mechanisms","Armament","Vehicle systems"};
+            EquipmentPanelModel.Group[] groups=EquipmentPanelModel.Group.values();
+            for(int i=0;i<3;i++){
+                java.util.List<EquipmentPanelModel.Module> list=data.group(groups[i]);
+                if(list.isEmpty())continue;
+                menuNote(body,tr(categories[i])+" · "+list.size());
+                for(EquipmentPanelModel.Module module:list)menuAction(body,tr(module.kind.label)+" #"+module.id,()->openModule.accept(module),false);
             }
-            new AlertDialog.Builder(this).setTitle("#"+id+" "+kind).setItems(tr(names),(dialog,k)->editCommand(actions[k],id)).show();
-        }).show();
+            java.util.List<EquipmentPanelModel.Action> auxiliary=data.auxiliary();
+            if(!auxiliary.isEmpty()){
+                menuNote(body,categories[3]);
+                for(EquipmentPanelModel.Action action:auxiliary)menuAction(body,action.label,()->execute.accept(action),false);
+            }
+            scroll.scrollTo(0,0);
+        };
+        AlertDialog dialog=new AlertDialog.Builder(this).setView(shell).setNegativeButton(tr("Close"),null).create();
+        equipmentPanel=dialog;
+        dialog.setOnDismissListener(d->{if(equipmentPanel==dialog)equipmentPanel=null;});
+        overview[0].run();dialog.show();
+        if(dialog.getWindow()!=null){
+            int width=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight(),height=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
+            dialog.getWindow().setLayout(width>=dp(720)?dp(420):-1,Math.max(dp(180),height));
+        }
     }
     private void wheelDetails(String raw){
         java.text.DecimalFormat number=new java.text.DecimalFormat("0.##");
@@ -2671,7 +2741,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
-        closeInspector();
+        closeInspector();closeEquipmentPanel();++runUiGeneration;
         ++sharedInvitationGeneration;
         ++discoveryGeneration;discovering=false;
         final boolean interruptedJoin=joinActive;
