@@ -23,6 +23,63 @@ final class SelectionInspector {
             return "["+id+","+this.a+","+this.b+","+this.out+","+threshold+","+a+","+b+","+out+","+t+"]";
         }
     }
+    static final class LogicGraph {
+        static final int INPUT_A=1,INPUT_B=2,OUTPUT=4,MANUAL=8,POSITION_BINDING=16;
+        static final int UNCONFIGURED=17;
+        static final class Node {
+            final int id,roles,a,b,out;final String name;final boolean configured;final double threshold;
+            Node(int id,String name,int roles,boolean configured,int a,int b,int out,double threshold){
+                this.id=id;this.name=name;this.roles=roles;this.configured=configured;this.a=a;this.b=b;this.out=out;this.threshold=threshold;
+            }
+            boolean has(int role){return (roles&role)!=0;}
+            boolean produces(int channel){return configured&&channel>0&&has(OUTPUT)&&out==channel;}
+            boolean consumes(int channel){return configured&&channel>0&&(has(INPUT_A)&&a==channel||has(INPUT_B)&&b==channel);}
+            boolean manual(int channel){return configured&&channel>0&&has(MANUAL)&&a==channel;}
+            boolean binding(int channel){return configured&&channel>0&&has(POSITION_BINDING)&&a==channel;}
+            boolean matches(int channel){return channel==0||channel==UNCONFIGURED&&!configured||produces(channel)||consumes(channel)||manual(channel)||binding(channel);}
+        }
+        final List<Node> nodes;
+        LogicGraph(List<Node> nodes){this.nodes=Collections.unmodifiableList(new ArrayList<>(nodes));}
+        static LogicGraph parse(String raw){
+            if(raw==null||raw.length()>32768)return null;
+            String[] lines=raw.split("\\n",-1);
+            if(lines.length<1||lines.length>129||!"LOGIC GRAPH1".equals(lines[0]))return null;
+            List<Node> nodes=new ArrayList<>();Set<Integer> ids=new HashSet<>();
+            try{
+                for(int i=1;i<lines.length;i++){
+                    String[] p=lines[i].split("\\t",-1);if(p.length!=8||p[1].isEmpty()||p[1].length()>128)return null;
+                    int id=Integer.parseInt(p[0]),roles=Integer.parseInt(p[2]),flag=Integer.parseInt(p[3]),a=Integer.parseInt(p[4]),b=Integer.parseInt(p[5]),out=Integer.parseInt(p[6]);
+                    double threshold=Double.parseDouble(p[7]);
+                    if(id<1||id>100000000||!ids.add(id)||roles<=0||(roles&~31)!=0||flag<0||flag>1||
+                        !Logic.channel(a)||!Logic.channel(b)||!Logic.channel(out)||!Logic.validThreshold(threshold))return null;
+                    if(flag==0&&(a!=0||b!=0||out!=0||threshold!=0.5))return null;
+                    nodes.add(new Node(id,p[1],roles,flag==1,a,b,out,threshold));
+                }
+            }catch(NumberFormatException ex){return null;}
+            return new LogicGraph(nodes);
+        }
+        List<Node> filter(int channel,String query,PartCatalog.Translate translate){
+            List<Node> result=new ArrayList<>();
+            String q=query==null?"":query.trim().toLowerCase(Locale.ROOT).replace('ё','е');
+            for(Node n:nodes){
+                String hay=(n.id+" "+n.name+" "+translate.label(n.name)).toLowerCase(Locale.ROOT).replace('ё','е');
+                if(n.matches(channel)&&hay.contains(q))result.add(n);
+            }
+            return result;
+        }
+        // Counts refer to distinct components, not configured pin count.
+        int[] counts(int channel){
+            int[] n=new int[4];
+            for(Node row:nodes){
+                if(row.produces(channel))n[0]++;
+                if(row.consumes(channel))n[1]++;
+                if(row.manual(channel))n[2]++;
+                if(row.binding(channel))n[3]++;
+            }
+            return n;
+        }
+        int configured(){int count=0;for(Node n:nodes)if(n.configured)count++;return count;}
+    }
     static int[] tuningBounds(String kind,String key){
         switch(kind){
             case "wheel_config":

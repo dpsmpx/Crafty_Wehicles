@@ -23,6 +23,13 @@ int main(){
     check(editor.set_logic(input,1,0,3,0.5)==cv::frame::Fault::none,"manual input");
     const auto saved=editor.save();
     check(saved&&editor.set_logic(sensor,17,0,2,0.5)!=cv::frame::Fault::none&&editor.save()==saved,"invalid rollback");
+    auto wb=cv::editor::Workbench::create();check(wb&&wb->command("edit")=="OK EDIT"&&wb->load(*saved),"graph fixture");
+    const auto graph=wb->command("logic_graph");
+    check(graph.starts_with("LOGIC GRAPH1")&&graph.find("\n"+std::to_string(sensor)+"\tDistance sensor\t4\t1\t0\t0\t2\t0.5")!=std::string::npos,"sensor produces signal");
+    check(graph.find("\n"+std::to_string(input)+"\tInput controller\t12\t1\t1\t0\t3\t0.5")!=std::string::npos,"manual input is not signal consumer");
+    check(wb->save()==saved,"graph read only");
+    check(wb->command("logic_graph_edit",std::to_string(input)).starts_with("LOGIC CONFIG\n"+std::to_string(input)+"\t"),"open logic by stable ID");
+    check(wb->command("logic_graph_edit","100000000")=="Selection changed"&&wb->save()==saved,"missing graph component");
     check(editor.undo()&&editor.redo()&&editor.save()==saved,"history");
     cv::editor::Editor restored;check(restored.load(*saved)&&restored.design()==editor.design(),"settings roundtrip");
     auto v=restored.test_drive();check(bool(v),"runtime");

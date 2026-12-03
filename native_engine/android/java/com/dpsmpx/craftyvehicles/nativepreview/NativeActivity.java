@@ -874,6 +874,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("PLACEMENT_UI1\n")){if(inspectorContext())placementDialog(message.substring("PLACEMENT_UI1\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
         if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton(tr("OK"),null).show();return;}
+        if(message.equals("LOGIC GRAPH1")||message.startsWith("LOGIC GRAPH1\n")){if(inspectorContext())logicGraphDialog(message);return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
         if(message.startsWith("LOGIC CHANNELS\n")){if(!editing)logicChannelsDialog(message);return;}
         if(message.startsWith("EQUIPMENT_UI1\n")){if(!editing&&!paused&&!modePending&&!menuVisible())equipmentDialog(message);return;}
@@ -992,6 +993,80 @@ public final class NativeActivity extends Activity {
             runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(message);applyEditorState(state);}});
         });
     }
+    private int logicGraphChannel;
+    private String logicGraphSearch="";
+    private void logicGraphDialog(String message){
+        SelectionInspector.LogicGraph graph=SelectionInspector.LogicGraph.parse(message);
+        if(graph==null){editorMessage("Invalid logic overview");return;}
+        if(!inspectorContext())return;
+        closePartBrowser();closeInspector();clearInput();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        String[] channels=new String[18];channels[0]=tr("All logic components");
+        for(int i=1;i<=16;i++)channels[i]=tr("Channel")+" "+i;
+        channels[17]=tr("Not configured");
+        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,channels));
+        filter.setSelection(Math.max(0,Math.min(17,logicGraphChannel)));filter.setContentDescription(tr("Channel filter"));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search logic components"));search.setText(logicGraphSearch);
+        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        LinearLayout filters=new LinearLayout(this);filters.addView(filter,new LinearLayout.LayoutParams(0,-2,1));filters.addView(search,new LinearLayout.LayoutParams(0,-2,1));form.addView(filters);
+        TextView summary=new TextView(this);summary.setTextColor(CvPalette.TEXT);form.addView(summary);
+        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr("Configured signals only. Power, damage and live values are not evaluated."));form.addView(note);
+        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.ArrayList<SelectionInspector.LogicGraph.Node> visible=new java.util.ArrayList<>();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Logic connections")).setView(form).setNegativeButton(tr("Close"),null)
+            .setNeutralButton(tr("Refresh"),(d,w)->{if(inspectorContext())editCommand("logic_graph","");}).create();
+        android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
+            public int getCount(){return visible.size();}
+            public Object getItem(int i){return visible.get(i);}
+            public long getItemId(int i){return visible.get(i).id;}
+            public View getView(int i,View old,android.view.ViewGroup parent){
+                TextView text=old instanceof TextView?(TextView)old:new TextView(NativeActivity.this);
+                SelectionInspector.LogicGraph.Node n=visible.get(i);
+                StringBuilder details=new StringBuilder(tr(n.name)+" #"+n.id);
+                if(!n.configured)details.append(" · ").append(tr("Not configured"));
+                else{
+                    if(n.has(SelectionInspector.LogicGraph.INPUT_A))details.append("\n").append(tr("Input A")).append(" ← ").append(n.a==0?tr("None"):tr("Channel")+" "+n.a);
+                    if(n.has(SelectionInspector.LogicGraph.INPUT_B))details.append(" · ").append(tr("Input B")).append(" ← ").append(n.b==0?tr("None"):tr("Channel")+" "+n.b);
+                    if(n.has(SelectionInspector.LogicGraph.OUTPUT))details.append("\n").append(tr("Output")).append(" → ").append(n.out==0?tr("None"):tr("Channel")+" "+n.out);
+                    if(n.has(SelectionInspector.LogicGraph.MANUAL))details.append("\n").append(tr("Manual input slot")).append(": ").append(n.a==0?tr("None"):n.a);
+                    if(n.has(SelectionInspector.LogicGraph.POSITION_BINDING))details.append("\n").append(tr("Position sensor binding")).append(": ").append(n.a==0?tr("None"):n.a);
+                }
+                text.setText(details);text.setTextColor(CvPalette.TEXT);text.setTextSize(15);text.setPadding(dp(8),dp(6),dp(8),dp(6));text.setMinHeight(dp(48));return text;
+            }
+        };
+        list.setAdapter(adapter);
+        Runnable refresh=()->{
+            logicGraphChannel=Math.max(0,filter.getSelectedItemPosition());logicGraphSearch=search.getText().toString();
+            visible.clear();visible.addAll(graph.filter(logicGraphChannel,logicGraphSearch,this::tr));adapter.notifyDataSetChanged();
+            String heading=tr("Configured components")+": "+graph.configured()+"/"+graph.nodes.size()+" · "+tr("Shown")+": "+visible.size();
+            if(logicGraphChannel>0&&logicGraphChannel<=16){
+                int[] c=graph.counts(logicGraphChannel);
+                heading+="\n"+tr("Signal sources")+": "+c[0]+" → "+tr("Channel")+" "+logicGraphChannel+" → "+tr("Signal consumers")+": "+c[1]+
+                    "\n"+tr("Manual input slot")+": "+c[2]+" · "+tr("Position sensor binding")+": "+c[3];
+                if(c[0]==0&&c[1]>0)heading+="\n"+tr("No configured signal source");
+            }
+            summary.setText(heading);
+        };
+        filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){refresh.run();}
+            public void onNothingSelected(android.widget.AdapterView<?> p){}
+        });
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        list.setOnItemClickListener((parent,v,i,id)->{
+            if(!inspectorContext()||i>=visible.size())return;
+            int part=visible.get(i).id;dialog.dismiss();editCommand("logic_graph_edit",Integer.toString(part));
+        });
+        refresh.run();dialog.show();
+        if(dialog.getWindow()!=null){
+            dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(640)),Math.max(dp(180),hud.getHeight()-dp(24)));
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+    }
     private void logicConfigDialog(String message){
         if(!inspectorContext())return;
         SelectionInspector.Logic state=SelectionInspector.Logic.parse(message.substring("LOGIC CONFIG\n".length()));
@@ -1009,7 +1084,8 @@ public final class NativeActivity extends Activity {
         threshold.setText(java.math.BigDecimal.valueOf(state.threshold).stripTrailingZeros().toPlainString());form.addView(threshold);
         TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr("Channel 0 means no connection. Matching channel numbers share signals."));form.addView(note);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Logic settings")+" #"+state.id).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Logic settings")+" #"+state.id).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null)
+            .setNeutralButton(tr("Logic connections"),(d,w)->{if(inspectorContext())editCommand("logic_graph","");}).create();
         dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!inspectorContext()){dialog.dismiss();return;}
             try{
@@ -2476,10 +2552,10 @@ public final class NativeActivity extends Activity {
         }
     }
     private void workspaceMenu(){
-        editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Recover draft","Clear construction","Construction diagnostics","Mission briefing","Map studio","Interactive lessons","Shared editor"},
+        editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Recover draft","Clear construction","Construction diagnostics","Logic connections","Mission briefing","Map studio","Interactive lessons","Shared editor"},
             new Runnable[]{()->libraryMenu(),()->quickSaveVehicle(),()->saveNamedDialog(false),()->recoveryMenu(),
                 ()->editCommand("clear",""),
-                ()->editCommand("design_stats",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
+                ()->editCommand("design_stats",""),()->editCommand("logic_graph",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
     private void mapToolMenu(){
         editorChoices("Map tools",new String[]{"Select","Map objects","Terrain and surfaces","Map objectives"},

@@ -27,6 +27,8 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Connection profile",true).equals("Параметры соединения"));
         check(UiLanguage.text("tuning_wheel_config",true).equals("Настройка колеса"));
         check(UiLanguage.text("tuning_wheel_config",false).equals("Wheel tuning"));
+        check(UiLanguage.text("Logic connections",true).equals("Логические связи"));
+        check(UiLanguage.text("Signal sources",true).equals("Источники сигнала"));
         check(UiLanguage.text("manual",true).equals("Ручной"));
         check(UiLanguage.text("New connection",true).equals("Новое соединение"));
         check(UiLanguage.text("Sort parts",true).equals("Сортировка деталей"));

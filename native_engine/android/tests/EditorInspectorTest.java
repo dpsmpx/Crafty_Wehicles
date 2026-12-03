@@ -46,6 +46,16 @@ public final class EditorInspectorTest {
         check(SelectionInspector.tuningValue("actuator_config","range","25")&&!SelectionInspector.tuningValue("actuator_config","range","24"),"actuator bounds");
         check(SelectionInspector.tuningValue("transmission","mode","manual")&&!SelectionInspector.tuningValue("transmission","mode","Manual"),"canonical enum");
         check(SelectionInspector.tuningValue("weapon_config","powered","true")&&!SelectionInspector.tuningValue("weapon_config","group","5"),"weapon settings");
-        System.out.println("Editor inspector, connection profiles, tuning, logic, adaptive layout and part catalog passed");
+        SelectionInspector.LogicGraph graph=SelectionInspector.LogicGraph.parse("LOGIC GRAPH1\n1\tInput controller\t12\t1\t1\t0\t3\t0.5\n2\tAND gate\t7\t1\t3\t3\t4\t0.5\n3\tPosition sensor\t20\t1\t3\t0\t5\t0.5\n4\tLamp\t1\t0\t0\t0\t0\t0.5");
+        check(graph!=null&&graph.configured()==3&&graph.nodes.size()==4,"graph snapshot");
+        check(Arrays.equals(graph.counts(3),new int[]{1,1,0,1}),"distinct consumers and position binding");
+        check(Arrays.equals(graph.counts(1),new int[]{0,0,1,0}),"manual slot not signal consumer");
+        check(Arrays.equals(graph.counts(0),new int[]{0,0,0,0}),"zero disconnected");
+        check(graph.filter(17,"",key->key).size()==1,"unconfigured filter");
+        check(graph.filter(3,"позиция",key->key.equals("Position sensor")?"Позиция":key).size()==1,"localized channel filter");
+        check(SelectionInspector.LogicGraph.parse("LOGIC GRAPH1\n1\tLamp\t1\t0\t1\t0\t0\t0.5")==null,"reject inconsistent unconfigured node");
+        check(SelectionInspector.LogicGraph.parse("LOGIC GRAPH1\n1\tLamp\t1\t1\t17\t0\t0\t0.5")==null,"invalid graph channel");
+        check(SelectionInspector.LogicGraph.parse("LOGIC GRAPH1").nodes.isEmpty(),"empty valid graph");
+        System.out.println("Editor inspector, connection profiles, tuning, logic graph, adaptive layout and part catalog passed");
     }
 }

@@ -902,6 +902,38 @@ public:
                 "\nNominal drive force: "+std::to_string(s->motor_power)+" N\nStorage: "+std::to_string(s->storage)+"\nGeneration: "+std::to_string(s->generation)+
                 "\nNominal track / wheelbase: "+std::to_string(s->track)+" / "+std::to_string(s->wheelbase)+" m\nStatic support margin: "+(s->support_valid?std::to_string(s->support_margin)+" m":"N/A")+"\nBeam cost: "+std::to_string(s->beam_cost)+"\nDriveable: "+(s->playable?"yes":"no")+"\nPhysical groups: "+std::to_string(s->groups)+"\nEquipment: "+std::to_string(s->mechanisms);
         }
+        if(action=="logic_graph"){
+            // Read-only editor snapshot: manual input slots and position
+            // sensor bindings are not ordinary signal consumers.
+            std::string out="LOGIC GRAPH1";
+            for(const auto& part:editor_.design().blocks.parts){
+                const auto cfg=editor_.logic_config(part.id);if(!cfg)continue;
+                const auto* spec=domain::find_spec(part.kind);if(!spec)continue;
+                const auto op=spec->logic;
+                unsigned roles=op.empty()?0u:4u;
+                if(op=="input")roles|=8;
+                else if(op=="position")roles|=16;
+                else if(op=="not"||op=="compare"||op=="timer"||op=="edge")roles|=1;
+                else if(op=="and"||op=="or"||op=="xor"||op=="nand"||op=="nor"||op=="add"||op=="subtract"||
+                        op=="multiply"||op=="min"||op=="max"||op=="latch")roles|=3;
+                if(!spec->actuator.empty()||part.kind=="lamp"||part.kind=="switch"||part.kind=="gripper")roles|=1;
+                if(part.kind=="cab"||part.kind=="winch")roles|=3;
+                std::ostringstream threshold;threshold.imbue(std::locale::classic());threshold<<std::setprecision(17)<<std::get<double>(cfg->at("threshold"));
+                out+="\n"+std::to_string(part.id)+"\t"+std::string(spec->name)+"\t"+std::to_string(roles)+"\t"+
+                    std::to_string(part.settings.contains("logic"))+"\t"+std::to_string(static_cast<unsigned>(std::get<double>(cfg->at("a"))))+"\t"+
+                    std::to_string(static_cast<unsigned>(std::get<double>(cfg->at("b"))))+"\t"+
+                    std::to_string(static_cast<unsigned>(std::get<double>(cfg->at("out"))))+"\t"+threshold.str();
+            }
+            return out;
+        }
+        if(action=="logic_graph_edit"){
+            json::Value value;int id=0;
+            if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id)||
+                !editor_.logic_config(static_cast<Id>(id)))return "Selection changed";
+            const auto selected=command("element_select","[0,"+std::to_string(id)+"]");
+            if(selected!="Selected #"+std::to_string(id))return "Selection changed";
+            return command("logic_get");
+        }
         if(action=="logic_get"||action=="logic_set"||action=="logic_set_checked"){
             if(!selected_||selected_->kind!=ObjectKind::part)return "Select a logic-capable part";
             const auto id=selected_->id;

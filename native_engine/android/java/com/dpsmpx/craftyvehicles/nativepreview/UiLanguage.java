@@ -1355,6 +1355,22 @@ final class UiLanguage {
         TUNING_EN.put("tuning_note_actuator_config","Bipolar mode is available only for servos.");
         TUNING_EN.put("tuning_note_weapon_config","The group controls which weapons operate together.");
     }
+    static {
+        RU.put("Logic connections","Логические связи");
+        RU.put("All logic components","Все логические компоненты");
+        RU.put("Not configured","Не настроено");
+        RU.put("Channel filter","Фильтр каналов");
+        RU.put("Search logic components","Поиск логических компонентов");
+        RU.put("Configured components","Настроенные компоненты");
+        RU.put("Shown","Показано");
+        RU.put("Signal sources","Источники сигнала");
+        RU.put("Signal consumers","Потребители сигнала");
+        RU.put("Manual input slot","Ручной вход");
+        RU.put("Position sensor binding","Привязка датчика положения");
+        RU.put("No configured signal source","Нет настроенного источника сигнала");
+        RU.put("Invalid logic overview","Некорректный обзор логики");
+        RU.put("Configured signals only. Power, damage and live values are not evaluated.","Только настроенные связи. Питание, повреждения и текущие сигналы не оцениваются.");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(value==null)return null;String translated=(russian?RU:TUNING_EN).get(value);return translated==null?value:translated;}
