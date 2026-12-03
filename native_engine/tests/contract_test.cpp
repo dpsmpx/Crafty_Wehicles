@@ -33,7 +33,15 @@ int main(){
     check(editor.erase({Element::goal,1})&&editor.design().goals.empty()&&!editor.design().rules.enabled(),"last objective removes rules");
     auto wb=cv::editor::Workbench::create();
     check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("map_import",*bytes)=="Map imported","import contract");
-    check(wb->command("map_rules_get").starts_with("MAP RULES\n")&&wb->command("map_rules_set","[30,1,4000,0.8,5,15]")=="Contract rules saved","rules command");
+    // Imported contracts can be configured from the vehicle editor without
+    // entering Map Studio. Its checked UI transaction is deliberately separate.
+    auto rules=wb->command("map_rules_get");
+    check(rules.starts_with("MAP RULES\n")&&std::count(rules.begin(),rules.end(),'\t')==5,"legacy six-field contract snapshot");
+    const auto imported=wb->command("map_export");
+    check(wb->command("map_rules_ui")=="Open map editor first"&&
+          wb->command("map_rules_checked","[\""+std::to_string(wb->terrain_revision())+"\",30,1,4000,0.8,5,15]")=="Open map editor first"&&
+          wb->command("map_export")==imported,"checked map form not available from garage");
+    check(wb->command("map_rules_set","[30,1,4000,0.8,5,15]")=="Contract rules saved","rules command");
     check(wb->command("play")=="Contract component limit exceeded"&&wb->editing(),"specific admission failure");
     auto challenge=cv::engineering::career_challenge("engineering");
     auto freight_challenge=cv::engineering::career_challenge("freight");

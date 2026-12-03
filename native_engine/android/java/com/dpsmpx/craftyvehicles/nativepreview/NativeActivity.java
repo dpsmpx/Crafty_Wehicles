@@ -832,7 +832,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("CONVOY STATUS\n")){if(!editing)convoyStatus(message.substring("CONVOY STATUS\n".length()));return;}
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()));return;}
         if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
-        if(message.startsWith("MAP RULES\n")){if(editing&&mapEditing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
+        if(message.startsWith("MAP RULES1\n")){if(editing&&mapEditing)mapRulesDialog(message.substring("MAP RULES1\n".length()));return;}
         if(message.startsWith("MAP BRUSH1\n")){if(editing&&mapEditing)surfaceBrush(message.substring("MAP BRUSH1\n".length()));return;}
         if(message.startsWith("LAN_ROOM1\n")){if(!editing&&!paused&&!modePending)showActiveGameRoom(message);return;}
         if(message.startsWith("SHARED_UI1\n")){if(editing&&!mapEditing&&!paused&&!modePending)showSharedWorkspace(message);return;}
@@ -2604,7 +2604,7 @@ public final class NativeActivity extends Activity {
     }
     private void mapObjectiveTools(){
         editorChoices("Map objectives",new String[]{"Checkpoint","Vehicle spawn","Edit checkpoints","Contract rules"},
-            new Runnable[]{()->editCommand("map_tool","goal"),()->editCommand("map_tool","spawn"),()->editCommand("map_goals_get",""),()->editCommand("map_rules_get","")},true);
+            new Runnable[]{()->editCommand("map_tool","goal"),()->editCommand("map_tool","spawn"),()->editCommand("map_goals_get",""),()->editCommand("map_rules_ui","")},true);
     }
     private void closePartBrowser(){
         if(partDock!=null&&hud!=null)hud.removeView(partDock);

@@ -836,17 +836,19 @@ public:
             map_surface_=static_cast<Surface>(surface);map_brush_=radius;map_tool_="paint";
             map_selected_.reset();bridge_start_.reset();invalidate();return "Surface brush ready";
         }
-        if(action=="map_rules_get"){
-            if(!map_editing_)return "Open map editor first";
+        if(action=="map_rules_get"||action=="map_rules_ui"){
+            const bool checked=action=="map_rules_ui";
+            if(checked&&!map_editing_)return "Open map editor first";
             const auto& d=map_editor_.design();const auto& r=d.rules;
             const auto number=[](double n){std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17)<<n;return s.str();};
-            return "MAP RULES\n"+std::to_string(terrain_revision_)+"\t"+std::to_string(d.goals.size())+"\t"+
+            const std::string header=checked?"MAP RULES1\n"+std::to_string(terrain_revision_)+"\t"+std::to_string(d.goals.size())+"\t":"MAP RULES\n";
+            return header+
                 number(d.time_limit)+"\t"+std::to_string(r.max_components)+"\t"+
                 number(r.max_mass)+"\t"+number(r.min_block_integrity)+"\t"+
                 number(r.gold_seconds)+"\t"+number(r.silver_seconds);
         }
         if(action=="map_rules_set"||action=="map_rules_checked"){
-            if(!map_editing_)return "Open map editor first";
+            if(action=="map_rules_checked"&&!map_editing_)return "Open map editor first";
             json::Value val;if(!json::Parser(payload).parse(val))return "Invalid rules";
             const auto* a=val.as<json::Value::Array>();maps::Rules r;double limit=0;
             const bool checked=action=="map_rules_checked";const std::size_t offset=checked?1:0;

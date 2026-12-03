@@ -53,7 +53,7 @@ int main(){
     check(w->command("map_paint_get")=="MAP BRUSH1\n3\t3","current surface");
     auto rulesBefore=w->command("map_export");
     auto rulesRev=std::to_string(w->terrain_revision());
-    check(w->command("map_rules_get").starts_with("MAP RULES\n"+rulesRev+"\t"),"rules revision");
+    check(w->command("map_rules_ui").starts_with("MAP RULES1\n"+rulesRev+"\t"),"rules revision");
     auto rulePayload="[\""+rulesRev+"\",120,100,1000,0.125,30,60]";
     check(w->command("map_rules_checked",rulePayload)=="Contract rules saved","checked rules");
     auto changedRules=w->command("map_export");
@@ -66,7 +66,7 @@ int main(){
     check(w->command("undo")=="OK"&&w->command("map_export")==rulesBefore,"rules atomic undo");
     check(w->command("map_paint_config","[5,3]")=="Invalid surface brush","invalid surface config");
     check(w->command("map_exit")=="OK EDIT"&&!w->map_editing(),"return vehicle");
-    check(w->command("map_rules_get")=="Open map editor first"&&w->command("map_rules_checked",rulePayload)=="Open map editor first"&&w->command("map_paint_get")=="Open map editor first","map form mode guard");
+    check(w->command("map_rules_ui")=="Open map editor first"&&w->command("map_rules_checked",rulePayload)=="Open map editor first"&&w->command("map_paint_get")=="Open map editor first","map form mode guard");
     check(w->ground().sample({0,0,22}).height==0,"flat editor ground");
     check(w->command("play")=="OK PLAY"&&w->mission()&&w->vehicle().world().body_count()==13,"official play");
     check(w->command("edit")=="OK EDIT"&&w->command("map_demo")=="OK EDIT"&&w->command("play")=="OK PLAY"&&!w->mission(),"return sandbox");
