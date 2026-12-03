@@ -8,6 +8,13 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Watch replay","Смотреть реплей");
+        RU.put("Open replays from the private garage","Открывайте реплеи из личного гаража");
+        RU.put("Loading replay","Загрузка реплея");
+        RU.put("Could not open replay","Не удалось открыть реплей");
+        RU.put("Scene preview: terrain, objectives and sound are not reproduced.","Просмотр динамической сцены: рельеф, цели и звук не воспроизводятся.");
+        RU.put("Original camera","Исходная камера");
+        RU.put("Free camera","Свободная камера");
         RU.put("Local driving session required","Требуется локальный заезд");
         RU.put("Recording active or unsaved","Запись уже идёт или ожидает сохранения");
         RU.put("Replay ID conflict","Конфликт идентификатора реплея");

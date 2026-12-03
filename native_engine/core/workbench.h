@@ -333,6 +333,7 @@ public:
     }
     static std::optional<Workbench> create(){auto s=play::Session::create();if(!s)return std::nullopt;return Workbench(std::move(*s));}
     bool editing()const{return editing_;}
+    bool replay_allowed()const{return editing_&&!map_editing_&&!shared_&&!pending_join_;}
     bool lesson_complete()const{
         if(editing_||lesson_.empty()||lan_||match_||convoy_)return false;
         if(lesson_=="target")return session_.training()&&session_.training()->result()==play::TrainingResult::complete;

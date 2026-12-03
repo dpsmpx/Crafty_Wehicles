@@ -47,6 +47,10 @@ public final class NativeActivity extends Activity {
     private static native int editorUiState(long handle);
     private static native byte[] exportBlueprint(long handle);
     private static native byte[] exportReplay(long handle,long serial);
+    private static native boolean loadReplay(long handle,byte[] data,int count,long duration,long missed);
+    private static native long stepReplay(long handle,long time,int direction);
+    private static native void closeReplay(long handle);
+    private static native boolean frameReplay(long handle,int w,int h,long time,boolean original,float yaw,float pitch,float zoom,float dx,float dz,boolean coil,int cap,int scale,boolean linear,boolean material,boolean fxaa,boolean texture,int brightness,int samples);
     private static native boolean importBlueprint(long handle,byte[] data);
     private static native boolean validateLibraryPayload(boolean maps,byte[] data);
     private static native byte[] exportSharedRoom(long handle);
@@ -361,6 +365,16 @@ public final class NativeActivity extends Activity {
     private volatile long replayRetryAfter;
     private volatile String replaySaveError="";
     private ReplayStore replayStore;
+    private final ReplayClock playbackClock=new ReplayClock();
+    private volatile boolean replayViewing,replayOriginal=true;
+    private volatile long replayLoadGeneration;
+    private LinearLayout replayOverlay;
+    private TextView replayClockLabel;
+    private SeekBar replaySeek;
+    private Button replayPlay,replayCamera;
+    private boolean replayDragging,replayLoading;
+    private long lastReplayUi;
+    private float replayPanX,replayPanZ; // cameraLock
     private String language="system";
     private boolean russian;
     private final java.util.Set<Button> localizedButtons=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Button,Boolean>());
@@ -742,6 +756,7 @@ public final class NativeActivity extends Activity {
     }
     @Override public void onBackPressed(){
         if(benchmarkRunning){benchmarkStop=true;return;}
+        if(replayViewing||replayLoading){exitReplayViewer();return;}
         if(modePending)return;
         if(inspectorDock!=null){closeInspector();return;}
         if(menuVisible())menuBack();else openMainMenu();
@@ -1294,7 +1309,7 @@ public final class NativeActivity extends Activity {
         java.util.List<ReplayStore.Entry> rows=replayStore.entries();
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
         menuNote(body,tr("Replay library")+" · "+rows.size()+" · "+replaySize(ReplayStore.total(rows)));
-        menuNote(body,"Scene recording only. Playback and map archive support are not available yet.");
+        menuNote(body,"Scene preview: terrain, objectives and sound are not reproduced.");
         if(rows.isEmpty())menuNote(body,"No saved replays");
         AlertDialog[] holder={null};
         for(boolean favorite:new boolean[]{true,false}){
@@ -1304,6 +1319,7 @@ public final class NativeActivity extends Activity {
                 if(!heading){menuNote(body,favorite?"Favorites":"Recent replays");heading=true;}
                 menuNote(body,new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(e.modified))+" · "+ReplayStatus.clock(e.duration)+" · "+replaySize(e.bytes));
                 menuNote(body,tr(e.automatic?"Automatic run":"Manual fragment")+" · "+e.count+" "+tr("Scene samples")+" · "+tr("Missed sample intervals")+": "+e.missed);
+                menuAction(body,"Watch replay",()->{holder[0].dismiss();openReplayViewer(e);},true);
                 menuRow(body,e.favorite?"Remove from favorites":"Add to favorites",()->{
                     boolean ok=replayStore.favorite(e.id,!e.favorite);if(!ok)Toast.makeText(this,tr("Could not save replay"),Toast.LENGTH_SHORT).show();
                     holder[0].dismiss();showReplayLibrary();
@@ -1315,6 +1331,76 @@ public final class NativeActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         holder[0]=new AlertDialog.Builder(this).setTitle(tr("Replay library")).setView(scroll).setPositiveButton(tr("Close"),null).create();
         holder[0].show();
+    }
+    private long replayNow(){return android.os.SystemClock.elapsedRealtime();}
+    private void openReplayViewer(ReplayStore.Entry entry){
+        if(paused||modePending||handle==0||!editing||mapEditing){
+            Toast.makeText(this,tr("Open replays from the private garage"),Toast.LENGTH_LONG).show();return;
+        }
+        clearInput();modePending=true;replayLoading=true;
+        final long owner=handle,generation=++replayLoadGeneration;
+        final ReplayStore store=replayStore;
+        Toast.makeText(this,tr("Loading replay"),Toast.LENGTH_SHORT).show();
+        new Thread(()->{
+            byte[] data=store.read(entry.id);
+            if(generation!=replayLoadGeneration)return;
+            view.queueEvent(()->{
+                if(generation!=replayLoadGeneration||owner!=handle)return;
+                boolean ok=data!=null&&loadReplay(owner,data,entry.count,entry.duration,entry.missed);
+                if(ok){
+                    playbackClock.open(entry.duration,replayNow());playbackClock.pause(replayNow());
+                    replayOriginal=true;replayViewing=true;
+                    synchronized(cameraLock){yaw=pitch=replayPanX=replayPanZ=0;zoom=1;}
+                }
+                lastReplayUi=0;
+                runOnUiThread(()->{
+                    if(generation!=replayLoadGeneration||owner!=handle||paused||isDestroyed())return;
+                    replayLoading=false;
+                    if(!ok){modePending=false;Toast.makeText(this,tr("Could not open replay"),Toast.LENGTH_LONG).show();return;}
+                    replayDragging=false;mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
+                    replaySeek.setMax((int)((entry.duration+999)/1000));replaySeek.setProgress(0);
+                    replayClockLabel.setText(ReplayStatus.clock(0)+" / "+ReplayStatus.clock(entry.duration));
+                    replayPlay.setText(tr("Play"));replayCamera.setText(tr("Original camera"));replayOverlay.setVisibility(View.VISIBLE);
+                });
+            });
+        },"CV-Replay-read").start();
+    }
+    private void replayStep(int direction){
+        final long owner=handle,generation=replayLoadGeneration;
+        if(!replayViewing||owner==0)return;
+        playbackClock.pause(replayNow());
+        view.queueEvent(()->{
+            if(generation!=replayLoadGeneration||owner!=handle||!replayViewing)return;
+            long time=stepReplay(owner,playbackClock.position(replayNow()),direction);
+            if(time>=0)playbackClock.seek(time,replayNow());
+        });
+    }
+    private void exitReplayViewer(){
+        final long generation=++replayLoadGeneration;replayLoading=false;clearInput();
+        playbackClock.pause(replayNow());replayOverlay.setVisibility(View.GONE);replayDragging=false;
+        final long owner=handle;
+        view.queueEvent(()->{
+            if(owner!=handle)return;
+            closeReplay(owner);replayViewing=false;
+            runOnUiThread(()->{
+                if(generation!=replayLoadGeneration||owner!=handle||paused||isDestroyed())return;
+                modePending=false;resetTiming();showMenuRoot(Page.CAREER);
+            });
+        });
+    }
+    private void replayFrame(int width,int height,float y,float p,float z,long now){
+        GraphicsSettings q=graphics;
+        float dx,dz;synchronized(cameraLock){dx=replayPanX;dz=replayPanZ;replayPanX=replayPanZ=0;}
+        long time=playbackClock.position(now);
+        boolean ok=frameReplay(handle,width,height,time,replayOriginal,y,p,z,dx,dz,q.coil,fpsCap,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa);
+        if(now-lastReplayUi<100)return;
+        lastReplayUi=now;final long generation=replayLoadGeneration;
+        runOnUiThread(()->{
+            if(generation!=replayLoadGeneration||!replayViewing||paused||isDestroyed())return;
+            if(!ok){Toast.makeText(this,tr("Could not open replay"),Toast.LENGTH_LONG).show();exitReplayViewer();return;}
+            if(!replayDragging){replaySeek.setProgress((int)(time/1000));replayClockLabel.setText(ReplayStatus.clock(time)+" / "+ReplayStatus.clock(playbackClock.duration()));}
+            replayPlay.setText(tr(playbackClock.playing()?"Pause":"Play"));
+        });
     }
     private void careerOverview(LinearLayout body){
         menuNote(body,"Personal results across maps; not a leaderboard. Best times and scores start with new recorded results.");
@@ -2953,7 +3039,7 @@ public final class NativeActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
         });
         menuNote(body,"A lower limit removes oldest ordinary recordings only after the next successful save. Favorites are protected.");
-        menuNote(body,"Scene recording only. Playback and map archive support are not available yet.");
+        menuNote(body,"Scene preview: terrain, objectives and sound are not reproduced.");
         captureSettings=()->{d.replayAuto=automatic.isChecked();d.replayLimit=count.getProgress()+1;};
     }
     private void settingsDiagnostics(LinearLayout body,SettingsDraft d){
@@ -3089,6 +3175,7 @@ public final class NativeActivity extends Activity {
                     lastDisplaySample=displayNow;
                 }
                 if(benchmarkRunning){benchmarkFrame(width,height,displayHz);return;}
+                if(replayViewing){replayFrame(width,height,y,p,z,displayNow);return;}
                 ControlState.Drive input=controls.drive();
                 // Monotonic publication-to-GL-read latency, not end-to-end display latency.
                 float inputAge=-1;
@@ -3125,7 +3212,7 @@ public final class NativeActivity extends Activity {
         });
         view.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         view.setOnTouchListener((v,e)->{
-            if(menuVisible()||paused||modePending)return true;
+            if(paused||(!replayViewing&&(menuVisible()||modePending)))return true;
             int a=e.getActionMasked();
             if(a==MotionEvent.ACTION_DOWN){closeInspector();cameraPointer=e.getPointerId(0);lastX=downX=e.getX();lastY=downY=e.getY();moved=false;return true;}
             // A multi-pointer gesture must never end as a construction tap.
@@ -3134,7 +3221,7 @@ public final class NativeActivity extends Activity {
                 int i=e.findPointerIndex(cameraPointer);
                 if(i>=0){float x=e.getX(i),y=e.getY(i);
                     if(Math.hypot(x-downX,y-downY)>dp(8))moved=true;
-                    if(!editing||moved){synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}}
+                    if(replayViewing||!editing||moved){synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}}
                     lastX=x;lastY=y;
                 }
             }
@@ -3200,6 +3287,34 @@ public final class NativeActivity extends Activity {
         benchmarkOverlay.addView(benchmarkProgress,new LinearLayout.LayoutParams(0,-2,1));
         benchmarkOverlay.addView(toggle("Cancel",()->benchmarkStop=true));benchmarkOverlay.setVisibility(View.GONE);
         root.addView(benchmarkOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+        replayOverlay=new LinearLayout(this);replayOverlay.setOrientation(LinearLayout.VERTICAL);replayOverlay.setBackgroundColor(0xe020313e);
+        replayOverlay.setPadding(dp(8),dp(4),dp(8),dp(4));
+        replayClockLabel=new TextView(this);replayClockLabel.setTextColor(Color.WHITE);replayOverlay.addView(replayClockLabel);
+        replaySeek=new SeekBar(this);replayOverlay.addView(replaySeek,new LinearLayout.LayoutParams(-1,dp(48)));
+        replaySeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar s){replayDragging=true;}
+            public void onProgressChanged(SeekBar s,int v,boolean user){if(user){playbackClock.seek(v*1000L,replayNow());replayClockLabel.setText(ReplayStatus.clock(v*1000L)+" / "+ReplayStatus.clock(playbackClock.duration()));}}
+            public void onStopTrackingTouch(SeekBar s){replayDragging=false;}
+        });
+        LinearLayout transport=new LinearLayout(this);
+        replayPlay=toggle("Play",()->playbackClock.toggle(replayNow()));transport.addView(replayPlay);
+        transport.addView(toggle("◀",()->replayStep(-1)));transport.addView(toggle("▶",()->replayStep(1)));
+        transport.addView(toggle("0.5×",()->playbackClock.speed(0.5,replayNow())));
+        transport.addView(toggle("1×",()->playbackClock.speed(1,replayNow())));
+        transport.addView(toggle("2×",()->playbackClock.speed(2,replayNow())));
+        replayCamera=toggle("Original camera",()->{replayOriginal=!replayOriginal;replayCamera.setText(tr(replayOriginal?"Original camera":"Free camera"));});
+        transport.addView(replayCamera);
+        transport.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
+        transport.addView(toggle("-",()->{synchronized(cameraLock){zoom*=1.18f;}}));
+        transport.addView(toggle("X−",()->{synchronized(cameraLock){replayPanX-=1;}}));
+        transport.addView(toggle("X+",()->{synchronized(cameraLock){replayPanX+=1;}}));
+        transport.addView(toggle("Z−",()->{synchronized(cameraLock){replayPanZ-=1;}}));
+        transport.addView(toggle("Z+",()->{synchronized(cameraLock){replayPanZ+=1;}}));
+        transport.addView(toggle("Close",()->exitReplayViewer()));
+        HorizontalScrollView replayControls=new HorizontalScrollView(this);replayControls.addView(transport);
+        replayOverlay.addView(replayControls,new LinearLayout.LayoutParams(-1,-2));
+        TextView replayNotice=new TextView(this);replayNotice.setTextColor(Color.WHITE);replayNotice.setText(tr("Scene preview: terrain, objectives and sound are not reproduced."));replayOverlay.addView(replayNotice);
+        replayOverlay.setVisibility(View.GONE);root.addView(replayOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         setContentView(root);root.requestApplyInsets();
         if(handle==0){status.setText("ERROR: demo creation");closeMainMenu();}
     }
@@ -3215,7 +3330,13 @@ public final class NativeActivity extends Activity {
         clearInput();
         ++audioGeneration;
         if(audio!=null)audio.setActive(false);
+        ++replayLoadGeneration;
         view.onPause();paused=true;
+        if(replayViewing||replayLoading){
+            if(handle!=0)closeReplay(handle);
+            replayViewing=false;replayLoading=false;replayDragging=false;modePending=false;
+            playbackClock.pause(replayNow());replayOverlay.setVisibility(View.GONE);mainMenu.setVisibility(View.VISIBLE);hud.setVisibility(View.INVISIBLE);
+        }
         if(benchmarkRunning){
             // Context may be destroyed; native destroy deliberately makes no GL calls.
             if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
@@ -3235,6 +3356,7 @@ public final class NativeActivity extends Activity {
         super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
     }
     @Override protected void onDestroy(){
+        ++replayLoadGeneration;
         closeRoomBrowser();pendingRoom=null;joinActive=false;++joinGeneration;dismissJoinProgress();
         if(!paused){view.onPause();paused=true;}
         if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}

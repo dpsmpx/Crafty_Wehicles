@@ -213,3 +213,7 @@ UX-07: запись локальных динамических сцен, REC, �
 
 
 UX-07: ядро просмотра сцен реплея и часы воспроизведения; клиентский экран подключается следующим пакетом.
+
+
+### CL-R06 — Android read-only scene viewer (CI pending)
+Saved CRP1 archives open from the private garage via background bounded CRC-checked read and native full decoder with metadata validation. Uses existing Playback and ReplayClock, separate render branch, no live simulation advancement, network or career effects. Play/pause, scrub, exact previous/next recorded sample, three speeds, original camera and independent orbit/pan/zoom. Back/background close playback, preserve garage and restore live terrain. CRP1 lacks terrain and objective overlays: neutral reference plane and explicit notice, silent replay; interpolation, full camera freedom, exchange/video and segment recovery remain open. Native decode is synchronous on GL owner before viewing; worst-case latency and memory, touch/layout, lifecycle and frame pacing require device tests. No release requested.

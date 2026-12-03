@@ -1,6 +1,7 @@
 #include "workbench.h"
 #include "career_mailbox.h"
 #include "replay_recorder.h"
+#include "replay_playback.h"
 #include "audio_presentation.h"
 #include "gles_renderer.h"
 #include "gpu_timer.h"
@@ -47,6 +48,8 @@ struct App {
     editor::Workbench session;
     career::ResultMailbox results;
     replay::Recorder recording;
+    std::optional<replay::Playback> playback;
+    Clock::time_point replay_frame_last{};
     bool replay_auto=false;
     static std::uint64_t replay_now(){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count());}
     void finish_automatic(){
@@ -708,6 +711,50 @@ extern "C" JNIEXPORT jint JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_N
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_editorTap(JNIEnv* env,jclass,jlong handle,jfloat x,jfloat y,jfloat aspect){
     auto* a=get(handle);if(!a)return str(env,"No session");
     try{return str(env,a->session.tap(x,y,aspect));}catch(...){return str(env,"Editor error");}
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_loadReplay(JNIEnv* env,jclass,jlong handle,jbyteArray bytes,jint count,jlong duration,jlong missed){
+    auto* a=get(handle);
+    if(!a||!bytes||!a->session.replay_allowed()||a->recording.active()||a->playback||count<1||duration<0||missed<0)return JNI_FALSE;
+    try{
+        const auto size=env->GetArrayLength(bytes);
+        if(size<12||static_cast<std::size_t>(size)>replay::archive_limit)return JNI_FALSE;
+        replay::Bytes data(static_cast<std::size_t>(size));
+        env->GetByteArrayRegion(bytes,0,size,reinterpret_cast<jbyte*>(data.data()));
+        if(env->ExceptionCheck())return JNI_FALSE;
+        auto timeline=replay::Timeline::decode(data);
+        if(!timeline||timeline->count()!=static_cast<std::size_t>(count)||timeline->duration()!=static_cast<std::uint64_t>(duration)||timeline->missed()!=static_cast<std::uint64_t>(missed))return JNI_FALSE;
+        // CRP1 lacks terrain. Use a neutral reference plane and restore
+        // the actual garage terrain before the next live frame.
+        a->uploaded_terrain=UINT64_MAX;
+        auto mesh=render::terrain_mesh(physics::Ground{},120);
+        if(!mesh||!a->renderer.set_terrain(*mesh))return JNI_FALSE;
+        a->playback.emplace(std::move(*timeline));a->replay_frame_last={};
+        return JNI_TRUE;
+    }catch(...){a->playback.reset();return JNI_FALSE;}
+}
+extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_stepReplay(JNIEnv*,jclass,jlong handle,jlong time,jint direction){
+    auto* a=get(handle);if(!a||!a->playback||time<0)return -1;
+    return static_cast<jlong>(a->playback->step(static_cast<std::uint64_t>(time),direction));
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_closeReplay(JNIEnv*,jclass,jlong handle){
+    if(auto* a=get(handle);a&&a->playback){
+        a->playback.reset();a->uploaded_terrain=UINT64_MAX;
+        a->replay_frame_last={};a->reset_clock();
+    }
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frameReplay(JNIEnv*,jclass,jlong handle,jint width,jint height,jlong time,jboolean original,jfloat yaw,jfloat pitch,jfloat zoom,jfloat dx,jfloat dz,jboolean coil,jint cap,jint scale,jboolean linear,jboolean material,jboolean fxaa,jboolean texture,jint brightness,jint samples){
+    auto* a=get(handle);if(!a||!a->playback||width<=0||height<=0||time<0)return JNI_FALSE;
+    try{
+        if(cap>0&&diagnostics::valid_fps_cap(cap)&&a->replay_frame_last!=Clock::time_point{})
+            std::this_thread::sleep_until(a->replay_frame_last+std::chrono::nanoseconds(1000000000/cap));
+        a->replay_frame_last=Clock::now();
+        auto& player=*a->playback;
+        if(!player.select(static_cast<std::uint64_t>(time),original==JNI_TRUE,coil==JNI_TRUE?render::SpringStyle::coil:render::SpringStyle::simple,yaw,pitch,zoom,dx,dz))return JNI_FALSE;
+        auto matrix=player.camera().matrix(double(width)/height);
+        if(!matrix)return JNI_FALSE;
+        return a->renderer.render(player.batches(),*matrix,width,height,std::clamp(static_cast<int>(scale),50,100),
+            linear==JNI_TRUE,material==JNI_TRUE,fxaa==JNI_TRUE,texture==JNI_TRUE,std::clamp(static_cast<int>(brightness),80,120),samples==2||samples==4?samples:0)?JNI_TRUE:JNI_FALSE;
+    }catch(...){return JNI_FALSE;}
 }
 extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportReplay(JNIEnv* env,jclass,jlong handle,jlong serial){
     auto* a=get(handle);if(!a||serial<=0)return nullptr;
