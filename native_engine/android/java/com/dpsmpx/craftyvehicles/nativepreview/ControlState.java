@@ -12,7 +12,8 @@ final class ControlState {
     private final ExternalInput external=new ExternalInput();
     static final class Drive {
         final float throttle,steer,cameraX,cameraY;final boolean brake;
-        Drive(float throttle,float steer,boolean brake,float cameraX,float cameraY){this.throttle=throttle;this.steer=steer;this.brake=brake;this.cameraX=cameraX;this.cameraY=cameraY;}
+        final long publishedNanos;
+        Drive(float throttle,float steer,boolean brake,float cameraX,float cameraY){this.throttle=throttle;this.steer=steer;this.brake=brake;this.cameraX=cameraX;this.cameraY=cameraY;this.publishedNanos=System.nanoTime();}
     }
     private volatile Drive drive=new Drive(0,0,false,0,0);
     ControlState(){for(int i=0;i<5;i++)fingers.add(new HashSet<Integer>());}
@@ -24,7 +25,12 @@ final class ControlState {
         float t=(combined&(DRIVE|REVERSE))!=0?throttle(combined):external.axis(true);
         float s=(combined&(LEFT|RIGHT))!=0?steer(combined):external.axis(false);
         boolean brake=held(combined,BRAKE);
-        drive=new Drive(brake?0:t,s,brake,external.camera(true),external.camera(false));
+        t=brake?0:t;
+        float cx=external.camera(true),cy=external.camera(false);
+        Drive previous=drive;
+        // Only changed effective input publishes a new immutable sample.
+        if(previous.throttle!=t||previous.steer!=s||previous.brake!=brake||previous.cameraX!=cx||previous.cameraY!=cy)
+            drive=new Drive(t,s,brake,cx,cy);
     }
     void down(int bit,int id){set(bit).add(id);publish();}
     void up(int bit,int id){set(bit).remove(id);publish();}

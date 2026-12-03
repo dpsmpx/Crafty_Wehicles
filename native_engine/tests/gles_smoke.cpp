@@ -39,7 +39,7 @@ int main(){
     if(timing)check(timer.begin(),"GPU query begin");
     auto stats=renderer.render(simple,*matrix,width,height);
     timer.end();
-    check(stats&&stats->draws==3&&stats->instances==7,renderer.error().c_str());
+    check(stats&&stats->base_shader&&stats->draws==3&&stats->instances==7,renderer.error().c_str());
     std::vector<unsigned char> pixels(width*height*4);
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
     check(glGetError()==GL_NO_ERROR,"pixel read");
@@ -64,11 +64,11 @@ int main(){
         check(visible>50,"scaled scene visible");
     }
     auto high=renderer.render(simple,*matrix,width,height,100,true,true);
-    check(high&&high->render_width==width&&high->render_height==height,"high returns to full target");
+    check(high&&!high->base_shader&&high->render_width==width&&high->render_height==height,"high returns to full target");
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
     check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"material option changes pixels");
     auto textured=renderer.render(simple,*matrix,width,height,100,true,false,false,true,100);
-    check(textured&&textured->texture&&textured->draws==stats->draws&&textured->post_draws==0,"texture resource without post");
+    check(textured&&!textured->base_shader&&textured->texture&&textured->draws==stats->draws&&textured->post_draws==0,"texture resource without post");
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
     check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"texture affects pixels");
     auto bright=renderer.render(simple,*matrix,width,height,100,true,false,false,false,120);

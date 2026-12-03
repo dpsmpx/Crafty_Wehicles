@@ -3,7 +3,13 @@ public final class InputHudTest {
     private static void check(boolean ok,String msg){if(!ok)throw new AssertionError(msg);}
     public static void main(String[] args){
         ControlState s=new ControlState();
-        s.down(ControlState.DRIVE,0);s.down(ControlState.LEFT,1);
+        ControlState.Drive neutral=s.drive();
+        s.clear();check(s.drive()==neutral,"unchanged input does not publish");
+        s.down(ControlState.DRIVE,0);ControlState.Drive pressed=s.drive();
+        check(pressed!=neutral&&pressed.throttle==1,"changed input publishes");
+        s.down(ControlState.DRIVE,1);check(s.drive()==pressed,"duplicate held pedal does not republish");
+        s.up(ControlState.DRIVE,1);check(s.drive()==pressed,"another pointer still holds pedal");
+        s.down(ControlState.LEFT,1);
         check(ControlState.throttle(s.snapshot())==1&&ControlState.steer(s.snapshot())==1,"drive+left in vehicle coordinates");
         s.down(ControlState.BRAKE,2);check(ControlState.held(s.snapshot(),ControlState.BRAKE),"third pointer");
         s.down(ControlState.DRIVE,3);s.up(ControlState.DRIVE,0);

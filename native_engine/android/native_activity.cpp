@@ -60,6 +60,10 @@ struct App {
     std::optional<std::uint64_t> audio_module_tick;
     std::uint64_t audio_recoveries=0;
     double interval_ms=0,peak_fps=0,target_hz=0;
+    Clock::time_point next_gpu_sample{};
+    double perf_ms=0,perf_sim_ms=0,perf_submit_ms=0,perf_input_ms=0,perf_input_max=0;
+    unsigned perf_frames=0,perf_ticks=0,perf_dropped=0,perf_inputs=0;
+    void reset_perf(){perf_ms=perf_sim_ms=perf_submit_ms=perf_input_ms=perf_input_max=0;perf_frames=perf_ticks=perf_dropped=perf_inputs=0;}
     double display_hz=0;
     int last_width=0,last_height=0,last_scale=-1,last_render_width=0,last_render_height=0;
     bool last_linear=false,last_material=false,last_coil=false,last_scale_fallback=false,last_fxaa=false,last_texture=false;
@@ -70,6 +74,7 @@ struct App {
     explicit App(editor::Workbench s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
     void reset_clock(){
         started=false;session.resume();monitor.reset();gpu.reset_samples();metrics=Metrics{};report={};last_event={};
+        reset_perf();next_gpu_sample={};
         interval_frames=0;interval_ms=peak_fps=0;audio_cues=audio_engine=0;audio_presentation.reset();audio_vehicle=0;audio_module_tick.reset();audio_recoveries=0;
     }
 };
@@ -111,9 +116,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         log(*a,msg);return str(env,msg);
     }catch(...){return str(env,"ERROR: surface setup");}
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync,jfloat display_hz,jint render_scale,jboolean linear_upscale,jboolean material_detail,jboolean fxaa_request,jboolean texture_detail,jint brightness_request,jint samples_request){
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync,jfloat display_hz,jint render_scale,jboolean linear_upscale,jboolean material_detail,jboolean fxaa_request,jboolean texture_detail,jint brightness_request,jint samples_request,jfloat input_age_ms){
     auto* a=get(handle);if(!a)return str(env,"ERROR: no session");
     try{
+        const auto entered=Clock::now();
         if(reset==JNI_TRUE){a->reset_clock();log(*a,"timing_epoch reason=resume_or_settings");}
         const int cap=diagnostics::valid_fps_cap(fps_cap)?fps_cap:static_cast<int>(a->policy.fps_limit);
         const int swap=vsync==JNI_TRUE?1:0;
@@ -161,20 +167,23 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         const auto elapsed=a->started?std::chrono::duration_cast<std::chrono::nanoseconds>(now-a->last):std::chrono::nanoseconds(0);
         a->last=now;a->started=true;
         const bool details=extended==JNI_TRUE;
+        const bool gpu_sample=now>=a->next_gpu_sample;
+        if(gpu_sample)a->next_gpu_sample=now+std::chrono::milliseconds(200);
         a->session.camera().orbit(yaw,pitch);a->session.camera().zoom(zoom);
         a->session.spring_style=coil==JNI_TRUE?cv::render::SpringStyle::coil:cv::render::SpringStyle::simple;
         auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE});
         auto matrix=a->session.camera().matrix(double(width)/height);
         if(!frame||!matrix)return str(env,"ERROR: simulation");
+        const double sim_ms=std::chrono::duration<double,std::milli>(Clock::now()-now).count();
         if(a->session.editing()||a->session.lan())a->audio_cues=a->audio_engine=0;
         else{
             a->audio_cues|=frame->audio.cues;
             if(frame->ticks)a->audio_engine=frame->audio.engine;
         }
-        if(details)a->gpu.begin();
+        if(gpu_sample)a->gpu.begin();
         auto stats=a->renderer.render(frame->batches,*matrix,width,height,quality_scale,linear,material,fxaa,texture,brightness,samples);
         a->gpu.end();
-        if(!details)a->gpu.reset_samples();
+        // GPU queries sampled at 5 Hz, including with extended HUD disabled.
         if(!stats)return str(env,"ERROR: "+a->renderer.error());
         if(a->last_render_width!=stats->render_width||a->last_render_height!=stats->render_height||a->last_scale_fallback!=stats->scale_fallback||a->last_effective_fxaa!=stats->fxaa||a->last_effective_texture!=stats->texture||a->last_effective_brightness!=stats->brightness||a->last_post_fallback!=stats->post_fallback||a->last_effective_samples!=stats->samples||a->last_msaa_fallback!=stats->msaa_fallback){
             a->last_render_width=stats->render_width;a->last_render_height=stats->render_height;a->last_scale_fallback=stats->scale_fallback;a->last_effective_fxaa=stats->fxaa;a->last_effective_texture=stats->texture;a->last_effective_brightness=stats->brightness;a->last_post_fallback=stats->post_fallback;a->last_effective_samples=stats->samples;a->last_msaa_fallback=stats->msaa_fallback;
@@ -186,8 +195,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             cv::diagnostics::Frame f;
             f.ms=std::chrono::duration<double,std::milli>(elapsed).count();
             ++a->interval_frames;a->interval_ms+=f.ms;
-            if(details){f.cpu_ms=submit_ms;f.cpu_percent=a->metrics.cpu;f.resident_bytes=a->metrics.rss;f.gpu_ms=a->gpu.latest();}
+            f.cpu_ms=submit_ms;f.gpu_ms=a->gpu.latest();
+            if(details){f.cpu_percent=a->metrics.cpu;f.resident_bytes=a->metrics.rss;}
             f.physics_ticks=frame->ticks;f.dropped_ticks=frame->dropped;
+            ++a->perf_frames;a->perf_ms+=f.ms;a->perf_sim_ms+=sim_ms;a->perf_submit_ms+=submit_ms;
+            a->perf_ticks+=f.physics_ticks;a->perf_dropped+=f.dropped_ticks;
+            if(std::isfinite(input_age_ms)&&input_age_ms>=0&&input_age_ms<=60000){
+                const double age=input_age_ms+std::chrono::duration<double,std::milli>(now-entered).count();
+                ++a->perf_inputs;a->perf_input_ms+=age;a->perf_input_max=std::max(a->perf_input_max,age);
+            }
             const auto e=a->monitor.record(f);
             if(details&&e&&(e->stutter||e->physics_overrun)&&
                (a->last_event==Clock::time_point{}||now-a->last_event>=std::chrono::seconds(1))){
@@ -197,6 +213,23 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                     +" dropped="+std::to_string(f.dropped_ticks)+" freeze="+std::to_string(e->freeze)
                     +" draws="+std::to_string(stats->draws)+" tris="+std::to_string(stats->triangles));
             }
+        }
+        if(a->perf_ms>=2000&&a->perf_frames){
+            const auto s=a->monitor.snapshot();
+            std::ostringstream line;line<<std::fixed<<std::setprecision(2)
+                <<"perf fps="<<1000.0*a->perf_frames/a->perf_ms<<" frames="<<a->perf_frames<<" window_ms="<<a->perf_ms
+                <<" low1="<<s.low1<<" low01="<<s.low01<<" max_ms="<<s.max_ms<<" sim_and_batches_ms="<<a->perf_sim_ms/a->perf_frames
+                <<" cpu_frame_work_ms="<<a->perf_submit_ms/a->perf_frames<<" gpu_draw_sample_ms=";
+            if(auto gpu=a->gpu.latest())line<<*gpu;else line<<"N/A";
+            line<<" physics_hz="<<1000.0*a->perf_ticks/a->perf_ms<<" dropped="<<a->perf_dropped
+                <<" input_samples="<<a->perf_inputs<<" input_to_frame_avg_ms=";
+            if(a->perf_inputs)line<<a->perf_input_ms/a->perf_inputs<<" input_to_frame_max_ms="<<a->perf_input_max;
+            else line<<"N/A input_to_frame_max_ms=N/A";
+            line<<" mode="<<(a->session.editing()?"edit":"play")<<" lan="<<a->session.lan()
+                <<" render="<<stats->render_width<<"x"<<stats->render_height<<" material="<<material<<" coil="<<coils<<" texture="<<stats->texture
+                <<" base_shader="<<stats->base_shader<<" fxaa="<<stats->fxaa<<" msaa="<<stats->samples<<" post_draws="<<stats->post_draws<<" draws="<<stats->draws
+                <<" instances="<<stats->instances<<" tris="<<stats->triangles<<" upload_bytes="<<stats->uploaded_bytes;
+            log(*a,line.str());a->reset_perf();
         }
         if(a->interval_ms<1000)return nullptr;
         const double current=1000.0*a->interval_frames/a->interval_ms;

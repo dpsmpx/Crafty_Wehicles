@@ -11,12 +11,13 @@ mkdir -p "$out" "$work/dex" "$work/lib/arm64-v8a"
 cp build/native-android/libcv_native.so "$work/lib/arm64-v8a/"
 mapfile -t classes < <(find build/native-android/classes -name '*.class')
 (( ${#classes[@]} > 0 ))
-"$sdk/d8" --min-api 24 --lib "$jar" --output "$work/dex" "${classes[@]}"
+"$sdk/d8" --release --min-api 24 --lib "$jar" --output "$work/dex" "${classes[@]}"
 "$sdk/aapt2" link -I "$jar" --manifest native_engine/android/AndroidManifest.xml -o "$work/unsigned.apk"
 (cd "$work/dex" && zip -q "$work/unsigned.apk" classes.dex)
 mkdir -p "$work/assets/licenses"
 cp build/openssl-android/LICENSE.txt "$work/assets/licenses/OpenSSL.txt"
-(cd "$work" && zip -q "$work/unsigned.apk" assets/licenses/OpenSSL.txt)
+printf 'source=%s ci_run=%s channel=native-preview native_build=Release dex=release\n' "${GITHUB_SHA:-unknown}" "${GITHUB_RUN_ID:-local}" > "$work/assets/build-info.txt"
+(cd "$work" && zip -q "$work/unsigned.apk" assets/licenses/OpenSSL.txt assets/build-info.txt)
 (cd "$work" && zip -q "$work/unsigned.apk" lib/arm64-v8a/libcv_native.so)
 "$sdk/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
 for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
@@ -35,6 +36,7 @@ actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$work/verify.tx
 "$sdk/aapt" dump badging "$out/CraftyVehicles-native-preview.apk" > "$out/badging.txt"
 grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.nativepreview' versionCode='5' versionName='0\.1\.4'" "$out/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$out/badging.txt"
+if grep -q "^application-debuggable" "$out/badging.txt"; then echo "::error::Preview must not be debuggable"; exit 1; fi
 printf 'Certificate SHA-256: %s\n' "$actual" > "$out/signing-certificate.txt"
 (cd "$out" && sha256sum CraftyVehicles-native-preview.apk > SHA256SUMS.txt)
 echo "Standalone native preview signed and verified."

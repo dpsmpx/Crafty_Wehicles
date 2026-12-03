@@ -29,7 +29,7 @@ public final class NativeActivity extends Activity {
     private static native void suspendNetwork(long handle);
     private static native String surface(long handle);
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
-        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail,boolean fxaa,boolean textureDetail,int brightness,int msaa);
+        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail,boolean fxaa,boolean textureDetail,int brightness,int msaa,float inputAgeMs);
     private static native String exportJournal(long handle);
     private static native long audioSample(long handle);
     private static native String catalog();
@@ -248,9 +248,19 @@ public final class NativeActivity extends Activity {
     private int cameraPointer=-1;
     private boolean reset=true;
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
+    private final java.util.concurrent.atomic.AtomicReference<String> pendingHud=new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicBoolean hudQueued=new java.util.concurrent.atomic.AtomicBoolean();
     private void update(String s){
         if(s==null)return;
+        pendingHud.set(s);
+        scheduleHud();
+    }
+    private void scheduleHud(){
+        if(!hudQueued.compareAndSet(false,true))return;
         runOnUiThread(()->{
+            try{
+            String s=pendingHud.getAndSet(null);
+            if(s==null)return;
             if(isFinishing()||isDestroyed())return;
             int newline=s.indexOf('\n');
             if(s.startsWith("FPS ")){
@@ -259,12 +269,15 @@ public final class NativeActivity extends Activity {
             }else{
                 fps.setText("FPS --");status.setText(tr(s));
             }
-            detailsScroll.setVisibility(status.length()==0?View.GONE:View.VISIBLE);
+            int visibility=status.length()==0?View.GONE:View.VISIBLE;
+            if(detailsScroll.getVisibility()!=visibility)detailsScroll.setVisibility(visibility);
+            }finally{hudQueued.set(false);if(pendingHud.get()!=null)scheduleHud();}
         });
     }
     private void clearInput(){
         controls.clear();for(Button b:driveButtons)b.setPressed(false);
         cameraPointer=-1;
+        synchronized(cameraLock){yaw=pitch=0;zoom=1;}
     }
     private Button hold(String text,int bit){
         Button b=new Button(this);labelButton(b,text);b.setMinWidth(dp(56));b.setMinimumHeight(dp(48));
@@ -1771,9 +1784,14 @@ public final class NativeActivity extends Activity {
         ++audioGeneration;
         if(audio!=null){audio.configure(soundEnabled,soundVolume);audio.setActive(!paused&&hasWindowFocus());}
     }
+    private String buildStamp(){
+        try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(getAssets().open("build-info.txt"),StandardCharsets.UTF_8))){
+            String line=reader.readLine();return line==null?"build=unknown":line;
+        }catch(java.io.IOException e){return "build=unknown";}
+    }
     private void saveJournal(boolean copy){
         if(handle==0)return;
-        String report=exportJournal(handle);
+        String report=buildStamp()+"\n"+exportJournal(handle);
         // Bounded private file, rewritten rather than unbounded append.
         try(FileOutputStream file=openFileOutput("native-diagnostics.txt",MODE_PRIVATE)){
             file.write(report.getBytes(StandardCharsets.UTF_8));
@@ -1822,7 +1840,8 @@ public final class NativeActivity extends Activity {
         view.setRenderer(new GLSurfaceView.Renderer(){
             private int width,height;
             private boolean ready;
-            private long lastDisplaySample,lastAudioSample,lastCameraSample,lastHudSample;
+            private long lastDisplaySample,lastAudioSample,lastCameraSample;
+            private ControlState.Drive previousInput;
             private float displayHz;
             @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
                 String s=surface(handle);ready=s.startsWith("OK ");update(s);
@@ -1839,12 +1858,17 @@ public final class NativeActivity extends Activity {
                     lastDisplaySample=displayNow;
                 }
                 ControlState.Drive input=controls.drive();
+                // Monotonic publication-to-GL-read latency, not end-to-end display latency.
+                float inputAge=-1;
+                if(previousInput!=null&&previousInput!=input&&!restart)
+                    inputAge=Math.max(0,Math.min(60000,(System.nanoTime()-input.publishedNanos)/1000000f));
+                previousInput=input;
                 float dt=restart||lastCameraSample==0?0:Math.min(50,Math.max(0,displayNow-lastCameraSample))/1000f;
                 lastCameraSample=displayNow;
                 float scale=dt*cameraSensitivity/100f;
                 y-=input.cameraX*2.4f*scale;p+=input.cameraY*1.6f*scale;
                 GraphicsSettings quality=graphics;
-                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material,quality.fxaa,quality.texture,quality.brightness,quality.msaa);
+                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material,quality.fxaa,quality.texture,quality.brightness,quality.msaa,inputAge);
                 if(s!=null&&s.startsWith("ERROR:")){
                     ready=false;
                     runOnUiThread(()->{if(audio!=null)audio.accept(0);});
@@ -1859,8 +1883,8 @@ public final class NativeActivity extends Activity {
                         finally{audioQueued.set(false);}
                     });
                 }
-                // Avoid a UI-thread runnable for every 120 Hz rendered frame.
-                if(displayNow-lastHudSample>=100||!ready){lastHudSample=displayNow;update(s);}
+                // Native returns a report only about once a second. Never discard it.
+                if(s!=null)update(s);
             }
         });
         view.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);

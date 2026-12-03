@@ -5,6 +5,36 @@
 #include <type_traits>
 namespace cv::render {
 namespace {
+// Dedicated lightweight pipeline: optional world/local coordinates and
+// texture/derivative instructions are absent when both material effects are off.
+constexpr char base_vs[]=R"GLSL(#version 300 es
+precision highp float;
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec3 vertexColor;
+layout(location=3) in mat4 model;
+layout(location=7) in mat3 normalMatrix;
+layout(location=10) in vec3 tint;
+uniform mat4 viewProjection;
+out highp vec3 worldNormal;
+out mediump vec3 color;
+void main(){
+    gl_Position=viewProjection*(model*vec4(position,1.0));
+    worldNormal=normalMatrix*normal;
+    color=vertexColor*tint;
+}
+)GLSL";
+constexpr char base_fs[]=R"GLSL(#version 300 es
+precision mediump float;
+in highp vec3 worldNormal;
+in mediump vec3 color;
+out vec4 fragColor;
+void main(){
+    vec3 n=normalize(worldNormal);
+    float diffuse=max(dot(n,normalize(vec3(0.35,0.85,0.4))),0.0);
+    fragColor=vec4(clamp(color*(0.38+0.62*diffuse),0.0,1.0),1.0);
+}
+)GLSL";
 constexpr char vs_source[]=R"GLSL(#version 300 es
 precision highp float;
 layout(location=0) in vec3 position;
@@ -158,7 +188,7 @@ void GlesRenderer::destroy(GpuMesh& m){
     glDeleteBuffers(3,buffers);m={};
 }
 void GlesRenderer::abandon(){
-    program_=composite_=composite_vao_=material_texture_=0;
+    program_=base_program_=composite_=composite_vao_=material_texture_=0;base_vp_=-1;
     vp_=detail_=texture_enabled_=texture_sampler_=scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
     composite_failed_=texture_failed_=false;boxes_={};cylinders_={};terrain_={};
     target_=color_=depth_=0;target_width_=target_height_=failed_width_=failed_height_=0;
@@ -301,6 +331,7 @@ bool GlesRenderer::present(int rw,int rh,int width,int height,bool linear,bool f
 void GlesRenderer::release(){
     release_target();destroy(boxes_);destroy(cylinders_);destroy(terrain_);
     if(program_)glDeleteProgram(program_);
+    if(base_program_)glDeleteProgram(base_program_);
     if(composite_)glDeleteProgram(composite_);
     if(composite_vao_)glDeleteVertexArrays(1,&composite_vao_);
     if(material_texture_)glDeleteTextures(1,&material_texture_);
@@ -357,10 +388,21 @@ bool GlesRenderer::initialize(){
     glDeleteShader(vs);glDeleteShader(fs);
     GLint ok=0;glGetProgramiv(program_,GL_LINK_STATUS,&ok);
     if(!ok){error_=info(program_,false);release();return false;}
+    const auto bvs=compile(GL_VERTEX_SHADER,base_vs,error_);
+    const auto bfs=bvs?compile(GL_FRAGMENT_SHADER,base_fs,error_):0;
+    GLint base_ok=0;
+    if(bvs&&bfs){
+        base_program_=glCreateProgram();
+        if(base_program_){glAttachShader(base_program_,bvs);glAttachShader(base_program_,bfs);glLinkProgram(base_program_);glGetProgramiv(base_program_,GL_LINK_STATUS,&base_ok);}
+    }
+    if(bvs)glDeleteShader(bvs);
+    if(bfs)glDeleteShader(bfs);
+    if(!base_ok){if(base_program_)error_=info(base_program_,false);release();return false;}
+    base_vp_=glGetUniformLocation(base_program_,"viewProjection");
     vp_=glGetUniformLocation(program_,"viewProjection");
     detail_=glGetUniformLocation(program_,"materialDetail");
     texture_enabled_=glGetUniformLocation(program_,"textureEnabled");texture_sampler_=glGetUniformLocation(program_,"materialTexture");
-    if(vp_<0||detail_<0||texture_enabled_<0||texture_sampler_<0||!upload(boxes_,primitive(ShapeKind::box))||!upload(cylinders_,primitive(ShapeKind::prism24))){
+    if(base_vp_<0||vp_<0||detail_<0||texture_enabled_<0||texture_sampler_<0||!upload(boxes_,primitive(ShapeKind::box))||!upload(cylinders_,primitive(ShapeKind::prism24))){
         if(error_.empty())error_="renderer initialization failed";
         release();return false;
     }
@@ -404,9 +446,9 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     const bool wants_post=fxaa||brightness!=100;
     const bool post=wants_post&&ensure_composite();
     samples=samples==2||samples==4?samples:0;
-    if(!samples){release_msaa();failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;}
+    if(!samples){if(msaa_target_)release_msaa();failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;}
     const bool wants_target=wants_scale||post||samples!=0;
-    if(!wants_target){release_target();failed_width_=failed_height_=0;}
+    if(!wants_target){if(target_)release_target();failed_width_=failed_height_=0;}
     const bool offscreen=wants_target&&ensure_target(rw,rh);
     const bool multisampled=offscreen&&samples!=0&&ensure_msaa(rw,rh,samples);
     glActiveTexture(GL_TEXTURE0);
@@ -418,11 +460,16 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
     glClearColor(0.16f,0.22f,0.30f,1);glClearDepthf(1);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-    glUseProgram(program_);glUniformMatrix4fv(vp_,1,GL_FALSE,vp.data());glUniform1i(detail_,material?1:0);
-    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,textured?material_texture_:0);
-    glUniform1i(texture_sampler_,0);glUniform1i(texture_enabled_,textured?1:0);
+    const bool base=!material&&!textured;
+    if(base){
+        glUseProgram(base_program_);glUniformMatrix4fv(base_vp_,1,GL_FALSE,vp.data());
+    }else{
+        glUseProgram(program_);glUniformMatrix4fv(vp_,1,GL_FALSE,vp.data());glUniform1i(detail_,material?1:0);
+        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,textured?material_texture_:0);
+        glUniform1i(texture_sampler_,0);glUniform1i(texture_enabled_,textured?1:0);
+    }
     DrawStats stats;stats.render_width=offscreen?rw:width;stats.render_height=offscreen?rh:height;
-    stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;stats.samples=multisampled?samples:0;stats.msaa_fallback=samples!=0&&!multisampled;bool ok=true;
+    stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;stats.base_shader=base;stats.samples=multisampled?samples:0;stats.msaa_fallback=samples!=0&&!multisampled;bool ok=true;
     if(terrain_.vao){
         static const std::vector<PackedInstance> identity=[]{
             PackedInstance p;p.model={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -431,7 +478,7 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         ok=draw(terrain_,identity,stats);
     }
     if(ok)ok=draw(boxes_,b.boxes,stats)&&draw(cylinders_,b.cylinders,stats);
-    glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
+    glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);if(!base)glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
     if(!ok||!gl_ok(error_,"frame")){glBindFramebuffer(GL_FRAMEBUFFER,0);return std::nullopt;}
     if(multisampled){
         // Resolve at identical dimensions with NEAREST; scale/post happens afterwards.

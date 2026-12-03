@@ -12,12 +12,14 @@ struct DrawStats {
     bool scale_fallback{},post_fallback{},fxaa{},texture{};
     int brightness{100};
     unsigned post_draws{};
+    bool base_shader{};
     int samples{};
     bool msaa_fallback{};
 };
 class GlesRenderer {
     struct GpuMesh {GLuint vao{},vertices{},indices{},instances{};GLsizei count{};std::size_t capacity{};};
-    GLuint program_{};
+    GLuint program_{},base_program_{};
+    GLint base_vp_{-1};
     GLint vp_{-1},detail_{-1},texture_enabled_{-1},texture_sampler_{-1};
     GLuint composite_{},composite_vao_{},material_texture_{};
     GLint scene_sampler_{-1},scene_texel_{-1},fxaa_uniform_{-1},brightness_uniform_{-1};
