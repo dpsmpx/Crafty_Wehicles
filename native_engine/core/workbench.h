@@ -339,6 +339,20 @@ public:
             }
             return "No completed objective to record";
         }
+        if(action=="wheel_details"){
+            if(editing_||lan_)return "Local vehicle required";
+            const auto& wheels=vehicle().wheels();
+            if(wheels.empty())return "No wheels available";
+            std::string out="WHEEL DETAILS";
+            for(const auto& w:wheels){
+                out+="\n"+std::to_string(w.id)+"\t"+std::to_string(w.owner)+"\t"+(w.contact?"1":"0")+"\t"+
+                     std::to_string(w.angular_speed*60/(2*std::acos(-1.0)))+"\t"+std::to_string(w.slip_speed)+"\t"+
+                     std::to_string(w.slip_ratio)+"\t"+std::to_string(w.load)+"\t"+std::to_string(w.drive_request)+"\t"+
+                     std::to_string(w.longitudinal)+"\t"+std::to_string(w.friction_utilization)+"\t"+
+                     std::to_string(static_cast<unsigned>(w.surface));
+            }
+            return out;
+        }
         if(action=="wheel_diagnostics"){
             if(editing_||lan_)return "Local vehicle required";
             const auto axles=axle_loads(vehicle().wheels());

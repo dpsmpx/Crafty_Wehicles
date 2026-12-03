@@ -332,6 +332,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("LESSON COMPLETE\n")){recordLesson(message.substring("LESSON COMPLETE\n".length()));return;}
         if(message.startsWith("ELEMENT LIST\n")){if(editing&&!mapEditing&&!paused)elementListDialog(message.substring("ELEMENT LIST\n".length()));return;}
         if(message.startsWith("ELEMENT POSITION\n")){if(editing&&!mapEditing&&!paused)elementPositionDialog(message.substring("ELEMENT POSITION\n".length()));return;}
+        if(message.startsWith("WHEEL DETAILS\n")){if(!editing&&!paused)wheelDetails(message.substring("WHEEL DETAILS\n".length()));return;}
         if(message.startsWith("WHEEL DIAGNOSTICS\n")){if(!editing&&!paused)wheelDiagnostics(message.substring("WHEEL DIAGNOSTICS\n".length()));return;}
         if(message.startsWith("PLACEMENT\n")){if(editing&&!mapEditing&&!paused)placementDialog(message.substring("PLACEMENT\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
@@ -788,9 +789,9 @@ public final class NativeActivity extends Activity {
             String id=row.substring(0,tab),kind=row.substring(tab+1);
             ids.add(id);kinds.add(kind);labels.add("#"+id+" "+kind);
         }
-        labels.add("Logic signals");labels.add("Gear +");labels.add("Gear -");labels.add("Wheel diagnostics");
+        labels.add("Logic signals");labels.add("Gear +");labels.add("Gear -");labels.add("Wheel diagnostics");labels.add("Individual wheels");
         new AlertDialog.Builder(this).setTitle(tr("Vehicle equipment")).setItems(tr(labels.toArray(new String[0])),(d,n)->{
-            if(n>=ids.size()){editCommand(n==ids.size()?"logic_list":n==ids.size()+1?"shift_up":n==ids.size()+2?"shift_down":"wheel_diagnostics","");return;}
+            if(n>=ids.size()){editCommand(n==ids.size()?"logic_list":n==ids.size()+1?"shift_up":n==ids.size()+2?"shift_down":n==ids.size()+3?"wheel_diagnostics":"wheel_details","");return;}
             String id=ids.get(n),kind=kinds.get(n);
             String[] names,actions;
             if(kind.equals("winch")){
@@ -806,6 +807,30 @@ public final class NativeActivity extends Activity {
             }
             new AlertDialog.Builder(this).setTitle("#"+id+" "+kind).setItems(tr(names),(dialog,k)->editCommand(actions[k],id)).show();
         }).show();
+    }
+    private void wheelDetails(String raw){
+        java.text.DecimalFormat number=new java.text.DecimalFormat("0.##");
+        StringBuilder out=new StringBuilder();
+        String[] surfaces={"Asphalt","Grass","Gravel","Mud","Ice"};
+        try{
+            for(String line:raw.split("\n")){
+                String[] p=line.split("\t",-1);if(p.length!=11)return;
+                int surface=Integer.parseInt(p[10]);if(surface<0||surface>=surfaces.length)return;
+                boolean contact=p[2].equals("1");if(!contact&&!p[2].equals("0"))return;
+                double[] values=new double[7];
+                for(int i=0;i<values.length;i++){values[i]=Double.parseDouble(p[i+3]);if(!Double.isFinite(values[i]))return;}
+                out.append(tr("Wheel")).append(" #").append(p[0]).append(" · ").append(tr("Physical group")).append(" #").append(p[1]).append("\n");
+                out.append(contact?tr(surfaces[surface]):tr("Airborne")).append(" · ").append(number.format(values[0])).append(" ").append(tr("rpm")).append("\n");
+                out.append(tr("Requested drive")).append(": ").append(number.format(values[4])).append(" N\n");
+                if(contact){
+                    out.append(tr("Slip speed")).append(": ").append(number.format(values[1])).append(" m/s · ").append(number.format(values[2]*100)).append("%\n");
+                    out.append(tr("Wheel load")).append(": ").append(number.format(values[3])).append(" N\n");
+                    out.append(tr("Longitudinal contact force")).append(": ").append(number.format(values[5])).append(" N · ").append(tr("Grip utilization")).append(": ").append(number.format(values[6]*100)).append("%\n");
+                }
+                out.append("\n");
+            }
+        }catch(NumberFormatException e){return;}
+        new AlertDialog.Builder(this).setTitle(tr("Individual wheels")).setMessage(out.toString()).setPositiveButton(tr("OK"),null).show();
     }
     private void wheelDiagnostics(String raw){
         StringBuilder out=new StringBuilder();java.text.DecimalFormat number=new java.text.DecimalFormat("0.##");

@@ -28,6 +28,13 @@ inline double tire_free_spin(double omega,double drive,double radius,double iner
     const double brake_step=std::max(0.0,brake_torque)*dt/inertia;
     return std::clamp(next-std::clamp(next,-brake_step,brake_step),-300.0,300.0);
 }
+// Rolling loss is a dissipative axle torque, not a contact impulse
+// that could accelerate the wheel while slowing its chassis.
+inline double tire_rolling_loss(double omega,double radius,double inertia,double mass_share,double drag,double dt){
+    const double torque=std::max(0.0,drag)*mass_share*std::abs(omega)*radius*radius;
+    const double step=torque*dt/inertia;
+    return omega-std::clamp(omega,-step,step);
+}
 inline double tire_contact_request(double omega,double speed,double radius,double inertia,double mass_share,double dt){
     // Solve the relative rim/ground speed in a single reduced-mass
     // impulse, prior to applying the combined friction circle.
@@ -1067,7 +1074,8 @@ private:
             };
             if(rotational){
                 const double brake_torque=gear.brake&&connected.contains(w.owner)?w.mass_share*9.81*w.radius*w.brake:0;
-                w.angular_speed=tire_free_spin(w.angular_speed,request(),w.radius,w.inertia,brake_torque,dt);
+                w.drive_request=request();
+                w.angular_speed=tire_free_spin(w.angular_speed,w.drive_request,w.radius,w.inertia,brake_torque,dt);
             }
             const auto free_roll=[&](){if(rotational)w.rotation=std::remainder(w.rotation+w.angular_speed*dt,2*std::acos(-1.0));};
             if(up.y<0.15){free_roll();continue;}
@@ -1110,9 +1118,12 @@ private:
             w.drive_request=request();
             double longitudinal=w.drive_request-resist;
             if(rotational){
+                // No rolling loss while airborne. On contact this torque
+                // always opposes angular motion, including reverse.
+                w.angular_speed=tire_rolling_loss(w.angular_speed,w.radius,w.inertia,share,0.04+profile.drag,dt);
                 w.slip_speed=w.angular_speed*w.radius-long_speed;
                 w.slip_ratio=w.slip_speed/std::max({1.0,std::abs(long_speed),std::abs(w.angular_speed*w.radius)});
-                longitudinal=tire_contact_request(w.angular_speed,long_speed,w.radius,w.inertia,share,dt)-resist;
+                longitudinal=tire_contact_request(w.angular_speed,long_speed,w.radius,w.inertia,share,dt);
             }else if(gear.brake&&connected.contains(w.owner)){
                 // Brake supplements rolling resistance but cannot reverse
                 // longitudinal motion by itself in one isolated wheel share.
@@ -1123,7 +1134,7 @@ private:
             const double limit=mu*w.load,combined=std::hypot(longitudinal,side);
             w.grip_limited=combined>limit;
             if(w.grip_limited){longitudinal*=limit/combined;side*=limit/combined;}
-            w.friction_utilization=limit>1e-9?std::min(1.0,combined/limit):0;
+            w.friction_utilization=limit>1e-9?std::min(1.0,combined/limit):(combined>1e-9?1.0:0.0);
             w.longitudinal=longitudinal;w.lateral=side;
             if(rotational)w.angular_speed=tire_reaction(w.angular_speed,longitudinal,w.radius,w.inertia,dt);
             else w.angular_speed=long_speed/w.radius;

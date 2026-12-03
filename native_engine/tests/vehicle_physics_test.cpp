@@ -31,6 +31,13 @@ int main(){
     check(tire_contact_request(-20,0,0.5,2,50,dt)<0,"negative slip transmits reverse force");
     check(tire_reaction(10,100,0.5,2,dt)<10,"traction reaction reduces angular speed");
     check(tire_free_spin(300,100,0.5,2,0,dt)==300,"angular speed bounded");
+    for(double omega:{-100.0,-10.0,0.0,10.0,100.0}){
+        for(double drag:{0.0,0.04,0.69,100.0}){
+            const auto after=tire_rolling_loss(omega,0.49,1.08,60,drag,dt);
+            check(std::abs(after)<=std::abs(omega)&&after*omega>=0,"rolling resistance dissipates without reversal");
+        }
+    }
+    check(tire_rolling_loss(10,0.49,1.08,60,0.69,dt)<tire_rolling_loss(10,0.49,1.08,60,0.04,dt),"mud increases rolling loss");
     check(suspension_bump(0.20,0.30,0.24)==0,"no bump within travel");
     check(std::abs(suspension_load(0.20,0.30,0.24,1000,100,0,8000)-100)<1e-8,"linear spring within travel");
     check(suspension_load(-0.1,0.30,0.24,1000,100,0,8000)>400,"progressive bump stop below travel");
@@ -116,6 +123,20 @@ int main(){
         check(slipped&&t->body().pose().center.z>0.1,"rotational traction and slip");
         run(*t,120,{0,0,true},ice);
         for(const auto& w:t->wheels())check(w.drive_request==0,"rotational brake cancels motor");
+    }
+    {
+        auto d=car();for(auto& p:d.parts)if(p.kind=="cab")p.settings["transmission"]={{"tire_model",std::string("rotational")}};
+        auto airborne=Vehicle::create(d,{0,10,0});check(bool(airborne),"airborne tire fixture");
+        auto report=run(*airborne,5,{1,0,false});
+        check(report.grounded==0,"airborne no ground contacts");
+        double requested=0;
+        for(const auto& w:airborne->wheels()){
+            check(!w.contact&&w.load==0&&w.longitudinal==0&&w.slip_speed==0,"airborne contact telemetry cleared");
+            if(w.driven)check(w.angular_speed>0&&w.drive_request>0,"airborne driven wheel spins");
+            else check(w.angular_speed==0&&w.drive_request==0,"passive airborne wheel not driven");
+            requested+=w.drive_request;
+        }
+        check(std::abs(requested-report.motor_force)<1e-8,"airborne motor request accounted");
     }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);

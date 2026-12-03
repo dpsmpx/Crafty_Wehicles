@@ -44,5 +44,23 @@ int main(){
     }
     check(sloped&&gravel&&v->body().pose().center.z>5&&v->body().pose().center.y>start+0.15,"climb ramp with terrain normals");
     check(v->body().pose().center.y<start+3,"bounded height");
+    // Same physical vehicle with the opt-in rotational model. Verify the
+    // mixed-surface contact transition, not a predetermined lap time.
+    for(auto& p:design.parts)if(p.kind=="cab")p.settings["transmission"]={{"tire_model",std::string("rotational")}};
+    auto rotational=Vehicle::create(design);check(bool(rotational),"rotational terrain vehicle");
+    Ground mixed;mixed.boundary=1.5;mixed.beyond=Surface::gravel;
+    bool road_seen=false,gravel_seen=false,ice_seen=false;
+    for(int i=0;i<720;++i){
+        if(i==480){mixed.base=Surface::ice;mixed.beyond=Surface::ice;}
+        auto r=rotational->step(dt,{i<240?0.0:0.8,0,false},mixed);
+        check(bool(r)&&finite(rotational->body().pose().center),"mixed terrain rotational step");
+        for(const auto& w:rotational->wheels())if(w.contact){
+            road_seen|=w.surface==Surface::asphalt;gravel_seen|=w.surface==Surface::gravel;ice_seen|=w.surface==Surface::ice;
+            check(std::isfinite(w.angular_speed)&&std::abs(w.angular_speed)<=300&&std::abs(w.slip_ratio)<=2,"bounded mixed surface rotation");
+            const auto profile=surface_profile(w.surface);
+            check(std::hypot(w.longitudinal,w.lateral)<=profile.grip*0.6*w.grip*(w.offroad?profile.offroad:1)*w.load+1e-8,"mixed surface friction limit");
+        }
+    }
+    check(road_seen&&gravel_seen&&ice_seen&&rotational->body().pose().center.z>0.5,"rotational vehicle traverses material changes");
     std::cout<<"terrain checks passed\n";
 }
