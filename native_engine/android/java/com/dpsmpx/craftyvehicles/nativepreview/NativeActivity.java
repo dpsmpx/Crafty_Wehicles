@@ -2330,7 +2330,7 @@ public final class NativeActivity extends Activity {
             if(a==MotionEvent.ACTION_UP&&editing&&!paused&&!modePending&&!moved&&cameraPointer>=0&&handle!=0&&v.getWidth()>0&&v.getHeight()>0&&Math.hypot(e.getX()-downX,e.getY()-downY)<=dp(8)){
                 final float x=e.getX()/v.getWidth(),y=e.getY()/v.getHeight(),aspect=(float)v.getWidth()/v.getHeight();
                 long h=handle;
-                view.queueEvent(()->{String result=editorTap(h,x,y,aspect);int state=editorUiState(h);runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(result);applyEditorState(state);}});});
+                view.queueEvent(()->{String result=editorTap(h,x,y,aspect);int editorBits=editorUiState(h);runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(result);applyEditorState(editorBits);}});});
             }
             if(a==MotionEvent.ACTION_CANCEL||a==MotionEvent.ACTION_UP)cameraPointer=-1;
             else if(a==MotionEvent.ACTION_POINTER_UP&&e.getPointerId(e.getActionIndex())==cameraPointer){
