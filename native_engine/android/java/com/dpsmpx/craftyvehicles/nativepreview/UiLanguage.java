@@ -221,6 +221,18 @@ final class UiLanguage {
         RU.put("Place rope visually","Разместить трос на карте");
         RU.put("Move object visually","Переместить объект на карте");
         RU.put("Rotate object visually","Повернуть объект на карте");
+        RU.put("Scale object visually","Изменить масштаб объекта на карте");
+        RU.put("Copy object visually","Копировать объект на карте");
+        RU.put("Tap a map object to scale","Выберите объект для масштабирования");
+        RU.put("Tap a map object to copy","Выберите объект для копирования");
+        RU.put("Linked object cannot be scaled","Связанный объект нельзя масштабировать");
+        RU.put("Choose map scale radius","Укажите радиус масштабирования");
+        RU.put("Choose a scale radius within 0.25 to 4 times","Укажите радиус в пределах масштаба 0,25–4");
+        RU.put("Choose a different map scale radius","Укажите другой радиус масштабирования");
+        RU.put("Choose copy destination (no external links)","Укажите место копии (без внешних связей)");
+        RU.put("Choose a different copy destination","Укажите другое место копии");
+        RU.put("Tap a map object, then set a radius point X and Z. Mass and center stay fixed.","Выберите объект, затем задайте точку радиуса X и Z. Масса и центр не меняются.");
+        RU.put("Tap a map object, then set copy X and Z. External links are not copied.","Выберите объект, затем задайте X и Z копии. Внешние связи не копируются.");
         RU.put("Tap a map object to rotate","Выберите объект для поворота");
         RU.put("Linked object cannot be rotated","Связанный объект нельзя повернуть");
         RU.put("Choose map rotation direction","Укажите направление поворота");

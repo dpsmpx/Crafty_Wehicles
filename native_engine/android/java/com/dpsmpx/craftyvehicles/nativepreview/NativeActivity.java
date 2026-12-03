@@ -2636,9 +2636,9 @@ public final class NativeActivity extends Activity {
         }
         label.append(" · ").append(tr(m.grid?"Grid on":"Grid off"));
         if(m.stage!=0){
-            label.append("\n").append(tr(m.stage==3?"Placement ready":m.stage==1?(EditorUiState.MapHud.linkTool(m.tool)?"Tap second body or terrain anchor":"move_object".equals(m.tool)?"Choose map move destination":"rotate_object".equals(m.tool)?"Choose map rotation direction":"Choose or adjust bridge endpoint"):"Invalid placement"));
-        }else if("move_object".equals(m.tool)||"rotate_object".equals(m.tool)){
-            label.append("\n").append(tr("rotate_object".equals(m.tool)?"Tap a map object to rotate":"Tap a map object to move"));
+            label.append("\n").append(tr(m.stage==3?"Placement ready":m.stage==1?(EditorUiState.MapHud.linkTool(m.tool)?"Tap second body or terrain anchor":EditorUiState.MapHud.transformTool(m.tool)?m.transformDestination():"Choose or adjust bridge endpoint"):"Invalid placement"));
+        }else if(EditorUiState.MapHud.transformTool(m.tool)){
+            label.append("\n").append(tr(m.transformSource()));
         }else if(m.id!=0){
             label.append("\n").append(tr(m.selectionName())).append(" #").append(m.id);
         }else{
@@ -2853,7 +2853,9 @@ public final class NativeActivity extends Activity {
         final boolean linkAnchor=!brush&&mapStatusModel!=null&&EditorUiState.MapHud.linkTool(mapStatusModel.tool);
         final boolean moving=!brush&&mapStatusModel!=null&&"move_object".equals(mapStatusModel.tool);
         final boolean rotating=!brush&&mapStatusModel!=null&&"rotate_object".equals(mapStatusModel.tool);
-        TextView help=new TextView(this);help.setText(tr(brush?"Choose a terrain brush first. Set X and Z to apply one stroke.":linkAnchor?"Tap the first body, then set X and Z for a fixed terrain anchor.":moving?"Tap a map object, then set destination X and Z (0.5 m snap).":rotating?"Tap a map object, then set a direction point X and Z (15 degree snap).":"Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
+        final boolean scaling=!brush&&mapStatusModel!=null&&"scale_object".equals(mapStatusModel.tool);
+        final boolean copying=!brush&&mapStatusModel!=null&&"copy_object".equals(mapStatusModel.tool);
+        TextView help=new TextView(this);help.setText(tr(brush?"Choose a terrain brush first. Set X and Z to apply one stroke.":linkAnchor?"Tap the first body, then set X and Z for a fixed terrain anchor.":moving?"Tap a map object, then set destination X and Z (0.5 m snap).":rotating?"Tap a map object, then set a direction point X and Z (15 degree snap).":scaling?"Tap a map object, then set a radius point X and Z. Mass and center stay fixed.":copying?"Tap a map object, then set copy X and Z. External links are not copied.":"Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
         EditText[] fields=new EditText[2];
         for(int i=0;i<2;i++){
             TextView label=new TextView(this);label.setText(tr(i==0?"X (m)":"Z (m)"));form.addView(label);

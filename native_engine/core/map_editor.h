@@ -86,6 +86,14 @@ inline std::optional<double> visual_yaw(Quat orientation,Vec3 direction){
     const auto heading=std::round(std::atan2(direction.x,direction.z)*degrees/15.0)*15.0;
     return std::remainder(heading-std::atan2(forward.x,forward.z)*degrees,360.0);
 }
+// Horizontal cursor distance relative to the larger local X/Z half extent.
+// Keep scaling uniform and bounded; the full map validator checks geometry.
+inline std::optional<double> visual_scale(Vec3 half,Vec3 direction){
+    if(!finite(half)||!finite(direction)||half.x<=0||half.y<=0||half.z<=0)return std::nullopt;
+    const auto factor=std::round(4*std::hypot(direction.x,direction.z)/std::max(half.x,half.z))/4;
+    if(!range(factor,0.25,4))return std::nullopt;
+    return factor;
+}
 // Editor-only object fields: center, half extents, mass, travel, period,
 // target health and points. Absent motion/target fields are zero.
 using ObjectValues=std::array<double,13>;

@@ -149,19 +149,34 @@ class Workbench {
         if(candidate.configure_link(0,l)!=std::optional<bool>(true))return "Invalid map links";
         map_stage_candidate_=std::move(candidate);return "Map placement ready; confirm to apply";
     }
-    bool map_transform_tool()const{return map_tool_=="move_object"||map_tool_=="rotate_object";}
-    const char* map_transform_source_hint()const{return map_tool_=="rotate_object"?"Tap a map object to rotate":"Tap a map object to move";}
-    const char* map_transform_locked_hint()const{return map_tool_=="rotate_object"?"Linked object cannot be rotated":"Linked object cannot be moved";}
+    bool map_transform_tool()const{return map_tool_=="move_object"||map_tool_=="rotate_object"||map_tool_=="scale_object"||map_tool_=="copy_object";}
+    const char* map_transform_source_hint()const{
+        if(map_tool_=="rotate_object")return "Tap a map object to rotate";
+        if(map_tool_=="scale_object")return "Tap a map object to scale";
+        if(map_tool_=="copy_object")return "Tap a map object to copy";
+        return "Tap a map object to move";
+    }
+    const char* map_transform_locked_hint()const{
+        if(map_tool_=="rotate_object")return "Linked object cannot be rotated";
+        if(map_tool_=="scale_object")return "Linked object cannot be scaled";
+        return "Linked object cannot be moved";
+    }
+    const char* map_transform_destination_hint()const{
+        if(map_tool_=="rotate_object")return "Choose map rotation direction";
+        if(map_tool_=="scale_object")return "Choose map scale radius";
+        if(map_tool_=="copy_object")return "Choose copy destination (no external links)";
+        return "Choose map move destination";
+    }
     std::string start_map_move(std::optional<maps::Selection> hit){
         if(!hit||hit->kind!=maps::Element::object)return map_transform_source_hint();
         const auto& d=map_editor_.design();
         const auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==hit->id;});
         if(it==d.objects.end())return map_transform_source_hint();
-        if(maps::object_linked(d,hit->id))return map_transform_locked_hint();
+        if(map_tool_!="copy_object"&&maps::object_linked(d,hit->id))return map_transform_locked_hint();
         map_selected_.reset();clear_map_stage();
         move_start_=maps::LinkEndpoint{hit->id,it->prop.center};
         move_waiting_destination_=true;map_stage_point_=it->prop.center;invalidate();
-        return map_tool_=="rotate_object"?"Choose map rotation direction":"Choose map move destination";
+        return map_transform_destination_hint();
     }
     std::string stage_map_move(Vec3 p){
         if(!move_start_)return map_transform_source_hint();
@@ -169,7 +184,8 @@ class Workbench {
         const auto& d=map_editor_.design();
         const auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==move_start_->id;});
         move_waiting_destination_=false;map_stage_candidate_.reset();map_stage_point_=p;invalidate();
-        if(it==d.objects.end()||maps::object_linked(d,move_start_->id))return map_transform_locked_hint();
+        if(it==d.objects.end())return map_transform_source_hint();
+        if(map_tool_!="copy_object"&&maps::object_linked(d,move_start_->id))return map_transform_locked_hint();
         if(map_tool_=="rotate_object"){
             const auto yaw=maps::visual_yaw(it->prop.rotation,p-it->prop.center);
             if(!yaw)return "Choose a horizontal direction for rotation";
@@ -177,6 +193,17 @@ class Workbench {
             auto candidate=map_editor_;
             const auto values=maps::object_values(d,*it);
             if(candidate.configure_object(it->prop.id,values,{0,*yaw,0})!=std::optional<bool>(true))
+                return "Map edit rejected (geometry or budget)";
+            map_stage_candidate_=std::move(candidate);return "Map placement ready; confirm to apply";
+        }
+        if(map_tool_=="scale_object"){
+            const auto factor=maps::visual_scale(it->prop.half,p-it->prop.center);
+            if(!factor)return "Choose a scale radius within 0.25 to 4 times";
+            if(*factor==1)return "Choose a different map scale radius";
+            auto values=maps::object_values(d,*it);
+            for(unsigned i=3;i<6;++i)values[i]*=*factor;
+            auto candidate=map_editor_;
+            if(candidate.configure_object(it->prop.id,values)!=std::optional<bool>(true))
                 return "Map edit rejected (geometry or budget)";
             map_stage_candidate_=std::move(candidate);return "Map placement ready; confirm to apply";
         }
@@ -190,6 +217,11 @@ class Workbench {
         auto values=maps::object_values(d,*it);
         values[0]=p.x;values[1]=p.y;values[2]=p.z;
         auto candidate=map_editor_;
+        if(map_tool_=="copy_object"){
+            if(norm(p-old)<1e-8)return "Choose a different copy destination";
+            if(!candidate.duplicate({maps::Element::object,it->prop.id},p-old))return "Map edit rejected (geometry or budget)";
+            map_stage_candidate_=std::move(candidate);return "Map placement ready; confirm to apply";
+        }
         const auto changed=candidate.configure_object(it->prop.id,values);
         if(!changed.has_value())return "Map edit rejected (geometry or budget)";
         if(!*changed)return "Choose a different map move destination";
@@ -406,7 +438,7 @@ class Workbench {
                 // object, goal or bridge sections get a distinct preview tint.
                 for(std::size_t i=0;i<staged.picks.size()&&i<staged.scene.instances.size();++i){
                     const auto selection=staged.picks[i].first;
-                    if((move_start_&&selection==maps::Selection{maps::Element::object,move_start_->id})||
+                    if((move_start_&&map_tool_!="copy_object"&&selection==maps::Selection{maps::Element::object,move_start_->id})||
                        std::none_of(map_preview_.picks.begin(),map_preview_.picks.end(),[&](const auto& old){return old.first==selection;}))
                         staged.scene.instances[i].color={0.12,0.95,0.28};
                 }
@@ -1317,7 +1349,7 @@ public:
             map_editor_=std::move(*map_stage_candidate_);map_changed();return "Map updated";
         }
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object"&&payload!="rotate_object")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object"&&payload!="rotate_object"&&payload!="scale_object"&&payload!="copy_object")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();clear_map_stage();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){
