@@ -1218,6 +1218,18 @@ final class UiLanguage {
         RU.put("Library backup exported","Резервная копия библиотеки экспортирована");
         RU.put("Merge","Объединить");
     }
+    static {
+        RU.put("Quick save","Быстрое сохранение");
+        RU.put("Update this saved design?","Обновить эту сохранённую конструкцию?");
+        RU.put("Active saved design changed. Save as a new design.","Активное сохранение изменилось. Сохраните как новую конструкцию.");
+        RU.put("Recover draft","Восстановить чертёж");
+        RU.put("No recovery draft saved","Нет чертежа для восстановления");
+        RU.put("Restore the recovery draft in the garage? Your named designs are unchanged.","Восстановить чертёж в гараже? Именованные сохранения не изменятся.");
+        RU.put("Discard the recovery draft? Named designs are unchanged.","Удалить резервный чертёж? Именованные сохранения не изменятся.");
+        RU.put("Recovery draft discarded","Резервный чертёж удалён");
+        RU.put("Recovery draft restored","Чертёж восстановлен");
+        RU.put("Discard","Удалить");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

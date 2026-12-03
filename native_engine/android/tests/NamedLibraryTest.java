@@ -59,6 +59,16 @@ public final class NamedLibraryTest {
         for(int i=0;i<31;i++)big=big.add("Large "+i,large,i);
         try{big.mergeBackup(new NamedLibrary(false).add("Overflow",large,0));throw new AssertionError("merge byte limit");}catch(IllegalArgumentException expected){}
         check(big.entries().size()==31,"failed byte limit retains local");
-        System.out.println("Named library migration, storage, backup merge and corruption tests passed");
+        NamedLibrary empty=new NamedLibrary(false),recovery=NamedLibrary.recovery(payload,1);
+        check(!NamedLibrary.mayCheckpoint(payload,payload,empty,null),"default draft not checkpointed");
+        check(NamedLibrary.mayCheckpoint(payload,other,empty,null),"changed draft checkpoint");
+        check(!NamedLibrary.mayCheckpoint(other,payload,recovery,null),"prior process recovery protected");
+        check(NamedLibrary.mayCheckpoint(null,other,recovery,payload),"owned recovery may advance");
+        check(!NamedLibrary.mayCheckpoint(null,payload,recovery,payload),"unchanged recovery not rewritten");
+        check(!NamedLibrary.mayCheckpoint(null,null,recovery,payload),"invalid snapshot refused");
+        check(!NamedLibrary.mayCheckpoint(null,other,new NamedLibrary(true),null),"map store not a recovery");
+        check(NamedLibrary.sameSavedPayload(recovery.find(1),payload)&&!NamedLibrary.sameSavedPayload(recovery.find(1),other)&&!NamedLibrary.sameSavedPayload(null,payload),"quick save guards exact saved payload");
+        check(Arrays.equals(NamedLibrary.decode(recovery.encode(),false).find(1).bytes(),payload),"recovery envelope roundtrip");
+        System.out.println("Named library migration, storage, backup merge, recovery and corruption tests passed");
     }
 }

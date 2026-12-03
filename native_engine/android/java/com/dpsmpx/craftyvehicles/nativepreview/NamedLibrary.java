@@ -103,6 +103,20 @@ final class NamedLibrary {
         }
         return checked(migrated,next,rows);
     }
+    // Recovery has its own single-entry store, never a named design or legacy slot.
+    static NamedLibrary recovery(byte[] payload,long now){
+        return new NamedLibrary(false).add("Recovery draft",payload,now);
+    }
+    static boolean mayCheckpoint(byte[] initial,byte[] snapshot,NamedLibrary recovery,byte[] owned){
+        if(snapshot==null||snapshot.length==0||snapshot.length>MAX_PAYLOAD||Arrays.equals(initial,snapshot))return false;
+        if(recovery.maps||recovery.entries.size()>1)return false;
+        if(recovery.entries.isEmpty())return true;
+        byte[] previous=recovery.entries.get(0).payload;
+        return owned!=null&&Arrays.equals(previous,owned)&&!Arrays.equals(previous,snapshot);
+    }
+    static boolean sameSavedPayload(Entry entry,byte[] expected){
+        return entry!=null&&expected!=null&&Arrays.equals(entry.payload,expected);
+    }
     enum Sort {NEWEST,OLDEST,NAME,SIZE}
     long payloadBytes(){long total=0;for(Entry e:entries)total+=e.size();return total;}
     List<Entry> search(String query,boolean favorites){return search(query,favorites,Sort.NEWEST);}

@@ -937,6 +937,8 @@ public final class NativeActivity extends Activity {
     }
     private void editCommand(String command,String payload){
         if(handle==0||paused)return;
+        // Whole-workspace operations must never leave a stale quick-save target.
+        if(command.equals("preset")||command.equals("clear")||command.equals("blueprint_import")||command.startsWith("shared_"))clearActiveVehicle();
         if(!command.equals("editor_inspect"))closeInspector();
         if(command.equals("shared_host")||command.equals("shared_join")||command.equals("shared_leave")||command.equals("shared_keep"))++sharedInvitationGeneration;
         if(command.equals("lan_join")||command.equals("shared_join")){startLanJoin(payload,command.equals("shared_join"));return;}
@@ -2388,8 +2390,8 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void workspaceMenu(){
-        editorChoices("Workspace",new String[]{"Vehicle library","Save blueprint as","Clear construction","Construction diagnostics","Mission briefing","Map studio","Interactive lessons","Shared editor"},
-            new Runnable[]{()->libraryMenu(),()->saveNamedDialog(false),
+        editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Recover draft","Clear construction","Construction diagnostics","Mission briefing","Map studio","Interactive lessons","Shared editor"},
+            new Runnable[]{()->libraryMenu(),()->quickSaveVehicle(),()->saveNamedDialog(false),()->recoveryMenu(),
                 ()->new AlertDialog.Builder(this).setMessage(tr("Clear construction? Undo is available.")).setPositiveButton(tr("Clear"),(d,w)->{if(editing&&!mapEditing&&!paused&&!modePending)editCommand("clear","");}).setNegativeButton(tr("Cancel"),null).show(),
                 ()->editCommand("design_stats",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
@@ -2704,6 +2706,89 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).create());
     }
     private boolean libraryBusy;
+    private int activeVehicleId;
+    private byte[] activeVehiclePayload,initialDraft,ownedRecovery;
+    private LibraryStore recoveryStore(){return new LibraryStore(getFilesDir(),false,true);}
+    private void clearActiveVehicle(){activeVehicleId=0;activeVehiclePayload=null;}
+    private void bindActiveVehicle(NamedLibrary.Entry entry){
+        if(entry==null){clearActiveVehicle();return;}
+        activeVehicleId=entry.id;activeVehiclePayload=entry.bytes();
+    }
+    private void quickSaveVehicle(){
+        if(!libraryAllowed(false))return;
+        if(activeVehicleId==0){saveNamedDialog(false);return;}
+        try{
+            NamedLibrary.Entry entry=libraryStore(false).read().find(activeVehicleId);
+            if(!NamedLibrary.sameSavedPayload(entry,activeVehiclePayload)){
+                clearActiveVehicle();Toast.makeText(this,tr("Active saved design changed. Save as a new design."),Toast.LENGTH_LONG).show();
+                saveNamedDialog(false);return;
+            }
+            final int id=entry.id;final byte[] expected=entry.bytes();
+            new AlertDialog.Builder(this).setTitle(tr("Quick save")).setMessage(tr("Update this saved design?")+"\n"+entry.name)
+                .setPositiveButton(tr("Save"),(d,w)->captureLibrary(false,id,null,expected,false))
+                .setNegativeButton(tr("Cancel"),null).show();
+        }catch(java.io.IOException ex){libraryFailure();}
+    }
+    // Called only after GLSurfaceView.onPause has stopped its owner thread.
+    // Never automatically overwrite a recovery record from a previous process.
+    private void checkpointPrivateDraft(long owner){
+        if(owner==0)return;
+        int bits=editorUiState(owner);
+        if(!EditorUiState.has(bits,EditorUiState.EDIT)||EditorUiState.has(bits,EditorUiState.MAP))return;
+        byte[] bytes=exportBlueprint(owner); // native refuses shared workspaces
+        try{
+            LibraryStore store=recoveryStore();NamedLibrary old=store.read();
+            if(!NamedLibrary.mayCheckpoint(initialDraft,bytes,old,ownedRecovery))return;
+            if(!validateLibraryPayload(false,bytes))return;
+            store.write(NamedLibrary.recovery(bytes,System.currentTimeMillis()));
+            ownedRecovery=bytes;
+        }catch(java.io.IOException|RuntimeException ex){
+            android.util.Log.w("CV","Private draft checkpoint failed",ex);
+        }
+    }
+    private void recoveryMenu(){
+        if(!libraryAllowed(false))return;
+        try{
+            NamedLibrary data=recoveryStore().read();
+            if(data.entries().isEmpty()){
+                new AlertDialog.Builder(this).setTitle(tr("Recover draft")).setMessage(tr("No recovery draft saved")).setPositiveButton(tr("OK"),null).show();return;
+            }
+            if(data.entries().size()!=1){libraryFailure();return;}
+            NamedLibrary.Entry entry=data.entries().get(0);
+            final byte[] snapshot=entry.bytes();
+            String date=java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(entry.modified));
+            new AlertDialog.Builder(this).setTitle(tr("Recover draft"))
+                .setMessage(date+" · "+entry.size()+" B\n"+tr("Restore the recovery draft in the garage? Your named designs are unchanged."))
+                .setPositiveButton(tr("Restore"),(d,w)->restoreRecovery(snapshot))
+                .setNeutralButton(tr("Discard"),(d,w)->new AlertDialog.Builder(this)
+                    .setMessage(tr("Discard the recovery draft? Named designs are unchanged."))
+                    .setPositiveButton(tr("Discard"),(a,b)->discardRecovery(snapshot)).setNegativeButton(tr("Cancel"),null).show())
+                .setNegativeButton(tr("Cancel"),null).show();
+        }catch(java.io.IOException ex){libraryFailure();}
+    }
+    private void discardRecovery(byte[] expected){
+        if(!libraryAllowed(false))return;
+        try{
+            LibraryStore store=recoveryStore();NamedLibrary current=store.read();
+            if(current.entries().size()!=1||!NamedLibrary.sameSavedPayload(current.entries().get(0),expected)){libraryFailure();return;}
+            store.write(new NamedLibrary(false));ownedRecovery=null;
+            Toast.makeText(this,tr("Recovery draft discarded"),Toast.LENGTH_SHORT).show();
+        }catch(java.io.IOException|RuntimeException ex){libraryFailure();}
+    }
+    private void restoreRecovery(byte[] snapshot){
+        if(!libraryAllowed(false))return;
+        libraryBusy=true;long h=handle;
+        view.queueEvent(()->{
+            boolean ok=validateLibraryPayload(false,snapshot)&&importBlueprint(h,snapshot);
+            int bits=editorUiState(h);
+            runOnUiThread(()->{
+                libraryBusy=false;
+                if(h!=handle||isDestroyed()||isFinishing())return;
+                if(ok){clearActiveVehicle();ownedRecovery=snapshot;}
+                editorMessage(ok?"Recovery draft restored":"Invalid blueprint");applyEditorState(bits);
+            });
+        });
+    }
     private static final int LIB_IMPORT_VEHICLE=181,LIB_IMPORT_MAP=182,LIB_EXPORT_VEHICLE=183,LIB_EXPORT_MAP=184;
     private static final int LIB_BACKUP_IMPORT_VEHICLE=185,LIB_BACKUP_IMPORT_MAP=186,LIB_BACKUP_EXPORT_VEHICLE=187,LIB_BACKUP_EXPORT_MAP=188;
     private static boolean libraryRequest(int request){return request>=LIB_IMPORT_VEHICLE&&request<=LIB_BACKUP_EXPORT_MAP;}
@@ -2811,6 +2896,9 @@ public final class NativeActivity extends Activity {
         libraryName(maps?"Save map as":"Save blueprint as","",name->captureLibrary(maps,0,name));
     }
     private void captureLibrary(boolean maps,int id,String name){
+        captureLibrary(maps,id,name,null,true);
+    }
+    private void captureLibrary(boolean maps,int id,String name,byte[] expected,boolean reopen){
         if(!libraryAllowed(maps))return;
         libraryBusy=true;long h=handle;
         view.queueEvent(()->{
@@ -2825,10 +2913,14 @@ public final class NativeActivity extends Activity {
                 if(h!=handle||isDestroyed()||isFinishing())return;
                 try{
                     LibraryStore store=libraryStore(maps);NamedLibrary current=store.read();
+                    if(expected!=null&&!NamedLibrary.sameSavedPayload(current.find(id),expected)){
+                        clearActiveVehicle();Toast.makeText(this,tr("Active saved design changed. Save as a new design."),Toast.LENGTH_LONG).show();return;
+                    }
                     NamedLibrary changed=id==0?current.add(name,snapshot,System.currentTimeMillis()):current.replace(id,snapshot,System.currentTimeMillis());
                     store.write(changed);
+                    if(!maps)bindActiveVehicle(id==0?changed.entries().get(changed.entries().size()-1):changed.find(id));
                     editorMessage(maps?"Map saved":"Blueprint saved");
-                    if(libraryAllowed(maps))showLibrary(maps);
+                    if(reopen&&libraryAllowed(maps))showLibrary(maps);
                 }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
             });
         });
@@ -2865,7 +2957,9 @@ public final class NativeActivity extends Activity {
                 case 2:data=data.favorite(id,now);break;
                 default:data=data.remove(id);break;
             }
-            store.write(data);showLibrary(maps);
+            store.write(data);
+            if(!maps&&action==3&&activeVehicleId==id)clearActiveVehicle();
+            showLibrary(maps);
         }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
     }
     private void importLibraryFile(boolean maps){
@@ -3043,7 +3137,7 @@ public final class NativeActivity extends Activity {
                 long h=handle;libraryBusy=true;
                 view.queueEvent(()->{
                     boolean ok=importBlueprint(h,bytes);int editorBits=editorUiState(h);
-                    runOnUiThread(()->{libraryBusy=false;if(h==handle&&!isDestroyed()){editorMessage(ok?"Blueprint loaded":"Invalid blueprint");applyEditorState(editorBits);}});
+                    runOnUiThread(()->{libraryBusy=false;if(h==handle&&!isDestroyed()){if(ok)bindActiveVehicle(entry);editorMessage(ok?"Blueprint loaded":"Invalid blueprint");applyEditorState(editorBits);}});
                 });
             }
         }catch(java.io.IOException ex){libraryFailure();}
@@ -3385,7 +3479,7 @@ public final class NativeActivity extends Activity {
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         audio=new GameAudio(this);audio.configure(soundEnabled,soundVolume);
         handle=create(prerelease);
-        if(handle!=0)editorCommand(handle,"replay_auto",replayAuto?"1":"0");
+        if(handle!=0){editorCommand(handle,"replay_auto",replayAuto?"1":"0");initialDraft=exportBlueprint(handle);}
         FrameLayout root=new FrameLayout(this);root.setMotionEventSplittingEnabled(true);
         hud=new FrameLayout(this);hud.setMotionEventSplittingEnabled(true);hud.setPadding(dp(20),dp(20),dp(20),dp(20));
         fps=new TextView(this);fps.setTextColor(Color.WHITE);fps.setTypeface(null,Typeface.BOLD);fps.setTextSize(14);
@@ -3605,6 +3699,7 @@ public final class NativeActivity extends Activity {
                 String result=editorCommand(handle,sharedJoin?"shared_join_cancel":"lan_join_cancel","");
                 if("OK EDIT".equals(result))editorMessage(result);
             }
+            checkpointPrivateDraft(handle);
             pollAutoCheckpoint(handle,true);stopAutoCheckpoint();suspendNetwork(handle);
         }saveJournal(false);super.onPause();
     }

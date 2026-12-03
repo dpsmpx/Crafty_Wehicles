@@ -18,6 +18,8 @@ public final class UiLanguageTest {
         check(UiLanguage.text(null,true)==null);
         check(UiLanguage.text("Garage",true).equals("Гараж"));
         check(UiLanguage.text("Import file",true).equals("Импорт файла"));
+        check(UiLanguage.text("Quick save",true).equals("Быстрое сохранение"));
+        check(UiLanguage.text("Recover draft",true).equals("Восстановить чертёж"));
         check(UiLanguage.text("Merge library backup",true).equals("Объединить с резервной копией"));
         check(UiLanguage.text("Library backup exported",false).equals("Library backup exported"));
         check(UiLanguage.text("Sort designs",true).equals("Сортировка сохранений"));

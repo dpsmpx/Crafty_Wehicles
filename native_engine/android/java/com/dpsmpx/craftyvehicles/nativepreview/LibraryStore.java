@@ -7,7 +7,11 @@ final class LibraryStore {
     private final boolean maps;
     private final AtomicFile file;
     LibraryStore(File directory,boolean maps){
-        this.maps=maps;file=new AtomicFile(new File(directory,maps?"native-map-library.cvlib":"native-vehicle-library.cvlib"));
+        this(directory,maps,false);
+    }
+    LibraryStore(File directory,boolean maps,boolean recovery){
+        if(maps&&recovery)throw new IllegalArgumentException("Invalid recovery kind");
+        this.maps=maps;file=new AtomicFile(new File(directory,recovery?"native-private-draft.cvlib":maps?"native-map-library.cvlib":"native-vehicle-library.cvlib"));
     }
     NamedLibrary read()throws IOException{
         File base=file.getBaseFile();
