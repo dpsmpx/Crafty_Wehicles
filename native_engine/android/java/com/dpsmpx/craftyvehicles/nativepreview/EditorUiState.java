@@ -10,7 +10,10 @@ final class EditorUiState {
     enum Action {PARTS,TOOLS,SELECTION,WORKSPACE,MAP_TOOLS,MAP_STUDIO,ERASE,UNDO,REDO,CONFIRM,CANCEL}
     static List<Action> toolbar(int state){
         if(!has(state,EDIT))return Collections.emptyList();
-        if(has(state,MAP))return Arrays.asList(Action.MAP_TOOLS,Action.MAP_STUDIO,Action.ERASE,Action.UNDO,Action.REDO);
+        if(has(state,MAP)){
+            if(has(state,PREVIEW))return Arrays.asList(Action.CONFIRM,Action.CANCEL,Action.MAP_TOOLS,Action.MAP_STUDIO);
+            return Arrays.asList(Action.MAP_TOOLS,Action.MAP_STUDIO,Action.ERASE,Action.UNDO,Action.REDO);
+        }
         if(has(state,PREVIEW))return Arrays.asList(Action.CONFIRM,Action.CANCEL,Action.TOOLS,Action.UNDO,Action.REDO);
         return Arrays.asList(Action.PARTS,Action.TOOLS,Action.SELECTION,Action.WORKSPACE,Action.UNDO,Action.REDO);
     }

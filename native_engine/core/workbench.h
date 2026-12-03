@@ -103,6 +103,35 @@ class Workbench {
     std::optional<maps::Selection> map_selected_;
     std::optional<Vec3> bridge_start_;
     maps::Preview map_preview_;
+    std::optional<Vec3> map_stage_point_;
+    std::optional<maps::Editor> map_stage_candidate_;
+    void clear_map_stage(){map_stage_point_.reset();map_stage_candidate_.reset();bridge_start_.reset();}
+    bool map_place_tool()const{
+        return map_tool_=="crate"||map_tool_=="container"||map_tool_=="plank"||map_tool_=="barrel"||
+            map_tool_=="platform"||map_tool_=="lift"||map_tool_=="shuttle"||map_tool_=="target"||
+            map_tool_=="goal"||map_tool_=="spawn"||map_tool_=="bridge";
+    }
+    std::string stage_map_point(Vec3 p){
+        if(!map_place_tool())return "Choose a map placement tool first";
+        if(!maps::location(p))return "Invalid map placement coordinates";
+        map_selected_.reset();map_stage_candidate_.reset();map_stage_point_=p;invalidate();
+        if(map_tool_=="bridge"&&!bridge_start_){bridge_start_=p;return "Tap second bridge endpoint";}
+        auto candidate=map_editor_;
+        bool ok=false;
+        if(map_tool_=="crate")ok=candidate.object(PropKind::crate,p,{0.5,0.5,0.5},25,false);
+        else if(map_tool_=="container")ok=candidate.object(PropKind::container,p,{1,0.75,1.5},100,false);
+        else if(map_tool_=="plank")ok=candidate.object(PropKind::plank,p,{0.25,0.1,2},20,false);
+        else if(map_tool_=="barrel")ok=candidate.object(PropKind::barrel,p,{0.5,0.7,0.5},35,false);
+        else if(map_tool_=="platform")ok=candidate.object(PropKind::platform,p,{2,0.25,2},100,true);
+        else if(map_tool_=="lift")ok=candidate.moving_platform(p,{{0,2,0},10});
+        else if(map_tool_=="shuttle")ok=candidate.moving_platform(p,{{0,0,8},20});
+        else if(map_tool_=="target")ok=candidate.target(p);
+        else if(map_tool_=="goal")ok=candidate.goal(p);
+        else if(map_tool_=="spawn")ok=candidate.spawn(p);
+        else if(map_tool_=="bridge")ok=candidate.bridge(*bridge_start_,p);
+        if(ok)map_stage_candidate_=std::move(candidate);
+        return ok?"Map placement ready; confirm to apply":"Map edit rejected (geometry or budget)";
+    }
     play::Session session_;
     std::string lesson_; // active disposable local lesson; never serialized into a map
     std::string career_map_; // identity captured at successful local play admission
@@ -273,7 +302,7 @@ class Workbench {
     }
     void map_changed(){
         auto g=maps::ground(map_editor_.design());if(g)map_ground_=std::move(*g);
-        map_selected_.reset();bridge_start_.reset();invalidate();++terrain_revision_;
+        map_selected_.reset();clear_map_stage();invalidate();++terrain_revision_;
     }
     void rebuild(){
         if(map_editing_){
@@ -281,7 +310,33 @@ class Workbench {
             auto& scene=map_preview_.scene;
             if(map_selected_)for(std::size_t i=0;i<scene.instances.size()&&i<map_preview_.picks.size();++i)
                 if(map_preview_.picks[i].first==*map_selected_)scene.instances[i].color={1,0.65,0.12};
-            cache_=render::scene_batches(scene,spring_style);dirty_=false;return;
+            if(map_stage_candidate_){
+                auto staged=maps::preview(map_stage_candidate_->design());
+                // Existing map elements remain in their normal colours. New
+                // object, goal or bridge sections get a distinct preview tint.
+                for(std::size_t i=0;i<staged.picks.size()&&i<staged.scene.instances.size();++i){
+                    const auto selection=staged.picks[i].first;
+                    if(std::none_of(map_preview_.picks.begin(),map_preview_.picks.end(),[&](const auto& old){return old.first==selection;}))
+                        staged.scene.instances[i].color={0.12,0.95,0.28};
+                }
+                cache_=render::scene_batches(staged.scene,spring_style);
+            }else cache_=render::scene_batches(scene,spring_style);
+            if(map_stage_point_){
+                const auto color=map_stage_candidate_?Vec3{0.12,0.95,0.28}:bridge_start_?Vec3{1,0.65,0.12}:Vec3{1,0.12,0.16};
+                const auto marker=[&](Vec3 p,Vec3 c){
+                    p.y+=0.12;
+                    render::append_link(cache_,p+Vec3{-0.5,0,0},p+Vec3{0.5,0,0},0.04,c);
+                    render::append_link(cache_,p+Vec3{0,0,-0.5},p+Vec3{0,0,0.5},0.04,c);
+                    render::append_link(cache_,p,p+Vec3{0,1,0},0.04,c);
+                };
+                marker(*map_stage_point_,color);
+                if(bridge_start_){
+                    marker(*bridge_start_,{1,0.65,0.12});
+                    if(norm(*map_stage_point_-*bridge_start_)>0.01)
+                        render::append_link(cache_,*bridge_start_+Vec3{0,0.2,0},*map_stage_point_+Vec3{0,0.2,0},0.03,color);
+                }
+            }
+            dirty_=false;return;
         }
         auto scene=preview(editor_.design());
         for(auto& i:scene.instances){
@@ -376,6 +431,7 @@ public:
         std::uint32_t state=ui_edit;
         if(map_editing_){
             state|=ui_map;
+            if(map_stage_point_){state|=ui_preview;if(map_stage_candidate_)state|=ui_valid;}
             if(map_selected_)state|=ui_selection;
             if(map_editor_.can_undo())state|=ui_undo;
             if(map_editor_.can_redo())state|=ui_redo;
@@ -558,7 +614,7 @@ public:
                 "\n"+shared_status();
         }
         if(action=="edit"){
-            pending_join_.reset();lan_.reset();convoy_.reset();match_.reset();lesson_.clear();career_map_.clear();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
+            pending_join_.reset();lan_.reset();convoy_.reset();match_.reset();lesson_.clear();career_map_.clear();clear_map_stage();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
         if(action=="lesson_record"){
             if(!lesson_complete())return "Finish the active lesson first";
@@ -745,7 +801,7 @@ public:
             if(!m)return "Match spawn invalid; check design and body budget";
             match_=std::move(*m);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
-        if(action=="map_demo"){map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
+        if(action=="map_demo"){clear_map_stage();map_enabled_=false;map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
         if(action=="map_contract"){
             if(map_editing_)return "Return to vehicle editor first";
             auto map=engineering::contract(payload);
@@ -773,7 +829,7 @@ public:
             map_enabled_=true;map_changed();return "Engineering mission selected";
         }
         if(action=="map_edit"){map_enabled_=true;map_editing_=true;map_changed();return "OK MAP";}
-        if(action=="map_exit"){map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
+        if(action=="map_exit"){clear_map_stage();map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
         if(action=="map_import"){if(!map_editor_.import(payload))return "Invalid map";map_enabled_=true;map_changed();return "Map imported";}
         if(action=="map_briefing"){
             if(!map_enabled_)return "Select or import a map first";
@@ -852,7 +908,7 @@ public:
                 if(!changed.has_value())return "Invalid map object settings";
                 if(*changed)map_changed();
             }
-            map_tool_="select";map_selected_=maps::Selection{maps::Element::object,id};bridge_start_.reset();invalidate();
+            clear_map_stage();map_tool_="select";map_selected_=maps::Selection{maps::Element::object,id};bridge_start_.reset();invalidate();
             return select?"Selected map element #"+std::to_string(id):"Map object settings saved";
         }
         if(action=="map_bridges_ui"){
@@ -885,7 +941,7 @@ public:
                 if(!changed.has_value())return "Invalid bridge settings";
                 if(*changed)map_changed();
             }
-            map_tool_="select";map_selected_=maps::Selection{maps::Element::bridge,id};bridge_start_.reset();invalidate();
+            clear_map_stage();map_tool_="select";map_selected_=maps::Selection{maps::Element::bridge,id};bridge_start_.reset();invalidate();
             return select?"Selected map element #"+std::to_string(id):"Bridge settings saved";
         }
         if(action=="map_paint_get"){
@@ -901,7 +957,7 @@ public:
                 static_cast<unsigned>(Surface::gravel)==2&&static_cast<unsigned>(Surface::mud)==3&&static_cast<unsigned>(Surface::ice)==4,
                 "Android surface selector order must match native enum");
             map_surface_=static_cast<Surface>(surface);map_brush_=radius;map_tool_="paint";
-            map_selected_.reset();bridge_start_.reset();invalidate();return "Surface brush ready";
+            map_selected_.reset();clear_map_stage();invalidate();return "Surface brush ready";
         }
         if(action=="map_rules_get"||action=="map_rules_ui"){
             const bool checked=action=="map_rules_ui";
@@ -942,16 +998,31 @@ public:
         }
         if(action=="blueprint_export"){auto data=editor_.save();return data?"BLUEPRINT JSON\n"+*data:"Blueprint export failed";}
         if(action=="blueprint_import"){return load(payload)?"Blueprint imported":"Invalid blueprint";}
+        if(map_editing_&&action=="map_stage_at"){
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid map placement coordinates";
+            const auto* a=value.as<json::Value::Array>();Vec3 p{};
+            if(!a||a->size()!=2||!maps::number((*a)[0],p.x)||!maps::number((*a)[1],p.z)||
+                !maps::location(p))return "Invalid map placement coordinates";
+            p.y=map_ground_.sample(p).height;
+            return stage_map_point(p);
+        }
+        if(map_editing_&&action=="placement_cancel"){clear_map_stage();invalidate();return "Placement preview cleared";}
+        if(map_editing_&&action=="placement_confirm"){
+            if(!map_stage_candidate_)return "No valid map placement";
+            map_editor_=std::move(*map_stage_candidate_);map_changed();return "Map updated";
+        }
         if(action=="map_tool"&&map_editing_){
             if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="target")return "Unknown map tool";
-            map_tool_=std::string(payload);map_selected_.reset();bridge_start_.reset();invalidate();return "Map tool: "+map_tool_;
+            map_tool_=std::string(payload);map_selected_.reset();clear_map_stage();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){
+            if(map_stage_point_)return "Confirm or cancel map placement first";
             const bool ok=action=="undo"?map_editor_.undo():action=="redo"?map_editor_.redo():map_selected_&&map_editor_.erase(*map_selected_);
             if(ok)map_changed();
             return ok?"OK":"No map edit";
         }
         if(action=="play"){
+            if(map_editing_&&map_stage_point_)return "Confirm or cancel map placement first";
             if(!editor_.design().flex.empty()){
                 frame::MultiAssembly plan;const auto fault=frame::compile_multi(editor_.design(),plan);
                 if(fault!=Fault::none)return fault_text(fault);
@@ -1339,23 +1410,10 @@ public:
                 point=ray->origin+ray->direction*hi;point->y=map_ground_.sample(*point).height;break;
             }
             if(!point)return "No terrain point";
+            if(map_place_tool())return stage_map_point(*point);
             bool ok=false;
-            if(map_tool_=="crate")ok=map_editor_.object(PropKind::crate,*point,{0.5,0.5,0.5},25,false);
-            else if(map_tool_=="container")ok=map_editor_.object(PropKind::container,*point,{1,0.75,1.5},100,false);
-            else if(map_tool_=="plank")ok=map_editor_.object(PropKind::plank,*point,{0.25,0.1,2},20,false);
-            else if(map_tool_=="barrel")ok=map_editor_.object(PropKind::barrel,*point,{0.5,0.7,0.5},35,false);
-            else if(map_tool_=="platform")ok=map_editor_.object(PropKind::platform,*point,{2,0.25,2},100,true);
-            else if(map_tool_=="lift")ok=map_editor_.moving_platform(*point,{{0,2,0},10});
-            else if(map_tool_=="shuttle")ok=map_editor_.moving_platform(*point,{{0,0,8},20});
-            else if(map_tool_=="target")ok=map_editor_.target(*point);
-            else if(map_tool_=="goal")ok=map_editor_.goal(*point);
-            else if(map_tool_=="paint")ok=map_editor_.paint(*point,map_surface_,map_brush_);
-            else if(map_tool_=="spawn")ok=map_editor_.spawn(*point);
+            if(map_tool_=="paint")ok=map_editor_.paint(*point,map_surface_,map_brush_);
             else if(map_tool_=="raise"||map_tool_=="lower")ok=map_editor_.height(*point,map_tool_=="raise"?0.5:-0.5);
-            else if(map_tool_=="bridge"){
-                if(!bridge_start_){bridge_start_=*point;return "Tap second bridge endpoint";}
-                ok=map_editor_.bridge(*bridge_start_,*point);
-            }
             if(ok)map_changed();
             return ok?"Map updated":"Map edit rejected (geometry or budget)";
         }

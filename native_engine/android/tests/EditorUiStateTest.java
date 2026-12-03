@@ -10,7 +10,8 @@ public final class EditorUiStateTest {
         check(!enabled(EDIT|MAP,Action.ERASE)&&enabled(EDIT|MAP|SELECTION,Action.ERASE),"map selection");
         check(toolbar(EDIT|PREVIEW).contains(Action.CANCEL)&&!enabled(EDIT|PREVIEW,Action.CONFIRM),"invalid preview");
         check(enabled(EDIT|PREVIEW|VALID,Action.CONFIRM)&&!toolbar(EDIT).contains(Action.CONFIRM),"valid preview only");
-        check(!enabled(EDIT|MAP|PREVIEW|VALID,Action.CONFIRM),"map context wins");
+        check(enabled(EDIT|MAP|PREVIEW|VALID,Action.CONFIRM)&&!enabled(EDIT|MAP|PREVIEW,Action.CONFIRM),"valid map preview only");
+        check(enabled(EDIT|MAP|PREVIEW,Action.CANCEL)&&!enabled(EDIT|MAP|PREVIEW|UNDO,Action.UNDO)&&!enabled(EDIT|MAP|PREVIEW,Action.PARTS),"map preview actions");
         Placement p=Placement.parse("23\t16\t1\t0\t1\t1\t1\t-16\t16\t16");
         check(p!=null&&p.orientation==23&&p.layer==16&&p.grid&&!p.mirror&&p.precise&&p.part&&p.pending&&p.x==-16,"placement snapshot");
         check(Placement.parse("0\t0\t1\t0\t0\t0\t1\t0\t0\t0")==null,"pending requires part");

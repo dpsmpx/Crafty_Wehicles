@@ -217,6 +217,13 @@ final class UiLanguage {
         RU.put("Terrain and surfaces","Рельеф и поверхности");
         RU.put("Map objects","Объекты карты");
         RU.put("Object inspector","Инспектор объектов");
+        RU.put("Placement coordinates","Координаты размещения");
+        RU.put("Choose an object or objective tool first. Set X and Z on terrain, then confirm placement.","Сначала выберите инструмент объекта или цели. Задайте X и Z на рельефе, затем подтвердите размещение.");
+        RU.put("Choose a map placement tool first","Сначала выберите инструмент размещения");
+        RU.put("Invalid map placement coordinates","Некорректные координаты размещения");
+        RU.put("Map placement ready; confirm to apply","Размещение готово; подтвердите установку");
+        RU.put("No valid map placement","Нет допустимого предварительного размещения");
+        RU.put("Confirm or cancel map placement first","Сначала подтвердите или отмените размещение");
         RU.put("Bridge inspector","Инспектор мостов");
         RU.put("Bridge","Мост");
         RU.put("No bridges","Нет мостов");

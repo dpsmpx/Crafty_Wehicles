@@ -2593,8 +2593,29 @@ public final class NativeActivity extends Activity {
                 ()->editCommand("design_stats",""),()->editCommand("logic_graph",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
     private void mapToolMenu(){
-        editorChoices("Map tools",new String[]{"Select","Map objects","Terrain and surfaces","Map objectives"},
-            new Runnable[]{()->editCommand("map_tool","select"),()->mapObjectTools(),()->mapTerrainTools(),()->mapObjectiveTools()},true);
+        editorChoices("Map tools",new String[]{"Select","Map objects","Terrain and surfaces","Map objectives","Placement coordinates"},
+            new Runnable[]{()->editCommand("map_tool","select"),()->mapObjectTools(),()->mapTerrainTools(),()->mapObjectiveTools(),()->mapPlacementCoordinates()},true);
+    }
+    private void mapPlacementCoordinates(){
+        if(!editing||!mapEditing||modePending||paused)return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        TextView help=new TextView(this);help.setText(tr("Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
+        EditText[] fields=new EditText[2];
+        for(int i=0;i<2;i++){
+            TextView label=new TextView(this);label.setText(tr(i==0?"X (m)":"Z (m)"));form.addView(label);
+            fields[i]=new EditText(this);fields[i].setSingleLine(true);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+            fields[i].setText("0");form.addView(fields[i]);
+        }
+        TextView note=new TextView(this);form.addView(note);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Placement coordinates")).setView(form).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
+            try{
+                double x=Double.parseDouble(fields[0].getText().toString().trim()),z=Double.parseDouble(fields[1].getText().toString().trim());
+                if(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>1000||Math.abs(z)>1000)throw new NumberFormatException();
+                dialog.dismiss();editCommand("map_stage_at","["+x+","+z+"]");
+            }catch(NumberFormatException ex){note.setText(tr("Invalid map placement coordinates"));}
+        });
     }
     private void mapObjectTools(){
         editorChoices("Map objects",new String[]{"Object inspector","Bridge inspector","Cargo objects","Platforms and bridges","Training target"},

@@ -117,6 +117,26 @@ int main(){
     check(bridgeChanged!=bridgeOriginal&&w->command("map_bridge_checked",bridgeEdit)=="Map changed; reopen bridge inspector"&&w->command("map_export")==bridgeChanged,"stale bridge refusal");
     check(w->command("undo")=="OK"&&w->command("map_export")==bridgeOriginal,"bridge command undo");
     check(w->command("map_tool","container")=="Map tool: container"&&w->command("map_tool","plank")=="Map tool: plank","extended palette");
+    auto stageBefore=w->command("map_export");
+    auto stageRev=w->terrain_revision();
+    using W=cv::editor::Workbench;
+    check(w->command("map_stage_at","[2,4]")=="Map placement ready; confirm to apply","stage plank at coordinates");
+    check((w->editor_ui_state()&(W::ui_preview|W::ui_valid))==(W::ui_preview|W::ui_valid)&&
+        w->command("map_export")==stageBefore&&w->terrain_revision()==stageRev,"preview is not committed");
+    check(w->advance(0ns,{}).has_value(),"staged preview renders");
+    check(w->command("play")=="Confirm or cancel map placement first"&&w->command("undo")=="Confirm or cancel map placement first","pending guards");
+    check(w->command("map_stage_at","[3,5]")=="Map placement ready; confirm to apply"&&w->command("map_export")==stageBefore,"reposition preview");
+    check(w->command("placement_cancel")=="Placement preview cleared"&&w->command("map_export")==stageBefore&&w->terrain_revision()==stageRev,"cancel no history");
+    check(w->command("map_stage_at","[3,5]")=="Map placement ready; confirm to apply"&&w->command("placement_confirm")=="Map updated","confirm placement");
+    auto stageAfter=w->command("map_export");check(stageAfter!=stageBefore&&w->terrain_revision()>stageRev,"placement committed once");
+    check(w->command("placement_confirm")=="No valid map placement"&&w->command("map_export")==stageAfter,"duplicate confirm refused");
+    check(w->command("undo")=="OK"&&w->command("map_export")==stageBefore,"placement atomic undo");
+    check(w->command("map_tool","bridge")=="Map tool: bridge"&&w->command("map_stage_at","[1,2]")=="Tap second bridge endpoint","bridge first point");
+    check((w->editor_ui_state()&W::ui_preview)&&!(w->editor_ui_state()&W::ui_valid),"incomplete bridge invalid");
+    check(w->command("map_stage_at","[1,2]")=="Map edit rejected (geometry or budget)"&&w->command("placement_confirm")=="No valid map placement","invalid bridge blocked");
+    check(w->command("map_stage_at","[1,8]")=="Map placement ready; confirm to apply","bridge second point");
+    check(w->command("map_tool","select")=="Map tool: select"&&w->command("map_export")==stageBefore&&!(w->editor_ui_state()&W::ui_preview),"tool switch cancels");
+    check(w->command("map_stage_at","[1001,0]")=="Invalid map placement coordinates","coordinate bounds");
     auto goals=w->command("map_goals_get");check(goals.starts_with("MAP GOALS\n"),"goal list");
     auto oldRevision=std::to_string(w->terrain_revision());
     auto payload="[\""+oldRevision+"\",1,2,0,0,0,10,3,3,100,0,0]";
