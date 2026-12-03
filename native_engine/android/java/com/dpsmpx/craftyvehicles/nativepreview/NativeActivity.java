@@ -84,7 +84,12 @@ public final class NativeActivity extends Activity {
     private LinearLayout hudTop;
     private View inspectorDock;
     private String partSearch="";
-    private int partCategory;
+    private int partCategory,partSort;
+    private boolean partFavoritesOnly,partPinned;
+    private View partDock;
+    private EditText partSearchField;
+    private AlertDialog partDialog;
+    private PartCatalog cachedParts;
     private volatile int editorStateBits; // immutable bit snapshot, written on UI thread
     private int renderedEditorBits=-1;
     private final UiNavigation navigation=new UiNavigation();
@@ -121,7 +126,7 @@ public final class NativeActivity extends Activity {
     private static final int[] PAD_CHOICES={KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_L1,KeyEvent.KEYCODE_BUTTON_R1,KeyEvent.KEYCODE_BUTTON_L2,KeyEvent.KEYCODE_BUTTON_R2,KeyEvent.KEYCODE_BUTTON_THUMBL,KeyEvent.KEYCODE_BUTTON_THUMBR,KeyEvent.KEYCODE_BUTTON_START,KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN};
     private final KeyBindings keyboard=new KeyBindings(new int[]{KeyEvent.KEYCODE_A,KeyEvent.KEYCODE_D,KeyEvent.KEYCODE_W,KeyEvent.KEYCODE_S,KeyEvent.KEYCODE_SPACE,KeyEvent.KEYCODE_F,KeyEvent.KEYCODE_R,KeyEvent.KEYCODE_E,KeyEvent.KEYCODE_Q,KeyEvent.KEYCODE_T,KeyEvent.KEYCODE_G,KeyEvent.KEYCODE_PLUS,KeyEvent.KEYCODE_MINUS},KEY_CHOICES);
     private final KeyBindings gamepad=new KeyBindings(new int[]{KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN,KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_R1,KeyEvent.KEYCODE_BUTTON_L1,KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_BUTTON_THUMBR,KeyEvent.KEYCODE_BUTTON_THUMBL},PAD_CHOICES);
-    private boolean acceptsKeys(){return externalEnabled&&!paused&&!modePending&&!menuVisible()&&handle!=0&&hasWindowFocus();}
+    private boolean acceptsKeys(){return externalEnabled&&!paused&&!modePending&&!menuVisible()&&handle!=0&&hasWindowFocus()&&(partSearchField==null||!partSearchField.hasFocus());}
     private boolean acceptsExternal(){return acceptsKeys()&&!editing;}
     private static boolean padKey(KeyEvent event){return (event.getSource()&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD||(event.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK;}
     private static int drivingAction(int action){
@@ -392,7 +397,7 @@ public final class NativeActivity extends Activity {
         for(Button b:localizedButtons)if(b.getTag() instanceof String)b.setText(tr((String)b.getTag()));
         refreshHudChrome();
         if(editorHint!=null)editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
-        closeInspector();refreshEditorToolbar(true);refreshQuickActions(true);
+        closePartBrowser();closeInspector();refreshEditorToolbar(true);refreshQuickActions(true);
         if(currentHud!=null)renderGameHud(currentHud);
         if(menuVisible())buildMainMenu();
     }
@@ -649,7 +654,7 @@ public final class NativeActivity extends Activity {
     }
     private void showMenuRoot(Page page){
         if(mainMenu==null||paused||modePending)return;
-        clearSettingsDraft();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
+        clearSettingsDraft();closePartBrowser();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
         mainMenu.setVisibility(View.VISIBLE);buildMainMenu();mainMenu.requestFocus();
     }
     private void menuBack(){
@@ -811,6 +816,7 @@ public final class NativeActivity extends Activity {
         if(benchmarkRunning){benchmarkStop=true;return;}
         if(replayViewing||replayLoading){exitReplayViewer();return;}
         if(modePending)return;
+        if(partDock!=null){closePartBrowser();return;}
         if(inspectorDock!=null){closeInspector();return;}
         if(menuVisible())menuBack();else openMainMenu();
     }
@@ -876,7 +882,7 @@ public final class NativeActivity extends Activity {
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
             ++runUiGeneration;closeEquipmentPanel();closeActiveRoomPanel();
-            closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
+            closePartBrowser();closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             latestFps="FPS --";refreshHudChrome();
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
@@ -968,6 +974,7 @@ public final class NativeActivity extends Activity {
         // Clear bindings only for an attempted whole-workspace command after confirmation.
         if(NamedLibrary.replacesVehicle(command)||command.startsWith("shared_"))clearActiveDraft(false);
         if(NamedLibrary.replacesMap(command))clearActiveDraft(true);
+        if(!command.equals("part"))closePartBrowser();
         if(!command.equals("editor_inspect"))closeInspector();
         if(command.equals("shared_host")||command.equals("shared_join")||command.equals("shared_leave")||command.equals("shared_keep"))++sharedInvitationGeneration;
         if(command.equals("lan_join")||command.equals("shared_join")){startLanJoin(payload,command.equals("shared_join"));return;}
@@ -2312,7 +2319,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorChoices(String title,String[] names,Runnable[] actions,boolean map){
         if(!editing||mapEditing!=map||paused||modePending||names.length!=actions.length)return;
-        closeInspector();clearInput();
+        closePartBrowser();closeInspector();clearInput();
         new AlertDialog.Builder(this).setTitle(tr(title)).setItems(tr(names),(d,i)->{
             if(editing&&mapEditing==map&&!paused&&!modePending)actions[i].run();
         }).setNegativeButton(tr("Cancel"),null).show();
@@ -2351,7 +2358,7 @@ public final class NativeActivity extends Activity {
     private void selectionPanel(){
         if(!inspectorContext())return;
         if(inspectorDock!=null){closeInspector();return;}
-        clearInput();editCommand("editor_inspect","");
+        closePartBrowser();clearInput();editCommand("editor_inspect","");
     }
     private void inspectorAction(LinearLayout body,String key,Runnable action,boolean primary,Runnable dismiss){
         menuAction(body,key,()->{if(!inspectorContext())return;dismiss.run();action.run();},primary);
@@ -2453,26 +2460,68 @@ public final class NativeActivity extends Activity {
             }catch(NumberFormatException e){editorMessage("Invalid placement coordinates");}
         }).setNegativeButton(tr("Cancel"),null).show();
     }
+    private void closePartBrowser(){
+        if(partDock!=null&&hud!=null)hud.removeView(partDock);
+        partDock=null;partSearchField=null;
+        AlertDialog old=partDialog;partDialog=null;if(old!=null)old.dismiss();
+    }
+    private void layoutPartBrowser(){
+        if(partDock==null)return;
+        int width=inspectorWidth();if(width==0){closePartBrowser();return;}
+        int top=hudTop.getMeasuredHeight()+dp(4);
+        int height=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom()-top-editorPanel.getMeasuredHeight()-dp(4);
+        if(height<=0){closePartBrowser();return;}
+        FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)partDock.getLayoutParams();
+        if(old.width!=dp(width)||old.height!=height||old.topMargin!=top){
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(width),height,Gravity.TOP|Gravity.LEFT);lp.topMargin=top;
+            partDock.setLayoutParams(lp);
+        }
+    }
     private void partBrowser(){
         if(!inspectorContext())return;
+        if(partDock!=null||partDialog!=null){closePartBrowser();return;}
         closeInspector();clearInput();
-        PartCatalog parts=PartCatalog.parse(catalog());
+        if(cachedParts==null||cachedParts.parts.isEmpty())cachedParts=PartCatalog.parse(catalog());
+        final PartCatalog parts=cachedParts;
         final java.util.Set<String> favorites=parts.validFavorites(prefs.getStringSet("construction_favorites",java.util.Collections.emptySet()));
         final java.util.List<String> recent=parts.recent(prefs.getString("construction_recent",""));
+        final boolean docked=inspectorWidth()>0;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        form.setBackgroundColor(CvPalette.PANEL);form.setClickable(true);form.setFocusableInTouchMode(true);
+        if(docked){
+            LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title=new TextView(this);title.setText(tr("Browse parts"));title.setTextColor(CvPalette.TEXT);title.setTextSize(16);title.setTypeface(null,Typeface.BOLD);
+            header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+            header.addView(menuButton("Close",()->closePartBrowser(),false));form.addView(header);
+        }
         EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search parts"));search.setText(partSearch);
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);form.addView(search);
+        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);partSearchField=search;form.addView(search);
+        LinearLayout filters=new LinearLayout(this);
         Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(PartCatalog.CATEGORIES)));
-        filter.setSelection(Math.max(0,Math.min(PartCatalog.CATEGORIES.length-1,partCategory)));form.addView(filter);
+        filter.setSelection(Math.max(0,Math.min(PartCatalog.CATEGORIES.length-1,partCategory)));filter.setContentDescription(tr("Part category"));filters.addView(filter,new LinearLayout.LayoutParams(0,-2,1));
+        Spinner order=new Spinner(this);order.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(PartCatalog.SORTS)));
+        order.setSelection(PartCatalog.normalizeSort(partSort));order.setContentDescription(tr("Sort parts"));filters.addView(order,new LinearLayout.LayoutParams(0,-2,1));form.addView(filters);
+        LinearLayout options=new LinearLayout(this);options.setGravity(Gravity.CENTER_VERTICAL);
+        CheckBox only=new CheckBox(this);only.setText(tr("Favorites only"));only.setChecked(partFavoritesOnly);options.addView(only,new LinearLayout.LayoutParams(0,-2,1));
+        if(docked){
+            CheckBox pin=new CheckBox(this);pin.setText(tr("Keep open"));pin.setChecked(partPinned);
+            pin.setOnCheckedChangeListener((b,checked)->{partPinned=checked;prefs.edit().putBoolean("construction_palette_pin",checked).apply();});
+            options.addView(pin,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        options.addView(menuButton("Reset filters",()->{search.setText("");filter.setSelection(0);order.setSelection(0);only.setChecked(false);},false));form.addView(options);
         TextView hint=new TextView(this);hint.setTextColor(CvPalette.MUTED);form.addView(hint);
         ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         final java.util.ArrayList<PartCatalog.Part> visible=new java.util.ArrayList<>();
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Browse parts")).setView(form).setNegativeButton(tr("Close"),null).create();
         final Runnable[] refresh=new Runnable[1];
         java.util.function.Consumer<PartCatalog.Part> choose=p->{
             if(!inspectorContext())return;
-            prefs.edit().putString("construction_recent",android.text.TextUtils.join(",",parts.remember(recent,p.id))).apply();
-            dialog.dismiss();editCommand("part",p.id);
+            java.util.List<String> updated=parts.remember(recent,p.id);recent.clear();recent.addAll(updated);
+            prefs.edit().putString("construction_recent",android.text.TextUtils.join(",",recent)).apply();
+            search.clearFocus();form.requestFocus();
+            ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(search.getWindowToken(),0);
+            if(!docked||!partPinned)closePartBrowser();else refresh[0].run();
+            editCommand("part",p.id);
         };
         android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
             public int getCount(){return visible.size();}
@@ -2489,7 +2538,7 @@ public final class NativeActivity extends Activity {
                     star=new Button(NativeActivity.this);star.setTextSize(23);star.setMinWidth(0);star.setMinimumWidth(dp(48));star.setMinimumHeight(dp(48));
                     row.addView(star,new LinearLayout.LayoutParams(dp(52),-2));row.setTag(new View[]{details,star});
                 }else{row=(LinearLayout)convert;View[] views=(View[])row.getTag();details=(TextView)views[0];star=(Button)views[1];}
-                details.setText(tr(part.name)+"\n"+part.dimensions+" · "+new java.text.DecimalFormat("0.##").format(part.mass)+" kg");
+                details.setText(tr(part.name)+"\n"+tr(part.category)+" · "+part.dimensions+" · "+new java.text.DecimalFormat("0.##").format(part.mass)+" kg");
                 details.setOnClickListener(v->choose.accept(part));
                 boolean favorite=favorites.contains(part.id);star.setText(favorite?"★":"☆");star.setContentDescription(tr(favorite?"Remove from favorites":"Add to favorites")+" — "+tr(part.name));
                 CvUiStyle.button(star,dp(8),dp(1),255,favorite,false);
@@ -2502,28 +2551,33 @@ public final class NativeActivity extends Activity {
         };
         list.setAdapter(adapter);
         refresh[0]=()->{
-            partSearch=search.getText().toString();partCategory=filter.getSelectedItemPosition();
-            visible.clear();visible.addAll(parts.filter(partCategory,partSearch,favorites,recent,this::tr));adapter.notifyDataSetChanged();
-            hint.setText(visible.isEmpty()?tr("No matching parts"):tr("Choose a part to place; use the star for favorites")+" ("+visible.size()+")");
+            partSearch=search.getText().toString();partCategory=filter.getSelectedItemPosition();partSort=PartCatalog.normalizeSort(order.getSelectedItemPosition());partFavoritesOnly=only.isChecked();
+            visible.clear();visible.addAll(parts.filter(partCategory,partSearch,favorites,recent,this::tr,partFavoritesOnly,partSort));adapter.notifyDataSetChanged();
+            hint.setText(visible.isEmpty()?tr("No matching parts"):tr("Choose a part to place; use the star for favorites")+" ("+visible.size()+"/"+parts.parts.size()+")");
         };
         search.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){refresh[0].run();}
             public void afterTextChanged(android.text.Editable e){}
         });
-        filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+        android.widget.AdapterView.OnItemSelectedListener changed=new android.widget.AdapterView.OnItemSelectedListener(){
             public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){refresh[0].run();}
             public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        });
+        };
+        filter.setOnItemSelectedListener(changed);order.setOnItemSelectedListener(changed);only.setOnCheckedChangeListener((b,checked)->refresh[0].run());
         list.setOnItemClickListener((parent,v,position,id)->{if(position<visible.size())choose.accept(visible.get(position));});
-        refresh[0].run();dialog.show();
-        android.view.Window window=dialog.getWindow();
-        if(window!=null){
-            int width=hud.getWidth();int height=hud.getHeight();
-            int safeWidth=width-hud.getPaddingLeft()-hud.getPaddingRight();
-            window.setLayout(safeWidth>=dp(720)?dp(420):-1,Math.max(dp(180),height-dp(24)));
-            if(safeWidth>=dp(720))window.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        refresh[0].run();
+        if(docked){
+            partDock=form;hud.addView(form,new FrameLayout.LayoutParams(dp(inspectorWidth()),dp(180),Gravity.TOP|Gravity.LEFT));layoutPartBrowser();form.requestFocus();
+        }else{
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Browse parts")).setView(form).setNegativeButton(tr("Close"),null).create();
+            partDialog=dialog;dialog.setOnDismissListener(d->{if(partDialog==dialog){partDialog=null;partSearchField=null;}});
+            dialog.show();android.view.Window window=dialog.getWindow();
+            if(window!=null){
+                window.setLayout(-1,Math.max(dp(180),hud.getHeight()-dp(24)));
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            }
+            form.requestFocus();
         }
     }
     private void placementDialog(String raw){
@@ -2753,7 +2807,7 @@ public final class NativeActivity extends Activity {
     // confirmation is visible, editor input and other mode changes are gated.
     private void guardDraftReplacement(boolean maps,boolean always,String title,Runnable proceed){
         if(!libraryAllowed(maps)||replacementPending)return;
-        clearInput();closeInspector();modePending=true;replacementPending=true;
+        clearInput();closePartBrowser();closeInspector();modePending=true;replacementPending=true;
         final long generation=++replacementGeneration,owner=handle;
         int kind=maps?1:0;boolean linked=activeDraftId[kind]!=0;
         byte[] baseline=activeBaseline.get(kind),initial=initialDraft[kind];
@@ -3640,6 +3694,7 @@ public final class NativeActivity extends Activity {
         // Current shell is a development preview. Release uses an explicit
         // distribution channel, not the Java or CMake debug flag.
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
+        partPinned=prefs.getBoolean("construction_palette_pin",false);
         replayAuto=prefs.getBoolean("replayAuto",false);replayLimit=ReplayStore.limit(prefs.getInt("replayLimit",ReplayStore.DEFAULT_LIMIT));
         replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
@@ -3809,7 +3864,7 @@ public final class NativeActivity extends Activity {
             fitTouchButtons();
             int height=Math.max(0,Math.min(dp(84),available));
             if(detailsScroll.getLayoutParams().height!=height){detailsScroll.getLayoutParams().height=height;detailsScroll.requestLayout();}
-            layoutInspector();
+            layoutInspector();layoutPartBrowser();
         });
         mainMenu=new FrameLayout(this);mainMenu.setBackgroundColor(CvPalette.BACKGROUND);mainMenu.setClickable(true);mainMenu.setFocusableInTouchMode(true);mainMenu.setPadding(dp(20),dp(20),dp(20),dp(20));
         root.addView(mainMenu,new FrameLayout.LayoutParams(-1,-1));hud.setVisibility(View.INVISIBLE);buildMainMenu();mainMenu.requestFocus();
@@ -3854,7 +3909,7 @@ public final class NativeActivity extends Activity {
     }
     @Override protected void onPause(){
         cancelReplacement();
-        closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
+        closePartBrowser();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
         ++sharedInvitationGeneration;
         closeRoomBrowser();pendingRoom=null;
         final boolean interruptedJoin=joinActive;
@@ -3889,6 +3944,7 @@ public final class NativeActivity extends Activity {
         super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
     }
     @Override protected void onDestroy(){
+        closePartBrowser();
         cancelReplacement();
         ++replayLoadGeneration;
         closeRoomBrowser();pendingRoom=null;joinActive=false;++joinGeneration;dismissJoinProgress();

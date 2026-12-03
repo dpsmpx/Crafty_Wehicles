@@ -1253,6 +1253,16 @@ final class UiLanguage {
         RU.put("Save copy first","Сначала сохранить копию");
         RU.put("Replace","Заменить");
     }
+    static {
+        RU.put("Catalog order","Порядок каталога");
+        RU.put("Lightest first","Сначала лёгкие");
+        RU.put("Heaviest first","Сначала тяжёлые");
+        RU.put("Part category","Категория деталей");
+        RU.put("Sort parts","Сортировка деталей");
+        RU.put("Favorites only","Только избранные");
+        RU.put("Keep open","Закрепить");
+        RU.put("Reset filters","Сбросить фильтры");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

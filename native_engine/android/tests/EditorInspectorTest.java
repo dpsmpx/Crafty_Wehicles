@@ -19,6 +19,15 @@ public final class EditorInspectorTest {
         check(c.filter(1,"БЛОК",f,rec,key->key.equals("Block")?"Блок":key).size()==1,"localized search");
         check(c.filter(2,"",f,rec,key->key).get(0).id.equals("wheel"),"recent ordering");
         check(c.filter(4,"",f,rec,key->key).size()==1,"category");
+        check(c.filter(0,"wheel drive",f,rec,key->key,false,0).size()==1,"multi token mixed fields");
+        check(c.filter(4,"",f,rec,key->key,true,0).isEmpty(),"favorite intersection");
+        check(c.filter(3,"1x1",f,rec,key->key,true,0).size()==1,"dimensions and favorite intersection");
+        check(c.filter(0,"",f,rec,key->key,false,2).get(0).id.equals("wheel"),"mass ascending");
+        check(c.filter(0,"",f,rec,key->key,false,3).get(0).id.equals("block"),"mass descending");
+        check(c.filter(2,"",f,rec,key->key,false,99).get(0).id.equals("wheel"),"invalid sort preserves recent order");
+        check(c.filter(0,"легкое",f,rec,key->key.equals("Wheel")?"Лёгкое колесо":key,false,0).size()==1,"Russian yo normalization");
+        check(c.filter(0,"absent wheel",f,rec,key->key,false,0).isEmpty(),"all tokens required");
+        check(c.filter(0,"",f,rec,key->key.equals("Wheel")?"A":key.equals("Block")?"Z":key,false,1).get(0).id.equals("wheel"),"translated name sort");
         System.out.println("Editor inspector, adaptive layout and part catalog passed");
     }
 }
