@@ -591,6 +591,7 @@ public final class NativeActivity extends Activity {
             case MULTIPLAYER:return "Multiplayer";
             case HOST:return "Create room";
             case CAREER:return "Career and lessons";
+            case CAREER_BRANCH:return careerBranch.name();
             case SETTINGS:return "Settings";
             case DIAGNOSTICS:return "Diagnostics";
             default:return "CRAFTY VEHICLES";
@@ -667,10 +668,8 @@ public final class NativeActivity extends Activity {
                 catalogRows(body,UiActionCatalog.Group.HOST);
                 menuAction(body,"Host shared editor",()->menuGarage(()->sharedEditorDialog(true)),false);
                 break;
-            case CAREER:
-                menuAction(body,"Local career — personal records",()->careerDialog(),true);
-                menuAction(body,"Interactive lessons",()->menuGarage(()->lessonMenu()),false);
-                break;
+            case CAREER:careerOverview(body);break;
+            case CAREER_BRANCH:careerBranchDetails(body);break;
             case SETTINGS:break; // rendered by the settings transaction page
             case DIAGNOSTICS:
                 menuAction(body,"Diagnostics",()->saveJournal(true),false);
@@ -1223,36 +1222,60 @@ public final class NativeActivity extends Activity {
     }
     private String careerCount(String label,long count){return tr(label)+": "+Math.max(0,count);}
     private String careerTime(String label,long ticks){return tr(label)+": "+CareerProgress.time(ticks);}
-    private void careerDialog(){
+    private CareerBranch.Kind careerBranch=CareerBranch.Kind.COMBAT;
+    private CareerBranch careerSnapshot(CareerBranch.Kind kind){
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
-        long wins=c.getLong("result_WIN",0),losses=c.getLong("result_LOSS",0),draws=c.getLong("result_DRAW",0);
-        StringBuilder message=new StringBuilder(tr("COMBAT")+" — "+tr(CareerProgress.rank(wins))+"\n"+careerProgress(wins,false))
-            .append("\n").append(careerCount("Attempts",CareerProgress.attempts(wins,losses,draws)))
-            .append("\n").append(careerCount("Wins",wins)).append(" | ").append(careerCount("Losses",losses)).append(" | ").append(careerCount("Draws",draws))
-            .append("\n").append(careerTime("Fastest win",c.getLong("combat_best_ticks",0)))
-            .append("\n").append(careerTime("Play time",c.getLong("ticks",0)))
-            .append("\n").append(careerCount("Activations",c.getLong("activations",0))).append(" | ").append(careerCount("Contacts",c.getLong("contacts",0)))
-            .append("\n").append(careerCount("Service actions",c.getLong("services",0)));
-        for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING","RACING","CONVOY","COMBINED"}){
-            String p="objective_"+category+"_";
-            long completed=c.getLong(p+"SUCCESS",0),failed=c.getLong(p+"FAILED",0),timeout=c.getLong(p+"TIMEOUT",0);
-            message.append("\n\n").append(tr(category)).append(" — ").append(tr(CareerProgress.rank(completed)))
-                .append("\n").append(careerProgress(completed,!category.equals("CONVOY")&&!category.equals("COMBINED")))
-                .append("\n").append(careerCount("Attempts",CareerProgress.attempts(completed,failed,timeout)))
-                .append("\n").append(careerCount("Complete",completed)).append(" | ").append(careerCount("Failed",failed)).append(" | ").append(careerCount("Timeout",timeout))
-                .append("\n").append(careerTime("Time",c.getLong(p+"ticks",0))).append(" | ").append(careerTime("Fastest completion",c.getLong(p+"best_ticks",0)));
-            if(category.equals("TRAINING")){
-                message.append("\n").append(careerCount("Score",c.getLong(p+"score",0))).append(" | ").append(careerCount("Best successful score",c.getLong(p+"best_score",0)));
-            }else{
-                long gold=c.getLong(p+"medal_3",0),silver=c.getLong(p+"medal_2",0),bronze=c.getLong(p+"medal_1",0);
-                String[] medals={"—","Bronze","Silver","Gold"};
-                message.append("\n").append(tr("Best medal")).append(": ").append(tr(medals[CareerProgress.bestMedal(gold,silver,bronze)]))
-                    .append("\n").append(careerCount("Gold",gold)).append(" | ").append(careerCount("Silver",silver)).append(" | ").append(careerCount("Bronze",bronze));
-            }
+        return new CareerBranch(kind,key->c.getLong(key,0));
+    }
+    private void careerMetric(LinearLayout body,String key,String value){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(6),dp(6),dp(6),dp(6));
+        TextView label=new TextView(this);label.setText(tr(key));label.setTextColor(CvPalette.MUTED);label.setTextSize(15);
+        TextView number=new TextView(this);number.setText(value);number.setTextColor(CvPalette.TEXT);number.setTextSize(16);number.setTypeface(null,Typeface.BOLD);
+        row.addView(label,new LinearLayout.LayoutParams(0,-2,1));row.addView(number);body.addView(row);
+    }
+    private void careerRankBar(LinearLayout body,CareerBranch branch){
+        menuNote(body,tr(CareerProgress.rank(branch.success))+" · "+careerProgress(branch.success,branch.challenge()));
+        android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(branch.target());bar.setProgress(branch.progress());bar.setProgressTintList(android.content.res.ColorStateList.valueOf(CvPalette.ACCENT));
+        body.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));
+    }
+    private void careerOverview(LinearLayout body){
+        menuNote(body,"Personal results across maps; not a leaderboard. Best times and scores start with new recorded results.");
+        SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
+        int completed=0;for(String key:new String[]{"drive","cargo","target"})if(lessons.getBoolean(key,false))completed++;
+        menuAction(body,tr("Interactive lessons")+" · "+completed+"/3",()->menuGarage(()->lessonMenu()),true);
+        menuRow(body,"Challenges",()->menuGarage(()->careerChallenges()),"Map records",()->mapRecords());
+        for(CareerBranch.Kind kind:CareerBranch.Kind.values()){
+            CareerBranch branch=careerSnapshot(kind);
+            LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(10),dp(6),dp(10),dp(8));
+            panel.setBackgroundColor(CvPalette.PANEL);
+            menuAction(panel,kind.name(),()->{careerBranch=kind;openPage(Page.CAREER_BRANCH);},false);
+            careerRankBar(panel,branch);
+            careerMetric(panel,kind==CareerBranch.Kind.COMBAT?"Wins":"Complete",branch.success+" / "+branch.attempts());
+            careerMetric(panel,kind==CareerBranch.Kind.COMBAT?"Fastest win":"Fastest completion",CareerProgress.time(branch.bestTicks));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(4),dp(4),dp(4),dp(4));body.addView(panel,lp);
         }
-        message.append("\n\n").append(tr("Personal results across maps; not a leaderboard. Best times and scores start with new recorded results."));
-        new AlertDialog.Builder(this).setTitle(tr("Local career — personal records")).setMessage(message.toString()).setPositiveButton(tr("OK"),null)
-            .setNeutralButton(tr("Challenges"),(d,w)->careerChallenges()).setNegativeButton(tr("Map records"),(d,w)->mapRecords()).show();
+    }
+    private void careerBranchDetails(LinearLayout body){
+        CareerBranch b=careerSnapshot(careerBranch);
+        careerRankBar(body,b);careerMetric(body,"Attempts",Long.toString(b.attempts()));
+        boolean combat=b.kind==CareerBranch.Kind.COMBAT;
+        careerMetric(body,combat?"Wins":"Complete",Long.toString(b.success));
+        careerMetric(body,combat?"Losses":"Failed",Long.toString(b.failed));
+        careerMetric(body,combat?"Draws":"Timeout",Long.toString(b.other));
+        careerMetric(body,combat?"Fastest win":"Fastest completion",CareerProgress.time(b.bestTicks));
+        careerMetric(body,combat?"Play time":"Time",CareerProgress.time(b.ticks));
+        if(combat){
+            careerMetric(body,"Activations",Long.toString(b.activations));careerMetric(body,"Contacts",Long.toString(b.contacts));careerMetric(body,"Service actions",Long.toString(b.services));
+        }else if(b.kind==CareerBranch.Kind.TRAINING){
+            careerMetric(body,"Score",Long.toString(b.score));careerMetric(body,"Best successful score",Long.toString(b.bestScore));
+        }else{
+            careerMetric(body,"Best medal",tr(new String[]{"—","Bronze","Silver","Gold"}[b.medal()]));
+            careerMetric(body,"Gold",Long.toString(b.gold));careerMetric(body,"Silver",Long.toString(b.silver));careerMetric(body,"Bronze",Long.toString(b.bronze));
+        }
+        if(b.challenge())menuAction(body,"Challenges",()->menuGarage(()->careerChallenges()),false);
+        if(!combat)menuAction(body,"Map records",()->mapRecords(),false);
+        menuAction(body,"Refresh",()->buildMainMenu(),false);
     }
     private String mapRecordName(String entry){
         String key=CareerMapIndex.label(entry);

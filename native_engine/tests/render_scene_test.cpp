@@ -1,4 +1,5 @@
 #include "render_mesh.h"
+#include "replay_timeline.h"
 #include <cstdlib>
 #include <iostream>
 using namespace cv::physics;
@@ -44,5 +45,31 @@ int main(){
     check(before.ropes.size()==1&&before.instances.size()==9,"owned snapshot");
     auto packed=r::pack(scene.instances.front());
     check(near(packed.model[15],1),"instance matrix");
-    std::cout<<"render scene checks passed\n";
+    namespace replay=cv::replay;
+    r::OrbitCamera camera;camera.target={1,2,3};
+    auto encoded=replay::encode_sample({50000,6,cv::play::AudioFrame::impact,camera,scene});
+    check(encoded.has_value(),"replay sample encoded");
+    auto decoded=replay::decode_sample(*encoded);
+    check(decoded&&decoded->tick==6&&decoded->time_us==50000&&decoded->audio==cv::play::AudioFrame::impact&&decoded->scene.instances.size()==scene.instances.size()&&near(decoded->camera.target.y,2),"replay camera and scene roundtrip");
+    check(decoded->scene.instances.front().key==scene.instances.front().key,"stable object key");
+    auto corrupt=*encoded;corrupt[20]^=1;check(!replay::decode_sample(corrupt),"reject corrupted camera");
+    camera.distance=0;check(!replay::encode_sample({0,0,0,camera,scene}),"reject invalid camera");camera.distance=10;
+    replay::Timeline timeline;
+    timeline.start(100000);
+    check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
+    check(timeline.observe(120000,2,before,camera,cv::play::AudioFrame::pulse)==replay::Timeline::Append::ignored,"rate cap");
+    check(timeline.observe(250000,18,scene,camera,cv::play::AudioFrame::impact)==replay::Timeline::Append::stored&&timeline.missed()==2,"real timestamps and missed intervals");
+    auto early=timeline.at(149999),late=timeline.at(150000);
+    check(early&&late&&early->scene.ropes.size()==1&&late->scene.ropes.empty()&&late->audio==(cv::play::AudioFrame::impact|cv::play::AudioFrame::pulse),"seek across fracture and accumulated cues");
+    check(!timeline.finish(),"cannot export active timeline");timeline.stop();
+    auto archive=timeline.finish();check(archive&&archive->size()==timeline.bytes(),"exact archive byte count");
+    auto imported=replay::Timeline::decode(*archive);check(imported&&imported->count()==2&&imported->duration()==150000&&imported->missed()==2,"archive roundtrip");
+    auto bad=*archive;bad.back()^=1;check(!replay::Timeline::decode(bad),"archive integrity");
+    bad=*archive;bad.pop_back();check(!replay::Timeline::decode(bad),"truncated archive");
+    replay::Timeline tiny(16);tiny.start(0);
+    check(tiny.observe(0,0,scene,camera,0)==replay::Timeline::Append::stopped&&tiny.state()==replay::Timeline::State::limit&&!tiny.finish(),"bounded memory");
+    timeline.start(0);check(timeline.count()==0&&timeline.state()==replay::Timeline::State::recording,"explicit new capture");
+    check(timeline.observe(0,0,before,camera,0)==replay::Timeline::Append::stored,"restart");
+    check(timeline.observe(50,0,before,camera,0)==replay::Timeline::Append::ignored&&timeline.observe(49,0,before,camera,0)==replay::Timeline::Append::stopped,"reject backwards time");
+    std::cout<<"render scene and replay timeline checks passed\n";
 }

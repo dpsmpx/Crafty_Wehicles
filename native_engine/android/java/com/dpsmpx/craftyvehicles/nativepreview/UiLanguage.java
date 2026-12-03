@@ -8,6 +8,7 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Refresh","Обновить");
         RU.put("View training result","Результат тренировки");
         RU.put("View mission result","Результат задания");
         RU.put("View lesson result","Результат урока");
