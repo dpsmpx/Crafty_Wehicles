@@ -1,4 +1,5 @@
 #include "workbench.h"
+#include "career_mailbox.h"
 #include <cstdlib>
 #include <iostream>
 using namespace cv::physics;
@@ -35,6 +36,19 @@ int main(){
         for(const auto cell:cells)closest=std::min(closest,cv::vehicle::dot({cell.x-face.x,cell.y-face.y,cell.z-face.z},normal));
         check(closest==1,"rotated footprint must touch without crossing face");
     }
+    cv::career::ResultMailbox mailbox;
+    check(mailbox.pending().empty()&&!mailbox.ack("1"),"empty result mailbox");
+    check(mailbox.observe("Finish the match first").empty(),"nonterminal ignored");
+    const auto first=mailbox.observe("MATCH RESULT\nWIN\t120\t1\t1\t0");
+    check(first.starts_with("RUN_RESULT1\n1\tMATCH\t")&&mailbox.observe("MATCH RESULT\nLOSS\t240\t2\t1\t0")==first,"one immutable result per run");
+    check(mailbox.ack("1")&&mailbox.pending().empty()&&mailbox.observe("MATCH RESULT\nWIN\t120\t1\t1\t0")==first,"view acknowledged result");
+    mailbox.new_run();
+    const auto next=mailbox.observe("MATCH RESULT\nWIN\t120\t1\t1\t0");
+    check(next.starts_with("RUN_RESULT1\n2\tMATCH\t")&&next!=first,"identical result in new run");
+    mailbox.new_run();
+    check(mailbox.observe("CAREER RECORD\nTRAINING\tSUCCESS\t120\t0\t1\t1\t1").starts_with("RUN_RESULT1\n3\tOBJECTIVE\t"),"separate objective slot");
+    check(mailbox.pending().find("2\tMATCH\t")!=std::string::npos&&mailbox.pending().find("3\tOBJECTIVE\t")!=std::string::npos,"pending survives transition");
+    check(mailbox.ack("2")&&!mailbox.ack("4")&&mailbox.pending().find("3\tOBJECTIVE\t")!=std::string::npos,"ordered acknowledgment");
     auto w=e::Workbench::create();check(bool(w),"workbench");
     check(w->editor_ui_state()==0,"no editor controls while driving");
     check((w->game_ui_flags()&e::Workbench::hud_driving)&&!(w->game_ui_flags()&(e::Workbench::hud_lan|e::Workbench::hud_fleet|e::Workbench::hud_pulse)),"default rover HUD capabilities");

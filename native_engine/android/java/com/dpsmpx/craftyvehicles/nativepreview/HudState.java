@@ -63,11 +63,11 @@ final class HudState {
             add(rows,"Current room","lan_room_ui");
             return rows;
         }
-        if(has(flags,MATCH))add(rows,"Record / show match","match_result");
-        if(has(flags,LESSON))add(rows,"Record lesson completion","lesson_record");
+        if(has(flags,MATCH))add(rows,"View match result","match_result");
+        if(has(flags,LESSON))add(rows,"View lesson result","lesson_record");
         else{
-            if(has(flags,MISSION))add(rows,"Record mission result","mission_record");
-            if(has(flags,TRAINING))add(rows,"Record training result","training_record");
+            if(has(flags,MISSION))add(rows,"View mission result","mission_record");
+            if(has(flags,TRAINING))add(rows,"View training result","training_record");
         }
         return rows;
     }

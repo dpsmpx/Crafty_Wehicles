@@ -1,4 +1,5 @@
 #include "workbench.h"
+#include "career_mailbox.h"
 #include "audio_presentation.h"
 #include "gles_renderer.h"
 #include "gpu_timer.h"
@@ -43,6 +44,16 @@ struct Metrics {
 };
 struct App {
     editor::Workbench session;
+    career::ResultMailbox results;
+    void collect_results(){
+        if(session.editing()||session.lan())return;
+        if(session.lesson_complete()){if(!results.captured(0))results.observe(session.command("lesson_record"));return;}
+        const auto flags=session.game_ui_flags();
+        if(flags&editor::Workbench::hud_lesson)return;
+        if((flags&editor::Workbench::hud_match)&&!results.captured(1))results.observe(session.command("match_result"));
+        if((flags&editor::Workbench::hud_mission)&&!results.captured(2))results.observe(session.command("mission_record"));
+        if((flags&editor::Workbench::hud_training)&&!results.captured(3))results.observe(session.command("training_record"));
+    }
     render::GlesRenderer renderer;
     render::GpuTimer gpu;
     diagnostics::Journal journal;
@@ -637,9 +648,19 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     std::string result;
     try{
         const bool previous=a->session.editing();const auto rev=a->session.terrain_revision();
-        result=a->session.command(cmd,data);
-        if(previous!=a->session.editing()||rev!=a->session.terrain_revision()){a->reset_clock();log(*a,result);}
         const std::string_view action(cmd);
+        if(action=="career_ack")result=a->results.ack(data)?"OK":"Invalid result acknowledgment";
+        else{
+            a->collect_results();
+            if(action=="career_pending")result=a->results.pending();
+            else if(action=="edit"&&!previous&&a->results.backpressure())result="Save pending results before starting another run";
+            else{
+                result=a->session.command(cmd,data);
+                if(result=="OK PLAY")a->results.new_run();
+                else if(auto event=a->results.observe(result);!event.empty())result=std::move(event);
+                if(previous!=a->session.editing()||rev!=a->session.terrain_revision()){a->reset_clock();log(*a,result);}
+            }
+        }
         if(action=="lan_join"||action.starts_with("lan_join_")){
             // Fixed stage/result strings only: never log the payload, IP, room code or design.
             if(action!="lan_join_poll"||result!=a->last_join_stage)log(*a,"network_join stage="+result);

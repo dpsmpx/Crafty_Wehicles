@@ -84,7 +84,10 @@ public final class NativeActivity extends Activity {
     private Runnable captureSettings=()->{};
     private int lastTouchWidth=-1,lastTouchRaise=-1;
     private boolean menuVisible(){return mainMenu!=null&&mainMenu.getVisibility()==View.VISIBLE;}
-    private boolean editing,modePending,mapEditing,matchRecorded,missionRecorded,trainingRecorded;
+    private boolean editing,modePending,mapEditing;
+    private final String careerSession=java.util.UUID.randomUUID().toString().replace("-","");
+    private final java.util.Set<String> failedCareerWrites=new java.util.HashSet<>();
+    private final java.util.concurrent.atomic.AtomicBoolean careerPollQueued=new java.util.concurrent.atomic.AtomicBoolean();
     private float downX,downY;
     private boolean moved;
     private FrameLayout hud;
@@ -715,6 +718,7 @@ public final class NativeActivity extends Activity {
             String command=editing?"map_exit":"edit";
             view.queueEvent(()->{
                 String result=editorCommand(h,command,"");
+                pollCareerOnGl(h);
                 int state=editorUiState(h);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||h!=handle)return;
@@ -771,9 +775,12 @@ public final class NativeActivity extends Activity {
             new AlertDialog.Builder(this).setTitle(tr("Server scoreboard")).setMessage(result).setPositiveButton(tr("OK"),null)
                 .setNeutralButton(tr("Copy"),(d,w)->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("LAN scoreboard",result));}).show();return;
         }
-        if(message.startsWith("MATCH RESULT\n")){recordMatch(message.substring("MATCH RESULT\n".length()));return;}
-        if(message.startsWith("CAREER RECORD\n")){recordObjective(message.substring("CAREER RECORD\n".length()));return;}
-        if(message.startsWith("LESSON COMPLETE\n")){recordLesson(message.substring("LESSON COMPLETE\n".length()));return;}
+        if(message.startsWith("RUN_RESULT1\n")){
+            RunResult result=RunResult.single(message);
+            if(result!=null)recordRunResult(result,true);
+            else Toast.makeText(this,tr("Invalid result event"),Toast.LENGTH_SHORT).show();
+            return;
+        }
         if(message.startsWith("ELEMENT LIST\n")){if(editing&&!mapEditing&&!paused)elementListDialog(message.substring("ELEMENT LIST\n".length()));return;}
         if(message.startsWith("ELEMENT POSITION\n")){if(editing&&!mapEditing&&!paused)elementPositionDialog(message.substring("ELEMENT POSITION\n".length()));return;}
         if(message.startsWith("WHEEL DETAILS\n")){if(!editing&&!paused)wheelDetails(message.substring("WHEEL DETAILS\n".length()));return;}
@@ -791,7 +798,6 @@ public final class NativeActivity extends Activity {
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
             ++runUiGeneration;closeEquipmentPanel();closeActiveRoomPanel();
-            if(message.equals("OK PLAY")){matchRecorded=false;missionRecorded=false;trainingRecorded=false;}
             closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             modeButton.setTag(editing?"PLAY":"EDIT");modeButton.setText(tr(editing?"PLAY":"EDIT"));
@@ -882,6 +888,7 @@ public final class NativeActivity extends Activity {
                 stopAutoCheckpoint();
             }
             String message=editorCommand(h,command,payload);
+            pollCareerOnGl(h);
             int state=editorUiState(h);
             runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(message);applyEditorState(state);}});
         });
@@ -1053,26 +1060,80 @@ public final class NativeActivity extends Activity {
             new String[]{"Time","Activations","Contacts","Service actions"},
             new String[]{CareerProgress.time(record.ticks),Long.toString(record.activations),Long.toString(record.contacts),Long.toString(record.services)},status,saved,0,0);
     }
-    private void recordMatch(String row){
+    private String resultReceipt(RunResult result){return careerSession+":"+result.id;}
+    private int existingReceipt(SharedPreferences prefs,String receipt){
+        if(!CareerReceipts.contains(prefs.getString(CareerReceipts.KEY,""),receipt))return 0;
+        if(!failedCareerWrites.contains(receipt))return 1;
+        // A failed SharedPreferences.commit may already have changed the
+        // in-memory map. Flush that exact map, never increment again.
+        boolean ok=prefs.edit().putString("career_retry_nonce",java.util.UUID.randomUUID().toString()).commit();
+        if(ok)failedCareerWrites.remove(receipt);
+        return ok?1:-1;
+    }
+    private boolean commitResult(SharedPreferences prefs,SharedPreferences.Editor edit,String receipt){
+        edit.putString(CareerReceipts.KEY,CareerReceipts.append(prefs.getString(CareerReceipts.KEY,""),receipt));
+        boolean ok=edit.commit();
+        if(ok)failedCareerWrites.remove(receipt);
+        else if(failedCareerWrites.add(receipt)&&!paused)Toast.makeText(this,tr("Result save failed; retry pending"),Toast.LENGTH_LONG).show();
+        return ok;
+    }
+    private boolean recordRunResult(RunResult result,boolean show){
+        String receipt=resultReceipt(result);
+        if(result.kind.equals("MATCH"))return recordMatch(result.row,receipt,show);
+        if(result.kind.equals("OBJECTIVE"))return recordObjective(result.row,receipt,show);
+        return recordLesson(result.row,receipt,show);
+    }
+    private long recordCareerBatch(String batch){
+        long acknowledged=0;
+        for(RunResult event:RunResult.batch(batch)){
+            if(!recordRunResult(event,false))break;
+            acknowledged=event.id;
+        }
+        return acknowledged;
+    }
+    private void pollCareerOnGl(long owner){
+        if(owner==0||!careerPollQueued.compareAndSet(false,true))return;
+        String batch=editorCommand(owner,"career_pending","");
+        if(batch==null||batch.isEmpty()){careerPollQueued.set(false);return;}
+        runOnUiThread(()->{
+            try{
+                if(owner!=handle||isDestroyed()||paused)return;
+                long ack=recordCareerBatch(batch);
+                if(ack>0)view.queueEvent(()->{if(owner==handle)editorCommand(owner,"career_ack",Long.toString(ack));});
+            }finally{careerPollQueued.set(false);}
+        });
+    }
+    private void drainCareerWhilePaused(long owner){
+        if(owner==0)return;
+        long ack=recordCareerBatch(editorCommand(owner,"career_pending",""));
+        if(ack>0)editorCommand(owner,"career_ack",Long.toString(ack));
+    }
+    private boolean recordMatch(String row,String receipt,boolean show){
         MatchRecord record=MatchRecord.parse(row);
-        if(record==null){Toast.makeText(this,tr("Invalid match result"),Toast.LENGTH_SHORT).show();return;}
-        if(matchRecorded){showMatchResult(record,tr("Match already recorded"),true);return;}
+        if(record==null)return false;
         SharedPreferences career=getSharedPreferences("native_career",MODE_PRIVATE);
+        int existing=existingReceipt(career,receipt);
+        if(existing!=0){
+            if(show)showMatchResult(record,tr(existing>0?"Match already recorded":"Could not save result"),existing>0);
+            return existing>0;
+        }
         String key="result_"+record.outcome;
         long winsBefore=career.getLong("result_WIN",0);
         boolean win=record.outcome.equals("WIN");
-        boolean ok=career.edit().putLong(key,CareerRecord.add(career.getLong(key,0),1))
+        SharedPreferences.Editor edit=career.edit().putLong(key,CareerRecord.add(career.getLong(key,0),1))
             .putLong("combat_best_ticks",CareerProgress.bestTime(career.getLong("combat_best_ticks",0),record.ticks,win))
             .putLong("ticks",CareerRecord.add(career.getLong("ticks",0),record.ticks))
             .putLong("activations",CareerRecord.add(career.getLong("activations",0),record.activations))
             .putLong("contacts",CareerRecord.add(career.getLong("contacts",0),record.contacts))
-            .putLong("services",CareerRecord.add(career.getLong("services",0),record.services)).commit();
+            .putLong("services",CareerRecord.add(career.getLong("services",0),record.services));
+        boolean ok=commitResult(career,edit,receipt);
         if(ok){
-            matchRecorded=true;
             long after=career.getLong("result_WIN",0);
             String rank=CareerProgress.level(after)>CareerProgress.level(winsBefore)?" | "+tr(CareerProgress.rank(after)):"";
-            showMatchResult(record,tr("Result recorded")+rank,true);
-        }else showMatchResult(record,tr("Could not save result"),false);
+            if(show)showMatchResult(record,tr("Result recorded")+rank,true);
+            else if(!paused)Toast.makeText(this,tr("Result saved automatically")+rank,Toast.LENGTH_SHORT).show();
+        }else if(show)showMatchResult(record,tr("Could not save result"),false);
+        return ok;
     }
     private void showObjectiveResult(CareerRecord record,String status,boolean saved){
         boolean success=record.outcome.equals("SUCCESS"),training=record.category.equals("TRAINING");
@@ -1083,12 +1144,13 @@ public final class NativeActivity extends Activity {
             new String[]{tr(record.category),CareerProgress.time(record.ticks),record.done+" / "+record.total,training?Long.toString(record.score):tr(medals[record.medal])},
             status,saved,record.done,record.total);
     }
-    private void recordObjective(String row){
+    private boolean recordObjective(String row,String receipt,boolean show){
         CareerRecord record=CareerRecord.parse(row);
-        if(record==null){Toast.makeText(this,tr("Invalid objective result"),Toast.LENGTH_SHORT).show();return;}
+        if(record==null)return false;
         boolean training=record.category.equals("TRAINING");
-        if(training?trainingRecorded:missionRecorded){showObjectiveResult(record,tr("Objective already recorded"),true);return;}
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
+        int existing=existingReceipt(c,receipt);
+        if(existing!=0){if(show)showObjectiveResult(record,tr(existing>0?"Objective already recorded":"Could not save objective"),existing>0);return existing>0;}
         String prefix="objective_"+record.category+"_";
         SharedPreferences.Editor e=c.edit();
         String resultKey=prefix+record.outcome;
@@ -1115,23 +1177,28 @@ public final class NativeActivity extends Activity {
             }
         }
         long before=c.getLong(prefix+"SUCCESS",0);
-        if(e.commit()){
-            if(training)trainingRecorded=true;else missionRecorded=true;
+        boolean ok=commitResult(c,e,receipt);
+        if(ok){
             long after=c.getLong(prefix+"SUCCESS",0);
             String notice=CareerProgress.level(after)>CareerProgress.level(before)?" | "+tr(CareerProgress.rank(after)):"";
             if(!record.category.equals("CONVOY")&&!record.category.equals("COMBINED")&&!CareerProgress.challengeUnlocked(before)&&CareerProgress.challengeUnlocked(after))notice+=" | "+tr("Challenge unlocked");
             if(!mapStored)notice+=" | "+tr("Map record library full; branch result saved");
-            showObjectiveResult(record,tr("Local objective recorded")+notice,true);
-        }else showObjectiveResult(record,tr("Could not save objective"),false);
+            if(show)showObjectiveResult(record,tr("Local objective recorded")+notice,true);
+            else if(!paused)Toast.makeText(this,tr("Result saved automatically")+notice,Toast.LENGTH_LONG).show();
+        }else if(show)showObjectiveResult(record,tr("Could not save objective"),false);
+        return ok;
     }
-    private void recordLesson(String key){
-        if(!key.equals("drive")&&!key.equals("cargo")&&!key.equals("target"))return;
+    private boolean recordLesson(String key,String receipt,boolean show){
+        if(!key.equals("drive")&&!key.equals("cargo")&&!key.equals("target"))return false;
         SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
+        int existing=existingReceipt(lessons,receipt);
         boolean already=lessons.getBoolean(key,false);
-        boolean ok=already||lessons.edit().putBoolean(key,true).commit();
+        boolean ok=existing!=0?existing>0:commitResult(lessons,lessons.edit().putBoolean(key,true),receipt);
         String lesson=key.equals("drive")?"Drive and park":key.equals("cargo")?"Attach and deliver cargo":"Target practice";
-        showRunResult("Lesson result","Complete",CvPalette.SUCCESS,new String[]{"Lesson"},new String[]{tr(lesson)},
-            tr(already?"Lesson already completed":ok?"Lesson completed and saved":"Could not save lesson completion"),ok,1,1);
+        if(show)showRunResult("Lesson result","Complete",CvPalette.SUCCESS,new String[]{"Lesson"},new String[]{tr(lesson)},
+            tr(!ok?"Could not save lesson completion":already?"Lesson already completed":"Lesson completed and saved"),ok,1,1);
+        else if(ok&&!already&&!paused)Toast.makeText(this,tr("Lesson completed and saved"),Toast.LENGTH_SHORT).show();
+        return ok;
     }
     private void lessonMenu(){
         if(!editing||mapEditing||modePending||paused){Toast.makeText(this,tr("Open vehicle editor first"),Toast.LENGTH_SHORT).show();return;}
@@ -2930,7 +2997,7 @@ public final class NativeActivity extends Activity {
                 // Native returns a report only about once a second. Never discard it.
                 if(s!=null){
                     update(s);
-                    final long owner=handle;final int state=editorUiState(owner);
+                    final long owner=handle;pollCareerOnGl(owner);final int state=editorUiState(owner);
                     if(state!=editorStateBits)runOnUiThread(()->{if(owner==handle&&!isDestroyed())applyEditorState(state);});
                 }
             }
@@ -3035,6 +3102,7 @@ public final class NativeActivity extends Activity {
             benchmarkRunning=false;finishBenchmarkUi();
         }
         if(handle!=0){
+            drainCareerWhilePaused(handle);
             if(interruptedJoin){
                 String result=editorCommand(handle,sharedJoin?"shared_join_cancel":"lan_join_cancel","");
                 if("OK EDIT".equals(result))editorMessage(result);
@@ -3051,7 +3119,7 @@ public final class NativeActivity extends Activity {
         if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
         clearInput();if(inputManager!=null){inputManager.unregisterInputDeviceListener(inputListener);inputManager=null;}
         if(audio!=null){audio.close();audio=null;}
-        long h=handle;handle=0;if(h!=0)destroy(h);
+        long h=handle;if(h!=0)drainCareerWhilePaused(h);handle=0;if(h!=0)destroy(h);
         super.onDestroy();
     }
 }

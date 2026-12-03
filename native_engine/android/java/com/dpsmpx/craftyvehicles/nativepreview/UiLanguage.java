@@ -8,6 +8,14 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("View training result","Результат тренировки");
+        RU.put("View mission result","Результат задания");
+        RU.put("View lesson result","Результат урока");
+        RU.put("View match result","Результат матча");
+        RU.put("Save pending results before starting another run","Сначала сохраните ожидающие результаты, затем начинайте новый заезд");
+        RU.put("Result saved automatically","Результат сохранён автоматически");
+        RU.put("Result save failed; retry pending","Не удалось записать результат — повторная попытка ожидается");
+        RU.put("Invalid result event","Некорректное событие результата");
         RU.put("Disconnect and discard workspace changes? Your original private draft will be restored.","Отключиться и отменить изменения рабочей области? Исходный личный чертёж будет восстановлен.");
         RU.put("Disconnect and keep this local workspace as your draft?","Отключиться и сохранить текущую рабочую область как личный чертёж?");
         RU.put("Replace local workspace with the latest room revision? Unpublished changes will be lost.","Заменить рабочую область последней версией комнаты? Неопубликованные изменения будут потеряны.");
