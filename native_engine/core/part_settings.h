@@ -66,10 +66,10 @@ inline bool normalize_settings(std::string_view kind,Settings& settings) {
             defaults={{"range",100.0},{"speed",100.0},{"force",100.0},{"initial",0.0},{"bipolar",false}};
         }else if(name=="transmission"){
             if(kind!="cab")return false;
-            std::string mode="direct",profile="road",steering="axle";
+            std::string mode="direct",profile="road",steering="axle",tires="force";
             for(const auto& [key,value]:cfg){
                 const auto* v=std::get_if<std::string>(&value);if(!v)return false;
-                if(key=="mode")mode=*v;else if(key=="profile")profile=*v;else if(key=="steering_mode")steering=*v;else return false;
+                if(key=="mode")mode=*v;else if(key=="profile")profile=*v;else if(key=="steering_mode")steering=*v;else if(key=="tire_model")tires=*v;else return false;
             }
             if(mode!="direct"&&mode!="auto"&&mode!="manual")return false;
             if(profile!="road"&&profile!="crawl"&&profile!="sport")return false;
@@ -79,6 +79,8 @@ inline bool normalize_settings(std::string_view kind,Settings& settings) {
             if(steering!="axle"&&steering!="differential")return false;
             // Keep the canonical representation of existing axle drafts.
             if(steering=="differential")cfg.emplace("steering_mode",steering);
+            if(tires!="force"&&tires!="rotational")return false;
+            if(tires=="rotational")cfg.emplace("tire_model",tires);
         }else return false;
         if(cfg!=defaults)out.emplace(name,std::move(cfg));
     }

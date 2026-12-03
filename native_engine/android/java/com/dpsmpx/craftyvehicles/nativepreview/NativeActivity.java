@@ -497,8 +497,8 @@ public final class NativeActivity extends Activity {
             String[] pair=rows[i].split("\t");if(pair.length!=2)continue;
             String key=pair[0],value=pair[1];keys.add(key);
             TextView label=new TextView(this);label.setText(tr(key));form.addView(label);
-            if(key.equals("mode")||key.equals("profile")||key.equals("steering_mode")){
-                String[] choices=key.equals("mode")?new String[]{"direct","auto","manual"}:key.equals("steering_mode")?new String[]{"axle","differential"}:new String[]{"road","crawl","sport"};
+            if(key.equals("mode")||key.equals("profile")||key.equals("steering_mode")||key.equals("tire_model")){
+                String[] choices=key.equals("mode")?new String[]{"direct","auto","manual"}:key.equals("steering_mode")?new String[]{"axle","differential"}:key.equals("tire_model")?new String[]{"force","rotational"}:new String[]{"road","crawl","sport"};
                 Spinner spin=new Spinner(this);spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,choices));
                 for(int n=0;n<choices.length;n++)if(choices[n].equals(value))spin.setSelection(n);
                 form.addView(spin);inputs.add(spin);

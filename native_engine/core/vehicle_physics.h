@@ -20,6 +20,22 @@ inline double suspension_load(double length,double rest,double travel,double spr
     const double progress=std::min(1.0,bump/std::max(0.01,travel));
     return std::clamp(spring*(rest-length)+spring*bump*progress-damping*speed,0.0,max_force);
 }
+// Rotational tire: a scalar wheel angular DOF with a bounded contact
+// impulse. Inertia is a reduced disc approximation; the body already
+// includes wheel mass. This is not a finite-cylinder contact solver.
+inline double tire_free_spin(double omega,double drive,double radius,double inertia,double brake_torque,double dt){
+    const double next=omega+drive*radius*dt/inertia;
+    const double brake_step=std::max(0.0,brake_torque)*dt/inertia;
+    return std::clamp(next-std::clamp(next,-brake_step,brake_step),-300.0,300.0);
+}
+inline double tire_contact_request(double omega,double speed,double radius,double inertia,double mass_share,double dt){
+    // Solve the relative rim/ground speed in a single reduced-mass
+    // impulse, prior to applying the combined friction circle.
+    return (omega*radius-speed)/(dt*(radius*radius/inertia+1/mass_share));
+}
+inline double tire_reaction(double omega,double force,double radius,double inertia,double dt){
+    return std::clamp(omega-force*radius*dt/inertia,-300.0,300.0);
+}
 struct WheelState {
     runtime::Id id{};
     BodyId owner{};
@@ -32,6 +48,7 @@ struct WheelState {
     double longitudinal_speed{},lateral_speed{},friction_utilization{};
     bool grip_limited{};
     double bump_penetration{};
+    double inertia=1,angular_speed{},slip_speed{},slip_ratio{};
     double suspension_length{},previous_length{},previous_angle{},previous_rotation{};
     Surface surface=Surface::asphalt;
     Vec3 normal{0,1,0};
@@ -332,7 +349,7 @@ class Vehicle {
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
-            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=0;w.grip_limited=false;
+            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=w.slip_speed=w.slip_ratio=0;w.grip_limited=false;
         }
         // Resolve node ownership from surviving rigid ports and beam ends.
         // Ambiguous or destroyed nodes release the constraint, never guess.
@@ -407,7 +424,7 @@ class Vehicle {
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
-            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=0;w.grip_limited=false;
+            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=w.slip_speed=w.slip_ratio=0;w.grip_limited=false;
         }
         if(!world_->replace_body(old,std::move(pieces),links))return false;
         owners_=std::move(owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
@@ -564,6 +581,7 @@ private:
             const double share=cluster.properties.mass/static_cast<double>(cluster.wheels.size());
             WheelState w;
             w.id=p.id;w.owner=owner;w.mass_share=share;w.mount={double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)};
+            w.inertia=std::max(0.1,0.5*s.mass*w.radius*w.radius);
             w.offroad=s.has(domain::Flag::offroad);w.driven=s.has(domain::Flag::drive);w.steering=s.has(domain::Flag::steer);
             w.rest=(w.offroad?0.38:0.30)*factor("travel");
             w.travel=(w.offroad?0.34:0.24)*factor("travel");
@@ -1030,17 +1048,33 @@ private:
             const auto up=rotate(orientation,{0,1,0});
             const double share=w.mass_share;
             w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
-            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=0;w.grip_limited=false;
+            w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=w.slip_speed=w.slip_ratio=0;w.grip_limited=false;
             w.previous_length=w.suspension_length;w.previous_angle=w.angle;w.previous_rotation=w.rotation;
             w.suspension_length=w.rest;
             w.angle=!transmission_.differential()&&w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
             auto mount=chassis.world_point(w.mount);
             w.center=mount-up*w.rest;
-            if(!energy_.alive(w.id)||up.y<0.15)continue;
+            if(!energy_.alive(w.id)){w.angular_speed=0;continue;}
+            const bool rotational=transmission_.rotational();
+            const auto request=[&](){
+                double drive=0;
+                if(w.driven&&!gear.brake&&driven_count.contains(w.owner))drive=power.at(w.owner)*gear.demand*gear.multiplier*w.drive/double(driven_count.at(w.owner));
+                if(transmission_.differential()&&driven_span.contains(w.owner)){
+                    const auto [low,high]=driven_span.at(w.owner);
+                    drive*=Transmission::differential_share(w.mount.x,low,high,steer_/0.48);
+                }
+                return drive;
+            };
+            if(rotational){
+                const double brake_torque=gear.brake&&connected.contains(w.owner)?w.mass_share*9.81*w.radius*w.brake:0;
+                w.angular_speed=tire_free_spin(w.angular_speed,request(),w.radius,w.inertia,brake_torque,dt);
+            }
+            const auto free_roll=[&](){if(rotational)w.rotation=std::remainder(w.rotation+w.angular_speed*dt,2*std::acos(-1.0));};
+            if(up.y<0.15){free_roll();continue;}
             // Ray along suspension axis. The radius is a vertical support
             // approximation, not a finite cylinder contact manifold.
             const auto scene=dynamic_wheel_contact(*world_,ground,mount,up,w.radius,w.rest+w.travel,supports);
-            if(!scene)continue;
+            if(!scene){free_roll();continue;}
             const auto* hit=&scene->hit;
             auto* support_body=scene->dynamic_body?world_->body(scene->dynamic_body):nullptr;
             const double length=hit->length;
@@ -1062,7 +1096,7 @@ private:
                 const auto force=normal*w.load;
                 if(!chassis.add_force(force,point))return std::nullopt;
                 if(support_body&&!support_body->add_force(force*(-1),point))return std::nullopt;
-                continue;
+                free_roll();continue;
             }
             heading=heading/length_h;
             const auto lateral=cross(normal,heading);
@@ -1073,14 +1107,13 @@ private:
             // Bounded per-wheel slip correction; force model (not full
             // rotating tire dynamics). Normalize combined force to friction circle.
             const double resist=(0.04+profile.drag)*share*long_speed;
-            if(w.driven&&!gear.brake&&driven_count.contains(w.owner))
-                w.drive_request=power.at(w.owner)*gear.demand*gear.multiplier*w.drive/double(driven_count.at(w.owner));
-            if(transmission_.differential()&&driven_span.contains(w.owner)){
-                const auto [low,high]=driven_span.at(w.owner);
-                w.drive_request*=Transmission::differential_share(w.mount.x,low,high,steer_/0.48);
-            }
+            w.drive_request=request();
             double longitudinal=w.drive_request-resist;
-            if(gear.brake&&connected.contains(w.owner)){
+            if(rotational){
+                w.slip_speed=w.angular_speed*w.radius-long_speed;
+                w.slip_ratio=w.slip_speed/std::max({1.0,std::abs(long_speed),std::abs(w.angular_speed*w.radius)});
+                longitudinal=tire_contact_request(w.angular_speed,long_speed,w.radius,w.inertia,share,dt)-resist;
+            }else if(gear.brake&&connected.contains(w.owner)){
                 // Brake supplements rolling resistance but cannot reverse
                 // longitudinal motion by itself in one isolated wheel share.
                 const double stop=-long_speed*share/dt;
@@ -1092,7 +1125,9 @@ private:
             if(w.grip_limited){longitudinal*=limit/combined;side*=limit/combined;}
             w.friction_utilization=limit>1e-9?std::min(1.0,combined/limit):0;
             w.longitudinal=longitudinal;w.lateral=side;
-            w.rotation=std::remainder(w.rotation+long_speed*dt/w.radius,2*std::acos(-1.0));
+            if(rotational)w.angular_speed=tire_reaction(w.angular_speed,longitudinal,w.radius,w.inertia,dt);
+            else w.angular_speed=long_speed/w.radius;
+            w.rotation=std::remainder(w.rotation+w.angular_speed*dt,2*std::acos(-1.0));
             const auto force=normal*w.load+heading*longitudinal+lateral*side;
             if(!chassis.add_force(force,point))return std::nullopt;
             if(support_body&&!support_body->add_force(force*(-1),point))return std::nullopt;

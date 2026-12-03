@@ -74,6 +74,12 @@ int main(){
     (*trans)["steering_mode"]=std::string("invalid");const auto goodDiff=ed.design();
     check(ed.set_tuning(cab,"transmission",*trans)!=f::Fault::none&&ed.design()==goodDiff,"reject invalid steering mode");
     check(ed.undo()&&ed.design()==axle,"undo differential");
+    (*trans)["steering_mode"]=std::string("axle");(*trans)["tire_model"]=std::string("rotational");
+    check(ed.set_tuning(cab,"transmission",*trans)==f::Fault::none,"rotational tire configuration");
+    auto spin=ed.save();e::Editor spinCopy;check(spin&&spinCopy.load(*spin)&&spinCopy.design()==ed.design(),"rotational roundtrip");
+    const auto goodSpin=ed.design();(*trans)["tire_model"]=std::string("invalid");
+    check(ed.set_tuning(cab,"transmission",*trans)!=f::Fault::none&&ed.design()==goodSpin,"invalid tire model rollback");
+    check(ed.undo()&&ed.design()==axle,"undo rotational model");
     auto v=ed.test_drive();check(v&&v->shift(1),"runtime manual gear");
     auto stats=cv::engineering::inspect(ed.design());check(stats&&stats->support_valid&&stats->support_margin>0&&stats->track==4&&stats->wheelbase==2,"support hull");
     auto bytes=ed.save();e::Editor restored;check(bytes&&restored.load(*bytes)&&restored.design()==ed.design(),"settings save");

@@ -23,6 +23,14 @@ VehicleReport run(Vehicle& v,int ticks,DriverInput input={},Ground ground={}){
     return r;
 }
 int main(){
+    check(tire_free_spin(0,100,0.5,2,0,0.1)==2.5,"motor torque accelerates wheel");
+    check(tire_free_spin(2,0,0.5,2,100,0.1)==0,"brake stops without reversal");
+    check(tire_free_spin(-2,0,0.5,2,100,0.1)==0,"reverse brake stops without reversal");
+    check(tire_contact_request(0,5,0.5,2,50,dt)<0,"rolling contact spins up passive wheel");
+    check(tire_contact_request(20,0,0.5,2,50,dt)>0,"positive slip transmits forward force");
+    check(tire_contact_request(-20,0,0.5,2,50,dt)<0,"negative slip transmits reverse force");
+    check(tire_reaction(10,100,0.5,2,dt)<10,"traction reaction reduces angular speed");
+    check(tire_free_spin(300,100,0.5,2,0,dt)==300,"angular speed bounded");
     check(suspension_bump(0.20,0.30,0.24)==0,"no bump within travel");
     check(std::abs(suspension_load(0.20,0.30,0.24,1000,100,0,8000)-100)<1e-8,"linear spring within travel");
     check(suspension_load(-0.1,0.30,0.24,1000,100,0,8000)>400,"progressive bump stop below travel");
@@ -83,6 +91,31 @@ int main(){
         for(const auto& w:t->wheels())check(w.drive_request<=0,"differential reverse");
         run(*t,1,{1,1,true});
         for(const auto& w:t->wheels())check(w.drive_request==0,"differential brake");
+    }
+    {
+        auto d=car();
+        for(auto& p:d.parts)if(p.kind=="cab")p.settings["transmission"]={{"tire_model",std::string("rotational")}};
+        auto t=Vehicle::create(d);check(bool(t),"rotational tire layout");
+        Ground ice;ice.base=Surface::ice;
+        run(*t,360,{},ice);
+        bool slipped=false;
+        for(int i=0;i<240;++i){
+            auto report=run(*t,1,{1,0,false},ice);
+            double request=0;
+            for(const auto& w:t->wheels()){
+                check(std::isfinite(w.angular_speed)&&std::abs(w.angular_speed)<=300&&std::isfinite(w.slip_ratio)&&std::abs(w.slip_ratio)<=2,"bounded rotational state");
+                request+=w.drive_request;
+                if(w.contact&&w.driven&&w.slip_speed>0.01)slipped=true;
+                if(w.contact){
+                    const double mu=surface_profile(w.surface).grip*0.6*w.grip*(w.offroad?surface_profile(w.surface).offroad:1);
+                    check(std::hypot(w.longitudinal,w.lateral)<=mu*w.load+1e-8,"rotational friction circle");
+                }
+            }
+            check(request<=report.motor_force+1e-8,"rotational mode preserves motor budget");
+        }
+        check(slipped&&t->body().pose().center.z>0.1,"rotational traction and slip");
+        run(*t,120,{0,0,true},ice);
+        for(const auto& w:t->wheels())check(w.drive_request==0,"rotational brake cancels motor");
     }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);
