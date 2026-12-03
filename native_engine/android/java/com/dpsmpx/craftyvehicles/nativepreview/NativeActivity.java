@@ -67,6 +67,10 @@ public final class NativeActivity extends Activity {
     private GLSurfaceView view;
     private TextView status,fps,editorHint;
     private Button modeButton;
+    private android.view.ScaleGestureDetector cameraScale;
+    private boolean pinchSeen;
+    private boolean showFps=true;
+    private String latestFps="FPS --";
     private LinearLayout drive,pedals,editorPanel,drivingHud,quickActions;
     private FrameLayout driveRow;
     private HudState currentHud;
@@ -134,7 +138,7 @@ public final class NativeActivity extends Activity {
             case KeyBindings.UP:editCommand("shift_up","");break;
             case KeyBindings.DOWN:editCommand("shift_down","");break;
             case KeyBindings.EQUIPMENT:equipmentMenu();break;
-            case KeyBindings.GROUP:pulseGroupMenu();break;
+            case KeyBindings.GROUP:gameActionsMenu();break;
             case KeyBindings.ZOOM_IN:zoomStep(true);break;
             case KeyBindings.ZOOM_OUT:zoomStep(false);break;
             default:break;
@@ -385,7 +389,7 @@ public final class NativeActivity extends Activity {
     private void refreshLanguage(){
         russian=UiLanguage.russian(language,java.util.Locale.getDefault());
         for(Button b:localizedButtons)if(b.getTag() instanceof String)b.setText(tr((String)b.getTag()));
-        if(modeButton!=null){String key=editing?"PLAY":"EDIT";modeButton.setTag(key);modeButton.setText(tr(key));}
+        refreshHudChrome();
         if(editorHint!=null)editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
         closeInspector();refreshEditorToolbar(true);refreshQuickActions(true);
         if(currentHud!=null)renderGameHud(currentHud);
@@ -422,15 +426,26 @@ public final class NativeActivity extends Activity {
                 if(HudState.has(parsed.flags,HudState.DRIVING)==editing)return;
                 currentHud=parsed;renderGameHud(parsed);refreshQuickActions(false);
             }else{
-                currentHud=null;if(metricStrip!=null)metricStrip.clear();fps.setText("FPS --");status.setText(tr(s));
+                currentHud=null;if(metricStrip!=null)metricStrip.clear();latestFps="FPS --";refreshHudChrome();status.setText(tr(s));
                 detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
             }
             }finally{hudQueued.set(false);if(pendingHud.get()!=null)scheduleHud();}
         });
     }
-    private void renderGameHud(HudState state){
+    private void refreshHudChrome(){
+        if(fps==null)return;
+        int flags=currentHud==null?0:currentHud.flags;
         ReplayStatus recording=replayStatus;
-        fps.setText(state.fps+(recording!=null&&recording.active()?"  |  REC "+ReplayStatus.clock(recording.duration):""));
+        String rec=recording!=null&&recording.active()?ReplayStatus.clock(recording.duration):"";
+        String label=HudState.header(tr(HudState.workspace(editing,mapEditing,flags)),latestFps,showFps,rec);
+        if(!label.contentEquals(fps.getText()))fps.setText(label);
+        if(modeButton!=null){
+            String key=HudState.modeAction(editing,mapEditing);
+            modeButton.setTag(key);modeButton.setText(tr(key));modeButton.setContentDescription(tr(key));
+        }
+    }
+    private void renderGameHud(HudState state){
+        latestFps=state.fps;refreshHudChrome();
         if(metricStrip!=null)metricStrip.render(editing?null:state.metrics,this::tr);
         String game=UiLanguage.hud(state.gameplay(),russian);
         if(!game.contentEquals(status.getText()))status.setText(game);
@@ -465,10 +480,10 @@ public final class NativeActivity extends Activity {
         for(HudState.Quick action:HudState.quick(flags)){
             String key;Runnable run;
             switch(action){
-                case EQUIPMENT:key="TOOLS";run=()->equipmentMenu();break;
-                case FIRE:key="PULSE";run=()->editCommand("weapon_selected","");break;
-                case FLEET:key="FLEET";run=()->fleetMenu();break;
-                default:key="GROUP";run=()->pulseGroupMenu();break;
+                case EQUIPMENT:key=action.label;run=()->equipmentMenu();break;
+                case FIRE:key=action.label;run=()->editCommand("weapon_selected","");break;
+                case FLEET:key=action.label;run=()->fleetMenu();break;
+                default:key=action.label;run=()->gameActionsMenu();break;
             }
             Button button=menuButton(key,()->{
                 if(editing||paused||modePending||menuVisible())return;
@@ -716,8 +731,8 @@ public final class NativeActivity extends Activity {
             switch(action.kind){
                 case COMMAND:
                     if(action.startsRun()){clearInput();modePending=true;}
-                    editCommand(action.command,action.payload);
-                    if(action.selectsMap())Toast.makeText(this,tr("Map selection: use PLAY to start after checking your vehicle."),Toast.LENGTH_LONG).show();
+                    if(action.selectsMap())selectCatalogMap(action);
+                    else editCommand(action.command,action.payload);
                     break;
                 case PASTE:pasteJson(action.command);break;
                 case SAVE_MAP:saveNamedDialog(true);break;
@@ -732,6 +747,25 @@ public final class NativeActivity extends Activity {
         if(action.kind==UiActionCatalog.Kind.JOIN||action.kind==UiActionCatalog.Kind.DISCOVER)execute.run();
         else if(action.group==UiActionCatalog.Group.MAP_STUDIO&&editing){closeMainMenu();execute.run();}
         else menuGarage(execute);
+    }
+    private void selectCatalogMap(UiActionCatalog.Action action){
+        if(!editing||mapEditing||modePending||paused||handle==0)return;
+        clearInput();modePending=true;final long owner=handle;
+        view.queueEvent(()->{
+            String result=editorCommand(owner,action.command,action.payload);
+            // Only a confirmed selection can open the briefing. Native still
+            // validates the selected map and draft again on explicit start.
+            boolean selected=HudState.mapSelectionSucceeded(action.command,result);
+            String briefing=selected&&!action.command.equals("map_demo")?editorCommand(owner,"map_briefing",""):null;
+            int bits=editorUiState(owner);
+            runOnUiThread(()->{
+                if(owner!=handle||paused||isDestroyed())return;
+                modePending=false;editorMessage(result);applyEditorState(bits);
+                if(selected&&briefing!=null)editorMessage(briefing);
+                else if(selected)Toast.makeText(this,tr("Sandbox selected. Check your vehicle and start the run."),Toast.LENGTH_LONG).show();
+                else Toast.makeText(this,tr(result),Toast.LENGTH_LONG).show();
+            });
+        });
     }
     private void menuGarage(Runnable next){
         if(paused||modePending||handle==0)return;
@@ -764,7 +798,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
-        if(message.startsWith("REPLAY1\t")){replayStatus=ReplayStatus.parse(message);return;}
+        if(message.startsWith("REPLAY1\t")){replayStatus=ReplayStatus.parse(message);refreshHudChrome();return;}
         if(message.startsWith("INSPECTOR1\n")){if(inspectorContext())showSelectionInspector(message);return;}
         if(message.startsWith("CONVOY COMPONENTS\n")){if(!editing&&!paused)convoyComponentList(message.substring("CONVOY COMPONENTS\n".length()));return;}
         if(message.startsWith("CONVOY WORKSHOP\n")){if(!editing&&!paused)convoyWorkshopQuote(message.substring("CONVOY WORKSHOP\n".length()));return;}
@@ -826,12 +860,11 @@ public final class NativeActivity extends Activity {
             ++runUiGeneration;closeEquipmentPanel();closeActiveRoomPanel();
             closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
-            modeButton.setTag(editing?"PLAY":"EDIT");modeButton.setText(tr(editing?"PLAY":"EDIT"));
+            latestFps="FPS --";refreshHudChrome();
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
             refreshEditorToolbar(false);
             editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
-            fps.setText("FPS --");
             hud.requestLayout();
         }else{
             if(modePending){modePending=false;Toast.makeText(this,tr(message),Toast.LENGTH_LONG).show();}
@@ -1231,11 +1264,11 @@ public final class NativeActivity extends Activity {
         SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
         String[] keys={"drive","cargo","target"};
         String[] names={"Drive and park","Attach and deliver cargo","Target practice"};
-        String[] instructions={"Drive through the first goal, then park in the second. Use DRIVE, LEFT/RIGHT and BRAKE.","Reverse toward the crate. Use TOOLS to attach the winch, tow it to the goal, then stop and release.","Use PULSE group 1 and align the vehicle with the center target. Complete the objective."};
+        String[] instructions={"Drive through the first goal, then park in the second. Use DRIVE, LEFT/RIGHT and BRAKE.","Reverse toward the crate. Use Equipment to attach the winch, tow it to the goal, then stop and release.","Select group 1 in Game actions, align with the center target and use Fire pulse."};
         String[] labels=new String[3];
         for(int i=0;i<3;i++)labels[i]=tr(names[i])+tr(lessons.getBoolean(keys[i],false)?" — completed":" — not completed");
         new AlertDialog.Builder(this).setTitle(tr("Interactive lessons")).setItems(tr(labels),(d,i)->{
-            new AlertDialog.Builder(this).setTitle(tr(names[i])).setMessage(tr(instructions[i])+"\n\n"+tr("A temporary training vehicle is supplied. Your draft and selected map are kept. Record completion in GROUP after success."))
+            new AlertDialog.Builder(this).setTitle(tr(names[i])).setMessage(tr(instructions[i])+"\n\n"+tr("A temporary training vehicle is supplied. Your draft and selected map are kept. Successful lessons are recorded automatically."))
                 .setPositiveButton(tr("Start"),(a,b)->{
                     if(!editing||mapEditing||modePending||paused)return;
                     clearInput();modePending=true;editCommand("lesson_start",keys[i]);
@@ -1540,7 +1573,7 @@ public final class NativeActivity extends Activity {
                 }catch(NumberFormatException e){Toast.makeText(this,tr("Invalid player ID"),Toast.LENGTH_SHORT).show();}
             }).show();
     }
-    private void pulseGroupMenu(){
+    private void gameActionsMenu(){
         if(editing||paused||modePending||menuVisible())return;
         clearInput();
         java.util.List<HudState.Action> actions=HudState.actions(currentHud==null?HudState.DRIVING:currentHud.flags);
@@ -1690,8 +1723,22 @@ public final class NativeActivity extends Activity {
     }
     private void switchMode(){
         if(modePending||handle==0||paused)return;
+        if(!editing){menuGarage(()->{});return;}
         clearInput();modePending=true;
-        editCommand(editing?"play":"edit","");
+        editCommand(mapEditing?"map_exit":"play","");
+    }
+    private void cameraControls(){
+        if(paused||modePending)return;
+        clearInput();
+        new AlertDialog.Builder(this).setTitle(tr("Camera"))
+            .setMessage(tr("Drag to orbit and pinch to zoom. Buttons are available as an alternative."))
+            .setPositiveButton(tr("Zoom in"),(d,w)->{synchronized(cameraLock){zoom*=0.85f;}})
+            .setNeutralButton(tr("Zoom out"),(d,w)->{synchronized(cameraLock){zoom*=1.18f;}})
+            .setNegativeButton(tr("Close"),null).show();
+    }
+    private Button hudAction(String key,Runnable action){
+        Button b=menuButton(key,action,false);b.setTextSize(13);b.setMinWidth(0);b.setMinimumWidth(dp(48));b.setMinimumHeight(dp(48));
+        b.setPadding(dp(4),dp(4),dp(4),dp(4));b.setContentDescription(tr(key));return b;
     }
     private void flexSettings(String kind){
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
@@ -1960,7 +2007,7 @@ public final class NativeActivity extends Activity {
             });
             TextView capacityLabel=new TextView(this);capacityLabel.setText(tr("Maximum players including host (1–8)"));
             form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
-            TextView note=new TextView(this);note.setText(cooperative?"Selected map must have cargo-only goals.":match?"All players must confirm ready in GROUP menu. 180 second limit. Service duel has repair credits.":"Sandbox uses map physics, not mission scoring.");form.addView(note);
+            TextView note=new TextView(this);note.setText(tr(cooperative?"Selected map must have cargo-only goals.":match?"All players confirm ready in Game actions > Current room. 180 second limit. Service duel has repair credits.":"Sandbox uses map physics, not mission scoring."));form.addView(note);
         }
         ScrollView hostScroll=new ScrollView(this);hostScroll.addView(form);
         secureDialog(new AlertDialog.Builder(this).setTitle(tr(host?(cooperative?"Host LAN cargo co-op":match?"Host LAN match":"Host LAN driving session"):"Join LAN session")).setView(hostScroll).setPositiveButton(tr(host?"Host":"Join"),(d,w)->{
@@ -2125,7 +2172,14 @@ public final class NativeActivity extends Activity {
                     .append("\n").append(tr("Goal radius")).append(": ").append(briefNumber(g[4])).append(" m | ").append(tr("Vertical tolerance")).append(": ").append(briefNumber(g[5])).append(" m")
                     .append("\n").append(tr("Maximum goal speed")).append(": ").append(briefNumber(g[6])).append(" m/s | ").append(tr("Hold duration")).append(": ").append(briefNumber(g[7])).append(" s");
             }
-            new AlertDialog.Builder(this).setTitle(tr("Mission briefing")).setMessage(details.toString()).setPositiveButton(tr("OK"),null).show();
+            final boolean admitted=rows[rows.length-1].equals("OK");
+            AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(tr("Mission briefing")).setMessage(details.toString())
+                .setNegativeButton(tr("Close"),null);
+            if(!mapEditing&&admitted)dialog.setPositiveButton(tr("Start run"),(d,w)->{
+                if(editing&&!mapEditing&&!paused&&!modePending&&!menuVisible())switchMode();
+            });
+            else if(!mapEditing)dialog.setNeutralButton(tr("Check vehicle"),null);
+            dialog.show();
         }catch(NumberFormatException ignored){}
     }
     private static String briefNumber(String number){
@@ -2334,10 +2388,10 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void workspaceMenu(){
-        editorChoices("Workspace",new String[]{"Vehicle library","Save blueprint as","Clear construction","Construction diagnostics","Map studio","Interactive lessons","Shared editor"},
+        editorChoices("Workspace",new String[]{"Vehicle library","Save blueprint as","Clear construction","Construction diagnostics","Mission briefing","Map studio","Interactive lessons","Shared editor"},
             new Runnable[]{()->libraryMenu(),()->saveNamedDialog(false),
                 ()->new AlertDialog.Builder(this).setMessage(tr("Clear construction? Undo is available.")).setPositiveButton(tr("Clear"),(d,w)->{if(editing&&!mapEditing&&!paused&&!modePending)editCommand("clear","");}).setNegativeButton(tr("Cancel"),null).show(),
-                ()->editCommand("design_stats",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
+                ()->editCommand("design_stats",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
     private void mapToolMenu(){
         editorChoices("Map tools",new String[]{"Select","Map objects","Terrain and surfaces","Map objectives"},
@@ -2857,7 +2911,7 @@ public final class NativeActivity extends Activity {
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("replayAuto",replayAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit().putBoolean("replayAuto",replayAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
@@ -2936,7 +2990,7 @@ public final class NativeActivity extends Activity {
     }
     private SettingsDraft snapshotSettings(){
         SettingsDraft d=new SettingsDraft(graphics,touchLayout,keyboard,gamepad);
-        d.fpsCap=fpsCap;d.vsync=vsync;d.extended=extended;d.sound=soundEnabled;d.volume=soundVolume;d.language=language;
+        d.fpsCap=fpsCap;d.vsync=vsync;d.extended=extended;d.showFps=showFps;d.sound=soundEnabled;d.volume=soundVolume;d.language=language;
         d.external=externalEnabled;d.stickThrottle=stickThrottle;d.deadzone=inputDeadzone;d.cameraStick=cameraStick;
         d.cameraSensitivity=cameraSensitivity;d.cameraAxes=cameraAxes;d.invertX=invertCameraX;d.invertY=invertCameraY;d.signedTriggers=signedTriggers;
         d.replayAuto=replayAuto;d.replayLimit=replayLimit;d.normalize();return d;
@@ -2952,7 +3006,7 @@ public final class NativeActivity extends Activity {
         if(settingsDraft==null||paused||modePending)return;
         captureSettings.run();SettingsDraft d=settingsDraft;d.normalize();
         if(!d.same(snapshotSettings())){
-            clearInput();graphics=d.graphics;touchLayout=d.touch;fpsCap=d.fpsCap;vsync=d.vsync;extended=d.extended;
+            clearInput();graphics=d.graphics;touchLayout=d.touch;fpsCap=d.fpsCap;vsync=d.vsync;extended=d.extended;showFps=d.showFps;
             replayAuto=d.replayAuto;replayLimit=d.replayLimit;
             long owner=handle;String autoRecord=replayAuto?"1":"0";if(owner!=0)view.queueEvent(()->{if(owner==handle)editorCommand(owner,"replay_auto",autoRecord);});
             soundEnabled=d.sound;soundVolume=d.volume;language=d.language;externalEnabled=d.external;stickThrottle=d.stickThrottle;
@@ -3047,8 +3101,10 @@ public final class NativeActivity extends Activity {
     }
     private void settingsDiagnostics(LinearLayout body,SettingsDraft d){
         CheckBox detail=settingsCheck(body,"Extended diagnostics",d.extended);
+        CheckBox counter=settingsCheck(body,"Show FPS overlay",d.showFps);
         menuNote(body,"Actual GPU samples and rendering fallback are shown in the diagnostic report.");
-        captureSettings=()->d.extended=detail.isChecked();
+        menuNote(body,"Recording and game status remain visible when FPS is hidden.");
+        captureSettings=()->{d.extended=detail.isChecked();d.showFps=counter.isChecked();};
         menuAction(body,"Diagnostics and benchmark",()->confirmDiscardSettings(()->{
             clearSettingsDraft();openPage(Page.DIAGNOSTICS);
         }),false);
@@ -3128,7 +3184,7 @@ public final class NativeActivity extends Activity {
         replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
         touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false),prefs.getInt("steerInset",0),prefs.getInt("pedalInset",0),prefs.getInt("steerRaise",0),prefs.getInt("pedalRaise",0));
-        graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0));extended=prefs.getBoolean("extended",prerelease);
+        graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0));extended=prefs.getBoolean("extended",prerelease);showFps=prefs.getBoolean("showFps",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
         externalEnabled=prefs.getBoolean("externalEnabled",true);stickThrottle=prefs.getBoolean("stickThrottle",true);inputDeadzone=AudioSamples.clamp(prefs.getInt("inputDeadzone",15),0,40);
@@ -3143,8 +3199,8 @@ public final class NativeActivity extends Activity {
         if(handle!=0)editorCommand(handle,"replay_auto",replayAuto?"1":"0");
         FrameLayout root=new FrameLayout(this);root.setMotionEventSplittingEnabled(true);
         hud=new FrameLayout(this);hud.setMotionEventSplittingEnabled(true);hud.setPadding(dp(20),dp(20),dp(20),dp(20));
-        fps=new TextView(this);fps.setTextColor(Color.WHITE);fps.setTypeface(null,Typeface.BOLD);fps.setTextSize(24);
-        fps.setBackgroundColor(CvPalette.PANEL);fps.setPadding(dp(8),dp(3),dp(8),dp(3));fps.setText("FPS --");fps.setSingleLine(true);
+        fps=new TextView(this);fps.setTextColor(Color.WHITE);fps.setTypeface(null,Typeface.BOLD);fps.setTextSize(14);
+        fps.setBackgroundColor(CvPalette.PANEL);fps.setPadding(dp(8),dp(3),dp(8),dp(3));fps.setText("FPS --");fps.setMaxLines(3);
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setBackgroundColor(0xd920313e);
         status.setPadding(dp(6),dp(2),dp(6),dp(2));status.setTextSize(11);status.setText(tr("Initializing native scene"));
         detailsScroll=new ScrollView(this);detailsScroll.setFillViewport(false);detailsScroll.addView(status,new ScrollView.LayoutParams(-1,-2));
@@ -3214,9 +3270,20 @@ public final class NativeActivity extends Activity {
             }
         });
         view.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        cameraScale=new android.view.ScaleGestureDetector(this,new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener(){
+            @Override public boolean onScale(android.view.ScaleGestureDetector detector){
+                float factor=detector.getScaleFactor();
+                if(Float.isFinite(factor)&&factor>0)synchronized(cameraLock){zoom*=Math.max(0.5f,Math.min(2f,1f/factor));}
+                return true;
+            }
+        });
+        cameraScale.setQuickScaleEnabled(false);
         view.setOnTouchListener((v,e)->{
             if(paused||(!replayViewing&&(menuVisible()||modePending)))return true;
             int a=e.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN){pinchSeen=false;}
+            if(a==MotionEvent.ACTION_POINTER_DOWN)pinchSeen=true;
+            cameraScale.onTouchEvent(e);
             if(a==MotionEvent.ACTION_DOWN){closeInspector();cameraPointer=e.getPointerId(0);lastX=downX=e.getX();lastY=downY=e.getY();moved=false;return true;}
             // A multi-pointer gesture must never end as a construction tap.
             if(a==MotionEvent.ACTION_POINTER_DOWN)moved=true;
@@ -3224,7 +3291,7 @@ public final class NativeActivity extends Activity {
                 int i=e.findPointerIndex(cameraPointer);
                 if(i>=0){float x=e.getX(i),y=e.getY(i);
                     if(Math.hypot(x-downX,y-downY)>dp(8))moved=true;
-                    if(replayViewing||!editing||moved){synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}}
+                    if(!pinchSeen&&(replayViewing||!editing||moved)){synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}}
                     lastX=x;lastY=y;
                 }
             }
@@ -3247,15 +3314,12 @@ public final class NativeActivity extends Activity {
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setMotionEventSplittingEnabled(true);
         header.addView(fps,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout options=new LinearLayout(this);options.setMotionEventSplittingEnabled(true);
-        options.addView(toggle("MENU",()->openMainMenu()));
-        modeButton=toggle("EDIT",()->switchMode());options.addView(modeButton);
-        options.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
-        options.addView(toggle("-",()->{synchronized(cameraLock){zoom*=1.18f;}}));
-        options.addView(toggle("SET",()->showMenuRoot(Page.SETTINGS)));
-        options.addView(toggle("Details",()->showHudDetails()));
-        HorizontalScrollView headerScroll=new HorizontalScrollView(this);headerScroll.setHorizontalScrollBarEnabled(false);
-        headerScroll.addView(options,new HorizontalScrollView.LayoutParams(-2,-2));
-        header.addView(headerScroll,new LinearLayout.LayoutParams(0,-2,3));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        modeButton=hudAction("Garage",()->switchMode());
+        for(Button action:new Button[]{hudAction("Menu",()->openMainMenu()),modeButton,hudAction("Camera",()->cameraControls()),hudAction("Details",()->showHudDetails())}){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));options.addView(action,lp);
+        }
+        header.addView(options,new LinearLayout.LayoutParams(0,-2,3));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        refreshHudChrome();
         metricStrip=new GameMetricStrip(this);top.addView(metricStrip,new LinearLayout.LayoutParams(-1,-2));
         // Bound gameplay detail height; compact metrics are a separate strip.
         top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(72)));

@@ -411,7 +411,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                     }
                     priority<<"\nRound "<<roster.round<<" | history "<<lan.history_count()<<" | "<<double(roster.elapsed)/120<<"/180 s | ";
                     switch(roster.phase){
-                        case net::MatchPhase::waiting:if(roster.countdown)priority<<"START IN "<<(roster.countdown+119)/120;else priority<<"ready "<<roster.ready.size()<<"/"<<roster.capacity<<" (GROUP menu)";break;
+                        case net::MatchPhase::waiting:if(roster.countdown)priority<<"START IN "<<(roster.countdown+119)/120;else priority<<"ready "<<roster.ready.size()<<"/"<<roster.capacity<<" (Game actions > Current room)";break;
                         case net::MatchPhase::running:priority<<"running";break;
                         case net::MatchPhase::first_wins:priority<<"team 1 wins";break;
                         case net::MatchPhase::second_wins:priority<<"team 2 wins";break;

@@ -1161,6 +1161,28 @@ final class UiLanguage {
         RU.put("Use workshop overhaul for destroyed parts","Для разрушенных деталей используйте капитальный ремонт");
         RU.put("Rebuild damaged tow truck for 80 credits? All its fragments will be replaced by the original vehicle.","Восстановить тягач за 80 кредитов? Все его обломки будут заменены исходной машиной.");
     }
+    static {
+        RU.put("Menu","Меню");
+        RU.put("Equipment","Оборудование");
+        RU.put("Fleet","Парк машин");
+        RU.put("Start run","Начать заезд");
+        RU.put("Vehicle editor","Редактор машины");
+        RU.put("LAN session","Сетевая игра");
+        RU.put("Interactive lesson","Учебный урок");
+        RU.put("Mission","Задание");
+        RU.put("Training","Тренировка");
+        RU.put("Driving","Заезд");
+        RU.put("Show FPS overlay","Показывать FPS");
+        RU.put("Recording and game status remain visible when FPS is hidden.","Запись и состояние игры остаются видимыми при скрытом FPS.");
+        RU.put("Drag to orbit and pinch to zoom. Buttons are available as an alternative.","Перетаскивайте для вращения камеры и используйте щипок для масштаба. Также доступны кнопки.");
+        RU.put("Check vehicle","Проверить машину");
+        RU.put("Sandbox selected. Check your vehicle and start the run.","Песочница выбрана. Проверьте машину и начните заезд.");
+        RU.put("Reverse toward the crate. Use Equipment to attach the winch, tow it to the goal, then stop and release.","Подъедьте задним ходом к ящику. Через оборудование закрепите лебёдку, доставьте груз, остановитесь и освободите его.");
+        RU.put("Select group 1 in Game actions, align with the center target and use Fire pulse.","Выберите группу 1 в игровых действиях, направьте машину на центральную мишень и нажмите «Импульс».");
+        RU.put("A temporary training vehicle is supplied. Your draft and selected map are kept. Successful lessons are recorded automatically.","Будет предоставлена временная учебная машина. Чертёж и выбранная карта сохранятся. Успешные уроки записываются автоматически.");
+        RU.put("All players confirm ready in Game actions > Current room. 180 second limit. Service duel has repair credits.","Все игроки подтверждают готовность через игровые действия → текущая комната. Лимит 180 секунд. В сервисной дуэли есть кредиты на ремонт.");
+        RU.put("Open Game actions > View lesson result","Откройте игровые действия → результат урока");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

@@ -341,18 +341,18 @@ public:
     }
     std::string lesson_hint()const{
         if(editing_||lesson_.empty()||lan_||match_||convoy_)return {};
-        if(lesson_complete())return "LESSON COMPLETE — GROUP > Record lesson completion";
+        if(lesson_complete())return "LESSON COMPLETE — Game actions > View lesson result";
         if(lesson_=="target"){
             const auto& t=session_.training();
             if(!t||t->result()!=play::TrainingResult::running)return "Lesson ended — return to EDIT and retry";
-            return "LESSON 1/1: PULSE group 1 toward center target. Align vehicle with target; reload if needed.";
+            return "LESSON 1/1: Game actions > Group 1; align with center target and use Fire pulse. Reload if needed.";
         }
         const auto& m=session_.mission();
         if(!m||m->result()!=maps::Result::running)return "Lesson ended — return to EDIT and retry";
         const auto step=m->completed();
         if(lesson_=="drive")return step==0?"LESSON 1/2: Hold DRIVE toward the first green goal. LEFT/RIGHT steer.":"LESSON 2/2: Approach the next goal slowly, hold BRAKE inside for half a second.";
         if(lesson_=="cargo"){
-            if(step==0)return "LESSON 1/3: Reverse toward the crate; TOOLS > winch attach.";
+            if(step==0)return "LESSON 1/3: Reverse toward the crate; Equipment > winch attach.";
             if(step==1)return "LESSON 2/3: Tow the attached crate to the marked delivery zone.";
             return "LESSON 3/3: Stop and release the winch inside the delivery zone.";
         }
@@ -569,7 +569,7 @@ public:
             editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(action=="mission_record"||action=="training_record"){
-            if(!lesson_.empty())return "Record this lesson separately in GROUP";
+            if(!lesson_.empty())return "Open Game actions > View lesson result";
             if(editing_||lan_)return "Local mission or training required";
             if(match_){
                 if(action=="mission_record")if(auto record=match_->career_record())return "CAREER RECORD\n"+*record;

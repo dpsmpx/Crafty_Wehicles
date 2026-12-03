@@ -10,6 +10,8 @@ public final class SettingsDraftTest {
         SettingsDraft d=new SettingsDraft(GraphicsSettings.defaults(),TouchLayout.defaults(),keyboard,gamepad);
         d.reset(SettingsDraft.Category.OVERVIEW,true);
         check(d.same(baseline),"same defaults");
+        d.showFps=false;check(!d.same(baseline)&&d.extended,"FPS overlay is independent of diagnostics");
+        d.reset(SettingsDraft.Category.DIAGNOSTICS,true);check(d.same(baseline),"diagnostic category resets FPS preference");
         d.touch=d.touch.withPosition(false,70,30);check(!d.same(baseline),"positions mark draft dirty");d.reset(SettingsDraft.Category.TOUCH,true);check(d.same(baseline),"reset positions");
         d.keyboard.bind(0,2);
         check(keyboard.get(0)==1&&keyboard.get(1)==2&&d.keyboard.get(0)==2&&d.keyboard.get(1)==1,"isolated key swap");
@@ -24,7 +26,7 @@ public final class SettingsDraftTest {
         d.reset(SettingsDraft.Category.OVERVIEW,true);
         check(d.same(baseline),"reset all");
         d.reset(SettingsDraft.Category.OVERVIEW,false);
-        check(d.fpsCap==120&&d.vsync&&!d.extended,"release defaults");
+        check(d.fpsCap==120&&d.vsync&&!d.extended&&!d.showFps,"release defaults");
         check(baseline.fpsCap==0&&!baseline.vsync&&baseline.extended,"original snapshot unchanged");
         System.out.println("Transactional settings draft and category defaults passed");
     }

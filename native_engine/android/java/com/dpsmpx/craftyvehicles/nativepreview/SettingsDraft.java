@@ -10,7 +10,7 @@ final class SettingsDraft {
     final KeyBindings keyboard,gamepad;
     int fpsCap,volume,deadzone,cameraSensitivity,cameraAxes;
     int replayLimit=50;boolean replayAuto;
-    boolean vsync,extended,sound,external,stickThrottle,cameraStick,invertX,invertY,signedTriggers;
+    boolean vsync,extended,showFps,sound,external,stickThrottle,cameraStick,invertX,invertY,signedTriggers;
     String language;
     SettingsDraft(GraphicsSettings graphics,TouchLayout touch,KeyBindings keyboard,KeyBindings gamepad){
         this.graphics=graphics;this.touch=touch;this.keyboard=keyboard.copy();this.gamepad=gamepad.copy();
@@ -23,7 +23,7 @@ final class SettingsDraft {
             case KEYBOARD:keyboard.reset();break;
             case GAMEPAD:gamepad.reset();break;
             case AUDIO_LANGUAGE:sound=true;volume=60;language="system";break;
-            case DIAGNOSTICS:extended=prerelease;break;
+            case DIAGNOSTICS:extended=prerelease;showFps=prerelease;break;
             case REPLAYS:replayLimit=50;replayAuto=false;break;
             case OVERVIEW:
                 for(Category c:Category.values())if(c!=Category.OVERVIEW)reset(c,prerelease);break;
@@ -41,7 +41,7 @@ final class SettingsDraft {
         return a.scale==b.scale&&a.brightness==b.brightness&&a.msaa==b.msaa&&a.linear==b.linear&&a.material==b.material&&a.coil==b.coil&&a.fxaa==b.fxaa&&a.texture==b.texture
             &&touch.same(o.touch)&&replayLimit==o.replayLimit&&replayAuto==o.replayAuto
             &&fpsCap==o.fpsCap&&volume==o.volume&&deadzone==o.deadzone&&cameraSensitivity==o.cameraSensitivity&&cameraAxes==o.cameraAxes
-            &&vsync==o.vsync&&extended==o.extended&&sound==o.sound&&external==o.external&&stickThrottle==o.stickThrottle&&cameraStick==o.cameraStick
+            &&vsync==o.vsync&&extended==o.extended&&showFps==o.showFps&&sound==o.sound&&external==o.external&&stickThrottle==o.stickThrottle&&cameraStick==o.cameraStick
             &&invertX==o.invertX&&invertY==o.invertY&&signedTriggers==o.signedTriggers&&Objects.equals(language,o.language)
             &&keyboard.save().equals(o.keyboard.save())&&gamepad.save().equals(o.gamepad.save());
     }

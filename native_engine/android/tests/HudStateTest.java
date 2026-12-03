@@ -22,6 +22,12 @@ public final class HudStateTest {
         check(HudState.parse("HUD3\nFPS NaN\n0\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid FPS");
         check(HudState.parse("HUD3\nFPS 1.0\n2\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid mode");
         check(HudState.quick(0).isEmpty(),"editor");
+        check(HudState.modeAction(true,true).equals("Vehicle editor")&&HudState.modeAction(true,false).equals("Start run")&&HudState.modeAction(false,false).equals("Garage"),"mode-aware navigation");
+        check(HudState.workspace(true,true,0).equals("Map studio")&&HudState.workspace(false,false,HudState.DRIVING|HudState.LAN).equals("LAN session"),"workspace labels");
+        check(HudState.header("Garage","FPS 120",false,"0:05").equals("Garage · REC 0:05"),"recording remains visible without FPS");
+        check(HudState.header("Driving","FPS 120",true,"").equals("Driving · FPS 120"),"optional FPS");
+        check(HudState.Quick.ACTIONS.label.equals("Game actions")&&HudState.Quick.EQUIPMENT.label.equals("Equipment"),"context action labels");
+        check(HudState.mapSelectionSucceeded("map_contract","Official contract selected; choose PLAY")&&!HudState.mapSelectionSucceeded("map_contract","Invalid map")&&!HudState.mapSelectionSucceeded("map_demo",null),"briefing requires confirmed selection");
         int local=HudState.DRIVING|HudState.GUIDE;
         check(HudState.quick(local).size()==2&&command(local,"weapon_guide")&&!command(local,"weapon_select"),"unarmed sandbox");
         int convoy=HudState.DRIVING|HudState.FLEET|HudState.MISSION;

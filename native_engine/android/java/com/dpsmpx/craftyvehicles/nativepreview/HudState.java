@@ -5,7 +5,22 @@ import java.util.*;
 final class HudState {
     static final int DRIVING=1,LAN=2,HOST=4,COMPETITIVE=8,PULSE=16,FLEET=32,MATCH=64,SERVICE=128,MISSION=256,TRAINING=512,LESSON=1024,GUIDE=2048;
     static final int ALL_FLAGS=4095;
-    enum Quick {EQUIPMENT,FIRE,FLEET,ACTIONS}
+    enum Quick {
+        EQUIPMENT("Equipment"),FIRE("Fire pulse"),FLEET("Fleet"),ACTIONS("Game actions");
+        final String label;
+        Quick(String label){this.label=label;}
+    }
+    static String workspace(boolean editing,boolean map,int flags){
+        if(editing)return map?"Map studio":"Garage";
+        return has(flags,LAN)?"LAN session":has(flags,FLEET)?"Convoy":has(flags,LESSON)?"Interactive lesson":has(flags,MATCH)?"Combat":has(flags,MISSION)?"Mission":has(flags,TRAINING)?"Training":"Driving";
+    }
+    static String modeAction(boolean editing,boolean map){return editing?(map?"Vehicle editor":"Start run"):"Garage";}
+    static String header(String workspace,String fps,boolean showFps,String recording){
+        String out=workspace;
+        if(showFps&&!fps.isEmpty())out+=" · "+fps;
+        if(!recording.isEmpty())out+=" · REC "+recording;
+        return out;
+    }
     static final class Action {
         final String label,command,payload;
         Action(String label,String command,String payload){this.label=label;this.command=command;this.payload=payload;}
@@ -38,6 +53,20 @@ final class HudState {
         if(primary.isEmpty())return game;
         if(game.isEmpty())return primary;
         return primary+"\n"+game;
+    }
+    static boolean mapSelectionSucceeded(String command,String result){
+        if(result==null)return false;
+        switch(command){
+            case "map_demo":return result.equals("OK EDIT");
+            case "map_proving":return result.equals("Proving ground selected");
+            case "map_stress":return result.equals("Physics stress yard selected");
+            case "map_moving":return result.equals("Moving platform yard selected");
+            case "map_pulse":return result.equals("Pulse training yard selected");
+            case "map_delivery":case "map_crane":return result.equals("Engineering mission selected");
+            case "map_contract":return result.equals("Official contract selected; choose PLAY");
+            case "map_race_trial":return result.equals("Time trial selected; choose PLAY");
+            default:return false;
+        }
     }
     static boolean has(int flags,int bit){return (flags&bit)!=0;}
     static List<Quick> quick(int flags){
