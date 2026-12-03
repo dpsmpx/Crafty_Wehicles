@@ -23,6 +23,14 @@ public final class LanInvitationTest {
             "CVLAN1|10.0.0.2|27851|"+key+key};
         for(String bad:invalid)check(LanInvitation.parse(bad)==null,"reject malformed");
         check(LanInvitation.parse(null)==null,"null");
+        LanInvitation editor=LanInvitation.createShared("192.168.1.23",27853,key);
+        check(editor!=null&&editor.sharedEditor&&editor.protectedRoom(),"private editor");
+        check(editor.encode().startsWith("CVEDIT1|")&&LanInvitation.parseShared(editor.encode()).encode().equals(editor.encode()),"editor round trip");
+        check(LanInvitation.parse(editor.encode())==null&&LanInvitation.parseShared(invite.encode())==null,"strict mode separation");
+        check(LanInvitation.parseAny(editor.encode()).sharedEditor&&!LanInvitation.parseAny(invite.encode()).sharedEditor,"client dispatch");
+        check(!LanInvitation.parseShared("CVEDIT1|10.0.0.2|27853|").protectedRoom(),"open editor");
+        for(String bad:invalid)check(LanInvitation.parseShared(bad.replace("CVLAN1","CVEDIT1"))==null,"reject malformed editor");
+        check(LanInvitation.parseAny(null)==null&&LanInvitation.parseShared("CVEDIT2|10.0.0.2|27853|")==null,"reject unknown mode/version");
         System.out.println("LAN invitation validation passed");
     }
 }

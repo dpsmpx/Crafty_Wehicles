@@ -579,6 +579,10 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("SHARED EDITOR\n")){
             new AlertDialog.Builder(this).setTitle(tr("Shared editor")).setMessage(message.substring("SHARED EDITOR\n".length())).setPositiveButton(tr("OK"),null).show();return;
         }
+        if(message.startsWith("SHARED INVITATION\n")){
+            if(editing&&!mapEditing&&!modePending&&!paused)showSharedInvitation(message);
+            return;
+        }
         if(message.startsWith("LAN INVITATION\n")){
             if(!editing&&!paused)showLanInvitation(message);
             return;
@@ -662,7 +666,7 @@ public final class NativeActivity extends Activity {
                     return;
                 }
                 String stage="LAN JOIN TCP".equals(result)?"Connecting TCP…":"LAN JOIN TLS".equals(result)?"Negotiating TLS…":
-                    "LAN JOIN GAME".equals(result)?"Waiting for room admission…":"LAN JOIN SNAPSHOT".equals(result)?"Waiting for first world snapshot…":null;
+                    "LAN JOIN GAME".equals(result)?"Waiting for room admission…":"LAN JOIN SNAPSHOT".equals(result)?(sharedJoin?"Waiting for first shared draft…":"Waiting for first world snapshot…"):null;
                 if(stage!=null){
                     if(joinProgress!=null)joinProgress.setMessage(tr(stage));
                     view.postDelayed(()->joinStep(h,generation,"lan_join_poll",""),25);
@@ -685,6 +689,7 @@ public final class NativeActivity extends Activity {
     }
     private void editCommand(String command,String payload){
         if(handle==0||paused)return;
+        if(command.equals("shared_host")||command.equals("shared_join")||command.equals("shared_leave")||command.equals("shared_keep"))++sharedInvitationGeneration;
         if(command.equals("lan_join")||command.equals("shared_join")){startLanJoin(payload,command.equals("shared_join"));return;}
         long h=handle;
         view.queueEvent(()->{
@@ -1356,19 +1361,20 @@ public final class NativeActivity extends Activity {
         dialog.show();
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
-    private void joinInvitationDialog(){
+    private void joinInvitationDialog(){joinInvitationDialog(false);}
+    private void joinInvitationDialog(boolean sharedOnly){
         if(!editing||mapEditing||modePending||paused)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView note=new TextView(this);note.setText(tr("Paste an invitation from a trusted host. Nothing connects until you confirm."));form.addView(note);
         EditText token=new EditText(this);token.setSingleLine(true);token.setSaveEnabled(false);
         token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         token.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(LanInvitation.MAX_LENGTH)});
-        token.setHint("CVLAN1|…");form.addView(token);
+        token.setHint(sharedOnly?"CVEDIT1|…":"CVLAN1 / CVEDIT1");form.addView(token);
         Button paste=new Button(this);paste.setText(tr("Paste invitation"));form.addView(paste);
         paste.setOnClickListener(v->{
             ClipData clip=getSystemService(ClipboardManager.class).getPrimaryClip();
             CharSequence raw=clip==null||clip.getItemCount()!=1?null:clip.getItemAt(0).getText();
-            if(raw==null||raw.length()>LanInvitation.MAX_LENGTH||LanInvitation.parse(raw.toString())==null){
+            if(raw==null||raw.length()>LanInvitation.MAX_LENGTH||(sharedOnly?LanInvitation.parseShared(raw.toString()):LanInvitation.parseAny(raw.toString()))==null){
                 token.setError(tr("Invalid or unsupported invitation"));return;
             }
             token.setText(raw);
@@ -1377,15 +1383,15 @@ public final class NativeActivity extends Activity {
             .setPositiveButton(tr("Review invitation"),null).setNegativeButton(tr("Cancel"),null).create();
         secureDialog(dialog);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            LanInvitation invite=LanInvitation.parse(token.getText().toString());
+            LanInvitation invite=sharedOnly?LanInvitation.parseShared(token.getText().toString()):LanInvitation.parseAny(token.getText().toString());
             if(invite==null){token.setError(tr("Invalid or unsupported invitation"));return;}
             token.setText("");dialog.dismiss();
-            String summary=invite.endpoint()+"\n"+tr(invite.protectedRoom()?"Private room (invitation key)":"Open room (not authenticated)")+
+            String summary=tr(invite.sharedEditor?"Shared vehicle editor":"LAN driving session")+"\n"+invite.endpoint()+"\n"+tr(invite.protectedRoom()?"Private room (invitation key)":"Open room (not authenticated)")+
                 "\n"+tr("Trusted local network only. Do not expose the port to the Internet.");
             AlertDialog confirm=new AlertDialog.Builder(this).setTitle(tr("Confirm LAN connection")).setMessage(summary)
                 .setPositiveButton(tr("Join"),(d,w)->{
                     if(!editing||mapEditing||modePending||paused)return;
-                    clearInput();editCommand("lan_join",new org.json.JSONArray().put(invite.address).put(invite.port).put(invite.code).toString());
+                    clearInput();editCommand(invite.sharedEditor?"shared_join":"lan_join",new org.json.JSONArray().put(invite.address).put(invite.port).put(invite.code).toString());
                 }).setNegativeButton(tr("Cancel"),null).create();
             secureDialog(confirm);
         });
@@ -1397,27 +1403,54 @@ public final class NativeActivity extends Activity {
         try{actualPort=Integer.parseInt(fields[1]);}catch(NumberFormatException e){return;}
         offerLanInvitation(actualPort,fields[2],true);
     }
-    private void offerLanInvitation(int actualPort,String key,boolean active){
+    private int sharedInvitationGeneration;
+    private void showSharedInvitation(String message){
+        String[] fields=message.split("\n",-1);
+        if(fields.length!=4)return;
+        try{offerInvitation(Integer.parseInt(fields[1]),fields[2],true,true,message);}
+        catch(NumberFormatException ignored){}
+    }
+    private void offerLanInvitation(int actualPort,String key,boolean active){offerInvitation(actualPort,key,active,false,null);}
+    private boolean invitationUiAllowed(boolean active,boolean shared,int generation){
+        return !paused&&!isFinishing()&&!isDestroyed()&&(!shared||generation==sharedInvitationGeneration)&&
+            (shared?editing&&!mapEditing&&!modePending:editing!=active);
+    }
+    private void copySharedInvitation(LanInvitation invite,String proof,int generation){
+        if(handle==0||!invitationUiAllowed(true,true,generation))return;
+        final long h=handle;
+        view.queueEvent(()->{
+            String current=editorCommand(h,"shared_invitation","");
+            runOnUiThread(()->{
+                if(handle!=h||!invitationUiAllowed(true,true,generation))return;
+                if(!proof.equals(current)){editorMessage("Shared invitation expired");return;}
+                copySensitive("Crafty Vehicles editor invitation",invite.encode());
+                Toast.makeText(this,tr("Invitation copied"),Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+    private void offerInvitation(int actualPort,String key,boolean active,boolean shared,String proof){
+        final int generation=sharedInvitationGeneration;
+        if(!invitationUiAllowed(active,shared,generation))return;
         final String[] choices=LanInvitation.localAddresses();
         if(choices.length==0){editorMessage("No usable local IPv4 address");return;}
         AlertDialog pick=new AlertDialog.Builder(this).setTitle(tr("Choose address reachable by your player"))
             .setItems(choices,(d,i)->{
-                if(paused||editing==active)return;
-                LanInvitation invite=LanInvitation.create(choices[i],actualPort,key);
+                if(!invitationUiAllowed(active,shared,generation))return;
+                LanInvitation invite=shared?LanInvitation.createShared(choices[i],actualPort,key):LanInvitation.create(choices[i],actualPort,key);
                 if(invite==null){editorMessage("Invalid or unsupported invitation");return;}
                 String detail=invite.endpoint()+"\n"+tr(invite.protectedRoom()?"Invitation includes the private room key. Share only with intended players.":"Open room (not authenticated)")+
                     "\n"+tr("Trusted local network only. Do not expose the port to the Internet.");
                 // The listen host intentionally stops when the Activity backgrounds.
                 // Offer sharing BEFORE starting it, or use the foreground-service server.
-                AlertDialog.Builder export=new AlertDialog.Builder(this).setTitle(tr("Share LAN invitation"))
+                AlertDialog.Builder export=new AlertDialog.Builder(this).setTitle(tr(shared?"Share shared editor invitation":"Share LAN invitation"))
                     .setMessage(detail+"\n"+tr(active?"Copy only while hosting. Leaving the game disconnects the room.":"Start hosting after sending the invitation."))
-                    .setPositiveButton(tr("Copy"),(x,w)->{if(!paused&&editing!=active){copySensitive("Crafty Vehicles invitation",invite.encode());Toast.makeText(this,tr("Invitation copied"),Toast.LENGTH_SHORT).show();}})
+                    .setPositiveButton(tr("Copy"),(x,w)->{if(!invitationUiAllowed(active,shared,generation))return;if(active&&shared){copySharedInvitation(invite,proof,generation);return;}copySensitive("Crafty Vehicles invitation",invite.encode());Toast.makeText(this,tr("Invitation copied"),Toast.LENGTH_SHORT).show();})
                     .setNegativeButton(tr("Cancel"),null);
                 if(!active)export.setNeutralButton(tr("Share"),(x,w)->{
-                    if(!editing||paused)return;
+                    if(!invitationUiAllowed(active,shared,generation))return;
                     android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain");
                     send.putExtra(android.content.Intent.EXTRA_TEXT,invite.encode());
-                    try{startActivity(android.content.Intent.createChooser(send,tr("Share LAN invitation")));}
+                    try{startActivity(android.content.Intent.createChooser(send,tr(shared?"Share shared editor invitation":"Share LAN invitation")));}
                     catch(android.content.ActivityNotFoundException ex){editorMessage("No sharing app available");}
                 });
                 secureDialog(export.create());
@@ -1760,7 +1793,7 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision","Toggle automatic sync","Host: save room checkpoint","Host: restore saved room","Host: toggle automatic checkpoint","Host: restore automatic checkpoint"};
+        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision","Toggle automatic sync","Host: save room checkpoint","Host: restore saved room","Host: toggle automatic checkpoint","Host: restore automatic checkpoint","Join shared editor from invitation","Share shared editor invitation"};
         new AlertDialog.Builder(this).setTitle(tr("Shared vehicle editor")).setItems(tr(options),(dialog,i)->{
             if(i<2){sharedEditorDialog(i==0);return;}
             if(i==2){editCommand("shared_status","");return;}
@@ -1769,6 +1802,8 @@ public final class NativeActivity extends Activity {
             if(i==12){sharedEditorDialog(true,true);return;}
             if(i==13){toggleAutoCheckpoint();return;}
             if(i==14){sharedEditorDialog(true,true,true);return;}
+            if(i==15){joinInvitationDialog(true);return;}
+            if(i==16){editCommand("shared_invitation","");return;}
             if(i==3||i==7){editCommand(i==3?"shared_publish":"shared_merge","");return;}
             if(i==8||i==9){new AlertDialog.Builder(this).setMessage("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.").setPositiveButton(tr("Confirm"),(d,n)->editCommand(i==8?"shared_undo":"shared_redo","")).setNegativeButton(tr("Cancel"),null).show();return;}
             String action=i==4?"shared_pull":i==5?"shared_keep":"shared_leave";
@@ -1835,6 +1870,7 @@ public final class NativeActivity extends Activity {
     }
     private void loadSharedRoom(int port,String invitation,boolean automatic){
         if(!editing||mapEditing||handle==0||paused||modePending)return;
+        ++sharedInvitationGeneration;
         if(automatic&&autoCheckpointBusy.get()){editorMessage("Automatic checkpoint write in progress");return;}
         try(java.io.FileInputStream stream=(automatic?autoRoomFile():sharedRoomFile()).openRead()){
             java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] chunk=new byte[4096];int n;
@@ -1853,15 +1889,26 @@ public final class NativeActivity extends Activity {
         EditText ip=new EditText(this);ip.setSingleLine(true);ip.setHint("Host IPv4");if(!host)form.addView(ip);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27853");form.addView(port);
         EditText code=new EditText(this);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setHint("Optional 64-hex invitation key");code.setSaveEnabled(false);form.addView(code);
-        if(host){Button generate=new Button(this);generate.setText(tr("Generate and copy invitation"));generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Editor invitation",key));});form.addView(generate);}
-        new AlertDialog.Builder(this).setTitle(tr(restore?"Restore checkpoint as new room":host?"Host shared editor":"Join shared editor")).setView(form).setPositiveButton(tr(host?"Host":"Join"),(dialog,which)->{
+        if(host){
+            Button generate=new Button(this);generate.setText(tr("Generate and copy invitation"));generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);copySensitive("Editor invitation",key);});form.addView(generate);
+            Button prepare=new Button(this);prepare.setText(tr("Prepare invitation before hosting"));form.addView(prepare);
+            prepare.setOnClickListener(v->{
+                try{
+                    int p=Integer.parseInt(port.getText().toString());String access=code.getText().toString();
+                    if(p<1024||p>65535){port.setError(tr("Invalid port"));return;}
+                    if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")){code.setError(tr("Invalid room code"));return;}
+                    offerInvitation(p,access,false,true,null);
+                }catch(NumberFormatException ex){port.setError(tr("Invalid port"));}
+            });
+        }
+        secureDialog(new AlertDialog.Builder(this).setTitle(tr(restore?"Restore checkpoint as new room":host?"Host shared editor":"Join shared editor")).setView(form).setPositiveButton(tr(host?"Host":"Join"),(dialog,which)->{
             try{
                 int p=Integer.parseInt(port.getText().toString());String access=code.getText().toString();
                 if(p<1024||p>65535||(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")))throw new IllegalArgumentException();
                 if(restore)loadSharedRoom(p,access,automatic);
                 else editCommand(host?"shared_host":"shared_join",new org.json.JSONArray().put(host?"":ip.getText().toString().trim()).put(p).put(access).toString());
             }catch(IllegalArgumentException e){editorMessage("Invalid shared editor settings");}
-        }).setNegativeButton(tr("Cancel"),null).show();
+        }).setNegativeButton(tr("Cancel"),null).create());
     }
     private void libraryMenu(){
         if(!editing||mapEditing||modePending||paused)return;
@@ -2258,6 +2305,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
+        ++sharedInvitationGeneration;
         ++discoveryGeneration;discovering=false;
         final boolean interruptedJoin=joinActive;
         if(interruptedJoin){joinActive=false;++joinGeneration;dismissJoinProgress();modePending=false;}

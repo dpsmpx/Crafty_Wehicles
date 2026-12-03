@@ -522,3 +522,7 @@ CL-N04 follow-up: shared Java codec compiled into both APKs; dedicated-server ow
 
 
 Shared editor staged admission: reuse nonblocking TCP, TLS and validated first draft handshake, preserve private draft until commit, load initial revision atomically, cancellation/pause rollback, shared progress UI, regression coverage. Existing reconnect and conflict handling retained. CI and device acceptance pending.
+
+
+### CL-N04 — shared construction invitations
+Separate CVEDIT1 bounded text format and mode-aware client review; existing CVLAN1 game-only parser remains compatible. Explicit pre-host preparation for new and restored editor rooms, sensitive clipboard, protected dialogs and system share before hosting; active LAN editor host can copy its actual port/key only via explicit local command, with room epoch revalidation before clipboard delivery. Guests, closed and loopback-only rooms cannot export. Cancel/background/room change invalidates pending shared export; no key added to checkpoints, status, discovery or logs. Shared join uses existing staged admission and first-draft progress. Java format/mode and native host/guest/closed-room regressions. QR, recent/favorite rooms, Wi-Fi Direct, Bluetooth and physical device acceptance remain open. No gameplay or wire-protocol changes. CI pending.

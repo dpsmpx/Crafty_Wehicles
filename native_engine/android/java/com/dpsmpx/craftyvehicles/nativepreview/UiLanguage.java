@@ -12,6 +12,12 @@ final class UiLanguage {
         RU.put("Copy only while hosting. Leaving the game disconnects the room.","Во время работы комнаты доступно копирование. Выход из игры отключает комнату.");
         RU.put("Start hosting after sending the invitation.","Запустите комнату после отправки приглашения.");
         RU.put("Prepare invitation before hosting","Подготовить приглашение до запуска");
+        RU.put("LAN driving session","Сетевая игровая комната");
+        RU.put("Join shared editor from invitation","Войти в совместный конструктор по приглашению");
+        RU.put("Share shared editor invitation","Приглашение в совместный конструктор");
+        RU.put("Shared invitation expired","Приглашение устарело: откройте его заново");
+        RU.put("Waiting for first shared draft…","Ожидание первого общего чертежа…");
+        RU.put("Only the active shared editor host can share an invitation","Приглашение может отправить только владелец активного совместного конструктора");
         RU.put("Join from invitation","Вход по приглашению");
         RU.put("Share LAN invitation","Поделиться приглашением");
         RU.put("Paste an invitation from a trusted host. Nothing connects until you confirm.","Вставьте приглашение от доверенного владельца комнаты. Подключение только после подтверждения.");

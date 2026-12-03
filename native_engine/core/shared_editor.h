@@ -106,7 +106,7 @@ class SharedEditorRoom {
     std::deque<std::string> undo_,redo_;
     bool needs_pull_{};
     std::uint64_t epoch_{},revision_{},base_{},serial_{},pending_{};
-    bool hosting_{};
+    bool hosting_{},lan_invitation_allowed_{};
     DraftResult result_=DraftResult::state;
     SharedEditorRoom():runtime_(std::make_unique<SocketRuntime>()){}
     bool send(Peer& peer,std::uint64_t serial=0,DraftResult result=DraftResult::state){
@@ -185,7 +185,7 @@ public:
         auto json=frame::encode_json(d);auto token=new_resume_token();
         room.tls_=TlsContext::create(true,code);room.listener_=TcpSocket::listen(bind,port);
         if(!json||json->size()>draft_limit||!token.valid()||!room.tls_||!room.listener_)return std::nullopt;
-        room.epoch_=token.first?token.first:token.second;room.revision_=room.base_=1;room.draft_=std::move(*json);room.hosting_=true;room.base_json_=room.draft_;room.remember();return room;
+        room.epoch_=token.first?token.first:token.second;room.revision_=room.base_=1;room.draft_=std::move(*json);room.hosting_=true;room.lan_invitation_allowed_=bind=="0.0.0.0";room.base_json_=room.draft_;room.remember();return room;
     }
     static std::optional<SharedEditorRoom> restore(std::string_view bytes,std::uint16_t port,std::string_view code,std::string_view bind="0.0.0.0"){
         auto snapshot=decode_room_checkpoint(bytes);if(!snapshot)return std::nullopt;
@@ -233,6 +233,11 @@ public:
     bool pending()const{return pending_!=0;}
     bool hosting()const{return hosting_;}
     std::uint16_t port()const{return listener_?listener_->port().value_or(0):0;}
+    // Local owner only; never included in status, checkpoint or wire frames.
+    std::optional<std::string> invitation()const{
+        if(!hosting_||!ready()||!lan_invitation_allowed_||!tls_||!port())return std::nullopt;
+        return std::to_string(port())+"\n"+tls_->invitation_code()+"\n"+std::to_string(epoch_);
+    }
     std::uint64_t revision()const{return revision_;}
     std::uint64_t base()const{return base_;}
     DraftResult result()const{return result_;}

@@ -495,6 +495,10 @@ public:
             editor_=std::move(workspace);clear_selection();
             return "Shared editor opened. Pull latest draft before guest editing.";
         }
+        if(action=="shared_invitation"){
+            auto invite=shared_?shared_->invitation():std::nullopt;
+            return invite?"SHARED INVITATION\n"+*invite:"Only the active shared editor host can share an invitation";
+        }
         if(action.starts_with("shared_")){
             if(!shared_)return "No shared editor room";
             if(action=="shared_status")return "SHARED EDITOR\n"+shared_status();

@@ -43,6 +43,7 @@ class TlsContext {
     std::unique_ptr<SSL_CTX,decltype(&SSL_CTX_free)> ctx_{nullptr,SSL_CTX_free};
     Fingerprint key_{};
     friend class LanHost;
+    friend class SharedEditorRoom;
     // Export only through the local host's explicit invitation action.
     std::string invitation_code()const{
         if(!protected_)return {};

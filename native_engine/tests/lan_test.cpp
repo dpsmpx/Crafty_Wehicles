@@ -934,6 +934,17 @@ static int shared_editor_test(){
     // Independent editor room: two guests start from the same revision.
     auto shared=SharedEditorRoom::host(*draft,0,invite,"127.0.0.1");
     check(bool(shared),"shared editor host");
+    check(!shared->invitation(),"loopback-only shared editor invitation refused");
+    {
+        auto lan_room=SharedEditorRoom::host(*draft,0,invite);
+        check(lan_room&&lan_room->invitation(),"LAN editor invitation available");
+        const auto token=*lan_room->invitation();
+        check(token.starts_with(std::to_string(lan_room->port())+"\n"+invite+"\n"),"actual shared port and private key");
+        check(lan_room->status().find(invite)==std::string::npos,"no key in shared status");
+        lan_room->close();check(!lan_room->invitation(),"closed editor cannot export");
+        auto open_room=SharedEditorRoom::host(*draft,0,"");
+        check(open_room&&open_room->invitation()&&open_room->invitation()->starts_with(std::to_string(open_room->port())+"\n\n"),"open editor invitation");
+    }
     auto editor_a=SharedEditorRoom::join("127.0.0.1",shared->port(),invite);
     auto editor_b=SharedEditorRoom::join("127.0.0.1",shared->port(),invite);
     check(editor_a&&editor_b,"shared editor guests");
@@ -943,6 +954,7 @@ static int shared_editor_test(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(editor_a->ready()&&editor_b->ready()&&shared->participants()==3,"shared editor joined");
+    check(!editor_a->invitation()&&!editor_b->invitation(),"guests cannot export editor keys");
     check(!editor_a->publish(*draft)&&editor_a->pulled()&&editor_b->pulled(),"explicit initial pull");
     cv::frame::Design empty_draft;
     check(editor_a->publish(empty_draft),"publish incomplete but valid draft");
@@ -1125,6 +1137,7 @@ static int editor_checkpoint_test(){
     check(pump_board([&]{return auto_board->design().blocks.parts.empty()&&auto_board->shared_status().find("local base 3")!=std::string::npos;}),"clean workspace auto pulls remote revision");
     check(auto_board->command("shared_auto")=="Automatic sync OFF","auto toggle off");
     check(!auto_board->shared_snapshot(),"guest cannot checkpoint authoritative room");
+    check(auto_board->command("shared_invitation")=="Only the active shared editor host can share an invitation","workbench guest cannot export editor invitation");
     std::cerr<<"checkpoint auto-sync passed; restoring room\n";
     const auto saved_room=auto_room->latest();
 #ifndef _WIN32
