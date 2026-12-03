@@ -6,12 +6,13 @@ import java.util.List;
 
 // Presentation capabilities only. The native workbench is authoritative.
 final class EditorUiState {
-    static final int EDIT=1,MAP=2,PREVIEW=4,VALID=8,SELECTION=16,BEAM=32,PART=64,UNDO=128,REDO=256,GROUP=512,PRECISE=1024;
-    enum Action {PARTS,TOOLS,SELECTION,WORKSPACE,MAP_TOOLS,MAP_STUDIO,MAP_PROPERTIES,MAP_COORDINATES,ERASE,UNDO,REDO,CONFIRM,CANCEL}
+    static final int EDIT=1,MAP=2,PREVIEW=4,VALID=8,SELECTION=16,BEAM=32,PART=64,UNDO=128,REDO=256,GROUP=512,PRECISE=1024,MAP_OBJECT=2048;
+    enum Action {PARTS,TOOLS,SELECTION,WORKSPACE,MAP_TOOLS,MAP_STUDIO,MAP_PROPERTIES,MAP_TRANSFORM,MAP_COORDINATES,ERASE,UNDO,REDO,CONFIRM,CANCEL}
     static List<Action> toolbar(int state){
         if(!has(state,EDIT))return Collections.emptyList();
         if(has(state,MAP)){
             if(has(state,PREVIEW))return Arrays.asList(Action.CONFIRM,Action.CANCEL,Action.MAP_COORDINATES,Action.MAP_TOOLS,Action.MAP_STUDIO);
+            if(has(state,SELECTION)&&has(state,MAP_OBJECT))return Arrays.asList(Action.MAP_TOOLS,Action.MAP_PROPERTIES,Action.MAP_TRANSFORM,Action.ERASE,Action.MAP_STUDIO,Action.UNDO,Action.REDO);
             if(has(state,SELECTION))return Arrays.asList(Action.MAP_TOOLS,Action.MAP_PROPERTIES,Action.ERASE,Action.MAP_STUDIO,Action.UNDO,Action.REDO);
             return Arrays.asList(Action.MAP_TOOLS,Action.MAP_STUDIO,Action.ERASE,Action.UNDO,Action.REDO);
         }
@@ -57,6 +58,27 @@ final class EditorUiState {
     static boolean transformCoordinates(int mode,int x,int y,int z){
         if(mode==2)return x>=-16&&x<=16&&y>=0&&y<=16&&z>=-16&&z<=16;
         return (mode==0||mode==1)&&x>=-32&&x<=32&&y>=-16&&y<=16&&z>=-32&&z<=32;
+    }
+    static final class MapTransform {
+        private static final String[] LABELS={"Move object visually","Rotate object visually","Scale object visually","Copy object visually"};
+        final String revision;final int id,mask;
+        MapTransform(String revision,int id,int mask){this.revision=revision;this.id=id;this.mask=mask;}
+        static MapTransform parse(String raw){
+            if(raw==null||raw.length()>128)return null;
+            String[] p=raw.split("\\t",-1);
+            if(p.length!=4||!"MAP TRANSFORM1".equals(p[0])||!p[1].matches("[0-9]{1,20}"))return null;
+            try{
+                int id=Integer.parseInt(p[2]),mask=Integer.parseInt(p[3]);
+                if(id<1000||id>1000000||(mask!=8&&mask!=15))return null;
+                return new MapTransform(p[1],id,mask);
+            }catch(NumberFormatException e){return null;}
+        }
+        boolean enabled(int mode){return mode>=0&&mode<4&&(mask&(1<<mode))!=0;}
+        String label(int mode){return LABELS[mode];}
+        String payload(int mode){
+            if(!enabled(mode))throw new IllegalArgumentException("Invalid map transform");
+            return "[\""+revision+"\","+id+","+mode+"]";
+        }
     }
     static final class MapOperation {
         final String operation,revision;final int kind,id,bodies,links,goals,targets;
@@ -237,6 +259,7 @@ final class EditorUiState {
     static boolean enabled(int state,Action action){
         if(!toolbar(state).contains(action))return false;
         switch(action){
+            case MAP_TRANSFORM:return has(state,MAP_OBJECT)&&has(state,SELECTION);
             case MAP_PROPERTIES:
             case ERASE:return has(state,SELECTION);
             case UNDO:return has(state,UNDO);

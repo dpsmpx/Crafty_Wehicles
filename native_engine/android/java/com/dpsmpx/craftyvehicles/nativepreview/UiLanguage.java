@@ -1432,6 +1432,11 @@ final class UiLanguage {
     }
     static {
         RU.put("Transform selection","Трансформация выделения");
+        RU.put("Transform","Трансформация");
+        RU.put("Select a map object first","Сначала выберите объект карты");
+        RU.put("Invalid map transform","Некорректная трансформация объекта");
+        RU.put("Linked object: only copying is available","Объект связан: доступно только копирование");
+        RU.put("Choose a transform, then tap a destination or enter coordinates.","Выберите операцию, затем укажите точку касанием или введите координаты.");
         RU.put("Translation (grid cells)","Смещение (клетки сетки)");
         RU.put("Coordinates outside allowed range","Координаты вне допустимого диапазона");
         RU.put("Reset orientation","Сбросить ориентацию");

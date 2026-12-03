@@ -580,7 +580,7 @@ public:
     enum EditorUiFlag : std::uint32_t {
         ui_edit=1u,ui_map=2u,ui_preview=4u,ui_valid=8u,ui_selection=16u,
         ui_beam=32u,ui_part=64u,ui_undo=128u,ui_redo=256u,ui_group=512u,
-        ui_precise=1024u
+        ui_precise=1024u,ui_map_object=2048u
     };
     // Read-only, compact map HUD snapshot; no world compilation, serialization
     // of the map, or history mutation. The Android UI translates stable keys.
@@ -622,7 +622,7 @@ public:
         if(map_editing_){
             state|=ui_map;
             if(map_stage_point_){state|=ui_preview;if(map_stage_candidate_)state|=ui_valid;}
-            if(map_selected_)state|=ui_selection;
+            if(map_selected_){state|=ui_selection;if(map_selected_->kind==maps::Element::object)state|=ui_map_object;}
             if(map_editor_.can_undo())state|=ui_undo;
             if(map_editor_.can_redo())state|=ui_redo;
             return state;
@@ -1111,6 +1111,29 @@ public:
             auto copied=map_editor_.duplicate(s,offset);
             if(!copied)return "Map copy rejected (geometry or budget)";
             map_changed();map_selected_=*copied;map_tool_="select";invalidate();return "Map element duplicated";
+        }
+        if(action=="map_transform_ui"||action=="map_transform_checked"){
+            if(!map_editing_)return "Open map editor first";
+            if(map_stage_point_)return "Confirm or cancel map placement first";
+            if(!map_selected_||map_selected_->kind!=maps::Element::object)return "Select a map object first";
+            const auto s=*map_selected_;
+            const auto& d=map_editor_.design();
+            const auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==s.id;});
+            if(it==d.objects.end())return "Invalid map selection";
+            const bool linked=maps::object_linked(d,s.id);
+            if(action=="map_transform_ui"){
+                // Bits 1/2/4/8 correspond to move/rotate/scale/copy.
+                return "MAP TRANSFORM1\t"+std::to_string(terrain_revision_)+"\t"+std::to_string(s.id)+"\t"+std::to_string(linked?8u:15u);
+            }
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid map transform";
+            const auto* a=value.as<json::Value::Array>();unsigned id=0,mode=0;
+            if(!a||a->size()!=3||!maps::uint((*a)[1],1000,1000000,id)||!maps::uint((*a)[2],0,3,mode))return "Invalid map transform";
+            const auto* rev=(*a)[0].as<std::string>();
+            if(!rev||*rev!=std::to_string(terrain_revision_)||id!=s.id)return "Map selection changed; reopen action";
+            if(linked&&mode!=3)return "Linked object: only copying is available";
+            constexpr const char* tools[]={"move_object","rotate_object","scale_object","copy_object"};
+            map_tool_=tools[mode];
+            return start_map_move(s);
         }
         if(action=="map_selection_ui"){
             if(!map_editing_)return "Open map editor first";

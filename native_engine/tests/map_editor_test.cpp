@@ -305,6 +305,34 @@ int main(){
     const auto& cloned=copyMap.objects.back().prop;
     check(cloned.id!=1000&&cloned.mass==25&&norm(cloned.center-Vec3{-5,0.6,8})<1e-8,"fresh copy ID and snapped location");
     check(w->command("undo")=="OK"&&w->command("map_export")==copyBefore&&w->command("redo")=="OK"&&w->command("map_export")==copyExport&&w->command("undo")=="OK"&&w->command("undo")=="OK"&&w->command("map_export")==objectBefore,"copy undo redo");
+    check(w->command("map_transform_ui")=="Select a map object first","context requires selection");
+    const auto contextRev=std::to_string(w->terrain_revision());
+    const auto contextSelect="[\""+contextRev+"\",1000]";
+    check(w->command("map_object_select",contextSelect)=="Selected map element #1000"&&(w->editor_ui_state()&cv::editor::Workbench::ui_map_object),"object context flag");
+    check(w->command("map_transform_ui")=="MAP TRANSFORM1\t"+contextRev+"\t1000\t15","context capabilities");
+    const auto contextPayload=[&](unsigned mode){return "[\""+contextRev+"\",1000,"+std::to_string(mode)+"]";};
+    check(w->command("map_transform_checked",contextPayload(4))=="Invalid map transform","context mode bounds");
+    check(w->command("map_object_select","[\""+contextRev+"\",1002]")=="Selected map element #1002","change context selection");
+    check(w->command("map_transform_checked",contextPayload(0))=="Map selection changed; reopen action"&&w->command("map_export")==objectBefore,"stale context selection");
+    check(w->command("map_object_select",contextSelect)=="Selected map element #1000","restore context selection");
+    for(unsigned mode=0;mode<4;++mode){
+        const char* hints[]={"Choose map move destination","Choose map rotation direction","Choose map scale radius","Choose copy destination (no external links)"};
+        check(w->command("map_transform_checked",contextPayload(mode))==hints[mode],"selected source starts directly");
+        check((w->editor_ui_state()&cv::editor::Workbench::ui_preview)&&!(w->editor_ui_state()&cv::editor::Workbench::ui_valid)&&!(w->editor_ui_state()&cv::editor::Workbench::ui_map_object),"context waiting preview");
+        check(w->command("map_transform_checked",contextPayload(mode))=="Confirm or cancel map placement first","context pending refusal");
+        check(w->command("map_stage_at","[-2,6]")=="Map placement ready; confirm to apply","context destination");
+        check(w->command("placement_cancel")=="Placement preview cleared"&&w->command("map_export")==objectBefore,"context cancel");
+        check(w->command("map_object_select",contextSelect)=="Selected map element #1000","select again");
+    }
+    const auto linkedContextPayload="[\""+contextRev+"\",0,1000,1002,1,-3,0.6,6,-3,0.6,10,4,0,0,4000,8000]";
+    check(w->command("map_link_checked",linkedContextPayload)=="Map link saved","context link fixture");
+    const auto linkedContextRev=std::to_string(w->terrain_revision());
+    check(w->command("map_object_select","[\""+linkedContextRev+"\",1000]")=="Selected map element #1000","linked context selected");
+    check(w->command("map_transform_ui")=="MAP TRANSFORM1\t"+linkedContextRev+"\t1000\t8","linked context copy only");
+    check(w->command("map_transform_checked",contextPayload(3))=="Map selection changed; reopen action","stale context revision");
+    check(w->command("map_transform_checked","[\""+linkedContextRev+"\",1000,0]")=="Linked object: only copying is available","linked context refusal");
+    check(w->command("map_transform_checked","[\""+linkedContextRev+"\",1000,3]")=="Choose copy destination (no external links)","linked context copy");
+    check(w->command("placement_cancel")=="Placement preview cleared"&&w->command("undo")=="OK"&&w->command("map_export")==objectBefore,"restore context fixture");
     auto actionRev=std::to_string(w->terrain_revision());
     check(w->command("map_object_select","[\""+actionRev+"\",1000]")=="Selected map element #1000","copy select source");
     check(w->command("map_operation_ui","duplicate").starts_with("MAP OP1\tduplicate\t"+actionRev+"\t0\t1000\t1\t"),"copy operation snapshot");

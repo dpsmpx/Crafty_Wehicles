@@ -841,6 +841,7 @@ public final class NativeActivity extends Activity {
             }return;
         }
         if(message.startsWith("MAP LINKS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapLinksDialog(message,0);return;}
+        if(message.startsWith("MAP TRANSFORM1\t")){if(editing&&mapEditing&&!modePending&&!paused)mapTransformDialog(message);return;}
         if(message.startsWith("MAP OP1\t")){if(editing&&mapEditing&&!modePending&&!paused)mapOperationDialog(message);return;}
         if(message.startsWith("MAP SELECTED1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapSelectedProperties(message);return;}
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()),0);return;}
@@ -2677,6 +2678,7 @@ public final class NativeActivity extends Activity {
                 case MAP_TOOLS:key="Map tools";run=()->mapToolMenu();break;
                 case MAP_STUDIO:key="Map studio";run=()->openMapStudio();break;
                 case MAP_PROPERTIES:key="Properties";run=()->editCommand("map_selection_ui","");break;
+                case MAP_TRANSFORM:key="Transform";run=()->editCommand("map_transform_ui","");break;
                 case MAP_COORDINATES:key="Placement coordinates";run=()->mapPlacementCoordinates(false);break;
                 case ERASE:key="Delete selection";run=()->{if(mapEditing)editCommand("map_operation_ui","erase");else editCommand("erase","");};break;
                 case UNDO:key="Undo";run=()->editCommand("undo","");break;
@@ -2846,6 +2848,24 @@ public final class NativeActivity extends Activity {
             new Runnable[]{()->editCommand("map_view","fit"),()->editCommand("map_view","top"),()->editCommand("map_view","spawn"),
                 ()->editCommand("map_view","selection"),()->editCommand("map_view","west"),()->editCommand("map_view","east"),
                 ()->editCommand("map_view","north"),()->editCommand("map_view","south"),()->editCommand("map_view","grid")},true);
+    }
+    private void mapTransformDialog(String raw){
+        EditorUiState.MapTransform model=EditorUiState.MapTransform.parse(raw);
+        if(model==null){editorMessage("Invalid map transform");return;}
+        clearInput();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        TextView help=new TextView(this);help.setText(tr(model.mask==8?"Linked object: only copying is available":"Choose a transform, then tap a destination or enter coordinates."));form.addView(help);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Transform selection")+" #"+model.id).setView(scroll).setNegativeButton(tr("Cancel"),null).create();
+        for(int i=0;i<4;i++){
+            final int mode=i;
+            Button action=menuButton(model.label(mode),()->{
+                if(!editing||!mapEditing||modePending||paused||!model.enabled(mode)){dialog.dismiss();return;}
+                dialog.dismiss();editCommand("map_transform_checked",model.payload(mode));
+            },false);
+            action.setEnabled(model.enabled(mode));form.addView(action,new LinearLayout.LayoutParams(-1,-2));
+        }
+        dialog.show();
     }
     private void mapPlacementCoordinates(boolean brush){
         if(!editing||!mapEditing||modePending||paused)return;

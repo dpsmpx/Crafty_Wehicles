@@ -14,6 +14,14 @@ public final class EditorUiStateTest {
         check(enabled(EDIT|MAP|PREVIEW,Action.CANCEL)&&!enabled(EDIT|MAP|PREVIEW|UNDO,Action.UNDO)&&!enabled(EDIT|MAP|PREVIEW,Action.PARTS),"map preview actions");
         check(enabled(EDIT|MAP|SELECTION,Action.MAP_PROPERTIES)&&!enabled(EDIT|MAP,Action.MAP_PROPERTIES),"direct map properties");
         check(enabled(EDIT|MAP|PREVIEW,Action.MAP_COORDINATES)&&!enabled(EDIT|PREVIEW,Action.MAP_COORDINATES),"map coordinates context");
+        check(enabled(EDIT|MAP|SELECTION|MAP_OBJECT,Action.MAP_TRANSFORM)&&!enabled(EDIT|MAP|SELECTION,Action.MAP_TRANSFORM),"object-only toolbar");
+        check(!enabled(EDIT|MAP|SELECTION|MAP_OBJECT|PREVIEW,Action.MAP_TRANSFORM),"no transform during preview");
+        MapTransform free=MapTransform.parse("MAP TRANSFORM1\t42\t1000\t15");
+        check(free!=null&&free.enabled(0)&&free.enabled(1)&&free.enabled(2)&&free.enabled(3)&&free.payload(2).equals("[\"42\",1000,2]"),"context transform payload");
+        MapTransform locked=MapTransform.parse("MAP TRANSFORM1\t43\t1001\t8");
+        check(locked!=null&&!locked.enabled(0)&&!locked.enabled(1)&&!locked.enabled(2)&&locked.enabled(3),"linked transform capabilities");
+        try{locked.payload(0);throw new AssertionError("locked transform accepted");}catch(IllegalArgumentException expected){}
+        check(MapTransform.parse("MAP TRANSFORM1\t42\t1000\t7")==null&&MapTransform.parse("MAP TRANSFORM1\t42\t999\t15")==null,"reject malformed transform snapshot");
         check(MapTool.filter(0,"",x->x).size()==34,"complete map palette");
         MapOperation op=MapOperation.parse("MAP OP1\tduplicate\t42\t1\t1100\t8\t2\t1\t0");
         check(op!=null&&op.bodies==8&&op.links==2&&op.payload(5,0,0).equals("[\"duplicate\",\"42\",1,1100,5.0,0.0,0.0]"),"copy operation");
