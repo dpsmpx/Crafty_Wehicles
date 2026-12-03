@@ -7,7 +7,7 @@ namespace cv::render {
 // Caller owns the current GLES3 context and thread. Release before context
 // destruction, or abandon after loss. Destructor never makes GL calls.
 struct DrawStats {
-    std::size_t draws{},instances{},triangles{},uploaded_bytes{};
+    std::size_t draws{},instances{},triangles{},uploaded_bytes{},reused_bytes{},upload_batches{},reused_batches{};
     int render_width{},render_height{};
     bool scale_fallback{},post_fallback{},fxaa{},texture{};
     int brightness{100};
@@ -17,7 +17,13 @@ struct DrawStats {
     bool msaa_fallback{};
 };
 class GlesRenderer {
-    struct GpuMesh {GLuint vao{},vertices{},indices{},instances{};GLsizei count{};std::size_t capacity{};};
+    struct GpuMesh {
+        GLuint vao{},vertices{},indices{},instances{};
+        GLsizei count{};
+        GLenum index_type{GL_UNSIGNED_INT};
+        std::size_t capacity{};
+        std::vector<PackedInstance> resident;
+    };
     GLuint program_{},base_program_{};
     GLint base_vp_{-1};
     GLint vp_{-1},detail_{-1},texture_enabled_{-1},texture_sampler_{-1};

@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <iostream>
+#include <limits>
 namespace r=cv::render;
 using namespace cv::physics;
 void check(bool pass,const char* message){if(!pass){std::cerr<<message<<'\n';std::exit(1);}}
@@ -50,10 +51,33 @@ int main(){
     }
     check(red>100&&green>100,"box and cylinder pixels visible");
     // Default and explicit base remain pixel-identical.
-    check(bool(renderer.render(simple,*matrix,width,height,100,true,false)),"explicit base");
+    auto repeat=renderer.render(simple,*matrix,width,height,100,true,false);
+    check(stats->uploaded_bytes==stats->instances*sizeof(r::PackedInstance)&&stats->upload_batches==3,"initial uploads");
+    check(repeat&&repeat->uploaded_bytes==0&&repeat->reused_bytes==stats->uploaded_bytes&&repeat->reused_batches==3,"unchanged geometry reused");
     std::vector<unsigned char> baseline(pixels.size());
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
     check(baseline==pixels,"base pixel parity");
+    auto changed=simple;changed.boxes.front().color={0.05f,0.05f,1.0f};
+    auto changed_stats=renderer.render(changed,*matrix,width,height);
+    check(changed_stats&&changed_stats->upload_batches==1&&changed_stats->uploaded_bytes==changed.boxes.size()*sizeof(r::PackedInstance)&&changed_stats->reused_batches==2,"only changed batch uploaded");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline!=pixels,"changed tint not stale");
+    auto restored=renderer.render(simple,*matrix,width,height);
+    check(restored&&restored->upload_batches==1,"restore changed batch");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline==pixels,"restored pixels");
+    auto empty=renderer.render(r::Batches{},*matrix,width,height);
+    check(empty&&empty->draws==1&&empty->uploaded_bytes==0,"empty batches not drawn");
+    auto reappear=renderer.render(simple,*matrix,width,height);
+    check(reappear&&reappear->draws==3&&reappear->uploaded_bytes==0,"unchanged batches reappear");
+    auto invalid_batch=simple;invalid_batch.boxes.front().model[0]=std::numeric_limits<float>::quiet_NaN();
+    check(!renderer.render(invalid_batch,*matrix,width,height),"invalid changed batch rejected");
+    auto after_invalid=renderer.render(simple,*matrix,width,height);
+    check(after_invalid&&after_invalid->uploaded_bytes==0,"valid resident cache survives invalid input");
+    auto moved_camera=camera;moved_camera.yaw+=0.1;auto moved_matrix=moved_camera.matrix(1);
+    check(moved_matrix.has_value(),"moved camera matrix");
+    auto camera_only=renderer.render(simple,*moved_matrix,width,height);
+    check(camera_only&&camera_only->uploaded_bytes==0,"camera-only movement reuses geometry");
     for(bool linear:{false,true}){
         auto low=renderer.render(simple,*matrix,width,height,50,linear,false);
         check(low&&low->render_width==64&&low->render_height==64&&!low->scale_fallback,"scaled target");
@@ -111,12 +135,24 @@ int main(){
     auto coil=r::scene_batches(scene,r::SpringStyle::coil);
     auto detailed=renderer.render(coil,*matrix,width,height);
     check(detailed&&detailed->draws==3&&detailed->instances==stats->instances+47&&detailed->triangles>stats->triangles,"coil uses same batch");
+    // Large terrain deliberately references an index above uint16 range.
+    auto large=*mesh;
+    large.vertices.resize(65537,large.vertices.front());
+    large.vertices.back()=large.vertices[large.indices[0]];
+    large.indices[0]=65536;
+    check(renderer.set_terrain(large),"32-bit index mesh");
+    auto large_stats=renderer.render(simple,*matrix,width,height);
+    check(large_stats&&large_stats->upload_batches==2&&large_stats->draws==3,"new terrain and changed spring batch uploaded");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline==pixels,"large index pixel parity");
+    check(renderer.set_terrain(*mesh),"restore compact terrain");
     auto invalid=*mesh;invalid.indices[0]=999999;
     check(!renderer.set_terrain(invalid),"invalid terrain rejected");
     check(bool(renderer.render(simple,*matrix,width,height)),"terrain retained");
     check(!renderer.render(simple,*matrix,0,height),"invalid viewport");
     renderer.release();check(!renderer.ready()&&renderer.initialize(),"resource recreation");
-    check(bool(renderer.render(simple,*matrix,width,height)),"draw after recreate");
+    auto fresh=renderer.render(simple,*matrix,width,height);
+    check(fresh&&fresh->upload_batches==2&&fresh->reused_batches==0,"draw after recreate uploads fresh buffers");
     auto recreated=renderer.render(simple,*matrix,width,height,75,true,true,true,true,90);
     check(recreated&&recreated->texture&&recreated->fxaa&&recreated->brightness==90,"optional resources recreated");
     if(timing){

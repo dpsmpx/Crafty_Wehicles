@@ -359,7 +359,15 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     attrib(1,3,sizeof(GpuVertex),offsetof(GpuVertex,normal));
     attrib(2,3,sizeof(GpuVertex),offsetof(GpuVertex,color));
     glGenBuffers(1,&m.indices);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,m.indices);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLsizeiptr>(mesh.indices.size()*sizeof(std::uint32_t)),mesh.indices.data(),GL_STATIC_DRAW);
+    if(mesh.vertices.size()<=65536){
+        // Same indices, narrower representation for small meshes.
+        std::vector<std::uint16_t> compact;compact.reserve(mesh.indices.size());
+        for(auto index:mesh.indices)compact.push_back(static_cast<std::uint16_t>(index));
+        m.index_type=GL_UNSIGNED_SHORT;
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLsizeiptr>(compact.size()*sizeof(std::uint16_t)),compact.data(),GL_STATIC_DRAW);
+    }else{
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLsizeiptr>(mesh.indices.size()*sizeof(std::uint32_t)),mesh.indices.data(),GL_STATIC_DRAW);
+    }
     glGenBuffers(1,&m.instances);glBindBuffer(GL_ARRAY_BUFFER,m.instances);
     for(GLuint i=0;i<4;++i)attrib(3+i,4,sizeof(PackedInstance),offsetof(PackedInstance,model)+i*4*sizeof(float),1);
     for(GLuint i=0;i<3;++i)attrib(7+i,3,sizeof(PackedInstance),offsetof(PackedInstance,normal)+i*3*sizeof(float),1);
@@ -369,7 +377,7 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     if(!m.vao||!m.vertices||!m.indices||!m.instances||!gl_ok(error_,"mesh upload")){
         destroy(m);return false;
     }
-    destroy(target);target=m;return true;
+    destroy(target);target=std::move(m);return true;
 }
 bool GlesRenderer::initialize(){
     if(ready())return true;
@@ -415,24 +423,37 @@ bool GlesRenderer::set_terrain(const Mesh& mesh){
 bool GlesRenderer::draw(GpuMesh& mesh,const std::vector<PackedInstance>& instances,DrawStats& stats){
     if(instances.empty())return true;
     if(!mesh.vao||instances.size()>32768){error_="invalid instance batch";return false;}
-    for(const auto& i:instances){
-        for(float v:i.model)if(!std::isfinite(v)){error_="invalid model matrix";return false;}
-        for(float v:i.normal)if(!std::isfinite(v)){error_="invalid normal matrix";return false;}
-        for(float v:i.color)if(!std::isfinite(v)){error_="invalid tint";return false;}
-    }
     const auto bytes=instances.size()*sizeof(PackedInstance);
-    glBindVertexArray(mesh.vao);glBindBuffer(GL_ARRAY_BUFFER,mesh.instances);
-    if(bytes>mesh.capacity){
-        std::size_t cap=std::max<std::size_t>(mesh.capacity,4096);
-        while(cap<bytes)cap*=2;
-        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(cap),nullptr,GL_STREAM_DRAW);
-        mesh.capacity=cap;
+    // Exact field comparison; no hashes, quantization or camera dependence.
+    // Previously validated values remain resident until mesh/context recreation.
+    const bool reuse=mesh.capacity>=bytes&&mesh.resident==instances;
+    if(!reuse){
+        for(const auto& i:instances){
+            for(float v:i.model)if(!std::isfinite(v)){error_="invalid model matrix";return false;}
+            for(float v:i.normal)if(!std::isfinite(v)){error_="invalid normal matrix";return false;}
+            for(float v:i.color)if(!std::isfinite(v)){error_="invalid tint";return false;}
+        }
+        // Copy before touching GPU state: allocation failure cannot leave a
+        // stale CPU cache describing newly modified GPU contents.
+        mesh.resident=instances;
     }
-    glBufferSubData(GL_ARRAY_BUFFER,0,static_cast<GLsizeiptr>(bytes),instances.data());
-    glDrawElementsInstanced(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr,static_cast<GLsizei>(instances.size()));
-    if(!gl_ok(error_,"draw")){mesh.capacity=0;return false;}
+    glBindVertexArray(mesh.vao);
+    if(!reuse){
+        glBindBuffer(GL_ARRAY_BUFFER,mesh.instances);
+        if(bytes>mesh.capacity){
+            std::size_t cap=std::max<std::size_t>(mesh.capacity,4096);
+            while(cap<bytes)cap*=2;
+            glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(cap),nullptr,GL_STREAM_DRAW);
+            mesh.capacity=cap;
+        }
+        glBufferSubData(GL_ARRAY_BUFFER,0,static_cast<GLsizeiptr>(bytes),instances.data());
+    }
+    glDrawElementsInstanced(GL_TRIANGLES,mesh.count,mesh.index_type,nullptr,static_cast<GLsizei>(instances.size()));
+    if(!gl_ok(error_,"draw")){mesh.capacity=0;mesh.resident.clear();return false;}
     ++stats.draws;stats.instances+=instances.size();
-    stats.triangles+=static_cast<std::size_t>(mesh.count/3)*instances.size();stats.uploaded_bytes+=bytes;
+    stats.triangles+=static_cast<std::size_t>(mesh.count/3)*instances.size();
+    if(reuse){stats.reused_bytes+=bytes;++stats.reused_batches;}
+    else{stats.uploaded_bytes+=bytes;++stats.upload_batches;}
     return true;
 }
 std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,int width,int height,int scale,bool linear,bool material,bool fxaa,bool texture,int brightness,int samples){

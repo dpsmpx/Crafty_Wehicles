@@ -28,6 +28,23 @@ int main(){
     auto simple=r::scene_batches(scene,r::SpringStyle::simple),coil=r::scene_batches(scene,r::SpringStyle::coil);
     check(simple.boxes.size()==4&&coil.boxes.size()==51,"bounded spring geometry");
     check(scene.springs.size()==1,"visual style independent");
+    const auto& samples=r::coil_samples();
+    check(samples.size()==49&&samples.front().t==0&&samples.back().t==1&&samples.front().taper==0&&samples.back().taper==0,"coil table endpoints");
+    // Compare every packed segment against the previous formula.
+    const auto& sp=scene.springs.front();
+    const auto d=sp.b-sp.a;const auto length=norm(d),radius=std::min(0.13,length*0.15);
+    const auto axis=d/length;
+    auto x=cross(std::abs(axis.y)<0.95?Vec3{0,1,0}:Vec3{1,0,0},axis);x=x/norm(x);
+    const auto y=cross(axis,x),start=sp.a+d*0.1,end=sp.a+d*0.9;
+    const auto old_point=[&](unsigned i){
+        const double t=double(i)/48,angle=2*std::acos(-1.0)*6*t;
+        return start+(end-start)*t+(x*std::cos(angle)+y*std::sin(angle))*(radius*std::min({1.0,t*8,(1-t)*8}));
+    };
+    r::Batches old;
+    for(unsigned i=0;i<48;++i)r::append_link(old,old_point(i),old_point(i+1),0.018,{0.65,0.66,0.7});
+    check(old.boxes.size()==48,"reference segment count");
+    for(std::size_t i=0;i<old.boxes.size();++i)check(old.boxes[i]==coil.boxes[i+3],"coil geometry unchanged");
+    check(coil.boxes.capacity()>=51,"coil reserve");
     r::OrbitCamera camera;
     auto matrix=camera.matrix(16.0/9);check(bool(matrix),"camera");
     check(camera.orbit(0.2,100)&&camera.pitch<=1.45&&camera.zoom(0.001)&&camera.distance==2,"camera bounds");

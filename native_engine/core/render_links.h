@@ -15,8 +15,22 @@ inline std::optional<Box> link_box(Vec3 a,Vec3 b,double radius){
 inline void append_link(Batches& batch,Vec3 a,Vec3 b,double radius,Vec3 color){
     if(auto box=link_box(a,b,radius))batch.boxes.push_back(pack(Instance{{},0,*box,color}));
 }
+// The coil samples depend only on tessellation, not the spring pose.
+inline constexpr unsigned coil_turns=6,coil_steps=coil_turns*8;
+struct CoilSample {double t,cosine,sine,taper;};
+inline const std::array<CoilSample,coil_steps+1>& coil_samples(){
+    static const auto samples=[]{
+        std::array<CoilSample,coil_steps+1> result{};
+        for(unsigned i=0;i<=coil_steps;++i){
+            const double t=double(i)/coil_steps,angle=2*std::acos(-1.0)*coil_turns*t;
+            result[i]={t,std::cos(angle),std::sin(angle),std::min({1.0,t*8,(1-t)*8})};
+        }
+        return result;
+    }();
+    return samples;
+}
 inline Batches scene_batches(const Scene& scene,SpringStyle style=SpringStyle::simple){
-    auto out=batches(scene);
+    auto out=batches(scene,scene.ropes.size()+scene.springs.size()*(style==SpringStyle::coil?coil_steps+2:3));
     for(const auto& r:scene.ropes)append_link(out,r.a,r.b,0.025,{0.35,0.28,0.16});
     for(const auto& s:scene.springs){
         const auto d=s.b-s.a;const auto length=norm(d);
@@ -31,14 +45,18 @@ inline Batches scene_batches(const Scene& scene,SpringStyle style=SpringStyle::s
             append_link(out,start,end,0.075,{0.65,0.66,0.7});
             continue;
         }
-        constexpr unsigned turns=6,steps=turns*8;
         const double radius=std::min(0.13,length*0.15);
-        const auto point=[&](unsigned i){
-            const double t=double(i)/steps,angle=2*std::acos(-1.0)*turns*t;
-            const double taper=std::min({1.0,t*8,(1-t)*8});
-            return start+(end-start)*t+(x*std::cos(angle)+y*std::sin(angle))*(radius*taper);
+        const auto span=end-start;
+        const auto& samples=coil_samples();
+        const auto point=[&](const CoilSample& s){
+            return start+span*s.t+(x*s.cosine+y*s.sine)*(radius*s.taper);
         };
-        for(unsigned i=0;i<steps;++i)append_link(out,point(i),point(i+1),0.018,{0.65,0.66,0.7});
+        auto previous=point(samples.front());
+        for(unsigned i=1;i<=coil_steps;++i){
+            const auto next=point(samples[i]);
+            append_link(out,previous,next,0.018,{0.65,0.66,0.7});
+            previous=next;
+        }
     }
     return out;
 }

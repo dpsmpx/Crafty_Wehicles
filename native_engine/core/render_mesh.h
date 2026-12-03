@@ -40,6 +40,7 @@ struct PackedInstance {
     std::array<float,16> model{};
     std::array<float,9> normal{};
     std::array<float,3> color{};
+    bool operator==(const PackedInstance&)const=default;
 };
 inline PackedInstance pack(const Instance& i){
     PackedInstance p;const auto& b=i.shape;
@@ -56,8 +57,12 @@ inline PackedInstance pack(const Instance& i){
     return p;
 }
 struct Batches {std::vector<PackedInstance> boxes,cylinders;};
-inline Batches batches(const Scene& scene){
+inline Batches batches(const Scene& scene,std::size_t extra_boxes=0){
     Batches result;
+    const auto boxes=static_cast<std::size_t>(std::count_if(scene.instances.begin(),scene.instances.end(),
+        [](const Instance& i){return i.shape.kind==ShapeKind::box;}));
+    result.boxes.reserve(boxes+extra_boxes);
+    result.cylinders.reserve(scene.instances.size()-boxes);
     for(const auto& i:scene.instances)(i.shape.kind==ShapeKind::box?result.boxes:result.cylinders).push_back(pack(i));
     return result;
 }

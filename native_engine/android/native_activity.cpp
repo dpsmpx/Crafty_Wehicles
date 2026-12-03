@@ -228,7 +228,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             else line<<"N/A input_to_frame_max_ms=N/A";
             line<<" render="<<stats->render_width<<"x"<<stats->render_height<<" material="<<material<<" coil="<<coils<<" texture="<<stats->texture
                 <<" base_shader="<<stats->base_shader<<" fxaa="<<stats->fxaa<<" msaa="<<stats->samples<<" post_draws="<<stats->post_draws<<" draws="<<stats->draws
-                <<" instances="<<stats->instances<<" tris="<<stats->triangles<<" upload_bytes="<<stats->uploaded_bytes;
+                <<" instances="<<stats->instances<<" tris="<<stats->triangles<<" upload_bytes="<<stats->uploaded_bytes
+                <<" reused_bytes="<<stats->reused_bytes<<" upload_batches="<<stats->upload_batches<<" reused_batches="<<stats->reused_batches;
             log(*a,line.str());a->reset_perf();
         }
         if(a->interval_ms<1000)return nullptr;
