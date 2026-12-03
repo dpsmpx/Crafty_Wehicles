@@ -633,18 +633,19 @@ public final class NativeActivity extends Activity {
     }
     // A modal progress UI owns the request generation. Each native step only polls
     // nonblocking I/O; no 1-second connect wait runs on the GL thread.
-    private void startLanJoin(String payload){
+    private boolean sharedJoin;
+    private void startLanJoin(String payload,boolean shared){
         if(joinActive)return;
         if(handle==0||paused||!editing){modePending=false;return;}
-        joinActive=true;modePending=true;
+        sharedJoin=shared;joinActive=true;modePending=true;
         final int generation=++joinGeneration;
         final long h=handle;
-        joinProgress=new AlertDialog.Builder(this).setTitle(tr("Join LAN session"))
+        joinProgress=new AlertDialog.Builder(this).setTitle(tr(shared?"Shared editor":"Join LAN session"))
             .setMessage(tr("Connecting TCP…"))
             .setNegativeButton(tr("Cancel"),(d,w)->cancelLanJoin()).create();
         joinProgress.setOnCancelListener(d->cancelLanJoin());
         joinProgress.show();
-        joinStep(h,generation,"lan_join_begin",payload);
+        joinStep(h,generation,shared?"shared_join":"lan_join_begin",payload);
     }
     private void joinStep(long h,int generation,String command,String payload){
         if(!joinActive||generation!=joinGeneration||paused||handle!=h)return;
@@ -667,7 +668,7 @@ public final class NativeActivity extends Activity {
                     view.postDelayed(()->joinStep(h,generation,"lan_join_poll",""),25);
                     return;
                 }
-                joinActive=false;dismissJoinProgress();editorMessage(result==null?"LAN join failed: internal error":result);
+                joinActive=false;dismissJoinProgress();if(sharedJoin&&result!=null&&result.startsWith("Shared editor opened"))modePending=false;editorMessage(result==null?"LAN join failed: internal error":result);
             });
         });
     }
@@ -678,12 +679,13 @@ public final class NativeActivity extends Activity {
         if(!joinActive)return;
         joinActive=false;++joinGeneration;dismissJoinProgress();modePending=false;
         long h=handle;
-        if(h!=0&&!paused)view.queueEvent(()->editorCommand(h,"lan_join_cancel",""));
+        final String cancel=sharedJoin?"shared_join_cancel":"lan_join_cancel";
+        if(h!=0&&!paused)view.queueEvent(()->editorCommand(h,cancel,""));
         editorMessage("LAN join cancelled");
     }
     private void editCommand(String command,String payload){
         if(handle==0||paused)return;
-        if(command.equals("lan_join")){startLanJoin(payload);return;}
+        if(command.equals("lan_join")||command.equals("shared_join")){startLanJoin(payload,command.equals("shared_join"));return;}
         long h=handle;
         view.queueEvent(()->{
             if(command.equals("shared_leave")||command.equals("shared_keep")){
@@ -2271,7 +2273,7 @@ public final class NativeActivity extends Activity {
         }
         if(handle!=0){
             if(interruptedJoin){
-                String result=editorCommand(handle,"lan_join_cancel","");
+                String result=editorCommand(handle,sharedJoin?"shared_join_cancel":"lan_join_cancel","");
                 if("OK EDIT".equals(result))editorMessage(result);
             }
             pollAutoCheckpoint(handle,true);stopAutoCheckpoint();suspendNetwork(handle);

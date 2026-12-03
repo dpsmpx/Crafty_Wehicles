@@ -215,6 +215,16 @@ public:
         if(!room.attach(std::move(*socket)))return fail("Shared editor handshake setup failed");
         return room;
     }
+    static std::optional<SharedEditorRoom> join_socket(std::string_view ip,std::uint16_t port,std::string_view code,std::unique_ptr<SocketRuntime> runtime,TcpSocket socket){
+        SharedEditorRoom room;room.runtime_=std::move(runtime);
+        if(!room.runtime_||!room.runtime_->ready())return std::nullopt;
+        room.tls_=TlsContext::create(false,code);
+        if(!room.tls_)return std::nullopt;
+        room.address_=ip;room.guest_port_=port;
+        if(!room.attach(std::move(socket)))return std::nullopt;
+        return room;
+    }
+    bool secure()const{return guest_&&guest_->secure();}
     bool open()const{return hosting_?listener_&&listener_->open():guest_&&guest_->open();}
     bool ready()const{return open()&&revision_!=0&&(hosting_||guest_ready_);}
     bool reconnecting()const{return reconnecting_;}

@@ -112,6 +112,8 @@ class Workbench {
         std::unique_ptr<net::SocketRuntime> runtime;
         std::optional<net::TcpSocket> socket;
         std::optional<play::LanPlay> candidate;
+        std::optional<net::SharedEditorRoom> shared_candidate;
+        bool shared_mode{};
         std::string ip,code;
         std::uint16_t port{};
         bool tcp_pending{};
@@ -119,12 +121,13 @@ class Workbench {
         std::chrono::steady_clock::time_point deadline;
         ~PendingJoin(){
             if(candidate)candidate->suspend();
+            if(shared_candidate)shared_candidate->close();
             if(!code.empty())OPENSSL_cleanse(code.data(),code.size());
         }
     };
     std::unique_ptr<PendingJoin> pending_join_;
     std::string join_failure(const char* reason){pending_join_.reset();return std::string("LAN join failed: ")+reason;}
-    std::string begin_join(std::string_view payload){
+    std::string begin_join(std::string_view payload,bool shared_mode=false){
         if(pending_join_)return "LAN join already pending";
         if(!editing_||map_editing_||shared_)return "Open the private vehicle editor first";
         json::Value value;int port=0;
@@ -134,8 +137,9 @@ class Workbench {
         const auto* ip=(*row)[0].as<std::string>();const auto* code=(*row)[2].as<std::string>();
         if(!ip||!net::TcpSocket::valid_ipv4(*ip))return "LAN join failed: invalid IPv4 address";
         if(!code||!net::valid_room_code(*code))return "LAN join failed: invalid room code";
-        if(!play::LanPlay::valid_join_design(editor_.design()))return "LAN join failed: invalid vehicle";
+        if(!shared_mode&&!play::LanPlay::valid_join_design(editor_.design()))return "LAN join failed: invalid vehicle";
         auto next=std::make_unique<PendingJoin>();
+        next->shared_mode=shared_mode;
         next->runtime=std::make_unique<net::SocketRuntime>();
         if(!next->runtime->ready())return "LAN join failed: socket runtime";
         next->ip=*ip;next->code=*code;next->port=static_cast<std::uint16_t>(port);
@@ -156,12 +160,19 @@ class Workbench {
             const auto state=j.tcp_pending?j.socket->connect_status(&error):net::IoStatus::progress;
             if(state==net::IoStatus::again)return j.stage;
             if(state!=net::IoStatus::progress)return join_failure(net::tcp_connect_failure(error));
-            j.candidate=play::LanPlay::join_socket(editor_.design(),j.ip,j.port,j.code,std::move(j.runtime),std::move(*j.socket));
+            if(j.shared_mode)j.shared_candidate=net::SharedEditorRoom::join_socket(j.ip,j.port,j.code,std::move(j.runtime),std::move(*j.socket));
+            else j.candidate=play::LanPlay::join_socket(editor_.design(),j.ip,j.port,j.code,std::move(j.runtime),std::move(*j.socket));
             j.socket.reset();
             if(!j.code.empty())OPENSSL_cleanse(j.code.data(),j.code.size());
             j.code.clear();
-            if(!j.candidate)return join_failure("TLS setup");
+            if(!j.candidate&&!j.shared_candidate)return join_failure("TLS setup");
             j.stage="LAN JOIN TLS";j.deadline=now+std::chrono::seconds(5);return j.stage;
+        }
+        if(j.shared_mode){
+            if(!j.shared_candidate||!j.shared_candidate->pump())return join_failure(j.stage=="LAN JOIN TLS"?"TLS or transport closed":"room admission or transport closed");
+            const std::string stage=j.shared_candidate->ready()?"LAN JOIN READY":j.shared_candidate->secure()?"LAN JOIN GAME":"LAN JOIN TLS";
+            if(stage!=j.stage){j.stage=stage;j.deadline=now+std::chrono::seconds(5);}
+            return j.stage;
         }
         if(!j.candidate||!j.candidate->poll_initial_join())
             return join_failure(j.stage=="LAN JOIN TLS"?"TLS or transport closed":j.stage=="LAN JOIN GAME"?"room admission or transport closed":"first snapshot or transport closed");
@@ -170,7 +181,18 @@ class Workbench {
         return j.stage;
     }
     std::string commit_join(){
-        if(!pending_join_||pending_join_->stage!="LAN JOIN READY"||!pending_join_->candidate)return "LAN join not ready";
+        if(!pending_join_||pending_join_->stage!="LAN JOIN READY")return "LAN join not ready";
+        if(pending_join_->shared_mode){
+            if(std::chrono::steady_clock::now()>=pending_join_->deadline)return join_failure("commit expired");
+            auto& room=pending_join_->shared_candidate;
+            if(!room||!room->pump()||!room->ready())return join_failure("connection closed before commit");
+            Editor workspace;
+            if(!workspace.load(room->latest())||!room->pulled())return join_failure("room admission or transport closed");
+            private_editor_=editor_;shared_=std::move(*room);room.reset();pending_join_.reset();
+            editor_=std::move(workspace);clear_selection();
+            return "Shared editor opened. Latest draft loaded.";
+        }
+        if(!pending_join_->candidate)return "LAN join not ready";
         if(std::chrono::steady_clock::now()>=pending_join_->deadline)return join_failure("commit expired");
         if(!pending_join_->candidate->poll_initial_join()||!pending_join_->candidate->connected())return join_failure("connection closed before commit");
         lan_=std::move(*pending_join_->candidate);pending_join_->candidate.reset();pending_join_.reset();
@@ -368,8 +390,14 @@ public:
     }
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="lan_join"||action=="lan_join_begin")return begin_join(payload);
+        if(action=="shared_join")return begin_join(payload,true);
         if(action=="lan_join_poll")return poll_join();
         if(action=="lan_join_commit")return commit_join();
+        if(action=="shared_join_cancel"){
+            if(pending_join_&&pending_join_->shared_mode)pending_join_.reset();
+            else if(shared_&&!shared_->hosting()&&private_editor_)return command("shared_leave");
+            return "LAN join cancelled";
+        }
         if(action=="lan_join_cancel"){
             if(pending_join_){pending_join_.reset();return "LAN join cancelled";}
             // Handles a pause racing the final commit callback.
@@ -451,7 +479,7 @@ public:
         if(!editing_&&action.starts_with("winch_")&&payload.empty())return session_.winch_command(action);
         if(!editing_&&(action=="equipment_list"||action.starts_with("winch_")||action.starts_with("grip_")||action.starts_with("mechanism_")))return session_.equipment_command(action,payload);
         if(!editing_)return "Open EDIT first";
-        if(action=="shared_host"||action=="shared_join"){
+        if(action=="shared_host"){
             if(shared_||map_editing_)return "Leave current workspace and open vehicle editor first";
             json::Value value;int port=0;
             if(!json::Parser(payload).parse(value))return "Invalid shared editor settings";
@@ -459,10 +487,8 @@ public:
             if(!row||row->size()!=3||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid port";
             const auto* ip=(*row)[0].as<std::string>();const auto* code=(*row)[2].as<std::string>();
             if(!ip||!code||!net::valid_room_code(*code))return "Invalid address or invitation";
-            std::string failure;
-            auto room=action=="shared_host"?net::SharedEditorRoom::host(editor_.design(),static_cast<std::uint16_t>(port),*code):
-                net::SharedEditorRoom::join(*ip,static_cast<std::uint16_t>(port),*code,&failure);
-            if(!room)return failure.empty()?"Could not open shared editor":failure;
+            auto room=net::SharedEditorRoom::host(editor_.design(),static_cast<std::uint16_t>(port),*code);
+            if(!room)return "Could not open shared editor";
             private_editor_=editor_;shared_=std::move(*room);
             Editor workspace;
             if(action=="shared_host")workspace.set_design(editor_.design());

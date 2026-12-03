@@ -8,6 +8,7 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Shared editor opened. Latest draft loaded.","Совместный редактор открыт. Последняя версия конструкции загружена.");
         RU.put("Copy only while hosting. Leaving the game disconnects the room.","Во время работы комнаты доступно копирование. Выход из игры отключает комнату.");
         RU.put("Start hosting after sending the invitation.","Запустите комнату после отправки приглашения.");
         RU.put("Prepare invitation before hosting","Подготовить приглашение до запуска");
