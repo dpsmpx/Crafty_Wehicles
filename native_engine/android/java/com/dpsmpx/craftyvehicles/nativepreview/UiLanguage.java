@@ -217,6 +217,14 @@ final class UiLanguage {
         RU.put("Terrain and surfaces","Рельеф и поверхности");
         RU.put("Map objects","Объекты карты");
         RU.put("Object inspector","Инспектор объектов");
+        RU.put("Active tool","Активный инструмент");
+        RU.put("Grid on","Сетка вкл.");
+        RU.put("Grid off","Сетка выкл.");
+        RU.put("Placement ready","Готово к размещению");
+        RU.put("Choose or adjust bridge endpoint","Выберите или уточните конец моста");
+        RU.put("Invalid placement","Недопустимое размещение");
+        RU.put("Objects","Объекты");
+        RU.put("Bridges","Мосты");
         RU.put("Map camera and grid","Камера и сетка карты");
         RU.put("Fit map","Обзор карты");
         RU.put("Top view","Вид сверху");

@@ -47,6 +47,7 @@ public final class NativeActivity extends Activity {
     private static native String editorCommand(long handle,String command,String payload);
     private static native String editorTap(long handle,float x,float y,float aspect);
     private static native int editorUiState(long handle);
+    private static native String mapHud(long handle);
     private static native byte[] exportBlueprint(long handle);
     private static native byte[] exportRecoveryDraft(long handle,boolean maps);
     private static native byte[] exportReplay(long handle,long serial);
@@ -83,6 +84,9 @@ public final class NativeActivity extends Activity {
     private int renderedGameFlags=-1;
     private FrameLayout mainMenu;
     private LinearLayout editorToolbar;
+    private TextView mapStatus;
+    private EditorUiState.MapHud mapStatusModel;
+    private String lastMapHudOnGl=""; // GL thread only
     private LinearLayout hudTop;
     private View inspectorDock;
     private String partSearch="";
@@ -399,7 +403,7 @@ public final class NativeActivity extends Activity {
         for(Button b:localizedButtons)if(b.getTag() instanceof String)b.setText(tr((String)b.getTag()));
         refreshHudChrome();
         if(editorHint!=null)editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
-        closePartBrowser();closeInspector();refreshEditorToolbar(true);refreshQuickActions(true);
+        renderMapStatus();closePartBrowser();closeInspector();refreshEditorToolbar(true);refreshQuickActions(true);
         if(currentHud!=null)renderGameHud(currentHud);
         if(menuVisible())buildMainMenu();
     }
@@ -894,6 +898,7 @@ public final class NativeActivity extends Activity {
             latestFps="FPS --";refreshHudChrome();
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
+            mapStatusModel=null;renderMapStatus();
             refreshEditorToolbar(false);
             editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
             hud.requestLayout();
@@ -994,7 +999,8 @@ public final class NativeActivity extends Activity {
             String message=editorCommand(h,command,payload);
             pollCareerOnGl(h);pollReplayOnGl(h);
             int state=editorUiState(h);
-            runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(message);applyEditorState(state);}});
+            String mapSnapshot=mapHud(h);lastMapHudOnGl=mapSnapshot;
+            runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(message);applyEditorState(state);applyMapStatus(mapSnapshot);}});
         });
     }
     private int logicGraphChannel;
@@ -2477,6 +2483,39 @@ public final class NativeActivity extends Activity {
     private void openMapStudio(){
         if(!editing||modePending||paused)return;
         showMenuRoot(Page.MAP_STUDIO);
+    }
+    private void applyMapStatus(String raw){
+        mapStatusModel=editing&&mapEditing?EditorUiState.MapHud.parse(raw):null;
+        renderMapStatus();
+    }
+    private void renderMapStatus(){
+        if(mapStatus==null)return;
+        EditorUiState.MapHud m=mapStatusModel;
+        if(!editing||!mapEditing||m==null){mapStatus.setVisibility(View.GONE);return;}
+        StringBuilder label=new StringBuilder(tr("Active tool")).append(": ").append(tr(m.toolName()));
+        if(m.tool.equals("paint")){
+            label.append(" · ").append(tr(new String[]{"Asphalt","Grass","Gravel","Mud","Ice"}[m.material]));
+        }
+        if(m.tool.equals("paint")||m.tool.equals("raise")||m.tool.equals("lower")||m.tool.equals("level")){
+            int diameter=m.radius*2+1;
+            label.append(" · ").append(diameter).append("×").append(diameter);
+            if(!m.tool.equals("paint"))label.append(" · ").append(briefNumber(Double.toString(m.tool.equals("level")?m.level:m.step))).append(" m");
+        }
+        label.append(" · ").append(tr(m.grid?"Grid on":"Grid off"));
+        if(m.stage!=0){
+            label.append("\n").append(tr(m.stage==3?"Placement ready":m.stage==1?"Choose or adjust bridge endpoint":"Invalid placement"));
+        }else if(m.id!=0){
+            label.append("\n").append(tr(m.selectionName())).append(" #").append(m.id);
+        }else{
+            label.append("\n").append(tr("Objects")).append(": ").append(m.objects).append(" · ").append(tr("Bridges")).append(": ").append(m.bridges)
+                .append(" · ").append(tr("Checkpoints")).append(": ").append(m.goals);
+        }
+        if(m.stage!=0||m.id!=0)label.append(" · X ").append(briefNumber(Double.toString(m.x)))
+            .append(" / Y ").append(briefNumber(Double.toString(m.y))).append(" / Z ").append(briefNumber(Double.toString(m.z)));
+        String text=label.toString();
+        if(!text.contentEquals(mapStatus.getText()))mapStatus.setText(text);
+        mapStatus.setTextColor(m.stage==2?0xffffa3a3:m.stage==3?0xffa4efbb:CvPalette.TEXT);
+        mapStatus.setVisibility(View.VISIBLE);
     }
     private void applyEditorState(int bits){
         if(bits!=editorStateBits&&inspectorDock!=null)closeInspector();
@@ -4184,7 +4223,10 @@ public final class NativeActivity extends Activity {
                 if(s!=null){
                     update(s);
                     final long owner=handle;pollCareerOnGl(owner);pollReplayOnGl(owner);final int state=editorUiState(owner);
-                    if(state!=editorStateBits)runOnUiThread(()->{if(owner==handle&&!isDestroyed())applyEditorState(state);});
+                    final String mapSnapshot=mapHud(owner);
+                    final boolean mapChanged=!java.util.Objects.equals(mapSnapshot,lastMapHudOnGl);
+                    if(mapChanged)lastMapHudOnGl=mapSnapshot;
+                    if(state!=editorStateBits||mapChanged)runOnUiThread(()->{if(owner==handle&&!isDestroyed()){applyEditorState(state);if(mapChanged)applyMapStatus(mapSnapshot);}});
                 }
             }
         });
@@ -4217,7 +4259,8 @@ public final class NativeActivity extends Activity {
             if(a==MotionEvent.ACTION_UP&&editing&&!paused&&!modePending&&!moved&&cameraPointer>=0&&handle!=0&&v.getWidth()>0&&v.getHeight()>0&&Math.hypot(e.getX()-downX,e.getY()-downY)<=dp(8)){
                 final float x=e.getX()/v.getWidth(),y=e.getY()/v.getHeight(),aspect=(float)v.getWidth()/v.getHeight();
                 long h=handle;
-                view.queueEvent(()->{String result=editorTap(h,x,y,aspect);int editorBits=editorUiState(h);runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(result);applyEditorState(editorBits);}});});
+                view.queueEvent(()->{String result=editorTap(h,x,y,aspect);int editorBits=editorUiState(h);String mapSnapshot=mapHud(h);lastMapHudOnGl=mapSnapshot;
+                    runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(result);applyEditorState(editorBits);applyMapStatus(mapSnapshot);}});});
             }
             if(a==MotionEvent.ACTION_CANCEL||a==MotionEvent.ACTION_UP)cameraPointer=-1;
             else if(a==MotionEvent.ACTION_POINTER_UP&&e.getPointerId(e.getActionIndex())==cameraPointer){
@@ -4255,6 +4298,9 @@ public final class NativeActivity extends Activity {
         editorPanel=new LinearLayout(this);editorPanel.setOrientation(LinearLayout.VERTICAL);
         editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xd920313e);editorHint.setTextSize(13);
         editorHint.setText(tr("Select or choose a tool"));editorPanel.addView(editorHint,new LinearLayout.LayoutParams(-1,-2));
+        mapStatus=new TextView(this);mapStatus.setTextSize(12);mapStatus.setMaxLines(2);mapStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mapStatus.setPadding(dp(6),dp(2),dp(6),dp(2));mapStatus.setBackgroundColor(0xe0223441);mapStatus.setVisibility(View.GONE);
+        editorPanel.addView(mapStatus,new LinearLayout.LayoutParams(-1,-2));
         editorToolbar=new LinearLayout(this);editorToolbar.setOrientation(LinearLayout.HORIZONTAL);editorToolbar.setGravity(Gravity.CENTER_VERTICAL);
         editorPanel.addView(editorToolbar,new LinearLayout.LayoutParams(-1,-2));refreshEditorToolbar(true);
         editorPanel.setVisibility(View.GONE);

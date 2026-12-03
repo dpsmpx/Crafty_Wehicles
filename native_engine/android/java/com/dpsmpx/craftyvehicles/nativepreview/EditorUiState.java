@@ -57,6 +57,38 @@ final class EditorUiState {
         if(mode==2)return x>=-16&&x<=16&&y>=0&&y<=16&&z>=-16&&z<=16;
         return (mode==0||mode==1)&&x>=-32&&x<=32&&y>=-16&&y<=16&&z>=-32&&z<=32;
     }
+    static final class MapHud {
+        private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level"};
+        private static final String[] TOOL_NAMES={"Select","Crate","Container","Plank","Barrel","Static platform","Moving lift","Moving shuttle","Training target","Checkpoint","Vehicle spawn","Bridge","Surface brush","Raise terrain","Lower terrain","Level terrain"};
+        private static final String[] KINDS={"none","crate","container","plank","barrel","platform","target","moving","bridge","goal"};
+        private static final String[] KIND_NAMES={"None","Crate","Container","Plank","Barrel","Platform","Training target","Moving platform","Bridge","Checkpoint"};
+        final String tool,kind;final boolean grid;
+        final int stage,id,objects,bridges,goals,material,radius;
+        final double x,y,z,step,level;
+        MapHud(String tool,String kind,boolean grid,int stage,int id,int objects,int bridges,int goals,int material,int radius,double x,double y,double z,double step,double level){
+            this.tool=tool;this.kind=kind;this.grid=grid;this.stage=stage;this.id=id;this.objects=objects;this.bridges=bridges;this.goals=goals;
+            this.material=material;this.radius=radius;this.x=x;this.y=y;this.z=z;this.step=step;this.level=level;
+        }
+        String toolName(){return TOOL_NAMES[Arrays.asList(TOOLS).indexOf(tool)];}
+        String selectionName(){return KIND_NAMES[Arrays.asList(KINDS).indexOf(kind)];}
+        static MapHud parse(String raw){
+            if(raw==null||raw.length()>1024)return null;
+            String[] p=raw.split("\\t",-1);
+            if(p.length!=16||!"MAP HUD1".equals(p[0])||!Arrays.asList(TOOLS).contains(p[1])||!Arrays.asList(KINDS).contains(p[4]))return null;
+            try{
+                int grid=Integer.parseInt(p[2]),stage=Integer.parseInt(p[3]),id=Integer.parseInt(p[5]);
+                double x=Double.parseDouble(p[6]),y=Double.parseDouble(p[7]),z=Double.parseDouble(p[8]);
+                int objects=Integer.parseInt(p[9]),bridges=Integer.parseInt(p[10]),goals=Integer.parseInt(p[11]),material=Integer.parseInt(p[12]),radius=Integer.parseInt(p[13]);
+                double step=Double.parseDouble(p[14]),level=Double.parseDouble(p[15]);
+                if(grid<0||grid>1||stage<0||stage>3||id<0||id>1000000||("none".equals(p[4])!=(id==0))||
+                    id!=0&&stage!=0||"goal".equals(p[4])&&id>goals||id!=0&&!"goal".equals(p[4])&&id<1000||
+                    stage==1&&!"bridge".equals(p[1])||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||
+                    objects<0||objects>128||bridges<0||bridges>8||goals<0||goals>64||material<0||material>4||
+                    !HeightBrush.valid(0,radius,step,level))return null;
+                return new MapHud(p[1],p[4],grid!=0,stage,id,objects,bridges,goals,material,radius,x,y,z,step,level);
+            }catch(NumberFormatException e){return null;}
+        }
+    }
     static final class HeightBrush {
         final int mode,radius;final double step,level;
         HeightBrush(int mode,int radius,double step,double level){this.mode=mode;this.radius=radius;this.step=step;this.level=level;}

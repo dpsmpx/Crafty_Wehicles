@@ -452,6 +452,40 @@ public:
         ui_beam=32u,ui_part=64u,ui_undo=128u,ui_redo=256u,ui_group=512u,
         ui_precise=1024u
     };
+    // Read-only, compact map HUD snapshot; no world compilation, serialization
+    // of the map, or history mutation. The Android UI translates stable keys.
+    std::string map_hud()const{
+        if(!editing_||!map_editing_)return {};
+        const auto& d=map_editor_.design();
+        const auto number=[](double n){std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17)<<n;return s.str();};
+        std::string kind="none";BodyId id=0;Vec3 point{};
+        if(map_selected_){
+            const auto s=*map_selected_;
+            if(s.kind==maps::Element::object){
+                auto o=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& v){return v.prop.id==s.id;});
+                if(o!=d.objects.end()){
+                    constexpr const char* names[]={"crate","container","plank","platform","barrel"};
+                    kind=maps::object_target(d,s.id)?"target":o->motion?"moving":names[static_cast<unsigned>(o->prop.kind)];
+                    id=s.id;point=o->prop.center;
+                }
+            }else if(s.kind==maps::Element::bridge){
+                auto b=std::find_if(d.bridges.begin(),d.bridges.end(),[&](const auto& v){return v.first_id==s.id;});
+                if(b!=d.bridges.end()){kind="bridge";id=s.id;point=(b->start+b->end)*0.5;}
+            }else if(s.kind==maps::Element::goal&&s.id&&s.id<=d.goals.size()){
+                kind="goal";id=s.id;point=d.goals[s.id-1].center;
+            }
+        }
+        unsigned stage=0;
+        if(map_stage_point_){
+            stage=map_stage_candidate_?3u:bridge_start_?1u:2u;
+            point=*map_stage_point_;
+        }
+        return "MAP HUD1\t"+map_tool_+"\t"+std::to_string(map_grid_)+"\t"+std::to_string(stage)+"\t"+kind+"\t"+
+            std::to_string(id)+"\t"+number(point.x)+"\t"+number(point.y)+"\t"+number(point.z)+"\t"+
+            std::to_string(d.objects.size())+"\t"+std::to_string(d.bridges.size())+"\t"+std::to_string(d.goals.size())+"\t"+
+            std::to_string(static_cast<unsigned>(map_surface_))+"\t"+std::to_string(map_tool_=="paint"?map_brush_:map_height_radius_)+"\t"+
+            number(map_height_step_)+"\t"+number(map_level_height_);
+    }
     std::uint32_t editor_ui_state()const{
         if(!editing_)return 0;
         std::uint32_t state=ui_edit;

@@ -12,6 +12,15 @@ public final class EditorUiStateTest {
         check(enabled(EDIT|PREVIEW|VALID,Action.CONFIRM)&&!toolbar(EDIT).contains(Action.CONFIRM),"valid preview only");
         check(enabled(EDIT|MAP|PREVIEW|VALID,Action.CONFIRM)&&!enabled(EDIT|MAP|PREVIEW,Action.CONFIRM),"valid map preview only");
         check(enabled(EDIT|MAP|PREVIEW,Action.CANCEL)&&!enabled(EDIT|MAP|PREVIEW|UNDO,Action.UNDO)&&!enabled(EDIT|MAP|PREVIEW,Action.PARTS),"map preview actions");
+        MapHud hud=MapHud.parse("MAP HUD1\tpaint\t1\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t3\t2\t0.5\t0");
+        check(hud!=null&&hud.grid&&hud.radius==2&&hud.material==3&&hud.toolName().equals("Surface brush"),"map HUD brush");
+        MapHud selected=MapHud.parse("MAP HUD1\tselect\t0\t0\tbridge\t1100\t0\t0.14\t22\t4\t1\t3\t0\t0\t0.5\t0");
+        check(selected!=null&&selected.id==1100&&selected.selectionName().equals("Bridge"),"map HUD selection");
+        MapHud pending=MapHud.parse("MAP HUD1\tbridge\t0\t1\tnone\t0\t1\t0\t2\t4\t1\t3\t0\t0\t0.5\t0");
+        check(pending!=null&&pending.stage==1,"map HUD pending");
+        check(MapHud.parse("MAP HUD1\tcrate\t0\t1\tnone\t0\t1\t0\t2\t4\t1\t3\t0\t0\t0.5\t0")==null,"reject impossible bridge stage");
+        check(MapHud.parse("MAP HUD1\tselect\t0\t0\tbridge\t1100\tNaN\t0\t22\t4\t1\t3\t0\t0\t0.5\t0")==null,"reject nonfinite map HUD");
+        check(MapHud.parse("")==null,"no map HUD outside map");
         HeightBrush brush=HeightBrush.parse("2\t3\t0.5\t-4");
         check(brush!=null&&brush.mode==2&&brush.radius==3&&brush.level==-4,"height snapshot");
         check(HeightBrush.payload(2,1,1.25,3).equals("[2,1,1.25,3.0]"),"height payload");

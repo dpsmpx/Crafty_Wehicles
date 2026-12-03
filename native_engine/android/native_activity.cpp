@@ -705,6 +705,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     env->ReleaseStringUTFChars(payload,data);env->ReleaseStringUTFChars(command,cmd);
     return str(env,result);
 }
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_mapHud(JNIEnv* env,jclass,jlong handle){
+    auto* a=get(handle);if(!a)return str(env,"");
+    try{return str(env,a->session.map_hud());}catch(...){return str(env,"");}
+}
 extern "C" JNIEXPORT jint JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_editorUiState(JNIEnv*,jclass,jlong handle){
     auto* a=get(handle);return a?static_cast<jint>(a->session.editor_ui_state()):0;
 }

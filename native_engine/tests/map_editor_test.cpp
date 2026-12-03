@@ -92,7 +92,9 @@ int main(){
     auto w=cv::editor::Workbench::create();check(bool(w),"workbench");
     auto rev=w->terrain_revision();
     check(w->command("edit")=="OK EDIT"&&w->terrain_revision()>rev,"editor ground revision");
+    check(w->map_hud().empty(),"no map HUD in garage");
     check(w->command("map_edit")=="OK MAP"&&w->map_editing(),"map edit mode");
+    check(w->map_hud()=="MAP HUD1\tselect\t0\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t0\t0\t0.5\t0","initial map HUD");
     check(w->ground().sample({0,0,22}).height==-2,"map terrain");
     auto frame=w->advance(0ns,{});check(frame&&frame->ticks==0&&!frame->batches.boxes.empty(),"map preview");
     check(w->command("map_export").starts_with("MAP JSON\n"),"map export");
@@ -119,6 +121,7 @@ int main(){
     check(w->command("map_bridges_ui").starts_with("MAP BRIDGES1\n"+bridgeRev+"\n1100\t0\t"),"bridge snapshot");
     auto bridgeSelection="[\""+bridgeRev+"\",1100]";
     check(w->command("map_bridge_select",bridgeSelection)=="Selected map element #1100"&&w->command("map_export")==bridgeOriginal,"bridge select");
+    check(w->map_hud().starts_with("MAP HUD1\tselect\t0\t0\tbridge\t1100\t"),"selected bridge HUD");
     auto bridgeEdit="[\""+bridgeRev+"\",1100,0,0.14,14,0,0.14,30,8,4,0.25,180,1000000,2,1.03,1000000]";
     check(w->command("map_bridge_checked",bridgeEdit)=="Bridge settings saved","bridge edit command");
     auto bridgeChanged=w->command("map_export");
@@ -131,6 +134,7 @@ int main(){
     check(w->command("map_stage_at","[2,4]")=="Map placement ready; confirm to apply","stage plank at coordinates");
     check((w->editor_ui_state()&(W::ui_preview|W::ui_valid))==(W::ui_preview|W::ui_valid)&&
         w->command("map_export")==stageBefore&&w->terrain_revision()==stageRev,"preview is not committed");
+    check(w->map_hud().starts_with("MAP HUD1\tplank\t0\t3\tnone\t0\t2\t"),"valid preview HUD");
     check(w->advance(0ns,{}).has_value(),"staged preview renders");
     check(w->command("play")=="Confirm or cancel map placement first"&&w->command("undo")=="Confirm or cancel map placement first","pending guards");
     check(w->command("map_stage_at","[3,5]")=="Map placement ready; confirm to apply"&&w->command("map_export")==stageBefore,"reposition preview");
@@ -175,6 +179,7 @@ int main(){
     check(w->command("map_view","spawn")=="Map camera updated"&&w->camera().target.y==1,"spawn focus");
     auto baseFrame=w->advance(0ns,{});
     check(w->command("map_view","grid")=="Map grid enabled","grid on");
+    check(w->map_hud().starts_with("MAP HUD1\tpaint\t1\t0\t"),"grid HUD");
     auto gridFrame=w->advance(0ns,{});
     check(baseFrame&&gridFrame&&gridFrame->batches.boxes.size()>baseFrame->batches.boxes.size(),"grid renders");
     check(w->command("map_view","grid")=="Map grid disabled"&&w->command("map_export")==viewBefore&&w->terrain_revision()==viewRev,"view only");
@@ -186,7 +191,7 @@ int main(){
     check(w->command("map_brush_at","[0,0]")=="Map edit rejected (geometry or budget)"&&w->terrain_revision()==brushRev,"brush no-op");
     check(w->command("undo")=="OK"&&w->command("map_export")==viewBefore,"brush undo");
     check(w->command("map_height_config","[0,4,0.5,0]")=="Invalid height brush","bad radius");
-    check(w->command("map_exit")=="OK EDIT"&&!w->map_editing(),"return vehicle");
+    check(w->command("map_exit")=="OK EDIT"&&!w->map_editing()&&w->map_hud().empty(),"return vehicle");
     check(w->command("map_rules_ui")=="Open map editor first"&&w->command("map_rules_checked",rulePayload)=="Open map editor first"&&w->command("map_paint_get")=="Open map editor first","map form mode guard");
     check(w->ground().sample({0,0,22}).height==0,"flat editor ground");
     check(w->command("play")=="OK PLAY"&&w->mission()&&w->vehicle().world().body_count()==13,"official play");
