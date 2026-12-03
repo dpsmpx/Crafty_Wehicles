@@ -8,6 +8,21 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Maintenance and recovery","Ремонт и эвакуация");
+        RU.put("Movement orders","Управление движением");
+        RU.put("Choose vehicle","Выбрать машину");
+        RU.put("Ammo","Боезапас");
+        RU.put("Elapsed time","Прошло времени");
+        RU.put("Time remaining","Осталось времени");
+        RU.put("Combined mission","Комбинированное задание");
+        RU.put("Mission objectives","Цели задания");
+        RU.put("Co-op cargo","Совместная доставка");
+        RU.put("Checkpoints","Контрольные точки");
+        RU.put("Match objectives","Цели боя");
+        RU.put("Integrity","Целостность");
+        RU.put("Heat","Нагрев");
+        RU.put("km/h","км/ч");
+        RU.put("Speed","Скорость");
         RU.put("Game actions","Игровые действия");
         RU.put("Enable extended diagnostics in Settings for more metrics","Включите расширенную диагностику в настройках для дополнительных показателей");
         RU.put("No game information","Нет игровой информации");

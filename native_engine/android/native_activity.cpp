@@ -267,6 +267,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         a->interval_frames=0;a->interval_ms=0;
         std::ostringstream out;out<<std::fixed<<std::setprecision(1)<<"FPS "<<current;
         std::ostringstream diagnostic,gameplay,priority;
+        // Presentation-only values from this report's authoritative snapshot.
+        // -1 means unavailable, never a fabricated zero.
+        double speed=-1,heat=-1,integrity=-1,seconds=-1;
+        long long overheated=-1,completed=-1,total=-1,loaded=-1,reserve=-1,group=-1;
+        int objective=0; // 0 none, 1 mission, 2 training, 3 combined, 4 match, 5 network race, 6 cooperative cargo
+        int timer=0; // 0 none, 1 elapsed, 2 remaining
         diagnostic<<std::fixed<<std::setprecision(1);
         gameplay<<std::fixed<<std::setprecision(1);
         priority<<std::fixed<<std::setprecision(1);
@@ -294,6 +300,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(a->session.editing()){auto shared=a->session.shared_status();if(!shared.empty())gameplay<<"\nShared editor | "<<shared;}
         if(!a->session.editing()&&a->session.report()){
             const auto& r=*a->session.report();
+            speed=std::abs(r.speed);heat=std::max(0.0,r.heat*100);overheated=static_cast<long long>(r.overheated);
             gameplay<<"\nHeat "<<r.heat*100<<"% | overheated "<<r.overheated<<" | speed "<<r.speed<<" m/s";
             if(details){
                 const auto& w=r.world;
@@ -310,6 +317,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         }
         if(!a->session.editing()&&!a->session.lan()){
             const auto& vehicle=a->session.vehicle();
+            if(!a->session.convoy()){
+                const auto selected=a->session.selected_group();
+                for(const auto& w:vehicle.weapon_states())if(w.available&&w.group==selected){
+                    if(group<0){group=selected;loaded=0;reserve=0;}
+                    loaded+=w.loaded;reserve+=w.reserve;
+                }
+            }
             if(!vehicle.weapon_states().empty())gameplay<<"\nSelected pulse group: "<<a->session.selected_group();
             if(!vehicle.pulse_orbs().empty())gameplay<<"\nEnergy packets in flight: "<<vehicle.pulse_orbs().size();
             for(const auto& w:vehicle.weapon_states())if(w.available)
@@ -365,6 +379,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 priority<<"\nRoom "<<roster.players.size()<<"/"<<roster.capacity<<" | "<<(roster.cooperative?"cargo co-op":net::competition_name(roster.competition))<<" | players";
                 for(auto id:roster.players)priority<<" #"<<id<<(std::binary_search(roster.detached.begin(),roster.detached.end(),id)?" (reconnecting)":"");
                 if(roster.competition!=net::Competition::none){
+                    objective=4;seconds=std::max(0.0,180.0-double(roster.elapsed)/120);timer=2;
+                    if(net::is_race(roster.competition))for(const auto& member:roster.members)if(member.id==lan.player()){
+                        objective=5;completed=member.checkpoints;total=net::gate_count(roster.competition);break;
+                    }
                     priority<<"\nRound "<<roster.round<<" | history "<<lan.history_count()<<" | "<<double(roster.elapsed)/120<<"/180 s | ";
                     switch(roster.phase){
                         case net::MatchPhase::waiting:if(roster.countdown)priority<<"START IN "<<(roster.countdown+119)/120;else priority<<"ready "<<roster.ready.size()<<"/"<<roster.capacity<<" (GROUP menu)";break;
@@ -388,6 +406,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             }
             if(lan.cargo()){
                 const auto& progress=*lan.cargo();
+                objective=6;completed=progress.completed;total=progress.total;seconds=double(progress.elapsed_ticks)/120;timer=1;
                 priority<<"\nCo-op cargo "<<progress.completed<<"/"<<progress.total<<" | "<<double(progress.elapsed_ticks)/120<<" s | ";
                 switch(progress.result){
                     case maps::Result::running:priority<<"running";break;
@@ -419,6 +438,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         }
         if(!a->session.editing()&&a->session.match()){
             const auto& m=*a->session.match();const auto& stats=m.stats();
+            objective=4;seconds=m.remaining();timer=2;
+            if(m.objectives()){completed=m.objective_done();total=m.objective_total();}
             priority<<"\n"<<m.mode_name()<<" | "<<m.status()
                <<" | "<<m.remaining()<<" s\nTeam "<<stats.friendly_alive<<" vs "<<stats.enemy_alive
                <<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
@@ -428,15 +449,19 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(const auto hint=a->session.lesson_hint();!hint.empty())priority<<"\n"<<hint;
         if(!a->session.editing()&&a->session.combined()){
             const auto& c=*a->session.combined();
+            objective=3;completed=c.completed();total=c.total();seconds=c.elapsed();timer=1;
             priority<<"\nCombined mission "<<c.completed()<<"/"<<c.total()<<" | "<<c.status()<<" | "<<c.elapsed()<<" s";
         }
         if(!a->session.editing()&&a->session.training()){
             const auto& t=*a->session.training();
+            if(objective==0){objective=2;completed=t.completed();total=t.targets().size();seconds=t.elapsed();timer=1;}
             priority<<"\nTraining "<<t.status()<<" | targets "<<t.completed()<<"/"<<t.targets().size()<<" | score "<<t.score()
                <<" | hits "<<t.hits()<<"/"<<t.attempts()<<" | "<<t.elapsed()<<" s";
         }
         if(!a->session.editing()&&a->session.mission()&&a->session.mission()->total()>0){
             const auto& m=*a->session.mission();
+            integrity=std::clamp(m.integrity()*100.0,0.0,100.0);
+            if(objective==0){objective=1;completed=m.completed();total=m.total();seconds=m.elapsed();timer=1;}
             priority<<"\nMission "<<m.completed()<<"/"<<m.total()<<" | "<<m.elapsed()<<" s | ";
             switch(m.result()){
                 case maps::Result::running:priority<<"running";break;
@@ -463,8 +488,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         // by default or infers actions from translated telemetry.
         const std::string fps_text=out.str(),objectives=priority.str(),equipment=gameplay.str(),technical=diagnostic.str();
         if(details)log(*a,fps_text+technical+objectives+equipment);
-        return str(env,std::string("HUD1\n")+fps_text+"\n"+std::to_string(a->session.game_ui_flags())+
-            "\nHUD_PRIMARY"+objectives+"\nHUD_GAME"+equipment+"\nHUD_DIAG"+technical);
+        std::ostringstream metrics;metrics<<std::fixed<<std::setprecision(2)<<speed<<'\t'<<heat<<'\t'<<overheated
+            <<'\t'<<objective<<'\t'<<completed<<'\t'<<total<<'\t'<<timer<<'\t'<<seconds
+            <<'\t'<<integrity<<'\t'<<group<<'\t'<<loaded<<'\t'<<reserve;
+        return str(env,std::string("HUD2\n")+fps_text+"\n"+std::to_string(a->session.game_ui_flags())+
+            "\n"+metrics.str()+"\nHUD_PRIMARY"+objectives+"\nHUD_GAME"+equipment+"\nHUD_DIAG"+technical);
     }catch(...){return str(env,"ERROR: frame exception");}
 }
 

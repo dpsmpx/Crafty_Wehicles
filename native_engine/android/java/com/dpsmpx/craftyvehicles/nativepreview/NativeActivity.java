@@ -64,6 +64,7 @@ public final class NativeActivity extends Activity {
     private Button modeButton;
     private LinearLayout drive,pedals,editorPanel,drivingHud,driveRow,quickActions;
     private HudState currentHud;
+    private GameMetricStrip metricStrip;
     private int renderedGameFlags=-1;
     private FrameLayout mainMenu;
     private LinearLayout editorToolbar;
@@ -389,7 +390,7 @@ public final class NativeActivity extends Activity {
                 if(HudState.has(parsed.flags,HudState.DRIVING)==editing)return;
                 currentHud=parsed;renderGameHud(parsed);refreshQuickActions(false);
             }else{
-                currentHud=null;fps.setText("FPS --");status.setText(tr(s));
+                currentHud=null;if(metricStrip!=null)metricStrip.clear();fps.setText("FPS --");status.setText(tr(s));
                 detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
             }
             }finally{hudQueued.set(false);if(pendingHud.get()!=null)scheduleHud();}
@@ -397,6 +398,7 @@ public final class NativeActivity extends Activity {
     }
     private void renderGameHud(HudState state){
         fps.setText(state.fps);
+        if(metricStrip!=null)metricStrip.render(editing?null:state.metrics,this::tr);
         String game=UiLanguage.hud(state.gameplay(),russian);
         if(!game.contentEquals(status.getText()))status.setText(game);
         int visibility=game.isEmpty()?View.GONE:View.VISIBLE;
@@ -779,7 +781,7 @@ public final class NativeActivity extends Activity {
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
             if(message.equals("OK PLAY")){matchRecorded=false;missionRecorded=false;trainingRecorded=false;}
             closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
-            currentHud=null;status.setText("");detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
+            currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             modeButton.setTag(editing?"PLAY":"EDIT");modeButton.setText(tr(editing?"PLAY":"EDIT"));
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
@@ -1245,7 +1247,15 @@ public final class NativeActivity extends Activity {
         if(editing||paused||modePending)return;
         clearInput();
         String[] names={"Custom vehicle","Tow truck","Support vehicle","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad","Service quote","Repair dispatched vehicle","Send serviced vehicle to staging area","Rebuild dispatched tow truck","Reconstruct civilian vehicle","Tow disabled vehicle","Repair individual component"};
-        new AlertDialog.Builder(this).setTitle(tr("Convoy")).setItems(tr(names),(d,i)->{
+        String[] sections={"Choose vehicle","Movement orders","Maintenance and recovery"};
+        int[][] groups={{0,1,2},{3,4,5,6,7},{8,9,10,11,12,13,14,15,16,17}};
+        new AlertDialog.Builder(this).setTitle(tr("Convoy")).setItems(tr(sections),(d,category)->{
+            if(editing||paused||modePending)return;
+            int[] indices=groups[category];String[] labels=new String[indices.length];
+            for(int n=0;n<indices.length;n++)labels[n]=names[indices[n]];
+            new AlertDialog.Builder(this).setTitle(tr(sections[category])).setItems(tr(labels),(categoryDialog,choice)->{
+            if(editing||paused||modePending)return;
+            int i=indices[choice];
             clearInput();
             if(i<3)editCommand("convoy_select",Integer.toString(i+1));
             else if(i<5)editCommand(i==3?"convoy_follow":"convoy_hold","");
@@ -1260,7 +1270,8 @@ public final class NativeActivity extends Activity {
             else if(i==16)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"}),(x,j)->editCommand("convoy_recover_vehicle",Integer.toString(j+1))).show();
             else if(i==17)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"}),(x,j)->editCommand("convoy_component_list",Integer.toString(j+1))).show();
             else editCommand(i==7?"convoy_status":"match_service","");
-        }).show();
+            }).setNegativeButton(tr("Back"),(x,y)->fleetMenu()).show();
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void equipmentMenu(){
         if(editing||modePending||paused)return;
@@ -2619,7 +2630,8 @@ public final class NativeActivity extends Activity {
         HorizontalScrollView headerScroll=new HorizontalScrollView(this);headerScroll.setHorizontalScrollBarEnabled(false);
         headerScroll.addView(options,new HorizontalScrollView.LayoutParams(-2,-2));
         header.addView(headerScroll,new LinearLayout.LayoutParams(0,-2,3));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
-        // Bound diagnostic height so text can scroll without covering controls.
+        metricStrip=new GameMetricStrip(this);top.addView(metricStrip,new LinearLayout.LayoutParams(-1,-2));
+        // Bound gameplay detail height; compact metrics are a separate strip.
         top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(72)));
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drivingHud=new LinearLayout(this);drivingHud.setOrientation(LinearLayout.VERTICAL);drivingHud.setMotionEventSplittingEnabled(true);
@@ -2639,7 +2651,7 @@ public final class NativeActivity extends Activity {
         editorPanel.setVisibility(View.GONE);
         hud.addView(editorPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         hud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            int available=b-t-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-(editing?editorPanel.getMeasuredHeight():drivingHud.getMeasuredHeight())-dp(8);
+            int available=b-t-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-(metricStrip.getVisibility()==View.VISIBLE?metricStrip.getMeasuredHeight():0)-(editing?editorPanel.getMeasuredHeight():drivingHud.getMeasuredHeight())-dp(8);
             fitTouchButtons();
             int height=Math.max(0,Math.min(dp(84),available));
             if(detailsScroll.getLayoutParams().height!=height){detailsScroll.getLayoutParams().height=height;detailsScroll.requestLayout();}
