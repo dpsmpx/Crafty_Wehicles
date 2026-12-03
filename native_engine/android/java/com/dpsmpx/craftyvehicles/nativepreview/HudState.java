@@ -63,6 +63,7 @@ final class HudState {
             add(rows,"Current room","lan_room_ui");
             return rows;
         }
+        add(rows,"Replay recording","replay_menu");
         if(has(flags,MATCH))add(rows,"View match result","match_result");
         if(has(flags,LESSON))add(rows,"View lesson result","lesson_record");
         else{

@@ -14,6 +14,7 @@ struct Frame {
     double alpha{};
     render::Batches batches;
     AudioFrame audio{};
+    std::optional<render::Scene> replay_scene{};
 };
 inline bool add_demo_props(Vehicle& v){
     if(!v.add_prop({80,PropKind::crate,{0,0.6,6},{0.5,0.5,0.5},25,{}})||
@@ -147,7 +148,7 @@ public:
     }
     const Ground& ground()const{return ground_;}
     void resume(){clock_.reset_phase();}
-    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
         if(!std::isfinite(input.throttle)||!std::isfinite(input.steer))return std::nullopt;
         const auto before=clock_.dropped_ticks();
         const auto n=clock_.advance(elapsed);
@@ -207,7 +208,7 @@ public:
             for(std::size_t i=0;i<corners.size();++i)render::append_link(batches,corners[i],corners[(i+1)%corners.size()],0.04,color);
             render::append_link(batches,p,p+Vec3{0,1.5,0},0.04,color);
         }
-        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),clock_.alpha(),std::move(batches),audio};
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),clock_.alpha(),std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};
     }
 };
 }

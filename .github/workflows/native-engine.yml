@@ -134,6 +134,8 @@ jobs:
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.CareerRecordTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerBranch.java native_engine/android/tests/CareerBranchTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.CareerBranchTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ReplayStatus.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ReplayStore.java native_engine/android/tests/ReplayStoreTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.ReplayStoreTest
           javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/AudioSamples.java native_engine/android/tests/AudioSamplesTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.AudioSamplesTest
           javac --release 8 -encoding UTF-8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/UiLanguage.java native_engine/android/tests/UiLanguageTest.java

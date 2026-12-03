@@ -1,5 +1,6 @@
 #include "render_mesh.h"
 #include "replay_timeline.h"
+#include "replay_recorder.h"
 #include <cstdlib>
 #include <iostream>
 using namespace cv::physics;
@@ -71,5 +72,11 @@ int main(){
     timeline.start(0);check(timeline.count()==0&&timeline.state()==replay::Timeline::State::recording,"explicit new capture");
     check(timeline.observe(0,0,before,camera,0)==replay::Timeline::Append::stored,"restart");
     check(timeline.observe(50,0,before,camera,0)==replay::Timeline::Append::ignored&&timeline.observe(49,0,before,camera,0)==replay::Timeline::Append::stopped,"reject backwards time");
+    replay::Recorder recording;
+    check(recording.start(100000,true)&&recording.active()&&!recording.start(100001,false),"one active recorder");
+    recording.observe(100000,1,before,camera,0);recording.observe(150000,6,scene,camera,0);recording.stop();
+    auto saved=recording.archive(recording.serial());
+    check(saved&&recording.pending()&&!recording.start(200000,false)&&!recording.acknowledge(recording.serial()+1),"retain unsaved archive");
+    check(recording.acknowledge(recording.serial())&&!recording.pending()&&recording.start(200000,false),"new fragment after durable acknowledgment");
     std::cout<<"render scene and replay timeline checks passed\n";
 }

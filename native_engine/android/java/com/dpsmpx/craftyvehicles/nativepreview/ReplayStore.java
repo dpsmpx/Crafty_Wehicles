@@ -1,0 +1,93 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+
+import java.io.*;
+import java.util.*;
+import java.util.regex.*;
+import java.util.zip.CRC32;
+
+// Private completed scene archives; only generated local files are admitted.
+// All file mutations are serialized and never evict a favorite.
+final class ReplayStore {
+    static final int DEFAULT_LIMIT=50,MAX_LIMIT=200,MAX_ARCHIVE=32*1024*1024;
+    static final long TOTAL_LIMIT=512L*1024*1024;
+    private static final Pattern NAME=Pattern.compile("([rf])_([0-9a-f]{32}_[1-9][0-9]{0,18})_([0-9]{1,10})_([0-9]{1,5})_([0-9]{1,5})_([am])\\.crp");
+    final File directory;
+    ReplayStore(File directory){this.directory=directory;}
+    static int limit(int requested){return Math.max(1,Math.min(MAX_LIMIT,requested));}
+    static final class Entry {
+        final File file;final String id;final long duration,bytes,modified,missed;final int count;final boolean favorite,automatic;
+        Entry(File file,Matcher m){
+            this.file=file;favorite=m.group(1).equals("f");id=m.group(2);duration=Long.parseLong(m.group(3));count=Integer.parseInt(m.group(4));
+            missed=Long.parseLong(m.group(5));automatic=m.group(6).equals("a");bytes=file.length();modified=file.lastModified();
+        }
+        boolean valid(){return duration<=1800000000L&&count>=1&&count<=36001&&missed<=36000&&bytes>=12&&bytes<=MAX_ARCHIVE;}
+    }
+    private List<Entry> scan(){
+        ArrayList<Entry> list=new ArrayList<>();File[] files=directory.listFiles();if(files==null)return list;
+        for(File f:files){
+            Matcher m=NAME.matcher(f.getName());
+            if(f.isFile()&&m.matches()){Entry e=new Entry(f,m);if(e.valid())list.add(e);}
+        }
+        list.sort((a,b)->{int time=Long.compare(b.modified,a.modified);return time!=0?time:b.id.compareTo(a.id);});return list;
+    }
+    synchronized List<Entry> entries(){synchronized(ReplayStore.class){return scan();}}
+    static long total(List<Entry> entries){long bytes=0;for(Entry e:entries)bytes+=e.bytes;return bytes;}
+    private static long u32(byte[] b,int at){return (b[at]&255L)|((b[at+1]&255L)<<8)|((b[at+2]&255L)<<16)|((b[at+3]&255L)<<24);}
+    static boolean validArchive(byte[] bytes,int count){
+        if(bytes==null||bytes.length<12||bytes.length>MAX_ARCHIVE||u32(bytes,0)!=0x31505243L||u32(bytes,4)!=count||count<1||count>36001)return false;
+        CRC32 crc=new CRC32();crc.update(bytes,0,bytes.length-4);return crc.getValue()==u32(bytes,bytes.length-4);
+    }
+    private static boolean same(File f,byte[] b)throws IOException{
+        if(f.length()!=b.length)return false;
+        try(InputStream in=new BufferedInputStream(new FileInputStream(f))){
+            byte[] buf=new byte[16384];int offset=0,n;
+            while((n=in.read(buf))!=-1){if(offset+n>b.length)return false;for(int i=0;i<n;i++)if(buf[i]!=b[offset+i])return false;offset+=n;}
+            return offset==b.length;
+        }
+    }
+    // A lower count limit takes effect on the next successful new archive,
+    // never on merely opening Settings. Admission accounts for favorite bytes.
+    String save(String session,ReplayStatus status,byte[] bytes,int requestedLimit){
+        synchronized(ReplayStore.class){
+            if(session==null||!session.matches("[0-9a-f]{32}")||status==null||!status.pending()||bytes==null||bytes.length!=status.bytes||!validArchive(bytes,status.count))return "Invalid replay archive";
+            String id=session+"_"+status.serial;
+            String name="r_"+id+"_"+status.duration+"_"+status.count+"_"+status.missed+"_"+(status.automatic?"a":"m")+".crp";
+            if(!directory.isDirectory()&&!directory.mkdirs())return "Replay directory unavailable";
+            List<Entry> before=scan();long favorites=0;
+            try{
+                for(Entry e:before){
+                    if(e.id.equals(id))return same(e.file,bytes)?null:"Replay ID conflict";
+                    if(e.favorite)favorites+=e.bytes;
+                }
+                if(favorites+bytes.length>TOTAL_LIMIT||directory.getUsableSpace()<bytes.length+1024L*1024)return "Not enough replay storage";
+                File target=new File(directory,name),temp=new File(directory,name+".part");
+                if(target.exists())return "Replay ID conflict";
+                try{
+                    try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);out.getFD().sync();}
+                    if(temp.length()!=bytes.length||!temp.renameTo(target))return "Could not commit replay";
+                }finally{if(temp.exists())temp.delete();}
+                List<Entry> after=scan();long total=total(after);int ordinary=0;for(Entry e:after)if(!e.favorite)ordinary++;
+                for(int i=after.size()-1;i>=0&&(ordinary>limit(requestedLimit)||total>TOTAL_LIMIT);i--){
+                    Entry e=after.get(i);if(e.favorite||e.id.equals(id))continue;
+                    if(e.file.delete()){ordinary--;total-=e.bytes;}
+                }
+                // New file is already durable: never report failure in a way
+                // that would create a duplicate. Failed cleanup remains visible.
+                return null;
+            }catch(IOException e){return "Could not save replay";}
+        }
+    }
+    boolean favorite(String id,boolean value){
+        synchronized(ReplayStore.class){
+            for(Entry e:scan())if(e.id.equals(id)){
+                if(e.favorite==value)return true;
+                File next=new File(directory,(value?"f":"r")+e.file.getName().substring(1));
+                return !next.exists()&&e.file.renameTo(next);
+            }
+            return false;
+        }
+    }
+    boolean remove(String id){
+        synchronized(ReplayStore.class){for(Entry e:scan())if(e.id.equals(id))return e.file.delete();return false;}
+    }
+}

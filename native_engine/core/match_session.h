@@ -241,7 +241,7 @@ public:
         }
         return "Unavailable in this match prototype";
     }
-    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
         const auto before=clock_.dropped_ticks();
         const auto n=stats_.result==MatchResult::running?clock_.advance(elapsed):0u;
         unsigned ran=0;
@@ -284,7 +284,7 @@ public:
             }
         }
         if(guide_)for(const auto& [a,b]:vehicle().pulse_guides(group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
-        return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio};
+        return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};
     }
 };
 }

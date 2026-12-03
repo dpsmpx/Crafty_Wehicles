@@ -1,5 +1,6 @@
 #include "workbench.h"
 #include "career_mailbox.h"
+#include "replay_recorder.h"
 #include "audio_presentation.h"
 #include "gles_renderer.h"
 #include "gpu_timer.h"
@@ -45,6 +46,12 @@ struct Metrics {
 struct App {
     editor::Workbench session;
     career::ResultMailbox results;
+    replay::Recorder recording;
+    bool replay_auto=false;
+    static std::uint64_t replay_now(){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count());}
+    void finish_automatic(){
+        if(recording.active()&&recording.automatic()&&(results.captured(0)||results.captured(1)||results.captured(2)||results.captured(3)))recording.stop();
+    }
     void collect_results(){
         if(session.editing()||session.lan())return;
         if(session.lesson_complete()){if(!results.captured(0))results.observe(session.command("lesson_record"));return;}
@@ -196,9 +203,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(gpu_sample)a->next_gpu_sample=now+std::chrono::milliseconds(200);
         a->session.camera().orbit(yaw,pitch);a->session.camera().zoom(zoom);
         a->session.spring_style=coil==JNI_TRUE?cv::render::SpringStyle::coil:cv::render::SpringStyle::simple;
-        auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE});
+        auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE},a->recording.active());
         auto matrix=a->session.camera().matrix(double(width)/height);
         if(!frame||!matrix)return str(env,"ERROR: simulation");
+        if(a->recording.active()){
+            if(frame->replay_scene)a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed());
+            else a->recording.stop();
+            if(frame->audio.cues&(play::AudioFrame::success|play::AudioFrame::failure)){a->collect_results();a->finish_automatic();}
+        }
         const double sim_ms=std::chrono::duration<double,std::milli>(Clock::now()-now).count();
         if(a->session.editing()||a->session.lan())a->audio_cues=a->audio_engine=0;
         else{
@@ -649,14 +661,34 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     try{
         const bool previous=a->session.editing();const auto rev=a->session.terrain_revision();
         const std::string_view action(cmd);
-        if(action=="career_ack")result=a->results.ack(data)?"OK":"Invalid result acknowledgment";
+        if(action=="replay_status")result=a->recording.status();
+        else if(action=="replay_auto"){
+            a->replay_auto=std::string_view(data)=="1";
+            if(!a->replay_auto&&a->recording.automatic())a->recording.stop();
+            result=a->recording.status();
+        }
+        else if(action=="replay_start"){
+            if(previous||a->session.lan())result="Local driving session required";
+            else if(!a->recording.start(App::replay_now(),false))result="Recording active or unsaved";
+            else result=a->recording.status();
+        }
+        else if(action=="replay_stop"){a->recording.stop();result=a->recording.status();}
+        else if(action=="replay_ack"){
+            std::uint64_t id=0;std::string_view value(data);
+            auto parsed=std::from_chars(value.data(),value.data()+value.size(),id);
+            result=parsed.ec==std::errc{}&&parsed.ptr==value.data()+value.size()&&a->recording.acknowledge(id)?"OK":"Invalid replay acknowledgment";
+        }
+        else if(action=="career_ack")result=a->results.ack(data)?"OK":"Invalid result acknowledgment";
         else{
-            a->collect_results();
+            a->collect_results();a->finish_automatic();
             if(action=="career_pending")result=a->results.pending();
             else if(action=="edit"&&!previous&&a->results.backpressure())result="Save pending results before starting another run";
             else{
                 result=a->session.command(cmd,data);
-                if(result=="OK PLAY")a->results.new_run();
+                if(result=="OK PLAY"){
+                    a->results.new_run();a->recording.stop();
+                    if(a->replay_auto&&!a->session.lan())a->recording.start(App::replay_now(),true);
+                }else if(result=="OK EDIT")a->recording.stop();
                 else if(auto event=a->results.observe(result);!event.empty())result=std::move(event);
                 if(previous!=a->session.editing()||rev!=a->session.terrain_revision()){a->reset_clock();log(*a,result);}
             }
@@ -676,6 +708,15 @@ extern "C" JNIEXPORT jint JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_N
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_editorTap(JNIEnv* env,jclass,jlong handle,jfloat x,jfloat y,jfloat aspect){
     auto* a=get(handle);if(!a)return str(env,"No session");
     try{return str(env,a->session.tap(x,y,aspect));}catch(...){return str(env,"Editor error");}
+}
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportReplay(JNIEnv* env,jclass,jlong handle,jlong serial){
+    auto* a=get(handle);if(!a||serial<=0)return nullptr;
+    try{
+        auto bytes=a->recording.archive(static_cast<std::uint64_t>(serial));if(!bytes)return nullptr;
+        auto out=env->NewByteArray(static_cast<jsize>(bytes->size()));
+        if(out)env->SetByteArrayRegion(out,0,static_cast<jsize>(bytes->size()),reinterpret_cast<const jbyte*>(bytes->data()));
+        return out;
+    }catch(...){return nullptr;}
 }
 extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportBlueprint(JNIEnv* env,jclass,jlong handle){
     auto* a=get(handle);if(!a)return nullptr;

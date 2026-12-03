@@ -508,7 +508,7 @@ public:
         return flags;
     }
     void resume(){if(lan_)lan_->resume();else if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}
-    std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
+    std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
         if(editing_){if(shared_)sync_shared();if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
         if(lan_){
             lan_->spring_style=spring_style;const auto before=lan_->terrain_generation();
@@ -516,10 +516,10 @@ public:
             if(before!=lan_->terrain_generation())++terrain_revision_;
             return f;
         }
-        if(convoy_){convoy_->spring_style=spring_style;return convoy_->advance(elapsed,input);}
-        if(match_){match_->spring_style=spring_style;return match_->advance(elapsed,input);}
+        if(convoy_){convoy_->spring_style=spring_style;return convoy_->advance(elapsed,input,record_scene);}
+        if(match_){match_->spring_style=spring_style;return match_->advance(elapsed,input,record_scene);}
         session_.spring_style=spring_style;
-        return session_.advance(elapsed,input);
+        return session_.advance(elapsed,input,record_scene);
     }
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="lan_join"||action=="lan_join_begin")return begin_join(payload);

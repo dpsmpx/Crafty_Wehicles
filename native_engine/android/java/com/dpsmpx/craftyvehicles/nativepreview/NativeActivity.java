@@ -46,6 +46,7 @@ public final class NativeActivity extends Activity {
     private static native String editorTap(long handle,float x,float y,float aspect);
     private static native int editorUiState(long handle);
     private static native byte[] exportBlueprint(long handle);
+    private static native byte[] exportReplay(long handle,long serial);
     private static native boolean importBlueprint(long handle,byte[] data);
     private static native boolean validateLibraryPayload(boolean maps,byte[] data);
     private static native byte[] exportSharedRoom(long handle);
@@ -352,6 +353,14 @@ public final class NativeActivity extends Activity {
     private volatile boolean extended=true,vsync;
     private volatile int fpsCap;
     private SharedPreferences prefs;
+    private boolean replayAuto;
+    private volatile int replayLimit=ReplayStore.DEFAULT_LIMIT;
+    private volatile ReplayStatus replayStatus;
+    private final java.util.concurrent.atomic.AtomicBoolean replaySaving=new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicLong replayAcknowledged=new java.util.concurrent.atomic.AtomicLong();
+    private volatile long replayRetryAfter;
+    private volatile String replaySaveError="";
+    private ReplayStore replayStore;
     private String language="system";
     private boolean russian;
     private final java.util.Set<Button> localizedButtons=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Button,Boolean>());
@@ -405,7 +414,8 @@ public final class NativeActivity extends Activity {
         });
     }
     private void renderGameHud(HudState state){
-        fps.setText(state.fps);
+        ReplayStatus recording=replayStatus;
+        fps.setText(state.fps+(recording!=null&&recording.active()?"  |  REC "+ReplayStatus.clock(recording.duration):""));
         if(metricStrip!=null)metricStrip.render(editing?null:state.metrics,this::tr);
         String game=UiLanguage.hud(state.gameplay(),russian);
         if(!game.contentEquals(status.getText()))status.setText(game);
@@ -717,7 +727,7 @@ public final class NativeActivity extends Activity {
             String command=editing?"map_exit":"edit";
             view.queueEvent(()->{
                 String result=editorCommand(h,command,"");
-                pollCareerOnGl(h);
+                pollCareerOnGl(h);pollReplayOnGl(h);
                 int state=editorUiState(h);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||h!=handle)return;
@@ -738,6 +748,7 @@ public final class NativeActivity extends Activity {
     }
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
+        if(message.startsWith("REPLAY1\t")){replayStatus=ReplayStatus.parse(message);return;}
         if(message.startsWith("INSPECTOR1\n")){if(inspectorContext())showSelectionInspector(message);return;}
         if(message.startsWith("CONVOY COMPONENTS\n")){if(!editing&&!paused)convoyComponentList(message.substring("CONVOY COMPONENTS\n".length()));return;}
         if(message.startsWith("CONVOY WORKSHOP\n")){if(!editing&&!paused)convoyWorkshopQuote(message.substring("CONVOY WORKSHOP\n".length()));return;}
@@ -887,7 +898,7 @@ public final class NativeActivity extends Activity {
                 stopAutoCheckpoint();
             }
             String message=editorCommand(h,command,payload);
-            pollCareerOnGl(h);
+            pollCareerOnGl(h);pollReplayOnGl(h);
             int state=editorUiState(h);
             runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(message);applyEditorState(state);}});
         });
@@ -1239,12 +1250,79 @@ public final class NativeActivity extends Activity {
         bar.setMax(branch.target());bar.setProgress(branch.progress());bar.setProgressTintList(android.content.res.ColorStateList.valueOf(CvPalette.ACCENT));
         body.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));
     }
+    private void pollReplayOnGl(long owner){
+        if(owner==0)return;
+        long ack=replayAcknowledged.getAndSet(0);
+        if(ack>0)editorCommand(owner,"replay_ack",Long.toString(ack));
+        ReplayStatus status=ReplayStatus.parse(editorCommand(owner,"replay_status",""));
+        if(status==null)return;replayStatus=status;
+        if(!status.pending()||replaySaving.get()||android.os.SystemClock.elapsedRealtime()<replayRetryAfter)return;
+        if(!replaySaving.compareAndSet(false,true))return;
+        byte[] bytes=exportReplay(owner,status.serial);
+        if(bytes==null){replaySaveError="Could not save replay";replayRetryAfter=android.os.SystemClock.elapsedRealtime()+10000;replaySaving.set(false);return;}
+        ReplayStore store=replayStore;String id=careerSession;int limit=replayLimit;
+        new Thread(()->{
+            String error;
+            try{error=store.save(id,status,bytes,limit);}
+            catch(RuntimeException ex){error="Could not save replay";}
+            final String result=error;
+            if(result==null){replaySaveError="";replayAcknowledged.set(status.serial);}
+            else{replaySaveError=result;replayRetryAfter=android.os.SystemClock.elapsedRealtime()+10000;}
+            replaySaving.set(false);
+            runOnUiThread(()->{
+                if(!isDestroyed()&&!isFinishing()&&!paused)Toast.makeText(this,tr(result==null?"Replay saved":result),Toast.LENGTH_SHORT).show();
+            });
+        },"CV-Replay-save").start();
+    }
+    private void replayMenu(){
+        if(editing||paused||modePending||handle==0)return;
+        ReplayStatus s=replayStatus;
+        String message=s==null?tr("Waiting for game status"):s.active()?"REC "+ReplayStatus.clock(s.duration)+" · "+s.count+" "+tr("Scene samples"):s.pending()?tr("Replay awaiting save"):tr("Recording stopped");
+        if(!replaySaveError.isEmpty())message+="\n"+tr(replaySaveError);
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(tr("Replay recording")).setMessage(message).setNegativeButton(tr("Close"),null);
+        if(s!=null&&s.active())dialog.setPositiveButton(tr("Stop recording"),(d,w)->editCommand("replay_stop",""));
+        else if(s!=null&&s.pending())dialog.setPositiveButton(tr("Retry save"),(d,w)->{replayRetryAfter=0;long owner=handle;view.queueEvent(()->{if(owner==handle)pollReplayOnGl(owner);});});
+        else dialog.setPositiveButton(tr("Start fragment recording"),(d,w)->editCommand("replay_start",""));
+        dialog.show();
+    }
+    private String replaySize(long bytes){
+        if(bytes<1024)return bytes+" B";
+        return String.format(java.util.Locale.ROOT,"%.1f %s",bytes>=1048576?bytes/1048576.0:bytes/1024.0,bytes>=1048576?"MiB":"KiB");
+    }
+    private void showReplayLibrary(){
+        if(paused||isDestroyed()||replayStore==null)return;
+        java.util.List<ReplayStore.Entry> rows=replayStore.entries();
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
+        menuNote(body,tr("Replay library")+" · "+rows.size()+" · "+replaySize(ReplayStore.total(rows)));
+        menuNote(body,"Scene recording only. Playback and map archive support are not available yet.");
+        if(rows.isEmpty())menuNote(body,"No saved replays");
+        AlertDialog[] holder={null};
+        for(boolean favorite:new boolean[]{true,false}){
+            boolean heading=false;
+            for(ReplayStore.Entry e:rows){
+                if(e.favorite!=favorite)continue;
+                if(!heading){menuNote(body,favorite?"Favorites":"Recent replays");heading=true;}
+                menuNote(body,new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(e.modified))+" · "+ReplayStatus.clock(e.duration)+" · "+replaySize(e.bytes));
+                menuNote(body,tr(e.automatic?"Automatic run":"Manual fragment")+" · "+e.count+" "+tr("Scene samples")+" · "+tr("Missed sample intervals")+": "+e.missed);
+                menuRow(body,e.favorite?"Remove from favorites":"Add to favorites",()->{
+                    boolean ok=replayStore.favorite(e.id,!e.favorite);if(!ok)Toast.makeText(this,tr("Could not save replay"),Toast.LENGTH_SHORT).show();
+                    holder[0].dismiss();showReplayLibrary();
+                },"Delete",()->new AlertDialog.Builder(this).setMessage(tr(e.favorite?"Delete this favorite replay permanently?":"Delete this replay permanently?"))
+                    .setPositiveButton(tr("Delete"),(d,w)->{if(!replayStore.remove(e.id))Toast.makeText(this,tr("Could not delete replay"),Toast.LENGTH_SHORT).show();holder[0].dismiss();showReplayLibrary();})
+                    .setNegativeButton(tr("Cancel"),null).show());
+            }
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        holder[0]=new AlertDialog.Builder(this).setTitle(tr("Replay library")).setView(scroll).setPositiveButton(tr("Close"),null).create();
+        holder[0].show();
+    }
     private void careerOverview(LinearLayout body){
         menuNote(body,"Personal results across maps; not a leaderboard. Best times and scores start with new recorded results.");
         SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
         int completed=0;for(String key:new String[]{"drive","cargo","target"})if(lessons.getBoolean(key,false))completed++;
         menuAction(body,tr("Interactive lessons")+" · "+completed+"/3",()->menuGarage(()->lessonMenu()),true);
         menuRow(body,"Challenges",()->menuGarage(()->careerChallenges()),"Map records",()->mapRecords());
+        menuAction(body,"Replay library",()->showReplayLibrary(),false);
         for(CareerBranch.Kind kind:CareerBranch.Kind.values()){
             CareerBranch branch=careerSnapshot(kind);
             LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(10),dp(6),dp(10),dp(8));
@@ -1387,7 +1465,7 @@ public final class NativeActivity extends Activity {
             HudState.Action chosen=actions.get(i);
             for(HudState.Action available:HudState.actions(currentHud.flags)){
                 if(available.command.equals(chosen.command)&&available.payload.equals(chosen.payload)){
-                    editCommand(chosen.command,chosen.payload);return;
+                    if(chosen.command.equals("replay_menu"))replayMenu();else editCommand(chosen.command,chosen.payload);return;
                 }
             }
         }).setNegativeButton(tr("Cancel"),null).show();
@@ -2690,7 +2768,7 @@ public final class NativeActivity extends Activity {
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void saveSettings(){
-        prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit().putBoolean("replayAuto",replayAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
@@ -2772,7 +2850,7 @@ public final class NativeActivity extends Activity {
         d.fpsCap=fpsCap;d.vsync=vsync;d.extended=extended;d.sound=soundEnabled;d.volume=soundVolume;d.language=language;
         d.external=externalEnabled;d.stickThrottle=stickThrottle;d.deadzone=inputDeadzone;d.cameraStick=cameraStick;
         d.cameraSensitivity=cameraSensitivity;d.cameraAxes=cameraAxes;d.invertX=invertCameraX;d.invertY=invertCameraY;d.signedTriggers=signedTriggers;
-        d.normalize();return d;
+        d.replayAuto=replayAuto;d.replayLimit=replayLimit;d.normalize();return d;
     }
     private void clearSettingsDraft(){
         settingsDraft=null;settingsCategory=SettingsDraft.Category.OVERVIEW;captureSettings=()->{};
@@ -2786,6 +2864,8 @@ public final class NativeActivity extends Activity {
         captureSettings.run();SettingsDraft d=settingsDraft;d.normalize();
         if(!d.same(snapshotSettings())){
             clearInput();graphics=d.graphics;touchLayout=d.touch;fpsCap=d.fpsCap;vsync=d.vsync;extended=d.extended;
+            replayAuto=d.replayAuto;replayLimit=d.replayLimit;
+            long owner=handle;String autoRecord=replayAuto?"1":"0";if(owner!=0)view.queueEvent(()->{if(owner==handle)editorCommand(owner,"replay_auto",autoRecord);});
             soundEnabled=d.sound;soundVolume=d.volume;language=d.language;externalEnabled=d.external;stickThrottle=d.stickThrottle;
             inputDeadzone=d.deadzone;cameraStick=d.cameraStick;cameraSensitivity=d.cameraSensitivity;cameraAxes=d.cameraAxes;
             invertCameraX=d.invertX;invertCameraY=d.invertY;signedTriggers=d.signedTriggers;
@@ -2818,6 +2898,7 @@ public final class NativeActivity extends Activity {
             case GAMEPAD:return "Gamepad bindings";
             case AUDIO_LANGUAGE:return "Sound and language";
             case DIAGNOSTICS:return "Diagnostic settings";
+            case REPLAYS:return "Replay settings";
             default:return "Settings";
         }
     }
@@ -2862,6 +2943,19 @@ public final class NativeActivity extends Activity {
         menuNote(body,"Language and sound change when settings are applied.");
         captureSettings=()->{d.sound=sound.isChecked();d.volume=volume.getProgress();d.language=languages[lang.getSelectedItemPosition()];};
     }
+    private void settingsReplays(LinearLayout body,SettingsDraft d){
+        CheckBox automatic=settingsCheck(body,"Automatically record local runs",d.replayAuto);
+        TextView label=new TextView(this);body.addView(label);
+        SeekBar count=new SeekBar(this);count.setMax(ReplayStore.MAX_LIMIT-1);count.setProgress(d.replayLimit-1);count.setMinimumHeight(dp(48));body.addView(count);
+        label.setText(tr("Recent replay limit")+": "+d.replayLimit);
+        count.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int v,boolean user){label.setText(tr("Recent replay limit")+": "+(v+1));}
+            public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
+        });
+        menuNote(body,"A lower limit removes oldest ordinary recordings only after the next successful save. Favorites are protected.");
+        menuNote(body,"Scene recording only. Playback and map archive support are not available yet.");
+        captureSettings=()->{d.replayAuto=automatic.isChecked();d.replayLimit=count.getProgress()+1;};
+    }
     private void settingsDiagnostics(LinearLayout body,SettingsDraft d){
         CheckBox detail=settingsCheck(body,"Extended diagnostics",d.extended);
         menuNote(body,"Actual GPU samples and rendering fallback are shown in the diagnostic report.");
@@ -2888,6 +2982,7 @@ public final class NativeActivity extends Activity {
             case GAMEPAD:settingsBindings(body,d,true);break;
             case AUDIO_LANGUAGE:settingsAudio(body,d);break;
             case DIAGNOSTICS:settingsDiagnostics(body,d);break;
+            case REPLAYS:settingsReplays(body,d);break;
             default:
                 menuNote(body,"Changes are staged until Apply. Back from a category keeps the draft.");
                 for(SettingsDraft.Category c:SettingsDraft.Category.values())if(c!=SettingsDraft.Category.OVERVIEW)
@@ -2940,6 +3035,8 @@ public final class NativeActivity extends Activity {
         // Current shell is a development preview. Release uses an explicit
         // distribution channel, not the Java or CMake debug flag.
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
+        replayAuto=prefs.getBoolean("replayAuto",false);replayLimit=ReplayStore.limit(prefs.getInt("replayLimit",ReplayStore.DEFAULT_LIMIT));
+        replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
         touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false),prefs.getInt("steerInset",0),prefs.getInt("pedalInset",0),prefs.getInt("steerRaise",0),prefs.getInt("pedalRaise",0));
         graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0));extended=prefs.getBoolean("extended",prerelease);
@@ -2954,6 +3051,7 @@ public final class NativeActivity extends Activity {
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         audio=new GameAudio(this);audio.configure(soundEnabled,soundVolume);
         handle=create(prerelease);
+        if(handle!=0)editorCommand(handle,"replay_auto",replayAuto?"1":"0");
         FrameLayout root=new FrameLayout(this);root.setMotionEventSplittingEnabled(true);
         hud=new FrameLayout(this);hud.setMotionEventSplittingEnabled(true);hud.setPadding(dp(20),dp(20),dp(20),dp(20));
         fps=new TextView(this);fps.setTextColor(Color.WHITE);fps.setTypeface(null,Typeface.BOLD);fps.setTextSize(24);
@@ -3020,7 +3118,7 @@ public final class NativeActivity extends Activity {
                 // Native returns a report only about once a second. Never discard it.
                 if(s!=null){
                     update(s);
-                    final long owner=handle;pollCareerOnGl(owner);final int state=editorUiState(owner);
+                    final long owner=handle;pollCareerOnGl(owner);pollReplayOnGl(owner);final int state=editorUiState(owner);
                     if(state!=editorStateBits)runOnUiThread(()->{if(owner==handle&&!isDestroyed())applyEditorState(state);});
                 }
             }
@@ -3125,7 +3223,7 @@ public final class NativeActivity extends Activity {
             benchmarkRunning=false;finishBenchmarkUi();
         }
         if(handle!=0){
-            drainCareerWhilePaused(handle);
+            drainCareerWhilePaused(handle);editorCommand(handle,"replay_stop","");pollReplayOnGl(handle);
             if(interruptedJoin){
                 String result=editorCommand(handle,sharedJoin?"shared_join_cancel":"lan_join_cancel","");
                 if("OK EDIT".equals(result))editorMessage(result);
@@ -3142,7 +3240,7 @@ public final class NativeActivity extends Activity {
         if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
         clearInput();if(inputManager!=null){inputManager.unregisterInputDeviceListener(inputListener);inputManager=null;}
         if(audio!=null){audio.close();audio=null;}
-        long h=handle;if(h!=0)drainCareerWhilePaused(h);handle=0;if(h!=0)destroy(h);
+        long h=handle;if(h!=0){drainCareerWhilePaused(h);editorCommand(h,"replay_stop","");pollReplayOnGl(h);}handle=0;if(h!=0)destroy(h);
         super.onDestroy();
     }
 }

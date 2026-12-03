@@ -569,7 +569,7 @@ public:
         }
         return "Unavailable in peaceful convoy";
     }
-    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
         const auto before=clock_.dropped_ticks();const auto n=clock_.advance(elapsed);
         AudioFrame audio;
         for(unsigned i=0;i<n;++i){
@@ -611,7 +611,7 @@ public:
             const std::array<Vec3,4> corners{p+Vec3{-r,0,-r},p+Vec3{r,0,-r},p+Vec3{r,0,r},p+Vec3{-r,0,r}};
             for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
         }
-        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio};
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};
     }
 };
 }
