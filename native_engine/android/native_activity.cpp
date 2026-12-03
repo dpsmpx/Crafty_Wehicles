@@ -836,6 +836,19 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
     env->ReleaseStringUTFChars(invitation,code);return ok?JNI_TRUE:JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_orientationCatalog(JNIEnv* env,jclass){
+    std::string out;
+    for(const auto& basis:cv::domain::bases){
+        if(!out.empty())out+='\n';
+        bool first=true;
+        for(const auto& axis:{basis.x,basis.y,basis.z})
+            for(int v:{axis.x,axis.y,axis.z}){
+                if(!first)out+='\t';
+                first=false;out+=std::to_string(v);
+            }
+    }
+    return str(env,out);
+}
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_catalog(JNIEnv* env,jclass){
     std::string out;
     for(const auto& part:cv::domain::specs){

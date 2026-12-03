@@ -41,6 +41,8 @@ public final class NativeActivity extends Activity {
     private static native void benchmarkClose(long handle,long live);
     private static native long audioSample(long handle);
     private static native String catalog();
+    private static native String orientationCatalog();
+    private EditorUiState.Orientations orientationTable;
     private static native String discoverLan();
     private static native String editorCommand(long handle,String command,String payload);
     private static native String editorTap(long handle,float x,float y,float aspect);
@@ -1045,50 +1047,63 @@ public final class NativeActivity extends Activity {
         TextView units=new TextView(this);units.setText(tr(old[0]==1?"Quarter-grid units":"Grid coordinates"));form.addView(units);
         EditText[] fields=new EditText[3];
         for(int i=0;i<3;i++){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(new String[]{"X","Y","Z"}[i]);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);field.setText(Integer.toString(old[i+2]));form.addView(field);fields[i]=field;}
-        NumberPicker yaw=new NumberPicker(this);yaw.setMinValue(0);yaw.setMaxValue(23);yaw.setValue(old[5]);
-        if(old[0]==0){TextView label=new TextView(this);label.setText(tr("Spatial orientation"));form.addView(label);form.addView(yaw);}
+        OrientationControl yaw=new OrientationControl(old[5]);
+        if(old[0]==0)form.addView(yaw);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
         new AlertDialog.Builder(this).setTitle(tr("Edit selected position")+" #"+old[1]).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
             if(!editing||mapEditing||paused||modePending)return;
             try{
-                yaw.clearFocus();int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
+                int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
                 editCommand("element_move","["+old[0]+","+old[1]+","+old[2]+","+old[3]+","+old[4]+","+old[5]+","+x+","+y+","+z+","+(old[0]==0?yaw.getValue():0)+"]");
             }catch(NumberFormatException e){editorMessage("Invalid element position");}
         }).setNegativeButton(tr("Cancel"),null).show();
     }
-    private void groupRotateDialog(){
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView axisLabel=new TextView(this);axisLabel.setText(tr("Rotation axis"));form.addView(axisLabel);
-        Spinner axis=new Spinner(this);axis.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"X","Y","Z"}));axis.setSelection(1);form.addView(axis);
-        TextView turnLabel=new TextView(this);turnLabel.setText(tr("Rotation angle"));form.addView(turnLabel);
-        Spinner angle=new Spinner(this);angle.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"90°","180°","270°"}));form.addView(angle);
-        TextView pivotLabel=new TextView(this);pivotLabel.setText(tr("Pivot (grid coordinates)"));form.addView(pivotLabel);
-        LinearLayout coordinates=new LinearLayout(this);EditText[] fields=new EditText[3];
-        for(int i=0;i<3;i++){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(new String[]{"X","Y","Z"}[i]);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);field.setText("0");coordinates.addView(field,new LinearLayout.LayoutParams(0,-2,1));fields[i]=field;}
-        form.addView(coordinates);
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle(tr("Rotate selection")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
-            if(!editing||mapEditing||paused||modePending)return;
-            try{
-                int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
-                editCommand("group_rotate","["+axis.getSelectedItemPosition()+","+(angle.getSelectedItemPosition()+1)+","+x+","+y+","+z+"]");
-            }catch(NumberFormatException e){editorMessage("Invalid group rotation");}
-        }).setNegativeButton(tr("Cancel"),null).show();
-    }
-    private void offsetDialog(boolean copy){
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        EditText[] fields=new EditText[3];String[] axes={"X","Y","Z"};
+    private void transformSelection(){
+        if(!inspectorContext())return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
+        Spinner mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Move selection","Copy selection","Rotate selection"})));
+        mode.setContentDescription(tr("Transform selection"));form.addView(mode);
+        LinearLayout rotate=new LinearLayout(this);rotate.setOrientation(LinearLayout.VERTICAL);
+        TextView axisLabel=new TextView(this);axisLabel.setText(tr("Rotation axis"));rotate.addView(axisLabel);
+        Spinner axis=new Spinner(this);axis.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"X","Y","Z"}));axis.setSelection(1);rotate.addView(axis);
+        TextView turnLabel=new TextView(this);turnLabel.setText(tr("Rotation angle"));rotate.addView(turnLabel);
+        Spinner angle=new Spinner(this);angle.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"90°","180°","270°"}));rotate.addView(angle);
+        form.addView(rotate);
+        TextView coords=new TextView(this);form.addView(coords);
+        LinearLayout row=new LinearLayout(this);EditText[] fields=new EditText[3];String[] axes={"X","Y","Z"};
         for(int i=0;i<3;i++){
-            TextView label=new TextView(this);label.setText(axes[i]+" offset (cells)");form.addView(label);
-            EditText field=new EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-            field.setText(i==0?"3":"0");form.addView(field);fields[i]=field;
+            EditText field=new EditText(this);field.setSingleLine(true);field.setHint(axes[i]);field.setContentDescription(axes[i]);
+            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+            field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+            field.setText(i==0?"3":"0");fields[i]=field;row.addView(field,new LinearLayout.LayoutParams(0,-2,1));
         }
-        new AlertDialog.Builder(this).setTitle(tr(copy?"Copy group":"Move group")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
-            try{
-                int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
-                editCommand(copy?"group_copy":"group_move","["+x+","+y+","+z+"]");
-            }catch(NumberFormatException e){editorMessage("Invalid offset");}
-        }).setNegativeButton(tr("Cancel"),null).show();
+        form.addView(row);
+        int[] prior={-1};
+        mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
+                rotate.setVisibility(position==2?View.VISIBLE:View.GONE);
+                coords.setText(tr(position==2?"Pivot (grid coordinates)":"Translation (grid cells)"));
+                if(prior[0]!=position){for(int i=0;i<3;i++){fields[i].setText(position!=2&&i==0?"3":"0");fields[i].setError(null);}prior[0]=position;}
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Transform selection")).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!inspectorContext()){dialog.dismiss();return;}
+            int kind=mode.getSelectedItemPosition();
+            int[] at=new int[3];boolean valid=true;
+            for(int i=0;i<3;i++)try{at[i]=Integer.parseInt(fields[i].getText().toString().trim());}
+                catch(NumberFormatException ex){fields[i].setError(tr("Invalid offset"));valid=false;}
+            if(!valid)return;
+            if(!EditorUiState.transformCoordinates(kind,at[0],at[1],at[2])){
+                coords.setText(tr("Coordinates outside allowed range"));return;
+            }
+            String xyz=at[0]+","+at[1]+","+at[2];
+            dialog.dismiss();
+            if(kind==2)editCommand("group_rotate","["+axis.getSelectedItemPosition()+","+(angle.getSelectedItemPosition()+1)+","+xyz+"]");
+            else editCommand(kind==1?"group_copy":"group_move","["+xyz+"]");
+        });
     }
     private void tuningDialog(String message){
         String[] rows=message.substring("TUNING\n".length()).split("\n");
@@ -2394,9 +2409,7 @@ public final class NativeActivity extends Activity {
             if(info.has(SelectionInspector.BEAM_PROFILE))inspectorAction(body,"Beam profile",()->editBeamProfile(info),true,dismiss);
             if(info.has(SelectionInspector.LOGIC))inspectorAction(body,"Logic settings",()->editCommand("logic_get",""),false,dismiss);
             if(info.has(SelectionInspector.TUNING))inspectorAction(body,"Part tuning",()->editCommand("tune_get",""),false,dismiss);
-            inspectorAction(body,"Move selection",()->offsetDialog(false),false,dismiss);
-            inspectorAction(body,"Copy selection",()->offsetDialog(true),false,dismiss);
-            inspectorAction(body,"Rotate selection",()->groupRotateDialog(),false,dismiss);
+            inspectorAction(body,"Transform selection",()->transformSelection(),false,dismiss);
             inspectorAction(body,"Delete selection",()->editCommand("erase",""),false,dismiss);
             inspectorAction(body,"Clear selection",()->editCommand("group_clear",""),false,dismiss);
         }
@@ -2567,21 +2580,71 @@ public final class NativeActivity extends Activity {
             form.requestFocus();
         }
     }
+    // Discrete world-axis rotations: the diagram and buttons use the native
+    // orientation table. The numeric picker remains an accessible fallback.
+    private final class OrientationControl extends LinearLayout {
+        private final NumberPicker index;
+        OrientationControl(int initial){
+            super(NativeActivity.this);setOrientation(VERTICAL);
+            if(orientationTable==null)orientationTable=EditorUiState.Orientations.parse(orientationCatalog());
+            TextView label=new TextView(NativeActivity.this);label.setText(tr("Spatial orientation"));label.setTextColor(CvPalette.TEXT);addView(label);
+            index=new NumberPicker(NativeActivity.this);index.setMinValue(0);index.setMaxValue(23);index.setValue(initial);
+            index.setContentDescription(tr("Spatial orientation"));
+            if(orientationTable==null){addView(index);return;}
+            final EditorUiState.Orientations table=orientationTable;
+            LinearLayout preview=new LinearLayout(NativeActivity.this);preview.setGravity(Gravity.CENTER_VERTICAL);
+            View axes=new View(NativeActivity.this){
+                private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                @Override protected void onDraw(android.graphics.Canvas canvas){
+                    super.onDraw(canvas);
+                    int[] basis=table.basis(index.getValue());
+                    float cx=getWidth()*0.5f,cy=getHeight()*0.5f,scale=Math.min(getWidth(),getHeight())*0.30f;
+                    int[] colors={0xfff0786e,0xff75d49a,0xff72b6ff};
+                    String[] names={"X","Y","Z"};
+                    paint.setStrokeWidth(dp(3));paint.setTextSize(dp(14));paint.setTypeface(Typeface.DEFAULT_BOLD);
+                    for(int i=0;i<3;i++){
+                        int x=basis[i*3],y=basis[i*3+1],z=basis[i*3+2];
+                        float ex=cx+scale*(0.866f*x-0.866f*z),ey=cy+scale*(0.5f*x-y+0.5f*z);
+                        paint.setColor(colors[i]);canvas.drawLine(cx,cy,ex,ey,paint);
+                        canvas.drawCircle(ex,ey,dp(3),paint);canvas.drawText(names[i],ex+dp(4),ey-dp(3),paint);
+                    }
+                }
+            };
+            TextView description=new TextView(NativeActivity.this);description.setTextColor(CvPalette.MUTED);
+            Runnable refresh=()->{
+                int[] basis=table.basis(index.getValue());StringBuilder text=new StringBuilder();
+                String[] names={"X","Y","Z"};
+                for(int i=0;i<3;i++){
+                    if(i>0)text.append(" · ");
+                    for(int j=0;j<3;j++)if(basis[i*3+j]!=0)text.append(names[i]).append("→").append(basis[i*3+j]>0?"+":"−").append(names[j]);
+                }
+                description.setText(text);axes.setContentDescription(text);axes.invalidate();
+            };
+            preview.addView(axes,new LinearLayout.LayoutParams(0,dp(128),1));preview.addView(index,new LinearLayout.LayoutParams(-2,-2));addView(preview);addView(description);
+            index.setOnValueChangedListener((picker,old,value)->refresh.run());
+            for(int i=0;i<3;i++){
+                final int axis=i;LinearLayout buttons=new LinearLayout(NativeActivity.this);
+                for(int dir:new int[]{-1,1}){
+                    final int direction=dir;String caption=new String[]{"X","Y","Z"}[i]+(dir<0?" −90°":" +90°");
+                    Button button=menuButton(caption,()->{index.clearFocus();index.setValue(table.turn(index.getValue(),axis,direction));refresh.run();},false);
+                    buttons.addView(button,new LinearLayout.LayoutParams(0,-2,1));
+                }
+                addView(buttons);
+            }
+            addView(menuButton("Reset orientation",()->{index.clearFocus();index.setValue(0);refresh.run();},false));refresh.run();
+        }
+        int getValue(){index.clearFocus();return index.getValue();}
+    }
     private void placementDialog(String raw){
         EditorUiState.Placement state=EditorUiState.Placement.parse(raw);
         if(state==null){editorMessage("Invalid placement settings");return;}
         if(!inspectorContext())return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
-        LinearLayout values=new LinearLayout(this);values.setGravity(Gravity.CENTER_VERTICAL);
-        NumberPicker angles=new NumberPicker(this);angles.setMinValue(0);angles.setMaxValue(23);angles.setValue(state.orientation);
+        OrientationControl angles=new OrientationControl(state.orientation);form.addView(angles);
         NumberPicker layers=new NumberPicker(this);layers.setMinValue(0);layers.setMaxValue(16);layers.setValue(state.layer);layers.setWrapSelectorWheel(false);
-        NumberPicker[] pickers={angles,layers};String[] captions={"Spatial orientation","Placement layer"};
-        for(int i=0;i<pickers.length;i++){
-            LinearLayout col=new LinearLayout(this);col.setOrientation(LinearLayout.VERTICAL);col.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView label=new TextView(this);label.setText(tr(captions[i]));label.setTextColor(CvPalette.TEXT);col.addView(label);
-            pickers[i].setContentDescription(tr(captions[i]));col.addView(pickers[i]);values.addView(col,new LinearLayout.LayoutParams(0,-2,1));
-        }
-        form.addView(values);
+        LinearLayout layerRow=new LinearLayout(this);layerRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView layerLabel=new TextView(this);layerLabel.setText(tr("Placement layer"));layerLabel.setTextColor(CvPalette.TEXT);layerRow.addView(layerLabel,new LinearLayout.LayoutParams(0,-2,1));
+        layers.setContentDescription(tr("Placement layer"));layerRow.addView(layers);form.addView(layerRow);
         CheckBox grid=new CheckBox(this);grid.setText(tr("Show construction grid"));grid.setChecked(state.grid);
         CheckBox mirror=new CheckBox(this);mirror.setText(tr("Mirror placement on X"));mirror.setChecked(state.mirror);
         CheckBox precise=new CheckBox(this);precise.setText(tr("Require placement preview"));precise.setChecked(state.precise);
@@ -2605,7 +2668,7 @@ public final class NativeActivity extends Activity {
         AlertDialog dialog=builder.create();dialog.show();
         java.util.function.Consumer<Boolean> submit=stage->{
             if(!inspectorContext()){dialog.dismiss();return;}
-            angles.clearFocus();layers.clearFocus();int x=0,y=0,z=0;
+            layers.clearFocus();int x=0,y=0,z=0;
             if(stage){
                 int[] v=new int[3];boolean valid=true;
                 for(int i=0;i<3;i++){

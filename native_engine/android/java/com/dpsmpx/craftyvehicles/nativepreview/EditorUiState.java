@@ -15,6 +15,45 @@ final class EditorUiState {
         return Arrays.asList(Action.PARTS,Action.TOOLS,Action.SELECTION,Action.WORKSPACE,Action.UNDO,Action.REDO);
     }
     static boolean has(int state,int flag){return (state&flag)!=0;}
+    // Native table order is authoritative, not Java's enumeration order.
+    static final class Orientations {
+        private final int[][] bases;
+        private Orientations(int[][] bases){this.bases=bases;}
+        int[] basis(int index){return bases[index].clone();}
+        static Orientations parse(String raw){
+            if(raw==null||raw.length()>2048)return null;
+            String[] lines=raw.split("\\n",-1);if(lines.length!=24)return null;
+            int[][] rows=new int[24][9];
+            try{
+                for(int i=0;i<24;i++){
+                    String[] values=lines[i].split("\\t",-1);if(values.length!=9)return null;
+                    for(int j=0;j<9;j++){rows[i][j]=Integer.parseInt(values[j]);if(Math.abs(rows[i][j])>1)return null;}
+                    int[] a=rows[i];
+                    for(int j=0;j<9;j+=3)if(a[j]*a[j]+a[j+1]*a[j+1]+a[j+2]*a[j+2]!=1)return null;
+                    if(a[1]*a[5]-a[2]*a[4]!=a[6]||a[2]*a[3]-a[0]*a[5]!=a[7]||a[0]*a[4]-a[1]*a[3]!=a[8])return null;
+                    for(int j=0;j<i;j++)if(Arrays.equals(rows[j],a))return null;
+                }
+            }catch(NumberFormatException ex){return null;}
+            if(!Arrays.equals(rows[0],new int[]{1,0,0,0,1,0,0,0,1}))return null;
+            return new Orientations(rows);
+        }
+        int turn(int index,int axis,int direction){
+            if(index<0||index>=24||axis<0||axis>2||(direction!=1&&direction!=-1))throw new IllegalArgumentException("Invalid orientation turn");
+            int[] a=basis(index);
+            for(int k=0;k<9;k+=3){
+                int x=a[k],y=a[k+1],z=a[k+2];
+                if(axis==0){a[k+1]=-direction*z;a[k+2]=direction*y;}
+                else if(axis==1){a[k]=direction*z;a[k+2]=-direction*x;}
+                else{a[k]=-direction*y;a[k+1]=direction*x;}
+            }
+            for(int i=0;i<24;i++)if(Arrays.equals(a,bases[i]))return i;
+            throw new IllegalStateException("Missing orientation");
+        }
+    }
+    static boolean transformCoordinates(int mode,int x,int y,int z){
+        if(mode==2)return x>=-16&&x<=16&&y>=0&&y<=16&&z>=-16&&z<=16;
+        return (mode==0||mode==1)&&x>=-32&&x<=32&&y>=-16&&y<=16&&z>=-32&&z<=32;
+    }
     static final class Placement {
         final int orientation,layer,x,y,z;
         final boolean grid,mirror,precise,part,pending;

@@ -1270,6 +1270,12 @@ final class UiLanguage {
         RU.put("Preview coordinates","Предпросмотр по координатам");
         RU.put("Preview coordinates stages a part without placing it.","Предпросмотр по координатам не устанавливает деталь.");
     }
+    static {
+        RU.put("Transform selection","Трансформация выделения");
+        RU.put("Translation (grid cells)","Смещение (клетки сетки)");
+        RU.put("Coordinates outside allowed range","Координаты вне допустимого диапазона");
+        RU.put("Reset orientation","Сбросить ориентацию");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

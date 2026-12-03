@@ -20,6 +20,27 @@ public final class EditorUiStateTest {
         check(Placement.parse("0\t0")==null,"truncated snapshot");
         check(Placement.payload(23,16,true,false,true,true,-16,16,16).equals("[23,16,1,0,1,1,-16,16,16]"),"combined payload");
         try{Placement.payload(0,0,true,false,false,true,17,0,0);throw new AssertionError("invalid payload");}catch(IllegalArgumentException expected){}
-        System.out.println("Editor UI capability and placement tests passed");
+        // Build every right-handed signed permutation, identity first.
+        java.util.List<String> rows=new java.util.ArrayList<>();
+        rows.add("1\t0\t0\t0\t1\t0\t0\t0\t1");
+        int[][] axes={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+        for(int[] x:axes)for(int[] y:axes){
+            if(x[0]*y[0]+x[1]*y[1]+x[2]*y[2]!=0)continue;
+            int[] z={x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0]};
+            String row=x[0]+"\t"+x[1]+"\t"+x[2]+"\t"+y[0]+"\t"+y[1]+"\t"+y[2]+"\t"+z[0]+"\t"+z[1]+"\t"+z[2];
+            if(!rows.contains(row))rows.add(row);
+        }
+        Orientations o=Orientations.parse(String.join("\n",rows));check(o!=null&&rows.size()==24,"valid rotation table");
+        for(int i=0;i<24;i++)for(int axis=0;axis<3;axis++){
+            int next=o.turn(i,axis,1);check(o.turn(next,axis,-1)==i,"inverse turn");
+            int full=i;for(int j=0;j<4;j++)full=o.turn(full,axis,1);check(full==i,"four quarter turns");
+        }
+        check(java.util.Arrays.equals(o.basis(o.turn(0,1,1)),new int[]{0,0,-1,0,1,0,1,0,0}),"world Y rotation");
+        int[] detached=o.basis(0);detached[0]=0;check(o.basis(0)[0]==1,"immutable basis");
+        rows.set(1,rows.get(0));check(Orientations.parse(String.join("\n",rows))==null,"duplicate table");
+        check(Orientations.parse("1\t0")==null,"incomplete table");
+        check(transformCoordinates(0,-32,-16,32)&&transformCoordinates(1,32,16,-32)&&!transformCoordinates(0,33,0,0),"translation bounds");
+        check(transformCoordinates(2,-16,0,16)&&!transformCoordinates(2,0,-1,0)&&!transformCoordinates(3,0,0,0),"pivot bounds");
+        System.out.println("Editor UI capability, placement and orientation tests passed");
     }
 }
