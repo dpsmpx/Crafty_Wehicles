@@ -56,6 +56,15 @@ public final class EditorInspectorTest {
         check(SelectionInspector.LogicGraph.parse("LOGIC GRAPH1\n1\tLamp\t1\t0\t1\t0\t0\t0.5")==null,"reject inconsistent unconfigured node");
         check(SelectionInspector.LogicGraph.parse("LOGIC GRAPH1\n1\tLamp\t1\t1\t17\t0\t0\t0.5")==null,"invalid graph channel");
         check(SelectionInspector.LogicGraph.parse("LOGIC GRAPH1").nodes.isEmpty(),"empty valid graph");
-        System.out.println("Editor inspector, connection profiles, tuning, logic graph, adaptive layout and part catalog passed");
+        SelectionInspector.MapObjects objects=SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42\n1000\t0\t8\t1\t2\t3\t0.5\t0.5\t0.5\t25\t0\t0\t0\t0\t0\t0");
+        check(objects!=null&&objects.items.size()==1,"map object snapshot");
+        SelectionInspector.MapObjects.Item obj=objects.items.get(0);
+        check(!obj.editable(0)&&obj.editable(6)&&objects.selection(obj).equals("[\"42\",1000]"),"linked position lock and selection");
+        double[] edited=obj.values.clone();edited[6]=35;
+        check(objects.payload(obj,edited).startsWith("[\"42\",1000,1.0,2.0,3.0"),"checked object payload");
+        edited[0]=4;check(!obj.valid(edited),"linked position refusal");
+        check(SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42\n1000\t0\t0\tNaN\t2\t3\t0.5\t0.5\t0.5\t25\t0\t0\t0\t0\t0\t0")==null,"reject malformed object");
+        check(SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42").items.isEmpty(),"empty object list");
+        System.out.println("Editor inspector, connection profiles, tuning, logic graph, map objects, adaptive layout and part catalog passed");
     }
 }

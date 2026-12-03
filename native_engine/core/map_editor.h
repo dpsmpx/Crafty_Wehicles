@@ -2,6 +2,7 @@
 #include "map_json.h"
 #include "render_links.h"
 #include <deque>
+#include <array>
 namespace cv::maps {
 enum class Element {object,bridge,goal};
 struct Selection {Element kind;BodyId id;auto operator<=>(const Selection&)const=default;};
@@ -44,6 +45,23 @@ inline std::optional<Selection> pick(const Preview& p,Vec3 origin,Vec3 direction
     }
     return result;
 }
+// Editor-only object fields: center, half extents, mass, travel, period,
+// target health and points. Absent motion/target fields are zero.
+using ObjectValues=std::array<double,13>;
+inline const Target* object_target(const Definition& d,BodyId id){
+    auto it=std::find_if(d.targets.begin(),d.targets.end(),[&](const auto& t){return t.body==id;});
+    return it==d.targets.end()?nullptr:&*it;
+}
+inline bool object_linked(const Definition& d,BodyId id){
+    return std::any_of(d.links.begin(),d.links.end(),[&](const auto& l){return l.a==id||l.b==id;});
+}
+inline ObjectValues object_values(const Definition& d,const Object& o){
+    const auto& p=o.prop;const auto* t=object_target(d,p.id);
+    const auto m=o.motion.value_or(PlatformMotion{});
+    return {p.center.x,p.center.y,p.center.z,p.half.x,p.half.y,p.half.z,p.mass,
+        o.motion?m.travel.x:0,o.motion?m.travel.y:0,o.motion?m.travel.z:0,o.motion?m.period:0,
+        t?t->health:0,t?double(t->points):0};
+}
 class Editor {
     Definition map_=proving_ground();
     std::deque<Definition> undo_,redo_;
@@ -74,6 +92,29 @@ public:
         point.y=g->sample(point).height+half.y;
         d.objects.push_back({{next_,kind,point,half,mass,{}},fixed});
         return replace(std::move(d));
+    }
+    // nullopt = refused, false = unchanged, true = one committed undo item.
+    std::optional<bool> configure_object(BodyId id,const ObjectValues& v){
+        auto d=map_;
+        auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==id;});
+        if(it==d.objects.end()||!std::all_of(v.begin(),v.end(),[](double n){return std::isfinite(n);}))return std::nullopt;
+        const auto old=object_values(d,*it);
+        if(v==old)return false;
+        if(object_linked(d,id)&&!std::equal(v.begin(),v.begin()+6,old.begin()))return std::nullopt;
+        if((it->fixed||it->motion)&&v[6]!=old[6])return std::nullopt;
+        for(std::size_t i=3;i<6;++i)if(v[i]!=old[i]&&!range(v[i],0.05,20))return std::nullopt;
+        if(!it->motion&&!std::equal(v.begin()+7,v.begin()+11,old.begin()+7))return std::nullopt;
+        auto target=std::find_if(d.targets.begin(),d.targets.end(),[&](const auto& t){return t.body==id;});
+        if(target==d.targets.end()){
+            if(v[11]!=0||v[12]!=0)return std::nullopt;
+        }else{
+            if(!range(v[11],1,1000)||!range(v[12],1,10000)||std::floor(v[12])!=v[12])return std::nullopt;
+            target->health=v[11];target->points=static_cast<unsigned>(v[12]);
+        }
+        it->prop.center={v[0],v[1],v[2]};it->prop.half={v[3],v[4],v[5]};it->prop.mass=v[6];
+        if(it->motion)it->motion=PlatformMotion{{v[7],v[8],v[9]},v[10]};
+        if(!replace(std::move(d)))return std::nullopt;
+        return true;
     }
     bool target(Vec3 point){
         if(!location(point))return false;

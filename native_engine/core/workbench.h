@@ -821,6 +821,40 @@ public:
             if(!map_editor_.configure_goal(index-1,destination-1,g))return "Invalid goal settings";
             map_changed();return "Goal settings saved";
         }
+        if(action=="map_objects_ui"){
+            if(!map_editing_)return "Open map editor first";
+            const auto& d=map_editor_.design();
+            const auto number=[](double n){std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17)<<n;return s.str();};
+            std::string out="MAP OBJECTS1\n"+std::to_string(terrain_revision_);
+            for(const auto& o:d.objects){
+                const auto id=o.prop.id;
+                unsigned flags=(o.fixed?1u:0u)|(o.motion?2u:0u)|(maps::object_target(d,id)?4u:0u)|
+                    (maps::object_linked(d,id)?8u:0u)|(map_selected_&&*map_selected_==maps::Selection{maps::Element::object,id}?16u:0u);
+                out+="\n"+std::to_string(id)+"\t"+std::to_string(static_cast<unsigned>(o.prop.kind))+"\t"+std::to_string(flags);
+                for(double n:maps::object_values(d,o))out+="\t"+number(n);
+            }
+            return out;
+        }
+        if(action=="map_object_select"||action=="map_object_checked"){
+            if(!map_editing_)return "Open map editor first";
+            const bool select=action=="map_object_select";
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid map object settings";
+            const auto* a=value.as<json::Value::Array>();unsigned id=0;
+            if(!a||a->size()!=(select?2u:15u)||!maps::uint((*a)[1],1000,1000000,id))return "Invalid map object settings";
+            const auto* rev=(*a)[0].as<std::string>();
+            if(!rev||*rev!=std::to_string(terrain_revision_))return "Map changed; reopen object inspector";
+            const auto& d=map_editor_.design();
+            if(std::none_of(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==id;}))return "Invalid map object settings";
+            if(!select){
+                maps::ObjectValues v{};
+                for(std::size_t i=0;i<v.size();++i)if(!maps::number((*a)[i+2],v[i]))return "Invalid map object settings";
+                auto changed=map_editor_.configure_object(id,v);
+                if(!changed.has_value())return "Invalid map object settings";
+                if(*changed)map_changed();
+            }
+            map_tool_="select";map_selected_=maps::Selection{maps::Element::object,id};bridge_start_.reset();invalidate();
+            return select?"Selected map element #"+std::to_string(id):"Map object settings saved";
+        }
         if(action=="map_paint_get"){
             if(!map_editing_)return "Open map editor first";
             return "MAP BRUSH1\n"+std::to_string(static_cast<unsigned>(map_surface_))+"\t"+std::to_string(map_brush_);

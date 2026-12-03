@@ -4,6 +4,64 @@ import java.util.*;
 
 final class SelectionInspector {
     static final int POSITION=1,BEAM_PROFILE=2,LOGIC=4,TUNING=8,FLEX_PROFILE=16;
+    static final class MapObjects {
+        static final int FIXED=1,MOVING=2,TARGET=4,LINKED=8,SELECTED=16;
+        static final String[] NAMES={"Crate","Container","Plank","Platform","Barrel"};
+        static final class Item {
+            final int id,kind,flags;final double[] values;
+            Item(int id,int kind,int flags,double[] values){this.id=id;this.kind=kind;this.flags=flags;this.values=values;}
+            boolean has(int flag){return (flags&flag)!=0;}
+            boolean editable(int i){
+                if(i<6)return !has(LINKED);
+                if(i==6)return !has(FIXED)&&!has(MOVING);
+                if(i<11)return has(MOVING);
+                return has(TARGET);
+            }
+            boolean valid(double[] v){
+                if(v==null||v.length!=13)return false;
+                for(int i=0;i<v.length;i++){
+                    if(!Double.isFinite(v[i])||!editable(i)&&v[i]!=values[i])return false;
+                    if(i>=3&&i<=5&&v[i]!=values[i]&&(v[i]<0.05||v[i]>20))return false;
+                }
+                if(Math.abs(v[0])>1000||Math.abs(v[1])>100||Math.abs(v[2])>1000||v[6]<0.1||v[6]>100000)return false;
+                if(kind==4&&Math.abs(v[3]-v[5])>1e-8)return false;
+                if(has(MOVING)){
+                    double distance=Math.hypot(Math.hypot(v[7],v[8]),v[9]);
+                    if(v[10]<2||v[10]>120||distance<0.1||distance>30||distance*Math.PI/v[10]>2||
+                        Math.abs(v[0]+v[7])>1000||Math.abs(v[1]+v[8])>100||Math.abs(v[2]+v[9])>1000)return false;
+                }
+                return !has(TARGET)||v[11]>=1&&v[11]<=1000&&v[12]>=1&&v[12]<=10000&&v[12]==Math.floor(v[12]);
+            }
+        }
+        final String revision;final List<Item> items;
+        MapObjects(String revision,List<Item> items){this.revision=revision;this.items=Collections.unmodifiableList(items);}
+        static MapObjects parse(String raw){
+            if(raw==null||raw.length()>65536)return null;
+            String[] lines=raw.split("\\n",-1);
+            if(lines.length<2||lines.length>130||!"MAP OBJECTS1".equals(lines[0])||!lines[1].matches("[0-9]{1,20}"))return null;
+            List<Item> items=new ArrayList<>();Set<Integer> ids=new HashSet<>();
+            try{
+                for(int i=2;i<lines.length;i++){
+                    String[] row=lines[i].split("\\t",-1);if(row.length!=16)return null;
+                    int id=Integer.parseInt(row[0]),kind=Integer.parseInt(row[1]),flags=Integer.parseInt(row[2]);
+                    if(id<1000||id>1000000||!ids.add(id)||kind<0||kind>4||flags<0||flags>31)return null;
+                    double[] v=new double[13];for(int j=0;j<v.length;j++){v[j]=Double.parseDouble(row[j+3]);if(!Double.isFinite(v[j]))return null;}
+                    Item item=new Item(id,kind,flags,v);
+                    if(v[3]<=0||v[4]<=0||v[5]<=0||!item.valid(v)||
+                       item.has(MOVING)&&(kind!=3||item.has(FIXED)||item.has(TARGET)||item.has(LINKED))||
+                       !item.has(MOVING)&&(v[7]!=0||v[8]!=0||v[9]!=0||v[10]!=0)||
+                       !item.has(TARGET)&&(v[11]!=0||v[12]!=0))return null;
+                    items.add(item);
+                }
+            }catch(NumberFormatException ex){return null;}
+            return new MapObjects(lines[1],items);
+        }
+        String payload(Item item,double[] values){
+            if(!items.contains(item)||!item.valid(values))throw new IllegalArgumentException("Invalid map object settings");
+            return "[\""+revision+"\","+item.id+","+numbers(values)+"]";
+        }
+        String selection(Item item){return "[\""+revision+"\","+item.id+"]";}
+    }
     static final class Logic {
         final int id,a,b,out;final double threshold;
         Logic(int id,int a,int b,int out,double threshold){this.id=id;this.a=a;this.b=b;this.out=out;this.threshold=threshold;}
