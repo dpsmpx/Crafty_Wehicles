@@ -14,6 +14,34 @@ final class ServerLanguage {
     }
     private static Locale effective(){return effective(choice,Locale.getDefault());}
     static {
+        RU.put("Room","Комната");
+        RU.put("Players","Игроки");
+        RU.put("History","История");
+        RU.put("Settings","Настройки");
+        RU.put("Selected","Выбрано");
+        RU.put("Running","Работает");
+        RU.put("Room configuration","Настройки комнаты");
+        RU.put("Network and security","Сеть и безопасность");
+        RU.put("Map","Карта");
+        RU.put("Trusted LAN","Доверенная LAN");
+        RU.put("Loopback only","Только локально");
+        RU.put("Connected","Подключено");
+        RU.put("Reserved","Зарезервировано");
+        RU.put("Waiting for server snapshot","Ожидание данных сервера");
+        RU.put("No active room","Нет активной комнаты");
+        RU.put("No players","Нет игроков");
+        RU.put("Room administration","Управление комнатой");
+        RU.put("Player roster","Список игроков");
+        RU.put("Recent matches","Последние матчи");
+        RU.put("Saved match history","Сохранённая история матчей");
+        RU.put("Saved history remains on this device.","Сохранённая история остаётся на устройстве.");
+        RU.put("Journal usage","Размер журнала");
+        RU.put("Journal full or failed","Журнал заполнен или повреждён");
+        RU.put("General","Общие");
+        RU.put("Diagnostics","Диагностика");
+        RU.put("Notification permission granted","Разрешение на уведомления выдано");
+        RU.put("Notification permission not granted","Нет разрешения на уведомления");
+        RU.put("Request notification permission","Запросить разрешение на уведомления");
         RU.put("Share LAN invitation","Поделиться приглашением");
         RU.put("Invitation unavailable. Enable LAN, unlock admission and check local IPv4.","Приглашение недоступно. Включите LAN, разрешите вход и проверьте IPv4.");
         RU.put("Choose address reachable by your player","Выберите адрес, доступный другому игроку");

@@ -180,6 +180,8 @@ jobs:
           java -cp build/native-android/server-tests com.dpsmpx.craftyvehicles.server.RoomConfigTest
           javac --release 8 -encoding UTF-8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/ServerLanguage.java native_engine/android-server/tests/ServerLanguageTest.java
           java -cp build/native-android/server-tests com.dpsmpx.craftyvehicles.server.ServerLanguageTest
+          javac --release 8 -encoding UTF-8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/ServerDashboard.java native_engine/android-server/tests/ServerDashboardTest.java
+          java -cp build/native-android/server-tests com.dpsmpx.craftyvehicles.server.ServerDashboardTest
       - name: Package and sign standalone native preview
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}

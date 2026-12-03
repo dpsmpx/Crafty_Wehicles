@@ -19,6 +19,7 @@ public final class ServerService extends Service {
     static native boolean nativeValidateMap(byte[] map,boolean cooperative);
     private static native boolean nativeAdvance(long handle,long elapsed);
     private static native String nativeStatus(long handle);
+    private static native String nativeDashboard(long handle);
     private static native String nativeHistory(long handle);
     private static native String nativeInvitation(long handle);
     private static native boolean nativeAdmin(long handle,int action,int player);
@@ -34,6 +35,8 @@ public final class ServerService extends Service {
     private volatile String status="Stopped";
     private volatile String result="";
     private volatile String diagnostics="No server session yet",lastHistory="";
+    private volatile ServerDashboard dashboard;
+    private volatile RoomConfig activeConfig;
     private boolean destroyed;
     // The following fields and native object are owned only by worker.
     private long handle,last,statusDue,addressDue,startedAt,memoryDue;
@@ -58,6 +61,7 @@ public final class ServerService extends Service {
                 String thermal="unavailable";
                 if(Build.VERSION.SDK_INT>=29)thermal=Integer.toString(getSystemService(PowerManager.class).getCurrentThermalStatus());
                 diagnostics=nativeStatus(handle)+"\nUptime "+((now-startedAt)/1000000000L)+" s | thermal "+thermal+" | process PSS "+(pssKiB>=0?Long.toString(pssKiB)+" KiB":"unavailable")+" | trim "+memoryTrim;
+                dashboard=ServerDashboard.parse(nativeDashboard(handle));
                 status=addresses+diagnostics;
                 statusDue=now+500000000L;
             }
@@ -88,6 +92,15 @@ public final class ServerService extends Service {
     int state(){return state;}
     String status(){return status+(result.isEmpty()?"":"\n"+result);}
     String diagnostics(){return diagnostics;}
+    ServerDashboard dashboard(){return state==RUNNING?dashboard:null;}
+    RoomConfig activeConfig(){return state==RUNNING||state==STARTING?activeConfig:null;}
+    long roomGeneration(){return generation;}
+    boolean adminBusy(){return adminPending;}
+    void adminFor(long run,int action,int player){
+        if(!invitationActive(run))return;
+        if(action==2){ServerDashboard d=dashboard();if(d==null||!d.contains(player))return;}
+        admin(action,player);
+    }
     private Notification notification(){
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,ServerActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,ServerService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
@@ -118,7 +131,7 @@ public final class ServerService extends Service {
         }catch(RuntimeException e){
             status="Foreground start failed: "+e.getClass().getSimpleName();releaseWake();stopForeground(true);stopSelf(startId);return START_NOT_STICKY;
         }
-        state=STARTING;status="Starting server";result="";
+        dashboard=null;activeConfig=config;state=STARTING;status="Starting server";result="";
         final String journal=new File(getFilesDir(),"matches.jsonl").getAbsolutePath();
         worker.post(()->{
             if(state!=STARTING||generation!=run)return;
@@ -161,7 +174,10 @@ public final class ServerService extends Service {
         if(state!=RUNNING||adminPending)return;
         adminPending=true;final long run=generation;
         worker.post(()->{
-            if(state==RUNNING&&generation==run&&handle!=0)result=nativeAdmin(handle,action,player)?"Command accepted":"Command refused";
+            if(state==RUNNING&&generation==run&&handle!=0){
+                result=nativeAdmin(handle,action,player)?"Command accepted":"Command refused";
+                dashboard=ServerDashboard.parse(nativeDashboard(handle));
+            }
             main.post(()->{if(generation==run)adminPending=false;});
         });
     }
@@ -204,7 +220,7 @@ public final class ServerService extends Service {
     void stopRoom(String message){
         if(destroyed||state==STOPPING)return;
         if(state==IDLE){stopSelf();return;}
-        state=STOPPING;status="Stopping";++generation;requests.reset(generation);adminPending=false;worker.removeCallbacks(tick);
+        state=STOPPING;dashboard=null;activeConfig=null;status="Stopping";++generation;requests.reset(generation);adminPending=false;worker.removeCallbacks(tick);
         worker.post(()->{
             dispose();
             main.post(()->{

@@ -45,6 +45,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_server_Serve
     try{if(room(handle)){const auto text=room(handle)->status();return env->NewStringUTF(text.c_str());}}catch(...){}
     return env->NewStringUTF("Server status unavailable");
 }
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_server_ServerService_nativeDashboard(JNIEnv* env,jclass,jlong handle){
+    try{if(auto* instance=room(handle)){auto text=instance->dashboard();return env->NewStringUTF(text.c_str());}}catch(...){}
+    return nullptr;
+}
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_server_ServerService_nativeHistory(JNIEnv* env,jclass,jlong handle){
     try{if(room(handle)){const auto text=room(handle)->history_text();return env->NewStringUTF(text.c_str());}}catch(...){}
     return env->NewStringUTF("");

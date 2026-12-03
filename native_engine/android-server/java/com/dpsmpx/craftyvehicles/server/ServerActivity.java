@@ -21,7 +21,7 @@ public final class ServerActivity extends Activity {
     private ServerService service;
     private boolean bound;
     private TextView status;
-    private EditText port,capacity,grace,player,code;
+    private EditText port,capacity,grace,code;
     private Spinner mode;
     private CheckBox lan,discover,custom;
     private Button importMap,clearMap;
@@ -93,7 +93,7 @@ public final class ServerActivity extends Activity {
                 ServerLanguage.choose(choice);
                 int current=mode.getSelectedItemPosition();
                 for(java.util.Map.Entry<TextView,String> entry:labels.entrySet())entry.getKey().setText(ServerLanguage.text(entry.getValue()));
-                modeLabels(current);refreshMapMessage();
+                modeLabels(current);refreshMapMessage();rosterSignature="";showPage(selectedPage);
                 status.setText(ServerLanguage.status(service==null?"Connecting to local service":service.status()));
                 if(service!=null)service.refreshLanguage();
             }).setNegativeButton(ServerLanguage.text("Cancel"),null).show();
@@ -101,7 +101,86 @@ public final class ServerActivity extends Activity {
     private Button generateKey;
     private static final int PICK_MAP=77, EXPORT_JOURNAL=78;
     private Button copyDiagnostics,exportJournal,clearJournal;
-    private Button start,stop,lock,unlock,kick,history,shareInvitation;
+    private Button primary,admission,history,shareInvitation;
+    private TextView roomState,roomSummary,playerSummary,journalSummary,permissionSummary;
+    private LinearLayout playerRows;
+    private String rosterSignature="";
+    private final LinearLayout[] pages=new LinearLayout[4];
+    private final Button[] tabs=new Button[4];
+    private static final String[] TAB_NAMES={"Room","Players","History","Settings"};
+    private int selectedPage,lastPrimaryState=-1;
+    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    private void style(Button b,boolean mainAction,boolean danger){
+        CvUiStyle.button(b,dp(CvPalette.RADIUS_DP),Math.max(1,dp(1)),255,mainAction,danger);
+        b.setMinimumHeight(dp(mainAction?CvPalette.PRIMARY_DP:CvPalette.TOUCH_DP));
+    }
+    private TextView heading(LinearLayout layout,String key){
+        TextView t=new TextView(this);label(t,key);t.setTextColor(CvPalette.TEXT);t.setTextSize(20);
+        t.setPadding(0,dp(12),0,dp(6));layout.addView(t);return t;
+    }
+    private TextView note(LinearLayout layout,String key){
+        TextView t=new TextView(this);if(key!=null)label(t,key);t.setTextColor(CvPalette.MUTED);t.setTextSize(14);
+        t.setPadding(0,dp(4),0,dp(8));layout.addView(t);return t;
+    }
+    private void setText(TextView view,String value){if(!value.contentEquals(view.getText()))view.setText(value);}
+    private void showPage(int page){
+        selectedPage=Math.max(0,Math.min(pages.length-1,page));
+        if(selectedPage==3&&status!=null)setText(status,ServerLanguage.status(service==null?"Connecting to local service":service.status()));
+        for(int i=0;i<pages.length;i++){
+            View wrapper=(View)pages[i].getParent().getParent();
+            wrapper.setVisibility(i==selectedPage?View.VISIBLE:View.GONE);
+            tabs[i].setSelected(i==selectedPage);
+            style(tabs[i],i==selectedPage,false);
+            tabs[i].setContentDescription(ServerLanguage.text(TAB_NAMES[i])+(i==selectedPage?", "+ServerLanguage.text("Selected"):""));
+        }
+    }
+    private void refreshDashboard(int state,boolean idle,boolean running){
+        ServerService owner=service;
+        String stateKey=owner==null?"Connecting to local service":state==ServerService.RUNNING?"Running":state==ServerService.STARTING?"Starting server":state==ServerService.STOPPING?"Stopping":"Stopped";
+        setText(roomState,ServerLanguage.text(stateKey));
+        roomState.setTextColor(running?CvPalette.SUCCESS:state==ServerService.STARTING||state==ServerService.STOPPING?CvPalette.WARNING:CvPalette.TEXT);
+        int primaryState=ServerDashboard.canStop(state)?1:state==ServerService.STOPPING?2:0;
+        if(primaryState!=lastPrimaryState){style(primary,primaryState==0,primaryState==1);lastPrimaryState=primaryState;}
+        setText(primary,ServerLanguage.text(primaryState==1?"Stop server":primaryState==2?"Stopping":"Start server"));
+        primary.setEnabled(ServerDashboard.canStop(state)||idle);
+        RoomConfig config=owner==null?null:owner.activeConfig();
+        ServerDashboard d=owner==null?null:owner.dashboard();
+        String waiting=ServerLanguage.text(running?"Waiting for server snapshot":"No active room");
+        setText(roomSummary,config==null?waiting:ServerLanguage.text(MODES[config.mode])+" · "+ServerLanguage.text(config.lan?"Trusted LAN":"Loopback only")+
+            (d==null?"":" · TCP "+d.port+" · "+d.connected()+"/"+d.capacity+" "+ServerLanguage.text("Connected")));
+        setText(playerSummary,d==null?waiting:d.connected()+"/"+d.capacity+" "+ServerLanguage.text("Connected")+" · "+(d.players.size()-d.connected())+" "+ServerLanguage.text("Reserved"));
+        setText(admission,ServerLanguage.text(d!=null&&d.locked?"Unlock admission":"Lock admission"));
+        admission.setEnabled(d!=null&&!owner.adminBusy());
+        shareInvitation.setEnabled(d!=null&&!d.locked&&config!=null&&config.lan);
+        setText(journalSummary,d==null?ServerLanguage.text("Saved history remains on this device."):ServerLanguage.text("Journal usage")+": "+d.journalBytes+" B · "+d.segments+"/4"+(d.journalFailed?" · "+ServerLanguage.text("Journal full or failed"):""));
+        journalSummary.setTextColor(d!=null&&d.journalFailed?CvPalette.ERROR:CvPalette.MUTED);
+        String signature=d==null?"none":Long.toString(owner.roomGeneration())+":"+d.players.stream().map(x->x.id+":"+x.reserved).collect(java.util.stream.Collectors.joining(","));
+        if(!signature.equals(rosterSignature)){
+            rosterSignature=signature;playerRows.removeAllViews();
+            if(d==null||d.players.isEmpty()){
+                TextView empty=new TextView(this);empty.setText(ServerLanguage.text(d==null?"No active room":"No players"));empty.setTextColor(CvPalette.MUTED);playerRows.addView(empty);
+            }else for(ServerDashboard.Player entry:d.players){
+                final long run=owner.roomGeneration();
+                LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                TextView identity=new TextView(this);identity.setText("#"+entry.id+" · "+ServerLanguage.text(entry.reserved?"Reserved":"Connected"));identity.setTextColor(CvPalette.TEXT);
+                row.addView(identity,new LinearLayout.LayoutParams(0,-2,1));
+                Button remove=new Button(this);remove.setText(ServerLanguage.text("Remove"));style(remove,false,true);row.addView(remove);
+                remove.setOnClickListener(v->{
+                    if(service!=owner||!owner.invitationActive(run))return;
+                    new AlertDialog.Builder(this).setMessage(ServerLanguage.text("Remove player #")+entry.id+ServerLanguage.text(" without reconnect reservation?"))
+                        .setPositiveButton(ServerLanguage.text("Remove"),(dialog,which)->{if(service==owner)owner.adminFor(run,2,entry.id);})
+                        .setNegativeButton(ServerLanguage.text("Cancel"),null).show();
+                });
+                playerRows.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            }
+        }
+        for(int i=0;i<playerRows.getChildCount();i++){
+            View row=playerRows.getChildAt(i);
+            if(row instanceof LinearLayout)((LinearLayout)row).getChildAt(1).setEnabled(d!=null&&!owner.adminBusy());
+        }
+        boolean notifications=Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;
+        setText(permissionSummary,ServerLanguage.text(notifications?"Notification permission granted":"Notification permission not granted"));
+    }
     private final Runnable refresh=new Runnable(){
         @Override public void run(){
             int state=service==null?ServerService.IDLE:service.state();
@@ -111,9 +190,8 @@ public final class ServerActivity extends Activity {
             if(observedImport&&!importing){boolean present=ServerFiles.hasMap(ServerActivity.this);mapMessage(present?"Imported map saved in private storage":"No imported map");}
             observedImport=importing;
             boolean running=state==ServerService.RUNNING;
-            status.setText(ServerLanguage.status(service==null?"Connecting to local service":service.status()));
-            start.setEnabled(idle);stop.setEnabled(state==ServerService.STARTING||running);
-            lock.setEnabled(running);unlock.setEnabled(running);kick.setEnabled(running);history.setEnabled(running||idle);shareInvitation.setEnabled(running);
+            if(selectedPage==3)setText(status,ServerLanguage.status(service==null?"Connecting to local service":service.status()));
+            refreshDashboard(state,idle,running);history.setEnabled(running||idle);
             copyDiagnostics.setEnabled(service!=null);exportJournal.setEnabled(idle);clearJournal.setEnabled(idle);
             port.setEnabled(idle);code.setEnabled(idle);generateKey.setEnabled(idle);capacity.setEnabled(idle&&mode.getSelectedItemPosition()<2);
             grace.setEnabled(idle);mode.setEnabled(idle);lan.setEnabled(idle);discover.setEnabled(idle&&lan.isChecked());
@@ -124,36 +202,55 @@ public final class ServerActivity extends Activity {
         }
     };
     private final ServiceConnection connection=new ServiceConnection(){
-        @Override public void onServiceConnected(ComponentName name,IBinder binder){service=((ServerService.LocalBinder)binder).service();service.refreshLanguage();}
+        @Override public void onServiceConnected(ComponentName name,IBinder binder){service=((ServerService.LocalBinder)binder).service();rosterSignature="";service.refreshLanguage();}
         @Override public void onServiceDisconnected(ComponentName name){service=null;}
     };
     private EditText field(LinearLayout layout,String label,String initial){
-        TextView caption=new TextView(this);label(caption,label);layout.addView(caption);
-        EditText edit=new EditText(this);edit.setSingleLine(true);edit.setInputType(InputType.TYPE_CLASS_NUMBER);edit.setText(initial);layout.addView(edit);return edit;
+        TextView caption=new TextView(this);label(caption,label);caption.setTextColor(CvPalette.MUTED);layout.addView(caption);
+        EditText edit=new EditText(this);edit.setSingleLine(true);edit.setInputType(InputType.TYPE_CLASS_NUMBER);edit.setText(initial);edit.setTextColor(CvPalette.TEXT);edit.setMinimumHeight(dp(CvPalette.TOUCH_DP));layout.addView(edit);return edit;
     }
     private Button button(LinearLayout layout,String text,View.OnClickListener action){
-        Button b=new Button(this);label(b,text);int densityRadius=Math.round(CvPalette.RADIUS_DP*getResources().getDisplayMetrics().density);
-        CvUiStyle.button(b,densityRadius,Math.max(1,Math.round(getResources().getDisplayMetrics().density)),255,"Start server".equals(text),"Stop server".equals(text));
-        b.setMinimumHeight(Math.round(CvPalette.TOUCH_DP*getResources().getDisplayMetrics().density));b.setOnClickListener(action);layout.addView(b);return b;
+        Button b=new Button(this);label(b,text);style(b,false,text.startsWith("Clear"));
+        b.setOnClickListener(action);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(6);layout.addView(b,params);return b;
     }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         ServerLanguage.choose(ServerFiles.prefs(this).getString("uiLanguage","system"));
-        ScrollView scroll=new ScrollView(this);LinearLayout content=new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);int padding=(int)(16*getResources().getDisplayMetrics().density);content.setPadding(padding,padding,padding,padding);
-        scroll.setBackgroundColor(CvPalette.BACKGROUND);scroll.addView(content);setContentView(scroll);
-        TextView title=new TextView(this);label(title,"Crafty Vehicles Server");title.setTextSize(24);content.addView(title);
-        TextView note=new TextView(this);label(note,"Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery.");content.addView(note);
-        button(content,"Language",v->languageDialog());
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(CvPalette.BACKGROUND);shell.setPadding(dp(12),dp(8),dp(12),dp(8));setContentView(shell);
+        TextView title=new TextView(this);label(title,"Crafty Vehicles Server");title.setTextSize(24);title.setTextColor(CvPalette.TEXT);shell.addView(title);
+        roomState=note(shell,null);roomState.setTextSize(18);
+        roomSummary=note(shell,null);
+        primary=new Button(this);primary.setText(ServerLanguage.text("Start server"));style(primary,true,false);primary.setEnabled(false);
+        primary.setOnClickListener(v->{if(service==null)return;if(ServerDashboard.canStop(service.state()))service.stopRoom("Stopped");else startRoom();});
+        shell.addView(primary,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);
+        for(int i=0;i<tabs.length;i++){
+            final int page=i;Button tab=new Button(this);label(tab,TAB_NAMES[i]);style(tab,false,false);tab.setTextSize(14);
+            tab.setOnClickListener(v->showPage(page));tabs[i]=tab;
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);params.setMargins(dp(2),dp(6),dp(2),dp(6));nav.addView(tab,params);
+        }
+        shell.addView(nav,new LinearLayout.LayoutParams(-1,-2));
+        FrameLayout pageHost=new FrameLayout(this);shell.addView(pageHost,new LinearLayout.LayoutParams(-1,0,1));
+        for(int i=0;i<pages.length;i++){
+            LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);pages[i]=page;
+            ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(page);
+            FrameLayout wrapper=new FrameLayout(this);wrapper.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+            // The page root is inside a persistent scroll view: no form rebuild on navigation.
+            pageHost.addView(wrapper,new FrameLayout.LayoutParams(-1,-1));
+        }
+        LinearLayout content=pages[0];heading(content,"Room configuration");
         mode=new Spinner(this);modeLabels(0);content.addView(mode);
         port=field(content,"TCP port (1024–65535)","27851");
         capacity=field(content,"Player limit (1–8; match modes use fixed capacity)","8");
         grace=field(content,"Reconnect grace seconds (0–30)","30");
+        heading(content,"Network and security");
         code=field(content,"Optional invitation key (64 hex characters)","");
         code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);
         generateKey=button(content,"Generate and copy private invitation key",v->{if(ServerFiles.importing()||service==null||service.state()!=ServerService.IDLE)return;String key=invitationKey();code.setText(key);copySensitive(key);});
         lan=new CheckBox(this);label(lan,"Allow connections from trusted LAN (all IPv4 interfaces)");content.addView(lan);
         discover=new CheckBox(this);label(discover,"Advertise room by UDP");content.addView(discover);
+        note(content,"Trusted LAN only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not expose the port to the Internet. Running with the screen off may consume battery.");
+        heading(content,"Map");
         custom=new CheckBox(this);label(custom,"Use imported map (sandbox / cargo co-op)");content.addView(custom);
         mapStatus=new TextView(this);content.addView(mapStatus);
         importMap=button(content,"Import map JSON",v->{
@@ -170,22 +267,17 @@ public final class ServerActivity extends Activity {
         mode.setSelection(savedConfig.mode);lan.setChecked(savedConfig.lan);discover.setChecked(savedConfig.discover);
         boolean hasMap=ServerFiles.hasMap(this);observedImport=ServerFiles.importing();
         custom.setChecked(savedConfig.custom&&hasMap);mapMessage(observedImport?"Validating map...":hasMap?"Imported map saved in private storage":savedConfig.custom?"Selected map is missing; import again":"No imported map");
-        start=button(content,"Start server",v->startRoom());
-        stop=button(content,"Stop server",v->{if(service!=null)service.stopRoom("Stopped");});
-        status=new TextView(this);status.setTextIsSelectable(true);status.setTextSize(14);content.addView(status);
-        lock=button(content,"Lock admission",v->{if(service!=null)service.admin(0,0);});
-        unlock=button(content,"Unlock admission",v->{if(service!=null)service.admin(1,0);});
-        shareInvitation=button(content,"Share LAN invitation",v->shareInvitation());
-        player=field(content,"Player ID to remove","");
-        kick=button(content,"Remove player",v->{
-            try{
-                int id=Integer.parseInt(player.getText().toString());
-                if(id<1||id>1000000)throw new NumberFormatException();
-                new AlertDialog.Builder(this).setMessage(ServerLanguage.text("Remove player #")+id+ServerLanguage.text(" without reconnect reservation?"))
-                    .setPositiveButton(ServerLanguage.text("Remove"),(d,w)->{if(service!=null)service.admin(2,id);}).setNegativeButton(ServerLanguage.text("Cancel"),null).show();
-            }catch(NumberFormatException e){Toast.makeText(this,ServerLanguage.text("Invalid player ID"),Toast.LENGTH_SHORT).show();}
-        });
-        history=button(content,"Copy latest match history (JSONL)",v->{
+        LinearLayout players=pages[1];heading(players,"Room administration");
+        playerSummary=note(players,null);
+        admission=button(players,"Lock admission",v->{
+            ServerService owner=service;ServerDashboard d=owner==null?null:owner.dashboard();
+            if(d!=null)owner.adminFor(owner.roomGeneration(),d.locked?1:0,0);
+        });admission.setEnabled(false);
+        shareInvitation=button(players,"Share LAN invitation",v->shareInvitation());shareInvitation.setEnabled(false);
+        heading(players,"Player roster");
+        playerRows=new LinearLayout(this);playerRows.setOrientation(LinearLayout.VERTICAL);players.addView(playerRows);
+        LinearLayout historyPage=pages[2];heading(historyPage,"Recent matches");
+        history=button(historyPage,"Copy latest match history (JSONL)",v->{
             if(service!=null)service.history(text->{
                 if(isFinishing()||isDestroyed())return;
                 if(text.isEmpty()){Toast.makeText(this,ServerLanguage.text("No completed matches"),Toast.LENGTH_SHORT).show();return;}
@@ -193,24 +285,33 @@ public final class ServerActivity extends Activity {
                 Toast.makeText(this,ServerLanguage.text("History copied"),Toast.LENGTH_SHORT).show();
             });
         });
-        copyDiagnostics=button(content,"Copy server diagnostics",v->{
+        LinearLayout settings=pages[3];heading(settings,"General");
+        button(settings,"Language",v->languageDialog());
+        permissionSummary=note(settings,null);
+        if(Build.VERSION.SDK_INT>=33)button(settings,"Request notification permission",v->{if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},75);});
+        heading(settings,"Diagnostics");
+        status=new TextView(this);status.setTextColor(CvPalette.TEXT);status.setTextIsSelectable(true);status.setTextSize(14);settings.addView(status);
+        copyDiagnostics=button(settings,"Copy server diagnostics",v->{
             if(service==null)return;
             getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Server diagnostics",service.diagnostics()));
             Toast.makeText(this,ServerLanguage.text("Diagnostics copied (no addresses or invitation keys)"),Toast.LENGTH_SHORT).show();
         });
-        exportJournal=button(content,"Export saved match history (JSONL)",v->{
+        heading(historyPage,"Saved match history");journalSummary=note(historyPage,null);
+        exportJournal=button(historyPage,"Export saved match history (JSONL)",v->{
             if(!storageIdle())return;
             Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"crafty-vehicles-matches.jsonl");
             startActivityForResult(save,EXPORT_JOURNAL);
         });
-        clearJournal=button(content,"Clear saved match history",v->{
+        clearJournal=button(historyPage,"Clear saved match history",v->{
             if(!storageIdle())return;
             new AlertDialog.Builder(this).setTitle(ServerLanguage.text("Permanently clear saved history?"))
                 .setMessage(ServerLanguage.text("All four local history segments will be deleted. Export a copy first. Exported files and the current in-memory history are not changed."))
                 .setNegativeButton(ServerLanguage.text("Cancel"),null).setPositiveButton(ServerLanguage.text("Delete"),(dialog,which)->journalOperation(null,true)).show();
         });
-        TextView journal=new TextView(this);label(journal,"History is append-only, up to four 1 MiB segments. No automatic deletion. Stop the server to export or clear saved history. A full or damaged journal prevents further recording; export before clearing. Copy latest exports the latest 16 records held in memory.");content.addView(journal);
+        note(historyPage,"History is append-only, up to four 1 MiB segments. No automatic deletion. Stop the server to export or clear saved history. A full or damaged journal prevents further recording; export before clearing. Copy latest exports the latest 16 records held in memory.");
+        showPage(saved==null?0:saved.getInt("dashboardPage",0));
+        refreshDashboard(ServerService.IDLE,false,false);
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},75);
     }
@@ -282,6 +383,10 @@ public final class ServerActivity extends Activity {
         }catch(IllegalArgumentException e){Toast.makeText(this,ServerLanguage.text("Invalid server settings"),Toast.LENGTH_SHORT).show();}
         catch(RuntimeException e){Toast.makeText(this,ServerLanguage.text("Unable to start foreground server"),Toast.LENGTH_LONG).show();}
     }
+    @Override protected void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);out.putInt("dashboardPage",selectedPage);
+    }
+    @Override public void onBackPressed(){if(selectedPage!=0)showPage(0);else super.onBackPressed();}
     @Override protected void onStart(){
         super.onStart();bound=bindService(new Intent(this,ServerService.class),connection,BIND_AUTO_CREATE);main.post(refresh);
     }

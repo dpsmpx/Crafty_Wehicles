@@ -220,3 +220,7 @@ Saved CRP1 archives open from the private garage via background bounded CRC-chec
 
 
 Replay CRP2: запись исходного рельефа и его восстановление в существующем проигрывателе, без изменения гаража. Старые CRP1 открываются как сцена с нейтральной поверхностью.
+
+
+### UX-08 — dedicated server dashboard (CI pending)
+Separate persistent Room, Players, History and Settings pages with one state-dependent Start/Stop action, shared palette, actual running configuration, status, notification permission and diagnostics. Local SERVER_UI1 snapshot exposes actual port, admission, key-required flag (not the key), discovery, journal use, and authoritative player IDs with reconnect reservation state. Player removal uses roster rows and generation-scoped confirmation; admission toggles from actual state. No service restart on page changes, history storage/import and sensitive invitation handling retained. Java tests validate bounds, roster ordering and state guards. No wire protocol change. Actual device layout, accessibility, lifecycle, roster refresh and permission behavior require Android acceptance. No release requested.

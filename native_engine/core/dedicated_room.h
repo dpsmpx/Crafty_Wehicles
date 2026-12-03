@@ -132,6 +132,17 @@ public:
         out<<"\n"<<host_->diagnostic_text();
         return out.str();
     }
+    // Bounded, versioned local presentation snapshot, never a network packet.
+    std::string dashboard()const{
+        std::ostringstream out;
+        out<<"SERVER_UI1\t"<<host_->port().value_or(0)<<"\t"<<host_->capacity()<<"\t"
+           <<unsigned(host_->admission_locked())<<"\t"<<unsigned(host_->code_required())<<"\t"
+           <<unsigned(host_->discovery_endpoint().has_value())<<"\t"<<journal_.bytes()<<"\t"<<journal_.segment_count()<<"\t"<<unsigned(journal_.failed());
+        for(const auto& [id,v]:host_->host().arena().vehicles()){
+            (void)v;out<<"\n"<<id<<"\t"<<unsigned(host_->player_reserved(id));
+        }
+        return out.str();
+    }
     std::string history_text()const{
         std::string out;
         for(const auto& record:host_->history()){out+=history_json(record);out+='\n';}

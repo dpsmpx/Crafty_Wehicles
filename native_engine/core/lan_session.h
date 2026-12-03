@@ -276,6 +276,10 @@ public:
     std::size_t connections()const{return connections_.size();}
     unsigned capacity()const{return capacity_;}
     std::size_t reserved()const{return detached_.size();}
+    // Local administration only. Do not expose resume tokens or transport identity.
+    bool player_reserved(PlayerId id)const{
+        return std::any_of(detached_.begin(),detached_.end(),[id](const auto& entry){return entry.second.id==id;});
+    }
     MatchPhase match_phase()const{return phase_;}
     Competition competition()const{return competition_;}
     const CaptureState& capture_state()const{return capture_;}
