@@ -55,6 +55,8 @@ public:
     double spacing()const{return spacing_;}
     double x_origin()const{return x0_;}
     double z_origin()const{return z0_;}
+    const std::vector<double>& heights()const{return heights_;}
+    const std::vector<Surface>& materials()const{return materials_;}
 };
 struct Ground {
     double height{};

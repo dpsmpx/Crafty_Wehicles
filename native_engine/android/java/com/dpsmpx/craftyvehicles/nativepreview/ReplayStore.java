@@ -32,9 +32,13 @@ final class ReplayStore {
     }
     synchronized List<Entry> entries(){synchronized(ReplayStore.class){return scan();}}
     static long total(List<Entry> entries){long bytes=0;for(Entry e:entries)bytes+=e.bytes;return bytes;}
+    static boolean hasTerrain(byte[] bytes){return bytes!=null&&bytes.length>=12&&u32(bytes,0)==0x32505243L;}
     private static long u32(byte[] b,int at){return (b[at]&255L)|((b[at+1]&255L)<<8)|((b[at+2]&255L)<<16)|((b[at+3]&255L)<<24);}
     static boolean validArchive(byte[] bytes,int count){
-        if(bytes==null||bytes.length<12||bytes.length>MAX_ARCHIVE||u32(bytes,0)!=0x31505243L||u32(bytes,4)!=count||count<1||count>36001)return false;
+        if(bytes==null||bytes.length<12||bytes.length>MAX_ARCHIVE||u32(bytes,4)!=count||count<1||count>36001)return false;
+        long magic=u32(bytes,0);
+        if(magic!=0x31505243L&&magic!=0x32505243L)return false;
+        if(magic==0x32505243L&&(bytes.length<28||u32(bytes,8)<8||u32(bytes,8)>96*1024||u32(bytes,8)>bytes.length-28))return false;
         CRC32 crc=new CRC32();crc.update(bytes,0,bytes.length-4);return crc.getValue()==u32(bytes,bytes.length-4);
     }
     private static boolean same(File f,byte[] b)throws IOException{

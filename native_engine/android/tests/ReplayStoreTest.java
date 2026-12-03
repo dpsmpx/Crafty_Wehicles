@@ -10,6 +10,11 @@ public final class ReplayStoreTest {
         byte[] bytes=new byte[24];u32(bytes,0,0x31505243L);u32(bytes,4,1);
         CRC32 crc=new CRC32();crc.update(bytes,0,bytes.length-4);u32(bytes,bytes.length-4,crc.getValue());
         check(ReplayStore.validArchive(bytes,1)&&!ReplayStore.validArchive(bytes,2),"CRC and header");
+        check(!ReplayStore.hasTerrain(bytes),"legacy archive has no terrain");
+        byte[] v2=new byte[48];u32(v2,0,0x32505243L);u32(v2,4,1);u32(v2,8,8);
+        System.arraycopy(bytes,0,v2,20,bytes.length);CRC32 outer=new CRC32();outer.update(v2,0,v2.length-4);u32(v2,v2.length-4,outer.getValue());
+        check(ReplayStore.hasTerrain(v2)&&ReplayStore.validArchive(v2,1),"v2 outer metadata and CRC");
+        v2[13]^=1;check(!ReplayStore.validArchive(v2,1),"v2 damage rejected");
         ReplayStatus a=ReplayStatus.parse("REPLAY1\tREADY\t1\t1\t50000\t24\t0\t1"),b=ReplayStatus.parse("REPLAY1\tLIMIT\t2\t1\t50000\t24\t0\t0"),c=ReplayStatus.parse("REPLAY1\tREADY\t3\t1\t50000\t24\t0\t0");
         check(a!=null&&a.pending()&&b!=null&&b.pending()&&c!=null,"status");
         check(ReplayStatus.parse("REPLAY1\tREADY\t1\t0\t0\t12\t0\t1")==null,"reject empty archive");

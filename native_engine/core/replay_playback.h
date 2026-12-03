@@ -1,10 +1,12 @@
 #pragma once
-#include "replay_timeline.h"
+#include "replay_archive.h"
 #include "render_links.h"
 namespace cv::replay {
 // Pure presentation; never advances physics or sends a game command.
 class Playback {
     Timeline timeline_;
+    physics::Ground ground_;
+    bool has_terrain_=false;
     std::size_t index_=std::numeric_limits<std::size_t>::max();
     std::optional<Sample> sample_;
     render::Batches batches_;
@@ -13,6 +15,9 @@ class Playback {
     bool original_=true;
 public:
     explicit Playback(Timeline timeline):timeline_(std::move(timeline)){}
+    explicit Playback(Archive archive):timeline_(std::move(archive.timeline)),ground_(std::move(archive.ground)),has_terrain_(archive.has_terrain){}
+    const physics::Ground& ground()const{return ground_;}
+    bool has_terrain()const{return has_terrain_;}
     std::uint64_t duration()const{return timeline_.duration();}
     std::size_t count()const{return timeline_.count();}
     std::uint64_t step(std::uint64_t time,int direction)const{

@@ -137,10 +137,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         // GLSurfaceView supplies a newly created current context. Old GL
         // handles no longer belong to it; never delete them in the new context.
         a->renderer.abandon();a->gpu.abandon();a->reset_clock();a->cap=-1;a->swap=-1;a->last_scale=-1;a->last_render_width=a->last_render_height=0;
-        auto mesh=cv::render::terrain_mesh(a->session.ground(),120);
+        auto mesh=cv::render::terrain_mesh(a->playback?a->playback->ground():a->session.ground(),120);
         if(!mesh||!a->renderer.initialize()||!a->renderer.set_terrain(*mesh))
             return str(env,"ERROR: "+a->renderer.error());
-        a->uploaded_terrain=a->session.terrain_revision();
+        a->uploaded_terrain=a->playback?UINT64_MAX:a->session.terrain_revision();
         a->gpu.initialize();
         const auto display=eglGetCurrentDisplay();
         a->swap_ok=display!=EGL_NO_DISPLAY&&eglSwapInterval(display,a->policy.vsync?1:0)==EGL_TRUE;
@@ -672,7 +672,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         }
         else if(action=="replay_start"){
             if(previous||a->session.lan())result="Local driving session required";
-            else if(!a->recording.start(App::replay_now(),false))result="Recording active or unsaved";
+            else if(!a->recording.start(App::replay_now(),false,a->session.ground()))result="Recording active or unsaved";
             else result=a->recording.status();
         }
         else if(action=="replay_stop"){a->recording.stop();result=a->recording.status();}
@@ -690,7 +690,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 result=a->session.command(cmd,data);
                 if(result=="OK PLAY"){
                     a->results.new_run();a->recording.stop();
-                    if(a->replay_auto&&!a->session.lan())a->recording.start(App::replay_now(),true);
+                    if(a->replay_auto&&!a->session.lan())a->recording.start(App::replay_now(),true,a->session.ground());
                 }else if(result=="OK EDIT")a->recording.stop();
                 else if(auto event=a->results.observe(result);!event.empty())result=std::move(event);
                 if(previous!=a->session.editing()||rev!=a->session.terrain_revision()){a->reset_clock();log(*a,result);}
@@ -721,14 +721,14 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
         replay::Bytes data(static_cast<std::size_t>(size));
         env->GetByteArrayRegion(bytes,0,size,reinterpret_cast<jbyte*>(data.data()));
         if(env->ExceptionCheck())return JNI_FALSE;
-        auto timeline=replay::Timeline::decode(data);
-        if(!timeline||timeline->count()!=static_cast<std::size_t>(count)||timeline->duration()!=static_cast<std::uint64_t>(duration)||timeline->missed()!=static_cast<std::uint64_t>(missed))return JNI_FALSE;
-        // CRP1 lacks terrain. Use a neutral reference plane and restore
-        // the actual garage terrain before the next live frame.
+        auto archive=replay::Archive::decode(data);
+        if(!archive||archive->timeline.count()!=static_cast<std::size_t>(count)||archive->timeline.duration()!=static_cast<std::uint64_t>(duration)||archive->timeline.missed()!=static_cast<std::uint64_t>(missed))return JNI_FALSE;
+        // CRP1 has an explicitly neutral terrain; CRP2 owns recorded terrain.
+        // On exit the renderer reloads the untouched garage terrain.
         a->uploaded_terrain=UINT64_MAX;
-        auto mesh=render::terrain_mesh(physics::Ground{},120);
+        auto mesh=render::terrain_mesh(archive->ground,120);
         if(!mesh||!a->renderer.set_terrain(*mesh))return JNI_FALSE;
-        a->playback.emplace(std::move(*timeline));a->replay_frame_last={};
+        a->playback.emplace(std::move(*archive));a->replay_frame_last={};
         return JNI_TRUE;
     }catch(...){a->playback.reset();return JNI_FALSE;}
 }

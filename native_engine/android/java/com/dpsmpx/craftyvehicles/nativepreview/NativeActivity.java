@@ -369,6 +369,7 @@ public final class NativeActivity extends Activity {
     private volatile boolean replayViewing,replayOriginal=true;
     private volatile long replayLoadGeneration;
     private LinearLayout replayOverlay;
+    private TextView replayNotice;
     private TextView replayClockLabel;
     private SeekBar replaySeek;
     private Button replayPlay,replayCamera;
@@ -1309,7 +1310,7 @@ public final class NativeActivity extends Activity {
         java.util.List<ReplayStore.Entry> rows=replayStore.entries();
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
         menuNote(body,tr("Replay library")+" · "+rows.size()+" · "+replaySize(ReplayStore.total(rows)));
-        menuNote(body,"Scene preview: terrain, objectives and sound are not reproduced.");
+        menuNote(body,"Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced.");
         if(rows.isEmpty())menuNote(body,"No saved replays");
         AlertDialog[] holder={null};
         for(boolean favorite:new boolean[]{true,false}){
@@ -1347,6 +1348,7 @@ public final class NativeActivity extends Activity {
             view.queueEvent(()->{
                 if(generation!=replayLoadGeneration||owner!=handle)return;
                 boolean ok=data!=null&&loadReplay(owner,data,entry.count,entry.duration,entry.missed);
+                final boolean recordedTerrain=ReplayStore.hasTerrain(data);
                 if(ok){
                     playbackClock.open(entry.duration,replayNow());playbackClock.pause(replayNow());
                     replayOriginal=true;replayViewing=true;
@@ -1358,6 +1360,7 @@ public final class NativeActivity extends Activity {
                     replayLoading=false;
                     if(!ok){modePending=false;Toast.makeText(this,tr("Could not open replay"),Toast.LENGTH_LONG).show();return;}
                     replayDragging=false;mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
+                    replayNotice.setText(tr(recordedTerrain?"Recorded terrain; objectives and sound are not reproduced.":"Scene only — original terrain unavailable; objectives and sound are not reproduced."));
                     replaySeek.setMax((int)((entry.duration+999)/1000));replaySeek.setProgress(0);
                     replayClockLabel.setText(ReplayStatus.clock(0)+" / "+ReplayStatus.clock(entry.duration));
                     replayPlay.setText(tr("Play"));replayCamera.setText(tr("Original camera"));replayOverlay.setVisibility(View.VISIBLE);
@@ -3039,7 +3042,7 @@ public final class NativeActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
         });
         menuNote(body,"A lower limit removes oldest ordinary recordings only after the next successful save. Favorites are protected.");
-        menuNote(body,"Scene preview: terrain, objectives and sound are not reproduced.");
+        menuNote(body,"Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced.");
         captureSettings=()->{d.replayAuto=automatic.isChecked();d.replayLimit=count.getProgress()+1;};
     }
     private void settingsDiagnostics(LinearLayout body,SettingsDraft d){
@@ -3313,7 +3316,7 @@ public final class NativeActivity extends Activity {
         transport.addView(toggle("Close",()->exitReplayViewer()));
         HorizontalScrollView replayControls=new HorizontalScrollView(this);replayControls.addView(transport);
         replayOverlay.addView(replayControls,new LinearLayout.LayoutParams(-1,-2));
-        TextView replayNotice=new TextView(this);replayNotice.setTextColor(Color.WHITE);replayNotice.setText(tr("Scene preview: terrain, objectives and sound are not reproduced."));replayOverlay.addView(replayNotice);
+        replayNotice=new TextView(this);replayNotice.setTextColor(Color.WHITE);replayNotice.setText(tr("Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced."));replayOverlay.addView(replayNotice);
         replayOverlay.setVisibility(View.GONE);root.addView(replayOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         setContentView(root);root.requestApplyInsets();
         if(handle==0){status.setText("ERROR: demo creation");closeMainMenu();}

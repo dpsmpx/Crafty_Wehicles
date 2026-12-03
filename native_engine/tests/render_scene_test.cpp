@@ -86,5 +86,20 @@ int main(){
     auto saved=recording.archive(recording.serial());
     check(saved&&recording.pending()&&!recording.start(200000,false)&&!recording.acknowledge(recording.serial()+1),"retain unsaved archive");
     check(recording.acknowledge(recording.serial())&&!recording.pending()&&recording.start(200000,false),"new fragment after durable acknowledgment");
+    replay::Recorder terrain_recording;
+    check(terrain_recording.start(0,false,g),"record with terrain");
+    terrain_recording.observe(0,1,before,camera,0);terrain_recording.observe(50000,6,scene,camera,0);terrain_recording.stop();
+    auto with_ground=terrain_recording.archive(terrain_recording.serial());check(with_ground.has_value(),"v2 archive");
+    auto restored=replay::Archive::decode(*with_ground);
+    check(restored&&restored->has_terrain&&restored->timeline.count()==2&&restored->timeline.duration()==50000&&restored->ground.field&&near(restored->ground.sample({11,0,-2}).height,g.sample({11,0,-2}).height)&&restored->ground.sample({11,0,-2}).surface==Surface::mud,"terrain parity");
+    auto damaged=*with_ground;damaged[14]^=1;check(!replay::Archive::decode(damaged),"terrain integrity");
+    auto legacy=replay::Archive::decode(*archive);check(legacy&&!legacy->has_terrain,"v1 explicitly scene only");
+    replay::Playback terrain_playback(std::move(*restored));
+    check(terrain_playback.has_terrain()&&terrain_playback.select(50000,true,r::SpringStyle::simple)&&near(terrain_playback.ground().sample({11,0,-2}).height,g.sample({11,0,-2}).height),"playback owns terrain");
+    Ground flat;flat.height=2.5;flat.base=Surface::ice;flat.boundary=4;flat.beyond=Surface::mud;
+    auto flat_bytes=replay::encode_ground(flat);check(flat_bytes.has_value(),"flat terrain encode");
+    auto flat_decoded=replay::decode_ground(*flat_bytes);
+    check(flat_decoded&&flat_decoded->height==2.5&&flat_decoded->at({0,0,5})==Surface::mud&&flat_decoded->at({0,0,0})==Surface::ice,"flat material boundary");
+    flat_bytes->pop_back();check(!replay::decode_ground(*flat_bytes),"reject truncated terrain");
     std::cout<<"render scene and replay timeline checks passed\n";
 }
