@@ -108,6 +108,7 @@ public:
         if(!s.open()||!s.tune())return std::nullopt;
         return s;
     }
+    static bool valid_ipv4(std::string_view ip){return address(ip,1).has_value();}
     // Initiate a nonblocking connection; caller polls without waiting.
     static std::optional<TcpSocket> begin_connect(std::string_view ip,std::uint16_t port,bool& pending){
         pending=false;auto a=address(ip,port);if(!a||!port)return std::nullopt;

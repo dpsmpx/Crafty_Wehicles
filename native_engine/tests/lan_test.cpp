@@ -220,8 +220,54 @@ static int objective_test(bool race,bool slalom=false,bool dedicated=false){
     peers.clear();local.reset();server.reset();
     std::cerr<<"objective physical fixtures passed\n";return 0;
 }
+static void staged_join_test(){
+    SocketRuntime runtime;check(runtime.ready(),"staged join runtime");
+    const std::string code(64,'a');
+    auto host=LanHost::create(cv::play::match_yard(),992,"127.0.0.1",0,false,8,false,Competition::none,0,code);
+    check(host&&host->port(),"staged join host");
+    auto board=cv::editor::Workbench::create();check(bool(board),"staged join board");
+    check(board->command("edit")=="OK EDIT","staged editor");
+    const auto revision=board->terrain_revision();
+    const auto payload="[\"127.0.0.1\","+std::to_string(*host->port())+",\""+code+"\"]";
+    check(board->command("lan_join_begin","[\"not-an-ip\",27851,\"\"]")=="LAN join failed: invalid IPv4 address","invalid address");
+    check(board->command("lan_join_commit")=="LAN join not ready","premature commit rejected");
+    check(board->command("lan_join_begin",payload)=="LAN JOIN TCP","nonblocking begin");
+    check(board->command("lan_join_begin",payload)=="LAN join already pending","duplicate join rejected");
+    check(board->command("play")=="LAN join already pending"&&board->editing(),"editor remains active");
+    check(board->command("lan_join_cancel")=="LAN join cancelled","cancel TCP");
+    check(board->command("lan_join_poll")=="LAN join not pending"&&board->terrain_revision()==revision,"cancel preserves draft");
+    check(board->command("lan_join_begin",payload)=="LAN JOIN TCP","restart");
+    board->suspend_network();
+    check(board->command("lan_join_poll")=="LAN join not pending"&&board->editing(),"pause cancels pending join");
+    check(board->command("lan_join_begin",payload)=="LAN JOIN TCP","retry after pause");
+    std::string result;
+    for(int i=0;i<600;++i){
+        check(host->tick(),"host tick during staged join");
+        result=board->command("lan_join_poll");
+        check(board->editing()&&board->terrain_revision()==revision,"no mode switch during admission");
+        check(board->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"editor keeps rendering during join");
+        if(result=="LAN JOIN READY"||!result.starts_with("LAN JOIN "))break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(result=="LAN JOIN READY","authenticated world snapshot ready");
+    check(board->command("lan_join_commit")=="OK PLAY"&&!board->editing()&&board->lan()&&board->lan()->connected()&&board->lan()->authenticated(),"commit validated admission");
+    check(!board->lan()->controls_armed(),"neutral input required at commit");
+    check(board->command("lan_join_cancel")=="OK EDIT"&&board->editing()&&!board->lan(),"pause-race rollback");
+    auto silent=TcpSocket::listen("127.0.0.1",0);check(bool(silent),"silent TCP listener");
+    const auto silent_port=silent->port();check(bool(silent_port),"silent TCP port");
+    const auto silent_payload="[\"127.0.0.1\","+std::to_string(*silent_port)+",\"\"]";
+    check(board->command("lan_join_begin",silent_payload)=="LAN JOIN TCP","silent begin");
+    for(int i=0;i<100;++i){
+        result=board->command("lan_join_poll");if(result!="LAN JOIN TCP")break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(result=="LAN JOIN TLS","TCP established without TLS");
+    check(board->command("lan_join_poll")=="LAN JOIN TLS","silent handshake polling does not commit");
+    check(board->command("lan_join_cancel")=="LAN join cancelled"&&board->editing(),"TLS cancellation");
+}
 static int regression_test(){
     std::cerr<<"LAN regression start\n";
+    staged_join_test();
     FrameWriter writer;FrameReader reader;Bytes a{1,2,3},b{4,5};
     check(writer.push(a)&&writer.push(b),"frame queue");
     while(writer.pending()){

@@ -224,6 +224,9 @@ public final class NativeActivity extends Activity {
     private boolean paused=true;
     private boolean discovering;
     private int discoveryGeneration;
+    private int joinGeneration;
+    private boolean joinActive;
+    private AlertDialog joinProgress;
     private volatile GraphicsSettings graphics=GraphicsSettings.defaults();
     private volatile boolean benchmarkRunning,benchmarkStop;
     private volatile String benchmarkReport="";
@@ -623,8 +626,56 @@ public final class NativeActivity extends Activity {
             editorHint.setText(tr(message));
         }
     }
+    // A modal progress UI owns the request generation. Each native step only polls
+    // nonblocking I/O; no 1-second connect wait runs on the GL thread.
+    private void startLanJoin(String payload){
+        if(joinActive||handle==0||paused||!editing){modePending=false;return;}
+        joinActive=true;modePending=true;
+        final int generation=++joinGeneration;
+        final long h=handle;
+        joinProgress=new AlertDialog.Builder(this).setTitle(tr("Join LAN session"))
+            .setMessage(tr("Connecting TCP…"))
+            .setNegativeButton(tr("Cancel"),(d,w)->cancelLanJoin()).create();
+        joinProgress.setOnCancelListener(d->cancelLanJoin());
+        joinProgress.show();
+        joinStep(h,generation,"lan_join_begin",payload);
+    }
+    private void joinStep(long h,int generation,String command,String payload){
+        if(!joinActive||generation!=joinGeneration||paused||handle!=h)return;
+        view.queueEvent(()->{
+            String result=editorCommand(h,command,payload);
+            runOnUiThread(()->{
+                if(!joinActive||generation!=joinGeneration||paused||handle!=h||isFinishing()||isDestroyed())return;
+                if("LAN JOIN READY".equals(result)){
+                    // No cancellation after the commit is queued; onPause rolls it back if needed.
+                    dismissJoinProgress();
+                    joinStep(h,generation,"lan_join_commit","");
+                    return;
+                }
+                String stage="LAN JOIN TCP".equals(result)?"Connecting TCP…":"LAN JOIN TLS".equals(result)?"Negotiating TLS…":
+                    "LAN JOIN GAME".equals(result)?"Waiting for room admission…":"LAN JOIN SNAPSHOT".equals(result)?"Waiting for first world snapshot…":null;
+                if(stage!=null){
+                    if(joinProgress!=null)joinProgress.setMessage(tr(stage));
+                    view.postDelayed(()->joinStep(h,generation,"lan_join_poll",""),25);
+                    return;
+                }
+                joinActive=false;dismissJoinProgress();editorMessage(result==null?"LAN join failed: internal error":result);
+            });
+        });
+    }
+    private void dismissJoinProgress(){
+        if(joinProgress!=null){joinProgress.dismiss();joinProgress=null;}
+    }
+    private void cancelLanJoin(){
+        if(!joinActive)return;
+        joinActive=false;++joinGeneration;dismissJoinProgress();modePending=false;
+        long h=handle;
+        if(h!=0&&!paused)view.queueEvent(()->editorCommand(h,"lan_join_cancel",""));
+        editorMessage("LAN join cancelled");
+    }
     private void editCommand(String command,String payload){
         if(handle==0||paused)return;
+        if(command.equals("lan_join")){startLanJoin(payload);return;}
         long h=handle;
         view.queueEvent(()->{
             if(command.equals("shared_leave")||command.equals("shared_keep")){
@@ -2105,6 +2156,8 @@ public final class NativeActivity extends Activity {
     }
     @Override protected void onPause(){
         ++discoveryGeneration;discovering=false;
+        final boolean interruptedJoin=joinActive;
+        if(interruptedJoin){joinActive=false;++joinGeneration;dismissJoinProgress();modePending=false;}
         clearInput();
         ++audioGeneration;
         if(audio!=null)audio.setActive(false);
@@ -2115,12 +2168,19 @@ public final class NativeActivity extends Activity {
             benchmarkReport+="END interrupted completed="+benchmarkIndex+"/"+benchmarkCases.size()+"\n";
             benchmarkRunning=false;finishBenchmarkUi();
         }
-        if(handle!=0){pollAutoCheckpoint(handle,true);stopAutoCheckpoint();suspendNetwork(handle);}saveJournal(false);super.onPause();
+        if(handle!=0){
+            if(interruptedJoin){
+                String result=editorCommand(handle,"lan_join_cancel","");
+                if("OK EDIT".equals(result))editorMessage(result);
+            }
+            pollAutoCheckpoint(handle,true);stopAutoCheckpoint();suspendNetwork(handle);
+        }saveJournal(false);super.onPause();
     }
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
     }
     @Override protected void onDestroy(){
+        joinActive=false;++joinGeneration;dismissJoinProgress();
         if(!paused){view.onPause();paused=true;}
         if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
         clearInput();if(inputManager!=null){inputManager.unregisterInputDeviceListener(inputListener);inputManager=null;}

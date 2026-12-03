@@ -46,6 +46,7 @@ struct App {
     render::GlesRenderer renderer;
     render::GpuTimer gpu;
     diagnostics::Journal journal;
+    std::string last_join_stage;
     bool pre;
     int cap=-1,swap=-1;
     diagnostics::Policy policy;
@@ -596,7 +597,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         const bool previous=a->session.editing();const auto rev=a->session.terrain_revision();
         result=a->session.command(cmd,data);
         if(previous!=a->session.editing()||rev!=a->session.terrain_revision()){a->reset_clock();log(*a,result);}
-    }catch(...){result="Editor error";}
+        const std::string_view action(cmd);
+        if(action=="lan_join"||action.starts_with("lan_join_")){
+            // Fixed stage/result strings only: never log the payload, IP, room code or design.
+            if(action!="lan_join_poll"||result!=a->last_join_stage)log(*a,"network_join stage="+result);
+            a->last_join_stage=result;
+        }
+    }catch(...){result="Editor error";if(std::string_view(cmd).starts_with("lan_join")){a->session.command("lan_join_cancel");log(*a,"network_join stage=internal_error");}}
     env->ReleaseStringUTFChars(payload,data);env->ReleaseStringUTFChars(command,cmd);
     return str(env,result);
 }

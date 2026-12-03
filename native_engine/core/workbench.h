@@ -106,6 +106,72 @@ class Workbench {
     std::optional<play::MatchSession> match_;
     std::optional<play::ConvoySession> convoy_;
     std::optional<play::LanPlay> lan_;
+    // Socket/runtime and staged game live on the GL owner, but no network wait is blocking.
+    // The draft stays untouched until explicit commit after the first validated snapshot.
+    struct PendingJoin {
+        std::unique_ptr<net::SocketRuntime> runtime;
+        std::optional<net::TcpSocket> socket;
+        std::optional<play::LanPlay> candidate;
+        std::string ip,code;
+        std::uint16_t port{};
+        bool tcp_pending{};
+        std::string stage="LAN JOIN TCP";
+        std::chrono::steady_clock::time_point deadline;
+        ~PendingJoin(){
+            if(candidate)candidate->suspend();
+            if(!code.empty())OPENSSL_cleanse(code.data(),code.size());
+        }
+    };
+    std::unique_ptr<PendingJoin> pending_join_;
+    std::string join_failure(const char* reason){pending_join_.reset();return std::string("LAN join failed: ")+reason;}
+    std::string begin_join(std::string_view payload){
+        if(pending_join_)return "LAN join already pending";
+        if(!editing_||map_editing_||shared_)return "Open the private vehicle editor first";
+        json::Value value;int port=0;
+        if(!json::Parser(payload).parse(value))return "LAN join failed: invalid settings";
+        const auto* row=value.as<json::Value::Array>();
+        if(!row||row->size()!=3||!domain::integer(&(*row)[1],1024,65535,port))return "LAN join failed: invalid address or port";
+        const auto* ip=(*row)[0].as<std::string>();const auto* code=(*row)[2].as<std::string>();
+        if(!ip||!net::TcpSocket::valid_ipv4(*ip))return "LAN join failed: invalid IPv4 address";
+        if(!code||!net::valid_room_code(*code))return "LAN join failed: invalid room code";
+        if(!play::LanPlay::valid_join_design(editor_.design()))return "LAN join failed: invalid vehicle";
+        auto next=std::make_unique<PendingJoin>();
+        next->runtime=std::make_unique<net::SocketRuntime>();
+        if(!next->runtime->ready())return "LAN join failed: socket runtime";
+        next->ip=*ip;next->code=*code;next->port=static_cast<std::uint16_t>(port);
+        next->socket=net::TcpSocket::begin_connect(next->ip,next->port,next->tcp_pending);
+        if(!next->socket)return "LAN join failed: TCP connect";
+        next->deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        pending_join_=std::move(next);return pending_join_->stage;
+    }
+    std::string poll_join(){
+        if(!pending_join_)return "LAN join not pending";
+        auto& j=*pending_join_;
+        if(j.stage=="LAN JOIN READY")return j.stage;
+        const auto now=std::chrono::steady_clock::now();
+        if(now>=j.deadline)return join_failure(j.stage=="LAN JOIN TCP"?"TCP timeout":j.stage=="LAN JOIN TLS"?"TLS timeout":j.stage=="LAN JOIN GAME"?"room admission timeout":"first snapshot timeout");
+        if(j.socket){
+            const auto state=j.tcp_pending?j.socket->connect_status():net::IoStatus::progress;
+            if(state==net::IoStatus::again)return j.stage;
+            if(state!=net::IoStatus::progress)return join_failure("TCP connect");
+            j.candidate=play::LanPlay::join_socket(editor_.design(),j.ip,j.port,j.code,std::move(j.runtime),std::move(*j.socket));
+            j.socket.reset();
+            if(!j.code.empty())OPENSSL_cleanse(j.code.data(),j.code.size());
+            j.code.clear();
+            if(!j.candidate)return join_failure("TLS setup");
+            j.stage="LAN JOIN TLS";j.deadline=now+std::chrono::seconds(5);return j.stage;
+        }
+        if(!j.candidate||!j.candidate->poll_initial_join())
+            return join_failure(j.stage=="LAN JOIN TLS"?"TLS or transport closed":j.stage=="LAN JOIN GAME"?"room admission or transport closed":"first snapshot or transport closed");
+        const std::string stage=j.candidate->initial_join_stage();
+        if(stage!=j.stage){j.stage=stage;j.deadline=now+std::chrono::seconds(5);}
+        return j.stage;
+    }
+    std::string commit_join(){
+        if(!pending_join_||pending_join_->stage!="LAN JOIN READY"||!pending_join_->candidate||!pending_join_->candidate->connected())return "LAN join not ready";
+        lan_=std::move(*pending_join_->candidate);pending_join_->candidate.reset();pending_join_.reset();
+        editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
+    }
     render::OrbitCamera edit_camera_;
     render::Batches cache_;
     bool editing_=false,dirty_=true;
@@ -277,7 +343,7 @@ public:
     const std::optional<play::MatchSession>& match()const{return match_;}
     const std::optional<play::ConvoySession>& convoy()const{return convoy_;}
     const std::optional<play::LanPlay>& lan()const{return lan_;}
-    void suspend_network(){if(lan_)lan_->suspend();if(shared_)shared_->close();stop_shared_auto();}
+    void suspend_network(){pending_join_.reset();if(lan_)lan_->suspend();if(shared_)shared_->close();stop_shared_auto();}
     unsigned selected_group()const{return convoy_?1:match_?match_->selected_group():session_.selected_group();}
     render::OrbitCamera& camera(){return editing_?(map_editing_?map_camera_:edit_camera_):(lan_?lan_->camera:convoy_?convoy_->camera:match_?match_->camera:session_.camera);}
     const Ground& ground()const{return editing_?(map_editing_?map_ground_:edit_ground_):(lan_?lan_->ground():convoy_?convoy_->ground():match_?match_->ground():session_.ground());}
@@ -297,8 +363,18 @@ public:
         return session_.advance(elapsed,input);
     }
     std::string command(std::string_view action,std::string_view payload={}){
+        if(action=="lan_join"||action=="lan_join_begin")return begin_join(payload);
+        if(action=="lan_join_poll")return poll_join();
+        if(action=="lan_join_commit")return commit_join();
+        if(action=="lan_join_cancel"){
+            if(pending_join_){pending_join_.reset();return "LAN join cancelled";}
+            // Handles a pause racing the final commit callback.
+            if(!editing_&&lan_&&!lan_->hosting())return command("edit");
+            return "LAN join cancelled";
+        }
+        if(pending_join_&&action!="edit")return "LAN join already pending";
         if(action=="edit"){
-            lan_.reset();convoy_.reset();match_.reset();lesson_.clear();career_map_.clear();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
+            pending_join_.reset();lan_.reset();convoy_.reset();match_.reset();lesson_.clear();career_map_.clear();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
         if(action=="lesson_record"){
             if(!lesson_complete())return "Finish the active lesson first";
@@ -418,12 +494,12 @@ public:
         }
         if(shared_&&(action=="play"||action.starts_with("lan_")||action.starts_with("match_")||action.starts_with("convoy_")||action.starts_with("map_")||action=="blueprint_export"))
             return "Leave shared room with Keep local draft before playing, exporting or editing maps";
-        if(action=="lan_host"||action=="lan_host_coop"||action=="lan_host_duel"||action=="lan_host_teams"||action=="lan_host_service"||action=="lan_host_race"||action=="lan_host_capture"||action=="lan_host_slalom"||action=="lan_join"){
+        if(action=="lan_host"||action=="lan_host_coop"||action=="lan_host_duel"||action=="lan_host_teams"||action=="lan_host_service"||action=="lan_host_race"||action=="lan_host_capture"||action=="lan_host_slalom"){
             if(map_editing_)return "Return to vehicle editor first";
             json::Value value;int port=0;
             if(!json::Parser(payload).parse(value))return "Invalid LAN settings";
             std::optional<play::LanPlay> candidate;
-            if(action=="lan_host"||action=="lan_host_coop"||action=="lan_host_duel"||action=="lan_host_teams"||action=="lan_host_service"||action=="lan_host_race"||action=="lan_host_capture"||action=="lan_host_slalom"){
+            {
                 int capacity=8,selected=0,discover=0;
                 const auto* row=value.as<json::Value::Array>();
                 if(!row||row->size()!=5||!domain::integer(&(*row)[0],1024,65535,port)||
@@ -440,12 +516,6 @@ public:
                     if(cooperative&&!net::CoopCargo::create(*map))return "Selected map requires supported cargo-only goals for co-op";
                 }
                 candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map,discover!=0,competition,*code);
-            }else{
-                const auto* row=value.as<json::Value::Array>();
-                if(!row||row->size()!=3||!domain::integer(&(*row)[1],1024,65535,port))return "Invalid address or port";
-                const auto* ip=(*row)[0].as<std::string>();if(!ip)return "IPv4 address required";
-                const auto* code=(*row)[2].as<std::string>();if(!code||!net::valid_room_code(*code))return "Invalid room code";
-                candidate=play::LanPlay::join(editor_.design(),*ip,static_cast<std::uint16_t>(port),*code);
             }
             if(!candidate)return "LAN start failed: check draft, address, port and network";
             lan_=std::move(*candidate);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
@@ -827,6 +897,7 @@ public:
         return "Unknown editor command";
     }
     std::string tap(double x,double y,double aspect){
+        if(pending_join_)return "LAN join already pending";
         if(!editing_)return "Open EDIT first";
         if(map_editing_){
             auto ray=screen_ray(map_camera_,x,y,aspect);if(!ray)return "Invalid touch";

@@ -112,14 +112,27 @@ public:
         LanPlay p(std::move(runtime),std::move(server),std::move(*client),cab(design),actual);
         p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;
     }
-    static std::optional<LanPlay> join(const frame::Design& design,std::string_view ip,std::uint16_t port,std::string_view code={}){
-        if(!cab(design)||!Vehicle::create_hybrid(design))return std::nullopt;
-        auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
-        auto client=net::LanClient::connect(ip,port,design,code);if(!client)return std::nullopt;
+    static bool valid_join_design(const frame::Design& design){return cab(design)&&Vehicle::create_hybrid(design).has_value();}
+    // The caller owns the socket runtime until the connected nonblocking socket is handed over.
+    static std::optional<LanPlay> join_socket(const frame::Design& design,std::string_view ip,std::uint16_t port,std::string_view code,
+            std::unique_ptr<net::SocketRuntime> runtime,net::TcpSocket socket){
+        if(!runtime||!runtime->ready()||!cab(design))return std::nullopt;
+        auto client=net::LanClient::from_socket(std::move(socket),design,code);if(!client)return std::nullopt;
         LanPlay p(std::move(runtime),{},std::move(*client),cab(design),port);
-        p.reconnect_ip_=ip;p.reconnect_code_=code;
+        p.reconnect_ip_=ip;p.reconnect_code_=code;p.neutral_required_=true;
         p.camera.distance=14;p.camera.pitch=0.48;p.camera.yaw=std::acos(-1.0);return p;
     }
+    static std::optional<LanPlay> join(const frame::Design& design,std::string_view ip,std::uint16_t port,std::string_view code={}){
+        if(!valid_join_design(design))return std::nullopt;
+        auto runtime=std::make_unique<net::SocketRuntime>();if(!runtime->ready())return std::nullopt;
+        auto socket=net::TcpSocket::connect(ip,port);if(!socket)return std::nullopt;
+        return join_socket(design,ip,port,code,std::move(runtime),std::move(*socket));
+    }
+    // Initial admission is pumped without advancing gameplay or sending drive input.
+    const char* initial_join_stage()const{
+        return connected()?"LAN JOIN READY":client_.greeting()?"LAN JOIN SNAPSHOT":client_.secure()?"LAN JOIN GAME":"LAN JOIN TLS";
+    }
+    bool poll_initial_join(){if(!client_.open()||hosting_)return false;receive();return client_.open()&&!stopped_&&!retrying_;}
     const Ground& ground()const{return ground_;}
     bool terrain_ready()const{return terrain_ready_;}
     bool connected()const{return !retrying_&&client_.open()&&client_.greeting().has_value()&&snapshot_tick_.has_value();}
