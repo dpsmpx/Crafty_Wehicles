@@ -62,7 +62,8 @@ public final class NativeActivity extends Activity {
     private GLSurfaceView view;
     private TextView status,fps,editorHint;
     private Button modeButton;
-    private LinearLayout drive,pedals,editorPanel,drivingHud,driveRow,quickActions;
+    private LinearLayout drive,pedals,editorPanel,drivingHud,quickActions;
+    private FrameLayout driveRow;
     private HudState currentHud;
     private AlertDialog equipmentPanel;
     private long runUiGeneration;
@@ -81,7 +82,7 @@ public final class NativeActivity extends Activity {
     private SettingsDraft settingsDraft;
     private SettingsDraft.Category settingsCategory=SettingsDraft.Category.OVERVIEW;
     private Runnable captureSettings=()->{};
-    private int lastTouchWidth=-1;
+    private int lastTouchWidth=-1,lastTouchRaise=-1;
     private boolean menuVisible(){return mainMenu!=null&&mainMenu.getVisibility()==View.VISIBLE;}
     private boolean editing,modePending,mapEditing,matchRecorded,missionRecorded,trainingRecorded;
     private float downX,downY;
@@ -494,55 +495,60 @@ public final class NativeActivity extends Activity {
     }
     private void applyTouchLayout(){
         if(driveRow==null)return;
-        // Reorder only the two banks; each button retains its input bit.
-        driveRow.removeAllViews();
-        LinearLayout first=touchLayout.mirrored?pedals:drive,second=touchLayout.mirrored?drive:pedals;
-        driveRow.addView(first,new LinearLayout.LayoutParams(-2,-2));
-        driveRow.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
-        driveRow.addView(second,new LinearLayout.LayoutParams(-2,-2));
-        lastTouchWidth=-1;fitTouchButtons();
+        if(drive.getParent()!=driveRow||pedals.getParent()!=driveRow){
+            driveRow.removeAllViews();driveRow.addView(drive);driveRow.addView(pedals);
+        }
+        lastTouchWidth=-1;lastTouchRaise=-1;fitTouchButtons();
     }
     private void fitTouchButtons(){
         if(hud==null||driveRow==null)return;
         int available=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
-        if(available<=0)available=getResources().getDisplayMetrics().widthPixels-dp(40);
-        if(available==lastTouchWidth)return;
-        lastTouchWidth=available;
-        int gap=dp(2),width=touchLayout.fitWidth(available,dp(64),gap);
-        int height=Math.max(dp(48),touchLayout.preferredWidth(dp(50)));
+        if(available<=0)available=Math.max(1,getResources().getDisplayMetrics().widthPixels-dp(40));
+        int safeHeight=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
+        int raise=Math.max(0,Math.min(dp(48),safeHeight/8));
+        if(available==lastTouchWidth&&raise==lastTouchRaise)return;
+        lastTouchWidth=available;lastTouchRaise=raise;clearInput();
+        int gap=dp(2);TouchLayout.Geometry g=touchLayout.geometry(available,dp(64),dp(50),dp(48),gap,raise);
         for(Button b:driveButtons){
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(width,height);p.setMargins(gap,gap,gap,gap);b.setLayoutParams(p);
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(g.width,g.height);p.setMargins(gap,gap,gap,gap);b.setLayoutParams(p);
             b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(12);
             CvUiStyle.button(b,dp(9),dp(1),touchLayout.alpha(),false,"BRAKE".equals(b.getTag()));
         }
+        FrameLayout.LayoutParams a=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);a.leftMargin=g.steerX;a.topMargin=g.steerY;drive.setLayoutParams(a);
+        FrameLayout.LayoutParams b=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);b.leftMargin=g.pedalX;b.topMargin=g.pedalY;pedals.setLayoutParams(b);
+        android.view.ViewGroup.LayoutParams lp=driveRow.getLayoutParams();if(lp.height!=g.totalHeight){lp.height=g.totalHeight;driveRow.setLayoutParams(lp);}
     }
     private void settingsTouch(LinearLayout form,SettingsDraft transaction){
-        TextView sizeLabel=new TextView(this),opacityLabel=new TextView(this);
-        SeekBar size=new SeekBar(this);size.setMax(65);size.setProgress(transaction.touch.size-85);
-        SeekBar opacity=new SeekBar(this);opacity.setMax(65);opacity.setProgress(transaction.touch.opacity-35);
-        CheckBox mirror=new CheckBox(this);mirror.setText(tr("Swap steering and pedals"));mirror.setChecked(transaction.touch.mirrored);
-        form.addView(sizeLabel);form.addView(size);form.addView(opacityLabel);form.addView(opacity);form.addView(mirror);
-        TextView hint=new TextView(this);hint.setText(tr("Preview — controls are inactive"));form.addView(hint);
-        HorizontalScrollView previewScroll=new HorizontalScrollView(this);LinearLayout preview=new LinearLayout(this);previewScroll.addView(preview);form.addView(previewScroll);
+        TouchLayout[] draft={transaction.touch};
+        TextView sizeLabel=new TextView(this),opacityLabel=new TextView(this);sizeLabel.setTextColor(CvPalette.MUTED);opacityLabel.setTextColor(CvPalette.MUTED);
+        SeekBar size=new SeekBar(this);size.setMax(65);size.setProgress(draft[0].size-85);size.setMinimumHeight(dp(48));
+        SeekBar opacity=new SeekBar(this);opacity.setMax(65);opacity.setProgress(draft[0].opacity-35);opacity.setMinimumHeight(dp(48));
+        form.addView(sizeLabel);form.addView(size);form.addView(opacityLabel);form.addView(opacity);
+        CheckBox mirror=settingsCheck(form,"Swap steering and pedals",draft[0].mirrored);
+        menuNote(form,"Drag the steering or pedal bank in the preview. Controls are inactive.");
+        TouchPreview preview=new TouchPreview(this,this::tr,draft[0],value->{draft[0]=value;transaction.touch=value;});
+        form.addView(preview,new LinearLayout.LayoutParams(-1,dp(160)));
+        menuNote(form,"Banks stay separated. Narrow screens use two rows. Positions are relative to the safe screen area.");
+        Button resetPosition=menuButton("Reset control positions",()->{
+            draft[0]=new TouchLayout(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());transaction.touch=draft[0];preview.setLayoutDraft(draft[0]);
+        },false);form.addView(resetPosition);
         Runnable refresh=()->{
-            TouchLayout draft=new TouchLayout(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());
-            sizeLabel.setText(tr("Control size")+": "+draft.size+"%");opacityLabel.setText(tr("Control opacity")+": "+draft.opacity+"%");
-            preview.removeAllViews();
-            String[] keys=draft.mirrored?new String[]{"REV","BRAKE","DRIVE","LEFT","RIGHT"}:new String[]{"LEFT","RIGHT","REV","BRAKE","DRIVE"};
-            for(String key:keys){
-                Button b=new Button(this);b.setText(tr(key));b.setTextSize(12);b.setPadding(0,0,0,0);
-                b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);
-                CvUiStyle.button(b,dp(9),dp(1),draft.alpha(),false,"BRAKE".equals(key));b.setClickable(false);b.setFocusable(false);
-                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(draft.preferredWidth(dp(64)),Math.max(dp(48),draft.preferredWidth(dp(50))));p.setMargins(dp(2),dp(2),dp(2),dp(2));preview.addView(b,p);
-            }
+            draft[0]=draft[0].withStyle(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());
+            transaction.touch=draft[0];preview.setLayoutDraft(draft[0]);
+            sizeLabel.setText(tr("Control size")+": "+draft[0].size+"%");opacityLabel.setText(tr("Control opacity")+": "+draft[0].opacity+"%");
         };
-        SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int progress,boolean user){refresh.run();}
-            public void onStartTrackingTouch(SeekBar bar){}
-            public void onStopTrackingTouch(SeekBar bar){}
-        };
-        size.setOnSeekBarChangeListener(listener);opacity.setOnSeekBarChangeListener(listener);mirror.setOnCheckedChangeListener((b,v)->refresh.run());refresh.run();
-        captureSettings=()->transaction.touch=new TouchLayout(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());
+        // Preserve the slider labels' existing listeners via direct draft capture on
+        // change: the preview needs the same values and no live input is emitted.
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int v,boolean user){refresh.run();size.setContentDescription(tr("Control size")+" "+(v+85)+"%");}
+            public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
+        });
+        opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int v,boolean user){refresh.run();opacity.setContentDescription(tr("Control opacity")+" "+(v+35)+"%");}
+            public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
+        });
+        mirror.setOnCheckedChangeListener((b,v)->refresh.run());
+        refresh.run();captureSettings=()->{refresh.run();transaction.touch=draft[0];};
     }
     private Button menuButton(String key,Runnable action,boolean primary){
         Button b=new Button(this);b.setText(tr(key));b.setTextSize(16);b.setMinimumHeight(dp(CvPalette.PRIMARY_DP));b.setPadding(dp(12),dp(8),dp(12),dp(8));
@@ -2411,11 +2417,20 @@ public final class NativeActivity extends Activity {
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void saveSettings(){
-        prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
         GraphicsSettings current=transaction.graphics;
+        menuNote(form,"Last measured rendering configuration (applied settings)");
+        RenderActual actual=currentHud==null?null:currentHud.render;
+        if(actual==null)menuNote(form,"Waiting for game status");
+        else{
+            menuNote(form,tr("Render resolution")+": "+actual.width+" × "+actual.height+" | "+tr("Requested scale")+": "+actual.scale+"%");
+            menuNote(form,"MSAA "+actual.samples+" / "+actual.requestedSamples+" | FXAA "+tr(actual.fxaa?"On":"Off")+" | "+tr("Surface texture")+" "+tr(actual.texture?"On":"Off"));
+            menuNote(form,tr("Display refresh rate")+": "+(actual.displayHz>0?actual.displayHz+" Hz":"—")+" | "+tr("Scene brightness")+": "+actual.brightness+"%");
+            menuNote(form,tr("VSync request")+": "+tr(actual.swapAccepted?"Accepted":"Unavailable")+" | "+tr(actual.fallback()?"Rendering fallback active":"No rendering fallback reported"));
+        }
         final int[] caps={0,30,60,90,120,144};
         Spinner limit=settingsSpinner(form,"FPS limit",new String[]{"Unlimited","30","60","90","120","144"},indexOf(caps,transaction.fpsCap));
         CheckBox sync=settingsCheck(form,"Request VSync",transaction.vsync);
@@ -2653,7 +2668,7 @@ public final class NativeActivity extends Activity {
         // distribution channel, not the Java or CMake debug flag.
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
-        touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false));
+        touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false),prefs.getInt("steerInset",0),prefs.getInt("pedalInset",0),prefs.getInt("steerRaise",0),prefs.getInt("pedalRaise",0));
         graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0));extended=prefs.getBoolean("extended",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
@@ -2791,7 +2806,7 @@ public final class NativeActivity extends Activity {
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
         pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
         pedals.addView(hold("REV",ControlState.REVERSE));pedals.addView(hold("BRAKE",ControlState.BRAKE));pedals.addView(hold("DRIVE",ControlState.DRIVE));
-        driveRow=new LinearLayout(this);driveRow.setMotionEventSplittingEnabled(true);drivingHud.addView(driveRow,new LinearLayout.LayoutParams(-1,-2));
+        driveRow=new FrameLayout(this);driveRow.setMotionEventSplittingEnabled(true);drivingHud.addView(driveRow,new LinearLayout.LayoutParams(-1,-2));
         hud.addView(drivingHud,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));applyTouchLayout();
         editorPanel=new LinearLayout(this);editorPanel.setOrientation(LinearLayout.VERTICAL);
         editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xd920313e);editorHint.setTextSize(13);

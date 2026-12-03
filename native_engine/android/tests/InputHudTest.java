@@ -87,6 +87,15 @@ public final class InputHudTest {
             check(fit>0&&fit<=layout.preferredWidth(64)&&5*(fit+4)<=width,"five disjoint controls");
         }
         check(touchDefaults.fitWidth(1000,64,2)==64,"unconstrained default");
+        for(int width:new int[]{160,240,300,480,720,1080})for(boolean mirror:new boolean[]{false,true})for(int scale:new int[]{85,100,150})for(int pos:new int[]{0,50,100}){
+            TouchLayout layout=new TouchLayout(scale,85,mirror,pos,pos,100,50);
+            TouchLayout.Geometry g=layout.geometry(width,64,50,48,2,48);
+            check(g.steerX>=0&&g.pedalX>=0&&g.steerX+g.steerWidth<=width&&g.pedalX+g.pedalWidth<=width,"safe bounds");
+            check(g.stacked||g.steerX+g.steerWidth<=g.pedalX||g.pedalX+g.pedalWidth<=g.steerX,"no overlapping banks");
+            check(g.stacked?g.steerY+g.height<=g.pedalY:g.width>=48,"touch target or stacked fallback");
+        }
+        check(new TouchLayout(100,85,false,120,-2,200,30).steerInset==100,"position clamped");
+        check(touchDefaults.withPosition(true,80,40).withStyle(150,55,true).steerRaise==40,"style preserves placement");
         System.out.println("Input and HUD tests passed");
     }
 }

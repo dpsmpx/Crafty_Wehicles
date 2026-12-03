@@ -37,7 +37,7 @@ final class SettingsDraft {
         if(o==null)return false;
         GraphicsSettings a=graphics,b=o.graphics;
         return a.scale==b.scale&&a.brightness==b.brightness&&a.msaa==b.msaa&&a.linear==b.linear&&a.material==b.material&&a.coil==b.coil&&a.fxaa==b.fxaa&&a.texture==b.texture
-            &&touch.size==o.touch.size&&touch.opacity==o.touch.opacity&&touch.mirrored==o.touch.mirrored
+            &&touch.same(o.touch)
             &&fpsCap==o.fpsCap&&volume==o.volume&&deadzone==o.deadzone&&cameraSensitivity==o.cameraSensitivity&&cameraAxes==o.cameraAxes
             &&vsync==o.vsync&&extended==o.extended&&sound==o.sound&&external==o.external&&stickThrottle==o.stickThrottle&&cameraStick==o.cameraStick
             &&invertX==o.invertX&&invertY==o.invertY&&signedTriggers==o.signedTriggers&&Objects.equals(language,o.language)

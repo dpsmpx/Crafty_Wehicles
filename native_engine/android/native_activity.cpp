@@ -491,8 +491,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         std::ostringstream metrics;metrics<<std::fixed<<std::setprecision(2)<<speed<<'\t'<<heat<<'\t'<<overheated
             <<'\t'<<objective<<'\t'<<completed<<'\t'<<total<<'\t'<<timer<<'\t'<<seconds
             <<'\t'<<integrity<<'\t'<<group<<'\t'<<loaded<<'\t'<<reserve;
-        return str(env,std::string("HUD2\n")+fps_text+"\n"+std::to_string(a->session.game_ui_flags())+
-            "\n"+metrics.str()+"\nHUD_PRIMARY"+objectives+"\nHUD_GAME"+equipment+"\nHUD_DIAG"+technical);
+        std::ostringstream actual;actual<<stats->render_width<<'\t'<<stats->render_height<<'\t'<<quality_scale<<'\t'<<samples<<'\t'<<stats->samples
+            <<'\t'<<stats->scale_fallback<<'\t'<<stats->msaa_fallback<<'\t'<<stats->post_fallback<<'\t'<<stats->fxaa<<'\t'<<stats->texture
+            <<'\t'<<stats->brightness<<'\t'<<std::fixed<<std::setprecision(1)<<a->display_hz<<'\t'<<a->swap_ok;
+        return str(env,std::string("HUD3\n")+fps_text+"\n"+std::to_string(a->session.game_ui_flags())+
+            "\n"+metrics.str()+"\n"+actual.str()+"\nHUD_PRIMARY"+objectives+"\nHUD_GAME"+equipment+"\nHUD_DIAG"+technical);
     }catch(...){return str(env,"ERROR: frame exception");}
 }
 

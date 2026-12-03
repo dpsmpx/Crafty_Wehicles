@@ -13,23 +13,25 @@ final class HudState {
     final String fps,primary,game,diagnostics;
     final int flags;
     final HudMetrics metrics;
-    HudState(String fps,int flags,HudMetrics metrics,String primary,String game,String diagnostics){
-        this.fps=fps;this.flags=flags;this.metrics=metrics;this.primary=primary;this.game=game;this.diagnostics=diagnostics;
+    final RenderActual render;
+    HudState(String fps,int flags,HudMetrics metrics,RenderActual render,String primary,String game,String diagnostics){
+        this.fps=fps;this.flags=flags;this.metrics=metrics;this.render=render;this.primary=primary;this.game=game;this.diagnostics=diagnostics;
     }
     static HudState parse(String text){
-        if(text==null||text.length()>262144||!text.startsWith("HUD2\nFPS "))return null;
+        if(text==null||text.length()>262144||!text.startsWith("HUD3\nFPS "))return null;
         final String p="\nHUD_PRIMARY",g="\nHUD_GAME",d="\nHUD_DIAG";
-        int fEnd=text.indexOf('\n',5),flagEnd=text.indexOf('\n',fEnd+1),pStart=text.indexOf(p,flagEnd+1),gStart=text.indexOf(g,pStart+p.length()),dStart=text.indexOf(d,gStart+g.length());
-        if(fEnd<0||flagEnd<=fEnd||pStart<=flagEnd||gStart<0||dStart<0)return null;
+        int fEnd=text.indexOf('\n',5),flagEnd=text.indexOf('\n',fEnd+1),metricEnd=text.indexOf('\n',flagEnd+1),pStart=text.indexOf(p,metricEnd+1),gStart=text.indexOf(g,pStart+p.length()),dStart=text.indexOf(d,gStart+g.length());
+        if(fEnd<0||flagEnd<=fEnd||metricEnd<=flagEnd||pStart<=metricEnd||gStart<0||dStart<0)return null;
         try{
             String fps=text.substring(5,fEnd);
             double number=Double.parseDouble(fps.substring(4));
             if(!Double.isFinite(number)||number<0)return null;
             int bits=Integer.parseInt(text.substring(fEnd+1,flagEnd));
             if(bits<0||(bits&~ALL_FLAGS)!=0||((bits&DRIVING)==0&&bits!=0))return null;
-            HudMetrics metrics=HudMetrics.parse(text.substring(flagEnd+1,pStart));
-            if(metrics==null)return null;
-            return new HudState(fps,bits,metrics,text.substring(pStart+p.length(),gStart).trim(),text.substring(gStart+g.length(),dStart).trim(),text.substring(dStart+d.length()).trim());
+            HudMetrics metrics=HudMetrics.parse(text.substring(flagEnd+1,metricEnd));
+            RenderActual render=RenderActual.parse(text.substring(metricEnd+1,pStart));
+            if(metrics==null||render==null)return null;
+            return new HudState(fps,bits,metrics,render,text.substring(pStart+p.length(),gStart).trim(),text.substring(gStart+g.length(),dStart).trim(),text.substring(dStart+d.length()).trim());
         }catch(IllegalArgumentException ex){return null;}
     }
     String gameplay(){

@@ -7,18 +7,20 @@ public final class HudStateTest {
         return false;
     }
     public static void main(String[] args){
-        HudState s=HudState.parse("HUD2\nFPS 120.0\n257\n12.50\t20.00\t0\t1\t1\t3\t1\t35.00\t90.00\t-1\t-1\t-1\nHUD_PRIMARY\nMission 1/3\nHUD_GAME\nHeat 20%\nHUD_DIAG\nCPU 10%");
+        HudState s=HudState.parse("HUD3\nFPS 120.0\n257\n12.50\t20.00\t0\t1\t1\t3\t1\t35.00\t90.00\t-1\t-1\t-1\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nMission 1/3\nHUD_GAME\nHeat 20%\nHUD_DIAG\nCPU 10%");
         check(s!=null&&s.flags==257&&s.fps.equals("FPS 120.0"),"valid snapshot");
         check(s.gameplay().equals("Mission 1/3\nHeat 20%")&&!s.gameplay().contains("CPU"),"separation");
         check(s.diagnostics.equals("CPU 10%"),"diagnostics preserved");
         check(s.metrics.speed==12.5&&s.metrics.objectiveProgress()==333&&s.metrics.integrity==90,"typed metrics");
+        check(s.render.width==1080&&s.render.samples==2&&s.render.requestedSamples==4&&s.render.fallback()&&s.render.displayHz==120,"actual rendering snapshot");
+        check(RenderActual.parse("0\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120\t1")==null,"invalid dimensions");
         check(HudMetrics.clock(59.01,true).equals("1:00")&&HudMetrics.clock(59.99,false).equals("0:59"),"timer semantics");
         check(HudMetrics.parse("-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1")!=null,"missing metrics");
         check(HudMetrics.parse("NaN\t0\t0\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1")==null,"reject nonfinite metric");
         check(HudMetrics.parse("0\t0\t0\t1\t4\t3\t1\t0\t100\t1\t0\t10")==null,"invalid progress");
         check(HudMetrics.progress(1.7)==1000&&HudMetrics.progress(-0.2)==0,"safe bars");
-        check(HudState.parse("HUD2\nFPS NaN\n0\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid FPS");
-        check(HudState.parse("HUD2\nFPS 1.0\n2\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid mode");
+        check(HudState.parse("HUD3\nFPS NaN\n0\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid FPS");
+        check(HudState.parse("HUD3\nFPS 1.0\n2\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid mode");
         check(HudState.quick(0).isEmpty(),"editor");
         int local=HudState.DRIVING|HudState.GUIDE;
         check(HudState.quick(local).size()==2&&command(local,"weapon_guide")&&!command(local,"weapon_select"),"unarmed sandbox");

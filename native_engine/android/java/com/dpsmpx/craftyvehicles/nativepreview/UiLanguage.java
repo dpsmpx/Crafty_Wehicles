@@ -8,6 +8,17 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("No rendering fallback reported","Резервный режим не обнаружен");
+        RU.put("Rendering fallback active","Активен резервный режим рендера");
+        RU.put("VSync request","Запрос VSync");
+        RU.put("Display refresh rate","Частота экрана");
+        RU.put("Requested scale","Запрошенный масштаб");
+        RU.put("Render resolution","Разрешение рендера");
+        RU.put("Last measured rendering configuration (applied settings)","Последние измеренные параметры рендера (применённые настройки)");
+        RU.put("Control layout preview","Предпросмотр расположения управления");
+        RU.put("Reset control positions","Сбросить расположение");
+        RU.put("Banks stay separated. Narrow screens use two rows. Positions are relative to the safe screen area.","Группы не перекрываются. На узком экране используются два ряда. Положение привязано к безопасной области экрана.");
+        RU.put("Drag the steering or pedal bank in the preview. Controls are inactive.","Перетащите группу руля или педалей на схеме. Управление неактивно.");
         RU.put("Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo.","Клавиши по умолчанию: WASD / стрелки, пробел — тормоз, F/R — импульс, E/Q — передачи. Редактор: R — поворот, G — сетка, Page Up/Down — слои, Delete — удалить, Ctrl+Z/Y — отмена/повтор.");
         RU.put("Actual GPU samples and rendering fallback are shown in the diagnostic report.","Фактические параметры GPU и резервные режимы рендера отображаются в отчёте диагностики.");
         RU.put("Language and sound change when settings are applied.","Язык и звук изменятся при применении настроек.");
