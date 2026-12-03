@@ -202,6 +202,23 @@ public:
     std::uint64_t slow_disconnects()const{return server_?server_->slow_disconnects():0;}
     const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
     std::string command(std::string_view action,std::string_view payload={}){
+        if(action=="lan_room_ui"){
+            // Local presentation only. No secret or transport address is serialized.
+            const auto& r=roster();
+            const bool connected_now=connected();
+            int lock=-1;if(server_&&hosting_&&connected_now)lock=server_->admission_locked()?1:0;
+            std::string out="LAN_ROOM1\n"+std::to_string(hosting_)+"\t"+std::to_string(connected_now)+"\t"+std::to_string(player())+
+                "\t"+std::to_string(lock)+"\t"+status()+"\t"+std::to_string(r?r->capacity:0)+"\t"+
+                std::to_string(r?static_cast<unsigned>(r->competition):0)+"\t"+std::to_string(r?static_cast<unsigned>(r->phase):0)+"\t"+
+                std::to_string(r?r->round:0)+"\t"+std::to_string(r?r->countdown:0)+"\t"+std::to_string(r&&r->cooperative)+"\n";
+            if(r)for(auto id:r->players){
+                const bool detached=std::find(r->detached.begin(),r->detached.end(),id)!=r->detached.end();
+                const bool ready=std::find(r->ready.begin(),r->ready.end(),id)!=r->ready.end();
+                unsigned team=0;for(const auto& m:r->members)if(m.id==id){team=m.team;break;}
+                out+=std::to_string(id)+"\t"+std::to_string(detached)+"\t"+std::to_string(ready)+"\t"+std::to_string(team)+"\n";
+            }
+            return out;
+        }
         if(action=="lan_reconnect")return reconnect()?"Reconnecting":"Reconnect unavailable";
         // Never send this response over the network or include it in diagnostics.
         if(action=="lan_invitation"){

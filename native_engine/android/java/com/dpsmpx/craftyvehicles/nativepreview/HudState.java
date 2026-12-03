@@ -60,13 +60,7 @@ final class HudState {
         if(has(flags,GUIDE))add(rows,"Toggle direction guide","weapon_guide");
         if(has(flags,SERVICE))add(rows,"Service vehicle","match_service");
         if(has(flags,LAN)){
-            if(has(flags,COMPETITIVE)){
-                add(rows,"LAN ready / rematch","lan_ready");add(rows,"LAN cancel ready","lan_unready");
-                add(rows,"LAN scoreboard","lan_results");add(rows,"LAN match history","lan_history");
-            }
-            if(has(flags,HOST)){
-                add(rows,"LAN room administration","lan_admin");add(rows,"Share LAN invitation","lan_invitation");
-            }
+            add(rows,"Current room","lan_room_ui");
             return rows;
         }
         if(has(flags,MATCH))add(rows,"Record / show match","match_result");

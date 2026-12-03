@@ -454,6 +454,8 @@ static int regression_test(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(hosted->connected()&&guest->connected()&&guest->terrain_ready()&&hosted->player()!=guest->player(),"play handshake");
+    check(hosted->command("lan_room_ui").starts_with("LAN_ROOM1\n1\t1\t"+std::to_string(hosted->player())+"\t0\tconnected\t"),"typed host room");
+    check(guest->command("lan_room_ui").starts_with("LAN_ROOM1\n0\t1\t"+std::to_string(guest->player())+"\t-1\tconnected\t"),"typed guest room");
     check(hosted->command("lan_invitation")=="LAN INVITATION\n"+std::to_string(hosted->port())+"\n","open host invitation");
     check(guest->command("lan_invitation")=="Only the connected room host can share an invitation","guest cannot export invitation");
     check(guest->shapes()>=34,"shared render replica");

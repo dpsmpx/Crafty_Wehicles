@@ -538,6 +538,20 @@ public:
             return "LAN join cancelled";
         }
         if(pending_join_&&action!="edit")return "LAN join already pending";
+        if(action=="active_room_ui"){
+            if(lan_&&!editing_)return lan_->command("lan_room_ui");
+            if(editing_&&!map_editing_)return command("shared_ui");
+            return "No active room";
+        }
+        if(action=="shared_ui"){
+            if(!editing_||map_editing_)return "Open vehicle editor first";
+            if(!shared_)return "SHARED_UI1\n0\t0\t0\t0\t0\t0\t0\t0\t0\n";
+            unsigned role=shared_->hosting()?1:2;
+            return "SHARED_UI1\n"+std::to_string(role)+"\t"+std::to_string(shared_->ready())+"\t"+std::to_string(shared_->pending())+
+                "\t"+std::to_string(shared_->needs_pull())+"\t"+std::to_string(shared_auto_)+"\t"+std::to_string(shared_->revision())+
+                "\t"+std::to_string(shared_->base())+"\t"+std::to_string(shared_->participants())+"\t"+std::to_string(shared_->reconnecting())+
+                "\n"+shared_status();
+        }
         if(action=="edit"){
             pending_join_.reset();lan_.reset();convoy_.reset();match_.reset();lesson_.clear();career_map_.clear();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }

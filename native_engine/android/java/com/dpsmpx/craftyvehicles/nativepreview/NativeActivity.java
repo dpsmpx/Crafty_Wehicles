@@ -241,6 +241,7 @@ public final class NativeActivity extends Activity {
     private boolean discovering;
     private int discoveryGeneration;
     private AlertDialog roomBrowser;
+    private AlertDialog activeRoomPanel;
     private RoomDirectory.Endpoint pendingRoom;
     private java.util.List<RoomDirectory.Found> discoveredRooms=java.util.Collections.emptyList();
     private boolean roomScanDone;
@@ -598,7 +599,7 @@ public final class NativeActivity extends Activity {
     }
     private void showMenuRoot(Page page){
         if(mainMenu==null||paused||modePending)return;
-        clearSettingsDraft();closeInspector();closeEquipmentPanel();clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
+        clearSettingsDraft();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();clearInput();navigation.reset(page);hud.setVisibility(View.INVISIBLE);
         mainMenu.setVisibility(View.VISIBLE);buildMainMenu();mainMenu.requestFocus();
     }
     private void menuBack(){
@@ -653,6 +654,7 @@ public final class NativeActivity extends Activity {
             case MAP_STUDIO:catalogRows(body,UiActionCatalog.Group.MAP_STUDIO);break;
             case MULTIPLAYER:
                 menuNote(body,"Trusted local network only. Do not expose the port to the Internet.");
+                menuAction(body,"Current room / workspace",()->editCommand("active_room_ui",""),false);
                 menuAction(body,"Join room",()->showRoomBrowser(false),true);
                 menuAction(body,"Create room",()->openPage(Page.HOST),false);
                 menuAction(body,"Shared editor workspace",()->menuGarage(()->sharedEditorMenu()),false);
@@ -741,6 +743,8 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()));return;}
         if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
         if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
+        if(message.startsWith("LAN_ROOM1\n")){if(!editing&&!paused&&!modePending)showActiveGameRoom(message);return;}
+        if(message.startsWith("SHARED_UI1\n")){if(editing&&!mapEditing&&!paused&&!modePending)showSharedWorkspace(message);return;}
         if(message.startsWith("SHARED EDITOR\n")){
             new AlertDialog.Builder(this).setTitle(tr("Shared editor")).setMessage(message.substring("SHARED EDITOR\n".length())).setPositiveButton(tr("OK"),null).show();return;
         }
@@ -786,7 +790,7 @@ public final class NativeActivity extends Activity {
             editorHint.setText(tr("JSON copied"));return;
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
-            ++runUiGeneration;closeEquipmentPanel();
+            ++runUiGeneration;closeEquipmentPanel();closeActiveRoomPanel();
             if(message.equals("OK PLAY")){matchRecorded=false;missionRecorded=false;trainingRecorded=false;}
             closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
@@ -2195,23 +2199,98 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;
-        String[] options={"Host shared draft","Join shared draft","Room status / revision","Publish local edits","Pull latest (replace workspace)","Leave and keep local draft","Leave and restore original draft","Merge independent edits","Host: undo published revision","Host: redo published revision","Toggle automatic sync","Host: save room checkpoint","Host: restore saved room","Host: toggle automatic checkpoint","Host: restore automatic checkpoint","Join shared editor from invitation","Share shared editor invitation"};
-        new AlertDialog.Builder(this).setTitle(tr("Shared vehicle editor")).setItems(tr(options),(dialog,i)->{
-            if(i<2){sharedEditorDialog(i==0);return;}
-            if(i==2){editCommand("shared_status","");return;}
-            if(i==10){editCommand("shared_auto","");return;}
-            if(i==11){new AlertDialog.Builder(this).setMessage("Save the published room draft? This replaces the previous room checkpoint, not your personal blueprints. Unpublished edits are excluded.").setPositiveButton(tr("Save"),(a,b)->saveSharedRoom()).setNegativeButton(tr("Cancel"),null).show();return;}
-            if(i==12){sharedEditorDialog(true,true);return;}
-            if(i==13){toggleAutoCheckpoint();return;}
-            if(i==14){sharedEditorDialog(true,true,true);return;}
-            if(i==15){joinInvitationDialog(true);return;}
-            if(i==16){editCommand("shared_invitation","");return;}
-            if(i==3||i==7){editCommand(i==3?"shared_publish":"shared_merge","");return;}
-            if(i==8||i==9){new AlertDialog.Builder(this).setMessage("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.").setPositiveButton(tr("Confirm"),(d,n)->editCommand(i==8?"shared_undo":"shared_redo","")).setNegativeButton(tr("Cancel"),null).show();return;}
-            String action=i==4?"shared_pull":i==5?"shared_keep":"shared_leave";
-            new AlertDialog.Builder(this).setMessage(i==4?"Replace local workspace with the latest room revision? Unpublished changes will be lost.":i==5?"Disconnect and keep this local workspace as your draft?":"Disconnect and discard workspace changes? Your original private draft will be restored.")
-                .setPositiveButton(tr("Continue"),(d,n)->editCommand(action,"")).setNegativeButton(tr("Cancel"),null).show();
-        }).show();
+        clearInput();editCommand("shared_ui","");
+    }
+    private void closeActiveRoomPanel(){
+        if(activeRoomPanel!=null){AlertDialog old=activeRoomPanel;activeRoomPanel=null;old.dismiss();}
+    }
+    private void panelAction(LinearLayout body,String label,Runnable action,boolean primary,boolean enabled){
+        Button b=menuButton(label,()->{closeActiveRoomPanel();action.run();},primary);b.setEnabled(enabled);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(4),dp(3),dp(4),dp(3));body.addView(b,lp);
+    }
+    private LinearLayout createRoomPanel(String title){
+        closeActiveRoomPanel();clearInput();
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(4),dp(8),dp(8));
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(title)).setView(scroll).setNegativeButton(tr("Close"),null).create();
+        activeRoomPanel=dialog;dialog.setOnDismissListener(d->{if(activeRoomPanel==dialog)activeRoomPanel=null;});
+        dialog.show();return body;
+    }
+    private void sharedConfirm(String message,String command){
+        new AlertDialog.Builder(this).setMessage(tr(message)).setPositiveButton(tr("Continue"),(d,w)->{
+            if(editing&&!mapEditing&&!paused&&!modePending)editCommand(command,"");
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void showSharedWorkspace(String raw){
+        ActiveRoom.Shared room=ActiveRoom.Shared.parse(raw);if(room==null)return;
+        LinearLayout body=createRoomPanel("Shared vehicle editor");
+        if(!room.active()){
+            menuNote(body,"Private workspace — not connected");
+            panelAction(body,"Host shared draft",()->sharedEditorDialog(true),true,true);
+            panelAction(body,"Join shared draft",()->directRoomDialog(true,"",27853,false),false,true);
+            panelAction(body,"Join shared editor from invitation",()->joinInvitationDialog(true),false,true);
+            menuNote(body,"Room checkpoints");
+            panelAction(body,"Host: restore saved room",()->sharedEditorDialog(true,true),false,true);
+            panelAction(body,"Host: restore automatic checkpoint",()->sharedEditorDialog(true,true,true),false,true);
+            return;
+        }
+        menuNote(body,tr(room.host()?"Host":"Guest")+" · "+tr(room.ready?"Connected":room.reconnecting?"Reconnecting":"Not connected"));
+        menuNote(body,tr("Room revision")+": "+room.revision+" | "+tr("Local base")+": "+room.base);
+        if(room.host())menuNote(body,tr("Participants")+": "+room.participants);
+        if(room.pending)menuNote(body,"Waiting for room acknowledgment");
+        if(room.pull)menuNote(body,"Pull required — preserve unpublished work");
+        menuNote(body,room.status);
+        panelAction(body,"Refresh room status",()->sharedEditorMenu(),false,true);
+        menuNote(body,"Synchronization");
+        panelAction(body,"Publish local edits",()->editCommand("shared_publish",""),true,room.publish());
+        panelAction(body,"Merge independent edits",()->editCommand("shared_merge",""),false,room.publish());
+        panelAction(body,"Pull latest (replace workspace)",()->sharedConfirm("Replace local workspace with the latest room revision? Unpublished changes will be lost.","shared_pull"),false,room.pullLatest());
+        panelAction(body,room.automatic?"Disable automatic sync":"Enable automatic sync",()->editCommand("shared_auto",""),false,room.automatic||room.publish());
+        if(room.host()){
+            menuNote(body,"Host controls");
+            panelAction(body,"Share shared editor invitation",()->editCommand("shared_invitation",""),false,room.ready);
+            panelAction(body,"Host: undo published revision",()->sharedConfirm("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.","shared_undo"),false,room.ready);
+            panelAction(body,"Host: redo published revision",()->sharedConfirm("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.","shared_redo"),false,room.ready);
+            panelAction(body,"Host: save room checkpoint",()->new AlertDialog.Builder(this)
+                .setMessage(tr("Save the published room draft? This replaces the previous room checkpoint, not your personal blueprints. Unpublished edits are excluded."))
+                .setPositiveButton(tr("Save"),(d,w)->saveSharedRoom()).setNegativeButton(tr("Cancel"),null).show(),false,room.ready);
+            panelAction(body,"Host: toggle automatic checkpoint",()->toggleAutoCheckpoint(),false,room.ready);
+        }
+        menuNote(body,"Leave room");
+        panelAction(body,"Leave and keep local draft",()->sharedConfirm("Disconnect and keep this local workspace as your draft?","shared_keep"),false,true);
+        panelAction(body,"Leave and restore original draft",()->sharedConfirm("Disconnect and discard workspace changes? Your original private draft will be restored.","shared_leave"),false,true);
+    }
+    private void showActiveGameRoom(String raw){
+        ActiveRoom.Game room=ActiveRoom.Game.parse(raw);if(room==null)return;
+        LinearLayout body=createRoomPanel("Current room");
+        menuNote(body,tr(room.host?"Host":"Guest")+" · "+tr(room.status)+" · "+tr(room.mode()));
+        if(room.capacity>0)menuNote(body,tr("Players")+": "+room.players.size()+"/"+room.capacity);
+        else menuNote(body,"Waiting for room roster");
+        if(room.competition>0){
+            menuNote(body,tr("Round")+" "+room.round+" · "+tr(room.phaseLabel()));
+            if(room.countdown>0)menuNote(body,tr("Start in")+" "+((room.countdown+119)/120)+" s");
+            panelAction(body,room.voted()?"LAN cancel ready":"LAN ready / rematch",()->editCommand(room.voted()?"lan_unready":"lan_ready",""),true,room.canVote());
+            panelAction(body,"LAN scoreboard",()->editCommand("lan_results",""),false,room.connected);
+            panelAction(body,"LAN match history",()->editCommand("lan_history",""),false,room.connected);
+        }
+        panelAction(body,"Refresh room status",()->editCommand("lan_room_ui",""),false,true);
+        menuNote(body,"Players");
+        for(ActiveRoom.Player player:room.players){
+            String name="#"+player.id+(player.id==room.local?" · "+tr("You"):"")+(player.team>0?" · "+tr("Team")+" "+player.team:"");
+            String state=player.detached?"Reconnecting":player.ready?"Ready":"Not ready";
+            menuNote(body,name+" | "+tr(state));
+            if(room.canKick(player))panelAction(body,tr("Remove player")+" #"+player.id,()->new AlertDialog.Builder(this)
+                .setMessage(tr("Remove player without reconnect reservation?")+" #"+player.id)
+                .setPositiveButton(tr("Remove"),(d,w)->{if(!editing&&!paused&&!modePending)editCommand("lan_kick",Integer.toString(player.id));})
+                .setNegativeButton(tr("Cancel"),null).show(),false,true);
+        }
+        if(room.admin()){
+            menuNote(body,"Host controls");
+            panelAction(body,room.lock==1?"Unlock admission":"Lock admission",()->editCommand(room.lock==1?"lan_unlock":"lan_lock",""),false,true);
+            panelAction(body,"Share LAN invitation",()->editCommand("lan_invitation",""),false,room.lock==0);
+            panelAction(body,"Local room administration",()->editCommand("lan_admin",""),false,true);
+        }
+        panelAction(body,"Leave room",()->menuGarage(()->{}),false,true);
     }
     private void sharedEditorDialog(boolean host){sharedEditorDialog(host,false);}
     private AtomicFile sharedRoomFile(){return new AtomicFile(new File(getFilesDir(),"native-shared-room.json"));}
@@ -2940,7 +3019,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
-        closeInspector();closeEquipmentPanel();++runUiGeneration;
+        closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
         ++sharedInvitationGeneration;
         closeRoomBrowser();pendingRoom=null;
         final boolean interruptedJoin=joinActive;

@@ -50,6 +50,7 @@ int main(){
     const auto wheel_details=w->command("wheel_details");
     check(wheel_details.starts_with("WHEEL DETAILS\n")&&std::count(wheel_details.begin(),wheel_details.end(),'\n')==static_cast<std::ptrdiff_t>(w->vehicle().wheels().size()),"one diagnostic row per wheel");
     check(w->command("edit")=="OK EDIT"&&w->editing(),"enter editor");
+    check(w->command("shared_ui")=="SHARED_UI1\n0\t0\t0\t0\t0\t0\t0\t0\t0\n","private workspace has no shared role");
     check(w->command("equipment_ui_apply","local\tshift_up\t")=="Equipment selection changed","equipment unavailable in editor");
     check((w->editor_ui_state()&e::Workbench::ui_edit)&&!(w->editor_ui_state()&(e::Workbench::ui_map|e::Workbench::ui_preview|e::Workbench::ui_selection)),"private editor capabilities");
     check(w->command("wheel_diagnostics")=="Local vehicle required","wheel diagnostics requires active local simulation");

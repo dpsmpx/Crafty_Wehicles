@@ -1,0 +1,20 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+public final class ActiveRoomTest {
+    static void check(boolean b,String label){if(!b)throw new AssertionError(label);}
+    public static void main(String[] args){
+        ActiveRoom.Game host=ActiveRoom.Game.parse("LAN_ROOM1\n1\t1\t1\t0\tconnected\t4\t2\t1\t1\t0\t0\n1\t0\t1\t1\n2\t1\t0\t2\n");
+        check(host!=null&&host.admin()&&host.canVote()&&host.voted()&&!host.canKick(host.players.get(0))&&host.canKick(host.players.get(1)),"host and detached guest");
+        ActiveRoom.Game guest=ActiveRoom.Game.parse("LAN_ROOM1\n0\t1\t2\t-1\tconnected\t4\t2\t2\t1\t0\t0\n1\t0\t1\t1\n2\t0\t0\t2\n");
+        check(guest!=null&&!guest.admin()&&!guest.canVote()&&!guest.canKick(guest.players.get(0)),"guest privileges");
+        check(ActiveRoom.Game.parse("LAN_ROOM1\n0\t1\t2\t0\tconnected\t4\t2\t2\t1\t0\t0\n")==null,"reject guest admin bit");
+        check(ActiveRoom.Game.parse("LAN_ROOM1\n1\t1\t1\t0\tconnected\t1\t0\t0\t0\t0\t0\n1\t0\t0\t0\n2\t0\t0\t0\n")==null,"capacity");
+        ActiveRoom.Shared privateDraft=ActiveRoom.Shared.parse("SHARED_UI1\n0\t0\t0\t0\t0\t0\t0\t0\t0\n");
+        check(privateDraft!=null&&!privateDraft.active(),"private");
+        ActiveRoom.Shared shared=ActiveRoom.Shared.parse("SHARED_UI1\n1\t1\t0\t0\t1\t3\t3\t2\t0\nHost");
+        check(shared!=null&&shared.host()&&shared.publish()&&shared.pullLatest(),"ready host");
+        ActiveRoom.Shared conflict=ActiveRoom.Shared.parse("SHARED_UI1\n2\t1\t0\t1\t0\t4\t3\t0\t0\nGuest");
+        check(conflict!=null&&!conflict.host()&&!conflict.publish()&&conflict.pullLatest(),"pull required");
+        check(ActiveRoom.Shared.parse("SHARED_UI1\n2\t1\t0\t0\t0\t4\t4\t2\t0\nGuest")==null,"no fabricated guest count");
+        System.out.println("Active room roles, roster and shared workspace states passed");
+    }
+}
