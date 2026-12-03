@@ -97,8 +97,16 @@ int main(){
     check(w->command("undo")=="OK"&&w->design().blocks.parts.empty(),"undo placement");
     check(w->command("undo")=="OK"&&w->design()==initial,"restore demo");
     check(w->command("design_check")=="OK","original design admission");
-    check(w->command("map_edit")=="OK MAP"&&(w->editor_ui_state()&e::Workbench::ui_map),"map context");
-    check(w->command("map_exit")=="OK EDIT"&&!(w->editor_ui_state()&e::Workbench::ui_map),"return vehicle context");
+    // Map capability checks use a separate fixture: map_exit deliberately
+    // retains the chosen map, which would change the later default-drive test.
+    {
+        auto map_ui=e::Workbench::create();check(bool(map_ui),"map UI fixture");
+        check(map_ui->command("edit")=="OK EDIT","map fixture editor");
+        check(map_ui->command("map_edit")=="OK MAP"&&(map_ui->editor_ui_state()&e::Workbench::ui_map),"map context");
+        check(map_ui->command("map_new")=="New flat map"&&(map_ui->editor_ui_state()&e::Workbench::ui_undo),"map history capability");
+        check(map_ui->command("undo")=="OK"&&(map_ui->editor_ui_state()&e::Workbench::ui_redo),"map redo capability");
+        check(map_ui->command("map_exit")=="OK EDIT"&&!(map_ui->editor_ui_state()&e::Workbench::ui_map),"return vehicle context");
+    }
     const auto bytes=w->save();check(bool(bytes),"save");
     check(!w->load("invalid")&&w->design()==initial,"invalid import");
     check(w->command("clear")=="OK"&&w->load(*bytes)&&w->design()==initial,"load");
