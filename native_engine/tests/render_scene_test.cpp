@@ -1,6 +1,7 @@
 #include "render_mesh.h"
 #include "replay_timeline.h"
 #include "replay_recorder.h"
+#include "replay_playback.h"
 #include <cstdlib>
 #include <iostream>
 using namespace cv::physics;
@@ -65,6 +66,13 @@ int main(){
     check(!timeline.finish(),"cannot export active timeline");timeline.stop();
     auto archive=timeline.finish();check(archive&&archive->size()==timeline.bytes(),"exact archive byte count");
     auto imported=replay::Timeline::decode(*archive);check(imported&&imported->count()==2&&imported->duration()==150000&&imported->missed()==2,"archive roundtrip");
+    replay::Playback playback(std::move(*imported));
+    check(playback.count()==2&&playback.duration()==150000,"playback metadata");
+    check(playback.step(0,1)==150000&&playback.step(150000,-1)==0&&playback.step(149999,-1)==0,"exact sample stepping");
+    check(playback.select(0,true,cv::render::SpringStyle::simple),"original camera");
+    const auto original=playback.camera().target;
+    check(playback.select(150000,false,cv::render::SpringStyle::coil,0.2,0,1,2,3)&&playback.camera().target.x==original.x+2,"independent adjustable camera");
+    check(playback.select(0,true,cv::render::SpringStyle::simple)&&playback.camera().target.x==original.x,"return original camera");
     auto bad=*archive;bad.back()^=1;check(!replay::Timeline::decode(bad),"archive integrity");
     bad=*archive;bad.pop_back();check(!replay::Timeline::decode(bad),"truncated archive");
     replay::Timeline tiny(16);tiny.start(0);

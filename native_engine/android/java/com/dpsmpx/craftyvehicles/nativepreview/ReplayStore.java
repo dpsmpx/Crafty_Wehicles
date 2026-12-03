@@ -77,6 +77,19 @@ final class ReplayStore {
             }catch(IOException e){return "Could not save replay";}
         }
     }
+    // Copy under the same lock as deletion/eviction. Playback owns bytes.
+    byte[] read(String id){
+        synchronized(ReplayStore.class){
+            for(Entry entry:scan())if(entry.id.equals(id)){
+                try(InputStream in=new BufferedInputStream(new FileInputStream(entry.file))){
+                    byte[] data=new byte[(int)entry.bytes];int offset=0;
+                    while(offset<data.length){int n=in.read(data,offset,data.length-offset);if(n<=0)return null;offset+=n;}
+                    return in.read()==-1&&validArchive(data,entry.count)?data:null;
+                }catch(IOException ex){return null;}
+            }
+            return null;
+        }
+    }
     boolean favorite(String id,boolean value){
         synchronized(ReplayStore.class){
             for(Entry e:scan())if(e.id.equals(id)){

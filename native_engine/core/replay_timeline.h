@@ -93,12 +93,15 @@ public:
         if(!entries_.empty())missed_+=(time-entries_.back().time)/interval_us-1;
         bytes_+=encoded->size()+4;entries_.push_back({time,tick,std::move(*encoded)});audio_=0;return Append::stored;
     }
-    std::optional<Sample> at(std::uint64_t time)const{
-        if(entries_.empty())return std::nullopt;
+    std::size_t index_at(std::uint64_t time)const{
+        if(entries_.empty())return 0;
         auto it=std::upper_bound(entries_.begin(),entries_.end(),time,[](auto t,const Entry& e){return t<e.time;});
         if(it!=entries_.begin())--it;
-        return decode_sample(it->bytes);
+        return static_cast<std::size_t>(it-entries_.begin());
     }
+    std::uint64_t time_at(std::size_t i)const{return entries_.empty()?0:entries_[std::min(i,entries_.size()-1)].time;}
+    std::optional<Sample> sample_at(std::size_t i)const{return i<entries_.size()?decode_sample(entries_[i].bytes):std::nullopt;}
+    std::optional<Sample> at(std::uint64_t time)const{return sample_at(index_at(time));}
     std::optional<Bytes> finish()const{
         if(state_==State::recording||entries_.empty()||bytes_>limit_)return std::nullopt;
         net::Writer header;header.u32(archive_magic);header.u32(static_cast<std::uint32_t>(entries_.size()));

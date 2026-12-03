@@ -17,6 +17,7 @@ public final class ReplayStoreTest {
         try{
             ReplayStore store=new ReplayStore(dir);String uuid="0123456789abcdef0123456789abcdef";
             check(store.save(uuid,a,bytes,1)==null&&store.save(uuid,a,bytes,1)==null&&store.entries().size()==1,"idempotent commit");
+            check(Arrays.equals(store.read(uuid+"_1"),bytes)&&store.read("missing")==null,"bounded playback read");
             check(store.favorite(uuid+"_1",true),"favorite");
             check(store.save(uuid,b,bytes,1)==null&&store.save(uuid,c,bytes,1)==null,"new archive");
             List<ReplayStore.Entry> rows=store.entries();
