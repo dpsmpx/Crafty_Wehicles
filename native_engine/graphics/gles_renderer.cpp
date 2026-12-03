@@ -480,10 +480,18 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     if(ok)ok=draw(boxes_,b.boxes,stats)&&draw(cylinders_,b.cylinders,stats);
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);if(!base)glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
     if(!ok||!gl_ok(error_,"frame")){glBindFramebuffer(GL_FRAMEBUFFER,0);return std::nullopt;}
+    if(offscreen){
+        // No subsequent pass reads depth. On tile GPUs discard it before leaving
+        // the scene framebuffer so it need not be written back to memory.
+        const GLenum unused_depth=GL_DEPTH_ATTACHMENT;
+        glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&unused_depth);
+    }
     if(multisampled){
         // Resolve at identical dimensions with NEAREST; scale/post happens afterwards.
         glBindFramebuffer(GL_READ_FRAMEBUFFER,msaa_target_);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,target_);
         glBlitFramebuffer(0,0,rw,rh,0,0,rw,rh,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        const GLenum resolved_color=GL_COLOR_ATTACHMENT0;
+        glInvalidateFramebuffer(GL_READ_FRAMEBUFFER,1,&resolved_color);
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         if(!gl_ok(error_,"MSAA resolve")){
             release_msaa();

@@ -135,6 +135,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(std::abs(target-a->target_hz)>0.25||std::abs(refresh-a->display_hz)>0.25){
             a->target_hz=target;a->display_hz=refresh;
             a->monitor.set_target(target);a->monitor.reset();
+            a->reset_perf();a->gpu.reset_samples();a->next_gpu_sample={};
             a->interval_frames=0;a->interval_ms=a->peak_fps=0;
             log(*a,"timing_epoch reason=pacing_reference display_hz="+(refresh>0?std::to_string(refresh):"N/A")+" target_hz="+std::to_string(target));
         }
@@ -218,15 +219,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             const auto s=a->monitor.snapshot();
             std::ostringstream line;line<<std::fixed<<std::setprecision(2)
                 <<"perf fps="<<1000.0*a->perf_frames/a->perf_ms<<" frames="<<a->perf_frames<<" window_ms="<<a->perf_ms
-                <<" low1="<<s.low1<<" low01="<<s.low01<<" max_ms="<<s.max_ms<<" sim_and_batches_ms="<<a->perf_sim_ms/a->perf_frames
+                <<" low1="<<s.low1<<" low01="<<s.low01<<" max_ms="<<s.max_ms<<" rolling_frames="<<s.count<<" sim_and_batches_ms="<<a->perf_sim_ms/a->perf_frames
                 <<" cpu_frame_work_ms="<<a->perf_submit_ms/a->perf_frames<<" gpu_draw_sample_ms=";
             if(auto gpu=a->gpu.latest())line<<*gpu;else line<<"N/A";
-            line<<" physics_hz="<<1000.0*a->perf_ticks/a->perf_ms<<" dropped="<<a->perf_dropped
-                <<" input_samples="<<a->perf_inputs<<" input_to_frame_avg_ms=";
+            diagnostics::write_simulation_metrics(line,a->session.editing(),a->session.lan().has_value(),a->perf_ticks,a->perf_dropped,a->perf_ms);
+            line<<" input_samples="<<a->perf_inputs<<" input_to_frame_avg_ms=";
             if(a->perf_inputs)line<<a->perf_input_ms/a->perf_inputs<<" input_to_frame_max_ms="<<a->perf_input_max;
             else line<<"N/A input_to_frame_max_ms=N/A";
-            line<<" mode="<<(a->session.editing()?"edit":"play")<<" lan="<<a->session.lan()
-                <<" render="<<stats->render_width<<"x"<<stats->render_height<<" material="<<material<<" coil="<<coils<<" texture="<<stats->texture
+            line<<" render="<<stats->render_width<<"x"<<stats->render_height<<" material="<<material<<" coil="<<coils<<" texture="<<stats->texture
                 <<" base_shader="<<stats->base_shader<<" fxaa="<<stats->fxaa<<" msaa="<<stats->samples<<" post_draws="<<stats->post_draws<<" draws="<<stats->draws
                 <<" instances="<<stats->instances<<" tris="<<stats->triangles<<" upload_bytes="<<stats->uploaded_bytes;
             log(*a,line.str());a->reset_perf();

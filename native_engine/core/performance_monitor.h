@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ostream>
 #include <vector>
 namespace cv::diagnostics {
 // Distribution channel is not the CMake optimization/debug configuration.
@@ -35,6 +36,17 @@ inline double pacing_target(unsigned cap,double refresh_hz,bool vsync_requested)
     const double display=known?refresh_hz:120.0;
     if(!cap)return display;
     return vsync_requested?std::min(static_cast<double>(cap),display):static_cast<double>(cap);
+}
+// Host-testable journal fields. LAN receives snapshots, not local authoritative
+// simulation ticks, and editor frames do not represent driving physics.
+inline void write_simulation_metrics(std::ostream& out,bool editing,bool lan,
+                                     std::uint64_t ticks,std::uint64_t dropped,double ms){
+    out<<" physics_hz=";
+    if(!editing&&!lan&&std::isfinite(ms)&&ms>0)out<<1000.0*static_cast<double>(ticks)/ms;
+    else out<<"N/A";
+    out<<" dropped=";
+    if(!editing&&!lan)out<<dropped;else out<<"N/A";
+    out<<" mode="<<(editing?"edit":"play")<<" lan="<<(lan?1:0);
 }
 struct Summary {
     std::size_t count{};

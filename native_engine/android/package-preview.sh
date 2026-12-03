@@ -37,6 +37,7 @@ actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$work/verify.tx
 grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.nativepreview' versionCode='5' versionName='0\.1\.4'" "$out/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$out/badging.txt"
 if grep -q "^application-debuggable" "$out/badging.txt"; then echo "::error::Preview must not be debuggable"; exit 1; fi
+unzip -p "$out/CraftyVehicles-native-preview.apk" assets/build-info.txt | cmp - "$work/assets/build-info.txt"
 printf 'Certificate SHA-256: %s\n' "$actual" > "$out/signing-certificate.txt"
 (cd "$out" && sha256sum CraftyVehicles-native-preview.apk > SHA256SUMS.txt)
 echo "Standalone native preview signed and verified."

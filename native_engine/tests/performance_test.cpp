@@ -1,6 +1,7 @@
 #include "performance_monitor.h"
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 using namespace cv::diagnostics;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 int main(){
@@ -29,5 +30,14 @@ int main(){
     f.ms=16.7;auto jitter=m.record(f);check(jitter&&jitter->over_budget&&!jitter->long_interval,"small vsync jitter is not a long interval");
     m.set_target(60);check(m.snapshot().count==1,"unchanged target retains observations");
     m.reset();check(m.snapshot().window_over_budget==0&&m.snapshot().window_long_intervals==0,"reset clears window");
+    std::ostringstream offline,editor,lan,invalid;
+    write_simulation_metrics(offline,false,false,240,2,2000);
+    check(offline.str()==" physics_hz=120 dropped=2 mode=play lan=0","offline tick rate");
+    write_simulation_metrics(editor,true,false,0,0,2000);
+    check(editor.str()==" physics_hz=N/A dropped=N/A mode=edit lan=0","editor tick rate unavailable");
+    write_simulation_metrics(lan,false,true,0,0,2000);
+    check(lan.str()==" physics_hz=N/A dropped=N/A mode=play lan=1","LAN tick rate unavailable");
+    write_simulation_metrics(invalid,false,false,0,0,0);
+    check(invalid.str().find("physics_hz=N/A")!=std::string::npos,"no division by zero");
     std::cout<<"performance checks passed\n";
 }
