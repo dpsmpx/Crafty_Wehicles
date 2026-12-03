@@ -203,6 +203,12 @@ public:
     const std::optional<net::Receipt>& receipt()const{return client_.receipt();}
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="lan_reconnect")return reconnect()?"Reconnecting":"Reconnect unavailable";
+        // Never send this response over the network or include it in diagnostics.
+        if(action=="lan_invitation"){
+            if(!server_||!hosting_||!connected())return "Only the connected room host can share an invitation";
+            if(server_->admission_locked())return "Unlock room admission before sharing an invitation";
+            return "LAN INVITATION\n"+std::to_string(port_)+"\n"+server_->local_invitation_code();
+        }
         // Operator actions run locally on the owning game thread, never as
         // network messages. Guests have no administrative authority.
         if(action=="lan_admin"||action=="lan_lock"||action=="lan_unlock"||action=="lan_kick"){

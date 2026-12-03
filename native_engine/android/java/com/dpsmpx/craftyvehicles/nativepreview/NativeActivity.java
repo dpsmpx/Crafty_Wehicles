@@ -560,9 +560,9 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void menuMultiplayer(){
-        String[] labels={"Find LAN rooms","Join LAN","Host LAN","Host LAN cargo co-op","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Shared editor"};
+        String[] labels={"Find LAN rooms","Join LAN","Host LAN","Host LAN cargo co-op","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Shared editor","Join from invitation"};
         new AlertDialog.Builder(this).setTitle(tr("Multiplayer")).setItems(tr(labels),(d,i)->menuGarage(()->{
-            if(i==0)findLanRooms();else if(i==1)lanDialog(false,false,0);else if(i==2)lanDialog(true,false,0);else if(i==3)lanDialog(true,true,0);else if(i==10)sharedEditorMenu();else lanDialog(true,false,i-3);
+            if(i==0)findLanRooms();else if(i==1)lanDialog(false,false,0);else if(i==2)lanDialog(true,false,0);else if(i==3)lanDialog(true,true,0);else if(i==10)sharedEditorMenu();else if(i==11)joinInvitationDialog();else lanDialog(true,false,i-3);
         })).setNegativeButton(tr("Cancel"),null).show();
     }
     @Override public void onBackPressed(){if(benchmarkRunning){benchmarkStop=true;return;}if(modePending)return;if(menuVisible())closeMainMenu();else openMainMenu();}
@@ -577,6 +577,10 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
         if(message.startsWith("SHARED EDITOR\n")){
             new AlertDialog.Builder(this).setTitle(tr("Shared editor")).setMessage(message.substring("SHARED EDITOR\n".length())).setPositiveButton(tr("OK"),null).show();return;
+        }
+        if(message.startsWith("LAN INVITATION\n")){
+            if(!editing&&!paused)showLanInvitation(message);
+            return;
         }
         if(message.startsWith("LAN ADMIN\n")){
             if(editing||paused)return;
@@ -1067,9 +1071,10 @@ public final class NativeActivity extends Activity {
     }
     private void pulseGroupMenu(){
         if(editing||paused||modePending)return;
-        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history","LAN room administration","Record mission result","Record training result","Record lesson completion"};
+        String[] names={"Group 1","Group 2","Group 3","Group 4","Reload selected group","Toggle direction guide","Service vehicle","Record / show match","LAN ready / rematch","LAN cancel ready","LAN scoreboard","LAN match history","LAN room administration","Record mission result","Record training result","Record lesson completion","Share LAN invitation"};
         new AlertDialog.Builder(this).setTitle(tr("Pulse controls")).setItems(tr(names),(d,i)->{
             if(i<4)editCommand("weapon_select",Integer.toString(i+1));
+            else if(i==16)editCommand("lan_invitation","");
             else editCommand(i==4?"weapon_reload_selected":i==5?"weapon_guide":i==6?"match_service":i==7?"match_result":i==8?"lan_ready":i==9?"lan_unready":i==10?"lan_results":i==11?"lan_history":i==12?"lan_admin":i==13?"mission_record":i==14?"training_record":"lesson_record","");
         }).show();
     }
@@ -1335,6 +1340,95 @@ public final class NativeActivity extends Activity {
         for(byte b:bytes){int n=b&255;text.append("0123456789abcdef".charAt(n>>>4)).append("0123456789abcdef".charAt(n&15));}
         return text.toString();
     }
+    private void copySensitive(String label,String value){
+        ClipData clip=ClipData.newPlainText(label,value);
+        if(Build.VERSION.SDK_INT>=24){
+            android.os.PersistableBundle extras=new android.os.PersistableBundle();
+            extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+            clip.getDescription().setExtras(extras);
+        }
+        getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+    }
+    private void secureDialog(AlertDialog dialog){
+        dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    private void joinInvitationDialog(){
+        if(!editing||mapEditing||modePending||paused)return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        TextView note=new TextView(this);note.setText(tr("Paste an invitation from a trusted host. Nothing connects until you confirm."));form.addView(note);
+        EditText token=new EditText(this);token.setSingleLine(true);token.setSaveEnabled(false);
+        token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(LanInvitation.MAX_LENGTH)});
+        token.setHint("CVLAN1|…");form.addView(token);
+        Button paste=new Button(this);paste.setText(tr("Paste invitation"));form.addView(paste);
+        paste.setOnClickListener(v->{
+            ClipData clip=getSystemService(ClipboardManager.class).getPrimaryClip();
+            CharSequence raw=clip==null||clip.getItemCount()!=1?null:clip.getItemAt(0).getText();
+            if(raw==null||raw.length()>LanInvitation.MAX_LENGTH||LanInvitation.parse(raw.toString())==null){
+                token.setError(tr("Invalid or unsupported invitation"));return;
+            }
+            token.setText(raw);
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Join from invitation")).setView(form)
+            .setPositiveButton(tr("Review invitation"),null).setNegativeButton(tr("Cancel"),null).create();
+        secureDialog(dialog);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            LanInvitation invite=LanInvitation.parse(token.getText().toString());
+            if(invite==null){token.setError(tr("Invalid or unsupported invitation"));return;}
+            token.setText("");dialog.dismiss();
+            String summary=invite.endpoint()+"\n"+tr(invite.protectedRoom()?"Private room (invitation key)":"Open room (not authenticated)")+
+                "\n"+tr("Trusted local network only. Do not expose the port to the Internet.");
+            AlertDialog confirm=new AlertDialog.Builder(this).setTitle(tr("Confirm LAN connection")).setMessage(summary)
+                .setPositiveButton(tr("Join"),(d,w)->{
+                    if(!editing||mapEditing||modePending||paused)return;
+                    clearInput();editCommand("lan_join",new org.json.JSONArray().put(invite.address).put(invite.port).put(invite.code).toString());
+                }).setNegativeButton(tr("Cancel"),null).create();
+            secureDialog(confirm);
+        });
+    }
+    private void showLanInvitation(String message){
+        String[] fields=message.split("\n",-1);
+        if(fields.length!=3)return;
+        final int actualPort;
+        try{actualPort=Integer.parseInt(fields[1]);}catch(NumberFormatException e){return;}
+        // Enumerate only current non-loopback local IPv4 interfaces; no external
+        // discovery, guesses, DNS, router configuration or UPnP.
+        java.util.TreeSet<String> addresses=new java.util.TreeSet<>();
+        try{
+            java.util.Enumeration<java.net.NetworkInterface> interfaces=java.net.NetworkInterface.getNetworkInterfaces();
+            while(interfaces!=null&&interfaces.hasMoreElements()){
+                java.net.NetworkInterface network=interfaces.nextElement();
+                if(!network.isUp()||network.isLoopback())continue;
+                java.util.Enumeration<java.net.InetAddress> ips=network.getInetAddresses();
+                while(ips.hasMoreElements()){
+                    java.net.InetAddress ip=ips.nextElement();
+                    if(ip instanceof java.net.Inet4Address&&LanInvitation.usableAddress(ip.getHostAddress()))addresses.add(ip.getHostAddress());
+                }
+            }
+        }catch(java.net.SocketException|SecurityException e){addresses.clear();}
+        if(addresses.isEmpty()){editorMessage("No usable local IPv4 address");return;}
+        final String[] choices=addresses.toArray(new String[0]);
+        AlertDialog pick=new AlertDialog.Builder(this).setTitle(tr("Choose address reachable by your player"))
+            .setItems(choices,(d,i)->{
+                if(editing||paused)return;
+                LanInvitation invite=LanInvitation.create(choices[i],actualPort,fields[2]);
+                if(invite==null){editorMessage("Invalid or unsupported invitation");return;}
+                String detail=invite.endpoint()+"\n"+tr(invite.protectedRoom()?"Invitation includes the private room key. Share only with intended players.":"Open room (not authenticated)")+
+                    "\n"+tr("Trusted local network only. Do not expose the port to the Internet.");
+                AlertDialog export=new AlertDialog.Builder(this).setTitle(tr("Share LAN invitation")).setMessage(detail)
+                    .setPositiveButton(tr("Share"),(x,w)->{
+                        if(editing||paused)return;
+                        android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain");
+                        send.putExtra(android.content.Intent.EXTRA_TEXT,invite.encode());
+                        try{startActivity(android.content.Intent.createChooser(send,tr("Share LAN invitation")));}
+                        catch(android.content.ActivityNotFoundException e){editorMessage("No sharing app available");}
+                    }).setNeutralButton(tr("Copy"),(x,w)->{if(!editing&&!paused){copySensitive("Crafty Vehicles invitation",invite.encode());Toast.makeText(this,tr("Invitation copied"),Toast.LENGTH_SHORT).show();}})
+                    .setNegativeButton(tr("Cancel"),null).create();
+                secureDialog(export);
+            }).setNegativeButton(tr("Cancel"),null).create();
+        secureDialog(pick);
+    }
     private void lanDialog(boolean host,boolean cooperative,int competition){
         final boolean match=competition!=0;
         if(!editing||mapEditing||modePending||paused)return;
@@ -1350,7 +1444,7 @@ public final class NativeActivity extends Activity {
         CheckBox advertise=new CheckBox(this);advertise.setText(tr("Advertise room on local network"));advertise.setChecked(true);
         EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Optional invitation key (64 hex characters)");
         code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);form.addView(code);
-        if(host){Button generate=new Button(this);generate.setText(tr("Generate and copy private invitation key"));generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Room invitation",key));});form.addView(generate);}
+        if(host){Button generate=new Button(this);generate.setText(tr("Generate and copy private invitation key"));generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);copySensitive("Room invitation",key);});form.addView(generate);}
         if(host){
             TextView capacityLabel=new TextView(this);capacityLabel.setText(tr("Maximum players including host (1–8)"));
             form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
@@ -1389,7 +1483,8 @@ public final class NativeActivity extends Activity {
                 if(paused||isFinishing()||isDestroyed()||!editing||mapEditing||modePending)return;
                 if(result==null||result.isEmpty()||result.startsWith("ERROR:")){
                     new AlertDialog.Builder(this).setTitle(tr("LAN rooms")).setMessage(result==null||result.isEmpty()?"No rooms found. Check local network or use direct IP.":result)
-                        .setPositiveButton(tr("Direct IP"),(dialog,which)->lanDialog(false,false,0)).setNegativeButton(tr("Close"),null).show();return;
+                        .setPositiveButton(tr("Direct IP"),(dialog,which)->lanDialog(false,false,0))
+                        .setNeutralButton(tr("Join from invitation"),(dialog,which)->joinInvitationDialog()).setNegativeButton(tr("Close"),null).show();return;
                 }
                 java.util.ArrayList<String[]> rows=new java.util.ArrayList<>();
                 java.util.ArrayList<String> labels=new java.util.ArrayList<>();

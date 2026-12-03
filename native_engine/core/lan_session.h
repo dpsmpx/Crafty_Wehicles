@@ -189,6 +189,7 @@ public:
     const std::vector<Roster>& history()const{return history_;}
     bool admission_locked()const{return admission_locked_;}
     bool code_required()const{return tls_->protected_room();}
+    std::string local_invitation_code()const{return tls_->invitation_code();}
     std::uint64_t delta_builds()const{return delta_builds_;}
     std::uint64_t adaptive_skips()const{return adaptive_skips_;}
     std::uint64_t deferred_frames()const{return deferred_frames_;}

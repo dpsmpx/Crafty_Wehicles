@@ -42,6 +42,15 @@ inline std::optional<Fingerprint> certificate_fingerprint(X509* cert){
 class TlsContext {
     std::unique_ptr<SSL_CTX,decltype(&SSL_CTX_free)> ctx_{nullptr,SSL_CTX_free};
     Fingerprint key_{};
+    friend class LanHost;
+    // Export only through the local host's explicit invitation action.
+    std::string invitation_code()const{
+        if(!protected_)return {};
+        constexpr char hex[]="0123456789abcdef";
+        std::string out;out.reserve(64);
+        for(const auto b:key_){out+=hex[b>>4];out+=hex[b&15];}
+        return out;
+    }
     bool protected_{};
     static constexpr unsigned char identity_[]="cv-room-v18";
     static SSL_SESSION* session(SSL* ssl,const TlsContext& context){

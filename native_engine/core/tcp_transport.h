@@ -152,12 +152,19 @@ public:
         if(ready==0)return IoStatus::again;
         if(ready<0){
             if(would_block())return IoStatus::again;
-            if(native_error)*native_error=socket_error_code();return IoStatus::error;
+            if(native_error)*native_error=socket_error_code();
+            return IoStatus::error;
         }
         int error=0;AddressLength size=static_cast<AddressLength>(sizeof(error));
         if(getsockopt(fd_,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&error),&size)!=0){
-            if(native_error)*native_error=socket_error_code();return IoStatus::error;
+            if(native_error)*native_error=socket_error_code();
+            return IoStatus::error;
         }
+#ifdef _WIN32
+        // select reports unsuccessful connect through exceptfds. Even if the
+        // pending SO_ERROR was already cleared, it must not become success.
+        if(FD_ISSET(fd_,&errors)&&error==0)error=WSAECONNABORTED;
+#endif
         if(native_error)*native_error=error;
         return error==0?IoStatus::progress:IoStatus::error;
     }

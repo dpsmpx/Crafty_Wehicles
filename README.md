@@ -166,3 +166,6 @@ Native 385–392: [CI 47063251953](https://github.com/dpsmpx/Crafty_Wehicles/act
 
 
 **Automatic benchmark (native preview):** main menu → Automatic benchmark runs 54 isolated local cases across editor, stress yard and convoy, then saves/copies a report with frame timing, actual graphics flags, GPU samples and physics rate. Cancel at any time; saved settings and blueprints are unchanged. Main menu → Benchmark report copies the last report.
+
+
+**Приглашения LAN (Native Preview).** В активной комнате владелец может выбрать GROUP → Share LAN invitation, доступный локальный IPv4 и скопировать строку CVLAN1 или отправить через системное меню. Получатель выбирает Multiplayer → Join from invitation, вставляет строку и подтверждает адрес/тип комнаты. Ключ закрытой комнаты передаётся только явно; не хранится в настройках и не выводится в журнал. Это локальное подключение, не обход NAT. Встроенный сервер по-прежнему отключается при уходе приложения в фон: для продолжения игры используйте копирование либо выделенный сервер; экспорт приглашения в его UI ещё не реализован. Проверка на двух Android-устройствах необходима.

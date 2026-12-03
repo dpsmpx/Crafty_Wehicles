@@ -8,6 +8,23 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Join from invitation","Вход по приглашению");
+        RU.put("Share LAN invitation","Поделиться приглашением");
+        RU.put("Paste an invitation from a trusted host. Nothing connects until you confirm.","Вставьте приглашение от доверенного владельца комнаты. Подключение только после подтверждения.");
+        RU.put("Paste invitation","Вставить приглашение");
+        RU.put("Review invitation","Проверить приглашение");
+        RU.put("Invalid or unsupported invitation","Некорректное или неподдерживаемое приглашение");
+        RU.put("Confirm LAN connection","Подтвердить подключение");
+        RU.put("Private room (invitation key)","Закрытая комната (ключ приглашения)");
+        RU.put("Open room (not authenticated)","Открытая комната (без проверки подлинности)");
+        RU.put("Trusted local network only. Do not expose the port to the Internet.","Только доверенная локальная сеть. Не открывайте порт в интернет.");
+        RU.put("Choose address reachable by your player","Выберите адрес, доступный другому игроку");
+        RU.put("No usable local IPv4 address","Нет подходящего локального адреса IPv4");
+        RU.put("Invitation includes the private room key. Share only with intended players.","Приглашение содержит ключ закрытой комнаты. Передавайте только нужным игрокам.");
+        RU.put("No sharing app available","Нет приложения для отправки");
+        RU.put("Invitation copied","Приглашение скопировано");
+        RU.put("Only the connected room host can share an invitation","Приглашение может отправить только подключённый владелец комнаты");
+        RU.put("Unlock room admission before sharing an invitation","Разрешите вход в комнату перед отправкой приглашения");
         RU.put("Connecting TCP…","Подключение TCP…");
         RU.put("Negotiating TLS…","Установка TLS…");
         RU.put("Waiting for room admission…","Ожидание допуска в комнату…");
