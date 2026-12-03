@@ -623,6 +623,18 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepre
         return out;
     }catch(...){return nullptr;}
 }
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_validateLibraryPayload(JNIEnv* env,jclass,jboolean maps,jbyteArray bytes){
+    if(!bytes)return JNI_FALSE;
+    try{
+        const auto size=env->GetArrayLength(bytes);
+        if(size<=0||static_cast<std::size_t>(size)>cv::json::max_bytes)return JNI_FALSE;
+        std::string data(static_cast<std::size_t>(size),'\0');
+        env->GetByteArrayRegion(bytes,0,size,reinterpret_cast<jbyte*>(data.data()));
+        if(env->ExceptionCheck())return JNI_FALSE;
+        if(maps){cv::maps::Editor scratch;return scratch.import(data)?JNI_TRUE:JNI_FALSE;}
+        cv::editor::Editor scratch;return scratch.load(data)?JNI_TRUE:JNI_FALSE;
+    }catch(...){return JNI_FALSE;}
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_importBlueprint(JNIEnv* env,jclass,jlong handle,jbyteArray bytes){
     auto* a=get(handle);if(!a||!bytes)return JNI_FALSE;
     try{

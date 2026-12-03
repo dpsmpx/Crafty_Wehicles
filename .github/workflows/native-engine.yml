@@ -140,6 +140,8 @@ jobs:
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.UiNavigationTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/EditorUiState.java native_engine/android/tests/EditorUiStateTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.EditorUiStateTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/NamedLibrary.java native_engine/android/tests/NamedLibraryTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.NamedLibraryTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/GraphicsSettings.java native_engine/android/tests/GraphicsSettingsTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.GraphicsSettingsTest
           javac --release 8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/BenchmarkPlan.java native_engine/android/tests/BenchmarkPlanTest.java

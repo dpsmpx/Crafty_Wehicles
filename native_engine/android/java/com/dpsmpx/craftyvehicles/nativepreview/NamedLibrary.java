@@ -1,0 +1,131 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+
+import java.io.*;
+import java.util.*;
+import java.util.zip.CRC32;
+
+// Versioned private collection. The payload is the original native JSON,
+// not a new blueprint/map schema. A damaged collection is never reset.
+final class NamedLibrary {
+    static final int MAX_ENTRIES=64,MAX_PAYLOAD=256*1024,MAX_BYTES=8*1024*1024;
+    private static final int MAGIC=0x43564c31;
+    static final class Entry {
+        final int id; final String name; final boolean favorite; final long modified;
+        private final byte[] payload;
+        Entry(int id,String name,boolean favorite,long modified,byte[] bytes){
+            this.id=id;this.name=name;this.favorite=favorite;this.modified=modified;this.payload=bytes.clone();
+        }
+        byte[] bytes(){return payload.clone();}
+        int size(){return payload.length;}
+    }
+    private final boolean maps;
+    private final int migrated,nextId;
+    private final List<Entry> entries;
+    NamedLibrary(boolean maps){this(maps,0,1,Collections.emptyList());}
+    private NamedLibrary(boolean maps,int migrated,int nextId,List<Entry> rows){
+        this.maps=maps;this.migrated=migrated;this.nextId=nextId;
+        this.entries=Collections.unmodifiableList(new ArrayList<>(rows));
+    }
+    static String cleanName(String name){
+        if(name==null)return null;
+        String n=name.trim();
+        if(n.isEmpty()||n.length()>48)return null;
+        for(int i=0;i<n.length();i++){
+            char ch=n.charAt(i);
+            if(Character.isISOControl(ch)||Character.getType(ch)==Character.FORMAT)return null;
+            if(Character.isHighSurrogate(ch)){
+                if(i+1==n.length()||!Character.isLowSurrogate(n.charAt(++i)))return null;
+            }else if(Character.isLowSurrogate(ch))return null;
+        }
+        return n;
+    }
+    List<Entry> entries(){return entries;}
+    Entry find(int id){for(Entry e:entries)if(e.id==id)return e;return null;}
+    boolean migrated(int slot){checkSlot(slot);return (migrated&(1<<slot))!=0;}
+    private void checkSlot(int slot){if(slot<0||slot>3)throw new IllegalArgumentException("Invalid legacy slot");}
+    private static String requireName(String n){String clean=cleanName(n);if(clean==null)throw new IllegalArgumentException("Invalid name");return clean;}
+    private static void requirePayload(byte[] bytes){if(bytes==null||bytes.length==0||bytes.length>MAX_PAYLOAD)throw new IllegalArgumentException("Invalid payload size");}
+    private NamedLibrary checked(int mask,int next,List<Entry> rows){
+        if(rows.size()>MAX_ENTRIES||next<=0||next>100000001)throw new IllegalArgumentException("Library limit");
+        long size=17+4;
+        for(Entry e:rows)size+=4+2+3L*e.name.length()+1+8+4+e.size();
+        if(size>MAX_BYTES)throw new IllegalArgumentException("Library storage limit");
+        return new NamedLibrary(maps,mask,next,rows);
+    }
+    NamedLibrary add(String name,byte[] bytes,long now){
+        requirePayload(bytes);name=requireName(name);
+        if(nextId>100000000||now<0)throw new IllegalArgumentException("Library limit");
+        List<Entry> rows=new ArrayList<>(entries);
+        rows.add(new Entry(nextId,name,false,now,bytes));
+        return checked(migrated,nextId+1,rows);
+    }
+    NamedLibrary migrate(int slot,String name,byte[] bytes,long now){
+        checkSlot(slot);if(migrated(slot))return this;
+        NamedLibrary added=add(name,bytes,now);
+        return added.checked(migrated|(1<<slot),added.nextId,added.entries);
+    }
+    NamedLibrary replace(int id,byte[] bytes,long now){
+        requirePayload(bytes);Entry e=require(id);return update(new Entry(id,e.name,e.favorite,now,bytes));
+    }
+    NamedLibrary rename(int id,String name,long now){
+        Entry e=require(id);return update(new Entry(id,requireName(name),e.favorite,now,e.payload));
+    }
+    NamedLibrary favorite(int id,long now){
+        Entry e=require(id);return update(new Entry(id,e.name,!e.favorite,now,e.payload));
+    }
+    NamedLibrary duplicate(int id,String name,long now){return add(name,require(id).payload,now);}
+    NamedLibrary remove(int id){
+        require(id);List<Entry> rows=new ArrayList<>(entries);rows.removeIf(e->e.id==id);return checked(migrated,nextId,rows);
+    }
+    private Entry require(int id){Entry e=find(id);if(e==null)throw new IllegalArgumentException("Missing entry");return e;}
+    private NamedLibrary update(Entry replacement){
+        if(replacement.modified<0)throw new IllegalArgumentException("Invalid timestamp");
+        List<Entry> rows=new ArrayList<>(entries);
+        for(int i=0;i<rows.size();i++)if(rows.get(i).id==replacement.id){rows.set(i,replacement);return checked(migrated,nextId,rows);}
+        throw new IllegalArgumentException("Missing entry");
+    }
+    List<Entry> search(String query,boolean favorites){
+        String q=query==null?"":query.trim().toLowerCase(Locale.ROOT);
+        List<Entry> rows=new ArrayList<>();
+        for(Entry e:entries)if((!favorites||e.favorite)&&e.name.toLowerCase(Locale.ROOT).contains(q))rows.add(e);
+        rows.sort(Comparator.comparingLong((Entry e)->e.modified).reversed().thenComparingInt(e->e.id));
+        return rows;
+    }
+    byte[] encode()throws IOException{
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        DataOutputStream out=new DataOutputStream(bytes);
+        out.writeInt(MAGIC);out.writeBoolean(maps);out.writeInt(migrated);out.writeInt(nextId);out.writeInt(entries.size());
+        for(Entry e:entries){
+            out.writeInt(e.id);out.writeUTF(e.name);out.writeBoolean(e.favorite);out.writeLong(e.modified);
+            out.writeInt(e.size());out.write(e.payload);
+        }
+        out.flush();byte[] body=bytes.toByteArray();CRC32 crc=new CRC32();crc.update(body);
+        out.writeInt((int)crc.getValue());out.flush();
+        if(bytes.size()>MAX_BYTES)throw new IOException("Library storage limit");
+        return bytes.toByteArray();
+    }
+    static NamedLibrary decode(byte[] bytes,boolean maps)throws IOException{
+        if(bytes==null||bytes.length<21||bytes.length>MAX_BYTES)throw new IOException("Invalid library length");
+        CRC32 crc=new CRC32();crc.update(bytes,0,bytes.length-4);
+        DataInputStream footer=new DataInputStream(new ByteArrayInputStream(bytes,bytes.length-4,4));
+        if((int)crc.getValue()!=footer.readInt())throw new IOException("Library checksum");
+        DataInputStream in=new DataInputStream(new ByteArrayInputStream(bytes,0,bytes.length-4));
+        if(in.readInt()!=MAGIC||in.readUnsignedByte()!=(maps?1:0))throw new IOException("Library kind or version");
+        int mask=in.readInt(),next=in.readInt(),count=in.readInt();
+        if((mask&~15)!=0||next<1||next>100000001||count<0||count>MAX_ENTRIES)throw new IOException("Invalid library header");
+        Set<Integer> ids=new HashSet<>();List<Entry> rows=new ArrayList<>();
+        for(int i=0;i<count;i++){
+            int id=in.readInt();String name=in.readUTF();int flag=in.readUnsignedByte();long modified=in.readLong();int n=in.readInt();
+            if(id<1||id>=next||!ids.add(id)||!name.equals(cleanName(name))||flag>1||modified<0||n<1||n>MAX_PAYLOAD||n>in.available())throw new IOException("Invalid library entry");
+            byte[] data=new byte[n];in.readFully(data);rows.add(new Entry(id,name,flag==1,modified,data));
+        }
+        if(in.available()!=0)throw new IOException("Trailing library data");
+        try{return new NamedLibrary(maps,mask,next,rows).checked(mask,next,rows);}
+        catch(IllegalArgumentException ex){throw new IOException("Library limit",ex);}
+    }
+    static byte[] readBounded(InputStream in,int max)throws IOException{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] block=new byte[4096];int n;
+        while((n=in.read(block))!=-1){if(n==0)continue;if(n>max-out.size())throw new IOException("File too large");out.write(block,0,n);}
+        return out.toByteArray();
+    }
+}

@@ -1,0 +1,32 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+
+import android.util.AtomicFile;
+import java.io.*;
+
+final class LibraryStore {
+    private final boolean maps;
+    private final AtomicFile file;
+    LibraryStore(File directory,boolean maps){
+        this.maps=maps;file=new AtomicFile(new File(directory,maps?"native-map-library.cvlib":"native-vehicle-library.cvlib"));
+    }
+    NamedLibrary read()throws IOException{
+        File base=file.getBaseFile();
+        if(!base.exists()&&!new File(base.getPath()+".bak").exists()&&!new File(base.getPath()+".new").exists())return new NamedLibrary(maps);
+        try(FileInputStream in=file.openRead()){return NamedLibrary.decode(NamedLibrary.readBounded(in,NamedLibrary.MAX_BYTES),maps);}
+    }
+    void write(NamedLibrary library)throws IOException{
+        byte[] bytes=library.encode();FileOutputStream stream=null;
+        try{stream=file.startWrite();stream.write(bytes);file.finishWrite(stream);}
+        catch(IOException|RuntimeException ex){if(stream!=null)file.failWrite(stream);throw ex;}
+        // AtomicFile.finishWrite may log rather than throw on some OS releases.
+        // Verify persisted bytes before reporting the operation as successful.
+        try(FileInputStream in=file.openRead()){
+            if(!java.util.Arrays.equals(bytes,NamedLibrary.readBounded(in,NamedLibrary.MAX_BYTES)))throw new IOException("Library write verification");
+        }
+    }
+    static AtomicFile legacy(File directory,boolean maps,int slot){
+        if(slot<0||slot>3)throw new IllegalArgumentException("Invalid legacy slot");
+        String name=maps?"native-map-"+(slot+1)+".json":slot==0?"native-blueprint.json":"native-blueprint-"+slot+".json";
+        return new AtomicFile(new File(directory,name));
+    }
+}

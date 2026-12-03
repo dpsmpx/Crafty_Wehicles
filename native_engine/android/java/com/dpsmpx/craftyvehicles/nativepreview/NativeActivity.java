@@ -47,6 +47,7 @@ public final class NativeActivity extends Activity {
     private static native int editorUiState(long handle);
     private static native byte[] exportBlueprint(long handle);
     private static native boolean importBlueprint(long handle,byte[] data);
+    private static native boolean validateLibraryPayload(boolean maps,byte[] data);
     private static native byte[] exportSharedRoom(long handle);
     private static native long sharedRoomRevision(long handle);
     private static final int ROOM_CHECKPOINT_LIMIT=6+33*(4+256*1024+2);
@@ -625,8 +626,8 @@ public final class NativeActivity extends Activity {
                     if(action.selectsMap())Toast.makeText(this,tr("Map selection: use PLAY to start after checking your vehicle."),Toast.LENGTH_LONG).show();
                     break;
                 case PASTE:pasteJson(action.command);break;
-                case SAVE_MAP:mapSlots(true);break;
-                case LOAD_MAP:mapSlots(false);break;
+                case SAVE_MAP:saveNamedDialog(true);break;
+                case LOAD_MAP:mapLibrary();break;
                 case JOIN:lanDialog(false,false,0);break;
                 case DISCOVER:findLanRooms();break;
                 case HOST:lanDialog(true,action.hostMode==-1,Math.max(0,action.hostMode));break;
@@ -1399,47 +1400,7 @@ public final class NativeActivity extends Activity {
             }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid rules");}
         }).setNegativeButton(tr("Cancel"),null).show();
     }
-    private AtomicFile mapFile(int slot){
-        if(slot<1||slot>4)throw new IllegalArgumentException("Invalid map slot");
-        return new AtomicFile(new File(getFilesDir(),"native-map-"+slot+".json"));
-    }
-    private void mapSlots(boolean save){
-        if(!editing||modePending||paused)return;
-        String[] slots=new String[4];
-        for(int i=0;i<4;i++)slots[i]="Map "+(i+1)+(mapFile(i+1).getBaseFile().exists()?" — saved":" — empty");
-        new AlertDialog.Builder(this).setTitle(tr(save?"Save map":"Load map")).setItems(tr(slots),(d,i)->{
-            final int slot=i+1;
-            new AlertDialog.Builder(this).setMessage(save?"Replace this local map slot?":"Replace current map with this slot? Undo is available.")
-                .setPositiveButton(tr(save?"Save":"Load"),(a,b)->{
-                    if(save)saveMap(slot);else loadMap(slot);
-                }).setNegativeButton(tr("Cancel"),null).show();
-        }).show();
-    }
-    private void saveMap(int slot){
-        if(!editing||modePending||paused||handle==0)return;
-        long h=handle;
-        view.queueEvent(()->{
-            String result=editorCommand(h,"map_export","");
-            runOnUiThread(()->{
-                if(isDestroyed()||isFinishing())return;
-                if(result==null||!result.startsWith("MAP JSON\n")){editorMessage("Map export failed");return;}
-                byte[] bytes=result.substring("MAP JSON\n".length()).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                if(bytes.length>256*1024){editorMessage("Map too large");return;}
-                AtomicFile f=mapFile(slot);FileOutputStream stream=null;
-                try{stream=f.startWrite();stream.write(bytes);f.finishWrite(stream);editorMessage("Map saved");}
-                catch(java.io.IOException e){if(stream!=null)f.failWrite(stream);editorMessage("Map save failed");}
-            });
-        });
-    }
-    private void loadMap(int slot){
-        if(!editing||modePending||paused||handle==0)return;
-        try(java.io.FileInputStream stream=mapFile(slot).openRead()){
-            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] chunk=new byte[4096];int n;
-            while((n=stream.read(chunk))!=-1){if(bytes.size()+n>256*1024){editorMessage("Map too large");return;}bytes.write(chunk,0,n);}
-            String json=java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
-            editCommand("map_import",json);
-        }catch(java.io.IOException e){editorMessage("No valid saved map");}
-    }
+    private void mapLibrary(){showLibrary(true);}
     private static String invitationKey(){
         byte[] bytes=new byte[32];new java.security.SecureRandom().nextBytes(bytes);
         StringBuilder text=new StringBuilder(64);
@@ -1805,8 +1766,8 @@ public final class NativeActivity extends Activity {
         editorChoices("Selection",names.toArray(new String[0]),actions.toArray(new Runnable[0]),false);
     }
     private void workspaceMenu(){
-        editorChoices("Workspace",new String[]{"Vehicle library","Save blueprint","Load blueprint","Clear construction","Construction diagnostics","Map studio","Interactive lessons","Shared editor"},
-            new Runnable[]{()->libraryMenu(),()->saveBlueprint(),()->loadBlueprint(),
+        editorChoices("Workspace",new String[]{"Vehicle library","Save blueprint as","Clear construction","Construction diagnostics","Map studio","Interactive lessons","Shared editor"},
+            new Runnable[]{()->libraryMenu(),()->saveNamedDialog(false),
                 ()->new AlertDialog.Builder(this).setMessage(tr("Clear construction? Undo is available.")).setPositiveButton(tr("Clear"),(d,w)->{if(editing&&!mapEditing&&!paused&&!modePending)editCommand("clear","");}).setNegativeButton(tr("Cancel"),null).show(),
                 ()->editCommand("design_stats",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
@@ -2023,58 +1984,212 @@ public final class NativeActivity extends Activity {
             }catch(IllegalArgumentException e){editorMessage("Invalid shared editor settings");}
         }).setNegativeButton(tr("Cancel"),null).create());
     }
-    private void libraryMenu(){
-        if(!editing||mapEditing||modePending||paused)return;
-        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Save to slot","Load from slot","Construction diagnostics","Import blueprint JSON","Export blueprint JSON"};
+    private boolean libraryBusy;
+    private boolean libraryAllowed(boolean maps){
+        return editing&&(maps||!mapEditing)&&!paused&&!modePending&&handle!=0&&!isFinishing()&&!isDestroyed()&&!libraryBusy;
+    }
+    private LibraryStore libraryStore(boolean maps){return new LibraryStore(getFilesDir(),maps);}
+    private void libraryFailure(){
+        Toast.makeText(this,tr("Library operation failed. Existing files are retained."),Toast.LENGTH_LONG).show();
+    }
+    private void libraryMenu(){showLibrary(false);}
+    private void showLibrary(boolean maps){
+        if(!libraryAllowed(maps))return;
+        final NamedLibrary data;
+        try{data=libraryStore(maps).read();}catch(java.io.IOException ex){libraryFailure();return;}
+        clearInput();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search saved designs"));form.addView(search);
+        CheckBox favorites=new CheckBox(this);favorites.setText(tr("Favorites"));form.addView(favorites);
+        TextView count=new TextView(this);count.setTextColor(CvPalette.MUTED);form.addView(count);
+        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.ArrayList<NamedLibrary.Entry> visible=new java.util.ArrayList<>();
+        ArrayAdapter<String> rows=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new java.util.ArrayList<String>());list.setAdapter(rows);
+        Runnable refresh=()->{
+            visible.clear();visible.addAll(data.search(search.getText().toString(),favorites.isChecked()));
+            rows.clear();for(NamedLibrary.Entry e:visible)rows.add((e.favorite?"★ ":"")+e.name+"  #"+e.id);
+            count.setText(visible.size()+" / "+data.entries().size()+" · "+NamedLibrary.MAX_ENTRIES+" "+tr("maximum entries"));
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        favorites.setOnCheckedChangeListener((b,checked)->refresh.run());
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(maps?"Map library":"Vehicle library")).setView(form).setNegativeButton(tr("Close"),null).create();
+        list.setOnItemClickListener((parent,v,position,id)->{
+            if(position>=visible.size())return;
+            int entry=visible.get(position).id;dialog.dismiss();libraryEntryMenu(maps,entry);
+        });
+        LinearLayout actions=new LinearLayout(this);
+        Button save=menuButton(maps?"Save map as":"Save blueprint as",()->{dialog.dismiss();saveNamedDialog(maps);},true);
+        Button more=menuButton("Library tools",()->{dialog.dismiss();libraryTools(maps);},false);
+        actions.addView(save,new LinearLayout.LayoutParams(0,-2,1));actions.addView(more,new LinearLayout.LayoutParams(0,-2,1));form.addView(actions);
+        refresh.run();dialog.show();
+        if(dialog.getWindow()!=null){dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
+    }
+    private void libraryTools(boolean maps){
+        if(!libraryAllowed(maps))return;
+        String[] names=maps?new String[]{"Import map JSON","Export map JSON","Migrate old saves"}:
+            new String[]{"Vehicle templates","Import blueprint JSON","Export blueprint JSON","Migrate old saves"};
+        new AlertDialog.Builder(this).setTitle(tr("Library tools")).setItems(tr(names),(d,i)->{
+            if(!libraryAllowed(maps))return;
+            if(!maps&&i==0){vehicleTemplates();return;}
+            int action=maps?i:i-1;
+            if(action==0)pasteJson(maps?"map_import":"blueprint_import");
+            else if(action==1)editCommand(maps?"map_export":"blueprint_export","");
+            else previewMigration(maps);
+        }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
+    }
+    private void vehicleTemplates(){
+        if(!libraryAllowed(false))return;
+        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck"};
         String[] ids={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow"};
-        new AlertDialog.Builder(this).setTitle(tr("Vehicle library")).setItems(tr(names),(d,i)->{
-            if(i<ids.length)new AlertDialog.Builder(this).setMessage("Replace draft with "+names[i]+"? Undo is available.").setPositiveButton(tr("Load"),(a,b)->editCommand("preset",ids[i])).setNegativeButton(tr("Cancel"),null).show();
-            else if(i>=ids.length+3)runCatalogAction(UiActionCatalog.byId(i==ids.length+3?"blueprint_import":"blueprint_export"));
-            else if(i==ids.length+2)editCommand("design_stats","");
-            else chooseSlot(i==ids.length);
-        }).show();
+        new AlertDialog.Builder(this).setTitle(tr("Vehicle templates")).setItems(tr(names),(d,i)->
+            new AlertDialog.Builder(this).setMessage(tr("Replace current draft? Undo is available.")+"\n"+tr(names[i]))
+                .setPositiveButton(tr("Load"),(a,b)->{if(libraryAllowed(false))editCommand("preset",ids[i]);})
+                .setNegativeButton(tr("Cancel"),null).show()).setNegativeButton(tr("Back"),(d,w)->showLibrary(false)).show();
     }
-    private void chooseSlot(boolean save){
-        String[] labels=new String[3];
-        for(int i=0;i<3;i++)labels[i]=tr("Slot ")+(i+1)+tr(blueprintFile(i+1).getBaseFile().exists()?" — saved":" — empty");
-        new AlertDialog.Builder(this).setTitle(tr(save?"Save blueprint":"Load blueprint")).setItems(tr(labels),(d,i)->{
-            final int slot=i+1;
-            if(save)new AlertDialog.Builder(this).setMessage("Save current draft in slot "+slot+"?").setPositiveButton(tr("Save"),(a,b)->saveBlueprint(slot)).setNegativeButton(tr("Cancel"),null).show();
-            else loadBlueprint(slot);
-        }).show();
+    private interface NameAction {void accept(String name);}
+    private void libraryName(String title,String initial,NameAction action){
+        EditText name=new EditText(this);name.setSingleLine(true);name.setText(initial);
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(48)});
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(title)).setView(name).setPositiveButton(tr("Save"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String clean=NamedLibrary.cleanName(name.getText().toString());
+            if(clean==null){name.setError(tr("Enter a name (1–48 characters)"));return;}
+            dialog.dismiss();action.accept(clean);
+        });
     }
-    private AtomicFile blueprintFile(int slot){
-        if(slot<0||slot>3)throw new IllegalArgumentException("Invalid slot");
-        return new AtomicFile(new File(getFilesDir(),slot==0?"native-blueprint.json":"native-blueprint-"+slot+".json"));
+    private void saveNamedDialog(boolean maps){
+        if(!libraryAllowed(maps))return;
+        libraryName(maps?"Save map as":"Save blueprint as","",name->captureLibrary(maps,0,name));
     }
-    private void saveBlueprint(){saveBlueprint(0);}
-    private void saveBlueprint(int slot){
-        if(!editing||mapEditing||handle==0||paused||modePending)return;
-        long h=handle;
+    private void captureLibrary(boolean maps,int id,String name){
+        if(!libraryAllowed(maps))return;
+        libraryBusy=true;long h=handle;
         view.queueEvent(()->{
-            byte[] data=exportBlueprint(h);
+            byte[] bytes;
+            if(maps){
+                String result=editorCommand(h,"map_export","");
+                bytes=result!=null&&result.startsWith("MAP JSON\n")?result.substring("MAP JSON\n".length()).getBytes(StandardCharsets.UTF_8):null;
+            }else bytes=exportBlueprint(h);
+            final byte[] snapshot=bytes;
             runOnUiThread(()->{
-                if(isDestroyed()||isFinishing())return;
-                if(data==null){editorMessage("Save failed");return;}
-                AtomicFile file=blueprintFile(slot);FileOutputStream stream=null;
-                try{stream=file.startWrite();stream.write(data);file.finishWrite(stream);editorMessage("Blueprint saved");}
-                catch(java.io.IOException e){if(stream!=null)file.failWrite(stream);editorMessage("Save failed");}
+                libraryBusy=false;
+                if(h!=handle||isDestroyed()||isFinishing())return;
+                try{
+                    LibraryStore store=libraryStore(maps);NamedLibrary current=store.read();
+                    NamedLibrary changed=id==0?current.add(name,snapshot,System.currentTimeMillis()):current.replace(id,snapshot,System.currentTimeMillis());
+                    store.write(changed);
+                    editorMessage(maps?"Map saved":"Blueprint saved");
+                    if(libraryAllowed(maps))showLibrary(maps);
+                }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
             });
         });
     }
-    private void loadBlueprint(){loadBlueprint(0);}
-    private void loadBlueprint(int slot){
-        if(!editing||mapEditing||handle==0||paused||modePending)return;
-        try(java.io.FileInputStream stream=blueprintFile(slot).openRead()){
-            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] chunk=new byte[4096];int n;
-            while((n=stream.read(chunk))!=-1){if(bytes.size()+n>256*1024){editorMessage("Blueprint too large");return;}bytes.write(chunk,0,n);}
-            byte[] data=bytes.toByteArray();
-            long h=handle;
-            view.queueEvent(()->{
-                boolean ok=importBlueprint(h,data);int state=editorUiState(h);
-                runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(ok?"Blueprint loaded":"Invalid blueprint");applyEditorState(state);}});
-            });
-        }catch(java.io.IOException e){editorMessage("No saved blueprint");}
+    private void libraryEntryMenu(boolean maps,int id){
+        if(!libraryAllowed(maps))return;
+        final NamedLibrary.Entry entry;
+        try{entry=libraryStore(maps).read().find(id);}catch(java.io.IOException ex){libraryFailure();return;}
+        if(entry==null){libraryFailure();return;}
+        String[] names={"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Delete"};
+        new AlertDialog.Builder(this).setTitle(entry.name).setItems(tr(names),(d,i)->{
+            if(!libraryAllowed(maps))return;
+            if(i==0||i==1||i==6){
+                String question=i==0?"Replace current draft? Undo is available.":i==1?"Replace this saved design with the current draft?":"Delete this saved design?";
+                new AlertDialog.Builder(this).setTitle(entry.name).setMessage(tr(question))
+                    .setPositiveButton(tr(i==6?"Delete":i==0?"Load":"Save"),(a,b)->{
+                        if(!libraryAllowed(maps))return;
+                        if(i==0)loadNamed(maps,id);else if(i==1)captureLibrary(maps,id,null);
+                        else mutateLibrary(maps,id,3,null);
+                    }).setNegativeButton(tr("Cancel"),null).show();
+            }else if(i==2||i==3)libraryName(i==2?"Rename":"Duplicate",entry.name,n->mutateLibrary(maps,id,i==2?0:1,n));
+            else if(i==4)mutateLibrary(maps,id,2,null);
+            else copyLibraryEntry(maps,id);
+        }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
+    }
+    private void mutateLibrary(boolean maps,int id,int action,String name){
+        if(!libraryAllowed(maps))return;
+        try{
+            LibraryStore store=libraryStore(maps);NamedLibrary data=store.read();long now=System.currentTimeMillis();
+            switch(action){
+                case 0:data=data.rename(id,name,now);break;
+                case 1:data=data.duplicate(id,name,now);break;
+                case 2:data=data.favorite(id,now);break;
+                default:data=data.remove(id);break;
+            }
+            store.write(data);showLibrary(maps);
+        }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
+    }
+    private void copyLibraryEntry(boolean maps,int id){
+        try{
+            NamedLibrary.Entry entry=libraryStore(maps).read().find(id);if(entry==null)throw new java.io.IOException();
+            String json=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(entry.bytes())).toString();
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Crafty Vehicles JSON",json));editorMessage("JSON copied");
+        }catch(java.io.IOException ex){libraryFailure();}
+    }
+    private void loadNamed(boolean maps,int id){
+        if(!libraryAllowed(maps))return;
+        try{
+            NamedLibrary.Entry entry=libraryStore(maps).read().find(id);if(entry==null)throw new java.io.IOException();
+            byte[] bytes=entry.bytes();
+            if(maps){String json=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();editCommand("map_import",json);}
+            else{
+                long h=handle;libraryBusy=true;
+                view.queueEvent(()->{
+                    boolean ok=importBlueprint(h,bytes);int editorBits=editorUiState(h);
+                    runOnUiThread(()->{libraryBusy=false;if(h==handle&&!isDestroyed()){editorMessage(ok?"Blueprint loaded":"Invalid blueprint");applyEditorState(editorBits);}});
+                });
+            }
+        }catch(java.io.IOException ex){libraryFailure();}
+    }
+    private void previewMigration(boolean maps){
+        if(!libraryAllowed(maps))return;
+        final NamedLibrary data;
+        try{data=libraryStore(maps).read();}catch(java.io.IOException ex){libraryFailure();return;}
+        java.util.ArrayList<Integer> slots=new java.util.ArrayList<>();
+        java.util.ArrayList<byte[]> payloads=new java.util.ArrayList<>();
+        java.util.ArrayList<String> names=new java.util.ArrayList<>();
+        StringBuilder preview=new StringBuilder(tr("Copy old saves into the library. Original files will remain as backups."));
+        int unreadable=0;
+        for(int i=0;i<4;i++){
+            if(data.migrated(i))continue;
+            AtomicFile f=LibraryStore.legacy(getFilesDir(),maps,i);File base=f.getBaseFile();
+            if(!base.exists()&&!new File(base.getPath()+".bak").exists()&&!new File(base.getPath()+".new").exists())continue;
+            String name=maps?tr("Legacy map")+" "+(i+1):i==0?tr("Legacy quick save"):tr("Legacy vehicle")+" "+i;
+            try(java.io.FileInputStream in=f.openRead()){
+                byte[] bytes=NamedLibrary.readBounded(in,NamedLibrary.MAX_PAYLOAD);
+                if(bytes.length==0)throw new java.io.IOException();
+                slots.add(i);payloads.add(bytes);names.add(name);
+                preview.append("\n").append(name).append(" — ").append(bytes.length).append(" B");
+            }catch(java.io.IOException ex){unreadable++;}
+        }
+        if(unreadable>0)preview.append("\n").append(tr("Unreadable saves retained: ")).append(unreadable);
+        if(slots.isEmpty()){new AlertDialog.Builder(this).setTitle(tr("Migrate old saves")).setMessage(preview+"\n"+tr("No readable unmigrated saves")).setPositiveButton(tr("OK"),null).show();return;}
+        new AlertDialog.Builder(this).setTitle(tr("Migrate old saves")).setMessage(preview.toString())
+            .setPositiveButton(tr("Copy"),(d,w)->{
+                if(!libraryAllowed(maps))return;
+                libraryBusy=true;long h=handle;
+                view.queueEvent(()->{
+                    boolean[] valid=new boolean[payloads.size()];
+                    for(int i=0;i<valid.length;i++)valid[i]=validateLibraryPayload(maps,payloads.get(i));
+                    runOnUiThread(()->{
+                        libraryBusy=false;if(h!=handle||isDestroyed()||isFinishing())return;
+                        int imported=0,rejected=0;
+                        try{
+                            LibraryStore store=libraryStore(maps);NamedLibrary current=store.read();
+                            for(int i=0;i<valid.length;i++){
+                                if(!valid[i]){rejected++;continue;}
+                                if(current.migrated(slots.get(i)))continue;
+                                current=current.migrate(slots.get(i),names.get(i),payloads.get(i),System.currentTimeMillis());imported++;
+                            }
+                            if(imported>0)store.write(current);
+                            if(!paused)new AlertDialog.Builder(this).setTitle(tr("Migrate old saves")).setMessage(tr("Imported: ")+imported+"\n"+tr("Invalid saves retained: ")+rejected).setPositiveButton(tr("OK"),(a,b)->showLibrary(maps)).show();
+                        }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
+                    });
+                });
+            }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void saveSettings(){
         prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
