@@ -92,6 +92,8 @@ int main(){
     check(wb->command("weapon_selected","")=="Pulse requested","lesson pulse");
     check(bool(wb->advance(8333334ns,{})),"target lesson tick");
     check(wb->lesson_complete()&&wb->command("lesson_record")=="LESSON COMPLETE\ntarget","real target lesson result");
-    check(wb->command("training_record")=="Record this lesson separately in GROUP","no training career double credit");
+    check(wb->command("training_record")=="Open Game actions > View lesson result","no training career double credit");
+    check(wb->command("mission_record")=="Open Game actions > View lesson result","target lesson cannot yield mission credit");
+    check(wb->command("lesson_record")=="LESSON COMPLETE\ntarget","lesson result remains available after rejected career commands");
     std::cout<<"training map, scoring, session events and packets passed\n";
 }

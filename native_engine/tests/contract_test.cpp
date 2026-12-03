@@ -53,7 +53,8 @@ int main(){
     check(wb->command("lesson_start","invalid")=="Unknown lesson"&&wb->editing(),"invalid lesson atomic");
     check(wb->command("lesson_start","drive")=="OK PLAY"&&!wb->editing()&&wb->lesson_hint().find("1/2")!=std::string::npos,"drive lesson starts");
     check(wb->command("lesson_record")=="Finish the active lesson first","unfinished lesson not recorded");
-    check(wb->command("mission_record")=="Record this lesson separately in GROUP","lesson excluded from career");
+    check(wb->command("mission_record")=="Open Game actions > View lesson result","unfinished lesson excluded from career");
+    check(wb->command("training_record")=="Open Game actions > View lesson result","unfinished lesson excluded from training credit");
     // Real vehicle control and brake, not a fixture teleport or synthetic objective.
     for(unsigned i=0;i<3600&&!wb->lesson_complete();++i){
         const auto z=wb->vehicle().body().pose().center.z;
@@ -62,6 +63,8 @@ int main(){
         check(bool(wb->advance(std::chrono::nanoseconds(8333334),{throttle,0,z>=8.5})), "lesson driver tick");
     }
     check(wb->lesson_complete()&&wb->command("lesson_record")=="LESSON COMPLETE\ndrive","driver-operated lesson completed");
+    check(wb->command("mission_record")=="Open Game actions > View lesson result","completed lesson excluded from mission career");
+    check(wb->command("training_record")=="Open Game actions > View lesson result","completed lesson excluded from training career");
     check(wb->command("edit")=="OK EDIT"&&wb->lesson_hint().empty()&&wb->command("blueprint_export")==draft_before&&wb->command("map_export")==map_before,"lesson preserves workspace");
     for(auto key:{"mixed_surface","parking","two_cargo"}){
         auto map=cv::engineering::contract(key);check(map&&valid(*map),"official contract valid");

@@ -23,6 +23,9 @@ public final class UiLanguageTest {
         check(UiLanguage.hud("Mission 2/3 | 15.0 s | running\nGoal: cargo 42 | release in zone",true).equals("Миссия 2/3 | 15.0 s | выполняется\nЦель: cargo 42 | освободить в зоне"));
         check(UiLanguage.hud("LAN host | player 17 | 127.0.0.1:27851",true).equals("LAN хост | Игрок 17 | 127.0.0.1:27851"));
         check(UiLanguage.hud("unknown | unknown\n",true).equals("unknown | unknown\n"));
+        check(UiLanguage.hud("LESSON COMPLETE — Game actions > View lesson result",true).equals("УРОК ЗАВЕРШЁН — Игровые действия → результат урока"));
+        check(UiLanguage.hud("LESSON 1/3: Reverse toward the crate; Equipment > winch attach.",true).startsWith("УРОК 1/3:"));
+        check(UiLanguage.text("Open Game actions > View lesson result",true).equals("Откройте игровые действия → результат урока"));
         check(UiLanguage.hud("Mission 2/3 | running",false).equals("Mission 2/3 | running"));
     }
 }

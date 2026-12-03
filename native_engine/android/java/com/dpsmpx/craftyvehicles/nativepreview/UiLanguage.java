@@ -919,6 +919,7 @@ final class UiLanguage {
             for(int j=0;j<segments.length;j++){
                 if(j>0)out.append(" | ");
                 String segment=segments[j],translated=HUD_STATE.get(segment);
+                if(translated==null)translated=RU.get(segment);
                 if(translated==null){
                     translated=segment;
                     for(String[] prefix:HUD_PREFIX)if(segment.startsWith(prefix[0])){
@@ -1182,6 +1183,9 @@ final class UiLanguage {
         RU.put("A temporary training vehicle is supplied. Your draft and selected map are kept. Successful lessons are recorded automatically.","Будет предоставлена временная учебная машина. Чертёж и выбранная карта сохранятся. Успешные уроки записываются автоматически.");
         RU.put("All players confirm ready in Game actions > Current room. 180 second limit. Service duel has repair credits.","Все игроки подтверждают готовность через игровые действия → текущая комната. Лимит 180 секунд. В сервисной дуэли есть кредиты на ремонт.");
         RU.put("Open Game actions > View lesson result","Откройте игровые действия → результат урока");
+        RU.put("LESSON COMPLETE — Game actions > View lesson result","УРОК ЗАВЕРШЁН — Игровые действия → результат урока");
+        RU.put("LESSON 1/1: Game actions > Group 1; align with center target and use Fire pulse. Reload if needed.","УРОК 1/1: Игровые действия → группа 1; направьте машину на центральную мишень и нажмите «Импульс». При необходимости перезарядитесь.");
+        RU.put("LESSON 1/3: Reverse toward the crate; Equipment > winch attach.","УРОК 1/3: подъедьте задним ходом к ящику; Оборудование → закрепить лебёдку.");
     }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
