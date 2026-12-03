@@ -2,6 +2,7 @@
 #include "gpu_timer.h"
 #include <EGL/egl.h>
 #include <cstdlib>
+#include <algorithm>
 #include <iostream>
 namespace r=cv::render;
 using namespace cv::physics;
@@ -85,6 +86,24 @@ int main(){
         check(aa&&aa->fxaa&&aa->post_draws==1&&!aa->post_fallback&&aa->draws==stats->draws,"FXAA at both scales");
         glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
         check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"FXAA pixels");
+    }
+    // GLES may expose 4x but round a 2x request upward. Compare against exact format support.
+    auto supports=[](GLenum format,int samples){
+        GLint n=0;glGetInternalformativ(GL_RENDERBUFFER,format,GL_NUM_SAMPLE_COUNTS,1,&n);
+        if(n<=0||n>64)return false;
+        std::vector<GLint> counts(static_cast<std::size_t>(n));
+        glGetInternalformativ(GL_RENDERBUFFER,format,GL_SAMPLES,n,counts.data());
+        return std::find(counts.begin(),counts.end(),samples)!=counts.end();
+    };
+    for(int count:{2,4})for(int scale:{50,100}){
+        bool expected=supports(GL_RGBA8,count)&&supports(GL_DEPTH_COMPONENT24,count);
+        auto aa=renderer.render(simple,*matrix,width,height,scale,true,false,true,false,100,count);
+        check(aa&&aa->draws==stats->draws&&aa->fxaa&&aa->post_draws==1,"MSAA combined with FXAA");
+        check(aa->samples==(expected?count:0)&&aa->msaa_fallback!=expected,"exact supported sample count or fallback");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+        check(glGetError()==GL_NO_ERROR,"MSAA resolved pixels");
+        unsigned visible=0;for(std::size_t i=0;i<baseline.size();i+=4)if(baseline[i]>70&&baseline[i]>3*int(baseline[i+1]))++visible;
+        check(visible>50,"MSAA scene visible");
     }
     check(bool(renderer.render(simple,*matrix,width,height)),"return to direct path");
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());

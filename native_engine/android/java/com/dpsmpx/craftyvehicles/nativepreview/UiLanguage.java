@@ -8,6 +8,11 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("Multisample anti-aliasing","Мультисэмплинг");
+        RU.put("MSAA off","MSAA выключено");
+        RU.put("MSAA 2x","MSAA 2×");
+        RU.put("MSAA 4x","MSAA 4×");
+        RU.put("MSAA depends on GPU support. Actual samples are shown in diagnostics.","MSAA зависит от поддержки GPU. Фактическое число выборок отображается в диагностике.");
         RU.put("Maximum quality","Максимальный");
         RU.put("FXAA anti-aliasing","Сглаживание FXAA");
         RU.put("Surface texture","Текстура поверхности");

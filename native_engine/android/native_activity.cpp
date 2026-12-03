@@ -63,7 +63,8 @@ struct App {
     double display_hz=0;
     int last_width=0,last_height=0,last_scale=-1,last_render_width=0,last_render_height=0;
     bool last_linear=false,last_material=false,last_coil=false,last_scale_fallback=false,last_fxaa=false,last_texture=false;
-    int last_brightness=100,last_effective_brightness=100;
+    int last_brightness=100,last_effective_brightness=100,last_samples=-1,last_effective_samples=0;
+    bool last_msaa_fallback=false;
     bool last_effective_fxaa=false,last_effective_texture=false,last_post_fallback=false;
     std::uint64_t uploaded_terrain=0;
     explicit App(editor::Workbench s,bool prerelease):session(std::move(s)),pre(prerelease),policy(diagnostics::defaults(pre?diagnostics::Channel::prerelease:diagnostics::Channel::release)){}
@@ -110,7 +111,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         log(*a,msg);return str(env,msg);
     }catch(...){return str(env,"ERROR: surface setup");}
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync,jfloat display_hz,jint render_scale,jboolean linear_upscale,jboolean material_detail,jboolean fxaa_request,jboolean texture_detail,jint brightness_request){
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync,jfloat display_hz,jint render_scale,jboolean linear_upscale,jboolean material_detail,jboolean fxaa_request,jboolean texture_detail,jint brightness_request,jint samples_request){
     auto* a=get(handle);if(!a)return str(env,"ERROR: no session");
     try{
         if(reset==JNI_TRUE){a->reset_clock();log(*a,"timing_epoch reason=resume_or_settings");}
@@ -146,10 +147,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         const bool linear=linear_upscale==JNI_TRUE,material=material_detail==JNI_TRUE,coils=coil==JNI_TRUE;
         const bool fxaa=fxaa_request==JNI_TRUE,texture=texture_detail==JNI_TRUE;
         const int brightness=std::clamp(static_cast<int>(brightness_request),80,120);
-        if(a->last_scale!=quality_scale||a->last_linear!=linear||a->last_material!=material||a->last_coil!=coils||a->last_fxaa!=fxaa||a->last_texture!=texture||a->last_brightness!=brightness){
-            a->last_scale=quality_scale;a->last_linear=linear;a->last_material=material;a->last_coil=coils;a->last_fxaa=fxaa;a->last_texture=texture;a->last_brightness=brightness;
+        const int samples=samples_request==2||samples_request==4?samples_request:0;
+        if(a->last_samples!=samples||a->last_scale!=quality_scale||a->last_linear!=linear||a->last_material!=material||a->last_coil!=coils||a->last_fxaa!=fxaa||a->last_texture!=texture||a->last_brightness!=brightness){
+            a->last_scale=quality_scale;a->last_linear=linear;a->last_material=material;a->last_coil=coils;a->last_fxaa=fxaa;a->last_texture=texture;a->last_brightness=brightness;a->last_samples=samples;
             a->reset_clock();
-            log(*a,"timing_epoch reason=graphics scale="+std::to_string(quality_scale)+" linear="+std::to_string(linear)+" material="+std::to_string(material)+" coil="+std::to_string(coils)+" fxaa="+std::to_string(fxaa)+" texture="+std::to_string(texture)+" brightness="+std::to_string(brightness));
+            log(*a,"timing_epoch reason=graphics scale="+std::to_string(quality_scale)+" linear="+std::to_string(linear)+" material="+std::to_string(material)+" coil="+std::to_string(coils)+" fxaa="+std::to_string(fxaa)+" texture="+std::to_string(texture)+" brightness="+std::to_string(brightness)+" msaa_requested="+std::to_string(samples));
         }
         if(a->started&&a->cap>0){
             const auto period=std::chrono::nanoseconds(1000000000/a->cap);
@@ -170,13 +172,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(frame->ticks)a->audio_engine=frame->audio.engine;
         }
         if(details)a->gpu.begin();
-        auto stats=a->renderer.render(frame->batches,*matrix,width,height,quality_scale,linear,material,fxaa,texture,brightness);
+        auto stats=a->renderer.render(frame->batches,*matrix,width,height,quality_scale,linear,material,fxaa,texture,brightness,samples);
         a->gpu.end();
         if(!details)a->gpu.reset_samples();
         if(!stats)return str(env,"ERROR: "+a->renderer.error());
-        if(a->last_render_width!=stats->render_width||a->last_render_height!=stats->render_height||a->last_scale_fallback!=stats->scale_fallback||a->last_effective_fxaa!=stats->fxaa||a->last_effective_texture!=stats->texture||a->last_effective_brightness!=stats->brightness||a->last_post_fallback!=stats->post_fallback){
-            a->last_render_width=stats->render_width;a->last_render_height=stats->render_height;a->last_scale_fallback=stats->scale_fallback;a->last_effective_fxaa=stats->fxaa;a->last_effective_texture=stats->texture;a->last_effective_brightness=stats->brightness;a->last_post_fallback=stats->post_fallback;
-            log(*a,"render_target="+std::to_string(stats->render_width)+"x"+std::to_string(stats->render_height)+" scale_fallback="+std::to_string(stats->scale_fallback)+" fxaa="+std::to_string(stats->fxaa)+" texture="+std::to_string(stats->texture)+" brightness="+std::to_string(stats->brightness)+" post_fallback="+std::to_string(stats->post_fallback));
+        if(a->last_render_width!=stats->render_width||a->last_render_height!=stats->render_height||a->last_scale_fallback!=stats->scale_fallback||a->last_effective_fxaa!=stats->fxaa||a->last_effective_texture!=stats->texture||a->last_effective_brightness!=stats->brightness||a->last_post_fallback!=stats->post_fallback||a->last_effective_samples!=stats->samples||a->last_msaa_fallback!=stats->msaa_fallback){
+            a->last_render_width=stats->render_width;a->last_render_height=stats->render_height;a->last_scale_fallback=stats->scale_fallback;a->last_effective_fxaa=stats->fxaa;a->last_effective_texture=stats->texture;a->last_effective_brightness=stats->brightness;a->last_post_fallback=stats->post_fallback;a->last_effective_samples=stats->samples;a->last_msaa_fallback=stats->msaa_fallback;
+            log(*a,"render_target="+std::to_string(stats->render_width)+"x"+std::to_string(stats->render_height)+" scale_fallback="+std::to_string(stats->scale_fallback)+" fxaa="+std::to_string(stats->fxaa)+" texture="+std::to_string(stats->texture)+" brightness="+std::to_string(stats->brightness)+" post_fallback="+std::to_string(stats->post_fallback)+" msaa="+std::to_string(stats->samples)+" msaa_fallback="+std::to_string(stats->msaa_fallback));
         }
         const double submit_ms=std::chrono::duration<double,std::milli>(Clock::now()-now).count();
         if(details&&(a->metrics.last==Clock::time_point{}||now-a->metrics.last>=std::chrono::seconds(1)))a->metrics.sample(now);
@@ -202,7 +204,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         a->interval_frames=0;a->interval_ms=0;
         std::ostringstream out;out<<std::fixed<<std::setprecision(1)<<"FPS "<<current;
         if(details){
-            out<<"\nRender "<<stats->render_width<<"x"<<stats->render_height<<" | scale "<<quality_scale<<"% | fallback "<<stats->scale_fallback<<" | FXAA "<<stats->fxaa<<" | texture "<<stats->texture<<" | brightness "<<stats->brightness<<"% | post fallback "<<stats->post_fallback<<" | post draws "<<stats->post_draws;
+            out<<"\nRender "<<stats->render_width<<"x"<<stats->render_height<<" | scale "<<quality_scale<<"% | fallback "<<stats->scale_fallback<<" | FXAA "<<stats->fxaa<<" | texture "<<stats->texture<<" | brightness "<<stats->brightness<<"% | post fallback "<<stats->post_fallback<<" | post draws "<<stats->post_draws<<" | MSAA "<<stats->samples<<"/"<<samples<<" | MSAA fallback "<<stats->msaa_fallback;
             const auto s=a->monitor.snapshot();
             out<<"\nAvg "<<s.fps<<" | peak "<<a->peak_fps<<" | 1% "<<s.low1<<" | 0.1% "<<s.low01<<" | window "<<s.count
                <<"\nCPU (process/all cores) ";

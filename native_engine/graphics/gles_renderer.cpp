@@ -162,8 +162,16 @@ void GlesRenderer::abandon(){
     vp_=detail_=texture_enabled_=texture_sampler_=scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
     composite_failed_=texture_failed_=false;boxes_={};cylinders_={};terrain_={};
     target_=color_=depth_=0;target_width_=target_height_=failed_width_=failed_height_=0;
+    msaa_target_=msaa_color_=msaa_depth_=0;msaa_width_=msaa_height_=msaa_samples_=failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;
+}
+void GlesRenderer::release_msaa(){
+    if(msaa_target_)glDeleteFramebuffers(1,&msaa_target_);
+    if(msaa_color_)glDeleteRenderbuffers(1,&msaa_color_);
+    if(msaa_depth_)glDeleteRenderbuffers(1,&msaa_depth_);
+    msaa_target_=msaa_color_=msaa_depth_=0;msaa_width_=msaa_height_=msaa_samples_=0;
 }
 void GlesRenderer::release_target(){
+    release_msaa();
     if(target_)glDeleteFramebuffers(1,&target_);
     if(color_)glDeleteTextures(1,&color_);
     if(depth_)glDeleteRenderbuffers(1,&depth_);
@@ -198,6 +206,34 @@ bool GlesRenderer::ensure_target(int width,int height){
         return false;
     }
     target_width_=width;target_height_=height;return true;
+}
+bool GlesRenderer::ensure_msaa(int width,int height,int samples){
+    if(msaa_target_&&msaa_width_==width&&msaa_height_==height&&msaa_samples_==samples)return true;
+    if(failed_msaa_width_==width&&failed_msaa_height_==height&&failed_msaa_samples_==samples)return false;
+    release_msaa();failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;
+    GLint max_samples=0;glGetIntegerv(GL_MAX_SAMPLES,&max_samples);
+    // Exact sample count only. Drivers may round 2 up to 4; do not silently increase load.
+    bool complete=false;
+    if(samples<=max_samples){
+        glGenFramebuffers(1,&msaa_target_);glBindFramebuffer(GL_FRAMEBUFFER,msaa_target_);
+        glGenRenderbuffers(1,&msaa_color_);glBindRenderbuffer(GL_RENDERBUFFER,msaa_color_);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER,samples,GL_RGBA8,width,height);
+        GLint actual_color=0;glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_SAMPLES,&actual_color);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,msaa_color_);
+        glGenRenderbuffers(1,&msaa_depth_);glBindRenderbuffer(GL_RENDERBUFFER,msaa_depth_);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER,samples,GL_DEPTH_COMPONENT24,width,height);
+        GLint actual_depth=0;glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_SAMPLES,&actual_depth);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,msaa_depth_);
+        complete=msaa_target_&&msaa_color_&&msaa_depth_&&actual_color==samples&&actual_depth==samples&&glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    }
+    const bool clean=gl_ok(error_,"MSAA target");
+    glBindFramebuffer(GL_FRAMEBUFFER,0);glBindRenderbuffer(GL_RENDERBUFFER,0);
+    if(!complete||!clean){
+        release_msaa();failed_msaa_width_=width;failed_msaa_height_=height;failed_msaa_samples_=samples;
+        for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+        return false;
+    }
+    msaa_width_=width;msaa_height_=height;msaa_samples_=samples;return true;
 }
 bool GlesRenderer::ensure_composite(){
     if(composite_)return true;
@@ -357,7 +393,7 @@ bool GlesRenderer::draw(GpuMesh& mesh,const std::vector<PackedInstance>& instanc
     stats.triangles+=static_cast<std::size_t>(mesh.count/3)*instances.size();stats.uploaded_bytes+=bytes;
     return true;
 }
-std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,int width,int height,int scale,bool linear,bool material,bool fxaa,bool texture,int brightness){
+std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,int width,int height,int scale,bool linear,bool material,bool fxaa,bool texture,int brightness,int samples){
     error_.clear();
     if(!ready()||width<=0||height<=0||width>16384||height>16384){error_="invalid renderer or viewport";return std::nullopt;}
     for(float x:vp)if(!std::isfinite(x)){error_="invalid camera matrix";return std::nullopt;}
@@ -367,13 +403,16 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     brightness=std::clamp(brightness,80,120);
     const bool wants_post=fxaa||brightness!=100;
     const bool post=wants_post&&ensure_composite();
-    const bool wants_target=wants_scale||post;
+    samples=samples==2||samples==4?samples:0;
+    if(!samples){release_msaa();failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;}
+    const bool wants_target=wants_scale||post||samples!=0;
     if(!wants_target){release_target();failed_width_=failed_height_=0;}
     const bool offscreen=wants_target&&ensure_target(rw,rh);
+    const bool multisampled=offscreen&&samples!=0&&ensure_msaa(rw,rh,samples);
     glActiveTexture(GL_TEXTURE0);
     const bool textured=texture&&ensure_material_texture();
     error_.clear();
-    glBindFramebuffer(GL_FRAMEBUFFER,offscreen?target_:0);
+    glBindFramebuffer(GL_FRAMEBUFFER,multisampled?msaa_target_:offscreen?target_:0);
     glViewport(0,0,offscreen?rw:width,offscreen?rh:height);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
     glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CCW);
     glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
@@ -383,7 +422,7 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,textured?material_texture_:0);
     glUniform1i(texture_sampler_,0);glUniform1i(texture_enabled_,textured?1:0);
     DrawStats stats;stats.render_width=offscreen?rw:width;stats.render_height=offscreen?rh:height;
-    stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;bool ok=true;
+    stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;stats.samples=multisampled?samples:0;stats.msaa_fallback=samples!=0&&!multisampled;bool ok=true;
     if(terrain_.vao){
         static const std::vector<PackedInstance> identity=[]{
             PackedInstance p;p.model={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -394,6 +433,20 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     if(ok)ok=draw(boxes_,b.boxes,stats)&&draw(cylinders_,b.cylinders,stats);
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
     if(!ok||!gl_ok(error_,"frame")){glBindFramebuffer(GL_FRAMEBUFFER,0);return std::nullopt;}
+    if(multisampled){
+        // Resolve at identical dimensions with NEAREST; scale/post happens afterwards.
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,msaa_target_);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,target_);
+        glBlitFramebuffer(0,0,rw,rh,0,0,rw,rh,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        if(!gl_ok(error_,"MSAA resolve")){
+            release_msaa();
+            for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+            auto fallback=render(b,vp,width,height,scale,linear,material,fxaa,texture,brightness,0);
+            failed_msaa_width_=rw;failed_msaa_height_=rh;failed_msaa_samples_=samples;
+            if(fallback)fallback->msaa_fallback=true;
+            return fallback;
+        }
+    }
     if(offscreen){
         if(post){
             if(present(rw,rh,width,height,linear,fxaa,brightness)){
@@ -413,7 +466,7 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
             for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
             auto fallback=render(b,vp,width,height,100,linear,material,false,texture,100);
             failed_width_=rw;failed_height_=rh;
-            if(fallback){fallback->scale_fallback=wants_scale;fallback->post_fallback=wants_post;}
+            if(fallback){fallback->scale_fallback=wants_scale;fallback->post_fallback=wants_post;fallback->msaa_fallback=samples!=0;}
             return fallback;
         }
     }
