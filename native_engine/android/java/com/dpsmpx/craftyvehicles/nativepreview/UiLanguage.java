@@ -1204,6 +1204,20 @@ final class UiLanguage {
         RU.put("Export failed. Destination may contain an incomplete file.","Ошибка экспорта. В выбранном файле могут остаться неполные данные.");
         RU.put("Design exported","Конструкция экспортирована");
     }
+    static {
+        RU.put("Export library backup","Экспорт резервной копии библиотеки");
+        RU.put("Merge library backup","Объединить с резервной копией");
+        RU.put("Return to the library to retry backup merge.","Вернитесь в библиотеку и повторите импорт резервной копии.");
+        RU.put("New designs: ","Новых конструкций: ");
+        RU.put("Identical designs skipped: ","Пропущено идентичных: ");
+        RU.put("Existing designs and the current draft stay unchanged.","Существующие сохранения и текущий чертёж не изменятся.");
+        RU.put("Library changed. Review the backup again.","Библиотека изменилась. Проверьте копию повторно.");
+        RU.put("Library backup merged","Резервная копия объединена с библиотекой");
+        RU.put("Backup exceeds library capacity. No designs were changed.","Копия превышает вместимость библиотеки. Сохранения не изменены.");
+        RU.put("Invalid or unreadable library backup","Некорректная или нечитаемая резервная копия библиотеки");
+        RU.put("Library backup exported","Резервная копия библиотеки экспортирована");
+        RU.put("Merge","Объединить");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

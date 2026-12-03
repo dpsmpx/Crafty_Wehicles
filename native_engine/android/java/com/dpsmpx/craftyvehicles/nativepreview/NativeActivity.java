@@ -2705,6 +2705,8 @@ public final class NativeActivity extends Activity {
     }
     private boolean libraryBusy;
     private static final int LIB_IMPORT_VEHICLE=181,LIB_IMPORT_MAP=182,LIB_EXPORT_VEHICLE=183,LIB_EXPORT_MAP=184;
+    private static final int LIB_BACKUP_IMPORT_VEHICLE=185,LIB_BACKUP_IMPORT_MAP=186,LIB_BACKUP_EXPORT_VEHICLE=187,LIB_BACKUP_EXPORT_MAP=188;
+    private static boolean libraryRequest(int request){return request>=LIB_IMPORT_VEHICLE&&request<=LIB_BACKUP_EXPORT_MAP;}
     private int libraryPicker,libraryExportId;
     private String libraryImportName;
     private final String[] librarySearch={"",""};
@@ -2771,15 +2773,17 @@ public final class NativeActivity extends Activity {
     }
     private void libraryTools(boolean maps){
         if(!libraryAllowed(maps))return;
-        String[] names=maps?new String[]{"Import map JSON","Export map JSON","Migrate old saves"}:
-            new String[]{"Vehicle templates","Import blueprint JSON","Export blueprint JSON","Migrate old saves"};
+        String[] names=maps?new String[]{"Import map JSON","Export map JSON","Migrate old saves","Export library backup","Merge library backup"}:
+            new String[]{"Vehicle templates","Import blueprint JSON","Export blueprint JSON","Migrate old saves","Export library backup","Merge library backup"};
         new AlertDialog.Builder(this).setTitle(tr("Library tools")).setItems(tr(names),(d,i)->{
             if(!libraryAllowed(maps))return;
             if(!maps&&i==0){vehicleTemplates();return;}
             int action=maps?i:i-1;
             if(action==0)pasteJson(maps?"map_import":"blueprint_import");
             else if(action==1)editCommand(maps?"map_export":"blueprint_export","");
-            else previewMigration(maps);
+            else if(action==2)previewMigration(maps);
+            else if(action==3)libraryBackupPicker(maps,false);
+            else if(action==4)libraryBackupPicker(maps,true);
         }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
     }
     private void vehicleTemplates(){
@@ -2882,6 +2886,85 @@ public final class NativeActivity extends Activity {
             .putExtra(android.content.Intent.EXTRA_TITLE,NamedLibrary.exportName(entry.name,maps));
         launchLibraryPicker(create,maps?LIB_EXPORT_MAP:LIB_EXPORT_VEHICLE);
     }
+    private void libraryBackupPicker(boolean maps,boolean importing){
+        if(!libraryAllowed(maps))return;
+        android.content.Intent intent=new android.content.Intent(importing?android.content.Intent.ACTION_OPEN_DOCUMENT:android.content.Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(importing?"*/*":"application/octet-stream");
+        if(!importing)intent.putExtra(android.content.Intent.EXTRA_TITLE,maps?"crafty-maps.cvlib":"crafty-vehicles.cvlib");
+        launchLibraryPicker(intent,importing?(maps?LIB_BACKUP_IMPORT_MAP:LIB_BACKUP_IMPORT_VEHICLE):(maps?LIB_BACKUP_EXPORT_MAP:LIB_BACKUP_EXPORT_VEHICLE));
+    }
+    private void mergeBackupPreview(boolean maps,NamedLibrary backup){
+        if(!libraryAllowed(maps)){
+            Toast.makeText(this,tr("Return to the library to retry backup merge."),Toast.LENGTH_LONG).show();return;
+        }
+        try{
+            LibraryStore store=libraryStore(maps);
+            NamedLibrary current=store.read(),merged=current.mergeBackup(backup);
+            final byte[] expected=current.encode();
+            int added=merged.entries().size()-current.entries().size();
+            int skipped=backup.entries().size()-added;
+            String message=tr("New designs: ")+added+"\n"+tr("Identical designs skipped: ")+skipped+"\n"+
+                tr("Existing designs and the current draft stay unchanged.")+"\n"+tr("Saved JSON payload")+": "+merged.payloadBytes()+" B";
+            AlertDialog.Builder preview=new AlertDialog.Builder(this).setTitle(tr("Merge library backup")).setMessage(message);
+            if(added==0){preview.setPositiveButton(tr("OK"),(d,w)->showLibrary(maps)).show();return;}
+            preview.setNegativeButton(tr("Cancel"),(d,w)->showLibrary(maps)).setPositiveButton(tr("Merge"),(d,w)->{
+                if(!libraryAllowed(maps))return;
+                try{
+                    LibraryStore latest=libraryStore(maps);
+                    if(!java.util.Arrays.equals(expected,latest.read().encode())){
+                        Toast.makeText(this,tr("Library changed. Review the backup again."),Toast.LENGTH_LONG).show();
+                        mergeBackupPreview(maps,backup);return;
+                    }
+                    latest.write(merged);
+                    Toast.makeText(this,tr("Library backup merged"),Toast.LENGTH_SHORT).show();
+                    showLibrary(maps);
+                }catch(java.io.IOException|RuntimeException ex){libraryFailure();}
+            }).show();
+        }catch(IllegalArgumentException ex){
+            new AlertDialog.Builder(this).setTitle(tr("Merge library backup"))
+                .setMessage(tr("Backup exceeds library capacity. No designs were changed."))
+                .setPositiveButton(tr("OK"),(d,w)->showLibrary(maps)).show();
+        }catch(java.io.IOException ex){libraryFailure();}
+    }
+    private void importBackupDocument(boolean maps,android.net.Uri uri){
+        new Thread(()->{
+            NamedLibrary validated=null;
+            try(java.io.InputStream input=getContentResolver().openInputStream(uri)){
+                if(input==null)throw new java.io.IOException();
+                NamedLibrary candidate=NamedLibrary.decode(NamedLibrary.readBounded(input,NamedLibrary.MAX_BYTES),maps);
+                boolean valid=true;
+                for(NamedLibrary.Entry entry:candidate.entries()){
+                    if(!validateLibraryPayload(maps,entry.bytes())){valid=false;break;}
+                }
+                if(valid)validated=candidate;
+            }catch(java.io.IOException|RuntimeException ex){/* reject the entire backup */}
+            final NamedLibrary backup=validated;
+            runOnUiThread(()->{
+                libraryBusy=false;
+                if(isDestroyed()||isFinishing())return;
+                if(backup==null){Toast.makeText(this,tr("Invalid or unreadable library backup"),Toast.LENGTH_LONG).show();return;}
+                mergeBackupPreview(maps,backup);
+            });
+        },"CV-library-backup-import").start();
+    }
+    private void exportBackupDocument(boolean maps,android.net.Uri uri){
+        new Thread(()->{
+            boolean ok=false;
+            try{
+                byte[] snapshot=libraryStore(maps).read().encode();
+                try(java.io.OutputStream output=getContentResolver().openOutputStream(uri,"wt")){
+                    if(output==null)throw new java.io.IOException();
+                    output.write(snapshot);output.flush();
+                }
+                ok=true;
+            }catch(java.io.IOException|RuntimeException ex){/* provider may leave a partial file */}
+            final boolean saved=ok;
+            runOnUiThread(()->{
+                libraryBusy=false;
+                if(!isDestroyed()&&!isFinishing())Toast.makeText(this,tr(saved?"Library backup exported":"Export failed. Destination may contain an incomplete file."),saved?Toast.LENGTH_SHORT:Toast.LENGTH_LONG).show();
+            });
+        },"CV-library-backup-export").start();
+    }
     private void launchLibraryPicker(android.content.Intent intent,int request){
         libraryBusy=true;libraryPicker=request;clearInput();
         try{startActivityForResult(intent,request);}
@@ -2894,13 +2977,15 @@ public final class NativeActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
-        if(request<LIB_IMPORT_VEHICLE||request>LIB_EXPORT_MAP||request!=libraryPicker)return;
+        if(!libraryRequest(request)||request!=libraryPicker)return;
         final boolean maps=request==LIB_IMPORT_MAP||request==LIB_EXPORT_MAP;
         final boolean importing=request==LIB_IMPORT_VEHICLE||request==LIB_IMPORT_MAP;
         final int entryId=libraryExportId;final String name=libraryImportName;
         libraryPicker=0;libraryExportId=0;libraryImportName=null;
         if(result!=RESULT_OK||data==null||data.getData()==null){libraryBusy=false;return;}
         final android.net.Uri uri=data.getData();
+        if(request==LIB_BACKUP_IMPORT_VEHICLE||request==LIB_BACKUP_IMPORT_MAP){importBackupDocument(request==LIB_BACKUP_IMPORT_MAP,uri);return;}
+        if(request==LIB_BACKUP_EXPORT_VEHICLE||request==LIB_BACKUP_EXPORT_MAP){exportBackupDocument(request==LIB_BACKUP_EXPORT_MAP,uri);return;}
         if(importing){
             if(NamedLibrary.cleanName(name)==null){libraryBusy=false;libraryFailure();return;}
             new Thread(()->{
@@ -3277,7 +3362,7 @@ public final class NativeActivity extends Activity {
         super.onCreate(state);
         if(state!=null){
             libraryPicker=state.getInt("libraryPicker");libraryExportId=state.getInt("libraryExportId");libraryImportName=state.getString("libraryImportName");
-            libraryBusy=libraryPicker>=LIB_IMPORT_VEHICLE&&libraryPicker<=LIB_EXPORT_MAP;
+            libraryBusy=libraryRequest(libraryPicker);
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(5894|1024|512);

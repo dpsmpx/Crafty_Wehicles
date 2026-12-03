@@ -84,6 +84,25 @@ final class NamedLibrary {
         for(int i=0;i<rows.size();i++)if(rows.get(i).id==replacement.id){rows.set(i,replacement);return checked(migrated,nextId,rows);}
         throw new IllegalArgumentException("Missing entry");
     }
+    // Collection backups merge without trusting foreign IDs or legacy migration markers.
+    // Identical name+payload pairs retain the existing entry and its metadata.
+    NamedLibrary mergeBackup(NamedLibrary backup){
+        if(backup==null||maps!=backup.maps)throw new IllegalArgumentException("Library kind");
+        List<Entry> rows=new ArrayList<>(entries);
+        int next=nextId;
+        for(Entry incoming:backup.entries){
+            boolean duplicate=false;
+            for(Entry existing:rows){
+                if(existing.name.equals(incoming.name)&&Arrays.equals(existing.payload,incoming.payload)){
+                    duplicate=true;break;
+                }
+            }
+            if(duplicate)continue;
+            if(rows.size()>=MAX_ENTRIES||next>100000000)throw new IllegalArgumentException("Library limit");
+            rows.add(new Entry(next++,incoming.name,incoming.favorite,incoming.modified,incoming.payload));
+        }
+        return checked(migrated,next,rows);
+    }
     enum Sort {NEWEST,OLDEST,NAME,SIZE}
     long payloadBytes(){long total=0;for(Entry e:entries)total+=e.size();return total;}
     List<Entry> search(String query,boolean favorites){return search(query,favorites,Sort.NEWEST);}

@@ -42,6 +42,23 @@ public final class NamedLibraryTest {
         for(int i=0;i<NamedLibrary.MAX_ENTRIES;i++)full=full.add("Map "+i,payload,i);
         try{full.add("extra",payload,0);throw new AssertionError("count limit");}catch(IllegalArgumentException expected){}
         try{NamedLibrary.readBounded(new ByteArrayInputStream(new byte[5]),4);throw new AssertionError("read bound");}catch(IOException expected){}
-        System.out.println("Named library migration, storage and corruption tests passed");
+        NamedLibrary local=new NamedLibrary(false).add("Same",payload,10).migrate(1,"Local",other,11);
+        NamedLibrary backup=new NamedLibrary(false).migrate(0,"Same",payload,20).favorite(1,21)
+            .add("Same",other,22).favorite(2,23).add("New",payload,24);
+        NamedLibrary merged=local.mergeBackup(NamedLibrary.decode(backup.encode(),false));
+        check(merged.entries().size()==4&&local.entries().size()==2,"non destructive merge");
+        check(merged.find(1).modified==10&&!merged.find(1).favorite,"duplicate preserves local metadata");
+        check(merged.find(3).name.equals("Same")&&merged.find(3).favorite&&merged.find(3).modified==23,"same name distinct payload and preserved incoming metadata");
+        check(merged.find(4).name.equals("New")&&merged.migrated(1)&&!merged.migrated(0),"foreign IDs and migration markers not trusted");
+        check(Arrays.equals(merged.encode(),merged.mergeBackup(backup).encode()),"idempotent backup merge");
+        try{local.mergeBackup(new NamedLibrary(true));throw new AssertionError("wrong merge kind");}catch(IllegalArgumentException expected){}
+        try{full.mergeBackup(new NamedLibrary(true).add("New",payload,0));throw new AssertionError("merge count limit");}catch(IllegalArgumentException expected){}
+        check(full.entries().size()==NamedLibrary.MAX_ENTRIES,"failed merge retains local");
+        NamedLibrary big=new NamedLibrary(false);
+        byte[] large=new byte[NamedLibrary.MAX_PAYLOAD];
+        for(int i=0;i<31;i++)big=big.add("Large "+i,large,i);
+        try{big.mergeBackup(new NamedLibrary(false).add("Overflow",large,0));throw new AssertionError("merge byte limit");}catch(IllegalArgumentException expected){}
+        check(big.entries().size()==31,"failed byte limit retains local");
+        System.out.println("Named library migration, storage, backup merge and corruption tests passed");
     }
 }
