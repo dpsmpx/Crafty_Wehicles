@@ -70,6 +70,17 @@ public final class InputHudTest {
         check(AxisProfile.invert(.5f,true)==-.5f&&AxisProfile.invert(.5f,false)==.5f,"camera inversion");
         HudInsets p=HudInsets.corners(30,40,50,60).merge(new HudInsets(70,0,0,12)).padded(20);
         check(p.left==90&&p.top==60&&p.right==70&&p.bottom==80,"all corners and cutout");
+        TouchLayout defaults=TouchLayout.defaults();
+        check(defaults.size==100&&defaults.opacity==85&&!defaults.mirrored,"default touch layout");
+        TouchLayout custom=new TouchLayout(999,-5,true);
+        check(custom.size==150&&custom.opacity==35&&custom.mirrored,"clamp touch preferences");
+        check(custom.alpha()==89&&new TouchLayout(-1,200,false).alpha()==255,"opacity bounds");
+        for(int width:new int[]{240,300,480,720,1080})for(int scale:new int[]{85,100,150}){
+            TouchLayout layout=new TouchLayout(scale,85,false);
+            int fit=layout.fitWidth(width,64,2);
+            check(fit>0&&fit<=layout.preferredWidth(64)&&5*(fit+4)<=width,"five disjoint controls");
+        }
+        check(defaults.fitWidth(1000,64,2)==64,"unconstrained default");
         System.out.println("Input and HUD tests passed");
     }
 }

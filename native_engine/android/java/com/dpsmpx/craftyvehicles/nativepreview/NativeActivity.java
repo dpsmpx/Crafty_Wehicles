@@ -52,7 +52,11 @@ public final class NativeActivity extends Activity {
     private GLSurfaceView view;
     private TextView status,fps,editorHint;
     private Button modeButton;
-    private LinearLayout drive,pedals,editorPanel;
+    private LinearLayout drive,pedals,editorPanel,drivingHud,driveRow;
+    private FrameLayout mainMenu;
+    private TouchLayout touchLayout=TouchLayout.defaults();
+    private int lastTouchWidth=-1;
+    private boolean menuVisible(){return mainMenu!=null&&mainMenu.getVisibility()==View.VISIBLE;}
     private boolean editing,modePending,mapEditing,matchRecorded,missionRecorded,trainingRecorded;
     private float downX,downY;
     private boolean moved;
@@ -77,7 +81,7 @@ public final class NativeActivity extends Activity {
     private static final int[] PAD_CHOICES={KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_L1,KeyEvent.KEYCODE_BUTTON_R1,KeyEvent.KEYCODE_BUTTON_L2,KeyEvent.KEYCODE_BUTTON_R2,KeyEvent.KEYCODE_BUTTON_THUMBL,KeyEvent.KEYCODE_BUTTON_THUMBR,KeyEvent.KEYCODE_BUTTON_START,KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN};
     private final KeyBindings keyboard=new KeyBindings(new int[]{KeyEvent.KEYCODE_A,KeyEvent.KEYCODE_D,KeyEvent.KEYCODE_W,KeyEvent.KEYCODE_S,KeyEvent.KEYCODE_SPACE,KeyEvent.KEYCODE_F,KeyEvent.KEYCODE_R,KeyEvent.KEYCODE_E,KeyEvent.KEYCODE_Q,KeyEvent.KEYCODE_T,KeyEvent.KEYCODE_G,KeyEvent.KEYCODE_PLUS,KeyEvent.KEYCODE_MINUS},KEY_CHOICES);
     private final KeyBindings gamepad=new KeyBindings(new int[]{KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN,KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_R1,KeyEvent.KEYCODE_BUTTON_L1,KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_BUTTON_THUMBR,KeyEvent.KEYCODE_BUTTON_THUMBL},PAD_CHOICES);
-    private boolean acceptsKeys(){return externalEnabled&&!paused&&!modePending&&handle!=0&&hasWindowFocus();}
+    private boolean acceptsKeys(){return externalEnabled&&!paused&&!modePending&&!menuVisible()&&handle!=0&&hasWindowFocus();}
     private boolean acceptsExternal(){return acceptsKeys()&&!editing;}
     private static boolean padKey(KeyEvent event){return (event.getSource()&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD||(event.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK;}
     private static int drivingAction(int action){
@@ -230,6 +234,7 @@ public final class NativeActivity extends Activity {
         for(Button b:localizedButtons)if(b.getTag() instanceof String)b.setText(tr((String)b.getTag()));
         if(modeButton!=null){String key=editing?"PLAY":"EDIT";modeButton.setTag(key);modeButton.setText(tr(key));}
         if(editorHint!=null)editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
+        if(menuVisible())buildMainMenu();
     }
     private GameAudio audio;
     private boolean soundEnabled=true;
@@ -263,7 +268,9 @@ public final class NativeActivity extends Activity {
     private Button hold(String text,int bit){
         Button b=new Button(this);labelButton(b,text);b.setMinWidth(dp(56));b.setMinimumHeight(dp(48));
         driveButtons.add(b);
+        GameUiStyle.button(b,dp(8),dp(1),touchLayout.alpha(),false,bit==ControlState.BRAKE);
         b.setOnTouchListener((v,e)->{
+            if(paused||editing||modePending||menuVisible()){controls.cancel(bit);b.setPressed(false);return true;}
             int a=e.getActionMasked();
             if(a==MotionEvent.ACTION_DOWN||a==MotionEvent.ACTION_POINTER_DOWN)controls.down(bit,e.getPointerId(e.getActionIndex()));
             else if(a==MotionEvent.ACTION_POINTER_UP||a==MotionEvent.ACTION_UP)controls.up(bit,e.getPointerId(e.getActionIndex()));
@@ -298,8 +305,149 @@ public final class NativeActivity extends Activity {
         hud.setPadding(margin.left,margin.top,margin.right,margin.bottom);
     }
     private Button toggle(String text,Runnable action){
-        Button b=new Button(this);labelButton(b,text);b.setTextSize(12);b.setMinWidth(dp(44));b.setMinimumWidth(dp(44));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setOnClickListener(v->action.run());return b;
+        Button b=new Button(this);labelButton(b,text);b.setTextSize(12);b.setMinWidth(dp(44));b.setMinimumWidth(dp(44));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setPadding(dp(7),dp(4),dp(7),dp(4));GameUiStyle.button(b,dp(6),dp(1),230,false,false);b.setOnClickListener(v->action.run());return b;
     }
+    private void applyTouchLayout(){
+        if(driveRow==null)return;
+        // Reorder only the two banks; each button retains its input bit.
+        driveRow.removeAllViews();
+        LinearLayout first=touchLayout.mirrored?pedals:drive,second=touchLayout.mirrored?drive:pedals;
+        driveRow.addView(first,new LinearLayout.LayoutParams(-2,-2));
+        driveRow.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        driveRow.addView(second,new LinearLayout.LayoutParams(-2,-2));
+        lastTouchWidth=-1;fitTouchButtons();
+    }
+    private void fitTouchButtons(){
+        if(hud==null||driveRow==null)return;
+        int available=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
+        if(available<=0)available=getResources().getDisplayMetrics().widthPixels-dp(40);
+        if(available==lastTouchWidth)return;
+        lastTouchWidth=available;
+        int gap=dp(2),width=touchLayout.fitWidth(available,dp(64),gap);
+        int height=Math.max(dp(48),touchLayout.preferredWidth(dp(50)));
+        for(Button b:driveButtons){
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(width,height);p.setMargins(gap,gap,gap,gap);b.setLayoutParams(p);
+            b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(12);
+            GameUiStyle.button(b,dp(9),dp(1),touchLayout.alpha(),false,"BRAKE".equals(b.getTag()));
+        }
+    }
+    private void touchLayoutDialog(){
+        clearInput();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),dp(8));
+        TextView sizeLabel=new TextView(this),opacityLabel=new TextView(this);
+        SeekBar size=new SeekBar(this);size.setMax(65);size.setProgress(touchLayout.size-85);
+        SeekBar opacity=new SeekBar(this);opacity.setMax(65);opacity.setProgress(touchLayout.opacity-35);
+        CheckBox mirror=new CheckBox(this);mirror.setText(tr("Swap steering and pedals"));mirror.setChecked(touchLayout.mirrored);
+        form.addView(sizeLabel);form.addView(size);form.addView(opacityLabel);form.addView(opacity);form.addView(mirror);
+        TextView hint=new TextView(this);hint.setText(tr("Preview — controls are inactive"));form.addView(hint);
+        HorizontalScrollView previewScroll=new HorizontalScrollView(this);LinearLayout preview=new LinearLayout(this);previewScroll.addView(preview);form.addView(previewScroll);
+        Runnable refresh=()->{
+            TouchLayout draft=new TouchLayout(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());
+            sizeLabel.setText(tr("Control size")+": "+draft.size+"%");opacityLabel.setText(tr("Control opacity")+": "+draft.opacity+"%");
+            preview.removeAllViews();
+            String[] keys=draft.mirrored?new String[]{"REV","BRAKE","DRIVE","LEFT","RIGHT"}:new String[]{"LEFT","RIGHT","REV","BRAKE","DRIVE"};
+            for(String key:keys){
+                Button b=new Button(this);b.setText(tr(key));b.setTextSize(12);b.setPadding(0,0,0,0);
+                b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);
+                GameUiStyle.button(b,dp(9),dp(1),draft.alpha(),false,"BRAKE".equals(key));b.setClickable(false);b.setFocusable(false);
+                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(draft.preferredWidth(dp(64)),Math.max(dp(48),draft.preferredWidth(dp(50))));p.setMargins(dp(2),dp(2),dp(2),dp(2));preview.addView(b,p);
+            }
+        };
+        SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int progress,boolean user){refresh.run();}
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){}
+        };
+        size.setOnSeekBarChangeListener(listener);opacity.setOnSeekBarChangeListener(listener);mirror.setOnCheckedChangeListener((b,v)->refresh.run());refresh.run();
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(tr("Touch controls")).setView(scroll)
+            .setPositiveButton(tr("Apply"),(d,w)->{clearInput();touchLayout=new TouchLayout(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());applyTouchLayout();saveSettings();})
+            .setNeutralButton(tr("Defaults"),(d,w)->{clearInput();touchLayout=TouchLayout.defaults();applyTouchLayout();saveSettings();})
+            .setNegativeButton(tr("Cancel"),null).show();
+    }
+    private Button menuButton(String key,Runnable action,boolean primary){
+        Button b=new Button(this);b.setText(tr(key));b.setTextSize(16);b.setMinHeight(dp(52));b.setPadding(dp(12),dp(8),dp(12),dp(8));
+        GameUiStyle.button(b,dp(10),dp(1),255,primary,false);b.setOnClickListener(v->{if(!paused&&!modePending)action.run();});return b;
+    }
+    private void menuRow(LinearLayout body,String left,Runnable first,String right,Runnable second){
+        LinearLayout row=new LinearLayout(this);
+        for(int i=0;i<2;i++){
+            Button b=menuButton(i==0?left:right,i==0?first:second,"Continue".equals(i==0?left:right));
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(56),1);p.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(b,p);
+        }
+        body.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private void buildMainMenu(){
+        if(mainMenu==null)return;
+        mainMenu.removeAllViews();
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(10),dp(12),dp(10));
+        TextView title=new TextView(this);title.setText("CRAFTY VEHICLES");title.setTextColor(GameUiStyle.ACCENT);title.setTypeface(null,Typeface.BOLD);title.setTextSize(30);body.addView(title);
+        TextView sub=new TextView(this);sub.setText(tr("Build • Test • Compete"));sub.setTextColor(GameUiStyle.MUTED);sub.setTextSize(14);body.addView(sub);
+        menuRow(body,"Continue",()->closeMainMenu(),"Garage",()->menuGarage(()->{}));
+        menuRow(body,"Sandbox and proving grounds",()->menuModes(0),"Racing",()->menuModes(1));
+        menuRow(body,"Combat",()->menuModes(2),"Engineering missions",()->menuModes(3));
+        menuRow(body,"Multiplayer",()->menuMultiplayer(),"Career and lessons",()->menuModes(4));
+        menuRow(body,"Settings",()->settings(),"Touch controls",()->touchLayoutDialog());
+        menuRow(body,"Diagnostics",()->saveJournal(true),"Exit game",()->new AlertDialog.Builder(this).setMessage(tr("Exit Crafty Vehicles?")).setPositiveButton(tr("Exit game"),(d,w)->finish()).setNegativeButton(tr("Cancel"),null).show());
+        TextView note=new TextView(this);note.setText(tr("Menu blocks driving input, not the live simulation. Returning to the garage ends the current run or connection."));note.setTextColor(GameUiStyle.MUTED);note.setPadding(dp(4),dp(8),dp(4),0);body.addView(note);
+        scroll.addView(body,new ScrollView.LayoutParams(-1,-2));mainMenu.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    }
+    private void openMainMenu(){
+        if(mainMenu==null||paused||modePending)return;
+        clearInput();hud.setVisibility(View.INVISIBLE);mainMenu.setVisibility(View.VISIBLE);buildMainMenu();mainMenu.requestFocus();
+    }
+    private void closeMainMenu(){
+        if(mainMenu==null)return;
+        clearInput();mainMenu.setVisibility(View.GONE);hud.setVisibility(View.VISIBLE);hud.requestLayout();
+    }
+    private void menuGarage(Runnable next){
+        if(paused||modePending||handle==0)return;
+        if(editing&&!mapEditing){closeMainMenu();next.run();return;}
+        Runnable enter=()->{
+            if(paused||modePending||handle==0)return;
+            clearInput();modePending=true;long h=handle;
+            String command=editing?"map_exit":"edit";
+            view.queueEvent(()->{
+                String result=editorCommand(h,command,"");
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()||h!=handle)return;
+                    editorMessage(result);
+                    if("OK EDIT".equals(result)&&!paused){closeMainMenu();next.run();}
+                    else modePending=false;
+                });
+            });
+        };
+        if(editing)enter.run();
+        else new AlertDialog.Builder(this).setMessage(tr("Return to garage? The current run or network connection will end.")).setPositiveButton(tr("Garage"),(d,w)->enter.run()).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void menuModes(int category){
+        String[] labels,commands,values;
+        if(category==0){labels=new String[]{"Demo sandbox","Official bridge proving ground","Physics stress yard","Moving platform yard","All maps and exchange"};commands=new String[]{"map_demo","map_proving","map_stress","map_moving",""};values=new String[]{"","","","",""};}
+        else if(category==1){labels=new String[]{"Sprint time trial","Slalom time trial"};commands=new String[]{"map_race_trial","map_race_trial"};values=new String[]{"sprint","slalom"};}
+        else if(category==2){labels=new String[]{"Pulse training yard","Arcade duel","Team match 2 vs 2","Service duel","Combat patrol","Contested freight"};commands=new String[]{"map_pulse","match_duel","match_teams","match_service_duel","match_patrol","match_freight"};values=new String[]{"","","","","",""};}
+        else if(category==3){labels=new String[]{"Cargo delivery yard","Crane loading yard","Mixed-surface contract","Precision parking contract","All maps and exchange"};commands=new String[]{"map_delivery","map_crane","map_contract","map_contract",""};values=new String[]{"","","mixed_surface","parking",""};}
+        else{labels=new String[]{"CAREER","Interactive lessons"};commands=new String[]{"career","lessons"};values=new String[]{"",""};}
+        new AlertDialog.Builder(this).setTitle(tr(new String[]{"Sandbox and proving grounds","Racing","Combat","Engineering missions","Career and lessons"}[category])).setItems(tr(labels),(d,i)->{
+            if("career".equals(commands[i])){careerDialog();return;}
+            menuGarage(()->{
+                if(commands[i].isEmpty())mapMenu();
+                else if("lessons".equals(commands[i]))lessonMenu();
+                else {
+                    if(commands[i].startsWith("match_")){clearInput();modePending=true;}
+                    editCommand(commands[i],values[i]);
+                    if(commands[i].startsWith("map_"))Toast.makeText(this,tr("Map selection: use PLAY to start after checking your vehicle."),Toast.LENGTH_LONG).show();
+                }
+            });
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void menuMultiplayer(){
+        String[] labels={"Find LAN rooms","Join LAN","Host LAN","Host LAN cargo co-op","Host LAN duel","Host LAN teams 2x2","Host LAN service duel","Host LAN sprint race","Host LAN capture 2x2","Host LAN slalom race","Shared editor"};
+        new AlertDialog.Builder(this).setTitle(tr("Multiplayer")).setItems(tr(labels),(d,i)->menuGarage(()->{
+            if(i==0)findLanRooms();else if(i==1)lanDialog(false,false,0);else if(i==2)lanDialog(true,false,0);else if(i==3)lanDialog(true,true,0);else if(i==10)sharedEditorMenu();else lanDialog(true,false,i-3);
+        })).setNegativeButton(tr("Cancel"),null).show();
+    }
+    @Override public void onBackPressed(){if(modePending)return;if(menuVisible())closeMainMenu();else openMainMenu();}
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
         if(message.startsWith("CONVOY COMPONENTS\n")){if(!editing&&!paused)convoyComponentList(message.substring("CONVOY COMPONENTS\n".length()));return;}
@@ -349,8 +497,7 @@ public final class NativeActivity extends Activity {
             if(message.equals("OK PLAY")){matchRecorded=false;missionRecorded=false;trainingRecorded=false;}
             editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             modeButton.setTag(editing?"PLAY":"EDIT");modeButton.setText(tr(editing?"PLAY":"EDIT"));
-            drive.setVisibility(editing?View.GONE:View.VISIBLE);
-            pedals.setVisibility(editing?View.GONE:View.VISIBLE);
+            drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
             editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
             fps.setText("FPS --");
@@ -1501,7 +1648,7 @@ public final class NativeActivity extends Activity {
         }catch(java.io.IOException e){editorMessage("No saved blueprint");}
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit().putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putBoolean("coil",coil).putBoolean("extended",extended).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settings(){
@@ -1542,6 +1689,7 @@ public final class NativeActivity extends Activity {
         CheckBox invertX=new CheckBox(this);invertX.setText(tr("Invert camera horizontal"));invertX.setChecked(invertCameraX);form.addView(invertX);
         CheckBox invertY=new CheckBox(this);invertY.setText(tr("Invert camera vertical"));invertY.setChecked(invertCameraY);form.addView(invertY);
         CheckBox signed=new CheckBox(this);signed.setText(tr("Signed trigger range (only if resting at minimum)"));signed.setChecked(signedTriggers);form.addView(signed);
+        form.addView(toggle("Touch controls",()->touchLayoutDialog()));
         form.addView(toggle("Keyboard bindings",()->bindingsDialog(false)));
         form.addView(toggle("Gamepad bindings",()->bindingsDialog(true)));
         TextView inputHelp=new TextView(this);inputHelp.setText(tr("Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo. Binding changes save separately."));form.addView(inputHelp);
@@ -1582,6 +1730,7 @@ public final class NativeActivity extends Activity {
         // distribution channel, not the Java or CMake debug flag.
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
+        touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false));
         coil=prefs.getBoolean("coil",false);extended=prefs.getBoolean("extended",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
@@ -1597,8 +1746,8 @@ public final class NativeActivity extends Activity {
         FrameLayout root=new FrameLayout(this);root.setMotionEventSplittingEnabled(true);
         hud=new FrameLayout(this);hud.setMotionEventSplittingEnabled(true);hud.setPadding(dp(20),dp(20),dp(20),dp(20));
         fps=new TextView(this);fps.setTextColor(Color.WHITE);fps.setTypeface(null,Typeface.BOLD);fps.setTextSize(24);
-        fps.setBackgroundColor(0xcc101820);fps.setPadding(dp(8),dp(3),dp(8),dp(3));fps.setText("FPS --");fps.setSingleLine(true);
-        status=new TextView(this);status.setTextColor(Color.WHITE);status.setBackgroundColor(0xa6101820);
+        fps.setBackgroundColor(GameUiStyle.PANEL);fps.setPadding(dp(8),dp(3),dp(8),dp(3));fps.setText("FPS --");fps.setSingleLine(true);
+        status=new TextView(this);status.setTextColor(Color.WHITE);status.setBackgroundColor(0xd920313e);
         status.setPadding(dp(6),dp(2),dp(6),dp(2));status.setTextSize(11);status.setText(tr("Initializing native scene"));
         detailsScroll=new ScrollView(this);detailsScroll.setFillViewport(false);detailsScroll.addView(status,new ScrollView.LayoutParams(-1,-2));
         view=new GLSurfaceView(this);
@@ -1608,7 +1757,7 @@ public final class NativeActivity extends Activity {
         view.setRenderer(new GLSurfaceView.Renderer(){
             private int width,height;
             private boolean ready;
-            private long lastDisplaySample,lastAudioSample,lastCameraSample;
+            private long lastDisplaySample,lastAudioSample,lastCameraSample,lastHudSample;
             private float displayHz;
             @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
                 String s=surface(handle);ready=s.startsWith("OK ");update(s);
@@ -1644,11 +1793,13 @@ public final class NativeActivity extends Activity {
                         finally{audioQueued.set(false);}
                     });
                 }
-                update(s);
+                // Avoid a UI-thread runnable for every 120 Hz rendered frame.
+                if(displayNow-lastHudSample>=100||!ready){lastHudSample=displayNow;update(s);}
             }
         });
         view.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         view.setOnTouchListener((v,e)->{
+            if(menuVisible()||paused||modePending)return true;
             int a=e.getActionMasked();
             if(a==MotionEvent.ACTION_DOWN){cameraPointer=e.getPointerId(0);lastX=downX=e.getX();lastY=downY=e.getY();moved=false;return true;}
             // A multi-pointer gesture must never end as a construction tap.
@@ -1675,11 +1826,12 @@ public final class NativeActivity extends Activity {
         });
         root.addView(view,new FrameLayout.LayoutParams(-1,-1));
         root.addView(hud,new FrameLayout.LayoutParams(-1,-1));
-        root.setOnApplyWindowInsetsListener((v,insets)->{applyInsets(insets);return insets;});
+        root.setOnApplyWindowInsetsListener((v,insets)->{applyInsets(insets);if(mainMenu!=null)mainMenu.setPadding(hud.getPaddingLeft(),hud.getPaddingTop(),hud.getPaddingRight(),hud.getPaddingBottom());fitTouchButtons();return insets;});
         LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.VERTICAL);top.setMotionEventSplittingEnabled(true);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setMotionEventSplittingEnabled(true);
         header.addView(fps,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout options=new LinearLayout(this);options.setMotionEventSplittingEnabled(true);
+        options.addView(toggle("MENU",()->openMainMenu()));
         modeButton=toggle("EDIT",()->switchMode());options.addView(modeButton);
         options.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
         options.addView(toggle("-",()->{synchronized(cameraLock){zoom*=1.18f;}}));
@@ -1692,18 +1844,22 @@ public final class NativeActivity extends Activity {
         // Bound diagnostic height so text can scroll without covering controls.
         top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(72)));
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+        drivingHud=new LinearLayout(this);drivingHud.setOrientation(LinearLayout.VERTICAL);drivingHud.setMotionEventSplittingEnabled(true);
+        LinearLayout actions=new LinearLayout(this);actions.setMotionEventSplittingEnabled(true);
+        actions.addView(toggle("TOOLS",()->equipmentMenu()));
+        actions.addView(toggle("FLEET",()->fleetMenu()));
+        actions.addView(toggle("PULSE",()->editCommand("weapon_selected","")));
+        actions.addView(toggle("GROUP",()->pulseGroupMenu()));
+        HorizontalScrollView actionScroll=new HorizontalScrollView(this);actionScroll.setHorizontalScrollBarEnabled(false);
+        actionScroll.addView(actions,new HorizontalScrollView.LayoutParams(-2,-2));drivingHud.addView(actionScroll,new LinearLayout.LayoutParams(-1,-2));
         drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
-        drive.addView(toggle("TOOLS",()->equipmentMenu()));
-        drive.addView(toggle("FLEET",()->fleetMenu()));
-        drive.addView(toggle("PULSE",()->editCommand("weapon_selected","")));
-        drive.addView(toggle("GROUP",()->pulseGroupMenu()));
-        hud.addView(drive,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
         pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
         pedals.addView(hold("REV",ControlState.REVERSE));pedals.addView(hold("BRAKE",ControlState.BRAKE));pedals.addView(hold("DRIVE",ControlState.DRIVE));
-        hud.addView(pedals,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END));
+        driveRow=new LinearLayout(this);driveRow.setMotionEventSplittingEnabled(true);drivingHud.addView(driveRow,new LinearLayout.LayoutParams(-1,-2));
+        hud.addView(drivingHud,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));applyTouchLayout();
         editorPanel=new LinearLayout(this);editorPanel.setOrientation(LinearLayout.VERTICAL);
-        editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xa6101820);editorHint.setTextSize(13);
+        editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xd920313e);editorHint.setTextSize(13);
         editorHint.setText(tr("Select or choose a tool"));editorPanel.addView(editorHint,new LinearLayout.LayoutParams(-1,-2));
         HorizontalScrollView toolsScroll=new HorizontalScrollView(this);
         LinearLayout tools=new LinearLayout(this);
@@ -1732,12 +1888,15 @@ public final class NativeActivity extends Activity {
         editorPanel.setVisibility(View.GONE);
         hud.addView(editorPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         hud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            int available=b-t-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-(editing?editorPanel.getMeasuredHeight():Math.max(drive.getMeasuredHeight(),pedals.getMeasuredHeight()))-dp(8);
+            int available=b-t-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-(editing?editorPanel.getMeasuredHeight():drivingHud.getMeasuredHeight())-dp(8);
+            fitTouchButtons();
             int height=Math.max(0,Math.min(dp(84),available));
             if(detailsScroll.getLayoutParams().height!=height){detailsScroll.getLayoutParams().height=height;detailsScroll.requestLayout();}
         });
+        mainMenu=new FrameLayout(this);mainMenu.setBackgroundColor(GameUiStyle.BACKGROUND);mainMenu.setClickable(true);mainMenu.setFocusableInTouchMode(true);mainMenu.setPadding(dp(20),dp(20),dp(20),dp(20));
+        root.addView(mainMenu,new FrameLayout.LayoutParams(-1,-1));hud.setVisibility(View.INVISIBLE);buildMainMenu();mainMenu.requestFocus();
         setContentView(root);root.requestApplyInsets();
-        if(handle==0)status.setText("ERROR: demo creation");
+        if(handle==0){status.setText("ERROR: demo creation");closeMainMenu();}
     }
     @Override protected void onResume(){
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();

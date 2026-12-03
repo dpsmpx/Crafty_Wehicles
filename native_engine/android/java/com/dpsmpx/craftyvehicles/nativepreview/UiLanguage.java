@@ -8,6 +8,28 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
+        RU.put("MENU","МЕНЮ");
+        RU.put("Garage","Гараж");
+        RU.put("Build • Test • Compete","Строй • Испытывай • Соревнуйся");
+        RU.put("Sandbox and proving grounds","Песочница и полигоны");
+        RU.put("Racing","Гонки");
+        RU.put("Combat","Бои");
+        RU.put("Engineering missions","Инженерные задания");
+        RU.put("Multiplayer","Мультиплеер");
+        RU.put("Career and lessons","Карьера и обучение");
+        RU.put("Settings","Настройки");
+        RU.put("Touch controls","Сенсорное управление");
+        RU.put("Diagnostics","Диагностика");
+        RU.put("Exit game","Выйти из игры");
+        RU.put("Exit Crafty Vehicles?","Выйти из Crafty Vehicles?");
+        RU.put("Menu blocks driving input, not the live simulation. Returning to the garage ends the current run or connection.","Меню блокирует управление, но не останавливает симуляцию. Возврат в гараж завершает текущий заезд или соединение.");
+        RU.put("Return to garage? The current run or network connection will end.","Вернуться в гараж? Текущий заезд или сетевое соединение завершится.");
+        RU.put("All maps and exchange","Все карты и обмен");
+        RU.put("Map selection: use PLAY to start after checking your vehicle.","После выбора карты проверьте машину и нажмите ИГРАТЬ.");
+        RU.put("Swap steering and pedals","Поменять местами руль и педали");
+        RU.put("Preview — controls are inactive","Предпросмотр — управление неактивно");
+        RU.put("Control size","Размер кнопок");
+        RU.put("Control opacity","Непрозрачность кнопок");
         RU.put("EDIT","РЕД.");
         RU.put("PLAY","ИГРАТЬ");
         RU.put("SET","НАСТР.");
