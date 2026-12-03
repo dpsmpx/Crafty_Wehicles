@@ -139,13 +139,25 @@ public:
         return replace(std::move(d));
     }
     // nullopt = refused, false = unchanged, true = one committed undo item.
-    std::optional<bool> configure_object(BodyId id,const ObjectValues& v){
+    std::optional<bool> configure_object(BodyId id,const ObjectValues& v,Vec3 degrees={}){
         auto d=map_;
         auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==id;});
         if(it==d.objects.end()||!std::all_of(v.begin(),v.end(),[](double n){return std::isfinite(n);}))return std::nullopt;
         const auto old=object_values(d,*it);
-        if(v==old)return false;
-        if(object_linked(d,id)&&!std::equal(v.begin(),v.begin()+6,old.begin()))return std::nullopt;
+        if(!range(degrees.x,-180,180)||!range(degrees.y,-180,180)||!range(degrees.z,-180,180))return std::nullopt;
+        const bool turning=degrees.x!=0||degrees.y!=0||degrees.z!=0;
+        if(v==old&&!turning)return false;
+        if(object_linked(d,id)&&(turning||!std::equal(v.begin(),v.begin()+6,old.begin())))return std::nullopt;
+        if(turning){
+            // Fixed world axes, X then Y then Z; keep imported tilt rather than flattening it.
+            constexpr double radians=3.14159265358979323846/180.0;
+            const auto x=rotation_delta({degrees.x*radians,0,0},1);
+            const auto y=rotation_delta({0,degrees.y*radians,0},1);
+            const auto z=rotation_delta({0,0,degrees.z*radians},1);
+            const auto q=normalized(z*y*x*it->prop.rotation);
+            if(!q)return std::nullopt;
+            it->prop.rotation=*q;
+        }
         if((it->fixed||it->motion)&&v[6]!=old[6])return std::nullopt;
         for(std::size_t i=3;i<6;++i)if(v[i]!=old[i]&&!range(v[i],0.05,20))return std::nullopt;
         if(!it->motion&&!std::equal(v.begin()+7,v.begin()+11,old.begin()+7))return std::nullopt;

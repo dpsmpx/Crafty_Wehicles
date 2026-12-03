@@ -1076,7 +1076,8 @@ public:
             const bool select=action=="map_object_select";
             json::Value value;if(!json::Parser(payload).parse(value))return "Invalid map object settings";
             const auto* a=value.as<json::Value::Array>();unsigned id=0;
-            if(!a||a->size()!=(select?2u:15u)||!maps::uint((*a)[1],1000,1000000,id))return "Invalid map object settings";
+            if(!a||(select?a->size()!=2u:(a->size()!=15u&&a->size()!=18u))||!maps::uint((*a)[1],1000,1000000,id))return "Invalid map object settings";
+            if(!select&&map_stage_point_)return "Confirm or cancel map placement first";
             const auto* rev=(*a)[0].as<std::string>();
             if(!rev||*rev!=std::to_string(terrain_revision_))return "Map changed; reopen object inspector";
             const auto& d=map_editor_.design();
@@ -1084,7 +1085,9 @@ public:
             if(!select){
                 maps::ObjectValues v{};
                 for(std::size_t i=0;i<v.size();++i)if(!maps::number((*a)[i+2],v[i]))return "Invalid map object settings";
-                auto changed=map_editor_.configure_object(id,v);
+                Vec3 degrees{};
+                if(a->size()==18&&!maps::vec(*a,15,degrees))return "Invalid map object settings";
+                auto changed=map_editor_.configure_object(id,v,degrees);
                 if(!changed.has_value())return "Invalid map object settings";
                 if(*changed)map_changed();
             }

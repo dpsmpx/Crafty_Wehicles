@@ -60,6 +60,12 @@ final class SelectionInspector {
             if(!items.contains(item)||!item.valid(values))throw new IllegalArgumentException("Invalid map object settings");
             return "[\""+revision+"\","+item.id+","+numbers(values)+"]";
         }
+        String payload(Item item,double[] values,double[] rotation){
+            if(rotation==null||rotation.length!=3)throw new IllegalArgumentException("Invalid rotation");
+            for(double angle:rotation)if(!Double.isFinite(angle)||Math.abs(angle)>180||item.has(LINKED)&&angle!=0)throw new IllegalArgumentException("Invalid rotation");
+            String base=payload(item,values);
+            return base.substring(0,base.length()-1)+","+numbers(rotation)+"]";
+        }
         String selection(Item item){return "[\""+revision+"\","+item.id+"]";}
     }
     static final class MapLinks {

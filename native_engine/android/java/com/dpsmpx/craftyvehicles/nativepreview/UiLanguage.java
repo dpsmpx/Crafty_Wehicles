@@ -331,6 +331,11 @@ final class UiLanguage {
         RU.put("No map objects","Нет объектов карты");
         RU.put("Select on map","Выделить на карте");
         RU.put("Linked object: position and size are locked","Связанный объект: положение и размеры заблокированы");
+        RU.put("Linked object: position, size and rotation are locked","Связанный объект: положение, размеры и поворот заблокированы");
+        RU.put("Relative world-axis rotation: X then Y then Z. Each angle: -180 to 180 degrees.","Относительный поворот вокруг мировых осей: сначала X, затем Y, затем Z. Каждый угол: от −180 до 180 градусов.");
+        RU.put("Turn X (deg)","Поворот X (°)");
+        RU.put("Turn Y (deg)","Поворот Y (°)");
+        RU.put("Turn Z (deg)","Поворот Z (°)");
         RU.put("Half extent X (m)","Полуразмер X (м)");
         RU.put("Half extent Y (m)","Полуразмер Y (м)");
         RU.put("Half extent Z (m)","Полуразмер Z (м)");

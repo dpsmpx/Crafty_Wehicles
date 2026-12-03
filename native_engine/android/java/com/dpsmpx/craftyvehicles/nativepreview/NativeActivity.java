@@ -2950,7 +2950,7 @@ public final class NativeActivity extends Activity {
             "Travel X (m)","Travel Y (m)","Travel Z (m)","Motion period (s)","Target health","Target points"};
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
         if(item.has(SelectionInspector.MapObjects.LINKED)){
-            TextView warning=new TextView(this);warning.setText(tr("Linked object: position and size are locked"));form.addView(warning);
+            TextView warning=new TextView(this);warning.setText(tr("Linked object: position, size and rotation are locked"));form.addView(warning);
         }
         EditText[] fields=new EditText[13];
         for(int i=0;i<fields.length;i++){
@@ -2959,6 +2959,16 @@ public final class NativeActivity extends Activity {
             EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|
                 (i==12?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)|(i<3||i>=7&&i<=9?android.text.InputType.TYPE_NUMBER_FLAG_SIGNED:0));
             field.setText(Double.toString(item.values[i]));field.setEnabled(item.editable(i));form.addView(field);fields[i]=field;
+        }
+        EditText[] turns=new EditText[3];
+        if(!item.has(SelectionInspector.MapObjects.LINKED)){
+            TextView hint=new TextView(this);hint.setText(tr("Relative world-axis rotation: X then Y then Z. Each angle: -180 to 180 degrees."));form.addView(hint);
+            String[] axes={"Turn X (deg)","Turn Y (deg)","Turn Z (deg)"};
+            for(int i=0;i<turns.length;i++){
+                TextView label=new TextView(this);label.setText(tr(axes[i]));form.addView(label);
+                EditText angle=new EditText(this);angle.setSingleLine(true);angle.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+                angle.setText("0");form.addView(angle);turns[i]=angle;
+            }
         }
         TextView note=new TextView(this);form.addView(note);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
@@ -2973,7 +2983,9 @@ public final class NativeActivity extends Activity {
             try{
                 double[] next=item.values.clone();
                 for(int i=0;i<fields.length;i++)if(fields[i]!=null&&item.editable(i))next[i]=Double.parseDouble(fields[i].getText().toString().trim());
-                String payload=model.payload(item,next);dialog.dismiss();editCommand("map_object_checked",payload);
+                double[] rotation=new double[3];
+                for(int i=0;i<turns.length;i++)if(turns[i]!=null)rotation[i]=Double.parseDouble(turns[i].getText().toString().trim());
+                String payload=model.payload(item,next,rotation);dialog.dismiss();editCommand("map_object_checked",payload);
             }catch(IllegalArgumentException ex){note.setText(tr("Invalid map object settings"));}
         });
     }

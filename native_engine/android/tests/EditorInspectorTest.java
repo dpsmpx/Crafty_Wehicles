@@ -62,6 +62,14 @@ public final class EditorInspectorTest {
         check(!obj.editable(0)&&obj.editable(6)&&objects.selection(obj).equals("[\"42\",1000]"),"linked position lock and selection");
         double[] edited=obj.values.clone();edited[6]=35;
         check(objects.payload(obj,edited).startsWith("[\"42\",1000,1.0,2.0,3.0"),"checked object payload");
+        check(objects.payload(obj,edited,new double[3]).endsWith(",0.0,0.0,0.0]"),"linked zero rotation accepted");
+        try{objects.payload(obj,edited,new double[]{0,90,0});throw new AssertionError("linked rotation accepted");}catch(IllegalArgumentException expected){}
+        SelectionInspector.MapObjects freeObjects=SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42\n1000\t0\t0\t1\t2\t3\t0.5\t0.5\t0.5\t25\t0\t0\t0\t0\t0\t0");
+        SelectionInspector.MapObjects.Item freeObj=freeObjects.items.get(0);
+        check(freeObjects.payload(freeObj,freeObj.values,new double[]{-45,90,180}).endsWith(",-45.0,90.0,180.0]"),"relative rotation payload");
+        for(double invalid:new double[]{181,-181,Double.NaN,Double.POSITIVE_INFINITY}){
+            try{freeObjects.payload(freeObj,freeObj.values,new double[]{0,invalid,0});throw new AssertionError("invalid rotation accepted");}catch(IllegalArgumentException expected){}
+        }
         edited[0]=4;check(!obj.valid(edited),"linked position refusal");
         check(SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42\n1000\t0\t0\tNaN\t2\t3\t0.5\t0.5\t0.5\t25\t0\t0\t0\t0\t0\t0")==null,"reject malformed object");
         check(SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42").items.isEmpty(),"empty object list");
