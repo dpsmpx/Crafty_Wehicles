@@ -1042,6 +1042,8 @@ final class UiLanguage {
         RU.put("Checkpoint settings","Настройки контрольной точки");
         RU.put("Invalid goal settings","Некорректные настройки цели");
         RU.put("Map changed; reopen goal settings","Карта изменилась; откройте настройки цели снова");
+        RU.put("Map changed; reopen contract rules","Карта изменилась; откройте правила задания снова");
+        RU.put("Invalid rules (objectives required, check bounds and medal times)","Некорректные правила: проверьте наличие целей, диапазоны и время медалей");
         RU.put("Goal settings saved","Настройки цели сохранены");
         RU.put("Surface brush","Кисть покрытия");
         RU.put("Invalid surface brush","Некорректная кисть покрытия");

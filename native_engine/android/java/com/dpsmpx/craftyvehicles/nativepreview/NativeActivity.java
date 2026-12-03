@@ -832,7 +832,8 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("CONVOY STATUS\n")){if(!editing)convoyStatus(message.substring("CONVOY STATUS\n".length()));return;}
         if(message.startsWith("MAP GOALS\n")){if(editing&&mapEditing)mapGoalsDialog(message.substring("MAP GOALS\n".length()));return;}
         if(message.startsWith("MAP BRIEFING\n")){if(editing)mapBriefing(message.substring("MAP BRIEFING\n".length()));return;}
-        if(message.startsWith("MAP RULES\n")){if(editing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
+        if(message.startsWith("MAP RULES\n")){if(editing&&mapEditing)mapRulesDialog(message.substring("MAP RULES\n".length()));return;}
+        if(message.startsWith("MAP BRUSH1\n")){if(editing&&mapEditing)surfaceBrush(message.substring("MAP BRUSH1\n".length()));return;}
         if(message.startsWith("LAN_ROOM1\n")){if(!editing&&!paused&&!modePending)showActiveGameRoom(message);return;}
         if(message.startsWith("SHARED_UI1\n")){if(editing&&!mapEditing&&!paused&&!modePending)showSharedWorkspace(message);return;}
         if(message.startsWith("SHARED EDITOR\n")){
@@ -2004,41 +2005,73 @@ public final class NativeActivity extends Activity {
             field.setText(g[i+1]);form.addView(field);fields[i]=field;
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle(tr("Checkpoint settings")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
-            if(!editing||!mapEditing||modePending||paused)return;
+        TextView note=new TextView(this);form.addView(note);
+        double[] minimum={-1000,-100,-1000,0.1,0.1,0,0},maximum={1000,100,1000,100,100,100,60};
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Checkpoint settings")).setView(scroll)
+            .setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
             try{
-                org.json.JSONArray args=new org.json.JSONArray().put(revision).put(index+1).put(order.getSelectedItemPosition()+1).put(Long.parseLong(ids.get(body.getSelectedItemPosition())));
-                for(EditText field:fields)args.put(Double.parseDouble(field.getText().toString()));
-                args.put(condition.getSelectedItemPosition());editCommand("map_goal_set",args.toString());
-            }catch(org.json.JSONException|NumberFormatException ex){editorMessage("Invalid goal settings");}
-        }).setNegativeButton(tr("Cancel"),null).show();
+                long selectedId=Long.parseLong(ids.get(body.getSelectedItemPosition()));
+                int cond=condition.getSelectedItemPosition();
+                if(selectedId==0&&cond!=0)throw new NumberFormatException();
+                org.json.JSONArray args=new org.json.JSONArray().put(revision).put(index+1).put(order.getSelectedItemPosition()+1).put(selectedId);
+                for(int i=0;i<fields.length;i++){
+                    double n=Double.parseDouble(fields[i].getText().toString().trim());
+                    if(!Double.isFinite(n)||n<minimum[i]||n>maximum[i])throw new NumberFormatException();
+                    args.put(n);
+                }
+                args.put(cond);dialog.dismiss();editCommand("map_goal_set",args.toString());
+            }catch(org.json.JSONException|NumberFormatException ex){note.setText(tr("Invalid goal settings"));}
+        });
     }
-    private void surfaceBrush(){
+    private void surfaceBrush(String raw){
+        if(!editing||!mapEditing||modePending||paused)return;
+        String[] parts=raw.split("\\t",-1);if(parts.length!=2)return;
+        final int material,brush;try{material=Integer.parseInt(parts[0]);brush=Integer.parseInt(parts[1]);}catch(NumberFormatException ex){return;}
+        if(material<0||material>4||brush<0||brush>3)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        Spinner surface=new Spinner(this);surface.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Asphalt","Grass","Gravel","Mud","Ice"})));form.addView(surface);
-        Spinner radius=new Spinner(this);radius.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"1 × 1","3 × 3","5 × 5","7 × 7"}));form.addView(radius);
+        Spinner surface=new Spinner(this);surface.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Asphalt","Grass","Gravel","Mud","Ice"})));surface.setSelection(material);form.addView(surface);
+        Spinner radius=new Spinner(this);radius.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"1 × 1","3 × 3","5 × 5","7 × 7"}));radius.setSelection(brush);form.addView(radius);
         new AlertDialog.Builder(this).setTitle(tr("Surface brush")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
             if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_paint_config",new org.json.JSONArray().put(surface.getSelectedItemPosition()).put(radius.getSelectedItemPosition()).toString());
         }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void mapRulesDialog(String row){
-        String[] values=row.split("\t");if(values.length!=6)return;
+        if(!editing||!mapEditing||modePending||paused)return;
+        String[] snapshot=row.split("\\t",-1);if(snapshot.length!=8||!snapshot[0].matches("[0-9]{1,20}"))return;
+        final int goals;try{goals=Integer.parseInt(snapshot[1]);}catch(NumberFormatException ex){return;}
+        if(goals<0||goals>64)return;
         String[] labels={"Time limit (seconds; 0 unlimited)","Max blocks + beams (0 unlimited)","Max mass (kg; 0 unlimited)",
             "Minimum block integrity (0 to 1)","Gold time (0 disabled)","Silver time (0 disabled)"};
+        String[] bounds={"0 … 3600","0 … 1024","0 … 100000","0 … 1","0 … 3600","0 … 3600"};
+        double[] maximum={3600,1024,100000,1,3600,3600};
         ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);scroll.addView(form);
         EditText[] fields=new EditText[6];
         for(int i=0;i<6;i++){
-            TextView label=new TextView(this);label.setText(tr(labels[i]));form.addView(label);
-            EditText field=new EditText(this);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-            field.setText(values[i]);form.addView(field);fields[i]=field;
+            TextView label=new TextView(this);label.setText(tr(labels[i])+"  ("+bounds[i]+")");form.addView(label);
+            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|(i==1?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL));
+            field.setText(snapshot[i+2]);form.addView(field);fields[i]=field;
         }
-        new AlertDialog.Builder(this).setTitle(tr("Contract rules")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
+        TextView note=new TextView(this);form.addView(note);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Contract rules")).setView(scroll)
+            .setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
             try{
-                org.json.JSONArray a=new org.json.JSONArray();
-                for(EditText f:fields)a.put(Double.parseDouble(f.getText().toString()));
-                editCommand("map_rules_set",a.toString());
-            }catch(org.json.JSONException|NumberFormatException e){editorMessage("Invalid rules");}
-        }).setNegativeButton(tr("Cancel"),null).show();
+                double[] next=new double[6];boolean enabled=false;
+                for(int i=0;i<next.length;i++){
+                    next[i]=Double.parseDouble(fields[i].getText().toString().trim());
+                    if(!Double.isFinite(next[i])||next[i]<0||next[i]>maximum[i])throw new NumberFormatException();
+                    if(i>0&&next[i]!=0)enabled=true;
+                }
+                if(next[1]!=Math.floor(next[1])||(next[4]==0)!=(next[5]==0)||next[4]>next[5]||
+                    next[0]>0&&next[5]>next[0]||goals==0&&enabled)throw new NumberFormatException();
+                org.json.JSONArray a=new org.json.JSONArray().put(snapshot[0]);
+                for(double n:next)a.put(n);
+                dialog.dismiss();editCommand("map_rules_checked",a.toString());
+            }catch(org.json.JSONException|NumberFormatException e){note.setText(tr("Invalid rules (objectives required, check bounds and medal times)"));}
+        });
     }
     private void mapLibrary(){showLibrary(true);}
     private static String invitationKey(){
@@ -2567,7 +2600,7 @@ public final class NativeActivity extends Activity {
     }
     private void mapTerrainTools(){
         editorChoices("Terrain and surfaces",new String[]{"Raise terrain","Lower terrain","Surface brush"},
-            new Runnable[]{()->editCommand("map_tool","raise"),()->editCommand("map_tool","lower"),()->surfaceBrush()},true);
+            new Runnable[]{()->editCommand("map_tool","raise"),()->editCommand("map_tool","lower"),()->editCommand("map_paint_get","")},true);
     }
     private void mapObjectiveTools(){
         editorChoices("Map objectives",new String[]{"Checkpoint","Vehicle spawn","Edit checkpoints","Contract rules"},

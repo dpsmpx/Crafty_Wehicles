@@ -792,10 +792,11 @@ public:
         if(action=="map_goals_get"){
             if(!map_editing_)return "Open map editor first";
             const auto& d=map_editor_.design();
+            const auto number=[](double n){std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17)<<n;return s.str();};
             std::string out="MAP GOALS\n"+std::to_string(terrain_revision_)+"\t"+std::to_string(d.goals.size());
-            for(const auto& g:d.goals)out+="\n"+std::to_string(g.body)+"\t"+std::to_string(g.center.x)+"\t"+
-                std::to_string(g.center.y)+"\t"+std::to_string(g.center.z)+"\t"+std::to_string(g.radius)+"\t"+
-                std::to_string(g.vertical)+"\t"+std::to_string(g.max_speed)+"\t"+std::to_string(g.dwell)+"\t"+
+            for(const auto& g:d.goals)out+="\n"+std::to_string(g.body)+"\t"+number(g.center.x)+"\t"+
+                number(g.center.y)+"\t"+number(g.center.z)+"\t"+number(g.radius)+"\t"+
+                number(g.vertical)+"\t"+number(g.max_speed)+"\t"+number(g.dwell)+"\t"+
                 std::to_string(static_cast<unsigned>(g.condition));
             // Include only dynamic cargo candidates; zero is the vehicle.
             out+="\n0";
@@ -820,6 +821,10 @@ public:
             if(!map_editor_.configure_goal(index-1,destination-1,g))return "Invalid goal settings";
             map_changed();return "Goal settings saved";
         }
+        if(action=="map_paint_get"){
+            if(!map_editing_)return "Open map editor first";
+            return "MAP BRUSH1\n"+std::to_string(static_cast<unsigned>(map_surface_))+"\t"+std::to_string(map_brush_);
+        }
         if(action=="map_paint_config"){
             if(!map_editing_)return "Open map editor first";
             json::Value value;if(!json::Parser(payload).parse(value))return "Invalid surface brush";
@@ -832,16 +837,31 @@ public:
             map_selected_.reset();bridge_start_.reset();invalidate();return "Surface brush ready";
         }
         if(action=="map_rules_get"){
+            if(!map_editing_)return "Open map editor first";
             const auto& d=map_editor_.design();const auto& r=d.rules;
-            return "MAP RULES\n"+std::to_string(d.time_limit)+"\t"+std::to_string(r.max_components)+"\t"+
-                std::to_string(r.max_mass)+"\t"+std::to_string(r.min_block_integrity)+"\t"+
-                std::to_string(r.gold_seconds)+"\t"+std::to_string(r.silver_seconds);
+            const auto number=[](double n){std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17)<<n;return s.str();};
+            return "MAP RULES\n"+std::to_string(terrain_revision_)+"\t"+std::to_string(d.goals.size())+"\t"+
+                number(d.time_limit)+"\t"+std::to_string(r.max_components)+"\t"+
+                number(r.max_mass)+"\t"+number(r.min_block_integrity)+"\t"+
+                number(r.gold_seconds)+"\t"+number(r.silver_seconds);
         }
-        if(action=="map_rules_set"){
+        if(action=="map_rules_set"||action=="map_rules_checked"){
+            if(!map_editing_)return "Open map editor first";
             json::Value val;if(!json::Parser(payload).parse(val))return "Invalid rules";
             const auto* a=val.as<json::Value::Array>();maps::Rules r;double limit=0;
-            if(!a||a->size()!=6||!maps::number((*a)[0],limit)||!maps::read_rules(*a,1,r)||!map_editor_.rules(r,limit))
+            const bool checked=action=="map_rules_checked";const std::size_t offset=checked?1:0;
+            if(!a||a->size()!=6+offset)return "Invalid rules";
+            if(checked){
+                const auto* rev=(*a)[0].as<std::string>();
+                if(!rev||*rev!=std::to_string(terrain_revision_))return "Map changed; reopen contract rules";
+            }
+            if(!maps::number((*a)[offset],limit)||!maps::read_rules(*a,offset+1,r))
                 return "Invalid rules (objectives required, check bounds and medal times)";
+            const auto& d=map_editor_.design();const auto& old=d.rules;
+            if(d.time_limit==limit&&old.max_components==r.max_components&&old.max_mass==r.max_mass&&
+                old.min_block_integrity==r.min_block_integrity&&old.gold_seconds==r.gold_seconds&&old.silver_seconds==r.silver_seconds)
+                return "Contract rules saved";
+            if(!map_editor_.rules(r,limit))return "Invalid rules (objectives required, check bounds and medal times)";
             map_changed();return "Contract rules saved";
         }
         if(action=="map_export"){auto data=map_editor_.save();return data?"MAP JSON\n"+*data:"Map export failed";}
