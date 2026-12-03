@@ -69,6 +69,14 @@ public final class NamedLibraryTest {
         check(!NamedLibrary.mayCheckpoint(null,other,new NamedLibrary(true),null),"map store not a recovery");
         check(NamedLibrary.sameSavedPayload(recovery.find(1),payload)&&!NamedLibrary.sameSavedPayload(recovery.find(1),other)&&!NamedLibrary.sameSavedPayload(null,payload),"quick save guards exact saved payload");
         check(Arrays.equals(NamedLibrary.decode(recovery.encode(),false).find(1).bytes(),payload),"recovery envelope roundtrip");
+        NamedLibrary mapRecovery=NamedLibrary.recovery(true,other,30);
+        check(NamedLibrary.decode(mapRecovery.encode(),true).entries().size()==1,"map recovery roundtrip");
+        rejects(mapRecovery.encode(),false);
+        check(NamedLibrary.mayCheckpoint(true,null,payload,mapRecovery,other,null),"owned map recovery advances");
+        check(!NamedLibrary.mayCheckpoint(true,null,payload,mapRecovery,null,null),"prior process map protected");
+        check(!NamedLibrary.mayCheckpoint(false,null,payload,mapRecovery,other,null),"map and vehicle isolation");
+        check(!NamedLibrary.mayCheckpoint(true,null,other,new NamedLibrary(true),null,other),"discarded unchanged map stays discarded");
+        check(NamedLibrary.mayCheckpoint(true,null,payload,new NamedLibrary(true),null,other),"changed map after discard checkpoint");
         System.out.println("Named library migration, storage, backup merge, recovery and corruption tests passed");
     }
 }

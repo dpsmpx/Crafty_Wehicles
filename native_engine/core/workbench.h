@@ -1218,6 +1218,11 @@ public:
         private_editor_=editor_;shared_=std::move(*room);
         editor_=std::move(workspace);clear_selection();return true;
     }
+    // Recovery captures only a private editor; a pending join is not private.
+    std::optional<std::string> recovery_snapshot(bool maps)const{
+        if(!editing_||shared_||pending_join_||map_editing_!=maps)return std::nullopt;
+        return maps?map_editor_.save():editor_.save();
+    }
     std::optional<std::string> save()const{return shared_?std::nullopt:editor_.save();}
     bool load(std::string_view bytes){
         if(!editing_||shared_||!editor_.load(bytes))return false;

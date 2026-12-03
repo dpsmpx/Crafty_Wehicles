@@ -774,6 +774,16 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepre
         return out;
     }catch(...){return nullptr;}
 }
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportRecoveryDraft(JNIEnv* env,jclass,jlong handle,jboolean maps){
+    auto* a=get(handle);if(!a)return nullptr;
+    try{
+        auto bytes=a->session.recovery_snapshot(maps==JNI_TRUE);
+        if(!bytes||bytes->empty()||bytes->size()>cv::json::max_bytes)return nullptr;
+        auto out=env->NewByteArray(static_cast<jsize>(bytes->size()));
+        if(out)env->SetByteArrayRegion(out,0,static_cast<jsize>(bytes->size()),reinterpret_cast<const jbyte*>(bytes->data()));
+        return out;
+    }catch(...){return nullptr;}
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_validateLibraryPayload(JNIEnv* env,jclass,jboolean maps,jbyteArray bytes){
     if(!bytes)return JNI_FALSE;
     try{

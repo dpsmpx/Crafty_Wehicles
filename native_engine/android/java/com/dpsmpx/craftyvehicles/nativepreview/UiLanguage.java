@@ -1230,6 +1230,11 @@ final class UiLanguage {
         RU.put("Recovery draft restored","Чертёж восстановлен");
         RU.put("Discard","Удалить");
     }
+    static {
+        RU.put("Recover map draft","Восстановить чертёж карты");
+        RU.put("Restore the map draft? Named maps are unchanged.","Восстановить чертёж карты? Именованные карты не изменятся.");
+        RU.put("Map recovery draft restored","Чертёж карты восстановлен");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

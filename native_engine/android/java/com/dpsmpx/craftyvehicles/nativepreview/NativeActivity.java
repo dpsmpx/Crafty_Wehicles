@@ -46,6 +46,7 @@ public final class NativeActivity extends Activity {
     private static native String editorTap(long handle,float x,float y,float aspect);
     private static native int editorUiState(long handle);
     private static native byte[] exportBlueprint(long handle);
+    private static native byte[] exportRecoveryDraft(long handle,boolean maps);
     private static native byte[] exportReplay(long handle,long serial);
     private static native boolean loadReplay(long handle,byte[] data,int count,long duration,long missed);
     private static native long stepReplay(long handle,long time,int direction);
@@ -2707,8 +2708,14 @@ public final class NativeActivity extends Activity {
     }
     private boolean libraryBusy;
     private int activeVehicleId;
-    private byte[] activeVehiclePayload,initialDraft,ownedRecovery;
-    private LibraryStore recoveryStore(){return new LibraryStore(getFilesDir(),false,true);}
+    private byte[] activeVehiclePayload;
+    private final byte[][] initialDraft=new byte[2][],ownedRecovery=new byte[2][],discardedRecovery=new byte[2][];
+    private final Object recoveryLock=new Object();
+    private final java.util.concurrent.atomic.AtomicLongArray recoveryGeneration=new java.util.concurrent.atomic.AtomicLongArray(2);
+    private final java.util.concurrent.atomic.AtomicBoolean recoveryWriting=new java.util.concurrent.atomic.AtomicBoolean();
+    private long recoveryDue; // GL owner, or after the GL thread has paused
+    private static final long RECOVERY_INTERVAL_MS=15000;
+    private LibraryStore recoveryStore(boolean maps){return new LibraryStore(getFilesDir(),maps,true);}
     private void clearActiveVehicle(){activeVehicleId=0;activeVehiclePayload=null;}
     private void bindActiveVehicle(NamedLibrary.Entry entry){
         if(entry==null){clearActiveVehicle();return;}
@@ -2729,63 +2736,111 @@ public final class NativeActivity extends Activity {
                 .setNegativeButton(tr("Cancel"),null).show();
         }catch(java.io.IOException ex){libraryFailure();}
     }
-    // Called only after GLSurfaceView.onPause has stopped its owner thread.
-    // Never automatically overwrite a recovery record from a previous process.
-    private void checkpointPrivateDraft(long owner){
-        if(owner==0)return;
-        int bits=editorUiState(owner);
-        if(!EditorUiState.has(bits,EditorUiState.EDIT)||EditorUiState.has(bits,EditorUiState.MAP))return;
-        byte[] bytes=exportBlueprint(owner); // native refuses shared workspaces
-        try{
-            LibraryStore store=recoveryStore();NamedLibrary old=store.read();
-            if(!NamedLibrary.mayCheckpoint(initialDraft,bytes,old,ownedRecovery))return;
-            if(!validateLibraryPayload(false,bytes))return;
-            store.write(NamedLibrary.recovery(bytes,System.currentTimeMillis()));
-            ownedRecovery=bytes;
-        }catch(java.io.IOException|RuntimeException ex){
-            android.util.Log.w("CV","Private draft checkpoint failed",ex);
+    // A worker never touches the live native handle. All recovery store
+    // transactions (including restore/discard) share the same lock.
+    private void persistRecovery(boolean maps,byte[] bytes,long generation){
+        int kind=maps?1:0;
+        synchronized(recoveryLock){
+            if(recoveryGeneration.get(kind)!=generation)return;
+            try{
+                LibraryStore store=recoveryStore(maps);NamedLibrary old=store.read();
+                if(!NamedLibrary.mayCheckpoint(maps,initialDraft[kind],bytes,old,ownedRecovery[kind],discardedRecovery[kind]))return;
+                if(!validateLibraryPayload(maps,bytes))return;
+                store.write(NamedLibrary.recovery(maps,bytes,System.currentTimeMillis()));
+                ownedRecovery[kind]=bytes;
+                discardedRecovery[kind]=null;
+            }catch(java.io.IOException|RuntimeException ex){
+                android.util.Log.w("CV","Private draft checkpoint failed",ex);
+            }
         }
     }
-    private void recoveryMenu(){
-        if(!libraryAllowed(false))return;
+    // Called on GL owner, or synchronously after GLSurfaceView.onPause.
+    // The generation bump on pause invalidates a delayed older worker.
+    private void pollPrivateRecovery(long owner,boolean force){
+        if(owner==0)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!force&&now<recoveryDue)return;
+        recoveryDue=now+RECOVERY_INTERVAL_MS;
+        int bits=editorUiState(owner);
+        if(!EditorUiState.has(bits,EditorUiState.EDIT))return;
+        boolean maps=EditorUiState.has(bits,EditorUiState.MAP);int kind=maps?1:0;
+        if(force){
+            long generation=recoveryGeneration.incrementAndGet(kind);
+            byte[] bytes=exportRecoveryDraft(owner,maps);
+            if(bytes!=null)persistRecovery(maps,bytes,generation);
+            return;
+        }
+        if(!recoveryWriting.compareAndSet(false,true))return;
+        long generation=recoveryGeneration.get(kind);
+        byte[] bytes=exportRecoveryDraft(owner,maps);
+        if(bytes==null||java.util.Arrays.equals(initialDraft[kind],bytes)){recoveryWriting.set(false);return;}
+        new Thread(()->{
+            try{persistRecovery(maps,bytes,generation);}
+            finally{recoveryWriting.set(false);}
+        },"CV-private-recovery").start();
+    }
+    private void recoveryMenu(){recoveryMenu(false);}
+    private void recoveryMenu(boolean maps){
+        if(!libraryAllowed(maps))return;
         try{
-            NamedLibrary data=recoveryStore().read();
+            final NamedLibrary data;
+            synchronized(recoveryLock){data=recoveryStore(maps).read();}
+            String title=maps?"Recover map draft":"Recover draft";
             if(data.entries().isEmpty()){
-                new AlertDialog.Builder(this).setTitle(tr("Recover draft")).setMessage(tr("No recovery draft saved")).setPositiveButton(tr("OK"),null).show();return;
+                new AlertDialog.Builder(this).setTitle(tr(title)).setMessage(tr("No recovery draft saved")).setPositiveButton(tr("OK"),null).show();return;
             }
             if(data.entries().size()!=1){libraryFailure();return;}
             NamedLibrary.Entry entry=data.entries().get(0);
             final byte[] snapshot=entry.bytes();
             String date=java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(entry.modified));
-            new AlertDialog.Builder(this).setTitle(tr("Recover draft"))
-                .setMessage(date+" · "+entry.size()+" B\n"+tr("Restore the recovery draft in the garage? Your named designs are unchanged."))
-                .setPositiveButton(tr("Restore"),(d,w)->restoreRecovery(snapshot))
+            new AlertDialog.Builder(this).setTitle(tr(title))
+                .setMessage(date+" · "+entry.size()+" B\n"+tr(maps?"Restore the map draft? Named maps are unchanged.":"Restore the recovery draft in the garage? Your named designs are unchanged."))
+                .setPositiveButton(tr("Restore"),(d,w)->restoreRecovery(maps,snapshot))
                 .setNeutralButton(tr("Discard"),(d,w)->new AlertDialog.Builder(this)
                     .setMessage(tr("Discard the recovery draft? Named designs are unchanged."))
-                    .setPositiveButton(tr("Discard"),(a,b)->discardRecovery(snapshot)).setNegativeButton(tr("Cancel"),null).show())
+                    .setPositiveButton(tr("Discard"),(a,b)->discardRecovery(maps,snapshot)).setNegativeButton(tr("Cancel"),null).show())
                 .setNegativeButton(tr("Cancel"),null).show();
         }catch(java.io.IOException ex){libraryFailure();}
     }
-    private void discardRecovery(byte[] expected){
-        if(!libraryAllowed(false))return;
-        try{
-            LibraryStore store=recoveryStore();NamedLibrary current=store.read();
-            if(current.entries().size()!=1||!NamedLibrary.sameSavedPayload(current.entries().get(0),expected)){libraryFailure();return;}
-            store.write(new NamedLibrary(false));ownedRecovery=null;
-            Toast.makeText(this,tr("Recovery draft discarded"),Toast.LENGTH_SHORT).show();
-        }catch(java.io.IOException|RuntimeException ex){libraryFailure();}
+    private void discardRecovery(boolean maps,byte[] expected){
+        if(!libraryAllowed(maps))return;
+        int kind=maps?1:0;
+        synchronized(recoveryLock){
+            try{
+                LibraryStore store=recoveryStore(maps);NamedLibrary current=store.read();
+                if(current.entries().size()!=1||!NamedLibrary.sameSavedPayload(current.entries().get(0),expected)){libraryFailure();return;}
+                recoveryGeneration.incrementAndGet(kind);
+                store.write(new NamedLibrary(maps));ownedRecovery[kind]=null;discardedRecovery[kind]=expected;
+                Toast.makeText(this,tr("Recovery draft discarded"),Toast.LENGTH_SHORT).show();
+            }catch(java.io.IOException|RuntimeException ex){libraryFailure();}
+        }
     }
-    private void restoreRecovery(byte[] snapshot){
-        if(!libraryAllowed(false))return;
+    private void restoreRecovery(boolean maps,byte[] snapshot){
+        if(!libraryAllowed(maps))return;
+        int kind=maps?1:0;
+        synchronized(recoveryLock){
+            try{
+                NamedLibrary current=recoveryStore(maps).read();
+                if(current.entries().size()!=1||!NamedLibrary.sameSavedPayload(current.entries().get(0),snapshot)){libraryFailure();return;}
+                recoveryGeneration.incrementAndGet(kind);ownedRecovery[kind]=null;
+            }catch(java.io.IOException ex){libraryFailure();return;}
+        }
         libraryBusy=true;long h=handle;
         view.queueEvent(()->{
-            boolean ok=validateLibraryPayload(false,snapshot)&&importBlueprint(h,snapshot);
-            int bits=editorUiState(h);
+            boolean ok=false;
+            if(validateLibraryPayload(maps,snapshot)){
+                if(maps)ok="Map imported".equals(editorCommand(h,"map_import",new String(snapshot,StandardCharsets.UTF_8)));
+                else ok=importBlueprint(h,snapshot);
+            }
+            final boolean restored=ok;int bits=editorUiState(h);
             runOnUiThread(()->{
                 libraryBusy=false;
                 if(h!=handle||isDestroyed()||isFinishing())return;
-                if(ok){clearActiveVehicle();ownedRecovery=snapshot;}
-                editorMessage(ok?"Recovery draft restored":"Invalid blueprint");applyEditorState(bits);
+                if(restored){
+                    if(!maps)clearActiveVehicle();
+                    synchronized(recoveryLock){ownedRecovery[kind]=snapshot;discardedRecovery[kind]=null;}
+                }
+                editorMessage(restored?(maps?"Map recovery draft restored":"Recovery draft restored"):(maps?"Invalid map":"Invalid blueprint"));applyEditorState(bits);
             });
         });
     }
@@ -2858,7 +2913,7 @@ public final class NativeActivity extends Activity {
     }
     private void libraryTools(boolean maps){
         if(!libraryAllowed(maps))return;
-        String[] names=maps?new String[]{"Import map JSON","Export map JSON","Migrate old saves","Export library backup","Merge library backup"}:
+        String[] names=maps?new String[]{"Import map JSON","Export map JSON","Migrate old saves","Export library backup","Merge library backup","Recover map draft"}:
             new String[]{"Vehicle templates","Import blueprint JSON","Export blueprint JSON","Migrate old saves","Export library backup","Merge library backup"};
         new AlertDialog.Builder(this).setTitle(tr("Library tools")).setItems(tr(names),(d,i)->{
             if(!libraryAllowed(maps))return;
@@ -2869,6 +2924,7 @@ public final class NativeActivity extends Activity {
             else if(action==2)previewMigration(maps);
             else if(action==3)libraryBackupPicker(maps,false);
             else if(action==4)libraryBackupPicker(maps,true);
+            else if(action==5&&maps)recoveryMenu(true);
         }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
     }
     private void vehicleTemplates(){
@@ -3479,7 +3535,11 @@ public final class NativeActivity extends Activity {
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         audio=new GameAudio(this);audio.configure(soundEnabled,soundVolume);
         handle=create(prerelease);
-        if(handle!=0){editorCommand(handle,"replay_auto",replayAuto?"1":"0");initialDraft=exportBlueprint(handle);}
+        if(handle!=0){
+            editorCommand(handle,"replay_auto",replayAuto?"1":"0");initialDraft[0]=exportBlueprint(handle);
+            String map=editorCommand(handle,"map_export","");
+            if(map!=null&&map.startsWith("MAP JSON\n"))initialDraft[1]=map.substring("MAP JSON\n".length()).getBytes(StandardCharsets.UTF_8);
+        }
         FrameLayout root=new FrameLayout(this);root.setMotionEventSplittingEnabled(true);
         hud=new FrameLayout(this);hud.setMotionEventSplittingEnabled(true);hud.setPadding(dp(20),dp(20),dp(20),dp(20));
         fps=new TextView(this);fps.setTextColor(Color.WHITE);fps.setTypeface(null,Typeface.BOLD);fps.setTextSize(14);
@@ -3534,7 +3594,7 @@ public final class NativeActivity extends Activity {
                     ready=false;
                     runOnUiThread(()->{if(audio!=null)audio.accept(0);});
                 }
-                if(ready)pollAutoCheckpoint(handle,false);
+                if(ready){pollAutoCheckpoint(handle,false);pollPrivateRecovery(handle,false);}
                 if(displayNow-lastAudioSample>=50&&audioQueued.compareAndSet(false,true)){
                     lastAudioSample=displayNow;
                     final int generation=audioGeneration;
@@ -3699,7 +3759,7 @@ public final class NativeActivity extends Activity {
                 String result=editorCommand(handle,sharedJoin?"shared_join_cancel":"lan_join_cancel","");
                 if("OK EDIT".equals(result))editorMessage(result);
             }
-            checkpointPrivateDraft(handle);
+            pollPrivateRecovery(handle,true);
             pollAutoCheckpoint(handle,true);stopAutoCheckpoint();suspendNetwork(handle);
         }saveJournal(false);super.onPause();
     }

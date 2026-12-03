@@ -105,11 +105,17 @@ final class NamedLibrary {
     }
     // Recovery has its own single-entry store, never a named design or legacy slot.
     static NamedLibrary recovery(byte[] payload,long now){
-        return new NamedLibrary(false).add("Recovery draft",payload,now);
+        return recovery(false,payload,now);
+    }
+    static NamedLibrary recovery(boolean maps,byte[] payload,long now){
+        return new NamedLibrary(maps).add("Recovery draft",payload,now);
     }
     static boolean mayCheckpoint(byte[] initial,byte[] snapshot,NamedLibrary recovery,byte[] owned){
-        if(snapshot==null||snapshot.length==0||snapshot.length>MAX_PAYLOAD||Arrays.equals(initial,snapshot))return false;
-        if(recovery.maps||recovery.entries.size()>1)return false;
+        return mayCheckpoint(false,initial,snapshot,recovery,owned,null);
+    }
+    static boolean mayCheckpoint(boolean maps,byte[] initial,byte[] snapshot,NamedLibrary recovery,byte[] owned,byte[] discarded){
+        if(snapshot==null||snapshot.length==0||snapshot.length>MAX_PAYLOAD||Arrays.equals(initial,snapshot)||Arrays.equals(discarded,snapshot))return false;
+        if(recovery.maps!=maps||recovery.entries.size()>1)return false;
         if(recovery.entries.isEmpty())return true;
         byte[] previous=recovery.entries.get(0).payload;
         return owned!=null&&Arrays.equals(previous,owned)&&!Arrays.equals(previous,snapshot);
