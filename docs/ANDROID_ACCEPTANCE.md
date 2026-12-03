@@ -32,3 +32,27 @@ Build 30 native probe: wait for full-resolution pixel parity results and all fou
 Build 31: on main APK check graphics settings show 120 Hz by default, restart after selecting 60 or 120, compare same vehicle and route at high/120 FPS. Check observed_physics_hz near configured rate, steering response, suspension, collisions, energy, joints, combat, and host/client play; no assumption of full equivalence. Native probe: 88 seconds after six-pose readback, PCF4 vs depth prepass; copy full log including parity verdict. The probe still contains no live solver.
 
 Build 32: install native probe only; wait for opaque_order_parity and four 22-second ABBA blocks. Copy whole log after A/B complete. No quality downgrade. 120 Hz sandbox physical cadence validated in Build 31; multiplayer, complex assemblies and collision behavior still require acceptance.
+
+## Native client — журнал автора, получен 2026-12-03 (номер APK не указан)
+
+```text
+CVNative journal | omitted=0
+mono_ms=149048089 OK GLES3 GPU=Adreno (TM) 610 fps_limit=0 swap_request=accepted gpu_timer=supported
+mono_ms=149048094 timing_epoch reason=resume_or_settings
+mono_ms=149048094 settings cap=0 vsync_request=0 accepted=1
+mono_ms=149048094 timing_epoch reason=pacing_reference display_hz=120.000008 target_hz=120.000008
+mono_ms=149048094 viewport=2400x1080
+mono_ms=149189086 OK GLES3 GPU=Adreno (TM) 610 fps_limit=0 swap_request=accepted gpu_timer=supported
+mono_ms=149189086 timing_epoch reason=resume_or_settings
+mono_ms=149189086 settings cap=0 vsync_request=0 accepted=1
+mono_ms=149200598 OK EDIT
+mono_ms=149200598 timing_epoch reason=terrain_upload
+mono_ms=149210455 Physics stress yard selected
+mono_ms=149210455 timing_epoch reason=terrain_upload
+mono_ms=149211549 OK PLAY
+mono_ms=149211551 timing_epoch reason=terrain_upload
+```
+
+Подтверждено журналом: инициализация GLES3 на Adreno 610, viewport 2400×1080, опорная и целевая частота 120 Гц, поддержка GPU timer, принят запрос swap/VSync, запрошенный VSync=0 и лимит FPS=0, вход в EDIT, выбор Physics stress yard и переход в PLAY. В представленном отрывке нет ошибок; нет и кадровой статистики, замера наблюдаемой частоты физики, нагрузки/памяти, результатов движения или длительной стабильности. 120 Гц экрана/цель не равны измеренным 120 FPS; точный APK и SHA не указаны. Переход PLAY — частичная приёмка запуска, не полная проверка физики. Не относить к Native 296–303 без идентификатора сборки.
+
+Следующий замер: одинаковая машина и Physics stress yard, зафиксировать сборку, пресет и действующие настройки, 20–30 секунд движения без смены режима, скопировать Device report/полный журнал с FPS, 1%/0.1% low (если доступно), CPU/GPU time, наблюдаемыми тактами физики, пропущенными тактами и количеством деталей/тел. Позже сравнить низкий, высокий и максимальный пресеты на той же сцене и 15 минут на тепловую стабильность. Новые клиентские критерии CL-G07, CL-U05, CL-N05 — в ROADMAP. Текущий журнал не закрывает эти задачи.
