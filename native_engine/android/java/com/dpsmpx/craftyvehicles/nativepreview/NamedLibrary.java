@@ -134,6 +134,13 @@ final class NamedLibrary {
     static boolean recoveryMatches(byte[] live,byte[] durable){
         return live!=null&&durable!=null&&Arrays.equals(live,durable);
     }
+    static boolean replacementNeedsWarning(byte[] live,byte[] baseline,byte[] initial,boolean linked){
+        byte[] reference=linked?baseline:initial;
+        return live==null||reference==null||!Arrays.equals(live,reference);
+    }
+    static boolean replacesVehicle(String command){
+        return "clear".equals(command)||"preset".equals(command)||"blueprint_import".equals(command);
+    }
     static boolean replacesMap(String command){
         switch(command){
             case "map_demo":case "map_new":case "map_import":case "map_contract":

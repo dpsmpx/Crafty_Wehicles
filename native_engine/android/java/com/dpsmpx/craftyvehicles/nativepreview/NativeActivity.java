@@ -761,7 +761,12 @@ public final class NativeActivity extends Activity {
     }
     private void selectCatalogMap(UiActionCatalog.Action action){
         if(!editing||mapEditing||modePending||paused||handle==0)return;
-        clearInput();modePending=true;clearActiveDraft(true);final long owner=handle;
+        if(action.command.equals("map_demo"))selectCatalogMapConfirmed(action);
+        else guardDraftReplacement(true,false,action.label,()->selectCatalogMapConfirmed(action));
+    }
+    private void selectCatalogMapConfirmed(UiActionCatalog.Action action){
+        if(!editing||mapEditing||modePending||paused||handle==0)return;
+        clearInput();modePending=true;final long owner=handle;
         view.queueEvent(()->{
             String result=editorCommand(owner,action.command,action.payload);
             // Only a confirmed selection can open the briefing. Native still
@@ -771,7 +776,9 @@ public final class NativeActivity extends Activity {
             int bits=editorUiState(owner);
             runOnUiThread(()->{
                 if(owner!=handle||paused||isDestroyed())return;
-                modePending=false;editorMessage(result);applyEditorState(bits);
+                modePending=false;
+                if(selected)clearActiveDraft(true);
+                editorMessage(result);applyEditorState(bits);
                 if(selected&&briefing!=null)editorMessage(briefing);
                 else if(selected)Toast.makeText(this,tr("Sandbox selected. Check your vehicle and start the run."),Toast.LENGTH_LONG).show();
                 else Toast.makeText(this,tr(result),Toast.LENGTH_LONG).show();
@@ -948,8 +955,18 @@ public final class NativeActivity extends Activity {
     }
     private void editCommand(String command,String payload){
         if(handle==0||paused)return;
-        // Whole-workspace operations must never leave a stale quick-save target.
-        if(command.equals("preset")||command.equals("clear")||command.equals("blueprint_import")||command.startsWith("shared_"))clearActiveDraft(false);
+        if(NamedLibrary.replacesVehicle(command)||NamedLibrary.replacesMap(command)&&!command.equals("map_demo")){
+            boolean maps=NamedLibrary.replacesMap(command);
+            String title=maps?"Replace current map":"Replace current vehicle";
+            guardDraftReplacement(maps,NamedLibrary.replacesVehicle(command)||command.equals("map_new")||command.equals("map_import"),title,
+                ()->editCommandConfirmed(command,payload));return;
+        }
+        editCommandConfirmed(command,payload);
+    }
+    private void editCommandConfirmed(String command,String payload){
+        if(handle==0||paused)return;
+        // Clear bindings only for an attempted whole-workspace command after confirmation.
+        if(NamedLibrary.replacesVehicle(command)||command.startsWith("shared_"))clearActiveDraft(false);
         if(NamedLibrary.replacesMap(command))clearActiveDraft(true);
         if(!command.equals("editor_inspect"))closeInspector();
         if(command.equals("shared_host")||command.equals("shared_join")||command.equals("shared_leave")||command.equals("shared_keep"))++sharedInvitationGeneration;
@@ -2404,7 +2421,7 @@ public final class NativeActivity extends Activity {
     private void workspaceMenu(){
         editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Recover draft","Clear construction","Construction diagnostics","Mission briefing","Map studio","Interactive lessons","Shared editor"},
             new Runnable[]{()->libraryMenu(),()->quickSaveVehicle(),()->saveNamedDialog(false),()->recoveryMenu(),
-                ()->new AlertDialog.Builder(this).setMessage(tr("Clear construction? Undo is available.")).setPositiveButton(tr("Clear"),(d,w)->{if(editing&&!mapEditing&&!paused&&!modePending)editCommand("clear","");}).setNegativeButton(tr("Cancel"),null).show(),
+                ()->editCommand("clear",""),
                 ()->editCommand("design_stats",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
     private void mapToolMenu(){
@@ -2718,6 +2735,49 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).create());
     }
     private boolean libraryBusy;
+    private long replacementGeneration;
+    private boolean replacementPending;
+    private AlertDialog replacementDialog;
+    private boolean endReplacement(long generation){
+        if(!replacementPending||generation!=replacementGeneration)return false;
+        replacementPending=false;replacementDialog=null;modePending=false;++replacementGeneration;
+        return !paused&&!isFinishing()&&!isDestroyed()&&handle!=0;
+    }
+    private void cancelReplacement(){
+        if(!replacementPending)return;
+        AlertDialog dialog=replacementDialog;
+        replacementPending=false;replacementDialog=null;modePending=false;++replacementGeneration;
+        if(dialog!=null)dialog.dismiss();
+    }
+    // Fresh GL snapshot, not the sampled HUD label. While checking and while
+    // confirmation is visible, editor input and other mode changes are gated.
+    private void guardDraftReplacement(boolean maps,boolean always,String title,Runnable proceed){
+        if(!libraryAllowed(maps)||replacementPending)return;
+        clearInput();closeInspector();modePending=true;replacementPending=true;
+        final long generation=++replacementGeneration,owner=handle;
+        int kind=maps?1:0;boolean linked=activeDraftId[kind]!=0;
+        byte[] baseline=activeBaseline.get(kind),initial=initialDraft[kind];
+        view.queueEvent(()->{
+            byte[] live=captureNamedPayload(owner,maps);
+            boolean warning=NamedLibrary.replacementNeedsWarning(live,baseline,initial,linked);
+            runOnUiThread(()->{
+                if(!replacementPending||generation!=replacementGeneration)return;
+                if(owner!=handle||paused||isDestroyed()||isFinishing()){cancelReplacement();return;}
+                if(!always&&!warning){if(endReplacement(generation))proceed.run();return;}
+                String message=tr(maps?"Replace current map":"Replace current vehicle");
+                if(warning)message+="\n\n"+tr(live==null?"Current draft could not be checked.":"Current draft may contain unsaved changes.");
+                message+="\n\n"+tr("Existing named saves will not be deleted.");
+                AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr(title)).setMessage(message)
+                    .setPositiveButton(tr("Replace"),(d,w)->{if(endReplacement(generation))proceed.run();})
+                    .setNegativeButton(tr("Cancel"),(d,w)->endReplacement(generation));
+                if(warning&&live!=null)builder.setNeutralButton(tr("Save copy first"),(d,w)->{
+                    if(endReplacement(generation))saveNamedDialog(maps);
+                });
+                AlertDialog dialog=builder.create();replacementDialog=dialog;
+                dialog.setOnDismissListener(d->endReplacement(generation));dialog.show();
+            });
+        });
+    }
     private final int[] activeDraftId=new int[2];
     private final byte[][] activeSavedPayload=new byte[2][];
     private final java.util.concurrent.atomic.AtomicReferenceArray<byte[]> activeBaseline=new java.util.concurrent.atomic.AtomicReferenceArray<>(2);
@@ -2870,6 +2930,9 @@ public final class NativeActivity extends Activity {
         }
     }
     private void restoreRecovery(boolean maps,byte[] snapshot){
+        guardDraftReplacement(maps,false,maps?"Recover map draft":"Recover draft",()->restoreRecoveryConfirmed(maps,snapshot));
+    }
+    private void restoreRecoveryConfirmed(boolean maps,byte[] snapshot){
         if(!libraryAllowed(maps))return;
         int kind=maps?1:0;
         synchronized(recoveryLock){
@@ -2986,9 +3049,8 @@ public final class NativeActivity extends Activity {
         String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck"};
         String[] ids={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow"};
         new AlertDialog.Builder(this).setTitle(tr("Vehicle templates")).setItems(tr(names),(d,i)->
-            new AlertDialog.Builder(this).setMessage(tr("Replace current draft? Undo is available.")+"\n"+tr(names[i]))
-                .setPositiveButton(tr("Load"),(a,b)->{if(libraryAllowed(false))editCommand("preset",ids[i]);})
-                .setNegativeButton(tr("Cancel"),null).show()).setNegativeButton(tr("Back"),(d,w)->showLibrary(false)).show();
+            guardDraftReplacement(false,true,names[i],()->editCommandConfirmed("preset",ids[i])))
+            .setNegativeButton(tr("Back"),(d,w)->showLibrary(false)).show();
     }
     private interface NameAction {void accept(String name);}
     private void libraryName(String title,String initial,NameAction action){
@@ -3039,12 +3101,13 @@ public final class NativeActivity extends Activity {
         String[] names={"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Export file","Delete"};
         new AlertDialog.Builder(this).setTitle(entry.name).setItems(tr(names),(d,i)->{
             if(!libraryAllowed(maps))return;
-            if(i==0||i==1||i==7){
-                String question=i==0?"Replace current draft? Undo is available.":i==1?"Replace this saved design with the current draft?":"Delete this saved design?";
+            if(i==0){loadNamed(maps,id);return;}
+            if(i==1||i==7){
+                String question=i==1?"Replace this saved design with the current draft?":"Delete this saved design?";
                 new AlertDialog.Builder(this).setTitle(entry.name).setMessage(tr(question))
-                    .setPositiveButton(tr(i==7?"Delete":i==0?"Load":"Save"),(a,b)->{
+                    .setPositiveButton(tr(i==7?"Delete":"Save"),(a,b)->{
                         if(!libraryAllowed(maps))return;
-                        if(i==0)loadNamed(maps,id);else if(i==1)captureLibrary(maps,id,null);
+                        if(i==1)captureLibrary(maps,id,null,entry.bytes(),true);
                         else mutateLibrary(maps,id,3,null);
                     }).setNegativeButton(tr("Cancel"),null).show();
             }else if(i==2||i==3)libraryName(i==2?"Rename":"Duplicate",entry.name,n->mutateLibrary(maps,id,i==2?0:1,n));
@@ -3234,6 +3297,9 @@ public final class NativeActivity extends Activity {
         }catch(java.io.IOException ex){libraryFailure();}
     }
     private void loadNamed(boolean maps,int id){
+        guardDraftReplacement(maps,true,"Load",()->loadNamedConfirmed(maps,id));
+    }
+    private void loadNamedConfirmed(boolean maps,int id){
         if(!libraryAllowed(maps))return;
         try{
             NamedLibrary.Entry entry=libraryStore(maps).read().find(id);if(entry==null)throw new java.io.IOException();
@@ -3787,6 +3853,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
+        cancelReplacement();
         closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
         ++sharedInvitationGeneration;
         closeRoomBrowser();pendingRoom=null;
@@ -3822,6 +3889,7 @@ public final class NativeActivity extends Activity {
         super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
     }
     @Override protected void onDestroy(){
+        cancelReplacement();
         ++replayLoadGeneration;
         closeRoomBrowser();pendingRoom=null;joinActive=false;++joinGeneration;dismissJoinProgress();
         if(!paused){view.onPause();paused=true;}

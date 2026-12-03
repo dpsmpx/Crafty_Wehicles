@@ -1244,6 +1244,15 @@ final class UiLanguage {
         RU.put("Saved","Сохранено");
         RU.put("Recovery current","Резервная копия актуальна");
     }
+    static {
+        RU.put("Replace current map","Заменить текущую карту");
+        RU.put("Replace current vehicle","Заменить текущую машину");
+        RU.put("Current draft could not be checked.","Не удалось проверить текущий чертёж.");
+        RU.put("Current draft may contain unsaved changes.","Текущий чертёж может содержать несохранённые изменения.");
+        RU.put("Existing named saves will not be deleted.","Существующие именованные сохранения не будут удалены.");
+        RU.put("Save copy first","Сначала сохранить копию");
+        RU.put("Replace","Заменить");
+    }
     static String normalize(String value){return "ru".equals(value)||"en".equals(value)?value:"system";}
     static boolean russian(String choice,Locale locale){return "ru".equals(choice)||("system".equals(normalize(choice))&&locale!=null&&"ru".equals(locale.getLanguage()));}
     static String text(String value,boolean russian){if(!russian||value==null)return value;String translated=RU.get(value);return translated==null?value:translated;}

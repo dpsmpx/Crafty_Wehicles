@@ -24,6 +24,8 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Quick save map",true).equals("Быстрое сохранение карты"));
         check(UiLanguage.text("Unsaved changes",true).equals("Несохранённые изменения"));
         check(UiLanguage.text("Recovery current",true).equals("Резервная копия актуальна"));
+        check(UiLanguage.text("Save copy first",true).equals("Сначала сохранить копию"));
+        check(UiLanguage.text("Replace current map",true).equals("Заменить текущую карту"));
         check(UiLanguage.text("Merge library backup",true).equals("Объединить с резервной копией"));
         check(UiLanguage.text("Library backup exported",false).equals("Library backup exported"));
         check(UiLanguage.text("Sort designs",true).equals("Сортировка сохранений"));

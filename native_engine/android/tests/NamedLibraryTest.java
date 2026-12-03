@@ -87,6 +87,15 @@ public final class NamedLibraryTest {
             check(NamedLibrary.replacesMap(command),"map replacement "+command);
         for(String command:new String[]{"map_edit","map_exit","map_export","map_paint_config","map_goal_set","undo","redo"})
             check(!NamedLibrary.replacesMap(command),"retained map binding "+command);
-        System.out.println("Named library migration, storage, backup merge, recovery and draft status tests passed");
+        check(!NamedLibrary.replacementNeedsWarning(payload,payload,other,true),"linked canonical draft clean");
+        check(NamedLibrary.replacementNeedsWarning(payload,other,payload,true),"linked baseline overrides initial");
+        check(!NamedLibrary.replacementNeedsWarning(payload,null,payload,false),"unlinked initial clean");
+        check(NamedLibrary.replacementNeedsWarning(other,null,payload,false),"unlinked modified draft warning");
+        check(NamedLibrary.replacementNeedsWarning(null,payload,payload,true),"unavailable draft warns");
+        check(NamedLibrary.replacementNeedsWarning(payload,null,payload,true),"missing linked baseline warns");
+        check(NamedLibrary.replacementNeedsWarning(payload,null,null,false),"missing initial warns");
+        check(NamedLibrary.replacesVehicle("clear")&&NamedLibrary.replacesVehicle("preset")&&NamedLibrary.replacesVehicle("blueprint_import"),"vehicle replacement classification");
+        check(!NamedLibrary.replacesVehicle("undo")&&!NamedLibrary.replacesVehicle("shared_status"),"nonreplacement vehicle commands");
+        System.out.println("Named library migration, backup merge, recovery, draft status and replacement tests passed");
     }
 }
