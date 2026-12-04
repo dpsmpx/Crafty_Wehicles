@@ -13,11 +13,16 @@ public final class SettingsDraftTest {
         d.showFps=false;check(!d.same(baseline)&&d.extended,"FPS overlay is independent of diagnostics");
         d.reset(SettingsDraft.Category.DIAGNOSTICS,true);check(d.same(baseline),"diagnostic category resets FPS preference");
         d.touch=d.touch.withPosition(false,70,30);check(!d.same(baseline),"positions mark draft dirty");d.reset(SettingsDraft.Category.TOUCH,true);check(d.same(baseline),"reset positions");
+        // Isolate the graphics change before changing another category.
+        d.graphics=new GraphicsSettings(100,true,false,false,false,false,100,0,true);
+        check(!d.same(baseline),"model mode marks graphics draft dirty");
+        d.reset(SettingsDraft.Category.GRAPHICS,true);
+        check(!d.graphics.models&&d.same(baseline),"model mode reset to legacy");
         d.keyboard.bind(0,2);
         check(keyboard.get(0)==1&&keyboard.get(1)==2&&d.keyboard.get(0)==2&&d.keyboard.get(1)==1,"isolated key swap");
         d.graphics=new GraphicsSettings(100,true,false,false,false,false,100,0,true);
-        check(!d.same(baseline),"model mode marks graphics draft dirty");
-        d.reset(SettingsDraft.Category.GRAPHICS,true);check(d.same(baseline),"model mode reset to legacy");
+        d.reset(SettingsDraft.Category.GRAPHICS,true);
+        check(!d.graphics.models&&d.keyboard.get(0)==2&&d.keyboard.get(1)==1&&!d.same(baseline),"graphics reset preserves changed keyboard");
         d.graphics=GraphicsSettings.preset(GraphicsSettings.MAXIMUM);d.touch=new TouchLayout(150,35,true);d.volume=10;d.language="ru";
         check(!d.same(baseline),"dirty draft");
         d.reset(SettingsDraft.Category.GRAPHICS,true);
