@@ -218,6 +218,25 @@ int main(){
         }
         check(w->command("preset_inspect","invalid")=="Unknown or invalid preset"&&w->design()==before&&w->editor_ui_state()==ui,"template preview is read only");
     }
+    {
+        const auto before=w->design();const auto ui=w->editor_ui_state();
+        const auto plain=w->advance(0ns,{});
+        check(plain&&w->command("engineering_overlay","invalid")=="Invalid engineering overlay command","overlay payload validation");
+        check(w->command("engineering_overlay")=="Engineering overlay ON","enable engineering overlay");
+        const auto marked=w->advance(0ns,{});
+        check(marked&&marked->batches.boxes.size()>plain->batches.boxes.size()&&marked->batches.cylinders==plain->batches.cylinders,"overlay adds only box markers");
+        check(std::equal(plain->batches.boxes.begin(),plain->batches.boxes.end(),marked->batches.boxes.begin()),"overlay preserves original geometry");
+        check(w->design()==before&&w->editor_ui_state()==ui,"overlay is view-only");
+        check(w->command("engineering_overlay")=="Engineering overlay OFF","disable engineering overlay");
+        const auto restored=w->advance(0ns,{});
+        check(restored&&restored->batches.boxes==plain->batches.boxes,"overlay removal restores original rendering");
+        check(w->command("engineering_overlay")=="Engineering overlay ON"&&w->command("clear")=="OK","empty overlay fixture");
+        const auto empty=w->advance(0ns,{});
+        check(empty&&w->command("engineering_overlay")=="Engineering overlay OFF","empty design overlay safe");
+        const auto empty_plain=w->advance(0ns,{});
+        check(empty_plain&&empty_plain->batches.boxes==empty->batches.boxes,"empty design has no markers");
+        check(w->command("undo")=="OK"&&w->design()==before,"overlay never adds history");
+    }
     // Map capability checks use a separate fixture: map_exit deliberately
     // retains the chosen map, which would change the later default-drive test.
     {

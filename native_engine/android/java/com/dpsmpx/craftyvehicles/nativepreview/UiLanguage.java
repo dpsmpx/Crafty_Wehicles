@@ -553,6 +553,12 @@ final class UiLanguage {
         RU.put("Remove player","Удалить игрока");
         RU.put("Server scoreboard","Таблица результатов");
         RU.put("Construction diagnostics","Диагностика конструкции");
+        RU.put("Toggle engineering overlay","Включить / выключить инженерную схему");
+        RU.put("Engineering overlay ON","Инженерная схема включена");
+        RU.put("Engineering overlay OFF","Инженерная схема выключена");
+        RU.put("Invalid engineering overlay command","Недопустимая команда инженерной схемы");
+        RU.put("Confirm or cancel placement first","Сначала подтвердите или отмените размещение");
+        RU.put("Diagram above vehicle: yellow cross = projected center of mass; cyan outline = support; red outline = center outside support; side bars = estimated axle load (1 m = total mass). Hidden during edit previews.","Схема над машиной: жёлтый крест — проекция центра масс; голубой контур — опора; красный контур — центр масс вне опоры; боковые полосы — оценка нагрузки по осям (1 м = масса машины). Схема скрывается во время предпросмотра изменений.");
         RU.put("Static axle estimate","Статическая оценка нагрузки по осям");
         RU.put("Level plane, linear springs, all wheels loaded","Ровная плоскость, линейные пружины, все колёса нагружены");
         RU.put("Unavailable for this geometry","Недоступна для данной геометрии");

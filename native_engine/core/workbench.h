@@ -389,6 +389,9 @@ class Workbench {
     frame::Material beam_material_=frame::Material::steel;
     frame::Section beam_section_=frame::Section::standard;
     bool grid_=true,mirror_=false,multi_=false;
+    bool engineering_overlay_=false;
+    std::optional<Design> engineering_overlay_design_;
+    std::optional<engineering::Diagnostics> engineering_overlay_stats_;
     std::set<Selection> group_;
     std::optional<Editor> group_candidate_;
     std::optional<Design> group_base_;
@@ -489,6 +492,38 @@ class Workbench {
     void map_changed(){
         auto g=maps::ground(map_editor_.design());if(g)map_ground_=std::move(*g);
         map_selected_.reset();clear_map_stage();invalidate();++terrain_revision_;
+    }
+    // Diagram lives above the design so the support outline remains readable
+    // through opaque chassis geometry. It is not a collider or pick target.
+    void append_engineering_overlay(){
+        const auto& d=editor_.design();
+        if(!engineering_overlay_design_||*engineering_overlay_design_!=d){
+            engineering_overlay_stats_=engineering::inspect(d);
+            engineering_overlay_design_=d;
+        }
+        if(!engineering_overlay_stats_||engineering_overlay_stats_->mass<=0)return;
+        const auto& s=*engineering_overlay_stats_;
+        const auto center=s.center+lift_;
+        const double y=s.high.y+lift_.y+0.35;
+        const Vec3 point{center.x,y,center.z},gold{1,0.82,0.16},cyan{0.12,0.85,1};
+        const Vec3 support=s.support_margin<0?Vec3{1,0.15,0.2}:cyan;
+        render::append_link(cache_,center,point,0.025,gold);
+        render::append_link(cache_,point+Vec3{-0.24,0,0},point+Vec3{0.24,0,0},0.055,gold);
+        render::append_link(cache_,point+Vec3{0,0,-0.24},point+Vec3{0,0,0.24},0.055,gold);
+        for(std::size_t i=0;i<s.support_hull.size();++i){
+            const auto a=s.support_hull[i],b=s.support_hull[(i+1)%s.support_hull.size()];
+            render::append_link(cache_,{a.first,y,a.second},{b.first,y,b.second},0.035,support);
+        }
+        if(s.axle_estimate){
+            const double x=s.high.x+0.45;
+            for(const auto& row:*s.axle_estimate){
+                // Common one-metre scale = total vehicle mass, bars outside hull.
+                const double length=std::clamp(row.kg/s.mass,0.0,1.0);
+                const Vec3 origin{x,y,row.z};
+                render::append_link(cache_,origin+Vec3{0,0,-0.09},origin+Vec3{0,0,0.09},0.025,cyan);
+                if(length>1e-6)render::append_link(cache_,origin,origin+Vec3{length,0,0},0.055,cyan);
+            }
+        }
     }
     void rebuild(){
         if(map_editing_){
@@ -591,6 +626,7 @@ class Workbench {
             }
         }
         if(mirror_)render::append_link(cache_,{0,double(layer_)+0.04,-16},{0,double(layer_)+0.04,16},0.035,{0.8,0.3,0.75});
+        if(engineering_overlay_&&!group_candidate_&&!placement_pending_)append_engineering_overlay();
         if(placement_pending_&&tool_==Tool::part){
             const auto color=placement_fault_==Fault::none?Vec3{0.12,0.95,0.28}:Vec3{1,0.12,0.16};
             const auto outline=[&](Cell at,unsigned yaw){
@@ -1490,6 +1526,13 @@ public:
         }
         if(map_editing_)return "Use map tools or return to vehicle editor";
         if(action=="editor_inspect")return selection_inspector();
+        if(action=="engineering_overlay"){
+            if(!payload.empty())return "Invalid engineering overlay command";
+            if(placement_pending_)return "Confirm or cancel placement first";
+            engineering_overlay_=!engineering_overlay_;dirty_=true;
+            if(!engineering_overlay_){engineering_overlay_design_.reset();engineering_overlay_stats_.reset();}
+            return engineering_overlay_?"Engineering overlay ON":"Engineering overlay OFF";
+        }
         if(action=="preset"){
             auto d=engineering::preset(payload);if(!d)return "Unknown or invalid preset";
             const auto f=editor_.set_design(std::move(*d));if(f==Fault::none)clear_selection();

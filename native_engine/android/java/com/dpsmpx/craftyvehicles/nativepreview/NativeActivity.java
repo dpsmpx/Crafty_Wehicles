@@ -895,7 +895,14 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("WHEEL DIAGNOSTICS\n")){if(!editing&&!paused)wheelDiagnostics(message.substring("WHEEL DIAGNOSTICS\n".length()));return;}
         if(message.startsWith("PLACEMENT_UI1\n")){if(inspectorContext())placementDialog(message.substring("PLACEMENT_UI1\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
-        if(message.startsWith("DESIGN STATS\n")){if(inspectorContext())new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(localizedDesignReport(message.substring("DESIGN STATS\n".length()))).setPositiveButton(tr("OK"),null).show();return;}
+        if(message.startsWith("DESIGN STATS\n")){
+            if(inspectorContext())new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics"))
+                .setMessage(localizedDesignReport(message.substring("DESIGN STATS\n".length()))+"\n\n"+tr("Diagram above vehicle: yellow cross = projected center of mass; cyan outline = support; red outline = center outside support; side bars = estimated axle load (1 m = total mass). Hidden during edit previews."))
+                .setPositiveButton(tr("OK"),null).setNeutralButton(tr("Toggle engineering overlay"),(d,w)->{
+                    if(inspectorContext())editCommand("engineering_overlay","");
+                }).show();
+            return;
+        }
         if(message.startsWith("TEMPLATE STATS\n")){if(libraryAllowed(false))templatePreview(message.substring("TEMPLATE STATS\n".length()));return;}
         if(message.equals("LOGIC GRAPH1")||message.startsWith("LOGIC GRAPH1\n")){if(inspectorContext())logicGraphDialog(message);return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
@@ -2924,6 +2931,7 @@ public final class NativeActivity extends Activity {
         inspectorAction(body,"Construction elements",()->editCommand("element_list",""),false,dismiss);
         inspectorAction(body,"Edit group selection",()->editCommand("group_list",""),false,dismiss);
         inspectorAction(body,"Check construction",()->editCommand("design_stats",""),false,dismiss);
+        inspectorAction(body,"Toggle engineering overlay",()->editCommand("engineering_overlay",""),false,dismiss);
         if(docked){
             inspectorDock=shell;hud.addView(shell,new FrameLayout.LayoutParams(dp(inspectorWidth()),dp(180),Gravity.TOP|Gravity.RIGHT));layoutInspector();
         }else{

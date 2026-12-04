@@ -309,6 +309,7 @@ struct Diagnostics {
     Vec3 center{},low{},high{};
     bool playable{},support_valid{};
     double support_margin{},track{},wheelbase{};
+    std::vector<std::pair<double,double>> support_hull;
     std::optional<std::vector<StaticAxle>> axle_estimate;
     std::size_t heat_modules{},radiators{},heat_without_radiator{};
     double radiator_draw{};
@@ -351,7 +352,7 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
         const auto lower=hull.size();
         for(auto it=wheels.rbegin()+1;it!=wheels.rend();++it){while(hull.size()>lower&&cross2(hull[hull.size()-2],hull.back(),*it)<=0)hull.pop_back();hull.push_back(*it);}
         if(hull.size()>3){
-            hull.pop_back();s.support_valid=true;s.support_margin=1e30;
+            hull.pop_back();s.support_hull=hull;s.support_valid=true;s.support_margin=1e30;
             for(std::size_t i=0;i<hull.size();++i){
                 auto a=hull[i],b=hull[(i+1)%hull.size()];
                 s.support_margin=std::min(s.support_margin,cross2(a,b,{s.center.x,s.center.z})/std::hypot(b.first-a.first,b.second-a.second));
