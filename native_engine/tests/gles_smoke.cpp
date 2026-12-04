@@ -252,6 +252,23 @@ int main(){
     uv_scene.boxes.front().material=static_cast<float>(r::Material::wood);
     auto uv_stats=renderer.render(uv_scene,*matrix,width,height,100,true,false,false,true);
     check(uv_stats&&uv_stats->texture&&uv_stats->draws==2&&uv_stats->post_draws==0,"UV path keeps existing batches");
+    // Many small detailed cylinders use one 12-sided instanced draw.
+    // Large and legacy cylinders retain the 24-sided primitive.
+    r::Batches lod;
+    for(int k=0;k<8;++k){
+        r::Instance i{{},0,{{-0.7+0.2*k,0,0},{0.025,0.025,0.025}},{0.8,0.6,0.2}};
+        lod.cylinders.push_back(r::pack(i,r::Material::metal));
+    }
+    auto compact=renderer.render(lod,identity,width,height,100,true,false,false,true);
+    check(compact&&compact->draws==1&&compact->instances==8&&compact->triangles==8*48,"small cylinders halve triangles");
+    auto compact_again=renderer.render(lod,identity,width,height,100,true,false,false,true);
+    check(compact_again&&compact_again->uploaded_bytes==0&&compact_again->reused_batches==1,"LOD resident batch reuse");
+    auto mixed=lod;mixed.cylinders.push_back(simple.cylinders.front());
+    auto mixed_stats=renderer.render(mixed,identity,width,height,100,true,false,false,true);
+    check(mixed_stats&&mixed_stats->draws==2&&mixed_stats->instances==9&&mixed_stats->triangles==8*48+96,"mixed LOD and legacy");
+    auto full=lod;for(auto& i:full.cylinders)i.material=0;
+    auto full_stats=renderer.render(full,identity,width,height);
+    check(full_stats&&full_stats->draws==1&&full_stats->triangles==8*96,"legacy cylinder triangles unchanged");
     timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);

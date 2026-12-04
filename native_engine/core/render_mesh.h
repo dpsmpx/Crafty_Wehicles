@@ -19,7 +19,7 @@ inline void quad(Mesh& mesh,Vec3 a,Vec3 b,Vec3 c,Vec3 d,Vec3 color){
 }
 // Unit primitives are reusable; instance transforms scale the geometry.
 // Cylinders use the exact same 24-sided ring as collision geometry.
-inline Mesh primitive(ShapeKind kind){
+inline Mesh primitive(ShapeKind kind,unsigned cylinder_stride=1){
     Mesh m;const Vec3 color{1,1,1};
     if(kind==ShapeKind::box){
         constexpr std::array<Vec3,3> a{{{1,0,0},{0,1,0},{0,0,1}}};
@@ -33,12 +33,13 @@ inline Mesh primitive(ShapeKind kind){
         }
     }else{
         const auto& r=prism_ring();
-        for(std::size_t i=0;i<r.size();++i){
-            auto a=r[i],b=r[(i+1)%r.size()];
+        const std::size_t stride=cylinder_stride==2?2:1;
+        for(std::size_t i=0;i<r.size();i+=stride){
+            auto a=r[i],b=r[(i+stride)%r.size()];
             auto lo=a+Vec3{0,-1,0},hi=a+Vec3{0,1,0},next_lo=b+Vec3{0,-1,0},next_hi=b+Vec3{0,1,0};
             // The duplicated seam uses U=0 and U=4 (integer repeats),
             // not a discontinuous interpolation across a single triangle.
-            const double u0=4.0*i/r.size(),u1=4.0*(i+1)/r.size();
+            const double u0=4.0*i/r.size(),u1=4.0*(i+stride)/r.size();
             triangle(m,lo,hi,next_hi,color,{u0,0},{u0,1},{u1,1},UvChart::cylinder_side);
             triangle(m,lo,next_hi,next_lo,color,{u0,0},{u1,1},{u1,0},UvChart::cylinder_side);
             const auto cap=[](Vec3 p){return UV{0.5+0.5*p.x,0.5+0.5*p.z};};
@@ -47,6 +48,27 @@ inline Mesh primitive(ShapeKind kind){
         }
     }
     return m;
+}
+// Merge identical GPU vertices, not positions alone: flat normals,
+// UV seams, charts and colors must stay distinct. The key uses exactly
+// the float attributes uploaded by GLES. Index order and triangles stay.
+inline std::array<float,12> gpu_vertex_key(const Vertex& v){
+    return {float(v.position.x),float(v.position.y),float(v.position.z),
+        float(v.normal.x),float(v.normal.y),float(v.normal.z),
+        float(v.color.x),float(v.color.y),float(v.color.z),
+        float(v.uv[0]),float(v.uv[1]),float(v.chart)};
+}
+inline Mesh indexed_primitive(ShapeKind kind,unsigned cylinder_stride=1){
+    const auto source=primitive(kind,cylinder_stride);
+    Mesh result;result.indices.reserve(source.indices.size());
+    std::map<std::array<float,12>,std::uint32_t> seen;
+    for(const auto index:source.indices){
+        const auto& v=source.vertices[index];
+        const auto [it,inserted]=seen.emplace(gpu_vertex_key(v),static_cast<std::uint32_t>(result.vertices.size()));
+        if(inserted)result.vertices.push_back(v);
+        result.indices.push_back(it->second);
+    }
+    return result;
 }
 struct PackedInstance {
     // Column-major affine matrix, normal inverse-scale matrix supplied
@@ -73,6 +95,38 @@ inline PackedInstance pack(const Instance& i,Material material=Material::legacy)
     return p;
 }
 struct Batches {std::vector<PackedInstance> boxes,cylinders;};
+// Conservative projected extent of the entire oriented instance box.
+// Only detailed material cylinders can use the 12-sided GPU mesh.
+// Near-plane intersections, invalid transforms and large components
+// stay on the original mesh. This never changes physics or snapshots.
+inline bool small_detailed_cylinder(const PackedInstance& p,const std::array<float,16>& vp,int width,int height,double threshold=12){
+    if(!(p.material>=1&&p.material<material_layers)||width<=0||height<=0)return false;
+    const auto& m=p.model;
+    const auto row=[&](unsigned j,unsigned k){
+        double v=0;for(unsigned n=0;n<4;++n)v+=double(vp[n*4+j])*m[k*4+n];
+        return v;
+    };
+    const auto w=row(3,3);
+    const auto extent=[&](unsigned j){return std::abs(row(j,0))+std::abs(row(j,1))+std::abs(row(j,2));};
+    const auto dw=extent(3),near_w=w-dw;
+    if(!std::isfinite(near_w)||near_w<=1e-5)return false;
+    const auto x=row(0,3)/w,y=row(1,3)/w;
+    const auto px=(extent(0)+std::abs(x)*dw)/near_w*width;
+    const auto py=(extent(1)+std::abs(y)*dw)/near_w*height;
+    // Keep objects intersecting near plane on the full mesh.
+    const auto near_z=row(2,3)+w;
+    if(!(near_z>extent(2)+dw))return false;
+    return std::isfinite(px)&&std::isfinite(py)&&px<=threshold&&py<=threshold;
+}
+inline constexpr std::size_t min_cylinder_lod_batch=8;
+inline bool partition_cylinder_lod(const std::vector<PackedInstance>& source,const std::array<float,16>& vp,int width,int height,
+                                   std::vector<PackedInstance>& full,std::vector<PackedInstance>& small){
+    full.clear();small.clear();
+    if(source.size()<min_cylinder_lod_batch)return false;
+    for(const auto& p:source)(small_detailed_cylinder(p,vp,width,height)?small:full).push_back(p);
+    if(small.size()<min_cylinder_lod_batch){full.clear();small.clear();return false;}
+    return true;
+}
 // Continuous structural geometry over the full rectangular footprint.
 // The snapshot stores one proxy per occupied cell in canonical footprint
 // order. Emit the complete visual only for piece zero, retaining all

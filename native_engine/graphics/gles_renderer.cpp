@@ -255,7 +255,8 @@ void GlesRenderer::abandon(){
     for(auto& variant:variants_)variant={};
     base_program_=composite_=composite_vao_=material_texture_=0;base_vp_=-1;
     scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
-    composite_failed_=texture_failed_=false;boxes_={};cylinders_={};terrain_={};
+    composite_failed_=texture_failed_=false;boxes_={};cylinders_={};cylinders_low_={};terrain_={};
+    full_cylinders_={};small_cylinders_={};
     target_=color_=depth_=0;target_width_=target_height_=failed_width_=failed_height_=0;
     msaa_target_=msaa_color_=msaa_depth_=0;msaa_width_=msaa_height_=msaa_samples_=failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;
 }
@@ -391,7 +392,7 @@ bool GlesRenderer::present(int rw,int rh,int width,int height,bool linear,bool f
     return gl_ok(error_,"composite presentation");
 }
 void GlesRenderer::release(){
-    release_target();destroy(boxes_);destroy(cylinders_);destroy(terrain_);
+    release_target();destroy(boxes_);destroy(cylinders_);destroy(cylinders_low_);destroy(terrain_);
     for(auto& variant:variants_)if(variant.program)glDeleteProgram(variant.program);
     if(base_program_)glDeleteProgram(base_program_);
     if(composite_)glDeleteProgram(composite_);
@@ -487,7 +488,7 @@ bool GlesRenderer::initialize(){
     if(bfs)glDeleteShader(bfs);
     if(!base_ok){if(base_program_)error_=info(base_program_,false);release();return false;}
     base_vp_=glGetUniformLocation(base_program_,"viewProjection");
-    if(base_vp_<0||!upload(boxes_,primitive(ShapeKind::box))||!upload(cylinders_,primitive(ShapeKind::prism24))){
+    if(base_vp_<0||!upload(boxes_,indexed_primitive(ShapeKind::box))||!upload(cylinders_,indexed_primitive(ShapeKind::prism24))||!upload(cylinders_low_,indexed_primitive(ShapeKind::prism24,2))){
         if(error_.empty())error_="renderer initialization failed";
         release();return false;
     }
@@ -577,7 +578,14 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         }();
         ok=draw(terrain_,identity,stats);
     }
-    if(ok)ok=draw(boxes_,b.boxes,stats)&&draw(cylinders_,b.cylinders,stats);
+    if(ok)ok=draw(boxes_,b.boxes,stats);
+    if(ok){
+        // Keep the pre-existing total batch bound even when splitting.
+        if(b.cylinders.size()>32768){error_="invalid instance batch";ok=false;}
+        else if(partition_cylinder_lod(b.cylinders,vp,stats.render_width,stats.render_height,full_cylinders_,small_cylinders_))
+            ok=draw(cylinders_,full_cylinders_,stats)&&draw(cylinders_low_,small_cylinders_,stats);
+        else ok=draw(cylinders_,b.cylinders,stats);
+    }
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);if(textured)glBindTexture(GL_TEXTURE_2D_ARRAY,0);glUseProgram(0);
     if(!ok||!gl_ok(error_,"frame")){glBindFramebuffer(GL_FRAMEBUFFER,0);return std::nullopt;}
     if(offscreen){

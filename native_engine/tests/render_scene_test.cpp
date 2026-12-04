@@ -35,6 +35,37 @@ int main(){
         const auto& last=cylinder.vertices[cylinder.indices[cylinder.indices.size()-7]];
         check(norm(first.position-last.position)<1e-8&&near(first.uv[0],0)&&near(last.uv[0],4)&&near(first.uv[1],last.uv[1]),"duplicated wrap seam");
     }
+    // Indexed upload must preserve every GPU attribute and triangle.
+    for(const auto kind:{ShapeKind::box,ShapeKind::prism24}){
+        const auto original=r::primitive(kind),compact=r::indexed_primitive(kind);
+        check(original.indices.size()==compact.indices.size()&&compact.vertices.size()<original.vertices.size(),"indexed primitive reduces vertices");
+        check(compact.vertices.size()<=(kind==ShapeKind::box?24u:160u),"indexed vertex budget");
+        for(std::size_t k=0;k<original.indices.size();++k)
+            check(r::gpu_vertex_key(original.vertices[original.indices[k]])==r::gpu_vertex_key(compact.vertices[compact.indices[k]]),"indexed GPU attribute parity");
+    }
+    {
+        const auto low=r::indexed_primitive(ShapeKind::prism24,2);
+        check(low.indices.size()==144&&low.vertices.size()<=80,"12-sided LOD mesh budget");
+        for(std::size_t k=0;k<low.indices.size();k+=3){
+            const auto& a=low.vertices[low.indices[k]],&b=low.vertices[low.indices[k+1]],&c=low.vertices[low.indices[k+2]];
+            check(dot(a.normal,(a.position+b.position+c.position)/3)>0,"LOD outward winding");
+            const auto area=(b.uv[0]-a.uv[0])*(c.uv[1]-a.uv[1])-(b.uv[1]-a.uv[1])*(c.uv[0]-a.uv[0]);
+            check(std::abs(area)>1e-8,"LOD UV island");
+        }
+        const r::Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        r::Instance i{{},0,{{0,0,0},{0.025,0.025,0.025}}, {1,1,1}};
+        auto small=r::pack(i,r::Material::metal),legacy=r::pack(i);
+        i.shape.half={0.25,0.25,0.25};auto big=r::pack(i,r::Material::metal);
+        check(r::small_detailed_cylinder(small,identity,128,128)&&!r::small_detailed_cylinder(big,identity,128,128)&&!r::small_detailed_cylinder(legacy,identity,128,128),"screen size and legacy LOD");
+        check(!r::small_detailed_cylinder(small,identity,1080,1080),"higher resolution retains detail");
+        auto near=small;near.model[14]=-1;
+        check(!r::small_detailed_cylinder(near,identity,128,128),"near-plane conservative LOD");
+        std::vector<r::PackedInstance> source(7,small),full,reduced;
+        source.push_back(big);
+        check(!r::partition_cylinder_lod(source,identity,128,128,full,reduced),"avoid tiny extra draw call");
+        source.push_back(small);source.push_back(legacy);
+        check(r::partition_cylinder_lod(source,identity,128,128,full,reduced)&&reduced.size()==8&&full.size()==2&&full[0]==big&&full[1]==legacy,"LOD partition preserves instances and order within batches");
+    }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");
