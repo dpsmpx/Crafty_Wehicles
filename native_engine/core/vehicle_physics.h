@@ -28,6 +28,16 @@ inline double tire_free_spin(double omega,double drive,double radius,double iner
     const double brake_step=std::max(0.0,brake_torque)*dt/inertia;
     return std::clamp(next-std::clamp(next,-brake_step,brake_step),-300.0,300.0);
 }
+// Spend one bounded angular impulse budget across pre-contact braking
+// and the subsequent tire reaction. Static braking can oppose either sign,
+// but never creates spin or reverses the current wheel rotation.
+inline double tire_apply_brake(double omega,double inertia,double& budget){
+    const double required=std::abs(omega)*inertia;
+    if(budget>=required){budget-=required;return 0;}
+    const double remaining=omega-std::copysign(budget/inertia,omega);
+    budget=0;
+    return remaining;
+}
 // Rolling loss is a dissipative axle torque, not a contact impulse
 // that could accelerate the wheel while slowing its chassis.
 inline double tire_rolling_loss(double omega,double radius,double inertia,double mass_share,double drag,double dt){
@@ -72,6 +82,26 @@ inline TireTangentialForce tire_tangent_request(double slip,double lateral_speed
     double longitudinal=slip/longitudinal_inverse;
     const double lateral=0.22*(-lateral_speed-coupled*longitudinal)/lateral_inverse;
     longitudinal=(slip-coupled*lateral)/longitudinal_inverse;
+    return {longitudinal/dt,lateral/dt};
+}
+// With the wheel already stationary, the remaining brake impulse may
+// hold it locked. Beyond that capacity the rim responds with its inertia.
+// This is the minimizer of the local longitudinal kinetic-energy change
+// for a fixed lateral impulse and a bounded opposing brake impulse.
+inline double tire_locked_longitudinal(double rhs,double inverse,double radius,double inertia,double brake_budget){
+    const double lock_limit=brake_budget/radius;
+    const double locked=rhs/inverse;
+    if(std::abs(locked)<=lock_limit)return locked;
+    return (rhs+std::copysign(brake_budget*radius/inertia,rhs))/(inverse+radius*radius/inertia);
+}
+inline TireTangentialForce tire_locked_tangent_request(double slip,double lateral_speed,double longitudinal_inverse,
+                                                       double lateral_inverse,double cross_inverse,double radius,
+                                                       double inertia,double brake_budget,double dt){
+    const double bound=0.999*std::sqrt(longitudinal_inverse*lateral_inverse);
+    const double coupled=std::clamp(cross_inverse,-bound,bound);
+    double longitudinal=tire_locked_longitudinal(slip,longitudinal_inverse,radius,inertia,brake_budget);
+    const double lateral=0.22*(-lateral_speed-coupled*longitudinal)/lateral_inverse;
+    longitudinal=tire_locked_longitudinal(slip-coupled*lateral,longitudinal_inverse,radius,inertia,brake_budget);
     return {longitudinal/dt,lateral/dt};
 }
 inline double tire_reaction(double omega,double force,double radius,double inertia,double dt){
@@ -1113,10 +1143,13 @@ private:
                 }
                 return drive;
             };
+            double brake_budget=0;
             if(rotational){
                 const double brake_torque=gear.brake&&connected.contains(w.owner)?w.mass_share*9.81*w.radius*w.brake:0;
+                brake_budget=brake_torque*dt;
                 w.drive_request=request();
-                w.angular_speed=tire_free_spin(w.angular_speed,w.drive_request,w.radius,w.inertia,brake_torque,dt);
+                w.angular_speed=tire_free_spin(w.angular_speed,w.drive_request,w.radius,w.inertia,0,dt);
+                w.angular_speed=tire_apply_brake(w.angular_speed,w.inertia,brake_budget);
             }
             const auto free_roll=[&](){if(rotational)w.rotation=std::remainder(w.rotation+w.angular_speed*dt,2*std::acos(-1.0));};
             const Vec3 local{std::sin(w.angle),0,std::cos(w.angle)};
@@ -1183,7 +1216,9 @@ private:
                 const auto inverse=tire_point_inverse_mass(chassis,support_body,point,heading,share,wheels_.size());
                 const auto lateral_inverse=tire_point_inverse_mass(chassis,support_body,point,lateral,share,wheels_.size());
                 const auto coupled=tire_cross_inverse_mass(chassis,support_body,point,heading,lateral,share,wheels_.size(),inverse,lateral_inverse);
-                const auto requested=tire_tangent_request(w.slip_speed,lat_speed,inverse+w.radius*w.radius/w.inertia,lateral_inverse,coupled,dt);
+                const auto requested=brake_budget>0&&w.angular_speed==0
+                    ?tire_locked_tangent_request(w.slip_speed,lat_speed,inverse,lateral_inverse,coupled,w.radius,w.inertia,brake_budget,dt)
+                    :tire_tangent_request(w.slip_speed,lat_speed,inverse+w.radius*w.radius/w.inertia,lateral_inverse,coupled,dt);
                 longitudinal=requested.longitudinal;side=requested.lateral;
             }else if(gear.brake&&connected.contains(w.owner)){
                 // Brake supplements rolling resistance but cannot reverse
@@ -1196,8 +1231,12 @@ private:
             if(w.grip_limited){longitudinal*=limit/combined;side*=limit/combined;}
             w.friction_utilization=limit>1e-9?std::min(1.0,combined/limit):(combined>1e-9?1.0:0.0);
             w.longitudinal=longitudinal;w.lateral=side;
-            if(rotational)w.angular_speed=tire_reaction(w.angular_speed,longitudinal,w.radius,w.inertia,dt);
-            else w.angular_speed=long_speed/w.radius;
+            if(rotational){
+                // Spend only the unused brake budget, after the actual
+                // friction-limited impulse (not the unconstrained request).
+                w.angular_speed=tire_reaction(w.angular_speed,longitudinal,w.radius,w.inertia,dt);
+                w.angular_speed=tire_apply_brake(w.angular_speed,w.inertia,brake_budget);
+            }else w.angular_speed=long_speed/w.radius;
             w.rotation=std::remainder(w.rotation+w.angular_speed*dt,2*std::acos(-1.0));
             const auto force=normal*w.load+heading*longitudinal+lateral*side;
             if(!chassis.add_force(force,point))return std::nullopt;

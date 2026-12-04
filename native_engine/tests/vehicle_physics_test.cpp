@@ -72,6 +72,41 @@ int main(){
                     check(std::isfinite(delta)&&delta<1e-8,"coupled contact dissipates local slip energy");
                 }
             }
+    // One brake budget across both signs of angular motion.
+    for(double sign:{-1.0,1.0}){
+        double budget=5;
+        check(tire_apply_brake(sign*2,2,budget)==0&&budget==1,"brake stops and retains unused impulse");
+        check(std::abs(tire_apply_brake(-sign*1,2,budget)+sign*0.5)<1e-12&&budget==0,"contact reaction uses remaining brake impulse only");
+        check(tire_apply_brake(sign*2,2,budget)==sign*2,"no second brake budget");
+        const auto locked=tire_locked_tangent_request(sign,0,0.1,0.2,0,0.5,2,10,dt);
+        check(std::abs(locked.longitudinal*dt-sign*10)<1e-10,"locked wheel uses body response");
+        const auto slipping=tire_locked_tangent_request(sign,0,0.1,0.2,0,0.5,2,0.5,dt);
+        check(std::abs(slipping.longitudinal*dt-sign*5)<1e-10,"finite brake capacity allows slip");
+        double holding=10;
+        check(tire_apply_brake(tire_reaction(0,locked.longitudinal,0.5,2,dt),2,holding)==0,"static brake holds after actual contact");
+        double weak=0.5;
+        check(tire_apply_brake(tire_reaction(0,slipping.longitudinal,0.5,2,dt),2,weak)*sign<0&&weak==0,"limited brake cannot hold excessive contact torque");
+        const auto unbraked=tire_tangent_request(sign,2,0.225,0.2,0.03,dt);
+        const auto zero=tire_locked_tangent_request(sign,2,0.1,0.2,0.03,0.5,2,0,dt);
+        check(std::abs(unbraked.longitudinal-zero.longitudinal)<1e-9&&std::abs(unbraked.lateral-zero.lateral)<1e-9,"zero brake reduces to rotating tire");
+    }
+    // Local kinetic energy after the combined friction projection and
+    // actual residual brake impulse must never exceed its initial value.
+    for(double a:{0.01,0.5,2.0})for(double b:{0.02,0.7,3.0})
+        for(double rho:{-0.98,-0.5,0.0,0.5,0.98})
+            for(double sx:{-10.0,0.0,10.0})for(double sy:{-6.0,0.0,6.0})
+                for(double available:{0.0,0.1,2.0,100.0}){
+                    const double c=rho*std::sqrt(a*b);
+                    const auto f=tire_locked_tangent_request(sx,sy,a,b,c,0.5,2,available,dt);
+                    for(double scale:{0.0,0.1,0.5,1.0}){
+                        const double x=f.longitudinal*dt*scale,y=f.lateral*dt*scale;
+                        double budget=available;
+                        const double omega=tire_apply_brake(-x*0.5/2,2,budget);
+                        const double delta=-sx*x+sy*y+0.5*(a*x*x+2*c*x*y+b*y*y)+omega*omega;
+                        check(std::isfinite(delta)&&delta<1e-8,"bounded static brake dissipates local contact energy");
+                        check(budget>=0&&budget<=available,"remaining brake budget bounded");
+                    }
+                }
     check(tire_reaction(10,100,0.5,2,dt)<10,"traction reaction reduces angular speed");
     check(tire_free_spin(300,100,0.5,2,0,dt)==300,"angular speed bounded");
     for(double omega:{-100.0,-10.0,0.0,10.0,100.0}){
@@ -164,8 +199,23 @@ int main(){
             check(request<=report.motor_force+1e-8,"rotational mode preserves motor budget");
         }
         check(slipped&&t->body().pose().center.z>0.1,"rotational traction and slip");
-        run(*t,120,{0,0,true},ice);
-        for(const auto& w:t->wheels())check(w.drive_request==0,"rotational brake cancels motor");
+        for(int tick=0;tick<120;++tick){
+            const auto prior=t->wheels();
+            run(*t,1,{0,0,true},ice);
+            const auto& now=t->wheels();
+            check(prior.size()==now.size(),"braking fixture wheel count");
+            for(std::size_t k=0;k<now.size();++k){
+                const auto& w=now[k];
+                check(w.drive_request==0,"rotational brake cancels motor");
+                if(!w.contact||w.load<=0)continue;
+                double budget=w.mass_share*9.81*w.radius*w.brake*dt;
+                double expected=tire_apply_brake(prior[k].angular_speed,w.inertia,budget);
+                expected=tire_rolling_loss(expected,w.radius,w.inertia,w.mass_share,0.04+surface_profile(w.surface).drag,dt);
+                expected=tire_reaction(expected,w.longitudinal,w.radius,w.inertia,dt);
+                expected=tire_apply_brake(expected,w.inertia,budget);
+                check(std::abs(expected-w.angular_speed)<1e-8,"production tire spends remaining brake impulse after traction");
+            }
+        }
     }
     {
         auto d=car();for(auto& p:d.parts)if(p.kind=="cab")p.settings["transmission"]={{"tire_model",std::string("rotational")}};
