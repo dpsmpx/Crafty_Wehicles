@@ -895,6 +895,12 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("WHEEL DIAGNOSTICS\n")){if(!editing&&!paused)wheelDiagnostics(message.substring("WHEEL DIAGNOSTICS\n".length()));return;}
         if(message.startsWith("PLACEMENT_UI1\n")){if(inspectorContext())placementDialog(message.substring("PLACEMENT_UI1\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
+        if(message.startsWith("DRAFT TRIAL1\n")){
+            if(!paused&&!modePending&&!mapEditing)new AlertDialog.Builder(this).setTitle(tr("Draft test result"))
+                .setMessage(localizedDesignReport(message.substring("DRAFT TRIAL1\n".length())))
+                .setPositiveButton(tr("OK"),null).show();
+            return;
+        }
         if(message.startsWith("DESIGN STATS\n")){
             if(inspectorContext())new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics"))
                 .setMessage(localizedDesignReport(message.substring("DESIGN STATS\n".length()))+"\n\n"+tr("Diagram above vehicle: yellow cross = projected center of mass; cyan outline = support; red outline = center outside support; side bars = estimated axle load (1 m = total mass). Hidden during edit previews."))
@@ -2939,9 +2945,19 @@ public final class NativeActivity extends Activity {
             if(dialog[0].getWindow()!=null)dialog[0].getWindow().setLayout(Math.min(hud.getWidth(),dp(480)),Math.max(dp(180),hud.getHeight()-dp(40)));
         }
     }
+    private void startDraftTrial(){
+        if(!inspectorContext())return;
+        clearInput();
+        new AlertDialog.Builder(this).setTitle(tr("Test current draft"))
+            .setMessage(tr("Drive a disposable copy on the test yard. Your construction and selected map stay unchanged. Return to Garage to view the result or save."))
+            .setPositiveButton(tr("Start run"),(d,w)->{
+                if(!inspectorContext())return;
+                modePending=true;editCommand("draft_trial_start","");
+            }).setNegativeButton(tr("Cancel"),null).show();
+    }
     private void workspaceMenu(){
-        editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Recover draft","Clear construction","Construction diagnostics","Logic connections","Mission briefing","Map studio","Interactive lessons","Shared editor"},
-            new Runnable[]{()->libraryMenu(),()->quickSaveVehicle(),()->saveNamedDialog(false),()->recoveryMenu(),
+        editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Test current draft","View draft test result","Recover draft","Clear construction","Construction diagnostics","Logic connections","Mission briefing","Map studio","Interactive lessons","Shared editor"},
+            new Runnable[]{()->libraryMenu(),()->quickSaveVehicle(),()->saveNamedDialog(false),()->startDraftTrial(),()->editCommand("draft_trial_result",""),()->recoveryMenu(),
                 ()->editCommand("clear",""),
                 ()->editCommand("design_stats",""),()->editCommand("logic_graph",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }

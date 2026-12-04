@@ -36,12 +36,22 @@ inline std::optional<Vehicle> demo_vehicle(){
     if(!add_demo_props(*v))return std::nullopt;
     return v;
 }
+struct DraftTrial {
+    std::uint64_t ticks{};
+    double seconds{},peak_longitudinal_speed{},peak_heat{};
+    void observe(const VehicleReport& report,double dt){
+        ++ticks;seconds+=dt;
+        peak_longitudinal_speed=std::max(peak_longitudinal_speed,std::abs(report.speed));
+        peak_heat=std::max(peak_heat,report.heat);
+    }
+};
 class Session {
     Vehicle vehicle_;
     core::FixedStep clock_;
     Ground ground_;
     std::optional<maps::Mission> mission_;
     std::optional<VehicleReport> last_report_;
+    std::optional<DraftTrial> draft_trial_;
     std::optional<Training> training_;
     std::optional<CombinedObjective> combined_;
     unsigned selected_group_=1;
@@ -61,6 +71,8 @@ public:
     const std::optional<maps::Mission>& mission()const{return mission_;}
     const std::optional<VehicleReport>& report()const{return last_report_;}
     const Vehicle& vehicle()const{return vehicle_;}
+    void enable_draft_trial(){draft_trial_.emplace();}
+    const std::optional<DraftTrial>& draft_trial()const{return draft_trial_;}
     const std::optional<Training>& training()const{return training_;}
     const std::optional<CombinedObjective>& combined()const{return combined_;}
     unsigned selected_group()const{return selected_group_;}
@@ -155,6 +167,7 @@ public:
         AudioFrame audio;
         for(unsigned i=0;i<n;++i){
             auto report=vehicle_.step(clock_.step_seconds(),input,ground_);if(!report)return std::nullopt;
+            if(draft_trial_)draft_trial_->observe(*report,clock_.step_seconds());
             audio.observe(report->motor_force,report->speed,report->pulse_activations>0,report->damage_events>0);
             if(combined_&&combined_->result()!=maps::Result::running){last_report_=std::move(report);continue;}
             if(training_){

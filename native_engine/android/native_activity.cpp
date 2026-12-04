@@ -671,7 +671,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             result=a->recording.status();
         }
         else if(action=="replay_start"){
-            if(previous||a->session.lan())result="Local driving session required";
+            if(previous||a->session.lan()||a->session.draft_trial_active())result="Local driving session required";
             else if(!a->recording.start(App::replay_now(),false,a->session.ground()))result="Recording active or unsaved";
             else result=a->recording.status();
         }
@@ -690,7 +690,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 result=a->session.command(cmd,data);
                 if(result=="OK PLAY"){
                     a->results.new_run();a->recording.stop();
-                    if(a->replay_auto&&!a->session.lan())a->recording.start(App::replay_now(),true,a->session.ground());
+                    if(a->replay_auto&&!a->session.lan()&&!a->session.draft_trial_active())a->recording.start(App::replay_now(),true,a->session.ground());
                 }else if(result=="OK EDIT")a->recording.stop();
                 else if(auto event=a->results.observe(result);!event.empty())result=std::move(event);
                 if(previous!=a->session.editing()||rev!=a->session.terrain_revision()){a->reset_clock();log(*a,result);}

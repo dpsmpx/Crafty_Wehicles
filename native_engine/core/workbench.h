@@ -147,6 +147,8 @@ class Workbench {
     std::chrono::steady_clock::time_point shared_due_{};
     maps::Editor map_editor_;
     bool map_enabled_=false,map_editing_=false;
+    std::string last_draft_trial_;
+    std::optional<Design> last_draft_trial_design_;
     render::OrbitCamera map_camera_;
     Ground edit_ground_,map_ground_;
     std::uint64_t terrain_revision_=1;
@@ -689,6 +691,24 @@ public:
     }
     static std::optional<Workbench> create(){auto s=play::Session::create();if(!s)return std::nullopt;return Workbench(std::move(*s));}
     bool editing()const{return editing_;}
+    bool draft_trial_active()const{return !editing_&&!lan_&&!match_&&!convoy_&&session_.draft_trial().has_value();}
+    std::string draft_trial_report()const{
+        if(!draft_trial_active()){
+            if(last_draft_trial_.empty())return "No draft test result";
+            if(!last_draft_trial_design_||*last_draft_trial_design_!=editor_.design())
+                return last_draft_trial_+"\nWarning: Current draft differs from tested construction";
+            return last_draft_trial_;
+        }
+        const auto& trial=*session_.draft_trial();
+        const auto num=[](double v){std::ostringstream s;s.imbue(std::locale::classic());s<<std::fixed<<std::setprecision(2)<<v;return s.str();};
+        return "DRAFT TRIAL1\nSimulation time (s): "+num(trial.seconds)+
+            "\nPhysics ticks: "+std::to_string(trial.ticks)+
+            "\nPeak longitudinal speed (km/h): "+num(trial.peak_longitudinal_speed*3.6)+
+            "\nPeak normalized heat: "+num(trial.peak_heat)+
+            "\nRemaining integrity (%): "+num(vehicle().block_integrity()*100)+
+            "\nCab operational: "+(vehicle().cab_operational()?"yes":"no")+
+            "\nNote: Free-drive test, not a standardized performance benchmark";
+    }
     bool replay_allowed()const{return editing_&&!map_editing_&&!shared_&&!pending_join_;}
     bool lesson_complete()const{
         if(editing_||lesson_.empty()||lan_||match_||convoy_)return false;
@@ -872,7 +892,7 @@ public:
     enum GameUiFlag : std::uint32_t {
         hud_driving=1u,hud_lan=2u,hud_host=4u,hud_competitive=8u,hud_pulse=16u,
         hud_fleet=32u,hud_match=64u,hud_service=128u,hud_mission=256u,
-        hud_training=512u,hud_lesson=1024u,hud_guide=2048u
+        hud_training=512u,hud_lesson=1024u,hud_guide=2048u,hud_draft_trial=4096u
     };
     std::uint32_t game_ui_flags()const{
         if(editing_)return 0;
@@ -890,6 +910,7 @@ public:
         if(convoy_)return flags|hud_fleet|hud_mission;
         flags|=hud_guide;
         if(!vehicle().weapon_states().empty())flags|=hud_pulse;
+        if(draft_trial_active())return flags|hud_draft_trial;
         if(match_){
             flags|=hud_match|hud_mission;
             if(match_->service_enabled())flags|=hud_service;
@@ -951,7 +972,16 @@ public:
                 "\t"+std::to_string(shared_->base())+"\t"+std::to_string(shared_->participants())+"\t"+std::to_string(shared_->reconnecting())+
                 "\n"+shared_status();
         }
+        if(action=="draft_trial_result"){
+            if(!payload.empty()||(!editing_&&!draft_trial_active())||map_editing_||shared_)return "Draft test result unavailable";
+            return draft_trial_report();
+        }
         if(action=="edit"){
+            if(draft_trial_active()){
+                last_draft_trial_=draft_trial_report();last_draft_trial_design_=editor_.design();
+                editing_=true;map_editing_=false;dirty_=true;++terrain_revision_;
+                return "OK EDIT";
+            }
             pending_join_.reset();lan_.reset();convoy_.reset();match_.reset();lesson_.clear();career_map_.clear();clear_map_stage();editing_=true;map_editing_=false;clear_selection();++terrain_revision_;return "OK EDIT";
         }
         if(action=="lesson_record"){
@@ -1528,6 +1558,15 @@ public:
             const bool ok=action=="undo"?map_editor_.undo():action=="redo"?map_editor_.redo():map_selected_&&map_editor_.erase(*map_selected_);
             if(ok)map_changed();
             return ok?"OK":"No map edit";
+        }
+        if(action=="draft_trial_start"){
+            if(!payload.empty()||shared_||map_editing_||placement_pending_)return "Open the private vehicle editor without pending previews";
+            const std::string_view reason=design_admission(editor_.design());if(reason!="OK")return std::string(reason);
+            auto v=editor_.test_drive();if(!v)return "Vehicle initialization failed";
+            if(!play::add_demo_props(*v))return "Cannot initialize test map";
+            session_=play::Session(std::move(*v));session_.enable_draft_trial();
+            session_.camera.yaw=std::acos(-1.0);lesson_.clear();career_map_.clear();last_draft_trial_.clear();last_draft_trial_design_.reset();
+            editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(action=="play"){
             if(map_editing_&&map_stage_point_)return "Confirm or cancel map placement first";

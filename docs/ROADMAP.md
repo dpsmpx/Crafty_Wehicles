@@ -770,3 +770,7 @@ Vehicle library entry actions now compare its saved canonical blueprint with the
 
 ### U04 — Windows comparison build regression (CI pending)
 Run 47272129110: host and Android passed; Windows LAN failed with MSVC C4244 promoted to C2220 in compare_designs; bundle skipped. Explicit bounded count-to-double conversions at all five count rows preserve signed comparison formatting without weakening warnings-as-errors. Added negative/zero count delta regression assertions. No feature or protocol changes in this repair; resume test-before-save only after required jobs pass.
+
+
+### U04 — isolated test-before-save drive (CI pending)
+Garage Workspace starts a disposable draft copy on the standard free-drive yard, without modifying selected map, draft, history or save binding. Separate HUD mode and result action; simulation ticks/time, maximum absolute longitudinal speed, peak normalized heat and current integrity/cab state, with last result retained in memory on returning to Garage and an explicit mismatch warning if the draft has changed. No career objective or automatic/manual replay recording for this trial. Existing ordinary Play and map selection remain unchanged. RU/EN, native and JVM regression coverage. Prior CI 47273780103 green. Results are free-drive observations, not standardized comparisons; no persistence across process restarts and no device validation yet.

@@ -249,6 +249,24 @@ int main(){
         check(empty_plain&&empty_plain->batches.boxes==empty->batches.boxes,"empty design has no markers");
         check(w->command("undo")=="OK"&&w->design()==before,"overlay never adds history");
     }
+    {
+        auto trial=e::Workbench::create();check(bool(trial)&&trial->command("edit")=="OK EDIT","trial garage");
+        check(trial->command("preset","compact")=="OK"&&trial->command("map_delivery")=="Engineering mission selected","trial fixture");
+        const auto draft=trial->save();const auto history=trial->editor_ui_state();const auto map=trial->command("map_export");
+        check(trial->command("draft_trial_result")=="No draft test result","no previous trial");
+        check(trial->command("draft_trial_start","bad")=="Open the private vehicle editor without pending previews","invalid trial payload");
+        check(trial->command("draft_trial_start")=="OK PLAY"&&trial->draft_trial_active()&&(trial->game_ui_flags()&e::Workbench::hud_draft_trial)&&!trial->mission(),"isolated trial yard");
+        check(trial->command("mission_record")=="No completed objective to record","no career credit");
+        for(int i=0;i<120;++i)check(bool(trial->advance(8333334ns,{0.4,0,false})),"trial tick");
+        const auto report=trial->command("draft_trial_result");
+        check(report.starts_with("DRAFT TRIAL1\n")&&report.find("Physics ticks: 120")!=std::string::npos,"trial metrics");
+        check(trial->command("edit")=="OK EDIT"&&!trial->draft_trial_active()&&trial->save()==draft&&trial->editor_ui_state()==history,"return preserves draft and history");
+        check(trial->command("draft_trial_result")==report&&trial->command("map_export")==map,"result and selected map preserved");
+        check(trial->command("preset","rover")=="OK"&&trial->command("draft_trial_result").find("Current draft differs from tested construction")!=std::string::npos,"stale result warning");
+        check(trial->command("undo")=="OK"&&trial->command("draft_trial_result")==report,"matching draft restores result context");
+        check(trial->command("draft_trial_start")=="OK PLAY"&&trial->command("draft_trial_result").find("Physics ticks: 0")!=std::string::npos,"new trial resets counters");
+        check(trial->command("edit")=="OK EDIT"&&trial->command("play")=="OK PLAY"&&trial->mission()&&!trial->draft_trial_active(),"ordinary run still uses selected map");
+    }
     // Map capability checks use a separate fixture: map_exit deliberately
     // retains the chosen map, which would change the later default-drive test.
     {
