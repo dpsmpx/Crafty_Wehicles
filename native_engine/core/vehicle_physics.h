@@ -1182,7 +1182,7 @@ private:
                     if(!cached_sides[k])cached_sides[k]=tire_side_sweep(*world_,*tire,up,chassis.point_velocity(tire->center),dt,supports,&chassis,&tire_angular_budget);
                     if(cached_sides[k]&&cached_sides[k]->dynamic_body)++side_counts[cached_sides[k]->dynamic_body];
                     if(wheel_sweeps&&cached_sides[k]&&cached_sides[k]->predicted&&cached_sides[k]->obstacle&&
-                       !world_->moving_platform(cached_sides[k]->obstacle)&&wheel_sweeps->size()<256)
+                       wheel_sweeps->size()<256)
                         wheel_sweeps->push_back({w.owner,cached_sides[k]->obstacle,*tire});
                 }
             }

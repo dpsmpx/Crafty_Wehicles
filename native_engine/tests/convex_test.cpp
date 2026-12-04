@@ -108,6 +108,53 @@ int main(){
             check(std::abs(carrier_body->velocity().z)<1e-8,"wheel guard no tangential impulse");
         }else check(carrier_body->pose().center.x>1.9,"CCD disabled retains reference travel");
     }
+    // Prescribed motion must use the actual obstacle start and end poses.
+    // The existing world clip then keeps the wheel on the entry side
+    // through the remainder of the obstacle's tick.
+    for(double wall_speed:{-3.0,0.0,3.0}){
+        World guard;
+        auto body=Body::box({0,2,0},{0.2,0.2,0.2},100);
+        check(body&&guard.add_body(1,std::move(*body))&&guard.add_kinematic_box(20,{1.6,2,0},{0.02,0.7,0.7},{wall_speed,0,0}),"moving wheel guard");
+        auto* carrier=guard.body(1);
+        check(carrier->add_impulse({24000,0,0},carrier->pose().center),"moving guard approach");
+        const auto proxy=tire_shape({1,2,0},{0,1,0},{0,0,1},0.49);
+        check(bool(proxy),"moving guard tire");
+        const auto result=guard.step(dt,{},nullptr,{{1,20,*proxy}});
+        const double fraction=0.42/((240-wall_speed)*dt);
+        const double expected=240*dt*fraction+std::min(0.0,wall_speed*dt*(1-fraction));
+        check(result&&result->ccd_contacts>0&&near(carrier->pose().center.x,expected,1e-4),"relative wheel guard TOI and remaining motion");
+        check(result->normal_impulse>0&&std::abs(carrier->velocity().z)<1e-8,"moving guard normal-only impulse");
+        const auto& obstacle=guard.obstacles().at(20);
+        check(near(obstacle.center.x,1.6+wall_speed*dt),"kinematic obstacle retains prescribed endpoint");
+        check(carrier->pose().center.x+1+tire_half_width<=obstacle.center.x-0.02+1e-4,"wheel remains on entry side");
+    }
+    // A prescribed obstacle can strike a stationary wheel while leaving
+    // the carrier's normal collision hull completely untouched.
+    {
+        World guard;
+        auto body=Body::box({0,2,0},{0.2,0.2,0.2},100);
+        check(body&&guard.add_body(1,std::move(*body))&&guard.add_kinematic_box(20,{1.20,2,0},{0.02,0.7,0.7},{-3,0,0}),"stationary tire moving obstacle");
+        const auto proxy=tire_shape({1,2,0},{0,1,0},{0,0,1},0.49);
+        check(bool(proxy),"stationary tire proxy");
+        const auto result=guard.step(dt,{},nullptr,{{1,20,*proxy}});
+        check(result&&result->ccd_contacts>0&&near(guard.body(1)->pose().center.x,-0.005,1e-4),"moving obstacle pushes stationary tire");
+        check(result->normal_impulse>0&&guard.body(1)->velocity().x<0,"stationary carrier receives normal impulse");
+    }
+    // Registered candidates are only hints: no relative crossing means
+    // no world CCD contact or artificial clipping.
+    {
+        World guard;
+        auto body=Body::box({0,2,0},{0.2,0.2,0.2},100);
+        check(body&&guard.add_body(1,std::move(*body))&&guard.add_kinematic_box(20,{1.6,2,0},{0.02,0.7,0.7},{3,0,0}),"co-moving guard");
+        auto* carrier=guard.body(1);
+        check(carrier->add_impulse({300,0,0},carrier->pose().center),"co-moving carrier velocity");
+        const auto proxy=tire_shape({1,2,0},{0,1,0},{0,0,1},0.49);
+        check(bool(proxy),"co-moving proxy");
+        const auto result=guard.step(dt,{},nullptr,{{1,20,*proxy}});
+        check(result&&result->ccd_contacts==0&&near(result->normal_impulse,0),"no relative crossing, no impulse");
+        check(near(carrier->pose().center.x,3*dt)&&near(carrier->velocity().x,3),"co-moving carrier motion preserved");
+        check(near(guard.obstacles().at(20).center.x,1.6+3*dt),"co-moving obstacle motion preserved");
+    }
     World rolling;
     PropDesc barrel{1,PropKind::barrel,{0,0.51,0},{0.5,0.7,0.5},20,rotation_delta({0,0,1},std::acos(-1.0)/2)};
     check(add_prop(rolling,barrel),"barrel prop");
