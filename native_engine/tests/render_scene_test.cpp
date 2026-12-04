@@ -239,15 +239,20 @@ int main(){
         const auto off=r::capture(*car);
         const auto opened=instance_for(off,sw),unlit=instance_for(off,lamp);
         check(opened.electrical_level==0&&unlit.electrical_level==0,"open switch and unpowered lamp");
-        const auto a=damaged_model(lit),b=damaged_model(unlit);
+        // Physics advances between the two captures. Compare their actual
+        // electrical states above, then isolate rendering on one world pose.
+        auto off_at_same_pose=lit;off_at_same_pose.electrical_level=unlit.electrical_level;
+        const auto a=damaged_model(lit),b=damaged_model(off_at_same_pose);
         check(a.cylinders.size()==b.cylinders.size()&&a.cylinders.back().model==b.cylinders.back().model&&a.cylinders.back().color!=b.cylinders.back().color,"lamp brightness only");
-        check(damaged_model(closed).boxes!=damaged_model(opened).boxes,"switch lever moves");
+        auto open_at_same_pose=closed;open_at_same_pose.electrical_level=opened.electrical_level;
+        const auto closed_model=damaged_model(closed),opened_model=damaged_model(open_at_same_pose);
+        check(closed_model.boxes.front()==opened_model.boxes.front()&&closed_model.boxes.back().model!=opened_model.boxes.back().model,"switch lever moves");
         auto empty=charged;empty.electrical_level=0;
         const auto full_model=damaged_model(charged),empty_model=damaged_model(empty);
         check(full_model.boxes.size()==empty_model.boxes.size()&&full_model.boxes.back().model==empty_model.boxes.back().model&&full_model.boxes.back().color!=empty_model.boxes.back().color,"charge bars reflect storage");
         check(car->energy().set_relay(sw,true)&&car->energy().switch_closed(sw),"relay overrides manual");
         check(car->energy().set_switches_enabled(false)&&!car->energy().switch_closed(sw),"global switch override");
-        r::Scene l;l.instances={lit};r::Scene u;u.instances={unlit};
+        r::Scene l;l.instances={lit};r::Scene u;u.instances={off_at_same_pose};
         check(r::batches(l).boxes==r::batches(u).boxes&&r::batches(l).cylinders==r::batches(u).cylinders,"electrical state legacy parity");
     }
     // Real turret yaw drives only the moving assembly, never the collider.
