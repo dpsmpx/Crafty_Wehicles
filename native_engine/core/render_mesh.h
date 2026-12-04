@@ -182,7 +182,12 @@ inline bool detailed_part(Batches& out,const Instance& i){
     if(!spec)return false;
     if(structural_part(out,i,*spec))return true;
     if(spec->size!=vehicle::Cell{1,1,1})return false;
-    const auto& a=i.visual_axes;
+    auto a=i.visual_axes;
+    const auto turn_about_y=[&](double angle){
+        const auto x=a[0],z=a[2];
+        a[0]=x*std::cos(angle)-z*std::sin(angle);
+        a[2]=x*std::sin(angle)+z*std::cos(angle);
+    };
     const auto place=[&](Vec3 p){return i.shape.center+a[0]*p.x+a[1]*p.y+a[2]*p.z;};
     const auto box=[&](Vec3 p,Vec3 h,Vec3 c,Material material=Material::painted){
         out.boxes.push_back(pack(Instance{{},i.owner,{place(p),h,a},c},material));
@@ -327,6 +332,14 @@ inline bool detailed_part(Batches& out,const Instance& i){
             box({x*0.43,0,-0.10},{0.05,0.30,0.15},metal,Material::metal);
             if(heavy)box({x*0.29,0.40,-0.06},{0.07,0.055,0.22},dark,Material::metal);
         }
+        // Top dial shows actual hinge travel, not command target. The
+        // physical actuator head already follows the joint's body pose.
+        top({0,0.38,0.12},0.16,0.035,dark,Material::metal);
+        // Rotate the indicator around the actual local Y axis while
+        // retaining the dial centre at local (0,0.38,0.12).
+        const auto dial_center=place({0,0.43,0.12});
+        turn_about_y(model_angle(i.motion_level));
+        out.boxes.push_back(pack(Instance{{},i.owner,{dial_center+a[2]*0.065,{0.025,0.015,0.09},a},{0.90,0.64,0.18}},Material::painted));
         return true;
     }
     if(id=="piston"||id=="piston_long"){
@@ -398,10 +411,13 @@ inline bool detailed_part(Batches& out,const Instance& i){
         }else if(id=="turret"){
             top({0,-0.20,0},0.40,0.08,metal);
             top({0,-0.06,0},0.34,0.10,dark);
+            // Base stays fixed, rotating upper assembly follows runtime yaw.
+            // Radial extent stays within the one-cell footprint at any yaw.
+            turn_about_y(model_angle(i.motion_level));
             box({0,0.14,-0.06},{0.26,0.17,0.24},i.color);
-            front({0,0.16,0.24},0.10,0.23,metal);
-            front({0,0.16,0.48},0.14,0.018,dark);
-            front({0,0.16,0.495},0.07,0.004,glow,Material::glass);
+            front({0,0.16,0.23},0.10,0.22,metal);
+            front({0,0.16,0.46},0.14,0.018,dark);
+            front({0,0.16,0.479},0.07,0.004,glow,Material::glass);
         }else return false;
         return true;
     }

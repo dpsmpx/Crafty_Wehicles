@@ -113,11 +113,18 @@ inline std::optional<Snapshot> decode_snapshot(std::span<const std::uint8_t> dat
 // Shared visual extension for LAN and replay. Only catalog IDs and
 // bounded presentation state are accepted, never arbitrary meshes.
 inline bool has_electrical(const render::Instance& i){return i.electrical_level!=-1.0;}
-inline bool has_electrical(const render::Scene& scene){
-    return std::any_of(scene.instances.begin(),scene.instances.end(),[](const auto& i){return has_electrical(i);});
+inline bool has_motion(const render::Instance& i){return i.motion_level!=-1.0;}
+inline bool has_state(const render::Instance& i){return has_electrical(i)||has_motion(i);}
+inline bool has_state(const render::Scene& scene){
+    return std::any_of(scene.instances.begin(),scene.instances.end(),[](const auto& i){return has_state(i);});
+}
+inline bool valid_motion(const render::Instance& i){
+    if(!has_motion(i))return true;
+    return !has_electrical(i)&&std::isfinite(i.motion_level)&&i.motion_level>=0&&i.motion_level<=1&&
+        i.key.kind==render::Kind::part&&i.key.piece==0&&render::rotating_model(i.visual_id);
 }
 inline bool has_visual(const render::Instance& i){
-    return !i.visual_id.empty()||i.grip_closed||i.visual_health!=1.0||has_electrical(i);
+    return !i.visual_id.empty()||i.grip_closed||i.visual_health!=1.0||has_state(i);
 }
 inline bool valid_electrical(const render::Instance& i){
     if(!has_electrical(i))return true;
@@ -129,7 +136,7 @@ inline bool valid_electrical(const render::Instance& i){
     return spec->id=="lamp"||spec->capacity>0;
 }
 inline bool valid_visual(const render::Instance& i){
-    if(!std::isfinite(i.visual_health)||i.visual_health<0||i.visual_health>1||i.visual_id.size()>32||!valid_electrical(i))return false;
+    if(!std::isfinite(i.visual_health)||i.visual_health<0||i.visual_health>1||i.visual_id.size()>32||!valid_electrical(i)||!valid_motion(i))return false;
     if(i.visual_id.empty())return !i.grip_closed&&(!has_visual(i)||i.key.kind==render::Kind::beam);
     const auto* spec=domain::find_spec(i.visual_id);
     if(!spec||(i.key.kind!=render::Kind::part&&i.key.kind!=render::Kind::wheel)||
@@ -147,13 +154,16 @@ inline std::optional<Bytes> encode_visual(const render::Scene& scene,bool electr
     if(scene.instances.size()>2048||scene.actuator_rods.size()>256)return std::nullopt;
     net::Writer w;w.u32(static_cast<std::uint32_t>(scene.instances.size()));
     for(const auto& i:scene.instances){
-        if(!valid_visual(i)||(!electrical&&has_electrical(i)))return std::nullopt;
+        if(!valid_visual(i)||(!electrical&&has_state(i)))return std::nullopt;
         w.u8(static_cast<std::uint8_t>(i.visual_id.size()));
         for(char ch:i.visual_id)w.u8(static_cast<std::uint8_t>(ch));
         if(!i.visual_id.empty())for(auto axis:i.visual_axes)w.vec(axis);
         w.f32(i.visual_health);w.u8(i.grip_closed?1:0);
         // 255 is unknown; 0..254 represent [0,1], exact at endpoints.
-        if(electrical)w.u8(has_electrical(i)?static_cast<std::uint8_t>(std::lround(i.electrical_level*254)):255);
+        if(electrical){
+            const auto level=has_motion(i)?i.motion_level:i.electrical_level;
+            w.u8(has_state(i)?static_cast<std::uint8_t>(std::lround(level*254)):255);
+        }
     }
     w.u32(static_cast<std::uint32_t>(scene.actuator_rods.size()));
     for(const auto& rod:scene.actuator_rods){
@@ -176,7 +186,9 @@ inline bool decode_visual(std::span<const std::uint8_t> bytes,render::Scene& sce
         }
         i.visual_health=r.f32();const auto grip=r.u8();i.grip_closed=grip==1;
         const auto level=electrical?r.u8():255;
-        i.electrical_level=level==255?-1.0:double(level)/254;
+        const auto state=level==255?-1.0:double(level)/254;
+        i.electrical_level=render::rotating_model(i.visual_id)?-1:state;
+        i.motion_level=render::rotating_model(i.visual_id)?state:-1;
         if(!r.good()||grip>1||!valid_visual(i))return false;
     }
     const auto rods=r.u32();if(rods>256||!r.good())return false;
@@ -194,7 +206,7 @@ inline bool decode_visual(std::span<const std::uint8_t> bytes,render::Scene& sce
 inline std::optional<Bytes> encode_visual_snapshot(Snapshot s){
     render::sort_scene(s.scene);
     auto base=encode(s);if(!base)return std::nullopt;
-    const bool electrical=has_electrical(s.scene);
+    const bool electrical=has_state(s.scene);
     auto visual=encode_visual(s.scene,electrical);if(!visual)return std::nullopt;
     constexpr std::size_t publication_limit=max_snapshot-16*1024;
     if(17+base->size()+visual->size()>publication_limit)return base;
@@ -762,8 +774,15 @@ public:
             if(prior.kind!=i.shape.kind||norm(prior.half-i.shape.half)>0.001||norm(prior.center-i.shape.center)>5)continue;
             i.shape.center=prior.center+(i.shape.center-prior.center)*t;
             i.shape.axes=render::axes(render::interpolate(axes_rotation(prior.axes),axes_rotation(i.shape.axes),t));
-            if(!i.visual_id.empty()&&i.visual_id==p->second->visual_id)
+            if(!i.visual_id.empty()&&i.visual_id==p->second->visual_id){
                 i.visual_axes=render::axes(render::interpolate(axes_rotation(p->second->visual_axes),axes_rotation(i.visual_axes),t));
+                if(i.motion_level>=0&&p->second->motion_level>=0){
+                    const auto pi=std::acos(-1.0);
+                    const auto before=render::model_angle(p->second->motion_level);
+                    const auto after=render::model_angle(i.motion_level);
+                    i.motion_level=render::angle_level(std::remainder(before+std::remainder(after-before,2*pi)*t,2*pi));
+                }
+            }
         }
         return out;
     }

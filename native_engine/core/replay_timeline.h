@@ -42,7 +42,7 @@ using net::decode_visual;
 inline std::optional<Bytes> encode_sample(const Sample& sample){
     if(sample.time_us>duration_limit_us||!valid_camera(sample.camera)||(sample.audio>>62)!=0)return std::nullopt;
     net::Snapshot snapshot{1,sample.tick,sample.scene};
-    const bool electrical=net::has_electrical(snapshot.scene);
+    const bool electrical=net::has_state(snapshot.scene);
     const bool visual=electrical||!snapshot.scene.actuator_rods.empty()||
         std::any_of(snapshot.scene.instances.begin(),snapshot.scene.instances.end(),has_visual);
     if(visual)render::sort_scene(snapshot.scene);

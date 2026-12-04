@@ -18,7 +18,18 @@ struct Instance {
     // Electrical state: -1 means an unrecorded/catalog preview.
     // CRF3 and LAN visual-state envelopes quantize it to one byte.
     double electrical_level=-1.0;
+    // Angle normalized from [-pi,pi] to [0,1]; -1 is unknown.
+    // Rotating parts and electrical parts share a single wire byte.
+    double motion_level=-1.0;
 };
+inline bool rotating_model(std::string_view id){return id=="turret"||id=="servo"||id=="servo_heavy";}
+inline double angle_level(double angle){
+    const auto pi=std::acos(-1.0);
+    return std::isfinite(angle)?(std::clamp(angle,-pi,pi)+pi)/(2*pi):-1.0;
+}
+inline double model_angle(double level){
+    return std::isfinite(level)&&level>=0?(2*std::clamp(level,0.0,1.0)-1)*std::acos(-1.0):0.0;
+}
 struct Segment {Vec3 a,b;};
 struct Scene {
     std::vector<Instance> instances;
@@ -89,10 +100,15 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
         if(spec.id=="switch")electrical_level=v.energy().switch_closed(p.id)?1:0;
         else if(spec.id=="lamp")electrical_level=v.energy().alive(p.id)?v.energy().powered(p.id):0;
         else if(spec.capacity>0)electrical_level=std::clamp(v.energy().charge(p.id)/spec.capacity,0.0,1.0);
+        double motion_level=-1;
+        if(rotating_model(spec.id)){
+            const auto angle=spec.id=="turret"?v.turret_angle(p.id):v.actuator_position(p.id);
+            if(angle)motion_level=angle_level(*angle);
+        }
         std::uint32_t piece=0;
         for(auto cell:domain::footprint(spec,p.anchor,p.yaw)){
             const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
-            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation),grip&&grip->attached,v.damage().health(p.id),electrical_level});
+            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation),grip&&grip->attached,v.damage().health(p.id),electrical_level,motion_level});
         }
     }
     if(v.hybrid_design()){

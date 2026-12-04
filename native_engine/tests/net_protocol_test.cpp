@@ -75,6 +75,17 @@ int main(){
     check(bytes.has_value(),"electrical extension");
     auto truncated_state=*state_wire;truncated_state.pop_back();
     check(!n::decode_visual_snapshot(truncated_state),"reject truncated state");
+    auto rotating=electrical;
+    rotating.scene.instances.resize(1);
+    auto& rotary=rotating.scene.instances.front();
+    rotary.visual_id="turret";rotary.electrical_level=-1;rotary.motion_level=0.98;
+    auto first_rotation=n::encode_visual_snapshot(rotating);
+    rotating.tick+=6;rotary.motion_level=0.02;
+    auto second_rotation=n::encode_visual_snapshot(rotating);
+    n::Replica rotating_replica(55);
+    check(first_rotation&&second_rotation&&rotating_replica.receive(*first_rotation)&&rotating_replica.receive(*second_rotation),"replica rotation state");
+    const auto halfway=rotating_replica.scene(0.5).instances.front();
+    check(halfway.electrical_level==-1&&std::abs(cv::render::model_angle(halfway.motion_level))>3.0,"angle interpolates across wrap");
     n::Snapshot large_visual{55,1,{}};
     for(unsigned id=1;id<=2048;++id)large_visual.scene.instances.push_back({
         {cv::render::Kind::part,id,0,1},1,{{double(id%32),2,double(id/32)},{0.5,0.5,0.5}},{0.5,0.5,0.5},"block"});

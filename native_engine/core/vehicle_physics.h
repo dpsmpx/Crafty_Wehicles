@@ -878,6 +878,11 @@ public:
         if(std::none_of(weapons_.begin(),weapons_.end(),[&](const auto& w){return w.group==group&&energy_.alive(w.id)&&w.loaded<w.capacity&&w.reserve>0;}))return false;
         reload_requests_|=1u<<(group-1);return true;
     }
+    std::optional<double> turret_angle(PartId id)const{
+        const auto w=std::find_if(weapons_.begin(),weapons_.end(),[&](const auto& w){return w.id==id&&w.turret;});
+        if(w==weapons_.end()||!energy_.alive(id))return std::nullopt;
+        return w->aim;
+    }
     bool aim_weapon(PartId id,double yaw){
         auto* w=weapon(id);
         if(!w||!w->turret||!energy_.alive(id)||!cab_operational()||!std::isfinite(yaw)||std::abs(yaw)>std::acos(-1.0))return false;

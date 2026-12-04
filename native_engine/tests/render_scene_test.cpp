@@ -250,6 +250,31 @@ int main(){
         r::Scene l;l.instances={lit};r::Scene u;u.instances={unlit};
         check(r::batches(l).boxes==r::batches(u).boxes&&r::batches(l).cylinders==r::batches(u).cylinders,"electrical state legacy parity");
     }
+    // Real turret yaw drives only the moving assembly, never the collider.
+    {
+        auto draft=d;
+        const auto id=draft.next_id;
+        check(cv::domain::add_part(draft,"turret",{0,2,0})==cv::domain::Fault::none,"turret fixture");
+        auto car=Vehicle::create(draft);check(bool(car),"turret vehicle");
+        const auto straight=instance_for(r::capture(*car),id);
+        check(near(straight.motion_level,0.5),"initial turret yaw");
+        check(car->aim_weapon(id,std::acos(-1.0)/2),"turret aim");
+        const auto turned=instance_for(r::capture(*car),id);
+        check(near(turned.motion_level,0.75)&&turned.electrical_level==-1,"actual turret angle");
+        const auto a=damaged_model(straight),b=damaged_model(turned);
+        check(a.boxes.front()==b.boxes.front()&&a.cylinders[0]==b.cylinders[0]&&a.cylinders[1]==b.cylinders[1],"fixed turret base");
+        const auto axis=Vec3{b.cylinders.back().model[4],b.cylinders.back().model[5],b.cylinders.back().model[6]};
+        check(dot(axis,turned.visual_axes[0])>0&&norm(cross(axis,turned.visual_axes[0]))<1e-7,"rotating emitter follows aim");
+        r::Scene old_pose;old_pose.instances={straight};r::Scene new_pose;new_pose.instances={turned};
+        check(r::batches(old_pose).boxes==r::batches(new_pose).boxes,"turret legacy unchanged");
+        for(const auto* spec:{"servo","servo_heavy"}){
+            auto marker=straight;marker.visual_id=spec;marker.motion_level=0.5;
+            const auto before=damaged_model(marker);
+            marker.motion_level=0.75;
+            const auto after=damaged_model(marker);
+            check(before.boxes.size()==after.boxes.size()&&before.cylinders==after.cylinders&&before.boxes.back().model!=after.boxes.back().model,"servo dial moves only");
+        }
+    }
     auto before=scene;
     check(v->hit_part(connector,10000),"fracture");
     scene=r::capture(*v);
@@ -345,6 +370,19 @@ int main(){
     cv::net::Writer state_crc;state_crc.u32(replay::crc32(std::span<const std::uint8_t>(*switch_frame).first(switch_frame->size()-4)));
     const auto state_suffix=state_crc.finish();std::copy(state_suffix.begin(),state_suffix.end(),switch_frame->end()-4);
     check(!replay::decode_sample(*switch_frame),"reject invalid contact with valid CRC");
+    auto rotating_replay=electric_replay;
+    rotating_replay.instances[0].visual_id="turret";
+    rotating_replay.instances[0].electrical_level=-1;
+    rotating_replay.instances[0].motion_level=0.75;
+    auto rotation_frame=replay::encode_sample({0,0,0,camera,rotating_replay});
+    check(rotation_frame&&cv::net::Reader(*rotation_frame).u32()==replay::frame_state_magic,"rotation CRF3 frame");
+    auto rotation_sample=replay::decode_sample(*rotation_frame);
+    check(rotation_sample&&rotation_sample->scene.instances[0].electrical_level==-1&&std::abs(rotation_sample->scene.instances[0].motion_level-0.75)<=0.5/254,"rotation replay roundtrip");
+    rotating_replay.instances[0].electrical_level=1;
+    check(!replay::encode_sample({0,0,0,camera,rotating_replay}),"reject mixed state");
+    rotating_replay.instances[0].electrical_level=-1;
+    rotating_replay.instances[0].visual_id="block";
+    check(!replay::encode_sample({0,0,0,camera,rotating_replay}),"reject unrelated angle");
     // The separate network format stays byte-identical.
     check(cv::net::encode(cv::net::Snapshot{1,6,scene})==cv::net::encode(cv::net::Snapshot{1,6,old_scene}),"network unchanged by replay metadata");
     auto corrupt=*encoded;corrupt[20]^=1;check(!replay::decode_sample(corrupt),"reject corrupted camera");
