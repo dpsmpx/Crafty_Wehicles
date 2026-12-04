@@ -350,6 +350,138 @@ inline bool detailed_part(Batches& out,const Instance& i){
         front({0,0.03,0.482},0.065,0.017,dark);
         return true;
     }
+    if(spec->has(domain::Flag::weapon)){
+        // Fictional pulse modules, distinct silhouettes and emitter heads.
+        box({0,-0.36,-0.04},{0.46,0.12,0.43},i.color);
+        const Vec3 glow{0.56,0.81,0.96};
+        if(id=="pulse"){
+            box({0,-0.06,-0.15},{0.29,0.23,0.30},i.color);
+            front({0,0.02,0.16},0.15,0.30,metal);
+            front({0,0.02,0.47},0.21,0.025,dark);
+            front({0,0.02,0.495},0.10,0.005,glow,Material::glass);
+        }else if(id=="rapid"){
+            box({0,-0.08,-0.19},{0.36,0.20,0.27},i.color);
+            for(double x:{-0.18,0.18}){
+                front({x,0.05,0.13},0.09,0.32,metal);
+                front({x,0.05,0.46},0.13,0.025,dark);
+                front({x,0.05,0.49},0.065,0.008,glow,Material::glass);
+            }
+        }else if(id=="heavy_pulse"){
+            box({0,0,-0.18},{0.43,0.32,0.27},i.color);
+            front({0,0,0.16},0.25,0.28,metal);
+            front({0,0,0.44},0.33,0.05,dark);
+            front({0,0,0.495},0.20,0.005,glow,Material::glass);
+            for(double x:{-0.41,0.41})box({x,0,0.02},{0.06,0.20,0.28},i.color);
+        }else if(id=="turret"){
+            top({0,-0.20,0},0.40,0.08,metal);
+            top({0,-0.06,0},0.34,0.10,dark);
+            box({0,0.14,-0.06},{0.26,0.17,0.24},i.color);
+            front({0,0.16,0.24},0.10,0.23,metal);
+            front({0,0.16,0.48},0.14,0.018,dark);
+            front({0,0.16,0.495},0.07,0.004,glow,Material::glass);
+        }else return false;
+        return true;
+    }
+    if(id=="wire"){
+        // Insulated bus and exposed metal terminals on mounting blocks.
+        for(double z:{-0.39,0.39}){
+            box({0,-0.12,z},{0.25,0.21,0.10},dark,Material::plastic);
+            front({0,0.03,z},0.12,0.10,metal);
+        }
+        front({0,0.03,0},0.095,0.34,{0.68,0.31,0.16},Material::rubber);
+        return true;
+    }
+    if(id=="switch"){
+        box({0,-0.27,0},{0.43,0.21,0.43},i.color,Material::plastic);
+        box({0,-0.03,0},{0.25,0.06,0.31},dark,Material::plastic);
+        axle({0,0.04,0},0.13,0.20,metal);
+        box({0,0.16,0.12},{0.12,0.18,0.06},metal,Material::metal);
+        box({0,0.36,0.12},{0.16,0.09,0.095},{0.82,0.26,0.16},Material::plastic);
+        return true;
+    }
+    if(id=="lamp"){
+        box({0,0,-0.35},{0.35,0.35,0.13},i.color);
+        front({0,0,-0.05},0.40,0.22,metal);
+        front({0,0,0.20},0.34,0.035,dark);
+        front({0,0,0.26},0.30,0.045,{0.95,0.86,0.57},Material::glass);
+        return true;
+    }
+    if(id=="sensor_distance"||id=="sensor_speed"||id=="sensor_tilt"||
+       id=="sensor_position"||id=="sensor_charge"){
+        box({0,-0.20,0},{0.37,0.25,0.39},i.color,Material::plastic);
+        if(id=="sensor_distance"){
+            // Twin optical apertures.
+            for(double x:{-0.19,0.19}){
+                front({x,0.08,0.27},0.14,0.17,metal);
+                front({x,0.08,0.455},0.095,0.02,glass,Material::glass);
+            }
+        }else if(id=="sensor_speed"){
+            top({0,0.08,0},0.32,0.06,metal);
+            top({0,0.15,0},0.28,0.018,dark,Material::plastic);
+            box({0.09,0.18,0.08},{0.035,0.015,0.17},{0.94,0.61,0.20},Material::plastic);
+        }else if(id=="sensor_tilt"){
+            box({0,0.12,0},{0.28,0.06,0.16},metal,Material::metal);
+            axle({0,0.23,0},0.12,0.27,{0.35,0.71,0.40},Material::glass);
+            top({0,0.365,0},0.05,0.014,{0.86,0.92,0.70},Material::glass);
+        }else if(id=="sensor_position"){
+            box({0,0.12,0},{0.32,0.065,0.30},metal,Material::metal);
+            for(double x:{-0.23,0.23})box({x,0.22,0},{0.04,0.035,0.27},dark,Material::plastic);
+            box({0,0.24,0.08},{0.25,0.075,0.065},{0.84,0.66,0.22},Material::metal);
+        }else{
+            box({0,0.12,0},{0.32,0.065,0.27},dark,Material::plastic);
+            for(int k=0;k<4;++k)box({-0.21+k*0.14,0.20,0},{0.045,0.025,0.09+k*0.045},{0.33,0.76,0.44},Material::glass);
+            box({0.37,0.12,0},{0.035,0.04,0.08},metal,Material::metal);
+        }
+        return true;
+    }
+    if(id.starts_with("logic_")){
+        // Raised, original symbolic marks on a common electronics package.
+        // Coordinates in the top plane; strokes use instanced thin boxes.
+        // No font, texture atlas or extra draw calls required.
+        const Vec3 ink{0.86,0.89,0.78};
+        const auto stroke=[&](double x0,double z0,double x1,double z1){
+            const auto delta=a[0]*(x1-x0)+a[2]*(z1-z0);
+            const double length=norm(delta);
+            const auto dir=delta/length;
+            const auto side=cross(a[1],dir);
+            out.boxes.push_back(pack(Instance{{},i.owner,{place({(x0+x1)*0.5,0.33,(z0+z1)*0.5}),
+                {0.032,0.025,length*0.5},{side,a[1],dir}},ink},Material::plastic));
+        };
+        box({0,-0.10,0},{0.37,0.35,0.38},i.color,Material::plastic);
+        box({0,0.27,0},{0.33,0.045,0.33},dark,Material::plastic);
+        for(double x:{-0.43,0.43})box({x,-0.12,0},{0.06,0.08,0.29},metal,Material::metal);
+        const auto wedge=[&](bool up){
+            const double s=up?1.0:-1.0;
+            stroke(-0.23,-0.18*s,0,0.18*s);stroke(0,0.18*s,0.23,-0.18*s);
+        };
+        const auto bubble=[&](){top({0,0.33,-0.24},0.07,0.025,ink,Material::plastic);};
+        if(id=="logic_and")wedge(true);
+        else if(id=="logic_or")wedge(false);
+        else if(id=="logic_not"){stroke(-0.22,0.14,0.16,0.14);stroke(0.16,0.14,0.16,-0.14);}
+        else if(id=="logic_nand"){wedge(true);bubble();}
+        else if(id=="logic_nor"){wedge(false);top({0,0.33,0.24},0.07,0.025,ink,Material::plastic);}
+        else if(id=="logic_xor"){wedge(false);stroke(-0.18,-0.24,0.18,-0.24);}
+        else if(id=="logic_add"){stroke(-0.22,0,0.22,0);stroke(0,-0.22,0,0.22);}
+        else if(id=="logic_subtract"){stroke(-0.23,0,0.23,0);}
+        else if(id=="logic_multiply"){stroke(-0.19,-0.19,0.19,0.19);stroke(-0.19,0.19,0.19,-0.19);}
+        else if(id=="logic_compare"){stroke(-0.22,-0.09,0.22,-0.09);stroke(-0.22,0.09,0.22,0.09);}
+        else if(id=="logic_min"){stroke(0.17,0.19,-0.18,0);stroke(-0.18,0,0.17,-0.19);stroke(-0.21,-0.25,0.21,-0.25);}
+        else if(id=="logic_max"){stroke(-0.17,0.19,0.18,0);stroke(0.18,0,-0.17,-0.19);stroke(-0.21,-0.25,0.21,-0.25);}
+        else if(id=="logic_timer"){
+            stroke(0,0.24,0.24,0);stroke(0.24,0,0,-0.24);stroke(0,-0.24,-0.24,0);stroke(-0.24,0,0,0.24);
+            stroke(0,0,0,0.16);stroke(0,0,0.12,-0.06);
+        }else if(id=="logic_input"){
+            stroke(-0.24,0,0.22,0);stroke(0.22,0,0.06,0.16);stroke(0.22,0,0.06,-0.16);
+        }else if(id=="logic_latch"){
+            stroke(-0.21,-0.21,0.21,-0.21);stroke(0.21,-0.21,0.21,0.21);stroke(0.21,0.21,-0.21,0.21);stroke(-0.21,0.21,-0.21,-0.21);
+            stroke(-0.09,0.12,-0.09,-0.12);stroke(-0.09,-0.12,0.09,-0.12);
+        }else if(id=="logic_edge"){
+            stroke(-0.24,-0.16,0,-0.16);stroke(0,-0.16,0,0.16);stroke(0,0.16,0.24,0.16);
+        }else if(id=="logic_constant"){
+            stroke(0,-0.22,0,0.22);stroke(0,0.22,-0.10,0.10);stroke(-0.13,-0.22,0.13,-0.22);
+        }else return false;
+        return true;
+    }
     if(id=="radiator"){
         // Thin framed heat exchanger, visible fin field, fan and hose ports.
         box({0,0,0},{0.48,0.48,0.19},i.color);

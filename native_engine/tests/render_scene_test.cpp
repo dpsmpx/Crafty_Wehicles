@@ -92,7 +92,7 @@ int main(){
             }
         }
     }
-    check(supported==40&&used_materials.size()==r::material_layers-1,"M04 model and material coverage");
+    check(supported==cv::domain::specs.size()&&supported==69&&used_materials.size()==r::material_layers-1,"full catalog model and material coverage");
     // Compare mechanical models with identical colors/material-independent
     // geometry so that catalog variants do not rely on color alone.
     const auto shape_for=[&](std::string_view id,bool closed=false){
@@ -109,6 +109,14 @@ int main(){
     for(std::size_t i=0;i<equipment.size();++i)for(std::size_t k=i+1;k<equipment.size();++k)
         check(shape_for(equipment[i])!=shape_for(equipment[k]),"equipment distinct geometry");
     check(shape_for("gripper",true)!=shape_for("gripper",false),"grip state changes jaw geometry");
+    const std::array<std::string_view,29> electronics{
+        "pulse","rapid","heavy_pulse","turret","wire","switch","lamp",
+        "sensor_distance","sensor_speed","sensor_tilt","sensor_position","sensor_charge",
+        "logic_and","logic_or","logic_not","logic_compare","logic_timer","logic_input",
+        "logic_xor","logic_nand","logic_nor","logic_add","logic_subtract","logic_multiply",
+        "logic_min","logic_max","logic_latch","logic_edge","logic_constant"};
+    for(std::size_t i=0;i<electronics.size();++i)for(std::size_t k=i+1;k<electronics.size();++k)
+        check(shape_for(electronics[i])!=shape_for(electronics[k]),"M05 distinct geometry without paint");
     // All occupied-cell proxies remain available in legacy batches. Only
     // the first emits a continuous detailed structural model, regardless
     // of orientation or scene order.
