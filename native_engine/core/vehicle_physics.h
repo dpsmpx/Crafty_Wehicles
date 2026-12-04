@@ -1181,9 +1181,10 @@ private:
                     cached_sides[k]=tire_side_contact(*world_,*tire,up,supports);
                     if(!cached_sides[k])cached_sides[k]=tire_side_sweep(*world_,*tire,up,chassis.point_velocity(tire->center),dt,supports,&chassis,&tire_angular_budget);
                     if(cached_sides[k]&&cached_sides[k]->dynamic_body)++side_counts[cached_sides[k]->dynamic_body];
-                    if(wheel_sweeps&&cached_sides[k]&&cached_sides[k]->predicted&&cached_sides[k]->obstacle&&
-                       wheel_sweeps->size()<256)
-                        wheel_sweeps->push_back({w.owner,cached_sides[k]->obstacle,*tire});
+                    if(wheel_sweeps&&cached_sides[k]&&cached_sides[k]->predicted&&wheel_sweeps->size()<256){
+                        const auto obstacle=cached_sides[k]->dynamic_body?cached_sides[k]->dynamic_body:cached_sides[k]->obstacle;
+                        if(obstacle)wheel_sweeps->push_back({w.owner,obstacle,*tire});
+                    }
                 }
             }
         }

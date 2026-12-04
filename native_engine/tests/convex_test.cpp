@@ -155,6 +155,53 @@ int main(){
         check(near(carrier->pose().center.x,3*dt)&&near(carrier->velocity().x,3),"co-moving carrier motion preserved");
         check(near(guard.obstacles().at(20).center.x,1.6+3*dt),"co-moving obstacle motion preserved");
     }
+    // Finite-mass CCD must clip both actual trajectories to the same
+    // impact fraction, then exchange only normal impulses. Exercise both
+    // ID orders because the common contact solver canonicalizes the pair.
+    for(double mass:{5.0,100.0,1000.0})for(bool reversed:{false,true}){
+        World guard;
+        const BodyId carrier_id=reversed?20:1,obstacle_id=reversed?1:20;
+        auto body=Body::box({0,2,0},{0.2,0.2,0.2},100);
+        check(body&&guard.add_body(carrier_id,std::move(*body))&&
+              add_prop(guard,{obstacle_id,PropKind::crate,{1.6,2,0},{0.05,0.7,0.7},mass,{}}),"finite mass wheel guard");
+        auto* carrier=guard.body(carrier_id);auto* obstacle=guard.body(obstacle_id);
+        check(carrier->add_impulse({24000,0,0},carrier->pose().center)&&
+              obstacle->add_impulse({-12*mass,0,0},obstacle->pose().center),"dynamic guard velocities");
+        const auto energy=[](const Body& b){
+            return 0.5*(dot(b.velocity(),b.velocity())/b.inverse_mass()+dot(b.angular_momentum(),b.angular_velocity()));
+        };
+        const auto momentum_before=carrier->velocity()*100+obstacle->velocity()*mass;
+        const double energy_before=energy(*carrier)+energy(*obstacle);
+        const auto proxy=tire_shape({1,2,0},{0,1,0},{0,0,1},0.49);
+        check(bool(proxy),"finite mass wheel proxy");
+        const auto result=guard.step(dt,{},nullptr,{{carrier_id,obstacle_id,*proxy}});
+        const double fraction=(1.6-0.05-1-tire_half_width)/((240+12)*dt);
+        check(result&&result->ccd_contacts==1&&result->normal_impulse>0,"dynamic wheel guard wins earliest event");
+        check(near(carrier->pose().center.x,240*dt*fraction,1e-4)&&
+              near(obstacle->pose().center.x,1.6-12*dt*fraction,1e-4),"both bodies clipped to common TOI");
+        check(near(carrier->pose().center.x+1+tire_half_width,obstacle->pose().center.x-0.05,1e-4),"dynamic wheel entry side");
+        check(norm(carrier->velocity()*100+obstacle->velocity()*mass-momentum_before)<1e-6,"dynamic wheel impulse conserves linear momentum");
+        check(energy(*carrier)+energy(*obstacle)<=energy_before+1e-6,"dynamic wheel normal impulse dissipates");
+        check(carrier->velocity().x<240&&obstacle->velocity().x>-12&&
+              std::abs(carrier->velocity().z)+std::abs(obstacle->velocity().z)<1e-8,"dynamic wheel opposing normal impulses");
+    }
+    // A linked obstacle may not be independently rewound, even if a
+    // wheel hint requests a collision. Chassis is far from this target.
+    {
+        World guard;
+        auto body=Body::box({0,2,0},{0.2,0.2,0.2},100);
+        check(body&&guard.add_body(1,std::move(*body))&&
+              add_prop(guard,{20,PropKind::crate,{1.20,2,0},{0.05,0.7,0.7},10,{}}),"linked wheel guard fixture");
+        check(guard.anchor(20,{1.20,2,0}),"linked obstacle anchor");
+        const auto proxy=tire_shape({1,2,0},{0,1,0},{0,0,1},0.49);
+        check(bool(proxy),"linked wheel proxy");
+        // Use a separated pose to exercise the linked-body restriction.
+        auto separated=*proxy;separated.center.x=0.9;
+        auto* carrier=guard.body(1);
+        check(carrier->add_impulse({1200,0,0},carrier->pose().center),"linked guard approach");
+        const auto result=guard.step(dt,{},nullptr,{{1,20,separated}});
+        check(result&&result->ccd_contacts==0&&near(carrier->pose().center.x,12*dt),"linked body guard is excluded");
+    }
     World rolling;
     PropDesc barrel{1,PropKind::barrel,{0,0.51,0},{0.5,0.7,0.5},20,rotation_delta({0,0,1},std::acos(-1.0)/2)};
     check(add_prop(rolling,barrel),"barrel prop");

@@ -40,7 +40,8 @@ inline bool valid_motion(const PlatformMotion& m){
 }
 struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{},sleeping_groups{},group_sleeping{},group_wakes{},angular_ccd{},angular_probes{},angular_exhausted{},shape_aabb_checks{},swept_shape_checks{},static_cache_hits{},static_cache_misses{},index_rebuilds{},index_refits{};double integrate_ms{},ccd_ms{},contacts_ms{},solve_ms{},total_ms{};};
 // Tick-local collision proxy: an already predicted wheel side hit against
-// a static or prescribed-motion obstacle. The wheel is rigidly carried for this CCD pass,
+// a static, prescribed-motion or unlinked single-shape dynamic obstacle.
+// The wheel is rigidly carried for this CCD pass,
 // not inserted into the chassis mass or ordinary collision geometry.
 struct WheelSideSweep {BodyId owner{},obstacle{};Box initial;};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
@@ -624,26 +625,29 @@ public:
                 }
                 // Recheck the selected wheel/obstacle pair using actual
                 // integrated carrier motion, not the pre-force prediction.
-                // Only unlinked carriers and infinite-mass obstacles are
-                // in this slice; do not rewind individual joint members.
+                // Both dynamic participants must be unlinked. Initially
+                // limit finite-mass obstacles to single-shape map bodies;
+                // do not rewind individual joint members or scan compounds.
                 std::size_t wheel_probes=0;
                 for(std::size_t k=0;k<std::min<std::size_t>(wheel_sweeps.size(),256);++k){
                     const auto& wheel=wheel_sweeps[k];
-                    if(linked.contains(wheel.owner))continue;
+                    if(wheel.owner==wheel.obstacle||linked.contains(wheel.owner)||linked.contains(wheel.obstacle))continue;
                     const auto ai=std::find_if(proxies.begin(),proxies.end(),[&](const auto& x){return x.id==wheel.owner&&x.body;});
-                    const auto bi=std::find_if(proxies.begin(),proxies.end(),[&](const auto& x){return x.id==wheel.obstacle&&!x.body;});
-                    if(ai==proxies.end()||bi==proxies.end()||excluded(ai->id,bi->id))continue;
+                    const auto bi=std::find_if(proxies.begin(),proxies.end(),[&](const auto& x){return x.id==wheel.obstacle;});
+                    if(ai==proxies.end()||bi==proxies.end()||excluded(ai->id,bi->id)||bi->shape.boxes.size()!=1)continue;
                     const auto a=static_cast<std::size_t>(ai-proxies.begin()),b=static_cast<std::size_t>(bi-proxies.begin());
                     const auto& obstacle=starts[b].boxes.front();
                     const ShapeMotion carrier{wheel.initial,motion[a].from,motion[a].to};
                     const ShapeMotion obstacle_motion{obstacle,motion[b].from,motion[b].to};
                     const auto obstacle_area=unite(bounds(obstacle),bounds(obstacle_motion.at(1)));
-                    const double angle=carrier.angle();
+                    const double angle=carrier.angle(),other_angle=obstacle_motion.angle();
                     std::optional<SweepHit> hit;
-                    const bool angular=angle>=1e-4;
+                    const bool angular=angle>=1e-4||other_angle>=1e-4;
                     if(angular){
-                        if(!angular_ccd_enabled_||angle>=3.0||norm(ai->body->angular_velocity())*dt>=3.0||wheel_probes>=512||
-                           !overlaps(angular_bounds(carrier),obstacle_area))continue;
+                        if(!angular_ccd_enabled_||angle>=3.0||other_angle>=3.0||
+                           norm(ai->body->angular_velocity())*dt>=3.0||
+                           (bi->body&&norm(bi->body->angular_velocity())*dt>=3.0)||wheel_probes>=512||
+                           !overlaps(angular_bounds(carrier),angular_bounds(obstacle_motion)))continue;
                         bool exhausted=false;
                         hit=angular_sweep(carrier,obstacle_motion,wheel_probes,exhausted,
                                           static_cast<unsigned>(std::min<std::size_t>(64,512-wheel_probes)));
