@@ -4520,7 +4520,7 @@ public final class NativeActivity extends Activity {
         CheckBox fxaa=new CheckBox(this);fxaa.setText(tr("FXAA anti-aliasing"));fxaa.setChecked(current.fxaa);form.addView(fxaa);
         CheckBox texture=new CheckBox(this);texture.setText(tr("Surface texture"));texture.setChecked(current.texture);form.addView(texture);
         CheckBox models=settingsCheck(form,"Detailed part models (experimental)",current.models);
-        menuNote(form,"Detailed models: local garage, driving and new replays. Old replays and LAN use legacy geometry.");
+        menuNote(form,"Detailed models: local garage, driving, LAN and new replays. Old replays use legacy geometry.");
         TextView msaaLabel=new TextView(this);msaaLabel.setText(tr("Multisample anti-aliasing"));form.addView(msaaLabel);
         Spinner msaa=new Spinner(this);msaa.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"MSAA off","MSAA 2x","MSAA 4x"})));
         msaa.setSelection(current.msaa==4?2:current.msaa==2?1:0);form.addView(msaa);

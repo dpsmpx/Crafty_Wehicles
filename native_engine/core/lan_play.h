@@ -96,6 +96,7 @@ class LanPlay {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
+    bool detailed_models=false;
     static std::optional<LanPlay> host(const frame::Design& design,std::uint16_t port,std::string_view bind="127.0.0.1",bool cooperative=false,unsigned capacity=8,const maps::Definition* selected_map=nullptr,bool discover=false,net::Competition competition=net::Competition::none,std::string_view code={}){
         const auto map=selected_map?*selected_map:cooperative?convoy_yard():match_yard();
         if(!cab(design)||!Vehicle::create_hybrid(design)||!maps::admission(map,design).empty())return std::nullopt;
@@ -367,9 +368,9 @@ public:
         }
         // Unowned rope/spring endpoints cannot be translated safely.
         // In that case compensate the chase camera only.
-        if(scene.ropes.empty()&&scene.springs.empty()&&norm(lead)>0)
+        if(scene.ropes.empty()&&scene.springs.empty()&&scene.actuator_rods.empty()&&norm(lead)>0)
             for(auto& i:scene.instances)if(i.key.player==player())i.shape.center=i.shape.center+lead;
-        auto batches=render::scene_batches(scene,spring_style);
+        auto batches=render::scene_batches(scene,spring_style,detailed_models);
         if(roster()&&roster()->competition==net::Competition::capture){
             for(unsigned zone=0;zone<net::capture_x.size();++zone){
             const auto mask=roster()->capture.zone(zone);

@@ -405,6 +405,13 @@ static int regression_test(){
     check(client->greeting()&&second->greeting()&&client->greeting()->epoch==42&&
           client->greeting()->player!=second->greeting()->player&&server->host().arena().vehicles().size()==2,"connection-bound IDs");
     check(client->replica()&&client->replica()->current()&&client->replica()->current()->scene.instances.size()==34,"real snapshot");
+    const auto real_visual=client->replica()->scene();
+    check(std::all_of(real_visual.instances.begin(),real_visual.instances.end(),[](const auto& i){
+        return (i.key.kind!=cv::render::Kind::part&&i.key.kind!=cv::render::Kind::wheel)||!i.visual_id.empty();
+    }),"real LAN catalog metadata");
+    const auto real_legacy=cv::render::scene_batches(real_visual);
+    const auto real_detailed=cv::render::scene_batches(real_visual,cv::render::SpringStyle::simple,true);
+    check(real_detailed.boxes.size()+real_detailed.cylinders.size()>real_legacy.boxes.size()+real_legacy.cylinders.size(),"real LAN model expansion");
     check(client->input({0,0,true})&&client->input({0.1,0,false})&&client->replaced_inputs()==1,"actual client coalesces unsent inputs");
     const double initial_z=server->host().arena().vehicle(client->greeting()->player)->body().pose().center.z;
     for(int i=0;i<120;++i){

@@ -1,7 +1,7 @@
 #pragma once
 #include "tcp_transport.h"
 namespace cv::net {
-inline constexpr std::uint64_t handshake_version=18;
+inline constexpr std::uint64_t handshake_version=19;
 inline constexpr std::uint16_t discovery_port=27852;
 inline constexpr std::uint32_t discovery_magic=0x444c5643;
 // Fixed-size request and reply (32 bytes each). No user data, strings,

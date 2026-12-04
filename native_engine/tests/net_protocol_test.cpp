@@ -14,6 +14,38 @@ int main(){
     check(h.join(1,d,{-5,1,0})&&h.join(2,d,{5,1,0}),"two peers");
     auto s=h.snapshot();n::Replica replica(55);check(s&&replica.receive(*s),"initial snapshot");
     check(replica.current()->scene.instances.size()==34,"two vehicles without duplicate shapes");
+    // Authoritative LAN metadata shares the replay codec but not its envelope.
+    auto visual_wire=h.snapshot(true);
+    check(visual_wire&&(*visual_wire)[4]==static_cast<unsigned>(n::Kind::snapshot_visual),"versioned visual snapshot");
+    auto visual=n::decode_visual_snapshot(*visual_wire);
+    check(visual&&visual->scene.instances.size()==34,"visual snapshot decode");
+    for(const auto& i:visual->scene.instances)if(i.key.kind==cv::render::Kind::part||i.key.kind==cv::render::Kind::wheel)
+        check(!i.visual_id.empty()&&cv::domain::find_spec(i.visual_id)&&i.visual_health==1,"authoritative model metadata");
+    auto visual_next=*visual;visual_next.tick+=6;
+    auto& changed_visual=visual_next.scene.instances.front();
+    const auto previous_axes=changed_visual.visual_axes;
+    const auto rotation=rotation_delta({0,1,0},0.6);
+    for(auto& axis:changed_visual.visual_axes)axis=rotate(rotation,axis);
+    changed_visual.visual_health=0.5;
+    auto visual_next_wire=n::encode_visual_snapshot(visual_next);
+    check(visual_next_wire.has_value(),"visual next snapshot");
+    n::Replica visual_replica(55);
+    check(visual_replica.receive(*visual_wire)&&visual_replica.receive(*visual_next_wire),"replica visual frames");
+    auto visual_middle=visual_replica.scene(0.5);
+    check(norm(visual_middle.instances.front().visual_axes[0]-rotate(rotation_delta({0,1,0},0.3),previous_axes[0]))<1e-5&&
+          visual_middle.instances.front().visual_health==0.5,"visual orientation interpolates, health newest");
+    n::Baseline visual_base{visual->tick,n::snapshot_digest(*visual_wire),*visual_wire};
+    auto visual_delta=n::make_delta(visual_base,*visual_next_wire);
+    check(visual_delta&&n::apply_delta(&visual_base,*visual_delta).bytes==*visual_next_wire,"visual delta exact reconstruction");
+    auto malformed_visual=*visual_wire;malformed_visual.pop_back();
+    check(!n::decode_visual_snapshot(malformed_visual),"truncated visual snapshot");
+    auto bad_visual=visual_next;bad_visual.scene.instances.front().visual_id="invalid_model";
+    check(!n::encode_visual_snapshot(bad_visual),"reject unknown visual model");
+    n::Snapshot large_visual{55,1,{}};
+    for(unsigned id=1;id<=2048;++id)large_visual.scene.instances.push_back({
+        {cv::render::Kind::part,id,0,1},1,{{double(id%32),2,double(id/32)},{0.5,0.5,0.5}},{0.5,0.5,0.5},"block"});
+    const auto fallback=n::encode_visual_snapshot(large_visual);
+    check(fallback&&(*fallback)[4]==static_cast<unsigned>(n::Kind::snapshot)&&n::decode_visual_snapshot(*fallback).has_value(),"large visual publication bounded fallback");
     auto packet=n::encode(n::Input{55,1,0,{0.8,0.2,false}});
     check(packet&&h.receive(1,*packet)&&!h.receive(1,*packet)&&!h.receive(3,*packet),"command and replay");
     auto bad=*packet;bad.push_back(0);check(!h.receive(2,bad),"oversized input");

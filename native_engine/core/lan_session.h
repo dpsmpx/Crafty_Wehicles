@@ -420,7 +420,7 @@ public:
             }
         }
         if(host_.tick()%6==0&&std::any_of(connections_.begin(),connections_.end(),[](const auto& c){return c.id!=0&&c.socket.open();})){
-            auto snapshot=host_.snapshot();if(!snapshot)return false;
+            auto snapshot=host_.snapshot(true);if(!snapshot)return false;
             auto progress=cargo_?encode(CargoProgress{epoch_,host_.tick(),cargo_->elapsed(),cargo_->hold(),cargo_->completed(),cargo_->total(),cargo_->result()}):std::nullopt;
             if(cargo_&&!progress)return false;
             Roster roster{epoch_,host_.tick(),capacity_,cargo_.has_value(),{}};

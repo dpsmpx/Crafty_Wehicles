@@ -944,7 +944,7 @@ public:
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
         if(editing_){if(shared_)sync_shared();if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
         if(lan_){
-            lan_->spring_style=spring_style;const auto before=lan_->terrain_generation();
+            lan_->spring_style=spring_style;lan_->detailed_models=detailed_models;const auto before=lan_->terrain_generation();
             auto f=lan_->advance(elapsed,input);
             if(before!=lan_->terrain_generation())++terrain_revision_;
             return f;

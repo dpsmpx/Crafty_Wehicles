@@ -9,7 +9,7 @@ using namespace cv::physics;
 // peer and supplies its bound player ID, not the incoming packet.
 inline constexpr std::uint32_t magic=0x31564e43u;
 inline constexpr std::size_t max_snapshot=256*1024;
-enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9,ping=10,pong=11,state_bundle=12,resync=13,resume=14,lobby_vote=15,match_history=16,draft_hello=17,draft_proposal=18,draft_state=19,draft_merge=20,draft_patch=21,draft_patch_merge=22};
+enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9,ping=10,pong=11,state_bundle=12,resync=13,resume=14,lobby_vote=15,match_history=16,draft_hello=17,draft_proposal=18,draft_state=19,draft_merge=20,draft_patch=21,draft_patch_merge=22,snapshot_visual=23};
 using Bytes=std::vector<std::uint8_t>;
 class Writer {
     Bytes out_;
@@ -109,6 +109,89 @@ inline std::optional<Snapshot> decode_snapshot(std::span<const std::uint8_t> dat
         for(std::uint32_t i=0;i<n;++i)links->push_back({r.vec(),r.vec()});
     if(!r.done()||!valid(s))return std::nullopt;
     render::sort_scene(s.scene);return s;
+}
+// Shared visual extension for LAN and replay. Only catalog IDs and
+// bounded presentation state are accepted, never arbitrary meshes.
+inline bool has_visual(const render::Instance& i){
+    return !i.visual_id.empty()||i.grip_closed||i.visual_health!=1.0;
+}
+inline bool valid_visual(const render::Instance& i){
+    if(!std::isfinite(i.visual_health)||i.visual_health<0||i.visual_health>1||i.visual_id.size()>32)return false;
+    if(i.visual_id.empty())return !i.grip_closed&&(!has_visual(i)||i.key.kind==render::Kind::beam);
+    const auto* spec=domain::find_spec(i.visual_id);
+    if(!spec||(i.key.kind!=render::Kind::part&&i.key.kind!=render::Kind::wheel)||
+       (i.key.kind==render::Kind::wheel&&!spec->has(domain::Flag::wheel))||
+       (i.grip_closed&&i.visual_id!="gripper"))return false;
+    if(i.key.piece>=static_cast<unsigned>(spec->size.x*spec->size.y*spec->size.z))return false;
+    // Vec3 is declared in vehicle, while vector math lives in physics.
+    // Qualify calls explicitly rather than relying on ADL (which finds
+    // vehicle::cross for integer Cell instead).
+    for(const auto& axis:i.visual_axes)
+        if(!physics::finite(axis)||std::abs(physics::norm(axis)-1)>0.001)return false;
+    return physics::norm(physics::operator-(physics::cross(i.visual_axes[0],i.visual_axes[1]),i.visual_axes[2]))<0.002;
+}
+inline std::optional<Bytes> encode_visual(const render::Scene& scene){
+    if(scene.instances.size()>2048||scene.actuator_rods.size()>256)return std::nullopt;
+    net::Writer w;w.u32(static_cast<std::uint32_t>(scene.instances.size()));
+    for(const auto& i:scene.instances){
+        if(!valid_visual(i))return std::nullopt;
+        w.u8(static_cast<std::uint8_t>(i.visual_id.size()));
+        for(char ch:i.visual_id)w.u8(static_cast<std::uint8_t>(ch));
+        if(!i.visual_id.empty())for(auto axis:i.visual_axes)w.vec(axis);
+        w.f32(i.visual_health);w.u8(i.grip_closed?1:0);
+    }
+    w.u32(static_cast<std::uint32_t>(scene.actuator_rods.size()));
+    for(const auto& rod:scene.actuator_rods){
+        if(!net::bounded(rod.a,10000)||!net::bounded(rod.b,10000))return std::nullopt;
+        w.vec(rod.a);w.vec(rod.b);
+    }
+    return w.finish();
+}
+inline bool decode_visual(std::span<const std::uint8_t> bytes,render::Scene& scene){
+    net::Reader r(bytes);
+    if(r.u32()!=scene.instances.size()||!r.good())return false;
+    for(auto& i:scene.instances){
+        const auto size=r.u8();if(size>32||!r.good())return false;
+        if(size){
+            std::string id;id.reserve(size);
+            for(unsigned k=0;k<size;++k)id.push_back(static_cast<char>(r.u8()));
+            const auto* spec=domain::find_spec(id);if(!spec||!r.good())return false;
+            i.visual_id=spec->id; // canonical static catalog lifetime
+            for(auto& axis:i.visual_axes)axis=r.vec();
+        }
+        i.visual_health=r.f32();const auto grip=r.u8();i.grip_closed=grip==1;
+        if(!r.good()||grip>1||!valid_visual(i))return false;
+    }
+    const auto rods=r.u32();if(rods>256||!r.good())return false;
+    scene.actuator_rods.reserve(rods);
+    for(unsigned k=0;k<rods;++k){
+        render::Segment rod{r.vec(),r.vec()};
+        if(!r.good()||!net::bounded(rod.a,10000)||!net::bounded(rod.b,10000))return false;
+        scene.actuator_rods.push_back(rod);
+    }
+    return r.done();
+}
+// Preserve the old snapshot codec for legacy replay frames and tests.
+// LAN v19 uses the new envelope and may fall back to a base snapshot if
+// the detailed state would exceed the publication budget.
+inline std::optional<Bytes> encode_visual_snapshot(Snapshot s){
+    render::sort_scene(s.scene);
+    auto base=encode(s);if(!base)return std::nullopt;
+    auto visual=encode_visual(s.scene);if(!visual)return std::nullopt;
+    constexpr std::size_t publication_limit=max_snapshot-16*1024;
+    if(17+base->size()+visual->size()>publication_limit)return base;
+    Writer w;w.header(Kind::snapshot_visual,s.epoch);w.u32(static_cast<std::uint32_t>(base->size()));
+    auto out=w.finish();out.insert(out.end(),base->begin(),base->end());out.insert(out.end(),visual->begin(),visual->end());
+    return out;
+}
+inline std::optional<Snapshot> decode_visual_snapshot(std::span<const std::uint8_t> data){
+    if(data.size()<33||data.size()>max_snapshot)return std::nullopt;
+    if(data[4]==static_cast<std::uint8_t>(Kind::snapshot))return decode_snapshot(data);
+    Reader r(data.first(17));auto epoch=r.header(Kind::snapshot_visual);const auto len=r.u32();
+    if(!epoch||!r.done()||len<33||len>data.size()-17)return std::nullopt;
+    auto base=decode_snapshot(data.subspan(17,len));
+    if(!base||base->epoch!=*epoch||!decode_visual(data.subspan(17+len),base->scene))return std::nullopt;
+    return base;
 }
 enum class EquipmentAction:std::uint8_t {
     attach,release,reel_in,reel_out,reel_stop,grip_close,grip_open,mechanism_min,mechanism_mid,mechanism_max,mechanism_hold,shift_up,shift_down,pulse_fire,pulse_reload,service
@@ -583,7 +666,10 @@ public:
         }
         return r;
     }
-    std::optional<Bytes> snapshot()const{return encode(Snapshot{epoch_,tick_,render::capture(arena_)});}
+    std::optional<Bytes> snapshot(bool detailed=false)const{
+        Snapshot s{epoch_,tick_,render::capture(arena_)};
+        return detailed?encode_visual_snapshot(std::move(s)):encode(s);
+    }
 };
 // No client-supplied pose, damage or outcome fields exist. The client
 // receives visual replicas; authoritative simulation stays on the host.
@@ -615,7 +701,7 @@ class Replica {
 public:
     explicit Replica(std::uint64_t epoch):epoch_(epoch){}
     bool receive(std::span<const std::uint8_t> data,bool reset_history=false,std::optional<std::uint64_t> expected_tick={}){
-        auto s=decode_snapshot(data);if(!s||s->epoch!=epoch_||(expected_tick&&s->tick!=*expected_tick)||(current_&&s->tick<=current_->tick))return false;
+        auto s=decode_visual_snapshot(data);if(!s||s->epoch!=epoch_||(expected_tick&&s->tick!=*expected_tick)||(current_&&s->tick<=current_->tick))return false;
         if(reset_history)previous_.reset();else previous_=std::move(current_);current_=std::move(*s);return true;
     }
     const std::optional<Snapshot>& current()const{return current_;}
@@ -657,6 +743,8 @@ public:
             if(prior.kind!=i.shape.kind||norm(prior.half-i.shape.half)>0.001||norm(prior.center-i.shape.center)>5)continue;
             i.shape.center=prior.center+(i.shape.center-prior.center)*t;
             i.shape.axes=render::axes(render::interpolate(axes_rotation(prior.axes),axes_rotation(i.shape.axes),t));
+            if(!i.visual_id.empty()&&i.visual_id==p->second->visual_id)
+                i.visual_axes=render::axes(render::interpolate(axes_rotation(p->second->visual_axes),axes_rotation(i.visual_axes),t));
         }
         return out;
     }

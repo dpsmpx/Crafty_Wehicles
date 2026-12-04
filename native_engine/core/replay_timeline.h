@@ -35,65 +35,9 @@ struct Sample {
 // CRF2 appends bounded render-only metadata after the unchanged network
 // snapshot. Record stable catalog strings, never arbitrary remote meshes.
 // Canonical key ordering is shared by encoder and the snapshot decoder.
-inline bool has_visual(const render::Instance& i){
-    return !i.visual_id.empty()||i.grip_closed||i.visual_health!=1.0;
-}
-inline bool valid_visual(const render::Instance& i){
-    if(!std::isfinite(i.visual_health)||i.visual_health<0||i.visual_health>1||i.visual_id.size()>32)return false;
-    if(i.visual_id.empty())return !i.grip_closed&&(!has_visual(i)||i.key.kind==render::Kind::beam);
-    const auto* spec=domain::find_spec(i.visual_id);
-    if(!spec||(i.key.kind!=render::Kind::part&&i.key.kind!=render::Kind::wheel)||
-       (i.key.kind==render::Kind::wheel&&!spec->has(domain::Flag::wheel))||
-       (i.grip_closed&&i.visual_id!="gripper"))return false;
-    if(i.key.piece>=static_cast<unsigned>(spec->size.x*spec->size.y*spec->size.z))return false;
-    // Vec3 is declared in vehicle, while vector math lives in physics.
-    // Qualify calls explicitly rather than relying on ADL (which finds
-    // vehicle::cross for integer Cell instead).
-    for(const auto& axis:i.visual_axes)
-        if(!physics::finite(axis)||std::abs(physics::norm(axis)-1)>0.001)return false;
-    return physics::norm(physics::operator-(physics::cross(i.visual_axes[0],i.visual_axes[1]),i.visual_axes[2]))<0.002;
-}
-inline std::optional<Bytes> encode_visual(const render::Scene& scene){
-    if(scene.instances.size()>2048||scene.actuator_rods.size()>256)return std::nullopt;
-    net::Writer w;w.u32(static_cast<std::uint32_t>(scene.instances.size()));
-    for(const auto& i:scene.instances){
-        if(!valid_visual(i))return std::nullopt;
-        w.u8(static_cast<std::uint8_t>(i.visual_id.size()));
-        for(char ch:i.visual_id)w.u8(static_cast<std::uint8_t>(ch));
-        if(!i.visual_id.empty())for(auto axis:i.visual_axes)w.vec(axis);
-        w.f32(i.visual_health);w.u8(i.grip_closed?1:0);
-    }
-    w.u32(static_cast<std::uint32_t>(scene.actuator_rods.size()));
-    for(const auto& rod:scene.actuator_rods){
-        if(!net::bounded(rod.a,10000)||!net::bounded(rod.b,10000))return std::nullopt;
-        w.vec(rod.a);w.vec(rod.b);
-    }
-    return w.finish();
-}
-inline bool decode_visual(std::span<const std::uint8_t> bytes,render::Scene& scene){
-    net::Reader r(bytes);
-    if(r.u32()!=scene.instances.size()||!r.good())return false;
-    for(auto& i:scene.instances){
-        const auto size=r.u8();if(size>32||!r.good())return false;
-        if(size){
-            std::string id;id.reserve(size);
-            for(unsigned k=0;k<size;++k)id.push_back(static_cast<char>(r.u8()));
-            const auto* spec=domain::find_spec(id);if(!spec||!r.good())return false;
-            i.visual_id=spec->id; // canonical static catalog lifetime
-            for(auto& axis:i.visual_axes)axis=r.vec();
-        }
-        i.visual_health=r.f32();const auto grip=r.u8();i.grip_closed=grip==1;
-        if(!r.good()||grip>1||!valid_visual(i))return false;
-    }
-    const auto rods=r.u32();if(rods>256||!r.good())return false;
-    scene.actuator_rods.reserve(rods);
-    for(unsigned k=0;k<rods;++k){
-        render::Segment rod{r.vec(),r.vec()};
-        if(!r.good()||!net::bounded(rod.a,10000)||!net::bounded(rod.b,10000))return false;
-        scene.actuator_rods.push_back(rod);
-    }
-    return r.done();
-}
+using net::has_visual;
+using net::encode_visual;
+using net::decode_visual;
 inline std::optional<Bytes> encode_sample(const Sample& sample){
     if(sample.time_us>duration_limit_us||!valid_camera(sample.camera)||(sample.audio>>62)!=0)return std::nullopt;
     net::Snapshot snapshot{1,sample.tick,sample.scene};
