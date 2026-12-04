@@ -143,6 +143,13 @@ int main(){
     const auto idText=std::to_string(elementId);
     check(w->command("element_list").starts_with("ELEMENT LIST\n0\t"+idText+"\t"),"element listing");
     check(w->command("element_select","[0,"+idText+"]")=="Selected #"+idText,"exact ID selection");
+    const auto oldCamera=w->camera();
+    w->camera().target={30,10,20};w->camera().distance=45;
+    check(w->command("element_locate","[0,"+idText+"]")=="Selected #"+idText&&w->design()==occupied,"locate without design mutation");
+    check(w->camera().distance==12&&std::abs(w->camera().target.x)<2&&std::abs(w->camera().target.z)<2,"focus selected part");
+    const auto focused=w->camera().target;
+    check(w->command("element_locate","[0,100000000]")=="Missing element"&&w->camera().target.x==focused.x&&w->camera().target.z==focused.z,"invalid locate keeps camera");
+    w->camera()=oldCamera;
     const auto inspector=w->command("editor_inspect");
     check(inspector.starts_with("INSPECTOR1\nPART\t"+idText+"\t1\t1\t")&&inspector.find("\nMass (kg)\t")!=std::string::npos,"block inspector exposes position but no unsupported logic or tuning");
     check(w->command("beam_profile_checked","[1,0,1]")=="Selection changed","beam inspector rejects stale selection");

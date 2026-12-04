@@ -1131,16 +1131,48 @@ public final class NativeActivity extends Activity {
     }
     // Group commands now share the structured selection inspector.
     private void elementListDialog(String raw){
-        java.util.ArrayList<String> labels=new java.util.ArrayList<>(),payloads=new java.util.ArrayList<>();
-        for(String row:raw.split("\n")){
-            String[] p=row.split("\t",-1);if(p.length!=6)return;
-            if(!p[0].equals("0")&&!p[0].equals("1")&&!p[0].equals("2")&&!p[0].equals("3"))return;
-            int id;try{id=Integer.parseInt(p[1]);}catch(NumberFormatException e){return;}if(id<1)return;
-            boolean link=p[0].equals("2")||p[0].equals("3");
-            labels.add("#"+id+" "+tr(p[2])+" ("+(link?tr("Endpoint nodes")+": "+p[3]+" / "+p[4]:p[3]+", "+p[4]+", "+p[5])+")"+(p[0].equals("1")?" · "+tr("Quarter-grid units"):""));
-            payloads.add("["+p[0]+","+id+"]");
-        }
-        new AlertDialog.Builder(this).setTitle(tr("Select element by ID")).setItems(labels.toArray(new String[0]),(d,i)->{if(editing&&!mapEditing&&!paused&&!modePending)editCommand("element_select",payloads.get(i));}).show();
+        if(!inspectorContext())return;
+        SelectionInspector.ElementList model=SelectionInspector.ElementList.parse(raw);
+        if(model==null){editorMessage("Invalid element list");return;}
+        clearInput();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search elements by name or #ID"));
+        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);form.addView(search);
+        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(SelectionInspector.ElementList.CATEGORIES)));
+        filter.setContentDescription(tr("Element category"));form.addView(filter);
+        CheckBox focus=new CheckBox(this);focus.setText(tr("Focus camera on selection"));focus.setChecked(true);form.addView(focus);
+        TextView count=new TextView(this);count.setTextColor(CvPalette.MUTED);form.addView(count);
+        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.ArrayList<SelectionInspector.ElementList.Item> visible=new java.util.ArrayList<>();
+        ArrayAdapter<String> rows=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1);list.setAdapter(rows);
+        Runnable refresh=()->{
+            visible.clear();visible.addAll(model.filter(filter.getSelectedItemPosition(),search.getText().toString(),this::tr));
+            rows.setNotifyOnChange(false);rows.clear();
+            for(SelectionInspector.ElementList.Item item:visible)rows.add(item.label(this::tr));
+            rows.notifyDataSetChanged();
+            count.setText(visible.isEmpty()?tr("No matching elements"):visible.size()+" / "+model.items.size());
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        filter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> parent,View child,int position,long id){refresh.run();}
+            public void onNothingSelected(AdapterView<?> parent){}
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Construction elements")).setView(form).setNeutralButton(tr("Refresh"),(d,w)->{
+            if(inspectorContext())editCommand("element_list","");
+        }).setNegativeButton(tr("Close"),null).create();
+        list.setOnItemClickListener((parent,view,position,id)->{
+            if(!inspectorContext()||position<0||position>=visible.size())return;
+            String payload=visible.get(position).payload();dialog.dismiss();
+            editCommand(focus.isChecked()?"element_locate":"element_select",payload);
+        });
+        form.setFocusableInTouchMode(true);form.requestFocus();
+        refresh.run();dialog.show();
+        if(dialog.getWindow()!=null){dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(520)),Math.max(dp(180),hud.getHeight()-dp(32)));}
     }
     private void elementPositionDialog(String raw){
         String[] p=raw.split("\t",-1);if(p.length!=6)return;
@@ -2777,7 +2809,7 @@ public final class NativeActivity extends Activity {
         inspectorAction(body,"Select",()->editCommand("select",""),false,dismiss);
         inspectorAction(body,"Toggle group selection",()->editCommand("group",""),false,dismiss);
         inspectorAction(body,"Select entire design",()->editCommand("group_select_all",""),false,dismiss);
-        inspectorAction(body,"Select element by ID",()->editCommand("element_list",""),false,dismiss);
+        inspectorAction(body,"Construction elements",()->editCommand("element_list",""),false,dismiss);
         inspectorAction(body,"Check construction",()->editCommand("design_check",""),false,dismiss);
         if(docked){
             inspectorDock=shell;hud.addView(shell,new FrameLayout.LayoutParams(dp(inspectorWidth()),dp(180),Gravity.TOP|Gravity.RIGHT));layoutInspector();

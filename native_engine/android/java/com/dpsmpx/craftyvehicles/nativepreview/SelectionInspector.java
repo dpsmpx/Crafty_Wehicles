@@ -4,6 +4,56 @@ import java.util.*;
 
 final class SelectionInspector {
     static final int POSITION=1,BEAM_PROFILE=2,LOGIC=4,TUNING=8,FLEX_PROFILE=16;
+    // The existing ELEMENT LIST wire rows carry stable kind/ID pairs and
+    // canonical English labels. Localized text is used only for presentation.
+    static final class ElementList {
+        static final String[] CATEGORIES={"All elements","Parts","Nodes and ports","Rigid connections","Flexible connections"};
+        static final class Item {
+            final int kind,id,x,y,z;final String name;
+            Item(int kind,int id,String name,int x,int y,int z){this.kind=kind;this.id=id;this.name=name;this.x=x;this.y=y;this.z=z;}
+            String payload(){return "["+kind+","+id+"]";}
+            String label(java.util.function.Function<String,String> tr){
+                return "#"+id+" "+tr.apply(name)+" ("+(kind>=2?tr.apply("Endpoint nodes")+": "+x+" / "+y:x+", "+y+", "+z)+")"+(kind==1?" · "+tr.apply("Quarter-grid units"):"");
+            }
+        }
+        final List<Item> items;
+        ElementList(List<Item> items){this.items=Collections.unmodifiableList(items);}
+        static ElementList parse(String raw){
+            if(raw==null||raw.length()>1048576)return null;
+            List<Item> result=new ArrayList<>();Set<String> keys=new HashSet<>();
+            if(raw.isEmpty())return new ElementList(result);
+            String[] lines=raw.split("\\n",-1);
+            if(lines.length>10000)return null;
+            try{
+                for(String line:lines){
+                    String[] a=line.split("\\t",-1);
+                    if(a.length!=6||a[2].isEmpty()||a[2].length()>128)return null;
+                    int kind=Integer.parseInt(a[0]),id=Integer.parseInt(a[1]),x=Integer.parseInt(a[3]),y=Integer.parseInt(a[4]),z=Integer.parseInt(a[5]);
+                    if(kind<0||kind>3||id<1||id>100000000||!keys.add(kind+":"+id))return null;
+                    if(kind>=2&&(x<1||x>100000000||y<1||y>100000000||x==y||z!=0))return null;
+                    result.add(new Item(kind,id,a[2],x,y,z));
+                }
+            }catch(NumberFormatException e){return null;}
+            return new ElementList(result);
+        }
+        static String normalize(String s){return s.toLowerCase(Locale.ROOT).replace('ё','е');}
+        List<Item> filter(int category,String query,java.util.function.Function<String,String> tr){
+            if(category<0||category>=CATEGORIES.length)category=0;
+            String q=normalize(query==null?"":query.trim());String[] terms=q.isEmpty()?new String[0]:q.split("\\s+");
+            List<Item> result=new ArrayList<>();
+            for(Item item:items){
+                if(category!=0&&category!=item.kind+1)continue;
+                String hay=normalize(item.label(tr)+" "+item.name+" "+CATEGORIES[item.kind+1]+" "+tr.apply(CATEGORIES[item.kind+1]));
+                boolean match=true;
+                for(String term:terms){
+                    // A standalone #ID is an exact identity query.
+                    if(term.startsWith("#")&&term.length()>1? !term.equals("#"+item.id):!hay.contains(term)){match=false;break;}
+                }
+                if(match)result.add(item);
+            }
+            return result;
+        }
+    }
     static final class MapObjects {
         static final int FIXED=1,MOVING=2,TARGET=4,LINKED=8,SELECTED=16;
         static final String[] NAMES={"Crate","Container","Plank","Platform","Barrel"};

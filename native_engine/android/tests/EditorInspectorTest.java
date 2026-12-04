@@ -3,6 +3,14 @@ import java.util.*;
 public final class EditorInspectorTest {
     private static void check(boolean ok,String name){if(!ok)throw new AssertionError(name);}
     public static void main(String[] args){
+        SelectionInspector.ElementList elements=SelectionInspector.ElementList.parse("0\t1\tCab\t0\t0\t0\n0\t10\tWheel\t1\t0\t0\n1\t2\tFree node\t-4\t2\t0\n2\t3\tBeam\t2\t4\t0\n3\t4\tSpring\t2\t4\t0");
+        check(elements!=null&&elements.items.size()==5,"element browser model");
+        check(elements.filter(0,"#1",x->x).size()==1&&elements.filter(0,"#1",x->x).get(0).payload().equals("[0,1]"),"exact ID filter");
+        check(elements.filter(1,"wheel",x->x).size()==1&&elements.filter(2,"wheel",x->x).isEmpty(),"combined category search");
+        check(elements.filter(4,"пружина",x->x.equals("Spring")?"Пружина":x).size()==1,"localized search");
+        check(elements.filter(3,"2 4",x->x).size()==1&&elements.filter(0,"missing",x->x).isEmpty(),"endpoint multi-term and no match");
+        check(SelectionInspector.ElementList.parse("0\t1\tCab\t0\t0\t0\n0\t1\tCab\t0\t0\t0")==null,"duplicate element rejected");
+        check(SelectionInspector.ElementList.parse("3\t4\tSpring\t2\t2\t0")==null&&SelectionInspector.ElementList.parse("1\t2\tNode\tNaN\t0\t0")==null,"malformed element rejected");
         SelectionInspector part=SelectionInspector.parse("INSPECTOR1\nPART\t3\t1\t5\tCab\nPosition\t1, 2, 3");
         check(part!=null&&part.has(SelectionInspector.LOGIC)&&!part.has(SelectionInspector.TUNING),"part caps");
         check(SelectionInspector.parse("INSPECTOR1\nPORT\t2\t1\t1\tPort")==null,"port cannot move");

@@ -1499,7 +1499,7 @@ public:
                 out+="\n3\t"+std::to_string(f.id)+"\t"+(f.kind==frame::FlexKind::spring?"Spring":f.kind==frame::FlexKind::rope?"Rope":"Damper")+"\t"+std::to_string(f.a)+"\t"+std::to_string(f.b)+"\t0";
             return out=="ELEMENT LIST"?"No elements to select":out;
         }
-        if(action=="element_select"){
+        if(action=="element_select"||action=="element_locate"){
             json::Value value;int kind=0,id=0;
             if(!json::Parser(payload).parse(value))return "Missing element";
             const auto* row=value.as<json::Value::Array>();
@@ -1510,6 +1510,33 @@ public:
             if(kind==2&&!std::any_of(editor_.design().beams.begin(),editor_.design().beams.end(),[&](const auto& b){return b.id==key;}))return "Missing element";
             if(kind==3&&!std::any_of(editor_.design().flex.begin(),editor_.design().flex.end(),[&](const auto& f){return f.id==key;}))return "Missing element";
             const ObjectKind kinds[]={ObjectKind::part,ObjectKind::node,ObjectKind::beam,ObjectKind::flex};
+            if(action=="element_locate"){
+                // Only camera and selection change. The design and history do not.
+                const auto& d=editor_.design();
+                std::optional<Vec3> center;
+                const auto node_position=[&](Id node)->std::optional<Vec3>{
+                    const auto it=std::find_if(d.nodes.begin(),d.nodes.end(),[&](const auto& n){return n.id==node;});
+                    return it==d.nodes.end()?std::nullopt:std::optional<Vec3>(frame::position(it->quarter));
+                };
+                const auto midpoint=[&](Id a,Id b)->std::optional<Vec3>{
+                    const auto pa=node_position(a),pb=node_position(b);
+                    if(!pa||!pb)return std::nullopt;
+                    return (*pa+*pb)*0.5;
+                };
+                if(kind==0){
+                    const auto scene=preview(d);
+                    for(const auto& instance:scene.instances)
+                        if(object_kind(instance.key.kind)==ObjectKind::part&&instance.key.id==key){center=instance.shape.center;break;}
+                    if(!center)for(const auto& p:d.blocks.parts)if(p.id==key){
+                        center=Vec3{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)};break;
+                    }
+                }else if(kind==1)center=node_position(key);
+                else if(kind==2){for(const auto& b:d.beams)if(b.id==key){center=midpoint(b.a,b.b);break;}}
+                else{for(const auto& f:d.flex)if(f.id==key){center=midpoint(f.a,f.b);break;}}
+                if(!center)return "Missing element";
+                edit_camera_.target=*center+lift_;
+                edit_camera_.distance=std::clamp(edit_camera_.distance,3.0,12.0);
+            }
             clear_selection();multi_=false;tool_=Tool::select;selected_=Selection{kinds[kind],key};invalidate();return "Selected #"+std::to_string(key);
         }
         if(action=="element_position"||action=="element_move"){

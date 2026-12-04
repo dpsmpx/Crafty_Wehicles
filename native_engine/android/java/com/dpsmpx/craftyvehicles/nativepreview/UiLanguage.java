@@ -1432,6 +1432,16 @@ final class UiLanguage {
     }
     static {
         RU.put("Transform selection","Трансформация выделения");
+        RU.put("Construction elements","Элементы конструкции");
+        RU.put("All elements","Все элементы");
+        RU.put("Nodes and ports","Узлы и порты");
+        RU.put("Rigid connections","Жёсткие соединения");
+        RU.put("Flexible connections","Гибкие соединения");
+        RU.put("Search elements by name or #ID","Поиск по названию или #ID");
+        RU.put("Element category","Категория элемента");
+        RU.put("Focus camera on selection","Навести камеру на выделение");
+        RU.put("No matching elements","Нет подходящих элементов");
+        RU.put("Invalid element list","Некорректный список элементов");
         RU.put("Transform","Трансформация");
         RU.put("Select a map object first","Сначала выберите объект карты");
         RU.put("Invalid map transform","Некорректная трансформация объекта");
