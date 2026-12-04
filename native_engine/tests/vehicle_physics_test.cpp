@@ -273,6 +273,48 @@ int main(){
         check(b.longitudinal>0&&b.longitudinal<a.longitudinal,"light dynamic deck reduces actual tire force");
         check(moving->world().body(90)->velocity().z<0,"opposite reaction on dynamic deck");
     }
+    // Verify the actual force request against a pre-step geometric contact
+    // snapshot for decks supporting one or two wheels of a six-wheel car.
+    for(std::size_t count:{std::size_t(1),std::size_t(2)}){
+        auto design=car();
+        for(auto& part:design.parts)if(part.kind=="cab")part.settings["transmission"]={{"tire_model",std::string("rotational")}};
+        auto v=Vehicle::create(design);check(bool(v),"support count fixture");
+        const Vec3 center{2,0.45,count==1?0.0:-0.5},half{0.35,0.20,count==1?0.45:0.55};
+        check(v->add_prop({90,PropKind::platform,center,half,5,{}}),"support count deck");
+        Ground ground;
+        struct Response {std::size_t index;double longitudinal,lateral,cross;};
+        std::vector<Response> response;
+        const auto& chassis=v->body();
+        for(std::size_t k=0;k<v->wheels().size();++k){
+            const auto& w=v->wheels()[k];
+            const auto orientation=chassis.pose().rotation;
+            const auto up=rotate(orientation,{0,1,0}),forward=rotate(orientation,{0,0,1});
+            const auto hit=finite_tire_contact(v->world(),ground,chassis.world_point(w.mount),up,forward,w.radius,w.rest+w.travel,{90});
+            if(!hit||hit->dynamic_body!=90)continue;
+            const auto normal=hit->hit.normal;
+            auto heading=forward-normal*dot(forward,normal);heading=heading/norm(heading);
+            const auto lateral=cross(normal,heading);
+            const auto* deck=v->world().body(90);
+            const auto a=tire_point_inverse_mass(chassis,deck,hit->hit.point,heading,w.mass_share,count);
+            const auto b=tire_point_inverse_mass(chassis,deck,hit->hit.point,lateral,w.mass_share,count);
+            response.push_back({k,a,b,tire_cross_inverse_mass(chassis,deck,hit->hit.point,heading,lateral,w.mass_share,count,a,b)});
+        }
+        check(response.size()==count,"deck supports exact wheel count");
+        run(*v,1,{1,0,false},ground);
+        std::size_t actual=0;
+        for(const auto& w:v->wheels())actual+=w.contact&&w.support_body==90;
+        check(actual==count,"cached geometry preserves contacts");
+        for(const auto& r:response){
+            const auto& w=v->wheels()[r.index];
+            check(w.contact&&w.support_body==90&&w.slip_speed>0,"driven deck contact");
+            auto f=tire_tangent_request(w.slip_speed,w.lateral_speed,r.longitudinal+w.radius*w.radius/w.inertia,r.lateral,r.cross,dt);
+            const auto profile=surface_profile(w.surface);
+            const double limit=profile.grip*0.6*w.grip*(w.offroad?profile.offroad:1)*w.load;
+            const double combined=std::hypot(f.longitudinal,f.lateral);
+            check(combined<limit,"fixture exposes effective mass without friction saturation");
+            check(std::abs(w.longitudinal-f.longitudinal)<1e-8&&std::abs(w.lateral-f.lateral)<1e-8,"actual support contact count controls both tire axes");
+        }
+    }
     {
         auto sidecar=Vehicle::create(car());check(bool(sidecar),"side contact fixture");
         check(sidecar->add_obstacle(90,{2.22,0.55,0},{0.10,0.55,0.35}),"sidewall obstacle");

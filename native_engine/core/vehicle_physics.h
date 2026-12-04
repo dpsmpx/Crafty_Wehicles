@@ -1125,7 +1125,33 @@ private:
                 if(!inserted){it->second.first=std::min(it->second.first,w.mount.x);it->second.second=std::max(it->second.second,w.mount.x);}
             }
         }
-        for(auto& w:wheels_){
+        const auto wheel_angle=[&](const WheelState& w){
+            return !transmission_.differential()&&w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
+        };
+        // In a private world all tire contacts on each external body are
+        // known before accumulating forces. Count only live wheels whose
+        // chosen supporting geometry belongs to that body; retain geometric
+        // zero-load contacts as a conservative bound. Shared worlds still
+        // use the previous per-vehicle bound until a global contact pass exists.
+        const bool cache_contacts=transmission_.rotational()&&!shared_&&!supports.empty();
+        std::vector<std::optional<SceneWheelHit>> cached_contacts;
+        std::map<BodyId,std::size_t> support_counts;
+        if(cache_contacts){
+            cached_contacts.resize(wheels_.size());
+            for(std::size_t k=0;k<wheels_.size();++k){
+                const auto& w=wheels_[k];
+                if(!energy_.alive(w.id))continue;
+                const auto& chassis=*world_->body(w.owner);
+                const auto orientation=chassis.pose().rotation;
+                const auto angle=wheel_angle(w);
+                const auto up=rotate(orientation,{0,1,0});
+                const auto forward=rotate(orientation,{std::sin(angle),0,std::cos(angle)});
+                cached_contacts[k]=finite_tire_contact(*world_,ground,chassis.world_point(w.mount),up,forward,w.radius,w.rest+w.travel,supports);
+                if(cached_contacts[k]&&cached_contacts[k]->dynamic_body)++support_counts[cached_contacts[k]->dynamic_body];
+            }
+        }
+        for(std::size_t k=0;k<wheels_.size();++k){
+            auto& w=wheels_[k];
             auto& chassis=*world_->body(w.owner);
             const auto orientation=chassis.pose().rotation;
             const auto up=rotate(orientation,{0,1,0});
@@ -1135,7 +1161,7 @@ private:
             w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=w.slip_speed=w.slip_ratio=0;w.grip_limited=false;
             w.previous_length=w.suspension_length;w.previous_angle=w.angle;w.previous_rotation=w.rotation;
             w.suspension_length=w.rest;
-            w.angle=!transmission_.differential()&&w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
+            w.angle=wheel_angle(w);
             auto mount=chassis.world_point(w.mount);
             w.center=mount-up*w.rest;
             if(!energy_.alive(w.id)){w.angular_speed=0;continue;}
@@ -1160,7 +1186,7 @@ private:
             const auto free_roll=[&](){if(rotational)w.rotation=std::remainder(w.rotation+w.angular_speed*dt,2*std::acos(-1.0));};
             const Vec3 local{std::sin(w.angle),0,std::cos(w.angle)};
             const auto forward=rotate(orientation,local);
-            const auto scene=finite_tire_contact(*world_,ground,mount,up,forward,w.radius,w.rest+w.travel,supports);
+            const auto scene=cache_contacts?cached_contacts[k]:finite_tire_contact(*world_,ground,mount,up,forward,w.radius,w.rest+w.travel,supports);
             // Sidewall/curb collision at the mechanically reachable pose,
             // independent of whether the suspension has ground support.
             const double side_length=scene?std::clamp(scene->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
@@ -1219,9 +1245,10 @@ private:
             if(rotational){
                 w.slip_speed=w.angular_speed*w.radius-long_speed;
                 w.slip_ratio=w.slip_speed/std::max({1.0,std::abs(long_speed),std::abs(w.angular_speed*w.radius)});
-                const auto inverse=tire_point_inverse_mass(chassis,support_body,point,heading,share,wheels_.size());
-                const auto lateral_inverse=tire_point_inverse_mass(chassis,support_body,point,lateral,share,wheels_.size());
-                const auto coupled=tire_cross_inverse_mass(chassis,support_body,point,heading,lateral,share,wheels_.size(),inverse,lateral_inverse);
+                const auto contacts=cache_contacts&&support_body?support_counts.at(scene->dynamic_body):wheels_.size();
+                const auto inverse=tire_point_inverse_mass(chassis,support_body,point,heading,share,contacts);
+                const auto lateral_inverse=tire_point_inverse_mass(chassis,support_body,point,lateral,share,contacts);
+                const auto coupled=tire_cross_inverse_mass(chassis,support_body,point,heading,lateral,share,contacts,inverse,lateral_inverse);
                 const auto requested=brake_budget>0&&w.angular_speed==0
                     ?tire_locked_tangent_request(w.slip_speed,lat_speed,inverse,lateral_inverse,coupled,w.radius,w.inertia,brake_budget,dt)
                     :tire_tangent_request(w.slip_speed,lat_speed,inverse+w.radius*w.radius/w.inertia,lateral_inverse,coupled,dt);
