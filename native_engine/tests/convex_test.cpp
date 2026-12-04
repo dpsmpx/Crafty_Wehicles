@@ -46,11 +46,17 @@ int main(){
     auto moving_hit=tire_side_sweep(moving,*tire,{0,1,0},{},dt,{});
     check(moving_hit&&near(moving_hit->fraction,0.8)&&moving_hit->surface_velocity.x==-3,"moving barrier reaches stationary tire");
     World dynamic;
-    check(add_prop(dynamic,{14,PropKind::crate,{0.6,1,0},{0.02,0.7,0.6},10,{}}),"dynamic swept barrier");
+    // Dynamic bodies enforce a minimum half extent of 0.05 m, unlike
+    // static obstacle geometry. Keep this fixture within that contract.
+    check(!add_prop(dynamic,{14,PropKind::crate,{0.6,1,0},{0.02,0.7,0.6},10,{}}),"invalid thin dynamic body rejected");
+    constexpr double dynamic_half=0.05;
+    check(add_prop(dynamic,{14,PropKind::crate,{0.6,1,0},{dynamic_half,0.7,0.6},10,{}}),"dynamic swept barrier");
     auto* moving_body=dynamic.body(14);
     check(moving_body->add_impulse({-120,0,0},moving_body->pose().center),"dynamic barrier velocity");
     auto dynamic_hit=tire_side_sweep(dynamic,*tire,{0,1,0},{48,0,0},dt,{14});
-    check(dynamic_hit&&dynamic_hit->dynamic_body==14&&near(dynamic_hit->fraction,0.84),"dynamic relative swept crossing");
+    const double dynamic_fraction=(0.6-dynamic_half-tire_half_width)/((48+12)*dt);
+    check(near(dynamic_fraction,0.78),"dynamic fixture analytic time of impact");
+    check(dynamic_hit&&dynamic_hit->predicted&&dynamic_hit->dynamic_body==14&&near(dynamic_hit->fraction,dynamic_fraction)&&dynamic_hit->normal.x<-0.99,"dynamic relative swept crossing");
     check(!tire_side_sweep(dynamic,*tire,{0,1,0},{48,0,0},dt,{}),"excluded body not swept");
     World rolling;
     PropDesc barrel{1,PropKind::barrel,{0,0.51,0},{0.5,0.7,0.5},20,rotation_delta({0,0,1},std::acos(-1.0)/2)};
