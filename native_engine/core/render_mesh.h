@@ -131,7 +131,8 @@ inline bool partition_cylinder_lod(const std::vector<PackedInstance>& source,con
 // The snapshot stores one proxy per occupied cell in canonical footprint
 // order. Emit the complete visual only for piece zero, retaining all
 // original proxies for picking, replay and the lightweight mode.
-inline bool structural_part(Batches& out,const Instance& i,const domain::Spec& spec){
+template<class Emit>
+inline bool structural_geometry(Emit& emit,const Instance& i,const domain::Spec& spec){
     const auto id=spec.id;
     const bool standard=id=="block",light=id=="light_block",reinforced=id=="reinforced_block";
     const bool armor=id=="armor"||id=="armor_long";
@@ -145,7 +146,7 @@ inline bool structural_part(Batches& out,const Instance& i,const domain::Spec& s
     const Vec3 center=i.shape.center+a[0]*(half.x-0.5)+a[1]*(half.y-0.5)+a[2]*(half.z-0.5);
     const Vec3 metal{0.46,0.49,0.52},dark{0.18,0.20,0.22};
     const auto box=[&](Vec3 p,Vec3 h,Vec3 color,Material material=Material::painted){
-        out.boxes.push_back(pack(Instance{{},i.owner,{center+a[0]*p.x+a[1]*p.y+a[2]*p.z,h,a},color},material));
+        emit(Box{center+a[0]*p.x+a[1]*p.y+a[2]*p.z,h,a},color,material);
     };
     if(standard){
         box({},{0.44,0.44,0.44},i.color);
@@ -230,11 +231,11 @@ inline bool detailed_frame_beam(Batches& out,const Instance& i){
 // First original low-poly model pack. All pieces share the existing two
 // instanced meshes; no per-part GPU allocation. Coordinates are in the
 // canonical one-cell frame (+Z forward, +Y up, +X wheel axle).
-inline bool detailed_part(Batches& out,const Instance& i){
+template<class Emit>
+inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* spec){
     const auto id=i.visual_id;
-    const auto* spec=domain::find_spec(id);
     if(!spec)return false;
-    if(structural_part(out,i,*spec))return true;
+    if(structural_geometry(emit,i,*spec))return true;
     if(spec->size!=vehicle::Cell{1,1,1})return false;
     auto a=i.visual_axes;
     const auto turn_about_y=[&](double angle){
@@ -244,16 +245,16 @@ inline bool detailed_part(Batches& out,const Instance& i){
     };
     const auto place=[&](Vec3 p){return i.shape.center+a[0]*p.x+a[1]*p.y+a[2]*p.z;};
     const auto box=[&](Vec3 p,Vec3 h,Vec3 c,Material material=Material::painted){
-        out.boxes.push_back(pack(Instance{{},i.owner,{place(p),h,a},c},material));
+        emit(Box{place(p),h,a},c,material);
     };
     const auto axle=[&](Vec3 p,double r,double half,Vec3 c,Material material=Material::metal){
-        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},{a[2],a[0],a[1]},ShapeKind::prism24},c},material));
+        emit(Box{place(p),{r,half,r},{a[2],a[0],a[1]},ShapeKind::prism24},c,material);
     };
     const auto top=[&](Vec3 p,double r,double half,Vec3 c,Material material=Material::metal){
-        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},a,ShapeKind::prism24},c},material));
+        emit(Box{place(p),{r,half,r},a,ShapeKind::prism24},c,material);
     };
     const auto front=[&](Vec3 p,double r,double half,Vec3 c,Material material=Material::metal){
-        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},{a[1],a[2],a[0]},ShapeKind::prism24},c},material));
+        emit(Box{place(p),{r,half,r},{a[1],a[2],a[0]},ShapeKind::prism24},c,material);
     };
     const Vec3 metal{0.46,0.49,0.52},dark{0.10,0.12,0.15},glass{0.14,0.30,0.40},rubber{0.09,0.10,0.12};
     if(spec->has(domain::Flag::wheel)){
@@ -277,8 +278,8 @@ inline bool detailed_part(Batches& out,const Instance& i){
             const double t=k*std::acos(-1.0)/4;
             const auto radial=a[1]*std::cos(t)+a[2]*std::sin(t);
             const auto tangent=a[2]*std::cos(t)-a[1]*std::sin(t);
-            out.boxes.push_back(pack(Instance{{},i.owner,{i.shape.center+radial*(r*0.95),
-                {width*0.80,r*0.035,r*0.12},{a[0],radial,tangent}},dark},Material::rubber));
+            emit(Box{i.shape.center+radial*(r*0.95),
+                {width*0.80,r*0.035,r*0.12},{a[0],radial,tangent}},dark,Material::rubber);
         }
         return true;
     }
@@ -393,7 +394,7 @@ inline bool detailed_part(Batches& out,const Instance& i){
         // retaining the dial centre at local (0,0.38,0.12).
         const auto dial_center=place({0,0.43,0.12});
         turn_about_y(model_angle(i.motion_level));
-        out.boxes.push_back(pack(Instance{{},i.owner,{dial_center+a[2]*0.065,{0.025,0.015,0.09},a},{0.90,0.64,0.18}},Material::painted));
+        emit(Box{dial_center+a[2]*0.065,{0.025,0.015,0.09},a},{0.90,0.64,0.18},Material::painted);
         return true;
     }
     if(id=="piston"||id=="piston_long"){
@@ -541,8 +542,8 @@ inline bool detailed_part(Batches& out,const Instance& i){
             const double length=norm(delta);
             const auto dir=delta/length;
             const auto side=cross(a[1],dir);
-            out.boxes.push_back(pack(Instance{{},i.owner,{place({(x0+x1)*0.5,0.33,(z0+z1)*0.5}),
-                {0.032,0.025,length*0.5},{side,a[1],dir}},ink},Material::plastic));
+            emit(Box{place({(x0+x1)*0.5,0.33,(z0+z1)*0.5}),
+                {0.032,0.025,length*0.5},{side,a[1],dir}},ink,Material::plastic);
         };
         box({0,-0.10,0},{0.37,0.35,0.38},i.color,Material::plastic);
         box({0,0.27,0},{0.33,0.045,0.33},dark,Material::plastic);
@@ -592,6 +593,81 @@ inline bool detailed_part(Batches& out,const Instance& i){
     }
     return false;
 }
+inline void emit_component(Batches& out,BodyId owner,const Box& shape,Vec3 color,Material material){
+    (shape.kind==ShapeKind::box?out.boxes:out.cylinders).push_back(pack(Instance{{},owner,shape,color},material));
+}
+inline bool detailed_part(Batches& out,const Instance& i){
+    auto emit=[&](const Box& shape,Vec3 color,Material material){emit_component(out,i.owner,shape,color,material);};
+    return detailed_geometry(emit,i,domain::find_spec(i.visual_id));
+}
+// Immutable catalog recipes, bounded by the fixed catalog rather than
+// by object identity, paint, player, session, frame or network input.
+// Stateful and variable-size models deliberately keep the direct path.
+// Static multicolumn parts retain their existing piece-zero emission.
+inline bool cacheable_model(const domain::Spec& spec){
+    return spec.size==vehicle::Cell{1,1,1}&&!spec.has(domain::Flag::wheel)&&
+        !rotating_model(spec.id)&&spec.capacity==0&&spec.id!="switch"&&spec.id!="lamp"&&spec.id!="gripper";
+}
+struct LocalComponent {
+    Box shape;
+    Vec3 base{},gain{};
+    Material material{};
+};
+struct LocalModel {
+    std::vector<LocalComponent> pieces;
+    bool valid{};
+};
+inline const auto& local_model_catalog(){
+    static const auto models=[]{
+        std::array<LocalModel,domain::specs.size()> result{};
+        for(std::size_t k=0;k<domain::specs.size();++k){
+            const auto& spec=domain::specs[k];
+            if(!cacheable_model(spec))continue;
+            Instance i{{Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{0,0,0},spec.id};
+            auto& recipe=result[k];
+            auto black=[&](const Box& shape,Vec3 c,Material m){recipe.pieces.push_back({shape,c,{},m});};
+            if(!detailed_geometry(black,i,&spec)||recipe.pieces.empty()||recipe.pieces.size()>16){recipe.pieces.clear();continue;}
+            i.color={1,1,1};std::size_t n=0;bool valid=true;
+            auto white=[&](const Box& shape,Vec3 c,Material m){
+                if(n>=recipe.pieces.size()){valid=false;return;}
+                auto& p=recipe.pieces[n++];
+                if(p.material!=m||p.shape.kind!=shape.kind||norm(p.shape.center-shape.center)>1e-12||norm(p.shape.half-shape.half)>1e-12)valid=false;
+                for(unsigned axis=0;axis<3;++axis)if(norm(p.shape.axes[axis]-shape.axes[axis])>1e-12)valid=false;
+                p.gain=c-p.base;
+            };
+            valid=detailed_geometry(white,i,&spec)&&valid&&n==recipe.pieces.size();
+            if(valid)recipe.valid=true;else recipe.pieces.clear();
+        }
+        return result;
+    }();
+    return models;
+}
+inline bool cached_detailed_part(Batches& out,const Instance& i){
+    const auto* spec=domain::find_spec(i.visual_id);
+    if(!spec)return false;
+    const auto& recipe=local_model_catalog()[static_cast<std::size_t>(spec-domain::specs.data())];
+    if(!recipe.valid||i.key.kind!=Kind::part||i.key.piece!=0){
+        auto emit=[&](const Box& shape,Vec3 color,Material material){emit_component(out,i.owner,shape,color,material);};
+        return detailed_geometry(emit,i,spec);
+    }
+    const auto& a=i.visual_axes;
+    const auto transform=[&](Vec3 v){
+        // Most pieces are axis-aligned in model space. Avoid multiplying
+        // full rotation matrices for these common unit basis vectors.
+        if(v.x==0&&v.y==0)return a[2]*v.z;
+        if(v.x==0&&v.z==0)return a[1]*v.y;
+        if(v.y==0&&v.z==0)return a[0]*v.x;
+        return a[0]*v.x+a[1]*v.y+a[2]*v.z;
+    };
+    for(const auto& p:recipe.pieces){
+        auto shape=p.shape;
+        shape.center=i.shape.center+transform(shape.center);
+        for(auto& axis:shape.axes)axis=transform(axis);
+        const Vec3 color{p.base.x+p.gain.x*i.color.x,p.base.y+p.gain.y*i.color.y,p.base.z+p.gain.z*i.color.z};
+        emit_component(out,i.owner,shape,color,p.material);
+    }
+    return true;
+}
 // Damage is a snapshot property, not inferred from paint. Affect every
 // visible component, not just the painted shell; no extra GPU attributes
 // or draw calls. Preserve pristine and legacy colors exactly.
@@ -610,7 +686,7 @@ inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detaile
     for(const auto& i:scene.instances){
         if(detailed){
             const auto box_begin=result.boxes.size(),cylinder_begin=result.cylinders.size();
-            if(detailed_frame_beam(result,i)||detailed_part(result,i)){
+            if(detailed_frame_beam(result,i)||cached_detailed_part(result,i)){
                 for(auto k=box_begin;k<result.boxes.size();++k)shade_damaged(result.boxes[k],i.visual_health);
                 for(auto k=cylinder_begin;k<result.cylinders.size();++k)shade_damaged(result.cylinders[k],i.visual_health);
                 continue;

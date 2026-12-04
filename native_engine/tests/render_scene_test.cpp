@@ -140,6 +140,38 @@ int main(){
         }
     }
     check(supported==cv::domain::specs.size()&&supported==69&&used_materials.size()==r::material_layers-1,"full catalog model and material coverage");
+    // Cache is catalog-bounded, paint independent and produces the same
+    // geometry as the direct generator, including arbitrary body rotation.
+    {
+        const auto& models=r::local_model_catalog();
+        unsigned cached=0;
+        const auto same=[](const r::Batches& a,const r::Batches& b){
+            for(const auto& pair:std::array<std::pair<const std::vector<r::PackedInstance>*,const std::vector<r::PackedInstance>*>,2>{{{&a.boxes,&b.boxes},{&a.cylinders,&b.cylinders}}}){
+                if(pair.first->size()!=pair.second->size())return false;
+                for(std::size_t k=0;k<pair.first->size();++k){
+                    const auto& x=(*pair.first)[k];const auto& y=(*pair.second)[k];
+                    if(x.material!=y.material)return false;
+                    for(unsigned n=0;n<16;++n)if(!near(x.model[n],y.model[n],2e-6))return false;
+                    for(unsigned n=0;n<9;++n)if(!near(x.normal[n],y.normal[n],2e-5))return false;
+                    for(unsigned n=0;n<3;++n)if(!near(x.color[n],y.color[n],1e-6))return false;
+                }
+            }
+            return true;
+        };
+        for(std::size_t k=0;k<cv::domain::specs.size();++k){
+            const auto& spec=cv::domain::specs[k];
+            check(models[k].valid==r::cacheable_model(spec),"exact static cache coverage");
+            if(models[k].valid){++cached;check(models[k].pieces.size()<=16,"bounded local recipe");}
+            for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw)for(auto color:{Vec3{0,0,0},Vec3{1,1,1},Vec3{0.12,0.57,0.91}}){
+                r::Instance i{{r::Kind::part,1,0},1,{{2.25,-1.7,3.8},{0.5,0.5,0.5}},color,spec.id,
+                    r::part_visual_axes(yaw,rotation_delta({0.3,-0.5,0.2},0.8))};
+                i.grip_closed=true;i.electrical_level=0.37;i.motion_level=0.81;
+                r::Batches direct,cached_model;
+                check(r::detailed_part(direct,i)&&r::cached_detailed_part(cached_model,i)&&same(direct,cached_model),"cached/direct geometry and paint parity");
+            }
+        }
+        check(cached>=40&&cached<models.size()&& &models==&r::local_model_catalog(),"one immutable bounded catalog");
+    }
     // Compare mechanical models with identical colors/material-independent
     // geometry so that catalog variants do not rely on color alone.
     const auto shape_for=[&](std::string_view id,bool closed=false){
