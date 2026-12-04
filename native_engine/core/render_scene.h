@@ -15,8 +15,8 @@ struct Instance {
     std::array<Vec3,3> visual_axes{{{1,0,0},{0,1,0},{0,0,1}}};
     bool grip_closed=false;
     double visual_health=1.0;
-    // Local electrical state: -1 means an unrecorded/catalog preview.
-    // This is not a field in CRF2 or the v19 LAN envelope.
+    // Electrical state: -1 means an unrecorded/catalog preview.
+    // CRF3 and LAN visual-state envelopes quantize it to one byte.
     double electrical_level=-1.0;
 };
 struct Segment {Vec3 a,b;};

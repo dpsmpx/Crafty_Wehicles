@@ -9,9 +9,10 @@ namespace cv::replay {
 // value codec, with a fixed local epoch; no network identities or credentials.
 inline constexpr std::uint32_t frame_magic=0x31465243u; // CRF1
 inline constexpr std::uint32_t frame_visual_magic=0x32465243u; // CRF2
+inline constexpr std::uint32_t frame_state_magic=0x33465243u; // CRF3
 inline constexpr std::uint32_t archive_magic=0x31505243u; // CRP1
 inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000000;
-inline constexpr std::size_t archive_limit=32u*1024u*1024u, frame_limit=net::max_snapshot+64u+2048u*74u+256u*24u+8u;
+inline constexpr std::size_t archive_limit=32u*1024u*1024u, frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u;
 inline constexpr std::size_t count_limit=36001;
 using net::Bytes;
 inline std::uint32_t crc32(std::span<const std::uint8_t> bytes){
@@ -41,13 +42,14 @@ using net::decode_visual;
 inline std::optional<Bytes> encode_sample(const Sample& sample){
     if(sample.time_us>duration_limit_us||!valid_camera(sample.camera)||(sample.audio>>62)!=0)return std::nullopt;
     net::Snapshot snapshot{1,sample.tick,sample.scene};
-    const bool visual=!snapshot.scene.actuator_rods.empty()||
+    const bool electrical=net::has_electrical(snapshot.scene);
+    const bool visual=electrical||!snapshot.scene.actuator_rods.empty()||
         std::any_of(snapshot.scene.instances.begin(),snapshot.scene.instances.end(),has_visual);
     if(visual)render::sort_scene(snapshot.scene);
     auto scene=net::encode(snapshot);if(!scene)return std::nullopt;
-    auto extension=visual?encode_visual(snapshot.scene):std::optional<Bytes>(Bytes{});
+    auto extension=visual?encode_visual(snapshot.scene,electrical):std::optional<Bytes>(Bytes{});
     if(!extension)return std::nullopt;
-    net::Writer w;w.u32(visual?frame_visual_magic:frame_magic);w.u64(sample.time_us);w.u64(sample.audio);
+    net::Writer w;w.u32(electrical?frame_state_magic:visual?frame_visual_magic:frame_magic);w.u64(sample.time_us);w.u64(sample.audio);
     w.vec(sample.camera.target);w.f32(sample.camera.yaw);w.f32(sample.camera.pitch);w.f32(sample.camera.distance);w.f32(sample.camera.fov);
     w.u32(static_cast<std::uint32_t>(scene->size()));
     auto out=w.finish();out.insert(out.end(),scene->begin(),scene->end());
@@ -61,7 +63,7 @@ inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
     if(bytes.size()<header+33+tail||bytes.size()>frame_limit)return std::nullopt;
     net::Reader r(bytes.first(header));
     const auto magic=r.u32();
-    if(magic!=frame_magic&&magic!=frame_visual_magic)return std::nullopt;
+    if(magic!=frame_magic&&magic!=frame_visual_magic&&magic!=frame_state_magic)return std::nullopt;
     Sample sample;sample.time_us=r.u64();sample.audio=r.u64();sample.camera.target=r.vec();
     sample.camera.yaw=r.f32();sample.camera.pitch=r.f32();sample.camera.distance=r.f32();sample.camera.fov=r.f32();
     const auto size=r.u32();
@@ -71,7 +73,7 @@ inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
     net::Reader checksum(bytes.last(tail));if(checksum.u32()!=crc32(bytes.first(bytes.size()-tail)))return std::nullopt;
     auto scene=net::decode_snapshot(bytes.subspan(header,size));
     if(!scene||scene->epoch!=1)return std::nullopt;
-    if(magic==frame_visual_magic&&!decode_visual(bytes.subspan(header+size,bytes.size()-header-size-tail),scene->scene))return std::nullopt;
+    if(magic!=frame_magic&&!decode_visual(bytes.subspan(header+size,bytes.size()-header-size-tail),scene->scene,magic==frame_state_magic))return std::nullopt;
     sample.tick=scene->tick;sample.scene=std::move(scene->scene);return sample;
 }
 // Bounded capture window. Sample actual presented scenes, not repeated input.

@@ -320,6 +320,31 @@ int main(){
     cv::net::Writer crc;crc.u32(replay::crc32(std::span<const std::uint8_t>(malformed).first(malformed.size()-4)));
     const auto suffix=crc.finish();std::copy(suffix.begin(),suffix.end(),malformed.end()-4);
     check(!replay::decode_sample(malformed),"reject malformed extension with valid CRC");
+    // CRF3 stores the electrical field without changing old CRF2 bytes.
+    r::Scene electric_replay;
+    r::Instance light{{r::Kind::part,1,0},1,{{0,1,0},{0.5,0.5,0.5}},{0.7,0.6,0.4},"lamp"};
+    light.electrical_level=0.4;electric_replay.instances.push_back(light);
+    const auto new_frame=replay::encode_sample({0,0,0,camera,electric_replay});
+    check(new_frame&&cv::net::Reader(*new_frame).u32()==replay::frame_state_magic,"CRF3 frame");
+    auto new_sample=replay::decode_sample(*new_frame);
+    check(new_sample&&std::abs(new_sample->scene.instances[0].electrical_level-0.4)<=0.5/254,"electrical replay roundtrip");
+    auto no_state=electric_replay;no_state.instances[0].electrical_level=-1;
+    auto prior_frame=replay::encode_sample({0,0,0,camera,no_state});
+    check(prior_frame&&cv::net::Reader(*prior_frame).u32()==replay::frame_visual_magic,"CRF2 frame remains available");
+    auto prior_sample=replay::decode_sample(*prior_frame);
+    check(prior_sample&&prior_sample->scene.instances[0].electrical_level==-1,"old electrical state unknown");
+    auto invalid_state=electric_replay;invalid_state.instances[0].electrical_level=1.1;
+    check(!replay::encode_sample({0,0,0,camera,invalid_state}),"reject out of range level");
+    invalid_state=electric_replay;invalid_state.instances[0].visual_id="switch";
+    check(!replay::encode_sample({0,0,0,camera,invalid_state}),"reject fractional contact");
+    // Tamper a valid switch frame with a fractional contact and repair CRC.
+    invalid_state.instances[0].electrical_level=1;
+    auto switch_frame=replay::encode_sample({0,0,0,camera,invalid_state});
+    check(switch_frame.has_value(),"valid switch frame");
+    (*switch_frame)[switch_frame->size()-9]=127;
+    cv::net::Writer state_crc;state_crc.u32(replay::crc32(std::span<const std::uint8_t>(*switch_frame).first(switch_frame->size()-4)));
+    const auto state_suffix=state_crc.finish();std::copy(state_suffix.begin(),state_suffix.end(),switch_frame->end()-4);
+    check(!replay::decode_sample(*switch_frame),"reject invalid contact with valid CRC");
     // The separate network format stays byte-identical.
     check(cv::net::encode(cv::net::Snapshot{1,6,scene})==cv::net::encode(cv::net::Snapshot{1,6,old_scene}),"network unchanged by replay metadata");
     auto corrupt=*encoded;corrupt[20]^=1;check(!replay::decode_sample(corrupt),"reject corrupted camera");

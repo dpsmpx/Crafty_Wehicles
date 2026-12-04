@@ -16,7 +16,7 @@ int main(){
     check(replica.current()->scene.instances.size()==34,"two vehicles without duplicate shapes");
     // Authoritative LAN metadata shares the replay codec but not its envelope.
     auto visual_wire=h.snapshot(true);
-    check(visual_wire&&(*visual_wire)[4]==static_cast<unsigned>(n::Kind::snapshot_visual),"versioned visual snapshot");
+    check(visual_wire&&((*visual_wire)[4]==static_cast<unsigned>(n::Kind::snapshot_visual)||(*visual_wire)[4]==static_cast<unsigned>(n::Kind::snapshot_visual_state)),"versioned visual snapshot");
     auto visual=n::decode_visual_snapshot(*visual_wire);
     check(visual&&visual->scene.instances.size()==34,"visual snapshot decode");
     for(const auto& i:visual->scene.instances)if(i.key.kind==cv::render::Kind::part||i.key.kind==cv::render::Kind::wheel)
@@ -41,6 +41,40 @@ int main(){
     check(!n::decode_visual_snapshot(malformed_visual),"truncated visual snapshot");
     auto bad_visual=visual_next;bad_visual.scene.instances.front().visual_id="invalid_model";
     check(!n::encode_visual_snapshot(bad_visual),"reject unknown visual model");
+    // Explicit electrical state fixture, two packets with equal size
+    // and different charge/contact/light state for delta and replica.
+    n::Snapshot electrical{55,10,{}};
+    for(const auto* id:{"battery","switch","lamp"}){
+        auto& i=electrical.scene.instances.emplace_back();
+        i.key={cv::render::Kind::part,static_cast<unsigned>(electrical.scene.instances.size()),0,1};
+        i.owner=1;i.shape.half={0.5,0.5,0.5};i.visual_id=id;i.electrical_level=1;
+    }
+    electrical.scene.instances.front().electrical_level=0.37;
+    const auto state_wire=n::encode_visual_snapshot(electrical);
+    check(state_wire&&(*state_wire)[4]==static_cast<unsigned>(n::Kind::snapshot_visual_state),"electrical envelope");
+    auto state_decoded=n::decode_visual_snapshot(*state_wire);
+    check(state_decoded&&std::abs(state_decoded->scene.instances[0].electrical_level-0.37)<=0.5/254&&state_decoded->scene.instances[1].electrical_level==1,"quantized charge and exact switch");
+    auto state_next=electrical;state_next.tick+=6;
+    state_next.scene.instances[1].electrical_level=0;state_next.scene.instances[2].electrical_level=0;
+    auto state_next_wire=n::encode_visual_snapshot(state_next);check(state_next_wire.has_value(),"next electrical state");
+    n::Replica electrical_replica(55);
+    check(electrical_replica.receive(*state_wire)&&electrical_replica.receive(*state_next_wire)&&electrical_replica.scene(0.5).instances[1].electrical_level==0,"latest switch state, no blended contact");
+    n::Baseline state_base{electrical.tick,n::snapshot_digest(*state_wire),*state_wire};
+    auto state_delta=n::make_delta(state_base,*state_next_wire);
+    check(state_delta&&n::apply_delta(&state_base,*state_delta).bytes==*state_next_wire,"electrical delta");
+    auto unknown=electrical;for(auto& i:unknown.scene.instances)i.electrical_level=-1;
+    auto old_wire=n::encode_visual_snapshot(unknown);
+    check(old_wire&&(*old_wire)[4]==static_cast<unsigned>(n::Kind::snapshot_visual),"old visual format unchanged");
+    auto old_state=n::decode_visual_snapshot(*old_wire);
+    check(old_state&&old_state->scene.instances.front().electrical_level==-1,"unknown old state");
+    auto bad_state=electrical;bad_state.scene.instances[1].electrical_level=0.5;
+    check(!n::encode_visual_snapshot(bad_state),"reject fractional switch");
+    bad_state=electrical;bad_state.scene.instances.front().visual_id="block";
+    check(!n::encode_visual_snapshot(bad_state),"reject electrical state on unrelated part");
+    auto bytes=n::encode_visual(electrical.scene,true);
+    check(bytes.has_value(),"electrical extension");
+    auto truncated_state=*state_wire;truncated_state.pop_back();
+    check(!n::decode_visual_snapshot(truncated_state),"reject truncated state");
     n::Snapshot large_visual{55,1,{}};
     for(unsigned id=1;id<=2048;++id)large_visual.scene.instances.push_back({
         {cv::render::Kind::part,id,0,1},1,{{double(id%32),2,double(id/32)},{0.5,0.5,0.5}},{0.5,0.5,0.5},"block"});
