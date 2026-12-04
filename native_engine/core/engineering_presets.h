@@ -268,12 +268,50 @@ inline std::optional<Lesson> lesson(std::string_view key){
     }
     return std::nullopt;
 }
+// Linear static spring model on a level plane: same unloaded contact height,
+// small chassis tilt, all wheels loaded, rigid single body. Balance vertical
+// force and both horizontal moments. Reject lifted wheels rather than clamp
+// negative reactions and silently violate equilibrium.
+struct StaticAxle {double z{},kg{};std::size_t wheels{};};
+inline std::optional<std::vector<StaticAxle>> static_axles(const std::vector<WheelState>& wheels,Vec3 center,double mass){
+    if(wheels.size()<3||!finite(center)||!std::isfinite(mass)||mass<=0)return std::nullopt;
+    const auto& first=wheels.front();
+    const double height=first.mount.y-first.rest-first.radius;
+    double sum=0,x=0,z=0;
+    for(const auto& w:wheels){
+        if(w.owner!=first.owner||!finite(w.mount)||!std::isfinite(w.rest)||!std::isfinite(w.radius)||
+           !std::isfinite(w.spring)||w.spring<=0||std::abs(w.mount.y-w.rest-w.radius-height)>1e-6)return std::nullopt;
+        sum+=w.spring;x+=w.spring*w.mount.x;z+=w.spring*w.mount.z;
+    }
+    if(!std::isfinite(sum)||sum<=0)return std::nullopt;
+    x/=sum;z/=sum;
+    double xx=0,xz=0,zz=0;
+    for(const auto& w:wheels){
+        const double dx=w.mount.x-x,dz=w.mount.z-z,k=w.spring/sum;
+        xx+=k*dx*dx;xz+=k*dx*dz;zz+=k*dz*dz;
+    }
+    const double det=xx*zz-xz*xz;
+    if(!std::isfinite(det)||det<=1e-10)return std::nullopt;
+    const double cx=center.x-x,cz=center.z-z;
+    const double ax=(zz*cx-xz*cz)/det,az=(xx*cz-xz*cx)/det;
+    std::map<double,StaticAxle> grouped;
+    for(const auto& w:wheels){
+        const double fraction=(w.spring/sum)*(1+ax*(w.mount.x-x)+az*(w.mount.z-z));
+        if(!std::isfinite(fraction)||fraction < -1e-10)return std::nullopt;
+        auto& row=grouped[w.mount.z];row.z=w.mount.z;row.kg+=mass*std::max(0.0,fraction);++row.wheels;
+    }
+    std::vector<StaticAxle> out;for(const auto& [key,row]:grouped){(void)key;out.push_back(row);}
+    return out;
+}
 struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};
     double mass{},motor_power{},storage{},generation{},beam_cost{};
     Vec3 center{},low{},high{};
     bool playable{},support_valid{};
     double support_margin{},track{},wheelbase{};
+    std::optional<std::vector<StaticAxle>> axle_estimate;
+    std::size_t heat_modules{},radiators{},heat_without_radiator{};
+    double radiator_draw{};
 };
 inline std::optional<Diagnostics> inspect(const frame::Design& d){
     frame::Index ix;if(frame::inspect(d,ix)!=frame::Fault::none)return std::nullopt;
@@ -322,6 +360,17 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
     }
     if(auto v=Vehicle::create_hybrid(d)){
         s.playable=true;s.groups=v->owned_bodies().size();s.mechanisms=v->mechanism_states().size()+v->winch_ids().size()+v->gripper_ids().size();
+        if(s.groups==1)s.axle_estimate=static_axles(v->wheels(),s.center,s.mass);
+        std::set<BodyId> radiator_groups;
+        for(const auto& part:d.blocks.parts)if(part.kind=="radiator"){
+            ++s.radiators;s.radiator_draw+=domain::find_spec(part.kind)->draw;
+            if(auto owner=v->part_owner(part.id))radiator_groups.insert(*owner);
+        }
+        for(const auto& [id,state]:v->thermal().modules()){
+            (void)state;++s.heat_modules;
+            const auto owner=v->part_owner(id);
+            if(!owner||!radiator_groups.contains(*owner))++s.heat_without_radiator;
+        }
     }
     return s;
 }

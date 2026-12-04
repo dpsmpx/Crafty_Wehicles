@@ -7,6 +7,22 @@ namespace en=cv::engineering;
 namespace maps=cv::maps;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 int main(){
+    {
+        std::vector<WheelState> wheels;
+        for(double z:{-1.,0.,1.})for(double x:{-2.,2.}){
+            WheelState w;w.owner=1;w.mount={x,0,z};w.spring=100;wheels.push_back(w);
+        }
+        auto rows=en::static_axles(wheels,{},600);
+        check(rows&&rows->size()==3,"three axle estimates");
+        for(const auto& row:*rows)check(row.wheels==2&&std::abs(row.kg-200)<1e-8,"balanced axle");
+        rows=en::static_axles(wheels,{0,0,0.2},600);
+        double total=0,moment=0;check(bool(rows),"offset estimate");
+        for(const auto& row:*rows){total+=row.kg;moment+=row.kg*row.z;}
+        check(std::abs(total-600)<1e-8&&std::abs(moment-120)<1e-8&&rows->back().kg>rows->front().kg,"force and moment balance");
+        check(!en::static_axles(wheels,{0,0,2},600),"negative reactions rejected");
+        wheels.front().rest+=0.1;check(!en::static_axles(wheels,{},600),"unequal contact height rejected");
+        wheels.front().rest-=0.1;wheels.front().owner=2;check(!en::static_axles(wheels,{},600),"multiple bodies rejected");
+    }
     for(auto key:{"rover","tow","carrier","crane"}){
         auto d=en::preset(key);check(bool(d),key);
         auto s=en::inspect(*d);check(s&&s->playable&&s->mass>0&&s->wheels==6&&s->driven==4&&s->steering==2,"diagnostics");
@@ -15,12 +31,21 @@ int main(){
         check(std::abs(s->mass-mass)<1e-6,"mass parity");
         auto bytes=cv::frame::encode_json(*d);cv::frame::Design copy;
         check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*d,"preset roundtrip");
+        check(s->heat_modules>0&&s->radiators==0&&s->heat_without_radiator==s->heat_modules,"uncooled module diagnostic");
+        if(std::string_view(key)=="rover")check(s->axle_estimate&&s->axle_estimate->size()==3,"rover static axles");
         if(std::string_view(key)=="crane"){
+            check(!s->axle_estimate,"articulated static estimate unavailable");
             check(s->groups==2&&s->mechanisms==3,"crane equipment");
             auto m=v->mechanism_states();check(m.size()==1&&v->mechanism_fraction(m[0].part,0.6),"lift");
             for(int i=0;i<240;++i)check(bool(v->step(1.0/120)),"lift tick");
             check(v->actuator_position(m[0].part).value_or(0)>0.3,"lift travel");
         }
+    }
+    {
+        auto cooled=en::preset("rover");check(bool(cooled),"cooled fixture");
+        check(cv::domain::add_part(cooled->blocks,"radiator",{1,1,0})==cv::domain::Fault::none,"radiator placement");
+        auto stats=en::inspect(*cooled);
+        check(stats&&stats->playable&&stats->radiators==1&&stats->radiator_draw==2&&stats->heat_without_radiator==0,"same-body radiator diagnostic");
     }
     check(!en::preset("unknown"),"unknown preset");
     check(en::inspect(cv::frame::Design{}).has_value()&&!en::inspect(cv::frame::Design{})->playable,"incomplete diagnostics");

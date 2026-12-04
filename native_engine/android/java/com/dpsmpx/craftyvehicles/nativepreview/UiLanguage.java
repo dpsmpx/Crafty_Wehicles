@@ -553,6 +553,17 @@ final class UiLanguage {
         RU.put("Remove player","Удалить игрока");
         RU.put("Server scoreboard","Таблица результатов");
         RU.put("Construction diagnostics","Диагностика конструкции");
+        RU.put("Static axle estimate","Статическая оценка нагрузки по осям");
+        RU.put("Level plane, linear springs, all wheels loaded","Ровная плоскость, линейные пружины, все колёса нагружены");
+        RU.put("Unavailable for this geometry","Недоступна для данной геометрии");
+        RU.put("Axle Z (m) / load (kg equivalent)","Ось Z (м) / нагрузка (экв. кг)");
+        RU.put("Heat-generating modules","Нагревающиеся модули");
+        RU.put("Powered radiators","Активные радиаторы");
+        RU.put("Nominal radiator energy draw","Номинальное энергопотребление радиаторов");
+        RU.put("Heat modules without same-body radiator","Нагревающиеся модули без радиатора в своей физической группе");
+        RU.put("Cooling note","Примечание об охлаждении");
+        RU.put("Presence does not guarantee power or cooling capacity","Наличие радиатора не гарантирует питание или достаточное охлаждение");
+        RU.put("Requires an admitted vehicle","Требуется допущенная к испытаниям машина");
         RU.put("Admission","Допуск к испытанию");
         RU.put("Beams/nodes/flex","Балки/узлы/гибкие связи");
         RU.put("Mass","Масса");

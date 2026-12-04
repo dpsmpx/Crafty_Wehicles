@@ -86,7 +86,7 @@ inline const char* design_admission(const Design& d){
 inline std::string design_report(const Design& design){
             auto s=engineering::inspect(design);if(!s)return "Invalid design";
             const auto vec=[](Vec3 v){return std::to_string(v.x)+", "+std::to_string(v.y)+", "+std::to_string(v.z);};
-            return "Admission: "+std::string(design_admission(design))+"\nParts: "+std::to_string(s->parts)+"\nBeams/nodes/flex: "+std::to_string(s->beams)+"/"+std::to_string(s->nodes)+"/"+std::to_string(s->links)+
+            std::string report="Admission: "+std::string(design_admission(design))+"\nParts: "+std::to_string(s->parts)+"\nBeams/nodes/flex: "+std::to_string(s->beams)+"/"+std::to_string(s->nodes)+"/"+std::to_string(s->links)+
                 "\nMass: "+std::to_string(s->mass)+" kg\nCenter of mass: "+vec(s->center)+"\nBounds (m): "+vec(s->high-s->low)+
                 "\nWheels / driven / steer: "+std::to_string(s->wheels)+"/"+std::to_string(s->driven)+"/"+std::to_string(s->steering)+
                 "\nNominal drive force: "+std::to_string(s->motor_power)+" N\nStorage: "+std::to_string(s->storage)+"\nGeneration: "+std::to_string(s->generation)+
@@ -94,6 +94,17 @@ inline std::string design_report(const Design& design){
                 "\nNominal drive force per mass (N/kg): "+(s->mass>0?std::to_string(s->motor_power/s->mass):"N/A")+
                 "\nSupport warning: "+(s->support_valid?(s->support_margin<0?"Center outside support polygon":"Center within support polygon"):"Support polygon unavailable")+
                 "\nNote: Static estimates, not measured road performance";
+            report+="\nStatic axle estimate: "+std::string(s->axle_estimate?"Level plane, linear springs, all wheels loaded":"Unavailable for this geometry");
+            if(s->axle_estimate)for(const auto& row:*s->axle_estimate)
+                report+="\nAxle Z (m) / load (kg equivalent): "+std::to_string(row.z)+" / "+std::to_string(row.kg);
+            if(s->playable){
+                report+="\nHeat-generating modules: "+std::to_string(s->heat_modules)+
+                    "\nPowered radiators: "+std::to_string(s->radiators)+
+                    "\nNominal radiator energy draw: "+std::to_string(s->radiator_draw)+
+                    "\nHeat modules without same-body radiator: "+std::to_string(s->heat_without_radiator)+
+                    "\nCooling note: Presence does not guarantee power or cooling capacity";
+            }else report+="\nCooling note: Requires an admitted vehicle";
+            return report;
         }
 
 // Owns both the editable design and a disposable simulation. Only the GL
