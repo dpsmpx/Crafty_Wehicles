@@ -45,6 +45,28 @@ int main(){
     check(old.boxes.size()==48,"reference segment count");
     for(std::size_t i=0;i<old.boxes.size();++i)check(old.boxes[i]==coil.boxes[i+3],"coil geometry unchanged");
     check(coil.boxes.capacity()>=51,"coil reserve");
+    const auto detailed_simple=r::scene_batches(scene,r::SpringStyle::simple,true);
+    const auto detailed_coil=r::scene_batches(scene,r::SpringStyle::coil,true);
+    check(detailed_simple.boxes.empty()&&detailed_simple.cylinders.size()==4,"round cable and spring sleeve");
+    check(detailed_coil.boxes.size()==48&&detailed_coil.cylinders.size()==3,"bounded detailed coil");
+    const auto endpoints=[](const r::PackedInstance& p,Vec3 a,Vec3 b){
+        const Vec3 center{p.model[12],p.model[13],p.model[14]};
+        const Vec3 half{p.model[4],p.model[5],p.model[6]};
+        return norm(center-half-a)<1e-6&&norm(center+half-b)<1e-6;
+    };
+    check(endpoints(detailed_simple.cylinders[0],scene.ropes[0].a,scene.ropes[0].b),"cable endpoints");
+    check(endpoints(detailed_simple.cylinders[1],sp.a,start)&&endpoints(detailed_simple.cylinders[2],end,sp.b)&&endpoints(detailed_simple.cylinders[3],start,end),"spring endpoints");
+    check(detailed_simple.cylinders[0].material==static_cast<float>(r::Material::cable),"cable texture");
+    for(std::size_t i=1;i<detailed_simple.cylinders.size();++i)
+        check(detailed_simple.cylinders[i].material==static_cast<float>(r::Material::metal),"spring metal");
+    for(std::size_t i=0;i<48;++i){
+        auto p=detailed_coil.boxes[i];check(p.material==static_cast<float>(r::Material::metal),"coil metal");
+        p.material=0;check(p==old.boxes[i],"detailed coil geometry unchanged");
+    }
+    r::Scene invalid;invalid.ropes.push_back({{1,2,3},{1,2,3}});invalid.actuator_rods=invalid.ropes;
+    check(r::scene_batches(invalid,r::SpringStyle::simple,true).cylinders.empty(),"skip degenerate links");
+    const auto legacy_again=r::scene_batches(scene,r::SpringStyle::coil);
+    check(legacy_again.boxes==coil.boxes&&legacy_again.cylinders==coil.cylinders,"legacy switch parity");
     r::OrbitCamera camera;
     auto matrix=camera.matrix(16.0/9);check(bool(matrix),"camera");
     check(camera.orbit(0.2,100)&&camera.pitch<=1.45&&camera.zoom(0.001)&&camera.distance==2,"camera bounds");

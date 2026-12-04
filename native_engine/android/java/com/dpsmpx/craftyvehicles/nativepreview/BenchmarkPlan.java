@@ -57,6 +57,17 @@ final class BenchmarkPlan {
             cases.add(new Case("models_legacy",scene,q(100,true,false,false,false,true,100,0),0,false,false));
             cases.add(new Case("models_detailed",scene,new GraphicsSettings(100,true,false,false,false,true,100,0,true),0,false,false));
         }
+        // High quality + texture: ABBA pairs counter first-order thermal
+        // drift within each fixture. Keep the original lightweight pairs
+        // above for comparison with earlier benchmark logs.
+        for(int scene:new int[]{EDITOR,STRESS,CONVOY}){
+            GraphicsSettings a=q(100,true,true,true,false,true,100,0);
+            GraphicsSettings b=new GraphicsSettings(100,true,true,true,false,true,100,0,true);
+            cases.add(new Case("models_high_legacy_a",scene,a,0,false,false));
+            cases.add(new Case("models_high_detailed_a",scene,b,0,false,false));
+            cases.add(new Case("models_high_detailed_b",scene,b,0,false,false));
+            cases.add(new Case("models_high_legacy_b",scene,a,0,false,false));
+        }
         // Repeat baseline to expose thermal / scheduling drift across the suite.
         cases.add(new Case("base_repeat",STRESS,settings[0],0,false,false));
         return cases;
