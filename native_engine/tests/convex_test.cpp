@@ -202,6 +202,50 @@ int main(){
         const auto result=guard.step(dt,{},nullptr,{{1,20,separated}});
         check(result&&result->ccd_contacts==0&&near(carrier->pose().center.x,12*dt),"linked body guard is excluded");
     }
+    // The first listed compound shape need not be the first hit.
+    // Reversing shape order must preserve the earliest physical event.
+    for(bool reverse:{false,true}){
+        World guard;
+        auto body=Body::box({0,2,0},{0.2,0.2,0.2},100);
+        std::vector<MassBox> parts(3);
+        parts[0].center={2.2,2,0};parts[1].center={1.6,2,0};parts[2].center={1.4,2,3};
+        for(auto& part:parts){part.half={0.05,0.7,0.7};part.mass=10;}
+        if(reverse)std::reverse(parts.begin(),parts.end());
+        auto target=Body::compound(parts);
+        check(body&&target&&guard.add_body(1,std::move(*body))&&guard.add_body(20,std::move(*target)),"compound wheel target");
+        auto* carrier=guard.body(1);auto* obstacle=guard.body(20);
+        check(collider(*obstacle).boxes.size()==3,"compound target shape count");
+        const auto initial=obstacle->pose().center;
+        check(carrier->add_impulse({24000,0,0},carrier->pose().center)&&
+              obstacle->add_impulse({-360,0,0},initial),"compound relative velocities");
+        const auto proxy=tire_shape({1,2,0},{0,1,0},{0,0,1},0.49);
+        check(bool(proxy),"compound wheel proxy");
+        const auto result=guard.step(dt,{},nullptr,{{1,20,*proxy}});
+        const double fraction=(1.6-0.05-1-tire_half_width)/((240+12)*dt);
+        check(result&&result->ccd_contacts==1&&result->normal_impulse>0,"compound earliest wheel event");
+        check(near(carrier->pose().center.x,240*dt*fraction,1e-4)&&
+              near(obstacle->pose().center.x,initial.x-12*dt*fraction,1e-4),"compound TOI independent of shape order");
+        check(norm(carrier->velocity()*100+obstacle->velocity()*30-Vec3{23640,0,0})<1e-6,"compound linear momentum");
+    }
+    // Actual world angular motion, rather than a pre-force prediction,
+    // brings a rotating obstacle into an offset stationary wheel.
+    {
+        World guard;
+        auto body=Body::box({-2,1,0},{0.2,0.2,0.2},100);
+        check(body&&guard.add_body(1,std::move(*body))&&
+              add_prop(guard,{20,PropKind::crate,{0.65,1,0},{0.05,0.2,0.7},10,{}}),"angular wheel guard");
+        auto* rotor=guard.body(20);
+        const auto from=rotor->pose().rotation;
+        const double omega=std::acos(-1.0)/(2*dt);
+        check(rotor->add_angular_impulse({0,omega/rotor->angular_inverse_mass({0,1,0}),0}),"angular guard velocity");
+        const auto proxy=tire_shape({0,1,0},{0,1,0},{0,0,1},0.49);
+        check(bool(proxy),"angular guard proxy");
+        const auto result=guard.step(dt,{},nullptr,{{1,20,*proxy}});
+        const double angle=rotation_distance(from,rotor->pose().rotation);
+        check(result&&result->ccd_contacts==1&&result->angular_ccd==1,"actual angular wheel event");
+        check(angle>0&&angle<std::acos(-1.0)/2,"rotor clipped before endpoint");
+        check(norm(guard.body(1)->velocity()*100+rotor->velocity()*10)<1e-6,"angular guard linear momentum");
+    }
     World rolling;
     PropDesc barrel{1,PropKind::barrel,{0,0.51,0},{0.5,0.7,0.5},20,rotation_delta({0,0,1},std::acos(-1.0)/2)};
     check(add_prop(rolling,barrel),"barrel prop");
