@@ -801,7 +801,7 @@ public:
         for(auto& pin:pins_)pin.accumulated={};
         for(auto& rope:ropes_)rope.tension_impulse=0;
         for(auto& s:springs_){s.impulse=0;s.force=0;}
-        for(auto& j:actuators_){j.linear_impulse={};j.angular_impulse={};j.motor_impulse=0;}
+        for(auto& j:actuators_){j.linear_impulse={};j.angular_impulse={};j.motor_impulse=0;j.limit_impulse=0;}
         report.solver_passes=stack_contact&&linked.empty()?24:12;
         // Ground contacts must participate in the same iterative solve as
         // vertical stack contacts; otherwise the upper load pushes a base
