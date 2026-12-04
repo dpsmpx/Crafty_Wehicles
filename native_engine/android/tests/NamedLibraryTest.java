@@ -29,6 +29,11 @@ public final class NamedLibraryTest {
         check(NamedLibrary.Trial.parse(NamedLibrary.decode(history.encode(),false).find(1).bytes())!=null,"persistent trial history");
         try{history.addTrial("run-1",record2,20);throw new AssertionError("conflicting archive");}catch(IllegalArgumentException expected){}
         check(NamedLibrary.Trial.parse(new byte[]{1,2})==null,"invalid trial record");
+        String standard=report.replace("1.00","6.00").replace("Physics ticks: 120","Physics ticks: 720").replace("Note: Free-drive test, not a standardized performance benchmark","Requested electrical energy (game units): 5.00\nDelivered electrical energy (game units): 4.00\nNote: Standard drive v1 complete");
+        NamedLibrary.Trial automated=NamedLibrary.Trial.parse(NamedLibrary.Trial.encode(payload,standard));
+        check(automated!=null&&automated.standard&&automated.metrics[6]==4,"standard archive parse");
+        try{automated.compare(firstTrial);throw new AssertionError("mixed profiles");}catch(IllegalArgumentException expected){}
+        try{NamedLibrary.Trial.encode(payload,standard.replace("720","719"));throw new AssertionError("incomplete standard");}catch(IllegalArgumentException expected){}
         NamedLibrary variants=new NamedLibrary(false).add("Rover",payload,1).add("rover (2)",other,2);
         check(variants.variantName(1).equals("Rover (3)"),"case insensitive variant name");
         NamedLibrary fork=variants.add(variants.variantName(1),other,3);

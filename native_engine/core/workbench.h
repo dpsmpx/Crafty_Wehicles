@@ -694,6 +694,7 @@ public:
     static std::optional<Workbench> create(){auto s=play::Session::create();if(!s)return std::nullopt;return Workbench(std::move(*s));}
     bool editing()const{return editing_;}
     bool draft_trial_active()const{return !editing_&&!lan_&&!match_&&!convoy_&&session_.draft_trial().has_value();}
+    bool automatic_draft_trial()const{return draft_trial_active()&&session_.draft_trial()->automatic;}
     std::string draft_trial_report()const{
         if(!draft_trial_active()){
             if(last_draft_trial_.empty())return "No draft test result";
@@ -709,7 +710,11 @@ public:
             "\nPeak normalized heat: "+num(trial.peak_heat)+
             "\nRemaining integrity (%): "+num(vehicle().block_integrity()*100)+
             "\nCab operational: "+(vehicle().cab_operational()?"yes":"no")+
-            "\nNote: Free-drive test, not a standardized performance benchmark";
+            (trial.automatic?
+                "\nRequested electrical energy (game units): "+num(trial.requested_energy)+
+                "\nDelivered electrical energy (game units): "+num(trial.delivered_energy)+
+                "\nNote: "+(trial.complete()?std::string("Standard drive v1 complete"):std::string("Standard drive v1 incomplete")):
+                std::string("\nNote: Free-drive test, not a standardized performance benchmark"));
     }
     bool replay_allowed()const{return editing_&&!map_editing_&&!shared_&&!pending_join_;}
     bool lesson_complete()const{
@@ -894,7 +899,7 @@ public:
     enum GameUiFlag : std::uint32_t {
         hud_driving=1u,hud_lan=2u,hud_host=4u,hud_competitive=8u,hud_pulse=16u,
         hud_fleet=32u,hud_match=64u,hud_service=128u,hud_mission=256u,
-        hud_training=512u,hud_lesson=1024u,hud_guide=2048u,hud_draft_trial=4096u
+        hud_training=512u,hud_lesson=1024u,hud_guide=2048u,hud_draft_trial=4096u,hud_auto_trial=8192u
     };
     std::uint32_t game_ui_flags()const{
         if(editing_)return 0;
@@ -912,6 +917,7 @@ public:
         if(convoy_)return flags|hud_fleet|hud_mission;
         flags|=hud_guide;
         if(!vehicle().weapon_states().empty())flags|=hud_pulse;
+        if(automatic_draft_trial())return hud_driving|hud_draft_trial|hud_auto_trial;
         if(draft_trial_active())return flags|hud_draft_trial;
         if(match_){
             flags|=hud_match|hud_mission;
@@ -939,6 +945,8 @@ public:
         return session_.advance(elapsed,input,record_scene);
     }
     std::string command(std::string_view action,std::string_view payload={}){
+        if(automatic_draft_trial()&&action!="edit"&&action!="draft_trial_result")
+            return "Standard drive controls are automatic";
         if(group_candidate_&&action!="placement_confirm"&&action!="placement_cancel"&&action!="edit"&&
             action!="group_move_preview"&&action!="group_copy_preview"&&action!="group_rotate_preview"&&
             action!="blueprint_export"&&action!="design_stats"&&action!="design_check"&&action!="editor_inspect"&&
@@ -989,7 +997,7 @@ public:
         if(action=="edit"){
             if(draft_trial_active()){
                 last_draft_trial_=draft_trial_report();last_draft_trial_design_=editor_.design();
-                draft_trial_has_ticks_=session_.draft_trial()->ticks>0;
+                draft_trial_has_ticks_=session_.draft_trial()->automatic?session_.draft_trial()->complete():session_.draft_trial()->ticks>0;
                 editing_=true;map_editing_=false;dirty_=true;++terrain_revision_;
                 return "OK EDIT";
             }
@@ -1571,11 +1579,12 @@ public:
             return ok?"OK":"No map edit";
         }
         if(action=="draft_trial_start"){
-            if(!payload.empty()||shared_||map_editing_||placement_pending_)return "Open the private vehicle editor without pending previews";
+            if((!payload.empty()&&payload!="standard_v1")||shared_||map_editing_||placement_pending_)return "Open the private vehicle editor without pending previews";
             const std::string_view reason=design_admission(editor_.design());if(reason!="OK")return std::string(reason);
             auto v=editor_.test_drive();if(!v)return "Vehicle initialization failed";
-            if(!play::add_demo_props(*v))return "Cannot initialize test map";
-            session_=play::Session(std::move(*v));session_.enable_draft_trial();
+            const bool automatic=payload=="standard_v1";
+            if(!automatic&&!play::add_demo_props(*v))return "Cannot initialize test map";
+            session_=play::Session(std::move(*v));session_.enable_draft_trial(automatic);
             session_.camera.yaw=std::acos(-1.0);lesson_.clear();career_map_.clear();last_draft_trial_.clear();last_draft_trial_design_.reset();
             ++draft_trial_serial_;draft_trial_has_ticks_=false;
             editing_=false;++terrain_revision_;return "OK PLAY";

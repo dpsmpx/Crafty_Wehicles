@@ -270,6 +270,23 @@ int main(){
         check(trial->command("draft_trial_start")=="OK PLAY"&&trial->command("draft_trial_result").find("Physics ticks: 0")!=std::string::npos,"new trial resets counters");
         check(trial->command("edit")=="OK EDIT"&&trial->command("play")=="OK PLAY"&&trial->mission()&&!trial->draft_trial_active(),"ordinary run still uses selected map");
     }
+    {
+        auto trial=e::Workbench::create();check(bool(trial)&&trial->command("edit")=="OK EDIT","standard trial garage");
+        check(trial->command("preset","electric")=="OK","electric standard fixture");
+        const auto draft=trial->save();
+        check(trial->command("draft_trial_start","standard_v1")=="OK PLAY"&&trial->automatic_draft_trial(),"standard profile");
+        check(trial->command("logic_manual","[1,1]")=="Standard drive controls are automatic","manual equipment blocked");
+        for(int i=0;i<720;++i)check(bool(trial->advance(8333334ns,{-1,-1,true})),"standard tick");
+        const auto result=trial->command("draft_trial_result");
+        check(result.find("Physics ticks: 720")!=std::string::npos&&result.find("Standard drive v1 complete")!=std::string::npos,"standard completion");
+        auto frozen=trial->advance(1s,{1,1,false});check(frozen&&frozen->ticks==0&&trial->command("draft_trial_result")==result,"standard stops at exact tick");
+        check(trial->command("edit")=="OK EDIT"&&trial->save()==draft&&trial->command("draft_trial_archive").starts_with("DRAFT ARCHIVE1\n"),"completed standard archive");
+        check(trial->command("draft_trial_start","standard_v1")=="OK PLAY","repeat standard");
+        for(int i=0;i<180;++i)check(bool(trial->advance(33333334ns,{1,1,false})),"standard alternate frame cadence");
+        check(trial->command("draft_trial_result")==result,"same inputs regardless of frame grouping and user controls");
+        check(trial->command("edit")=="OK EDIT"&&trial->command("draft_trial_start","standard_v1")=="OK PLAY","restart standard");
+        check(bool(trial->advance(8333334ns,{}))&&trial->command("edit")=="OK EDIT"&&trial->command("draft_trial_archive")=="Draft test archive unavailable","incomplete standard not archived");
+    }
     // Map capability checks use a separate fixture: map_exit deliberately
     // retains the chosen map, which would change the later default-drive test.
     {

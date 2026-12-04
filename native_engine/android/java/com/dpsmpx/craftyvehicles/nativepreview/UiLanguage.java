@@ -553,6 +553,14 @@ final class UiLanguage {
         RU.put("Remove player","Удалить игрока");
         RU.put("Server scoreboard","Таблица результатов");
         RU.put("Construction diagnostics","Диагностика конструкции");
+        RU.put("Standard test","Стандартное испытание");
+        RU.put("Standard draft test","Стандартное испытание чертежа");
+        RU.put("Free drive","Свободный заезд");
+        RU.put("Standard drive v1 complete","Стандартный заезд v1 завершён");
+        RU.put("Standard drive v1 incomplete","Стандартный заезд v1 не завершён");
+        RU.put("Standard drive controls are automatic","Управление стандартным заездом автоматическое");
+        RU.put("Requested electrical energy (game units)","Запрошенная электроэнергия (игровые единицы)");
+        RU.put("Delivered electrical energy (game units)","Полученная электроэнергия (игровые единицы)");
         RU.put("Draft test history","История испытаний");
         RU.put("Tests for this saved design","Испытания сохранённого чертежа");
         RU.put("First to second (delta = second minus first)","Первое → второе (разница = второе минус первое)");

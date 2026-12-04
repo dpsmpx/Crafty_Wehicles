@@ -42,6 +42,8 @@ public final class HudStateTest {
         check(command(local|HudState.TRAINING,"training_record"),"training result");
         int trial=local|HudState.DRAFT_TRIAL;
         check(HudState.workspace(false,false,trial).equals("Draft test drive")&&command(trial,"draft_trial_result")&&!command(trial,"replay_menu")&&!command(trial,"mission_record"),"isolated test drive actions");
+        int standard=HudState.DRIVING|HudState.DRAFT_TRIAL|HudState.AUTO_TRIAL;
+        check(HudState.quick(standard).equals(Collections.singletonList(HudState.Quick.ACTIONS))&&command(standard,"draft_trial_result")&&HudState.workspace(false,false,standard).equals("Standard draft test"),"standard test HUD");
         System.out.println("Structured HUD and context action routing passed");
     }
 }

@@ -179,14 +179,15 @@ final class NamedLibrary {
     static final class Trial {
         static final String[] FIELDS={"Simulation time (s)","Physics ticks","Peak longitudinal speed (km/h)","Peak normalized heat","Remaining integrity (%)"};
         final String digest,report;final double[] metrics;
-        final boolean cab;
-        private Trial(String digest,String report,double[] metrics,boolean cab){this.digest=digest;this.report=report;this.metrics=metrics;this.cab=cab;}
+        final boolean cab,standard;
+        private Trial(String digest,String report,double[] metrics,boolean cab,boolean standard){this.digest=digest;this.report=report;this.metrics=metrics;this.cab=cab;this.standard=standard;}
         static Trial parse(byte[] bytes){
             if(bytes==null||bytes.length>4096)return null;
             String value=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
             String[] rows=value.split("\\n",-1);
-            if(rows.length!=10||!rows[0].equals("DRAFT HISTORY1")||!rows[1].matches("[0-9a-f]{64}")||!rows[2].equals("DRAFT TRIAL1"))return null;
-            double[] metrics=new double[FIELDS.length];
+            boolean standard=rows.length==12;
+            if((rows.length!=10&&!standard)||!rows[0].equals("DRAFT HISTORY1")||!rows[1].matches("[0-9a-f]{64}")||!rows[2].equals("DRAFT TRIAL1"))return null;
+            double[] metrics=new double[standard?FIELDS.length+2:FIELDS.length];
             try{
                 for(int i=0;i<FIELDS.length;i++){
                     String prefix=FIELDS[i]+": ";
@@ -197,11 +198,22 @@ final class NamedLibrary {
                     if(!Double.isFinite(metrics[i])||metrics[i]<0)return null;
                 }
                 if(metrics[1]<=0||metrics[4]>100)return null;
+                if(standard){
+                    if(metrics[1]!=720||metrics[0]!=6.0)return null;
+                    String[] energy={"Requested electrical energy (game units): ","Delivered electrical energy (game units): "};
+                    for(int i=0;i<2;i++){
+                        if(!rows[9+i].startsWith(energy[i]))return null;
+                        String raw=rows[9+i].substring(energy[i].length());
+                        if(!raw.matches("[0-9]+\\.[0-9]{2}"))return null;
+                        metrics[5+i]=Double.parseDouble(raw);if(!Double.isFinite(metrics[5+i])||metrics[5+i]<0)return null;
+                    }
+                    if(metrics[6]>metrics[5])return null;
+                }
             }catch(NumberFormatException ex){return null;}
             boolean cab=rows[8].equals("Cab operational: yes");
             if(!cab&&!rows[8].equals("Cab operational: no"))return null;
-            if(!rows[9].equals("Note: Free-drive test, not a standardized performance benchmark"))return null;
-            return new Trial(rows[1],String.join("\n",Arrays.copyOfRange(rows,2,rows.length)),metrics,cab);
+            if(!rows[rows.length-1].equals(standard?"Note: Standard drive v1 complete":"Note: Free-drive test, not a standardized performance benchmark"))return null;
+            return new Trial(rows[1],String.join("\n",Arrays.copyOfRange(rows,2,rows.length)),metrics,cab,standard);
         }
         static byte[] encode(byte[] blueprint,String report){
             byte[] out=("DRAFT HISTORY1\n"+trialDigest(blueprint)+"\n"+report).getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -209,9 +221,14 @@ final class NamedLibrary {
             return out;
         }
         String compare(Trial newer){
+            if(standard!=newer.standard)throw new IllegalArgumentException("Different test profiles");
             StringBuilder out=new StringBuilder("First to second (delta = second minus first)");
             for(int i=0;i<FIELDS.length;i++)out.append('\n').append(FIELDS[i]).append(": ")
                 .append(String.format(Locale.ROOT,"%.2f -> %.2f (%+.2f)",metrics[i],newer.metrics[i],newer.metrics[i]-metrics[i]));
+            if(standard){
+                String[] labels={"Requested electrical energy (game units)","Delivered electrical energy (game units)"};
+                for(int i=0;i<2;i++)out.append('\n').append(labels[i]).append(": ").append(String.format(Locale.ROOT,"%.2f -> %.2f (%+.2f)",metrics[5+i],newer.metrics[5+i],newer.metrics[5+i]-metrics[5+i]));
+            }
             out.append("\nCab operational: ").append(cab?"yes":"no").append(" -> ").append(newer.cab?"yes":"no");
             return out.toString();
         }

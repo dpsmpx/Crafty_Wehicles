@@ -38,9 +38,18 @@ inline std::optional<Vehicle> demo_vehicle(){
 }
 struct DraftTrial {
     std::uint64_t ticks{};
-    double seconds{},peak_longitudinal_speed{},peak_heat{};
+    double seconds{},peak_longitudinal_speed{},peak_heat{},requested_energy{},delivered_energy{};
+    bool automatic{};
+    static constexpr unsigned auto_ticks=720;
+    bool complete()const{return automatic&&ticks>=auto_ticks;}
+    DriverInput scripted_input()const{
+        if(ticks<120)return {0,0,true};
+        if(ticks<480)return {1,0,false};
+        if(ticks<600)return {0.5,0.5,false};
+        return {0,0,true};
+    }
     void observe(const VehicleReport& report,double dt){
-        ++ticks;seconds+=dt;
+        ++ticks;seconds+=dt;requested_energy+=report.requested_energy;delivered_energy+=report.delivered_energy;
         peak_longitudinal_speed=std::max(peak_longitudinal_speed,std::abs(report.speed));
         peak_heat=std::max(peak_heat,report.heat);
     }
@@ -71,7 +80,7 @@ public:
     const std::optional<maps::Mission>& mission()const{return mission_;}
     const std::optional<VehicleReport>& report()const{return last_report_;}
     const Vehicle& vehicle()const{return vehicle_;}
-    void enable_draft_trial(){draft_trial_.emplace();}
+    void enable_draft_trial(bool automatic=false){draft_trial_.emplace();draft_trial_->automatic=automatic;}
     const std::optional<DraftTrial>& draft_trial()const{return draft_trial_;}
     const std::optional<Training>& training()const{return training_;}
     const std::optional<CombinedObjective>& combined()const{return combined_;}
@@ -163,10 +172,13 @@ public:
     std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
         if(!std::isfinite(input.throttle)||!std::isfinite(input.steer))return std::nullopt;
         const auto before=clock_.dropped_ticks();
-        const auto n=clock_.advance(elapsed);
+        auto n=clock_.advance(elapsed);
+        if(draft_trial_&&draft_trial_->automatic)
+            n=std::min(n,static_cast<unsigned>(DraftTrial::auto_ticks-draft_trial_->ticks));
         AudioFrame audio;
         for(unsigned i=0;i<n;++i){
-            auto report=vehicle_.step(clock_.step_seconds(),input,ground_);if(!report)return std::nullopt;
+            const auto controls=draft_trial_&&draft_trial_->automatic?draft_trial_->scripted_input():input;
+            auto report=vehicle_.step(clock_.step_seconds(),controls,ground_);if(!report)return std::nullopt;
             if(draft_trial_)draft_trial_->observe(*report,clock_.step_seconds());
             audio.observe(report->motor_force,report->speed,report->pulse_activations>0,report->damage_events>0);
             if(combined_&&combined_->result()!=maps::Result::running){last_report_=std::move(report);continue;}
@@ -187,10 +199,11 @@ public:
                 audio.objective(0,0,prior==maps::Result::running&&combined_->result()!=maps::Result::running,combined_->result()==maps::Result::success);
             }
         }
-        const auto pose=render::interpolated(vehicle_.body(),clock_.alpha());
+        const double alpha=draft_trial_&&draft_trial_->complete()?1.0:clock_.alpha();
+        const auto pose=render::interpolated(vehicle_.body(),alpha);
         camera.target=pose.center+Vec3{0,0.6,0};
         const auto dropped=clock_.dropped_ticks()-before;
-        auto scene=render::capture(vehicle_,clock_.alpha());
+        auto scene=render::capture(vehicle_,alpha);
         if(training_)for(auto& i:scene.instances){
             if(i.key.kind!=render::Kind::prop&&i.key.kind!=render::Kind::obstacle)continue;
             auto t=training_->targets().find(i.key.id);if(t==training_->targets().end())continue;
@@ -221,7 +234,7 @@ public:
             for(std::size_t i=0;i<corners.size();++i)render::append_link(batches,corners[i],corners[(i+1)%corners.size()],0.04,color);
             render::append_link(batches,p,p+Vec3{0,1.5,0},0.04,color);
         }
-        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),clock_.alpha(),std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};
     }
 };
 }
