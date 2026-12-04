@@ -1060,7 +1060,8 @@ public:
                      std::to_string(w.angular_speed*60/(2*std::acos(-1.0)))+"\t"+std::to_string(w.slip_speed)+"\t"+
                      std::to_string(w.slip_ratio)+"\t"+std::to_string(w.load)+"\t"+std::to_string(w.drive_request)+"\t"+
                      std::to_string(w.longitudinal)+"\t"+std::to_string(w.friction_utilization)+"\t"+
-                     std::to_string(static_cast<unsigned>(w.surface));
+                     std::to_string(static_cast<unsigned>(w.surface))+"\t"+std::to_string(w.support_body)+"\t"+
+                     (w.side_contact?"1":"0")+"\t"+std::to_string(w.side_penetration)+"\t"+std::to_string(w.side_load);
             }
             return out;
         }

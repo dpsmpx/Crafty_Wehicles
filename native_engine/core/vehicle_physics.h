@@ -35,17 +35,27 @@ inline double tire_rolling_loss(double omega,double radius,double inertia,double
     const double step=torque*dt/inertia;
     return omega-std::clamp(omega,-step,step);
 }
-inline double tire_contact_request(double omega,double speed,double radius,double inertia,double mass_share,double dt){
-    // Solve the relative rim/ground speed in a single reduced-mass
-    // impulse, prior to applying the combined friction circle.
-    return (omega*radius-speed)/(dt*(radius*radius/inertia+1/mass_share));
+// The point response includes both translation and rotation. Allocate
+// each tire its chassis mass fraction and conservatively share a dynamic
+// support's response across this vehicle's possible wheel contacts.
+// This remains a simultaneous force approximation, not a coupled solver.
+inline double tire_point_inverse_mass(const Body& chassis,const Body* support,Vec3 point,Vec3 direction,
+                                      double mass_share,std::size_t possible_contacts){
+    const double fraction=std::min(1.0,mass_share*chassis.inverse_mass());
+    const double chassis_response=std::max(1/mass_share,chassis.point_inverse_mass(point,direction)/fraction);
+    const double support_response=support?support->point_inverse_mass(point,direction)*static_cast<double>(possible_contacts):0;
+    return chassis_response+support_response;
+}
+inline double tire_contact_request(double omega,double speed,double radius,double inertia,double point_inverse_mass,double dt){
+    // Solve relative rim/ground speed prior to the combined friction limit.
+    return (omega*radius-speed)/(dt*(radius*radius/inertia+point_inverse_mass));
 }
 inline double tire_reaction(double omega,double force,double radius,double inertia,double dt){
     return std::clamp(omega-force*radius*dt/inertia,-300.0,300.0);
 }
 struct WheelState {
     runtime::Id id{};
-    BodyId owner{};
+    BodyId owner{},support_body{};
     double mass_share{};
     Vec3 mount{},center{};
     double radius=0.49,rest{},travel{},spring{},damping{},max_force{},grip{},steer_factor{},drive{},brake{};
@@ -357,7 +367,7 @@ class Vehicle {
             const double share=g.properties.mass/double(g.wheels.size());
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
-            w.contact=w.side_contact=false;w.side_penetration=w.side_load=0;
+            w.contact=w.side_contact=false;w.side_penetration=w.side_load=0;w.support_body=0;
             w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
             w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=w.slip_speed=w.slip_ratio=0;w.grip_limited=false;
         }
@@ -433,7 +443,8 @@ class Vehicle {
             const double share=g.properties.mass/double(g.wheels.size());
             const double ratio=share/w.mass_share;
             w.mass_share=share;w.spring*=ratio;w.damping*=ratio;
-            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
+            w.contact=w.side_contact=false;w.side_penetration=w.side_load=0;w.support_body=0;
+            w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
             w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=w.slip_speed=w.slip_ratio=0;w.grip_limited=false;
         }
         if(!world_->replace_body(old,std::move(pieces),links))return false;
@@ -1059,7 +1070,8 @@ private:
             const auto orientation=chassis.pose().rotation;
             const auto up=rotate(orientation,{0,1,0});
             const double share=w.mass_share;
-            w.contact=false;w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
+            w.contact=w.side_contact=false;w.side_penetration=w.side_load=0;w.support_body=0;
+            w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
             w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=w.slip_speed=w.slip_ratio=0;w.grip_limited=false;
             w.previous_length=w.suspension_length;w.previous_angle=w.angle;w.previous_rotation=w.rotation;
             w.suspension_length=w.rest;
@@ -1111,7 +1123,7 @@ private:
             w.suspension_length=used;
             w.center=mount-up*used;
             const auto point=hit->point,normal=hit->normal;
-            w.normal=normal;w.surface=hit->surface;w.contact=true;++report.grounded;
+            w.normal=normal;w.surface=hit->surface;w.contact=true;w.support_body=scene->dynamic_body;++report.grounded;
             w.compression=std::max(0.0,w.rest-used);
             const auto pv=chassis.point_velocity(point)-(support_body?support_body->point_velocity(point):scene->surface_velocity);
             const double vertical=dot(pv,normal);
@@ -1143,7 +1155,8 @@ private:
                 w.angular_speed=tire_rolling_loss(w.angular_speed,w.radius,w.inertia,share,0.04+profile.drag,dt);
                 w.slip_speed=w.angular_speed*w.radius-long_speed;
                 w.slip_ratio=w.slip_speed/std::max({1.0,std::abs(long_speed),std::abs(w.angular_speed*w.radius)});
-                longitudinal=tire_contact_request(w.angular_speed,long_speed,w.radius,w.inertia,share,dt);
+                const auto inverse=tire_point_inverse_mass(chassis,support_body,point,heading,share,wheels_.size());
+                longitudinal=tire_contact_request(w.angular_speed,long_speed,w.radius,w.inertia,inverse,dt);
             }else if(gear.brake&&connected.contains(w.owner)){
                 // Brake supplements rolling resistance but cannot reverse
                 // longitudinal motion by itself in one isolated wheel share.
@@ -1151,6 +1164,10 @@ private:
                 longitudinal=std::clamp(-long_speed*share*w.brake*0.35/dt-resist,std::min(0.0,stop),std::max(0.0,stop));
             }
             double side=-lat_speed*share*0.22/dt;
+            if(rotational){
+                const auto inverse=tire_point_inverse_mass(chassis,support_body,point,lateral,share,wheels_.size());
+                side=-lat_speed*0.22/(dt*inverse);
+            }
             const double limit=mu*w.load,combined=std::hypot(longitudinal,side);
             w.grip_limited=combined>limit;
             if(w.grip_limited){longitudinal*=limit/combined;side*=limit/combined;}

@@ -735,6 +735,9 @@ final class UiLanguage {
         RU.put("Requested drive","Запрошенная тяга");
         RU.put("Slip speed","Скорость проскальзывания");
         RU.put("Wheel load","Нагрузка на колесо");
+        RU.put("Dynamic support","Динамическая опора");
+        RU.put("Side contact depth","Глубина бокового контакта");
+        RU.put("Side contact load","Нагрузка бокового контакта");
         RU.put("Longitudinal contact force","Продольная сила контакта");
         RU.put("Grip utilization","Использование сцепления");
         RU.put("Placement settings","Настройки размещения");

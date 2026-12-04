@@ -26,9 +26,29 @@ int main(){
     check(tire_free_spin(0,100,0.5,2,0,0.1)==2.5,"motor torque accelerates wheel");
     check(tire_free_spin(2,0,0.5,2,100,0.1)==0,"brake stops without reversal");
     check(tire_free_spin(-2,0,0.5,2,100,0.1)==0,"reverse brake stops without reversal");
-    check(tire_contact_request(0,5,0.5,2,50,dt)<0,"rolling contact spins up passive wheel");
-    check(tire_contact_request(20,0,0.5,2,50,dt)>0,"positive slip transmits forward force");
-    check(tire_contact_request(-20,0,0.5,2,50,dt)<0,"negative slip transmits reverse force");
+    check(tire_contact_request(0,5,0.5,2,1.0/50,dt)<0,"rolling contact spins up passive wheel");
+    check(tire_contact_request(20,0,0.5,2,1.0/50,dt)>0,"positive slip transmits forward force");
+    check(tire_contact_request(-20,0,0.5,2,1.0/50,dt)<0,"negative slip transmits reverse force");
+    // Single point mass response includes the lever arm and the support.
+    auto chassis=Body::box({0,0,0},{1,1,1},200);
+    auto light=Body::box({0,0,0},{1,1,1},5);
+    auto heavy=Body::box({0,0,0},{1,1,1},1000);
+    check(chassis&&light&&heavy,"effective mass fixtures");
+    const Vec3 forward{0,0,1},offset{2,0,0};
+    const double centre=tire_point_inverse_mass(*chassis,nullptr,{},forward,50,4);
+    const double lever=tire_point_inverse_mass(*chassis,nullptr,offset,forward,50,4);
+    const double light_response=tire_point_inverse_mass(*chassis,&*light,offset,forward,50,4);
+    const double heavy_response=tire_point_inverse_mass(*chassis,&*heavy,offset,forward,50,4);
+    check(std::abs(centre-1.0/50)<1e-12&&lever>centre,"chassis rotational response");
+    check(light_response>heavy_response&&heavy_response>lever,"dynamic support response");
+    const auto request=[&](double inv){return tire_contact_request(20,0,0.5,2,inv,dt);};
+    check(request(light_response)<request(heavy_response)&&request(heavy_response)<request(lever),"lighter deck limits slip correction");
+    const double single=tire_point_inverse_mass(*chassis,&*light,offset,forward,200,1);
+    check(std::abs(single-chassis->point_inverse_mass(offset,forward)-light->point_inverse_mass(offset,forward))<1e-10,
+        "single tire exact point response");
+    const double force=request(single),impulse=force*dt;
+    const double remaining=10-impulse*(0.25/2+single);
+    check(std::abs(remaining)<1e-10,"single contact cancels relative slip without reversing");
     check(tire_reaction(10,100,0.5,2,dt)<10,"traction reaction reduces angular speed");
     check(tire_free_spin(300,100,0.5,2,0,dt)==300,"angular speed bounded");
     for(double omega:{-100.0,-10.0,0.0,10.0,100.0}){
@@ -131,12 +151,44 @@ int main(){
         check(report.grounded==0,"airborne no ground contacts");
         double requested=0;
         for(const auto& w:airborne->wheels()){
-            check(!w.contact&&w.load==0&&w.longitudinal==0&&w.slip_speed==0,"airborne contact telemetry cleared");
+            check(!w.contact&&w.support_body==0&&w.load==0&&w.longitudinal==0&&w.slip_speed==0,"airborne contact telemetry cleared");
             if(w.driven)check(w.angular_speed>0&&w.drive_request>0,"airborne driven wheel spins");
             else check(w.angular_speed==0&&w.drive_request==0,"passive airborne wheel not driven");
             requested+=w.drive_request;
         }
         check(std::abs(requested-report.motor_force)<1e-8,"airborne motor request accounted");
+    }
+    {
+        auto design=car();
+        for(auto& part:design.parts)if(part.kind=="cab")part.settings["transmission"]={{"tire_model",std::string("rotational")}};
+        auto fixed=Vehicle::create(design),moving=Vehicle::create(design);
+        check(fixed&&moving,"dynamic tire support vehicles");
+        const Vec3 center{2,0.45,0},half{0.35,0.20,0.45};
+        check(fixed->add_obstacle(90,center,half)&&moving->add_prop({90,PropKind::platform,center,half,5,{}}),"matched fixed and light decks");
+        run(*fixed,1,{1,0,false});run(*moving,1,{1,0,false});
+        const auto wheel=[](const Vehicle& v)->const WheelState&{
+            return *std::find_if(v.wheels().begin(),v.wheels().end(),[](const auto& w){return w.mount.x==2&&w.mount.z==0;});
+        };
+        const auto& a=wheel(*fixed);const auto& b=wheel(*moving);
+        check(a.contact&&b.contact&&a.support_body==0&&b.support_body==90&&std::abs(a.load-b.load)<1e-8&&a.slip_speed>0&&b.slip_speed>0,"same compressed tread geometry");
+        check(b.longitudinal>0&&b.longitudinal<a.longitudinal,"light dynamic deck reduces actual tire force");
+        check(moving->world().body(90)->velocity().z<0,"opposite reaction on dynamic deck");
+    }
+    {
+        auto sidecar=Vehicle::create(car());check(bool(sidecar),"side contact fixture");
+        check(sidecar->add_obstacle(90,{2.22,0.55,0},{0.10,0.55,0.35}),"sidewall obstacle");
+        run(*sidecar,1);
+        bool touched=false;
+        for(const auto& w:sidecar->wheels())touched|=w.side_contact&&w.side_penetration>0&&w.side_load>0;
+        check(touched,"side contact recorded");
+        // A second vehicle step after separation must not retain side load.
+        bool separated=false;
+        for(int i=0;i<480&&!separated;++i){
+            run(*sidecar,1,{0.8,-0.2,false});
+            separated=std::none_of(sidecar->wheels().begin(),sidecar->wheels().end(),[](const auto& w){return w.side_contact;});
+        }
+        check(separated,"side contact clears after leaving obstacle");
+        for(const auto& w:sidecar->wheels())check(w.side_penetration==0&&w.side_load==0,"cleared side telemetry");
     }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);

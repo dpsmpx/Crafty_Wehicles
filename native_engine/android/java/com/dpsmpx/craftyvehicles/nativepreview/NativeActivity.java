@@ -2024,11 +2024,19 @@ public final class NativeActivity extends Activity {
         String[] surfaces={"Asphalt","Grass","Gravel","Mud","Ice"};
         try{
             for(String line:raw.split("\n")){
-                String[] p=line.split("\t",-1);if(p.length!=11)return;
+                String[] p=line.split("\t",-1);if(p.length!=11&&p.length!=15)return;
                 int surface=Integer.parseInt(p[10]);if(surface<0||surface>=surfaces.length)return;
                 boolean contact=p[2].equals("1");if(!contact&&!p[2].equals("0"))return;
                 double[] values=new double[7];
                 for(int i=0;i<values.length;i++){values[i]=Double.parseDouble(p[i+3]);if(!Double.isFinite(values[i]))return;}
+                long support=0;boolean sideContact=false;double sideDepth=0,sideLoad=0;
+                if(p.length==15){
+                    support=Long.parseLong(p[11]);if(support<0||support>0xffffffffL||(!contact&&support!=0))return;
+                    sideContact=p[12].equals("1");if(!sideContact&&!p[12].equals("0"))return;
+                    sideDepth=Double.parseDouble(p[13]);sideLoad=Double.parseDouble(p[14]);
+                    if(!Double.isFinite(sideDepth)||!Double.isFinite(sideLoad)||sideDepth<0||sideLoad<0||
+                            (!sideContact&&(sideDepth!=0||sideLoad!=0)))return;
+                }
                 out.append(tr("Wheel")).append(" #").append(p[0]).append(" · ").append(tr("Physical group")).append(" #").append(p[1]).append("\n");
                 out.append(contact?tr(surfaces[surface]):tr("Airborne")).append(" · ").append(number.format(values[0])).append(" ").append(tr("rpm")).append("\n");
                 out.append(tr("Requested drive")).append(": ").append(number.format(values[4])).append(" N\n");
@@ -2037,6 +2045,9 @@ public final class NativeActivity extends Activity {
                     out.append(tr("Wheel load")).append(": ").append(number.format(values[3])).append(" N\n");
                     out.append(tr("Longitudinal contact force")).append(": ").append(number.format(values[5])).append(" N · ").append(tr("Grip utilization")).append(": ").append(number.format(values[6]*100)).append("%\n");
                 }
+                if(support!=0)out.append(tr("Dynamic support")).append(" #").append(support).append("\n");
+                if(sideContact)out.append(tr("Side contact depth")).append(": ").append(number.format(sideDepth)).append(" m · ")
+                        .append(tr("Side contact load")).append(": ").append(number.format(sideLoad)).append(" N\n");
                 out.append("\n");
             }
         }catch(NumberFormatException e){return;}
