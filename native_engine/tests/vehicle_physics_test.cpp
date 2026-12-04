@@ -49,6 +49,29 @@ int main(){
     const double force=request(single),impulse=force*dt;
     const double remaining=10-impulse*(0.25/2+single);
     check(std::abs(remaining)<1e-10,"single contact cancels relative slip without reversing");
+    // Cross-axis response of a diagonal lever arm, including a dynamic deck.
+    const Vec3 lateral{1,0,0},diagonal_point{2,0,3};
+    const auto il=tire_point_inverse_mass(*chassis,&*light,diagonal_point,forward,200,1);
+    const auto it=tire_point_inverse_mass(*chassis,&*light,diagonal_point,lateral,200,1);
+    const auto cross_mass=tire_cross_inverse_mass(*chassis,&*light,diagonal_point,forward,lateral,200,1,il,it);
+    check(cross_mass<0&&std::abs(cross_mass)<std::sqrt(il*it),"nonzero symmetric cross-axis response");
+    const auto independent=tire_tangent_request(10,2,0.25/2+single,centre,0,dt);
+    check(std::abs(independent.longitudinal-force)<1e-8&&std::abs(independent.lateral+2*0.22/(dt*centre))<1e-8,"zero coupling preserves old correction");
+    const auto coupled=tire_tangent_request(10,0,il+0.25/2,it,cross_mass,dt);
+    check(coupled.lateral>0&&std::abs(coupled.longitudinal*dt*(il+0.25/2)+coupled.lateral*dt*cross_mass-10)<1e-10,"coupled longitudinal residual");
+    // Impulse energy change in the local quadratic model; radial clipping
+    // must not turn a dissipative request into an energy source.
+    for(double a:{0.01,0.5,2.0})for(double b:{0.02,0.7,3.0})
+        for(double rho:{-0.98,-0.5,0.0,0.5,0.98})
+            for(double sx:{-10.0,0.0,10.0})for(double sy:{-6.0,0.0,6.0}){
+                const double c=rho*std::sqrt(a*b);
+                const auto f=tire_tangent_request(sx,sy,a,b,c,dt);
+                for(double scale:{0.0,0.1,0.5,1.0}){
+                    const double x=f.longitudinal*dt*scale,y=f.lateral*dt*scale;
+                    const double delta=-sx*x+sy*y+0.5*(a*x*x+2*c*x*y+b*y*y);
+                    check(std::isfinite(delta)&&delta<1e-8,"coupled contact dissipates local slip energy");
+                }
+            }
     check(tire_reaction(10,100,0.5,2,dt)<10,"traction reaction reduces angular speed");
     check(tire_free_spin(300,100,0.5,2,0,dt)==300,"angular speed bounded");
     for(double omega:{-100.0,-10.0,0.0,10.0,100.0}){

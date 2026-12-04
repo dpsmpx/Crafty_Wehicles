@@ -50,6 +50,30 @@ inline double tire_contact_request(double omega,double speed,double radius,doubl
     // Solve relative rim/ground speed prior to the combined friction limit.
     return (omega*radius-speed)/(dt*(radius*radius/inertia+point_inverse_mass));
 }
+// Local two-axis effective mass. Polarization of the point response
+// recovers the off-diagonal term for orthonormal contact tangents.
+inline double tire_cross_inverse_mass(const Body& chassis,const Body* support,Vec3 point,
+                                     Vec3 heading,Vec3 lateral,double mass_share,std::size_t possible_contacts,
+                                     double longitudinal_inverse,double lateral_inverse){
+    const auto diagonal=(heading+lateral)/std::sqrt(2.0);
+    return tire_point_inverse_mass(chassis,support,point,diagonal,mass_share,possible_contacts)
+        -0.5*(longitudinal_inverse+lateral_inverse);
+}
+struct TireTangentialForce {double longitudinal{},lateral{};};
+// One relaxed coordinate-descent sweep and a longitudinal refinement.
+// Each coordinate update reduces the local quadratic slip energy for an
+// SPD response. The existing radial friction-circle projection scales the
+// resulting impulse toward zero, preserving that energy bound. This is
+// still a local approximation, not a simultaneous multi-wheel solve.
+inline TireTangentialForce tire_tangent_request(double slip,double lateral_speed,double longitudinal_inverse,
+                                                double lateral_inverse,double cross_inverse,double dt){
+    const double bound=0.999*std::sqrt(longitudinal_inverse*lateral_inverse);
+    const double coupled=std::clamp(cross_inverse,-bound,bound);
+    double longitudinal=slip/longitudinal_inverse;
+    const double lateral=0.22*(-lateral_speed-coupled*longitudinal)/lateral_inverse;
+    longitudinal=(slip-coupled*lateral)/longitudinal_inverse;
+    return {longitudinal/dt,lateral/dt};
+}
 inline double tire_reaction(double omega,double force,double radius,double inertia,double dt){
     return std::clamp(omega-force*radius*dt/inertia,-300.0,300.0);
 }
@@ -1149,6 +1173,7 @@ private:
             const double resist=(0.04+profile.drag)*share*long_speed;
             w.drive_request=request();
             double longitudinal=w.drive_request-resist;
+            double side=-lat_speed*share*0.22/dt;
             if(rotational){
                 // No rolling loss while airborne. On contact this torque
                 // always opposes angular motion, including reverse.
@@ -1156,17 +1181,15 @@ private:
                 w.slip_speed=w.angular_speed*w.radius-long_speed;
                 w.slip_ratio=w.slip_speed/std::max({1.0,std::abs(long_speed),std::abs(w.angular_speed*w.radius)});
                 const auto inverse=tire_point_inverse_mass(chassis,support_body,point,heading,share,wheels_.size());
-                longitudinal=tire_contact_request(w.angular_speed,long_speed,w.radius,w.inertia,inverse,dt);
+                const auto lateral_inverse=tire_point_inverse_mass(chassis,support_body,point,lateral,share,wheels_.size());
+                const auto coupled=tire_cross_inverse_mass(chassis,support_body,point,heading,lateral,share,wheels_.size(),inverse,lateral_inverse);
+                const auto requested=tire_tangent_request(w.slip_speed,lat_speed,inverse+w.radius*w.radius/w.inertia,lateral_inverse,coupled,dt);
+                longitudinal=requested.longitudinal;side=requested.lateral;
             }else if(gear.brake&&connected.contains(w.owner)){
                 // Brake supplements rolling resistance but cannot reverse
                 // longitudinal motion by itself in one isolated wheel share.
                 const double stop=-long_speed*share/dt;
                 longitudinal=std::clamp(-long_speed*share*w.brake*0.35/dt-resist,std::min(0.0,stop),std::max(0.0,stop));
-            }
-            double side=-lat_speed*share*0.22/dt;
-            if(rotational){
-                const auto inverse=tire_point_inverse_mass(chassis,support_body,point,lateral,share,wheels_.size());
-                side=-lat_speed*0.22/(dt*inverse);
             }
             const double limit=mu*w.load,combined=std::hypot(longitudinal,side);
             w.grip_limited=combined>limit;
