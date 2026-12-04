@@ -885,6 +885,7 @@ public final class NativeActivity extends Activity {
             else Toast.makeText(this,tr("Invalid result event"),Toast.LENGTH_SHORT).show();
             return;
         }
+        if(message.startsWith("PAINT UI1\t")){if(inspectorContext())paintDialog(message);return;}
         if(message.startsWith("GROUP ERASE1\t")){if(inspectorContext())erasePreviewDialog(message);return;}
         if(message.startsWith("GROUP SCOPE1\t")){if(inspectorContext())groupScopeDialog(message);return;}
         if(message.startsWith("ELEMENT GROUP1\n")){if(inspectorContext())elementGroupDialog(message);return;}
@@ -1246,6 +1247,28 @@ public final class NativeActivity extends Activity {
                 editCommand("element_move","["+old[0]+","+old[1]+","+old[2]+","+old[3]+","+old[4]+","+old[5]+","+x+","+y+","+z+","+(old[0]==0?yaw.getValue():0)+"]");
             }catch(NumberFormatException e){editorMessage("Invalid element position");}
         }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void paintDialog(String raw){
+        SelectionInspector.Paint paint=SelectionInspector.Paint.parse(raw);
+        if(paint==null){editorMessage("Invalid paint selection");return;}
+        clearInput();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        menuNote(form,tr("Affected parts")+": "+paint.count+" · "+tr(paint.common<0?"Mixed paint colors":SelectionInspector.Paint.NAMES[paint.common]));
+        menuNote(form,"Only explicitly selected parts are painted.");
+        RadioGroup choices=new RadioGroup(this);choices.setOrientation(RadioGroup.VERTICAL);
+        for(int i=0;i<SelectionInspector.Paint.NAMES.length;i++){
+            RadioButton radio=new RadioButton(this);radio.setId(100+i);radio.setText(tr(SelectionInspector.Paint.NAMES[i]));radio.setTextColor(CvPalette.TEXT);
+            if(i>0){android.graphics.drawable.GradientDrawable swatch=new android.graphics.drawable.GradientDrawable();swatch.setColor(SelectionInspector.Paint.COLORS[i]);swatch.setSize(dp(26),dp(26));swatch.setCornerRadius(dp(4));radio.setCompoundDrawablesWithIntrinsicBounds(null,null,swatch,null);}
+            choices.addView(radio);
+        }
+        if(paint.common>=0)choices.check(100+paint.common);
+        form.addView(choices);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Paint parts")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
+            String payload=paint.payload(choices.getCheckedRadioButtonId()-100);if(payload!=null&&inspectorContext())editCommand("paint_checked",payload);
+        }).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(paint.common>=0);
+        choices.setOnCheckedChangeListener((g,id)->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(id>=100&&id<109));
     }
     private void erasePreviewDialog(String raw){
         SelectionInspector.ErasePreview preview=SelectionInspector.ErasePreview.parse(raw);
@@ -2889,6 +2912,7 @@ public final class NativeActivity extends Activity {
             if(info.has(SelectionInspector.BEAM_PROFILE)||info.has(SelectionInspector.FLEX_PROFILE))inspectorAction(body,"Connection profile",()->connectionProfile(info),true,dismiss);
             if(info.has(SelectionInspector.LOGIC))inspectorAction(body,"Logic settings",()->editCommand("logic_get",""),false,dismiss);
             if(info.has(SelectionInspector.TUNING))inspectorAction(body,"Part tuning",()->editCommand("tune_get",""),false,dismiss);
+            if(info.kind==SelectionInspector.Kind.PART||info.kind==SelectionInspector.Kind.GROUP)inspectorAction(body,"Paint parts",()->editCommand("paint_ui",""),false,dismiss);
             inspectorAction(body,"Transform selection",()->editCommand("group_scope_ui",""),false,dismiss);
             inspectorAction(body,"Delete selection",()->editCommand("erase_preview",""),false,dismiss);
             inspectorAction(body,"Clear selection",()->editCommand("group_clear",""),false,dismiss);

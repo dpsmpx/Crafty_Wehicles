@@ -29,6 +29,10 @@ public final class EditorInspectorTest {
         SelectionInspector.ErasePreview erase=SelectionInspector.ErasePreview.parse("GROUP ERASE1\t1\t2\t3\t4\t1");
         check(erase!=null&&erase.cab&&erase.parts==1&&erase.nodes==2&&erase.beams==3&&erase.flex==4,"erase dependency counts");
         check(SelectionInspector.ErasePreview.parse("GROUP ERASE1\t0\t0\t0\t0\t0")==null&&SelectionInspector.ErasePreview.parse("GROUP ERASE1\t0\t1\t0\t0\t1")==null,"reject impossible erase");
+        SelectionInspector.Paint paint=SelectionInspector.Paint.parse("PAINT UI1\t-1\t1:0,2:3");
+        check(paint!=null&&paint.count==2&&paint.common==-1&&paint.payload(4).equals("[4,\"1:0,2:3\"]"),"mixed paint payload");
+        check(SelectionInspector.Paint.parse("PAINT UI1\t0\t1:0")!=null&&SelectionInspector.Paint.parse("PAINT UI1\t0\t2:0,1:0")==null,"canonical paint IDs");
+        check(SelectionInspector.Paint.parse("PAINT UI1\t1\t1:0")==null&&paint.payload(9)==null,"invalid paint");
         SelectionInspector part=SelectionInspector.parse("INSPECTOR1\nPART\t3\t1\t5\tCab\nPosition\t1, 2, 3");
         check(part!=null&&part.has(SelectionInspector.LOGIC)&&!part.has(SelectionInspector.TUNING),"part caps");
         check(SelectionInspector.parse("INSPECTOR1\nPORT\t2\t1\t1\tPort")==null,"port cannot move");

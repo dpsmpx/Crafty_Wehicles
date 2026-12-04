@@ -65,13 +65,13 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
             const auto orientation=pose.rotation*rotation_delta({0,1,0},steer)*rotation_delta({1,0,0},spin);
             const auto a=axes(orientation);
             auto center=at_design(*body,pose,w.mount)-rotate(pose.rotation,{0,1,0})*length;
-            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},{0.12,0.13,0.15}});
+            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings)});
             continue;
         }
         std::uint32_t piece=0;
         for(auto cell:domain::footprint(spec,p.anchor,p.yaw)){
             const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
-            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(spec.color,v.damage().health(p.id))});
+            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id))});
         }
     }
     if(v.hybrid_design()){

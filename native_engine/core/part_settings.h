@@ -7,6 +7,20 @@ using Scalar=std::variant<double,bool,std::string>;
 using Config=std::map<std::string,Scalar>;
 using Settings=std::map<std::string,Config>;
 struct Field { const char* name; double low,high,initial; };
+// Same persisted palette indices and RGB values as scripts/domain/paint.gd.
+inline constexpr std::array<Vec3,9> paint_palette{{
+    {1,1,1},{0.78,0.20,0.18},{0.18,0.42,0.82},{0.23,0.64,0.34},
+    {0.86,0.72,0.18},{0.88,0.43,0.17},{0.84,0.85,0.84},{0.24,0.26,0.30},{0.55,0.33,0.72}
+}};
+inline unsigned paint_index(const Settings& settings){
+    const auto it=settings.find("paint");if(it==settings.end())return 0;
+    const auto field=it->second.find("value");if(field==it->second.end())return 0;
+    const auto* v=std::get_if<double>(&field->second);
+    return v&&std::isfinite(*v)&&*v>=0&&*v<=8&&std::floor(*v)==*v?static_cast<unsigned>(*v):0;
+}
+inline Vec3 paint_color(Vec3 factory,const Settings& settings){
+    const auto index=paint_index(settings);return index?paint_palette[index]:factory;
+}
 inline bool fields(Config& cfg,std::initializer_list<Field> rules,bool allow_unknown=false) {
     Config out;
     for(const auto& r:rules){

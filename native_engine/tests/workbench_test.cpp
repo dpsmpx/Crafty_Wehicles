@@ -182,6 +182,12 @@ int main(){
     check(w->command("redo")=="OK"&&w->design().blocks.parts.empty()&&w->command("undo")=="OK"&&w->design()==occupied,"erase redo");
     check(w->command("erase_preview")=="Select an element first","no selection erase");
     check(w->command("element_select","[0,"+idText+"]")=="Selected #"+idText,"restore selection after erase");
+    check(w->command("paint_ui")=="PAINT UI1\t0\t"+idText+":0","paint snapshot");
+    check(w->command("paint_checked","[2,\""+idText+":0\"]")=="OK"&&cv::domain::paint_index(w->design().blocks.parts.front().settings)==2,"paint checked apply");
+    const auto painted=w->design();
+    check(w->command("paint_checked","[3,\""+idText+":0\"]")=="Selection changed"&&w->design()==painted,"stale paint rejected");
+    check(w->command("undo")=="OK"&&w->design()==occupied,"paint undo");
+    check(w->command("element_select","[0,"+idText+"]")=="Selected #"+idText,"restore selection after paint");
     const auto oldCamera=w->camera();
     w->camera().target={30,10,20};w->camera().distance=45;
     check(w->command("element_locate","[0,"+idText+"]")=="Selected #"+idText&&w->design()==occupied,"locate without design mutation");

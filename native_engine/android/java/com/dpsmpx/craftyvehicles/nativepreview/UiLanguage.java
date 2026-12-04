@@ -1432,6 +1432,20 @@ final class UiLanguage {
     }
     static {
         RU.put("Transform selection","Трансформация выделения");
+        RU.put("Paint parts","Покрасить детали");
+        RU.put("Mixed paint colors","Разные цвета");
+        RU.put("Only explicitly selected parts are painted.","Окрашиваются только явно выделенные детали.");
+        RU.put("Select parts to paint","Выделите детали для окраски");
+        RU.put("Invalid paint selection","Некорректная окраска");
+        RU.put("Factory color","Заводской цвет");
+        RU.put("Red paint","Красный");
+        RU.put("Blue paint","Синий");
+        RU.put("Green paint","Зелёный");
+        RU.put("Yellow paint","Жёлтый");
+        RU.put("Orange paint","Оранжевый");
+        RU.put("White paint","Белый");
+        RU.put("Graphite paint","Графитовый");
+        RU.put("Violet paint","Фиолетовый");
         RU.put("Deletion preview","Предпросмотр удаления");
         RU.put("Confirm deletion","Подтвердить удаление");
         RU.put("Cancel deletion","Отменить удаление");

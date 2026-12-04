@@ -1622,6 +1622,28 @@ public:
             if(kind==1&&yaw!=0)return "Invalid element position";
             return apply(kind==0?editor_.move_part(id,{x,y,z},static_cast<unsigned>(yaw)):editor_.move_node(id,{x,y,z}));
         }
+        if(action=="paint_ui"||action=="paint_checked"){
+            if(placement_pending_)return "Confirm or cancel placement first";
+            auto selection=group_;if(selection.empty()&&selected_)selection.insert(*selected_);
+            std::set<Id> ids;for(const auto& item:selection)if(item.kind==ObjectKind::part)ids.insert(item.id);
+            if(ids.empty())return "Select parts to paint";
+            std::string token;int common=-2;std::size_t matched=0;
+            for(const auto& part:editor_.design().blocks.parts)if(ids.contains(part.id)){
+                ++matched;const auto color=domain::paint_index(part.settings);
+                if(!token.empty())token+=",";
+                token+=std::to_string(part.id)+":"+std::to_string(color);
+                if(common==-2)common=static_cast<int>(color);else if(common!=static_cast<int>(color))common=-1;
+            }
+            if(matched!=ids.size())return "Selection changed";
+            if(action=="paint_ui")return "PAINT UI1\t"+std::to_string(common)+"\t"+token;
+            if(payload.size()>262144)return "Invalid paint selection";
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid paint selection";
+            const auto* row=value.as<json::Value::Array>();int color=0;
+            if(!row||row->size()!=2||!domain::integer(&(*row)[0],0,8,color))return "Invalid paint selection";
+            const auto* old=(*row)[1].as<std::string>();
+            if(!old||*old!=token)return "Selection changed";
+            return apply(editor_.paint_parts(ids,static_cast<unsigned>(color)));
+        }
         if(action=="group_scope_ui"||action=="group_expand"){
             if(placement_pending_)return "Confirm or cancel placement first";
             auto current=group_;if(current.empty()&&selected_)current.insert(*selected_);

@@ -55,6 +55,30 @@ final class SelectionInspector {
             return result;
         }
     }
+    static final class Paint {
+        static final String[] NAMES={"Factory color","Red paint","Blue paint","Green paint","Yellow paint","Orange paint","White paint","Graphite paint","Violet paint"};
+        static final int[] COLORS={0xff657783,0xffc7332e,0xff2e6bd1,0xff3ba357,0xffdbb82e,0xffe06e2b,0xffd6d9d6,0xff3d424d,0xff8c54b8};
+        final int common,count;final String token;
+        Paint(int common,int count,String token){this.common=common;this.count=count;this.token=token;}
+        static Paint parse(String raw){
+            if(raw==null||raw.length()>262144)return null;
+            String[] p=raw.split("\\t",-1);
+            if(p.length!=3||!p[0].equals("PAINT UI1"))return null;
+            try{
+                int common=Integer.parseInt(p[1]);if(common< -1||common>8)return null;
+                String[] rows=p[2].split(",",-1);if(rows.length>10000)return null;
+                int prior=0,actual=-2;
+                for(String row:rows){
+                    if(!row.matches("[1-9][0-9]{0,8}:[0-8]"))return null;
+                    String[] a=row.split(":");int id=Integer.parseInt(a[0]),color=Integer.parseInt(a[1]);
+                    if(id<=prior||id>100000000)return null;prior=id;
+                    if(actual==-2)actual=color;else if(actual!=color)actual=-1;
+                }
+                return actual==common?new Paint(common,rows.length,p[2]):null;
+            }catch(NumberFormatException e){return null;}
+        }
+        String payload(int color){return color>=0&&color<NAMES.length?"["+color+",\""+token+"\"]":null;}
+    }
     static final class ErasePreview {
         final int parts,nodes,beams,flex;final boolean cab;
         ErasePreview(int[] v){parts=v[0];nodes=v[1];beams=v[2];flex=v[3];cab=v[4]==1;}

@@ -14,6 +14,17 @@ int main(){
     check(ed.add_port(2,{0,1,4},{0,0,-1})==f::Fault::none,"rear port");
     check(ed.add_beam(1,2,f::Material::aluminum)==f::Fault::none,"beam");
     auto original=ed.design();
+    {
+        auto painted=ed;
+        check(painted.paint_parts({1,2},2)==f::Fault::none,"group paint");
+        check(cv::domain::paint_index(painted.design().blocks.parts.front().settings)==2,"paint stored");
+        auto bytes=painted.save();e::Editor roundtrip;check(bytes&&roundtrip.load(*bytes)&&roundtrip.design()==painted.design(),"paint JSON roundtrip");
+        auto scene=e::preview(painted.design());check(norm(scene.instances.front().color-cv::domain::paint_palette[2])<1e-8,"editor painted color");
+        const auto snapshot=painted.design();check(painted.paint_parts({1,999999},3)==f::Fault::reference&&painted.design()==snapshot,"invalid paint atomic");
+        check(painted.paint_parts({1},9)==f::Fault::bounds&&painted.design()==snapshot,"invalid palette");
+        check(painted.undo()&&painted.design()==original&&painted.redo()&&painted.design()==snapshot,"paint undo redo");
+        check(painted.paint_parts({1,2},0)==f::Fault::none&&painted.design()==original,"factory reset");
+    }
     check(ed.add_part("block",{0,1,2})!=f::Fault::none&&ed.design()==original,"overlap rollback");
     check(ed.add_beam(2,1)==f::Fault::duplicate&&ed.design()==original,"duplicate rollback");
     {

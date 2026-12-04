@@ -190,6 +190,18 @@ public:
         }
         return commit(std::move(d));
     }
+    Fault paint_parts(const std::set<Id>& ids,unsigned color){
+        if(ids.empty())return Fault::reference;
+        if(color>=domain::paint_palette.size())return Fault::bounds;
+        auto d=design_;std::size_t matched=0;
+        for(auto& p:d.blocks.parts)if(ids.contains(p.id)){
+            ++matched;
+            if(color)p.settings["paint"]={{"value",double(color)}};
+            else p.settings.erase("paint");
+        }
+        if(matched!=ids.size())return Fault::reference;
+        return commit(std::move(d));
+    }
     Fault erase_group(const std::set<Selection>& selection){
         if(selection.empty())return Fault::reference;
         Editor candidate;candidate.design_=design_;
@@ -322,7 +334,7 @@ inline render::Scene preview(const Design& design){
         const auto& spec=*domain::find_spec(p.kind);
         std::uint32_t piece=0;
         for(auto c:domain::footprint(spec,p.anchor,p.yaw))
-            result.instances.push_back({{render::Kind::part,p.id,piece++},0,{{double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5}},spec.color});
+            result.instances.push_back({{render::Kind::part,p.id,piece++},0,{{double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5}},domain::paint_color(spec.color,p.settings)});
     }
     for(const auto& g:index.geometry)
         result.instances.push_back({{render::Kind::beam,g.id,0},0,{g.shape.center,g.shape.half,g.shape.axes},{0.65,0.7,0.74}});

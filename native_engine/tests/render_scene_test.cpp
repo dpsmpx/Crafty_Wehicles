@@ -34,11 +34,13 @@ int main(){
     auto add=[&](const char* kind,cv::vehicle::Cell p){auto id=d.next_id;check(cv::domain::add_part(d,kind,p)==cv::domain::Fault::none,"part");return id;};
     auto cab=add("cab",{0,1,0});auto connector=add("block",{0,1,1});auto motor=add("motor",{0,1,2});
     add("wheel_drive",{-1,1,0});add("wheel_drive",{1,1,0});add("wheel_free",{-1,1,2});add("wheel_free",{1,1,2});
+    d.parts.front().settings["paint"]={{"value",2.0}};
     auto v=Vehicle::create(d);check(bool(v),"vehicle");
     check(v->add_prop({80,PropKind::barrel,{4,1,4},{0.5,0.7,0.5},20,{}})&&v->add_obstacle(90,{8,1,8},{1,1,1}),"props");
     check(bool(v->add_rope(v->root_id(),80,v->body().pose().center,{4,1,4},8)),"rope");
     auto scene=r::capture(*v);auto batches=r::batches(scene);
     check(scene.instances.size()==9&&batches.boxes.size()==4&&batches.cylinders.size()==5&&scene.ropes.size()==1,"batches");
+    check(std::any_of(scene.instances.begin(),scene.instances.end(),[&](const auto& i){return i.key.kind==r::Kind::part&&i.key.id==cab&&norm(i.color-cv::domain::paint_palette[2])<1e-8;}),"runtime paint color");
     auto before=scene;
     check(v->hit_part(connector,10000),"fracture");
     scene=r::capture(*v);
