@@ -217,6 +217,39 @@ int main(){
     const auto old=r::batches(legacy_damage);
     legacy_damage.instances.front().visual_health=0.4;
     check(r::batches(legacy_damage).boxes==old.boxes,"legacy damage metadata ignored");
+    // Real electrical runtime, not an invented presentation state.
+    {
+        auto electrical=d;
+        const auto battery=electrical.next_id;
+        check(cv::domain::add_part(electrical,"battery",{0,2,0})==cv::domain::Fault::none,"visual battery fixture");
+        const auto sw=electrical.next_id;
+        check(cv::domain::add_part(electrical,"switch",{0,3,0})==cv::domain::Fault::none,"visual switch fixture");
+        const auto lamp=electrical.next_id;
+        check(cv::domain::add_part(electrical,"lamp",{0,4,0})==cv::domain::Fault::none,"visual lamp fixture");
+        auto car=Vehicle::create(electrical);check(bool(car),"electrical vehicle");
+        car->collision_damage(false);
+        const auto initial=r::capture(*car);
+        check(instance_for(initial,battery).electrical_level==1&&instance_for(initial,sw).electrical_level==1&&instance_for(initial,lamp).electrical_level==0,"initial electrical levels");
+        check(bool(car->step(1.0/120)),"power tick");
+        const auto powered=r::capture(*car);
+        const auto charged=instance_for(powered,battery),closed=instance_for(powered,sw),lit=instance_for(powered,lamp);
+        check(charged.electrical_level<1&&charged.electrical_level>0&&near(charged.electrical_level,car->energy().charge(battery)/120),"actual charge");
+        check(closed.electrical_level==1&&lit.electrical_level==1,"actual lamp supply");
+        check(car->energy().set_switch(sw,false)&&car->step(1.0/120),"open electrical path");
+        const auto off=r::capture(*car);
+        const auto opened=instance_for(off,sw),unlit=instance_for(off,lamp);
+        check(opened.electrical_level==0&&unlit.electrical_level==0,"open switch and unpowered lamp");
+        const auto a=damaged_model(lit),b=damaged_model(unlit);
+        check(a.cylinders.size()==b.cylinders.size()&&a.cylinders.back().model==b.cylinders.back().model&&a.cylinders.back().color!=b.cylinders.back().color,"lamp brightness only");
+        check(damaged_model(closed).boxes!=damaged_model(opened).boxes,"switch lever moves");
+        auto empty=charged;empty.electrical_level=0;
+        const auto full_model=damaged_model(charged),empty_model=damaged_model(empty);
+        check(full_model.boxes.size()==empty_model.boxes.size()&&full_model.boxes.back().model==empty_model.boxes.back().model&&full_model.boxes.back().color!=empty_model.boxes.back().color,"charge bars reflect storage");
+        check(car->energy().set_relay(sw,true)&&car->energy().switch_closed(sw),"relay overrides manual");
+        check(car->energy().set_switches_enabled(false)&&!car->energy().switch_closed(sw),"global switch override");
+        r::Scene l;l.instances={lit};r::Scene u;u.instances={unlit};
+        check(r::batches(l).boxes==r::batches(u).boxes&&r::batches(l).cylinders==r::batches(u).cylinders,"electrical state legacy parity");
+    }
     auto before=scene;
     check(v->hit_part(connector,10000),"fracture");
     scene=r::capture(*v);

@@ -176,6 +176,11 @@ public:
         }
         return true;
     }
+    // Effective contact includes manual, relay, global enable and damage.
+    bool switch_closed(Id id)const{
+        const auto i=nodes_.find(id);
+        return i!=nodes_.end()&&i->second.spec->id=="switch"&&conductive(i->second);
+    }
     double charge(Id id)const{auto i=nodes_.find(id);return i==nodes_.end()?0:i->second.charge;}
     double powered(Id id)const{auto i=powered_.find(id);return i==powered_.end()?0:i->second;}
     double requested()const{return requested_;}

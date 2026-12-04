@@ -259,7 +259,17 @@ inline bool detailed_part(Batches& out,const Instance& i){
         const double y=-0.35+2*h;
         top({-0.29,y,-0.24},0.09,0.06,{0.85,0.22,0.16});
         top({0.29,y,-0.24},0.09,0.06,metal);
-        box({0,-0.46+h,0.435},{0.27,h*0.42,0.012},{0.83,0.84,0.72},Material::plastic);
+        const auto level=i.electrical_level;
+        if(level>=0&&std::isfinite(level)){
+            const auto charge=std::clamp(level,0.0,1.0);
+            box({0,-0.46+h,0.435},{0.27,h*0.42,0.012},dark,Material::plastic);
+            // Three bounded rectangular charge bars within the original label.
+            for(int k=0;k<3;++k){
+                const auto fill=std::clamp(charge*3-k,0.0,1.0);
+                const Vec3 off{0.22,0.24,0.23},on{0.18,0.78,0.36};
+                box({-0.17+0.17*k,-0.46+h,0.451},{0.065,h*0.29,0.008},off*(1-fill)+on*fill,Material::plastic);
+            }
+        }else box({0,-0.46+h,0.435},{0.27,h*0.42,0.012},{0.83,0.84,0.72},Material::plastic);
         return true;
     }
     if(id=="generator"||id=="generator_heavy"){
@@ -408,15 +418,19 @@ inline bool detailed_part(Batches& out,const Instance& i){
         box({0,-0.27,0},{0.43,0.21,0.43},i.color,Material::plastic);
         box({0,-0.03,0},{0.25,0.06,0.31},dark,Material::plastic);
         axle({0,0.04,0},0.13,0.20,metal);
-        box({0,0.16,0.12},{0.12,0.18,0.06},metal,Material::metal);
-        box({0,0.36,0.12},{0.16,0.09,0.095},{0.82,0.26,0.16},Material::plastic);
+        const bool closed=i.electrical_level>=0.5;
+        const double z=closed?-0.12:0.12;
+        box({0,0.16,z},{0.12,0.18,0.06},metal,Material::metal);
+        box({0,0.36,z},{0.16,0.09,0.095},closed?Vec3{0.25,0.78,0.35}:Vec3{0.82,0.26,0.16},Material::plastic);
         return true;
     }
     if(id=="lamp"){
         box({0,0,-0.35},{0.35,0.35,0.13},i.color);
         front({0,0,-0.05},0.40,0.22,metal);
         front({0,0,0.20},0.34,0.035,dark);
-        front({0,0,0.26},0.30,0.045,{0.95,0.86,0.57},Material::glass);
+        const double level=i.electrical_level<0||!std::isfinite(i.electrical_level)?1:std::clamp(i.electrical_level,0.0,1.0);
+        const Vec3 unlit{0.20,0.22,0.24},lit{0.95,0.86,0.57};
+        front({0,0,0.26},0.30,0.045,unlit*(1-level)+lit*level,Material::glass);
         return true;
     }
     if(id=="sensor_distance"||id=="sensor_speed"||id=="sensor_tilt"||

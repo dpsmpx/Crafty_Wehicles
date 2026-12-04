@@ -15,6 +15,9 @@ struct Instance {
     std::array<Vec3,3> visual_axes{{{1,0,0},{0,1,0},{0,0,1}}};
     bool grip_closed=false;
     double visual_health=1.0;
+    // Local electrical state: -1 means an unrecorded/catalog preview.
+    // This is not a field in CRF2 or the v19 LAN envelope.
+    double electrical_level=-1.0;
 };
 struct Segment {Vec3 a,b;};
 struct Scene {
@@ -82,10 +85,14 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
             continue;
         }
         const auto grip=spec.equipment=="gripper"?v.grip_state(p.id):std::optional<GripTelemetry>{};
+        double electrical_level=-1;
+        if(spec.id=="switch")electrical_level=v.energy().switch_closed(p.id)?1:0;
+        else if(spec.id=="lamp")electrical_level=v.energy().alive(p.id)?v.energy().powered(p.id):0;
+        else if(spec.capacity>0)electrical_level=std::clamp(v.energy().charge(p.id)/spec.capacity,0.0,1.0);
         std::uint32_t piece=0;
         for(auto cell:domain::footprint(spec,p.anchor,p.yaw)){
             const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
-            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation),grip&&grip->attached,v.damage().health(p.id)});
+            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation),grip&&grip->attached,v.damage().health(p.id),electrical_level});
         }
     }
     if(v.hybrid_design()){

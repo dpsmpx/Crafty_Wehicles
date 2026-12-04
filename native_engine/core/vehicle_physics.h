@@ -1026,6 +1026,7 @@ public:
     const std::vector<BodyId>& props()const{return props_;}
     const std::vector<WheelState>& wheels()const{return wheels_;}
     runtime::Energy& energy(){return energy_;}
+    const runtime::Energy& energy()const{return energy_;}
     runtime::Logic& logic(){return logic_;}
     const runtime::Logic& logic()const{return logic_;}
     const runtime::SensorFrame& sensor_values()const{return last_sensors_;}
