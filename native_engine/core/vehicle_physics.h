@@ -32,6 +32,11 @@ inline double suspension_implicit_load(double length,double rest,double travel,d
     const double elastic=spring*(rest-length)+spring*bump*progress;
     return std::clamp((elastic-damping*speed)/(1+damping*dt*inverse),0.0,max_force);
 }
+// Same local velocity feedback for a discrete sidewall compression.
+inline double tire_side_implicit_load(double depth,double spring,double damping,double speed,
+                                      double max_force,double inverse,double dt){
+    return std::clamp((spring*2*depth-damping*speed)/(1+damping*dt*inverse),0.0,max_force);
+}
 // Rotational tire: a scalar wheel angular DOF with a bounded contact
 // impulse. Inertia is a reduced disc approximation; the body already
 // includes wheel mass. This is not a finite-cylinder contact solver.
@@ -1147,9 +1152,11 @@ private:
         // use the previous per-vehicle bound until a global contact pass exists.
         const bool cache_contacts=transmission_.rotational()&&!shared_&&!supports.empty();
         std::vector<std::optional<SceneWheelHit>> cached_contacts;
-        std::map<BodyId,std::size_t> support_counts;
+        std::vector<std::optional<TireSideHit>> cached_sides;
+        std::map<BodyId,std::size_t> support_counts,side_counts;
         if(cache_contacts){
             cached_contacts.resize(wheels_.size());
+            cached_sides.resize(wheels_.size());
             for(std::size_t k=0;k<wheels_.size();++k){
                 const auto& w=wheels_[k];
                 if(!energy_.alive(w.id))continue;
@@ -1158,8 +1165,14 @@ private:
                 const auto angle=wheel_angle(w);
                 const auto up=rotate(orientation,{0,1,0});
                 const auto forward=rotate(orientation,{std::sin(angle),0,std::cos(angle)});
-                cached_contacts[k]=finite_tire_contact(*world_,ground,chassis.world_point(w.mount),up,forward,w.radius,w.rest+w.travel,supports);
+                const auto mount=chassis.world_point(w.mount);
+                cached_contacts[k]=finite_tire_contact(*world_,ground,mount,up,forward,w.radius,w.rest+w.travel,supports);
                 if(cached_contacts[k]&&cached_contacts[k]->dynamic_body)++support_counts[cached_contacts[k]->dynamic_body];
+                const auto length=cached_contacts[k]?std::clamp(cached_contacts[k]->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
+                if(auto tire=tire_shape(mount-up*length,up,forward,w.radius)){
+                    cached_sides[k]=tire_side_contact(*world_,*tire,up,supports);
+                    if(cached_sides[k]&&cached_sides[k]->dynamic_body)++side_counts[cached_sides[k]->dynamic_body];
+                }
             }
         }
         for(std::size_t k=0;k<wheels_.size();++k){
@@ -1203,18 +1216,30 @@ private:
             // independent of whether the suspension has ground support.
             const double side_length=scene?std::clamp(scene->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
             w.suspension_length=side_length;w.center=mount-up*side_length;
-            if(auto tire=tire_shape(w.center,up,forward,w.radius)){
-                if(auto side=tire_side_contact(*world_,*tire,up,supports)){
+            const auto side_hit=[&]()->std::optional<TireSideHit>{
+                if(cache_contacts)return cached_sides[k];
+                if(auto tire=tire_shape(w.center,up,forward,w.radius))return tire_side_contact(*world_,*tire,up,supports);
+                return std::nullopt;
+            }();
+            if(const auto& side=side_hit){
                     auto* other=side->dynamic_body?world_->body(side->dynamic_body):nullptr;
                     const auto relative=chassis.point_velocity(side->point)-(other?other->point_velocity(side->point):side->surface_velocity);
                     w.side_contact=true;w.side_penetration=side->depth;
                     // Compressive, damped, bounded reaction; no adhesion or
                     // drive force on a wall. Equal reaction on dynamic props.
-                    w.side_load=std::clamp(w.spring*2*side->depth-w.damping*dot(relative,side->normal),0.0,w.max_force);
+                    const double speed=dot(relative,side->normal);
+                    w.side_load=std::clamp(w.spring*2*side->depth-w.damping*speed,0.0,w.max_force);
+                    if(cache_contacts&&other){
+                        // Side response conservatively includes all selected
+                        // tread and side constraints on this dynamic body.
+                        const auto contacts=side_counts.at(side->dynamic_body)+
+                            (support_counts.contains(side->dynamic_body)?support_counts.at(side->dynamic_body):0);
+                        const auto inverse=tire_point_inverse_mass(chassis,other,side->point,side->normal,share,contacts);
+                        w.side_load=tire_side_implicit_load(side->depth,w.spring,w.damping,speed,w.max_force,inverse,dt);
+                    }
                     const auto force=side->normal*w.side_load;
                     if(!chassis.add_force(force,side->point))return std::nullopt;
                     if(other&&!other->add_force(force*(-1),side->point))return std::nullopt;
-                }
             }
             if(!scene){free_roll();continue;}
             const auto* hit=&scene->hit;

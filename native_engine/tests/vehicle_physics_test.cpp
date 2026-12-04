@@ -159,6 +159,19 @@ int main(){
             const auto after=speed+h*inv*f;
             check(std::abs(after)<=std::abs(speed)+1e-10&&after*speed>=-1e-10,"implicit damping dissipates without reversal");
         }
+    // Discrete sidewall normal response, including separating contacts.
+    for(double h:{1.0/30,1.0/60,1.0/120})
+        for(double inv:{0.0,0.01,0.1,1.0,10.0})
+            for(double depth:{0.0,0.01,0.1,0.5})
+                for(double speed:{-30.0,-1.0,0.0,1.0,30.0})
+                    for(double damper:{0.0,100.0,1000.0,10000.0}){
+                        constexpr double cap=8000,k=12000;
+                        const double f=tire_side_implicit_load(depth,k,damper,speed,cap,inv,h);
+                        check(std::isfinite(f)&&f>=0&&f<=cap,"implicit sidewall force bound");
+                        const double predicted=speed+h*inv*f;
+                        check(std::abs(f-std::clamp(2*k*depth-damper*predicted,0.0,cap))<1e-6,"implicit sidewall fixed point");
+                        if(depth==0)check(std::abs(predicted)<=std::abs(speed)+1e-10&&predicted*speed>=-1e-10,"sidewall pure damping dissipates");
+                    }
     // Same motor, three different driven-wheel counts. More tire contacts
     // improve traction, but must not multiply the engine force budget.
     for(unsigned count:{2u,4u,6u}){
@@ -340,6 +353,45 @@ int main(){
             const double combined=std::hypot(f.longitudinal,f.lateral);
             if(combined>limit){f.longitudinal*=limit/combined;f.lateral*=limit/combined;}
             check(std::abs(w.longitudinal-f.longitudinal)<1e-8&&std::abs(w.lateral-f.lateral)<1e-8,"actual support contact count controls both tire axes");
+        }
+    }
+    // A real dynamic curb at the same pose as the established static
+    // side-contact fixture. Predict forces from the pre-step geometry.
+    for(double mass:{5.0,100.0}){
+        auto design=car();
+        for(auto& part:design.parts)if(part.kind=="cab")part.settings["transmission"]={{"tire_model",std::string("rotational")}};
+        auto v=Vehicle::create(design);check(bool(v),"dynamic side contact fixture");
+        check(v->add_prop({90,PropKind::crate,{2.22,0.55,0},{0.10,0.55,0.35},mass,{}}),"dynamic curb");
+        const auto& chassis=v->body();
+        const auto* curb=v->world().body(90);
+        Ground ground;
+        std::vector<std::optional<TireSideHit>> sides;
+        std::size_t contacts=0,side_count=0;
+        for(const auto& w:v->wheels()){
+            const auto up=rotate(chassis.pose().rotation,{0,1,0});
+            const auto forward=rotate(chassis.pose().rotation,{0,0,1});
+            const auto mount=chassis.world_point(w.mount);
+            const auto tread=finite_tire_contact(v->world(),ground,mount,up,forward,w.radius,w.rest+w.travel,{90});
+            if(tread&&tread->dynamic_body==90)++contacts;
+            const double length=tread?std::clamp(tread->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
+            const auto tire=tire_shape(mount-up*length,up,forward,w.radius);
+            check(bool(tire),"dynamic curb tire geometry");
+            sides.push_back(tire_side_contact(v->world(),*tire,up,{90}));
+            if(sides.back()&&sides.back()->dynamic_body==90){++contacts;++side_count;}
+        }
+        check(side_count>0,"dynamic curb exercises side contact");
+        std::vector<double> expected(v->wheels().size());
+        for(std::size_t k=0;k<sides.size();++k)if(sides[k]&&sides[k]->dynamic_body==90){
+            const auto& s=*sides[k];const auto& w=v->wheels()[k];
+            const auto speed=dot(chassis.point_velocity(s.point)-curb->point_velocity(s.point),s.normal);
+            const auto inverse=tire_point_inverse_mass(chassis,curb,s.point,s.normal,w.mass_share,contacts);
+            expected[k]=tire_side_implicit_load(s.depth,w.spring,w.damping,speed,w.max_force,inverse,dt);
+            check(expected[k]>0&&expected[k]<std::clamp(2*w.spring*s.depth-w.damping*speed,0.0,w.max_force),"dynamic curb feedback reduces raw reaction");
+        }
+        check(bool(v->prepare_step(dt,{},ground)),"dynamic curb force accumulation");
+        for(std::size_t k=0;k<sides.size();++k)if(expected[k]>0){
+            const auto& w=v->wheels()[k];
+            check(w.side_contact&&std::abs(w.side_load-expected[k])<1e-8,"production dynamic side response");
         }
     }
     {
