@@ -39,6 +39,10 @@ inline bool valid_motion(const PlatformMotion& m){
     return finite(m.travel)&&std::isfinite(m.period)&&m.period>=2&&m.period<=120&&norm(m.travel)>=0.1&&norm(m.travel)<=30&&norm(m.travel)*std::acos(-1.0)/m.period<=2;
 }
 struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{},sleeping_groups{},group_sleeping{},group_wakes{},angular_ccd{},angular_probes{},angular_exhausted{},shape_aabb_checks{},swept_shape_checks{},static_cache_hits{},static_cache_misses{},index_rebuilds{},index_refits{};double integrate_ms{},ccd_ms{},contacts_ms{},solve_ms{},total_ms{};};
+// Tick-local collision proxy: an already predicted wheel side hit against
+// a stationary obstacle. The wheel is rigidly carried for this CCD pass,
+// not inserted into the chassis mass or ordinary collision geometry.
+struct WheelSideSweep {BodyId owner{},obstacle{};Box initial;};
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
 class World {
@@ -436,7 +440,8 @@ public:
     std::size_t body_count()const{return bodies_.size();}
     const std::map<BodyId,Body>& bodies()const{return bodies_;}
     const std::map<BodyId,Box>& obstacles()const{return obstacles_;}
-    std::optional<WorldReport> step(double dt,Vec3 gravity={0,-9.81,0},const Ground* ground=nullptr){
+    std::optional<WorldReport> step(double dt,Vec3 gravity={0,-9.81,0},const Ground* ground=nullptr,
+                                    const std::vector<WheelSideSweep>& wheel_sweeps={}){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity)||(ground&&!ground->valid()))return std::nullopt;
         // Path phase is advanced once per authoritative physics tick.
         for(auto& [id,p]:paths_){
@@ -521,7 +526,7 @@ public:
         if(ccd_enabled_){
             struct Motion {Vec3 delta{};bool linear=true,angular=false;Pose from{},to{};};
             std::vector<Motion> motion(proxies.size());
-            bool fast=false;
+            bool fast=!wheel_sweeps.empty();
             for(std::size_t k=0;k<proxies.size();++k)if(auto* b=proxies[k].body){
                 const auto& a=b->previous_pose();const auto& z=b->pose();
                 motion[k].delta=z.center-a.center;
@@ -563,7 +568,7 @@ public:
                     swept.push_back(total);
                     if(shape_index_enabled_)swept_indices[k].reset(boxes);
                 }
-                struct Event {std::size_t a,b;SweepHit hit;bool angular=false;};
+                struct Event {std::size_t a,b;SweepHit hit;bool angular=false,wheel=false;};
                 std::vector<Event> events;
                 // Stable sweep-and-prune over swept bounds, rather than a
                 // quadratic scan of all static and dynamic proxies.
@@ -617,8 +622,43 @@ public:
                     }
                     if(earliest)events.push_back({a,b,*earliest});
                 }
-                std::sort(events.begin(),events.end(),[&](const auto& a,const auto& b){
+                // Recheck the selected wheel/obstacle pair using actual
+                // integrated carrier motion, not the pre-force prediction.
+                // Only unlinked carriers and stationary obstacles are in
+                // this first slice; do not rewind individual joint members.
+                std::size_t wheel_probes=0;
+                for(std::size_t k=0;k<std::min<std::size_t>(wheel_sweeps.size(),256);++k){
+                    const auto& wheel=wheel_sweeps[k];
+                    if(linked.contains(wheel.owner)||kinematic_velocity_.contains(wheel.obstacle))continue;
+                    const auto ai=std::find_if(proxies.begin(),proxies.end(),[&](const auto& x){return x.id==wheel.owner&&x.body;});
+                    const auto bi=std::find_if(proxies.begin(),proxies.end(),[&](const auto& x){return x.id==wheel.obstacle&&!x.body;});
+                    if(ai==proxies.end()||bi==proxies.end()||excluded(ai->id,bi->id))continue;
+                    const auto a=static_cast<std::size_t>(ai-proxies.begin()),b=static_cast<std::size_t>(bi-proxies.begin());
+                    const auto& obstacle=bi->shape.boxes.front();
+                    const ShapeMotion carrier{wheel.initial,motion[a].from,motion[a].to};
+                    const double angle=carrier.angle();
+                    std::optional<SweepHit> hit;
+                    const bool angular=angle>=1e-4;
+                    if(angular){
+                        if(!angular_ccd_enabled_||angle>=3.0||norm(ai->body->angular_velocity())*dt>=3.0||wheel_probes>=512||
+                           !overlaps(angular_bounds(carrier),bounds(obstacle)))continue;
+                        const Pose fixed{obstacle.center,{}};
+                        bool exhausted=false;
+                        hit=angular_sweep(carrier,{obstacle,fixed,fixed},wheel_probes,exhausted,
+                                          static_cast<unsigned>(std::min<std::size_t>(64,512-wheel_probes)));
+                    }else{
+                        if(!overlaps(unite(bounds(wheel.initial),bounds(carrier.at(1))),bounds(obstacle)))continue;
+                        hit=sweep(wheel.initial,obstacle,motion[a].delta,{});
+                    }
+                    if(!hit)continue;
+                    const auto up=carrier.at(hit->fraction).axes[2];
+                    const auto normal=hit->normal*(-1);
+                    if(normal.y>=0.15&&dot(normal,up)>=0.15)continue;
+                    events.push_back({a,b,*hit,angular,true});
+                }
+                std::stable_sort(events.begin(),events.end(),[&](const auto& a,const auto& b){
                     if(a.hit.fraction!=b.hit.fraction)return a.hit.fraction<b.hit.fraction;
+                    if(a.wheel!=b.wheel)return !a.wheel;
                     return std::pair{proxies[a.a].id,proxies[a.b].id}<std::pair{proxies[b.a].id,proxies[b.b].id};
                 });
                 std::set<BodyId> clipped;
@@ -629,7 +669,7 @@ public:
                     const auto clip=[&](Proxy& p,Vec3 delta){
                         if(!p.body)return;
                         wake_member(p.id);stack_blocked.insert(p.id);
-                        if(e.angular)p.body->clip_motion(hit.fraction);
+                        if(e.angular||e.wheel)p.body->clip_motion(hit.fraction);
                         else p.body->translate(delta*(hit.fraction-1));
                         p.body->wake();p.shape=collider(*p.body);
                         clipped.insert(p.id);touched.insert(p.id);disturbed.insert(p.id);
@@ -643,11 +683,14 @@ public:
                         const auto shift=hit.normal*std::min(0.0,dot(remaining,hit.normal));
                         a->body->translate(shift);a->shape=collider(*a->body);hit.point=hit.point+shift;
                     }
-                    swept_pairs.insert(std::minmax(a->id,b->id));
-                    contacts_.push_back({a->body,b->body,{hit.normal,hit.point,0},material_,0,0,{},b->velocity});
+                    // A wheel proxy must not suppress a genuine chassis
+                    // overlap in the subsequent discrete pass. It supplies
+                    // only a normal, inelastic impulse, without side traction.
+                    if(!e.wheel)swept_pairs.insert(std::minmax(a->id,b->id));
+                    contacts_.push_back({a->body,b->body,{hit.normal,hit.point,0},e.wheel?CollisionMaterial{0,0}:material_,0,0,{},b->velocity});
                     contacts_.back().prepare();++report.ccd_contacts;if(e.angular)++report.angular_ccd;
                     const double closing=-dot(contacts_.back().relative_velocity(),hit.normal);
-                    if(closing>4)candidates.emplace_back(contacts_.size()-1,Impact{a->id,b->id,hit.point,closing,0});
+                    if(!e.wheel&&closing>4)candidates.emplace_back(contacts_.size()-1,Impact{a->id,b->id,hit.point,closing,0});
                 }
             }
         }

@@ -184,7 +184,7 @@ inline std::optional<SceneWheelHit> finite_tire_contact(const World& world,const
     });
     return best;
 }
-struct TireSideHit {Vec3 point{},normal{};double depth{};BodyId dynamic_body{};Vec3 surface_velocity{};double fraction=1;bool predicted=false;};
+struct TireSideHit {Vec3 point{},normal{};double depth{};BodyId dynamic_body{};Vec3 surface_velocity{};double fraction=1;bool predicted=false;BodyId obstacle{};};
 // One deepest non-supporting side contact per tire, to bound work and
 // avoid multiplying forces at overlapping obstacles. This handles existing
 // penetration; the predictive translation sweep below handles future hits.
@@ -229,7 +229,7 @@ inline std::optional<TireSideHit> tire_side_sweep(const World& world,const Box& 
     const auto a=tire_shape_motion(tire,velocity,dt,rotates?carrier:nullptr);
     const auto angular_area=rotates?angular_bounds(a):area;
     std::optional<TireSideHit> best;
-    const auto visit=[&](const Box& box,BodyId id,Vec3 other_velocity,const Body* body){
+    const auto visit=[&](const Box& box,BodyId id,Vec3 other_velocity,const Body* body,BodyId obstacle_id){
         const auto db=other_velocity*dt;
         auto moved=box;moved.center=moved.center+db;
         const auto other_area=unite(bounds(box),bounds(moved));
@@ -269,12 +269,12 @@ inline std::optional<TireSideHit> tire_side_sweep(const World& world,const Box& 
             const auto pose=pose_between(a.from,a.to,h->fraction);
             point=a.from.center+rotate(a.from.rotation*conjugate(pose.rotation),point-pose.center);
         }else point=point-da*h->fraction;
-        best=TireSideHit{point,normal,0,id,other_velocity,h->fraction,true};
+        best=TireSideHit{point,normal,0,id,other_velocity,h->fraction,true,obstacle_id};
     };
-    for(const auto& [id,box]:world.obstacles())visit(box,0,world.kinematic_velocity(id).value_or(Vec3{}),nullptr);
+    for(const auto& [id,box]:world.obstacles())visit(box,0,world.kinematic_velocity(id).value_or(Vec3{}),nullptr,id);
     for(auto id:props)if(const auto* body=world.body(id)){
         const auto shape=collider(*body);
-        for(const auto& box:shape.boxes)visit(box,id,body->point_velocity(box.center),body);
+        for(const auto& box:shape.boxes)visit(box,id,body->point_velocity(box.center),body,0);
     }
     return best;
 }

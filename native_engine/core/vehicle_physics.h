@@ -1060,7 +1060,7 @@ private:
         for(auto& mechanism:mechanisms_)mechanism.joint+=m->actuator;
         world_=target;shared_=true;return true;
     }
-    std::optional<VehicleReport> prepare_step(double dt,DriverInput input,const Ground& ground){
+    std::optional<VehicleReport> prepare_step(double dt,DriverInput input,const Ground& ground,std::vector<WheelSideSweep>* wheel_sweeps=nullptr){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30||!std::isfinite(input.throttle)||!std::isfinite(input.steer)||!ground.valid())return std::nullopt;
         const auto& root=body();
         const double signed_speed=dot(root.velocity(),rotate(root.pose().rotation,{0,0,1}));
@@ -1181,6 +1181,9 @@ private:
                     cached_sides[k]=tire_side_contact(*world_,*tire,up,supports);
                     if(!cached_sides[k])cached_sides[k]=tire_side_sweep(*world_,*tire,up,chassis.point_velocity(tire->center),dt,supports,&chassis,&tire_angular_budget);
                     if(cached_sides[k]&&cached_sides[k]->dynamic_body)++side_counts[cached_sides[k]->dynamic_body];
+                    if(wheel_sweeps&&cached_sides[k]&&cached_sides[k]->predicted&&cached_sides[k]->obstacle&&
+                       !world_->moving_platform(cached_sides[k]->obstacle)&&wheel_sweeps->size()<256)
+                        wheel_sweeps->push_back({w.owner,cached_sides[k]->obstacle,*tire});
                 }
             }
         }
@@ -1347,8 +1350,9 @@ private:
 public:
     std::optional<VehicleReport> step(double dt,DriverInput input={},const Ground& ground={}){
         if(shared_)return std::nullopt; // shared worlds are stepped only by Arena
-        auto report=prepare_step(dt,input,ground);if(!report)return std::nullopt;
-        auto result=world_->step(dt,{0,-9.81,0},&ground);if(!result)return std::nullopt;
+        std::vector<WheelSideSweep> wheel_sweeps;
+        auto report=prepare_step(dt,input,ground,&wheel_sweeps);if(!report)return std::nullopt;
+        auto result=world_->step(dt,{0,-9.81,0},&ground,wheel_sweeps);if(!result)return std::nullopt;
         finish_step(*report,*result);
         report->pulse_events=collect_pulses(ground,dt);report->pulses=report->pulse_events.size();report->pulse_activations=activations_;
         for(const auto& shot:report->pulse_events)if(apply_pulse(shot))++report->pulse_hits;

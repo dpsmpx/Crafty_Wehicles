@@ -88,6 +88,26 @@ int main(){
     budget=512;
     const auto parity=tire_side_sweep(barriers,*tire,{0,1,0},{240,0,0},dt,{},nullptr,&budget);
     check(parity&&near(parity->fraction,swept->fraction)&&budget==512,"translation fast path parity");
+    // The carrier itself reaches the wall later than its offset tire.
+    // Rechecking actual integrated motion clips to the wheel TOI even
+    // when the bounded speculative force could not stop the vehicle.
+    for(bool enabled:{false,true}){
+        World guard;
+        auto body=Body::box({0,2,0},{0.2,0.2,0.2},100);
+        check(body&&guard.add_body(1,std::move(*body))&&guard.add_obstacle(20,{1.6,2,0},{0.02,0.7,0.7}),"wheel guard world");
+        auto* carrier_body=guard.body(1);
+        check(carrier_body->add_impulse({24000,0,0},carrier_body->pose().center),"wheel guard high velocity");
+        auto proxy=tire_shape({1,2,0},{0,1,0},{0,0,1},0.49);
+        check(bool(proxy),"wheel guard proxy");
+        guard.enable_ccd(enabled);
+        const auto result=guard.step(dt,{},nullptr,{{1,20,*proxy}});
+        check(bool(result),"wheel guard tick");
+        if(enabled){
+            check(result->ccd_contacts>0&&near(carrier_body->pose().center.x,0.42,1e-4),"wheel TOI precedes chassis impact");
+            check(result->normal_impulse>0&&std::abs(carrier_body->velocity().x)<240,"wheel normal constraint reduces approach");
+            check(std::abs(carrier_body->velocity().z)<1e-8,"wheel guard no tangential impulse");
+        }else check(carrier_body->pose().center.x>1.9,"CCD disabled retains reference travel");
+    }
     World rolling;
     PropDesc barrel{1,PropKind::barrel,{0,0.51,0},{0.5,0.7,0.5},20,rotation_delta({0,0,1},std::acos(-1.0)/2)};
     check(add_prop(rolling,barrel),"barrel prop");
