@@ -74,6 +74,21 @@ final class NamedLibrary {
         Entry e=require(id);return update(new Entry(id,e.name,!e.favorite,now,e.payload));
     }
     NamedLibrary duplicate(int id,String name,long now){return add(name,require(id).payload,now);}
+    // Variants are separate immutable entries, not mutable links to a parent.
+    // Suggest a unique bounded name; preserve surrogate pairs at the cutoff.
+    String variantName(int id){
+        String original=require(id).name;
+        for(int i=2;i<=MAX_ENTRIES+2;i++){
+            String suffix=" ("+i+")";
+            int end=Math.min(original.length(),48-suffix.length());
+            if(end>0&&Character.isHighSurrogate(original.charAt(end-1)))--end;
+            String candidate=original.substring(0,end).trim()+suffix;
+            boolean found=false;
+            for(Entry entry:entries)if(entry.name.equalsIgnoreCase(candidate)){found=true;break;}
+            if(!found)return candidate;
+        }
+        throw new IllegalArgumentException("Library limit");
+    }
     NamedLibrary remove(int id){
         require(id);List<Entry> rows=new ArrayList<>(entries);rows.removeIf(e->e.id==id);return checked(migrated,nextId,rows);
     }

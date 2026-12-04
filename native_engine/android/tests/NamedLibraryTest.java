@@ -17,6 +17,13 @@ public final class NamedLibraryTest {
         data=data.add("  Test rover  ",other,3).favorite(2,4).rename(2,"Ровер",5);
         check(data.search("РОВЕР",true).size()==1,"case independent search");
         check(data.payloadBytes()==5,"payload accounting");
+        NamedLibrary variants=new NamedLibrary(false).add("Rover",payload,1).add("rover (2)",other,2);
+        check(variants.variantName(1).equals("Rover (3)"),"case insensitive variant name");
+        NamedLibrary fork=variants.add(variants.variantName(1),other,3);
+        check(Arrays.equals(fork.find(1).bytes(),payload)&&Arrays.equals(fork.find(3).bytes(),other)&&variants.entries().size()==2,"variant preserves source");
+        String longName=String.join("",java.util.Collections.nCopies(43,"a"))+"🚙";
+        NamedLibrary unicode=new NamedLibrary(false).add(longName,payload,1);
+        check(NamedLibrary.cleanName(unicode.variantName(1))!=null&&unicode.variantName(1).length()<=48,"bounded Unicode variant name");
         check(data.search("",false,NamedLibrary.Sort.NEWEST).get(0).id==2,"newest sort");
         check(data.search("",false,NamedLibrary.Sort.OLDEST).get(0).id==1,"oldest sort");
         check(data.search("",false,NamedLibrary.Sort.NAME).get(0).id==2,"name sort");

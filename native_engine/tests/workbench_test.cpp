@@ -212,6 +212,15 @@ int main(){
         const auto report=w->command("design_stats");
         check(report.starts_with("DESIGN STATS\nAdmission: OK\n")&&report.find("Nominal drive force per mass (N/kg): ")!=std::string::npos&&report.find("Support warning: ")!=std::string::npos,"engineering report includes admission and static estimates");
         const auto before=w->design();const auto ui=w->editor_ui_state();
+        const auto reference=w->save();check(bool(reference),"comparison source");
+        const auto same=w->command("design_compare",*reference);
+        check(same.starts_with("DESIGN COMPARE1\n")&&same.find("Mass (kg): ")!=std::string::npos&&same.find("(0.00)")!=std::string::npos,"identical comparison");
+        const auto compact=cv::engineering::preset("compact");check(bool(compact),"different comparison fixture");
+        const auto compact_json=cv::frame::encode_json(*compact);check(bool(compact_json),"comparison fixture encoding");
+        const auto different=w->command("design_compare",*compact_json);
+        check(different.starts_with("DESIGN COMPARE1\n")&&different.find("Wheels: 4.00 -> 6.00 (+2.00)")!=std::string::npos,"signed delta direction");
+        check(w->command("design_compare","invalid")=="Invalid blueprint"&&w->command("design_compare",std::string(256*1024+1,' '))=="Invalid blueprint","invalid comparison rejected");
+        check(w->design()==before&&w->editor_ui_state()==ui&&w->save()==reference,"comparison read only");
         for(const auto key:{"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler"}){
             const auto preview=w->command("preset_inspect",key);
             check(preview.starts_with(std::string("TEMPLATE STATS\n")+key+"\nAdmission: OK\n")&&preview.find("Mass: ")!=std::string::npos,"validated template preview");

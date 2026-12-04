@@ -107,6 +107,33 @@ inline std::string design_report(const Design& design){
             return report;
         }
 
+// Compare canonical snapshots, never load the reference into the editor.
+inline std::string compare_designs(const Design& saved,const Design& current){
+    const auto a=engineering::inspect(saved),b=engineering::inspect(current);
+    if(!a||!b)return "Invalid blueprint";
+    std::string report="DESIGN COMPARE1\nSaved to current (delta = current minus saved)";
+    const auto number=[](double v){std::ostringstream s;s.imbue(std::locale::classic());s<<std::fixed<<std::setprecision(2)<<v;return s.str();};
+    const auto row=[&](const char* label,double old,double now){
+        const auto delta=now-old;
+        report+="\n"+std::string(label)+": "+number(old)+" -> "+number(now)+" ("+(delta>0?"+":"")+number(delta)+")";
+    };
+    report+="\nAdmission: "+std::string(design_admission(saved))+" -> "+std::string(design_admission(current));
+    row("Parts",a->parts,b->parts);row("Mass (kg)",a->mass,b->mass);
+    row("Nominal drive force (N)",a->motor_power,b->motor_power);
+    if(a->mass>0&&b->mass>0)row("Nominal drive force per mass (N/kg)",a->motor_power/a->mass,b->motor_power/b->mass);
+    else report+="\nNominal drive force per mass (N/kg): N/A";
+    row("Wheels",a->wheels,b->wheels);row("Driven wheels",a->driven,b->driven);
+    row("Storage",a->storage,b->storage);row("Generation",a->generation,b->generation);
+    row("Beam cost",a->beam_cost,b->beam_cost);
+    if(a->support_valid&&b->support_valid)row("Static support margin (m)",a->support_margin,b->support_margin);
+    else report+="\nStatic support margin (m): N/A";
+    if(a->playable&&b->playable){
+        row("Powered radiators",a->radiators,b->radiators);
+        row("Heat modules without same-body radiator",a->heat_without_radiator,b->heat_without_radiator);
+    }
+    report+="\nNote: Static estimates, not measured road performance";
+    return report;
+}
 // Owns both the editable design and a disposable simulation. Only the GL
 // thread mutates it. Editor never writes into an active physical vehicle.
 class Workbench {
@@ -1540,6 +1567,12 @@ public:
         }
         if(action=="design_check")return design_admission(editor_.design());
         if(action=="design_stats")return "DESIGN STATS\n"+design_report(editor_.design());
+        if(action=="design_compare"){
+            if(shared_||map_editing_||placement_pending_)return "Open the private vehicle editor without pending previews";
+            Design reference;
+            if(payload.size()>256*1024||!frame::decode_json(payload,reference))return "Invalid blueprint";
+            return compare_designs(reference,editor_.design());
+        }
         if(action=="preset_inspect"){
             const auto candidate=engineering::preset(payload);
             if(!candidate)return "Unknown or invalid preset";

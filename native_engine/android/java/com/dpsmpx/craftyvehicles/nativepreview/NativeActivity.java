@@ -4029,10 +4029,13 @@ public final class NativeActivity extends Activity {
         final NamedLibrary.Entry entry;
         try{entry=libraryStore(maps).read().find(id);}catch(java.io.IOException ex){libraryFailure();return;}
         if(entry==null){libraryFailure();return;}
-        String[] names={"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Export file","Delete"};
+        String[] names=maps?new String[]{"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Export file","Delete"}:
+            new String[]{"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Export file","Delete","Compare with current draft","Save current as variant"};
         new AlertDialog.Builder(this).setTitle(entry.name).setItems(tr(names),(d,i)->{
             if(!libraryAllowed(maps))return;
             if(i==0){loadNamed(maps,id);return;}
+            if(!maps&&i==8){compareSavedVehicle(id);return;}
+            if(!maps&&i==9){saveVehicleVariant(id);return;}
             if(i==1||i==7){
                 String question=i==1?"Replace this saved design with the current draft?":"Delete this saved design?";
                 new AlertDialog.Builder(this).setTitle(entry.name).setMessage(tr(question))
@@ -4046,6 +4049,39 @@ public final class NativeActivity extends Activity {
             else if(i==5)copyLibraryEntry(maps,id);
             else exportLibraryFile(maps,entry);
         }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
+    }
+    private void saveVehicleVariant(int id){
+        if(!libraryAllowed(false))return;
+        try{
+            NamedLibrary data=libraryStore(false).read();
+            libraryName("Save current as variant",data.variantName(id),name->{
+                if(libraryAllowed(false))captureLibrary(false,0,name);
+            });
+        }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
+    }
+    private void compareSavedVehicle(int id){
+        if(!libraryAllowed(false))return;
+        try{
+            NamedLibrary.Entry entry=libraryStore(false).read().find(id);
+            if(entry==null)throw new java.io.IOException();
+            String json=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(entry.bytes())).toString();
+            clearInput();closePartBrowser();closeInspector();
+            final long h=handle,generation=draftGeneration.get(0);
+            libraryBusy=true;
+            view.queueEvent(()->{
+                String report=editorCommand(h,"design_compare",json);
+                runOnUiThread(()->{
+                    libraryBusy=false;
+                    if(h!=handle||!libraryAllowed(false)||generation!=draftGeneration.get(0))return;
+                    if(report==null||!report.startsWith("DESIGN COMPARE1\n")){
+                        editorMessage(report==null?"Invalid blueprint":report);return;
+                    }
+                    new AlertDialog.Builder(this).setTitle(tr("Compare with current draft"))
+                        .setMessage(tr("Saved reference")+": "+entry.name+" #"+entry.id+"\n\n"+localizedDesignReport(report.substring("DESIGN COMPARE1\n".length())))
+                        .setPositiveButton(tr("OK"),null).setNegativeButton(tr("Back"),(dialog,which)->libraryEntryMenu(false,id)).show();
+                });
+            });
+        }catch(java.io.IOException ex){libraryFailure();}
     }
     private void mutateLibrary(boolean maps,int id,int action,String name){
         if(!libraryAllowed(maps))return;

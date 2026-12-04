@@ -553,6 +553,14 @@ final class UiLanguage {
         RU.put("Remove player","Удалить игрока");
         RU.put("Server scoreboard","Таблица результатов");
         RU.put("Construction diagnostics","Диагностика конструкции");
+        RU.put("Compare with current draft","Сравнить с текущим чертежом");
+        RU.put("Save current as variant","Сохранить текущий как вариант");
+        RU.put("Saved reference","Сохранённый эталон");
+        RU.put("Saved to current (delta = current minus saved)","Сохранённый → текущий (разница = текущий минус сохранённый)");
+        RU.put("Nominal drive force (N)","Номинальная сила тяги (Н)");
+        RU.put("Driven wheels","Ведущие колёса");
+        RU.put("Static support margin (m)","Статический запас опоры (м)");
+        RU.put("Open the private vehicle editor without pending previews","Откройте личный конструктор без незавершённых предпросмотров");
         RU.put("Compact four-wheel car","Компактный четырёхколёсный автомобиль");
         RU.put("Off-road rover","Вездеход на внедорожных колёсах");
         RU.put("Cooled electric rover","Электромобиль с охлаждением");
