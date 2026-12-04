@@ -553,6 +553,13 @@ final class UiLanguage {
         RU.put("Remove player","Удалить игрока");
         RU.put("Server scoreboard","Таблица результатов");
         RU.put("Construction diagnostics","Диагностика конструкции");
+        RU.put("Horizontal path (m)","Горизонтальный путь (м)");
+        RU.put("Mean acceleration-phase speed change (m/s2)","Среднее изменение скорости при разгоне (м/с²)");
+        RU.put("Brake entry speed (km/h)","Скорость начала торможения (км/ч)");
+        RU.put("Brake exit speed (km/h)","Скорость конца торможения (км/ч)");
+        RU.put("One-second brake path (m)","Путь за секунду торможения (м)");
+        RU.put("Peak turn tilt (deg)","Макс. наклон при повороте (град.)");
+        RU.put("Motion metrics unavailable in older test record","Динамические показатели отсутствуют в старой записи");
         RU.put("Standard test","Стандартное испытание");
         RU.put("Standard draft test","Стандартное испытание чертежа");
         RU.put("Free drive","Свободный заезд");

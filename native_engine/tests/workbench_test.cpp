@@ -278,6 +278,7 @@ int main(){
         check(trial->command("logic_manual","[1,1]")=="Standard drive controls are automatic","manual equipment blocked");
         for(int i=0;i<720;++i)check(bool(trial->advance(8333334ns,{-1,-1,true})),"standard tick");
         const auto result=trial->command("draft_trial_result");
+        check(result.find("Horizontal path (m): ")!=std::string::npos&&result.find("One-second brake path (m): ")!=std::string::npos&&result.find("Peak turn tilt (deg): ")!=std::string::npos,"standard motion report");
         check(result.find("Physics ticks: 720")!=std::string::npos&&result.find("Standard drive v1 complete")!=std::string::npos,"standard completion");
         auto frozen=trial->advance(1s,{1,1,false});check(frozen&&frozen->ticks==0&&trial->command("draft_trial_result")==result,"standard stops at exact tick");
         check(trial->command("edit")=="OK EDIT"&&trial->save()==draft&&trial->command("draft_trial_archive").starts_with("DRAFT ARCHIVE1\n"),"completed standard archive");
@@ -286,6 +287,15 @@ int main(){
         check(trial->command("draft_trial_result")==result,"same inputs regardless of frame grouping and user controls");
         check(trial->command("edit")=="OK EDIT"&&trial->command("draft_trial_start","standard_v1")=="OK PLAY","restart standard");
         check(bool(trial->advance(8333334ns,{}))&&trial->command("edit")=="OK EDIT"&&trial->command("draft_trial_archive")=="Draft test archive unavailable","incomplete standard not archived");
+    }
+    {
+        cv::play::DraftTrial trial;
+        trial.ticks=120;trial.observe_motion({0,0,0},{3,8,4},{0,0,0},{3,0,4},{0,1,0});
+        check(std::abs(trial.path-5)<1e-8&&trial.accel_start_speed==0&&trial.accel_end_speed==5,"planar acceleration samples");
+        trial.ticks=480;trial.observe_motion({3,8,4},{3,10,4},{},{},{1,0,0});
+        check(std::abs(trial.peak_turn_tilt-90)<1e-8,"turn inclination ignores heading");
+        trial.ticks=600;trial.observe_motion({3,10,4},{6,20,8},{3,0,4},{0,0,2},{0,1,0});
+        check(std::abs(trial.brake_path-5)<1e-8&&trial.brake_start_speed==5&&trial.brake_end_speed==2&&std::abs(trial.path-10)<1e-8,"brake phase path and speeds");
     }
     // Map capability checks use a separate fixture: map_exit deliberately
     // retains the chosen map, which would change the later default-drive test.

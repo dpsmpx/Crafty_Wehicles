@@ -40,7 +40,21 @@ struct DraftTrial {
     std::uint64_t ticks{};
     double seconds{},peak_longitudinal_speed{},peak_heat{},requested_energy{},delivered_energy{};
     bool automatic{};
+    // Sample the controlled chassis at physics cadence, not render cadence.
+    double path{},brake_path{},accel_start_speed{},accel_end_speed{},
+        brake_start_speed{},brake_end_speed{},peak_turn_tilt{};
     static constexpr unsigned auto_ticks=720;
+    static double planar_speed(Vec3 velocity){return std::hypot(velocity.x,velocity.z);}
+    void observe_motion(Vec3 before,Vec3 after,Vec3 velocity_before,Vec3 velocity_after,Vec3 up){
+        const double segment=std::hypot(after.x-before.x,after.z-before.z);
+        path+=segment;
+        if(ticks==120)accel_start_speed=planar_speed(velocity_before);
+        if(ticks>=120&&ticks<480)accel_end_speed=planar_speed(velocity_after);
+        if(ticks>=480&&ticks<600)
+            peak_turn_tilt=std::max(peak_turn_tilt,std::acos(std::clamp(up.y,-1.0,1.0))*180.0/std::acos(-1.0));
+        if(ticks==600)brake_start_speed=planar_speed(velocity_before);
+        if(ticks>=600&&ticks<auto_ticks){brake_path+=segment;brake_end_speed=planar_speed(velocity_after);}
+    }
     bool complete()const{return automatic&&ticks>=auto_ticks;}
     DriverInput scripted_input()const{
         if(ticks<120)return {0,0,true};
@@ -178,7 +192,12 @@ public:
         AudioFrame audio;
         for(unsigned i=0;i<n;++i){
             const auto controls=draft_trial_&&draft_trial_->automatic?draft_trial_->scripted_input():input;
+            const bool measure=draft_trial_&&draft_trial_->automatic;
+            const auto before_position=measure?vehicle_.body().pose().center:Vec3{};
+            const auto before_velocity=measure?vehicle_.body().velocity():Vec3{};
             auto report=vehicle_.step(clock_.step_seconds(),controls,ground_);if(!report)return std::nullopt;
+            if(measure)draft_trial_->observe_motion(before_position,vehicle_.body().pose().center,before_velocity,
+                vehicle_.body().velocity(),rotate(vehicle_.body().pose().rotation,{0,1,0}));
             if(draft_trial_)draft_trial_->observe(*report,clock_.step_seconds());
             audio.observe(report->motor_force,report->speed,report->pulse_activations>0,report->damage_events>0);
             if(combined_&&combined_->result()!=maps::Result::running){last_report_=std::move(report);continue;}

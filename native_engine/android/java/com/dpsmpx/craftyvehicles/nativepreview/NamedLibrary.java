@@ -178,6 +178,7 @@ final class NamedLibrary {
     }
     static final class Trial {
         static final String[] FIELDS={"Simulation time (s)","Physics ticks","Peak longitudinal speed (km/h)","Peak normalized heat","Remaining integrity (%)"};
+        static final String[] MOTION={"Horizontal path (m)","Mean acceleration-phase speed change (m/s2)","Brake entry speed (km/h)","Brake exit speed (km/h)","One-second brake path (m)","Peak turn tilt (deg)"};
         final String digest,report;final double[] metrics;
         final boolean cab,standard;
         private Trial(String digest,String report,double[] metrics,boolean cab,boolean standard){this.digest=digest;this.report=report;this.metrics=metrics;this.cab=cab;this.standard=standard;}
@@ -185,9 +186,10 @@ final class NamedLibrary {
             if(bytes==null||bytes.length>4096)return null;
             String value=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
             String[] rows=value.split("\\n",-1);
-            boolean standard=rows.length==12;
+            boolean extended=rows.length==18;
+            boolean standard=rows.length==12||extended;
             if((rows.length!=10&&!standard)||!rows[0].equals("DRAFT HISTORY1")||!rows[1].matches("[0-9a-f]{64}")||!rows[2].equals("DRAFT TRIAL1"))return null;
-            double[] metrics=new double[standard?FIELDS.length+2:FIELDS.length];
+            double[] metrics=new double[extended?FIELDS.length+2+MOTION.length:standard?FIELDS.length+2:FIELDS.length];
             try{
                 for(int i=0;i<FIELDS.length;i++){
                     String prefix=FIELDS[i]+": ";
@@ -208,6 +210,18 @@ final class NamedLibrary {
                         metrics[5+i]=Double.parseDouble(raw);if(!Double.isFinite(metrics[5+i])||metrics[5+i]<0)return null;
                     }
                     if(metrics[6]>metrics[5])return null;
+                    if(extended){
+                        for(int i=0;i<MOTION.length;i++){
+                            String prefix=MOTION[i]+": ";
+                            if(!rows[11+i].startsWith(prefix))return null;
+                            String raw=rows[11+i].substring(prefix.length());
+                            if(!raw.matches(i==1?"-?[0-9]+\\.[0-9]{2}":"[0-9]+\\.[0-9]{2}"))return null;
+                            double v=Double.parseDouble(raw);
+                            if(!Double.isFinite(v)||(i!=1&&v<0))return null;
+                            metrics[7+i]=v;
+                        }
+                        if(metrics[11]>metrics[7]||metrics[12]>180)return null;
+                    }
                 }
             }catch(NumberFormatException ex){return null;}
             boolean cab=rows[8].equals("Cab operational: yes");
@@ -228,6 +242,13 @@ final class NamedLibrary {
             if(standard){
                 String[] labels={"Requested electrical energy (game units)","Delivered electrical energy (game units)"};
                 for(int i=0;i<2;i++)out.append('\n').append(labels[i]).append(": ").append(String.format(Locale.ROOT,"%.2f -> %.2f (%+.2f)",metrics[5+i],newer.metrics[5+i],newer.metrics[5+i]-metrics[5+i]));
+            }
+            if(standard){
+                if(metrics.length==13&&newer.metrics.length==13){
+                    for(int i=0;i<MOTION.length;i++)out.append('\n').append(MOTION[i]).append(": ")
+                        .append(String.format(Locale.ROOT,"%.2f -> %.2f (%+.2f)",metrics[7+i],newer.metrics[7+i],newer.metrics[7+i]-metrics[7+i]));
+                }else if(metrics.length!=newer.metrics.length)
+                    out.append("\nNote: Motion metrics unavailable in older test record");
             }
             out.append("\nCab operational: ").append(cab?"yes":"no").append(" -> ").append(newer.cab?"yes":"no");
             return out.toString();

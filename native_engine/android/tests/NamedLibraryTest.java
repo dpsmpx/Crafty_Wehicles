@@ -32,6 +32,12 @@ public final class NamedLibraryTest {
         String standard=report.replace("1.00","6.00").replace("Physics ticks: 120","Physics ticks: 720").replace("Note: Free-drive test, not a standardized performance benchmark","Requested electrical energy (game units): 5.00\nDelivered electrical energy (game units): 4.00\nNote: Standard drive v1 complete");
         NamedLibrary.Trial automated=NamedLibrary.Trial.parse(NamedLibrary.Trial.encode(payload,standard));
         check(automated!=null&&automated.standard&&automated.metrics[6]==4,"standard archive parse");
+        String extended=standard.replace("Note: Standard drive v1 complete","Horizontal path (m): 10.00\nMean acceleration-phase speed change (m/s2): -0.50\nBrake entry speed (km/h): 8.00\nBrake exit speed (km/h): 2.00\nOne-second brake path (m): 3.00\nPeak turn tilt (deg): 15.00\nNote: Standard drive v1 complete");
+        NamedLibrary.Trial motion=NamedLibrary.Trial.parse(NamedLibrary.Trial.encode(payload,extended));
+        check(motion!=null&&motion.metrics.length==13&&motion.metrics[8]==-0.5,"extended signed metric record");
+        check(motion.compare(motion).contains("Peak turn tilt (deg): 15.00 -> 15.00")&&automated.compare(motion).contains("Motion metrics unavailable"),"extended and legacy comparisons");
+        try{NamedLibrary.Trial.encode(payload,extended.replace("15.00","181.00"));throw new AssertionError("invalid tilt");}catch(IllegalArgumentException expected){}
+        try{NamedLibrary.Trial.encode(payload,extended.replace("3.00","11.00"));throw new AssertionError("invalid brake path");}catch(IllegalArgumentException expected){}
         try{automated.compare(firstTrial);throw new AssertionError("mixed profiles");}catch(IllegalArgumentException expected){}
         try{NamedLibrary.Trial.encode(payload,standard.replace("720","719"));throw new AssertionError("incomplete standard");}catch(IllegalArgumentException expected){}
         NamedLibrary variants=new NamedLibrary(false).add("Rover",payload,1).add("rover (2)",other,2);

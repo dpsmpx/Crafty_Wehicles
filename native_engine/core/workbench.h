@@ -713,6 +713,13 @@ public:
             (trial.automatic?
                 "\nRequested electrical energy (game units): "+num(trial.requested_energy)+
                 "\nDelivered electrical energy (game units): "+num(trial.delivered_energy)+
+                (trial.complete()?
+                    "\nHorizontal path (m): "+num(trial.path)+
+                    "\nMean acceleration-phase speed change (m/s2): "+num((trial.accel_end_speed-trial.accel_start_speed)/3.0)+
+                    "\nBrake entry speed (km/h): "+num(trial.brake_start_speed*3.6)+
+                    "\nBrake exit speed (km/h): "+num(trial.brake_end_speed*3.6)+
+                    "\nOne-second brake path (m): "+num(trial.brake_path)+
+                    "\nPeak turn tilt (deg): "+num(trial.peak_turn_tilt):std::string{})+
                 "\nNote: "+(trial.complete()?std::string("Standard drive v1 complete"):std::string("Standard drive v1 incomplete")):
                 std::string("\nNote: Free-drive test, not a standardized performance benchmark"));
     }
