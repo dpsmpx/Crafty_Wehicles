@@ -37,6 +37,12 @@ inline double tire_side_implicit_load(double depth,double spring,double damping,
                                       double max_force,double inverse,double dt){
     return std::clamp((spring*2*depth-damping*speed)/(1+damping*dt*inverse),0.0,max_force);
 }
+// Speculative contact limits the isolated normal closing speed to the
+// fraction that fits the remaining gap over this tick. The force cap is
+// retained; saturation, other forces and rotation can still cause overlap.
+inline double tire_predictive_side_load(double speed,double fraction,double inverse,double dt,double max_force){
+    return std::clamp(std::max(0.0,-speed)*(1-std::clamp(fraction,0.0,1.0))/(inverse*dt),0.0,max_force);
+}
 // Rotational tire: a scalar wheel angular DOF with a bounded contact
 // impulse. Inertia is a reduced disc approximation; the body already
 // includes wheel mass. This is not a finite-cylinder contact solver.
@@ -1150,7 +1156,7 @@ private:
         // chosen supporting geometry belongs to that body; retain geometric
         // zero-load contacts as a conservative bound. Shared worlds still
         // use the previous per-vehicle bound until a global contact pass exists.
-        const bool cache_contacts=transmission_.rotational()&&!shared_&&!supports.empty();
+        const bool cache_contacts=transmission_.rotational()&&!shared_&&(!supports.empty()||!world_->obstacles().empty());
         std::vector<std::optional<SceneWheelHit>> cached_contacts;
         std::vector<std::optional<TireSideHit>> cached_sides;
         std::map<BodyId,std::size_t> support_counts,side_counts;
@@ -1171,6 +1177,7 @@ private:
                 const auto length=cached_contacts[k]?std::clamp(cached_contacts[k]->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
                 if(auto tire=tire_shape(mount-up*length,up,forward,w.radius)){
                     cached_sides[k]=tire_side_contact(*world_,*tire,up,supports);
+                    if(!cached_sides[k])cached_sides[k]=tire_side_sweep(*world_,*tire,up,chassis.point_velocity(tire->center),dt,supports);
                     if(cached_sides[k]&&cached_sides[k]->dynamic_body)++side_counts[cached_sides[k]->dynamic_body];
                 }
             }
@@ -1229,13 +1236,15 @@ private:
                     // drive force on a wall. Equal reaction on dynamic props.
                     const double speed=dot(relative,side->normal);
                     w.side_load=std::clamp(w.spring*2*side->depth-w.damping*speed,0.0,w.max_force);
-                    if(cache_contacts&&other){
+                    if(cache_contacts&&(other||side->predicted)){
                         // Side response conservatively includes all selected
                         // tread and side constraints on this dynamic body.
-                        const auto contacts=side_counts.at(side->dynamic_body)+
-                            (support_counts.contains(side->dynamic_body)?support_counts.at(side->dynamic_body):0);
+                        const auto contacts=other?side_counts.at(side->dynamic_body)+
+                            (support_counts.contains(side->dynamic_body)?support_counts.at(side->dynamic_body):0):std::size_t(1);
                         const auto inverse=tire_point_inverse_mass(chassis,other,side->point,side->normal,share,contacts);
-                        w.side_load=tire_side_implicit_load(side->depth,w.spring,w.damping,speed,w.max_force,inverse,dt);
+                        w.side_load=side->predicted
+                            ?tire_predictive_side_load(speed,side->fraction,inverse,dt,w.max_force)
+                            :tire_side_implicit_load(side->depth,w.spring,w.damping,speed,w.max_force,inverse,dt);
                     }
                     const auto force=side->normal*w.side_load;
                     if(!chassis.add_force(force,side->point))return std::nullopt;

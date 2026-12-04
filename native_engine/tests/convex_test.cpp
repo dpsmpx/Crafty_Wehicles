@@ -26,6 +26,32 @@ int main(){
     auto side=ray_box(b,{2,2,0},{-1,0,0},4);
     check(side&&near(side->point.x,0.5)&&side->normal.x>0.95,"side ray");
     constexpr double dt=1.0/120;
+    // A finite tire crosses a thin barrier completely between two poses.
+    const auto tire=tire_shape({0,1,0},{0,1,0},{0,0,1},0.49);
+    check(bool(tire),"swept tire fixture");
+    World barriers;
+    check(barriers.add_obstacle(10,{0.6,1,0},{0.02,0.7,0.6})&&
+          barriers.add_obstacle(11,{1.0,1,0},{0.02,0.7,0.6}),"thin tire barriers");
+    auto end=*tire;end.center.x+=2;
+    check(!tire_side_contact(barriers,*tire,{0,1,0},{})&&!tire_side_contact(barriers,end,{0,1,0},{}),"discrete misses entire crossing");
+    auto swept=tire_side_sweep(barriers,*tire,{0,1,0},{240,0,0},dt,{});
+    check(swept&&swept->predicted&&swept->depth==0&&near(swept->fraction,0.21)&&swept->normal.x<-0.99,"earliest swept side crossing");
+    check(!tire_side_sweep(barriers,*tire,{0,1,0},{-240,0,0},dt,{}),"moving away misses");
+    check(!tire_side_sweep(barriers,*tire,{0,1,0},{240,0,0},0,{}),"invalid sweep step");
+    World top;
+    check(top.add_obstacle(12,{0,0,0},{2,0.1,2}),"top surface");
+    check(!tire_side_sweep(top,*tire,{0,1,0},{0,-240,0},dt,{}),"top contact not a side impact");
+    World moving;
+    check(moving.add_kinematic_box(13,{0.19,1,0},{0.01,0.6,0.6},{-3,0,0}),"moving barrier");
+    auto moving_hit=tire_side_sweep(moving,*tire,{0,1,0},{},dt,{});
+    check(moving_hit&&near(moving_hit->fraction,0.8)&&moving_hit->surface_velocity.x==-3,"moving barrier reaches stationary tire");
+    World dynamic;
+    check(add_prop(dynamic,{14,PropKind::crate,{0.6,1,0},{0.02,0.7,0.6},10,{}}),"dynamic swept barrier");
+    auto* moving_body=dynamic.body(14);
+    check(moving_body->add_impulse({-120,0,0},moving_body->pose().center),"dynamic barrier velocity");
+    auto dynamic_hit=tire_side_sweep(dynamic,*tire,{0,1,0},{48,0,0},dt,{14});
+    check(dynamic_hit&&dynamic_hit->dynamic_body==14&&near(dynamic_hit->fraction,0.84),"dynamic relative swept crossing");
+    check(!tire_side_sweep(dynamic,*tire,{0,1,0},{48,0,0},dt,{}),"excluded body not swept");
     World rolling;
     PropDesc barrel{1,PropKind::barrel,{0,0.51,0},{0.5,0.7,0.5},20,rotation_delta({0,0,1},std::acos(-1.0)/2)};
     check(add_prop(rolling,barrel),"barrel prop");

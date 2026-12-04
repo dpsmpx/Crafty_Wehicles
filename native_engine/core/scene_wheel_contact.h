@@ -184,10 +184,10 @@ inline std::optional<SceneWheelHit> finite_tire_contact(const World& world,const
     });
     return best;
 }
-struct TireSideHit {Vec3 point{},normal{};double depth{};BodyId dynamic_body{};Vec3 surface_velocity{};};
+struct TireSideHit {Vec3 point{},normal{};double depth{};BodyId dynamic_body{};Vec3 surface_velocity{};double fraction=1;bool predicted=false;};
 // One deepest non-supporting side contact per tire, to bound work and
-// avoid multiplying forces at overlapping obstacles. This is discrete,
-// not longitudinal CCD or a separate rigid unsprung wheel body.
+// avoid multiplying forces at overlapping obstacles. This handles existing
+// penetration; the predictive translation sweep below handles future hits.
 inline std::optional<TireSideHit> tire_side_contact(const World& world,const Box& tire,Vec3 up,const std::vector<BodyId>& props){
     std::optional<TireSideHit> best;
     visit_tire_obstacles(world,props,bounds(tire),[&](const Box& box,BodyId id,Vec3 velocity){
@@ -197,6 +197,39 @@ inline std::optional<TireSideHit> tire_side_contact(const World& world,const Box
         if(best&&h->depth<=best->depth)return;
         best=TireSideHit{tire_contact_point(tire,box,normal),normal,h->depth,id,velocity};
     });
+    return best;
+}
+// Earliest non-supporting side hit over one tick, using fixed orientations
+// and predicted translation of each shape. Do not treat initial overlap as
+// a swept hit; existing discrete contacts have priority at the caller.
+inline std::optional<TireSideHit> tire_side_sweep(const World& world,const Box& tire,Vec3 up,Vec3 velocity,double dt,const std::vector<BodyId>& props){
+    if(!finite(velocity)||!finite(up)||!std::isfinite(dt)||dt<=0||dt>1.0/30)return std::nullopt;
+    const auto da=velocity*dt;
+    auto end=tire;end.center=end.center+da;
+    const auto area=unite(bounds(tire),bounds(end));
+    std::optional<TireSideHit> best;
+    const auto visit=[&](const Box& box,BodyId id,Vec3 other_velocity){
+        const auto db=other_velocity*dt;
+        if(norm(da-db)<1e-8)return;
+        auto moved=box;moved.center=moved.center+db;
+        if(!overlaps(area,unite(bounds(box),bounds(moved))))return;
+        const auto h=sweep(tire,box,da,db);
+        if(!h)return;
+        const auto normal=h->normal*(-1);
+        if(normal.y>=0.15&&dot(normal,up)>=0.15)return;
+        if(best&&h->fraction>=best->fraction)return;
+        // Map the contact on the translated tire back to the initial pose
+        // for equal/opposite force accumulation at a common world point.
+        auto at=tire;at.center=at.center+da*h->fraction;
+        auto obstacle=box;obstacle.center=obstacle.center+db*h->fraction;
+        const auto point=tire_contact_point(at,obstacle,normal)-da*h->fraction;
+        best=TireSideHit{point,normal,0,id,other_velocity,h->fraction,true};
+    };
+    for(const auto& [id,box]:world.obstacles())visit(box,0,world.kinematic_velocity(id).value_or(Vec3{}));
+    for(auto id:props)if(const auto* body=world.body(id)){
+        const auto shape=collider(*body);
+        for(const auto& box:shape.boxes)visit(box,id,body->point_velocity(box.center));
+    }
     return best;
 }
 } // namespace cv::physics

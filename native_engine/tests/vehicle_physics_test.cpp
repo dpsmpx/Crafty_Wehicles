@@ -172,6 +172,20 @@ int main(){
                         check(std::abs(f-std::clamp(2*k*depth-damper*predicted,0.0,cap))<1e-6,"implicit sidewall fixed point");
                         if(depth==0)check(std::abs(predicted)<=std::abs(speed)+1e-10&&predicted*speed>=-1e-10,"sidewall pure damping dissipates");
                     }
+    // Speculative response preserves the permitted normal travel when
+    // unsaturated, and never creates rebound in the isolated local model.
+    for(double h:{1.0/30,1.0/60,1.0/120})
+        for(double inv:{0.001,0.01,0.1,1.0,10.0})
+            for(double speed:{-240.0,-30.0,-1.0,0.0,1.0,30.0})
+                for(double fraction:{0.0,0.1,0.5,0.9,1.0})
+                    for(double cap:{0.0,100.0,8000.0,1e9}){
+                        const auto f=tire_predictive_side_load(speed,fraction,inv,h,cap);
+                        const auto after=speed+h*inv*f;
+                        check(std::isfinite(f)&&f>=0&&f<=cap,"predictive normal cap");
+                        check(std::abs(after)<=std::abs(speed)+1e-8&&after*speed>=-1e-8,"predictive normal dissipates");
+                        if(speed>=0)check(f==0,"separating contact has no speculative force");
+                        else if(f<cap)check(std::abs(after-speed*fraction)<1e-8,"unsaturated predicted travel");
+                    }
     // Same motor, three different driven-wheel counts. More tire contacts
     // improve traction, but must not multiply the engine force budget.
     for(unsigned count:{2u,4u,6u}){
@@ -399,6 +413,39 @@ int main(){
         for(std::size_t k=0;k<sides.size();++k)if(expected[k]>0){
             const auto& w=v->wheels()[k];
             check(w.side_contact&&std::abs(w.side_load-expected[k])<1e-8,"production dynamic side response");
+        }
+    }
+    {
+        auto design=car();
+        for(auto& part:design.parts)if(part.kind=="cab")part.settings["transmission"]={{"tire_model",std::string("rotational")}};
+        auto v=Vehicle::create(design);check(bool(v),"predictive vehicle fixture");
+        v->collision_damage(false);
+        check(v->add_obstacle(90,{2.35,0.55,0},{0.10,0.55,0.35}),"separated curb");
+        const auto& chassis=v->body();
+        check(v->impulse(v->root_id(),{24/chassis.inverse_mass(),0,0},chassis.pose().center),"lateral approach velocity");
+        Ground ground;std::vector<double> expected(v->wheels().size());
+        bool predicted=false;
+        for(std::size_t k=0;k<v->wheels().size();++k){
+            const auto& w=v->wheels()[k];
+            const auto up=rotate(chassis.pose().rotation,{0,1,0}),forward=rotate(chassis.pose().rotation,{0,0,1});
+            const auto mount=chassis.world_point(w.mount);
+            const auto tread=finite_tire_contact(v->world(),ground,mount,up,forward,w.radius,w.rest+w.travel,{});
+            const auto length=tread?std::clamp(tread->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
+            const auto tire=tire_shape(mount-up*length,up,forward,w.radius);
+            check(bool(tire),"predictive vehicle tire");
+            if(tire_side_contact(v->world(),*tire,up,{}))continue;
+            const auto hit=tire_side_sweep(v->world(),*tire,up,chassis.point_velocity(tire->center),dt,{});
+            if(!hit)continue;
+            const auto inverse=tire_point_inverse_mass(chassis,nullptr,hit->point,hit->normal,w.mass_share,1);
+            expected[k]=tire_predictive_side_load(dot(chassis.point_velocity(hit->point)-hit->surface_velocity,hit->normal),hit->fraction,inverse,dt,w.max_force);
+            predicted|=expected[k]>0;
+        }
+        check(predicted,"vehicle fixture has an approaching swept side hit");
+        run(*v,1,{},ground);
+        check(v->wheels().size()==expected.size(),"predictive wheel count preserved");
+        for(std::size_t k=0;k<expected.size();++k)if(expected[k]>0){
+            const auto& w=v->wheels()[k];
+            check(w.side_contact&&w.side_penetration==0&&std::abs(w.side_load-expected[k])<1e-8,"production speculative force before penetration");
         }
     }
     {
