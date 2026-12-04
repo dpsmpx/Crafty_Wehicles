@@ -553,6 +553,8 @@ final class UiLanguage {
         RU.put("Remove player","Удалить игрока");
         RU.put("Server scoreboard","Таблица результатов");
         RU.put("Construction diagnostics","Диагностика конструкции");
+        RU.put("Standard test surface","Покрытие стандартного испытания");
+        RU.put("Test surface","Покрытие испытания");
         RU.put("Horizontal path (m)","Горизонтальный путь (м)");
         RU.put("Mean acceleration-phase speed change (m/s2)","Среднее изменение скорости при разгоне (м/с²)");
         RU.put("Brake entry speed (km/h)","Скорость начала торможения (км/ч)");

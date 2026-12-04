@@ -2996,7 +2996,7 @@ public final class NativeActivity extends Activity {
     }
     private String trialLabel(NamedLibrary.Entry entry,NamedLibrary.Trial trial){
         return java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(entry.modified))+" · "+trial.digest.substring(0,12)+"\n"+
-            tr(trial.standard?"Standard test":"Free drive")+" · "+tr("Peak longitudinal speed (km/h)")+": "+String.format(java.util.Locale.ROOT,"%.2f",trial.metrics[2]);
+            tr(trial.standard?"Standard test":"Free drive")+(trial.standard?" · "+tr(trial.surface):"")+" · "+tr("Peak longitudinal speed (km/h)")+": "+String.format(java.util.Locale.ROOT,"%.2f",trial.metrics[2]);
     }
     private void trialHistoryDialog(String digest){
         if(!libraryAllowed(false))return;
@@ -3046,7 +3046,7 @@ public final class NativeActivity extends Activity {
                 if(e.id==reference.id)continue;
                 NamedLibrary.Trial other=NamedLibrary.Trial.parse(e.bytes());
                 if(other==null)throw new java.io.IOException("Invalid result");
-                if(first.standard!=other.standard)continue;
+                if(!first.comparable(other))continue;
                 trials.add(other);labels.add(trialLabel(e,other));
             }
             AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr("Compare test results")).setNegativeButton(tr("Cancel"),null);
@@ -3072,7 +3072,17 @@ public final class NativeActivity extends Activity {
                 modePending=true;editCommand("draft_trial_start","");
             }).setNeutralButton(tr("Standard test"),(d,w)->{
                 if(!inspectorContext())return;
-                modePending=true;editCommand("draft_trial_start","standard_v1");
+                chooseStandardSurface();
+            }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void chooseStandardSurface(){
+        if(!inspectorContext())return;
+        String[] names={"Asphalt","Grass","Gravel","Mud","Ice"};
+        String[] profiles={"standard_v1","standard_v1_grass","standard_v1_gravel","standard_v1_mud","standard_v1_ice"};
+        new AlertDialog.Builder(this).setTitle(tr("Standard test surface"))
+            .setItems(tr(names),(d,i)->{
+                if(!inspectorContext())return;
+                modePending=true;editCommand("draft_trial_start",profiles[i]);
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void workspaceMenu(){

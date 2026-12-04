@@ -35,6 +35,14 @@ public final class NamedLibraryTest {
         String extended=standard.replace("Note: Standard drive v1 complete","Horizontal path (m): 10.00\nMean acceleration-phase speed change (m/s2): -0.50\nBrake entry speed (km/h): 8.00\nBrake exit speed (km/h): 2.00\nOne-second brake path (m): 3.00\nPeak turn tilt (deg): 15.00\nNote: Standard drive v1 complete");
         NamedLibrary.Trial motion=NamedLibrary.Trial.parse(NamedLibrary.Trial.encode(payload,extended));
         check(motion!=null&&motion.metrics.length==13&&motion.metrics[8]==-0.5,"extended signed metric record");
+        check(motion.surface.equals("Asphalt")&&automated.surface.equals("Asphalt"),"legacy asphalt profile");
+        String tagged=extended.replace("Note: Standard drive v1 complete","Test surface: Ice\nNote: Standard drive v1 complete");
+        NamedLibrary.Trial ice=NamedLibrary.Trial.parse(NamedLibrary.Trial.encode(payload,tagged));
+        NamedLibrary.Trial otherIce=NamedLibrary.Trial.parse(NamedLibrary.Trial.encode(other,tagged));
+        check(ice!=null&&ice.surface.equals("Ice")&&motion.comparable(ice)&&ice.comparable(otherIce),"same vehicle or same surface comparison");
+        check(!motion.comparable(otherIce)&&motion.compare(ice).contains("Test surface: Asphalt -> Ice"),"confounded comparison rejected");
+        try{motion.compare(otherIce);throw new AssertionError("different vehicle and surface");}catch(IllegalArgumentException expected){}
+        try{NamedLibrary.Trial.encode(payload,tagged.replace("Ice","Unknown"));throw new AssertionError("invalid surface");}catch(IllegalArgumentException expected){}
         check(motion.compare(motion).contains("Peak turn tilt (deg): 15.00 -> 15.00")&&automated.compare(motion).contains("Motion metrics unavailable"),"extended and legacy comparisons");
         try{NamedLibrary.Trial.encode(payload,extended.replace("15.00","181.00"));throw new AssertionError("invalid tilt");}catch(IllegalArgumentException expected){}
         try{NamedLibrary.Trial.encode(payload,extended.replace("3.00","11.00"));throw new AssertionError("invalid brake path");}catch(IllegalArgumentException expected){}

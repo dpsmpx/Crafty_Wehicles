@@ -40,6 +40,24 @@ struct DraftTrial {
     std::uint64_t ticks{};
     double seconds{},peak_longitudinal_speed{},peak_heat{},requested_energy{},delivered_energy{};
     bool automatic{};
+    Surface surface=Surface::asphalt;
+    static std::optional<Surface> standard_surface(std::string_view key){
+        if(key=="standard_v1")return Surface::asphalt;
+        if(key=="standard_v1_grass")return Surface::grass;
+        if(key=="standard_v1_gravel")return Surface::gravel;
+        if(key=="standard_v1_mud")return Surface::mud;
+        if(key=="standard_v1_ice")return Surface::ice;
+        return std::nullopt;
+    }
+    static const char* surface_name(Surface value){
+        switch(value){
+            case Surface::grass:return "Grass";
+            case Surface::gravel:return "Gravel";
+            case Surface::mud:return "Mud";
+            case Surface::ice:return "Ice";
+            default:return "Asphalt";
+        }
+    }
     // Sample the controlled chassis at physics cadence, not render cadence.
     double path{},brake_path{},accel_start_speed{},accel_end_speed{},
         brake_start_speed{},brake_end_speed{},peak_turn_tilt{};
@@ -94,7 +112,10 @@ public:
     const std::optional<maps::Mission>& mission()const{return mission_;}
     const std::optional<VehicleReport>& report()const{return last_report_;}
     const Vehicle& vehicle()const{return vehicle_;}
-    void enable_draft_trial(bool automatic=false){draft_trial_.emplace();draft_trial_->automatic=automatic;}
+    void enable_draft_trial(bool automatic=false,Surface surface=Surface::asphalt){
+        draft_trial_.emplace();draft_trial_->automatic=automatic;draft_trial_->surface=surface;
+        if(automatic)ground_.base=surface;
+    }
     const std::optional<DraftTrial>& draft_trial()const{return draft_trial_;}
     const std::optional<Training>& training()const{return training_;}
     const std::optional<CombinedObjective>& combined()const{return combined_;}

@@ -720,6 +720,7 @@ public:
                     "\nBrake exit speed (km/h): "+num(trial.brake_end_speed*3.6)+
                     "\nOne-second brake path (m): "+num(trial.brake_path)+
                     "\nPeak turn tilt (deg): "+num(trial.peak_turn_tilt):std::string{})+
+                "\nTest surface: "+std::string(play::DraftTrial::surface_name(trial.surface))+
                 "\nNote: "+(trial.complete()?std::string("Standard drive v1 complete"):std::string("Standard drive v1 incomplete")):
                 std::string("\nNote: Free-drive test, not a standardized performance benchmark"));
     }
@@ -1586,12 +1587,13 @@ public:
             return ok?"OK":"No map edit";
         }
         if(action=="draft_trial_start"){
-            if((!payload.empty()&&payload!="standard_v1")||shared_||map_editing_||placement_pending_)return "Open the private vehicle editor without pending previews";
+            const auto surface=play::DraftTrial::standard_surface(payload);
+            if((!payload.empty()&&!surface)||shared_||map_editing_||placement_pending_)return "Open the private vehicle editor without pending previews";
             const std::string_view reason=design_admission(editor_.design());if(reason!="OK")return std::string(reason);
             auto v=editor_.test_drive();if(!v)return "Vehicle initialization failed";
-            const bool automatic=payload=="standard_v1";
+            const bool automatic=surface.has_value();
             if(!automatic&&!play::add_demo_props(*v))return "Cannot initialize test map";
-            session_=play::Session(std::move(*v));session_.enable_draft_trial(automatic);
+            session_=play::Session(std::move(*v));session_.enable_draft_trial(automatic,surface.value_or(Surface::asphalt));
             session_.camera.yaw=std::acos(-1.0);lesson_.clear();career_map_.clear();last_draft_trial_.clear();last_draft_trial_design_.reset();
             ++draft_trial_serial_;draft_trial_has_ticks_=false;
             editing_=false;++terrain_revision_;return "OK PLAY";

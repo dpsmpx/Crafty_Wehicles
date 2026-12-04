@@ -181,12 +181,17 @@ final class NamedLibrary {
         static final String[] MOTION={"Horizontal path (m)","Mean acceleration-phase speed change (m/s2)","Brake entry speed (km/h)","Brake exit speed (km/h)","One-second brake path (m)","Peak turn tilt (deg)"};
         final String digest,report;final double[] metrics;
         final boolean cab,standard;
-        private Trial(String digest,String report,double[] metrics,boolean cab,boolean standard){this.digest=digest;this.report=report;this.metrics=metrics;this.cab=cab;this.standard=standard;}
+        final String surface;
+        private Trial(String digest,String report,double[] metrics,boolean cab,boolean standard,String surface){this.digest=digest;this.report=report;this.metrics=metrics;this.cab=cab;this.standard=standard;this.surface=surface;}
+        boolean comparable(Trial other){
+            return standard==other.standard&&(!standard||surface.equals(other.surface)||digest.equals(other.digest));
+        }
         static Trial parse(byte[] bytes){
             if(bytes==null||bytes.length>4096)return null;
             String value=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
             String[] rows=value.split("\\n",-1);
-            boolean extended=rows.length==18;
+            boolean tagged=rows.length==19;
+            boolean extended=rows.length==18||tagged;
             boolean standard=rows.length==12||extended;
             if((rows.length!=10&&!standard)||!rows[0].equals("DRAFT HISTORY1")||!rows[1].matches("[0-9a-f]{64}")||!rows[2].equals("DRAFT TRIAL1"))return null;
             double[] metrics=new double[extended?FIELDS.length+2+MOTION.length:standard?FIELDS.length+2:FIELDS.length];
@@ -227,7 +232,14 @@ final class NamedLibrary {
             boolean cab=rows[8].equals("Cab operational: yes");
             if(!cab&&!rows[8].equals("Cab operational: no"))return null;
             if(!rows[rows.length-1].equals(standard?"Note: Standard drive v1 complete":"Note: Free-drive test, not a standardized performance benchmark"))return null;
-            return new Trial(rows[1],String.join("\n",Arrays.copyOfRange(rows,2,rows.length)),metrics,cab,standard);
+            String surface=standard?"Asphalt":"";
+            if(tagged){
+                String prefix="Test surface: ";
+                if(!rows[17].startsWith(prefix))return null;
+                surface=rows[17].substring(prefix.length());
+                if(!Arrays.asList("Asphalt","Grass","Gravel","Mud","Ice").contains(surface))return null;
+            }
+            return new Trial(rows[1],String.join("\n",Arrays.copyOfRange(rows,2,rows.length)),metrics,cab,standard,surface);
         }
         static byte[] encode(byte[] blueprint,String report){
             byte[] out=("DRAFT HISTORY1\n"+trialDigest(blueprint)+"\n"+report).getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -235,8 +247,9 @@ final class NamedLibrary {
             return out;
         }
         String compare(Trial newer){
-            if(standard!=newer.standard)throw new IllegalArgumentException("Different test profiles");
+            if(!comparable(newer))throw new IllegalArgumentException("Different test profiles");
             StringBuilder out=new StringBuilder("First to second (delta = second minus first)");
+            if(standard)out.append("\nTest surface: ").append(surface).append(" -> ").append(newer.surface);
             for(int i=0;i<FIELDS.length;i++)out.append('\n').append(FIELDS[i]).append(": ")
                 .append(String.format(Locale.ROOT,"%.2f -> %.2f (%+.2f)",metrics[i],newer.metrics[i],newer.metrics[i]-metrics[i]));
             if(standard){

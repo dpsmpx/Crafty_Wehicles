@@ -285,7 +285,19 @@ int main(){
         check(trial->command("draft_trial_start","standard_v1")=="OK PLAY","repeat standard");
         for(int i=0;i<180;++i)check(bool(trial->advance(33333334ns,{1,1,false})),"standard alternate frame cadence");
         check(trial->command("draft_trial_result")==result,"same inputs regardless of frame grouping and user controls");
-        check(trial->command("edit")=="OK EDIT"&&trial->command("draft_trial_start","standard_v1")=="OK PLAY","restart standard");
+        check(result.find("Test surface: Asphalt")!=std::string::npos,"standard asphalt identity");
+        check(trial->command("edit")=="OK EDIT","return from standard");
+        for(const auto key:{"standard_v1_grass","standard_v1_gravel","standard_v1_mud","standard_v1_ice"}){
+            const auto surface=cv::play::DraftTrial::standard_surface(key);
+            check(bool(surface)&&trial->command("draft_trial_start",key)=="OK PLAY","surface profile");
+            check(trial->ground().sample({0,0,0}).surface==*surface&&trial->ground().sample({1000,0,1000}).surface==*surface,"uniform physical surface");
+            for(int i=0;i<180;++i)check(bool(trial->advance(33333334ns,{})),"surface standard ticks");
+            const auto measured=trial->command("draft_trial_result");
+            check(measured.find(std::string("Test surface: ")+cv::play::DraftTrial::surface_name(*surface))!=std::string::npos&&measured.find("Standard drive v1 complete")!=std::string::npos,"surface result");
+            check(trial->command("edit")=="OK EDIT"&&trial->save()==draft&&trial->command("draft_trial_archive").starts_with("DRAFT ARCHIVE1\n"),"surface archive");
+        }
+        check(trial->command("draft_trial_start","standard_v1_unknown")!="OK PLAY","invalid surface");
+        check(trial->command("draft_trial_start","standard_v1")=="OK PLAY","restart standard");
         check(bool(trial->advance(8333334ns,{}))&&trial->command("edit")=="OK EDIT"&&trial->command("draft_trial_archive")=="Draft test archive unavailable","incomplete standard not archived");
     }
     {
