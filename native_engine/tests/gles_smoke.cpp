@@ -233,6 +233,20 @@ int main(){
         }
         layers.push_back(textured);
     }
+    // Same physical face region, different part sizes: phase and texel
+    // density remain equal. Use the same camera and material.
+    auto small=part;
+    small.boxes.front().material=static_cast<float>(r::Material::wood);
+    auto bigger_scene=part_scene;
+    bigger_scene.instances.front().shape.half={0.75,0.60,0.25};
+    auto bigger=r::batches(bigger_scene);
+    bigger.boxes.front().material=static_cast<float>(r::Material::wood);
+    const auto small_pixels=capture(small,identity,false,true);
+    const auto big_pixels=capture(bigger,identity,false,true);
+    for(int y=44;y<84;++y)for(int x=36;x<92;++x)for(unsigned channel=0;channel<3;++channel){
+        const auto k=static_cast<std::size_t>((y*width+x)*4+channel);
+        check(std::abs(int(small_pixels[k])-int(big_pixels[k]))<=2,"physical UV density independent of box dimensions");
+    }
     // Both primitive types exercise the detailed UV shader in one batch.
     auto uv_scene=simple;uv_scene.cylinders.front().material=static_cast<float>(r::Material::rubber);
     uv_scene.boxes.front().material=static_cast<float>(r::Material::wood);

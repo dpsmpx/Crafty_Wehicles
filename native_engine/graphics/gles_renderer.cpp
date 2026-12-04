@@ -50,7 +50,7 @@ out highp vec3 materialPosition;
 #endif
 #if CV_TEXTURE
 layout(location=11) in float instanceMaterial;
-layout(location=12) in vec2 vertexUV;
+layout(location=12) in vec3 vertexUV; // UV and chart ID
 out highp vec2 partUV;
 out highp vec3 localPosition;
 out mediump vec3 localNormal;
@@ -62,12 +62,32 @@ void main(){
     gl_Position=viewProjection*world;
     // Object-space metres: scale with the part dimensions, never with
     // world translation or rotation. Terrain uses an identity transform.
-#if CV_DETAIL
+#if CV_DETAIL || CV_TEXTURE
     vec3 partScale=vec3(length(model[0].xyz),length(model[1].xyz),length(model[2].xyz));
+#endif
+#if CV_DETAIL
     materialPosition=position*partScale;
 #endif
 #if CV_TEXTURE
-    localPosition=position;localNormal=normal;materialLayer=instanceMaterial;partUV=vertexUV;
+    localPosition=position;localNormal=normal;materialLayer=instanceMaterial;
+    partUV=vertexUV.xy;
+    if(instanceMaterial>0.5){
+        // Two repeats per metre, centered on the face so differently
+        // sized components have the same texel density and phase.
+        vec2 repeatUV=vec2(1.0);
+        float chart=vertexUV.z;
+        if(chart==1.0)repeatUV=4.0*partScale.yz;
+        else if(chart==2.0)repeatUV=4.0*partScale.zx;
+        else if(chart==3.0||chart==5.0)repeatUV=4.0*partScale.xy;
+        if(chart==5.0)repeatUV=4.0*partScale.xz;
+        if(chart==4.0){
+            // 24-gon perimeter ~6.265257 times radius. Round to integer
+            // repeats so the cylindrical wrap seam remains continuous.
+            float circumference=6.265257*0.5*(partScale.x+partScale.z);
+            float repeats=max(1.0,floor(2.0*circumference+0.5));
+            partUV=vec2(vertexUV.x*repeats*0.25,(vertexUV.y-0.5)*4.0*partScale.y+0.5);
+        }else partUV=(vertexUV.xy-vec2(0.5))*repeatUV+vec2(0.5);
+    }
 #endif
     worldNormal=normalMatrix*normal;
     color=vertexColor*tint;
@@ -194,7 +214,7 @@ void main(){
     fragColor=vec4(c,1.0);
 }
 )GLSL";
-struct GpuVertex {float position[3],normal[3],color[3],uv[2];};
+struct GpuVertex {float position[3],normal[3],color[3],uv[3];};
 static_assert(std::is_standard_layout_v<PackedInstance>);
 std::string info(GLuint object,bool shader){
     GLint length=0;
@@ -392,7 +412,7 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
         }
         verts.push_back({{float(v.position.x),float(v.position.y),float(v.position.z)},
                          {float(v.normal.x),float(v.normal.y),float(v.normal.z)},
-                         {float(v.color.x),float(v.color.y),float(v.color.z)},{float(v.uv[0]),float(v.uv[1])}});
+                         {float(v.color.x),float(v.color.y),float(v.color.z)},{float(v.uv[0]),float(v.uv[1]),static_cast<float>(v.chart)}});
     }
     GpuMesh m;
     glGenVertexArrays(1,&m.vao);glBindVertexArray(m.vao);
@@ -401,7 +421,7 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     attrib(0,3,sizeof(GpuVertex),offsetof(GpuVertex,position));
     attrib(1,3,sizeof(GpuVertex),offsetof(GpuVertex,normal));
     attrib(2,3,sizeof(GpuVertex),offsetof(GpuVertex,color));
-    attrib(12,2,sizeof(GpuVertex),offsetof(GpuVertex,uv));
+    attrib(12,3,sizeof(GpuVertex),offsetof(GpuVertex,uv));
     glGenBuffers(1,&m.indices);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,m.indices);
     if(mesh.vertices.size()<=65536){
         // Same indices, narrower representation for small meshes.

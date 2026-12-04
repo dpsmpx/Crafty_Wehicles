@@ -3,12 +3,15 @@
 #include "material_texture.h"
 namespace cv::render {
 using UV=std::array<double,2>;
-struct Vertex {Vec3 position,normal,color;UV uv{};};
+// Stable shader mapping IDs. UVs are authored on unit primitives;
+// actual repeat density is derived from the instance half extents.
+enum class UvChart : unsigned {none,face_x,face_y,face_z,cylinder_side,cylinder_cap};
+struct Vertex {Vec3 position,normal,color;UV uv{};UvChart chart=UvChart::none;};
 struct Mesh {std::vector<Vertex> vertices;std::vector<std::uint32_t> indices;};
-inline void triangle(Mesh& mesh,Vec3 a,Vec3 b,Vec3 c,Vec3 color,UV ta={},UV tb={},UV tc={}){
+inline void triangle(Mesh& mesh,Vec3 a,Vec3 b,Vec3 c,Vec3 color,UV ta={},UV tb={},UV tc={},UvChart chart=UvChart::none){
     auto n=cross(b-a,c-a);const auto l=norm(n);if(l<1e-12)return;
     n=n/l;const auto first=static_cast<std::uint32_t>(mesh.vertices.size());
-    mesh.vertices.insert(mesh.vertices.end(),{{a,n,color,ta},{b,n,color,tb},{c,n,color,tc}});
+    mesh.vertices.insert(mesh.vertices.end(),{{a,n,color,ta,chart},{b,n,color,tb,chart},{c,n,color,tc,chart}});
     mesh.indices.insert(mesh.indices.end(),{first,first+1,first+2});
 }
 inline void quad(Mesh& mesh,Vec3 a,Vec3 b,Vec3 c,Vec3 d,Vec3 color){
@@ -24,8 +27,9 @@ inline Mesh primitive(ShapeKind kind){
             const auto n=a[i]*double(sign),u=a[(i+1)%3]*double(sign),v=a[(i+2)%3];
             // Each face has its own UV island. Repeatable tile coordinates
             // have consistent orientation with the face's winding.
-            triangle(m,n-u-v,n+u-v,n+u+v,color,{0,0},{1,0},{1,1});
-            triangle(m,n-u-v,n+u+v,n-u+v,color,{0,0},{1,1},{0,1});
+            const auto chart=static_cast<UvChart>(static_cast<unsigned>(UvChart::face_x)+i);
+            triangle(m,n-u-v,n+u-v,n+u+v,color,{0,0},{1,0},{1,1},chart);
+            triangle(m,n-u-v,n+u+v,n-u+v,color,{0,0},{1,1},{0,1},chart);
         }
     }else{
         const auto& r=prism_ring();
@@ -35,11 +39,11 @@ inline Mesh primitive(ShapeKind kind){
             // The duplicated seam uses U=0 and U=4 (integer repeats),
             // not a discontinuous interpolation across a single triangle.
             const double u0=4.0*i/r.size(),u1=4.0*(i+1)/r.size();
-            triangle(m,lo,hi,next_hi,color,{u0,0},{u0,1},{u1,1});
-            triangle(m,lo,next_hi,next_lo,color,{u0,0},{u1,1},{u1,0});
+            triangle(m,lo,hi,next_hi,color,{u0,0},{u0,1},{u1,1},UvChart::cylinder_side);
+            triangle(m,lo,next_hi,next_lo,color,{u0,0},{u1,1},{u1,0},UvChart::cylinder_side);
             const auto cap=[](Vec3 p){return UV{0.5+0.5*p.x,0.5+0.5*p.z};};
-            triangle(m,{0,1,0},next_hi,hi,color,{0.5,0.5},cap(next_hi),cap(hi));
-            triangle(m,{0,-1,0},lo,next_lo,color,{0.5,0.5},cap(lo),cap(next_lo));
+            triangle(m,{0,1,0},next_hi,hi,color,{0.5,0.5},cap(next_hi),cap(hi),UvChart::cylinder_cap);
+            triangle(m,{0,-1,0},lo,next_lo,color,{0.5,0.5},cap(lo),cap(next_lo),UvChart::cylinder_cap);
         }
     }
     return m;
@@ -504,6 +508,15 @@ inline bool detailed_part(Batches& out,const Instance& i){
     }
     return false;
 }
+// Damage is a snapshot property, not inferred from paint. Affect every
+// visible component, not just the painted shell; no extra GPU attributes
+// or draw calls. Preserve pristine and legacy colors exactly.
+inline void shade_damaged(PackedInstance& p,double health){
+    if(!std::isfinite(health)||health>=1)return;
+    const auto wear=1-std::clamp(health,0.0,1.0);
+    const double gray=0.299*p.color[0]+0.587*p.color[1]+0.114*p.color[2];
+    for(auto& c:p.color)c=static_cast<float>((c*(1-0.35*wear)+gray*0.35*wear)*(1-0.45*wear));
+}
 inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detailed=false){
     Batches result;
     const auto boxes=static_cast<std::size_t>(std::count_if(scene.instances.begin(),scene.instances.end(),
@@ -511,7 +524,14 @@ inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detaile
     result.boxes.reserve(boxes+extra_boxes);
     result.cylinders.reserve(scene.instances.size()-boxes);
     for(const auto& i:scene.instances){
-        if(detailed&&(detailed_frame_beam(result,i)||detailed_part(result,i)))continue;
+        if(detailed){
+            const auto box_begin=result.boxes.size(),cylinder_begin=result.cylinders.size();
+            if(detailed_frame_beam(result,i)||detailed_part(result,i)){
+                for(auto k=box_begin;k<result.boxes.size();++k)shade_damaged(result.boxes[k],i.visual_health);
+                for(auto k=cylinder_begin;k<result.cylinders.size();++k)shade_damaged(result.cylinders[k],i.visual_health);
+                continue;
+            }
+        }
         (i.shape.kind==ShapeKind::box?result.boxes:result.cylinders).push_back(pack(i));
     }
     return result;

@@ -19,6 +19,11 @@ int main(){
             check(near(norm(a.normal),1)&&dot(a.normal,(a.position+b.position+c.position)/3)>0,"outward winding");
             const auto area=(b.uv[0]-a.uv[0])*(c.uv[1]-a.uv[1])-(c.uv[0]-a.uv[0])*(b.uv[1]-a.uv[1]);
             check(std::abs(area)>1e-8,"nondegenerate primitive UV triangle");
+            check(a.chart==b.chart&&b.chart==c.chart&&a.chart!=r::UvChart::none,"consistent UV chart");
+            if(kind==ShapeKind::box){
+                const unsigned axis=std::abs(a.normal.x)>0.9?1u:std::abs(a.normal.y)>0.9?2u:3u;
+                check(static_cast<unsigned>(a.chart)==axis,"face chart matches normal");
+            }else check(a.chart==(i%12<6?r::UvChart::cylinder_side:r::UvChart::cylinder_cap),"cylinder side/cap charts");
             for(const auto* v:{&a,&b,&c})check(v->uv[0]>=0&&v->uv[0]<=4&&v->uv[1]>=0&&v->uv[1]<=1,"UV range");
             if(kind==ShapeKind::prism24&&i%12<6)
                 check(std::max({a.uv[0],b.uv[0],c.uv[0]})-std::min({a.uv[0],b.uv[0],c.uv[0]})<=4.0/24+1e-8,"no long interpolation at cylinder seam");
@@ -182,6 +187,36 @@ int main(){
         const auto free=wheel(off?"wheel_offroad_free":"wheel_free");
         check(drive!=steer&&steer!=free&&drive!=free,"wheel roles differ in geometry");
     }
+    // Damage and repair propagate from the real vehicle to the detailed
+    // snapshot. Each subpiece keeps its transform and material.
+    const auto damaged_model=[&](const r::Instance& i){r::Scene x;x.instances.push_back(i);return r::batches(x,0,true);};
+    const auto instance_for=[&](const r::Scene& x,PartId id){
+        const auto it=std::find_if(x.instances.begin(),x.instances.end(),[&](const auto& i){return i.key.kind==r::Kind::part&&i.key.id==id;});
+        check(it!=x.instances.end(),"damage fixture part");return *it;
+    };
+    const auto pristine=instance_for(scene,motor);
+    check(pristine.visual_health==1,"pristine snapshot health");
+    const auto pristine_model=damaged_model(pristine);
+    check(v->hit_part(motor,10),"nonfatal motor damage");
+    const auto worn=instance_for(r::capture(*v),motor);
+    check(worn.visual_health>0&&worn.visual_health<1&&near(worn.visual_health,v->damage().health(motor)),"actual visual health");
+    const auto worn_model=damaged_model(worn);
+    for(const auto& pair:std::array<std::pair<const std::vector<r::PackedInstance>*,const std::vector<r::PackedInstance>*>,2>{{{&pristine_model.boxes,&worn_model.boxes},{&pristine_model.cylinders,&worn_model.cylinders}}}){
+        check(pair.first->size()==pair.second->size(),"damage keeps component count");
+        for(std::size_t k=0;k<pair.first->size();++k){
+            const auto& a=(*pair.first)[k];const auto& b=(*pair.second)[k];
+            check(a.model==b.model&&a.normal==b.normal&&a.material==b.material,"damage keeps transforms and materials");
+            check(a.color!=b.color,"all components reflect wear");
+        }
+    }
+    check(v->repair_attached(100,motor)>0,"repair motor");
+    const auto repaired=instance_for(r::capture(*v),motor);
+    check(repaired.visual_health==1&&damaged_model(repaired).boxes==pristine_model.boxes&&damaged_model(repaired).cylinders==pristine_model.cylinders,"repair restores visual state");
+    // Legacy rendering ignores the added metadata.
+    r::Scene legacy_damage;legacy_damage.instances.push_back(pristine);
+    const auto old=r::batches(legacy_damage);
+    legacy_damage.instances.front().visual_health=0.4;
+    check(r::batches(legacy_damage).boxes==old.boxes,"legacy damage metadata ignored");
     auto before=scene;
     check(v->hit_part(connector,10000),"fracture");
     scene=r::capture(*v);

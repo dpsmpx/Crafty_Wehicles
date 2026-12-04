@@ -14,6 +14,7 @@ struct Instance {
     std::string_view visual_id{};
     std::array<Vec3,3> visual_axes{{{1,0,0},{0,1,0},{0,0,1}}};
     bool grip_closed=false;
+    double visual_health=1.0;
 };
 struct Segment {Vec3 a,b;};
 struct Scene {
@@ -77,14 +78,14 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
             const auto orientation=pose.rotation*rotation_delta({0,1,0},steer)*rotation_delta({1,0,0},spin);
             const auto a=axes(orientation);
             auto center=at_design(*body,pose,w.mount)-rotate(pose.rotation,{0,1,0})*length;
-            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings),spec.id,a});
+            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings),spec.id,a,false,v.damage().health(p.id)});
             continue;
         }
         const auto grip=spec.equipment=="gripper"?v.grip_state(p.id):std::optional<GripTelemetry>{};
         std::uint32_t piece=0;
         for(auto cell:domain::footprint(spec,p.anchor,p.yaw)){
             const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
-            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation),grip&&grip->attached});
+            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation),grip&&grip->attached,v.damage().health(p.id)});
         }
     }
     if(v.hybrid_design()){
@@ -94,7 +95,7 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
             const auto& pose=poses.at(*id);
             auto a=g.shape.axes;for(auto& x:a)x=rotate(pose.rotation,x);
             const auto center=at_design(*world.body(*id),pose,g.shape.center);
-            scene.instances.push_back({{Kind::beam,g.id,0},*id,{center,g.shape.half,a},health_color({0.65,0.7,0.74},v.beam_health(g.id))});
+            scene.instances.push_back({{Kind::beam,g.id,0},*id,{center,g.shape.half,a},health_color({0.65,0.7,0.74},v.beam_health(g.id)),{},a,false,v.beam_health(g.id)});
         }
     }
     for(std::size_t i=begin;i<scene.instances.size();++i)scene.instances[i].key.player=player;
