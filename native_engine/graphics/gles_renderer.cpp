@@ -502,37 +502,43 @@ bool GlesRenderer::draw(GpuMesh& mesh,const std::vector<PackedInstance>& instanc
     if(instances.empty())return true;
     if(!mesh.vao||instances.size()>32768){error_="invalid instance batch";return false;}
     const auto bytes=instances.size()*sizeof(PackedInstance);
-    // Exact field comparison; no hashes, quantization or camera dependence.
-    // Previously validated values remain resident until mesh/context recreation.
-    const bool reuse=mesh.capacity>=bytes&&mesh.resident==instances;
-    if(!reuse){
-        for(const auto& i:instances){
+    const bool allocate=bytes>mesh.capacity;
+    const auto plan=plan_instance_upload(mesh.resident,instances,allocate);
+    // Validate all pending writes before changing either cache or GPU.
+    for(std::size_t k=0;k<plan.count;++k){
+        const auto range=plan.ranges[k];
+        for(auto n=range.first;n<range.first+range.count;++n){
+            const auto& i=instances[n];
             for(float v:i.model)if(!std::isfinite(v)){error_="invalid model matrix";return false;}
             for(float v:i.normal)if(!std::isfinite(v)){error_="invalid normal matrix";return false;}
             for(float v:i.color)if(!std::isfinite(v)){error_="invalid tint";return false;}
             if(!std::isfinite(i.material)||i.material<0||i.material>=material_layers||std::floor(i.material)!=i.material){error_="invalid material layer";return false;}
         }
-        // Copy before touching GPU state: allocation failure cannot leave a
-        // stale CPU cache describing newly modified GPU contents.
-        mesh.resident=instances;
     }
+    if(plan.count||mesh.resident.size()!=instances.size())mesh.resident=instances;
     glBindVertexArray(mesh.vao);
-    if(!reuse){
+    if(plan.count){
         glBindBuffer(GL_ARRAY_BUFFER,mesh.instances);
-        if(bytes>mesh.capacity){
+        if(allocate){
             std::size_t cap=std::max<std::size_t>(mesh.capacity,4096);
             while(cap<bytes)cap*=2;
             glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(cap),nullptr,GL_STREAM_DRAW);
             mesh.capacity=cap;
         }
-        glBufferSubData(GL_ARRAY_BUFFER,0,static_cast<GLsizeiptr>(bytes),instances.data());
+        for(std::size_t k=0;k<plan.count;++k){
+            const auto range=plan.ranges[k];
+            glBufferSubData(GL_ARRAY_BUFFER,static_cast<GLintptr>(range.first*sizeof(PackedInstance)),
+                static_cast<GLsizeiptr>(range.count*sizeof(PackedInstance)),instances.data()+range.first);
+        }
     }
     glDrawElementsInstanced(GL_TRIANGLES,mesh.count,mesh.index_type,nullptr,static_cast<GLsizei>(instances.size()));
     if(!gl_ok(error_,"draw")){mesh.capacity=0;mesh.resident.clear();return false;}
     ++stats.draws;stats.instances+=instances.size();
     stats.triangles+=static_cast<std::size_t>(mesh.count/3)*instances.size();
-    if(reuse){stats.reused_bytes+=bytes;++stats.reused_batches;}
-    else{stats.uploaded_bytes+=bytes;++stats.upload_batches;}
+    const auto written=plan.instances*sizeof(PackedInstance);
+    stats.uploaded_bytes+=written;stats.reused_bytes+=bytes-written;
+    if(plan.count)++stats.upload_batches;
+    else ++stats.reused_batches;
     return true;
 }
 std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,int width,int height,int scale,bool linear,bool material,bool fxaa,bool texture,int brightness,int samples){

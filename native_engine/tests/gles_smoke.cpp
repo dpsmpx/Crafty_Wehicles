@@ -60,7 +60,7 @@ int main(){
     check(baseline==pixels,"base pixel parity");
     auto changed=simple;changed.boxes.front().color={0.05f,0.05f,1.0f};
     auto changed_stats=renderer.render(changed,*matrix,width,height);
-    check(changed_stats&&changed_stats->upload_batches==1&&changed_stats->uploaded_bytes==changed.boxes.size()*sizeof(r::PackedInstance)&&changed_stats->reused_batches==2,"only changed batch uploaded");
+    check(changed_stats&&changed_stats->upload_batches==1&&changed_stats->uploaded_bytes==sizeof(r::PackedInstance)&&changed_stats->reused_bytes==(changed_stats->instances-1)*sizeof(r::PackedInstance)&&changed_stats->reused_batches==2,"only changed batch uploaded");
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
     check(baseline!=pixels,"changed tint not stale");
     auto restored=renderer.render(simple,*matrix,width,height);
@@ -269,6 +269,33 @@ int main(){
     auto full=lod;for(auto& i:full.cylinders)i.material=0;
     auto full_stats=renderer.render(full,identity,width,height);
     check(full_stats&&full_stats->draws==1&&full_stats->triangles==8*96,"legacy cylinder triangles unchanged");
+    // Real GPU sparse writes, nonzero offset, validation and prefix reuse.
+    r::Batches sparse_boxes;
+    for(int k=0;k<16;++k){
+        r::Instance i{{},0,{{-0.75+0.5*(k%4),-0.75+0.5*(k/4),0},{0.14,0.14,0.1}},{0.7,0.3,0.1}};
+        sparse_boxes.boxes.push_back(r::pack(i,r::Material::painted));
+    }
+    const auto old_pixels=capture(sparse_boxes,identity,false,false);
+    auto edited=sparse_boxes;edited.boxes[7].color={0.1f,0.8f,0.2f};
+    const auto sparse_stats=renderer.render(edited,identity,width,height);
+    check(sparse_stats&&sparse_stats->uploaded_bytes==sizeof(r::PackedInstance)&&sparse_stats->reused_bytes==15*sizeof(r::PackedInstance),"sparse GPU upload bytes");
+    std::vector<unsigned char> edited_pixels(old_pixels.size());
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,edited_pixels.data());
+    check(edited_pixels!=old_pixels&&glGetError()==GL_NO_ERROR,"nonzero GPU offset changes pixels");
+    auto invalid_sparse=edited;invalid_sparse.boxes[3].color[0]=0.9f;
+    invalid_sparse.boxes[12].material=std::numeric_limits<float>::quiet_NaN();
+    check(!renderer.render(invalid_sparse,identity,width,height),"reject all writes before partial upload");
+    check(capture(edited,identity,false,false)==edited_pixels,"invalid sparse update preserves resident pixels");
+    auto prefix=edited;prefix.boxes.resize(8);
+    auto prefix_stats=renderer.render(prefix,identity,width,height);
+    check(prefix_stats&&prefix_stats->uploaded_bytes==0&&prefix_stats->instances==8,"shrink prefix reuse");
+    auto appended=renderer.render(edited,identity,width,height);
+    check(appended&&appended->uploaded_bytes==8*sizeof(r::PackedInstance)&&appended->reused_bytes==8*sizeof(r::PackedInstance),"reappend only tail");
+    check(capture(edited,identity,false,false)==edited_pixels,"reappend exact pixels");
+    check(capture(sparse_boxes,identity,false,false)==old_pixels,"restore original sparse pixels");
+    auto grown=edited;grown.boxes.resize(512,edited.boxes.front());
+    const auto grow_stats=renderer.render(grown,identity,width,height);
+    check(grow_stats&&grow_stats->uploaded_bytes==grown.boxes.size()*sizeof(r::PackedInstance)&&grow_stats->reused_bytes==0,"allocation growth full upload");
     timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);

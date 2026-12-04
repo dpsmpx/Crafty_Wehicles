@@ -94,6 +94,37 @@ inline PackedInstance pack(const Instance& i,Material material=Material::legacy)
     p.material=static_cast<float>(material);
     return p;
 }
+// Exact, bounded sparse upload planner. Small gaps may be cheaper to
+// transfer than another driver call; dense/fragmented changes upload once.
+struct UploadRange {std::size_t first{},count{};};
+struct UploadPlan {
+    static constexpr std::size_t max_ranges=8;
+    std::array<UploadRange,max_ranges> ranges{};
+    std::size_t count{},instances{};
+};
+inline UploadPlan plan_instance_upload(const std::vector<PackedInstance>& resident,
+                                       const std::vector<PackedInstance>& next,bool allocation_changed){
+    const auto full=[&](){
+        UploadPlan p;
+        if(!next.empty()){p.ranges[0]={0,next.size()};p.count=1;p.instances=next.size();}
+        return p;
+    };
+    if(next.empty())return {};
+    if(allocation_changed)return full();
+    UploadPlan p;
+    for(std::size_t k=0;k<next.size();++k){
+        if(k<resident.size()&&resident[k]==next[k])continue;
+        if(p.count){
+            auto& prev=p.ranges[p.count-1];
+            const auto end=prev.first+prev.count;
+            if(k-end<=2){const auto add=k+1-end;prev.count+=add;p.instances+=add;continue;}
+        }
+        if(p.count==UploadPlan::max_ranges)return full();
+        p.ranges[p.count++]={k,1};++p.instances;
+    }
+    if(p.count&&p.instances*4>=next.size()*3)return full();
+    return p;
+}
 struct Batches {std::vector<PackedInstance> boxes,cylinders;};
 // Conservative projected extent of the entire oriented instance box.
 // Only detailed material cylinders can use the 12-sided GPU mesh.

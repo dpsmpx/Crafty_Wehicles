@@ -66,6 +66,30 @@ int main(){
         source.push_back(small);source.push_back(legacy);
         check(r::partition_cylinder_lod(source,identity,128,128,full,reduced)&&reduced.size()==8&&full.size()==2&&full[0]==big&&full[1]==legacy,"LOD partition preserves instances and order within batches");
     }
+    {
+        const auto p=r::pack(r::Instance{{},0,{{0,0,0},{0.5,0.5,0.5}},{0.2,0.3,0.4}});
+        std::vector<r::PackedInstance> before(64,p),next=before;
+        const auto plan=[&](bool allocation=false){return r::plan_instance_upload(before,next,allocation);};
+        check(plan().count==0,"unchanged slots reuse");
+        next[3].color[0]=0.7f;next[6].color[0]=0.8f;next[25].color[0]=0.9f;
+        const auto sparse=plan();
+        check(sparse.count==2&&sparse.instances==5&&sparse.ranges[0].first==3&&sparse.ranges[0].count==4&&sparse.ranges[1].first==25&&sparse.ranges[1].count==1,"merge small gaps only");
+        auto reconstructed=before;
+        for(std::size_t k=0;k<sparse.count;++k){
+            const auto range=sparse.ranges[k];
+            std::copy_n(next.begin()+range.first,range.count,reconstructed.begin()+range.first);
+        }
+        check(reconstructed==next,"exact sparse reconstruction");
+        check(plan(true).count==1&&plan(true).instances==64,"allocation requires full transfer");
+        next=before;next.resize(20);check(plan().count==0,"shrink unchanged prefix");
+        next=before;next.resize(65,p);
+        check(plan().count==1&&plan().ranges[0].first==64&&plan().instances==1,"append within existing allocation");
+        next=before;for(unsigned k=0;k<9;++k)next[k*5].color[1]=0.9f;
+        check(plan().count==1&&plan().instances==64,"fragmented changes bounded full transfer");
+        next=before;for(unsigned k=0;k<48;++k)next[k].color[2]=0.9f;
+        check(plan().count==1&&plan().instances==64,"dense changes full transfer");
+        next.clear();check(plan().count==0&&plan(true).count==0,"empty transfer");
+    }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");
