@@ -118,18 +118,20 @@ inline std::string compare_designs(const Design& saved,const Design& current){
         report+="\n"+std::string(label)+": "+number(old)+" -> "+number(now)+" ("+(delta>0?"+":"")+number(delta)+")";
     };
     report+="\nAdmission: "+std::string(design_admission(saved))+" -> "+std::string(design_admission(current));
-    row("Parts",a->parts,b->parts);row("Mass (kg)",a->mass,b->mass);
+    // Counts are bounded by blueprint limits and exactly representable as
+    // doubles. Explicit conversions keep MSVC /W4 /WX builds warning-free.
+    row("Parts",static_cast<double>(a->parts),static_cast<double>(b->parts));row("Mass (kg)",a->mass,b->mass);
     row("Nominal drive force (N)",a->motor_power,b->motor_power);
     if(a->mass>0&&b->mass>0)row("Nominal drive force per mass (N/kg)",a->motor_power/a->mass,b->motor_power/b->mass);
     else report+="\nNominal drive force per mass (N/kg): N/A";
-    row("Wheels",a->wheels,b->wheels);row("Driven wheels",a->driven,b->driven);
+    row("Wheels",static_cast<double>(a->wheels),static_cast<double>(b->wheels));row("Driven wheels",static_cast<double>(a->driven),static_cast<double>(b->driven));
     row("Storage",a->storage,b->storage);row("Generation",a->generation,b->generation);
     row("Beam cost",a->beam_cost,b->beam_cost);
     if(a->support_valid&&b->support_valid)row("Static support margin (m)",a->support_margin,b->support_margin);
     else report+="\nStatic support margin (m): N/A";
     if(a->playable&&b->playable){
-        row("Powered radiators",a->radiators,b->radiators);
-        row("Heat modules without same-body radiator",a->heat_without_radiator,b->heat_without_radiator);
+        row("Powered radiators",static_cast<double>(a->radiators),static_cast<double>(b->radiators));
+        row("Heat modules without same-body radiator",static_cast<double>(a->heat_without_radiator),static_cast<double>(b->heat_without_radiator));
     }
     report+="\nNote: Static estimates, not measured road performance";
     return report;

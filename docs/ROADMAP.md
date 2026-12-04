@@ -766,3 +766,7 @@ Add four recipes to the seven existing ones without changing their part layouts:
 
 ### U04 — independent named variants and saved-vs-current comparison (CI pending)
 Vehicle library entry actions now compare its saved canonical blueprint with the current private draft on the GL owner thread without loading the reference or modifying history, selection or binding. Report shows old/new/signed delta for mass, parts, drive force, specific force, wheels, energy, beam cost, support margin and radiator topology where defined; invalid/oversized input rejected. Save current as variant uses the existing atomic new-entry save and suggests a unique bounded name (case-insensitive, Unicode-safe); original entry is unchanged. No format upgrade, parent graph or synchronization change. Tests cover comparison direction, invalid data, immutable snapshots and independent variant names. Prior CI 47270849084 green. Device UX, parent grouping and dedicated test-before-save remain open.
+
+
+### U04 — Windows comparison build regression (CI pending)
+Run 47272129110: host and Android passed; Windows LAN failed with MSVC C4244 promoted to C2220 in compare_designs; bundle skipped. Explicit bounded count-to-double conversions at all five count rows preserve signed comparison formatting without weakening warnings-as-errors. Added negative/zero count delta regression assertions. No feature or protocol changes in this repair; resume test-before-save only after required jobs pass.

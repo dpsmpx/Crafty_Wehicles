@@ -219,6 +219,9 @@ int main(){
         const auto compact_json=cv::frame::encode_json(*compact);check(bool(compact_json),"comparison fixture encoding");
         const auto different=w->command("design_compare",*compact_json);
         check(different.starts_with("DESIGN COMPARE1\n")&&different.find("Wheels: 4.00 -> 6.00 (+2.00)")!=std::string::npos,"signed delta direction");
+        const auto reversed=e::compare_designs(w->design(),*compact);
+        check(reversed.find("Wheels: 6.00 -> 4.00 (-2.00)")!=std::string::npos,"signed negative count delta");
+        check(same.find("Powered radiators: 0.00 -> 0.00 (0.00)")!=std::string::npos,"zero radiator count comparison");
         check(w->command("design_compare","invalid")=="Invalid blueprint"&&w->command("design_compare",std::string(256*1024+1,' '))=="Invalid blueprint","invalid comparison rejected");
         check(w->design()==before&&w->editor_ui_state()==ui&&w->save()==reference,"comparison read only");
         for(const auto key:{"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler"}){
