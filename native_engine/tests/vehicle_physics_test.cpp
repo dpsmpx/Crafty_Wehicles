@@ -361,6 +361,9 @@ int main(){
         auto design=car();
         for(auto& part:design.parts)if(part.kind=="cab")part.settings["transmission"]={{"tire_model",std::string("rotational")}};
         auto v=Vehicle::create(design);check(bool(v),"dynamic side contact fixture");
+        // Preserve the force telemetry from this tick: collision damage
+        // may otherwise fracture the vehicle and clear its wheel state.
+        v->collision_damage(false);
         check(v->add_prop({90,PropKind::crate,{2.22,0.55,0},{0.10,0.55,0.35},mass,{}}),"dynamic curb");
         const auto& chassis=v->body();
         const auto* curb=v->world().body(90);
@@ -388,7 +391,11 @@ int main(){
             expected[k]=tire_side_implicit_load(s.depth,w.spring,w.damping,speed,w.max_force,inverse,dt);
             check(expected[k]>0&&expected[k]<std::clamp(2*w.spring*s.depth-w.damping*speed,0.0,w.max_force),"dynamic curb feedback reduces raw reaction");
         }
-        check(bool(v->prepare_step(dt,{},ground)),"dynamic curb force accumulation");
+        // Exercise the public complete tick rather than the private
+        // Arena preparation phase. Wheel force telemetry is sampled before
+        // world integration and remains available after the tick.
+        check(bool(v->step(dt,{},ground)),"dynamic curb full physics tick");
+        check(v->wheels().size()==expected.size(),"dynamic curb preserves wheel count");
         for(std::size_t k=0;k<sides.size();++k)if(expected[k]>0){
             const auto& w=v->wheels()[k];
             check(w.side_contact&&std::abs(w.side_load-expected[k])<1e-8,"production dynamic side response");
