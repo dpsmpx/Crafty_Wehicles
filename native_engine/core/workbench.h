@@ -644,12 +644,31 @@ class Workbench {
             else if(!group_preview_erase_&&preview_highlight(s))i.color={0.12,0.95,0.28};
             else if(selected_==s||group_.contains(s))i.color={1,0.65,0.12};
         }
+        render::Batches connection_models;
+        if(detailed_models){
+            std::map<frame::Id,frame::FlexKind> kinds;
+            for(const auto& f:visible_design.flex)kinds.emplace(f.id,f.kind);
+            std::erase_if(scene.instances,[&](const render::Instance& i){
+                if(i.key.kind!=render::Kind::flex)return false;
+                const auto kind=kinds.find(i.key.id);
+                if(kind==kinds.end())return false;
+                render::append_editor_flex(connection_models,i,kind->second);
+                return true;
+            });
+        }
         for(const auto& n:visible_design.nodes){
             const Selection s{ObjectKind::node,n.id};
             const auto color=group_preview_erase_&&group_removed_.contains(s)?Vec3{1,0.12,0.16}:!group_preview_erase_&&preview_highlight(s)?Vec3{0.12,0.95,0.28}:(selected_==s||group_.contains(s)||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
-            scene.instances.push_back({{render::Kind::prop,n.id,0},0,{frame::position(n.quarter)+lift_,{0.10,0.10,0.10}},color});
+            const auto center=frame::position(n.quarter)+lift_;
+            if(detailed_models){
+                std::optional<Vec3> normal;
+                if(n.port)normal=Vec3{double(n.port->normal.x),double(n.port->normal.y),double(n.port->normal.z)};
+                render::append_editor_node(connection_models,center,normal,color);
+            }else scene.instances.push_back({{render::Kind::prop,n.id,0},0,{center,{0.10,0.10,0.10}},color});
         }
         cache_=render::batches(scene,0,detailed_models);
+        cache_.boxes.insert(cache_.boxes.end(),connection_models.boxes.begin(),connection_models.boxes.end());
+        cache_.cylinders.insert(cache_.cylinders.end(),connection_models.cylinders.begin(),connection_models.cylinders.end());
         if(grid_){
             const double y=double(layer_)+0.012;
             for(int i=-16;i<=16;++i){

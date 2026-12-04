@@ -26,6 +26,47 @@ inline void append_round_link(Batches& batch,Vec3 a,Vec3 b,double radius,Vec3 co
         batch.cylinders.push_back(pack(Instance{{},0,*box,color},material));
     }
 }
+// Editor-only connection symbols use the original picking box and tint.
+// No physics, archive or LAN metadata is added for these markers.
+inline void append_editor_node(Batches& out,Vec3 center,std::optional<Vec3> normal,Vec3 color){
+    if(normal){
+        // Two concentric, stepped cylinders facing away from the part.
+        append_round_link(out,center-*normal*0.025,center+*normal*0.025,0.095,color,Material::metal);
+        append_round_link(out,center+*normal*0.025,center+*normal*0.095,0.055,color,Material::painted);
+    }else{
+        // Three intersecting round pins identify the free 3-axis node.
+        for(const Vec3 axis:std::array<Vec3,3>{{{1,0,0},{0,1,0},{0,0,1}}})
+            append_round_link(out,center-axis*0.09,center+axis*0.09,0.045,color,Material::metal);
+    }
+}
+inline void append_editor_flex(Batches& out,const Instance& i,frame::FlexKind kind){
+    const auto& shape=i.shape;
+    const auto delta=shape.axes[2]*shape.half.z;
+    const auto a=shape.center-delta,b=shape.center+delta,d=b-a;
+    const auto at=[&](double t){return a+d*t;};
+    const auto r=std::min(shape.half.x,shape.half.z*0.35);
+    if(r<=0)return;
+    if(kind==frame::FlexKind::rope){
+        append_round_link(out,a,b,r,i.color,Material::cable);
+    }else if(kind==frame::FlexKind::damper){
+        append_round_link(out,a,at(0.18),r*0.45,i.color,Material::metal);
+        append_round_link(out,at(0.18),at(0.64),r,i.color,Material::painted);
+        append_round_link(out,at(0.64),b,r*0.40,i.color,Material::metal);
+    }else{
+        append_round_link(out,a,at(0.12),r*0.38,i.color,Material::metal);
+        append_round_link(out,at(0.88),b,r*0.38,i.color,Material::metal);
+        // Three turns, four segments each. The editor symbol is bounded
+        // to fourteen instances independent of link length.
+        const std::array<Vec3,4> ring{shape.axes[0],shape.axes[1],shape.axes[0]*(-1),shape.axes[1]*(-1)};
+        auto previous=at(0.12);
+        for(unsigned k=1;k<=12;++k){
+            const double t=double(k)/12;
+            const auto point=at(0.12+0.76*t)+ring[k%4]*(r*0.65*std::min({1.0,t*4,(1-t)*4}));
+            append_link(out,previous,point,r*0.19,i.color,Material::metal);
+            previous=point;
+        }
+    }
+}
 // The coil samples depend only on tessellation, not the spring pose.
 inline constexpr unsigned coil_turns=6,coil_steps=coil_turns*8;
 struct CoilSample {double t,cosine,sine,taper;};
