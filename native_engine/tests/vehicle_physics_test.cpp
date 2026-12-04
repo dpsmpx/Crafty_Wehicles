@@ -116,6 +116,21 @@ int main(){
         }
     }
     check(tire_rolling_loss(10,0.49,1.08,60,0.69,dt)<tire_rolling_loss(10,0.49,1.08,60,0.04,dt),"mud increases rolling loss");
+    // Match old static-weight calibration, but resolve the actual load
+    // transfer on a lightly loaded or heavily compressed tire.
+    for(double omega:{-100.0,-10.0,0.0,10.0,100.0}){
+        for(auto surface:{Surface::asphalt,Surface::grass,Surface::gravel,Surface::mud,Surface::ice}){
+            const auto drag=0.04+surface_profile(surface).drag;
+            const double nominal=60*9.81;
+            const auto light_spin=tire_loaded_rolling_loss(omega,0.49,1.08,nominal*0.25,drag,dt);
+            const auto normal_spin=tire_loaded_rolling_loss(omega,0.49,1.08,nominal,drag,dt);
+            const auto heavy_spin=tire_loaded_rolling_loss(omega,0.49,1.08,nominal*2,drag,dt);
+            check(tire_loaded_rolling_loss(omega,0.49,1.08,0,drag,dt)==omega,"unloaded contact has no rolling loss");
+            check(std::abs(normal_spin-tire_rolling_loss(omega,0.49,1.08,60,drag,dt))<1e-10,"nominal load preserves calibration");
+            check(std::abs(heavy_spin)<=std::abs(normal_spin)&&std::abs(normal_spin)<=std::abs(light_spin)&&std::abs(light_spin)<=std::abs(omega),"rolling loss monotone with actual load");
+            check(heavy_spin*omega>=0&&normal_spin*omega>=0&&light_spin*omega>=0,"load transfer cannot reverse spin");
+        }
+    }
     check(suspension_bump(0.20,0.30,0.24)==0,"no bump within travel");
     check(std::abs(suspension_load(0.20,0.30,0.24,1000,100,0,8000)-100)<1e-8,"linear spring within travel");
     check(suspension_load(-0.1,0.30,0.24,1000,100,0,8000)>400,"progressive bump stop below travel");
@@ -183,22 +198,33 @@ int main(){
         auto t=Vehicle::create(d);check(bool(t),"rotational tire layout");
         Ground ice;ice.base=Surface::ice;
         run(*t,360,{},ice);
-        bool slipped=false;
+        bool slipped=false,unequal_load=false;
         for(int i=0;i<240;++i){
+            const auto prior=t->wheels();
             auto report=run(*t,1,{1,0,false},ice);
             double request=0;
-            for(const auto& w:t->wheels()){
+            for(std::size_t k=0;k<t->wheels().size();++k){
+                const auto& w=t->wheels()[k];
                 check(std::isfinite(w.angular_speed)&&std::abs(w.angular_speed)<=300&&std::isfinite(w.slip_ratio)&&std::abs(w.slip_ratio)<=2,"bounded rotational state");
                 request+=w.drive_request;
                 if(w.contact&&w.driven&&w.slip_speed>0.01)slipped=true;
                 if(w.contact){
                     const double mu=surface_profile(w.surface).grip*0.6*w.grip*(w.offroad?surface_profile(w.surface).offroad:1);
                     check(std::hypot(w.longitudinal,w.lateral)<=mu*w.load+1e-8,"rotational friction circle");
+                    if(w.load>0&&std::abs(w.angular_speed)>0.01&&std::abs(w.load-w.mass_share*9.81)>1)unequal_load=true;
+                    const double spun=tire_free_spin(prior[k].angular_speed,w.drive_request,w.radius,w.inertia,0,dt);
+                    const double rolled=tire_loaded_rolling_loss(spun,w.radius,w.inertia,w.load,0.04+surface_profile(w.surface).drag,dt);
+                    const double expected=tire_reaction(rolled,w.longitudinal,w.radius,w.inertia,dt);
+                    check(std::abs(expected-w.angular_speed)<1e-8,"production rolling loss follows actual load");
+                }else{
+                    const double spun=tire_free_spin(prior[k].angular_speed,w.drive_request,w.radius,w.inertia,0,dt);
+                    check(std::abs(spun-w.angular_speed)<1e-8,"airborne spin has no rolling loss");
                 }
             }
             check(request<=report.motor_force+1e-8,"rotational mode preserves motor budget");
         }
         check(slipped&&t->body().pose().center.z>0.1,"rotational traction and slip");
+        check(unequal_load,"rolling loss fixture exercises non-nominal normal loads");
         for(int tick=0;tick<120;++tick){
             const auto prior=t->wheels();
             run(*t,1,{0,0,true},ice);
@@ -210,7 +236,7 @@ int main(){
                 if(!w.contact||w.load<=0)continue;
                 double budget=w.mass_share*9.81*w.radius*w.brake*dt;
                 double expected=tire_apply_brake(prior[k].angular_speed,w.inertia,budget);
-                expected=tire_rolling_loss(expected,w.radius,w.inertia,w.mass_share,0.04+surface_profile(w.surface).drag,dt);
+                expected=tire_loaded_rolling_loss(expected,w.radius,w.inertia,w.load,0.04+surface_profile(w.surface).drag,dt);
                 expected=tire_reaction(expected,w.longitudinal,w.radius,w.inertia,dt);
                 expected=tire_apply_brake(expected,w.inertia,budget);
                 check(std::abs(expected-w.angular_speed)<1e-8,"production tire spends remaining brake impulse after traction");

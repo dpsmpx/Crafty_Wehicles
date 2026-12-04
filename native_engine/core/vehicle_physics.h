@@ -45,6 +45,12 @@ inline double tire_rolling_loss(double omega,double radius,double inertia,double
     const double step=torque*dt/inertia;
     return omega-std::clamp(omega,-step,step);
 }
+// Preserve the nominal rolling-loss calibration at load=mass_share*g,
+// but use the measured compressive normal load instead of design mass.
+// An unloaded tread, even if geometrically touching, dissipates no spin.
+inline double tire_loaded_rolling_loss(double omega,double radius,double inertia,double normal_load,double drag,double dt){
+    return tire_rolling_loss(omega,radius,inertia,std::max(0.0,normal_load)/9.81,drag,dt);
+}
 // The point response includes both translation and rotation. Allocate
 // each tire its chassis mass fraction and conservatively share a dynamic
 // support's response across this vehicle's possible wheel contacts.
@@ -1186,6 +1192,10 @@ private:
             const double vertical=dot(pv,normal);
             w.bump_penetration=suspension_bump(length,w.rest,w.travel);
             w.load=suspension_load(length,w.rest,w.travel,w.spring,w.damping,vertical,w.max_force);
+            const auto profile=surface_profile(w.surface);
+            // Rolling loss follows the actual suspension load, not the
+            // nominal mass share. Apply once even with a degenerate tangent.
+            if(rotational)w.angular_speed=tire_loaded_rolling_loss(w.angular_speed,w.radius,w.inertia,w.load,0.04+profile.drag,dt);
             auto heading=forward;heading=heading-normal*dot(heading,normal);
             const double length_h=norm(heading);
             if(length_h<1e-8){
@@ -1199,7 +1209,6 @@ private:
             const auto lateral=cross(normal,heading);
             const double long_speed=dot(pv,heading),lat_speed=dot(pv,lateral);
             w.longitudinal_speed=long_speed;w.lateral_speed=lat_speed;
-            const auto profile=surface_profile(w.surface);
             const double mu=profile.grip*0.6*w.grip*(w.offroad?profile.offroad:1);
             // Bounded per-wheel slip correction; force model (not full
             // rotating tire dynamics). Normalize combined force to friction circle.
@@ -1208,9 +1217,6 @@ private:
             double longitudinal=w.drive_request-resist;
             double side=-lat_speed*share*0.22/dt;
             if(rotational){
-                // No rolling loss while airborne. On contact this torque
-                // always opposes angular motion, including reverse.
-                w.angular_speed=tire_rolling_loss(w.angular_speed,w.radius,w.inertia,share,0.04+profile.drag,dt);
                 w.slip_speed=w.angular_speed*w.radius-long_speed;
                 w.slip_ratio=w.slip_speed/std::max({1.0,std::abs(long_speed),std::abs(w.angular_speed*w.radius)});
                 const auto inverse=tire_point_inverse_mass(chassis,support_body,point,heading,share,wheels_.size());
