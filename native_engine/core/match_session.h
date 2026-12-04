@@ -101,6 +101,7 @@ class MatchSession {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
+    bool detailed_models=false;
     static std::optional<MatchSession> create(const frame::Design& player,MatchMode mode,unsigned seconds=180){
         if(seconds<1||seconds>600)return std::nullopt;
         auto map=combined_match(mode)?combat_course(mode,seconds):match_yard();
@@ -259,7 +260,7 @@ public:
         auto scene=render::capture(arena_,alpha);
         for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=1)
             inst.color=inst.color*0.55+(team(inst.key.player)==1?Vec3{0.12,0.32,0.45}:Vec3{0.45,0.13,0.1});
-        auto batches=render::scene_batches(scene,spring_style);
+        auto batches=render::scene_batches(scene,spring_style,detailed_models);
         if(objectives_)if(const auto* goal=objectives_->active_goal()){
             const Vec3 p{goal->center.x,ground().sample(goal->center).height+0.07,goal->center.z};
             const double r=goal->radius;

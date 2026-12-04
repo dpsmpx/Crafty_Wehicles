@@ -4,7 +4,7 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 final class GraphicsSettings {
     static final int ECONOMY=0,BALANCED=1,BASE=2,HIGH=3,MAXIMUM=4,CUSTOM=5;
     final int scale,brightness,msaa;
-    final boolean linear,material,coil,fxaa,texture;
+    final boolean linear,material,coil,fxaa,texture,models;
     GraphicsSettings(int scale,boolean linear,boolean material,boolean coil){
         this(scale,linear,material,coil,false,false,100);
     }
@@ -12,6 +12,10 @@ final class GraphicsSettings {
         this(scale,linear,material,coil,fxaa,texture,brightness,0);
     }
     GraphicsSettings(int scale,boolean linear,boolean material,boolean coil,boolean fxaa,boolean texture,int brightness,int msaa){
+        this(scale,linear,material,coil,fxaa,texture,brightness,msaa,false);
+    }
+    GraphicsSettings(int scale,boolean linear,boolean material,boolean coil,boolean fxaa,boolean texture,int brightness,int msaa,boolean models){
+        this.models=models;
         this.msaa=msaa==2||msaa==4?msaa:0;
         this.scale=Math.max(50,Math.min(100,scale));
         this.brightness=Math.max(80,Math.min(120,brightness));

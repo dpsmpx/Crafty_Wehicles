@@ -52,6 +52,11 @@ final class BenchmarkPlan {
         cases.add(new Case("cap120_vsync",STRESS,settings[0],120,true,false));
         cases.add(new Case("extended_diagnostics",STRESS,settings[0],0,false,true));
         for(int i:new int[]{0,14,18})cases.add(new Case(names[i],CONVOY,settings[i],0,false,false));
+        // Matched A/B model geometry, identical texture and rendering settings.
+        for(int scene:new int[]{EDITOR,STRESS,CONVOY}){
+            cases.add(new Case("models_legacy",scene,q(100,true,false,false,false,true,100,0),0,false,false));
+            cases.add(new Case("models_detailed",scene,new GraphicsSettings(100,true,false,false,false,true,100,0,true),0,false,false));
+        }
         // Repeat baseline to expose thermal / scheduling drift across the suite.
         cases.add(new Case("base_repeat",STRESS,settings[0],0,false,false));
         return cases;

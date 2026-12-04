@@ -111,6 +111,7 @@ class ConvoySession {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
+    bool detailed_models=false;
     static constexpr BodyId cargo_id=1000;
     static std::optional<ConvoySession> create(const frame::Design& player,bool route=false,bool supply=false,bool recovery=false,bool maintenance=false,bool overhaul=false,bool fundedRepair=false,bool relay=false){
         if(fundedRepair&&recovery)return std::nullopt;
@@ -582,7 +583,7 @@ public:
         camera.target=render::interpolated(vehicle().body(),alpha).center+Vec3{0,0.6,0};
         auto scene=render::capture(arena_,alpha);
         for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=selected_)inst.color=inst.color*0.65+Vec3{0.12,0.25,0.35};
-        auto batches=render::scene_batches(scene,spring_style);
+        auto batches=render::scene_batches(scene,spring_style,detailed_models);
         if(route_||recovery_){
             const Vec3 p{station_.x,ground().sample(station_).height+0.07,station_.z};
             for(unsigned k=0;k<24;++k){

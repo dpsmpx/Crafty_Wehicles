@@ -334,7 +334,7 @@ inline render::Scene preview(const Design& design){
         const auto& spec=*domain::find_spec(p.kind);
         std::uint32_t piece=0;
         for(auto c:domain::footprint(spec,p.anchor,p.yaw))
-            result.instances.push_back({{render::Kind::part,p.id,piece++},0,{{double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5}},domain::paint_color(spec.color,p.settings)});
+            result.instances.push_back({{render::Kind::part,p.id,piece++},0,{{double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5}},domain::paint_color(spec.color,p.settings),spec.id,render::part_visual_axes(p.yaw)});
     }
     for(const auto& g:index.geometry)
         result.instances.push_back({{render::Kind::beam,g.id,0},0,{g.shape.center,g.shape.half,g.shape.axes},{0.65,0.7,0.74}});

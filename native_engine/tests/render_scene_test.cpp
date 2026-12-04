@@ -41,6 +41,23 @@ int main(){
     auto scene=r::capture(*v);auto batches=r::batches(scene);
     check(scene.instances.size()==9&&batches.boxes.size()==4&&batches.cylinders.size()==5&&scene.ropes.size()==1,"batches");
     check(std::any_of(scene.instances.begin(),scene.instances.end(),[&](const auto& i){return i.key.kind==r::Kind::part&&i.key.id==cab&&norm(i.color-cv::domain::paint_palette[2])<1e-8;}),"runtime paint color");
+    auto detailed=r::batches(scene,0,true);
+    check(detailed.boxes.size()>batches.boxes.size()&&detailed.cylinders.size()>batches.cylinders.size(),"detailed local model pack expands geometry");
+    check(r::batches(scene).boxes==batches.boxes&&r::batches(scene).cylinders==batches.cylinders,"legacy mode unchanged");
+    unsigned supported=0;
+    for(const auto& spec:cv::domain::specs){
+        r::Instance instance{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec.color,spec.id};
+        r::Batches model;
+        if(!r::detailed_part(model,instance))continue;
+        ++supported;
+        check(!model.boxes.empty()||!model.cylinders.empty(),"model nonempty");
+        check(model.boxes.size()+model.cylinders.size()<=16,"bounded first model pack");
+        for(const auto* group:{&model.boxes,&model.cylinders})for(const auto& p:*group){
+            for(float x:p.model)check(std::isfinite(x),"finite model transform");
+            for(float x:p.normal)check(std::isfinite(x),"finite normal transform");
+        }
+    }
+    check(supported==16,"explicit first model coverage");
     auto before=scene;
     check(v->hit_part(connector,10000),"fracture");
     scene=r::capture(*v);

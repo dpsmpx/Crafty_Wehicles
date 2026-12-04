@@ -57,13 +57,100 @@ inline PackedInstance pack(const Instance& i){
     return p;
 }
 struct Batches {std::vector<PackedInstance> boxes,cylinders;};
-inline Batches batches(const Scene& scene,std::size_t extra_boxes=0){
+// First original low-poly model pack. All pieces share the existing two
+// instanced meshes; no per-part GPU allocation. Coordinates are in the
+// canonical one-cell frame (+Z forward, +Y up, +X wheel axle).
+inline bool detailed_part(Batches& out,const Instance& i){
+    const auto id=i.visual_id;
+    const auto* spec=domain::find_spec(id);
+    if(!spec||spec->size!=vehicle::Cell{1,1,1})return false;
+    const auto& a=i.visual_axes;
+    const auto place=[&](Vec3 p){return i.shape.center+a[0]*p.x+a[1]*p.y+a[2]*p.z;};
+    const auto box=[&](Vec3 p,Vec3 h,Vec3 c){
+        out.boxes.push_back(pack(Instance{{},i.owner,{place(p),h,a},c}));
+    };
+    const auto axle=[&](Vec3 p,double r,double half,Vec3 c){
+        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},{a[2],a[0],a[1]},ShapeKind::prism24},c}));
+    };
+    const auto top=[&](Vec3 p,double r,double half,Vec3 c){
+        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},a,ShapeKind::prism24},c}));
+    };
+    const Vec3 metal{0.46,0.49,0.52},dark{0.10,0.12,0.15},glass{0.14,0.30,0.40},rubber{0.09,0.10,0.12};
+    if(spec->has(domain::Flag::wheel)){
+        const double r=i.key.kind==Kind::wheel?i.shape.half.x:0.49;
+        const double width=i.key.kind==Kind::wheel?i.shape.half.y:tire_half_width;
+        const bool off=spec->has(domain::Flag::offroad);
+        // Tire shoulder, central tread and inset hub; all lie inside the
+        // physical radius/width. Role marker survives factory/paint changes.
+        axle({},r*(off?0.94:0.97),width*0.92,rubber);
+        axle({},r,width*(off?0.73:0.57),rubber*1.22);
+        const Vec3 role=spec->has(domain::Flag::drive)?Vec3{0.85,0.48,0.15}:
+            spec->has(domain::Flag::steer)?Vec3{0.20,0.66,0.82}:metal;
+        for(double sign:{-1.0,1.0}){
+            axle({sign*width*0.91,0,0},r*(off?0.56:0.63),width*0.07,metal);
+            axle({sign*width*0.975,0,0},r*0.25,width*0.025,role);
+        }
+        // Low-cost tread blocks on off-road tires (eight aligned lugs).
+        if(off)for(int k=0;k<8;++k){
+            const double t=k*std::acos(-1.0)/4;
+            const auto radial=a[1]*std::cos(t)+a[2]*std::sin(t);
+            const auto tangent=a[2]*std::cos(t)-a[1]*std::sin(t);
+            out.boxes.push_back(pack(Instance{{},i.owner,{i.shape.center+radial*(r*0.95),
+                {width*0.80,r*0.035,r*0.12},{a[0],radial,tangent}},dark}));
+        }
+        return true;
+    }
+    if(id=="cab"){
+        box({0,-0.23,0},{0.49,0.26,0.49},i.color);
+        box({0,0.15,-0.03},{0.40,0.25,0.39},i.color);
+        box({0,0.43,-0.03},{0.45,0.045,0.43},i.color);
+        box({0,0.18,0.374},{0.32,0.17,0.018},glass);
+        for(double sign:{-1.0,1.0}){
+            box({sign*0.405,0.18,-0.02},{0.012,0.16,0.26},glass);
+            box({sign*0.31,-0.15,0.485},{0.09,0.055,0.01},{0.94,0.86,0.59});
+        }
+        return true;
+    }
+    if(id=="motor"||id=="motor_light"||id=="motor_heavy"){
+        const double h=id=="motor_light"?0.26:id=="motor_heavy"?0.39:0.32;
+        box({0,-0.34,0},{0.47,0.14,0.46},metal);
+        box({0,-0.04,0},{0.32,h,0.37},i.color);
+        for(int k=-1;k<=1;++k)box({0,0.04,k*0.24},{0.43,h*0.77,0.055},metal);
+        box({0,h-0.01,-0.12},{0.29,0.09,0.17},dark);
+        axle({0,0.04,0.16},0.12,0.44,metal);
+        return true;
+    }
+    if(id=="electric_motor"||id=="electric_motor_light"||id=="electric_motor_heavy"){
+        const double r=id=="electric_motor_light"?0.25:id=="electric_motor_heavy"?0.40:0.33;
+        box({0,-0.40,0},{0.48,0.09,0.45},metal);
+        axle({0,0,0},r,0.37,i.color);
+        axle({0,0,0},r*0.55,0.48,metal);
+        for(double x:{-0.26,0.0,0.26})axle({x,0,0},r*1.12,0.045,dark);
+        box({0,r+0.025,0},{0.17,0.035,0.15},metal);
+        return true;
+    }
+    if(id=="battery"||id=="battery_light"||id=="battery_large"){
+        const double h=id=="battery_light"?0.23:id=="battery_large"?0.37:0.30;
+        box({0,-0.47+h,0},{0.45,h,0.43},i.color);
+        box({0,-0.45+2*h,0},{0.47,0.035,0.45},dark);
+        const double y=-0.35+2*h;
+        top({-0.29,y,-0.24},0.09,0.06,{0.85,0.22,0.16});
+        top({0.29,y,-0.24},0.09,0.06,metal);
+        box({0,-0.46+h,0.435},{0.27,h*0.42,0.012},{0.83,0.84,0.72});
+        return true;
+    }
+    return false;
+}
+inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detailed=false){
     Batches result;
     const auto boxes=static_cast<std::size_t>(std::count_if(scene.instances.begin(),scene.instances.end(),
         [](const Instance& i){return i.shape.kind==ShapeKind::box;}));
     result.boxes.reserve(boxes+extra_boxes);
     result.cylinders.reserve(scene.instances.size()-boxes);
-    for(const auto& i:scene.instances)(i.shape.kind==ShapeKind::box?result.boxes:result.cylinders).push_back(pack(i));
+    for(const auto& i:scene.instances){
+        if(detailed&&detailed_part(result,i))continue;
+        (i.shape.kind==ShapeKind::box?result.boxes:result.cylinders).push_back(pack(i));
+    }
     return result;
 }
 // Terrain geometry uses the exact heightfield diagonal and per-cell material.

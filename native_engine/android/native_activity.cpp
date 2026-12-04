@@ -100,7 +100,7 @@ struct App {
     }
     double display_hz=0;
     int last_width=0,last_height=0,last_scale=-1,last_render_width=0,last_render_height=0;
-    bool last_linear=false,last_material=false,last_coil=false,last_scale_fallback=false,last_fxaa=false,last_texture=false;
+    bool last_linear=false,last_material=false,last_coil=false,last_scale_fallback=false,last_fxaa=false,last_texture=false,last_models=false;
     int last_brightness=100,last_effective_brightness=100,last_samples=-1,last_effective_samples=0;
     bool last_msaa_fallback=false;
     bool last_effective_fxaa=false,last_effective_texture=false,last_post_fallback=false;
@@ -150,7 +150,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         log(*a,msg);return str(env,msg);
     }catch(...){return str(env,"ERROR: surface setup");}
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync,jfloat display_hz,jint render_scale,jboolean linear_upscale,jboolean material_detail,jboolean fxaa_request,jboolean texture_detail,jint brightness_request,jint samples_request,jfloat input_age_ms){
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frame(JNIEnv* env,jclass,jlong handle,jint width,jint height,jfloat throttle,jfloat steer,jboolean brake,jfloat yaw,jfloat pitch,jfloat zoom,jboolean coil,jboolean reset,jboolean extended,jint fps_cap,jboolean vsync,jfloat display_hz,jint render_scale,jboolean linear_upscale,jboolean material_detail,jboolean fxaa_request,jboolean texture_detail,jint brightness_request,jint samples_request,jboolean detailed_models,jfloat input_age_ms){
     auto* a=get(handle);if(!a)return str(env,"ERROR: no session");
     try{
         const auto entered=Clock::now();
@@ -186,13 +186,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         }
         const int quality_scale=std::clamp(static_cast<int>(render_scale),50,100);
         const bool linear=linear_upscale==JNI_TRUE,material=material_detail==JNI_TRUE,coils=coil==JNI_TRUE;
-        const bool fxaa=fxaa_request==JNI_TRUE,texture=texture_detail==JNI_TRUE;
+        const bool fxaa=fxaa_request==JNI_TRUE,texture=texture_detail==JNI_TRUE,models=detailed_models==JNI_TRUE;
         const int brightness=std::clamp(static_cast<int>(brightness_request),80,120);
         const int samples=samples_request==2||samples_request==4?samples_request:0;
-        if(a->last_samples!=samples||a->last_scale!=quality_scale||a->last_linear!=linear||a->last_material!=material||a->last_coil!=coils||a->last_fxaa!=fxaa||a->last_texture!=texture||a->last_brightness!=brightness){
-            a->last_scale=quality_scale;a->last_linear=linear;a->last_material=material;a->last_coil=coils;a->last_fxaa=fxaa;a->last_texture=texture;a->last_brightness=brightness;a->last_samples=samples;
+        if(a->last_samples!=samples||a->last_scale!=quality_scale||a->last_linear!=linear||a->last_material!=material||a->last_coil!=coils||a->last_fxaa!=fxaa||a->last_texture!=texture||a->last_brightness!=brightness||a->last_models!=models){
+            a->last_scale=quality_scale;a->last_linear=linear;a->last_material=material;a->last_coil=coils;a->last_fxaa=fxaa;a->last_texture=texture;a->last_brightness=brightness;a->last_samples=samples;a->last_models=models;
             a->reset_clock();
-            log(*a,"timing_epoch reason=graphics scale="+std::to_string(quality_scale)+" linear="+std::to_string(linear)+" material="+std::to_string(material)+" coil="+std::to_string(coils)+" fxaa="+std::to_string(fxaa)+" texture="+std::to_string(texture)+" brightness="+std::to_string(brightness)+" msaa_requested="+std::to_string(samples));
+            log(*a,"timing_epoch reason=graphics scale="+std::to_string(quality_scale)+" linear="+std::to_string(linear)+" material="+std::to_string(material)+" coil="+std::to_string(coils)+" fxaa="+std::to_string(fxaa)+" texture="+std::to_string(texture)+" brightness="+std::to_string(brightness)+" msaa_requested="+std::to_string(samples)+" models="+std::to_string(models));
         }
         if(a->started&&a->cap>0){
             const auto period=std::chrono::nanoseconds(1000000000/a->cap);
@@ -206,6 +206,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(gpu_sample)a->next_gpu_sample=now+std::chrono::milliseconds(200);
         a->session.camera().orbit(yaw,pitch);a->session.camera().zoom(zoom);
         a->session.spring_style=coil==JNI_TRUE?cv::render::SpringStyle::coil:cv::render::SpringStyle::simple;
+        a->session.set_detailed_models(models);
         auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE},a->recording.active());
         auto matrix=a->session.camera().matrix(double(width)/height);
         if(!frame||!matrix)return str(env,"ERROR: simulation");

@@ -29,8 +29,8 @@ inline const std::array<CoilSample,coil_steps+1>& coil_samples(){
     }();
     return samples;
 }
-inline Batches scene_batches(const Scene& scene,SpringStyle style=SpringStyle::simple){
-    auto out=batches(scene,scene.ropes.size()+scene.springs.size()*(style==SpringStyle::coil?coil_steps+2:3));
+inline Batches scene_batches(const Scene& scene,SpringStyle style=SpringStyle::simple,bool detailed=false){
+    auto out=batches(scene,scene.ropes.size()+scene.springs.size()*(style==SpringStyle::coil?coil_steps+2:3),detailed);
     for(const auto& r:scene.ropes)append_link(out,r.a,r.b,0.025,{0.35,0.28,0.16});
     for(const auto& s:scene.springs){
         const auto d=s.b-s.a;const auto length=norm(d);

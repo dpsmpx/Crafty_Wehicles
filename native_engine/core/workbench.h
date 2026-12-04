@@ -649,7 +649,7 @@ class Workbench {
             const auto color=group_preview_erase_&&group_removed_.contains(s)?Vec3{1,0.12,0.16}:!group_preview_erase_&&preview_highlight(s)?Vec3{0.12,0.95,0.28}:(selected_==s||group_.contains(s)||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
             scene.instances.push_back({{render::Kind::prop,n.id,0},0,{frame::position(n.quarter)+lift_,{0.10,0.10,0.10}},color});
         }
-        cache_=render::batches(scene);
+        cache_=render::batches(scene,0,detailed_models);
         if(grid_){
             const double y=double(layer_)+0.012;
             for(int i=-16;i<=16;++i){
@@ -685,6 +685,8 @@ class Workbench {
     Fault place(Cell p){return mirror_?editor_.add_mirrored(part_,p,orientation_):editor_.add_part(part_,p,orientation_);}
 public:
     render::SpringStyle spring_style=render::SpringStyle::simple;
+    bool detailed_models=false;
+    void set_detailed_models(bool enabled){if(detailed_models!=enabled){detailed_models=enabled;dirty_=true;}}
     explicit Workbench(play::Session s):session_(std::move(s)){
         Design d;d.blocks=session_.vehicle().design();editor_.set_design(std::move(d));
         edit_camera_.distance=12;edit_camera_.pitch=0.65;edit_camera_.target={0,1,0};
@@ -947,9 +949,9 @@ public:
             if(before!=lan_->terrain_generation())++terrain_revision_;
             return f;
         }
-        if(convoy_){convoy_->spring_style=spring_style;return convoy_->advance(elapsed,input,record_scene);}
-        if(match_){match_->spring_style=spring_style;return match_->advance(elapsed,input,record_scene);}
-        session_.spring_style=spring_style;
+        if(convoy_){convoy_->spring_style=spring_style;convoy_->detailed_models=detailed_models;return convoy_->advance(elapsed,input,record_scene);}
+        if(match_){match_->spring_style=spring_style;match_->detailed_models=detailed_models;return match_->advance(elapsed,input,record_scene);}
+        session_.spring_style=spring_style;session_.detailed_models=detailed_models;
         return session_.advance(elapsed,input,record_scene);
     }
     std::string command(std::string_view action,std::string_view payload={}){

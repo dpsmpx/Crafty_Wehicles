@@ -9,6 +9,10 @@ struct Instance {
     BodyId owner{};
     Box shape;
     Vec3 color{0.6,0.6,0.6};
+    // Render-only catalog identity. Points into the immutable catalog;
+    // old snapshots and network/replay decoders default to legacy geometry.
+    std::string_view visual_id{};
+    std::array<Vec3,3> visual_axes{{{1,0,0},{0,1,0},{0,0,1}}};
 };
 struct Segment {Vec3 a,b;};
 struct Scene {
@@ -29,6 +33,11 @@ inline Pose interpolated(const Body& body,double alpha){
 inline Vec3 at_local(const Pose& pose,Vec3 p){return pose.center+rotate(pose.rotation,p);}
 inline Vec3 at_design(const Body& body,const Pose& pose,Vec3 p){return at_local(pose,body.local_point(body.world_point(p)));}
 inline std::array<Vec3,3> axes(Quat q){return {rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};}
+inline std::array<Vec3,3> part_visual_axes(unsigned yaw,Quat q={}){
+    const auto& b=domain::bases.at(yaw);
+    const auto v=[](vehicle::Cell c){return Vec3{double(c.x),double(c.y),double(c.z)};};
+    return {rotate(q,v(b.x)),rotate(q,v(b.y)),rotate(q,v(b.z))};
+}
 inline Vec3 health_color(Vec3 c,double h){return c*(0.35+0.65*std::clamp(h,0.0,1.0));}
 inline Vec3 surface_color(Surface s){
     switch(s){
@@ -65,13 +74,13 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
             const auto orientation=pose.rotation*rotation_delta({0,1,0},steer)*rotation_delta({1,0,0},spin);
             const auto a=axes(orientation);
             auto center=at_design(*body,pose,w.mount)-rotate(pose.rotation,{0,1,0})*length;
-            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings)});
+            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings),spec.id,a});
             continue;
         }
         std::uint32_t piece=0;
         for(auto cell:domain::footprint(spec,p.anchor,p.yaw)){
             const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
-            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id))});
+            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation)});
         }
     }
     if(v.hybrid_design()){

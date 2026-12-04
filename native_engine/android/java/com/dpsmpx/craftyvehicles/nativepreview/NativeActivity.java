@@ -33,7 +33,7 @@ public final class NativeActivity extends Activity {
     private static native void suspendNetwork(long handle);
     private static native String surface(long handle);
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
-        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail,boolean fxaa,boolean textureDetail,int brightness,int msaa,float inputAgeMs);
+        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail,boolean fxaa,boolean textureDetail,int brightness,int msaa,boolean models,float inputAgeMs);
     private static native String exportJournal(long handle);
     private static native long benchmarkCreate(long live,int scene);
     private static native void benchmarkBegin(long handle);
@@ -359,7 +359,7 @@ public final class NativeActivity extends Activity {
         if(elapsed>=BenchmarkPlan.WARM_MS+BenchmarkPlan.MEASURE_MS){
             GraphicsSettings q=c.quality;
             String measured=benchmarkResult(benchmarkHandle);
-            benchmarkReport+="RESULT "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" scale="+q.scale+" linear="+q.linear+" material="+q.material+" coil="+q.coil+" fxaa="+q.fxaa+" texture="+q.texture+" brightness="+q.brightness+" msaa="+q.msaa+" cap="+c.cap+" vsync="+c.vsync+" extended="+c.details+" "+measured+benchmarkEnvironment()+"\n";
+            benchmarkReport+="RESULT "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" scale="+q.scale+" linear="+q.linear+" material="+q.material+" coil="+q.coil+" fxaa="+q.fxaa+" texture="+q.texture+" brightness="+q.brightness+" msaa="+q.msaa+" models="+q.models+" cap="+c.cap+" vsync="+c.vsync+" extended="+c.details+" "+measured+benchmarkEnvironment()+"\n";
             if(measured.startsWith("ERROR:")){finishBenchmarkGl("measurement failed");return;}
             benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;++benchmarkIndex;
             runOnUiThread(()->saveBenchmark(false));return;
@@ -367,7 +367,7 @@ public final class NativeActivity extends Activity {
         GraphicsSettings q=c.quality;
         float dt=Math.min(50,Math.max(0,now-benchmarkLast))/1000f;benchmarkLast=now;
         boolean drive=c.scene!=BenchmarkPlan.EDITOR;
-        String result=frame(benchmarkHandle,width,height,drive?BenchmarkPlan.throttle(elapsed):0,drive?BenchmarkPlan.steer(elapsed):0,drive&&BenchmarkPlan.brake(elapsed),drive?0:dt*0.25f,0,1,q.coil,false,c.details,c.cap,c.vsync,refresh,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,-1);
+        String result=frame(benchmarkHandle,width,height,drive?BenchmarkPlan.throttle(elapsed):0,drive?BenchmarkPlan.steer(elapsed):0,drive&&BenchmarkPlan.brake(elapsed),drive?0:dt*0.25f,0,1,q.coil,false,c.details,c.cap,c.vsync,refresh,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models,-1);
         if(result!=null&&result.startsWith("ERROR:"))finishBenchmarkGl(result);
     }
     private volatile boolean extended=true,vsync;
@@ -4492,7 +4492,7 @@ public final class NativeActivity extends Activity {
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("replayAuto",replayAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit().putBoolean("replayAuto",replayAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("detailedModels",graphics.models).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
@@ -4519,6 +4519,8 @@ public final class NativeActivity extends Activity {
         CheckBox spring=new CheckBox(this);spring.setText(tr("Detailed coil springs"));spring.setChecked(current.coil);form.addView(spring);
         CheckBox fxaa=new CheckBox(this);fxaa.setText(tr("FXAA anti-aliasing"));fxaa.setChecked(current.fxaa);form.addView(fxaa);
         CheckBox texture=new CheckBox(this);texture.setText(tr("Surface texture"));texture.setChecked(current.texture);form.addView(texture);
+        CheckBox models=settingsCheck(form,"Detailed part models (experimental)",current.models);
+        menuNote(form,"First model pack: local garage and driving. LAN and replays use legacy models.");
         TextView msaaLabel=new TextView(this);msaaLabel.setText(tr("Multisample anti-aliasing"));form.addView(msaaLabel);
         Spinner msaa=new Spinner(this);msaa.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"MSAA off","MSAA 2x","MSAA 4x"})));
         msaa.setSelection(current.msaa==4?2:current.msaa==2?1:0);form.addView(msaa);
@@ -4565,7 +4567,7 @@ public final class NativeActivity extends Activity {
         TextView help=new TextView(this);help.setText(tr("Graphics changes affect the 3D view only; physics and touch UI stay unchanged. Choose a preset and load it, or adjust settings manually."));form.addView(help);
         refresh.run();
         captureSettings=()->{
-            transaction.graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80,samples[msaa.getSelectedItemPosition()]);
+            transaction.graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80,samples[msaa.getSelectedItemPosition()],models.isChecked());
             transaction.fpsCap=caps[limit.getSelectedItemPosition()];transaction.vsync=sync.isChecked();
         };
     }
@@ -4770,7 +4772,7 @@ public final class NativeActivity extends Activity {
         replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
         touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false),prefs.getInt("steerInset",0),prefs.getInt("pedalInset",0),prefs.getInt("steerRaise",0),prefs.getInt("pedalRaise",0));
-        graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0));extended=prefs.getBoolean("extended",prerelease);showFps=prefs.getBoolean("showFps",prerelease);
+        graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0),prefs.getBoolean("detailedModels",false));extended=prefs.getBoolean("extended",prerelease);showFps=prefs.getBoolean("showFps",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
         externalEnabled=prefs.getBoolean("externalEnabled",true);stickThrottle=prefs.getBoolean("stickThrottle",true);inputDeadzone=AudioSamples.clamp(prefs.getInt("inputDeadzone",15),0,40);
@@ -4836,7 +4838,7 @@ public final class NativeActivity extends Activity {
                 float scale=dt*cameraSensitivity/100f;
                 y-=input.cameraX*2.4f*scale;p+=input.cameraY*1.6f*scale;
                 GraphicsSettings quality=graphics;
-                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material,quality.fxaa,quality.texture,quality.brightness,quality.msaa,inputAge);
+                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material,quality.fxaa,quality.texture,quality.brightness,quality.msaa,quality.models,inputAge);
                 if(s!=null&&s.startsWith("ERROR:")){
                     ready=false;
                     runOnUiThread(()->{if(audio!=null)audio.accept(0);});

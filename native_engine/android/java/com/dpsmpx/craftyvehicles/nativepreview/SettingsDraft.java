@@ -38,7 +38,7 @@ final class SettingsDraft {
     boolean same(SettingsDraft o){
         if(o==null)return false;
         GraphicsSettings a=graphics,b=o.graphics;
-        return a.scale==b.scale&&a.brightness==b.brightness&&a.msaa==b.msaa&&a.linear==b.linear&&a.material==b.material&&a.coil==b.coil&&a.fxaa==b.fxaa&&a.texture==b.texture
+        return a.scale==b.scale&&a.brightness==b.brightness&&a.msaa==b.msaa&&a.linear==b.linear&&a.material==b.material&&a.coil==b.coil&&a.fxaa==b.fxaa&&a.texture==b.texture&&a.models==b.models
             &&touch.same(o.touch)&&replayLimit==o.replayLimit&&replayAuto==o.replayAuto
             &&fpsCap==o.fpsCap&&volume==o.volume&&deadzone==o.deadzone&&cameraSensitivity==o.cameraSensitivity&&cameraAxes==o.cameraAxes
             &&vsync==o.vsync&&extended==o.extended&&showFps==o.showFps&&sound==o.sound&&external==o.external&&stickThrottle==o.stickThrottle&&cameraStick==o.cameraStick

@@ -11,7 +11,9 @@ public final class GraphicsSettingsTest {
         check(new GraphicsSettings(81,false,true,true).matchingPreset()==-1);
         check(GraphicsSettings.preset(-1).matchingPreset()==GraphicsSettings.BASE);
         check(GraphicsSettings.preset(99).matchingPreset()==GraphicsSettings.BASE);
-        check(!GraphicsSettings.defaults().material&&!GraphicsSettings.defaults().coil);
+        check(!GraphicsSettings.defaults().material&&!GraphicsSettings.defaults().coil&&!GraphicsSettings.defaults().models);
+        GraphicsSettings detailed=new GraphicsSettings(100,true,false,false,false,false,100,0,true);
+        check(detailed.models&&detailed.matchingPreset()==GraphicsSettings.BASE);
         check(GraphicsSettings.preset(GraphicsSettings.MAXIMUM).fxaa&&GraphicsSettings.preset(GraphicsSettings.MAXIMUM).texture);
         check(!GraphicsSettings.preset(GraphicsSettings.HIGH).fxaa);
         check(GraphicsSettings.preset(GraphicsSettings.MAXIMUM).msaa==4);

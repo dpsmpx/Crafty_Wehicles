@@ -100,6 +100,7 @@ class Session {
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
+    bool detailed_models=false;
     explicit Session(Vehicle v):vehicle_(std::move(v)){camera.distance=12;camera.pitch=0.48;}
     static std::optional<Session> create(){auto v=demo_vehicle();if(!v)return std::nullopt;return Session(std::move(*v));}
     static std::optional<Session> from_map(const maps::Definition& map,const frame::Design& design){
@@ -250,7 +251,7 @@ public:
             const double h=t->second.health/t->second.maximum;
             i.color=h<=0?Vec3{0.25,0.27,0.30}:Vec3{0.9,0.25+0.5*h,0.15};
         }
-        auto batches=render::scene_batches(scene,spring_style);
+        auto batches=render::scene_batches(scene,spring_style,detailed_models);
         for(const auto& orb:vehicle_.pulse_orbs()){
             const auto center=orb.previous+(orb.position-orb.previous)*clock_.alpha();
             render::append_link(batches,center-orb.direction*0.18,center+orb.direction*0.18,0.12,{0.6,0.35,1});
