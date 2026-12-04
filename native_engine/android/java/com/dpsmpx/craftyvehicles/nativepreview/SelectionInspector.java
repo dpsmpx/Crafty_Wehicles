@@ -11,6 +11,7 @@ final class SelectionInspector {
         static final class Item {
             final int kind,id,x,y,z;final String name;
             Item(int kind,int id,String name,int x,int y,int z){this.kind=kind;this.id=id;this.name=name;this.x=x;this.y=y;this.z=z;}
+            String key(){return kind+":"+id;}
             String payload(){return "["+kind+","+id+"]";}
             String label(java.util.function.Function<String,String> tr){
                 return "#"+id+" "+tr.apply(name)+" ("+(kind>=2?tr.apply("Endpoint nodes")+": "+x+" / "+y:x+", "+y+", "+z)+")"+(kind==1?" · "+tr.apply("Quarter-grid units"):"");
@@ -52,6 +53,36 @@ final class SelectionInspector {
                 if(match)result.add(item);
             }
             return result;
+        }
+    }
+    static final class ElementGroup {
+        final ElementList list;
+        private final Set<String> selected=new LinkedHashSet<>();
+        private ElementGroup(ElementList list){this.list=list;}
+        static ElementGroup parse(String raw){
+            if(raw==null||raw.length()>1310720||!raw.startsWith("ELEMENT GROUP1\n"))return null;
+            int end=raw.indexOf('\n',15);if(end<0)return null;
+            ElementList list=ElementList.parse(raw.substring(end+1));if(list==null)return null;
+            ElementGroup group=new ElementGroup(list);
+            Set<String> available=new HashSet<>();for(ElementList.Item item:list.items)available.add(item.key());
+            String initial=raw.substring(15,end);
+            if(!initial.isEmpty())for(String key:initial.split(",",-1))
+                if(!available.contains(key)||!group.selected.add(key))return null;
+            return group;
+        }
+        int count(){return selected.size();}
+        boolean contains(ElementList.Item item){return selected.contains(item.key());}
+        void toggle(ElementList.Item item){if(!selected.remove(item.key()))selected.add(item.key());}
+        void setVisible(List<ElementList.Item> visible,boolean checked){
+            for(ElementList.Item item:visible){if(checked)selected.add(item.key());else selected.remove(item.key());}
+        }
+        void clear(){selected.clear();}
+        String payload(){
+            StringBuilder out=new StringBuilder("[");boolean first=true;
+            for(ElementList.Item item:list.items)if(contains(item)){
+                if(!first)out.append(',');out.append(item.payload());first=false;
+            }
+            return out.append(']').toString();
         }
     }
     static final class MapObjects {

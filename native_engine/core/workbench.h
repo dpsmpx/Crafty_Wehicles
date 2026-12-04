@@ -1563,6 +1563,43 @@ public:
             if(kind==1&&yaw!=0)return "Invalid element position";
             return apply(kind==0?editor_.move_part(id,{x,y,z},static_cast<unsigned>(yaw)):editor_.move_node(id,{x,y,z}));
         }
+        if(action=="group_list"){
+            if(placement_pending_)return "Confirm or cancel placement first";
+            const auto list=command("element_list");
+            if(!list.starts_with("ELEMENT LIST\n"))return list;
+            auto current=group_;if(current.empty()&&selected_)current.insert(*selected_);
+            std::string out="ELEMENT GROUP1\n";bool first=true;
+            for(const auto& item:current){
+                unsigned kind=item.kind==ObjectKind::part?0u:item.kind==ObjectKind::node?1u:item.kind==ObjectKind::beam?2u:3u;
+                if(!first)out+=",";
+                out+=std::to_string(kind)+":"+std::to_string(item.id);first=false;
+            }
+            return out+"\n"+list.substr(13);
+        }
+        if(action=="group_set"){
+            if(placement_pending_)return "Confirm or cancel placement first";
+            if(payload.size()>262144)return "Invalid group selection";
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid group selection";
+            const auto* rows=value.as<json::Value::Array>();
+            if(!rows||rows->size()>10000)return "Invalid group selection";
+            const auto& d=editor_.design();
+            const ObjectKind kinds[]={ObjectKind::part,ObjectKind::node,ObjectKind::beam,ObjectKind::flex};
+            std::set<Selection> available,next;
+            for(const auto& p:d.blocks.parts)available.insert({ObjectKind::part,p.id});
+            for(const auto& n:d.nodes)available.insert({ObjectKind::node,n.id});
+            for(const auto& b:d.beams)available.insert({ObjectKind::beam,b.id});
+            for(const auto& f:d.flex)available.insert({ObjectKind::flex,f.id});
+            for(const auto& row:*rows){
+                const auto* pair=row.as<json::Value::Array>();int kind=0,id=0;
+                if(!pair||pair->size()!=2||!domain::integer(&(*pair)[0],0,3,kind)||!domain::integer(&(*pair)[1],1,100000000,id))return "Invalid group selection";
+                const Selection s{kinds[kind],static_cast<Id>(id)};
+                if(!available.contains(s))return "Selection changed; refresh elements";
+                if(!next.insert(s).second)return "Invalid group selection";
+            }
+            // Validate every member first; a bad row cannot partially change selection.
+            clear_selection();multi_=true;tool_=Tool::select;group_=std::move(next);invalidate();
+            return "Selected group: "+std::to_string(group_.size());
+        }
         if(action=="group_select_all"){
             clear_selection();multi_=true;tool_=Tool::select;
             for(const auto& p:editor_.design().blocks.parts)group_.insert({ObjectKind::part,p.id});

@@ -143,6 +143,15 @@ int main(){
     const auto idText=std::to_string(elementId);
     check(w->command("element_list").starts_with("ELEMENT LIST\n0\t"+idText+"\t"),"element listing");
     check(w->command("element_select","[0,"+idText+"]")=="Selected #"+idText,"exact ID selection");
+    const auto singleGroup="[[0,"+idText+"]]";
+    check(w->command("group_list").starts_with("ELEMENT GROUP1\n0:"+idText+"\n0\t"+idText+"\t"),"group snapshot includes single selection");
+    check(w->command("group_set",singleGroup)=="Selected group: 1"&&w->design()==occupied,"group set read only");
+    check(w->command("editor_inspect").starts_with("INSPECTOR1\nGROUP\t0\t1\t"),"group inspector selected");
+    check(w->command("group_set","[[0,"+idText+"],[0,100000000]]")=="Selection changed; refresh elements","missing group member rejected");
+    check(w->command("group_set","[[0,"+idText+"],[0,"+idText+"]]")=="Invalid group selection","duplicate group member rejected");
+    check(w->command("group_set","[[4,1]]")=="Invalid group selection"&&w->command("group_list").starts_with("ELEMENT GROUP1\n0:"+idText+"\n"),"failed group set atomic");
+    check(w->command("group_set","[]")=="Selected group: 0"&&w->design()==occupied,"empty group clears selection");
+    check(w->command("element_select","[0,"+idText+"]")=="Selected #"+idText,"restore single selection");
     const auto oldCamera=w->camera();
     w->camera().target={30,10,20};w->camera().distance=45;
     check(w->command("element_locate","[0,"+idText+"]")=="Selected #"+idText&&w->design()==occupied,"locate without design mutation");

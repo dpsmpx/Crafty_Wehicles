@@ -1433,6 +1433,14 @@ final class UiLanguage {
     static {
         RU.put("Transform selection","Трансформация выделения");
         RU.put("Construction elements","Элементы конструкции");
+        RU.put("Edit group selection","Редактировать группу");
+        RU.put("Selected elements only","Только выделенные элементы");
+        RU.put("Selected elements","Выделено элементов");
+        RU.put("Matching elements","Подходящих элементов");
+        RU.put("Select matching","Выделить найденные");
+        RU.put("Deselect matching","Снять выделение найденных");
+        RU.put("Invalid group selection","Некорректное выделение группы");
+        RU.put("Selection changed; refresh elements","Выделение изменилось; обновите список элементов");
         RU.put("All elements","Все элементы");
         RU.put("Nodes and ports","Узлы и порты");
         RU.put("Rigid connections","Жёсткие соединения");

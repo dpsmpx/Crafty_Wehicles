@@ -11,6 +11,16 @@ public final class EditorInspectorTest {
         check(elements.filter(3,"2 4",x->x).size()==1&&elements.filter(0,"missing",x->x).isEmpty(),"endpoint multi-term and no match");
         check(SelectionInspector.ElementList.parse("0\t1\tCab\t0\t0\t0\n0\t1\tCab\t0\t0\t0")==null,"duplicate element rejected");
         check(SelectionInspector.ElementList.parse("3\t4\tSpring\t2\t2\t0")==null&&SelectionInspector.ElementList.parse("1\t2\tNode\tNaN\t0\t0")==null,"malformed element rejected");
+        SelectionInspector.ElementGroup group=SelectionInspector.ElementGroup.parse("ELEMENT GROUP1\n0:1,3:4\n0\t1\tCab\t0\t0\t0\n0\t10\tWheel\t1\t0\t0\n1\t2\tFree node\t-4\t2\t0\n3\t4\tSpring\t2\t4\t0");
+        check(group!=null&&group.count()==2&&group.payload().equals("[[0,1],[3,4]]"),"initial group membership");
+        group.setVisible(group.list.filter(1,"wheel",x->x),true);
+        check(group.count()==3&&group.payload().equals("[[0,1],[0,10],[3,4]]"),"matching selection preserves hidden elements");
+        group.setVisible(group.list.filter(1,"#1",x->x),false);
+        check(group.count()==2&&group.payload().equals("[[0,10],[3,4]]"),"matching deselection");
+        group.toggle(group.list.items.get(2));check(group.count()==3,"toggle node");
+        group.clear();check(group.payload().equals("[]"),"clear group");
+        check(SelectionInspector.ElementGroup.parse("ELEMENT GROUP1\n0:99\n0\t1\tCab\t0\t0\t0")==null,"unknown initial selection");
+        check(SelectionInspector.ElementGroup.parse("ELEMENT GROUP1\n0:1,0:1\n0\t1\tCab\t0\t0\t0")==null,"duplicate initial selection");
         SelectionInspector part=SelectionInspector.parse("INSPECTOR1\nPART\t3\t1\t5\tCab\nPosition\t1, 2, 3");
         check(part!=null&&part.has(SelectionInspector.LOGIC)&&!part.has(SelectionInspector.TUNING),"part caps");
         check(SelectionInspector.parse("INSPECTOR1\nPORT\t2\t1\t1\tPort")==null,"port cannot move");

@@ -885,6 +885,7 @@ public final class NativeActivity extends Activity {
             else Toast.makeText(this,tr("Invalid result event"),Toast.LENGTH_SHORT).show();
             return;
         }
+        if(message.startsWith("ELEMENT GROUP1\n")){if(inspectorContext())elementGroupDialog(message);return;}
         if(message.startsWith("ELEMENT LIST\n")){if(editing&&!mapEditing&&!paused)elementListDialog(message.substring("ELEMENT LIST\n".length()));return;}
         if(message.startsWith("ELEMENT POSITION\n")){if(editing&&!mapEditing&&!paused)elementPositionDialog(message.substring("ELEMENT POSITION\n".length()));return;}
         if(message.startsWith("WHEEL DETAILS\n")){if(!editing&&!paused)wheelDetails(message.substring("WHEEL DETAILS\n".length()));return;}
@@ -1173,6 +1174,57 @@ public final class NativeActivity extends Activity {
         form.setFocusableInTouchMode(true);form.requestFocus();
         refresh.run();dialog.show();
         if(dialog.getWindow()!=null){dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(520)),Math.max(dp(180),hud.getHeight()-dp(32)));}
+    }
+    private void elementGroupDialog(String raw){
+        if(!inspectorContext())return;
+        SelectionInspector.ElementGroup group=SelectionInspector.ElementGroup.parse(raw);
+        if(group==null){editorMessage("Invalid element list");return;}
+        clearInput();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search elements by name or #ID"));
+        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);form.addView(search);
+        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(SelectionInspector.ElementList.CATEGORIES)));
+        filter.setContentDescription(tr("Element category"));form.addView(filter);
+        TextView count=new TextView(this);count.setTextColor(CvPalette.MUTED);form.addView(count);
+        CheckBox selectedOnly=new CheckBox(this);selectedOnly.setText(tr("Selected elements only"));form.addView(selectedOnly);
+        ListView list=new ListView(this);list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.ArrayList<SelectionInspector.ElementList.Item> visible=new java.util.ArrayList<>();
+        ArrayAdapter<String> rows=new ArrayAdapter<>(this,android.R.layout.simple_list_item_multiple_choice);list.setAdapter(rows);
+        Runnable refresh=()->{
+            visible.clear();visible.addAll(group.list.filter(filter.getSelectedItemPosition(),search.getText().toString(),this::tr));
+            if(selectedOnly.isChecked())visible.removeIf(item->!group.contains(item));
+            rows.setNotifyOnChange(false);rows.clear();list.clearChoices();
+            for(SelectionInspector.ElementList.Item item:visible)rows.add(item.label(this::tr));
+            rows.notifyDataSetChanged();
+            for(int i=0;i<visible.size();i++)list.setItemChecked(i,group.contains(visible.get(i)));
+            count.setText(tr("Selected elements")+": "+group.count()+" / "+group.list.items.size()+" · "+tr("Matching elements")+": "+visible.size());
+        };
+        LinearLayout actions=new LinearLayout(this);
+        Button add=menuButton("Select matching",()->{group.setVisible(visible,true);refresh.run();},false);
+        Button remove=menuButton("Deselect matching",()->{group.setVisible(visible,false);refresh.run();},false);
+        Button clear=menuButton("Clear selection",()->{group.clear();refresh.run();},false);
+        for(Button b:new Button[]{add,remove,clear}){b.setTextSize(12);actions.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
+        form.addView(actions);
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        filter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> parent,View child,int position,long id){refresh.run();}
+            public void onNothingSelected(AdapterView<?> parent){}
+        });
+        selectedOnly.setOnCheckedChangeListener((b,checked)->refresh.run());
+        list.setOnItemClickListener((parent,view,position,id)->{
+            if(position<0||position>=visible.size())return;
+            group.toggle(visible.get(position));refresh.run();
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Edit group selection")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
+            if(inspectorContext())editCommand("group_set",group.payload());
+        }).setNegativeButton(tr("Cancel"),null).create();
+        form.setFocusableInTouchMode(true);form.requestFocus();refresh.run();dialog.show();
+        if(dialog.getWindow()!=null){dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(560)),Math.max(dp(180),hud.getHeight()-dp(32)));}
     }
     private void elementPositionDialog(String raw){
         String[] p=raw.split("\t",-1);if(p.length!=6)return;
@@ -2810,6 +2862,7 @@ public final class NativeActivity extends Activity {
         inspectorAction(body,"Toggle group selection",()->editCommand("group",""),false,dismiss);
         inspectorAction(body,"Select entire design",()->editCommand("group_select_all",""),false,dismiss);
         inspectorAction(body,"Construction elements",()->editCommand("element_list",""),false,dismiss);
+        inspectorAction(body,"Edit group selection",()->editCommand("group_list",""),false,dismiss);
         inspectorAction(body,"Check construction",()->editCommand("design_check",""),false,dismiss);
         if(docked){
             inspectorDock=shell;hud.addView(shell,new FrameLayout.LayoutParams(dp(inspectorWidth()),dp(180),Gravity.TOP|Gravity.RIGHT));layoutInspector();
