@@ -46,8 +46,12 @@ inline bool valid_visual(const render::Instance& i){
        (i.key.kind==render::Kind::wheel&&!spec->has(domain::Flag::wheel))||
        (i.grip_closed&&i.visual_id!="gripper"))return false;
     if(i.key.piece>=static_cast<unsigned>(spec->size.x*spec->size.y*spec->size.z))return false;
-    for(const auto& axis:i.visual_axes)if(!finite(axis)||std::abs(norm(axis)-1)>0.001)return false;
-    return norm(cross(i.visual_axes[0],i.visual_axes[1])-i.visual_axes[2])<0.002;
+    // Vec3 is declared in vehicle, while vector math lives in physics.
+    // Qualify calls explicitly rather than relying on ADL (which finds
+    // vehicle::cross for integer Cell instead).
+    for(const auto& axis:i.visual_axes)
+        if(!physics::finite(axis)||std::abs(physics::norm(axis)-1)>0.001)return false;
+    return physics::norm(physics::operator-(physics::cross(i.visual_axes[0],i.visual_axes[1]),i.visual_axes[2]))<0.002;
 }
 inline std::optional<Bytes> encode_visual(const render::Scene& scene){
     if(scene.instances.size()>2048||scene.actuator_rods.size()>256)return std::nullopt;

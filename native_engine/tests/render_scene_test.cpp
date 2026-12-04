@@ -264,6 +264,16 @@ int main(){
     check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject unknown model");
     invalid_visual=visual;invalid_visual.instances.front().visual_axes[0]={};
     check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject invalid visual orientation");
+    invalid_visual=visual;invalid_visual.instances.front().visual_axes[2]=invalid_visual.instances.front().visual_axes[2]*(-1);
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject left-handed visual basis");
+    invalid_visual=visual;invalid_visual.instances.front().visual_axes[1]=invalid_visual.instances.front().visual_axes[0];
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject parallel visual axes");
+    for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+        auto rotated=visual;
+        rotated.instances.front().visual_axes=r::part_visual_axes(yaw,rotation_delta({0.3,0.5,-0.2},0.7));
+        const auto frame=replay::encode_sample({0,0,0,camera,rotated});
+        check(frame.has_value()&&replay::decode_sample(*frame).has_value(),"CRF2 accepts rotated right-handed bases");
+    }
     invalid_visual=visual;invalid_visual.instances.front().visual_health=1.5;
     check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject invalid visual health");
     invalid_visual=visual;invalid_visual.actuator_rods.resize(257);
