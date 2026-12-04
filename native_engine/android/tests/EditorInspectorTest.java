@@ -26,6 +26,9 @@ public final class EditorInspectorTest {
         SelectionInspector.GroupScope cabScope=SelectionInspector.GroupScope.parse("GROUP SCOPE1\t2\t2\t3\t1\t1\t0\t0\t1");
         check(cabScope!=null&&cabScope.canMove()&&!cabScope.canCopy(),"cab copy restriction");
         check(SelectionInspector.GroupScope.parse("GROUP SCOPE1\t0\t0\t0\t0\t0\t0\t0\t0")==null&&SelectionInspector.GroupScope.parse("GROUP SCOPE1\t1\t1\t0\t0\t0\t0\t0\t2")==null,"malformed scope");
+        SelectionInspector.ErasePreview erase=SelectionInspector.ErasePreview.parse("GROUP ERASE1\t1\t2\t3\t4\t1");
+        check(erase!=null&&erase.cab&&erase.parts==1&&erase.nodes==2&&erase.beams==3&&erase.flex==4,"erase dependency counts");
+        check(SelectionInspector.ErasePreview.parse("GROUP ERASE1\t0\t0\t0\t0\t0")==null&&SelectionInspector.ErasePreview.parse("GROUP ERASE1\t0\t1\t0\t0\t1")==null,"reject impossible erase");
         SelectionInspector part=SelectionInspector.parse("INSPECTOR1\nPART\t3\t1\t5\tCab\nPosition\t1, 2, 3");
         check(part!=null&&part.has(SelectionInspector.LOGIC)&&!part.has(SelectionInspector.TUNING),"part caps");
         check(SelectionInspector.parse("INSPECTOR1\nPORT\t2\t1\t1\tPort")==null,"port cannot move");

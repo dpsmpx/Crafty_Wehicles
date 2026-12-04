@@ -1432,6 +1432,13 @@ final class UiLanguage {
     }
     static {
         RU.put("Transform selection","Трансформация выделения");
+        RU.put("Deletion preview","Предпросмотр удаления");
+        RU.put("Confirm deletion","Подтвердить удаление");
+        RU.put("Cancel deletion","Отменить удаление");
+        RU.put("View preview","Посмотреть предпросмотр");
+        RU.put("Selection deleted","Выделенные элементы удалены");
+        RU.put("The cab will also be deleted. A cab is required for driving.","Кабина также будет удалена. Для управления машиной необходима кабина.");
+        RU.put("Red elements will be deleted only after confirmation in the toolbar.","Красные элементы будут удалены только после подтверждения на панели.");
         RU.put("Selection dependencies","Зависимости выделения");
         RU.put("Affected parts","Затрагиваемые детали");
         RU.put("Affected nodes and ports","Затрагиваемые узлы и порты");

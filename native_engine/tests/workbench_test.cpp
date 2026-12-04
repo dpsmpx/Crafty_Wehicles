@@ -172,6 +172,16 @@ int main(){
     check(w->command("group_move_preview","[2,1,0]")=="Group preview ready; confirm to apply"&&w->command("placement_confirm")=="Group transform applied"&&w->design().blocks.parts.front().anchor==cv::domain::Cell{2,1,0},"confirm move");
     check(w->command("undo")=="OK"&&w->design()==occupied,"move preview undo");
     check(w->command("element_select","[0,"+idText+"]")=="Selected #"+idText,"restore single selection after preview tests");
+    check(w->command("erase_preview")=="GROUP ERASE1\t1\t0\t0\t0\t0"&&w->design()==occupied,"erase preview counts and original");
+    check((w->editor_ui_state()&(e::Workbench::ui_erase_preview|e::Workbench::ui_group_preview|e::Workbench::ui_valid))==(e::Workbench::ui_erase_preview|e::Workbench::ui_group_preview|e::Workbench::ui_valid),"erase preview flags");
+    check(bool(w->advance(0ns,{})),"render removal highlight");
+    check(w->command("erase")=="Confirm or cancel group preview first"&&w->design()==occupied,"no immediate deletion during preview");
+    check(w->command("placement_cancel")=="Placement preview cleared"&&w->design()==occupied,"cancel erase");
+    check(w->command("erase_preview")=="GROUP ERASE1\t1\t0\t0\t0\t0"&&w->command("placement_confirm")=="Selection deleted"&&w->design().blocks.parts.empty(),"confirmed erase");
+    check(w->command("placement_confirm")=="No placement preview"&&w->command("undo")=="OK"&&w->design()==occupied,"erase single undo");
+    check(w->command("redo")=="OK"&&w->design().blocks.parts.empty()&&w->command("undo")=="OK"&&w->design()==occupied,"erase redo");
+    check(w->command("erase_preview")=="Select an element first","no selection erase");
+    check(w->command("element_select","[0,"+idText+"]")=="Selected #"+idText,"restore selection after erase");
     const auto oldCamera=w->camera();
     w->camera().target={30,10,20};w->camera().distance=45;
     check(w->command("element_locate","[0,"+idText+"]")=="Selected #"+idText&&w->design()==occupied,"locate without design mutation");

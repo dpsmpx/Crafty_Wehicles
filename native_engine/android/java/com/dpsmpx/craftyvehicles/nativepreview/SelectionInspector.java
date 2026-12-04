@@ -55,6 +55,20 @@ final class SelectionInspector {
             return result;
         }
     }
+    static final class ErasePreview {
+        final int parts,nodes,beams,flex;final boolean cab;
+        ErasePreview(int[] v){parts=v[0];nodes=v[1];beams=v[2];flex=v[3];cab=v[4]==1;}
+        static ErasePreview parse(String raw){
+            if(raw==null||raw.length()>128)return null;
+            String[] p=raw.split("\\t",-1);
+            if(p.length!=6||!"GROUP ERASE1".equals(p[0]))return null;
+            int[] v=new int[5];
+            try{for(int i=0;i<5;i++){v[i]=Integer.parseInt(p[i+1]);if(v[i]<0||v[i]>10000)return null;}}
+            catch(NumberFormatException e){return null;}
+            if(v[0]+v[1]+v[2]+v[3]==0||v[4]>1||v[4]==1&&v[0]==0)return null;
+            return new ErasePreview(v);
+        }
+    }
     static final class GroupScope {
         final int selected,parts,nodes,beams,flex,boundaryBeams,boundaryFlex;
         final boolean cab;

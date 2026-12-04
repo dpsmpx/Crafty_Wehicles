@@ -368,13 +368,14 @@ class Workbench {
     std::set<Selection> group_;
     std::optional<Editor> group_candidate_;
     std::optional<Design> group_base_;
-    bool group_preview_copy_{};
+    bool group_preview_copy_{},group_preview_erase_{};
+    std::set<Selection> group_removed_;
     bool precise_placement_{};
     std::optional<Cell> placement_pending_;
     Fault placement_fault_=Fault::none;
     static constexpr Vec3 lift_{0,0.5,0};
     // Draft/tool changes invalidate the staged coordinates.
-    void invalidate(){placement_pending_.reset();group_candidate_.reset();group_base_.reset();group_preview_copy_=false;dirty_=true;}
+    void invalidate(){placement_pending_.reset();group_candidate_.reset();group_base_.reset();group_preview_copy_=false;group_preview_erase_=false;group_removed_.clear();dirty_=true;}
     std::string stage_group(const std::set<Selection>& selection,Cell delta,bool copy,unsigned rotation=0,Cell pivot={}){
         invalidate();
         auto candidate=editor_;
@@ -383,6 +384,33 @@ class Workbench {
         if(candidate.design()==editor_.design())return "Group transform has no changes";
         group_base_=editor_.design();group_candidate_=std::move(candidate);group_preview_copy_=copy;
         return "Group preview ready; confirm to apply";
+    }
+    std::string stage_erase(){
+        if(placement_pending_)return "Confirm or cancel placement first";
+        auto selection=group_;if(selection.empty()&&selected_)selection.insert(*selected_);
+        if(selection.empty())return "Select an element first";
+        invalidate();
+        auto candidate=editor_;
+        const auto result=candidate.erase_group(selection);
+        if(result!=Fault::none)return std::string("Group preview rejected: ")+fault_text(result);
+        const auto& before=editor_.design();const auto& after=candidate.design();
+        if(before==after)return "Group transform has no changes";
+        bool cab=false;
+        const auto removed=[&](const auto& old,const auto& next,ObjectKind kind){
+            std::set<Id> remaining;for(const auto& item:next)remaining.insert(item.id);
+            unsigned count=0;for(const auto& item:old)if(!remaining.contains(item.id)){
+                group_removed_.insert({kind,item.id});++count;
+            }
+            return count;
+        };
+        const auto parts=removed(before.blocks.parts,after.blocks.parts,ObjectKind::part);
+        const auto nodes=removed(before.nodes,after.nodes,ObjectKind::node);
+        const auto beams=removed(before.beams,after.beams,ObjectKind::beam);
+        const auto flex=removed(before.flex,after.flex,ObjectKind::flex);
+        for(const auto& part:before.blocks.parts)if(part.kind=="cab"&&group_removed_.contains({ObjectKind::part,part.id}))cab=true;
+        group_base_=before;group_candidate_=std::move(candidate);group_preview_erase_=true;dirty_=true;
+        return "GROUP ERASE1\t"+std::to_string(parts)+"\t"+std::to_string(nodes)+"\t"+
+            std::to_string(beams)+"\t"+std::to_string(flex)+"\t"+std::to_string(cab);
     }
     std::string stage_placement(Cell at){
         placement_pending_=at;placement_fault_=editor_.placement_fault(part_,at,orientation_,mirror_);dirty_=true;
@@ -506,7 +534,7 @@ class Workbench {
             }
             dirty_=false;return;
         }
-        const auto& visible_design=group_candidate_?group_candidate_->design():editor_.design();
+        const auto& visible_design=group_candidate_&&!group_preview_erase_?group_candidate_->design():editor_.design();
         auto scene=preview(visible_design);
         std::set<Selection> original;
         if(group_candidate_){
@@ -520,12 +548,13 @@ class Workbench {
         for(auto& i:scene.instances){
             i.shape.center=i.shape.center+lift_;
             const Selection s{object_kind(i.key.kind),i.key.id};
-            if(preview_highlight(s))i.color={0.12,0.95,0.28};
+            if(group_preview_erase_&&group_removed_.contains(s))i.color={1,0.12,0.16};
+            else if(!group_preview_erase_&&preview_highlight(s))i.color={0.12,0.95,0.28};
             else if(selected_==s||group_.contains(s))i.color={1,0.65,0.12};
         }
         for(const auto& n:visible_design.nodes){
             const Selection s{ObjectKind::node,n.id};
-            const auto color=preview_highlight(s)?Vec3{0.12,0.95,0.28}:(selected_==s||group_.contains(s)||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
+            const auto color=group_preview_erase_&&group_removed_.contains(s)?Vec3{1,0.12,0.16}:!group_preview_erase_&&preview_highlight(s)?Vec3{0.12,0.95,0.28}:(selected_==s||group_.contains(s)||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
             scene.instances.push_back({{render::Kind::prop,n.id,0},0,{frame::position(n.quarter)+lift_,{0.10,0.10,0.10}},color});
         }
         cache_=render::batches(scene);
@@ -604,7 +633,7 @@ public:
     enum EditorUiFlag : std::uint32_t {
         ui_edit=1u,ui_map=2u,ui_preview=4u,ui_valid=8u,ui_selection=16u,
         ui_beam=32u,ui_part=64u,ui_undo=128u,ui_redo=256u,ui_group=512u,
-        ui_precise=1024u,ui_map_object=2048u,ui_group_preview=4096u
+        ui_precise=1024u,ui_map_object=2048u,ui_group_preview=4096u,ui_erase_preview=8192u
     };
     // Read-only, compact map HUD snapshot; no world compilation, serialization
     // of the map, or history mutation. The Android UI translates stable keys.
@@ -655,7 +684,7 @@ public:
             state|=ui_preview;
             if(placement_fault_==Fault::none)state|=ui_valid;
         }
-        if(group_candidate_)state|=ui_preview|ui_valid|ui_group_preview;
+        if(group_candidate_){state|=ui_preview|ui_valid|ui_group_preview;if(group_preview_erase_)state|=ui_erase_preview;}
         if(selected_||!group_.empty())state|=ui_selection;
         if(group_.empty()&&selected_){
             if(selected_->kind==ObjectKind::beam)state|=ui_beam;
@@ -1803,7 +1832,8 @@ public:
         if(action=="placement_confirm"){
             if(group_candidate_){
                 if(!group_base_||*group_base_!=editor_.design()){invalidate();return "Construction changed; reopen group transform";}
-                editor_=std::move(*group_candidate_);clear_selection();return "Group transform applied";
+                const bool erase=group_preview_erase_;
+                editor_=std::move(*group_candidate_);clear_selection();return erase?"Selection deleted":"Group transform applied";
             }
             return confirm_placement();
         }
@@ -1860,6 +1890,7 @@ public:
             if(ok)clear_selection();
             return ok?"OK":"History empty";
         }
+        if(action=="erase_preview")return stage_erase();
         if(action=="erase"){
             if(!group_.empty()){const auto f=editor_.erase_group(group_);if(f==Fault::none)clear_selection();return fault_text(f);}
             if(!selected_)return "Select an element first";

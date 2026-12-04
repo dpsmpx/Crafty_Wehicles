@@ -885,6 +885,7 @@ public final class NativeActivity extends Activity {
             else Toast.makeText(this,tr("Invalid result event"),Toast.LENGTH_SHORT).show();
             return;
         }
+        if(message.startsWith("GROUP ERASE1\t")){if(inspectorContext())erasePreviewDialog(message);return;}
         if(message.startsWith("GROUP SCOPE1\t")){if(inspectorContext())groupScopeDialog(message);return;}
         if(message.startsWith("ELEMENT GROUP1\n")){if(inspectorContext())elementGroupDialog(message);return;}
         if(message.startsWith("ELEMENT LIST\n")){if(editing&&!mapEditing&&!paused)elementListDialog(message.substring("ELEMENT LIST\n".length()));return;}
@@ -1245,6 +1246,19 @@ public final class NativeActivity extends Activity {
                 editCommand("element_move","["+old[0]+","+old[1]+","+old[2]+","+old[3]+","+old[4]+","+old[5]+","+x+","+y+","+z+","+(old[0]==0?yaw.getValue():0)+"]");
             }catch(NumberFormatException e){editorMessage("Invalid element position");}
         }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void erasePreviewDialog(String raw){
+        SelectionInspector.ErasePreview preview=SelectionInspector.ErasePreview.parse(raw);
+        if(preview==null){editCommand("placement_cancel","");editorMessage("Invalid group selection");return;}
+        clearInput();
+        String summary=tr("Affected parts")+": "+preview.parts+"\n"+tr("Affected nodes and ports")+": "+preview.nodes+"\n"+
+            tr("Rigid connections")+": "+preview.beams+"\n"+tr("Flexible connections")+": "+preview.flex+"\n\n"+
+            (preview.cab?tr("The cab will also be deleted. A cab is required for driving.")+"\n\n":"")+
+            tr("Red elements will be deleted only after confirmation in the toolbar.");
+        new AlertDialog.Builder(this).setTitle(tr("Deletion preview")).setMessage(summary)
+            .setPositiveButton(tr("View preview"),null).setNegativeButton(tr("Cancel"),(d,w)->{
+                if(inspectorContext())editCommand("placement_cancel","");
+            }).setOnCancelListener(d->{if(inspectorContext())editCommand("placement_cancel","");}).show();
     }
     private void groupScopeDialog(String raw){
         if(!inspectorContext())return;
@@ -2788,8 +2802,8 @@ public final class NativeActivity extends Activity {
                 case ERASE:key="Delete selection";run=()->{if(mapEditing)editCommand("map_operation_ui","erase");else editCommand("erase","");};break;
                 case UNDO:key="Undo";run=()->editCommand("undo","");break;
                 case REDO:key="Redo";run=()->editCommand("redo","");break;
-                case CONFIRM:key=EditorUiState.has(bits,EditorUiState.GROUP_PREVIEW)?"Confirm transform":"Confirm placement";run=()->editCommand("placement_confirm","");break;
-                default:key=EditorUiState.has(bits,EditorUiState.GROUP_PREVIEW)?"Cancel transform":"Cancel placement";run=()->editCommand("placement_cancel","");break;
+                case CONFIRM:key=EditorUiState.has(bits,EditorUiState.ERASE_PREVIEW)?"Confirm deletion":EditorUiState.has(bits,EditorUiState.GROUP_PREVIEW)?"Confirm transform":"Confirm placement";run=()->editCommand("placement_confirm","");break;
+                default:key=EditorUiState.has(bits,EditorUiState.ERASE_PREVIEW)?"Cancel deletion":EditorUiState.has(bits,EditorUiState.GROUP_PREVIEW)?"Cancel transform":"Cancel placement";run=()->editCommand("placement_cancel","");break;
             }
             Button b=menuButton(key,()->{if(editing&&!paused&&!modePending&&EditorUiState.enabled(editorStateBits,action))run.run();},action==EditorUiState.Action.CONFIRM);
             b.setTextSize(13);b.setMinWidth(0);b.setMinimumWidth(dp(CvPalette.TOUCH_DP));b.setMinimumHeight(dp(CvPalette.TOUCH_DP));b.setPadding(dp(4),dp(6),dp(4),dp(6));
@@ -2876,7 +2890,7 @@ public final class NativeActivity extends Activity {
             if(info.has(SelectionInspector.LOGIC))inspectorAction(body,"Logic settings",()->editCommand("logic_get",""),false,dismiss);
             if(info.has(SelectionInspector.TUNING))inspectorAction(body,"Part tuning",()->editCommand("tune_get",""),false,dismiss);
             inspectorAction(body,"Transform selection",()->editCommand("group_scope_ui",""),false,dismiss);
-            inspectorAction(body,"Delete selection",()->editCommand("erase",""),false,dismiss);
+            inspectorAction(body,"Delete selection",()->editCommand("erase_preview",""),false,dismiss);
             inspectorAction(body,"Clear selection",()->editCommand("group_clear",""),false,dismiss);
         }
         inspectorAction(body,"Select",()->editCommand("select",""),false,dismiss);

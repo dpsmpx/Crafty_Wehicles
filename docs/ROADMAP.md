@@ -738,3 +738,7 @@ Move/copy/rotate from the selection inspector now stage the existing Editor::tra
 
 ### UX-09 — group dependency inspection and connected selection (CI pending)
 Extracted the transform selection expansion into Editor::group_scope, shared by actual transform validation and read-only dependency inspection. Counts include parts, ports/nodes, internal rigid/flexible connections and boundary connections; cab copy restriction is exposed. Garage opens a dependency summary before transform configuration, with explicit confirmed expansion across frame connections (not mere adjacent grid blocks). Expansion affects selection only, not design/history; geometry and resource validation remain in transactional preview. Added RU/EN prompts and native/Java scope tests. Physical Android acceptance open.
+
+
+### UX-09 — transactional vehicle deletion preview (CI pending)
+Garage inspector Delete selection now stages the actual Editor::erase_group on a disposable copy. The native before/after ID difference reports exact removed parts, nodes/ports, rigid and flexible links and cab removal; the original geometry is shown with removed elements red. Dialog explains counts, then explicit toolbar confirm commits one history entry, cancel preserves original. Same preview guard, stale design check, undo/redo and legacy direct erase retained. Added Android model/toolbar and native transaction tests; visual and touch acceptance remains open. Prior group selection and transformation CI passed, dependency inspection CI still running when prepared.
