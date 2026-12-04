@@ -1160,6 +1160,8 @@ private:
         std::vector<std::optional<SceneWheelHit>> cached_contacts;
         std::vector<std::optional<TireSideHit>> cached_sides;
         std::map<BodyId,std::size_t> support_counts,side_counts;
+        // Per-vehicle cap across all wheel/obstacle angular SAT probes.
+        std::size_t tire_angular_budget=512;
         if(cache_contacts){
             cached_contacts.resize(wheels_.size());
             cached_sides.resize(wheels_.size());
@@ -1177,7 +1179,7 @@ private:
                 const auto length=cached_contacts[k]?std::clamp(cached_contacts[k]->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
                 if(auto tire=tire_shape(mount-up*length,up,forward,w.radius)){
                     cached_sides[k]=tire_side_contact(*world_,*tire,up,supports);
-                    if(!cached_sides[k])cached_sides[k]=tire_side_sweep(*world_,*tire,up,chassis.point_velocity(tire->center),dt,supports);
+                    if(!cached_sides[k])cached_sides[k]=tire_side_sweep(*world_,*tire,up,chassis.point_velocity(tire->center),dt,supports,&chassis,&tire_angular_budget);
                     if(cached_sides[k]&&cached_sides[k]->dynamic_body)++side_counts[cached_sides[k]->dynamic_body];
                 }
             }

@@ -199,36 +199,82 @@ inline std::optional<TireSideHit> tire_side_contact(const World& world,const Box
     });
     return best;
 }
-// Earliest non-supporting side hit over one tick, using fixed orientations
-// and predicted translation of each shape. Do not treat initial overlap as
-// a swept hit; existing discrete contacts have priority at the caller.
-inline std::optional<TireSideHit> tire_side_sweep(const World& world,const Box& tire,Vec3 up,Vec3 velocity,double dt,const std::vector<BodyId>& props){
+// Optional angular prediction uses the rigid carrier pose, not an
+// independently spinning tire: visual rim spin does not rotate the proxy.
+// Bound the endpoint arc to less than pi; larger rotations retain the
+// translation approximation, rather than wrapping onto a shorter arc.
+inline bool tire_angular_motion(const Body* body,double dt){
+    if(!body)return false;
+    const auto angle=norm(body->angular_velocity())*dt;
+    return std::isfinite(angle)&&angle>=1e-4&&angle<3.0;
+}
+inline ShapeMotion tire_shape_motion(const Box& box,Vec3 velocity,double dt,const Body* rotating){
+    if(rotating){
+        const auto from=rotating->pose();
+        return {box,from,{from.center+rotating->velocity()*dt,rotation_delta(rotating->angular_velocity(),dt)*from.rotation}};
+    }
+    const Pose from{box.center,{}};
+    return {box,from,{box.center+velocity*dt,{}}};
+}
+// Earliest non-supporting side hit over one tick. Exact translation is
+// the fast path. Optional conservative angular advancement has a shared
+// probe budget; exhaustion falls back to the translation approximation.
+inline std::optional<TireSideHit> tire_side_sweep(const World& world,const Box& tire,Vec3 up,Vec3 velocity,double dt,const std::vector<BodyId>& props,
+                                                 const Body* carrier=nullptr,std::size_t* angular_budget=nullptr){
     if(!finite(velocity)||!finite(up)||!std::isfinite(dt)||dt<=0||dt>1.0/30)return std::nullopt;
     const auto da=velocity*dt;
     auto end=tire;end.center=end.center+da;
     const auto area=unite(bounds(tire),bounds(end));
+    const bool rotates=angular_budget&&tire_angular_motion(carrier,dt);
+    const auto a=tire_shape_motion(tire,velocity,dt,rotates?carrier:nullptr);
+    const auto angular_area=rotates?angular_bounds(a):area;
     std::optional<TireSideHit> best;
-    const auto visit=[&](const Box& box,BodyId id,Vec3 other_velocity){
+    const auto visit=[&](const Box& box,BodyId id,Vec3 other_velocity,const Body* body){
         const auto db=other_velocity*dt;
-        if(norm(da-db)<1e-8)return;
         auto moved=box;moved.center=moved.center+db;
-        if(!overlaps(area,unite(bounds(box),bounds(moved))))return;
-        const auto h=sweep(tire,box,da,db);
+        const auto other_area=unite(bounds(box),bounds(moved));
+        const bool other_rotates=angular_budget&&tire_angular_motion(body,dt);
+        std::optional<SweepHit> h;
+        bool used_angular=false;
+        const auto b=tire_shape_motion(box,other_velocity,dt,other_rotates?body:nullptr);
+        if((rotates||other_rotates)&&*angular_budget>0){
+            if(!overlaps(angular_area,other_rotates?angular_bounds(b):other_area))return;
+            std::size_t probes=0;bool exhausted=false;
+            h=angular_sweep(a,b,probes,exhausted,static_cast<unsigned>(std::min<std::size_t>(64,*angular_budget)));
+            *angular_budget-=probes;
+            used_angular=bool(h);
+            if(!h&&!exhausted)return;
+        }
+        if(!h){
+            if(norm(da-db)<1e-8||!overlaps(area,other_area))return;
+            h=sweep(tire,box,da,db);
+        }
         if(!h)return;
         const auto normal=h->normal*(-1);
-        if(normal.y>=0.15&&dot(normal,up)>=0.15)return;
+        auto at=tire,obstacle=box;
+        auto hit_up=up;
+        if(used_angular){
+            at=a.at(h->fraction);obstacle=b.at(h->fraction);
+            hit_up=at.axes[2];
+        }else{
+            at.center=at.center+da*h->fraction;
+            obstacle.center=obstacle.center+db*h->fraction;
+        }
+        if(normal.y>=0.15&&dot(normal,hit_up)>=0.15)return;
         if(best&&h->fraction>=best->fraction)return;
-        // Map the contact on the translated tire back to the initial pose
-        // for equal/opposite force accumulation at a common world point.
-        auto at=tire;at.center=at.center+da*h->fraction;
-        auto obstacle=box;obstacle.center=obstacle.center+db*h->fraction;
-        const auto point=tire_contact_point(at,obstacle,normal)-da*h->fraction;
+        // Bring the future contact back to the initial tire pose, retaining
+        // a common force point and the predicted world contact normal.
+        auto point=tire_contact_point(at,obstacle,normal);
+        if(used_angular){
+            const auto pose=pose_between(a.from,a.to,h->fraction);
+            point=a.from.center+rotate(a.from.rotation*conjugate(pose.rotation),point-pose.center);
+        }else point=point-da*h->fraction;
         best=TireSideHit{point,normal,0,id,other_velocity,h->fraction,true};
     };
-    for(const auto& [id,box]:world.obstacles())visit(box,0,world.kinematic_velocity(id).value_or(Vec3{}));
+    for(const auto& [id,box]:world.obstacles())visit(box,0,world.kinematic_velocity(id).value_or(Vec3{}),nullptr);
     for(auto id:props)if(const auto* body=world.body(id)){
         const auto shape=collider(*body);
-        for(const auto& box:shape.boxes)visit(box,id,body->point_velocity(box.center));
+        for(const auto& box:shape.boxes)visit(box,id,body->point_velocity(box.center),body);
     }
     return best;
 }

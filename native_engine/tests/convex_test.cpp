@@ -58,6 +58,36 @@ int main(){
     check(near(dynamic_fraction,0.78),"dynamic fixture analytic time of impact");
     check(dynamic_hit&&dynamic_hit->predicted&&dynamic_hit->dynamic_body==14&&near(dynamic_hit->fraction,dynamic_fraction)&&dynamic_hit->normal.x<-0.99,"dynamic relative swept crossing");
     check(!tire_side_sweep(dynamic,*tire,{0,1,0},{48,0,0},dt,{}),"excluded body not swept");
+    // Pure obstacle rotation: neither center moves, but the long box
+    // rotates into the stationary tread. Translation alone cannot see it.
+    World rotating;
+    check(add_prop(rotating,{15,PropKind::crate,{0.65,1,0},{0.05,0.2,0.7},10,{}}),"rotating obstacle");
+    auto* rotor=rotating.body(15);
+    const double omega=std::acos(-1.0)/(2*dt);
+    check(rotor->add_angular_impulse({0,omega/rotor->angular_inverse_mass({0,1,0}),0}),"obstacle angular velocity");
+    check(!tire_side_contact(rotating,*tire,{0,1,0},{15}),"rotating obstacle starts separated");
+    check(!tire_side_sweep(rotating,*tire,{0,1,0},{},dt,{15}),"translation misses pure rotation");
+    std::size_t budget=512;
+    const auto rotating_hit=tire_side_sweep(rotating,*tire,{0,1,0},{},dt,{15},nullptr,&budget);
+    check(rotating_hit&&rotating_hit->predicted&&rotating_hit->dynamic_body==15&&rotating_hit->fraction>0&&rotating_hit->fraction<1&&finite(rotating_hit->point),"angular obstacle crossing");
+    check(budget<512&&budget>=448,"angular pair budget");
+    std::size_t empty_budget=0;
+    check(!tire_side_sweep(rotating,*tire,{0,1,0},{},dt,{15},nullptr,&empty_budget)&&empty_budget==0,"angular budget exhaustion fallback");
+    // Pure carrier yaw changes the tire's orientation, without rim spin.
+    World yaw_wall;
+    check(yaw_wall.add_obstacle(16,{0.35,1,0},{0.02,0.7,0.7}),"carrier rotation wall");
+    auto carrier=Body::box({0,1,0},{0.5,0.5,0.5},100);
+    check(bool(carrier),"carrier body");
+    check(carrier->add_angular_impulse({0,omega/carrier->angular_inverse_mass({0,1,0}),0}),"carrier angular velocity");
+    check(!tire_side_contact(yaw_wall,*tire,{0,1,0},{}),"carrier initially separated");
+    budget=512;
+    const auto yaw_hit=tire_side_sweep(yaw_wall,*tire,{0,1,0},{},dt,{},&*carrier,&budget);
+    check(yaw_hit&&yaw_hit->predicted&&yaw_hit->fraction>0&&yaw_hit->fraction<1&&finite(yaw_hit->point),"carrier angular crossing");
+    check(!tire_side_sweep(yaw_wall,*tire,{0,1,0},{},dt,{}),"carrier translation misses yaw crossing");
+    // Zero angular velocity retains exact translation and spends no probes.
+    budget=512;
+    const auto parity=tire_side_sweep(barriers,*tire,{0,1,0},{240,0,0},dt,{},nullptr,&budget);
+    check(parity&&near(parity->fraction,swept->fraction)&&budget==512,"translation fast path parity");
     World rolling;
     PropDesc barrel{1,PropKind::barrel,{0,0.51,0},{0.5,0.7,0.5},20,rotation_delta({0,0,1},std::acos(-1.0)/2)};
     check(add_prop(rolling,barrel),"barrel prop");
