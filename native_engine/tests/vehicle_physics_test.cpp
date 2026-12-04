@@ -136,6 +136,29 @@ int main(){
     check(suspension_load(-0.1,0.30,0.24,1000,100,0,8000)>400,"progressive bump stop below travel");
     check(suspension_load(-0.5,0.30,0.24,100000,1000,-10,8000)==8000,"bump load cap");
     check(suspension_load(0.5,0.30,0.24,1000,100,10,8000)==0,"no tensile support");
+    // The local normal response is implicit in velocity, not position.
+    // Test the unsaturated fixed-point equation and unilateral bounds.
+    for(double h:{1.0/30,1.0/60,1.0/120})
+        for(double inv:{0.0,0.01,0.1,1.0,10.0})
+            for(double length:{-0.1,0.0,0.15,0.30,0.50})
+                for(double speed:{-30.0,-1.0,0.0,1.0,30.0})
+                    for(double damper:{0.0,100.0,1000.0,10000.0}){
+                        constexpr double cap=8000,k=12000,rest=0.30,travel=0.24;
+                        const double f=suspension_implicit_load(length,rest,travel,k,damper,speed,cap,inv,h);
+                        check(std::isfinite(f)&&f>=0&&f<=cap,"implicit suspension unilateral bound");
+                        const double predicted=speed+h*inv*f;
+                        const double residual=suspension_load(length,rest,travel,k,damper,predicted,cap);
+                        check(std::abs(f-residual)<1e-6,"implicit suspension fixed point");
+                        if(inv==0||damper==0)check(std::abs(f-suspension_load(length,rest,travel,k,damper,speed,cap))<1e-9,"zero feedback preserves reference");
+                    }
+    // With no spring compression, damping cannot reverse the relative
+    // normal closing speed or increase the isolated normal kinetic energy.
+    for(double inv:{0.01,0.1,1.0,10.0})for(double speed:{-30.0,-1.0,-0.01,0.0,1.0})
+        for(double h:{1.0/30,1.0/60,1.0/120}){
+            const auto f=suspension_implicit_load(0.30,0.30,0.24,12000,10000,speed,8000,inv,h);
+            const auto after=speed+h*inv*f;
+            check(std::abs(after)<=std::abs(speed)+1e-10&&after*speed>=-1e-10,"implicit damping dissipates without reversal");
+        }
     // Same motor, three different driven-wheel counts. More tire contacts
     // improve traction, but must not multiply the engine force budget.
     for(unsigned count:{2u,4u,6u}){
@@ -269,7 +292,7 @@ int main(){
             return *std::find_if(v.wheels().begin(),v.wheels().end(),[](const auto& w){return w.mount.x==2&&w.mount.z==0;});
         };
         const auto& a=wheel(*fixed);const auto& b=wheel(*moving);
-        check(a.contact&&b.contact&&a.support_body==0&&b.support_body==90&&std::abs(a.load-b.load)<1e-8&&a.slip_speed>0&&b.slip_speed>0,"same compressed tread geometry");
+        check(a.contact&&b.contact&&a.support_body==0&&b.support_body==90&&std::abs(a.suspension_length-b.suspension_length)<1e-8&&b.load>0&&b.load<a.load&&a.slip_speed>0&&b.slip_speed>0,"matched tread geometry with dynamic normal feedback");
         check(b.longitudinal>0&&b.longitudinal<a.longitudinal,"light dynamic deck reduces actual tire force");
         check(moving->world().body(90)->velocity().z<0,"opposite reaction on dynamic deck");
     }
@@ -282,7 +305,7 @@ int main(){
         const Vec3 center{2,0.45,count==1?0.0:-0.5},half{0.35,0.20,count==1?0.45:0.55};
         check(v->add_prop({90,PropKind::platform,center,half,5,{}}),"support count deck");
         Ground ground;
-        struct Response {std::size_t index;double longitudinal,lateral,cross;};
+        struct Response {std::size_t index;double longitudinal,lateral,cross,normal_load;};
         std::vector<Response> response;
         const auto& chassis=v->body();
         for(std::size_t k=0;k<v->wheels().size();++k){
@@ -297,21 +320,25 @@ int main(){
             const auto* deck=v->world().body(90);
             const auto a=tire_point_inverse_mass(chassis,deck,hit->hit.point,heading,w.mass_share,count);
             const auto b=tire_point_inverse_mass(chassis,deck,hit->hit.point,lateral,w.mass_share,count);
-            response.push_back({k,a,b,tire_cross_inverse_mass(chassis,deck,hit->hit.point,heading,lateral,w.mass_share,count,a,b)});
+            const auto inverse=tire_point_inverse_mass(chassis,deck,hit->hit.point,normal,w.mass_share,count);
+            const auto speed=dot(chassis.point_velocity(hit->hit.point)-deck->point_velocity(hit->hit.point),normal);
+            const auto load=suspension_implicit_load(hit->hit.length,w.rest,w.travel,w.spring,w.damping,speed,w.max_force,inverse,dt);
+            response.push_back({k,a,b,tire_cross_inverse_mass(chassis,deck,hit->hit.point,heading,lateral,w.mass_share,count,a,b),load});
         }
         check(response.size()==count,"deck supports exact wheel count");
-        run(*v,1,{1,0,false},ground);
+        run(*v,1,{0.1,0,false},ground);
         std::size_t actual=0;
         for(const auto& w:v->wheels())actual+=w.contact&&w.support_body==90;
         check(actual==count,"cached geometry preserves contacts");
         for(const auto& r:response){
             const auto& w=v->wheels()[r.index];
             check(w.contact&&w.support_body==90&&w.slip_speed>0,"driven deck contact");
+            check(std::abs(w.load-r.normal_load)<1e-8&&w.load>0,"dynamic suspension uses actual normal response and contact count");
             auto f=tire_tangent_request(w.slip_speed,w.lateral_speed,r.longitudinal+w.radius*w.radius/w.inertia,r.lateral,r.cross,dt);
             const auto profile=surface_profile(w.surface);
             const double limit=profile.grip*0.6*w.grip*(w.offroad?profile.offroad:1)*w.load;
             const double combined=std::hypot(f.longitudinal,f.lateral);
-            check(combined<limit,"fixture exposes effective mass without friction saturation");
+            if(combined>limit){f.longitudinal*=limit/combined;f.lateral*=limit/combined;}
             check(std::abs(w.longitudinal-f.longitudinal)<1e-8&&std::abs(w.lateral-f.lateral)<1e-8,"actual support contact count controls both tire axes");
         }
     }

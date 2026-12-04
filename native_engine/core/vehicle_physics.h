@@ -20,6 +20,18 @@ inline double suspension_load(double length,double rest,double travel,double spr
     const double progress=std::min(1.0,bump/std::max(0.01,travel));
     return std::clamp(spring*(rest-length)+spring*bump*progress-damping*speed,0.0,max_force);
 }
+// Implicit local damping for a compliant normal contact. Freeze the spring
+// geometry for this tick and evaluate the damper at speed + dt*inverse*F.
+// Clamp only after solving the scalar response, preserving the original
+// unilateral force cap. Other forces and other contacts are not integrated
+// in this local prediction.
+inline double suspension_implicit_load(double length,double rest,double travel,double spring,double damping,
+                                       double speed,double max_force,double inverse,double dt){
+    const double bump=suspension_bump(length,rest,travel);
+    const double progress=std::min(1.0,bump/std::max(0.01,travel));
+    const double elastic=spring*(rest-length)+spring*bump*progress;
+    return std::clamp((elastic-damping*speed)/(1+damping*dt*inverse),0.0,max_force);
+}
 // Rotational tire: a scalar wheel angular DOF with a bounded contact
 // impulse. Inertia is a reduced disc approximation; the body already
 // includes wheel mass. This is not a finite-cylinder contact solver.
@@ -1218,6 +1230,12 @@ private:
             const double vertical=dot(pv,normal);
             w.bump_penetration=suspension_bump(length,w.rest,w.travel);
             w.load=suspension_load(length,w.rest,w.travel,w.spring,w.damping,vertical,w.max_force);
+            if(cache_contacts&&support_body){
+                // Include rotational and translational point response of
+                // both bodies, using the same contact allocation as traction.
+                const auto inverse=tire_point_inverse_mass(chassis,support_body,point,normal,share,support_counts.at(scene->dynamic_body));
+                w.load=suspension_implicit_load(length,w.rest,w.travel,w.spring,w.damping,vertical,w.max_force,inverse,dt);
+            }
             const auto profile=surface_profile(w.surface);
             // Rolling loss follows the actual suspension load, not the
             // nominal mass share. Apply once even with a degenerate tangent.
