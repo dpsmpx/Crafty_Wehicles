@@ -5,14 +5,30 @@ namespace cv::engineering {
 using namespace cv::physics;
 // Built-in recipes use the same validated catalog and blueprint as user cars.
 inline std::optional<frame::Design> preset(std::string_view key){
-    if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane"&&key!="pulse_rover"&&key!="orb_rover"&&key!="armed_tow")return std::nullopt;
+    if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane"&&key!="pulse_rover"&&key!="orb_rover"&&key!="armed_tow"&&key!="compact"&&key!="offroad"&&key!="electric"&&key!="heavy_hauler")return std::nullopt;
     frame::Design d;auto& b=d.blocks;
     const auto add=[&](const char* kind,domain::Cell at,unsigned yaw=0){
         return domain::add_part(b,kind,at,yaw)==domain::Fault::none;
     };
-    for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)if(!add("block",{x,0,z}))return std::nullopt;
-    if(!add("cab",{0,1,0})||!add(key=="rover"?"motor":"motor_heavy",{0,1,1}))return std::nullopt;
-    for(int x:{-2,2})if(!add("wheel_drive",{x,0,-1})||!add("wheel_drive",{x,0,0})||!add("wheel_steer",{x,0,1}))return std::nullopt;
+    const int rear=key=="compact"?0:key=="heavy_hauler"?-2:-1;
+    for(int x=-1;x<=1;++x)for(int z=rear;z<=1;++z)if(!add("block",{x,0,z}))return std::nullopt;
+    const char* motor=key=="compact"?"motor_light":key=="electric"?"electric_motor":key=="rover"?"motor":"motor_heavy";
+    if(!add("cab",{0,1,0})||!add(motor,{0,1,1}))return std::nullopt;
+    const bool offroad=key=="offroad"||key=="heavy_hauler";
+    for(int x:{-2,2}){
+        for(int z=rear;z<1;++z)if(!add(offroad?"wheel_offroad_drive":"wheel_drive",{x,0,z}))return std::nullopt;
+        if(!add(offroad?"wheel_offroad_steer":"wheel_steer",{x,0,1}))return std::nullopt;
+    }
+    if(key=="electric"){
+        // Direct electric face adjacency, not conduction through the chassis.
+        if(!add("battery_large",{-1,1,1})||!add("generator_heavy",{1,1,1})||
+           !add("radiator",{1,1,0}))return std::nullopt;
+    }
+    if(key=="heavy_hauler"){
+        if(!add("winch",{0,1,-2},2)||!add("battery_large",{0,1,-1})||
+           !add("generator_heavy",{1,1,-1})||!add("radiator",{1,1,0})||
+           !add("armor",{-1,1,-1}))return std::nullopt;
+    }
     if(key=="tow"||key=="carrier"||key=="armed_tow"){
         if(!add(key=="carrier"?"gripper":"winch",{0,1,-1},2)||!add("battery_large",{0,2,-1}))return std::nullopt;
     }

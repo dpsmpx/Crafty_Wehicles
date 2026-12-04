@@ -3899,8 +3899,12 @@ public final class NativeActivity extends Activity {
             else if(action==5&&maps)recoveryMenu(true);
         }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
     }
-    private static final String[] TEMPLATE_NAMES={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck"};
-    private static final String[] TEMPLATE_IDS={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow"};
+    private static final String[] TEMPLATE_NAMES={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Compact four-wheel car","Off-road rover","Cooled electric rover","Eight-wheel heavy hauler"};
+    private static final String[] TEMPLATE_IDS={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler"};
+    private static final String[] TEMPLATE_CATEGORIES={"All templates","Road and off-road","Freight and recovery","Combat and armor","Power and electricity"};
+    private static final int[] TEMPLATE_GROUPS={1,2,2,2,3,3,3,1,1,4,2};
+    private int templateCategory;
+    private String templateSearch="";
     private String localizedDesignReport(String raw){
         StringBuilder report=new StringBuilder();
         for(String row:raw.split("\n")){
@@ -3924,9 +3928,60 @@ public final class NativeActivity extends Activity {
     }
     private void vehicleTemplates(){
         if(!libraryAllowed(false))return;
-        new AlertDialog.Builder(this).setTitle(tr("Vehicle templates")).setItems(tr(TEMPLATE_NAMES),(d,i)->
-            editCommand("preset_inspect",TEMPLATE_IDS[i]))
-            .setNegativeButton(tr("Back"),(d,w)->showLibrary(false)).show();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        LinearLayout filters=new LinearLayout(this);
+        Spinner category=new Spinner(this);category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(TEMPLATE_CATEGORIES)));
+        category.setSelection(templateCategory);category.setContentDescription(tr("Template category"));filters.addView(category,new LinearLayout.LayoutParams(0,-2,1));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search templates"));search.setText(templateSearch);
+        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);filters.addView(search,new LinearLayout.LayoutParams(0,-2,1));
+        form.addView(filters);
+        TextView count=new TextView(this);form.addView(count);
+        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.ArrayList<Integer> visible=new java.util.ArrayList<>();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Vehicle templates")).setView(form).setNegativeButton(tr("Back"),(d,w)->showLibrary(false)).create();
+        android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
+            public int getCount(){return visible.size();}
+            public Object getItem(int i){return visible.get(i);}
+            public long getItemId(int i){return visible.get(i);}
+            public View getView(int i,View old,android.view.ViewGroup parent){
+                TextView text=old instanceof TextView?(TextView)old:new TextView(NativeActivity.this);
+                int index=visible.get(i);
+                text.setText(tr(TEMPLATE_NAMES[index])+"  ·  "+tr(TEMPLATE_CATEGORIES[TEMPLATE_GROUPS[index]]));
+                text.setTextSize(15);text.setTextColor(CvPalette.TEXT);text.setPadding(dp(8),dp(6),dp(8),dp(6));text.setMinHeight(dp(48));return text;
+            }
+        };
+        list.setAdapter(adapter);
+        Runnable refresh=()->{
+            templateCategory=Math.max(0,category.getSelectedItemPosition());templateSearch=search.getText().toString();
+            String query=templateSearch.trim().toLowerCase(java.util.Locale.ROOT);
+            visible.clear();
+            for(int i=0;i<TEMPLATE_IDS.length;i++){
+                if(templateCategory!=0&&TEMPLATE_GROUPS[i]!=templateCategory)continue;
+                String haystack=(TEMPLATE_IDS[i]+" "+TEMPLATE_NAMES[i]+" "+tr(TEMPLATE_NAMES[i])).toLowerCase(java.util.Locale.ROOT);
+                if(haystack.contains(query))visible.add(i);
+            }
+            count.setText(tr("Matching templates")+": "+visible.size()+" / "+TEMPLATE_IDS.length);
+            adapter.notifyDataSetChanged();
+        };
+        category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){refresh.run();}
+            public void onNothingSelected(android.widget.AdapterView<?> p){}
+        });
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        list.setOnItemClickListener((parent,v,i,id)->{
+            if(!libraryAllowed(false)||i<0||i>=visible.size())return;
+            String selected=TEMPLATE_IDS[visible.get(i)];dialog.dismiss();editCommand("preset_inspect",selected);
+        });
+        refresh.run();dialog.show();
+        if(dialog.getWindow()!=null){
+            dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(640)),Math.max(dp(180),hud.getHeight()-dp(24)));
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
     }
     private interface NameAction {void accept(String name);}
     private void libraryName(String title,String initial,NameAction action){

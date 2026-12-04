@@ -47,6 +47,22 @@ int main(){
         auto stats=en::inspect(*cooled);
         check(stats&&stats->playable&&stats->radiators==1&&stats->radiator_draw==2&&stats->heat_without_radiator==0,"same-body radiator diagnostic");
     }
+    for(auto key:{"compact","offroad","electric","heavy_hauler"}){
+        auto draft=en::preset(key);check(bool(draft),key);
+        auto stats=en::inspect(*draft);auto runtime=Vehicle::create_hybrid(*draft);
+        check(stats&&stats->playable&&runtime&&stats->groups==1,"new preset admission");
+        const std::string_view kind=key;
+        check(stats->wheels==(kind=="compact"?4u:kind=="heavy_hauler"?8u:6u)&&stats->steering==2,"new preset wheel counts");
+        if(kind=="offroad"||kind=="heavy_hauler")for(const auto& wheel:runtime->wheels())check(wheel.offroad,"offroad tires");
+        if(kind=="electric"||kind=="heavy_hauler"){
+            check(stats->radiators==1&&stats->heat_without_radiator==0&&runtime->energy().circuit_count()==1,"connected cooling and power");
+            check(stats->storage==300&&stats->generation==32,"preset energy capacity");
+        }
+        if(kind=="heavy_hauler")check(runtime->first_winch().has_value(),"hauler winch");
+        const auto bytes=cv::frame::encode_json(*draft);cv::frame::Design copy;
+        check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*draft,"new preset roundtrip");
+        for(int i=0;i<120;++i)check(bool(runtime->step(1.0/120,{0.4,0,false})),"new preset drive tick");
+    }
     check(!en::preset("unknown"),"unknown preset");
     check(en::inspect(cv::frame::Design{}).has_value()&&!en::inspect(cv::frame::Design{})->playable,"incomplete diagnostics");
     for(bool lift:{false,true}){

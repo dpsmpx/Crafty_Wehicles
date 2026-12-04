@@ -553,6 +553,16 @@ final class UiLanguage {
         RU.put("Remove player","Удалить игрока");
         RU.put("Server scoreboard","Таблица результатов");
         RU.put("Construction diagnostics","Диагностика конструкции");
+        RU.put("Compact four-wheel car","Компактный четырёхколёсный автомобиль");
+        RU.put("Off-road rover","Вездеход на внедорожных колёсах");
+        RU.put("Cooled electric rover","Электромобиль с охлаждением");
+        RU.put("Eight-wheel heavy hauler","Тяжёлый восьмиколёсный тягач");
+        RU.put("All templates","Все шаблоны");
+        RU.put("Road and off-road","Дорога и бездорожье");
+        RU.put("Freight and recovery","Грузы и эвакуация");
+        RU.put("Template category","Категория шаблона");
+        RU.put("Search templates","Поиск шаблонов");
+        RU.put("Matching templates","Найдено шаблонов");
         RU.put("Toggle engineering overlay","Включить / выключить инженерную схему");
         RU.put("Engineering overlay ON","Инженерная схема включена");
         RU.put("Engineering overlay OFF","Инженерная схема выключена");

@@ -212,7 +212,7 @@ int main(){
         const auto report=w->command("design_stats");
         check(report.starts_with("DESIGN STATS\nAdmission: OK\n")&&report.find("Nominal drive force per mass (N/kg): ")!=std::string::npos&&report.find("Support warning: ")!=std::string::npos,"engineering report includes admission and static estimates");
         const auto before=w->design();const auto ui=w->editor_ui_state();
-        for(const auto key:{"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow"}){
+        for(const auto key:{"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler"}){
             const auto preview=w->command("preset_inspect",key);
             check(preview.starts_with(std::string("TEMPLATE STATS\n")+key+"\nAdmission: OK\n")&&preview.find("Mass: ")!=std::string::npos,"validated template preview");
         }
