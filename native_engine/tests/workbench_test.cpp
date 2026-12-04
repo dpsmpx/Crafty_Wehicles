@@ -208,6 +208,16 @@ int main(){
     check(w->command("undo")=="OK"&&w->design().blocks.parts.empty(),"undo placement");
     check(w->command("undo")=="OK"&&w->design()==initial,"restore demo");
     check(w->command("design_check")=="OK","original design admission");
+    {
+        const auto report=w->command("design_stats");
+        check(report.starts_with("DESIGN STATS\nAdmission: OK\n")&&report.find("Nominal drive force per mass (N/kg): ")!=std::string::npos&&report.find("Support warning: ")!=std::string::npos,"engineering report includes admission and static estimates");
+        const auto before=w->design();const auto ui=w->editor_ui_state();
+        for(const auto key:{"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow"}){
+            const auto preview=w->command("preset_inspect",key);
+            check(preview.starts_with(std::string("TEMPLATE STATS\n")+key+"\nAdmission: OK\n")&&preview.find("Mass: ")!=std::string::npos,"validated template preview");
+        }
+        check(w->command("preset_inspect","invalid")=="Unknown or invalid preset"&&w->design()==before&&w->editor_ui_state()==ui,"template preview is read only");
+    }
     // Map capability checks use a separate fixture: map_exit deliberately
     // retains the chosen map, which would change the later default-drive test.
     {

@@ -895,7 +895,8 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("WHEEL DIAGNOSTICS\n")){if(!editing&&!paused)wheelDiagnostics(message.substring("WHEEL DIAGNOSTICS\n".length()));return;}
         if(message.startsWith("PLACEMENT_UI1\n")){if(inspectorContext())placementDialog(message.substring("PLACEMENT_UI1\n".length()));return;}
         if(message.startsWith("TUNING\n")){if(editing&&!mapEditing)tuningDialog(message);return;}
-        if(message.startsWith("DESIGN STATS\n")){new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(message.substring("DESIGN STATS\n".length())).setPositiveButton(tr("OK"),null).show();return;}
+        if(message.startsWith("DESIGN STATS\n")){if(inspectorContext())new AlertDialog.Builder(this).setTitle(tr("Construction diagnostics")).setMessage(localizedDesignReport(message.substring("DESIGN STATS\n".length()))).setPositiveButton(tr("OK"),null).show();return;}
+        if(message.startsWith("TEMPLATE STATS\n")){if(libraryAllowed(false))templatePreview(message.substring("TEMPLATE STATS\n".length()));return;}
         if(message.equals("LOGIC GRAPH1")||message.startsWith("LOGIC GRAPH1\n")){if(inspectorContext())logicGraphDialog(message);return;}
         if(message.startsWith("LOGIC CONFIG\n")){if(editing&&!mapEditing)logicConfigDialog(message);return;}
         if(message.startsWith("LOGIC CHANNELS\n")){if(!editing)logicChannelsDialog(message);return;}
@@ -2922,7 +2923,7 @@ public final class NativeActivity extends Activity {
         inspectorAction(body,"Select entire design",()->editCommand("group_select_all",""),false,dismiss);
         inspectorAction(body,"Construction elements",()->editCommand("element_list",""),false,dismiss);
         inspectorAction(body,"Edit group selection",()->editCommand("group_list",""),false,dismiss);
-        inspectorAction(body,"Check construction",()->editCommand("design_check",""),false,dismiss);
+        inspectorAction(body,"Check construction",()->editCommand("design_stats",""),false,dismiss);
         if(docked){
             inspectorDock=shell;hud.addView(shell,new FrameLayout.LayoutParams(dp(inspectorWidth()),dp(180),Gravity.TOP|Gravity.RIGHT));layoutInspector();
         }else{
@@ -3890,12 +3891,33 @@ public final class NativeActivity extends Activity {
             else if(action==5&&maps)recoveryMenu(true);
         }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
     }
+    private static final String[] TEMPLATE_NAMES={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck"};
+    private static final String[] TEMPLATE_IDS={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow"};
+    private String localizedDesignReport(String raw){
+        StringBuilder report=new StringBuilder();
+        for(String row:raw.split("\n")){
+            int colon=row.indexOf(": ");
+            if(report.length()>0)report.append('\n');
+            if(colon<0)report.append(tr(row));
+            else report.append(tr(row.substring(0,colon))).append(": ").append(tr(row.substring(colon+2)));
+        }
+        return report.toString();
+    }
+    private void templatePreview(String raw){
+        int split=raw.indexOf('\n');if(split<0)return;
+        String id=raw.substring(0,split);
+        int index=java.util.Arrays.asList(TEMPLATE_IDS).indexOf(id);
+        if(index<0)return;
+        String name=TEMPLATE_NAMES[index];
+        new AlertDialog.Builder(this).setTitle(tr(name)).setMessage(localizedDesignReport(raw.substring(split+1)))
+            .setPositiveButton(tr("Use template"),(d,w)->{
+                if(libraryAllowed(false))guardDraftReplacement(false,true,name,()->editCommandConfirmed("preset",id));
+            }).setNegativeButton(tr("Back"),(d,w)->vehicleTemplates()).show();
+    }
     private void vehicleTemplates(){
         if(!libraryAllowed(false))return;
-        String[] names={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck"};
-        String[] ids={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow"};
-        new AlertDialog.Builder(this).setTitle(tr("Vehicle templates")).setItems(tr(names),(d,i)->
-            guardDraftReplacement(false,true,names[i],()->editCommandConfirmed("preset",ids[i])))
+        new AlertDialog.Builder(this).setTitle(tr("Vehicle templates")).setItems(tr(TEMPLATE_NAMES),(d,i)->
+            editCommand("preset_inspect",TEMPLATE_IDS[i]))
             .setNegativeButton(tr("Back"),(d,w)->showLibrary(false)).show();
     }
     private interface NameAction {void accept(String name);}

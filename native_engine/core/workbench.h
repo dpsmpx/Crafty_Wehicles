@@ -83,6 +83,19 @@ inline const char* design_admission(const Design& d){
         default:return "Invalid or occupied block";
     }
 }
+inline std::string design_report(const Design& design){
+            auto s=engineering::inspect(design);if(!s)return "Invalid design";
+            const auto vec=[](Vec3 v){return std::to_string(v.x)+", "+std::to_string(v.y)+", "+std::to_string(v.z);};
+            return "Admission: "+std::string(design_admission(design))+"\nParts: "+std::to_string(s->parts)+"\nBeams/nodes/flex: "+std::to_string(s->beams)+"/"+std::to_string(s->nodes)+"/"+std::to_string(s->links)+
+                "\nMass: "+std::to_string(s->mass)+" kg\nCenter of mass: "+vec(s->center)+"\nBounds (m): "+vec(s->high-s->low)+
+                "\nWheels / driven / steer: "+std::to_string(s->wheels)+"/"+std::to_string(s->driven)+"/"+std::to_string(s->steering)+
+                "\nNominal drive force: "+std::to_string(s->motor_power)+" N\nStorage: "+std::to_string(s->storage)+"\nGeneration: "+std::to_string(s->generation)+
+                "\nNominal track / wheelbase: "+std::to_string(s->track)+" / "+std::to_string(s->wheelbase)+" m\nStatic support margin: "+(s->support_valid?std::to_string(s->support_margin)+" m":"N/A")+"\nBeam cost: "+std::to_string(s->beam_cost)+"\nDriveable: "+(s->playable?"yes":"no")+"\nPhysical groups: "+std::to_string(s->groups)+"\nEquipment: "+std::to_string(s->mechanisms)+
+                "\nNominal drive force per mass (N/kg): "+(s->mass>0?std::to_string(s->motor_power/s->mass):"N/A")+
+                "\nSupport warning: "+(s->support_valid?(s->support_margin<0?"Center outside support polygon":"Center within support polygon"):"Support polygon unavailable")+
+                "\nNote: Static estimates, not measured road performance";
+        }
+
 // Owns both the editable design and a disposable simulation. Only the GL
 // thread mutates it. Editor never writes into an active physical vehicle.
 class Workbench {
@@ -1472,14 +1485,11 @@ public:
             return fault_text(f);
         }
         if(action=="design_check")return design_admission(editor_.design());
-        if(action=="design_stats"){
-            auto s=engineering::inspect(editor_.design());if(!s)return "Invalid design";
-            const auto vec=[](Vec3 v){return std::to_string(v.x)+", "+std::to_string(v.y)+", "+std::to_string(v.z);};
-            return "DESIGN STATS\nParts: "+std::to_string(s->parts)+"\nBeams/nodes/flex: "+std::to_string(s->beams)+"/"+std::to_string(s->nodes)+"/"+std::to_string(s->links)+
-                "\nMass: "+std::to_string(s->mass)+" kg\nCenter of mass: "+vec(s->center)+"\nBounds (m): "+vec(s->high-s->low)+
-                "\nWheels / driven / steer: "+std::to_string(s->wheels)+"/"+std::to_string(s->driven)+"/"+std::to_string(s->steering)+
-                "\nNominal drive force: "+std::to_string(s->motor_power)+" N\nStorage: "+std::to_string(s->storage)+"\nGeneration: "+std::to_string(s->generation)+
-                "\nNominal track / wheelbase: "+std::to_string(s->track)+" / "+std::to_string(s->wheelbase)+" m\nStatic support margin: "+(s->support_valid?std::to_string(s->support_margin)+" m":"N/A")+"\nBeam cost: "+std::to_string(s->beam_cost)+"\nDriveable: "+(s->playable?"yes":"no")+"\nPhysical groups: "+std::to_string(s->groups)+"\nEquipment: "+std::to_string(s->mechanisms);
+        if(action=="design_stats")return "DESIGN STATS\n"+design_report(editor_.design());
+        if(action=="preset_inspect"){
+            const auto candidate=engineering::preset(payload);
+            if(!candidate)return "Unknown or invalid preset";
+            return "TEMPLATE STATS\n"+std::string(payload)+"\n"+design_report(*candidate);
         }
         if(action=="logic_graph"){
             // Read-only editor snapshot: manual input slots and position
