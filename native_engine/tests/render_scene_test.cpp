@@ -232,6 +232,53 @@ int main(){
     auto decoded=replay::decode_sample(*encoded);
     check(decoded&&decoded->tick==6&&decoded->time_us==50000&&decoded->audio==cv::play::AudioFrame::impact&&decoded->scene.instances.size()==scene.instances.size()&&near(decoded->camera.target.y,2),"replay camera and scene roundtrip");
     check(decoded->scene.instances.front().key==scene.instances.front().key,"stable object key");
+    for(std::size_t k=0;k<scene.instances.size();++k){
+        const auto& a=scene.instances[k];const auto& b=decoded->scene.instances[k];
+        check(a.key==b.key&&a.visual_id==b.visual_id&&a.grip_closed==b.grip_closed&&near(a.visual_health,b.visual_health),"visual metadata roundtrip");
+        for(unsigned axis=0;axis<3;++axis)check(norm(a.visual_axes[axis]-b.visual_axes[axis])<1e-6,"visual axes roundtrip");
+    }
+    // Old CRF1 remains readable and must not invent catalog identity.
+    auto old_scene=scene;
+    for(auto& i:old_scene.instances){i.visual_id={};i.visual_health=1;i.grip_closed=false;}
+    old_scene.actuator_rods.clear();
+    auto old_frame=replay::encode_sample({50000,6,0,camera,old_scene});
+    check(old_frame&&cv::net::Reader(*old_frame).u32()==replay::frame_magic,"legacy CRF1 frame");
+    auto old_decoded=replay::decode_sample(*old_frame);
+    check(old_decoded&&r::batches(old_decoded->scene,0,true).boxes==r::batches(old_decoded->scene).boxes,"legacy replay fallback for parts");
+    // Use a reversed scene and multiple player keys, plus a rod and grip
+    // state, to test canonical ordering and bounded metadata parsing.
+    r::Scene visual;
+    for(unsigned player:{2u,1u}){
+        r::Instance grip{{r::Kind::part,1,0,player},player,{{double(player),2,0},{0.5,0.5,0.5}},{0.6,0.5,0.3},"gripper",r::part_visual_axes(player),player==2,0.5};
+        visual.instances.push_back(grip);
+    }
+    visual.actuator_rods.push_back({{0,2,0},{0,2,0.75}});
+    const auto visual_frame=replay::encode_sample({0,0,0,camera,visual});
+    check(visual_frame&&cv::net::Reader(*visual_frame).u32()==replay::frame_visual_magic,"visual CRF2 frame");
+    const auto visual_decoded=replay::decode_sample(*visual_frame);
+    check(visual_decoded&&visual_decoded->scene.instances[0].key.player==1&&!visual_decoded->scene.instances[0].grip_closed&&
+          visual_decoded->scene.instances[1].key.player==2&&visual_decoded->scene.instances[1].grip_closed&&
+          near(visual_decoded->scene.instances[1].visual_health,0.5)&&visual_decoded->scene.actuator_rods.size()==1&&
+          norm(visual_decoded->scene.actuator_rods.front().b-visual.actuator_rods.front().b)<1e-6,"ordered metadata and rod");
+    auto invalid_visual=visual;invalid_visual.instances.front().visual_id="unknown";
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject unknown model");
+    invalid_visual=visual;invalid_visual.instances.front().visual_axes[0]={};
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject invalid visual orientation");
+    invalid_visual=visual;invalid_visual.instances.front().visual_health=1.5;
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject invalid visual health");
+    invalid_visual=visual;invalid_visual.actuator_rods.resize(257);
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"bound visual rods");
+    // The CRC is not the only check: alter an extension field and repair
+    // the checksum, then require semantic rejection.
+    auto malformed=*visual_frame;
+    cv::net::Reader length(std::span<const std::uint8_t>(malformed).subspan(48,4));
+    const auto extension=52+length.u32();
+    malformed[extension+4]=255;
+    cv::net::Writer crc;crc.u32(replay::crc32(std::span<const std::uint8_t>(malformed).first(malformed.size()-4)));
+    const auto suffix=crc.finish();std::copy(suffix.begin(),suffix.end(),malformed.end()-4);
+    check(!replay::decode_sample(malformed),"reject malformed extension with valid CRC");
+    // The separate network format stays byte-identical.
+    check(cv::net::encode(cv::net::Snapshot{1,6,scene})==cv::net::encode(cv::net::Snapshot{1,6,old_scene}),"network unchanged by replay metadata");
     auto corrupt=*encoded;corrupt[20]^=1;check(!replay::decode_sample(corrupt),"reject corrupted camera");
     camera.distance=0;check(!replay::encode_sample({0,0,0,camera,scene}),"reject invalid camera");camera.distance=10;
     replay::Timeline timeline;
@@ -249,6 +296,10 @@ int main(){
     check(playback.step(0,1)==150000&&playback.step(150000,-1)==0&&playback.step(149999,-1)==0,"exact sample stepping");
     check(playback.select(0,true,cv::render::SpringStyle::simple),"original camera");
     const auto original=playback.camera().target;
+    const auto legacy_batches=playback.batches();
+    check(playback.select(0,true,r::SpringStyle::simple,0,0,1,0,0,true),"toggle detailed replay same sample");
+    check(playback.batches().boxes.size()>legacy_batches.boxes.size(),"replay expands model geometry");
+    check(playback.select(0,true,r::SpringStyle::simple)&&playback.batches().boxes==legacy_batches.boxes&&playback.batches().cylinders==legacy_batches.cylinders,"toggle replay restores lightweight geometry");
     check(playback.select(150000,false,cv::render::SpringStyle::coil,0.2,0,1,2,3)&&playback.camera().target.x==original.x+2,"independent adjustable camera");
     check(playback.select(0,true,cv::render::SpringStyle::simple)&&playback.camera().target.x==original.x,"return original camera");
     auto bad=*archive;bad.back()^=1;check(!replay::Timeline::decode(bad),"archive integrity");

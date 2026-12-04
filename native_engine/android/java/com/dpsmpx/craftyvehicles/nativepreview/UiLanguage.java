@@ -461,7 +461,7 @@ final class UiLanguage {
         RU.put("FXAA anti-aliasing","Сглаживание FXAA");
         RU.put("Surface texture","Текстура поверхности");
         RU.put("Detailed part models (experimental)","Детализированные модели деталей (эксперимент)");
-        RU.put("First model pack: local garage and driving. LAN and replays use legacy models.","Первый набор моделей: локальный гараж и заезды. LAN и реплеи используют прежние модели.");
+        RU.put("Detailed models: local garage, driving and new replays. Old replays and LAN use legacy geometry.","Детализированные модели: локальный гараж, заезды и новые реплеи. Старые реплеи и LAN используют прежнюю геометрию.");
         RU.put("Scene brightness","Яркость сцены");
         RU.put("Maximum quality adds GPU work and may reduce FPS. Load this preset?","Максимальное качество увеличивает нагрузку на GPU и может снизить FPS. Загрузить пресет?");
         RU.put("Graphics quality","Качество графики");

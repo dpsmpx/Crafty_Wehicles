@@ -54,7 +54,7 @@ public final class NativeActivity extends Activity {
     private static native boolean loadReplay(long handle,byte[] data,int count,long duration,long missed);
     private static native long stepReplay(long handle,long time,int direction);
     private static native void closeReplay(long handle);
-    private static native boolean frameReplay(long handle,int w,int h,long time,boolean original,float yaw,float pitch,float zoom,float dx,float dz,boolean coil,int cap,int scale,boolean linear,boolean material,boolean fxaa,boolean texture,int brightness,int samples);
+    private static native boolean frameReplay(long handle,int w,int h,long time,boolean original,float yaw,float pitch,float zoom,float dx,float dz,boolean coil,int cap,int scale,boolean linear,boolean material,boolean fxaa,boolean texture,int brightness,int samples,boolean models);
     private static native boolean importBlueprint(long handle,byte[] data);
     private static native boolean validateLibraryPayload(boolean maps,byte[] data);
     private static native byte[] exportSharedRoom(long handle);
@@ -1763,7 +1763,7 @@ public final class NativeActivity extends Activity {
         GraphicsSettings q=graphics;
         float dx,dz;synchronized(cameraLock){dx=replayPanX;dz=replayPanZ;replayPanX=replayPanZ=0;}
         long time=playbackClock.position(now);
-        boolean ok=frameReplay(handle,width,height,time,replayOriginal,y,p,z,dx,dz,q.coil,fpsCap,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa);
+        boolean ok=frameReplay(handle,width,height,time,replayOriginal,y,p,z,dx,dz,q.coil,fpsCap,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models);
         if(now-lastReplayUi<100)return;
         lastReplayUi=now;final long generation=replayLoadGeneration;
         runOnUiThread(()->{
@@ -4520,7 +4520,7 @@ public final class NativeActivity extends Activity {
         CheckBox fxaa=new CheckBox(this);fxaa.setText(tr("FXAA anti-aliasing"));fxaa.setChecked(current.fxaa);form.addView(fxaa);
         CheckBox texture=new CheckBox(this);texture.setText(tr("Surface texture"));texture.setChecked(current.texture);form.addView(texture);
         CheckBox models=settingsCheck(form,"Detailed part models (experimental)",current.models);
-        menuNote(form,"First model pack: local garage and driving. LAN and replays use legacy models.");
+        menuNote(form,"Detailed models: local garage, driving and new replays. Old replays and LAN use legacy geometry.");
         TextView msaaLabel=new TextView(this);msaaLabel.setText(tr("Multisample anti-aliasing"));form.addView(msaaLabel);
         Spinner msaa=new Spinner(this);msaa.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"MSAA off","MSAA 2x","MSAA 4x"})));
         msaa.setSelection(current.msaa==4?2:current.msaa==2?1:0);form.addView(msaa);

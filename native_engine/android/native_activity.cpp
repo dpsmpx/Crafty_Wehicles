@@ -747,14 +747,14 @@ extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_N
         a->replay_frame_last={};a->reset_clock();
     }
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frameReplay(JNIEnv*,jclass,jlong handle,jint width,jint height,jlong time,jboolean original,jfloat yaw,jfloat pitch,jfloat zoom,jfloat dx,jfloat dz,jboolean coil,jint cap,jint scale,jboolean linear,jboolean material,jboolean fxaa,jboolean texture,jint brightness,jint samples){
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frameReplay(JNIEnv*,jclass,jlong handle,jint width,jint height,jlong time,jboolean original,jfloat yaw,jfloat pitch,jfloat zoom,jfloat dx,jfloat dz,jboolean coil,jint cap,jint scale,jboolean linear,jboolean material,jboolean fxaa,jboolean texture,jint brightness,jint samples,jboolean models){
     auto* a=get(handle);if(!a||!a->playback||width<=0||height<=0||time<0)return JNI_FALSE;
     try{
         if(cap>0&&diagnostics::valid_fps_cap(cap)&&a->replay_frame_last!=Clock::time_point{})
             std::this_thread::sleep_until(a->replay_frame_last+std::chrono::nanoseconds(1000000000/cap));
         a->replay_frame_last=Clock::now();
         auto& player=*a->playback;
-        if(!player.select(static_cast<std::uint64_t>(time),original==JNI_TRUE,coil==JNI_TRUE?render::SpringStyle::coil:render::SpringStyle::simple,yaw,pitch,zoom,dx,dz))return JNI_FALSE;
+        if(!player.select(static_cast<std::uint64_t>(time),original==JNI_TRUE,coil==JNI_TRUE?render::SpringStyle::coil:render::SpringStyle::simple,yaw,pitch,zoom,dx,dz,models==JNI_TRUE))return JNI_FALSE;
         auto matrix=player.camera().matrix(double(width)/height);
         if(!matrix)return JNI_FALSE;
         return a->renderer.render(player.batches(),*matrix,width,height,std::clamp(static_cast<int>(scale),50,100),

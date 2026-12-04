@@ -12,7 +12,7 @@ class Playback {
     render::Batches batches_;
     render::SpringStyle style_=render::SpringStyle::simple;
     render::OrbitCamera free_;
-    bool original_=true;
+    bool original_=true,detailed_=false;
 public:
     explicit Playback(Timeline timeline):timeline_(std::move(timeline)){}
     explicit Playback(Archive archive):timeline_(std::move(archive.timeline)),ground_(std::move(archive.ground)),has_terrain_(archive.has_terrain){}
@@ -26,11 +26,13 @@ public:
         else if(direction<0&&i&&timeline_.time_at(i)==time)--i;
         return timeline_.time_at(i);
     }
-    bool select(std::uint64_t time,bool original,render::SpringStyle style,double yaw=0,double pitch=0,double zoom=1,double dx=0,double dz=0){
+    bool select(std::uint64_t time,bool original,render::SpringStyle style,double yaw=0,double pitch=0,double zoom=1,double dx=0,double dz=0,bool detailed=false){
         auto i=timeline_.index_at(std::min(time,duration()));const bool changed=i!=index_;
         if(changed){auto next=timeline_.sample_at(i);if(!next)return false;sample_=std::move(next);index_=i;}
         if(!sample_)return false;
-        if(changed||style!=style_){batches_=render::scene_batches(sample_->scene,style);style_=style;}
+        if(changed||style!=style_||detailed!=detailed_){
+            batches_=render::scene_batches(sample_->scene,style,detailed);style_=style;detailed_=detailed;
+        }
         if(!original&&original_)free_=sample_->camera;
         original_=original;
         if(!original_){

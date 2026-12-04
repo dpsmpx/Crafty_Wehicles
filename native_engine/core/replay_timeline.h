@@ -8,9 +8,10 @@ namespace cv::replay {
 // Independent local envelope. The embedded scene uses the existing validated
 // value codec, with a fixed local epoch; no network identities or credentials.
 inline constexpr std::uint32_t frame_magic=0x31465243u; // CRF1
+inline constexpr std::uint32_t frame_visual_magic=0x32465243u; // CRF2
 inline constexpr std::uint32_t archive_magic=0x31505243u; // CRP1
 inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000000;
-inline constexpr std::size_t archive_limit=32u*1024u*1024u, frame_limit=net::max_snapshot+64u;
+inline constexpr std::size_t archive_limit=32u*1024u*1024u, frame_limit=net::max_snapshot+64u+2048u*74u+256u*24u+8u;
 inline constexpr std::size_t count_limit=36001;
 using net::Bytes;
 inline std::uint32_t crc32(std::span<const std::uint8_t> bytes){
@@ -31,13 +32,79 @@ struct Sample {
     render::OrbitCamera camera;
     render::Scene scene;
 };
+// CRF2 appends bounded render-only metadata after the unchanged network
+// snapshot. Record stable catalog strings, never arbitrary remote meshes.
+// Canonical key ordering is shared by encoder and the snapshot decoder.
+inline bool has_visual(const render::Instance& i){
+    return !i.visual_id.empty()||i.grip_closed||i.visual_health!=1.0;
+}
+inline bool valid_visual(const render::Instance& i){
+    if(!std::isfinite(i.visual_health)||i.visual_health<0||i.visual_health>1||i.visual_id.size()>32)return false;
+    if(i.visual_id.empty())return !i.grip_closed&&(!has_visual(i)||i.key.kind==render::Kind::beam);
+    const auto* spec=domain::find_spec(i.visual_id);
+    if(!spec||(i.key.kind!=render::Kind::part&&i.key.kind!=render::Kind::wheel)||
+       (i.key.kind==render::Kind::wheel&&!spec->has(domain::Flag::wheel))||
+       (i.grip_closed&&i.visual_id!="gripper"))return false;
+    if(i.key.piece>=static_cast<unsigned>(spec->size.x*spec->size.y*spec->size.z))return false;
+    for(const auto& axis:i.visual_axes)if(!finite(axis)||std::abs(norm(axis)-1)>0.001)return false;
+    return norm(cross(i.visual_axes[0],i.visual_axes[1])-i.visual_axes[2])<0.002;
+}
+inline std::optional<Bytes> encode_visual(const render::Scene& scene){
+    if(scene.instances.size()>2048||scene.actuator_rods.size()>256)return std::nullopt;
+    net::Writer w;w.u32(static_cast<std::uint32_t>(scene.instances.size()));
+    for(const auto& i:scene.instances){
+        if(!valid_visual(i))return std::nullopt;
+        w.u8(static_cast<std::uint8_t>(i.visual_id.size()));
+        for(char ch:i.visual_id)w.u8(static_cast<std::uint8_t>(ch));
+        if(!i.visual_id.empty())for(auto axis:i.visual_axes)w.vec(axis);
+        w.f32(i.visual_health);w.u8(i.grip_closed?1:0);
+    }
+    w.u32(static_cast<std::uint32_t>(scene.actuator_rods.size()));
+    for(const auto& rod:scene.actuator_rods){
+        if(!net::bounded(rod.a,10000)||!net::bounded(rod.b,10000))return std::nullopt;
+        w.vec(rod.a);w.vec(rod.b);
+    }
+    return w.finish();
+}
+inline bool decode_visual(std::span<const std::uint8_t> bytes,render::Scene& scene){
+    net::Reader r(bytes);
+    if(r.u32()!=scene.instances.size()||!r.good())return false;
+    for(auto& i:scene.instances){
+        const auto size=r.u8();if(size>32||!r.good())return false;
+        if(size){
+            std::string id;id.reserve(size);
+            for(unsigned k=0;k<size;++k)id.push_back(static_cast<char>(r.u8()));
+            const auto* spec=domain::find_spec(id);if(!spec||!r.good())return false;
+            i.visual_id=spec->id; // canonical static catalog lifetime
+            for(auto& axis:i.visual_axes)axis=r.vec();
+        }
+        i.visual_health=r.f32();const auto grip=r.u8();i.grip_closed=grip==1;
+        if(!r.good()||grip>1||!valid_visual(i))return false;
+    }
+    const auto rods=r.u32();if(rods>256||!r.good())return false;
+    scene.actuator_rods.reserve(rods);
+    for(unsigned k=0;k<rods;++k){
+        render::Segment rod{r.vec(),r.vec()};
+        if(!r.good()||!net::bounded(rod.a,10000)||!net::bounded(rod.b,10000))return false;
+        scene.actuator_rods.push_back(rod);
+    }
+    return r.done();
+}
 inline std::optional<Bytes> encode_sample(const Sample& sample){
     if(sample.time_us>duration_limit_us||!valid_camera(sample.camera)||(sample.audio>>62)!=0)return std::nullopt;
-    auto scene=net::encode(net::Snapshot{1,sample.tick,sample.scene});if(!scene)return std::nullopt;
-    net::Writer w;w.u32(frame_magic);w.u64(sample.time_us);w.u64(sample.audio);
+    net::Snapshot snapshot{1,sample.tick,sample.scene};
+    const bool visual=!snapshot.scene.actuator_rods.empty()||
+        std::any_of(snapshot.scene.instances.begin(),snapshot.scene.instances.end(),has_visual);
+    if(visual)render::sort_scene(snapshot.scene);
+    auto scene=net::encode(snapshot);if(!scene)return std::nullopt;
+    auto extension=visual?encode_visual(snapshot.scene):std::optional<Bytes>(Bytes{});
+    if(!extension)return std::nullopt;
+    net::Writer w;w.u32(visual?frame_visual_magic:frame_magic);w.u64(sample.time_us);w.u64(sample.audio);
     w.vec(sample.camera.target);w.f32(sample.camera.yaw);w.f32(sample.camera.pitch);w.f32(sample.camera.distance);w.f32(sample.camera.fov);
     w.u32(static_cast<std::uint32_t>(scene->size()));
     auto out=w.finish();out.insert(out.end(),scene->begin(),scene->end());
+    out.insert(out.end(),extension->begin(),extension->end());
+    if(out.size()+4>frame_limit)return std::nullopt;
     net::Writer checksum;checksum.u32(crc32(out));auto tail=checksum.finish();out.insert(out.end(),tail.begin(),tail.end());
     return out;
 }
@@ -45,15 +112,18 @@ inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
     constexpr std::size_t header=52,tail=4;
     if(bytes.size()<header+33+tail||bytes.size()>frame_limit)return std::nullopt;
     net::Reader r(bytes.first(header));
-    if(r.u32()!=frame_magic)return std::nullopt;
+    const auto magic=r.u32();
+    if(magic!=frame_magic&&magic!=frame_visual_magic)return std::nullopt;
     Sample sample;sample.time_us=r.u64();sample.audio=r.u64();sample.camera.target=r.vec();
     sample.camera.yaw=r.f32();sample.camera.pitch=r.f32();sample.camera.distance=r.f32();sample.camera.fov=r.f32();
     const auto size=r.u32();
     if(!r.done()||sample.time_us>duration_limit_us||(sample.audio>>62)!=0||!valid_camera(sample.camera)||
-        size>net::max_snapshot||bytes.size()!=header+std::size_t(size)+tail)return std::nullopt;
+        size>net::max_snapshot||bytes.size()<header+std::size_t(size)+tail||
+        (magic==frame_magic&&bytes.size()!=header+std::size_t(size)+tail))return std::nullopt;
     net::Reader checksum(bytes.last(tail));if(checksum.u32()!=crc32(bytes.first(bytes.size()-tail)))return std::nullopt;
     auto scene=net::decode_snapshot(bytes.subspan(header,size));
     if(!scene||scene->epoch!=1)return std::nullopt;
+    if(magic==frame_visual_magic&&!decode_visual(bytes.subspan(header+size,bytes.size()-header-size-tail),scene->scene))return std::nullopt;
     sample.tick=scene->tick;sample.scene=std::move(scene->scene);return sample;
 }
 // Bounded capture window. Sample actual presented scenes, not repeated input.
