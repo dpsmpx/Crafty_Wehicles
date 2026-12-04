@@ -165,6 +165,65 @@ final class NamedLibrary {
             default:return false;
         }
     }
+    // Separate trial store reuses the bounded, checksum-protected collection.
+    // SHA-256 is over the actual canonical blueprint bytes, not its name/ID.
+    static String trialDigest(byte[] bytes){
+        requirePayload(bytes);
+        try{
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder hex=new StringBuilder(64);
+            for(byte v:digest){int i=v&255;hex.append("0123456789abcdef".charAt(i>>>4)).append("0123456789abcdef".charAt(i&15));}
+            return hex.toString();
+        }catch(java.security.NoSuchAlgorithmException ex){throw new IllegalStateException(ex);}
+    }
+    static final class Trial {
+        static final String[] FIELDS={"Simulation time (s)","Physics ticks","Peak longitudinal speed (km/h)","Peak normalized heat","Remaining integrity (%)"};
+        final String digest,report;final double[] metrics;
+        final boolean cab;
+        private Trial(String digest,String report,double[] metrics,boolean cab){this.digest=digest;this.report=report;this.metrics=metrics;this.cab=cab;}
+        static Trial parse(byte[] bytes){
+            if(bytes==null||bytes.length>4096)return null;
+            String value=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
+            String[] rows=value.split("\\n",-1);
+            if(rows.length!=10||!rows[0].equals("DRAFT HISTORY1")||!rows[1].matches("[0-9a-f]{64}")||!rows[2].equals("DRAFT TRIAL1"))return null;
+            double[] metrics=new double[FIELDS.length];
+            try{
+                for(int i=0;i<FIELDS.length;i++){
+                    String prefix=FIELDS[i]+": ";
+                    if(!rows[i+3].startsWith(prefix))return null;
+                    String raw=rows[i+3].substring(prefix.length());
+                    if(!raw.matches(i==1?"[0-9]+":"[0-9]+\\.[0-9]{2}"))return null;
+                    metrics[i]=Double.parseDouble(raw);
+                    if(!Double.isFinite(metrics[i])||metrics[i]<0)return null;
+                }
+                if(metrics[1]<=0||metrics[4]>100)return null;
+            }catch(NumberFormatException ex){return null;}
+            boolean cab=rows[8].equals("Cab operational: yes");
+            if(!cab&&!rows[8].equals("Cab operational: no"))return null;
+            if(!rows[9].equals("Note: Free-drive test, not a standardized performance benchmark"))return null;
+            return new Trial(rows[1],String.join("\n",Arrays.copyOfRange(rows,2,rows.length)),metrics,cab);
+        }
+        static byte[] encode(byte[] blueprint,String report){
+            byte[] out=("DRAFT HISTORY1\n"+trialDigest(blueprint)+"\n"+report).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if(parse(out)==null)throw new IllegalArgumentException("Invalid trial");
+            return out;
+        }
+        String compare(Trial newer){
+            StringBuilder out=new StringBuilder("First to second (delta = second minus first)");
+            for(int i=0;i<FIELDS.length;i++)out.append('\n').append(FIELDS[i]).append(": ")
+                .append(String.format(Locale.ROOT,"%.2f -> %.2f (%+.2f)",metrics[i],newer.metrics[i],newer.metrics[i]-metrics[i]));
+            out.append("\nCab operational: ").append(cab?"yes":"no").append(" -> ").append(newer.cab?"yes":"no");
+            return out.toString();
+        }
+    }
+    NamedLibrary addTrial(String token,byte[] record,long now){
+        if(maps||Trial.parse(record)==null)throw new IllegalArgumentException("Invalid trial");
+        for(Entry entry:entries)if(entry.name.equals(token)){
+            if(!Arrays.equals(entry.payload,record))throw new IllegalArgumentException("Conflicting trial");
+            return this;
+        }
+        return add(token,record,now);
+    }
     enum Sort {NEWEST,OLDEST,NAME,SIZE}
     long payloadBytes(){long total=0;for(Entry e:entries)total+=e.size();return total;}
     List<Entry> search(String query,boolean favorites){return search(query,favorites,Sort.NEWEST);}

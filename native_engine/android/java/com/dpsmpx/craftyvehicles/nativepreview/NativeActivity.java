@@ -804,13 +804,20 @@ public final class NativeActivity extends Activity {
             clearInput();modePending=true;long h=handle;
             String command=editing?"map_exit":"edit";
             view.queueEvent(()->{
+                String beforeTrial=command.equals("edit")?editorCommand(h,"draft_trial_result",""):null;
+                boolean wasTrial=beforeTrial!=null&&beforeTrial.startsWith("DRAFT TRIAL1\n");
                 String result=editorCommand(h,command,"");
+                final String archived=wasTrial&&result.equals("OK EDIT")?editorCommand(h,"draft_trial_archive",""):null;
+                final byte[] tested=archived!=null&&archived.startsWith("DRAFT ARCHIVE1\n")?exportBlueprint(h):null;
                 pollCareerOnGl(h);pollReplayOnGl(h);
                 int state=editorUiState(h);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||h!=handle)return;
                     editorMessage(result);applyEditorState(state);
-                    if("OK EDIT".equals(result)&&!paused){closeMainMenu();next.run();}
+                    if("OK EDIT".equals(result)&&!paused){
+                        if(tested!=null)persistTrial(archived,tested);
+                        closeMainMenu();next.run();
+                    }
                     else modePending=false;
                 });
             });
@@ -2945,6 +2952,115 @@ public final class NativeActivity extends Activity {
             if(dialog[0].getWindow()!=null)dialog[0].getWindow().setLayout(Math.min(hud.getWidth(),dp(480)),Math.max(dp(180),hud.getHeight()-dp(40)));
         }
     }
+    private final String trialHistoryEpoch=java.util.UUID.randomUUID().toString().replace("-","").substring(0,24);
+    private void persistTrial(String archive,byte[] blueprint){
+        try{
+            final String prefix="DRAFT ARCHIVE1\n";
+            if(archive==null||!archive.startsWith(prefix)||blueprint==null)throw new IllegalArgumentException("Invalid trial");
+            int end=archive.indexOf('\n',prefix.length());
+            if(end<0)throw new IllegalArgumentException("Invalid trial");
+            String serial=archive.substring(prefix.length(),end);
+            if(!serial.matches("[0-9]{1,20}"))throw new IllegalArgumentException("Invalid trial");
+            byte[] record=NamedLibrary.Trial.encode(blueprint,archive.substring(end+1));
+            LibraryStore store=LibraryStore.trialHistory(getFilesDir());NamedLibrary old=store.read();
+            NamedLibrary updated=old.addTrial(trialHistoryEpoch+"-"+serial,record,System.currentTimeMillis());
+            if(updated!=old)store.write(updated);
+            Toast.makeText(this,tr("Draft test archived"),Toast.LENGTH_SHORT).show();
+        }catch(java.io.IOException|RuntimeException ex){Toast.makeText(this,tr("Test archive failed. Existing history retained."),Toast.LENGTH_LONG).show();}
+    }
+    private void archiveCompletedTrial(){
+        if(!libraryAllowed(false))return;
+        long h=handle;libraryBusy=true;
+        view.queueEvent(()->{
+            String archive=editorCommand(h,"draft_trial_archive","");
+            byte[] bytes=archive!=null&&archive.startsWith("DRAFT ARCHIVE1\n")?exportBlueprint(h):null;
+            runOnUiThread(()->{
+                libraryBusy=false;
+                if(h!=handle||!libraryAllowed(false))return;
+                if(bytes==null){editorMessage("Draft test archive unavailable");return;}
+                persistTrial(archive,bytes);
+            });
+        });
+    }
+    private void showTrialHistory(boolean currentOnly){
+        if(!libraryAllowed(false))return;
+        if(!currentOnly){trialHistoryDialog(null);return;}
+        long h=handle;libraryBusy=true;
+        view.queueEvent(()->{
+            byte[] bytes=exportRecoveryDraft(h,false);
+            runOnUiThread(()->{
+                libraryBusy=false;if(h!=handle||!libraryAllowed(false))return;
+                try{trialHistoryDialog(NamedLibrary.trialDigest(bytes));}catch(IllegalArgumentException ex){libraryFailure();}
+            });
+        });
+    }
+    private String trialLabel(NamedLibrary.Entry entry,NamedLibrary.Trial trial){
+        return java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(entry.modified))+" · "+trial.digest.substring(0,12)+"\n"+
+            tr("Peak longitudinal speed (km/h)")+": "+String.format(java.util.Locale.ROOT,"%.2f",trial.metrics[2]);
+    }
+    private void trialHistoryDialog(String digest){
+        if(!libraryAllowed(false))return;
+        try{
+            NamedLibrary history=LibraryStore.trialHistory(getFilesDir()).read();
+            java.util.ArrayList<NamedLibrary.Entry> entries=new java.util.ArrayList<>();
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            for(NamedLibrary.Entry e:history.search("",false)){
+                NamedLibrary.Trial trial=NamedLibrary.Trial.parse(e.bytes());
+                if(trial==null)throw new java.io.IOException("Invalid trial history");
+                if(digest==null||digest.equals(trial.digest)){entries.add(e);labels.add(trialLabel(e,trial));}
+            }
+            AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr("Draft test history")+" ("+entries.size()+")")
+                .setNegativeButton(tr("Close"),null).setNeutralButton(tr(digest==null?"Current construction only":"All test results"),(x,y)->showTrialHistory(digest==null));
+            if(entries.isEmpty())builder.setMessage(tr("No matching test results"));
+            else builder.setItems(labels.toArray(new String[0]),(x,i)->trialHistoryDetail(entries.get(i),digest));
+            builder.show();
+        }catch(java.io.IOException ex){libraryFailure();}
+    }
+    private void trialHistoryDetail(NamedLibrary.Entry entry,String digest){
+        if(!libraryAllowed(false))return;
+        NamedLibrary.Trial trial=NamedLibrary.Trial.parse(entry.bytes());
+        if(trial==null){libraryFailure();return;}
+        new AlertDialog.Builder(this).setTitle(tr("Draft test result"))
+            .setMessage(trialLabel(entry,trial)+"\n\n"+localizedDesignReport(trial.report.substring("DRAFT TRIAL1\n".length())))
+            .setPositiveButton(tr("Compare test results"),(x,y)->trialComparePicker(entry))
+            .setNegativeButton(tr("Back"),(x,y)->trialHistoryDialog(digest))
+            .setNeutralButton(tr("Delete"),(x,y)->new AlertDialog.Builder(this).setMessage(tr("Delete this test result?"))
+                .setPositiveButton(tr("Delete"),(a,b)->{
+                    if(!libraryAllowed(false))return;
+                    try{
+                        LibraryStore store=LibraryStore.trialHistory(getFilesDir());NamedLibrary latest=store.read();
+                        if(!NamedLibrary.sameSavedPayload(latest.find(entry.id),entry.bytes()))throw new java.io.IOException("Changed result");
+                        store.write(latest.remove(entry.id));trialHistoryDialog(digest);
+                    }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
+                }).setNegativeButton(tr("Cancel"),null).show()).show();
+    }
+    private void trialComparePicker(NamedLibrary.Entry reference){
+        if(!libraryAllowed(false))return;
+        try{
+            NamedLibrary history=LibraryStore.trialHistory(getFilesDir()).read();
+            NamedLibrary.Trial first=NamedLibrary.Trial.parse(reference.bytes());
+            if(first==null)throw new java.io.IOException("Invalid result");
+            java.util.ArrayList<NamedLibrary.Trial> trials=new java.util.ArrayList<>();
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            for(NamedLibrary.Entry e:history.search("",false)){
+                if(e.id==reference.id)continue;
+                NamedLibrary.Trial other=NamedLibrary.Trial.parse(e.bytes());
+                if(other==null)throw new java.io.IOException("Invalid result");
+                trials.add(other);labels.add(trialLabel(e,other));
+            }
+            AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr("Compare test results")).setNegativeButton(tr("Cancel"),null);
+            if(trials.isEmpty())builder.setMessage(tr("No other test results"));
+            else builder.setItems(labels.toArray(new String[0]),(x,i)->{
+                NamedLibrary.Trial second=trials.get(i);
+                new AlertDialog.Builder(this).setTitle(tr("Compare test results"))
+                    .setMessage(tr(first.digest.equals(second.digest)?"Same construction":"Different constructions")+"\n"+
+                        tr("Free-drive test, not a standardized performance benchmark")+"\n\n"+
+                        trialLabel(reference,first)+"\n→ "+labels.get(i)+"\n\n"+localizedDesignReport(first.compare(second)))
+                    .setPositiveButton(tr("OK"),null).show();
+            });
+            builder.show();
+        }catch(java.io.IOException ex){libraryFailure();}
+    }
     private void startDraftTrial(){
         if(!inspectorContext())return;
         clearInput();
@@ -2956,8 +3072,8 @@ public final class NativeActivity extends Activity {
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void workspaceMenu(){
-        editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Test current draft","View draft test result","Recover draft","Clear construction","Construction diagnostics","Logic connections","Mission briefing","Map studio","Interactive lessons","Shared editor"},
-            new Runnable[]{()->libraryMenu(),()->quickSaveVehicle(),()->saveNamedDialog(false),()->startDraftTrial(),()->editCommand("draft_trial_result",""),()->recoveryMenu(),
+        editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Test current draft","View draft test result","Draft test history","Archive completed test","Recover draft","Clear construction","Construction diagnostics","Logic connections","Mission briefing","Map studio","Interactive lessons","Shared editor"},
+            new Runnable[]{()->libraryMenu(),()->quickSaveVehicle(),()->saveNamedDialog(false),()->startDraftTrial(),()->editCommand("draft_trial_result",""),()->showTrialHistory(false),()->archiveCompletedTrial(),()->recoveryMenu(),
                 ()->editCommand("clear",""),
                 ()->editCommand("design_stats",""),()->editCommand("logic_graph",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
@@ -4046,12 +4162,13 @@ public final class NativeActivity extends Activity {
         try{entry=libraryStore(maps).read().find(id);}catch(java.io.IOException ex){libraryFailure();return;}
         if(entry==null){libraryFailure();return;}
         String[] names=maps?new String[]{"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Export file","Delete"}:
-            new String[]{"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Export file","Delete","Compare with current draft","Save current as variant"};
+            new String[]{"Load","Replace with current draft","Rename","Duplicate",entry.favorite?"Remove from favorites":"Add to favorites","Copy saved JSON","Export file","Delete","Compare with current draft","Save current as variant","Tests for this saved design"};
         new AlertDialog.Builder(this).setTitle(entry.name).setItems(tr(names),(d,i)->{
             if(!libraryAllowed(maps))return;
             if(i==0){loadNamed(maps,id);return;}
             if(!maps&&i==8){compareSavedVehicle(id);return;}
             if(!maps&&i==9){saveVehicleVariant(id);return;}
+            if(!maps&&i==10){trialHistoryDialog(NamedLibrary.trialDigest(entry.bytes()));return;}
             if(i==1||i==7){
                 String question=i==1?"Replace this saved design with the current draft?":"Delete this saved design?";
                 new AlertDialog.Builder(this).setTitle(entry.name).setMessage(tr(question))

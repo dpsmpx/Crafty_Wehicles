@@ -149,6 +149,8 @@ class Workbench {
     bool map_enabled_=false,map_editing_=false;
     std::string last_draft_trial_;
     std::optional<Design> last_draft_trial_design_;
+    std::uint64_t draft_trial_serial_{};
+    bool draft_trial_has_ticks_{};
     render::OrbitCamera map_camera_;
     Ground edit_ground_,map_ground_;
     std::uint64_t terrain_revision_=1;
@@ -972,6 +974,14 @@ public:
                 "\t"+std::to_string(shared_->base())+"\t"+std::to_string(shared_->participants())+"\t"+std::to_string(shared_->reconnecting())+
                 "\n"+shared_status();
         }
+        if(action=="draft_trial_archive"){
+            // Export only a completed nonempty run whose exact design is
+            // still current. Java captures canonical bytes in the same GL task.
+            if(!payload.empty()||!editing_||shared_||map_editing_||placement_pending_||
+               !draft_trial_has_ticks_||!last_draft_trial_design_||*last_draft_trial_design_!=editor_.design())
+                return "Draft test archive unavailable";
+            return "DRAFT ARCHIVE1\n"+std::to_string(draft_trial_serial_)+"\n"+last_draft_trial_;
+        }
         if(action=="draft_trial_result"){
             if(!payload.empty()||(!editing_&&!draft_trial_active())||map_editing_||shared_)return "Draft test result unavailable";
             return draft_trial_report();
@@ -979,6 +989,7 @@ public:
         if(action=="edit"){
             if(draft_trial_active()){
                 last_draft_trial_=draft_trial_report();last_draft_trial_design_=editor_.design();
+                draft_trial_has_ticks_=session_.draft_trial()->ticks>0;
                 editing_=true;map_editing_=false;dirty_=true;++terrain_revision_;
                 return "OK EDIT";
             }
@@ -1566,6 +1577,7 @@ public:
             if(!play::add_demo_props(*v))return "Cannot initialize test map";
             session_=play::Session(std::move(*v));session_.enable_draft_trial();
             session_.camera.yaw=std::acos(-1.0);lesson_.clear();career_map_.clear();last_draft_trial_.clear();last_draft_trial_design_.reset();
+            ++draft_trial_serial_;draft_trial_has_ticks_=false;
             editing_=false;++terrain_revision_;return "OK PLAY";
         }
         if(action=="play"){

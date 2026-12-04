@@ -17,6 +17,18 @@ public final class NamedLibraryTest {
         data=data.add("  Test rover  ",other,3).favorite(2,4).rename(2,"Ровер",5);
         check(data.search("РОВЕР",true).size()==1,"case independent search");
         check(data.payloadBytes()==5,"payload accounting");
+        String report="DRAFT TRIAL1\nSimulation time (s): 1.00\nPhysics ticks: 120\nPeak longitudinal speed (km/h): 12.00\nPeak normalized heat: 0.10\nRemaining integrity (%): 100.00\nCab operational: yes\nNote: Free-drive test, not a standardized performance benchmark";
+        byte[] record=NamedLibrary.Trial.encode(payload,report);
+        NamedLibrary.Trial firstTrial=NamedLibrary.Trial.parse(record);
+        check(firstTrial!=null&&firstTrial.digest.equals(NamedLibrary.trialDigest(payload))&&firstTrial.metrics[2]==12,"canonical trial record");
+        check(!firstTrial.digest.equals(NamedLibrary.trialDigest(other)),"distinct blueprint identity");
+        byte[] record2=NamedLibrary.Trial.encode(other,report.replace("12.00","16.00"));
+        check(firstTrial.compare(NamedLibrary.Trial.parse(record2)).contains("(+4.00)"),"trial comparison delta");
+        NamedLibrary history=new NamedLibrary(false).addTrial("run-1",record,10);
+        check(history.addTrial("run-1",record,20)==history,"idempotent archive retry");
+        check(NamedLibrary.Trial.parse(NamedLibrary.decode(history.encode(),false).find(1).bytes())!=null,"persistent trial history");
+        try{history.addTrial("run-1",record2,20);throw new AssertionError("conflicting archive");}catch(IllegalArgumentException expected){}
+        check(NamedLibrary.Trial.parse(new byte[]{1,2})==null,"invalid trial record");
         NamedLibrary variants=new NamedLibrary(false).add("Rover",payload,1).add("rover (2)",other,2);
         check(variants.variantName(1).equals("Rover (3)"),"case insensitive variant name");
         NamedLibrary fork=variants.add(variants.variantName(1),other,3);

@@ -262,8 +262,11 @@ int main(){
         check(report.starts_with("DRAFT TRIAL1\n")&&report.find("Physics ticks: 120")!=std::string::npos,"trial metrics");
         check(trial->command("edit")=="OK EDIT"&&!trial->draft_trial_active()&&trial->save()==draft&&trial->editor_ui_state()==history,"return preserves draft and history");
         check(trial->command("draft_trial_result")==report&&trial->command("map_export")==map,"result and selected map preserved");
+        check(trial->command("draft_trial_archive")=="DRAFT ARCHIVE1\n1\n"+report,"archive completed exact draft");
         check(trial->command("preset","rover")=="OK"&&trial->command("draft_trial_result").find("Current draft differs from tested construction")!=std::string::npos,"stale result warning");
+        check(trial->command("draft_trial_archive")=="Draft test archive unavailable","archive refuses changed design");
         check(trial->command("undo")=="OK"&&trial->command("draft_trial_result")==report,"matching draft restores result context");
+        check(trial->command("draft_trial_archive")=="DRAFT ARCHIVE1\n1\n"+report,"archive restored after undo");
         check(trial->command("draft_trial_start")=="OK PLAY"&&trial->command("draft_trial_result").find("Physics ticks: 0")!=std::string::npos,"new trial resets counters");
         check(trial->command("edit")=="OK EDIT"&&trial->command("play")=="OK PLAY"&&trial->mission()&&!trial->draft_trial_active(),"ordinary run still uses selected map");
     }

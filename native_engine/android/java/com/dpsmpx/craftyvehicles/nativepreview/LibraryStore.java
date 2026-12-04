@@ -12,6 +12,10 @@ final class LibraryStore {
     LibraryStore(File directory,boolean maps,boolean recovery){
         this.maps=maps;file=new AtomicFile(new File(directory,recovery?(maps?"native-private-map-draft.cvlib":"native-private-draft.cvlib"):maps?"native-map-library.cvlib":"native-vehicle-library.cvlib"));
     }
+    private LibraryStore(File directory,String filename){
+        maps=false;file=new AtomicFile(new File(directory,filename));
+    }
+    static LibraryStore trialHistory(File directory){return new LibraryStore(directory,"native-draft-trials.cvlib");}
     NamedLibrary read()throws IOException{
         File base=file.getBaseFile();
         if(!base.exists()&&!new File(base.getPath()+".bak").exists()&&!new File(base.getPath()+".new").exists())return new NamedLibrary(maps);
