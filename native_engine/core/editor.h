@@ -85,6 +85,65 @@ public:
            domain::add_part(d.blocks,std::move(kind),mirror(at),*reflected)!=domain::Fault::none)return Fault::blocks;
         return commit(std::move(d));
     }
+    struct GroupScope {
+        std::set<Id> parts,nodes,beams,flex,boundary_beams,boundary_flex;
+        bool cab=false;
+    };
+    std::optional<GroupScope> group_scope(const std::set<Selection>& selection)const{
+        if(selection.empty())return std::nullopt;
+        auto expanded=selection;
+        // Selecting a beam or flexible link means selecting its endpoints.
+        for(const auto s:selection){
+            if(s.kind==ObjectKind::beam){
+                const auto it=std::find_if(design_.beams.begin(),design_.beams.end(),[&](const auto& b){return b.id==s.id;});
+                if(it==design_.beams.end())return std::nullopt;
+                expanded.erase(s);expanded.insert({ObjectKind::node,it->a});expanded.insert({ObjectKind::node,it->b});
+            }else if(s.kind==ObjectKind::flex){
+                const auto it=std::find_if(design_.flex.begin(),design_.flex.end(),[&](const auto& f){return f.id==s.id;});
+                if(it==design_.flex.end())return std::nullopt;
+                expanded.erase(s);expanded.insert({ObjectKind::node,it->a});expanded.insert({ObjectKind::node,it->b});
+            }
+        }
+        GroupScope result;auto& parts=result.parts;auto& nodes=result.nodes;
+        for(auto s:expanded){
+            if(s.kind==ObjectKind::part){
+                if(std::none_of(design_.blocks.parts.begin(),design_.blocks.parts.end(),[&](const auto& p){return p.id==s.id;}))return std::nullopt;
+                parts.insert(s.id);
+            }else if(s.kind==ObjectKind::node){
+                auto n=std::find_if(design_.nodes.begin(),design_.nodes.end(),[&](const auto& p){return p.id==s.id;});
+                if(n==design_.nodes.end())return std::nullopt;
+                if(n->port)parts.insert(n->port->part);
+                nodes.insert(s.id);
+            }else return std::nullopt;
+        }
+        for(const auto& n:design_.nodes)if(n.port&&parts.contains(n.port->part))nodes.insert(n.id);
+        for(const auto& p:design_.blocks.parts)if(parts.contains(p.id)&&p.kind=="cab")result.cab=true;
+        const auto count_links=[&](const auto& links,auto& internal,auto& boundary){
+            for(const auto& l:links){
+                const bool a=nodes.contains(l.a),b=nodes.contains(l.b);
+                if(a&&b)internal.insert(l.id);
+                else if(a!=b)boundary.insert(l.id);
+            }
+        };
+        count_links(design_.beams,result.beams,result.boundary_beams);
+        count_links(design_.flex,result.flex,result.boundary_flex);
+        return result;
+    }
+    // Expand only across explicit frame connections. Grid adjacency alone
+    // does not imply a request to select the entire vehicle.
+    std::optional<std::set<Selection>> connected_group(const std::set<Selection>& selection)const{
+        auto current=selection;
+        for(;;){
+            const auto scope=group_scope(current);if(!scope)return std::nullopt;
+            if(scope->boundary_beams.empty()&&scope->boundary_flex.empty()){
+                for(auto id:scope->parts)current.insert({ObjectKind::part,id});
+                for(auto id:scope->nodes)current.insert({ObjectKind::node,id});
+                return current;
+            }
+            for(auto id:scope->boundary_beams)current.insert({ObjectKind::beam,id});
+            for(auto id:scope->boundary_flex)current.insert({ObjectKind::flex,id});
+        }
+    }
     // Parts carry their ports. Copies include only internal connections;
     // translating a selection spanning a boundary connection is rejected.
     Fault transform_group(const std::set<Selection>& selection,Cell delta,bool copy,unsigned rotation=0,Cell pivot={}){
@@ -92,34 +151,9 @@ public:
         if(delta.x<-32||delta.x>32||delta.y<-16||delta.y>16||delta.z<-32||delta.z>32||rotation>=domain::bases.size()||!vehicle::inside(pivot))return Fault::bounds;
         const auto basis=domain::bases[rotation];
         const auto point=[&](Cell at,Cell origin,Cell offset){return vehicle::add(vehicle::add(origin,vehicle::transform(basis,{at.x-origin.x,at.y-origin.y,at.z-origin.z})),offset);};
-        auto expanded=selection;
-        // Selecting a beam or flexible link means selecting its endpoints.
-        for(const auto s:selection){
-            if(s.kind==ObjectKind::beam){
-                const auto it=std::find_if(design_.beams.begin(),design_.beams.end(),[&](const auto& b){return b.id==s.id;});
-                if(it==design_.beams.end())return Fault::reference;
-                expanded.erase(s);expanded.insert({ObjectKind::node,it->a});expanded.insert({ObjectKind::node,it->b});
-            }else if(s.kind==ObjectKind::flex){
-                const auto it=std::find_if(design_.flex.begin(),design_.flex.end(),[&](const auto& f){return f.id==s.id;});
-                if(it==design_.flex.end())return Fault::reference;
-                expanded.erase(s);expanded.insert({ObjectKind::node,it->a});expanded.insert({ObjectKind::node,it->b});
-            }
-        }
-        std::set<Id> parts,nodes;
-        for(auto s:expanded){
-            if(s.kind==ObjectKind::part){
-                if(std::none_of(design_.blocks.parts.begin(),design_.blocks.parts.end(),[&](const auto& p){return p.id==s.id;}))return Fault::reference;
-                parts.insert(s.id);
-            }else if(s.kind==ObjectKind::node){
-                auto n=std::find_if(design_.nodes.begin(),design_.nodes.end(),[&](const auto& p){return p.id==s.id;});
-                if(n==design_.nodes.end())return Fault::reference;
-                if(n->port)parts.insert(n->port->part);
-                nodes.insert(s.id);
-            }else return Fault::reference;
-        }
-        for(const auto& n:design_.nodes)if(n.port&&parts.contains(n.port->part))nodes.insert(n.id);
-        const auto boundary=[&](const auto& l){return nodes.contains(l.a)!=nodes.contains(l.b);};
-        if(!copy&&(std::any_of(design_.beams.begin(),design_.beams.end(),boundary)||std::any_of(design_.flex.begin(),design_.flex.end(),boundary)))return Fault::reference;
+        const auto scope=group_scope(selection);if(!scope)return Fault::reference;
+        const auto& parts=scope->parts;const auto& nodes=scope->nodes;
+        if(!copy&&(!scope->boundary_beams.empty()||!scope->boundary_flex.empty()))return Fault::reference;
         auto d=design_;std::map<Id,Id> pm,nm;
         auto np=next_part_,nn=next_node_,nb=next_beam_,nf=next_flex_;
         for(const auto& p:design_.blocks.parts)if(parts.contains(p.id)){

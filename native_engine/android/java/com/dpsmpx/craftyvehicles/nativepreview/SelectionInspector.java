@@ -55,6 +55,23 @@ final class SelectionInspector {
             return result;
         }
     }
+    static final class GroupScope {
+        final int selected,parts,nodes,beams,flex,boundaryBeams,boundaryFlex;
+        final boolean cab;
+        GroupScope(int[] v){selected=v[0];parts=v[1];nodes=v[2];beams=v[3];flex=v[4];boundaryBeams=v[5];boundaryFlex=v[6];cab=v[7]==1;}
+        static GroupScope parse(String raw){
+            if(raw==null||raw.length()>256)return null;
+            String[] p=raw.split("\\t",-1);
+            if(p.length!=9||!p[0].equals("GROUP SCOPE1"))return null;
+            int[] v=new int[8];
+            try{for(int i=0;i<8;i++){v[i]=Integer.parseInt(p[i+1]);if(v[i]<0||v[i]>10000)return null;}}
+            catch(NumberFormatException e){return null;}
+            if(v[0]==0||v[1]+v[2]==0||v[7]>1||v[7]==1&&v[1]==0)return null;
+            return new GroupScope(v);
+        }
+        boolean canMove(){return boundaryBeams==0&&boundaryFlex==0;}
+        boolean canCopy(){return !cab;}
+    }
     static final class ElementGroup {
         final ElementList list;
         private final Set<String> selected=new LinkedHashSet<>();

@@ -21,6 +21,11 @@ public final class EditorInspectorTest {
         group.clear();check(group.payload().equals("[]"),"clear group");
         check(SelectionInspector.ElementGroup.parse("ELEMENT GROUP1\n0:99\n0\t1\tCab\t0\t0\t0")==null,"unknown initial selection");
         check(SelectionInspector.ElementGroup.parse("ELEMENT GROUP1\n0:1,0:1\n0\t1\tCab\t0\t0\t0")==null,"duplicate initial selection");
+        SelectionInspector.GroupScope scope=SelectionInspector.GroupScope.parse("GROUP SCOPE1\t1\t2\t3\t1\t0\t1\t0\t0");
+        check(scope!=null&&!scope.canMove()&&scope.canCopy()&&scope.parts==2,"boundary scope");
+        SelectionInspector.GroupScope cabScope=SelectionInspector.GroupScope.parse("GROUP SCOPE1\t2\t2\t3\t1\t1\t0\t0\t1");
+        check(cabScope!=null&&cabScope.canMove()&&!cabScope.canCopy(),"cab copy restriction");
+        check(SelectionInspector.GroupScope.parse("GROUP SCOPE1\t0\t0\t0\t0\t0\t0\t0\t0")==null&&SelectionInspector.GroupScope.parse("GROUP SCOPE1\t1\t1\t0\t0\t0\t0\t0\t2")==null,"malformed scope");
         SelectionInspector part=SelectionInspector.parse("INSPECTOR1\nPART\t3\t1\t5\tCab\nPosition\t1, 2, 3");
         check(part!=null&&part.has(SelectionInspector.LOGIC)&&!part.has(SelectionInspector.TUNING),"part caps");
         check(SelectionInspector.parse("INSPECTOR1\nPORT\t2\t1\t1\tPort")==null,"port cannot move");

@@ -885,6 +885,7 @@ public final class NativeActivity extends Activity {
             else Toast.makeText(this,tr("Invalid result event"),Toast.LENGTH_SHORT).show();
             return;
         }
+        if(message.startsWith("GROUP SCOPE1\t")){if(inspectorContext())groupScopeDialog(message);return;}
         if(message.startsWith("ELEMENT GROUP1\n")){if(inspectorContext())elementGroupDialog(message);return;}
         if(message.startsWith("ELEMENT LIST\n")){if(editing&&!mapEditing&&!paused)elementListDialog(message.substring("ELEMENT LIST\n".length()));return;}
         if(message.startsWith("ELEMENT POSITION\n")){if(editing&&!mapEditing&&!paused)elementPositionDialog(message.substring("ELEMENT POSITION\n".length()));return;}
@@ -1244,6 +1245,26 @@ public final class NativeActivity extends Activity {
                 editCommand("element_move","["+old[0]+","+old[1]+","+old[2]+","+old[3]+","+old[4]+","+old[5]+","+x+","+y+","+z+","+(old[0]==0?yaw.getValue():0)+"]");
             }catch(NumberFormatException e){editorMessage("Invalid element position");}
         }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void groupScopeDialog(String raw){
+        if(!inspectorContext())return;
+        SelectionInspector.GroupScope scope=SelectionInspector.GroupScope.parse(raw);
+        if(scope==null){editorMessage("Invalid group selection");return;}
+        clearInput();
+        String summary=tr("Selected elements")+": "+scope.selected+"\n"+tr("Affected parts")+": "+scope.parts+"\n"+
+            tr("Affected nodes and ports")+": "+scope.nodes+"\n"+tr("Internal rigid connections")+": "+scope.beams+"\n"+
+            tr("Internal flexible connections")+": "+scope.flex+"\n"+tr("Boundary rigid connections")+": "+scope.boundaryBeams+"\n"+
+            tr("Boundary flexible connections")+": "+scope.boundaryFlex+"\n\n"+
+            tr(scope.canMove()?"No boundary connection blocks movement or rotation.":"Movement and rotation require all boundary connections to be included.")+"\n"+
+            tr(scope.canCopy()?"Copy includes internal connections only.":"Copy is unavailable because the selection includes a cab.")+"\n"+
+            tr("Geometry and budget are checked separately in the preview.");
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(tr("Selection dependencies")).setMessage(summary)
+            .setNegativeButton(tr("Close"),null).setPositiveButton(tr("Transform selection"),(d,w)->{if(inspectorContext())transformSelection();});
+        if(!scope.canMove())dialog.setNeutralButton(tr("Include connected elements"),(d,w)->{
+            if(inspectorContext())new AlertDialog.Builder(this).setMessage(tr("Expand selection across all connected frame links? This may select more of the vehicle."))
+                .setPositiveButton(tr("Apply"),(a,b)->{if(inspectorContext())editCommand("group_expand","");}).setNegativeButton(tr("Cancel"),null).show();
+        });
+        dialog.show();
     }
     private void transformSelection(){
         if(!inspectorContext())return;
@@ -2854,7 +2875,7 @@ public final class NativeActivity extends Activity {
             if(info.has(SelectionInspector.BEAM_PROFILE)||info.has(SelectionInspector.FLEX_PROFILE))inspectorAction(body,"Connection profile",()->connectionProfile(info),true,dismiss);
             if(info.has(SelectionInspector.LOGIC))inspectorAction(body,"Logic settings",()->editCommand("logic_get",""),false,dismiss);
             if(info.has(SelectionInspector.TUNING))inspectorAction(body,"Part tuning",()->editCommand("tune_get",""),false,dismiss);
-            inspectorAction(body,"Transform selection",()->transformSelection(),false,dismiss);
+            inspectorAction(body,"Transform selection",()->editCommand("group_scope_ui",""),false,dismiss);
             inspectorAction(body,"Delete selection",()->editCommand("erase",""),false,dismiss);
             inspectorAction(body,"Clear selection",()->editCommand("group_clear",""),false,dismiss);
         }

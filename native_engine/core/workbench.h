@@ -1593,6 +1593,19 @@ public:
             if(kind==1&&yaw!=0)return "Invalid element position";
             return apply(kind==0?editor_.move_part(id,{x,y,z},static_cast<unsigned>(yaw)):editor_.move_node(id,{x,y,z}));
         }
+        if(action=="group_scope_ui"||action=="group_expand"){
+            if(placement_pending_)return "Confirm or cancel placement first";
+            auto current=group_;if(current.empty()&&selected_)current.insert(*selected_);
+            const auto scope=editor_.group_scope(current);if(!scope)return "Select an element first";
+            if(action=="group_expand"){
+                auto expanded=editor_.connected_group(current);if(!expanded)return "Selection changed";
+                clear_selection();multi_=true;tool_=Tool::select;group_=std::move(*expanded);invalidate();
+                return "Selected group: "+std::to_string(group_.size());
+            }
+            return "GROUP SCOPE1\t"+std::to_string(current.size())+"\t"+std::to_string(scope->parts.size())+"\t"+
+                std::to_string(scope->nodes.size())+"\t"+std::to_string(scope->beams.size())+"\t"+std::to_string(scope->flex.size())+"\t"+
+                std::to_string(scope->boundary_beams.size())+"\t"+std::to_string(scope->boundary_flex.size())+"\t"+std::to_string(scope->cab);
+        }
         if(action=="group_list"){
             if(placement_pending_)return "Confirm or cancel placement first";
             const auto list=command("element_list");

@@ -16,6 +16,15 @@ int main(){
     auto original=ed.design();
     check(ed.add_part("block",{0,1,2})!=f::Fault::none&&ed.design()==original,"overlap rollback");
     check(ed.add_beam(2,1)==f::Fault::duplicate&&ed.design()==original,"duplicate rollback");
+    {
+        const auto scope=ed.group_scope({{cv::editor::ObjectKind::part,1}});
+        check(scope&&scope->parts.size()==1&&scope->nodes.size()==1&&scope->boundary_beams.size()==1&&scope->beams.empty(),"single part boundary scope");
+        const auto expanded=ed.connected_group({{cv::editor::ObjectKind::part,1}});
+        check(expanded.has_value(),"connected scope expansion");
+        const auto closed=ed.group_scope(*expanded);
+        check(closed&&closed->parts.size()==2&&closed->nodes.size()==2&&closed->beams.size()==1&&closed->boundary_beams.empty(),"closed dependency scope");
+        check(ed.design()==original&&!ed.group_scope({{cv::editor::ObjectKind::part,999999}}),"scope is read only and rejects missing part");
+    }
     check(ed.add_node({4,8,8})==f::Fault::none&&ed.add_beam(1,3)==f::Fault::none&&ed.add_beam(2,3)==f::Fault::none,"diagonal");
     auto frame=ed.design();
     check(ed.move_part(1,{0,1,0},1)==f::Fault::port&&ed.design()==frame,"port rotation rejected");

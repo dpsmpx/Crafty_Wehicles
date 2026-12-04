@@ -1432,6 +1432,20 @@ final class UiLanguage {
     }
     static {
         RU.put("Transform selection","Трансформация выделения");
+        RU.put("Selection dependencies","Зависимости выделения");
+        RU.put("Affected parts","Затрагиваемые детали");
+        RU.put("Affected nodes and ports","Затрагиваемые узлы и порты");
+        RU.put("Internal rigid connections","Внутренние жёсткие связи");
+        RU.put("Internal flexible connections","Внутренние гибкие связи");
+        RU.put("Boundary rigid connections","Граничные жёсткие связи");
+        RU.put("Boundary flexible connections","Граничные гибкие связи");
+        RU.put("No boundary connection blocks movement or rotation.","Граничные связи не препятствуют перемещению или повороту.");
+        RU.put("Movement and rotation require all boundary connections to be included.","Для перемещения и поворота необходимо включить все граничные связи.");
+        RU.put("Copy includes internal connections only.","При копировании сохраняются только внутренние связи.");
+        RU.put("Copy is unavailable because the selection includes a cab.","Копирование недоступно: в выделение входит кабина.");
+        RU.put("Geometry and budget are checked separately in the preview.","Геометрия и лимиты проверяются отдельно при предпросмотре.");
+        RU.put("Include connected elements","Включить связанные элементы");
+        RU.put("Expand selection across all connected frame links? This may select more of the vehicle.","Расширить выделение по всем связям рамы? Это может выделить большую часть машины.");
         RU.put("Confirm transform","Подтвердить трансформацию");
         RU.put("Cancel transform","Отменить трансформацию");
         RU.put("Group preview ready; confirm to apply","Предпросмотр группы готов; подтвердите изменение");
