@@ -60,13 +60,115 @@ inline PackedInstance pack(const Instance& i,Material material=Material::legacy)
     return p;
 }
 struct Batches {std::vector<PackedInstance> boxes,cylinders;};
+// Continuous structural geometry over the full rectangular footprint.
+// The snapshot stores one proxy per occupied cell in canonical footprint
+// order. Emit the complete visual only for piece zero, retaining all
+// original proxies for picking, replay and the lightweight mode.
+inline bool structural_part(Batches& out,const Instance& i,const domain::Spec& spec){
+    const auto id=spec.id;
+    const bool standard=id=="block",light=id=="light_block",reinforced=id=="reinforced_block";
+    const bool armor=id=="armor"||id=="armor_long";
+    const bool rail=id=="beam_2"||id=="beam_3"||id=="beam_5"||id=="crossbeam_3"||id=="pillar";
+    const bool platform=id=="platform";
+    if(!standard&&!light&&!reinforced&&!armor&&!rail&&!platform)return false;
+    if(i.key.kind!=Kind::part)return false;
+    if(i.key.piece!=0)return true;
+    const auto& a=i.visual_axes;
+    const Vec3 half{spec.size.x*0.5,spec.size.y*0.5,spec.size.z*0.5};
+    const Vec3 center=i.shape.center+a[0]*(half.x-0.5)+a[1]*(half.y-0.5)+a[2]*(half.z-0.5);
+    const Vec3 metal{0.46,0.49,0.52},dark{0.18,0.20,0.22};
+    const auto box=[&](Vec3 p,Vec3 h,Vec3 color,Material material=Material::painted){
+        out.boxes.push_back(pack(Instance{{},i.owner,{center+a[0]*p.x+a[1]*p.y+a[2]*p.z,h,a},color},material));
+    };
+    if(standard){
+        box({},{0.44,0.44,0.44},i.color);
+        for(double sign:{-1.0,1.0}){
+            box({sign*0.47,0,0},{0.03,0.35,0.35},i.color*0.80,Material::metal);
+            box({0,sign*0.47,0},{0.35,0.03,0.35},i.color*0.80,Material::metal);
+            box({0,0,sign*0.47},{0.35,0.35,0.03},i.color*0.80,Material::metal);
+        }
+    }else if(light){
+        // Hollow square tube: four longitudinal rails and flange rings.
+        for(double sign:{-1.0,1.0}){
+            box({sign*0.36,0,0},{0.065,0.36,0.49},i.color);
+            box({0,sign*0.36,0},{0.29,0.065,0.49},i.color);
+            for(double end:{-1.0,1.0}){
+                box({sign*0.43,0,end*0.46},{0.07,0.43,0.04},metal,Material::metal);
+                box({0,sign*0.43,end*0.46},{0.36,0.07,0.04},metal,Material::metal);
+            }
+        }
+    }else if(reinforced){
+        box({},{0.46,0.46,0.46},i.color);
+        for(double x:{-1.0,1.0})for(double y:{-1.0,1.0})
+            box({x*0.40,y*0.40,0},{0.10,0.10,0.50},metal,Material::metal);
+        for(double sign:{-1.0,1.0})
+            box({0,0,sign*0.48},{0.39,0.39,0.02},dark,Material::metal);
+    }else if(armor){
+        // Solid thick armor with raised plates, exposed retaining strips.
+        box({},{half.x-0.025,half.y-0.055,half.z-0.025},i.color,Material::metal);
+        for(double sign:{-1.0,1.0}){
+            box({0,sign*0.465,0},{half.x-0.045,0.035,half.z-0.045},i.color);
+            box({sign*0.465,0,0},{0.035,0.32,half.z-0.08},i.color*0.78,Material::metal);
+            box({0,0,sign*(half.z-0.025)},{0.37,0.29,0.025},metal,Material::metal);
+        }
+    }else if(platform){
+        box({0,0.22,0},{half.x,0.15,half.z},i.color,Material::grille);
+        for(double sign:{-1.0,1.0}){
+            box({sign*(half.x-0.09),0.05,0},{0.09,0.28,half.z},metal,Material::metal);
+            box({0,0.05,sign*(half.z-0.09)},{half.x-0.18,0.28,0.09},metal,Material::metal);
+        }
+        for(double x:{-1.0,0.0,1.0})box({x,-0.19,0},{0.10,0.19,half.z-0.18},i.color);
+    }else{
+        // Beam axis is local X, Y or Z depending on the catalog footprint.
+        // Full-length I-section web and flanges with end attachment plates.
+        const unsigned axis=spec.size.x>1?0:spec.size.y>1?1:2;
+        const unsigned u=(axis+1)%3,v=(axis+2)%3;
+        const std::array<double,3> h{half.x,half.y,half.z};
+        const auto local=[&](double along,double across,double height){
+            std::array<double,3> q{};q[axis]=along;q[u]=across;q[v]=height;
+            return Vec3{q[0],q[1],q[2]};
+        };
+        box({},local(h[axis]-0.07,0.09,0.34),i.color);
+        for(double sign:{-1.0,1.0}){
+            box(local(0,0,sign*0.40),local(h[axis]-0.07,0.44,0.06),i.color);
+            box(local(sign*(h[axis]-0.04),0,0),local(0.04,0.49,0.49),metal,Material::metal);
+        }
+    }
+    return true;
+}
+// Freeform frame beams use their existing oriented bounds rather than
+// catalog cell counts. Geometry is normalized to the actual cross-section.
+inline bool detailed_frame_beam(Batches& out,const Instance& i){
+    if(i.key.kind!=Kind::beam||i.shape.kind!=ShapeKind::box)return false;
+    const auto& b=i.shape;
+    const std::array<double,3> h{b.half.x,b.half.y,b.half.z};
+    const unsigned axis=static_cast<unsigned>(std::max_element(h.begin(),h.end())-h.begin());
+    const unsigned u=(axis+1)%3,v=(axis+2)%3;
+    const auto local=[&](double along,double across,double height){
+        std::array<double,3> q{};q[axis]=along;q[u]=across;q[v]=height;
+        return Vec3{q[0],q[1],q[2]};
+    };
+    const auto box=[&](Vec3 p,Vec3 half,Vec3 c,Material material){
+        const auto center=b.center+b.axes[0]*p.x+b.axes[1]*p.y+b.axes[2]*p.z;
+        out.boxes.push_back(pack(Instance{{},i.owner,{center,half,b.axes},c},material));
+    };
+    const double end=std::min(h[axis]*0.10,std::max(h[u],h[v])*0.30);
+    box({},local(h[axis]-end,h[u]*0.25,h[v]*0.72),i.color,Material::metal);
+    for(double sign:{-1.0,1.0}){
+        box(local(0,0,sign*h[v]*0.84),local(h[axis]-end,h[u],h[v]*0.16),i.color,Material::painted);
+        box(local(sign*(h[axis]-end*0.5),0,0),local(end*0.5,h[u],h[v]),i.color*0.75,Material::metal);
+    }
+    return true;
+}
 // First original low-poly model pack. All pieces share the existing two
 // instanced meshes; no per-part GPU allocation. Coordinates are in the
 // canonical one-cell frame (+Z forward, +Y up, +X wheel axle).
 inline bool detailed_part(Batches& out,const Instance& i){
     const auto id=i.visual_id;
     const auto* spec=domain::find_spec(id);
-    if(!spec||spec->size!=vehicle::Cell{1,1,1})return false;
+    if(!spec)return false;
+    if(structural_part(out,i,*spec))return true;
+    if(spec->size!=vehicle::Cell{1,1,1})return false;
     const auto& a=i.visual_axes;
     const auto place=[&](Vec3 p){return i.shape.center+a[0]*p.x+a[1]*p.y+a[2]*p.z;};
     const auto box=[&](Vec3 p,Vec3 h,Vec3 c,Material material=Material::painted){
@@ -182,7 +284,7 @@ inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detaile
     result.boxes.reserve(boxes+extra_boxes);
     result.cylinders.reserve(scene.instances.size()-boxes);
     for(const auto& i:scene.instances){
-        if(detailed&&detailed_part(result,i))continue;
+        if(detailed&&(detailed_frame_beam(result,i)||detailed_part(result,i)))continue;
         (i.shape.kind==ShapeKind::box?result.boxes:result.cylinders).push_back(pack(i));
     }
     return result;

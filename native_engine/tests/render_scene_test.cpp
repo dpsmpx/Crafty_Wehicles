@@ -68,8 +68,9 @@ int main(){
             check(p.material>=1&&p.material<r::material_layers&&std::floor(p.material)==p.material,"valid detailed material");
             used_materials.insert(static_cast<unsigned>(p.material));
         }
-        // Every supported model must remain inside its one-cell envelope
-        // for every legal orientation. Check actual primitive vertices.
+        // Every supported model must remain inside its complete footprint
+        // for every legal orientation. The origin is the first occupied
+        // cell, so its local interval is [-0.5,size-0.5] on each axis.
         for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
             instance.visual_axes=r::part_visual_axes(yaw);
             r::Batches oriented;
@@ -82,13 +83,55 @@ int main(){
                         const Vec3 point{p.model[0]*x.x+p.model[4]*x.y+p.model[8]*x.z+p.model[12],
                             p.model[1]*x.x+p.model[5]*x.y+p.model[9]*x.z+p.model[13],
                             p.model[2]*x.x+p.model[6]*x.y+p.model[10]*x.z+p.model[14]};
-                        check(std::max({std::abs(point.x),std::abs(point.y),std::abs(point.z)})<=0.500001,"model inside cell envelope");
+                        const auto& axes=instance.visual_axes;
+                        const Vec3 q{dot(point,axes[0]),dot(point,axes[1]),dot(point,axes[2])};
+                        check(q.x>=-0.500001&&q.y>=-0.500001&&q.z>=-0.500001&&
+                              q.x<=spec.size.x-0.499999&&q.y<=spec.size.y-0.499999&&q.z<=spec.size.z-0.499999,"model inside footprint envelope");
                     }
                 }
             }
         }
     }
-    check(supported==19&&used_materials.size()==r::material_layers-1,"M02 model and material coverage");
+    check(supported==30&&used_materials.size()==r::material_layers-1,"M03 model and material coverage");
+    // All occupied-cell proxies remain available in legacy batches. Only
+    // the first emits a continuous detailed structural model, regardless
+    // of orientation or scene order.
+    for(const auto* id:{"beam_2","beam_3","beam_5","crossbeam_3","pillar","platform","armor_long"}){
+        const auto& spec=*cv::domain::find_spec(id);
+        for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+            r::Scene structure;
+            const auto footprint=cv::domain::footprint(spec,{0,8,0},yaw);
+            std::uint32_t piece=0;
+            for(auto c:footprint)structure.instances.push_back({{r::Kind::part,1,piece++},0,
+                {{double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5}},spec.color,spec.id,r::part_visual_axes(yaw)});
+            check(footprint.size()>1,"multi-cell model fixture");
+            const auto legacy=r::batches(structure);
+            check(legacy.boxes.size()==footprint.size()&&legacy.cylinders.empty(),"legacy occupied cells preserved");
+            r::Batches first;
+            check(r::detailed_part(first,structure.instances.front()),"complete structural model");
+            const auto model=r::batches(structure,0,true);
+            check(model.boxes==first.boxes&&model.cylinders==first.cylinders,"one model per multi-cell part");
+            std::reverse(structure.instances.begin(),structure.instances.end());
+            const auto reversed=r::batches(structure,0,true);
+            check(reversed.boxes==model.boxes&&reversed.cylinders==model.cylinders,"multi-cell model independent of snapshot order");
+        }
+    }
+    for(unsigned axis=0;axis<3;++axis){
+        const auto a=r::axes(rotation_delta({0,1,0},0.47));
+        std::array<double,3> h{0.08,0.08,0.08};h[axis]=1.7;
+        const r::Instance beam{{r::Kind::beam,1,0},0,{{1,2,3},{h[0],h[1],h[2]},a},{0.6,0.7,0.8}};
+        r::Scene frame;frame.instances.push_back(beam);
+        const auto simple=r::batches(frame),detailed=r::batches(frame,0,true);
+        check(simple.boxes.size()==1&&detailed.boxes.size()==5&&detailed.cylinders.empty(),"freeform beam I-section");
+        const auto mesh=r::primitive(ShapeKind::box);
+        for(const auto& p:detailed.boxes)for(const auto& v:mesh.vertices){
+            const auto x=v.position;
+            const Vec3 point{p.model[0]*x.x+p.model[4]*x.y+p.model[8]*x.z+p.model[12]-1,
+                p.model[1]*x.x+p.model[5]*x.y+p.model[9]*x.z+p.model[13]-2,
+                p.model[2]*x.x+p.model[6]*x.y+p.model[10]*x.z+p.model[14]-3};
+            for(unsigned k=0;k<3;++k)check(std::abs(dot(point,a[k]))<=h[k]+1e-6,"frame beam stays within oriented bounds");
+        }
+    }
     for(bool off:{false,true}){
         const auto wheel=[&](std::string_view id){
             r::Batches result;
