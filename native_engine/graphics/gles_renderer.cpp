@@ -50,6 +50,8 @@ out highp vec3 materialPosition;
 #endif
 #if CV_TEXTURE
 layout(location=11) in float instanceMaterial;
+layout(location=12) in vec2 vertexUV;
+out highp vec2 partUV;
 out highp vec3 localPosition;
 out mediump vec3 localNormal;
 flat out mediump float materialLayer;
@@ -65,7 +67,7 @@ void main(){
     materialPosition=position*partScale;
 #endif
 #if CV_TEXTURE
-    localPosition=position;localNormal=normal;materialLayer=instanceMaterial;
+    localPosition=position;localNormal=normal;materialLayer=instanceMaterial;partUV=vertexUV;
 #endif
     worldNormal=normalMatrix*normal;
     color=vertexColor*tint;
@@ -79,6 +81,7 @@ in highp vec3 materialPosition;
 #endif
 #if CV_TEXTURE
 uniform highp sampler2DArray materialTexture;
+in highp vec2 partUV;
 in highp vec3 localPosition;
 in mediump vec3 localNormal;
 flat in mediump float materialLayer;
@@ -104,18 +107,26 @@ void main(){
 #endif
 #if CV_TEXTURE
     {
+        // Evaluate gradients before selecting a material path. Detailed
+        // primitives sample a single authored UV projection. Layer zero
+        // keeps the exact historical triplanar texture for old scenes.
+        highp vec2 ux=dFdx(partUV),uy=dFdy(partUV);
+        highp vec3 uv=localPosition*2.0;
+        highp vec3 dx=dFdx(uv),dy=dFdy(uv);
+        if(materialLayer>0.5){
+            float grain=textureGrad(materialTexture,vec3(partUV,materialLayer),ux,uy).r;
+            surfaceColor*=0.72+0.56*grain;
+        }else{
         vec3 weights=abs(normalize(localNormal));
         weights/=max(weights.x+weights.y+weights.z,0.001);
-        highp vec3 uv=localPosition*2.0;
         // Most block faces are axis aligned in part space. A projection with
-        // exactly zero weight contributes nothing. Explicit gradients keep
-        // mip selection defined even when adjacent fragments take other paths.
-        highp vec3 dx=dFdx(uv),dy=dFdy(uv);
+        // exactly zero weight contributes nothing.
         float grain=0.0;
         if(weights.x>0.0)grain+=weights.x*textureGrad(materialTexture,vec3(uv.yz,materialLayer),dx.yz,dy.yz).r;
         if(weights.y>0.0)grain+=weights.y*textureGrad(materialTexture,vec3(uv.xz,materialLayer),dx.xz,dy.xz).r;
         if(weights.z>0.0)grain+=weights.z*textureGrad(materialTexture,vec3(uv.xy,materialLayer),dx.xy,dy.xy).r;
         surfaceColor*=0.86+0.28*grain;
+        }
     }
 #endif
     fragColor=vec4(clamp(surfaceColor*(0.38+0.62*diffuse),0.0,1.0),1.0);
@@ -183,7 +194,7 @@ void main(){
     fragColor=vec4(c,1.0);
 }
 )GLSL";
-struct GpuVertex {float position[3],normal[3],color[3];};
+struct GpuVertex {float position[3],normal[3],color[3],uv[2];};
 static_assert(std::is_standard_layout_v<PackedInstance>);
 std::string info(GLuint object,bool shader){
     GLint length=0;
@@ -375,12 +386,13 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     for(auto i:mesh.indices)if(i>=mesh.vertices.size()){error_="mesh index out of bounds";return false;}
     std::vector<GpuVertex> verts;verts.reserve(mesh.vertices.size());
     for(const auto& v:mesh.vertices){
-        if(!finite(v.position)||!finite(v.normal)||!finite(v.color)||norm(v.position)>1e6||norm(v.normal)<1e-8){
+        if(!finite(v.position)||!finite(v.normal)||!finite(v.color)||norm(v.position)>1e6||norm(v.normal)<1e-8||
+           !std::isfinite(v.uv[0])||!std::isfinite(v.uv[1])||std::abs(v.uv[0])>1e6||std::abs(v.uv[1])>1e6){
             error_="invalid mesh vertex";return false;
         }
         verts.push_back({{float(v.position.x),float(v.position.y),float(v.position.z)},
                          {float(v.normal.x),float(v.normal.y),float(v.normal.z)},
-                         {float(v.color.x),float(v.color.y),float(v.color.z)}});
+                         {float(v.color.x),float(v.color.y),float(v.color.z)},{float(v.uv[0]),float(v.uv[1])}});
     }
     GpuMesh m;
     glGenVertexArrays(1,&m.vao);glBindVertexArray(m.vao);
@@ -389,6 +401,7 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     attrib(0,3,sizeof(GpuVertex),offsetof(GpuVertex,position));
     attrib(1,3,sizeof(GpuVertex),offsetof(GpuVertex,normal));
     attrib(2,3,sizeof(GpuVertex),offsetof(GpuVertex,color));
+    attrib(12,2,sizeof(GpuVertex),offsetof(GpuVertex,uv));
     glGenBuffers(1,&m.indices);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,m.indices);
     if(mesh.vertices.size()<=65536){
         // Same indices, narrower representation for small meshes.
@@ -417,7 +430,7 @@ bool GlesRenderer::initialize(){
     if(!glGetString(GL_VERSION)){error_="no current GLES context";return false;}
     GLint major=0,attributes=0;
     glGetIntegerv(GL_MAJOR_VERSION,&major);glGetIntegerv(GL_MAX_VERTEX_ATTRIBS,&attributes);
-    if(major<3||attributes<12){error_="GLES 3 with 12 attributes required";return false;}
+    if(major<3||attributes<13){error_="GLES 3 with 13 attributes required";return false;}
     // Bit 0 = procedural detail, bit 1 = texture. Compile all three
     // effect permutations at initialization, never on a gameplay frame.
     for(unsigned mask=1;mask<=3;++mask){

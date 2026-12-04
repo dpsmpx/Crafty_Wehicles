@@ -2,12 +2,13 @@
 #include "render_scene.h"
 #include "material_texture.h"
 namespace cv::render {
-struct Vertex {Vec3 position,normal,color;};
+using UV=std::array<double,2>;
+struct Vertex {Vec3 position,normal,color;UV uv{};};
 struct Mesh {std::vector<Vertex> vertices;std::vector<std::uint32_t> indices;};
-inline void triangle(Mesh& mesh,Vec3 a,Vec3 b,Vec3 c,Vec3 color){
+inline void triangle(Mesh& mesh,Vec3 a,Vec3 b,Vec3 c,Vec3 color,UV ta={},UV tb={},UV tc={}){
     auto n=cross(b-a,c-a);const auto l=norm(n);if(l<1e-12)return;
     n=n/l;const auto first=static_cast<std::uint32_t>(mesh.vertices.size());
-    mesh.vertices.insert(mesh.vertices.end(),{{a,n,color},{b,n,color},{c,n,color}});
+    mesh.vertices.insert(mesh.vertices.end(),{{a,n,color,ta},{b,n,color,tb},{c,n,color,tc}});
     mesh.indices.insert(mesh.indices.end(),{first,first+1,first+2});
 }
 inline void quad(Mesh& mesh,Vec3 a,Vec3 b,Vec3 c,Vec3 d,Vec3 color){
@@ -21,16 +22,24 @@ inline Mesh primitive(ShapeKind kind){
         constexpr std::array<Vec3,3> a{{{1,0,0},{0,1,0},{0,0,1}}};
         for(std::size_t i=0;i<3;++i)for(int sign:{-1,1}){
             const auto n=a[i]*double(sign),u=a[(i+1)%3]*double(sign),v=a[(i+2)%3];
-            quad(m,n-u-v,n+u-v,n+u+v,n-u+v,color);
+            // Each face has its own UV island. Repeatable tile coordinates
+            // have consistent orientation with the face's winding.
+            triangle(m,n-u-v,n+u-v,n+u+v,color,{0,0},{1,0},{1,1});
+            triangle(m,n-u-v,n+u+v,n-u+v,color,{0,0},{1,1},{0,1});
         }
     }else{
         const auto& r=prism_ring();
         for(std::size_t i=0;i<r.size();++i){
             auto a=r[i],b=r[(i+1)%r.size()];
             auto lo=a+Vec3{0,-1,0},hi=a+Vec3{0,1,0},next_lo=b+Vec3{0,-1,0},next_hi=b+Vec3{0,1,0};
-            quad(m,lo,hi,next_hi,next_lo,color);
-            triangle(m,{0,1,0},next_hi,hi,color);
-            triangle(m,{0,-1,0},lo,next_lo,color);
+            // The duplicated seam uses U=0 and U=4 (integer repeats),
+            // not a discontinuous interpolation across a single triangle.
+            const double u0=4.0*i/r.size(),u1=4.0*(i+1)/r.size();
+            triangle(m,lo,hi,next_hi,color,{u0,0},{u0,1},{u1,1});
+            triangle(m,lo,next_hi,next_lo,color,{u0,0},{u1,1},{u1,0});
+            const auto cap=[](Vec3 p){return UV{0.5+0.5*p.x,0.5+0.5*p.z};};
+            triangle(m,{0,1,0},next_hi,hi,color,{0.5,0.5},cap(next_hi),cap(hi));
+            triangle(m,{0,-1,0},lo,next_lo,color,{0.5,0.5},cap(lo),cap(next_lo));
         }
     }
     return m;
@@ -265,9 +274,9 @@ inline bool detailed_part(Batches& out,const Instance& i){
         return true;
     }
     if(id=="cargo"){
-        // Freight container: corner posts, corrugated sides, door seam
-        // and locking bars, recognisable independently of paint.
-        box({},{0.42,0.42,0.45},i.color,Material::painted);
+        // Timber freight crate in a metal frame: grain, corner posts,
+        // side ribs, door seam and locking bars.
+        box({},{0.42,0.42,0.45},i.color,Material::wood);
         for(double x:{-1.0,1.0})for(double z:{-1.0,1.0})
             box({x*0.455,0,z*0.455},{0.045,0.49,0.045},metal,Material::metal);
         for(double y:{-1.0,1.0})box({0,y*0.46,0},{0.45,0.04,0.45},i.color*0.8);
@@ -345,7 +354,7 @@ inline bool detailed_part(Batches& out,const Instance& i){
             axle({x,0,0},0.35,0.045,metal);
             box({x*1.25,-0.04,0},{0.05,0.29,0.38},i.color);
         }
-        for(double x:{-0.20,-0.10,0.0,0.10,0.20})axle({x,0,0},0.28,0.045,{0.40,0.31,0.20},Material::metal);
+        for(double x:{-0.20,-0.10,0.0,0.10,0.20})axle({x,0,0},0.28,0.045,{0.40,0.31,0.20},Material::cable);
         box({0,0.03,0.445},{0.32,0.10,0.035},metal,Material::metal);
         front({0,0.03,0.482},0.065,0.017,dark);
         return true;

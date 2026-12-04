@@ -17,7 +17,18 @@ int main(){
             const auto& b=m.vertices[m.indices[i+1]];
             const auto& c=m.vertices[m.indices[i+2]];
             check(near(norm(a.normal),1)&&dot(a.normal,(a.position+b.position+c.position)/3)>0,"outward winding");
+            const auto area=(b.uv[0]-a.uv[0])*(c.uv[1]-a.uv[1])-(c.uv[0]-a.uv[0])*(b.uv[1]-a.uv[1]);
+            check(std::abs(area)>1e-8,"nondegenerate primitive UV triangle");
+            for(const auto* v:{&a,&b,&c})check(v->uv[0]>=0&&v->uv[0]<=4&&v->uv[1]>=0&&v->uv[1]<=1,"UV range");
+            if(kind==ShapeKind::prism24&&i%12<6)
+                check(std::max({a.uv[0],b.uv[0],c.uv[0]})-std::min({a.uv[0],b.uv[0],c.uv[0]})<=4.0/24+1e-8,"no long interpolation at cylinder seam");
         }
+    }
+    {
+        const auto cylinder=r::primitive(ShapeKind::prism24);
+        const auto& first=cylinder.vertices[cylinder.indices.front()];
+        const auto& last=cylinder.vertices[cylinder.indices[cylinder.indices.size()-7]];
+        check(norm(first.position-last.position)<1e-8&&near(first.uv[0],0)&&near(last.uv[0],4)&&near(first.uv[1],last.uv[1]),"duplicated wrap seam");
     }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;

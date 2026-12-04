@@ -216,6 +216,28 @@ int main(){
         }
         check(detailed_pixels>100,"visible material, not disabled");
     }
+    // All specialized materials must render distinctly on the same
+    // geometry without increasing draw count or changing untextured pixels.
+    std::vector<std::vector<unsigned char>> layers;
+    for(unsigned layer=1;layer<r::material_layers;++layer){
+        auto model=part;
+        model.boxes.front().material=static_cast<float>(layer);
+        check(capture(model,identity,false,false)==plain,"UV material ignored by lightweight shader");
+        const auto textured=capture(model,identity,false,true);
+        check(textured!=plain&&std::find(layers.begin(),layers.end(),textured)==layers.end(),"distinct UV material pixels");
+        auto moved=model;moved.boxes.front().model=shifted.boxes.front().model;
+        const auto translated=capture(moved,inverse_shift,false,true);
+        for(int y=44;y<84;++y)for(int x=36;x<92;++x)for(unsigned channel=0;channel<3;++channel){
+            const auto k=static_cast<std::size_t>((y*width+x)*4+channel);
+            check(std::abs(int(textured[k])-int(translated[k]))<=1,"UV stays attached during motion");
+        }
+        layers.push_back(textured);
+    }
+    // Both primitive types exercise the detailed UV shader in one batch.
+    auto uv_scene=simple;uv_scene.cylinders.front().material=static_cast<float>(r::Material::rubber);
+    uv_scene.boxes.front().material=static_cast<float>(r::Material::wood);
+    auto uv_stats=renderer.render(uv_scene,*matrix,width,height,100,true,false,false,true);
+    check(uv_stats&&uv_stats->texture&&uv_stats->draws==2&&uv_stats->post_draws==0,"UV path keeps existing batches");
     timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);

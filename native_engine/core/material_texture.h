@@ -4,7 +4,7 @@
 #include <cstdint>
 namespace cv::render {
 // Stable internal layer numbers; not part of blueprints or network data.
-enum class Material : unsigned {legacy,painted,metal,rubber,glass,grille,plastic,count};
+enum class Material : unsigned {legacy,painted,metal,rubber,glass,grille,plastic,wood,cable,count};
 inline constexpr unsigned material_size=64;
 inline constexpr unsigned material_layers=static_cast<unsigned>(Material::count);
 inline constexpr std::size_t material_pixels=material_size*material_size;
@@ -29,6 +29,14 @@ inline MaterialPixels material_pixels_data(){
         put(Material::glass,132+(((x+y)%32)<3?34:0)+(n/4));
         put(Material::grille,(x%8<3||y%16<2)?184:48+n);
         put(Material::plastic,105+((x%4==0&&y%4==0)?25:0)+n);
+        // Longitudinal wood grain with periodically meandering bands and
+        // braided wire laid in opposite diagonal strands. Integer periods
+        // divide the tile dimensions, including the wrap boundary.
+        const unsigned bend=(y<32?y:64-y)/4;
+        const unsigned grain=(x+bend)%16;
+        put(Material::wood,grain<2?60+n:grain<5?108+n:156+n);
+        const unsigned strand=(x+2*y)%16,cross=(x+64-2*(y%32))%16;
+        put(Material::cable,strand<4||cross<4?164+n:65+n);
     }
     return out;
 }
