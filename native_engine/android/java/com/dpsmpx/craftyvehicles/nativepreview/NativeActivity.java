@@ -1275,7 +1275,7 @@ public final class NativeActivity extends Activity {
             public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Transform selection")).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Transform selection")).setView(scroll).setPositiveButton(tr("Preview"),null).setNegativeButton(tr("Cancel"),null).create();
         dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!inspectorContext()){dialog.dismiss();return;}
             int kind=mode.getSelectedItemPosition();
@@ -1288,8 +1288,8 @@ public final class NativeActivity extends Activity {
             }
             String xyz=at[0]+","+at[1]+","+at[2];
             dialog.dismiss();
-            if(kind==2)editCommand("group_rotate","["+axis.getSelectedItemPosition()+","+(angle.getSelectedItemPosition()+1)+","+xyz+"]");
-            else editCommand(kind==1?"group_copy":"group_move","["+xyz+"]");
+            if(kind==2)editCommand("group_rotate_preview","["+axis.getSelectedItemPosition()+","+(angle.getSelectedItemPosition()+1)+","+xyz+"]");
+            else editCommand(kind==1?"group_copy_preview":"group_move_preview","["+xyz+"]");
         });
     }
     private void tuningDialog(String message){
@@ -2767,8 +2767,8 @@ public final class NativeActivity extends Activity {
                 case ERASE:key="Delete selection";run=()->{if(mapEditing)editCommand("map_operation_ui","erase");else editCommand("erase","");};break;
                 case UNDO:key="Undo";run=()->editCommand("undo","");break;
                 case REDO:key="Redo";run=()->editCommand("redo","");break;
-                case CONFIRM:key="Confirm placement";run=()->editCommand("placement_confirm","");break;
-                default:key="Cancel placement";run=()->editCommand("placement_cancel","");break;
+                case CONFIRM:key=EditorUiState.has(bits,EditorUiState.GROUP_PREVIEW)?"Confirm transform":"Confirm placement";run=()->editCommand("placement_confirm","");break;
+                default:key=EditorUiState.has(bits,EditorUiState.GROUP_PREVIEW)?"Cancel transform":"Cancel placement";run=()->editCommand("placement_cancel","");break;
             }
             Button b=menuButton(key,()->{if(editing&&!paused&&!modePending&&EditorUiState.enabled(editorStateBits,action))run.run();},action==EditorUiState.Action.CONFIRM);
             b.setTextSize(13);b.setMinWidth(0);b.setMinimumWidth(dp(CvPalette.TOUCH_DP));b.setMinimumHeight(dp(CvPalette.TOUCH_DP));b.setPadding(dp(4),dp(6),dp(4),dp(6));

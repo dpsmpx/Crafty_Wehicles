@@ -1432,6 +1432,13 @@ final class UiLanguage {
     }
     static {
         RU.put("Transform selection","Трансформация выделения");
+        RU.put("Confirm transform","Подтвердить трансформацию");
+        RU.put("Cancel transform","Отменить трансформацию");
+        RU.put("Group preview ready; confirm to apply","Предпросмотр группы готов; подтвердите изменение");
+        RU.put("Group transform applied","Трансформация группы применена");
+        RU.put("Group transform has no changes","Трансформация не изменяет конструкцию");
+        RU.put("Confirm or cancel group preview first","Сначала подтвердите или отмените трансформацию группы");
+        RU.put("Construction changed; reopen group transform","Конструкция изменилась; откройте трансформацию заново");
         RU.put("Construction elements","Элементы конструкции");
         RU.put("Edit group selection","Редактировать группу");
         RU.put("Selected elements only","Только выделенные элементы");

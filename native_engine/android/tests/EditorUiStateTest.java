@@ -10,6 +10,8 @@ public final class EditorUiStateTest {
         check(!enabled(EDIT|MAP,Action.ERASE)&&enabled(EDIT|MAP|SELECTION,Action.ERASE),"map selection");
         check(toolbar(EDIT|PREVIEW).contains(Action.CANCEL)&&!enabled(EDIT|PREVIEW,Action.CONFIRM),"invalid preview");
         check(enabled(EDIT|PREVIEW|VALID,Action.CONFIRM)&&!toolbar(EDIT).contains(Action.CONFIRM),"valid preview only");
+        check(toolbar(EDIT|PREVIEW|VALID|GROUP_PREVIEW).size()==2&&enabled(EDIT|PREVIEW|VALID|GROUP_PREVIEW,Action.CONFIRM)&&enabled(EDIT|PREVIEW|GROUP_PREVIEW,Action.CANCEL),"group preview actions");
+        check(!enabled(EDIT|PREVIEW|GROUP_PREVIEW|UNDO,Action.UNDO)&&!enabled(EDIT|PREVIEW|GROUP_PREVIEW,Action.TOOLS),"group preview blocks conflicting toolbar actions");
         check(enabled(EDIT|MAP|PREVIEW|VALID,Action.CONFIRM)&&!enabled(EDIT|MAP|PREVIEW,Action.CONFIRM),"valid map preview only");
         check(enabled(EDIT|MAP|PREVIEW,Action.CANCEL)&&!enabled(EDIT|MAP|PREVIEW|UNDO,Action.UNDO)&&!enabled(EDIT|MAP|PREVIEW,Action.PARTS),"map preview actions");
         check(enabled(EDIT|MAP|SELECTION,Action.MAP_PROPERTIES)&&!enabled(EDIT|MAP,Action.MAP_PROPERTIES),"direct map properties");

@@ -366,12 +366,24 @@ class Workbench {
     frame::Section beam_section_=frame::Section::standard;
     bool grid_=true,mirror_=false,multi_=false;
     std::set<Selection> group_;
+    std::optional<Editor> group_candidate_;
+    std::optional<Design> group_base_;
+    bool group_preview_copy_{};
     bool precise_placement_{};
     std::optional<Cell> placement_pending_;
     Fault placement_fault_=Fault::none;
     static constexpr Vec3 lift_{0,0.5,0};
     // Draft/tool changes invalidate the staged coordinates.
-    void invalidate(){placement_pending_.reset();dirty_=true;}
+    void invalidate(){placement_pending_.reset();group_candidate_.reset();group_base_.reset();group_preview_copy_=false;dirty_=true;}
+    std::string stage_group(const std::set<Selection>& selection,Cell delta,bool copy,unsigned rotation=0,Cell pivot={}){
+        invalidate();
+        auto candidate=editor_;
+        const auto result=candidate.transform_group(selection,delta,copy,rotation,pivot);
+        if(result!=Fault::none)return std::string("Group preview rejected: ")+fault_text(result);
+        if(candidate.design()==editor_.design())return "Group transform has no changes";
+        group_base_=editor_.design();group_candidate_=std::move(candidate);group_preview_copy_=copy;
+        return "Group preview ready; confirm to apply";
+    }
     std::string stage_placement(Cell at){
         placement_pending_=at;placement_fault_=editor_.placement_fault(part_,at,orientation_,mirror_);dirty_=true;
         return placement_fault_==Fault::none?"Preview ready; choose PLACE":std::string("Placement rejected: ")+fault_text(placement_fault_);
@@ -494,14 +506,26 @@ class Workbench {
             }
             dirty_=false;return;
         }
-        auto scene=preview(editor_.design());
+        const auto& visible_design=group_candidate_?group_candidate_->design():editor_.design();
+        auto scene=preview(visible_design);
+        std::set<Selection> original;
+        if(group_candidate_){
+            const auto& d=editor_.design();
+            for(const auto& p:d.blocks.parts)original.insert({ObjectKind::part,p.id});
+            for(const auto& n:d.nodes)original.insert({ObjectKind::node,n.id});
+            for(const auto& b:d.beams)original.insert({ObjectKind::beam,b.id});
+            for(const auto& l:d.flex)original.insert({ObjectKind::flex,l.id});
+        }
+        const auto preview_highlight=[&](Selection s){return group_candidate_&&(!original.contains(s)||(!group_preview_copy_&&(selected_==s||group_.contains(s))));};
         for(auto& i:scene.instances){
             i.shape.center=i.shape.center+lift_;
             const Selection s{object_kind(i.key.kind),i.key.id};
-            if(selected_==s||group_.contains(s))i.color={1,0.65,0.12};
+            if(preview_highlight(s))i.color={0.12,0.95,0.28};
+            else if(selected_==s||group_.contains(s))i.color={1,0.65,0.12};
         }
-        for(const auto& n:editor_.design().nodes){
-            const auto color=(selected_==Selection{ObjectKind::node,n.id}||group_.contains({ObjectKind::node,n.id})||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
+        for(const auto& n:visible_design.nodes){
+            const Selection s{ObjectKind::node,n.id};
+            const auto color=preview_highlight(s)?Vec3{0.12,0.95,0.28}:(selected_==s||group_.contains(s)||beam_start_==n.id)?Vec3{1,0.65,0.12}:Vec3{0.12,0.82,0.92};
             scene.instances.push_back({{render::Kind::prop,n.id,0},0,{frame::position(n.quarter)+lift_,{0.10,0.10,0.10}},color});
         }
         cache_=render::batches(scene);
@@ -580,7 +604,7 @@ public:
     enum EditorUiFlag : std::uint32_t {
         ui_edit=1u,ui_map=2u,ui_preview=4u,ui_valid=8u,ui_selection=16u,
         ui_beam=32u,ui_part=64u,ui_undo=128u,ui_redo=256u,ui_group=512u,
-        ui_precise=1024u,ui_map_object=2048u
+        ui_precise=1024u,ui_map_object=2048u,ui_group_preview=4096u
     };
     // Read-only, compact map HUD snapshot; no world compilation, serialization
     // of the map, or history mutation. The Android UI translates stable keys.
@@ -631,6 +655,7 @@ public:
             state|=ui_preview;
             if(placement_fault_==Fault::none)state|=ui_valid;
         }
+        if(group_candidate_)state|=ui_preview|ui_valid|ui_group_preview;
         if(selected_||!group_.empty())state|=ui_selection;
         if(group_.empty()&&selected_){
             if(selected_->kind==ObjectKind::beam)state|=ui_beam;
@@ -773,6 +798,11 @@ public:
         return session_.advance(elapsed,input,record_scene);
     }
     std::string command(std::string_view action,std::string_view payload={}){
+        if(group_candidate_&&action!="placement_confirm"&&action!="placement_cancel"&&action!="edit"&&
+            action!="group_move_preview"&&action!="group_copy_preview"&&action!="group_rotate_preview"&&
+            action!="blueprint_export"&&action!="design_stats"&&action!="design_check"&&action!="editor_inspect"&&
+            action!="shared_ui"&&action!="active_room_ui"&&action!="element_list"&&action!="group_list")
+            return "Confirm or cancel group preview first";
         if(action=="lan_join"||action=="lan_join_begin")return begin_join(payload);
         if(action=="shared_join")return begin_join(payload,true);
         if(action=="lan_join_poll")return poll_join();
@@ -1607,7 +1637,9 @@ public:
             invalidate();return "Selected group: "+std::to_string(group_.size());
         }
         if(action=="group_clear"){clear_selection();return "No selection";}
-        if(action=="group_rotate"){
+        if(action=="group_rotate"||action=="group_rotate_preview"){
+            const bool preview_only=action=="group_rotate_preview";
+            if(preview_only)invalidate();
             // Explicit axis, quarter turns, integer-cell pivot. No floating
             // point rounding or implicit translation of existing attachments.
             json::Value value;int axis=0,turns=0,x=0,y=0,z=0;
@@ -1619,16 +1651,22 @@ public:
             const auto it=std::find(domain::bases.begin(),domain::bases.end(),r);
             if(it==domain::bases.end())return "Invalid group rotation";
             auto set=group_;if(set.empty()&&selected_)set.insert(*selected_);
-            const auto result=editor_.transform_group(set,{},false,static_cast<unsigned>(it-domain::bases.begin()),{x,y,z});
+            const auto rotation=static_cast<unsigned>(it-domain::bases.begin());
+            if(preview_only)return stage_group(set,{},false,rotation,{x,y,z});
+            const auto result=editor_.transform_group(set,{},false,rotation,{x,y,z});
             if(result==Fault::none)invalidate();
             return fault_text(result);
         }
-        if(action=="group_move"||action=="group_copy"){
+        if(action=="group_move"||action=="group_copy"||action=="group_move_preview"||action=="group_copy_preview"){
+            const bool preview_only=action.ends_with("_preview");
+            if(preview_only)invalidate();
             json::Value value;if(!json::Parser(payload).parse(value))return "Invalid offset";
             const auto* row=value.as<json::Value::Array>();int x=0,y=0,z=0;
             if(!row||row->size()!=3||!domain::integer(&(*row)[0],-32,32,x)||!domain::integer(&(*row)[1],-16,16,y)||!domain::integer(&(*row)[2],-32,32,z))return "Invalid offset";
             auto set=group_;if(set.empty()&&selected_)set.insert(*selected_);
-            const auto result=editor_.transform_group(set,{x,y,z},action=="group_copy");
+            const bool copy=action=="group_copy"||action=="group_copy_preview";
+            if(preview_only)return stage_group(set,{x,y,z},copy);
+            const auto result=editor_.transform_group(set,{x,y,z},copy);
             if(result==Fault::none)clear_selection();
             return fault_text(result);
         }
@@ -1749,7 +1787,13 @@ public:
             return precise_placement_?"Precision placement ON":"Precision placement OFF";
         }
         if(action=="placement_cancel"){invalidate();return "Placement preview cleared";}
-        if(action=="placement_confirm")return confirm_placement();
+        if(action=="placement_confirm"){
+            if(group_candidate_){
+                if(!group_base_||*group_base_!=editor_.design()){invalidate();return "Construction changed; reopen group transform";}
+                editor_=std::move(*group_candidate_);clear_selection();return "Group transform applied";
+            }
+            return confirm_placement();
+        }
         if(action=="placement_at"){
             // A new placement request supersedes the old one even when invalid.
             invalidate();
@@ -1851,6 +1895,7 @@ public:
             if(map_place_tool())return stage_map_point(*point);
             return apply_map_brush(*point);
         }
+        if(group_candidate_)return "Confirm or cancel group preview first";
         if(tool_==Tool::part&&precise_placement_)invalidate();
         auto ray=screen_ray(edit_camera_,x,y,aspect);
         if(!ray)return "Invalid touch";
