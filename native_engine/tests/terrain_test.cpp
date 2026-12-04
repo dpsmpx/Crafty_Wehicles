@@ -20,6 +20,42 @@ int main(){
     check(hit&&near(hit->length,0.21,1e-5)&&near(hit->point.y,0.5)&&hit->surface==Surface::gravel,"wheel ray");
     check(!wheel_contact(g,{0.75,5,0.75},{0,1,0},0.49,0.5),"airborne");
     check(!wheel_contact(g,{0,1,0},{0,-1,0},0.49,0.5),"inverted suspension");
+    // A grazing segment can enter and leave a ridge between two samples.
+    Ground ridge;ridge.field=std::make_shared<const Heightfield>(
+        *Heightfield::create(3,2,0,0,0.25,{0,1,0,0,1,0},{Surface::gravel,Surface::ice}));
+    auto first=terrain_contact_fraction(ridge,{0,0.99,0.1},{20,0.99,0.1});
+    check(first&&near(*first,0.2475/20),"first narrow ridge intersection");
+    auto reverse=terrain_contact_fraction(ridge,{20,0.99,0.1},{0,0.99,0.1});
+    check(reverse&&near(*reverse,(20-0.2525)/20),"reverse ridge and outside edge");
+    check(!terrain_contact_fraction(ridge,{0,1.01,0.1},{20,1.01,0.1}),"clear above ridge");
+    auto tangent=terrain_contact_fraction(ridge,{0,1,0.1},{20,1,0.1});
+    check(tangent&&near(*tangent,0.25/20),"exact grid-line grazing contact");
+    auto embedded=terrain_contact_fraction(ridge,{0.25,0.5,0.1},{0,2,0.1});
+    check(embedded&&*embedded==0,"embedded start");
+    World empty;
+    check(near(proximity(empty,ridge,{0,0.99,0.1},{1,0,0},20),1-0.2475/20),
+        "sensor sees narrow ridge before next old sample");
+    Ground diagonal;diagonal.field=std::make_shared<const Heightfield>(
+        *Heightfield::create(2,2,0,0,1,{0,1,1,0}));
+    auto crest=terrain_contact_fraction(diagonal,{0,0.9,0},{1,0.9,1});
+    check(crest&&near(*crest,0.45),"interior triangle-diagonal crest");
+    auto diagonal_touch=terrain_contact_fraction(diagonal,{0,1,0},{1,1,1});
+    check(diagonal_touch&&near(*diagonal_touch,0.5),"interior diagonal grazing");
+    auto extension=terrain_contact_fraction(diagonal,{-2,0.6,0},{-2,0.6,1});
+    check(extension&&near(*extension,0.6),"clamped edge extension");
+    auto corner=terrain_contact_fraction(diagonal,{-2,2,-2},{-1,-2,-1});
+    check(corner&&near(*corner,0.5),"clamped corner");
+    check(!terrain_contact_fraction(Ground{},{0,1,0},{0,1,0}),"zero length clear");
+    check(!terrain_contact_fraction(Ground{},{NAN,1,0},{0,0,0}),"invalid point");
+    Ground large;large.field=std::make_shared<const Heightfield>(
+        *Heightfield::create(129,129,0,0,0.25,std::vector<double>(129*129,0)));
+    auto all_lines=terrain_contact_fraction(large,{-1,1,-1},{33,-0.1,33});
+    check(all_lines&&near(*all_lines,1.0/1.1),"maximum grid traversal with coincident cuts");
+    // Inclined suspension reaches the same narrow peak as the point ray.
+    const Vec3 lean{0.8,0.6,0};
+    auto oblique=wheel_contact(ridge,{0.4,1.2,0.1},lean,0.2,1);
+    check(oblique&&near(oblique->length,0.6/3.8,1e-8)&&oblique->surface==Surface::ice,
+        "inclined suspension first intersection");
     // Finite tire flat support and camber; old ray remains a reference
     // API, not the production vehicle contact path.
     auto tire=tire_shape({0,1,0},{0,1,0},{0,0,1},0.49);
@@ -29,6 +65,17 @@ int main(){
     auto tilted=tire_shape({0,1,0},tilted_up,{0,0,1},0.49);
     auto camber=tire_ground_contact(Ground{},*tilted,tilted_up,0.7);
     check(camber&&near(camber->length,(1-0.49*std::cos(0.3)-tire_half_width*std::sin(0.3))/tilted_up.y,0.005)&&std::abs(camber->point.x)>0.03,"cambered tire support extent");
+    // The inclined production finite-tire path must agree with flat
+    // analytic support when a heightfield is a plane, including its edges.
+    Ground flat_field;flat_field.base=Surface::grass;
+    flat_field.field=std::make_shared<const Heightfield>(
+        *Heightfield::create(2,2,-0.25,-0.25,0.25,{0,0,0,0}));
+    auto field_camber=tire_ground_contact(flat_field,*tilted,tilted_up,0.7);
+    check(field_camber&&near(field_camber->length,camber->length)&&field_camber->surface==Surface::grass,
+        "inclined finite tire plane parity");
+    auto finite_hit=finite_tire_contact(empty,flat_field,{0,1,0},tilted_up,{0,0,1},0.49,0.7,{});
+    check(finite_hit&&near(finite_hit->hit.length,camber->length)&&finite_hit->dynamic_body==0,
+        "production contact uses inclined terrain query");
     auto on_slope=tire_shape({0.75,1.2,0.75},{0,1,0},{0,0,1},0.49);
     auto slope=tire_ground_contact(g,*on_slope,{0,1,0},0.5);
     check(slope&&slope->length<hit->length&&slope->surface==Surface::gravel,"finite tread supports slope before centre ray");

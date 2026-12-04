@@ -1,6 +1,8 @@
 #pragma once
 #include "physics_math.h"
 #include <memory>
+#include <array>
+#include <cstddef>
 namespace cv::physics {
 enum class Surface {asphalt,grass,gravel,mud,ice};
 struct SurfaceProfile {double grip,drag,offroad;};
@@ -24,8 +26,9 @@ class Heightfield {
     std::vector<double> heights_;
     std::vector<Surface> materials_;
 public:
+    static constexpr std::size_t max_dimension=129;
     static std::optional<Heightfield> create(std::size_t nx,std::size_t nz,double x0,double z0,double spacing,std::vector<double> heights,std::vector<Surface> materials={}){
-        if(nx<2||nz<2||nx>129||nz>129||!std::isfinite(x0)||!std::isfinite(z0)||std::abs(x0)>10000||std::abs(z0)>10000||!std::isfinite(spacing)||spacing<0.25||spacing>10||heights.size()!=nx*nz)return std::nullopt;
+        if(nx<2||nz<2||nx>max_dimension||nz>max_dimension||!std::isfinite(x0)||!std::isfinite(z0)||std::abs(x0)>10000||std::abs(z0)>10000||!std::isfinite(spacing)||spacing<0.25||spacing>10||heights.size()!=nx*nz)return std::nullopt;
         if(!materials.empty()&&materials.size()!=(nx-1)*(nz-1))return std::nullopt;
         for(auto h:heights)if(!std::isfinite(h)||std::abs(h)>1000)return std::nullopt;
         for(auto s:materials)if(!valid_surface(s))return std::nullopt;
@@ -71,10 +74,74 @@ struct Ground {
         auto s=field->sample(p.x,p.z,at(p));s.height+=height;return s;
     }
 };
+// First intersection of a point segment with the piecewise planar terrain,
+// including the continuously extended edges. Returns a fraction in [0,1];
+// an initially embedded point is a hit at zero. No heap allocation or
+// fixed-distance sampling: split at crossed grid lines and triangle diagonals.
+inline std::optional<double> terrain_contact_fraction(const Ground& ground,Vec3 start,Vec3 end){
+    if(!ground.valid()||!finite(start)||!finite(end)||!finite(end-start))return std::nullopt;
+    const auto delta=end-start;
+    const auto gap=[&](double t){const auto p=start+delta*t;return p.y-ground.sample(p).height;};
+    double previous_gap=gap(0);
+    if(previous_gap<=0)return 0.0;
+    if(!ground.field||(delta.x==0&&delta.z==0)){
+        const double last=gap(1);
+        if(last<=0)return previous_gap/(previous_gap-last);
+        return std::nullopt;
+    }
+    const auto& f=*ground.field;
+    // At most 129 lines on each axis, plus the two endpoints.
+    std::array<double,2*Heightfield::max_dimension+2> cuts;
+    std::size_t count=0;
+    cuts[count++]=0;
+    const auto axis=[&](double a,double b,double origin,std::size_t n){
+        if(a==b)return;
+        const double spacing=f.spacing(),upper=static_cast<double>(n-1);
+        const double low=(std::min(a,b)-origin)/spacing,high=(std::max(a,b)-origin)/spacing;
+        if(high<0||low>upper)return;
+        const auto first=static_cast<std::size_t>(std::ceil(std::clamp(low,0.0,upper)));
+        const auto last=static_cast<std::size_t>(std::floor(std::clamp(high,0.0,upper)));
+        for(auto i=first;i<=last;++i){
+            const double t=(origin+static_cast<double>(i)*spacing-a)/(b-a);
+            if(t>0&&t<1)cuts[count++]=t;
+        }
+    };
+    axis(start.x,end.x,f.x_origin(),f.width());
+    axis(start.z,end.z,f.z_origin(),f.depth());
+    cuts[count++]=1;
+    std::sort(cuts.begin(),cuts.begin()+static_cast<std::ptrdiff_t>(count));
+    const auto coordinate=[&](double p,double origin,std::size_t n){
+        return std::clamp((p-origin)/f.spacing(),0.0,static_cast<double>(n-1));
+    };
+    double previous=0;
+    const auto check=[&](double t)->std::optional<double>{
+        const double g=gap(t);
+        if(g<=0)return previous+(t-previous)*(previous_gap/(previous_gap-g));
+        previous=t;previous_gap=g;
+        return std::nullopt;
+    };
+    for(std::size_t i=1;i<count;++i){
+        const double lo=cuts[i-1],hi=cuts[i];
+        if(hi<=lo)continue;
+        const auto mid=start+delta*((lo+hi)*0.5);
+        const auto ix=std::min(static_cast<std::size_t>(coordinate(mid.x,f.x_origin(),f.width())),f.width()-2);
+        const auto iz=std::min(static_cast<std::size_t>(coordinate(mid.z,f.z_origin(),f.depth())),f.depth()-2);
+        const auto diagonal=[&](double t){
+            const auto p=start+delta*t;
+            return coordinate(p.x,f.x_origin(),f.width())+coordinate(p.z,f.z_origin(),f.depth())-
+                static_cast<double>(ix+iz+1);
+        };
+        const double da=diagonal(lo),db=diagonal(hi);
+        if((da<0&&db>0)||(da>0&&db<0)){
+            if(auto t=check(lo+(hi-lo)*(-da/(db-da))))return t;
+        }
+        if(auto t=check(hi))return t;
+    }
+    return std::nullopt;
+}
 struct WheelHit {double length{};Vec3 point{},normal{0,1,0};Surface surface=Surface::asphalt;};
 // Bounded suspension ray for a vertical-radius wheel approximation.
-// For an uneven field, seek the first bracketed intersection and bisect it.
-// Sub-cell features narrower than the sampling interval may be missed.
+// For an uneven field, intersect each crossed planar terrain triangle.
 inline std::optional<WheelHit> wheel_contact(const Ground& ground,Vec3 mount,Vec3 up,double radius,double max_length){
     if(!ground.valid()||!finite(mount)||!finite(up)||up.y<0.15||!std::isfinite(radius)||radius<=0||radius>2||!std::isfinite(max_length)||max_length<0||max_length>4)return std::nullopt;
     const auto hit=[&](double t){
@@ -86,19 +153,10 @@ inline std::optional<WheelHit> wheel_contact(const Ground& ground,Vec3 mount,Vec
         if(t>max_length||t<-radius)return std::nullopt;
         return hit(t);
     }
-    const auto gap=[&](double t){const auto p=mount-up*t;return p.y-radius-ground.sample(p).height;};
-    double lo=-radius;
-    if(gap(lo)<0)return std::nullopt;
-    // At most 48 samples, then 14 bisections; no unbounded ray work.
-    constexpr int divisions=48;
-    for(int i=1;i<=divisions;++i){
-        double hi=-radius+(max_length+radius)*double(i)/divisions;
-        if(gap(hi)<=0){
-            for(int j=0;j<14;++j){const double mid=(lo+hi)*0.5;if(gap(mid)>0)lo=mid;else hi=mid;}
-            return hit(hi);
-        }
-        lo=hi;
-    }
+    const auto start=mount+up*radius-Vec3{0,radius,0};
+    if(start.y<ground.sample(start).height)return std::nullopt;
+    if(auto fraction=terrain_contact_fraction(ground,start,mount-up*max_length-Vec3{0,radius,0}))
+        return hit(-radius+(max_length+radius)*(*fraction));
     return std::nullopt;
 }
 } // namespace cv::physics

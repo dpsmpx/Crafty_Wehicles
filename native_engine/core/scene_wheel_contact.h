@@ -38,25 +38,16 @@ inline std::optional<RayHit> ray_box(const Box& box,Vec3 origin,Vec3 direction,d
     return RayHit{near,origin+direction*near,normal};
 }
 // Forward proximity sensor: nearest solid surface or terrain. No detection
-// through obstacles, no dependence on object IDs. Heightfield crossing uses
-// bounded sampling rather than exact triangle traversal.
+// through obstacles, no dependence on object IDs. Terrain uses exact
+// piecewise planar segment intersection.
 inline double proximity(const World& world,const Ground& ground,Vec3 start,Vec3 direction,double range=8){
     if(!finite(start)||!finite(direction)||std::abs(norm(direction)-1)>1e-6||!std::isfinite(range)||range<=0||range>20||!ground.valid())return 0;
     double nearest=range;
     auto cast=[&](const Box& box){if(auto h=ray_box(box,start,direction,nearest))nearest=h->distance;};
     for(const auto& [id,box]:world.obstacles()){(void)id;cast(box);}
     for(const auto& [id,b]:world.bodies()){(void)id;for(const auto& box:collider(b).boxes)cast(box);}
-    auto gap=[&](double t){const auto p=start+direction*t;return p.y-ground.sample(p).height;};
-    if(gap(0)<=0)return 1;
-    const double limit=nearest;
-    for(unsigned i=1;i<=64;++i){
-        const double t=limit*double(i)/64;
-        if(gap(t)<=0){
-            double lo=limit*double(i-1)/64,hi=t;
-            for(int k=0;k<12;++k){const double mid=(lo+hi)*0.5;if(gap(mid)>0)lo=mid;else hi=mid;}
-            nearest=hi;break;
-        }
-    }
+    if(auto fraction=terrain_contact_fraction(ground,start,start+direction*nearest))
+        nearest*=*fraction;
     return std::clamp(1-nearest/range,0.0,1.0);
 }
 // Match the existing vertical radius approximation: cast from one
@@ -112,7 +103,7 @@ inline std::optional<Box> tire_shape(Vec3 center,Vec3 up,Vec3 forward,double r,d
 // Terrain support uses the actual tire extent. Flat ground is exact for
 // the proxy. On a heightfield, probe three width lanes and the lower
 // semicircle of prism vertices, preserving the sampled surface material.
-// This is bounded sampling, not an exact triangle/convex sweep.
+// Each probe intersects terrain triangles exactly, but this is not a full convex sweep.
 inline std::optional<WheelHit> tire_ground_contact(const Ground& ground,const Box& tire,Vec3 up,double max_length){
     if(!ground.valid()||up.y<0.15||!std::isfinite(max_length)||max_length<0||max_length>4)return std::nullopt;
     const double min_length=-tire.half.x;
@@ -128,20 +119,13 @@ inline std::optional<WheelHit> tire_ground_contact(const Ground& ground,const Bo
     const bool vertical=std::abs(up.x)+std::abs(up.z)<1e-8;
     const auto probe=[&](Vec3 p){
         double hi=best?best->length:max_length,lo=min_length;
-        const auto gap=[&](double t){const auto q=p-up*t;return q.y-ground.sample(q).height;};
         if(vertical){
             hi=std::max(min_length,(p.y-ground.sample(p).height)/up.y);
             if(hi>(best?best->length:max_length))return;
-        }else if(gap(lo)<=0)hi=lo;
-        else{
-            const double limit=hi;bool found=false;
-            for(int i=1;i<=16;++i){
-                hi=min_length+(limit-min_length)*double(i)/16;
-                if(gap(hi)<=0){found=true;break;}
-                lo=hi;
-            }
-            if(!found)return;
-            for(int i=0;i<14;++i){const double mid=(lo+hi)*0.5;if(gap(mid)>0)lo=mid;else hi=mid;}
+        }else{
+            const auto fraction=terrain_contact_fraction(ground,p-up*lo,p-up*hi);
+            if(!fraction)return;
+            hi=lo+(hi-lo)*(*fraction);
         }
         // Prefer the central tread on exact ties, avoiding an artificial
         // roll moment when both edges share the same height.
