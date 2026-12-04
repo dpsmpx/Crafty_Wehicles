@@ -13,12 +13,15 @@ struct Instance {
     // old snapshots and network/replay decoders default to legacy geometry.
     std::string_view visual_id{};
     std::array<Vec3,3> visual_axes{{{1,0,0},{0,1,0},{0,0,1}}};
+    bool grip_closed=false;
 };
 struct Segment {Vec3 a,b;};
 struct Scene {
     std::vector<Instance> instances;
     std::vector<Segment> ropes;
     std::vector<Segment> springs;
+    // Local-only render metadata. Archive/network formats remain unchanged.
+    std::vector<Segment> actuator_rods;
 };
 inline double alpha_value(double a){return std::isfinite(a)?std::clamp(a,0.0,1.0):1.0;}
 inline Quat interpolate(Quat a,Quat b,double t){
@@ -77,10 +80,11 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
             scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings),spec.id,a});
             continue;
         }
+        const auto grip=spec.equipment=="gripper"?v.grip_state(p.id):std::optional<GripTelemetry>{};
         std::uint32_t piece=0;
         for(auto cell:domain::footprint(spec,p.anchor,p.yaw)){
             const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
-            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation)});
+            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation),grip&&grip->attached});
         }
     }
     if(v.hybrid_design()){
@@ -111,6 +115,10 @@ inline void capture_environment(Scene& scene,const World& world,const std::map<B
     }
     for(const auto& s:world.springs())if(!s.broken&&poses.contains(s.a)&&(!s.b||poses.contains(s.b)))
         scene.springs.push_back({at_local(poses.at(s.a),s.local_a),s.b?at_local(poses.at(s.b),s.local_b):s.local_b});
+    for(const auto& j:world.actuators())if(!j.broken&&j.kind==JointKind::slider&&poses.contains(j.a)&&poses.contains(j.b)){
+        const auto a=at_local(poses.at(j.a),j.local_a),b=at_local(poses.at(j.b),j.local_b);
+        if(finite(a)&&finite(b)&&norm(b-a)>1e-7)scene.actuator_rods.push_back({a,b});
+    }
 }
 inline void sort_scene(Scene& scene){
     std::sort(scene.instances.begin(),scene.instances.end(),[](const auto& a,const auto& b){return a.key<b.key;});

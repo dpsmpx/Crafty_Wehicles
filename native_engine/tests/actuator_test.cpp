@@ -1,4 +1,4 @@
-#include "vehicle_physics.h"
+#include "render_links.h"
 #include <cstdlib>
 #include <iostream>
 using namespace cv::physics;
@@ -131,6 +131,22 @@ int main(){
     auto pos=v->actuator_position(piston);
     check(pos&&*pos>0.45&&*pos<0.85,"powered piston travel");
     check(v->energy().charge(battery)<120,"piston consumes energy");
+    // Actual attachment positions, not command target, determine the
+    // render-only piston extension. Verify interpolated endpoints.
+    for(double alpha:{0.0,0.5,1.0}){
+        const auto scene=cv::render::capture(*v,alpha);
+        const auto& joint=v->world().actuators().front();
+        const auto a=cv::render::at_local(cv::render::interpolated(*v->world().body(joint.a),alpha),joint.local_a);
+        const auto b=cv::render::at_local(cv::render::interpolated(*v->world().body(joint.b),alpha),joint.local_b);
+        check(scene.actuator_rods.size()==1&&norm(scene.actuator_rods.front().a-a)<1e-8&&norm(scene.actuator_rods.front().b-b)<1e-8,"actual interpolated slider rod");
+        cv::render::Scene rods;rods.actuator_rods=scene.actuator_rods;
+        check(cv::render::scene_batches(rods).cylinders.empty(),"legacy rod absent");
+        const auto detailed=cv::render::scene_batches(rods,cv::render::SpringStyle::simple,true);
+        check(detailed.cylinders.size()==1,"one detailed slider rod");
+        const auto& p=detailed.cylinders.front().model;
+        const Vec3 center{p[12],p[13],p[14]},half{p[4],p[5],p[6]};
+        check(norm(center-half-a)<1e-6&&norm(center+half-b)<1e-6,"rod mesh endpoints");
+    }
     v->logic().set_enabled(true);
     for(int i=0;i<2;++i)check(bool(v->step(dt)),"sensor tick");
     check(v->logic().read(2)>0.3,"position sensor");

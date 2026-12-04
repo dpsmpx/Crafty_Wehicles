@@ -264,6 +264,92 @@ inline bool detailed_part(Batches& out,const Instance& i){
         if(heavy)box({-0.39,0.13,0.13},{0.055,0.19,0.25},metal,Material::metal);
         return true;
     }
+    if(id=="cargo"){
+        // Freight container: corner posts, corrugated sides, door seam
+        // and locking bars, recognisable independently of paint.
+        box({},{0.42,0.42,0.45},i.color,Material::painted);
+        for(double x:{-1.0,1.0})for(double z:{-1.0,1.0})
+            box({x*0.455,0,z*0.455},{0.045,0.49,0.045},metal,Material::metal);
+        for(double y:{-1.0,1.0})box({0,y*0.46,0},{0.45,0.04,0.45},i.color*0.8);
+        for(double x:{-1.0,1.0})for(double z:{-0.24,0.0,0.24})
+            box({x*0.445,0,z},{0.025,0.39,0.04},i.color*0.82);
+        box({0,0,0.461},{0.014,0.40,0.012},dark,Material::metal);
+        for(double x:{-0.22,0.22})box({x,0,0.47},{0.025,0.35,0.02},metal,Material::metal);
+        return true;
+    }
+    if(id=="coupler"||id=="trailer_hitch"){
+        box({0,0,-0.40},{0.45,0.32,0.10},i.color);
+        if(id=="coupler"){
+            // Clevis with a transverse pin.
+            for(double x:{-0.28,0.28})box({x,0,0.04},{0.10,0.26,0.35},metal,Material::metal);
+            axle({0,0,0.27},0.12,0.41,metal);
+            axle({0,0,0.27},0.17,0.06,dark);
+        }else{
+            // Drawbar with a raised ball-like coupling head.
+            box({0,-0.10,0.02},{0.17,0.14,0.36},metal,Material::metal);
+            top({0,0.07,0.30},0.10,0.13,metal);
+            top({0,0.23,0.30},0.19,0.07,metal);
+            top({0,0.32,0.30},0.14,0.025,metal);
+        }
+        return true;
+    }
+    if(id=="servo"||id=="servo_heavy"){
+        const bool heavy=id=="servo_heavy";
+        const double radius=heavy?0.39:0.31;
+        box({0,0,-0.36},{0.47,0.47,0.13},i.color);
+        front({0,0,-0.03},radius,0.22,i.color,Material::painted);
+        front({0,0,0.24},radius*0.90,0.06,metal);
+        front({0,0,0.36},radius*0.47,0.11,metal);
+        for(double x:{-1.0,1.0}){
+            box({x*0.43,0,-0.10},{0.05,0.30,0.15},metal,Material::metal);
+            if(heavy)box({x*0.29,0.40,-0.06},{0.07,0.055,0.22},dark,Material::metal);
+        }
+        return true;
+    }
+    if(id=="piston"||id=="piston_long"){
+        const bool longer=id=="piston_long";
+        const double radius=longer?0.30:0.24;
+        box({0,0,-0.40},{0.44,0.44,0.09},i.color);
+        front({0,0,-0.08},radius,0.28,i.color,Material::painted);
+        front({0,0,-0.31},radius*1.16,0.045,metal);
+        front({0,0,0.20},radius*1.16,0.055,metal);
+        front({0,0,0.36},radius*0.42,0.14,metal);
+        box({radius+0.06,0,-0.20},{0.06,0.11,0.12},metal,Material::metal);
+        if(longer)box({0,-0.36,-0.03},{0.22,0.06,0.25},dark,Material::metal);
+        return true;
+    }
+    if(id=="actuator_head"){
+        front({0,0,0.33},0.19,0.16,metal);
+        front({0,0,0.13},0.33,0.07,metal);
+        box({0,0,-0.17},{0.43,0.43,0.23},i.color);
+        box({0,0,-0.43},{0.34,0.34,0.06},metal,Material::metal);
+        return true;
+    }
+    if(id=="gripper"){
+        box({0,0,-0.32},{0.45,0.30,0.17},i.color);
+        // The game's fixed grip is binary, not a simulated jaw motor.
+        // Reflect its actual attachment state without inventing travel.
+        const double x=i.grip_closed?0.24:0.37;
+        for(double sign:{-1.0,1.0}){
+            top({sign*x,0,-0.10},0.10,0.25,metal);
+            box({sign*x,0,0.13},{0.09,0.18,0.27},i.color);
+            box({sign*(x-0.06),0,0.41},{0.15,0.18,0.07},metal,Material::metal);
+            box({sign*(x-0.13),0,0.36},{0.06,0.13,0.04},rubber,Material::rubber);
+        }
+        return true;
+    }
+    if(id=="winch"){
+        box({0,-0.35,0},{0.48,0.14,0.48},i.color);
+        axle({0,0,0},0.26,0.30,dark,Material::metal);
+        for(double x:{-0.34,0.34}){
+            axle({x,0,0},0.35,0.045,metal);
+            box({x*1.25,-0.04,0},{0.05,0.29,0.38},i.color);
+        }
+        for(double x:{-0.20,-0.10,0.0,0.10,0.20})axle({x,0,0},0.28,0.045,{0.40,0.31,0.20},Material::metal);
+        box({0,0.03,0.445},{0.32,0.10,0.035},metal,Material::metal);
+        front({0,0.03,0.482},0.065,0.017,dark);
+        return true;
+    }
     if(id=="radiator"){
         // Thin framed heat exchanger, visible fin field, fan and hose ports.
         box({0,0,0},{0.48,0.48,0.19},i.color);

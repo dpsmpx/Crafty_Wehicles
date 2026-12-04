@@ -32,6 +32,16 @@ inline const std::array<CoilSample,coil_steps+1>& coil_samples(){
 inline Batches scene_batches(const Scene& scene,SpringStyle style=SpringStyle::simple,bool detailed=false){
     auto out=batches(scene,scene.ropes.size()+scene.springs.size()*(style==SpringStyle::coil?coil_steps+2:3),detailed);
     for(const auto& r:scene.ropes)append_link(out,r.a,r.b,0.025,{0.35,0.28,0.16});
+    if(detailed)for(const auto& rod:scene.actuator_rods){
+        if(auto box=link_box(rod.a,rod.b,0.085)){
+            // Cylinder height is local Y; link_box length is local Z.
+            const auto axes=box->axes;
+            box->axes={axes[1],axes[2],axes[0]};
+            box->half={0.085,box->half.z,0.085};
+            box->kind=ShapeKind::prism24;
+            out.cylinders.push_back(pack(Instance{{},0,*box,{0.70,0.73,0.75}},Material::metal));
+        }
+    }
     for(const auto& s:scene.springs){
         const auto d=s.b-s.a;const auto length=norm(d);
         if(length<1e-7)continue;

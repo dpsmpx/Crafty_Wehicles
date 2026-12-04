@@ -92,7 +92,23 @@ int main(){
             }
         }
     }
-    check(supported==30&&used_materials.size()==r::material_layers-1,"M03 model and material coverage");
+    check(supported==40&&used_materials.size()==r::material_layers-1,"M04 model and material coverage");
+    // Compare mechanical models with identical colors/material-independent
+    // geometry so that catalog variants do not rely on color alone.
+    const auto shape_for=[&](std::string_view id,bool closed=false){
+        r::Instance i{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{0.5,0.5,0.5},id};
+        i.grip_closed=closed;
+        r::Batches b;
+        check(r::detailed_part(b,i),"equipment model");
+        std::vector<std::array<float,16>> result;
+        for(const auto& p:b.boxes)result.push_back(p.model);
+        for(const auto& p:b.cylinders)result.push_back(p.model);
+        return result;
+    };
+    const std::array<std::string_view,10> equipment{"cargo","coupler","trailer_hitch","servo","servo_heavy","piston","piston_long","actuator_head","gripper","winch"};
+    for(std::size_t i=0;i<equipment.size();++i)for(std::size_t k=i+1;k<equipment.size();++k)
+        check(shape_for(equipment[i])!=shape_for(equipment[k]),"equipment distinct geometry");
+    check(shape_for("gripper",true)!=shape_for("gripper",false),"grip state changes jaw geometry");
     // All occupied-cell proxies remain available in legacy batches. Only
     // the first emits a continuous detailed structural model, regardless
     // of orientation or scene order.
