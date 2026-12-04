@@ -49,8 +49,10 @@ out highp vec3 worldNormal;
 out highp vec3 materialPosition;
 #endif
 #if CV_TEXTURE
+layout(location=11) in float instanceMaterial;
 out highp vec3 localPosition;
 out mediump vec3 localNormal;
+flat out mediump float materialLayer;
 #endif
 out mediump vec3 color;
 void main(){
@@ -63,7 +65,7 @@ void main(){
     materialPosition=position*partScale;
 #endif
 #if CV_TEXTURE
-    localPosition=position;localNormal=normal;
+    localPosition=position;localNormal=normal;materialLayer=instanceMaterial;
 #endif
     worldNormal=normalMatrix*normal;
     color=vertexColor*tint;
@@ -76,9 +78,10 @@ in highp vec3 worldNormal;
 in highp vec3 materialPosition;
 #endif
 #if CV_TEXTURE
-uniform sampler2D materialTexture;
+uniform highp sampler2DArray materialTexture;
 in highp vec3 localPosition;
 in mediump vec3 localNormal;
+flat in mediump float materialLayer;
 #endif
 in mediump vec3 color;
 out vec4 fragColor;
@@ -109,9 +112,9 @@ void main(){
         // mip selection defined even when adjacent fragments take other paths.
         highp vec3 dx=dFdx(uv),dy=dFdy(uv);
         float grain=0.0;
-        if(weights.x>0.0)grain+=weights.x*textureGrad(materialTexture,uv.yz,dx.yz,dy.yz).r;
-        if(weights.y>0.0)grain+=weights.y*textureGrad(materialTexture,uv.xz,dx.xz,dy.xz).r;
-        if(weights.z>0.0)grain+=weights.z*textureGrad(materialTexture,uv.xy,dx.xy,dy.xy).r;
+        if(weights.x>0.0)grain+=weights.x*textureGrad(materialTexture,vec3(uv.yz,materialLayer),dx.yz,dy.yz).r;
+        if(weights.y>0.0)grain+=weights.y*textureGrad(materialTexture,vec3(uv.xz,materialLayer),dx.xz,dy.xz).r;
+        if(weights.z>0.0)grain+=weights.z*textureGrad(materialTexture,vec3(uv.xy,materialLayer),dx.xy,dy.xy).r;
         surfaceColor*=0.86+0.28*grain;
     }
 #endif
@@ -327,17 +330,14 @@ bool GlesRenderer::ensure_composite(){
 bool GlesRenderer::ensure_material_texture(){
     if(material_texture_)return true;
     if(texture_failed_)return false;
-    // Original, deterministic 64x64 seamless repeating grain resource.
-    std::array<unsigned char,64*64> tex{};
-    std::uint32_t seed=0x5d931a7bu;
-    for(auto& pixel:tex){seed=1664525u*seed+1013904223u;pixel=static_cast<unsigned char>(64u+(seed>>25));}
-    glGenTextures(1,&material_texture_);glBindTexture(GL_TEXTURE_2D,material_texture_);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_R8,64,64,0,GL_RED,GL_UNSIGNED_BYTE,tex.data());
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
-    glGenerateMipmap(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,0);
+    const auto tex=material_pixels_data();
+    glGenTextures(1,&material_texture_);glBindTexture(GL_TEXTURE_2D_ARRAY,material_texture_);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_R8,material_size,material_size,material_layers,0,GL_RED,GL_UNSIGNED_BYTE,tex.data());
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_REPEAT);
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);glBindTexture(GL_TEXTURE_2D_ARRAY,0);
     const bool clean=gl_ok(error_,"material texture");
     if(!material_texture_||!clean){
         if(material_texture_)glDeleteTextures(1,&material_texture_);
@@ -403,6 +403,7 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     for(GLuint i=0;i<4;++i)attrib(3+i,4,sizeof(PackedInstance),offsetof(PackedInstance,model)+i*4*sizeof(float),1);
     for(GLuint i=0;i<3;++i)attrib(7+i,3,sizeof(PackedInstance),offsetof(PackedInstance,normal)+i*3*sizeof(float),1);
     attrib(10,3,sizeof(PackedInstance),offsetof(PackedInstance,color),1);
+    attrib(11,1,sizeof(PackedInstance),offsetof(PackedInstance,material),1);
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);
     m.count=static_cast<GLsizei>(mesh.indices.size());
     if(!m.vao||!m.vertices||!m.indices||!m.instances||!gl_ok(error_,"mesh upload")){
@@ -416,7 +417,7 @@ bool GlesRenderer::initialize(){
     if(!glGetString(GL_VERSION)){error_="no current GLES context";return false;}
     GLint major=0,attributes=0;
     glGetIntegerv(GL_MAJOR_VERSION,&major);glGetIntegerv(GL_MAX_VERTEX_ATTRIBS,&attributes);
-    if(major<3||attributes<11){error_="GLES 3 with 11 attributes required";return false;}
+    if(major<3||attributes<12){error_="GLES 3 with 12 attributes required";return false;}
     // Bit 0 = procedural detail, bit 1 = texture. Compile all three
     // effect permutations at initialization, never on a gameplay frame.
     for(unsigned mask=1;mask<=3;++mask){
@@ -475,6 +476,7 @@ bool GlesRenderer::draw(GpuMesh& mesh,const std::vector<PackedInstance>& instanc
             for(float v:i.model)if(!std::isfinite(v)){error_="invalid model matrix";return false;}
             for(float v:i.normal)if(!std::isfinite(v)){error_="invalid normal matrix";return false;}
             for(float v:i.color)if(!std::isfinite(v)){error_="invalid tint";return false;}
+            if(!std::isfinite(i.material)||i.material<0||i.material>=material_layers||std::floor(i.material)!=i.material){error_="invalid material layer";return false;}
         }
         // Copy before touching GPU state: allocation failure cannot leave a
         // stale CPU cache describing newly modified GPU contents.
@@ -531,7 +533,7 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         const unsigned mask=(material?1u:0u)|(textured?2u:0u);
         const auto& variant=variants_[mask-1];
         glUseProgram(variant.program);glUniformMatrix4fv(variant.vp,1,GL_FALSE,vp.data());
-        if(textured){glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,material_texture_);glUniform1i(variant.sampler,0);}
+        if(textured){glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,material_texture_);glUniform1i(variant.sampler,0);}
     }
     DrawStats stats;stats.render_width=offscreen?rw:width;stats.render_height=offscreen?rh:height;
     stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;stats.base_shader=base;stats.samples=multisampled?samples:0;stats.msaa_fallback=samples!=0&&!multisampled;bool ok=true;
@@ -543,7 +545,7 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         ok=draw(terrain_,identity,stats);
     }
     if(ok)ok=draw(boxes_,b.boxes,stats)&&draw(cylinders_,b.cylinders,stats);
-    glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);if(textured)glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
+    glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);if(textured)glBindTexture(GL_TEXTURE_2D_ARRAY,0);glUseProgram(0);
     if(!ok||!gl_ok(error_,"frame")){glBindFramebuffer(GL_FRAMEBUFFER,0);return std::nullopt;}
     if(offscreen){
         // No subsequent pass reads depth. On tile GPUs discard it before leaving

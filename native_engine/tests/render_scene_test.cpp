@@ -44,7 +44,17 @@ int main(){
     auto detailed=r::batches(scene,0,true);
     check(detailed.boxes.size()>batches.boxes.size()&&detailed.cylinders.size()>batches.cylinders.size(),"detailed local model pack expands geometry");
     check(r::batches(scene).boxes==batches.boxes&&r::batches(scene).cylinders==batches.cylinders,"legacy mode unchanged");
+    const auto textures=r::material_pixels_data();
+    check(textures==r::material_pixels_data(),"deterministic material pixels");
+    std::uint32_t seed=0x5d931a7bu;
+    for(std::size_t p=0;p<r::material_pixels;++p){
+        seed=1664525u*seed+1013904223u;
+        check(textures[p]==64u+(seed>>25),"legacy texture byte parity");
+    }
+    for(unsigned a=0;a<r::material_layers;++a)for(unsigned b=a+1;b<r::material_layers;++b)
+        check(!std::equal(textures.begin()+a*r::material_pixels,textures.begin()+(a+1)*r::material_pixels,textures.begin()+b*r::material_pixels),"distinct material tiles");
     unsigned supported=0;
+    std::set<unsigned> used_materials;
     for(const auto& spec:cv::domain::specs){
         r::Instance instance{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec.color,spec.id};
         r::Batches model;
@@ -55,9 +65,45 @@ int main(){
         for(const auto* group:{&model.boxes,&model.cylinders})for(const auto& p:*group){
             for(float x:p.model)check(std::isfinite(x),"finite model transform");
             for(float x:p.normal)check(std::isfinite(x),"finite normal transform");
+            check(p.material>=1&&p.material<r::material_layers&&std::floor(p.material)==p.material,"valid detailed material");
+            used_materials.insert(static_cast<unsigned>(p.material));
+        }
+        // Every supported model must remain inside its one-cell envelope
+        // for every legal orientation. Check actual primitive vertices.
+        for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+            instance.visual_axes=r::part_visual_axes(yaw);
+            r::Batches oriented;
+            check(r::detailed_part(oriented,instance),"rotated model");
+            for(bool cylinder:{false,true}){
+                const auto mesh=r::primitive(cylinder?ShapeKind::prism24:ShapeKind::box);
+                for(const auto& p:cylinder?oriented.cylinders:oriented.boxes){
+                    for(const auto& v:mesh.vertices){
+                        const auto x=v.position;
+                        const Vec3 point{p.model[0]*x.x+p.model[4]*x.y+p.model[8]*x.z+p.model[12],
+                            p.model[1]*x.x+p.model[5]*x.y+p.model[9]*x.z+p.model[13],
+                            p.model[2]*x.x+p.model[6]*x.y+p.model[10]*x.z+p.model[14]};
+                        check(std::max({std::abs(point.x),std::abs(point.y),std::abs(point.z)})<=0.500001,"model inside cell envelope");
+                    }
+                }
+            }
         }
     }
-    check(supported==16,"explicit first model coverage");
+    check(supported==19&&used_materials.size()==r::material_layers-1,"M02 model and material coverage");
+    for(bool off:{false,true}){
+        const auto wheel=[&](std::string_view id){
+            r::Batches result;
+            check(r::detailed_part(result,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{0.5,0.5,0.5},id}),"wheel variant");
+            // Compare geometry alone, not palette or material.
+            std::vector<std::array<float,16>> shape;
+            for(const auto& p:result.boxes)shape.push_back(p.model);
+            for(const auto& p:result.cylinders)shape.push_back(p.model);
+            return shape;
+        };
+        const auto drive=wheel(off?"wheel_offroad_drive":"wheel_drive");
+        const auto steer=wheel(off?"wheel_offroad_steer":"wheel_steer");
+        const auto free=wheel(off?"wheel_offroad_free":"wheel_free");
+        check(drive!=steer&&steer!=free&&drive!=free,"wheel roles differ in geometry");
+    }
     auto before=scene;
     check(v->hit_part(connector,10000),"fracture");
     scene=r::capture(*v);

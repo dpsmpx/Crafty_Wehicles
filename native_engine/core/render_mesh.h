@@ -1,5 +1,6 @@
 #pragma once
 #include "render_scene.h"
+#include "material_texture.h"
 namespace cv::render {
 struct Vertex {Vec3 position,normal,color;};
 struct Mesh {std::vector<Vertex> vertices;std::vector<std::uint32_t> indices;};
@@ -40,9 +41,10 @@ struct PackedInstance {
     std::array<float,16> model{};
     std::array<float,9> normal{};
     std::array<float,3> color{};
+    float material{}; // exact integer layer encoded as float for GLES attributes
     bool operator==(const PackedInstance&)const=default;
 };
-inline PackedInstance pack(const Instance& i){
+inline PackedInstance pack(const Instance& i,Material material=Material::legacy){
     PackedInstance p;const auto& b=i.shape;
     const std::array<double,3> h{b.half.x,b.half.y,b.half.z};
     for(std::size_t k=0;k<3;++k){
@@ -54,6 +56,7 @@ inline PackedInstance pack(const Instance& i){
     }
     p.model[12]=static_cast<float>(b.center.x);p.model[13]=static_cast<float>(b.center.y);p.model[14]=static_cast<float>(b.center.z);p.model[15]=1;
     p.color={static_cast<float>(i.color.x),static_cast<float>(i.color.y),static_cast<float>(i.color.z)};
+    p.material=static_cast<float>(material);
     return p;
 }
 struct Batches {std::vector<PackedInstance> boxes,cylinders;};
@@ -66,14 +69,17 @@ inline bool detailed_part(Batches& out,const Instance& i){
     if(!spec||spec->size!=vehicle::Cell{1,1,1})return false;
     const auto& a=i.visual_axes;
     const auto place=[&](Vec3 p){return i.shape.center+a[0]*p.x+a[1]*p.y+a[2]*p.z;};
-    const auto box=[&](Vec3 p,Vec3 h,Vec3 c){
-        out.boxes.push_back(pack(Instance{{},i.owner,{place(p),h,a},c}));
+    const auto box=[&](Vec3 p,Vec3 h,Vec3 c,Material material=Material::painted){
+        out.boxes.push_back(pack(Instance{{},i.owner,{place(p),h,a},c},material));
     };
-    const auto axle=[&](Vec3 p,double r,double half,Vec3 c){
-        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},{a[2],a[0],a[1]},ShapeKind::prism24},c}));
+    const auto axle=[&](Vec3 p,double r,double half,Vec3 c,Material material=Material::metal){
+        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},{a[2],a[0],a[1]},ShapeKind::prism24},c},material));
     };
-    const auto top=[&](Vec3 p,double r,double half,Vec3 c){
-        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},a,ShapeKind::prism24},c}));
+    const auto top=[&](Vec3 p,double r,double half,Vec3 c,Material material=Material::metal){
+        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},a,ShapeKind::prism24},c},material));
+    };
+    const auto front=[&](Vec3 p,double r,double half,Vec3 c,Material material=Material::metal){
+        out.cylinders.push_back(pack(Instance{{},i.owner,{place(p),{r,half,r},{a[1],a[2],a[0]},ShapeKind::prism24},c},material));
     };
     const Vec3 metal{0.46,0.49,0.52},dark{0.10,0.12,0.15},glass{0.14,0.30,0.40},rubber{0.09,0.10,0.12};
     if(spec->has(domain::Flag::wheel)){
@@ -82,13 +88,15 @@ inline bool detailed_part(Batches& out,const Instance& i){
         const bool off=spec->has(domain::Flag::offroad);
         // Tire shoulder, central tread and inset hub; all lie inside the
         // physical radius/width. Role marker survives factory/paint changes.
-        axle({},r*(off?0.94:0.97),width*0.92,rubber);
-        axle({},r,width*(off?0.73:0.57),rubber*1.22);
+        axle({},r*(off?0.94:0.97),width*0.88,rubber,Material::rubber);
+        axle({},r*(off?0.96:1.0),width*(off?0.73:0.57),rubber*1.22,Material::rubber);
         const Vec3 role=spec->has(domain::Flag::drive)?Vec3{0.85,0.48,0.15}:
             spec->has(domain::Flag::steer)?Vec3{0.20,0.66,0.82}:metal;
         for(double sign:{-1.0,1.0}){
-            axle({sign*width*0.91,0,0},r*(off?0.56:0.63),width*0.07,metal);
-            axle({sign*width*0.975,0,0},r*0.25,width*0.025,role);
+            axle({sign*width*0.91,0,0},r*(off?0.56:0.63),width*0.06,metal*0.65+i.color*0.35);
+            if(spec->has(domain::Flag::steer))
+                box({sign*width*0.985,0,0},{width*0.015,r*0.11,r*0.33},role,Material::metal);
+            else axle({sign*width*0.985,0,0},r*(spec->has(domain::Flag::drive)?0.32:0.18),width*0.015,role);
         }
         // Low-cost tread blocks on off-road tires (eight aligned lugs).
         if(off)for(int k=0;k<8;++k){
@@ -96,7 +104,7 @@ inline bool detailed_part(Batches& out,const Instance& i){
             const auto radial=a[1]*std::cos(t)+a[2]*std::sin(t);
             const auto tangent=a[2]*std::cos(t)-a[1]*std::sin(t);
             out.boxes.push_back(pack(Instance{{},i.owner,{i.shape.center+radial*(r*0.95),
-                {width*0.80,r*0.035,r*0.12},{a[0],radial,tangent}},dark}));
+                {width*0.80,r*0.035,r*0.12},{a[0],radial,tangent}},dark},Material::rubber));
         }
         return true;
     }
@@ -104,10 +112,10 @@ inline bool detailed_part(Batches& out,const Instance& i){
         box({0,-0.23,0},{0.49,0.26,0.49},i.color);
         box({0,0.15,-0.03},{0.40,0.25,0.39},i.color);
         box({0,0.43,-0.03},{0.45,0.045,0.43},i.color);
-        box({0,0.18,0.374},{0.32,0.17,0.018},glass);
+        box({0,0.18,0.374},{0.32,0.17,0.018},glass,Material::glass);
         for(double sign:{-1.0,1.0}){
-            box({sign*0.405,0.18,-0.02},{0.012,0.16,0.26},glass);
-            box({sign*0.31,-0.15,0.485},{0.09,0.055,0.01},{0.94,0.86,0.59});
+            box({sign*0.405,0.18,-0.02},{0.012,0.16,0.26},glass,Material::glass);
+            box({sign*0.31,-0.15,0.485},{0.09,0.055,0.01},{0.94,0.86,0.59},Material::glass);
         }
         return true;
     }
@@ -115,15 +123,15 @@ inline bool detailed_part(Batches& out,const Instance& i){
         const double h=id=="motor_light"?0.26:id=="motor_heavy"?0.39:0.32;
         box({0,-0.34,0},{0.47,0.14,0.46},metal);
         box({0,-0.04,0},{0.32,h,0.37},i.color);
-        for(int k=-1;k<=1;++k)box({0,0.04,k*0.24},{0.43,h*0.77,0.055},metal);
-        box({0,h-0.01,-0.12},{0.29,0.09,0.17},dark);
+        for(int k=-1;k<=1;++k)box({0,0.04,k*0.24},{0.43,h*0.77,0.055},metal,Material::metal);
+        box({0,h-0.01,-0.12},{0.29,0.09,0.17},dark,Material::plastic);
         axle({0,0.04,0.16},0.12,0.44,metal);
         return true;
     }
     if(id=="electric_motor"||id=="electric_motor_light"||id=="electric_motor_heavy"){
         const double r=id=="electric_motor_light"?0.25:id=="electric_motor_heavy"?0.40:0.33;
         box({0,-0.40,0},{0.48,0.09,0.45},metal);
-        axle({0,0,0},r,0.37,i.color);
+        axle({0,0,0},r,0.37,i.color,Material::painted);
         axle({0,0,0},r*0.55,0.48,metal);
         for(double x:{-0.26,0.0,0.26})axle({x,0,0},r*1.12,0.045,dark);
         box({0,r+0.025,0},{0.17,0.035,0.15},metal);
@@ -132,11 +140,37 @@ inline bool detailed_part(Batches& out,const Instance& i){
     if(id=="battery"||id=="battery_light"||id=="battery_large"){
         const double h=id=="battery_light"?0.23:id=="battery_large"?0.37:0.30;
         box({0,-0.47+h,0},{0.45,h,0.43},i.color);
-        box({0,-0.45+2*h,0},{0.47,0.035,0.45},dark);
+        box({0,-0.45+2*h,0},{0.47,0.035,0.45},dark,Material::plastic);
         const double y=-0.35+2*h;
         top({-0.29,y,-0.24},0.09,0.06,{0.85,0.22,0.16});
         top({0.29,y,-0.24},0.09,0.06,metal);
-        box({0,-0.46+h,0.435},{0.27,h*0.42,0.012},{0.83,0.84,0.72});
+        box({0,-0.46+h,0.435},{0.27,h*0.42,0.012},{0.83,0.84,0.72},Material::plastic);
+        return true;
+    }
+    if(id=="generator"||id=="generator_heavy"){
+        const bool heavy=id=="generator_heavy";
+        // Distinct two-module silhouette: engine, alternator and base skid.
+        box({0,-0.41,0},{0.48,0.075,0.48},metal,Material::metal);
+        box({0,-0.04,-0.22},{0.35,heavy?0.33:0.25,0.23},i.color);
+        for(double z:{-0.32,-0.14})box({0,0.02,z},{0.43,0.20,0.04},metal,Material::metal);
+        front({0,-0.07,0.17},heavy?0.34:0.28,0.22,metal,Material::painted);
+        front({0,-0.07,0.405},heavy?0.24:0.19,0.045,dark,Material::grille);
+        box({0,0.35,-0.20},{0.27,0.10,0.20},dark,Material::plastic);
+        box({0.36,0.16,0.15},{0.10,0.12,0.17},i.color);
+        top({0.36,0.31,0.09},0.055,0.03,{0.85,0.22,0.16});
+        top({0.36,0.31,0.22},0.055,0.03,metal);
+        if(heavy)box({-0.39,0.13,0.13},{0.055,0.19,0.25},metal,Material::metal);
+        return true;
+    }
+    if(id=="radiator"){
+        // Thin framed heat exchanger, visible fin field, fan and hose ports.
+        box({0,0,0},{0.48,0.48,0.19},i.color);
+        box({0,0,0.205},{0.39,0.38,0.025},dark,Material::grille);
+        for(int k=-3;k<=3;++k)box({0,k*0.10,0.24},{0.38,0.015,0.018},metal,Material::metal);
+        front({0,0,-0.225},0.31,0.045,dark,Material::plastic);
+        front({0,0,-0.28},0.10,0.025,metal);
+        top({-0.27,0.45,0},0.09,0.045,metal);
+        top({0.27,-0.45,0},0.09,0.045,metal);
         return true;
     }
     return false;
