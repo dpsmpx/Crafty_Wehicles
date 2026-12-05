@@ -539,6 +539,54 @@ int main(){
         "logic_min","logic_max","logic_latch","logic_edge","logic_constant"};
     for(std::size_t i=0;i<electronics.size();++i)for(std::size_t k=i+1;k<electronics.size();++k)
         check(shape_for(electronics[i])!=shape_for(electronics[k]),"M05 distinct geometry without paint");
+    // Audit same-facing coplanar box faces in the canonical structural
+    // models. Opposite-facing contact faces are allowed; a positive-area
+    // same-facing overlap is a potential depth-buffer conflict.
+    {
+        const auto no_coplanar_overlap=[](const std::vector<r::PackedInstance>& boxes){
+            for(std::size_t i=0;i<boxes.size();++i)for(std::size_t j=i+1;j<boxes.size();++j){
+                const auto& first=boxes[i].model;
+                const auto& second=boxes[j].model;
+                std::array<double,3> c1{first[12],first[13],first[14]},c2{second[12],second[13],second[14]};
+                std::array<double,3> h1{std::abs(first[0]),std::abs(first[5]),std::abs(first[10])},
+                    h2{std::abs(second[0]),std::abs(second[5]),std::abs(second[10])};
+                for(unsigned axis=0;axis<3;++axis)for(double sign:{-1.0,1.0}){
+                    if(std::abs(c1[axis]+sign*h1[axis]-c2[axis]-sign*h2[axis])>1e-6)continue;
+                    const auto overlap=[&](unsigned k){
+                        return std::min(c1[k]+h1[k],c2[k]+h2[k])-std::max(c1[k]-h1[k],c2[k]-h2[k]);
+                    };
+                    if(overlap((axis+1)%3)>1e-6&&overlap((axis+2)%3)>1e-6)return false;
+                }
+            }
+            return true;
+        };
+        // Negative control: overlapping equal-depth faces must be detected.
+        r::Batches bad;
+        const r::Instance fixture{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{0.5,0.5,0.5},"block"};
+        bad.boxes.push_back(r::pack(fixture));bad.boxes.push_back(bad.boxes.front());
+        check(!no_coplanar_overlap(bad.boxes),"coplanar audit negative control");
+        for(const auto* id:{"block","light_block","reinforced_block","armor","armor_long","beam_2","beam_3","beam_5","crossbeam_3","pillar","platform"}){
+            const auto* spec=cv::domain::find_spec(id);
+            r::Batches model;
+            check(r::detailed_part(model,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"structural audit model");
+            check(model.cylinders.empty()&&no_coplanar_overlap(model.boxes),"structural same-facing planes");
+            if(spec->id=="platform"){
+                check(model.boxes.size()==8,"platform component budget");
+                const auto& deck=model.boxes[0].model;
+                const double bottom=deck[13]-std::abs(deck[5]);
+                for(std::size_t k=5;k<8;++k){
+                    const auto& rib=model.boxes[k].model;
+                    check(rib[13]+std::abs(rib[5])>bottom,"platform rib contacts deck");
+                }
+            }
+        }
+        for(unsigned axis=0;axis<3;++axis){
+            std::array<double,3> half{0.12,0.08,0.10};half[axis]=1.7;
+            r::Batches beam;
+            check(r::detailed_frame_beam(beam,{{r::Kind::beam,1,0},0,{{0,0,0},{half[0],half[1],half[2]}},{0.5,0.5,0.5}}),"freeform structural audit");
+            check(beam.boxes.size()==5&&no_coplanar_overlap(beam.boxes),"freeform beam same-facing planes");
+        }
+    }
     // All occupied-cell proxies remain available in legacy batches. Only
     // the first emits a continuous detailed structural model, regardless
     // of orientation or scene order.

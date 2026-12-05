@@ -329,7 +329,9 @@ inline bool structural_geometry(Emit& emit,const Instance& i,const domain::Spec&
         // Hollow square tube: four longitudinal rails and flange rings.
         for(double sign:{-1.0,1.0}){
             box({sign*0.36,0,0},{0.065,0.36,0.49},i.color);
-            box({0,sign*0.36,0},{0.29,0.065,0.49},i.color);
+            // Overlap the longitudinal rails at their corners, but
+            // stagger the end planes under the flange rings.
+            box({0,sign*0.36,0},{0.31,0.065,0.45},i.color);
             for(double end:{-1.0,1.0}){
                 box({sign*0.43,0,end*0.46},{0.07,0.43,0.04},metal,Material::metal);
                 box({0,sign*0.43,end*0.46},{0.36,0.07,0.04},metal,Material::metal);
@@ -340,7 +342,10 @@ inline bool structural_geometry(Emit& emit,const Instance& i,const domain::Spec&
         for(double x:{-1.0,1.0})for(double y:{-1.0,1.0})
             box({x*0.40,y*0.40,0},{0.10,0.10,0.50},metal,Material::metal);
         for(double sign:{-1.0,1.0})
-            box({0,0,sign*0.48},{0.39,0.39,0.02},dark,Material::metal);
+            // Recess the center plate below the corner reinforcements.
+            // Its inner face overlaps the core; its outer face no longer
+            // competes with the corner bars at z=+/-0.50.
+            box({0,0,sign*0.473},{0.39,0.39,0.018},dark,Material::metal);
     }else if(armor){
         // Solid thick armor with raised plates, exposed retaining strips.
         box({},{half.x-0.025,half.y-0.055,half.z-0.025},i.color,Material::metal);
@@ -350,12 +355,16 @@ inline bool structural_geometry(Emit& emit,const Instance& i,const domain::Spec&
             box({0,0,sign*(half.z-0.025)},{0.37,0.29,0.025},metal,Material::metal);
         }
     }else if(platform){
-        box({0,0.22,0},{half.x,0.15,half.z},i.color,Material::grille);
+        // Inset the deck from the perimeter rails. Their exterior
+        // faces must not be coplanar with the overlapping deck sides.
+        box({0,0.22,0},{half.x-0.02,0.15,half.z-0.02},i.color,Material::grille);
         for(double sign:{-1.0,1.0}){
             box({sign*(half.x-0.09),0.05,0},{0.09,0.28,half.z},metal,Material::metal);
             box({0,0.05,sign*(half.z-0.09)},{half.x-0.18,0.28,0.09},metal,Material::metal);
         }
-        for(double x:{-1.0,0.0,1.0})box({x,-0.19,0},{0.10,0.19,half.z-0.18},i.color);
+        // Underside ribs overlap the deck and end rails instead of
+        // stopping short of the deck's lower surface.
+        for(double x:{-1.0,0.0,1.0})box({x,-0.13,0},{0.10,0.23,half.z-0.17},i.color);
     }else{
         // Beam axis is local X, Y or Z depending on the catalog footprint.
         // Full-length I-section web and flanges with end attachment plates.
@@ -393,7 +402,10 @@ inline bool detailed_frame_beam(Batches& out,const Instance& i){
     const double end=std::min(h[axis]*0.10,std::max(h[u],h[v])*0.30);
     box({},local(h[axis]-end,h[u]*0.25,h[v]*0.72),i.color,Material::metal);
     for(double sign:{-1.0,1.0}){
-        box(local(0,0,sign*h[v]*0.84),local(h[axis]-end,h[u],h[v]*0.16),i.color,Material::painted);
+        // Leave the end plates proud of both flange surfaces. The
+        // flanges still overlap the web and plates, but no outer face
+        // lies on the same plane as the overlapping end plate.
+        box(local(0,0,sign*h[v]*0.80),local(h[axis]-end,h[u]*0.94,h[v]*0.14),i.color,Material::painted);
         box(local(sign*(h[axis]-end*0.5),0,0),local(end*0.5,h[u],h[v]),i.color*0.75,Material::metal);
     }
     return true;
