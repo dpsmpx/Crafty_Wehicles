@@ -400,12 +400,13 @@ inline bool detailed_frame_beam(Batches& out,const Instance& i){
         out.boxes.push_back(pack(Instance{{},i.owner,{center,half,b.axes},c},material));
     };
     const double end=std::min(h[axis]*0.10,std::max(h[u],h[v])*0.30);
-    box({},local(h[axis]-end,h[u]*0.25,h[v]*0.72),i.color,Material::metal);
+    // Different longitudinal end planes prevent the overlapping web
+    // and flange cross-sections from sharing a same-facing cap.
+    // Both extend just inside the full-size end plates.
+    box({},local(h[axis]-end*0.92,h[u]*0.25,h[v]*0.72),i.color,Material::metal);
     for(double sign:{-1.0,1.0}){
-        // Leave the end plates proud of both flange surfaces. The
-        // flanges still overlap the web and plates, but no outer face
-        // lies on the same plane as the overlapping end plate.
-        box(local(0,0,sign*h[v]*0.80),local(h[axis]-end,h[u]*0.94,h[v]*0.14),i.color,Material::painted);
+        // Leave the end plates proud of both flange surfaces.
+        box(local(0,0,sign*h[v]*0.80),local(h[axis]-end*0.90,h[u]*0.94,h[v]*0.14),i.color,Material::painted);
         box(local(sign*(h[axis]-end*0.5),0,0),local(end*0.5,h[u],h[v]),i.color*0.75,Material::metal);
     }
     return true;
