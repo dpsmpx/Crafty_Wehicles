@@ -153,9 +153,11 @@ jobs:
       - name: Export real geometry for native renderer fixture
         run: |
           mkdir -p native_probe/assets
-          bash tools/ci/run-godot-test.sh --script res://native_probe/export_fixture.gd
+          bash tools/ci/run-godot-test.sh --fixed-fps 120 --script res://native_probe/export_fixture.gd
           test -s native_probe/assets/fixture.bin
           test -s native_probe/assets/replay.bin
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread native_probe/test_live_pose.cpp -o /tmp/cv-live-test
+          /tmp/cv-live-test native_probe/assets/live_frames.bin native_probe/assets/replay.bin
       - name: Gameplay smoke test at default 120 Hz
         run: bash tools/ci/run-godot-test.sh --fixed-fps 120 --script res://tests/session_test.gd
   android:
@@ -261,7 +263,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p native_probe/assets
-          godot --headless --path . --script res://native_probe/export_fixture.gd
+          godot --headless --path . --fixed-fps 120 --script res://native_probe/export_fixture.gd
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread native_probe/test_live_pose.cpp -o /tmp/cv-live-test
+          /tmp/cv-live-test native_probe/assets/live_frames.bin native_probe/assets/replay.bin
+          rm native_probe/assets/live_frames.bin
           if [[ -n "${ANDROID_NDK_LATEST_HOME:-}" && -d "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64" ]]; then
             export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           else
