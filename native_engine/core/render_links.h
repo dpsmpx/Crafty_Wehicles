@@ -44,14 +44,17 @@ inline void append_editor_flex(Batches& out,const Instance& i,frame::FlexKind ki
     const auto delta=shape.axes[2]*shape.half.z;
     const auto a=shape.center-delta,b=shape.center+delta,d=b-a;
     const auto at=[&](double t){return a+d*t;};
-    const auto r=std::min(shape.half.x,shape.half.z*0.35);
-    if(r<=0)return;
+    // Respect both cross-section axes, even for narrow custom links.
+    const auto r=std::min({shape.half.x,shape.half.y,shape.half.z*0.35});
+    if(!std::isfinite(r)||r<=0||!finite(a)||!finite(b))return;
     if(kind==frame::FlexKind::rope){
         append_round_link(out,a,b,r,i.color,Material::cable);
     }else if(kind==frame::FlexKind::damper){
-        append_round_link(out,a,at(0.18),r*0.45,i.color,Material::metal);
+        // Rod and end cap extend into the housing, rather than sharing
+        // exactly coincident cap planes at the two joins.
+        append_round_link(out,a,at(0.20),r*0.45,i.color,Material::metal);
         append_round_link(out,at(0.18),at(0.64),r,i.color,Material::painted);
-        append_round_link(out,at(0.64),b,r*0.40,i.color,Material::metal);
+        append_round_link(out,at(0.62),b,r*0.40,i.color,Material::metal);
     }else{
         append_round_link(out,a,at(0.12),r*0.38,i.color,Material::metal);
         append_round_link(out,at(0.88),b,r*0.38,i.color,Material::metal);

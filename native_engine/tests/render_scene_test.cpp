@@ -489,6 +489,44 @@ int main(){
         for(const auto& terminal:b.cylinders)
             check(terminal.model[13]-std::abs(terminal.model[5])<=lid_top+1e-6&&terminal.model[13]+std::abs(terminal.model[5])>lid_top,"battery terminal contacts lid");
     }
+    // Generator saddle, filler and terminal seating; radiator port
+    // exposure. These tests are geometry assertions, not a visual verdict.
+    for(const auto* id:{"generator","generator_heavy"}){
+        const auto* spec=cv::domain::find_spec(id);
+        r::Batches model;
+        check(r::detailed_part(model,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"generator model");
+        const auto bottom=[](const auto& p){return p.model[13]-std::abs(p.model[5]);};
+        const auto top=[](const auto& p){return p.model[13]+std::abs(p.model[5]);};
+        check(model.boxes.size()>=7&&model.cylinders.size()==5,"generator hardware count");
+        check(bottom(model.boxes[1])<top(model.boxes[0])&&top(model.boxes[1])>bottom(model.boxes[2]),"generator saddle joins engine to skid");
+        check(model.boxes.size()+model.cylinders.size()<=16,"generator budget");
+    }
+    {
+        const auto* spec=cv::domain::find_spec("radiator");
+        r::Batches model;
+        check(r::detailed_part(model,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"radiator model");
+        check(model.boxes.size()==11&&model.cylinders.size()==4,"radiator fin rails and ports");
+        const auto top=model.boxes[0].model[5];
+        for(std::size_t k=2;k<4;++k){
+            const auto& port=model.cylinders[k];
+            check(std::abs(port.model[13])-std::abs(port.model[5])<top&&std::abs(port.model[13])+std::abs(port.model[5])>top+0.03,"radiator seated visible hose neck");
+        }
+    }
+    {
+        // A non-square damper must respect the narrower radial extent.
+        r::Batches model;
+        r::Instance link{{r::Kind::flex,1,0},0,{{0,0,0},{0.12,0.04,1}},{0.6,0.7,0.8}};
+        r::append_editor_flex(model,link,cv::frame::FlexKind::damper);
+        check(model.cylinders.size()==3,"damper hardware count");
+        for(const auto& p:model.cylinders){
+            const auto primitive=r::indexed_primitive(ShapeKind::prism24);
+            for(const auto& v:primitive.vertices){
+                const auto q=v.position;
+                const double y=p.model[1]*q.x+p.model[5]*q.y+p.model[9]*q.z+p.model[13];
+                check(std::abs(y)<=0.04+1e-6,"damper narrow cross section");
+            }
+        }
+    }
     const std::array<std::string_view,10> equipment{"cargo","coupler","trailer_hitch","servo","servo_heavy","piston","piston_long","actuator_head","gripper","winch"};
     for(std::size_t i=0;i<equipment.size();++i)for(std::size_t k=i+1;k<equipment.size();++k)
         check(shape_for(equipment[i])!=shape_for(equipment[k]),"equipment distinct geometry");

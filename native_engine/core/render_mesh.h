@@ -525,14 +525,21 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         const bool heavy=id=="generator_heavy";
         // Distinct two-module silhouette: engine, alternator and base skid.
         box({0,-0.41,0},{0.48,0.075,0.48},metal,Material::metal);
+        // Engine saddle joins both ratings to the skid, including the
+        // smaller engine whose lower face is otherwise above the base.
+        box({0,-0.305,-0.22},{0.28,0.045,0.20},dark,Material::metal);
         box({0,-0.04,-0.22},{0.35,heavy?0.33:0.25,0.23},i.color);
         for(double z:{-0.32,-0.14})box({0,0.02,z},{0.43,0.20,0.04},metal,Material::metal);
         front({0,-0.07,0.17},heavy?0.34:0.28,0.22,metal,Material::painted);
         front({0,-0.07,0.405},heavy?0.24:0.19,0.045,dark,Material::grille);
-        box({0,0.35,-0.20},{0.27,0.10,0.20},dark,Material::plastic);
-        box({0.36,0.16,0.15},{0.10,0.12,0.17},i.color);
-        top({0.36,0.31,0.09},0.055,0.03,{0.85,0.22,0.16});
-        top({0.36,0.31,0.22},0.055,0.03,metal);
+        // Fuel tank touches the engine; its filler is above the lid.
+        box({0,0.295,-0.20},{0.27,0.105,0.20},dark,Material::plastic);
+        top({0,0.425,-0.25},0.075,0.035,metal);
+        // Terminal enclosure overlaps the alternator case and terminals
+        // are seated into the lid, not floating above it.
+        box({0.30,0.16,0.15},{0.14,0.12,0.17},i.color);
+        top({0.36,0.305,0.09},0.055,0.035,{0.85,0.22,0.16});
+        top({0.36,0.305,0.22},0.055,0.035,metal);
         if(heavy)box({-0.39,0.13,0.13},{0.055,0.19,0.25},metal,Material::metal);
         return true;
     }
@@ -716,17 +723,20 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
             top({0,0.15,0},0.28,0.018,dark,Material::plastic);
             box({0.09,0.18,0.08},{0.035,0.015,0.17},{0.94,0.61,0.20},Material::plastic);
         }else if(id=="sensor_tilt"){
-            box({0,0.12,0},{0.28,0.06,0.16},metal,Material::metal);
+            box({0,0.115,0},{0.28,0.075,0.16},metal,Material::metal);
             axle({0,0.23,0},0.12,0.27,{0.35,0.71,0.40},Material::glass);
-            top({0,0.365,0},0.05,0.014,{0.86,0.92,0.70},Material::glass);
+            // End retainers seat the vial in its cradle.
+            for(double sign:{-1.0,1.0})
+                axle({sign*0.245,0.23,0},0.135,0.028,metal);
+            top({0,0.355,0},0.05,0.014,{0.86,0.92,0.70},Material::glass);
         }else if(id=="sensor_position"){
-            box({0,0.12,0},{0.32,0.065,0.30},metal,Material::metal);
-            for(double x:{-0.23,0.23})box({x,0.22,0},{0.04,0.035,0.27},dark,Material::plastic);
+            box({0,0.115,0},{0.32,0.075,0.30},metal,Material::metal);
+            for(double x:{-0.23,0.23})box({x,0.22,0},{0.04,0.040,0.27},dark,Material::plastic);
             box({0,0.24,0.08},{0.25,0.075,0.065},{0.84,0.66,0.22},Material::metal);
         }else{
-            box({0,0.12,0},{0.32,0.065,0.27},dark,Material::plastic);
+            box({0,0.115,0},{0.32,0.075,0.27},dark,Material::plastic);
             for(int k=0;k<4;++k)box({-0.21+k*0.14,0.20,0},{0.045,0.025,0.09+k*0.045},{0.33,0.76,0.44},Material::glass);
-            box({0.37,0.12,0},{0.035,0.04,0.08},metal,Material::metal);
+            box({0.335,0.115,0},{0.045,0.04,0.08},metal,Material::metal);
         }
         return true;
     }
@@ -796,13 +806,16 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
     }
     if(id=="radiator"){
         // Thin framed heat exchanger, visible fin field, fan and hose ports.
-        box({0,0,0},{0.48,0.48,0.19},i.color);
+        box({0,0,0},{0.48,0.45,0.19},i.color);
         box({0,0,0.205},{0.39,0.38,0.025},dark,Material::grille);
         for(int k=-3;k<=3;++k)box({0,k*0.10,0.24},{0.38,0.015,0.018},metal,Material::metal);
+        // Side rails overlap the fin ends without coincident outer faces.
+        for(double sign:{-1.0,1.0})box({sign*0.405,0,0.215},{0.04,0.40,0.055},i.color,Material::metal);
         front({0,0,-0.225},0.31,0.045,dark,Material::plastic);
         front({0,0,-0.28},0.10,0.025,metal);
-        top({-0.27,0.45,0},0.09,0.045,metal);
-        top({0.27,-0.45,0},0.09,0.045,metal);
+        // Expose the hose necks above and below the shorter tank.
+        top({-0.27,0.47,0},0.09,0.025,metal);
+        top({0.27,-0.47,0},0.09,0.025,metal);
         return true;
     }
     return false;
