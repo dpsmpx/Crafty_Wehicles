@@ -175,6 +175,32 @@ int main(){
             for(auto n:{a,b,c})check(std::abs(m.vertices[n].position.x)<=1.000001&&std::abs(m.vertices[n].position.y)<=1.000001&&std::abs(m.vertices[n].position.z)<=1.000001,"compound bounds");
         }
         check(painted==12&&metal==60,"hidden panel face removal");
+        // The compound positions, normals and baked UVs must match the
+        // original component vertices, not only the aggregate bounds.
+        const auto unit=r::indexed_primitive(ShapeKind::box);
+        r::Instance original{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{1,1,1},"block"};
+        r::Batches original_batches;
+        check(r::detailed_part(original_batches,original)&&original_batches.boxes.size()==7,"direct block recipe");
+        for(std::size_t n=0;n<m.vertices.size();++n){
+            const auto& v=unit.vertices[n%unit.vertices.size()];
+            const auto& p=original_batches.boxes[n/unit.vertices.size()];
+            const auto apply=[&](const auto& a,Vec3 x,unsigned stride){
+                return Vec3{a[0]*x.x+a[stride]*x.y+a[stride*2]*x.z,
+                    a[1]*x.x+a[stride+1]*x.y+a[stride*2+1]*x.z,
+                    a[2]*x.x+a[stride+2]*x.y+a[stride*2+2]*x.z};
+            };
+            const auto direct=apply(p.model,v.position,4)+Vec3{p.model[12],p.model[13],p.model[14]};
+            check(norm(direct-m.vertices[n].position*0.5)<1e-6,"compound position parity");
+            check(norm(apply(p.normal,v.normal,3)-m.vertices[n].normal*2)<1e-5,"compound normal parity");
+            const auto local=apply(p.model,v.position,4);
+            const auto& baked=m.baked[n];
+            check(norm(local-Vec3{baked[0],baked[1],baked[2]})<1e-6,"compound procedural phase parity");
+            const unsigned axis=static_cast<unsigned>(v.chart)-1;
+            const std::array<double,3> half{p.model[0],p.model[5],p.model[10]};
+            check(near(m.vertices[n].uv[0],(v.uv[0]-0.5)*4*half[(axis+1)%3]+0.5)&&
+                  near(m.vertices[n].uv[1],(v.uv[1]-0.5)*4*half[(axis+2)%3]+0.5),"compound UV parity");
+            check(baked[3]==p.material&&near(m.vertices[n].color.x,p.color[0]),"compound material and tint parity");
+        }
         r::Scene fixture;
         for(unsigned k=0;k<8;++k)fixture.instances.push_back({{r::Kind::part,k+1,0},1,{{double(k),0,0},{0.5,0.5,0.5}},{0.3,0.6,0.8},"block"});
         const auto full=r::batches(fixture,0,true);

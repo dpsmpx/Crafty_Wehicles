@@ -46,6 +46,7 @@ layout(location=10) in vec3 tint;
 uniform mat4 viewProjection;
 #if CV_DETAIL || CV_TEXTURE
 layout(location=13) in vec4 bakedComponent;
+uniform bool useBakedComponent;
 #endif
 out highp vec3 worldNormal;
 #if CV_DETAIL
@@ -69,12 +70,12 @@ void main(){
     vec3 partScale=vec3(length(model[0].xyz),length(model[1].xyz),length(model[2].xyz));
 #endif
 #if CV_DETAIL
-    materialPosition=bakedComponent.w>0.5?bakedComponent.xyz:position*partScale;
+    materialPosition=useBakedComponent?bakedComponent.xyz:position*partScale;
 #endif
 #if CV_TEXTURE
     localPosition=position;localNormal=normal;materialLayer=instanceMaterial;
     partUV=vertexUV.xy;
-    if(bakedComponent.w>0.5){
+    if(useBakedComponent){
         materialLayer=bakedComponent.w;
     }else if(instanceMaterial>0.5){
         // Two repeats per metre, centered on the face so differently
@@ -493,7 +494,8 @@ bool GlesRenderer::initialize(){
         if(!linked){if(variant.program)error_=info(variant.program,false);release();return false;}
         variant.vp=glGetUniformLocation(variant.program,"viewProjection");
         if(mask&2)variant.sampler=glGetUniformLocation(variant.program,"materialTexture");
-        if(variant.vp<0||((mask&2)&&variant.sampler<0)){error_="material variant uniforms";release();return false;}
+        variant.baked=glGetUniformLocation(variant.program,"useBakedComponent");
+        if(variant.vp<0||variant.baked<0||((mask&2)&&variant.sampler<0)){error_="material variant uniforms";release();return false;}
     }
     const auto bvs=compile(GL_VERTEX_SHADER,base_vs,error_);
     const auto bfs=bvs?compile(GL_FRAGMENT_SHADER,base_fs,error_):0;
@@ -585,19 +587,20 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     glClearColor(0.16f,0.22f,0.30f,1);glClearDepthf(1);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     const bool base=!material&&!textured;
+    GLint baked_uniform=-1;
     if(base){
         glUseProgram(base_program_);glUniformMatrix4fv(base_vp_,1,GL_FALSE,vp.data());
     }else{
         const unsigned mask=(material?1u:0u)|(textured?2u:0u);
         const auto& variant=variants_[mask-1];
         glUseProgram(variant.program);glUniformMatrix4fv(variant.vp,1,GL_FALSE,vp.data());
+        baked_uniform=variant.baked;glUniform1i(baked_uniform,0);
         if(textured){glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,material_texture_);glUniform1i(variant.sampler,0);}
     }
     DrawStats stats;stats.render_width=offscreen?rw:width;stats.render_height=offscreen?rh:height;
     stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;stats.base_shader=base;stats.samples=multisampled?samples:0;stats.msaa_fallback=samples!=0&&!multisampled;bool ok=true;
-    // Attribute 13 is disabled on ordinary VAOs. Explicit zero selects
-    // their existing shader path (generic default w would be one).
-    glVertexAttrib4f(13,0,0,0,0);
+    // The per-draw uniform selects the baked stream; generic attribute
+    // values may become unspecified after drawing an enabled array.
     if(terrain_.vao){
         static const std::vector<PackedInstance> identity=[]{
             PackedInstance p;p.model={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -618,7 +621,12 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
             stats.merged_components_saved=merged_blocks_.size()*6;
             stats.box_lod_saved=b.boxes.size()-selected.size()-merged_blocks_.size()*7;
             stats.culled_components=selected.size()-boxes.size()+b.cylinders.size()-cylinders.size()+merged_blocks_.size()-blocks.size();
-            ok=draw(boxes_,boxes,stats)&&draw(standard_blocks_,blocks,stats);
+            ok=draw(boxes_,boxes,stats);
+            if(ok&&!blocks.empty()){
+                if(baked_uniform>=0)glUniform1i(baked_uniform,1);
+                ok=draw(standard_blocks_,blocks,stats);
+                if(baked_uniform>=0)glUniform1i(baked_uniform,0);
+            }
             if(ok&&partition_cylinder_lod(cylinders,vp,stats.render_width,stats.render_height,full_cylinders_,small_cylinders_)){
                 stats.cylinder_lod_components=small_cylinders_.size();
                 ok=draw(cylinders_,full_cylinders_,stats)&&draw(cylinders_low_,small_cylinders_,stats);

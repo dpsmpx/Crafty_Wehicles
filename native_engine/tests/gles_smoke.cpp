@@ -343,33 +343,43 @@ int main(){
     check(far_repeat&&far_repeat->uploaded_bytes==0,"solid proxy resident reuse");
     auto returned=renderer.render(solid_batches,identity,width,height,100,true,false,false,true);
     check(returned&&returned->instances==21&&solid_batches.boxes.size()==21,"solid zoom restores detailed instances");
-    // Eight standard blocks use one authored mesh draw; compare to
-    // original component rendering in each shader permutation.
-    r::Scene compound_scene;
-    for(unsigned k=0;k<8;++k){
-        r::Instance i{{r::Kind::part,k+1,0},1,{{double(k%4)-1.5,double(k/4)-0.5,0},{0.5,0.5,0.5}},
-            {0.25+0.04*k,0.55,0.7},"block",r::axes(rotation_delta({0,1,0},0.3))};
-        i.visual_health=0.7;compound_scene.instances.push_back(i);
-    }
-    auto compound=r::batches(compound_scene,0,true),reference=compound;reference.box_lod.clear();
-    const r::Matrix block_view{0.43f,0,0,0,0,0.43f,0,0,0,0,0.43f,0,0,0,0,1};
-    for(unsigned mask=0;mask<4;++mask){
-        const bool detail=bool(mask&1),texture=bool(mask&2);
-        const auto original_pixels=capture(reference,block_view,detail,texture);
-        auto optimized=renderer.render(compound,block_view,width,height,100,true,detail,false,texture);
-        check(optimized&&optimized->instances==8&&optimized->triangles==8*72&&optimized->merged_components_saved==48&&optimized->box_lod_saved==0,"compound draw budget");
-        std::vector<unsigned char> result(original_pixels.size());
-        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,result.data());
-        unsigned changed=0;std::uint64_t error=0;
-        for(std::size_t k=0;k<result.size();++k){
-            const auto diff=std::abs(int(result[k])-int(original_pixels[k]));
-            changed+=diff>3;error+=diff;
+    // A physically coherent rotated grid and separated blocks. Rotate
+    // centers with the common basis, rather than intersecting neighboring
+    // cubes by rotating each one independently in place.
+    for(double spacing:{1.0,1.25}){
+        r::Scene compound_scene;
+        const auto q=rotation_delta({0,1,0},0.3);
+        for(unsigned k=0;k<8;++k){
+            const auto center=rotate(q,{spacing*(double(k%4)-1.5),spacing*(double(k/4)-0.5),0});
+            r::Instance i{{r::Kind::part,k+1,0},1,{center,{0.5,0.5,0.5}},
+                {0.25+0.04*k,0.55,0.7},"block",r::axes(q)};
+            i.visual_health=0.7;compound_scene.instances.push_back(i);
         }
-        // Float interpolation and rasterization at shared edges may vary;
-        // bound visible differences instead of assuming bitwise identity.
-        check(glGetError()==GL_NO_ERROR&&changed<result.size()/30&&error<result.size()*2,"compound visual parity");
-        auto again=renderer.render(compound,block_view,width,height,100,true,detail,false,texture);
-        check(again&&again->uploaded_bytes==0,"compound resident reuse");
+        auto compound=r::batches(compound_scene,0,true),reference=compound;reference.box_lod.clear();
+        const r::Matrix block_view{0.36f,0,0,0,0,0.36f,0,0,0,0,0.36f,0,0,0,0,1};
+        // Add an ordinary textured cylinder after the compound draw in
+        // the same frame; its material path must not inherit baked state.
+        r::Instance ordinary{{},0,{{0,-2.0,0},{0.18,0.18,0.18}},{0.3,0.65,0.2}};
+        compound.cylinders.push_back(r::pack(ordinary,r::Material::rubber));
+        reference.cylinders=compound.cylinders;
+        for(unsigned mask=0;mask<4;++mask){
+            const bool detail=bool(mask&1),texture=bool(mask&2);
+            const auto original_pixels=capture(reference,block_view,detail,texture);
+            auto optimized=renderer.render(compound,block_view,width,height,100,true,detail,false,texture);
+            check(optimized&&optimized->instances==9&&optimized->triangles==8*72+96&&optimized->merged_components_saved==48&&optimized->box_lod_saved==0,"compound draw budget");
+            std::vector<unsigned char> result(original_pixels.size());
+            glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,result.data());
+            unsigned changed=0;std::uint64_t error=0;
+            for(std::size_t k=0;k<result.size();++k){
+                const auto diff=std::abs(int(result[k])-int(original_pixels[k]));
+                changed+=diff>3;error+=diff;
+            }
+            std::cout<<"compound spacing="<<spacing<<" shader_mask="<<mask<<" changed_channels="<<changed
+                     <<" total_error="<<error<<" channels="<<result.size()<<'\n';
+            check(glGetError()==GL_NO_ERROR&&changed<result.size()/30&&error<result.size()*2,"compound visual parity");
+            auto again=renderer.render(compound,block_view,width,height,100,true,detail,false,texture);
+            check(again&&again->uploaded_bytes==0,"compound resident reuse");
+        }
     }
     timer.release();
     renderer.release();

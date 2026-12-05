@@ -755,6 +755,9 @@ inline Mesh standard_block_mesh(){
         for(auto v:unit.vertices){
             const Vec3 local{v.position.x*shape.half.x,v.position.y*shape.half.y,v.position.z*shape.half.z};
             v.position=(shape.center+local)*2;
+            // Reconstruct the original component's inverse-scale normal
+            // when the compound instance supplies the cell's inverse scale.
+            v.normal={v.normal.x/(2*shape.half.x),v.normal.y/(2*shape.half.y),v.normal.z/(2*shape.half.z)};
             v.color=color;
             const auto chart=static_cast<unsigned>(v.chart);
             const std::array<double,3> half{shape.half.x,shape.half.y,shape.half.z};

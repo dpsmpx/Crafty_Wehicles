@@ -26,7 +26,7 @@ class GlesRenderer {
         std::size_t capacity{};
         std::vector<PackedInstance> resident;
     };
-    struct SceneProgram { GLuint program{}; GLint vp{-1},sampler{-1}; };
+    struct SceneProgram { GLuint program{}; GLint vp{-1},sampler{-1},baked{-1}; };
     SceneProgram variants_[3]{};
     GLuint base_program_{};
     GLint base_vp_{-1};
