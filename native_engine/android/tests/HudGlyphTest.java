@@ -1,0 +1,22 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+import java.util.*;
+public final class HudGlyphTest {
+    private static void check(boolean ok){if(!ok)throw new AssertionError();}
+    public static void main(String[] args){
+        Set<String> shapes=new HashSet<>();
+        for(HudGlyph icon:HudGlyph.values()){
+            check(shapes.add(Arrays.deepToString(icon.strokes)));
+            for(int[] line:icon.strokes){
+                check(line.length>=4&&line.length%2==0);
+                for(int point:line)check(point>=1&&point<=22);
+            }
+        }
+        for(String key:new String[]{"Menu","Garage","Start run","Vehicle editor","Camera","Details","LEFT","RIGHT","DRIVE","REV","BRAKE","Equipment","Fire pulse","Fleet","Game actions","Parts","Tools","Selection","Properties","Workspace","Map studio","Transform","Placement coordinates","Undo","Redo"})
+            check(HudGlyph.forKey(key)!=null);
+        for(String key:new String[]{"Confirm deletion","Cancel deletion","Confirm transform","Cancel transform","Confirm placement","Cancel placement","Delete selection","Map tools","unknown"})check(HudGlyph.forKey(key)==null);
+        check(HudGlyph.occupiedDp(4)==208&&HudGlyph.occupiedDp(3)==156&&HudGlyph.occupiedDp(0)==0);
+        check(HudGlyph.stackHeader(320)&&!HudGlyph.stackHeader(640)&&!HudGlyph.stackHeader(360));
+        check(HudGlyph.forKey("DRIVE")!=HudGlyph.forKey("REV")&&HudGlyph.forKey("LEFT")!=HudGlyph.forKey("RIGHT"));
+        System.out.println("HUD glyph mapping and geometry passed");
+    }
+}

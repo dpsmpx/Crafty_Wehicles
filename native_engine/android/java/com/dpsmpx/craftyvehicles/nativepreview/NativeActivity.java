@@ -715,10 +715,14 @@ public final class NativeActivity extends Activity {
     private final java.util.Set<Button> localizedButtons=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Button,Boolean>());
     private String tr(String value){return UiLanguage.text(value,russian);}
     private String[] tr(String[] values){return UiLanguage.labels(values,russian);}
-    private void labelButton(Button b,String key){b.setTag(key);b.setText(tr(key));localizedButtons.add(b);}
+    private void applyButtonLabel(Button b,String key){
+        if(b instanceof HudIconButton)((HudIconButton)b).label(key,tr(key));
+        else{b.setTag(key);b.setText(tr(key));}
+    }
+    private void labelButton(Button b,String key){applyButtonLabel(b,key);localizedButtons.add(b);}
     private void refreshLanguage(){
         russian=UiLanguage.russian(language,java.util.Locale.getDefault());
-        for(Button b:localizedButtons)if(b.getTag() instanceof String)b.setText(tr((String)b.getTag()));
+        for(Button b:localizedButtons)if(b.getTag() instanceof String)applyButtonLabel(b,(String)b.getTag());
         refreshHudChrome();
         if(editorHint!=null)editorHint.setText(tr(mapEditing?"Map editor — choose tool":"Select or choose a tool"));
         renderMapStatus();closePartBrowser();closeInspector();refreshEditorToolbar(true);refreshQuickActions(true);
@@ -776,7 +780,7 @@ public final class NativeActivity extends Activity {
         if(!label.contentEquals(fps.getText()))fps.setText(label);
         if(modeButton!=null){
             String key=HudState.modeAction(editing,mapEditing);
-            modeButton.setTag(key);modeButton.setText(tr(key));modeButton.setContentDescription(tr(key));
+            if(!key.equals(modeButton.getTag()))applyButtonLabel(modeButton,key);
         }
     }
     private void renderGameHud(HudState state){
@@ -820,13 +824,12 @@ public final class NativeActivity extends Activity {
                 case FLEET:key=action.label;run=()->fleetMenu();break;
                 default:key=action.label;run=()->gameActionsMenu();break;
             }
-            Button button=menuButton(key,()->{
+            Button button=compactHudButton(key,()->{
                 if(editing||paused||modePending||menuVisible())return;
                 int actual=currentHud==null?HudState.DRIVING:currentHud.flags;
                 if(HudState.quick(actual).contains(action))run.run();
             },action==HudState.Quick.FIRE);
-            button.setTextSize(13);button.setMinWidth(0);button.setMinimumWidth(dp(48));button.setMinimumHeight(dp(48));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));quickActions.addView(button,lp);
+            quickActions.addView(button,compactHudParams(key));
         }
         hud.requestLayout();
     }
@@ -836,7 +839,7 @@ public final class NativeActivity extends Activity {
         synchronized(cameraLock){yaw=pitch=0;zoom=1;}
     }
     private Button hold(String text,int bit){
-        Button b=new Button(this);labelButton(b,text);b.setMinWidth(dp(56));b.setMinimumHeight(dp(48));
+        Button b=new HudIconButton(this);labelButton(b,text);b.setMinWidth(dp(56));b.setMinimumHeight(dp(48));
         driveButtons.add(b);
         CvUiStyle.button(b,dp(8),dp(1),touchLayout.alpha(),false,bit==ControlState.BRAKE);
         b.setOnTouchListener((v,e)->{
@@ -2406,10 +2409,26 @@ public final class NativeActivity extends Activity {
             .setNeutralButton(tr("Zoom out"),(d,w)->{synchronized(cameraLock){zoom*=1.18f;}})
             .setNegativeButton(tr("Close"),null).show();
     }
-    private Button hudAction(String key,Runnable action){
-        Button b=menuButton(key,action,false);b.setTextSize(13);b.setMinWidth(0);b.setMinimumWidth(dp(48));b.setMinimumHeight(dp(48));
-        b.setPadding(dp(4),dp(4),dp(4),dp(4));b.setContentDescription(tr(key));return b;
+    private Button compactHudButton(String key,Runnable action,boolean primary){
+        HudIconButton b=new HudIconButton(this);labelButton(b,key);
+        b.setTextSize(13);b.setMinWidth(0);b.setMinimumWidth(dp(HudGlyph.TARGET_DP));b.setMinHeight(0);b.setMinimumHeight(dp(HudGlyph.TARGET_DP));
+        b.setPadding(dp(6),dp(4),dp(6),dp(4));
+        CvUiStyle.button(b,dp(9),dp(1),230,primary,false);
+        b.setOnClickListener(v->{if(!paused&&!modePending)action.run();});return b;
     }
+    private LinearLayout.LayoutParams compactHudParams(String key){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(HudGlyph.forKey(key)==null?-2:dp(HudGlyph.TARGET_DP),-2);
+        // Icon-only buttons have a guaranteed exact touch height. Text
+        // fallbacks can grow with font scale and translation.
+        if(HudGlyph.forKey(key)!=null)lp.height=dp(HudGlyph.TARGET_DP);
+        lp.setMargins(dp(HudGlyph.GAP_DP),dp(HudGlyph.GAP_DP),dp(HudGlyph.GAP_DP),dp(HudGlyph.GAP_DP));return lp;
+    }
+    private HorizontalScrollView compactHudScroll(LinearLayout row){
+        HorizontalScrollView scroll=new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);scroll.setFillViewport(false);
+        scroll.addView(row,new HorizontalScrollView.LayoutParams(-2,-2));return scroll;
+    }
+    private Button hudAction(String key,Runnable action){return compactHudButton(key,action,false);}
     private void connectionProfile(SelectionInspector existing){
         if(!inspectorContext())return;
         final boolean edit=existing!=null;
@@ -3184,10 +3203,9 @@ public final class NativeActivity extends Activity {
                 case CONFIRM:key=EditorUiState.has(bits,EditorUiState.ERASE_PREVIEW)?"Confirm deletion":EditorUiState.has(bits,EditorUiState.GROUP_PREVIEW)?"Confirm transform":"Confirm placement";run=()->editCommand("placement_confirm","");break;
                 default:key=EditorUiState.has(bits,EditorUiState.ERASE_PREVIEW)?"Cancel deletion":EditorUiState.has(bits,EditorUiState.GROUP_PREVIEW)?"Cancel transform":"Cancel placement";run=()->editCommand("placement_cancel","");break;
             }
-            Button b=menuButton(key,()->{if(editing&&!paused&&!modePending&&EditorUiState.enabled(editorStateBits,action))run.run();},action==EditorUiState.Action.CONFIRM);
-            b.setTextSize(13);b.setMinWidth(0);b.setMinimumWidth(dp(CvPalette.TOUCH_DP));b.setMinimumHeight(dp(CvPalette.TOUCH_DP));b.setPadding(dp(4),dp(6),dp(4),dp(6));
+            Button b=compactHudButton(key,()->{if(editing&&!paused&&!modePending&&EditorUiState.enabled(editorStateBits,action))run.run();},action==EditorUiState.Action.CONFIRM);
             b.setEnabled(EditorUiState.enabled(bits,action));
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(2),dp(2),dp(2));editorToolbar.addView(b,p);
+            editorToolbar.addView(b,compactHudParams(key));
         }
         hud.requestLayout();
     }
@@ -5241,10 +5259,11 @@ public final class NativeActivity extends Activity {
         header.addView(fps,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout options=new LinearLayout(this);options.setMotionEventSplittingEnabled(true);
         modeButton=hudAction("Garage",()->switchMode());
-        for(Button action:new Button[]{hudAction("Menu",()->openMainMenu()),modeButton,hudAction("Camera",()->cameraControls()),hudAction("Details",()->showHudDetails())}){
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));options.addView(action,lp);
-        }
-        header.addView(options,new LinearLayout.LayoutParams(0,-2,3));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        for(Button action:new Button[]{hudAction("Menu",()->openMainMenu()),modeButton,hudAction("Camera",()->cameraControls()),hudAction("Details",()->showHudDetails())})
+            options.addView(action,compactHudParams((String)action.getTag()));
+        HorizontalScrollView headerActions=compactHudScroll(options);
+        final int headerActionsWidth=4*(dp(HudGlyph.TARGET_DP)+2*dp(HudGlyph.GAP_DP));
+        header.addView(headerActions,new LinearLayout.LayoutParams(headerActionsWidth,-2));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
         refreshHudChrome();
         metricStrip=new GameMetricStrip(this);top.addView(metricStrip,new LinearLayout.LayoutParams(-1,-2));
         // Bound gameplay detail height; compact metrics are a separate strip.
@@ -5252,7 +5271,9 @@ public final class NativeActivity extends Activity {
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drivingHud=new LinearLayout(this);drivingHud.setOrientation(LinearLayout.VERTICAL);drivingHud.setMotionEventSplittingEnabled(true);
         quickActions=new LinearLayout(this);quickActions.setMotionEventSplittingEnabled(true);
-        drivingHud.addView(quickActions,new LinearLayout.LayoutParams(-1,-2));refreshQuickActions(true);
+        HorizontalScrollView quickScroll=compactHudScroll(quickActions);
+        LinearLayout.LayoutParams quickParams=new LinearLayout.LayoutParams(-2,-2);quickParams.gravity=Gravity.END;
+        drivingHud.addView(quickScroll,quickParams);refreshQuickActions(true);
         drive=new LinearLayout(this);drive.setMotionEventSplittingEnabled(true);
         drive.addView(hold("LEFT",ControlState.LEFT));drive.addView(hold("RIGHT",ControlState.RIGHT));
         pedals=new LinearLayout(this);pedals.setMotionEventSplittingEnabled(true);
@@ -5266,10 +5287,18 @@ public final class NativeActivity extends Activity {
         mapStatus.setPadding(dp(6),dp(2),dp(6),dp(2));mapStatus.setBackgroundColor(0xe0223441);mapStatus.setVisibility(View.GONE);
         editorPanel.addView(mapStatus,new LinearLayout.LayoutParams(-1,-2));
         editorToolbar=new LinearLayout(this);editorToolbar.setOrientation(LinearLayout.HORIZONTAL);editorToolbar.setGravity(Gravity.CENTER_VERTICAL);
-        editorPanel.addView(editorToolbar,new LinearLayout.LayoutParams(-1,-2));refreshEditorToolbar(true);
+        editorPanel.addView(compactHudScroll(editorToolbar),new LinearLayout.LayoutParams(-2,-2));refreshEditorToolbar(true);
         editorPanel.setVisibility(View.GONE);
         hud.addView(editorPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         hud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int safeWidth=r-l-hud.getPaddingLeft()-hud.getPaddingRight();
+            boolean stacked=HudGlyph.stackHeader((int)(safeWidth/getResources().getDisplayMetrics().density));
+            int orientation=stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL;
+            if(header.getOrientation()!=orientation){
+                header.setOrientation(orientation);
+                fps.setLayoutParams(stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
+                headerActions.setLayoutParams(new LinearLayout.LayoutParams(stacked?-1:headerActionsWidth,-2));
+            }
             int available=b-t-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-(metricStrip.getVisibility()==View.VISIBLE?metricStrip.getMeasuredHeight():0)-(editing?editorPanel.getMeasuredHeight():drivingHud.getMeasuredHeight())-dp(8);
             fitTouchButtons();
             int height=Math.max(0,Math.min(dp(84),available));

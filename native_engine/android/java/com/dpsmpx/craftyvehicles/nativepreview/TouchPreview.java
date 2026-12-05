@@ -31,8 +31,9 @@ final class TouchPreview extends View {
             int left=x+i*(geometry.width+2*gap)+gap;
             RectF rect=new RectF(left,y+gap,left+geometry.width,y+gap+geometry.height);
             p.setColor(selected?CvPalette.ACTIVE:CvPalette.RAISED);p.setAlpha(draft.alpha());c.drawRoundRect(rect,dp(8),dp(8),p);
-            p.setColor(CvPalette.TEXT);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(11));
-            c.save();c.clipRect(rect);c.drawText(tr.label(keys[i]),rect.centerX(),rect.centerY()-(p.ascent()+p.descent())/2,p);c.restore();
+            HudGlyph glyph=HudGlyph.forKey(keys[i]);
+            float side=Math.min(dp(24),Math.min(rect.width(),rect.height())-dp(4));
+            if(glyph!=null&&side>0)HudIconButton.drawGlyph(c,p,glyph,rect.centerX(),rect.centerY(),side,CvPalette.TEXT);
         }
     }
     @Override public boolean onTouchEvent(android.view.MotionEvent e){
