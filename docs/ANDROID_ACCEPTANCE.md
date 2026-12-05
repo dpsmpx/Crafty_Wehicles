@@ -166,3 +166,7 @@ Connect keyboard and gamepad; open Controller settings > Connected controllers, 
 
 ### U13 state-aware offline bots
 Run duel, teams, service duel and combined patrol/freight with the same draft. Check bots pursue active opposing cars rather than allied cars, reselect after destruction, navigate obstacles and stop when no opponent remains. Compare ammo use, reload, cooldown, friendly damage exclusion and obstructions; observe mixed groups and travelling orbs separately. Record completion, FPS/physics Hz and stuck recovery on physical Android. Do not equate current-scene preview with guaranteed future impact or full combat acceptance.
+
+
+### U11 pulse feedback
+In free play, training and offline matches compare visible pulse misses, obstacle/ground contacts, direct target contacts and moving orbs, including simultaneous activations; contact burst must follow actual trace endpoint and expire, orb must interpolate without changing recorded outcomes. Check legacy/detailed models and 2400x1080 HUD readability. Stress multiple vehicles and record FPS/120 Hz/heat; extra geometry capped at 96 per frame, base markers preserved. No LAN/replay effect claim; physical testing pending.

@@ -282,13 +282,10 @@ public:
                     p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.04,{0.2,0.9,0.4});
             }
         }
+        render::PulseEffectBudget pulse_budget;
         for(const auto& [id,v]:arena_.vehicles()){
             (void)id;
-            for(const auto& p:v.pulse_traces())render::append_link(batches,p.start,p.end,0.025,{0.8,0.4,1});
-            for(const auto& o:v.pulse_orbs()){
-                const auto p=o.previous+(o.position-o.previous)*alpha;
-                render::append_link(batches,p-o.direction*0.18,p+o.direction*0.18,0.12,{0.6,0.35,1});
-            }
+            render::append_pulse_effects(batches,v,alpha,pulse_budget);
         }
         if(guide_)for(const auto& [a,b]:vehicle().pulse_guides(group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
         return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};

@@ -258,10 +258,8 @@ public:
         // Existing callers without a reuse buffer retain value semantics.
         auto batches=reuse?std::move(*reuse):render::Batches{};
         render::scene_batches_into(batches,scene,spring_style,detailed_models);
-        for(const auto& orb:vehicle_.pulse_orbs()){
-            const auto center=orb.previous+(orb.position-orb.previous)*clock_.alpha();
-            render::append_link(batches,center-orb.direction*0.18,center+orb.direction*0.18,0.12,{0.6,0.35,1});
-        }
+        render::PulseEffectBudget pulse_budget;
+        render::append_pulse_effects(batches,vehicle_,alpha,pulse_budget);
         if(guide_)for(const auto& [a,b]:vehicle_.pulse_guides(selected_group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
         if(training_)for(const auto& [id,t]:training_->targets()){
             if(t.health<=0)continue;
@@ -273,7 +271,6 @@ public:
             render::append_link(batches,left,left+Vec3{1,0,0},0.045,{0.2,0.2,0.2});
             render::append_link(batches,left,left+Vec3{t.health/t.maximum,0,0},0.055,{0.25,0.85,0.35});
         }
-        for(const auto& p:vehicle_.pulse_traces())render::append_link(batches,p.start,p.end,0.025,p.blocked?Vec3{1,0.65,0.2}:Vec3{0.6,0.35,1});
         if(mission_)if(const auto* g=mission_->active_goal()){
             const double r=g->radius,y=ground_.sample(g->center).height+0.07;
             const Vec3 p{g->center.x,y,g->center.z},color{0.25,0.85,0.35};

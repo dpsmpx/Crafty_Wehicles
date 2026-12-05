@@ -15,6 +15,45 @@ inline std::optional<Box> link_box(Vec3 a,Vec3 b,double radius){
 inline void append_link(Batches& batch,Vec3 a,Vec3 b,double radius,Vec3 color,Material material=Material::legacy){
     if(auto box=link_box(a,b,radius))batch.boxes.push_back(pack(Instance{{},0,*box,color},material));
 }
+// Lightweight visual-only arcade effects. Reuse existing instanced boxes;
+// no particles, persistent state, extra meshes or simulation queries.
+// Budget applies to extra effects, never to the original trace/orb marker.
+struct PulseEffectBudget {
+    static constexpr unsigned maximum=96;
+    unsigned remaining=maximum;
+    bool take(unsigned count){if(count>remaining)return false;remaining-=count;return true;}
+};
+inline void append_pulse_trace(Batches& out,const physics::PulseTrace& trace,PulseEffectBudget& budget){
+    if(!finite(trace.start)||!finite(trace.end)||!std::isfinite(trace.life)||trace.life<=0)return;
+    const double fade=std::clamp(trace.life/0.12,0.0,1.0);
+    const Vec3 tint=trace.blocked?Vec3{1,0.65,0.2}:Vec3{0.6,0.35,1};
+    append_link(out,trace.start,trace.end,0.025*(0.5+0.5*fade),tint*(0.6+0.4*fade));
+    if(!trace.blocked||!budget.take(3))return;
+    // A compact three-axis burst at the actual resolved contact, including
+    // terrain and static obstacles. Expands and dims as the trace expires.
+    const double radius=0.09+0.19*(1-fade);
+    const double thickness=0.012+0.012*fade;
+    const auto color=Vec3{1,0.78,0.3}*(0.5+0.5*fade);
+    for(const Vec3 axis:std::array<Vec3,3>{{{1,0,0},{0,1,0},{0,0,1}}})
+        append_link(out,trace.end-axis*radius,trace.end+axis*radius,thickness,color);
+}
+inline void append_pulse_orb(Batches& out,const physics::PulseOrb& orb,double alpha,PulseEffectBudget& budget){
+    if(!finite(orb.previous)||!finite(orb.position)||!finite(orb.direction)||!std::isfinite(alpha)||!std::isfinite(orb.remaining)||orb.remaining<=0)return;
+    const double length=norm(orb.direction);
+    if(std::abs(length-1)>1e-6)return;
+    const auto center=orb.previous+(orb.position-orb.previous)*std::clamp(alpha,0.0,1.0);
+    append_link(out,center-orb.direction*0.18,center+orb.direction*0.18,0.12,{0.6,0.35,1});
+    if(!budget.take(2))return;
+    // Bright core and a short fading tail, not a trajectory forecast.
+    append_link(out,center-orb.direction*0.10,center+orb.direction*0.21,0.07,{0.86,0.75,1});
+    append_link(out,center-orb.direction*0.48,center-orb.direction*0.18,0.045,{0.38,0.24,0.75});
+}
+inline void append_pulse_effects(Batches& out,const Vehicle& vehicle,double alpha,PulseEffectBudget& budget){
+    // Latest resolved events first within each vehicle. Stable iteration
+    // order makes budget exhaustion deterministic for a captured frame.
+    for(auto it=vehicle.pulse_traces().rbegin();it!=vehicle.pulse_traces().rend();++it)append_pulse_trace(out,*it,budget);
+    for(const auto& orb:vehicle.pulse_orbs())append_pulse_orb(out,orb,alpha,budget);
+}
 // Use the shared cylinder for round mechanical links; preserve exact
 // endpoint positions, with the length along the primitive's local Y.
 inline void append_round_link(Batches& batch,Vec3 a,Vec3 b,double radius,Vec3 color,Material material){
