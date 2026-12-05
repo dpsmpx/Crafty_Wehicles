@@ -31,6 +31,10 @@ public final class EquipmentResultTest {
         check(MatchRecord.parse("RACE1\tsprint\tDRAW\t21600\t2\t2\t0\t0")!=null,"deadline draw");
         check(MatchRecord.parse("RACE1\tsprint\tWIN\t21600\t2\t1\t0\t0")!=null,"deadline win without finish");
         check(MatchRecord.parse("RACE1\tslalom\tDRAW\t1200\t5\t5\t1200\t1200")!=null,"same tick finish");
+        MatchRecord mixed=MatchRecord.parse("RACE1\tmixed\tWIN\t2400\t5\t4\t2400\t0");
+        check(mixed!=null&&mixed.gates==5&&mixed.racePrefix().equals("ai_race_mixed_")&&mixed.finish==2400,"mixed course separate records");
+        check(MatchRecord.parse("RACE1\tmixed\tWIN\t2400\t6\t4\t2400\t0")==null,"mixed course gate count");
+        check(MatchRecord.raceLabel("mixed").equals("Mixed-surface race vs AI"),"mixed result label");
         check(!win.racing()&&win.racePrefix().isEmpty(),"legacy combat parser unchanged");
         for(String bad:new String[]{
             "RACE1\tunknown\tWIN\t120\t3\t2\t120\t0",

@@ -923,6 +923,7 @@ final class UiLanguage {
         RU.put("Your finish time","Ваше время финиша");
         RU.put("Rival finish time","Время финиша соперника");
         RU.put("Sprint race vs AI","Спринт против ИИ");
+        RU.put("Mixed-surface race vs AI","Гонка по смешанному покрытию против ИИ");
         RU.put("Slalom race vs AI","Слалом против ИИ");
         RU.put("Equipment disabled in racing","Боевое оборудование отключено в гонках");
         RU.put("Stop on your service pad away from opponents","Остановитесь на своей сервисной площадке вдали от соперников");

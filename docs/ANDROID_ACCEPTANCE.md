@@ -190,3 +190,7 @@ Open Race > Sprint race vs AI and Slalom race vs AI. Verify side-by-side start, 
 
 ### Priority 5 — AI race results and personal records
 Finish, lose, draw or time out in sprint/slalom against AI, then open result via Game actions. Compare mode, elapsed time excluding countdown, both gate counts and finish times (absent if unfinished). Open Racing > AI race records; check separate attempt/result/completion counters and fastest actual finish for each course, no combat rank or time-trial medal changes. Reopen result, return to garage, restart app and check no duplicate credit; verify existing combat results still display. Old aggregate rows cannot be classified retrospectively and are not rewritten. Device verification pending.
+
+
+### Priority 5 — mixed surfaces and race AI
+Open Racing > Mixed-surface race vs AI and Mixed-surface endurance trial without career prerequisites. Verify five surface transitions and gentle rise, ground-following gate presentation, low-grip behavior, missed-gate retry and recovery, normal vehicle physics, finish and separate mixed-course best time. Compare original sprint/slalom records and behavior. Complete each race with actual player and AI; assess braking, turning and collision recovery, no artificial progress. Measure physical Android FPS and 120 Hz; full acceptance pending.

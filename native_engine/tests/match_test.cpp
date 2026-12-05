@@ -43,7 +43,7 @@ int main(){
     check(ledger.balance(1)==75&&ledger.balance(2)==75&&ledger.remaining(1)==0&&ledger.remaining(2)==0,"finite independent supplies");
     check(!ledger.debit(1,76)&&ledger.debit(1,25)&&ledger.balance(1)==50&&ledger.balance(2)==75&&!ledger.collect(1,0,MatchSupply::positions[0],0),"no duplicate or overdraft");
     check(!ledger.collect(1,99,{0,0,0},0)&&!ledger.debit(0,1)&&!ledger.debit(2,0),"invalid ledger operations");
-    for(auto mode:{MatchMode::race_sprint,MatchMode::race_slalom}){
+    for(auto mode:{MatchMode::race_sprint,MatchMode::race_slalom,MatchMode::race_mixed}){
         const auto competition=race_competition(mode);
         cv::net::MatchMember racer{},rival{};racer.alive=rival.alive=true;
         const auto gate=cv::net::race_gate(competition,0);
@@ -62,6 +62,18 @@ int main(){
         check(offline_race_result(racer,rival,119,120)==MatchResult::running&&offline_race_result(racer,rival,120,120)==MatchResult::win,"deadline ranks by checkpoints");
         racer.alive=false;check(offline_race_result(racer,rival,1,120)==MatchResult::loss,"disabled racer loses");
     }
+    const auto mixed_map=mixed_race_yard();
+    check(cv::maps::valid(mixed_map),"mixed race map valid");
+    const auto mixed_ground=cv::maps::ground(mixed_map);
+    check(mixed_ground&&mixed_ground->sample({0,0,-24}).surface==Surface::asphalt&&mixed_ground->sample({0,0,-6}).surface==Surface::gravel&&
+        mixed_ground->sample({0,0,6}).surface==Surface::mud&&mixed_ground->sample({0,0,14}).surface==Surface::ice&&mixed_ground->sample({0,0,26}).surface==Surface::grass,"all five course surfaces");
+    check(mixed_ground->sample({0,0,6}).height>1&&mixed_ground->sample({0,0,-24}).height==0,"low rise and level start");
+    RaceBotRoute retry_route;
+    const auto gate0=cv::net::race_gate(cv::net::Competition::slalom,0);
+    check(retry_route.goal(cv::net::Competition::slalom,0,{gate0.x,1,gate0.z+1}).z<gate0.z&&retry_route.retry,"missed gate retreat");
+    check(retry_route.goal(cv::net::Competition::slalom,0,{gate0.x,1,gate0.z-1}).z<gate0.z&&retry_route.retry,"retry stays latched behind plane");
+    check(retry_route.goal(cv::net::Competition::slalom,0,{gate0.x,1,gate0.z-4}).z>gate0.z&&!retry_route.retry,"full approach rearms gate");
+    check(race_speed_limit(Surface::ice,0)<race_speed_limit(Surface::mud,0)&&race_speed_limit(Surface::gravel,0)<race_speed_limit(Surface::asphalt,0)&&race_speed_limit(Surface::asphalt,1)<race_speed_limit(Surface::asphalt,0),"surface and turn speed caps");
     const std::vector<NavRect> wall{{-3,-1,3,1}};
     check(nav_clear({-10,0,-10},{-10,0,10},wall),"clear segment");
     check(!nav_clear({0,0,-10},{0,0,10},wall),"blocked segment");
@@ -152,9 +164,10 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_resource")=="OK PLAY"&&wb->match()->resource_enabled(),"resource menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_sprint")=="OK PLAY"&&wb->match()->racing()&&wb->match()->race_gates()==3,"sprint menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_slalom")=="OK PLAY"&&wb->match()->race_gates()==5,"slalom menu command");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_mixed")=="OK PLAY"&&wb->match()->race_gates()==5&&wb->match()->ground().sample({0,0,14}).surface==Surface::ice,"mixed race menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("play")=="OK PLAY","normal mode restored");
     check(duel->command("match_result").starts_with("MATCH RESULT\n"),"terminal result");
-    for(auto mode:{MatchMode::race_sprint,MatchMode::race_slalom}){
+    for(auto mode:{MatchMode::race_sprint,MatchMode::race_slalom,MatchMode::race_mixed}){
         auto race=MatchSession::create(*d,mode,1);
         check(race&&race->racing()&&race->arena().vehicles().size()==2&&race->countdown()==360&&race->remaining()==1,"race setup");
         check(race->command("weapon_selected")=="Equipment disabled in racing"&&race->command("weapon_group","1")=="Equipment disabled in racing"&&race->command("equipment_list")=="EQUIPMENT\n","race equipment disabled");
@@ -166,7 +179,7 @@ int main(){
         for(unsigned i=0;i<120;++i)check(race->tick({0,0,true}),"race physical tick");
         check(race->stats().ticks==120&&race->remaining()==0&&race->stats().result!=MatchResult::running&&race->stats().activations==0,"race deadline and no activation");
         const auto row=race->command("match_result");
-        const auto expected=std::string("MATCH RESULT\nRACE1\t")+(mode==MatchMode::race_sprint?"sprint":"slalom")+"\t"+race->status()+"\t120\t"+
+        const auto expected=std::string("MATCH RESULT\nRACE1\t")+race_id(mode)+"\t"+race->status()+"\t120\t"+
             std::to_string(race->racers()[0].checkpoints)+"\t"+std::to_string(race->racers()[1].checkpoints)+"\t0\t0";
         check(row==expected&&race->tick({1,1,false})&&race->stats().ticks==120&&race->command("match_result")==row,"race terminal record frozen");
     }

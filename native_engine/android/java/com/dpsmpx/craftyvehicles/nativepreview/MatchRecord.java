@@ -17,10 +17,11 @@ final class MatchRecord {
     }
     boolean racing(){return !race.isEmpty();}
     String racePrefix(){return racing()?"ai_race_"+race+"_":"";}
+    static String raceLabel(String mode){return mode.equals("sprint")?"Sprint race vs AI":mode.equals("slalom")?"Slalom race vs AI":"Mixed-surface race vs AI";}
     private static boolean outcome(String value){return value.equals("WIN")||value.equals("LOSS")||value.equals("DRAW");}
     private static MatchRecord parseRace(String[] p){
         if(p.length!=8||!p[0].equals("RACE1")||!outcome(p[2]))return null;
-        int gates=p[1].equals("sprint")?3:p[1].equals("slalom")?5:0;
+        int gates=p[1].equals("sprint")?3:(p[1].equals("slalom")||p[1].equals("mixed"))?5:0;
         if(gates==0)return null;
         try{
             long ticks=Long.parseLong(p[3]),finish=Long.parseLong(p[6]),rival=Long.parseLong(p[7]);

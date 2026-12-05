@@ -1805,7 +1805,7 @@ public final class NativeActivity extends Activity {
         if(record.racing()){
             showRunResult("Race result",outcome,record.outcome.equals("WIN")?CvPalette.SUCCESS:record.outcome.equals("LOSS")?CvPalette.ERROR:CvPalette.WARNING,
                 new String[]{"Mode","Time","Your checkpoints","Rival checkpoints","Your finish time","Rival finish time"},
-                new String[]{tr(record.race.equals("sprint")?"Sprint race vs AI":"Slalom race vs AI"),CareerProgress.time(record.ticks),
+                new String[]{tr(MatchRecord.raceLabel(record.race)),CareerProgress.time(record.ticks),
                     record.checkpoints+" / "+record.gates,record.rivalCheckpoints+" / "+record.gates,
                     CareerProgress.time(record.finish),CareerProgress.time(record.rivalFinish)},status,saved,record.checkpoints,record.gates);
             return;
@@ -2224,11 +2224,11 @@ public final class NativeActivity extends Activity {
     private void showRaceRecords(){
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
         StringBuilder report=new StringBuilder();
-        for(String mode:new String[]{"sprint","slalom"}){
+        for(String mode:new String[]{"sprint","slalom","mixed"}){
             String prefix="ai_race_"+mode+"_";
             if(report.length()>0)report.append("\n\n");
             long wins=c.getLong(prefix+"WIN",0),losses=c.getLong(prefix+"LOSS",0),draws=c.getLong(prefix+"DRAW",0);
-            report.append(tr(mode.equals("sprint")?"Sprint race vs AI":"Slalom race vs AI")).append("\n")
+            report.append(tr(MatchRecord.raceLabel(mode))).append("\n")
                 .append(careerCount("Attempts",CareerProgress.attempts(wins,losses,draws))).append("\n")
                 .append(careerCount("Victory",wins)).append(" | ").append(careerCount("Defeat",losses)).append(" | ").append(careerCount("Draw",draws)).append("\n")
                 .append(careerCount("Complete",c.getLong(prefix+"completed",0))).append("\n")
