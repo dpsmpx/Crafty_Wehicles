@@ -10,7 +10,7 @@ curl --fail --location --retry 3 "https://github.com/godotengine/godot-cpp/archi
 tar -xzf "$work/cpp.tar.gz" -C "$work"
 source="$work/godot-cpp-$revision"
 mkdir -p "$source/cvbridge" "$root/native_bridge/bin"
-cp native_bridge/{SConstruct,bridge.cpp,profile.json,offscreen.cpp,offscreen.h} native_probe/{live_pose.h,replay.h,motion.h,scene_packet.h,renderer.cpp,draw_order.h,frustum.h} "$source/cvbridge/"
+cp native_bridge/{SConstruct,bridge.cpp,profile.json,offscreen.cpp,offscreen.h,gpu_ring.h} native_probe/{live_pose.h,replay.h,motion.h,scene_packet.h,renderer.cpp,draw_order.h,frustum.h} "$source/cvbridge/"
 args=(platform="$mode" target=template_release debug_symbols=no build_profile="$source/cvbridge/profile.json")
 if [[ "$mode" == android ]]; then
   args+=(arch=arm64 ndk_version=27.2.12479018 android_api_level=24)

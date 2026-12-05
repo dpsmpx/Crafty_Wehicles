@@ -12,6 +12,7 @@ struct Context {
  EGLContext context=EGL_NO_CONTEXT;
  EGLSurface surface=EGL_NO_SURFACE;
  GLuint msFbo=0,resolveFbo=0,color=0,depth=0,resolved=0;
+ std::array<GLuint,2> extra{};
  int samples=0;
  bool rendererOwned=false;
  ~Context(){
@@ -19,7 +20,7 @@ struct Context {
    if(context!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context){
     if(rendererOwned)destroyRenderer();
     glDeleteFramebuffers(1,&msFbo);glDeleteFramebuffers(1,&resolveFbo);
-    glDeleteRenderbuffers(1,&color);glDeleteRenderbuffers(1,&depth);glDeleteTextures(1,&resolved);
+    glDeleteRenderbuffers(1,&color);glDeleteRenderbuffers(1,&depth);glDeleteTextures(1,&resolved);glDeleteTextures(2,extra.data());
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
    }
    if(context!=EGL_NO_CONTEXT)eglDestroyContext(display,context);
@@ -75,7 +76,14 @@ struct Context {
   std::fprintf(stderr,"[CV EGL] explicit MSAA target %dx%d samples=%d\n",w,h,actualSamples);std::fflush(stderr);
   return true;
  }
- bool resolve(int w,int h){
+ bool prepare_ring(int w,int h){
+  glGenTextures(2,extra.data());
+  for(auto id:extra){glBindTexture(GL_TEXTURE_2D,id);glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,w,h);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);}
+  return extra[0]&&extra[1]&&glGetError()==GL_NO_ERROR;
+ }
+ bool resolve(int w,int h,GLuint target=0){
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,resolveFbo);
+  glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target?target:resolved,0);
   glBindFramebuffer(GL_READ_FRAMEBUFFER,msFbo);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER,resolveFbo);
   glBlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
@@ -92,20 +100,27 @@ void Job::stop(){
  wake_.notify_one();
  if(worker_.joinable())worker_.join();
  std::lock_guard<std::mutex> lock(mutex_);
- stopping_=false;state_=0;texture_=0;pixels_.clear();message_.clear();
+ stopping_=false;streaming_=false;cameraDirty_=false;state_=0;texture_=0;pixels_.clear();message_.clear();
 }
-bool Job::start(const std::vector<uint8_t>& geometry,const cv_live::Frame& pose,int w,int h,const std::array<float,6>& camera,cv_live::Mailbox* source,int frames,uintptr_t shareDisplay,uintptr_t shareContext){
- if(bool(shareDisplay)!=bool(shareContext)||geometry.empty()||w<2||h<2||int64_t(w)*h>4000000||frames<1||frames>30)return false;
+bool Job::start(const std::vector<uint8_t>& geometry,const cv_live::Frame& pose,int w,int h,const std::array<float,6>& camera,cv_live::Mailbox* source,int frames,uintptr_t shareDisplay,uintptr_t shareContext,bool stream){
+ if((stream&&!shareContext)||bool(shareDisplay)!=bool(shareContext)||geometry.empty()||w<2||h<2||int64_t(w)*h>4000000||frames<1||frames>30)return false;
  for(float v:camera)if(!std::isfinite(v))return false;
  const V eye{camera[0],camera[1],camera[2]},target{camera[3],camera[4],camera[5]};
  if(dot(eye-target,eye-target)<1e-4f)return false;
  std::lock_guard<std::mutex> lock(mutex_);
  if(state_==1||stopping_||texture_)return false;
- request_={pose,w,h,frames,camera,shareDisplay,shareContext};pending_=true;
+ request_={pose,w,h,frames,camera,shareDisplay,shareContext,stream};pending_=true;
+ streaming_=stream;cameraPose_=pose;camera_=camera;cameraDirty_=stream;
  pixels_.clear();message_.clear();state_=1;
  if(!worker_.joinable())worker_=std::thread(&Job::run,this,geometry,source);
  wake_.notify_one();
  return true;
+}
+bool Job::update_camera(const cv_live::Frame& pose,const std::array<float,6>& camera){
+ for(float v:camera)if(!std::isfinite(v))return false;
+ std::lock_guard<std::mutex> lock(mutex_);
+ if(!streaming_||state_!=1||stopping_||pose.generation!=request_.pose.generation)return false;
+ cameraPose_=pose;camera_=camera;cameraDirty_=true;wake_.notify_one();return true;
 }
 void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
  // The renderer implementation has translation-unit global GL state.
@@ -144,6 +159,29 @@ void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
     }
     setupMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
     if(!msg.empty()){ready=false;context.reset();}
+   }
+   if(context&&ready&&req.stream){
+    if(!context->prepare_ring(req.w,req.h)){msg="GPU ring allocation failed";}
+    else{
+     ring_.initialize({context->resolved,context->extra[0],context->extra[1]});
+     for(;;){
+      cv_live::Frame pose;std::array<float,6> cam{};
+      {
+       std::unique_lock<std::mutex> lock(mutex_);
+       wake_.wait(lock,[this]{return stopping_||cameraDirty_;});
+       if(stopping_)break;
+       pose=cameraPose_;cam=camera_;cameraDirty_=false;
+      }
+      GLuint slot=ring_.acquire_write();
+      if(!slot)continue; // bounded backpressure: drop this request
+      const V viewCamera[2]={{cam[0],cam[1],cam[2]},{cam[3],cam[4],cam[5]}};
+      msg=frame(0,8,false,false,false,&pose,viewCamera,context->msFbo);
+      if(!msg.empty()||!context->resolve(req.w,req.h,slot)||!ring_.publish(slot)){msg="GPU stream draw/resolve/fence failed";break;}
+     }
+    }
+    // Keep textures alive on error until the host detaches and stops.
+    {std::unique_lock<std::mutex> lock(mutex_);if(!stopping_){message_=msg;state_=3;wake_.wait(lock,[this]{return stopping_;});}}
+    glFinish();ring_.reset();break;
    }
    if(context&&ready){
     const auto t=std::chrono::steady_clock::now();
@@ -192,6 +230,7 @@ void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
   {
    std::lock_guard<std::mutex> lock(mutex_);
    if(stopping_)break;
+   if(req.stream)streaming_=false;
    if(ok){pixels_=std::move(output);texture_=texture;}
    message_=std::move(msg);state_=ok?2:3;
   }

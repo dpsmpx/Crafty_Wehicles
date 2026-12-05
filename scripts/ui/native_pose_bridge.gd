@@ -101,3 +101,10 @@ func preview_message()->String:
 
 func take_preview()->PackedByteArray:
 	return sink.call("take_preview") if is_instance_valid(sink) else PackedByteArray()
+
+func start_stream(size:Vector2i,eye:Vector3,target:Vector3)->bool:
+	if state!="streaming" or not is_instance_valid(sink) or OS.get_name()!="Android" or RenderingServer.get_current_rendering_method()!="gl_compatibility":
+		return false
+	RenderingServer.call_on_render_thread(Callable(sink,"capture_host_context"))
+	RenderingServer.force_sync()
+	return bool(sink.call("start_stream",size.x,size.y,eye,target))

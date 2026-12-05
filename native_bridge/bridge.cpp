@@ -10,6 +10,8 @@
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/image.hpp>
 #include <atomic>
+#include <godot_cpp/variant/callable.hpp>
+#include <godot_cpp/variant/packed_int64_array.hpp>
 #ifdef ANDROID_ENABLED
 #include "offscreen.h"
 #include <EGL/egl.h>
@@ -27,6 +29,11 @@ class CVNativePoseBridge : public RefCounted {
  cv_offscreen::Job preview;
  std::atomic<uintptr_t> hostDisplay{0},hostContext{0};
  RID sharedRid;
+ RID streamProxy;
+ std::array<GLuint,3> streamIds{};
+ std::array<RID,3> streamRids{};
+ std::atomic<bool> presentQueued{false},streamReady{false};
+ int streamW=0,streamH=0;
 #endif
 protected:
  static void _bind_methods(){
@@ -45,6 +52,14 @@ protected:
   ClassDB::bind_method(D_METHOD("shared_rid"),&CVNativePoseBridge::shared_rid);
   ClassDB::bind_method(D_METHOD("release_shared_texture"),&CVNativePoseBridge::release_shared_texture);
   ClassDB::bind_method(D_METHOD("stop_preview"),&CVNativePoseBridge::stop_preview);
+  ClassDB::bind_method(D_METHOD("start_stream","width","height","eye","target"),&CVNativePoseBridge::start_stream);
+  ClassDB::bind_method(D_METHOD("update_stream","eye","target"),&CVNativePoseBridge::update_stream);
+  ClassDB::bind_method(D_METHOD("queue_present"),&CVNativePoseBridge::queue_present);
+  ClassDB::bind_method(D_METHOD("present_on_render"),&CVNativePoseBridge::present_on_render);
+  ClassDB::bind_method(D_METHOD("stream_rid"),&CVNativePoseBridge::stream_rid);
+  ClassDB::bind_method(D_METHOD("stream_ready"),&CVNativePoseBridge::stream_ready);
+  ClassDB::bind_method(D_METHOD("release_stream"),&CVNativePoseBridge::release_stream);
+  ClassDB::bind_method(D_METHOD("stream_stats"),&CVNativePoseBridge::stream_stats);
   ClassDB::bind_method(D_METHOD("preview_state"),&CVNativePoseBridge::preview_state);
   ClassDB::bind_method(D_METHOD("preview_message"),&CVNativePoseBridge::preview_message);
   ClassDB::bind_method(D_METHOD("take_preview"),&CVNativePoseBridge::take_preview);
@@ -66,9 +81,85 @@ public:
  bool request_batch(int64_t w,int64_t h,Vector3 eye,Vector3 target){return request_frames(w,h,eye,target,30);}
  // Capture only on Godot's render thread; do not make its context current on
  // the physics thread. Caller synchronizes the command queue once per request.
+ bool start_stream(int64_t w,int64_t h,Vector3 eye,Vector3 target){
+#ifdef ANDROID_ENABLED
+  if(w<2||h<2||w>4000000||h>4000000)return false;
+  cv_live::Frame frame;
+  const uintptr_t d=hostDisplay.load(),ctx=hostContext.load();
+  if(!d||!ctx||!mailbox.read(frame)||frame.generation!=epoch||sharedRid.is_valid()||streamProxy.is_valid())return false;
+  streamW=int(w);streamH=int(h);
+  return preview.start(sceneBytes,frame,streamW,streamH,{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}},&mailbox,1,d,ctx,true);
+#else
+  (void)w;(void)h;(void)eye;(void)target;return false;
+#endif
+ }
+ bool update_stream(Vector3 eye,Vector3 target){
+#ifdef ANDROID_ENABLED
+  cv_live::Frame frame;
+  return mailbox.read(frame)&&preview.update_camera(frame,{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}});
+#else
+  (void)eye;(void)target;return false;
+#endif
+ }
+ void queue_present(){
+#ifdef ANDROID_ENABLED
+  if(!presentQueued.exchange(true))RenderingServer::get_singleton()->call_on_render_thread(Callable(this,"present_on_render"));
+#endif
+ }
+ void present_on_render(){
+#ifdef ANDROID_ENABLED
+  if(eglGetCurrentContext()==reinterpret_cast<EGLContext>(hostContext.load())&&eglGetCurrentDisplay()==reinterpret_cast<EGLDisplay>(hostDisplay.load())){
+   const auto id=preview.acquire_stream_texture();
+   if(id&&glIsTexture(id)){
+    auto* rs=RenderingServer::get_singleton();
+    for(size_t i=0;i<streamIds.size();i++)if(!streamIds[i]||streamIds[i]==id){
+     if(!streamIds[i]){streamIds[i]=id;streamRids[i]=rs->texture_create_from_native_handle(RenderingServer::TEXTURE_TYPE_2D,Image::FORMAT_RGBA8,id,streamW,streamH,1);}
+     if(streamRids[i].is_valid()){
+      if(!streamProxy.is_valid())streamProxy=rs->texture_proxy_create(streamRids[i]);
+      else rs->texture_proxy_update(streamProxy,streamRids[i]);
+      streamReady.store(streamProxy.is_valid());
+     }
+     break;
+    }
+   }
+  }
+  presentQueued.store(false);
+#endif
+ }
+ bool stream_ready(){
+#ifdef ANDROID_ENABLED
+  return streamReady.load();
+#else
+  return false;
+#endif
+ }
+ RID stream_rid(){
+#ifdef ANDROID_ENABLED
+  return streamProxy;
+#else
+  return RID();
+#endif
+ }
+ void release_stream(){
+#ifdef ANDROID_ENABLED
+  auto* rs=RenderingServer::get_singleton();
+  if(streamProxy.is_valid())rs->free_rid(streamProxy);
+  streamProxy=RID();
+  for(auto& rid:streamRids){if(rid.is_valid())rs->free_rid(rid);rid=RID();}
+  streamIds={};streamReady.store(false);
+  if(eglGetCurrentContext()==reinterpret_cast<EGLContext>(hostContext.load()))glFinish();
+#endif
+ }
+ PackedInt64Array stream_stats(){
+  PackedInt64Array values;
+#ifdef ANDROID_ENABLED
+  for(auto v:preview.stream_stats())values.append(int64_t(v));
+#endif
+  return values;
+ }
  void stop_preview(){
 #ifdef ANDROID_ENABLED
-  if(!sharedRid.is_valid())preview.stop();
+  if(!sharedRid.is_valid()&&!streamProxy.is_valid())preview.stop();
 #endif
  }
  void capture_host_context(){

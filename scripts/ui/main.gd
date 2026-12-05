@@ -16,6 +16,11 @@ const NativeGpuTexture=preload("res://scripts/ui/native_gpu_texture.gd")
 var native_preview_owner:Object
 var native_preview_shared:=false
 var native_preview_texture:TextureRect
+var native_stream_owner:Object
+var native_stream_layer:CanvasLayer
+var native_stream_size:=Vector2i.ZERO
+var native_stream_elapsed:=0.0
+var native_stream_last_stats:=PackedInt64Array()
 var trace=PerformanceTrace.new()
 var recovery=Recovery.new()
 var device_report=DeviceReport.new()
@@ -575,6 +580,8 @@ func start_test() -> void:
 		if RenderingServer.get_current_rendering_method()=="gl_compatibility":
 			var gpu_button:=button(top,"Native GPU preview",func(): request_native_preview(false,true))
 			gpu_button.text="GLES3: GPU-кадр" if settings.locale=="ru" else "GLES3: GPU frame"
+			var stream_button:=button(top,"Native GPU stream",toggle_native_stream)
+			stream_button.text="GLES3: поток (тест)" if settings.locale=="ru" else "GLES3: stream (test)"
 	button(top,"Touch controls",show_touch_settings)
 	button(top,"Gamepad settings",show_gamepad_settings)
 	if assembly.transmission.config["mode"]=="manual":
@@ -807,6 +814,7 @@ func run_drive_tick(_delta: float) -> void:
 		spawn_vehicle()
 
 func clear_native_preview()->void:
+	stop_native_stream()
 	var was_pending:=native_preview_pending
 	native_preview_pending=false
 	native_preview_size=Vector2i.ZERO
@@ -909,6 +917,95 @@ func poll_native_preview()->void:
 	add_child(native_preview_dialog)
 	native_preview_dialog.popup_centered_ratio(0.8)
 
+func stop_native_stream()->void:
+	if is_instance_valid(native_stream_layer):
+		native_stream_layer.hide()
+		if native_stream_layer.get_parent()!=null:
+			native_stream_layer.get_parent().remove_child(native_stream_layer)
+		native_stream_layer.queue_free()
+	native_stream_layer=null
+	if is_instance_valid(native_stream_owner):
+		# No new present requests after this call; detach, drain the
+		# render queue, retire host GPU use, then stop the native owner.
+		RenderingServer.force_sync()
+		RenderingServer.call_on_render_thread(Callable(native_stream_owner,"release_stream"))
+		RenderingServer.force_sync()
+		trace.event("native_stream_stop",{"stats":native_stream_owner.call("stream_stats")})
+		native_stream_owner.call("stop_preview")
+	native_stream_owner=null
+	native_stream_elapsed=0.0
+	native_stream_size=Vector2i.ZERO
+	native_stream_last_stats=PackedInt64Array()
+
+func toggle_native_stream()->void:
+	if is_instance_valid(native_stream_owner):
+		stop_native_stream()
+		status.text="GLES3: stock renderer restored"
+		return
+	if not driving or network_driving or selected_mode!="sandbox" or device_report.active:
+		return
+	clear_native_preview()
+	var pixels:=DisplayServer.window_get_size()
+	var eye:=camera.global_position
+	if not native_pose_bridge.start_stream(pixels,eye,eye-camera.global_basis.z):
+		status.text="GLES3: stream unavailable"
+		return
+	native_stream_owner=native_pose_bridge.sink
+	native_stream_size=pixels
+	native_stream_elapsed=0.0
+	trace.event("native_stream_start",{"size":str(pixels),"stock_3d":true})
+	status.text="GLES3: starting GPU stream..."
+
+func update_native_stream(delta:float)->void:
+	if not is_instance_valid(native_stream_owner):
+		return
+	if native_stream_owner!=native_pose_bridge.sink or not driving or network_driving or drive_paused or DisplayServer.window_get_size()!=native_stream_size:
+		stop_native_stream()
+		return
+	var state:=int(native_stream_owner.call("preview_state"))
+	if state!=1:
+		var message:=str(native_stream_owner.call("preview_message"))
+		stop_native_stream()
+		status.text="GLES3: "+message
+		return
+	var eye:=camera.global_position
+	if not native_stream_owner.call("update_stream",eye,eye-camera.global_basis.z):
+		stop_native_stream()
+		return
+	native_stream_owner.call("queue_present")
+	native_stream_elapsed+=delta
+	if not is_instance_valid(native_stream_layer):
+		if native_stream_owner.call("stream_ready"):
+			RenderingServer.force_sync()
+			var rid:RID=native_stream_owner.call("stream_rid")
+			if not rid.is_valid():
+				stop_native_stream()
+				return
+			var borrowed=NativeGpuTexture.new()
+			borrowed.borrowed_rid=rid
+			borrowed.dimensions=native_stream_size
+			native_stream_layer=CanvasLayer.new()
+			native_stream_layer.layer=0
+			add_child(native_stream_layer)
+			var rect:=TextureRect.new()
+			rect.texture=borrowed
+			rect.flip_v=true
+			rect.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+			rect.stretch_mode=TextureRect.STRETCH_SCALE
+			rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			native_stream_layer.add_child(rect)
+			rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			status.text="GLES3: experimental stream (stock 3D still active)"
+		elif native_stream_elapsed>10.0:
+			stop_native_stream()
+			status.text="GLES3: GPU stream startup timed out"
+			return
+	if native_stream_elapsed>=2.0 and is_instance_valid(native_stream_layer):
+		native_stream_elapsed=0.0
+		var stats:PackedInt64Array=native_stream_owner.call("stream_stats")
+		trace.event("native_stream",{"published":stats[0],"last_presented_serial":stats[1],"dropped":stats[2],"readbacks":0})
+		native_stream_last_stats=stats
+
 func _process(delta: float) -> void:
 	poll_native_preview()
 	if trace.observe(delta):
@@ -932,6 +1029,7 @@ func _process(delta: float) -> void:
 		var desired := target - forward * 9.0 + Vector3.UP * 4.0
 		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
 		camera.look_at(target)
+		update_native_stream(delta)
 		local_hud_elapsed+=delta
 		if local_hud_elapsed<0.2:
 			return

@@ -68,6 +68,46 @@ int main(int argc,char**argv){
  assert(glGetError()==GL_NO_ERROR&&varied);
  glBindFramebuffer(GL_FRAMEBUFFER,0);glDeleteFramebuffers(1,&framebuffer);
  job.release_texture();job.stop();assert(!glIsTexture(id));
+ assert(job.start(geometry,pose,320,180,camera,&source,1,reinterpret_cast<uintptr_t>(d),reinterpret_cast<uintptr_t>(host),true));
+ auto next_texture=[&](){
+  auto end=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+  GLuint next=0;
+  while(!(next=job.acquire_stream_texture())&&std::chrono::steady_clock::now()<end){
+   assert(job.state()==1);
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  assert(next&&glIsTexture(next));return next;
+ };
+ GLuint current=next_texture();
+ std::array<GLuint,3> used{};used[0]=current;
+ auto read_texture=[&](GLuint tex){
+  GLuint fb=0;glGenFramebuffers(1,&fb);glBindFramebuffer(GL_FRAMEBUFFER,fb);
+  glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tex,0);
+  assert(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+  std::vector<uint8_t> result(320*180*4);glReadPixels(0,0,320,180,GL_RGBA,GL_UNSIGNED_BYTE,result.data());
+  assert(glGetError()==GL_NO_ERROR);glBindFramebuffer(GL_FRAMEBUFFER,0);glDeleteFramebuffers(1,&fb);return result;
+ };
+ const auto original=read_texture(current);
+ // Hold the consumer lease while several newer frames are requested.
+ for(int i=0;i<5;i++){
+  auto moved=camera;moved[0]+=float(i+1);
+  assert(job.update_camera(pose,moved));
+  std::this_thread::sleep_for(std::chrono::milliseconds(70));
+ }
+ assert(read_texture(current)==original);
+ GLuint next=next_texture();assert(next!=current);
+ assert(read_texture(next)!=original);
+ used[1]=next;current=next;
+ for(int i=0;i<6;i++){
+  auto moved=camera;moved[0]-=float(i+1);
+  assert(job.update_camera(pose,moved));
+  next=next_texture();assert(next!=current);
+  current=next;
+ }
+ const auto stats=job.stream_stats();assert(stats[0]>=8&&stats[1]>1&&job.take().empty());
+ glFinish();job.stop();assert(job.state()==0);
+ assert(!glIsTexture(used[0])&&!glIsTexture(used[1]));
+ std::cout<<"Fenced shared GPU stream: immutable consumer lease, latest-frame selection, reuse and cleanup PASS; published="<<stats[0]<<" last_presented="<<stats[1]<<" dropped="<<stats[2]<<std::endl;
  eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
  eglDestroySurface(d,surface);eglDestroyContext(d,host);eglTerminate(d);
  std::cout<<"Shared GPU texture host visibility, no worker readback, lease and cleanup: PASS\n";
