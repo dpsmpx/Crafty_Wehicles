@@ -34,6 +34,25 @@ public final class BenchmarkPlanTest {
         }
         check(keys.contains("1:base_repeat")&&keys.contains("2:maximum")&&keys.contains("1:cap120_vsync"));
         check(BenchmarkPlan.throttle(0)==0&&BenchmarkPlan.throttle(8000)<0&&BenchmarkPlan.brake(10000));
+        StringBuilder report=new StringBuilder();
+        String common=" scene=editor scale=100 linear=true material=true coil=true fxaa=false texture=true brightness=100 msaa=0 cap=0 vsync=false extended=false render=2400x1080 actual_fxaa=0 actual_texture=1 actual_msaa=0 actual_brightness=100 display_hz=120 swap_accepted=1 frames=800 ms=8000 fallback_frames=0 thermal_status=1 battery_temp_c=34";
+        String[] abba={"models_high_legacy_a","models_high_detailed_a","models_high_detailed_b","models_high_legacy_b"};
+        for(int i=0;i<4;i++)report.append("RESULT ").append(abba[i]).append(common)
+            .append(" models=").append(i==1||i==2).append(" fps=").append(new int[]{100,80,84,104}[i])
+            .append(" tris_avg=").append(i==1||i==2?2000:1000).append(" gpu_ms=N/A\n");
+        String raw=report.toString(),summary=BenchmarkPlan.modelSummary(raw);
+        check(summary.contains("scene=editor status=matched fps_legacy=102.000 fps_detailed=82.000 fps_delta_pct=-19.608"));
+        check(summary.contains("tris_avg_legacy=1000.000 tris_avg_detailed=2000.000 tris_avg_delta_pct=100.000"));
+        check(summary.contains("gpu_ms_legacy=N/A gpu_ms_detailed=N/A gpu_ms_delta_pct=N/A"));
+        check(summary.contains("scene=stress_yard status=incomplete_or_duplicate samples=0"));
+        check(summary.contains("thermal_status=unchanged"));
+        check(BenchmarkPlan.modelSummary(raw.replaceFirst("fallback_frames=0","fallback_frames=1")).contains("scene=editor status=not_comparable"));
+        check(BenchmarkPlan.modelSummary(raw.replaceFirst("render=2400x1080","render=1920x1080")).contains("scene=editor status=not_comparable"));
+        check(BenchmarkPlan.modelSummary(raw.replaceFirst("models=false","models=true")).contains("scene=editor status=not_comparable"));
+        check(BenchmarkPlan.modelSummary(raw.replaceFirst("fps=100","fps=NaN")).contains("scene=editor status=not_comparable"));
+        check(BenchmarkPlan.modelSummary(raw.replaceFirst("fps=100","fps=100 fps=110")).contains("scene=editor status=not_comparable"));
+        check(BenchmarkPlan.modelSummary(raw+raw).contains("scene=editor status=incomplete_or_duplicate samples=8"));
+        check(BenchmarkPlan.modelSummary(raw.substring(0,raw.lastIndexOf("RESULT"))).contains("scene=editor status=incomplete_or_duplicate samples=3"));
         System.out.println("benchmark plan checks passed");
     }
 }

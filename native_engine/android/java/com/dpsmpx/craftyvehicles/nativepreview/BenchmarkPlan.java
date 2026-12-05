@@ -72,6 +72,84 @@ final class BenchmarkPlan {
         cases.add(new Case("base_repeat",STRESS,settings[0],0,false,false));
         return cases;
     }
+    // Analyze only the explicitly matched High ABBA cases. Preserve raw
+    // results, reject duplicates or incomparable settings, and never
+    // substitute zeros for missing samples.
+    private static final String[] ABBA={"models_high_legacy_a","models_high_detailed_a","models_high_detailed_b","models_high_legacy_b"};
+    private static final String[] MATCHED={"scale","linear","material","coil","fxaa","texture","brightness","msaa","cap","vsync","extended",
+        "render","actual_fxaa","actual_texture","actual_msaa","actual_brightness","display_hz","swap_accepted"};
+    private static final String[] EXPECTED={"100","true","true","true","false","true","100","0","0","false","false"};
+    private static double number(java.util.Map<String,String> row,String key){
+        try{
+            double value=Double.parseDouble(row.getOrDefault(key,"N/A"));
+            return Double.isFinite(value)&&value>=0?value:Double.NaN;
+        }catch(NumberFormatException e){return Double.NaN;}
+    }
+    private static boolean positive(double v){return Double.isFinite(v)&&v>0;}
+    private static String fmt(double v){return Double.isFinite(v)?String.format(java.util.Locale.ROOT,"%.3f",v):"N/A";}
+    private static double mean(double a,double b){return Double.isFinite(a)&&Double.isFinite(b)?a/2+b/2:Double.NaN;}
+    private static void metric(StringBuilder out,java.util.List<java.util.Map<String,String>> rows,String metric){
+        double a=mean(number(rows.get(0),metric),number(rows.get(3),metric));
+        double b=mean(number(rows.get(1),metric),number(rows.get(2),metric));
+        out.append(' ').append(metric).append("_legacy=").append(fmt(a))
+            .append(' ').append(metric).append("_detailed=").append(fmt(b))
+            .append(' ').append(metric).append("_delta_pct=").append(fmt(a>0?100*(b-a)/a:Double.NaN));
+    }
+    static String modelSummary(String report){
+        java.util.Map<String,java.util.List<java.util.Map<String,String>>> groups=new java.util.LinkedHashMap<>();
+        for(int scene:new int[]{EDITOR,STRESS,CONVOY})groups.put(sceneName(scene),new ArrayList<>());
+        for(String line:report.split("\\r?\\n")){
+            if(!line.startsWith("RESULT models_high_"))continue;
+            String[] tokens=line.split(" +");
+            if(tokens.length<3)continue;
+            java.util.Map<String,String> row=new java.util.HashMap<>();
+            row.put("name",tokens[1]);
+            boolean duplicate=false;
+            for(int i=2;i<tokens.length;i++){
+                int eq=tokens[i].indexOf('=');
+                if(eq>0&&row.put(tokens[i].substring(0,eq),tokens[i].substring(eq+1))!=null)duplicate=true;
+            }
+            if(duplicate)row.put("invalid","true");
+            java.util.List<java.util.Map<String,String>> group=groups.get(row.get("scene"));
+            if(group!=null)group.add(row);
+        }
+        StringBuilder out=new StringBuilder("MODEL_ABBA_SUMMARY v1 (equal-weight case means; delta_pct = detailed vs legacy; not a device acceptance verdict)\n");
+        for(java.util.Map.Entry<String,java.util.List<java.util.Map<String,String>>> entry:groups.entrySet()){
+            java.util.List<java.util.Map<String,String>> rows=entry.getValue();
+            out.append("MODEL_ABBA scene=").append(entry.getKey());
+            if(rows.size()!=4){out.append(" status=incomplete_or_duplicate samples=").append(rows.size()).append('\n');continue;}
+            boolean ok=true;
+            for(int i=0;i<4;i++){
+                java.util.Map<String,String> row=rows.get(i);
+                ok&=ABBA[i].equals(row.get("name"))&&Boolean.toString(i==1||i==2).equals(row.get("models"))
+                    &&!row.containsKey("invalid")&&positive(number(row,"fps"))&&positive(number(row,"frames"))
+                    &&positive(number(row,"ms"))&&number(row,"fallback_frames")==0;
+                for(int k=0;k<MATCHED.length;k++){
+                    String value=row.get(MATCHED[k]);
+                    ok&=value!=null&&!value.equals("N/A")&&value.equals(rows.get(0).get(MATCHED[k]));
+                    if(k<EXPECTED.length)ok&=EXPECTED[k].equals(value);
+                }
+                ok&="0".equals(row.get("actual_fxaa"))&&"1".equals(row.get("actual_texture"))
+                    &&"0".equals(row.get("actual_msaa"))&&"100".equals(row.get("actual_brightness"));
+            }
+            if(!ok){out.append(" status=not_comparable\n");continue;}
+            out.append(" status=matched");
+            for(String key:new String[]{"fps","low1","low01","p99_ms","cpu_ms","sim_ms","gpu_ms","tris_avg","draws_avg","upload_bytes_avg","reused_bytes_avg",
+                    "source_components_avg","box_lod_saved_avg","culled_components_avg","cylinder_lod_components_avg","merged_components_saved_avg","physics_hz"})
+                metric(out,rows,key);
+            double a=number(rows.get(0),"fps"),d=number(rows.get(3),"fps");
+            out.append(" legacy_repeat_delta_pct=").append(fmt(100*(d-a)/a));
+            double first=number(rows.get(0),"battery_temp_c"),last=number(rows.get(3),"battery_temp_c");
+            out.append(" battery_delta_c=").append(fmt(last-first));
+            String thermal=rows.get(0).get("thermal_status");
+            boolean known=thermal!=null&&!thermal.equals("N/A"),same=known;
+            for(java.util.Map<String,String> row:rows){
+                String v=row.get("thermal_status");known&=v!=null&&!v.equals("N/A");same&=v!=null&&v.equals(thermal);
+            }
+            out.append(" thermal_status=").append(!known?"unknown":same?"unchanged":"changed").append('\n');
+        }
+        return out.toString();
+    }
     static String sceneName(int scene){return scene==EDITOR?"editor":scene==STRESS?"stress_yard":"convoy";}
     static float throttle(long ms){return ms<2000?0:ms<7000?0.65f:ms<9500?-0.4f:0.5f;}
     static float steer(long ms){return ms<4000?0:ms<7000?0.35f:ms<9500?-0.35f:0;}

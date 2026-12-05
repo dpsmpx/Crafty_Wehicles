@@ -333,6 +333,7 @@ public final class NativeActivity extends Activity {
     }
     private void finishBenchmarkGl(String reason){
         if(benchmarkHandle!=0){benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;}
+        benchmarkReport+=BenchmarkPlan.modelSummary(benchmarkReport);
         benchmarkReport+="END "+reason+" completed="+benchmarkIndex+"/"+benchmarkCases.size()+"\n";
         benchmarkRunning=false;runOnUiThread(()->finishBenchmarkUi());
     }
