@@ -30,6 +30,7 @@ protected:
   ClassDB::bind_method(D_METHOD("geometry_vertices"),&CVNativePoseBridge::geometry_vertices);
   ClassDB::bind_method(D_METHOD("geometry_triangles"),&CVNativePoseBridge::geometry_triangles);
   ClassDB::bind_method(D_METHOD("request_preview","width","height","eye","target"),&CVNativePoseBridge::request_preview);
+  ClassDB::bind_method(D_METHOD("request_batch","width","height","eye","target"),&CVNativePoseBridge::request_batch);
   ClassDB::bind_method(D_METHOD("preview_state"),&CVNativePoseBridge::preview_state);
   ClassDB::bind_method(D_METHOD("preview_message"),&CVNativePoseBridge::preview_message);
   ClassDB::bind_method(D_METHOD("take_preview"),&CVNativePoseBridge::take_preview);
@@ -37,6 +38,9 @@ protected:
 public:
  bool begin_generation(int64_t generation){
   if(generation<=0||generation>UINT32_MAX||!mailbox.begin(uint32_t(generation)))return false;
+  #ifdef ANDROID_ENABLED
+  preview.stop();
+  #endif
   epoch=uint32_t(generation);sceneBytes.clear();sceneCounts={};return true;
  }
  bool set_geometry(int64_t generation,const PackedByteArray& packet){
@@ -44,13 +48,15 @@ public:
   if(generation!=epoch||!epoch||!sceneBytes.empty()||!cv_scene::validate(packet.ptr(),size_t(packet.size()),next))return false;
   sceneBytes.assign(packet.ptr(),packet.ptr()+packet.size());sceneCounts=next;return true;
  }
- bool request_preview(int64_t w,int64_t h,Vector3 eye,Vector3 target){
+ bool request_preview(int64_t w,int64_t h,Vector3 eye,Vector3 target){return request_frames(w,h,eye,target,1);}
+ bool request_batch(int64_t w,int64_t h,Vector3 eye,Vector3 target){return request_frames(w,h,eye,target,30);}
+ bool request_frames(int64_t w,int64_t h,Vector3 eye,Vector3 target,int frames){
 #ifdef ANDROID_ENABLED
   cv_live::Frame frame;
   if(w<2||h<2||w>4000000||h>4000000||!mailbox.read(frame)||frame.generation!=epoch)return false;
-  return preview.start(sceneBytes,frame,int(w),int(h),{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}});
+  return preview.start(sceneBytes,frame,int(w),int(h),{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}},&mailbox,frames);
 #else
-  (void)w;(void)h;(void)eye;(void)target;return false;
+  (void)w;(void)h;(void)eye;(void)target;(void)frames;return false;
 #endif
  }
  int64_t preview_state(){

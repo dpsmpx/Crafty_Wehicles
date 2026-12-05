@@ -82,8 +82,8 @@ func latest_payload()->PackedByteArray:
 	return sink.call("latest_payload") if is_instance_valid(sink) else PackedByteArray()
 
 # Explicit Android diagnostic only. Never change stock viewport state.
-func request_preview(size:Vector2i,eye:Vector3,target:Vector3)->bool:
-	return state=="streaming" and is_instance_valid(sink) and bool(sink.call("request_preview",size.x,size.y,eye,target))
+func request_preview(size:Vector2i,eye:Vector3,target:Vector3,batch:bool=false)->bool:
+	return state=="streaming" and is_instance_valid(sink) and bool(sink.call("request_batch" if batch else "request_preview",size.x,size.y,eye,target))
 
 func preview_state()->int:
 	return int(sink.call("preview_state")) if is_instance_valid(sink) else 0

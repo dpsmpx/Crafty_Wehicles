@@ -566,6 +566,8 @@ func start_test() -> void:
 	if OS.get_name()=="Android" and selected_mode=="sandbox" and native_pose_bridge.available():
 		var preview_button:=button(top,"Native preview",request_native_preview)
 		preview_button.text="GLES3: кадр" if settings.locale=="ru" else "GLES3: preview"
+		var batch_button:=button(top,"Native batch",func(): request_native_preview(true))
+		batch_button.text="GLES3: тест 30 кадров" if settings.locale=="ru" else "GLES3: 30-frame test"
 	button(top,"Touch controls",show_touch_settings)
 	button(top,"Gamepad settings",show_gamepad_settings)
 	if assembly.transmission.config["mode"]=="manual":
@@ -805,20 +807,20 @@ func clear_native_preview()->void:
 		native_preview_dialog.queue_free()
 	native_preview_dialog=null
 
-func request_native_preview()->void:
+func request_native_preview(batch:bool=false)->void:
 	if native_preview_pending or not driving or network_driving or selected_mode!="sandbox":
 		return
 	if device_report.active:
 		status.text="GLES3: stop device measurement first."
 		return
 	var pixels:=DisplayServer.window_get_size()
-	if not native_pose_bridge.request_preview(pixels,camera.global_position,camera.global_position-camera.global_basis.z):
+	if not native_pose_bridge.request_preview(pixels,camera.global_position,camera.global_position-camera.global_basis.z,batch):
 		status.text="GLES3: preview unavailable (scene, size or renderer)."
 		trace.event("native_preview",{"state":"rejected","size":str(pixels)})
 		return
 	native_preview_pending=true
 	native_preview_size=pixels
-	status.text="GLES3: rendering diagnostic frame..."
+	status.text="GLES3: rendering 30 frames..." if batch else "GLES3: rendering diagnostic frame..."
 	trace.reset_window()
 
 func poll_native_preview()->void:
