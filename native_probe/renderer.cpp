@@ -14,6 +14,7 @@
 #include <vector>
 #include <chrono>
 #include "draw_order.h"
+#include "frustum.h"
 namespace {
 struct V {float x,y,z;};
 V operator+(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
@@ -38,6 +39,8 @@ struct Uniforms { GLint vp=-1,view=-1,light=-1,sun=-1; };
 Uniforms uniforms[3];
 bool compactIndices=false;
 size_t sortedStride=0;
+std::vector<cv_frustum::Span> bounds;
+std::vector<cv_frustum::Range> visibleRanges;
 std::string error; bool ready=false;
 using GenQ=void(*)(GLsizei,GLuint*);
 using BeginQ=void(*)(GLenum,GLuint);
@@ -223,16 +226,19 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  std::vector<uint32_t> source(ni);
  for(uint32_t i=0;i<ni;i++){source[i]=read32(d.data()+16+48ull*nv+4ull*i);if(source[i]>=nv){error="invalid index";return false;}}
  std::vector<cv_order::Span> spans;spans.reserve(ns);
+ bounds.clear();bounds.reserve(ns);visibleRanges.clear();visibleRanges.reserve(ns);
  size_t offset=0;
  for(uint32_t i=0;i<ns;i++){
   size_t count=read32(d.data()+16+48ull*nv+4ull*ni+4ull*i);
   if(!count||count%3||count>ni-offset){error="invalid surface span";return false;}
   cv_order::Span span;span.first=offset;span.count=count;
+  cv_frustum::Span bound;bound.first=offset;bound.count=count;
   for(size_t j=offset;j<offset+count;j++){
    float xyz[3];std::memcpy(xyz,d.data()+16+48ull*source[j],12);
    for(int k=0;k<3;k++){if(!std::isfinite(xyz[k])){error="nonfinite position";return false;}span.center[k]+=double(xyz[k])/count;}
+   bound.add(xyz);
   }
-  spans.push_back(span);offset+=count;
+  bounds.push_back(bound);spans.push_back(span);offset+=count;
  }
  if(offset!=ni){error="incomplete surface coverage";return false;}
  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);if(actual<2||samples<2){error="MSAA framebuffer unavailable";return false;}
@@ -307,7 +313,7 @@ bool setup(const std::vector<uint8_t>&d,int samples){
 }
 std::string frame(double t,int phase,bool report,bool measure){
  if(!ready)return "not ready";
- if(phase<0||phase>4)return "invalid phase";
+ if(phase<0||phase>5)return "invalid phase";
  if(activePhase!=phase){activePhase=phase;resetStats();}
  if(!measure||!wasMeasuring)resetStats();
  wasMeasuring=measure;
@@ -360,7 +366,17 @@ std::string frame(double t,int phase,bool report,bool measure){
  const int bin=phase==4?cv_order::sector(a):-1;
  const void* indexOffset=nullptr;
  if(phase==4){glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,sortedIbo);indexOffset=reinterpret_cast<const void*>(uintptr_t(size_t(bin)*sortedStride));}
- glDrawElements(GL_TRIANGLES,indexCount,phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,indexOffset);
+ const GLenum indexType=phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT;
+ size_t colorIndices=size_t(indexCount),colorDraws=1;
+ if(phase==5){
+  cv_frustum::visible(bounds,cv_frustum::planes(vp.v),visibleRanges);
+  colorIndices=0;colorDraws=visibleRanges.size();
+  for(const auto& range:visibleRanges){
+   glDrawElements(GL_TRIANGLES,GLsizei(range.count),indexType,
+     reinterpret_cast<const void*>(uintptr_t(range.first*(compactIndices?2:4))));
+   colorIndices+=range.count;
+  }
+ }else glDrawElements(GL_TRIANGLES,indexCount,indexType,indexOffset);
  if(phase==3){glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);}
  // The default depth buffer is cleared every frame, never read after color.
  // Avoid writing unused tile depth back to system memory.
@@ -369,17 +385,17 @@ std::string frame(double t,int phase,bool report,bool measure){
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
  cpuSum+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();cpuCount++;
  if(!report)return {};
- char b[384];
+ char b[512];
  const double shadow=gpuCount[0]&&!invalidGpuWindow?gpuSum[0]/gpuCount[0]:-1;
  const double color=gpuCount[1]&&!invalidGpuWindow?gpuSum[1]/gpuCount[1]:-1;
- std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=%d triangles_per_pass=%d index_bits=%d pcf_fetches=%d depth_prepass=%d sorted_opaque=%d order_bin=%d",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),phase==3?6:5,indexCount/3,phase&&compactIndices?16:32,phase>=2?4:9,int(phase==3),int(phase==4),bin);
+ std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=%d triangles_per_pass=%d index_bits=%d pcf_fetches=%d depth_prepass=%d sorted_opaque=%d order_bin=%d frustum_cull=%d color_triangles=%zu color_draws=%zu",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),int(4+colorDraws+(phase==3?1:0)),indexCount/3,phase&&compactIndices?16:32,phase>=2?4:9,int(phase==3),int(phase==4),bin,int(phase==5),colorIndices/3,colorDraws);
  resetStats();
  return b;
 }
 // Compare resolved full-resolution window color at identical camera poses.
 // This is deliberately outside timed runs. No depth or quality setting changes.
 std::string validatePcf(){
- if(!ready||width<=1||height<=1||uint64_t(width)*height>20000000)return "Opaque order parity unavailable: invalid surface";
+ if(!ready||width<=1||height<=1||uint64_t(width)*height>20000000)return "Frustum parity unavailable: invalid surface";
  const size_t pixels=size_t(width)*height,bytes=pixels*4;
  std::vector<uint8_t> a(bytes),b(bytes);
  uint64_t count=0,over1=0,over2=0,over4=0,sum=0;
@@ -389,11 +405,11 @@ std::string validatePcf(){
   frame(orbit,2,false,false);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,a.data());
   GLenum e=glGetError();
-  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Opaque order parity unavailable: reference readback GL error 0x%x",unsigned(e));return msg;}
-  frame(orbit,4,false,false);
+  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Frustum parity unavailable: reference readback GL error 0x%x",unsigned(e));return msg;}
+  frame(orbit,5,false,false);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,b.data());
   e=glGetError();
-  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Opaque order parity unavailable: candidate readback GL error 0x%x",unsigned(e));return msg;}
+  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Frustum parity unavailable: candidate readback GL error 0x%x",unsigned(e));return msg;}
   uint64_t localSum=0,localOver2=0;int localPeak=0;
   for(size_t i=0;i<bytes;i+=4){
    int pd=0;
@@ -406,13 +422,13 @@ std::string validatePcf(){
   }
   count+=pixels;sum+=localSum;peak=std::max(peak,localPeak);
   char line[256];
-  std::snprintf(line,sizeof line,"[CVNative] opaque_order_parity orbit=%.1f pixels=%zu mae_rgb=%.6f max_channel=%d pixels_gt2=%llu\n",orbit,pixels,double(localSum)/(3*pixels),localPeak,(unsigned long long)localOver2);
+  std::snprintf(line,sizeof line,"[CVNative] frustum_parity orbit=%.1f pixels=%zu mae_rgb=%.6f max_channel=%d pixels_gt2=%llu\n",orbit,pixels,double(localSum)/(3*pixels),localPeak,(unsigned long long)localOver2);
   result+=line;
  }
  // Conservative acceptance: candidate must never deviate by more than two
  // 8-bit levels in these sampled images. Always benchmark, never auto-promote.
  char line[384];
- std::snprintf(line,sizeof line,"[CVNative] opaque_order_parity verdict=%s pixels=%llu mae_rgb=%.6f max_channel=%d pixels_gt1=%llu pixels_gt2=%llu pixels_gt4=%llu",peak<=2?"PASS":"FAIL",(unsigned long long)count,double(sum)/(3*count),peak,(unsigned long long)over1,(unsigned long long)over2,(unsigned long long)over4);
+ std::snprintf(line,sizeof line,"[CVNative] frustum_parity verdict=%s pixels=%llu mae_rgb=%.6f max_channel=%d pixels_gt1=%llu pixels_gt2=%llu pixels_gt4=%llu",peak<=2?"PASS":"FAIL",(unsigned long long)count,double(sum)/(3*count),peak,(unsigned long long)over1,(unsigned long long)over2,(unsigned long long)over4);
  result+=line;
  activePhase=-1;wasMeasuring=false;resetStats();
  return result;

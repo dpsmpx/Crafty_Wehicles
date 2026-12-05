@@ -1,4 +1,5 @@
 #include "draw_order.h"
+#include "frustum.h"
 #include <cassert>
 #include <iostream>
 int main(){
@@ -16,5 +17,35 @@ int main(){
   auto a=out,b=idx;std::sort(a.begin(),a.end());std::sort(b.begin(),b.end());assert(a==b);
   for(auto&s:spans)assert(std::search(out.begin(),out.end(),idx.begin()+s.first,idx.begin()+s.first+s.count)!=out.end());
  }
+ // Identity clip volume: six outside cases, boundaries, and overlap.
+ const float identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+ const auto p=cv_frustum::planes(identity);
+ auto box=[](size_t first,std::array<float,3> a,std::array<float,3> b){
+  cv_frustum::Span s;s.first=first;s.count=3;s.add(a.data());s.add(b.data());return s;
+ };
+ for(int axis=0;axis<3;axis++)for(int sign:{-1,1}){
+  std::array<float,3>a{},b{};a[axis]=sign*2.f;b[axis]=sign*3.f;
+  assert(cv_frustum::outside(box(0,a,b),p));
+  a[axis]=float(sign);assert(!cv_frustum::outside(box(0,a,b),p));
+  a[axis]=0;assert(!cv_frustum::outside(box(0,a,b),p));
+ }
+ assert(!cv_frustum::outside(box(0,{-2,-2,-2},{2,2,2}),p));
+ assert(!cv_frustum::outside(cv_frustum::Span{},p));
+ std::vector<cv_frustum::Span> geometry{
+  box(0,{0,0,0},{.5f,.5f,.5f}),box(3,{0,0,0},{1,1,1}),
+  box(6,{2,0,0},{3,0,0}),box(9,{0,0,0},{1,1,1})};
+ std::vector<cv_frustum::Range> ranges;
+ cv_frustum::visible(geometry,p,ranges);
+ assert(ranges.size()==2&&ranges[0].first==0&&ranges[0].count==6&&ranges[1].first==9&&ranges[1].count==3);
+ // Perspective clip: w=-z, near=1, far=10. Near-crossing and
+ // off-axis triangles that intersect the frustum cannot be culled.
+ const float perspective[16]={1,0,0,0,0,1,0,0,0,0,-11.f/9,-1,0,0,-20.f/9,0};
+ const auto q=cv_frustum::planes(perspective);
+ assert(cv_frustum::outside(box(0,{0,0,1},{.2f,.2f,2}),q));
+ assert(cv_frustum::outside(box(0,{0,0,-20},{.2f,.2f,-11}),q));
+ assert(!cv_frustum::outside(box(0,{0,0,-2},{.2f,.2f,0}),q));
+ assert(!cv_frustum::outside(box(0,{-3,0,-2},{3,.2f,-2}),q));
+ assert(cv_frustum::outside(box(0,{4,0,-2},{5,.2f,-2}),q));
+ std::cout<<"Conservative frustum: six planes, boundary, perspective and original span order passed\n";
  std::cout<<"Opaque surface order: all 72 sectors passed; stable ties and exact span preservation\n";
 }
