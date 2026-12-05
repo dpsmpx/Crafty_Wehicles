@@ -448,8 +448,11 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
             const double t=k*std::acos(-1.0)/4;
             const auto radial=a[1]*std::cos(t)+a[2]*std::sin(t);
             const auto tangent=a[2]*std::cos(t)-a[1]*std::sin(t);
+            // Keep the lug corners inside the physical regular 24-gon,
+            // not merely inside its circumscribed circle. Narrower lugs
+            // also leave a visible gap between tread and shoulder.
             emit(Box{i.shape.center+radial*(r*0.95),
-                {width*0.80,r*0.035,r*0.12},{a[0],radial,tangent}},dark,Material::rubber);
+                {width*0.80,r*0.035,r*0.085},{a[0],radial,tangent}},dark,Material::rubber);
         }
         return true;
     }
@@ -718,6 +721,10 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         box({0,-0.10,0},{0.37,0.35,0.38},i.color,Material::plastic);
         box({0,0.27,0},{0.33,0.045,0.33},dark,Material::plastic);
         for(double x:{-0.43,0.43})box({x,-0.12,0},{0.06,0.08,0.29},metal,Material::metal);
+        // Asymmetric front-corner orientation witness on every chip.
+        // Without it an AND wedge turned 180 degrees looks like OR.
+        // It is outside the symbol field and within the mounting envelope.
+        box({-0.335,0.267,0.315},{0.027,0.025,0.027},{0.89,0.60,0.19},Material::plastic);
         const auto wedge=[&](bool up){
             const double s=up?1.0:-1.0;
             stroke(-0.23,-0.18*s,0,0.18*s);stroke(0,0.18*s,0.23,-0.18*s);
@@ -733,10 +740,22 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         else if(id=="logic_subtract"){stroke(-0.23,0,0.23,0);}
         else if(id=="logic_multiply"){stroke(-0.19,-0.19,0.19,0.19);stroke(-0.19,0.19,0.19,-0.19);}
         else if(id=="logic_compare"){stroke(-0.22,-0.09,0.22,-0.09);stroke(-0.22,0.09,0.22,0.09);}
-        else if(id=="logic_min"){stroke(0.17,0.19,-0.18,0);stroke(-0.18,0,0.17,-0.19);stroke(-0.21,-0.25,0.21,-0.25);}
-        else if(id=="logic_max"){stroke(-0.17,0.19,0.18,0);stroke(0.18,0,-0.17,-0.19);stroke(-0.21,-0.25,0.21,-0.25);}
-        else if(id=="logic_timer"){
-            stroke(0,0.24,0.24,0);stroke(0.24,0,0,-0.24);stroke(0,-0.24,-0.24,0);stroke(-0.24,0,0,0.24);
+        else if(id=="logic_min"){
+            // Down arrow toward a lower limit bar.
+            stroke(0,0.23,0,-0.12);stroke(-0.14,0.02,0,-0.12);stroke(0,-0.12,0.14,0.02);
+            stroke(-0.21,-0.23,0.21,-0.23);
+        }else if(id=="logic_max"){
+            // Up arrow toward an upper limit bar; two short lower ticks
+            // distinguish the symbol even before locating the pin marker.
+            stroke(0,-0.23,0,0.12);stroke(-0.14,-0.02,0,0.12);stroke(0,0.12,0.14,-0.02);
+            stroke(-0.21,0.23,0.21,0.23);
+            stroke(-0.19,-0.23,-0.19,-0.16);stroke(0.19,-0.23,0.19,-0.16);
+        }else if(id=="logic_timer"){
+            // Octagonal clock face with two hands, rather than a diamond.
+            for(unsigned k=0;k<8;++k){
+                const double a=k*std::acos(-1.0)/4,b=(k+1)*std::acos(-1.0)/4;
+                stroke(0.24*std::cos(a),0.24*std::sin(a),0.24*std::cos(b),0.24*std::sin(b));
+            }
             stroke(0,0,0,0.16);stroke(0,0,0.12,-0.06);
         }else if(id=="logic_input"){
             stroke(-0.24,0,0.22,0);stroke(0.22,0,0.06,0.16);stroke(0.22,0,0.06,-0.16);

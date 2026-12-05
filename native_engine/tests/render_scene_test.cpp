@@ -534,6 +534,43 @@ int main(){
         const auto free=wheel(off?"wheel_offroad_free":"wheel_free");
         check(drive!=steer&&steer!=free&&drive!=free,"wheel roles differ in geometry");
     }
+    // Tire components must fit inside the physical prism, including
+    // corners of each off-road lug. Check all actual mesh vertices
+    // against every supporting plane, in every catalog orientation.
+    for(const auto& spec:cv::domain::specs)if(spec.has(cv::domain::Flag::wheel)){
+        for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+            const auto a=r::part_visual_axes(yaw);
+            const double radius=0.49,width=tire_half_width;
+            r::Instance i{{r::Kind::wheel,1,0},0,{{1,2,3},{radius,width,radius},{a[2],a[0],a[1]},ShapeKind::prism24},spec.color,spec.id,a};
+            r::Batches models;check(r::detailed_part(models,i),"physical wheel model");
+            for(bool cylinder:{false,true}){
+                const auto primitive=r::indexed_primitive(cylinder?ShapeKind::prism24:ShapeKind::box);
+                const auto& group=cylinder?models.cylinders:models.boxes;
+                for(const auto& p:group)for(const auto& v:primitive.vertices){
+                    const auto q=v.position;
+                    const Vec3 point{p.model[0]*q.x+p.model[4]*q.y+p.model[8]*q.z+p.model[12]-1,
+                        p.model[1]*q.x+p.model[5]*q.y+p.model[9]*q.z+p.model[13]-2,
+                        p.model[2]*q.x+p.model[6]*q.y+p.model[10]*q.z+p.model[14]-3};
+                    check(std::abs(dot(point,a[0]))<=width+1e-6,"wheel physical width");
+                    for(unsigned k=0;k<24;++k){
+                        const auto theta=(k+0.5)*std::acos(-1.0)/12;
+                        const auto normal=a[1]*std::cos(theta)+a[2]*std::sin(theta);
+                        check(dot(point,normal)<=radius*std::cos(std::acos(-1.0)/24)+1e-6,"wheel physical polygon");
+                    }
+                }
+            }
+        }
+    }
+    // Orientation witness must be visible and in a common asymmetric
+    // location; all 17 logic parts still fit the 16-component budget.
+    for(const auto& spec:cv::domain::specs)if(spec.id.starts_with("logic_")){
+        r::Batches b;
+        check(r::detailed_part(b,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec.color,spec.id}),"logic witness model");
+        check(b.boxes.size()+b.cylinders.size()<=16,"logic marker budget");
+        check(std::any_of(b.boxes.begin(),b.boxes.end(),[](const auto& p){
+            return near(p.model[12],-0.335)&&near(p.model[13],0.267)&&near(p.model[14],0.315)&&near(p.color[0],0.89);
+        }),"logic asymmetric orientation witness");
+    }
     // Damage and repair propagate from the real vehicle to the detailed
     // snapshot. Each subpiece keeps its transform and material.
     const auto damaged_model=[&](const r::Instance& i){r::Scene x;x.instances.push_back(i);return r::batches(x,0,true);};
