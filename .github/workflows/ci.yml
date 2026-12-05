@@ -155,6 +155,7 @@ jobs:
           mkdir -p native_probe/assets
           bash tools/ci/run-godot-test.sh --script res://native_probe/export_fixture.gd
           test -s native_probe/assets/fixture.bin
+          test -s native_probe/assets/replay.bin
       - name: Gameplay smoke test at default 120 Hz
         run: bash tools/ci/run-godot-test.sh --fixed-fps 120 --script res://tests/session_test.gd
   android:

@@ -16,6 +16,7 @@
 #include "draw_order.h"
 #include "frustum.h"
 #include "motion.h"
+#include "replay.h"
 namespace {
 struct V {float x,y,z;};
 V operator+(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
@@ -40,6 +41,7 @@ GLuint movingDepthProgram=0,movingColorProgram=0;
 GLint movingDepthVP=-1;
 GLuint objectIdVbo=0,poseUbo=0;
 std::vector<uint8_t> objectIds;
+std::vector<cv_motion::Palette> replayFrames;
 std::array<cv_motion::Pivot,cv_motion::objectCount> objectPivots{};
 static_assert(sizeof(cv_motion::Palette)==6*16*sizeof(float),"std140 matrix palette layout");
 uint32_t vehicleFirst=0;
@@ -379,9 +381,9 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  if(glGetError()!=GL_NO_ERROR){error="GL initialization error";return false;}
  return ready=true;
 }
-std::string frame(double t,int phase,bool report,bool measure){
+std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=false){
  if(!ready)return "not ready";
- if(phase<0||phase>6)return "invalid phase";
+ if(phase<0||phase>7)return "invalid phase";
  if(activePhase!=phase){activePhase=phase;resetStats();}
  if(!measure||!wasMeasuring)resetStats();
  wasMeasuring=measure;
@@ -392,13 +394,17 @@ std::string frame(double t,int phase,bool report,bool measure){
  Query* shadowQuery=measure?beginPass(queryPhase,0):nullptr;
  // Deterministic orbit: starts from the game's rear chase viewpoint.
  float a=float(t)*0.18f;V target{0,2.6f,0},eye{9*std::sin(a),6.6f,-9*std::cos(a)};
+ if(phase==7||replayCamera){
+  const auto& chassis=replayFrames[cv_replay::sample(t,replayFrames.size())][1];
+  V shift{chassis[12],chassis[13],chassis[14]};target=target+shift;eye=eye+shift;
+ }
  M view=look(eye,target);float aspect=float(width)/std::max(1,height);
  M vp=mul(perspective(aspect),view);
  V forward=norm(target-eye),sun=norm({-0.384f,0.743f,0.548f});
  std::array<M,4> light{};constexpr float split[5]={.05f,10,20,50,100};
- const bool moving=phase==6;
+ const bool moving=phase>=6;
  if(moving){
-  const auto palette=cv_motion::palette(t,objectPivots);
+  const auto palette=phase==7?replayFrames[cv_replay::sample(t,replayFrames.size())]:cv_motion::palette(t,objectPivots);
   glBindBuffer(GL_UNIFORM_BUFFER,poseUbo);
   // Orphan previous storage instead of overwriting GPU-in-flight data.
   glBufferData(GL_UNIFORM_BUFFER,sizeof(palette),palette.data(),GL_STREAM_DRAW);
@@ -474,8 +480,8 @@ std::string frame(double t,int phase,bool report,bool measure){
 // This is deliberately outside timed runs. No depth or quality setting changes.
 // Outside timed runs only: bake the same moving pose on CPU into the
 // existing reference streams, then restore the immutable source data.
-void uploadReferencePose(double t,bool restore){
- const auto palette=cv_motion::palette(t,objectPivots);
+void uploadReferencePose(double t,bool restore,int candidate){
+ const auto palette=candidate==7?replayFrames[cv_replay::sample(t,replayFrames.size())]:cv_motion::palette(t,objectPivots);
  transformedData=vehicleData;
  for(size_t i=0;i<vehicleData.size();i+=12){
   const auto& pose=palette[objectIds[vehicleFirst+i/12]];
@@ -497,12 +503,12 @@ std::string validateVariant(int candidate,const char* name){
  uint64_t count=0,over1=0,over2=0,over4=0,sum=0;
  int peak=0;std::string result;
  for(int k=0;k<6;k++){
-  const double orbit=6.0*k;
-  if(candidate==6)uploadReferencePose(orbit,false);
-  frame(orbit,2,false,false);
+  const double orbit=candidate==7?0.65*k:6.0*k;
+  if(candidate>=6)uploadReferencePose(orbit,false,candidate);
+  frame(orbit,2,false,false,candidate==7);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,a.data());
   GLenum e=glGetError();
-  if(candidate==6)uploadReferencePose(orbit,true);
+  if(candidate>=6)uploadReferencePose(orbit,true,candidate);
   GLenum restoreError=glGetError();
   if(e!=GL_NO_ERROR||restoreError!=GL_NO_ERROR){char msg[160];std::snprintf(msg,sizeof msg,"%s unavailable: reference readback or restore GL error 0x%x/0x%x",name,unsigned(e),unsigned(restoreError));return msg;}
   frame(orbit,candidate,false,false);
@@ -535,14 +541,17 @@ std::string validateVariant(int candidate,const char* name){
 std::string validatePcf(){
  const auto frustum=validateVariant(5,"frustum_parity");
  const auto motion=validateVariant(6,"motion_parity");
- return frustum+"\n"+motion;
+ const auto replay=validateVariant(7,"physics_replay_parity");
+ return frustum+"\n"+motion+"\n"+replay;
 }
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_initialize(JNIEnv* env,jclass,jbyteArray bytes,jint samples){
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_initialize(JNIEnv* env,jclass,jbyteArray bytes,jbyteArray replay,jint samples){
  std::vector<uint8_t>d(env->GetArrayLength(bytes));env->GetByteArrayRegion(bytes,0,jsize(d.size()),reinterpret_cast<jbyte*>(d.data()));
+ std::vector<uint8_t> poses(env->GetArrayLength(replay));env->GetByteArrayRegion(replay,0,jsize(poses.size()),reinterpret_cast<jbyte*>(poses.data()));
+ if(!cv_replay::decode(poses,replayFrames))return env->NewStringUTF("ERROR invalid physics replay");
  if(!setup(d,samples))return env->NewStringUTF(("ERROR "+error).c_str());
  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);char buf[512];
- std::snprintf(buf,sizeof buf,"OK GLES=%s GPU=%s vertices=%u triangles=%u source_surfaces=%u MSAA=%d shadows=4x2048 depth24 PCF=3x3 GPU_timer=%d order_sectors=72 order_bytes=%zu vehicle_first=%u objects=6 pose_ubo_bytes=%zu",glGetString(GL_VERSION),glGetString(GL_RENDERER),read32(d.data()+4),read32(d.data()+8)/3,read32(d.data()+12),actual,int(timer),sortedStride*cv_order::directions,vehicleFirst,sizeof(cv_motion::Palette));
+ std::snprintf(buf,sizeof buf,"OK GLES=%s GPU=%s vertices=%u triangles=%u source_surfaces=%u MSAA=%d shadows=4x2048 depth24 PCF=3x3 GPU_timer=%d order_sectors=72 order_bytes=%zu vehicle_first=%u objects=6 pose_ubo_bytes=%zu replay_frames=%zu replay_hz=%u",glGetString(GL_VERSION),glGetString(GL_RENDERER),read32(d.data()+4),read32(d.data()+8)/3,read32(d.data()+12),actual,int(timer),sortedStride*cv_order::directions,vehicleFirst,sizeof(cv_motion::Palette),replayFrames.size(),cv_replay::rate);
  return env->NewStringUTF(buf);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_resize(JNIEnv*,jclass,jint w,jint h){width=std::max(1,int(w));height=std::max(1,int(h));}

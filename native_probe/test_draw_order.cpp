@@ -1,6 +1,7 @@
 #include "draw_order.h"
 #include "frustum.h"
 #include "motion.h"
+#include "replay.h"
 #include <cassert>
 #include <iostream>
 int main(){
@@ -78,6 +79,21 @@ int main(){
    assert(std::abs(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]-1)<2e-6);
   }
  }
+ std::vector<uint8_t> bytes(16+cv_replay::frames*sizeof(cv_motion::Palette));
+ std::memcpy(bytes.data(),"CVP1",4);
+ auto write32=[&](size_t o,uint32_t v){for(int k=0;k<4;k++)bytes[o+k]=uint8_t(v>>(8*k));};
+ write32(4,cv_replay::rate);write32(8,cv_replay::frames);write32(12,cv_motion::objectCount);
+ for(uint32_t i=0;i<cv_replay::frames;i++){
+  const auto p=cv_motion::palette(double(i)/cv_replay::rate,pivots);
+  std::memcpy(bytes.data()+16+i*sizeof(p),p.data(),sizeof(p));
+ }
+ std::vector<cv_motion::Palette> decoded;
+ assert(cv_replay::decode(bytes,decoded)&&decoded.size()==cv_replay::frames);
+ assert(cv_replay::sample(0,decoded.size())==0&&cv_replay::sample(1,decoded.size())==120&&cv_replay::sample(4,decoded.size())==0);
+ auto truncated=bytes;truncated.pop_back();assert(!cv_replay::decode(truncated,decoded)&&decoded.empty());
+ bytes[4]=0;assert(!cv_replay::decode(bytes,decoded));bytes[4]=120;
+ float invalid=2.f;std::memcpy(bytes.data()+16,&invalid,4);assert(!cv_replay::decode(bytes,decoded));
+ std::cout<<"Physics replay: bounded format, cadence and invalid matrices passed\n";
  std::cout<<"Wheel palette: four pivots, independent rigid transforms and normal lengths passed\n";
  std::cout<<"Rigid object motion: identity, translation and rotation passed\\n";
  std::cout<<"Conservative frustum: six planes, boundary, perspective and original span order passed\n";

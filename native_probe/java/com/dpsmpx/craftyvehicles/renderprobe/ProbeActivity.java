@@ -13,13 +13,13 @@ import javax.microedition.khronos.opengles.GL10;
 
 public final class ProbeActivity extends Activity {
     static { System.loadLibrary("cv_renderer"); }
-    private static native String initialize(byte[] fixture, int samples);
+    private static native String initialize(byte[] fixture, byte[] replay, int samples);
     private static native void resize(int width, int height);
     private static native String validatePcf();
     private static native String draw(double elapsed, int phase, boolean report, boolean measure);
     private GLSurfaceView view;
     private TextView status;
-    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.12\nStarter geometry with independently animated wheels and a batched pose buffer; no live physics or game UI.\nPCF4 vs PCF4+conservative camera frustum culling ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
+    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.13\nStarter geometry and recorded Godot physics at 120 Hz, played through a batched pose buffer; no live solver or game UI.\nPCF4 vs PCF4+conservative camera frustum culling ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
     private void log(String s) {
         synchronized(journal) { journal.append(s).append('\n'); }
         android.util.Log.i("CVNative",s);
@@ -67,12 +67,16 @@ public final class ProbeActivity extends Activity {
             byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);fixture=out.toByteArray();
         }catch(IOException e){throw new IllegalStateException(e);}
         final byte[] data=fixture;
+        final byte[] poses;
+        try(InputStream in=getAssets().open("replay.bin");ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);poses=out.toByteArray();
+        }catch(IOException e){throw new IllegalStateException(e);}
         view.setRenderer(new GLSurfaceView.Renderer(){
             long start,last,window;int frames,previousPhase=-1;double worst;double total;
             boolean measuring,done;
             boolean ready;
             public void onSurfaceCreated(GL10 unused,EGLConfig config){
-                String result=initialize(data,selectedSamples);
+                String result=initialize(data,poses,selectedSamples);
                 ready=result.startsWith("OK ");
                 log(result);
                 start=last=window=System.nanoTime();frames=0;worst=total=0;previousPhase=-1;measuring=done=false;
@@ -91,8 +95,8 @@ public final class ProbeActivity extends Activity {
                 long now=System.nanoTime();
                 double elapsed=(now-start)/1e9;
                 if(elapsed>=88){
-                    if(!done){done=true;log("A/B complete. Dynamic chassis and wheel demo active. Copy the full log.");}
-                    draw(elapsed-88,6,false,false);
+                    if(!done){done=true;log("A/B complete. Recorded Godot 120 Hz physics replay active. Copy the full log.");}
+                    draw(elapsed-88,7,false,false);
                     return;
                 }
                 int block=Math.min(3,(int)(elapsed/22));
