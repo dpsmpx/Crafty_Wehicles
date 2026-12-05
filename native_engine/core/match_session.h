@@ -6,7 +6,7 @@
 #include "net_protocol.h"
 namespace cv::play {
 using namespace cv::physics;
-enum class MatchMode {duel,teams,service_duel,patrol,freight,free_for_all,capture};
+enum class MatchMode {duel,teams,service_duel,patrol,freight,free_for_all,capture,resource_duel};
 enum class MatchResult {running,win,loss,draw};
 struct MatchStats {
     std::uint64_t ticks{},activations{},contacts{},damage_received{};
@@ -61,6 +61,46 @@ inline maps::Definition match_yard(){
                {{1003,PropKind::platform,{0,1,32},{31,1,0.5},100,{}},true}};
     return d;
 }
+// Symmetric finite match-only supply. Each side owns two one-use
+// physical containers; neither a lead nor an elimination grants credits.
+struct MatchSupply {
+    static constexpr unsigned initial=25,reward=25,maximum=75;
+    static constexpr std::array<Vec3,4> positions{{{-8,0.6,-18},{8,0.6,-18},{-8,0.6,18},{8,0.6,18}}};
+    std::array<unsigned,2> credits{{initial,initial}};
+    unsigned claimed{};
+    static constexpr unsigned owner(unsigned index){return index<2?1u:2u;}
+    bool available(unsigned index)const{return index<positions.size()&&!(claimed&(1u<<index));}
+    bool collect(PlayerId id,unsigned index,Vec3 center,double speed){
+        if(id<1||id>2||!available(index)||id!=owner(index)||!finite(center)||!std::isfinite(speed)||speed<0||speed>1)return false;
+        const auto delta=center-positions[index];
+        if(std::hypot(delta.x,delta.z)>3||std::abs(delta.y)>2||credits[id-1]>maximum-reward)return false;
+        claimed|=1u<<index;credits[id-1]+=reward;return true;
+    }
+    unsigned remaining(PlayerId id)const{
+        unsigned count=0;for(unsigned i=0;i<positions.size();++i)if(available(i)&&owner(i)==id)++count;return count;
+    }
+    unsigned balance(PlayerId id)const{return id>=1&&id<=2?credits[id-1]:0;}
+    bool debit(PlayerId id,unsigned amount){
+        if(id<1||id>2||!amount||amount>credits[id-1])return false;
+        credits[id-1]-=amount;return true;
+    }
+};
+inline maps::Definition resource_yard(){
+    auto d=match_yard();
+    for(unsigned i=0;i<MatchSupply::positions.size();++i)
+        d.objects.push_back({{1300+i,PropKind::crate,MatchSupply::positions[i],{0.6,0.6,0.6},20,{}},true});
+    return d;
+}
+inline Vec3 resource_station(PlayerId id){return {0,1,id==1?-12.0:12.0};}
+inline bool resource_service_safe(const Arena& arena,PlayerId id){
+    const auto* car=arena.vehicle(id);
+    if(!car||!car->cab_operational()||!arena.at_service_pad(id,resource_station(id)))return false;
+    for(const auto& [other,v]:arena.vehicles())if(other!=id&&!arena.allies(id,other)&&v.cab_operational()){
+        const auto delta=v.body().pose().center-resource_station(id);
+        if(std::hypot(delta.x,delta.z)<8)return false;
+    }
+    return true;
+}
 inline bool combined_match(MatchMode mode){return mode==MatchMode::patrol||mode==MatchMode::freight;}
 inline maps::Definition combat_course(MatchMode mode,unsigned seconds){
     auto d=match_yard();d.time_limit=seconds;
@@ -114,6 +154,8 @@ class MatchSession {
     std::optional<VehicleReport> report_;
     MatchStats stats_;
     net::CaptureState capture_{};
+    MatchSupply supply_{};
+    unsigned restocked_{};
     std::optional<maps::Mission> objectives_;
     std::map<PlayerId,BotNavigation> navigation_;
     unsigned initial_enemies_{};
@@ -124,6 +166,23 @@ class MatchSession {
     std::uint64_t limit_ticks_=120*180;
     explicit MatchSession(Arena arena,MatchMode mode):arena_(std::move(arena)),mode_(mode){}
     unsigned team(PlayerId id)const{return mode_==MatchMode::free_for_all?id:(id==1||id==3?1u:2u);}
+    bool resource_service(PlayerId id){
+        if(!resource_enabled()||!resource_service_safe(arena_,id))return false;
+        const auto balance=supply_.balance(id);
+        if(!balance)return false;
+        const auto restored=arena_.service(id,resource_station(id),std::min(25.0,double(balance)));
+        if(restored>0){
+            supply_.debit(id,static_cast<unsigned>(std::ceil(restored)));
+            if(id==1){stats_.restored+=restored;++stats_.service_actions;}
+        }else{
+            const auto added=arena_.service_reserve(id,resource_station(id),std::min(8u,balance/2));
+            if(!added)return false;
+            supply_.debit(id,added*2);
+            if(id==1){restocked_+=added;++stats_.service_actions;}
+        }
+        stats_.credits=supply_.balance(1);
+        return true;
+    }
     void count_alive(){
         stats_.friendly_alive=stats_.enemy_alive=0;
         for(const auto& [id,v]:arena_.vehicles())if(v.cab_operational()){
@@ -136,7 +195,7 @@ public:
     bool detailed_models=false;
     static std::optional<MatchSession> create(const frame::Design& player,MatchMode mode,unsigned seconds=180){
         if(seconds<1||seconds>600)return std::nullopt;
-        auto map=combined_match(mode)?combat_course(mode,seconds):match_yard();
+        auto map=combined_match(mode)?combat_course(mode,seconds):mode==MatchMode::resource_duel?resource_yard():match_yard();
         if(combined_match(mode)&&(!maps::valid(map)||!maps::admission(map,player).empty()))return std::nullopt;
         auto arena=Arena::create(map);
         auto bot=engineering::preset("pulse_rover");
@@ -148,6 +207,7 @@ public:
         for(const auto& [id,v]:m.arena_.vehicles()){(void)v;if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;}
         m.limit_ticks_=std::uint64_t(seconds)*120;m.count_alive();
         if(mode==MatchMode::service_duel)m.stats_.credits=100;
+        if(mode==MatchMode::resource_duel)m.stats_.credits=MatchSupply::initial;
         if(combined_match(mode)){m.objectives_.emplace(map);m.initial_enemies_=m.stats_.enemy_alive;}
         m.camera.distance=14;m.camera.pitch=0.48;m.camera.yaw=std::acos(-1.0);
         return m;
@@ -175,12 +235,15 @@ public:
     const char* status()const{
         switch(stats_.result){case MatchResult::win:return "WIN";case MatchResult::loss:return "LOSS";case MatchResult::draw:return "DRAW";default:return "running";}
     }
-    bool service_enabled()const{return mode_==MatchMode::service_duel;}
+    bool resource_enabled()const{return mode_==MatchMode::resource_duel;}
+    bool service_enabled()const{return mode_==MatchMode::service_duel||resource_enabled();}
+    const MatchSupply& supply()const{return supply_;}
+    unsigned restocked()const{return restocked_;}
     bool free_for_all()const{return mode_==MatchMode::free_for_all;}
     bool capture_enabled()const{return mode_==MatchMode::capture;}
     const net::CaptureState& capture_state()const{return capture_;}
     const char* mode_name()const{
-        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";default:return "Duel";}
+        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";case MatchMode::resource_duel:return "Resource duel";default:return "Duel";}
     }
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
@@ -194,10 +257,16 @@ public:
             nav.set_opponent(bot_opponent(arena_,id,nav.opponent));
             const auto* opponent=arena_.vehicle(nav.opponent);
             if(!v.cab_operational()||!opponent){input.emplace(id,DriverInput{0,0,true});continue;}
-            const auto goal=capture_enabled()?capture_bot_goal(id):opponent->body().pose().center;
-            const auto next=nav.update(arena_,v,goal,stats_.ticks,capture_enabled()?0:nav.opponent);
-            if(nav.recover(arena_,v,goal,stats_.ticks,capture_enabled()?2.5:6.0))input.emplace(id,DriverInput{-0.35,0,false});
-            else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):capture_enabled()?bot_drive(v,*next,2.5):pursuit_drive(v,*next)):DriverInput{0,0,true});
+            auto goal=capture_enabled()?capture_bot_goal(id):opponent->body().pose().center;
+            bool objective=capture_enabled();
+            if(resource_enabled()&&v.repairable_damage()>=10){
+                if(supply_.balance(id)){goal=resource_station(id);objective=true;}
+                else for(unsigned slot=0;slot<MatchSupply::positions.size();++slot)
+                    if(supply_.available(slot)&&MatchSupply::owner(slot)==id){goal=MatchSupply::positions[slot];objective=true;break;}
+            }
+            const auto next=nav.update(arena_,v,goal,stats_.ticks,objective?0:nav.opponent);
+            if(nav.recover(arena_,v,goal,stats_.ticks,objective?2.5:6.0))input.emplace(id,DriverInput{-0.35,0,false});
+            else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):objective?bot_drive(v,*next,2.5):pursuit_drive(v,*next)):DriverInput{0,0,true});
             // Stagger bounded, read-only scene previews. The real runtime
             // still decides ammo, charge, cooldown, damage and collisions.
             if((stats_.ticks+id*31)%30==0){
@@ -214,6 +283,13 @@ public:
         report_=std::move(r->vehicles.at(1));report_->world=std::move(r->world);
         stats_.activations+=report_->pulse_activations;stats_.contacts+=report_->pulse_hits;stats_.damage_received+=report_->damage_events;
         count_alive();
+        if(resource_enabled()){
+            for(const auto& [id,v]:arena_.vehicles())if(v.cab_operational())
+                for(unsigned slot=0;slot<MatchSupply::positions.size();++slot)
+                    supply_.collect(id,slot,v.body().pose().center,norm(v.body().velocity()));
+            stats_.credits=supply_.balance(1);
+            if(stats_.ticks%120==0)resource_service(2);
+        }
         if(objectives_){
             objectives_->tick(vehicle(),1.0/120);
             stats_.result=combined_match_result(vehicle().cab_operational(),stats_.enemy_alive,objectives_->result(),stats_.ticks>=limit_ticks_,
@@ -245,6 +321,11 @@ public:
         if(stats_.result!=MatchResult::running)return "Match finished; return to EDIT to restart";
         if(action=="match_service"){
             if(!service_enabled())return "Service mode not enabled";
+            if(resource_enabled()){
+                if(!resource_service_safe(arena_,1))return "Stop on your service pad away from opponents";
+                if(!stats_.credits)return "No service credits";
+                return resource_service(1)?"Resource service completed":"No repair or reserve refill needed";
+            }
             if(stats_.credits==0)return "No service credits";
             const auto restored=arena_.service(1,station_,std::min(25.0,double(stats_.credits)));
             if(restored<=0)return "Stop on the green service pad with damaged attached parts";
@@ -307,6 +388,11 @@ public:
             }
             inst.color=inst.color*0.55+tint;
         }
+        if(resource_enabled())for(auto& inst:scene.instances)
+            if(inst.key.kind==render::Kind::obstacle&&inst.key.id>=1300&&inst.key.id<1304){
+                const unsigned slot=inst.key.id-1300;
+                inst.color=!supply_.available(slot)?Vec3{0.3,0.3,0.3}:MatchSupply::owner(slot)==1?Vec3{0.25,0.75,1}:Vec3{1,0.45,0.2};
+            }
         // Optional caller-owned storage is transferred into this owned frame.
         // Existing callers without a reuse buffer retain value semantics.
         auto batches=reuse?std::move(*reuse):render::Batches{};
@@ -318,12 +404,16 @@ public:
             for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
         }
         if(service_enabled()){
-            const Vec3 p{station_.x,0.06,station_.z};
+            const unsigned pads=resource_enabled()?2u:1u;
+            for(unsigned id=1;id<=pads;++id){
+            const auto station=resource_enabled()?resource_station(id):station_;
+            const Vec3 p{station.x,0.06,station.z};
             constexpr unsigned sides=24;
             for(unsigned k=0;k<sides;++k){
                 const double a=2*std::acos(-1.0)*k/sides,b=2*std::acos(-1.0)*(k+1)/sides;
                 render::append_link(batches,p+Vec3{4*std::cos(a),0,4*std::sin(a)},
-                    p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.04,{0.2,0.9,0.4});
+                    p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.04,id==1?Vec3{0.2,0.9,0.4}:Vec3{1,0.45,0.2});
+            }
             }
         }
         if(capture_enabled())for(unsigned zone=0;zone<net::capture_x.size();++zone){

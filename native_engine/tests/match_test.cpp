@@ -32,6 +32,17 @@ int main(){
     check(offline_capture_result(zone_score,2,2,1,120)==MatchResult::draw,"simultaneous target draw");
     check(cv::net::inside_capture({0,1,6})&&!cv::net::inside_capture({0,1,6.01})&&!cv::net::inside_capture({0,5,0}),"capture footprint and height");
     check(capture_bot_goal(2).x==0&&capture_bot_goal(3).x==-20&&capture_bot_goal(4).x==20,"distinct bot zone assignments");
+    MatchSupply ledger;
+    check(ledger.balance(1)==25&&ledger.balance(2)==25&&ledger.remaining(1)==2&&ledger.remaining(2)==2,"equal supply budget");
+    for(unsigned slot=0;slot<MatchSupply::positions.size();++slot){
+        const auto owner=MatchSupply::owner(slot);
+        const auto pos=MatchSupply::positions[slot];
+        check(!ledger.collect(3-owner,slot,pos,0)&&!ledger.collect(owner,slot,pos,1.01)&&!ledger.collect(owner,slot,pos+Vec3{4,0,0},0),"wrong owner speed or distance refused");
+        check(ledger.collect(owner,slot,pos,0)&&!ledger.collect(owner,slot,pos,0),"one time supply");
+    }
+    check(ledger.balance(1)==75&&ledger.balance(2)==75&&ledger.remaining(1)==0&&ledger.remaining(2)==0,"finite independent supplies");
+    check(!ledger.debit(1,76)&&ledger.debit(1,25)&&ledger.balance(1)==50&&ledger.balance(2)==75&&!ledger.collect(1,0,MatchSupply::positions[0],0),"no duplicate or overdraft");
+    check(!ledger.collect(1,99,{0,0,0},0)&&!ledger.debit(0,1)&&!ledger.debit(2,0),"invalid ledger operations");
     const std::vector<NavRect> wall{{-3,-1,3,1}};
     check(nav_clear({-10,0,-10},{-10,0,10},wall),"clear segment");
     check(!nav_clear({0,0,-10},{0,0,10},wall),"blocked segment");
@@ -119,8 +130,25 @@ int main(){
     check(wb->command("match_free","60")=="OK PLAY"&&wb->match()->free_for_all()&&wb->match()->remaining()==60,"configured free match command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_free")=="OK PLAY"&&wb->match()->remaining()==180,"default free match duration");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_capture")=="OK PLAY"&&wb->match()->capture_enabled()&&wb->match()->remaining()==180,"capture menu command");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_resource")=="OK PLAY"&&wb->match()->resource_enabled(),"resource menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("play")=="OK PLAY","normal mode restored");
     check(duel->command("match_result").starts_with("MATCH RESULT\n"),"terminal result");
+    auto resource_match=MatchSession::create(*d,MatchMode::resource_duel,1);
+    check(resource_match&&resource_match->resource_enabled()&&resource_match->service_enabled()&&resource_match->stats().credits==25,"resource match setup");
+    for(unsigned slot=0;slot<4;++slot)check(resource_match->arena().world().obstacles().contains(1300+slot),"physical supply crate");
+    check(resource_match->command("match_service")=="No repair or reserve refill needed"&&resource_match->stats().credits==25,"full stock service free");
+    check(resource_match->advance(std::chrono::nanoseconds(8333334),{0,0,true}).has_value(),"resource scene");
+    for(unsigned i=1;i<120;++i)check(resource_match->tick({0,0,true}),"resource match ticks");
+    check(resource_match->stats().result!=MatchResult::running&&resource_match->command("match_service")=="Match finished; return to EDIT to restart","terminal supply service refused");
+    auto reserve_fixture=Vehicle::create_hybrid(*d);
+    check(reserve_fixture&&reserve_fixture->restock_reserve(8)==0,"initial reserve cap");
+    const auto initial_stock=reserve_fixture->weapon_states().front().reserve;
+    check(reserve_fixture->fire_group(1)&&reserve_fixture->step(1.0/120)&&reserve_fixture->reload_group(1),"reserve fixture activation");
+    for(unsigned i=0;i<240;++i)check(bool(reserve_fixture->step(1.0/120)),"reserve reload tick");
+    check(reserve_fixture->weapon_states().front().reserve+1==initial_stock&&reserve_fixture->restock_reserve(8)==1&&reserve_fixture->weapon_states().front().reserve==initial_stock&&reserve_fixture->restock_reserve(8)==0,"reserve refill cap and no duplication");
+    auto unsafe_service=Arena::create();
+    check(unsafe_service&&unsafe_service->spawn(1,*d,resource_station(1))&&resource_service_safe(*unsafe_service,1),"safe pad");
+    check(unsafe_service->spawn(2,*d,{0,1,-6})&&!resource_service_safe(*unsafe_service,1),"nearby rival blocks service");
     auto service=MatchSession::create(*d,MatchMode::service_duel);
     check(service&&service->service_enabled()&&service->stats().credits==100&&service->command("match_result")=="Finish the match first","service match");
     check(service->command("match_service").starts_with("Stop on")&&service->stats().credits==100,"no charge at full health");

@@ -49,6 +49,7 @@ final class UiActionCatalog {
         new Action("match_free","Free for all",Group.COMBAT,Kind.COMMAND,"match_free","",-1),
         new Action("match_capture","Zone capture 2 vs 2",Group.COMBAT,Kind.COMMAND,"match_capture","",-1),
         new Action("match_service_duel","Service duel",Group.COMBAT,Kind.COMMAND,"match_service_duel","",-1),
+        new Action("match_resource","Resource duel",Group.COMBAT,Kind.COMMAND,"match_resource","",-1),
         new Action("map_rules_get","Contract rules",Group.MAP_STUDIO,Kind.COMMAND,"map_rules_get","",-1),
         new Action("save_map","Save map as",Group.MAP_STUDIO,Kind.SAVE_MAP,"","",-1),
         new Action("load_map","Map library",Group.MAP_STUDIO,Kind.LOAD_MAP,"","",-1),

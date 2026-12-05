@@ -202,13 +202,19 @@ public:
     bool shift(PlayerId player,int direction){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.shift(direction);
     }
+    bool at_service_pad(PlayerId player,Vec3 station)const{
+        const auto* v=vehicle(player);if(!v||!finite(station))return false;
+        const auto& b=v->body();const auto delta=b.pose().center-station;
+        return std::hypot(delta.x,delta.z)<=4&&std::abs(delta.y)<=3&&
+           norm(b.velocity())<=0.5&&norm(b.angular_velocity())<=0.3;
+    }
     double service(PlayerId player,Vec3 station,double budget,PartId only=0){
-        auto it=vehicles_.find(player);if(it==vehicles_.end()||!finite(station))return 0;
-        auto& v=it->second;const auto& b=v.body();
-        const auto delta=b.pose().center-station;
-        if(std::hypot(delta.x,delta.z)>4||std::abs(delta.y)>3||
-           norm(b.velocity())>0.5||norm(b.angular_velocity())>0.3)return 0;
-        return v.repair_attached(budget,only);
+        if(!at_service_pad(player,station))return 0;
+        return vehicles_.at(player).repair_attached(budget,only);
+    }
+    unsigned service_reserve(PlayerId player,Vec3 station,unsigned units){
+        if(!at_service_pad(player,station))return 0;
+        return vehicles_.at(player).restock_reserve(units);
     }
     bool fire_group(PlayerId player,unsigned group){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.fire_group(group);

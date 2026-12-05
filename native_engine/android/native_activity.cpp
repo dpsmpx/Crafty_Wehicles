@@ -505,6 +505,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             }
             if(m.objectives())priority<<"\nCombined mission "<<m.objective_done()<<"/"<<m.objective_total()<<" | checkpoints "<<m.objectives()->completed()<<"/"<<m.objectives()->total();
             if(m.service_enabled())priority<<"\nService credits "<<stats.credits<<" | restored "<<stats.restored<<" | actions "<<stats.service_actions;
+            if(m.resource_enabled())priority<<"\nSupply containers "<<m.supply().remaining(1)<<"/2 | Reserve replenished "<<m.restocked();
         }
         if(const auto hint=a->session.lesson_hint();!hint.empty())priority<<"\n"<<hint;
         if(!a->session.editing()&&a->session.combined()){

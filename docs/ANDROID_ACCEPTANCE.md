@@ -178,3 +178,7 @@ Open Combat > Free for all; cancel duration without starting, then select 1/3/5 
 
 ### U13 offline capture 2x2
 Open Combat > Zone capture 2 vs 2. Verify center/west/east ring and textual occupancy, unoccupied/contested/exclusive scoring, disabled vehicles excluded, bot travel to distinct assigned zones, victory at threshold or elimination and timeout score/draw. Check result/return to garage and earlier modes; compare LAN capture scoring on same occupancy. Measure real-device FPS and physics ticks; no respawn or advanced team strategy claim. Physical testing pending.
+
+
+### U14 resource duel
+Open Combat > Resource duel. Verify both sides start with 25 credits and have two assigned blue/orange supply crates, each collectible only once within range at low speed. Empty crates stay physically present and gray. Stop at own service pad; service repairs surviving attached parts first or replenishes reserve within original limits, actual cost only; nearby enemy prevents service. Verify opponent follows same resource rules, no service after match end, no carryover into ordinary modes or draft. Check RU/EN HUD and frame time/120 Hz. Physical acceptance pending; no field reconstruction or respawn.

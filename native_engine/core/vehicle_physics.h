@@ -237,7 +237,7 @@ class Vehicle {
     };
     std::vector<Gripper> grippers_;
     struct Weapon {
-        PartId id{};Vec3 mount{},forward{},up{};unsigned group=1,loaded{},reserve{},capacity{};
+        PartId id{};Vec3 mount{},forward{},up{};unsigned group=1,loaded{},reserve{},capacity{},reserve_limit{};
         double damage{},interval{},range{},reload_time{},cooldown{},reload{},aim{};
         bool powered{},turret{},orb{};
     };
@@ -671,7 +671,7 @@ private:
                 const auto vec=[](domain::Cell c){return Vec3{double(c.x),double(c.y),double(c.z)};};
                 Weapon w;w.id=p.id;w.mount=vec(p.anchor);w.forward=vec(basis.z);w.up=vec(basis.y);
                 w.group=static_cast<unsigned>(runtime::number(p.settings,"weapon_config","group",1));
-                w.loaded=w.capacity=static_cast<unsigned>(s.magazine);w.reserve=static_cast<unsigned>(s.reserve);
+                w.loaded=w.capacity=static_cast<unsigned>(s.magazine);w.reserve=w.reserve_limit=static_cast<unsigned>(s.reserve);
                 w.damage=s.damage;w.interval=s.cooldown;w.range=s.range;w.reload_time=s.reload;
                 w.powered=runtime::boolean(p.settings,"weapon_config","powered",false);w.turret=s.has(domain::Flag::turret);w.orb=p.kind=="heavy_pulse";
                 v.weapons_.push_back(w);
@@ -867,6 +867,20 @@ public:
         for(const auto& w:weapons_)out.push_back({w.id,w.group,w.loaded,w.reserve,w.cooldown,w.reload,w.aim,w.powered,w.turret,
             energy_.alive(cab_)&&energy_.alive(w.id)&&connected.contains(owners_.at(w.id))});
         return out;
+    }
+    // Game-service inventory only. Refill reserve, never loaded charges,
+    // cooldown, destroyed modules or disconnected components.
+    unsigned restock_reserve(unsigned units){
+        if(!cab_operational()||energy_.in_tick()||!units)return 0;
+        const auto connected=attached_groups();
+        unsigned added=0;
+        for(auto& w:weapons_){
+            if(added==units)break;
+            if(!energy_.alive(w.id)||!connected.contains(owners_.at(w.id))||w.reserve>=w.reserve_limit)continue;
+            const auto count=std::min(units-added,w.reserve_limit-w.reserve);
+            w.reserve+=count;added+=count;
+        }
+        return added;
     }
     bool fire_group(unsigned group){
         if(group<1||group>4||!cab_operational())return false;

@@ -915,6 +915,10 @@ final class UiLanguage {
         RU.put("5 minutes","5 минут");
         RU.put("Invalid match duration","Недопустимая длительность матча");
         RU.put("Service duel","Дуэль с обслуживанием");
+        RU.put("Resource duel","Ресурсная дуэль");
+        RU.put("Stop on your service pad away from opponents","Остановитесь на своей сервисной площадке вдали от соперников");
+        RU.put("Resource service completed","Обслуживание выполнено");
+        RU.put("No repair or reserve refill needed","Ремонт и пополнение запаса не требуются");
         RU.put("Save map slot","Сохранить карту в слот");
         RU.put("Load map slot","Загрузить карту из слота");
         RU.put("Peaceful convoy","Мирная колонна");
@@ -1196,6 +1200,8 @@ final class UiLanguage {
         {"Survivors ","Уцелели "},
         {"Rivals ","Соперники "},
         {"Zone score ","Очки за зоны "},
+        {"Supply containers ","Контейнеры снабжения "},
+        {"Reserve replenished ","Пополнено зарядов "},
         {"hits ","Попадания "},
         {"hold ","Удержание "},
         {"Avg ","Среднее "},
