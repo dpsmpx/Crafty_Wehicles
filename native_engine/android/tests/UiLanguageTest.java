@@ -19,6 +19,8 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Garage",true).equals("Гараж"));
         check(UiLanguage.text("Free for all",true).equals("Каждый за себя"));
         check(UiLanguage.text("Zone capture 2 vs 2",true).equals("Захват зон 2 на 2"));
+        check(UiLanguage.text("Sprint race vs AI",true).equals("Спринт против ИИ"));
+        check(UiLanguage.hud("Race starts in 3\nYour checkpoints 0/3 | Rival checkpoints 1/3",true).equals("Старт через 3\nВаши контрольные точки 0/3 | Контрольные точки соперника 1/3"));
         check(UiLanguage.hud("Zone score 1 / 3600 vs 2 / 3600 | Center: contested | West: team 1 | East: empty",true).equals("Очки за зоны 1 / 3600 vs 2 / 3600 | Центр: оспаривается | Запад: команда 1 | Восток: свободна"));
         check(UiLanguage.text("3 minutes",true).equals("3 минуты"));
         check(UiLanguage.hud("Free for all | running | 60 s\nSurvivors 4/4 | Rivals 3",true).equals("Каждый за себя | выполняется | 60 s\nУцелели 4/4 | Соперники 3"));

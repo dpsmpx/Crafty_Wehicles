@@ -43,6 +43,25 @@ int main(){
     check(ledger.balance(1)==75&&ledger.balance(2)==75&&ledger.remaining(1)==0&&ledger.remaining(2)==0,"finite independent supplies");
     check(!ledger.debit(1,76)&&ledger.debit(1,25)&&ledger.balance(1)==50&&ledger.balance(2)==75&&!ledger.collect(1,0,MatchSupply::positions[0],0),"no duplicate or overdraft");
     check(!ledger.collect(1,99,{0,0,0},0)&&!ledger.debit(0,1)&&!ledger.debit(2,0),"invalid ledger operations");
+    for(auto mode:{MatchMode::race_sprint,MatchMode::race_slalom}){
+        const auto competition=race_competition(mode);
+        cv::net::MatchMember racer{},rival{};racer.alive=rival.alive=true;
+        const auto gate=cv::net::race_gate(competition,0);
+        cv::net::race_observe(racer,{gate.x,1,gate.z+1},{gate.x,1,gate.z-1},1,competition);
+        cv::net::race_observe(racer,{gate.x+gate.half_width+1,1,gate.z-1},{gate.x+gate.half_width+1,1,gate.z+1},2,competition);
+        check(racer.checkpoints==0,"backward and missed gate refused");
+        for(unsigned k=0;k<cv::net::gate_count(competition);++k){
+            const auto next=cv::net::race_gate(competition,k);
+            check(race_bot_goal(competition,k,{next.x,1,next.z-1}).z>next.z&&race_bot_goal(competition,k,{next.x,1,next.z+1}).z<next.z,"race goal beyond gate or retry");
+            cv::net::race_observe(racer,{next.x,1,next.z-1},{next.x,1,next.z+1},10+k,competition);
+            check(racer.checkpoints==k+1,"ordered forward gates");
+        }
+        check(racer.finish_tick==9+cv::net::gate_count(competition)&&offline_race_result(racer,rival,20,120)==MatchResult::win,"finish tick victory");
+        rival=racer;check(offline_race_result(racer,rival,20,120)==MatchResult::draw,"equal finish draw");
+        racer={};rival={};racer.alive=rival.alive=true;racer.checkpoints=1;
+        check(offline_race_result(racer,rival,119,120)==MatchResult::running&&offline_race_result(racer,rival,120,120)==MatchResult::win,"deadline ranks by checkpoints");
+        racer.alive=false;check(offline_race_result(racer,rival,1,120)==MatchResult::loss,"disabled racer loses");
+    }
     const std::vector<NavRect> wall{{-3,-1,3,1}};
     check(nav_clear({-10,0,-10},{-10,0,10},wall),"clear segment");
     check(!nav_clear({0,0,-10},{0,0,10},wall),"blocked segment");
@@ -131,8 +150,24 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_free")=="OK PLAY"&&wb->match()->remaining()==180,"default free match duration");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_capture")=="OK PLAY"&&wb->match()->capture_enabled()&&wb->match()->remaining()==180,"capture menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_resource")=="OK PLAY"&&wb->match()->resource_enabled(),"resource menu command");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_sprint")=="OK PLAY"&&wb->match()->racing()&&wb->match()->race_gates()==3,"sprint menu command");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_slalom")=="OK PLAY"&&wb->match()->race_gates()==5,"slalom menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("play")=="OK PLAY","normal mode restored");
     check(duel->command("match_result").starts_with("MATCH RESULT\n"),"terminal result");
+    for(auto mode:{MatchMode::race_sprint,MatchMode::race_slalom}){
+        auto race=MatchSession::create(*d,mode,1);
+        check(race&&race->racing()&&race->arena().vehicles().size()==2&&race->countdown()==360&&race->remaining()==1,"race setup");
+        check(race->command("weapon_selected")=="Equipment disabled in racing"&&race->command("weapon_group","1")=="Equipment disabled in racing"&&race->command("equipment_list")=="EQUIPMENT\n","race equipment disabled");
+        const auto start=race->vehicle().body().pose().center;
+        auto frame=race->advance(std::chrono::nanoseconds(8333334),{1,1,false});
+        check(frame&&frame->ticks==1&&!frame->batches.boxes.empty(),"countdown frame");
+        for(unsigned i=1;i<360;++i)check(race->tick({1,1,false}),"countdown tick");
+        check(race->countdown()==0&&race->stats().ticks==0&&norm(race->vehicle().body().pose().center-start)<1e-8,"countdown freezes physics and timer");
+        for(unsigned i=0;i<120;++i)check(race->tick({0,0,true}),"race physical tick");
+        check(race->stats().ticks==120&&race->remaining()==0&&race->stats().result!=MatchResult::running&&race->stats().activations==0,"race deadline and no activation");
+        check(race->command("match_result").starts_with("MATCH RESULT\n")&&race->tick({1,1,false})&&race->stats().ticks==120,"race terminal record frozen");
+    }
+    check(!MatchSession::create(*d,MatchMode::race_sprint,181),"race duration upper limit");
     auto resource_match=MatchSession::create(*d,MatchMode::resource_duel,1);
     check(resource_match&&resource_match->resource_enabled()&&resource_match->service_enabled()&&resource_match->stats().credits==25,"resource match setup");
     for(unsigned slot=0;slot<4;++slot)check(resource_match->arena().world().obstacles().contains(1300+slot),"physical supply crate");

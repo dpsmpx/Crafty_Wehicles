@@ -494,9 +494,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             objective=4;seconds=m.remaining();timer=2;
             if(m.objectives()){completed=m.objective_done();total=m.objective_total();}
             priority<<"\n"<<m.mode_name()<<" | "<<m.status()<<" | "<<m.remaining()<<" s";
-            if(m.free_for_all())priority<<"\nSurvivors "<<stats.friendly_alive+stats.enemy_alive<<"/4 | Rivals "<<stats.enemy_alive;
+            if(m.racing()){
+                completed=m.racers()[0].checkpoints;total=m.race_gates();
+                if(m.countdown())priority<<"\nRace starts in "<<(m.countdown()+119)/120;
+                priority<<"\nYour checkpoints "<<m.racers()[0].checkpoints<<"/"<<m.race_gates()
+                    <<" | Rival checkpoints "<<m.racers()[1].checkpoints<<"/"<<m.race_gates();
+            }else if(m.free_for_all())priority<<"\nSurvivors "<<stats.friendly_alive+stats.enemy_alive<<"/4 | Rivals "<<stats.enemy_alive;
             else priority<<"\nTeam "<<stats.friendly_alive<<" vs "<<stats.enemy_alive;
-            priority<<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
+            if(!m.racing())priority<<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
             if(m.capture_enabled()){
                 const auto& capture=m.capture_state();
                 priority<<"\nZone score "<<capture.first<<" / "<<net::capture_target<<" vs "<<capture.second<<" / "<<net::capture_target;

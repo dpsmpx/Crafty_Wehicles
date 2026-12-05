@@ -182,3 +182,7 @@ Open Combat > Zone capture 2 vs 2. Verify center/west/east ring and textual occu
 
 ### U14 resource duel
 Open Combat > Resource duel. Verify both sides start with 25 credits and have two assigned blue/orange supply crates, each collectible only once within range at low speed. Empty crates stay physically present and gray. Stop at own service pad; service repairs surviving attached parts first or replenishes reserve within original limits, actual cost only; nearby enemy prevents service. Verify opponent follows same resource rules, no service after match end, no carryover into ordinary modes or draft. Check RU/EN HUD and frame time/120 Hz. Physical acceptance pending; no field reconstruction or respawn.
+
+
+### Priority 5 — offline AI races
+Open Race > Sprint race vs AI and Slalom race vs AI. Verify side-by-side start, three-second frozen countdown before race time, normal steering/gear changes, correct ordered forward crossing (missed/backward crossings do not count), next gate highlight, independent opponent progress and terminal result. Drive entire courses; check AI can finish and recover missed gates, player/rival collision handling, equipment actions unavailable, timeout and draw, pause/resume, garage return and unchanged draft. Compare LAN rules and existing time trials. Check Russian/English HUD, FPS and 120 Hz on physical device. No claim of full driven course acceptance or race-specific persisted leaderboard yet.

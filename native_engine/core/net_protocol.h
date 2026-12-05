@@ -337,7 +337,7 @@ inline void race_observe(MatchMember& m,Vec3 previous,Vec3 center,std::uint64_t 
         ++m.checkpoints;if(m.checkpoints==gate_count(mode))m.finish_tick=static_cast<std::uint32_t>(elapsed);
     }
 }
-inline MatchPhase race_outcome(const MatchMember& a,const MatchMember& b,std::uint64_t elapsed){
+inline MatchPhase race_outcome(const MatchMember& a,const MatchMember& b,std::uint64_t elapsed,std::uint64_t limit=21600){
     if(a.finish_tick||b.finish_tick){
         if(a.finish_tick==b.finish_tick)return MatchPhase::draw;
         return !b.finish_tick||(a.finish_tick&&a.finish_tick<b.finish_tick)?MatchPhase::first_wins:MatchPhase::second_wins;
@@ -345,7 +345,7 @@ inline MatchPhase race_outcome(const MatchMember& a,const MatchMember& b,std::ui
     if(!a.alive&&!b.alive)return MatchPhase::draw;
     if(!a.alive)return MatchPhase::second_wins;
     if(!b.alive)return MatchPhase::first_wins;
-    if(elapsed<21600)return MatchPhase::running;
+    if(elapsed<limit)return MatchPhase::running;
     return a.checkpoints==b.checkpoints?MatchPhase::draw:a.checkpoints>b.checkpoints?MatchPhase::first_wins:MatchPhase::second_wins;
 }
 inline constexpr std::uint32_t capture_target=3600;

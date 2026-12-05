@@ -916,6 +916,9 @@ final class UiLanguage {
         RU.put("Invalid match duration","Недопустимая длительность матча");
         RU.put("Service duel","Дуэль с обслуживанием");
         RU.put("Resource duel","Ресурсная дуэль");
+        RU.put("Sprint race vs AI","Спринт против ИИ");
+        RU.put("Slalom race vs AI","Слалом против ИИ");
+        RU.put("Equipment disabled in racing","Боевое оборудование отключено в гонках");
         RU.put("Stop on your service pad away from opponents","Остановитесь на своей сервисной площадке вдали от соперников");
         RU.put("Resource service completed","Обслуживание выполнено");
         RU.put("No repair or reserve refill needed","Ремонт и пополнение запаса не требуются");
@@ -1202,6 +1205,9 @@ final class UiLanguage {
         {"Zone score ","Очки за зоны "},
         {"Supply containers ","Контейнеры снабжения "},
         {"Reserve replenished ","Пополнено зарядов "},
+        {"Race starts in ","Старт через "},
+        {"Your checkpoints ","Ваши контрольные точки "},
+        {"Rival checkpoints ","Контрольные точки соперника "},
         {"hits ","Попадания "},
         {"hold ","Удержание "},
         {"Avg ","Среднее "},

@@ -69,6 +69,8 @@ final class UiActionCatalog {
         new Action("map_contract:two_cargo","Two-cargo delivery contract",Group.ENGINEERING,Kind.COMMAND,"map_contract","two_cargo",-1),
         new Action("map_race_trial:sprint","Sprint time trial",Group.RACE,Kind.COMMAND,"map_race_trial","sprint",-1),
         new Action("map_race_trial:slalom","Slalom time trial",Group.RACE,Kind.COMMAND,"map_race_trial","slalom",-1),
+        new Action("match_race_sprint","Sprint race vs AI",Group.RACE,Kind.COMMAND,"match_race_sprint","",-1),
+        new Action("match_race_slalom","Slalom race vs AI",Group.RACE,Kind.COMMAND,"match_race_slalom","",-1),
         new Action("map_contract:hill_haul","Hill freight contract",Group.ENGINEERING,Kind.COMMAND,"map_contract","hill_haul",-1),
         new Action("map_contract:recovery","Lowland cargo recovery",Group.ENGINEERING,Kind.COMMAND,"map_contract","recovery",-1),
         new Action("map_contract:bridge_freight","Bridge freight contract",Group.ENGINEERING,Kind.COMMAND,"map_contract","bridge_freight",-1),
