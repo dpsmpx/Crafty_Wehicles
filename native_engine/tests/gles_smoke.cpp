@@ -325,6 +325,24 @@ int main(){
     for(auto& x:legacy_outside.cylinders)x.material=0;
     auto legacy_stats=renderer.render(legacy_outside,identity,width,height);
     check(legacy_stats&&legacy_stats->instances==83,"legacy submission unchanged");
+    // Closed structural models use one proxy per part at small screen
+    // size; source geometry, legacy path and near detail stay unchanged.
+    r::Scene solid_lod;
+    for(const auto id:{"block","reinforced_block","armor"}){
+        r::Instance i{{r::Kind::part,static_cast<unsigned>(solid_lod.instances.size()+1),0},1,
+            {{double(solid_lod.instances.size())-1,0,0},{0.5,0.5,0.5}},{0.6,0.4,0.2},id};
+        solid_lod.instances.push_back(i);
+    }
+    const auto solid_batches=r::batches(solid_lod,0,true);
+    const r::Matrix zoomed_out{0.03f,0,0,0,0,0.03f,0,0,0,0,0.03f,0,0,0,0,1};
+    auto close_solids=renderer.render(solid_batches,identity,width,height,100,true,false,false,true);
+    check(close_solids&&close_solids->instances==21&&close_solids->triangles==252,"solid close full geometry");
+    auto far_solids=renderer.render(solid_batches,zoomed_out,width,height,100,true,false,false,true);
+    check(far_solids&&far_solids->instances==3&&far_solids->triangles==36&&far_solids->draws==1,"solid far LOD");
+    auto far_repeat=renderer.render(solid_batches,zoomed_out,width,height,100,true,false,false,true);
+    check(far_repeat&&far_repeat->uploaded_bytes==0,"solid proxy resident reuse");
+    auto returned=renderer.render(solid_batches,identity,width,height,100,true,false,false,true);
+    check(returned&&returned->instances==21&&solid_batches.boxes.size()==21,"solid zoom restores detailed instances");
     timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);

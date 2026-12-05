@@ -125,7 +125,13 @@ inline UploadPlan plan_instance_upload(const std::vector<PackedInstance>& reside
     if(p.count&&p.instances*4>=next.size()*3)return full();
     return p;
 }
-struct Batches {std::vector<PackedInstance> boxes,cylinders;};
+// Explicit group ranges are emitted only for approved solid catalog
+// parts. The source remains full detail for picking and other consumers.
+struct BoxLodGroup {std::size_t first{},count{};PackedInstance proxy;};
+struct Batches {
+    std::vector<PackedInstance> boxes,cylinders;
+    std::vector<BoxLodGroup> box_lod;
+};
 // A conservative homogeneous frustum test on the enclosing unit box.
 // Works for cylinders as well as boxes; testing the larger box can only
 // retain extra instances. Use a relative margin for float shader rounding.
@@ -158,6 +164,7 @@ inline bool outside_detailed_frustum(const PackedInstance& p,const ClipPlanes& p
         };
         const auto center=component(3);
         const auto radius=std::abs(component(0))+std::abs(component(1))+std::abs(component(2));
+        if(!(center+radius<0))continue;
         // Bound cancellation in the float VP * model multiplication,
         // not just the possibly small result after cancellation.
         double magnitude=0;
@@ -217,6 +224,39 @@ inline bool partition_cylinder_lod(const std::vector<PackedInstance>& source,con
     for(const auto& p:source)(small_detailed_cylinder(p,vp,width,height)?small:full).push_back(p);
     if(small.size()<min_cylinder_lod_batch){full.clear();small.clear();return false;}
     return true;
+}
+// Conservative whole-part screen LOD. Only a group created by batches()
+// can replace its constituent boxes; no generic small-box deletion.
+inline constexpr double solid_box_lod_pixels=6;
+inline const std::vector<PackedInstance>& select_box_lod(const Batches& b,
+    const std::array<float,16>& vp,int width,int height,std::vector<PackedInstance>& out){
+    out.clear();
+    if(b.box_lod.empty())return b.boxes;
+    // Validate ranges before using them: stale or malformed group metadata
+    // must not suppress arbitrary elements or overflow an index.
+    std::size_t previous_end=0;
+    for(const auto& g:b.box_lod){
+        if(g.count<2||g.first<previous_end||g.first>b.boxes.size()||
+           g.count>b.boxes.size()-g.first)return b.boxes;
+        previous_end=g.first+g.count;
+    }
+    std::size_t copied=0;bool reduced=false;
+    for(const auto& g:b.box_lod){
+        if(!small_detailed_cylinder(g.proxy,vp,width,height,solid_box_lod_pixels)||
+           !valid_instance_attributes(g.proxy))continue;
+        bool valid=true;
+        for(auto k=g.first;k<g.first+g.count;++k){
+            const auto& p=b.boxes[k];
+            if(p.material<1||!valid_instance_attributes(p)){valid=false;break;}
+        }
+        if(!valid)continue;
+        if(!reduced){out.reserve(b.boxes.size());reduced=true;}
+        out.insert(out.end(),b.boxes.begin()+copied,b.boxes.begin()+g.first);
+        out.push_back(g.proxy);copied=g.first+g.count;
+    }
+    if(!reduced)return b.boxes;
+    out.insert(out.end(),b.boxes.begin()+copied,b.boxes.end());
+    return out;
 }
 // Continuous structural geometry over the full rectangular footprint.
 // The snapshot stores one proxy per occupied cell in canonical footprint
@@ -780,6 +820,16 @@ inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detaile
             if(detailed_frame_beam(result,i)||cached_detailed_part(result,i)){
                 for(auto k=box_begin;k<result.boxes.size();++k)shade_damaged(result.boxes[k],i.visual_health);
                 for(auto k=cylinder_begin;k<result.cylinders.size();++k)shade_damaged(result.cylinders[k],i.visual_health);
+                // Closed, one-cell construction solids only. Hollow blocks,
+                // frames and functional/dynamic modules retain full detail.
+                if(i.key.kind==Kind::part&&i.key.piece==0&&
+                   (i.visual_id=="block"||i.visual_id=="reinforced_block"||i.visual_id=="armor")&&
+                   result.cylinders.size()==cylinder_begin&&result.boxes.size()-box_begin>1){
+                    auto coarse=i;coarse.shape={i.shape.center,{0.5,0.5,0.5},i.visual_axes};
+                    auto proxy=pack(coarse,i.visual_id=="armor"?Material::metal:Material::painted);
+                    shade_damaged(proxy,i.visual_health);
+                    result.box_lod.push_back({box_begin,result.boxes.size()-box_begin,proxy});
+                }
                 continue;
             }
         }
