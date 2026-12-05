@@ -205,7 +205,7 @@ public:
     }
     const Ground& ground()const{return ground_;}
     void resume(){clock_.reset_phase();}
-    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false,render::Batches* reuse=nullptr){
         if(!std::isfinite(input.throttle)||!std::isfinite(input.steer))return std::nullopt;
         const auto before=clock_.dropped_ticks();
         auto n=clock_.advance(elapsed);
@@ -251,7 +251,10 @@ public:
             const double h=t->second.health/t->second.maximum;
             i.color=h<=0?Vec3{0.25,0.27,0.30}:Vec3{0.9,0.25+0.5*h,0.15};
         }
-        auto batches=render::scene_batches(scene,spring_style,detailed_models);
+        // Optional caller-owned storage is transferred into this owned frame.
+        // Existing callers without a reuse buffer retain value semantics.
+        auto batches=reuse?std::move(*reuse):render::Batches{};
+        render::scene_batches_into(batches,scene,spring_style,detailed_models);
         for(const auto& orb:vehicle_.pulse_orbs()){
             const auto center=orb.previous+(orb.position-orb.previous)*clock_.alpha();
             render::append_link(batches,center-orb.direction*0.18,center+orb.direction*0.18,0.12,{0.6,0.35,1});

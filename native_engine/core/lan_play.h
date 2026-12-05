@@ -318,7 +318,7 @@ public:
     }
     void resume(){clock_.reset_phase();since_input_=1;}
     void suspend(){disconnect();}
-    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input){
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,render::Batches* reuse=nullptr){
         if(!std::isfinite(input.throttle)||!std::isfinite(input.steer)||std::abs(input.throttle)>1||std::abs(input.steer)>1)return std::nullopt;
         const double seconds=std::max(0.0,std::chrono::duration<double>(elapsed).count());
         since_input_+=seconds;snapshot_age_+=seconds;connecting_time_+=seconds;
@@ -370,7 +370,10 @@ public:
         // In that case compensate the chase camera only.
         if(scene.ropes.empty()&&scene.springs.empty()&&scene.actuator_rods.empty()&&norm(lead)>0)
             for(auto& i:scene.instances)if(i.key.player==player())i.shape.center=i.shape.center+lead;
-        auto batches=render::scene_batches(scene,spring_style,detailed_models);
+        // Optional caller-owned storage is transferred into this owned frame.
+        // Existing callers without a reuse buffer retain value semantics.
+        auto batches=reuse?std::move(*reuse):render::Batches{};
+        render::scene_batches_into(batches,scene,spring_style,detailed_models);
         if(roster()&&roster()->competition==net::Competition::capture){
             for(unsigned zone=0;zone<net::capture_x.size();++zone){
             const auto mask=roster()->capture.zone(zone);

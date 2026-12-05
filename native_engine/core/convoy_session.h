@@ -570,7 +570,7 @@ public:
         }
         return "Unavailable in peaceful convoy";
     }
-    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false,render::Batches* reuse=nullptr){
         const auto before=clock_.dropped_ticks();const auto n=clock_.advance(elapsed);
         AudioFrame audio;
         for(unsigned i=0;i<n;++i){
@@ -583,7 +583,10 @@ public:
         camera.target=render::interpolated(vehicle().body(),alpha).center+Vec3{0,0.6,0};
         auto scene=render::capture(arena_,alpha);
         for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=selected_)inst.color=inst.color*0.65+Vec3{0.12,0.25,0.35};
-        auto batches=render::scene_batches(scene,spring_style,detailed_models);
+        // Optional caller-owned storage is transferred into this owned frame.
+        // Existing callers without a reuse buffer retain value semantics.
+        auto batches=reuse?std::move(*reuse):render::Batches{};
+        render::scene_batches_into(batches,scene,spring_style,detailed_models);
         if(route_||recovery_){
             const Vec3 p{station_.x,ground().sample(station_).height+0.07,station_.z};
             for(unsigned k=0;k<24;++k){

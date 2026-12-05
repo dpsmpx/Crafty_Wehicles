@@ -18,6 +18,23 @@ int main(){
     f=s->advance(1s,{});check(f&&f->ticks==8&&f->dropped>=112,"bounded catch-up");
     s->resume();f=s->advance(0ns,{});check(f&&f->ticks==0&&f->alpha==0,"resume phase");
     check(!s->advance(1ms,{NAN,0,false}),"invalid control");
+    {
+        cv::render::Batches reuse;
+        reuse.boxes.reserve(4096);reuse.cylinders.reserve(4096);reuse.box_lod.reserve(4096);
+        const auto cap=reuse.boxes.capacity(),cylcap=reuse.cylinders.capacity(),lodcap=reuse.box_lod.capacity();
+        s->detailed_models=true;
+        auto owned=s->advance(0ns,{},true);
+        auto recycled=s->advance(0ns,{},true,&reuse);
+        check(owned&&recycled&&owned->replay_scene&&recycled->replay_scene,"owned replay snapshots retained");
+        check(owned->batches.boxes==recycled->batches.boxes&&owned->batches.cylinders==recycled->batches.cylinders,"recycled live geometry parity");
+        check(recycled->batches.boxes.capacity()==cap&&recycled->batches.cylinders.capacity()==cylcap&&recycled->batches.box_lod.capacity()==lodcap,"live frame capacities reused");
+        const auto saved=owned->batches.boxes;
+        reuse=std::move(recycled->batches);
+        s->detailed_models=false;
+        auto next=s->advance(0ns,{},false,&reuse);
+        check(next&&!next->replay_scene&&next->batches.box_lod.empty()&&next->batches.boxes.capacity()==cap,"recycled mode change clears metadata");
+        check(owned->batches.boxes==saved,"previous owned frame independent");
+    }
     check(bool(s->camera.matrix(16.0/9)),"follow camera");
     std::cout<<"play session checks passed\n";
 }

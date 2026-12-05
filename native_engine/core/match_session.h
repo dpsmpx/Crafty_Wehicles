@@ -242,7 +242,7 @@ public:
         }
         return "Unavailable in this match prototype";
     }
-    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false,render::Batches* reuse=nullptr){
         const auto before=clock_.dropped_ticks();
         const auto n=stats_.result==MatchResult::running?clock_.advance(elapsed):0u;
         unsigned ran=0;
@@ -260,7 +260,10 @@ public:
         auto scene=render::capture(arena_,alpha);
         for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=1)
             inst.color=inst.color*0.55+(team(inst.key.player)==1?Vec3{0.12,0.32,0.45}:Vec3{0.45,0.13,0.1});
-        auto batches=render::scene_batches(scene,spring_style,detailed_models);
+        // Optional caller-owned storage is transferred into this owned frame.
+        // Existing callers without a reuse buffer retain value semantics.
+        auto batches=reuse?std::move(*reuse):render::Batches{};
+        render::scene_batches_into(batches,scene,spring_style,detailed_models);
         if(objectives_)if(const auto* goal=objectives_->active_goal()){
             const Vec3 p{goal->center.x,ground().sample(goal->center).height+0.07,goal->center.z};
             const double r=goal->radius;

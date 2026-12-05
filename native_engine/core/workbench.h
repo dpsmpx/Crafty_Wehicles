@@ -960,18 +960,24 @@ public:
         return flags;
     }
     void resume(){if(lan_)lan_->resume();else if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}
-    std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false){
-        if(editing_){if(shared_)sync_shared();if(dirty_)rebuild();return play::Frame{0,0,0,cache_};}
+    std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false,render::Batches* reuse=nullptr){
+        if(editing_){
+            if(shared_)sync_shared();if(dirty_)rebuild();
+            // The editor cache remains owned by the editor. Copy into the
+            // caller's reusable capacity, never borrow a mutable snapshot.
+            if(reuse){*reuse=cache_;return play::Frame{0,0,0,std::move(*reuse)};}
+            return play::Frame{0,0,0,cache_};
+        }
         if(lan_){
             lan_->spring_style=spring_style;lan_->detailed_models=detailed_models;const auto before=lan_->terrain_generation();
-            auto f=lan_->advance(elapsed,input);
+            auto f=lan_->advance(elapsed,input,reuse);
             if(before!=lan_->terrain_generation())++terrain_revision_;
             return f;
         }
-        if(convoy_){convoy_->spring_style=spring_style;convoy_->detailed_models=detailed_models;return convoy_->advance(elapsed,input,record_scene);}
-        if(match_){match_->spring_style=spring_style;match_->detailed_models=detailed_models;return match_->advance(elapsed,input,record_scene);}
+        if(convoy_){convoy_->spring_style=spring_style;convoy_->detailed_models=detailed_models;return convoy_->advance(elapsed,input,record_scene,reuse);}
+        if(match_){match_->spring_style=spring_style;match_->detailed_models=detailed_models;return match_->advance(elapsed,input,record_scene,reuse);}
         session_.spring_style=spring_style;session_.detailed_models=detailed_models;
-        return session_.advance(elapsed,input,record_scene);
+        return session_.advance(elapsed,input,record_scene,reuse);
     }
     std::string command(std::string_view action,std::string_view payload={}){
         if(automatic_draft_trial()&&action!="edit"&&action!="draft_trial_result")

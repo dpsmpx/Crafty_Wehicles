@@ -65,6 +65,8 @@ struct App {
         if((flags&editor::Workbench::hud_training)&&!results.captured(3))results.observe(session.command("training_record"));
     }
     render::GlesRenderer renderer;
+    // GL-thread-owned capacity recycled only after a frame is consumed.
+    render::Batches frame_storage;
     render::GlesRenderer gallery_renderer;
     render::OrbitCamera gallery_camera;
     render::Batches gallery_batches;
@@ -214,9 +216,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         a->session.camera().orbit(yaw,pitch);a->session.camera().zoom(zoom);
         a->session.spring_style=coil==JNI_TRUE?cv::render::SpringStyle::coil:cv::render::SpringStyle::simple;
         a->session.set_detailed_models(models);
-        auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE},a->recording.active());
+        auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE},a->recording.active(),&a->frame_storage);
         auto matrix=a->session.camera().matrix(double(width)/height);
-        if(!frame||!matrix)return str(env,"ERROR: simulation");
+        if(!frame||!matrix){
+            if(frame)a->frame_storage=std::move(frame->batches);
+            return str(env,"ERROR: simulation");
+        }
         if(a->recording.active()){
             if(frame->replay_scene)a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed());
             else a->recording.stop();
@@ -230,6 +235,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         }
         if(gpu_sample)a->gpu.begin();
         auto stats=a->renderer.render(frame->batches,*matrix,width,height,quality_scale,linear,material,fxaa,texture,brightness,samples);
+        a->frame_storage=std::move(frame->batches);
         a->gpu.end();
         // GPU queries sampled at 5 Hz, including with extended HUD disabled.
         if(!stats)return str(env,"ERROR: "+a->renderer.error());
