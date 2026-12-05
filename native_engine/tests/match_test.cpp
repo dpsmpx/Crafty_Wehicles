@@ -84,11 +84,11 @@ int main(){
     auto zone_fixture=Arena::create();
     check(zone_fixture&&zone_fixture->spawn(1,*d,{0,1,-4})&&zone_fixture->spawn(2,*d,{0,1,4})&&zone_fixture->spawn(3,*d,{-20,1,0})&&zone_fixture->spawn(4,*d,{20,1,0}),"physical zone occupancy fixture");
     check(zone_fixture->set_team(1,1)&&zone_fixture->set_team(2,2)&&zone_fixture->set_team(3,1)&&zone_fixture->set_team(4,2),"capture teams");
-    cv::net::CaptureState occupied;occupied.step(offline_capture_mask(*zone_fixture));
-    check(occupied.zone(0)==3&&occupied.zone(1)==1&&occupied.zone(2)==2&&occupied.first==1&&occupied.second==1,"contested zone scores neither team");
+    cv::net::CaptureState zone_occupancy_score;zone_occupancy_score.step(offline_capture_mask(*zone_fixture));
+    check(zone_occupancy_score.zone(0)==3&&zone_occupancy_score.zone(1)==1&&zone_occupancy_score.zone(2)==2&&zone_occupancy_score.first==1&&zone_occupancy_score.second==1,"contested zone scores neither team");
     check(zone_fixture->disable_recovery_cab(2),"disable zone participant");
-    occupied.step(offline_capture_mask(*zone_fixture));
-    check(occupied.zone(0)==1&&occupied.first==3&&occupied.second==2,"disabled participant does not occupy zone");
+    zone_occupancy_score.step(offline_capture_mask(*zone_fixture));
+    check(zone_occupancy_score.zone(0)==1&&zone_occupancy_score.first==3&&zone_occupancy_score.second==2,"disabled participant does not occupy zone");
     auto zone_match=MatchSession::create(*d,MatchMode::capture,1);
     check(zone_match&&zone_match->capture_enabled()&&zone_match->arena().vehicles().size()==4&&zone_match->stats().friendly_alive==2&&zone_match->stats().enemy_alive==2,"offline capture setup");
     const auto zone_frame=zone_match->advance(std::chrono::nanoseconds(8333334),{0,0,true});
