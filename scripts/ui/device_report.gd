@@ -16,9 +16,13 @@ var draws_peak:=0
 var objects_peak:=0
 var memory_peak:=0
 var context: Dictionary={}
+var native_start:=PackedInt64Array()
+var native_end:=PackedInt64Array()
 
-func start(info: Dictionary) -> void:
+func start(info: Dictionary,counters:PackedInt64Array=PackedInt64Array()) -> void:
 	context=info.duplicate(true)
+	native_start=counters.duplicate()
+	native_end=counters.duplicate()
 	active=true
 	complete=false
 	elapsed=0
@@ -45,6 +49,12 @@ func observe(delta: float, metrics: Dictionary) -> void:
 	if not is_finite(delta) or delta<=0 or delta>0.5:
 		cancel()
 		return
+	if native_start.size()==5:
+		var current:PackedInt64Array=metrics.get("native_stats",PackedInt64Array())
+		if current.size()!=5 or current[3]<native_end[3]:
+			cancel()
+			return
+		native_end=current.duplicate()
 	elapsed+=delta
 	frames+=1
 	worst=maxf(worst,delta*1000)
@@ -69,11 +79,15 @@ func text() -> String:
 	if not complete:
 		return ""
 	var lines: PackedStringArray=["Crafty Vehicles — device report","Version: "+str(context.get("version","unknown"))]
-	for key in ["platform","renderer","viewport","mode","parts","profile","target_fps","physics_hz","network"]:
+	for key in ["platform","renderer","backend","stock_3d","viewport","mode","parts","profile","target_fps","physics_hz","network"]:
 		lines.append("%s: %s"%[key,str(context.get(key,"-"))])
 	lines.append("Duration: %.2f s | frames: %d | mean FPS: %.2f"%[elapsed,frames,float(frames)/elapsed])
 	lines.append("Worst frame: %.2f ms | >33 ms: %d | >50 ms: %d"%[worst,over_33,over_50])
 	lines.append("Monitor samples: %d | physics mean/peak: %.3f / %.3f ms | process mean: %.3f ms"%[samples,physics_sum/maxi(1,samples),physics_peak,process_sum/maxi(1,samples)])
 	lines.append("Peak draws: %d | objects: %d | engine static memory bytes: %d"%[draws_peak,objects_peak,memory_peak])
+	if native_start.size()==5 and native_end.size()==5:
+		var acquired:=native_end[3]-native_start[3]
+		lines.append("Native selected frames: %d | selected FPS: %.2f | submitted: %d | dropped: %d | blocked: %d"%[acquired,float(acquired)/maxf(elapsed,0.001),native_end[0]-native_start[0],native_end[2]-native_start[2],native_end[4]-native_start[4]])
+		lines.append("Selected GPU frames are not physical display refreshes. Godot FPS includes repeated native images.")
 	lines.append("Frame delta and sampled Godot monitors; not GPU timings, total process RAM, thermal or battery readings.")
 	return "\n".join(lines)

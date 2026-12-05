@@ -38,7 +38,7 @@ public:
  bool start(const std::vector<uint8_t>& geometry,const cv_live::Frame& pose,int w,int h,const std::array<float,6>& camera,cv_live::Mailbox* source=nullptr,int frames=1,uintptr_t shareDisplay=0,uintptr_t shareContext=0,bool stream=false);
  bool update_camera(const cv_live::Frame& pose,const std::array<float,6>& camera);
  GLuint acquire_stream_texture(){return ring_.acquire_read();}
- std::array<uint64_t,3> stream_stats(){return ring_.stats();}
+ std::array<uint64_t,5> stream_stats(){return ring_.stats();}
  uint32_t texture() const{std::lock_guard<std::mutex> lock(mutex_);return state_==2?texture_:0;}
  void release_texture(){std::lock_guard<std::mutex> lock(mutex_);texture_=0;}
  int state() const{std::lock_guard<std::mutex> lock(mutex_);return state_;}

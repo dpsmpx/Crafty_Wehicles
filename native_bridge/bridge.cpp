@@ -32,7 +32,7 @@ class CVNativePoseBridge : public RefCounted {
  RID streamProxy;
  std::array<GLuint,3> streamIds{};
  std::array<RID,3> streamRids{};
- std::atomic<bool> presentQueued{false},streamReady{false};
+ std::atomic<bool> presentQueued{false},streamReady{false},streamFault{false};
  int streamW=0,streamH=0;
 #endif
 protected:
@@ -87,6 +87,7 @@ public:
   cv_live::Frame frame;
   const uintptr_t d=hostDisplay.load(),ctx=hostContext.load();
   if(!d||!ctx||!mailbox.read(frame)||frame.generation!=epoch||sharedRid.is_valid()||streamProxy.is_valid())return false;
+  streamFault.store(false);
   streamW=int(w);streamH=int(h);
   return preview.start(sceneBytes,frame,streamW,streamH,{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}},&mailbox,1,d,ctx,true);
 #else
@@ -96,7 +97,7 @@ public:
  bool update_stream(Vector3 eye,Vector3 target){
 #ifdef ANDROID_ENABLED
   cv_live::Frame frame;
-  return mailbox.read(frame)&&preview.update_camera(frame,{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}});
+  return !streamFault.load()&&mailbox.read(frame)&&preview.update_camera(frame,{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}});
 #else
   (void)eye;(void)target;return false;
 #endif
@@ -110,19 +111,23 @@ public:
 #ifdef ANDROID_ENABLED
   if(eglGetCurrentContext()==reinterpret_cast<EGLContext>(hostContext.load())&&eglGetCurrentDisplay()==reinterpret_cast<EGLDisplay>(hostDisplay.load())){
    const auto id=preview.acquire_stream_texture();
+   if(id&&!glIsTexture(id)){streamFault.store(true);}
    if(id&&glIsTexture(id)){
     auto* rs=RenderingServer::get_singleton();
+    bool imported=false;
     for(size_t i=0;i<streamIds.size();i++)if(!streamIds[i]||streamIds[i]==id){
      if(!streamIds[i]){streamIds[i]=id;streamRids[i]=rs->texture_create_from_native_handle(RenderingServer::TEXTURE_TYPE_2D,Image::FORMAT_RGBA8,id,streamW,streamH,1);}
      if(streamRids[i].is_valid()){
       if(!streamProxy.is_valid())streamProxy=rs->texture_proxy_create(streamRids[i]);
       else rs->texture_proxy_update(streamProxy,streamRids[i]);
       streamReady.store(streamProxy.is_valid());
+      imported=streamProxy.is_valid();
      }
      break;
     }
+    if(!imported)streamFault.store(true);
    }
-  }
+  }else{streamFault.store(true);}
   presentQueued.store(false);
 #endif
  }
@@ -146,7 +151,7 @@ public:
   if(streamProxy.is_valid())rs->free_rid(streamProxy);
   streamProxy=RID();
   for(auto& rid:streamRids){if(rid.is_valid())rs->free_rid(rid);rid=RID();}
-  streamIds={};streamReady.store(false);
+  streamIds={};streamReady.store(false);streamFault.store(false);
   if(eglGetCurrentContext()==reinterpret_cast<EGLContext>(hostContext.load()))glFinish();
 #endif
  }
@@ -195,6 +200,8 @@ public:
   // Called on render thread AFTER removing the canvas item. Native owner
   // retains the texture until the wrapper RID is released.
   if(sharedRid.is_valid()){RenderingServer::get_singleton()->free_rid(sharedRid);sharedRid=RID();}
+  // Freeing the wrapper does not wait for GPU sampling to complete.
+  if(eglGetCurrentContext()==reinterpret_cast<EGLContext>(hostContext.load()))glFinish();
   preview.release_texture();
 #endif
  }

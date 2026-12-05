@@ -104,10 +104,10 @@ int main(int argc,char**argv){
   next=next_texture();assert(next!=current);
   current=next;
  }
- const auto stats=job.stream_stats();assert(stats[0]>=8&&stats[1]>1&&job.take().empty());
+ const auto stats=job.stream_stats();assert(stats[0]>=8&&stats[1]>1&&stats[3]==8&&stats[3]<=stats[1]&&job.take().empty());
  glFinish();job.stop();assert(job.state()==0);
  assert(!glIsTexture(used[0])&&!glIsTexture(used[1]));
- std::cout<<"Fenced shared GPU stream: immutable consumer lease, latest-frame selection, reuse and cleanup PASS; published="<<stats[0]<<" last_presented="<<stats[1]<<" dropped="<<stats[2]<<std::endl;
+ std::cout<<"Fenced shared GPU stream: immutable consumer lease, latest-frame selection, reuse and cleanup PASS; published="<<stats[0]<<" last_presented="<<stats[1]<<" dropped="<<stats[2]<<" distinct_acquired="<<stats[3]<<" blocked="<<stats[4]<<std::endl;
  eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
  eglDestroySurface(d,surface);eglDestroyContext(d,host);eglTerminate(d);
  std::cout<<"Shared GPU texture host visibility, no worker readback, lease and cleanup: PASS\n";

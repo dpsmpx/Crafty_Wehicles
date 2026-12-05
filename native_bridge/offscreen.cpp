@@ -77,6 +77,7 @@ struct Context {
   return true;
  }
  bool prepare_ring(int w,int h){
+  if(extra[0]&&extra[1])return true;
   glGenTextures(2,extra.data());
   for(auto id:extra){glBindTexture(GL_TEXTURE_2D,id);glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,w,h);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);}
   return extra[0]&&extra[1]&&glGetError()==GL_NO_ERROR;
@@ -118,6 +119,8 @@ bool Job::start(const std::vector<uint8_t>& geometry,const cv_live::Frame& pose,
 }
 bool Job::update_camera(const cv_live::Frame& pose,const std::array<float,6>& camera){
  for(float v:camera)if(!std::isfinite(v))return false;
+ const V eye{camera[0],camera[1],camera[2]},target{camera[3],camera[4],camera[5]};
+ if(dot(eye-target,eye-target)<1e-4f)return false;
  std::lock_guard<std::mutex> lock(mutex_);
  if(!streaming_||state_!=1||stopping_||pose.generation!=request_.pose.generation)return false;
  cameraPose_=pose;camera_=camera;cameraDirty_=true;wake_.notify_one();return true;

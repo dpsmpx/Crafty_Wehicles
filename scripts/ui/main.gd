@@ -21,6 +21,8 @@ var native_stream_layer:CanvasLayer
 var native_stream_size:=Vector2i.ZERO
 var native_stream_elapsed:=0.0
 var native_stream_last_stats:=PackedInt64Array()
+const NativeRenderGate=preload("res://scripts/ui/native_render_gate.gd")
+var native_render_gate=NativeRenderGate.new()
 var trace=PerformanceTrace.new()
 var recovery=Recovery.new()
 var device_report=DeviceReport.new()
@@ -581,7 +583,7 @@ func start_test() -> void:
 			var gpu_button:=button(top,"Native GPU preview",func(): request_native_preview(false,true))
 			gpu_button.text="GLES3: GPU-кадр" if settings.locale=="ru" else "GLES3: GPU frame"
 			var stream_button:=button(top,"Native GPU stream",toggle_native_stream)
-			stream_button.text="GLES3: поток (тест)" if settings.locale=="ru" else "GLES3: stream (test)"
+			stream_button.text="GLES3: рендерер (тест)" if settings.locale=="ru" else "GLES3: renderer (test)"
 	button(top,"Touch controls",show_touch_settings)
 	button(top,"Gamepad settings",show_gamepad_settings)
 	if assembly.transmission.config["mode"]=="manual":
@@ -918,6 +920,15 @@ func poll_native_preview()->void:
 	native_preview_dialog.popup_centered_ratio(0.8)
 
 func stop_native_stream()->void:
+	var was_active:=native_render_gate.active()
+	# Restore the stock scene BEFORE detaching the native image.
+	native_render_gate.release()
+	if was_active:
+		if device_report.active:
+			device_report.cancel()
+		quality.reset_samples()
+		trace.reset_window()
+		trace.event("native_backend",{"backend":"godot","stock_3d":true})
 	if is_instance_valid(native_stream_layer):
 		native_stream_layer.hide()
 		if native_stream_layer.get_parent()!=null:
@@ -937,12 +948,43 @@ func stop_native_stream()->void:
 	native_stream_size=Vector2i.ZERO
 	native_stream_last_stats=PackedInt64Array()
 
+func native_exclusive_eligible(check_design:bool=false)->bool:
+	if not driving or network_driving or selected_mode!="sandbox" or drive_paused or not is_instance_valid(vehicle) or not is_instance_valid(assembly):
+		return false
+	if assembly.bodies.size()!=1 or not is_equal_approx(assembly.damage.total_ratio(),1.0) or vehicle.get_meta("runtime_parts",{}).size()!=15:
+		return false
+	# Keep the experimental renderer restricted to known opaque starter
+	# geometry and a fixed quality tier until material parity is verified.
+	if settings.graphics_profile!="high" or not settings.shadows or not is_equal_approx(get_viewport().scaling_3d_scale,1.0):
+		return false
+	if check_design:
+		var starter=Blueprint.new()
+		starter.starter()
+		if starter.parts.size()!=model.parts.size():
+			return false
+		for cell in starter.parts:
+			if not model.parts.has(cell):
+				return false
+			var a:Dictionary=starter.parts[cell]
+			var b:Dictionary=model.parts[cell]
+			if a["kind"]!=b["kind"] or a["yaw"]!=b["yaw"] or a.get("paint",0)!=b.get("paint",0):
+				return false
+	return true
+
+func native_backend()->String:
+	if native_render_gate.active():
+		return "native_gles3_experimental"
+	return "native_starting" if is_instance_valid(native_stream_owner) else "godot"
+
 func toggle_native_stream()->void:
 	if is_instance_valid(native_stream_owner):
 		stop_native_stream()
 		status.text="GLES3: stock renderer restored"
 		return
-	if not driving or network_driving or selected_mode!="sandbox" or device_report.active:
+	if device_report.active:
+		return
+	if not native_exclusive_eligible(true) or get_viewport().disable_3d:
+		status.text="GLES3: requires intact starter, sandbox, High and shadows."
 		return
 	clear_native_preview()
 	var pixels:=DisplayServer.window_get_size()
@@ -959,8 +1001,9 @@ func toggle_native_stream()->void:
 func update_native_stream(delta:float)->void:
 	if not is_instance_valid(native_stream_owner):
 		return
-	if native_stream_owner!=native_pose_bridge.sink or not driving or network_driving or drive_paused or DisplayServer.window_get_size()!=native_stream_size:
+	if native_stream_owner!=native_pose_bridge.sink or not native_exclusive_eligible() or DisplayServer.window_get_size()!=native_stream_size:
 		stop_native_stream()
+		status.text="GLES3: scene or quality changed; Godot restored"
 		return
 	var state:=int(native_stream_owner.call("preview_state"))
 	if state!=1:
@@ -971,8 +1014,17 @@ func update_native_stream(delta:float)->void:
 	var eye:=camera.global_position
 	if not native_stream_owner.call("update_stream",eye,eye-camera.global_basis.z):
 		stop_native_stream()
+		status.text="GLES3: stream fault; Godot restored"
 		return
 	native_stream_owner.call("queue_present")
+	var stats:PackedInt64Array=native_stream_owner.call("stream_stats")
+	if stats.size()!=5:
+		stop_native_stream()
+		return
+	if native_render_gate.active() and not native_render_gate.observe(stats[1],Time.get_ticks_msec()):
+		stop_native_stream()
+		status.text="GLES3: frame watchdog; Godot restored"
+		return
 	native_stream_elapsed+=delta
 	if not is_instance_valid(native_stream_layer):
 		if native_stream_owner.call("stream_ready"):
@@ -995,15 +1047,21 @@ func update_native_stream(delta:float)->void:
 			rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			native_stream_layer.add_child(rect)
 			rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			status.text="GLES3: experimental stream (stock 3D still active)"
+			if not native_render_gate.activate(get_viewport(),rid.is_valid(),stats[1],Time.get_ticks_msec()):
+				stop_native_stream()
+				status.text="GLES3: invalid first frame; Godot restored"
+				return
+			quality.reset_samples()
+			trace.reset_window()
+			trace.event("native_backend",{"backend":"native_gles3_experimental","stock_3d":false})
+			status.text="GLES3: experimental native renderer; Godot 3D disabled"
 		elif native_stream_elapsed>10.0:
 			stop_native_stream()
 			status.text="GLES3: GPU stream startup timed out"
 			return
 	if native_stream_elapsed>=2.0 and is_instance_valid(native_stream_layer):
 		native_stream_elapsed=0.0
-		var stats:PackedInt64Array=native_stream_owner.call("stream_stats")
-		trace.event("native_stream",{"published":stats[0],"last_presented_serial":stats[1],"dropped":stats[2],"readbacks":0})
+		trace.event("native_stream",{"published":stats[0],"last_presented_serial":stats[1],"dropped":stats[2],"distinct_acquired":stats[3],"blocked":stats[4],"readbacks":0,"stock_3d":not get_viewport().disable_3d})
 		native_stream_last_stats=stats
 
 func _process(delta: float) -> void:
@@ -1016,6 +1074,8 @@ func _process(delta: float) -> void:
 		recovery.tick(delta,model)
 	if is_instance_valid(audio):
 		audio.update(delta)
+	if is_instance_valid(native_stream_owner) and (network_driving or not driving or not is_instance_valid(vehicle)):
+		stop_native_stream()
 	if network_driving:
 		update_network_camera(delta)
 		return
@@ -2109,6 +2169,8 @@ func show_network_records() -> void:
 	dialog.popup_centered(Vector2i(700,500))
 
 func configure_quality() -> void:
+	if is_instance_valid(native_stream_owner):
+		stop_native_stream()
 	trace.reset_window()
 	Engine.max_fps=settings.fps
 	quality.configure(settings.graphics_profile,settings.fps,settings.shadows)
@@ -2763,7 +2825,7 @@ func diagnostic_context() -> Dictionary:
 		"window_pixels":str(DisplayServer.window_get_size()) if DisplayServer.get_name()!="headless" else "headless",
 		"mode":"network:"+network.drive.mode if network_driving and is_instance_valid(network.drive) else (selected_mode if driving else "editor"),
 		"parts":model.parts.size(),"profile":settings.graphics_profile,"target_fps":settings.fps,
-		"native_pose_extension":native_pose_bridge.available(),
+		"native_pose_extension":native_pose_bridge.available(),"backend":native_backend(),"stock_3d":not get_viewport().disable_3d,
 		"physics_hz":Engine.physics_ticks_per_second,"requested_physics_hz":settings.physics_hz,
 		"network":network.state+" peers="+str(network.players.size())}
 
@@ -2783,6 +2845,8 @@ func update_device_report(delta: float) -> void:
 		return
 	var metrics: Dictionary=quality.report()
 	metrics["memory_bytes"]=Performance.get_monitor(Performance.MEMORY_STATIC)
+	if native_render_gate.active() and is_instance_valid(native_stream_owner):
+		metrics["native_stats"]=native_stream_owner.call("stream_stats")
 	device_report.observe(delta,metrics)
 	if device_report.complete:
 		status.text=l("Device report ready. Open Device report to copy.")
@@ -2818,8 +2882,14 @@ func show_device_report() -> void:
 	var controls:=HBoxContainer.new()
 	contents.add_child(controls)
 	button(controls,"Start measurement",func():
+		if native_backend()=="native_starting" or native_preview_pending:
+			note.text="Wait until the renderer is active before measuring."
+			return
+		var counters:=PackedInt64Array()
+		if native_render_gate.active() and is_instance_valid(native_stream_owner):
+			counters=native_stream_owner.call("stream_stats")
 		report_context_key=diagnostic_key()
-		device_report.start(diagnostic_context())
+		device_report.start(diagnostic_context(),counters)
 		dialog.hide()
 		dialog.queue_free()
 		status.text=l("Measurement started. Play for 20 seconds.")
