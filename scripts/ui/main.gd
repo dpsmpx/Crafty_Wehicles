@@ -730,9 +730,9 @@ func _physics_process(_delta: float) -> void:
 	run_drive_tick(_delta)
 	if not network_driving and selected_mode=="sandbox" and is_instance_valid(assembly) and assembly.bodies.size()==1:
 		var prior: String=native_pose_bridge.state
-		native_pose_bridge.step(vehicle)
+		native_pose_bridge.step(vehicle,world)
 		if native_pose_bridge.state!=prior:
-			trace.event("native_pose_bridge",{"state":native_pose_bridge.state,"sequence":native_pose_bridge.last_sequence})
+			trace.event("native_pose_bridge",{"state":native_pose_bridge.state,"sequence":native_pose_bridge.last_sequence,"vertices":native_pose_bridge.geometry_vertices,"triangles":native_pose_bridge.geometry_triangles,"error":native_pose_bridge.last_error})
 	trace.physics_tick(Time.get_ticks_usec()-begin)
 
 func run_drive_tick(_delta: float) -> void:

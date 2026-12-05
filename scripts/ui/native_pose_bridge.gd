@@ -3,6 +3,7 @@ extends RefCounted
 # authoritative; never hide meshes, alter physics or change gameplay on failure.
 const PoseSource=preload("res://scripts/ui/native_pose_source.gd")
 const NATIVE_CLASS="CVNativePoseBridge"
+const ScenePacket=preload("res://scripts/ui/native_scene_packet.gd")
 var sink:Object
 var source=PoseSource.new()
 var body_id:=0
@@ -10,6 +11,9 @@ var ticks:=0
 var generation:=0
 var state:="unavailable"
 var last_sequence:=-1
+var geometry_vertices:=0
+var geometry_triangles:=0
+var last_error:=""
 
 func available()->bool:
 	return ClassDB.class_exists(NATIVE_CLASS)
@@ -20,9 +24,12 @@ func reset()->void:
 	body_id=0
 	ticks=0
 	last_sequence=-1
+	geometry_vertices=0
+	geometry_triangles=0
+	last_error=""
 	state="idle" if available() else "unavailable"
 
-func step(body:VehicleBody3D)->void:
+func step(body:VehicleBody3D,world:Node3D)->void:
 	if not available() or not is_instance_valid(body):
 		return
 	if body.get_instance_id()!=body_id:
@@ -53,6 +60,15 @@ func step(body:VehicleBody3D)->void:
 			sink=null
 			state="failed"
 			return
+		var geometry=ScenePacket.new()
+		var bytes:PackedByteArray=geometry.build(world,body,wheels)
+		if bytes.is_empty() or not sink.call("set_geometry",generation,bytes):
+			last_error=geometry.last_error if not geometry.last_error.is_empty() else "native geometry rejected"
+			sink=null
+			state="unsupported"
+			return
+		geometry_vertices=int(sink.call("geometry_vertices"))
+		geometry_triangles=int(sink.call("geometry_triangles"))
 		state="streaming"
 	var packet:PackedByteArray=source.capture()
 	if packet.is_empty() or not sink.call("submit_packet",packet):

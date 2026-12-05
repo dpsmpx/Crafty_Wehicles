@@ -18,6 +18,7 @@ func run_test()->void:
 	check(bridge.state=="streaming" and bridge.last_sequence>100,"real game physics produces native packets")
 	var first:PackedByteArray=bridge.latest_payload()
 	check(first.size()==384,"native snapshot has six matrices")
+	check(bridge.geometry_vertices>0 and bridge.geometry_triangles>0,"native geometry captured from actual batched scene")
 	session.held["gas"]=true
 	for i in range(240):
 		await physics_frame
@@ -30,7 +31,7 @@ func run_test()->void:
 	check(bridge.state=="streaming" and bridge.generation>generation and bridge.last_sequence<20,"respawn clears and renews native stream")
 	session.show_editor()
 	await process_frame
-	check(bridge.state=="idle" and bridge.latest_payload().is_empty(),"editor releases native stream")
+	check(bridge.state=="idle" and bridge.latest_payload().is_empty() and bridge.geometry_vertices==0,"editor releases native stream and geometry")
 	session.queue_free()
 	print("Native extension gameplay failures: ",failures)
 	quit(0 if failures==0 else 1)
