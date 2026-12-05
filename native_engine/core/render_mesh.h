@@ -126,6 +126,66 @@ inline UploadPlan plan_instance_upload(const std::vector<PackedInstance>& reside
     return p;
 }
 struct Batches {std::vector<PackedInstance> boxes,cylinders;};
+// A conservative homogeneous frustum test on the enclosing unit box.
+// Works for cylinders as well as boxes; testing the larger box can only
+// retain extra instances. Use a relative margin for float shader rounding.
+struct ClipPlane {std::array<double,4> v{};};
+using ClipPlanes=std::array<ClipPlane,6>;
+inline ClipPlanes clip_planes(const std::array<float,16>& vp){
+    ClipPlanes planes{};
+    for(unsigned axis=0;axis<3;++axis)for(unsigned side=0;side<2;++side){
+        const double sign=side?1:-1;
+        auto& p=planes[axis*2+side].v;
+        for(unsigned k=0;k<4;++k)p[k]=double(vp[k*4+3])+sign*double(vp[k*4+axis]);
+    }
+    return planes;
+}
+inline bool valid_instance_attributes(const PackedInstance& p){
+    for(float v:p.model)if(!std::isfinite(v))return false;
+    for(float v:p.normal)if(!std::isfinite(v))return false;
+    for(float v:p.color)if(!std::isfinite(v))return false;
+    return std::isfinite(p.material)&&p.material>=0&&p.material<material_layers&&std::floor(p.material)==p.material;
+}
+inline bool outside_detailed_frustum(const PackedInstance& p,const ClipPlanes& planes){
+    if(!(p.material>=1&&p.material<material_layers))return false;
+    const auto& m=p.model;
+    // Only the affine transforms emitted by pack() are eligible.
+    if(m[3]!=0||m[7]!=0||m[11]!=0||m[15]!=1)return false;
+    for(const auto& plane:planes){
+        const auto& v=plane.v;
+        const auto component=[&](unsigned k){
+            return v[0]*m[k*4]+v[1]*m[k*4+1]+v[2]*m[k*4+2]+v[3]*m[k*4+3];
+        };
+        const auto center=component(3);
+        const auto radius=std::abs(component(0))+std::abs(component(1))+std::abs(component(2));
+        // Bound cancellation in the float VP * model multiplication,
+        // not just the possibly small result after cancellation.
+        double magnitude=0;
+        for(unsigned k=0;k<4;++k)for(unsigned j=0;j<4;++j)
+            magnitude+=std::abs(v[j]*double(m[k*4+j]));
+        if(std::isfinite(center)&&std::isfinite(radius)&&std::isfinite(magnitude)&&
+           center+radius<-(1e-5+1e-5*magnitude))
+            return valid_instance_attributes(p);
+    }
+    return false;
+}
+inline constexpr std::size_t min_frustum_batch=32;
+// Preserve stable ordering and leave the original vector untouched.
+// No copies for small batches or when nothing can be safely rejected.
+inline const std::vector<PackedInstance>& visible_detailed_instances(
+    const std::vector<PackedInstance>& source,const ClipPlanes& planes,
+    std::vector<PackedInstance>& visible){
+    visible.clear();
+    if(source.size()<min_frustum_batch)return source;
+    std::size_t first=0;
+    while(first<source.size()&&!outside_detailed_frustum(source[first],planes))++first;
+    if(first==source.size())return source;
+    visible.reserve(source.size());
+    visible.insert(visible.end(),source.begin(),source.begin()+first);
+    for(std::size_t k=first+1;k<source.size();++k)
+        if(!outside_detailed_frustum(source[k],planes))visible.push_back(source[k]);
+    return visible;
+}
 // Conservative projected extent of the entire oriented instance box.
 // Only detailed material cylinders can use the 12-sided GPU mesh.
 // Near-plane intersections, invalid transforms and large components

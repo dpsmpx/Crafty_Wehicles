@@ -257,6 +257,7 @@ void GlesRenderer::abandon(){
     scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
     composite_failed_=texture_failed_=false;boxes_={};cylinders_={};cylinders_low_={};terrain_={};
     full_cylinders_={};small_cylinders_={};
+    visible_boxes_={};visible_cylinders_={};
     target_=color_=depth_=0;target_width_=target_height_=failed_width_=failed_height_=0;
     msaa_target_=msaa_color_=msaa_depth_=0;msaa_width_=msaa_height_=msaa_samples_=failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;
 }
@@ -584,13 +585,18 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         }();
         ok=draw(terrain_,identity,stats);
     }
-    if(ok)ok=draw(boxes_,b.boxes,stats);
     if(ok){
-        // Keep the pre-existing total batch bound even when splitting.
-        if(b.cylinders.size()>32768){error_="invalid instance batch";ok=false;}
-        else if(partition_cylinder_lod(b.cylinders,vp,stats.render_width,stats.render_height,full_cylinders_,small_cylinders_))
-            ok=draw(cylinders_,full_cylinders_,stats)&&draw(cylinders_low_,small_cylinders_,stats);
-        else ok=draw(cylinders_,b.cylinders,stats);
+        // Validate original limits before filtering or splitting.
+        if(b.boxes.size()>32768||b.cylinders.size()>32768){error_="invalid instance batch";ok=false;}
+        else{
+            const auto planes=clip_planes(vp);
+            const auto& boxes=visible_detailed_instances(b.boxes,planes,visible_boxes_);
+            const auto& cylinders=visible_detailed_instances(b.cylinders,planes,visible_cylinders_);
+            ok=draw(boxes_,boxes,stats);
+            if(ok&&partition_cylinder_lod(cylinders,vp,stats.render_width,stats.render_height,full_cylinders_,small_cylinders_))
+                ok=draw(cylinders_,full_cylinders_,stats)&&draw(cylinders_low_,small_cylinders_,stats);
+            else if(ok)ok=draw(cylinders_,cylinders,stats);
+        }
     }
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);if(textured)glBindTexture(GL_TEXTURE_2D_ARRAY,0);glUseProgram(0);
     if(!ok||!gl_ok(error_,"frame")){glBindFramebuffer(GL_FRAMEBUFFER,0);return std::nullopt;}

@@ -296,6 +296,35 @@ int main(){
     auto grown=edited;grown.boxes.resize(512,edited.boxes.front());
     const auto grow_stats=renderer.render(grown,identity,width,height);
     check(grow_stats&&grow_stats->uploaded_bytes==grown.boxes.size()*sizeof(r::PackedInstance)&&grow_stats->reused_bytes==0,"allocation growth full upload");
+    // Detailed frustum filtering reduces actual submitted instances while
+    // preserving the visible image, including a partially clipped box.
+    r::Batches visible_fixture;
+    r::Instance clip{{},0,{{0,0,0},{0.22,0.22,0.22}},{0.6,0.4,0.2}};
+    visible_fixture.boxes.push_back(r::pack(clip,r::Material::painted));
+    clip.shape.center={0.95,0.45,0};
+    visible_fixture.boxes.push_back(r::pack(clip,r::Material::painted));
+    clip.shape.center={-0.45,0,0};
+    visible_fixture.cylinders.push_back(r::pack(clip,r::Material::metal));
+    const auto visible_pixels=capture(visible_fixture,identity,false,true);
+    auto crowded=visible_fixture;
+    for(int k=0;k<40;++k){
+        clip.shape.center={3.0+k,0,0};
+        crowded.boxes.push_back(r::pack(clip,r::Material::painted));
+        crowded.cylinders.push_back(r::pack(clip,r::Material::metal));
+    }
+    auto culled=renderer.render(crowded,identity,width,height,100,true,false,false,true);
+    check(culled&&culled->instances==3&&culled->draws==2&&culled->triangles==2*12+96,"offscreen components not submitted");
+    std::vector<unsigned char> culled_pixels(visible_pixels.size());
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,culled_pixels.data());
+    check(culled_pixels==visible_pixels&&glGetError()==GL_NO_ERROR,"frustum pixel parity");
+    auto culled_again=renderer.render(crowded,identity,width,height,100,true,false,false,true);
+    check(culled_again&&culled_again->uploaded_bytes==0,"visible resident cache retained");
+    auto malformed_outside=crowded;malformed_outside.boxes.back().normal[0]=std::numeric_limits<float>::quiet_NaN();
+    check(!renderer.render(malformed_outside,identity,width,height),"offscreen invalid data still rejected");
+    auto legacy_outside=crowded;for(auto& x:legacy_outside.boxes)x.material=0;
+    for(auto& x:legacy_outside.cylinders)x.material=0;
+    auto legacy_stats=renderer.render(legacy_outside,identity,width,height);
+    check(legacy_stats&&legacy_stats->instances==83,"legacy submission unchanged");
     timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);

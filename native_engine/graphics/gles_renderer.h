@@ -44,6 +44,7 @@ class GlesRenderer {
     void release_target();
     GpuMesh boxes_,cylinders_,cylinders_low_,terrain_;
     std::vector<PackedInstance> full_cylinders_,small_cylinders_;
+    std::vector<PackedInstance> visible_boxes_,visible_cylinders_;
     std::string error_;
     bool upload(GpuMesh&,const Mesh&);
     bool draw(GpuMesh&,const std::vector<PackedInstance>&,DrawStats&);

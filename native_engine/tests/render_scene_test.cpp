@@ -90,6 +90,46 @@ int main(){
         check(plan().count==1&&plan().instances==64,"dense changes full transfer");
         next.clear();check(plan().count==0&&plan(true).count==0,"empty transfer");
     }
+    // All six homogeneous clip planes, stable ordering and conservative
+    // handling of intersecting or malformed instances.
+    {
+        const r::Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        const auto planes=r::clip_planes(identity);
+        r::Instance i{{},0,{{0,0,0},{0.2,0.2,0.2}},{0.6,0.5,0.4}};
+        const auto inside=r::pack(i,r::Material::metal);
+        for(unsigned axis=0;axis<3;++axis)for(float sign:{-1.f,1.f}){
+            auto outside=inside;outside.model[12+axis]=2*sign;
+            check(r::outside_detailed_frustum(outside,planes),"outside each clip plane");
+            outside.model[12+axis]=1.1f*sign;
+            check(!r::outside_detailed_frustum(outside,planes),"retain intersecting bounds");
+            outside.model[12+axis]=2*sign;outside.material=0;
+            check(!r::outside_detailed_frustum(outside,planes),"legacy not culled");
+        }
+        auto outside=inside;outside.model[12]=2;
+        auto malformed=outside;malformed.normal[0]=std::numeric_limits<float>::quiet_NaN();
+        check(!r::outside_detailed_frustum(malformed,planes),"invalid attributes remain for renderer validation");
+        auto non_affine=outside;non_affine.model[3]=0.1f;
+        check(!r::outside_detailed_frustum(non_affine,planes),"non-affine retained");
+        auto rotated=inside;
+        i.shape.center={1.2,0,0};i.shape.axes=r::axes(rotation_delta({0,0,1},0.7853981633974483));
+        rotated=r::pack(i,r::Material::metal);
+        check(!r::outside_detailed_frustum(rotated,planes),"rotated corner crossing plane retained");
+        std::vector<r::PackedInstance> source(31,outside),visible;
+        check(&r::visible_detailed_instances(source,planes,visible)==&source,"small batch unchanged");
+        source.push_back(inside);source.push_back(rotated);source.push_back(inside);
+        check(&r::visible_detailed_instances(source,planes,visible)==&visible&&visible==std::vector<r::PackedInstance>{inside,rotated,inside},"stable visible ordering");
+        std::vector<r::PackedInstance> all_visible(32,inside);
+        check(&r::visible_detailed_instances(all_visible,planes,visible)==&all_visible&&visible.empty(),"no unnecessary copy");
+        r::OrbitCamera camera;camera.target={0,0,0};camera.yaw=0;camera.pitch=0;camera.distance=5;
+        auto vp=camera.matrix(1);check(bool(vp),"frustum camera");
+        const auto perspective_planes=r::clip_planes(*vp);
+        i.shape.center={0,0,0};i.shape.axes=r::axes({});
+        check(!r::outside_detailed_frustum(r::pack(i,r::Material::metal),perspective_planes),"perspective visible");
+        i.shape.center={0,0,8};
+        check(r::outside_detailed_frustum(r::pack(i,r::Material::metal),perspective_planes),"behind perspective camera");
+        i.shape.center={0,0,4.9};
+        check(!r::outside_detailed_frustum(r::pack(i,r::Material::metal),perspective_planes),"near plane intersecting retained");
+    }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");
