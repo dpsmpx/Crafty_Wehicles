@@ -485,8 +485,8 @@ public final class NativeActivity extends Activity {
     private volatile boolean benchmarkRunning,benchmarkStop;
     private volatile String benchmarkReport="";
     private java.util.List<BenchmarkPlan.Case> benchmarkCases;
-    private int benchmarkIndex; // GL owner while active
-    private long benchmarkHandle,benchmarkStart,benchmarkLast;
+    private int benchmarkIndex,benchmarkWindow,benchmarkSuite; // GL owner while active
+    private long benchmarkHandle,benchmarkStart,benchmarkLast,benchmarkWindowStart,benchmarkThermalPoll;
     private int benchmarkWidth,benchmarkHeight;
     private float benchmarkRefresh;
     private boolean benchmarkMeasuring;
@@ -497,33 +497,38 @@ public final class NativeActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(tr("Automatic benchmark"))
             .setItems(new String[]{
                 tr("Model comparison (ABBA) — 12 cases, about 2.5 minutes"),
-                tr("Full graphics benchmark — 72 cases, about 15 minutes")
-            },(d,which)->confirmBenchmark(which==0))
+                tr("Full graphics benchmark — 72 cases, about 15 minutes"),
+                tr("Sustained models ABBA — 4 phases, about 12 minutes")
+            },(d,which)->confirmBenchmark(which))
             .setNegativeButton(tr("Cancel"),null).show();
     }
-    private void confirmBenchmark(boolean modelsOnly){
+    private void confirmBenchmark(int suite){
         if(paused||modePending||benchmarkRunning||handle==0)return;
-        new AlertDialog.Builder(this).setTitle(tr(modelsOnly?"Model comparison (ABBA)":"Automatic benchmark"))
-            .setMessage(tr("Your settings and saved vehicles are not changed. Exit multiplayer first. Allow extra time for setup."))
+        new AlertDialog.Builder(this).setTitle(tr(suite==BenchmarkPlan.SUITE_SUSTAINED?"Sustained models ABBA":suite==BenchmarkPlan.SUITE_MODELS?"Model comparison (ABBA)":"Automatic benchmark"))
+            .setMessage(tr("Your settings and saved vehicles are not changed. Exit multiplayer first. Allow extra time for setup.")+
+                (suite==BenchmarkPlan.SUITE_SUSTAINED?"\n\n"+tr("Continuous stress test. Stop if the device gets too hot. Android critical thermal status stops the test when available."):""))
             .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Start"),(d,w)->{
                 if(paused||modePending||benchmarkRunning||handle==0)return;
                 clearInput();modePending=true;benchmarkStop=false;
-                benchmarkCases=modelsOnly?BenchmarkPlan.modelComparison():BenchmarkPlan.full();
-                benchmarkIndex=0;benchmarkHandle=benchmarkStart=benchmarkLast=0;benchmarkMeasuring=false;
+                benchmarkSuite=suite;benchmarkCases=BenchmarkPlan.suite(suite);
+                benchmarkIndex=benchmarkWindow=0;benchmarkHandle=benchmarkStart=benchmarkLast=benchmarkWindowStart=benchmarkThermalPoll=0;benchmarkMeasuring=false;
                 benchmarkWidth=benchmarkHeight=0;benchmarkRefresh=0;
-                benchmarkReport=buildStamp()+"\nCVNative benchmark v1 | suite="+(modelsOnly?"models_abba":"full")+" device="+android.os.Build.MODEL+" android="+android.os.Build.VERSION.SDK_INT+" cases="+benchmarkCases.size()+" warm_ms="+BenchmarkPlan.WARM_MS+" measure_ms="+BenchmarkPlan.MEASURE_MS+" nominal_ms="+BenchmarkPlan.nominalDurationMs(benchmarkCases)+"\n";
+                benchmarkReport=buildStamp()+"\nCVNative benchmark v1 | suite="+BenchmarkPlan.suiteName(suite)+" device="+android.os.Build.MODEL+" android="+android.os.Build.VERSION.SDK_INT+" cases="+benchmarkCases.size()+" warm_ms="+BenchmarkPlan.WARM_MS+" measure_ms="+BenchmarkPlan.windowMs(suite)+" windows_per_case="+BenchmarkPlan.windows(suite)+" nominal_ms="+BenchmarkPlan.nominalDurationMs(benchmarkCases,suite)+"\n";
                 mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
                 benchmarkProgress.setText(tr("Automatic benchmark"));benchmarkOverlay.setVisibility(View.VISIBLE);
                 ++audioGeneration;if(audio!=null)audio.accept(0);
                 benchmarkRunning=true;
             }).show();
     }
-    private String benchmarkEnvironment(){
-        int thermal=-1;
+    private int benchmarkThermalStatus(){
         if(Build.VERSION.SDK_INT>=29){
             android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);
-            if(pm!=null)thermal=pm.getCurrentThermalStatus();
+            if(pm!=null)return pm.getCurrentThermalStatus();
         }
+        return -1;
+    }
+    private String benchmarkEnvironment(){
+        int thermal=benchmarkThermalStatus();
         android.content.Intent battery=registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
         int temp=battery==null?Integer.MIN_VALUE:battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
         return " thermal_status="+(thermal<0?"N/A":Integer.toString(thermal))+" battery_temp_c="+(temp==Integer.MIN_VALUE?"N/A":Float.toString(temp/10f));
@@ -551,7 +556,7 @@ public final class NativeActivity extends Activity {
     }
     private void finishBenchmarkGl(String reason){
         if(benchmarkHandle!=0){benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;}
-        benchmarkReport+=BenchmarkPlan.modelSummary(benchmarkReport);
+        benchmarkReport+=benchmarkSuite==BenchmarkPlan.SUITE_SUSTAINED?BenchmarkPlan.sustainedSummary(benchmarkReport):BenchmarkPlan.modelSummary(benchmarkReport);
         benchmarkReport+="END "+reason+" completed="+benchmarkIndex+"/"+benchmarkCases.size()+"\n";
         benchmarkRunning=false;runOnUiThread(()->finishBenchmarkUi());
     }
@@ -569,24 +574,43 @@ public final class NativeActivity extends Activity {
             String setup=surface(benchmarkHandle);
             if(!setup.startsWith("OK ")){finishBenchmarkGl(setup);return;}
             benchmarkReport+="BEGIN "+(benchmarkIndex+1)+" "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" "+setup+benchmarkEnvironment()+"\n";
-            benchmarkStart=benchmarkLast=android.os.SystemClock.elapsedRealtime();benchmarkMeasuring=false;
+            benchmarkStart=benchmarkLast=android.os.SystemClock.elapsedRealtime();benchmarkWindowStart=benchmarkThermalPoll=0;
+            benchmarkWindow=0;benchmarkMeasuring=false;
             final String label=(benchmarkIndex+1)+"/"+benchmarkCases.size()+" · "+c.name+" / "+BenchmarkPlan.sceneName(c.scene);
             runOnUiThread(()->benchmarkProgress.setText(label));
         }
         long now=android.os.SystemClock.elapsedRealtime(),elapsed=now-benchmarkStart;
-        if(!benchmarkMeasuring&&elapsed>=BenchmarkPlan.WARM_MS){benchmarkBegin(benchmarkHandle);benchmarkMeasuring=true;}
-        if(elapsed>=BenchmarkPlan.WARM_MS+BenchmarkPlan.MEASURE_MS){
+        final boolean sustained=benchmarkSuite==BenchmarkPlan.SUITE_SUSTAINED;
+        if(sustained&&(benchmarkThermalPoll==0||now-benchmarkThermalPoll>=2000)){
+            benchmarkThermalPoll=now;
+            if(BenchmarkPlan.thermalStop(benchmarkThermalStatus())){
+                benchmarkReport+="THERMAL_STOP phase="+c.name+" elapsed_ms="+elapsed+benchmarkEnvironment()+"\n";
+                finishBenchmarkGl("critical thermal status");return;
+            }
+        }
+        if(!benchmarkMeasuring&&elapsed>=BenchmarkPlan.WARM_MS){
+            benchmarkBegin(benchmarkHandle);benchmarkMeasuring=true;benchmarkWindowStart=now;
+        }
+        if(benchmarkMeasuring&&now-benchmarkWindowStart>=BenchmarkPlan.windowMs(benchmarkSuite)){
             GraphicsSettings q=c.quality;
             String measured=benchmarkResult(benchmarkHandle);
-            benchmarkReport+="RESULT "+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" scale="+q.scale+" linear="+q.linear+" material="+q.material+" coil="+q.coil+" fxaa="+q.fxaa+" texture="+q.texture+" brightness="+q.brightness+" msaa="+q.msaa+" models="+q.models+" cap="+c.cap+" vsync="+c.vsync+" extended="+c.details+" "+measured+benchmarkEnvironment()+"\n";
+            ++benchmarkWindow;
+            benchmarkReport+=(sustained?"WINDOW "+benchmarkWindow+" ":"RESULT ")+c.name+" scene="+BenchmarkPlan.sceneName(c.scene)+" scale="+q.scale+" linear="+q.linear+" material="+q.material+" coil="+q.coil+" fxaa="+q.fxaa+" texture="+q.texture+" brightness="+q.brightness+" msaa="+q.msaa+" models="+q.models+" cap="+c.cap+" vsync="+c.vsync+" extended="+c.details+" "+measured+benchmarkEnvironment()+"\n";
             if(measured.startsWith("ERROR:")){finishBenchmarkGl("measurement failed");return;}
-            benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;++benchmarkIndex;
-            runOnUiThread(()->saveBenchmark(false));return;
+            runOnUiThread(()->saveBenchmark(false));
+            if(benchmarkWindow>=BenchmarkPlan.windows(benchmarkSuite)){
+                benchmarkClose(benchmarkHandle,handle);benchmarkHandle=0;++benchmarkIndex;return;
+            }
+            // Only counters restart. The scene and simulation continue.
+            benchmarkBegin(benchmarkHandle);benchmarkWindowStart=now;
+            final String label=(benchmarkIndex+1)+"/"+benchmarkCases.size()+" · "+c.name+" · "+(benchmarkWindow+1)+"/"+BenchmarkPlan.windows(benchmarkSuite);
+            runOnUiThread(()->benchmarkProgress.setText(label));
         }
         GraphicsSettings q=c.quality;
         float dt=Math.min(50,Math.max(0,now-benchmarkLast))/1000f;benchmarkLast=now;
         boolean drive=c.scene!=BenchmarkPlan.EDITOR;
-        String result=frame(benchmarkHandle,width,height,drive?BenchmarkPlan.throttle(elapsed):0,drive?BenchmarkPlan.steer(elapsed):0,drive&&BenchmarkPlan.brake(elapsed),drive?0:dt*0.25f,0,1,q.coil,false,c.details,c.cap,c.vsync,refresh,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models,-1);
+        long script=BenchmarkPlan.scriptTime(elapsed,benchmarkSuite);
+        String result=frame(benchmarkHandle,width,height,drive?BenchmarkPlan.throttle(script):0,drive?BenchmarkPlan.steer(script):0,drive&&BenchmarkPlan.brake(script),drive?0:dt*0.25f,0,1,q.coil,false,c.details,c.cap,c.vsync,refresh,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models,-1);
         if(result!=null&&result.startsWith("ERROR:"))finishBenchmarkGl(result);
     }
     private volatile boolean extended=true,vsync;
@@ -5258,6 +5282,7 @@ public final class NativeActivity extends Activity {
         if(benchmarkRunning){
             // Context may be destroyed; native destroy deliberately makes no GL calls.
             if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
+            benchmarkReport+=benchmarkSuite==BenchmarkPlan.SUITE_SUSTAINED?BenchmarkPlan.sustainedSummary(benchmarkReport):BenchmarkPlan.modelSummary(benchmarkReport);
             benchmarkReport+="END interrupted completed="+benchmarkIndex+"/"+benchmarkCases.size()+"\n";
             benchmarkRunning=false;finishBenchmarkUi();
         }

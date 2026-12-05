@@ -513,6 +513,9 @@ final class UiLanguage {
         RU.put("Textures off","Текстуры выкл.");
         RU.put("Reset camera","Сброс камеры");
         RU.put("Model comparison (ABBA)","Сравнение моделей (ABBA)");
+        RU.put("Sustained models ABBA","Длительное сравнение моделей ABBA");
+        RU.put("Sustained models ABBA — 4 phases, about 12 minutes","Длительное сравнение моделей ABBA — 4 фазы, около 12 минут");
+        RU.put("Continuous stress test. Stop if the device gets too hot. Android critical thermal status stops the test when available.","Непрерывный нагрузочный тест. Остановите его при сильном нагреве устройства. При доступности системного термостатуса тест останавливается на критическом уровне.");
         RU.put("Model comparison (ABBA) — 12 cases, about 2.5 minutes","Сравнение моделей (ABBA) — 12 тестов, около 2,5 минуты");
         RU.put("Full graphics benchmark — 72 cases, about 15 minutes","Полный графический бенчмарк — 72 теста, около 15 минут");
         RU.put("Your settings and saved vehicles are not changed. Exit multiplayer first. Allow extra time for setup.","Настройки и сохранённые машины не изменяются. Выйдите из мультиплеера. Учитывайте дополнительное время подготовки.");

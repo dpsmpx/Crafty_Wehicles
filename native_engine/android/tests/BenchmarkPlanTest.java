@@ -7,6 +7,12 @@ public final class BenchmarkPlanTest {
         java.util.List<BenchmarkPlan.Case> focused=BenchmarkPlan.modelComparison();
         check(focused.size()==12&&BenchmarkPlan.nominalDurationMs(focused)==144000);
         check(BenchmarkPlan.nominalDurationMs(cases)==864000);
+        java.util.List<BenchmarkPlan.Case> sustained=BenchmarkPlan.suite(BenchmarkPlan.SUITE_SUSTAINED);
+        check(sustained.size()==4&&BenchmarkPlan.windows(BenchmarkPlan.SUITE_SUSTAINED)==6&&BenchmarkPlan.windowMs(BenchmarkPlan.SUITE_SUSTAINED)==30000);
+        check(BenchmarkPlan.nominalDurationMs(sustained,BenchmarkPlan.SUITE_SUSTAINED)==736000);
+        for(int k=0;k<4;k++)check(sustained.get(k).scene==BenchmarkPlan.STRESS&&sustained.get(k).quality.models==(k==1||k==2));
+        check(BenchmarkPlan.scriptTime(13000,BenchmarkPlan.SUITE_SUSTAINED)==1000&&BenchmarkPlan.scriptTime(13000,BenchmarkPlan.SUITE_FULL)==13000);
+        check(!BenchmarkPlan.thermalStop(-1)&&!BenchmarkPlan.thermalStop(3)&&BenchmarkPlan.thermalStop(4)&&BenchmarkPlan.thermalStop(6));
         int index=0;
         for(BenchmarkPlan.Case c:cases)if(c.name.startsWith("models_high_")){
             BenchmarkPlan.Case f=focused.get(index++);
@@ -66,6 +72,19 @@ public final class BenchmarkPlanTest {
         check(BenchmarkPlan.modelSummary(raw.replaceFirst("fps=100","fps=100 fps=110")).contains("scene=editor status=not_comparable"));
         check(BenchmarkPlan.modelSummary(raw+raw).contains("scene=editor status=incomplete_or_duplicate samples=8"));
         check(BenchmarkPlan.modelSummary(raw.substring(0,raw.lastIndexOf("RESULT"))).contains("scene=editor status=incomplete_or_duplicate samples=3"));
+        StringBuilder longReport=new StringBuilder();
+        for(int phase=0;phase<4;phase++)for(int window=1;window<=6;window++){
+            int fps=(phase==1||phase==2?80:100)-(window-1)*2;
+            longReport.append("WINDOW ").append(window).append(' ').append(abba[phase])
+                .append(common.replace("scene=editor","scene=stress_yard").replace("ms=8000","ms=30000"))
+                .append(" models=").append(phase==1||phase==2).append(" fps=").append(fps).append('\n');
+        }
+        String longRaw=longReport.toString(),longSummary=BenchmarkPlan.sustainedSummary(longRaw);
+        check(longSummary.contains("window=1 scene=stress_yard status=matched fps_legacy=100.000 fps_detailed=80.000"));
+        check(longSummary.contains("window=6 scene=stress_yard status=matched fps_legacy=90.000 fps_detailed=70.000"));
+        check(longSummary.contains("phase=models_high_legacy_a status=matched first_fps=100.000 last_fps=90.000 fps_delta_pct=-10.000"));
+        check(BenchmarkPlan.sustainedSummary("").contains("status=incomplete_or_invalid"));
+        check(BenchmarkPlan.sustainedSummary(longRaw+longRaw).contains("status=incomplete_or_duplicate samples=8"));
         System.out.println("benchmark plan checks passed");
     }
 }
