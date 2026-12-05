@@ -287,13 +287,23 @@ public final class NativeActivity extends Activity {
     private void startBenchmark(){
         if(paused||modePending||benchmarkRunning||handle==0)return;
         new AlertDialog.Builder(this).setTitle(tr("Automatic benchmark"))
-            .setMessage(tr("Tests all graphics options, frame pacing and local stress scenes. About 11 minutes. Your settings and saved vehicles are not changed. Exit multiplayer first."))
+            .setItems(new String[]{
+                tr("Model comparison (ABBA) — 12 cases, about 2.5 minutes"),
+                tr("Full graphics benchmark — 72 cases, about 15 minutes")
+            },(d,which)->confirmBenchmark(which==0))
+            .setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void confirmBenchmark(boolean modelsOnly){
+        if(paused||modePending||benchmarkRunning||handle==0)return;
+        new AlertDialog.Builder(this).setTitle(tr(modelsOnly?"Model comparison (ABBA)":"Automatic benchmark"))
+            .setMessage(tr("Your settings and saved vehicles are not changed. Exit multiplayer first. Allow extra time for setup."))
             .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Start"),(d,w)->{
-                if(paused||modePending||handle==0)return;
+                if(paused||modePending||benchmarkRunning||handle==0)return;
                 clearInput();modePending=true;benchmarkStop=false;
-                benchmarkCases=BenchmarkPlan.full();benchmarkIndex=0;benchmarkHandle=benchmarkStart=benchmarkLast=0;benchmarkMeasuring=false;
+                benchmarkCases=modelsOnly?BenchmarkPlan.modelComparison():BenchmarkPlan.full();
+                benchmarkIndex=0;benchmarkHandle=benchmarkStart=benchmarkLast=0;benchmarkMeasuring=false;
                 benchmarkWidth=benchmarkHeight=0;benchmarkRefresh=0;
-                benchmarkReport=buildStamp()+"\nCVNative benchmark v1 | device="+android.os.Build.MODEL+" android="+android.os.Build.VERSION.SDK_INT+" cases="+benchmarkCases.size()+" warm_ms="+BenchmarkPlan.WARM_MS+" measure_ms="+BenchmarkPlan.MEASURE_MS+"\n";
+                benchmarkReport=buildStamp()+"\nCVNative benchmark v1 | suite="+(modelsOnly?"models_abba":"full")+" device="+android.os.Build.MODEL+" android="+android.os.Build.VERSION.SDK_INT+" cases="+benchmarkCases.size()+" warm_ms="+BenchmarkPlan.WARM_MS+" measure_ms="+BenchmarkPlan.MEASURE_MS+" nominal_ms="+BenchmarkPlan.nominalDurationMs(benchmarkCases)+"\n";
                 mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
                 benchmarkProgress.setText(tr("Automatic benchmark"));benchmarkOverlay.setVisibility(View.VISIBLE);
                 ++audioGeneration;if(audio!=null)audio.accept(0);

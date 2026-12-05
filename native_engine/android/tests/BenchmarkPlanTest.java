@@ -4,6 +4,19 @@ public final class BenchmarkPlanTest {
     public static void main(String[] args){
         java.util.List<BenchmarkPlan.Case> cases=BenchmarkPlan.full();
         check(cases.size()==72);
+        java.util.List<BenchmarkPlan.Case> focused=BenchmarkPlan.modelComparison();
+        check(focused.size()==12&&BenchmarkPlan.nominalDurationMs(focused)==144000);
+        check(BenchmarkPlan.nominalDurationMs(cases)==864000);
+        int index=0;
+        for(BenchmarkPlan.Case c:cases)if(c.name.startsWith("models_high_")){
+            BenchmarkPlan.Case f=focused.get(index++);
+            check(c.name.equals(f.name)&&c.scene==f.scene&&c.cap==f.cap&&c.vsync==f.vsync&&c.details==f.details);
+            GraphicsSettings a=c.quality,b=f.quality;
+            check(a.models==b.models&&a.scale==b.scale&&a.linear==b.linear&&a.material==b.material&&a.coil==b.coil&&a.fxaa==b.fxaa&&a.texture==b.texture&&a.brightness==b.brightness&&a.msaa==b.msaa);
+        }
+        check(index==12);
+        focused.clear();
+        check(BenchmarkPlan.modelComparison().size()==12&&BenchmarkPlan.full().size()==72);
         java.util.Set<String> keys=new java.util.HashSet<>();
         for(BenchmarkPlan.Case c:cases)check(keys.add(c.scene+":"+c.name));
         for(int scene:new int[]{0,1})for(String name:new String[]{"base","material","coil","fxaa","texture","msaa2","msaa4","maximum","high","scale50_nearest","scale75_linear","brightness80","brightness120"})check(keys.contains(scene+":"+name));

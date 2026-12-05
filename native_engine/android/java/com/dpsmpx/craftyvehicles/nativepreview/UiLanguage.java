@@ -488,6 +488,10 @@ final class UiLanguage {
         RU.put("Touch controls","Сенсорное управление");
         RU.put("Diagnostics","Диагностика");
         RU.put("Automatic benchmark","Автоматический бенчмарк");
+        RU.put("Model comparison (ABBA)","Сравнение моделей (ABBA)");
+        RU.put("Model comparison (ABBA) — 12 cases, about 2.5 minutes","Сравнение моделей (ABBA) — 12 тестов, около 2,5 минуты");
+        RU.put("Full graphics benchmark — 72 cases, about 15 minutes","Полный графический бенчмарк — 72 теста, около 15 минут");
+        RU.put("Your settings and saved vehicles are not changed. Exit multiplayer first. Allow extra time for setup.","Настройки и сохранённые машины не изменяются. Выйдите из мультиплеера. Учитывайте дополнительное время подготовки.");
         RU.put("Benchmark report","Отчёт бенчмарка");
         RU.put("No benchmark report","Нет отчёта бенчмарка");
         RU.put("Tests all graphics options, frame pacing and local stress scenes. About 11 minutes. Your settings and saved vehicles are not changed. Exit multiplayer first.","Проверка графики, лимитов FPS и нагрузочных сцен. Около 11 минут. Настройки и сохранённые машины не изменяются. Выйдите из мультиплеера перед запуском.");
