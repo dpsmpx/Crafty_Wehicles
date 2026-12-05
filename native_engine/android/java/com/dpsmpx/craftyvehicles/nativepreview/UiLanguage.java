@@ -489,6 +489,14 @@ final class UiLanguage {
         RU.put("Diagnostics","Диагностика");
         RU.put("Automatic benchmark","Автоматический бенчмарк");
         RU.put("Model gallery","Галерея моделей");
+        RU.put("Model recognition test","Тест узнаваемости деталей");
+        RU.put("Recognition report","Отчёт узнаваемости");
+        RU.put("Have you played vehicle construction games before?","Вы раньше играли в игры с конструированием машин?");
+        RU.put("Identify the part","Определите деталь");
+        RU.put("I don't know","Не знаю");
+        RU.put("Answer","Ответить");
+        RU.put("Recognition report saved","Отчёт узнаваемости сохранён");
+        RU.put("No recognition report","Нет отчёта узнаваемости");
         RU.put("Capture model comparison","Снимок сравнения моделей");
         RU.put("Export model comparison image","Экспорт снимка сравнения");
         RU.put("Model comparison saved","Снимок сравнения сохранён");

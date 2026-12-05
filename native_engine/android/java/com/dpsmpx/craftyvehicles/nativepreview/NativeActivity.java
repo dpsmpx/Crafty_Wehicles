@@ -285,6 +285,77 @@ public final class NativeActivity extends Activity {
     private Button galleryModeButton,galleryTextureButton,galleryOrientationButton,galleryHealthButton,galleryStateButton;
     private PartCatalog galleryCatalog;
     private ModelReview galleryReview;
+    private volatile boolean recognitionViewing;
+    private volatile int recognitionRendered=-1;
+    private ModelRecognition recognition;
+    private LinearLayout recognitionOverlay;
+    private TextView recognitionLabel;
+    private void startRecognition(){
+        if(paused||modePending||benchmarkRunning||handle==0)return;
+        String[] modes={tr("Detailed models"),tr("Legacy models")};
+        new AlertDialog.Builder(this).setTitle(tr("Model recognition test")).setItems(modes,(d,mode)->
+            new AlertDialog.Builder(this).setTitle(tr("Have you played vehicle construction games before?"))
+                .setPositiveButton(tr("Yes"),(x,w)->openRecognition(mode==0,true))
+                .setNegativeButton(tr("No"),(x,w)->openRecognition(mode==0,false))
+                .setNeutralButton(tr("Cancel"),null).show()).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void openRecognition(boolean detailed,boolean experienced){
+        if(paused||modePending||benchmarkRunning||replayViewing||handle==0)return;
+        galleryCatalog=PartCatalog.parse(galleryCatalog());
+        if(galleryCatalog.parts.isEmpty())return;
+        recognition=new ModelRecognition(galleryCatalog,new java.util.Random().nextLong(),detailed,experienced,this::tr);
+        galleryBuild=buildStamp();
+        clearInput();modePending=true;galleryClosing=false;recognitionRendered=-1;
+        galleryDetailed=detailed;galleryTexture=true;galleryOrientation=0;galleryHealth=100;galleryState=-1;
+        galleryIndex=recognition.current().target;galleryReset=true;
+        synchronized(cameraLock){yaw=pitch=0;zoom=1;}
+        mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);galleryOverlay.setVisibility(View.GONE);
+        recognitionOverlay.setVisibility(View.VISIBLE);updateRecognitionLabel();
+        ++audioGeneration;if(audio!=null)audio.accept(0);
+        recognitionViewing=true;galleryViewing=true;
+    }
+    private void updateRecognitionLabel(){
+        recognitionLabel.setText(tr("Identify the part")+" "+(recognition.answered()+1)+"/"+recognition.total());
+    }
+    private void answerRecognition(){
+        if(!recognitionViewing||galleryClosing||recognition==null||recognition.complete()||recognitionRendered!=galleryIndex)return;
+        final ModelRecognition run=recognition;final int question=run.answered();
+        final ModelRecognition.Question q=run.current();
+        String[] choices=new String[q.options.size()+1];
+        for(int i=0;i<q.options.size();i++)choices[i]=tr(galleryCatalog.parts.get(q.options.get(i)).name);
+        choices[choices.length-1]=tr("I don't know");
+        new AlertDialog.Builder(this).setTitle(tr("Identify the part")).setItems(choices,(d,i)->{
+            if(!recognitionViewing||galleryClosing||recognition!=run||recognitionRendered!=galleryIndex)return;
+            if(!run.answer(question,i==q.options.size()?ModelRecognition.UNKNOWN:q.options.get(i)))return;
+            if(run.complete()){exitGallery();return;}
+            recognitionRendered=-1;galleryIndex=run.current().target;galleryReset=true;updateRecognitionLabel();
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private AtomicFile recognitionFile(boolean detailed){
+        return new AtomicFile(new File(getFilesDir(),detailed?"native-recognition-detailed.txt":"native-recognition-legacy.txt"));
+    }
+    private void saveRecognition(String reason){
+        ModelRecognition run=recognition;if(run==null)return;
+        String report=run.report(galleryBuild,reason,russian?"ru":"en");
+        AtomicFile target=recognitionFile(run.detailed);FileOutputStream stream=null;
+        try{
+            stream=target.startWrite();stream.write(report.getBytes(StandardCharsets.UTF_8));target.finishWrite(stream);stream=null;
+            Toast.makeText(this,tr("Recognition report saved"),Toast.LENGTH_SHORT).show();
+        }catch(java.io.IOException e){if(stream!=null)target.failWrite(stream);Toast.makeText(this,tr("Report save failed"),Toast.LENGTH_SHORT).show();}
+        recognition=null;
+    }
+    private void exportRecognition(){
+        StringBuilder report=new StringBuilder();
+        for(boolean detailed:new boolean[]{false,true}){
+            try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(recognitionFile(detailed).openRead(),StandardCharsets.UTF_8))){
+                String line;while((line=reader.readLine())!=null&&report.length()<131072)report.append(line).append('\n');
+                report.append('\n');
+            }catch(java.io.IOException ignored){}
+        }
+        if(report.length()==0){Toast.makeText(this,tr("No recognition report"),Toast.LENGTH_SHORT).show();return;}
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Crafty Vehicles recognition",report.toString()));
+        Toast.makeText(this,tr("Report copied and saved"),Toast.LENGTH_SHORT).show();
+    }
     private static final int MODEL_IMAGE_EXPORT=189;
     private static final class GalleryShot {
         final int index,orientation,health,state;
@@ -428,6 +499,7 @@ public final class NativeActivity extends Activity {
     }
     private void startGallery(){
         if(paused||modePending||benchmarkRunning||replayViewing||handle==0)return;
+        recognitionViewing=false;recognition=null;
         galleryCatalog=PartCatalog.parse(galleryCatalog());
         if(galleryCatalog.parts.isEmpty())return;
         loadGalleryReview();
@@ -467,8 +539,10 @@ public final class NativeActivity extends Activity {
     }
     private void finishGalleryUi(){
         cancelQueuedGalleryShot();
+        if(recognitionViewing)saveRecognition(paused?"interrupted":"cancelled_or_render_error");
+        recognitionViewing=false;recognitionRendered=-1;
         galleryViewing=false;galleryClosing=false;modePending=false;
-        galleryOverlay.setVisibility(View.GONE);resetTiming();
+        recognitionOverlay.setVisibility(View.GONE);galleryOverlay.setVisibility(View.GONE);resetTiming();
         if(!isDestroyed()){navigation.reset(Page.DIAGNOSTICS);hud.setVisibility(View.INVISIBLE);mainMenu.setVisibility(View.VISIBLE);buildMainMenu();}
     }
     private void exitGallery(){
@@ -476,11 +550,12 @@ public final class NativeActivity extends Activity {
     }
     private void drawGallery(int width,int height,float y,float p,float z){
         boolean resetGallery=galleryReset;galleryReset=false;
-        if(!galleryClosing)captureGalleryShot(width,height);
-        if(galleryClosing||!galleryFrame(handle,galleryIndex,width,height,galleryDetailed,galleryTexture,galleryOrientation,galleryHealth,galleryState,y,p,z,resetGallery)){
+        if(!galleryClosing&&!recognitionViewing)captureGalleryShot(width,height);
+        final int index=galleryIndex;
+        if(galleryClosing||!galleryFrame(handle,index,width,height,galleryDetailed,galleryTexture,galleryOrientation,galleryHealth,galleryState,y,p,z,resetGallery)){
             galleryClose(handle,true);galleryViewing=false;galleryClosing=true;
             runOnUiThread(()->finishGalleryUi());
-        }
+        }else if(recognitionViewing)recognitionRendered=index;
     }
     private volatile boolean benchmarkRunning,benchmarkStop;
     private volatile String benchmarkReport="";
@@ -980,6 +1055,8 @@ public final class NativeActivity extends Activity {
                 menuAction(body,"Diagnostics",()->saveJournal(true),false);
                 menuAction(body,"Automatic benchmark",()->startBenchmark(),true);
                 menuAction(body,"Model gallery",()->startGallery(),false);
+                menuAction(body,"Model recognition test",()->startRecognition(),false);
+                menuAction(body,"Recognition report",()->exportRecognition(),false);
                 menuAction(body,"Model review report",()->exportModelReview(),false);
                 menuAction(body,"Export model comparison image",()->exportModelImage(),false);
                 menuAction(body,"Benchmark report",()->saveBenchmark(true),false);
@@ -5227,6 +5304,14 @@ public final class NativeActivity extends Activity {
         HorizontalScrollView galleryScroll=new HorizontalScrollView(this);galleryScroll.addView(galleryControls);
         galleryOverlay.addView(galleryScroll);galleryOverlay.setVisibility(View.GONE);
         root.addView(galleryOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        recognitionOverlay=new LinearLayout(this);recognitionOverlay.setOrientation(LinearLayout.VERTICAL);recognitionOverlay.setBackgroundColor(0xe020313e);
+        recognitionLabel=new TextView(this);recognitionLabel.setTextColor(Color.WHITE);recognitionLabel.setPadding(dp(8),dp(4),dp(8),dp(4));recognitionOverlay.addView(recognitionLabel);
+        LinearLayout recognitionControls=new LinearLayout(this);
+        recognitionControls.addView(toggle("Answer",()->answerRecognition()));
+        recognitionControls.addView(toggle("Reset camera",()->galleryReset=true));
+        recognitionControls.addView(toggle("Close",()->exitGallery()));
+        recognitionOverlay.addView(recognitionControls);recognitionOverlay.setVisibility(View.GONE);
+        root.addView(recognitionOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         replayOverlay=new LinearLayout(this);replayOverlay.setOrientation(LinearLayout.VERTICAL);replayOverlay.setBackgroundColor(0xe020313e);
         replayOverlay.setPadding(dp(8),dp(4),dp(8),dp(4));
         replayClockLabel=new TextView(this);replayClockLabel.setTextColor(Color.WHITE);replayOverlay.addView(replayClockLabel);
