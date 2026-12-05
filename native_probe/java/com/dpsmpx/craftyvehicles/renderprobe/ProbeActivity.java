@@ -64,7 +64,7 @@ public final class ProbeActivity extends Activity {
     }
     private GLSurfaceView view;
     private TextView status;
-    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.20\nStarter geometry and recorded Godot physics at 120 Hz; separate Android producer and GLES consumer through CVL1/JNI. No interactive solver or game UI.\nPCF4 vs PCF4+conservative camera frustum culling ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
+    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.21\nStarter geometry and recorded Godot physics at 120 Hz; separate Android producer and GLES consumer through CVL1/JNI. No interactive solver or game UI.\nPCF4 vs PCF4+conservative camera frustum culling ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
     private void log(String s) {
         synchronized(journal) { journal.append(s).append('\n'); }
         android.util.Log.i("CVNative",s);

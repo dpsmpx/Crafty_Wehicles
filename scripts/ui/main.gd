@@ -23,6 +23,14 @@ var native_stream_elapsed:=0.0
 var native_stream_last_stats:=PackedInt64Array()
 const NativeRenderGate=preload("res://scripts/ui/native_render_gate.gd")
 var native_render_gate=NativeRenderGate.new()
+const NativeABBA=preload("res://scripts/ui/native_abba.gd")
+var native_abba=NativeABBA.new()
+var abba_ticks:=0
+var abba_anchor:=Vector3.ZERO
+var abba_body_id:=0
+var abba_window:=Vector2i.ZERO
+var abba_context_key:=""
+var abba_anchor_locked:=false
 var trace=PerformanceTrace.new()
 var recovery=Recovery.new()
 var device_report=DeviceReport.new()
@@ -209,6 +217,7 @@ func _ready() -> void:
 		show_recovery.call_deferred()
 
 func clear_mode() -> void:
+	abort_native_abba("mode changed")
 	clear_native_preview()
 	native_pose_bridge.reset()
 	if is_instance_valid(part_browser):
@@ -584,6 +593,10 @@ func start_test() -> void:
 			gpu_button.text="GLES3: GPU-кадр" if settings.locale=="ru" else "GLES3: GPU frame"
 			var stream_button:=button(top,"Native GPU stream",toggle_native_stream)
 			stream_button.text="GLES3: рендерер (тест)" if settings.locale=="ru" else "GLES3: renderer (test)"
+			var abba_button:=button(top,"Native ABBA",toggle_native_abba)
+			abba_button.text="GLES3: авто A/B" if settings.locale=="ru" else "GLES3: auto A/B"
+			var copy_abba:=button(top,"Copy A/B",copy_native_abba)
+			copy_abba.text="Копировать A/B" if settings.locale=="ru" else "Copy A/B"
 	button(top,"Touch controls",show_touch_settings)
 	button(top,"Gamepad settings",show_gamepad_settings)
 	if assembly.transmission.config["mode"]=="manual":
@@ -631,6 +644,7 @@ func start_test() -> void:
 	create_drive_controls(inputs)
 
 func spawn_vehicle() -> void:
+	abort_native_abba("vehicle reset")
 	clear_native_preview()
 	native_pose_bridge.reset()
 	trace.reset_window()
@@ -726,6 +740,8 @@ func reset_drive_contacts() -> void:
 	touch_contacts.clear()
 
 func read_drive_input() -> Dictionary:
+	if native_abba.active:
+		return {"throttle":0.0,"steer":0.0,"brake":true,"fire":false}
 	var digital: Dictionary={
 		"gas":active("gas") or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP),
 		"reverse":active("reverse") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN),
@@ -754,6 +770,8 @@ func _physics_process(_delta: float) -> void:
 		return
 	var begin:=Time.get_ticks_usec()
 	run_drive_tick(_delta)
+	if native_abba.active:
+		abba_ticks+=1
 	if not network_driving and selected_mode=="sandbox" and is_instance_valid(assembly) and assembly.bodies.size()==1:
 		var prior: String=native_pose_bridge.state
 		native_pose_bridge.step(vehicle,world)
@@ -842,6 +860,8 @@ func clear_native_preview()->void:
 	native_preview_shared=false
 
 func request_native_preview(batch:bool=false,shared:bool=false)->void:
+	if native_abba.active:
+		return
 	if native_preview_pending or not driving or network_driving or selected_mode!="sandbox":
 		return
 	if device_report.active:
@@ -976,7 +996,10 @@ func native_backend()->String:
 		return "native_gles3_experimental"
 	return "native_starting" if is_instance_valid(native_stream_owner) else "godot"
 
-func toggle_native_stream()->void:
+func toggle_native_stream(from_abba:bool=false)->void:
+	if native_abba.active and not from_abba:
+		abort_native_abba("manual renderer switch")
+		return
 	if is_instance_valid(native_stream_owner):
 		stop_native_stream()
 		status.text="GLES3: stock renderer restored"
@@ -1064,6 +1087,97 @@ func update_native_stream(delta:float)->void:
 		trace.event("native_stream",{"published":stats[0],"last_presented_serial":stats[1],"dropped":stats[2],"distinct_acquired":stats[3],"blocked":stats[4],"readbacks":0,"stock_3d":not get_viewport().disable_3d})
 		native_stream_last_stats=stats
 
+func abba_key()->String:
+	var info:Dictionary=diagnostic_context()
+	for key in ["backend","stock_3d"]:
+		info.erase(key)
+	return str(info)
+
+func abort_native_abba(reason:String)->void:
+	if not native_abba.active:
+		return
+	native_abba.abort(reason)
+	stop_native_stream()
+	reset_drive_contacts()
+	drive_input.require_release()
+	trace.event("native_abba_aborted",{"reason":reason})
+	if is_instance_valid(status):
+		status.text="A/B: "+reason
+
+func toggle_native_abba()->void:
+	if native_abba.active:
+		abort_native_abba("cancelled by user")
+		return
+	if OS.get_name()!="Android" or RenderingServer.get_current_rendering_method()!="gl_compatibility" or not native_exclusive_eligible(true) or Engine.physics_ticks_per_second!=120 or settings.fps!=120 or device_report.active or not drive_controls_permitted():
+		status.text="A/B: requires starter sandbox, High, shadows, 120 FPS and 120 Hz."
+		return
+	# Reset once before the four stationary passes. No changes to user design.
+	spawn_vehicle()
+	if not native_exclusive_eligible(true):
+		status.text="A/B: reset failed."
+		return
+	reset_drive_contacts()
+	drive_input.require_release()
+	abba_ticks=0
+	abba_anchor=vehicle.global_position+Vector3.UP
+	abba_anchor_locked=false
+	abba_body_id=vehicle.get_instance_id()
+	abba_window=DisplayServer.window_get_size()
+	abba_context_key=abba_key()
+	native_abba.start(diagnostic_context())
+	trace.event("native_abba_start",{"order":"ABBA","warmup":NativeABBA.WARMUP,"seconds":NativeABBA.DURATION})
+	status.text="A/B: Godot warmup; vehicle braked."
+
+func copy_native_abba()->void:
+	if native_abba.complete:
+		DisplayServer.clipboard_set(native_abba.text())
+		status.text="A/B report copied."
+	elif not native_abba.active:
+		status.text=native_abba.text()
+
+func update_native_abba(delta:float)->void:
+	if not native_abba.active:
+		return
+	if not native_exclusive_eligible() or not drive_controls_permitted() or vehicle.get_instance_id()!=abba_body_id or abba_window!=DisplayServer.window_get_size() or abba_key()!=abba_context_key:
+		abort_native_abba("scene, settings or window changed")
+		return
+	if not abba_anchor_locked and native_abba.stage=="measure":
+		abba_anchor=vehicle.global_position+Vector3.UP
+		abba_anchor_locked=true
+	if abba_anchor_locked and vehicle.global_position.distance_to(abba_anchor-Vector3.UP)>0.25:
+		abort_native_abba("vehicle moved from stationary fixture")
+		return
+	var angle:float=native_abba.camera_angle()
+	camera.global_position=abba_anchor+Vector3(9.0*sin(angle),4.0,-9.0*cos(angle))
+	camera.look_at(abba_anchor)
+	update_native_stream(delta)
+	var counters:=PackedInt64Array()
+	if is_instance_valid(native_stream_owner):
+		counters=native_stream_owner.call("stream_stats")
+	var action:String=native_abba.observe(delta,native_backend(),counters,abba_ticks)
+	if action=="abort":
+		stop_native_stream()
+		reset_drive_contacts()
+		drive_input.require_release()
+		trace.event("native_abba_aborted",{"reason":native_abba.reason})
+		status.text=native_abba.text()
+	elif action=="next":
+		trace.event("native_abba_pass",native_abba.results.back())
+		if native_abba.expected()=="godot":
+			stop_native_stream()
+		elif not is_instance_valid(native_stream_owner):
+			toggle_native_stream(true)
+			if not is_instance_valid(native_stream_owner):
+				abort_native_abba("native backend refused startup")
+	elif action=="done":
+		stop_native_stream()
+		reset_drive_contacts()
+		drive_input.require_release()
+		trace.event("native_abba_complete",native_abba.summary())
+		status.text="A/B complete. Copy A/B to export report."
+	if native_abba.active:
+		status.text="A/B %d/4 | %s | %s %.1f s"%[native_abba.index+1,native_abba.expected(),native_abba.stage,native_abba.elapsed]
+
 func _process(delta: float) -> void:
 	poll_native_preview()
 	if trace.observe(delta):
@@ -1074,8 +1188,10 @@ func _process(delta: float) -> void:
 		recovery.tick(delta,model)
 	if is_instance_valid(audio):
 		audio.update(delta)
-	if is_instance_valid(native_stream_owner) and (network_driving or not driving or not is_instance_valid(vehicle)):
-		stop_native_stream()
+	if network_driving or not driving or not is_instance_valid(vehicle):
+		abort_native_abba("session changed")
+		if is_instance_valid(native_stream_owner):
+			stop_native_stream()
 	if network_driving:
 		update_network_camera(delta)
 		return
@@ -1087,9 +1203,12 @@ func _process(delta: float) -> void:
 		forward = forward.normalized()
 		var target := vehicle.global_position + Vector3.UP * 1.0
 		var desired := target - forward * 9.0 + Vector3.UP * 4.0
-		camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
-		camera.look_at(target)
-		update_native_stream(delta)
+		if native_abba.active:
+			update_native_abba(delta)
+		else:
+			camera.position = camera.position.lerp(desired, 1.0 - exp(-6.0 * delta))
+			camera.look_at(target)
+			update_native_stream(delta)
 		local_hud_elapsed+=delta
 		if local_hud_elapsed<0.2:
 			return
@@ -1137,6 +1256,7 @@ func track_touch(index: int, point: Vector2) -> void:
 			break
 
 func _exit_tree()->void:
+	abort_native_abba("session closed")
 	clear_native_preview()
 
 func _notification(what: int) -> void:
@@ -1155,6 +1275,7 @@ func _notification(what: int) -> void:
 	elif what==NOTIFICATION_APPLICATION_RESUMED:
 		drive_paused=false
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		abort_native_abba("application interrupted")
 		drive_input.require_release()
 		# Immediately attempt a neutral packet; the host timeout is still the fallback.
 		if network_driving and is_instance_valid(network):
@@ -1686,6 +1807,8 @@ func update_audio_feedback() -> void:
 	audio_outcome = outcome
 
 func show_audio_settings() -> void:
+	if native_abba.active:
+		return
 	var dialog := AcceptDialog.new()
 	dialog.title = l("Audio")
 	var contents := VBoxContainer.new()
@@ -2169,6 +2292,7 @@ func show_network_records() -> void:
 	dialog.popup_centered(Vector2i(700,500))
 
 func configure_quality() -> void:
+	abort_native_abba("graphics settings changed")
 	if is_instance_valid(native_stream_owner):
 		stop_native_stream()
 	trace.reset_window()
@@ -2239,6 +2363,8 @@ func update_performance(delta: float) -> void:
 		performance_label.text+="\n"+l("Host script %.2f ms | Snapshot peak %d B")%[network.physics_cost_us/1000.0,network.snapshot_peak_bytes]
 
 func show_graphics_settings() -> void:
+	if native_abba.active:
+		return
 	var dialog:=AcceptDialog.new()
 	dialog.title=l("Graphics")
 	var contents:=VBoxContainer.new()
@@ -2395,6 +2521,8 @@ func layout_drive_controls() -> void:
 		control.custom_minimum_size=Vector2.ZERO
 
 func show_gamepad_settings() -> void:
+	if native_abba.active:
+		return
 	if gamepad_dialog_open:
 		return
 	gamepad_dialog_open=true
@@ -2449,6 +2577,8 @@ func show_gamepad_settings() -> void:
 	dialog.popup_centered(Vector2i(610,420))
 
 func show_touch_settings() -> void:
+	if native_abba.active:
+		return
 	var dialog:=AcceptDialog.new()
 	dialog.title=l("Touch controls")
 	var contents:=VBoxContainer.new()
@@ -2864,6 +2994,8 @@ func copy_full_log() -> void:
 	status.text=l("Full log copied.")
 
 func show_device_report() -> void:
+	if native_abba.active:
+		return
 	var dialog:=AcceptDialog.new()
 	dialog.title=l("Device report")
 	var contents:=VBoxContainer.new()

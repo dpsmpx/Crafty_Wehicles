@@ -50,6 +50,31 @@ func run_test()->void:
 	for i in range(81):
 		report.observe(0.25,metrics)
 	check(report.complete and report.text().contains("Native selected frames: 20") and report.text().contains("backend: native_gles3_experimental"),"native report counts acquired frames rather than serial gaps")
+	var abba=preload("res://scripts/ui/native_abba.gd").new()
+	abba.start({"test":"synthetic"})
+	var tick_count:=0
+	for phase in range(4):
+		var expected:String=abba.expected()
+		check(expected==["godot","native_gles3_experimental","native_gles3_experimental","godot"][phase],"ABBA backend order")
+		var counters:=PackedInt64Array([0,0,0,0,0]) if phase in [1,2] else PackedInt64Array()
+		check(abba.observe(0.25,expected,counters,tick_count)=="","ABBA begins warmup")
+		for i in range(16):
+			tick_count+=30
+			abba.observe(0.25,expected,counters,tick_count)
+		check(abba.stage=="measure","ABBA excludes warmup")
+		var event:=""
+		for i in range(80):
+			tick_count+=30
+			if phase in [1,2]:
+				counters[0]+=3
+				counters[1]+=3
+				counters[3]+=2
+			event=abba.observe(0.25,expected,counters,tick_count)
+		check(event==("done" if phase==3 else "next"),"ABBA pass completes")
+	check(abba.complete and abba.results.size()==4 and is_equal_approx(float(abba.summary()["stock_fps"]),4.0) and is_equal_approx(float(abba.summary()["native_selected_fps"]),8.0),"ABBA uses distinct native acquisitions")
+	abba.start({})
+	abba.observe(0.25,"godot",PackedInt64Array(),0)
+	check(abba.observe(0.25,"native_gles3_experimental",PackedInt64Array(),0)=="abort" and not abba.complete,"ABBA cancels mixed backend")
 	var generation:int=bridge.generation
 	session.spawn_vehicle()
 	for i in range(20):

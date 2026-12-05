@@ -34,7 +34,7 @@ M look(V eye,V at){V z=norm(eye-at),x=norm(cross({0,1,0},z)),y=cross(z,x);M m;
  m.v[0]=x.x;m.v[4]=x.y;m.v[8]=x.z;m.v[12]=-dot(x,eye);
  m.v[1]=y.x;m.v[5]=y.y;m.v[9]=y.z;m.v[13]=-dot(y,eye);
  m.v[2]=z.x;m.v[6]=z.y;m.v[10]=z.z;m.v[14]=-dot(z,eye);m.v[15]=1;return m;}
-M perspective(float aspect){float f=1.f/std::tan(65.f*0.00872664626f),n=.05f,z=100.f;M m;m.v[0]=f/aspect;m.v[5]=f;m.v[10]=(z+n)/(n-z);m.v[11]=-1;m.v[14]=2*z*n/(n-z);return m;}
+M perspective(float aspect,float farPlane=100.f){float f=1.f/std::tan(65.f*0.00872664626f),n=.05f,z=farPlane;M m;m.v[0]=f/aspect;m.v[5]=f;m.v[10]=(z+n)/(n-z);m.v[11]=-1;m.v[14]=2*z*n/(n-z);return m;}
 M ortho(float r,float n,float f){M m;m.v[0]=m.v[5]=1/r;m.v[10]=-2/(f-n);m.v[14]=-(f+n)/(f-n);m.v[15]=1;return m;}
 constexpr int SHADOW_SIZE=2048;
 GLuint vao=0,vbo=0,ibo=0,depthTex=0,fbo=0,mainProgram=0,optimizedProgram=0,pcfProgram=0,depthProgram=0,depthVao=0,depthVbo=0,compactIbo=0,sortedIbo=0;
@@ -435,7 +435,8 @@ std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=
  }
  if(externalCamera){eye=externalCamera[0];target=externalCamera[1];}
  M view=look(eye,target);float aspect=float(width)/std::max(1,height);
- M vp=mul(perspective(aspect),view);
+ // Embedded chase camera matches Godot Camera3D defaults (near .05, far 4000, vertical FOV 65). Keep standalone probe baseline.
+ M vp=mul(perspective(aspect,externalCamera?4000.f:100.f),view);
  V forward=norm(target-eye),sun=norm({-0.384f,0.743f,0.548f});
  std::array<M,4> light{};constexpr float split[5]={.05f,10,20,50,100};
  const bool moving=phase>=6;
