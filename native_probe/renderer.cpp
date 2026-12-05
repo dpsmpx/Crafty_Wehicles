@@ -15,6 +15,7 @@
 #include <chrono>
 #include "draw_order.h"
 #include "frustum.h"
+#include "motion.h"
 namespace {
 struct V {float x,y,z;};
 V operator+(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
@@ -35,8 +36,13 @@ constexpr int SHADOW_SIZE=2048;
 GLuint vao=0,vbo=0,ibo=0,depthTex=0,fbo=0,mainProgram=0,optimizedProgram=0,pcfProgram=0,depthProgram=0,depthVao=0,depthVbo=0,compactIbo=0,sortedIbo=0;
 GLsizei indexCount=0; int width=1,height=1;
 GLint depthVP=-1;
+GLuint movingDepthProgram=0,movingColorProgram=0;
+GLint movingDepthVP=-1,movingDepthPose=-1,movingDepthFirst=-1,movingColorPose=-1,movingColorFirst=-1;
+uint32_t vehicleFirst=0;
+std::vector<float> vehicleData,transformedData,transformedPositions;
+
 struct Uniforms { GLint vp=-1,view=-1,light=-1,sun=-1; };
-Uniforms uniforms[3];
+Uniforms uniforms[4];
 bool compactIndices=false;
 size_t sortedStride=0;
 std::vector<cv_frustum::Span> bounds;
@@ -208,6 +214,23 @@ std::string makePcfFragment(){
    shade=r/9.0;)PCF");
  return source;
 }
+// Generate a separate dynamic shader path: the existing PCF4 and depth
+// reference programs stay byte-for-byte unchanged.
+std::string movingVertex(const char* original,bool depth){
+ std::string source=original;
+ const std::string entry="void main(){";
+ auto i=source.find(entry);
+ if(i==std::string::npos)return {};
+ source.insert(i,"uniform highp mat4 objectPose;\nuniform highp int vehicleFirst;\n");
+ const std::string position=depth?"gl_Position=vp*vec4(p,1.0);":"vec4 pos=vec4(p,1.0);normal=n;";
+ const std::string replacement=depth?
+  "vec4 pos=vec4(p,1.0);if(gl_VertexID>=vehicleFirst)pos=objectPose*pos;gl_Position=vp*pos;":
+  "vec4 pos=vec4(p,1.0);normal=n;if(gl_VertexID>=vehicleFirst){pos=objectPose*pos;normal=mat3(objectPose)*n;}";
+ i=source.find(position);
+ if(i==std::string::npos)return {};
+ source.replace(i,position.size(),replacement);
+ return source;
+}
 GLuint shader(GLenum type,const char* source){
  GLuint s=glCreateShader(type);glShaderSource(s,1,&source,nullptr);glCompileShader(s);GLint ok=0;glGetShaderiv(s,GL_COMPILE_STATUS,&ok);
  if(!ok){char msg[2048]{};glGetShaderInfoLog(s,sizeof msg,nullptr,msg);error=msg;glDeleteShader(s);return 0;}return s;
@@ -220,9 +243,14 @@ GLuint program(const char*a,const char*b){
 uint32_t read32(const uint8_t*p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
 bool setup(const std::vector<uint8_t>&d,int samples){
  ready=false;error.clear();queries={};activePhase=-1;wasMeasuring=false;resetStats();
- if(d.size()<16||std::memcmp(d.data(),"CVM2",4)){error="invalid fixture header";return false;}
+ if(d.size()<20||std::memcmp(d.data(),"CVM3",4)){error="invalid fixture header";return false;}
  uint32_t nv=read32(d.data()+4),ni=read32(d.data()+8),ns=read32(d.data()+12);
- if(nv==0||ni==0||ni%3||nv>1000000||ni>3000000||ns==0||ns>ni/3||16ull+48ull*nv+4ull*ni+4ull*ns!=d.size()){error="invalid fixture size";return false;}
+ if(nv==0||ni==0||ni%3||nv>1000000||ni>3000000||ns==0||ns>ni/3||20ull+48ull*nv+4ull*ni+4ull*ns!=d.size()){error="invalid fixture size";return false;}
+ vehicleFirst=read32(d.data()+d.size()-4);
+ if(!vehicleFirst||vehicleFirst>=nv){error="invalid vehicle vertex partition";return false;}
+ vehicleData.resize(12ull*(nv-vehicleFirst));
+ std::memcpy(vehicleData.data(),d.data()+16+48ull*vehicleFirst,vehicleData.size()*sizeof(float));
+ transformedData.resize(vehicleData.size());transformedPositions.resize(3ull*(nv-vehicleFirst));
  std::vector<uint32_t> source(ni);
  for(uint32_t i=0;i<ni;i++){source[i]=read32(d.data()+16+48ull*nv+4ull*i);if(source[i]>=nv){error="invalid index";return false;}}
  std::vector<cv_order::Span> spans;spans.reserve(ns);
@@ -233,7 +261,9 @@ bool setup(const std::vector<uint8_t>&d,int samples){
   if(!count||count%3||count>ni-offset){error="invalid surface span";return false;}
   cv_order::Span span;span.first=offset;span.count=count;
   cv_frustum::Span bound;bound.first=offset;bound.count=count;
+  const bool vehicle=source[offset]>=vehicleFirst;
   for(size_t j=offset;j<offset+count;j++){
+   if((source[j]>=vehicleFirst)!=vehicle){error="surface crosses object partition";return false;}
    float xyz[3];std::memcpy(xyz,d.data()+16+48ull*source[j],12);
    for(int k=0;k<3;k++){if(!std::isfinite(xyz[k])){error="nonfinite position";return false;}span.center[k]+=double(xyz[k])/count;}
    bound.add(xyz);
@@ -246,6 +276,11 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  mainProgram=program(vertex,fragment);optimizedProgram=program(optimizedVertex,optimizedFragment);
  pcfProgram=program(optimizedVertex,pcfSource.c_str());
  depthProgram=program(depthVertex,depthFragment);if(!mainProgram||!optimizedProgram||!pcfProgram||!depthProgram)return false;
+ const auto movingDepth=movingVertex(depthVertex,true),movingColor=movingVertex(optimizedVertex,false);
+ if(movingDepth.empty()||movingColor.empty()){error="dynamic vertex shader mismatch";return false;}
+ movingDepthProgram=program(movingDepth.c_str(),depthFragment);
+ movingColorProgram=program(movingColor.c_str(),pcfSource.c_str());
+ if(!movingDepthProgram||!movingColorProgram)return false;
  indexCount=GLsizei(ni);
  glGenVertexArrays(1,&vao);glBindVertexArray(vao);
  glGenBuffers(1,&vbo);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,48ull*nv,d.data()+16,GL_STATIC_DRAW);
@@ -294,8 +329,14 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){error="shadow framebuffer incomplete";return false;}
  glBindFramebuffer(GL_FRAMEBUFFER,0);
  depthVP=glGetUniformLocation(depthProgram,"vp");
- for(int i=0;i<3;i++){
-  GLuint p=i==2?pcfProgram:(i==1?optimizedProgram:mainProgram);
+ movingDepthVP=glGetUniformLocation(movingDepthProgram,"vp");
+ movingDepthPose=glGetUniformLocation(movingDepthProgram,"objectPose");
+ movingDepthFirst=glGetUniformLocation(movingDepthProgram,"vehicleFirst");
+ movingColorPose=glGetUniformLocation(movingColorProgram,"objectPose");
+ movingColorFirst=glGetUniformLocation(movingColorProgram,"vehicleFirst");
+ if(movingDepthVP<0||movingDepthPose<0||movingDepthFirst<0||movingColorPose<0||movingColorFirst<0){error="dynamic uniforms unavailable";return false;}
+ for(int i=0;i<4;i++){
+  GLuint p=i==3?movingColorProgram:(i==2?pcfProgram:(i==1?optimizedProgram:mainProgram));
   uniforms[i]={glGetUniformLocation(p,"vp"),glGetUniformLocation(p,"view"),glGetUniformLocation(p,"lightVP[0]"),glGetUniformLocation(p,"lightDir")};
   glUseProgram(p);glUniform1i(glGetUniformLocation(p,"shadowMap"),0);
  }
@@ -313,7 +354,7 @@ bool setup(const std::vector<uint8_t>&d,int samples){
 }
 std::string frame(double t,int phase,bool report,bool measure){
  if(!ready)return "not ready";
- if(phase<0||phase>5)return "invalid phase";
+ if(phase<0||phase>6)return "invalid phase";
  if(activePhase!=phase){activePhase=phase;resetStats();}
  if(!measure||!wasMeasuring)resetStats();
  wasMeasuring=measure;
@@ -328,8 +369,12 @@ std::string frame(double t,int phase,bool report,bool measure){
  M vp=mul(perspective(aspect),view);
  V forward=norm(target-eye),sun=norm({-0.384f,0.743f,0.548f});
  std::array<M,4> light{};constexpr float split[5]={.05f,10,20,50,100};
+ const bool moving=phase==6;
+ const auto pose=cv_motion::pose(t);
  glBindVertexArray(phase?depthVao:vao);glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,SHADOW_SIZE,SHADOW_SIZE);
- glUseProgram(depthProgram);glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.0f,1.0f);
+ glUseProgram(moving?movingDepthProgram:depthProgram);
+ if(moving){glUniformMatrix4fv(movingDepthPose,1,GL_FALSE,pose.data());glUniform1i(movingDepthFirst,GLint(vehicleFirst));}
+ glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.0f,1.0f);
  for(int i=0;i<4;i++){
    float near=split[i],far=split[i+1],half=(far-near)*.5f;
    V center=eye+forward*((far+near)*.5f);
@@ -337,7 +382,7 @@ std::string frame(double t,int phase,bool report,bool measure){
    float radius=std::ceil(std::sqrt(half*half+h*h*(1+aspect*aspect)));
    light[i]=mul(ortho(radius,0,2*radius+150),look(center+sun*(radius+75),center));
    glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,depthTex,0,i);glClear(GL_DEPTH_BUFFER_BIT);
-   glUniformMatrix4fv(depthVP,1,GL_FALSE,light[i].v);glDrawElements(GL_TRIANGLES,indexCount,phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,nullptr);
+   glUniformMatrix4fv(moving?movingDepthVP:depthVP,1,GL_FALSE,light[i].v);glDrawElements(GL_TRIANGLES,indexCount,phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,nullptr);
  }
  glDisable(GL_POLYGON_OFFSET_FILL);glBindFramebuffer(GL_FRAMEBUFFER,0);
  finishPass(shadowQuery);
@@ -359,7 +404,9 @@ std::string frame(double t,int phase,bool report,bool measure){
   glDepthMask(GL_FALSE);
   glDepthFunc(GL_EQUAL);
  }
- glUseProgram(phase>=2?pcfProgram:(phase==1?optimizedProgram:mainProgram));const auto&u=uniforms[std::min(phase,2)];
+ glUseProgram(moving?movingColorProgram:(phase>=2?pcfProgram:(phase==1?optimizedProgram:mainProgram)));
+ const auto&u=uniforms[moving?3:std::min(phase,2)];
+ if(moving){glUniformMatrix4fv(movingColorPose,1,GL_FALSE,pose.data());glUniform1i(movingColorFirst,GLint(vehicleFirst));}
  glUniformMatrix4fv(u.vp,1,GL_FALSE,vp.v);glUniformMatrix4fv(u.view,1,GL_FALSE,view.v);
  glUniformMatrix4fv(u.light,4,GL_FALSE,light[0].v);glUniform3f(u.sun,sun.x,sun.y,sun.z);
  glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,depthTex);
@@ -394,22 +441,42 @@ std::string frame(double t,int phase,bool report,bool measure){
 }
 // Compare resolved full-resolution window color at identical camera poses.
 // This is deliberately outside timed runs. No depth or quality setting changes.
-std::string validatePcf(){
- if(!ready||width<=1||height<=1||uint64_t(width)*height>20000000)return "Frustum parity unavailable: invalid surface";
+// Outside timed runs only: bake the same moving pose on CPU into the
+// existing reference streams, then restore the immutable source data.
+void uploadReferencePose(double t,bool restore){
+ const auto pose=cv_motion::pose(t);
+ transformedData=vehicleData;
+ for(size_t i=0;i<vehicleData.size();i+=12){
+  const auto pos=restore?std::array<float,3>{{vehicleData[i],vehicleData[i+1],vehicleData[i+2]}}:cv_motion::transform(pose,&vehicleData[i],true);
+  const auto normal=restore?std::array<float,3>{{vehicleData[i+3],vehicleData[i+4],vehicleData[i+5]}}:cv_motion::transform(pose,&vehicleData[i+3],false);
+  for(int k=0;k<3;k++){
+   transformedData[i+k]=pos[k];transformedData[i+3+k]=normal[k];transformedPositions[i/4+k]=pos[k];
+  }
+ }
+ glBindBuffer(GL_ARRAY_BUFFER,vbo);
+ glBufferSubData(GL_ARRAY_BUFFER,48ull*vehicleFirst,transformedData.size()*sizeof(float),transformedData.data());
+ glBindBuffer(GL_ARRAY_BUFFER,depthVbo);
+ glBufferSubData(GL_ARRAY_BUFFER,12ull*vehicleFirst,transformedPositions.size()*sizeof(float),transformedPositions.data());
+}
+std::string validateVariant(int candidate,const char* name){
+ if(!ready||width<=1||height<=1||uint64_t(width)*height>20000000)return std::string(name)+" unavailable: invalid surface";
  const size_t pixels=size_t(width)*height,bytes=pixels*4;
  std::vector<uint8_t> a(bytes),b(bytes);
  uint64_t count=0,over1=0,over2=0,over4=0,sum=0;
  int peak=0;std::string result;
  for(int k=0;k<6;k++){
   const double orbit=6.0*k;
+  if(candidate==6)uploadReferencePose(orbit,false);
   frame(orbit,2,false,false);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,a.data());
   GLenum e=glGetError();
-  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Frustum parity unavailable: reference readback GL error 0x%x",unsigned(e));return msg;}
-  frame(orbit,5,false,false);
+  if(candidate==6)uploadReferencePose(orbit,true);
+  GLenum restoreError=glGetError();
+  if(e!=GL_NO_ERROR||restoreError!=GL_NO_ERROR){char msg[160];std::snprintf(msg,sizeof msg,"%s unavailable: reference readback or restore GL error 0x%x/0x%x",name,unsigned(e),unsigned(restoreError));return msg;}
+  frame(orbit,candidate,false,false);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,b.data());
   e=glGetError();
-  if(e!=GL_NO_ERROR){char msg[100];std::snprintf(msg,sizeof msg,"Frustum parity unavailable: candidate readback GL error 0x%x",unsigned(e));return msg;}
+  if(e!=GL_NO_ERROR){char msg[160];std::snprintf(msg,sizeof msg,"%s unavailable: candidate readback GL error 0x%x",name,unsigned(e));return msg;}
   uint64_t localSum=0,localOver2=0;int localPeak=0;
   for(size_t i=0;i<bytes;i+=4){
    int pd=0;
@@ -422,23 +489,28 @@ std::string validatePcf(){
   }
   count+=pixels;sum+=localSum;peak=std::max(peak,localPeak);
   char line[256];
-  std::snprintf(line,sizeof line,"[CVNative] frustum_parity orbit=%.1f pixels=%zu mae_rgb=%.6f max_channel=%d pixels_gt2=%llu\n",orbit,pixels,double(localSum)/(3*pixels),localPeak,(unsigned long long)localOver2);
+  std::snprintf(line,sizeof line,"[CVNative] %s orbit=%.1f pixels=%zu mae_rgb=%.6f max_channel=%d pixels_gt2=%llu\n",name,orbit,pixels,double(localSum)/(3*pixels),localPeak,(unsigned long long)localOver2);
   result+=line;
  }
  // Conservative acceptance: candidate must never deviate by more than two
  // 8-bit levels in these sampled images. Always benchmark, never auto-promote.
  char line[384];
- std::snprintf(line,sizeof line,"[CVNative] frustum_parity verdict=%s pixels=%llu mae_rgb=%.6f max_channel=%d pixels_gt1=%llu pixels_gt2=%llu pixels_gt4=%llu",peak<=2?"PASS":"FAIL",(unsigned long long)count,double(sum)/(3*count),peak,(unsigned long long)over1,(unsigned long long)over2,(unsigned long long)over4);
+ std::snprintf(line,sizeof line,"[CVNative] %s verdict=%s pixels=%llu mae_rgb=%.6f max_channel=%d pixels_gt1=%llu pixels_gt2=%llu pixels_gt4=%llu",name,peak<=2?"PASS":"FAIL",(unsigned long long)count,double(sum)/(3*count),peak,(unsigned long long)over1,(unsigned long long)over2,(unsigned long long)over4);
  result+=line;
  activePhase=-1;wasMeasuring=false;resetStats();
  return result;
+}
+std::string validatePcf(){
+ const auto frustum=validateVariant(5,"frustum_parity");
+ const auto motion=validateVariant(6,"motion_parity");
+ return frustum+"\n"+motion;
 }
 }
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_initialize(JNIEnv* env,jclass,jbyteArray bytes,jint samples){
  std::vector<uint8_t>d(env->GetArrayLength(bytes));env->GetByteArrayRegion(bytes,0,jsize(d.size()),reinterpret_cast<jbyte*>(d.data()));
  if(!setup(d,samples))return env->NewStringUTF(("ERROR "+error).c_str());
  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);char buf[512];
- std::snprintf(buf,sizeof buf,"OK GLES=%s GPU=%s vertices=%u triangles=%u source_surfaces=%u MSAA=%d shadows=4x2048 depth24 PCF=3x3 GPU_timer=%d order_sectors=72 order_bytes=%zu",glGetString(GL_VERSION),glGetString(GL_RENDERER),read32(d.data()+4),read32(d.data()+8)/3,read32(d.data()+12),actual,int(timer),sortedStride*cv_order::directions);
+ std::snprintf(buf,sizeof buf,"OK GLES=%s GPU=%s vertices=%u triangles=%u source_surfaces=%u MSAA=%d shadows=4x2048 depth24 PCF=3x3 GPU_timer=%d order_sectors=72 order_bytes=%zu vehicle_first=%u",glGetString(GL_VERSION),glGetString(GL_RENDERER),read32(d.data()+4),read32(d.data()+8)/3,read32(d.data()+12),actual,int(timer),sortedStride*cv_order::directions,vehicleFirst);
  return env->NewStringUTF(buf);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_resize(JNIEnv*,jclass,jint w,jint h){width=std::max(1,int(w));height=std::max(1,int(h));}

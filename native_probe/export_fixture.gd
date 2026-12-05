@@ -49,8 +49,14 @@ func run()->void:
 	var body:=Factory.create(model)
 	body.position=Vector3(0,1.6,0)
 	body.freeze=true
-	world.add_child(body)
+	# Capture static geometry first; the vehicle vertex tail is a rigid
+	# object in the native probe. World is identity; body pose is baked.
 	collect(world,Transform3D.IDENTITY)
+	var vehicle_first:=int(vertices.size()/12)
+	world.add_child(body)
+	collect(body,Transform3D.IDENTITY)
+	if vehicle_first<=0 or vehicle_first>=int(vertices.size()/12):
+		failed=true
 	if failed or vertices.size()<1200 or indices.size()<300 or model.parts.size()!=15:
 		push_error("Native fixture export failed")
 		quit(1)
@@ -60,14 +66,15 @@ func run()->void:
 		push_error("Native fixture cannot be written")
 		quit(1)
 		return
-	file.store_buffer("CVM2".to_ascii_buffer())
+	file.store_buffer("CVM3".to_ascii_buffer())
 	file.store_32(int(vertices.size()/12))
 	file.store_32(indices.size())
 	file.store_32(surfaces)
 	file.store_buffer(vertices.to_byte_array())
 	file.store_buffer(indices.to_byte_array())
 	file.store_buffer(spans.to_byte_array())
+	file.store_32(vehicle_first)
 	file.close()
-	print("Native fixture: vertices=",int(vertices.size()/12)," triangles=",int(indices.size()/3)," source_surfaces=",surfaces," parts=15")
+	print("Native fixture: vertices=",int(vertices.size()/12)," triangles=",int(indices.size()/3)," source_surfaces=",surfaces," vehicle_first=",vehicle_first," parts=15")
 	world.queue_free()
 	quit(0)

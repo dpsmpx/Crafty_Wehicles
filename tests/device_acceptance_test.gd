@@ -49,7 +49,11 @@ func run_test()->void:
 	root.add_child(scene)
 	await process_frame
 	var info:Dictionary=scene.diagnostic_context()
-	check(info["version"]=="0.1.0-alpha.10" and info["physics_hz"]==120,"build identity")
+	var project_version:=str(ProjectSettings.get_setting("application/config/version",""))
+	var preset:=ConfigFile.new()
+	check(preset.load("res://export_presets.cfg")==OK,"Android preset readable")
+	check(not project_version.is_empty() and info["version"]==project_version and str(preset.get_value("preset.0.options","version/name",""))==project_version and int(preset.get_value("preset.0.options","version/code",0))>0,"build identity")
+	check(info["physics_hz"]==120,"default physics rate")
 	scene.show_device_report()
 	await process_frame
 	scene.queue_free()

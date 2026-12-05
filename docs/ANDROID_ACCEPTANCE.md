@@ -1,4 +1,4 @@
-# Android acceptance — 0.1.0-alpha.10 (code 32)
+# Android acceptance — 0.1.0-alpha.11 (code 33)
 
 **Status: not performed on a real device.** Use signed CI artifact; this is a development candidate, not an official release.
 
@@ -32,3 +32,5 @@ Build 30 native probe: wait for full-resolution pixel parity results and all fou
 Build 31: on main APK check graphics settings show 120 Hz by default, restart after selecting 60 or 120, compare same vehicle and route at high/120 FPS. Check observed_physics_hz near configured rate, steering response, suspension, collisions, energy, joints, combat, and host/client play; no assumption of full equivalence. Native probe: 88 seconds after six-pose readback, PCF4 vs depth prepass; copy full log including parity verdict. The probe still contains no live solver.
 
 Build 32: install native probe only; wait for opaque_order_parity and four 22-second ABBA blocks. Copy whole log after A/B complete. No quality downgrade. 120 Hz sandbox physical cadence validated in Build 31; multiplayer, complex assemblies and collision behavior still require acceptance.
+
+Build 33 follow-up: CI 47544356667 failed at device acceptance because the test hardcoded alpha.10. Compare nonempty project version, runtime diagnostic version, and Android export preset version instead; separately retain the default 120 Hz assertion. Keep build 33 (no published alpha.11). CVM3 fixture now partitions ground and starter vehicle by vertex range, validates whole-surface ownership, and provides a separate rigid GPU transform path for both PCF4 color/normal and all four shadow passes. No per-frame vertex uploads in the moving GPU demo. Compare six full-resolution moving poses against CPU-baked reference geometry (temporary uploads only during validation), restore original buffers, then run unchanged frustum ABBA and display the scripted rigid vehicle with moving shadows. CPU regressions cover identity, rigid normal length and translation. No live solver, wheel articulation, full game integration or speed claim; device parity and CI pending.

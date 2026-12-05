@@ -1,5 +1,6 @@
 #include "draw_order.h"
 #include "frustum.h"
+#include "motion.h"
 #include <cassert>
 #include <iostream>
 int main(){
@@ -46,6 +47,17 @@ int main(){
  assert(!cv_frustum::outside(box(0,{0,0,-2},{.2f,.2f,0}),q));
  assert(!cv_frustum::outside(box(0,{-3,0,-2},{3,.2f,-2}),q));
  assert(cv_frustum::outside(box(0,{4,0,-2},{5,.2f,-2}),q));
+ const float point[3]={1,2,3},normal[3]={0,0,1};
+ const auto identityPose=cv_motion::pose(0);
+ assert((cv_motion::transform(identityPose,point,true)==std::array<float,3>{{1,2,3}}));
+ for(int i=0;i<100;i++){
+  const auto m=cv_motion::pose(i*.25);
+  const auto v=cv_motion::transform(m,point,true),n=cv_motion::transform(m,normal,false);
+  assert(std::abs(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]-1)<1e-6);
+  assert(v[1]==2&&n[1]==0);
+  assert(std::abs(cv_motion::transform(m,point,false)[0]+m[12]-v[0])<1e-6);
+ }
+ std::cout<<"Rigid object motion: identity, translation and rotation passed\\n";
  std::cout<<"Conservative frustum: six planes, boundary, perspective and original span order passed\n";
  std::cout<<"Opaque surface order: all 72 sectors passed; stable ties and exact span preservation\n";
 }
