@@ -489,6 +489,16 @@ final class UiLanguage {
         RU.put("Diagnostics","Диагностика");
         RU.put("Automatic benchmark","Автоматический бенчмарк");
         RU.put("Model gallery","Галерея моделей");
+        RU.put("Review model","Оценить модель");
+        RU.put("Model review report","Отчёт приёмки моделей");
+        RU.put("Model review notes","Замечания по модели");
+        RU.put("Looks correct","Выглядит корректно");
+        RU.put("Needs improvement","Требует доработки");
+        RU.put("Describe the issue","Опишите замечание");
+        RU.put("Not reviewed","Не проверено");
+        RU.put("Previous or legacy review","Старая оценка или Legacy");
+        RU.put("Reviewed (current detailed build)","Проверено (текущая сборка Detailed)");
+        RU.put("One observation, not full model acceptance.","Одна оценка, а не полная приёмка модели.");
         RU.put("Port node","Узел порта");
         RU.put("Model health","Прочность модели");
         RU.put("Preview state","Состояние модели");

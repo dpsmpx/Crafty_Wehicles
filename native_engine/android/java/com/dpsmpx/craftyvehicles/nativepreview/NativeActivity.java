@@ -283,10 +283,69 @@ public final class NativeActivity extends Activity {
     private TextView galleryLabel;
     private Button galleryModeButton,galleryTextureButton,galleryOrientationButton,galleryHealthButton,galleryStateButton;
     private PartCatalog galleryCatalog;
+    private ModelReview galleryReview;
+    private String galleryBuild;
+    private SharedPreferences reviewPrefs(){return getSharedPreferences("native_model_review",MODE_PRIVATE);}
+    private void loadGalleryReview(){
+        galleryBuild=buildStamp();
+        galleryReview=ModelReview.parse(reviewPrefs().getString("journal",""));
+    }
+    private boolean persistGalleryReview(ModelReview candidate){
+        if(!reviewPrefs().edit().putString("journal",candidate.encode()).commit()){
+            Toast.makeText(this,tr("Report save failed"),Toast.LENGTH_SHORT).show();return false;
+        }
+        galleryReview=candidate;return true;
+    }
+    private void reviewGalleryPart(){
+        if(!galleryViewing||galleryClosing)return;
+        final PartCatalog.Part part=galleryCatalog.parts.get(galleryIndex);
+        final String build=galleryBuild;
+        final boolean detailed=galleryDetailed,texture=galleryTexture;
+        final int orientation=galleryOrientation,health=galleryHealth,state=galleryState;
+        ModelReview.Entry old=galleryReview.get(part.id);
+        EditText note=new EditText(this);note.setHint(tr("Model review notes"));
+        note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(ModelReview.NOTE_LIMIT)});
+        if(old!=null)note.setText(old.note);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(16),dp(8),dp(16),0);
+        TextView context=new TextView(this);
+        context.setText(tr(part.name)+" · "+tr(detailed?"Detailed models":"Legacy models")+" · "+tr("Orientation")+" "+(orientation+1)+" · "+tr("Model health")+" "+health+"%\n"+tr("One observation, not full model acceptance."));
+        form.addView(context);form.addView(note);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Review model")).setView(form)
+            .setPositiveButton(tr("Looks correct"),null).setNeutralButton(tr("Needs improvement"),null)
+            .setNegativeButton(tr("Cancel"),null).create();
+        dialog.setOnShowListener(v->{
+            for(int button:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEUTRAL}){
+                dialog.getButton(button).setOnClickListener(clicked->{
+                    if(!galleryViewing||galleryClosing){dialog.dismiss();return;}
+                    int status=button==AlertDialog.BUTTON_POSITIVE?1:2;
+                    String text=note.getText().toString();
+                    if(status==2&&ModelReview.clean(text,ModelReview.NOTE_LIMIT).isEmpty()){note.setError(tr("Describe the issue"));return;}
+                    ModelReview candidate=ModelReview.parse(galleryReview.encode());
+                    if(candidate.put(new ModelReview.Entry(part.id,build,detailed,texture,orientation,health,state,status,text))&&persistGalleryReview(candidate)){
+                        updateGalleryLabel();dialog.dismiss();
+                    }
+                });
+            }
+        });
+        dialog.show();
+    }
+    private void exportModelReview(){
+        PartCatalog catalog=PartCatalog.parse(galleryCatalog());
+        if(catalog.parts.isEmpty())return;
+        ModelReview journal=ModelReview.parse(reviewPrefs().getString("journal",""));
+        String report=journal.report(catalog,buildStamp());
+        AtomicFile target=new AtomicFile(new File(getFilesDir(),"native-model-review.txt"));FileOutputStream stream=null;
+        try{
+            stream=target.startWrite();stream.write(report.getBytes(StandardCharsets.UTF_8));target.finishWrite(stream);stream=null;
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Crafty Vehicles model review",report));
+            Toast.makeText(this,tr("Report copied and saved"),Toast.LENGTH_SHORT).show();
+        }catch(java.io.IOException e){if(stream!=null)target.failWrite(stream);Toast.makeText(this,tr("Report save failed"),Toast.LENGTH_SHORT).show();}
+    }
     private void startGallery(){
         if(paused||modePending||benchmarkRunning||replayViewing||handle==0)return;
         galleryCatalog=PartCatalog.parse(galleryCatalog());
         if(galleryCatalog.parts.isEmpty())return;
+        loadGalleryReview();
         clearInput();modePending=true;galleryClosing=false;galleryIndex=0;
         galleryDetailed=graphics.models;galleryTexture=true;galleryReset=true;
         galleryOrientation=0;galleryHealth=100;galleryState=-1;
@@ -298,7 +357,11 @@ public final class NativeActivity extends Activity {
     }
     private void updateGalleryLabel(){
         PartCatalog.Part p=galleryCatalog.parts.get(galleryIndex);
-        galleryLabel.setText((galleryIndex+1)+"/"+galleryCatalog.parts.size()+" · "+tr(p.name)+" · "+p.id+" · "+p.dimensions);
+        ModelReview.Entry reviewed=galleryReview.get(p.id);
+        int[] counts=galleryReview.counts(galleryCatalog,galleryBuild);
+        String result=reviewed==null?tr("Not reviewed"):!reviewed.current(galleryBuild)||!reviewed.detailed?tr("Previous or legacy review"):tr(reviewed.status==1?"Looks correct":"Needs improvement");
+        galleryLabel.setText((galleryIndex+1)+"/"+galleryCatalog.parts.size()+" · "+tr(p.name)+" · "+p.id+" · "+p.dimensions+" · "+result+
+            "\n"+tr("Reviewed (current detailed build)")+" "+(counts[0]+counts[1])+"/"+galleryCatalog.parts.size()+" · "+tr("Needs improvement")+" "+counts[1]);
         galleryModeButton.setText(tr(galleryDetailed?"Detailed models":"Legacy models"));
         galleryTextureButton.setText(tr(galleryTexture?"Textures on":"Textures off"));
         galleryOrientationButton.setText(tr("Orientation")+" "+(galleryOrientation+1)+"/24");
@@ -806,6 +869,7 @@ public final class NativeActivity extends Activity {
                 menuAction(body,"Diagnostics",()->saveJournal(true),false);
                 menuAction(body,"Automatic benchmark",()->startBenchmark(),true);
                 menuAction(body,"Model gallery",()->startGallery(),false);
+                menuAction(body,"Model review report",()->exportModelReview(),false);
                 menuAction(body,"Benchmark report",()->saveBenchmark(true),false);
                 break;
         }
@@ -5039,6 +5103,8 @@ public final class NativeActivity extends Activity {
         });galleryControls.addView(galleryOrientationButton);
         galleryHealthButton=toggle("Model health",()->{galleryHealth=galleryHealth==100?50:galleryHealth==50?0:100;updateGalleryLabel();});galleryControls.addView(galleryHealthButton);
         galleryStateButton=toggle("Preview state",()->{galleryState=galleryState<0?0:galleryState==0?50:galleryState==50?100:-1;updateGalleryLabel();});galleryControls.addView(galleryStateButton);
+        galleryControls.addView(toggle("Review model",()->reviewGalleryPart()));
+        galleryControls.addView(toggle("Model review report",()->exportModelReview()));
         galleryControls.addView(toggle("Reset camera",()->galleryReset=true));galleryControls.addView(toggle("Close",()->exitGallery()));
         HorizontalScrollView galleryScroll=new HorizontalScrollView(this);galleryScroll.addView(galleryControls);
         galleryOverlay.addView(galleryScroll);galleryOverlay.setVisibility(View.GONE);
