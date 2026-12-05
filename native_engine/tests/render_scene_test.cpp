@@ -468,6 +468,27 @@ int main(){
         for(const auto& p:b.cylinders)result.push_back(p.model);
         return result;
     };
+    // Verify the visible powertrain details without depending on paint.
+    const std::array<std::string_view,3> combustion{"motor_light","motor","motor_heavy"};
+    const std::array<std::string_view,3> electric{"electric_motor_light","electric_motor","electric_motor_heavy"};
+    for(std::size_t k=0;k<combustion.size();++k){
+        r::Batches b;
+        const auto* spec=cv::domain::find_spec(combustion[k]);
+        check(r::detailed_part(b,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"combustion motor");
+        check(b.boxes.size()==5+k&&b.cylinders.size()==4,"combustion rib and shaft count");
+        check(std::count_if(b.cylinders.begin(),b.cylinders.end(),[](const auto& p){return std::abs(p.model[12])>0.44;})==2,"combustion exposed shaft ends");
+        check(shape_for(combustion[k])!=shape_for(electric[k]),"electric and combustion distinct");
+    }
+    for(const auto* id:{"battery_light","battery","battery_large"}){
+        const auto* spec=cv::domain::find_spec(id);
+        r::Batches b;
+        check(r::detailed_part(b,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"battery model");
+        check(b.boxes.size()>=2&&b.cylinders.size()==2,"battery terminal geometry");
+        const auto& lid=b.boxes[1];
+        const double lid_top=lid.model[13]+std::abs(lid.model[5]);
+        for(const auto& terminal:b.cylinders)
+            check(terminal.model[13]-std::abs(terminal.model[5])<=lid_top+1e-6&&terminal.model[13]+std::abs(terminal.model[5])>lid_top,"battery terminal contacts lid");
+    }
     const std::array<std::string_view,10> equipment{"cargo","coupler","trailer_hitch","servo","servo_heavy","piston","piston_long","actuator_head","gripper","winch"};
     for(std::size_t i=0;i<equipment.size();++i)for(std::size_t k=i+1;k<equipment.size();++k)
         check(shape_for(equipment[i])!=shape_for(equipment[k]),"equipment distinct geometry");

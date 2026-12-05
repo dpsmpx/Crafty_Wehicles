@@ -461,6 +461,7 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         box({0,0.15,-0.03},{0.40,0.25,0.39},i.color);
         box({0,0.43,-0.03},{0.45,0.045,0.43},i.color);
         box({0,0.18,0.374},{0.32,0.17,0.018},glass,Material::glass);
+        box({0,0.18,-0.425},{0.27,0.14,0.015},glass,Material::glass);
         for(double sign:{-1.0,1.0}){
             box({sign*0.405,0.18,-0.02},{0.012,0.16,0.26},glass,Material::glass);
             box({sign*0.31,-0.15,0.485},{0.09,0.055,0.01},{0.94,0.86,0.59},Material::glass);
@@ -471,25 +472,40 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         const double h=id=="motor_light"?0.26:id=="motor_heavy"?0.39:0.32;
         box({0,-0.34,0},{0.47,0.14,0.46},metal);
         box({0,-0.04,0},{0.32,h,0.37},i.color);
-        for(int k=-1;k<=1;++k)box({0,0.04,k*0.24},{0.43,h*0.77,0.055},metal,Material::metal);
+        // Visible rib counts and a stepped output shaft distinguish the
+        // three engine ratings even when the player paints them alike.
+        const int ribs=id=="motor_light"?2:id=="motor_heavy"?4:3;
+        for(int k=0;k<ribs;++k){
+            const double z=-0.26+0.52*k/(ribs-1);
+            box({0,0.04,z},{0.41,h*0.77,0.045},metal,Material::metal);
+        }
         box({0,h-0.01,-0.12},{0.29,0.09,0.17},dark,Material::plastic);
-        axle({0,0.04,0.16},0.12,0.44,metal);
+        for(double sign:{-1.0,1.0}){
+            axle({sign*0.375,0.04,0.16},0.15,0.065,metal);
+            axle({sign*0.447,0.04,0.16},0.085,0.043,dark,Material::metal);
+        }
         return true;
     }
     if(id=="electric_motor"||id=="electric_motor_light"||id=="electric_motor_heavy"){
         const double r=id=="electric_motor_light"?0.25:id=="electric_motor_heavy"?0.40:0.33;
         box({0,-0.40,0},{0.48,0.09,0.45},metal);
         axle({0,0,0},r,0.37,i.color,Material::painted);
-        axle({0,0,0},r*0.55,0.48,metal);
+        for(double sign:{-1.0,1.0}){
+            axle({sign*0.375,0,0},r*0.76,0.045,metal);
+            axle({sign*0.444,0,0},r*0.32,0.044,metal);
+        }
         for(double x:{-0.26,0.0,0.26})axle({x,0,0},r*1.12,0.045,dark);
         box({0,r+0.025,0},{0.17,0.035,0.15},metal);
+        // Colored terminal block on the outside of the housing.
+        box({0,r+0.072,0},{0.12,0.013,0.10},{0.83,0.47,0.16},Material::plastic);
         return true;
     }
     if(id=="battery"||id=="battery_light"||id=="battery_large"){
         const double h=id=="battery_light"?0.23:id=="battery_large"?0.37:0.30;
         box({0,-0.47+h,0},{0.45,h,0.43},i.color);
         box({0,-0.45+2*h,0},{0.47,0.035,0.45},dark,Material::plastic);
-        const double y=-0.35+2*h;
+        // Seat the terminals into the top lid rather than leaving a gap.
+        const double y=-0.36+2*h;
         top({-0.29,y,-0.24},0.09,0.06,{0.85,0.22,0.16});
         top({0.29,y,-0.24},0.09,0.06,metal);
         const auto level=i.electrical_level;
@@ -539,7 +555,10 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
             // Clevis with a transverse pin.
             for(double x:{-0.28,0.28})box({x,0,0.04},{0.10,0.26,0.35},metal,Material::metal);
             axle({0,0,0.27},0.12,0.41,metal);
-            axle({0,0,0.27},0.17,0.06,dark);
+            // End caps extend beyond the clevis arms; unlike a ring at
+            // the center, the retaining heads remain visible from outside.
+            for(double sign:{-1.0,1.0})
+                axle({sign*0.425,0,0.27},0.165,0.025,dark);
         }else{
             // Drawbar with a raised ball-like coupling head.
             box({0,-0.10,0.02},{0.17,0.14,0.36},metal,Material::metal);
@@ -562,6 +581,9 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         }
         // Top dial shows actual hinge travel, not command target. The
         // physical actuator head already follows the joint's body pose.
+        // The small servo's housing ends below the dial. Add a seated
+        // pedestal for both sizes so the moving indicator is supported.
+        top({0,0.315,0.12},0.12,0.045,metal);
         top({0,0.38,0.12},0.16,0.035,dark,Material::metal);
         // Rotate the indicator around the actual local Y axis while
         // retaining the dial centre at local (0,0.38,0.12).
@@ -610,6 +632,9 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
             box({x*1.25,-0.04,0},{0.05,0.29,0.38},i.color);
         }
         for(double x:{-0.20,-0.10,0.0,0.10,0.20})axle({x,0,0},0.28,0.045,{0.40,0.31,0.20},Material::cable);
+        // Visible axle ends on the outside of the bearing supports.
+        for(double sign:{-1.0,1.0})
+            axle({sign*0.435,0,0},0.10,0.055,metal);
         box({0,0.03,0.445},{0.32,0.10,0.035},metal,Material::metal);
         front({0,0.03,0.482},0.065,0.017,dark);
         return true;
@@ -753,8 +778,8 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         }else if(id=="logic_timer"){
             // Octagonal clock face with two hands, rather than a diamond.
             for(unsigned k=0;k<8;++k){
-                const double a=k*std::acos(-1.0)/4,b=(k+1)*std::acos(-1.0)/4;
-                stroke(0.24*std::cos(a),0.24*std::sin(a),0.24*std::cos(b),0.24*std::sin(b));
+                const double start_angle=k*std::acos(-1.0)/4,end_angle=(k+1)*std::acos(-1.0)/4;
+                stroke(0.24*std::cos(start_angle),0.24*std::sin(start_angle),0.24*std::cos(end_angle),0.24*std::sin(end_angle));
             }
             stroke(0,0,0,0.16);stroke(0,0,0.12,-0.06);
         }else if(id=="logic_input"){
