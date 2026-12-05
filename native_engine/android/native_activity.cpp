@@ -65,6 +65,11 @@ struct App {
         if((flags&editor::Workbench::hud_training)&&!results.captured(3))results.observe(session.command("training_record"));
     }
     render::GlesRenderer renderer;
+    render::GlesRenderer gallery_renderer;
+    render::OrbitCamera gallery_camera;
+    render::Batches gallery_batches;
+    int gallery_index=-1;
+    bool gallery_detailed=false;
     render::GpuTimer gpu;
     diagnostics::Journal journal;
     std::string last_join_stage;
@@ -138,7 +143,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     try{
         // GLSurfaceView supplies a newly created current context. Old GL
         // handles no longer belong to it; never delete them in the new context.
-        a->renderer.abandon();a->gpu.abandon();a->reset_clock();a->cap=-1;a->swap=-1;a->last_scale=-1;a->last_render_width=a->last_render_height=0;
+        a->renderer.abandon();a->gallery_renderer.abandon();a->gallery_index=-1;a->gpu.abandon();a->reset_clock();a->cap=-1;a->swap=-1;a->last_scale=-1;a->last_render_width=a->last_render_height=0;
         auto mesh=cv::render::terrain_mesh(a->playback?a->playback->ground():a->session.ground(),120);
         if(!mesh||!a->renderer.initialize()||!a->renderer.set_terrain(*mesh))
             return str(env,"ERROR: "+a->renderer.error());
@@ -539,6 +544,41 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     }catch(...){return str(env,"ERROR: frame exception");}
 }
 
+// Read-only catalog viewer, GL owner only. Independent renderer and
+// camera ensure the active terrain, editor draft and session stay intact.
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_galleryFrame(JNIEnv*,jclass,jlong handle,jint index,jint width,jint height,jboolean detailed,jboolean texture,jfloat yaw,jfloat pitch,jfloat zoom,jboolean reset){
+    auto* a=get(handle);
+    if(!a||index<0||width<=0||height<=0)return JNI_FALSE;
+    try{
+        if(a->session.lan()||!a->session.shared_status().empty())return JNI_FALSE;
+        if(!a->gallery_renderer.initialize())return JNI_FALSE;
+        const bool changed=a->gallery_index!=index;
+        if(changed||a->gallery_detailed!=bool(detailed)){
+            auto scene=render::gallery_scene(static_cast<std::size_t>(index));
+            if(!scene)return JNI_FALSE;
+            a->gallery_batches=render::batches(*scene,0,detailed);
+            // Inspect the authored near geometry, never a distant proxy.
+            a->gallery_batches.box_lod.clear();
+            a->gallery_index=index;a->gallery_detailed=detailed;
+        }
+        const double aspect=double(width)/height;
+        if(changed||reset){
+            const auto& s=domain::specs[static_cast<std::size_t>(index)].size;
+            a->gallery_camera={};
+            a->gallery_camera.distance=std::clamp(1.7*std::sqrt(double(s.x*s.x+s.y*s.y+s.z*s.z))/std::min(1.0,aspect),2.0,80.0);
+        }
+        a->gallery_camera.orbit(yaw,pitch);a->gallery_camera.zoom(zoom);
+        const auto vp=a->gallery_camera.matrix(aspect);
+        return vp&&a->gallery_renderer.render(a->gallery_batches,*vp,width,height,100,true,false,false,texture)?JNI_TRUE:JNI_FALSE;
+    }catch(...){return JNI_FALSE;}
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_galleryClose(JNIEnv*,jclass,jlong handle,jboolean current_context){
+    if(auto* a=get(handle)){
+        if(current_context)a->gallery_renderer.release();else a->gallery_renderer.abandon();
+        a->gallery_batches={};a->gallery_index=-1;
+        a->reset_clock();
+    }
+}
 // GL owner only. Destructive read of the bounded coalesced cue mask.
 extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_benchmarkCreate(JNIEnv*,jclass,jlong live,jint scene){
     try{

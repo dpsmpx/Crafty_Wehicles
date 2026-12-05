@@ -214,6 +214,24 @@ int main(){
         auto far=near;far[0]=far[5]=far[10]=0.02f;
         check(r::select_box_lod(full,far,128,128,selected,&merged).size()==8&&merged.empty(),"distant proxy takes priority");
     }
+    // Catalog inspection fixture: all IDs, centered footprint, both
+    // render modes, no invalid index or duplicate cell proxy.
+    {
+        check(!r::gallery_scene(cv::domain::specs.size()),"gallery invalid index");
+        for(std::size_t k=0;k<cv::domain::specs.size();++k){
+            const auto& spec=cv::domain::specs[k];
+            auto scene=r::gallery_scene(k);check(scene&&!scene->instances.empty(),"gallery catalog coverage");
+            Vec3 center{};
+            for(const auto& i:scene->instances){center=center+i.shape.center;check(i.visual_id==spec.id,"gallery catalog identity");}
+            check(norm(center)<1e-8,"gallery footprint centered");
+            auto legacy=r::batches(*scene),detail=r::batches(*scene,0,true);
+            check(!legacy.boxes.empty()||!legacy.cylinders.empty(),"gallery legacy geometry");
+            check(!detail.boxes.empty()||!detail.cylinders.empty(),"gallery detailed geometry");
+            check(detail.boxes.size()+detail.cylinders.size()<=16,"gallery bounded geometry");
+            for(const auto* group:{&detail.boxes,&detail.cylinders})
+                for(const auto& p:*group)check(r::valid_instance_attributes(p),"gallery valid packed geometry");
+        }
+    }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");

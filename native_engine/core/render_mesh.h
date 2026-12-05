@@ -885,6 +885,26 @@ inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detaile
     }
     return result;
 }
+// Isolated catalog inspection fixture, with no simulation or editor state.
+// Anchor and piece order match capture_vehicle; center the entire footprint.
+inline std::optional<Scene> gallery_scene(std::size_t index){
+    if(index>=domain::specs.size())return std::nullopt;
+    const auto& spec=domain::specs[index];
+    Scene scene;
+    const auto a=part_visual_axes(0);
+    if(spec.has(domain::Flag::wheel)){
+        scene.instances.push_back({{Kind::wheel,1,0},1,{{0,0,0},{0.49,tire_half_width,0.49},{a[2],a[0],a[1]},ShapeKind::prism24},spec.color,spec.id,a});
+    }else{
+        const auto cells=domain::footprint(spec,{},0);
+        if(cells.empty())return std::nullopt;
+        Vec3 center{};
+        for(auto c:cells)center=center+Vec3{double(c.x),double(c.y),double(c.z)};
+        center=center/double(cells.size());
+        for(auto c:cells)scene.instances.push_back({{Kind::part,1,static_cast<std::uint32_t>(scene.instances.size())},1,
+            {Vec3{double(c.x),double(c.y),double(c.z)}-center,{0.5,0.5,0.5},a},spec.color,spec.id,a});
+    }
+    return scene;
+}
 // Terrain geometry uses the exact heightfield diagonal and per-cell material.
 // Flat maps use an explicit render extent; physics outside remains infinite.
 inline std::optional<Mesh> terrain_mesh(const Ground& g,double flat_half_extent=32){

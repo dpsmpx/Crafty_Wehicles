@@ -41,6 +41,8 @@ public final class NativeActivity extends Activity {
     private static native void benchmarkClose(long handle,long live);
     private static native long audioSample(long handle);
     private static native String catalog();
+    private static native boolean galleryFrame(long handle,int index,int width,int height,boolean detailed,boolean texture,float yaw,float pitch,float zoom,boolean reset);
+    private static native void galleryClose(long handle,boolean currentContext);
     private static native String orientationCatalog();
     private EditorUiState.Orientations orientationTable;
     private static native String discoverLan();
@@ -274,6 +276,57 @@ public final class NativeActivity extends Activity {
     private boolean joinActive;
     private AlertDialog joinProgress;
     private volatile GraphicsSettings graphics=GraphicsSettings.defaults();
+    private volatile boolean galleryViewing,galleryClosing,galleryDetailed=true,galleryTexture=true,galleryReset;
+    private volatile int galleryIndex;
+    private LinearLayout galleryOverlay;
+    private TextView galleryLabel;
+    private Button galleryModeButton,galleryTextureButton;
+    private PartCatalog galleryCatalog;
+    private void startGallery(){
+        if(paused||modePending||benchmarkRunning||replayViewing||handle==0)return;
+        galleryCatalog=PartCatalog.parse(catalog());
+        if(galleryCatalog.parts.isEmpty())return;
+        clearInput();modePending=true;galleryClosing=false;galleryIndex=0;
+        galleryDetailed=graphics.models;galleryTexture=true;galleryReset=true;
+        synchronized(cameraLock){yaw=pitch=0;zoom=1;}
+        mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
+        galleryOverlay.setVisibility(View.VISIBLE);updateGalleryLabel();
+        ++audioGeneration;if(audio!=null)audio.accept(0);
+        galleryViewing=true;
+    }
+    private void updateGalleryLabel(){
+        PartCatalog.Part p=galleryCatalog.parts.get(galleryIndex);
+        galleryLabel.setText((galleryIndex+1)+"/"+galleryCatalog.parts.size()+" · "+tr(p.name)+" · "+p.id+" · "+p.dimensions);
+        galleryModeButton.setText(tr(galleryDetailed?"Detailed models":"Legacy models"));
+        galleryTextureButton.setText(tr(galleryTexture?"Textures on":"Textures off"));
+    }
+    private void galleryStep(int delta){
+        if(!galleryViewing||galleryClosing)return;
+        galleryIndex=(galleryIndex+delta+galleryCatalog.parts.size())%galleryCatalog.parts.size();galleryReset=true;updateGalleryLabel();
+    }
+    private void chooseGalleryPart(){
+        if(!galleryViewing||galleryClosing)return;
+        String[] names=new String[galleryCatalog.parts.size()];
+        for(int i=0;i<names.length;i++){PartCatalog.Part p=galleryCatalog.parts.get(i);names[i]=tr(p.name)+" · "+p.id;}
+        new AlertDialog.Builder(this).setTitle(tr("Model gallery")).setItems(names,(d,i)->{
+            if(galleryViewing&&!galleryClosing){galleryIndex=i;galleryReset=true;updateGalleryLabel();}
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void finishGalleryUi(){
+        galleryViewing=false;galleryClosing=false;modePending=false;
+        galleryOverlay.setVisibility(View.GONE);resetTiming();
+        if(!isDestroyed()){navigation.reset(Page.DIAGNOSTICS);hud.setVisibility(View.INVISIBLE);mainMenu.setVisibility(View.VISIBLE);buildMainMenu();}
+    }
+    private void exitGallery(){
+        if(galleryViewing)galleryClosing=true;
+    }
+    private void drawGallery(int width,int height,float y,float p,float z){
+        boolean resetGallery=galleryReset;galleryReset=false;
+        if(galleryClosing||!galleryFrame(handle,galleryIndex,width,height,galleryDetailed,galleryTexture,y,p,z,resetGallery)){
+            galleryClose(handle,true);galleryViewing=false;galleryClosing=true;
+            runOnUiThread(()->finishGalleryUi());
+        }
+    }
     private volatile boolean benchmarkRunning,benchmarkStop;
     private volatile String benchmarkReport="";
     private java.util.List<BenchmarkPlan.Case> benchmarkCases;
@@ -747,6 +800,7 @@ public final class NativeActivity extends Activity {
             case DIAGNOSTICS:
                 menuAction(body,"Diagnostics",()->saveJournal(true),false);
                 menuAction(body,"Automatic benchmark",()->startBenchmark(),true);
+                menuAction(body,"Model gallery",()->startGallery(),false);
                 menuAction(body,"Benchmark report",()->saveBenchmark(true),false);
                 break;
         }
@@ -838,6 +892,7 @@ public final class NativeActivity extends Activity {
     }
     @Override public void onBackPressed(){
         if(benchmarkRunning){benchmarkStop=true;return;}
+        if(galleryViewing||galleryClosing){exitGallery();return;}
         if(replayViewing||replayLoading){exitReplayViewer();return;}
         if(modePending)return;
         if(partDock!=null){closePartBrowser();return;}
@@ -4837,6 +4892,8 @@ public final class NativeActivity extends Activity {
                     lastDisplaySample=displayNow;
                 }
                 if(benchmarkRunning){benchmarkFrame(width,height,displayHz);return;}
+                if(galleryViewing){drawGallery(width,height,y,p,z);return;}
+                if(galleryClosing)return;
                 if(replayViewing){replayFrame(width,height,y,p,z,displayNow);return;}
                 ControlState.Drive input=controls.drive();
                 // Monotonic publication-to-GL-read latency, not end-to-end display latency.
@@ -4885,7 +4942,7 @@ public final class NativeActivity extends Activity {
         });
         cameraScale.setQuickScaleEnabled(false);
         view.setOnTouchListener((v,e)->{
-            if(paused||(!replayViewing&&(menuVisible()||modePending)))return true;
+            if(paused||(!replayViewing&&!galleryViewing&&(menuVisible()||modePending)))return true;
             int a=e.getActionMasked();
             if(a==MotionEvent.ACTION_DOWN){pinchSeen=false;}
             if(a==MotionEvent.ACTION_POINTER_DOWN)pinchSeen=true;
@@ -4897,7 +4954,7 @@ public final class NativeActivity extends Activity {
                 int i=e.findPointerIndex(cameraPointer);
                 if(i>=0){float x=e.getX(i),y=e.getY(i);
                     if(Math.hypot(x-downX,y-downY)>dp(8))moved=true;
-                    if(!pinchSeen&&(replayViewing||!editing||moved)){synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}}
+                    if(!pinchSeen&&(replayViewing||galleryViewing||!editing||moved)){synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}}
                     lastX=x;lastY=y;
                 }
             }
@@ -4964,6 +5021,17 @@ public final class NativeActivity extends Activity {
         benchmarkOverlay.addView(benchmarkProgress,new LinearLayout.LayoutParams(0,-2,1));
         benchmarkOverlay.addView(toggle("Cancel",()->benchmarkStop=true));benchmarkOverlay.setVisibility(View.GONE);
         root.addView(benchmarkOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+        galleryOverlay=new LinearLayout(this);galleryOverlay.setOrientation(LinearLayout.VERTICAL);galleryOverlay.setBackgroundColor(0xe020313e);
+        galleryLabel=new TextView(this);galleryLabel.setTextColor(Color.WHITE);galleryLabel.setPadding(dp(8),dp(4),dp(8),dp(4));galleryOverlay.addView(galleryLabel);
+        LinearLayout galleryControls=new LinearLayout(this);
+        galleryControls.addView(toggle("◀",()->galleryStep(-1)));galleryControls.addView(toggle("▶",()->galleryStep(1)));
+        galleryControls.addView(toggle("Choose part",()->chooseGalleryPart()));
+        galleryModeButton=toggle("Detailed models",()->{galleryDetailed=!galleryDetailed;updateGalleryLabel();});galleryControls.addView(galleryModeButton);
+        galleryTextureButton=toggle("Textures on",()->{galleryTexture=!galleryTexture;updateGalleryLabel();});galleryControls.addView(galleryTextureButton);
+        galleryControls.addView(toggle("Reset camera",()->galleryReset=true));galleryControls.addView(toggle("Close",()->exitGallery()));
+        HorizontalScrollView galleryScroll=new HorizontalScrollView(this);galleryScroll.addView(galleryControls);
+        galleryOverlay.addView(galleryScroll);galleryOverlay.setVisibility(View.GONE);
+        root.addView(galleryOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         replayOverlay=new LinearLayout(this);replayOverlay.setOrientation(LinearLayout.VERTICAL);replayOverlay.setBackgroundColor(0xe020313e);
         replayOverlay.setPadding(dp(8),dp(4),dp(8),dp(4));
         replayClockLabel=new TextView(this);replayClockLabel.setTextColor(Color.WHITE);replayOverlay.addView(replayClockLabel);
@@ -5010,6 +5078,7 @@ public final class NativeActivity extends Activity {
         if(audio!=null)audio.setActive(false);
         ++replayLoadGeneration;
         view.onPause();paused=true;
+        if(galleryViewing||galleryClosing){if(handle!=0)galleryClose(handle,false);finishGalleryUi();}
         if(replayViewing||replayLoading){
             if(handle!=0)closeReplay(handle);
             replayViewing=false;replayLoading=false;replayDragging=false;modePending=false;
