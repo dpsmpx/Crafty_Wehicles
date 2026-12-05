@@ -232,6 +232,31 @@ int main(){
                 for(const auto& p:*group)check(r::valid_instance_attributes(p),"gallery valid packed geometry");
         }
     }
+    // Full gallery orientation/state coverage, including hybrid fixtures.
+    {
+        check(r::gallery_count==75&&!r::gallery_models(75,0,1,-1,true),"gallery hybrid bounds");
+        check(!r::gallery_models(0,24,1,-1,true)&&!r::gallery_models(0,0,-0.1,-1,true),"gallery invalid parameters");
+        for(std::size_t k=0;k<r::gallery_count;++k){
+            check(r::gallery_extent(k)>0,"gallery extent");
+            for(unsigned orientation=0;orientation<24;++orientation){
+                for(double state:{-1.0,0.0,0.5,1.0}){
+                    for(double health:{0.0,0.5,1.0}){
+                        auto detailed=r::gallery_models(k,orientation,health,state,true);
+                        check(detailed&&detailed->box_lod.empty()&&detailed->boxes.size()+detailed->cylinders.size()>0&&detailed->boxes.size()+detailed->cylinders.size()<=16,"gallery state geometry budget");
+                        for(const auto* group:{&detailed->boxes,&detailed->cylinders})
+                            for(const auto& p:*group)check(r::valid_instance_attributes(p),"gallery state valid geometry");
+                    }
+                }
+                auto legacy=r::gallery_models(k,orientation,1,-1,false);
+                check(legacy&&legacy->boxes.size()+legacy->cylinders.size()>0,"gallery legacy orientation");
+            }
+        }
+        check(r::gallery_extent(75)==0,"gallery extent invalid index");
+        for(std::size_t k=0;k<cv::domain::specs.size();++k)if(cv::domain::specs[k].id=="switch"||cv::domain::specs[k].id=="gripper"||cv::domain::specs[k].id=="lamp"){
+            auto off=r::gallery_models(k,0,1,0,true),on=r::gallery_models(k,0,1,1,true);
+            check(off&&on&&(off->boxes!=on->boxes||off->cylinders!=on->cylinders),"gallery functional state visible");
+        }
+    }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");

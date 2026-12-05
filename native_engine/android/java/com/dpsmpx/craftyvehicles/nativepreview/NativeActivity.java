@@ -41,7 +41,8 @@ public final class NativeActivity extends Activity {
     private static native void benchmarkClose(long handle,long live);
     private static native long audioSample(long handle);
     private static native String catalog();
-    private static native boolean galleryFrame(long handle,int index,int width,int height,boolean detailed,boolean texture,float yaw,float pitch,float zoom,boolean reset);
+    private static native String galleryCatalog();
+    private static native boolean galleryFrame(long handle,int index,int width,int height,boolean detailed,boolean texture,int orientation,int health,int state,float yaw,float pitch,float zoom,boolean reset);
     private static native void galleryClose(long handle,boolean currentContext);
     private static native String orientationCatalog();
     private EditorUiState.Orientations orientationTable;
@@ -277,17 +278,18 @@ public final class NativeActivity extends Activity {
     private AlertDialog joinProgress;
     private volatile GraphicsSettings graphics=GraphicsSettings.defaults();
     private volatile boolean galleryViewing,galleryClosing,galleryDetailed=true,galleryTexture=true,galleryReset;
-    private volatile int galleryIndex;
+    private volatile int galleryIndex,galleryOrientation,galleryHealth=100,galleryState=-1;
     private LinearLayout galleryOverlay;
     private TextView galleryLabel;
-    private Button galleryModeButton,galleryTextureButton;
+    private Button galleryModeButton,galleryTextureButton,galleryOrientationButton,galleryHealthButton,galleryStateButton;
     private PartCatalog galleryCatalog;
     private void startGallery(){
         if(paused||modePending||benchmarkRunning||replayViewing||handle==0)return;
-        galleryCatalog=PartCatalog.parse(catalog());
+        galleryCatalog=PartCatalog.parse(galleryCatalog());
         if(galleryCatalog.parts.isEmpty())return;
         clearInput();modePending=true;galleryClosing=false;galleryIndex=0;
         galleryDetailed=graphics.models;galleryTexture=true;galleryReset=true;
+        galleryOrientation=0;galleryHealth=100;galleryState=-1;
         synchronized(cameraLock){yaw=pitch=0;zoom=1;}
         mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
         galleryOverlay.setVisibility(View.VISIBLE);updateGalleryLabel();
@@ -299,6 +301,9 @@ public final class NativeActivity extends Activity {
         galleryLabel.setText((galleryIndex+1)+"/"+galleryCatalog.parts.size()+" · "+tr(p.name)+" · "+p.id+" · "+p.dimensions);
         galleryModeButton.setText(tr(galleryDetailed?"Detailed models":"Legacy models"));
         galleryTextureButton.setText(tr(galleryTexture?"Textures on":"Textures off"));
+        galleryOrientationButton.setText(tr("Orientation")+" "+(galleryOrientation+1)+"/24");
+        galleryHealthButton.setText(tr("Model health")+" "+galleryHealth+"%");
+        galleryStateButton.setText(tr("Preview state")+" "+(galleryState<0?tr("Default"):galleryState+"%"));
     }
     private void galleryStep(int delta){
         if(!galleryViewing||galleryClosing)return;
@@ -322,7 +327,7 @@ public final class NativeActivity extends Activity {
     }
     private void drawGallery(int width,int height,float y,float p,float z){
         boolean resetGallery=galleryReset;galleryReset=false;
-        if(galleryClosing||!galleryFrame(handle,galleryIndex,width,height,galleryDetailed,galleryTexture,y,p,z,resetGallery)){
+        if(galleryClosing||!galleryFrame(handle,galleryIndex,width,height,galleryDetailed,galleryTexture,galleryOrientation,galleryHealth,galleryState,y,p,z,resetGallery)){
             galleryClose(handle,true);galleryViewing=false;galleryClosing=true;
             runOnUiThread(()->finishGalleryUi());
         }
@@ -5028,6 +5033,12 @@ public final class NativeActivity extends Activity {
         galleryControls.addView(toggle("Choose part",()->chooseGalleryPart()));
         galleryModeButton=toggle("Detailed models",()->{galleryDetailed=!galleryDetailed;updateGalleryLabel();});galleryControls.addView(galleryModeButton);
         galleryTextureButton=toggle("Textures on",()->{galleryTexture=!galleryTexture;updateGalleryLabel();});galleryControls.addView(galleryTextureButton);
+        galleryOrientationButton=toggle("Orientation",()->{
+            String[] options=new String[24];for(int i=0;i<24;i++)options[i]=tr("Orientation")+" "+(i+1);
+            new AlertDialog.Builder(this).setTitle(tr("Orientation")).setSingleChoiceItems(options,galleryOrientation,(d,i)->{galleryOrientation=i;updateGalleryLabel();d.dismiss();}).setNegativeButton(tr("Cancel"),null).show();
+        });galleryControls.addView(galleryOrientationButton);
+        galleryHealthButton=toggle("Model health",()->{galleryHealth=galleryHealth==100?50:galleryHealth==50?0:100;updateGalleryLabel();});galleryControls.addView(galleryHealthButton);
+        galleryStateButton=toggle("Preview state",()->{galleryState=galleryState<0?0:galleryState==0?50:galleryState==50?100:-1;updateGalleryLabel();});galleryControls.addView(galleryStateButton);
         galleryControls.addView(toggle("Reset camera",()->galleryReset=true));galleryControls.addView(toggle("Close",()->exitGallery()));
         HorizontalScrollView galleryScroll=new HorizontalScrollView(this);galleryScroll.addView(galleryControls);
         galleryOverlay.addView(galleryScroll);galleryOverlay.setVisibility(View.GONE);

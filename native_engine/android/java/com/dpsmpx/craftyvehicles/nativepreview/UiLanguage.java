@@ -489,6 +489,9 @@ final class UiLanguage {
         RU.put("Diagnostics","Диагностика");
         RU.put("Automatic benchmark","Автоматический бенчмарк");
         RU.put("Model gallery","Галерея моделей");
+        RU.put("Port node","Узел порта");
+        RU.put("Model health","Прочность модели");
+        RU.put("Preview state","Состояние модели");
         RU.put("Legacy models","Прежние модели");
         RU.put("Textures on","Текстуры вкл.");
         RU.put("Textures off","Текстуры выкл.");

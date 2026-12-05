@@ -887,21 +887,29 @@ inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detaile
 }
 // Isolated catalog inspection fixture, with no simulation or editor state.
 // Anchor and piece order match capture_vehicle; center the entire footprint.
-inline std::optional<Scene> gallery_scene(std::size_t index){
-    if(index>=domain::specs.size())return std::nullopt;
+inline std::optional<Scene> gallery_scene(std::size_t index,unsigned orientation=0,double health=1,double state=-1){
+    if(index>=domain::specs.size()||orientation>=domain::bases.size()||
+       !std::isfinite(health)||health<0||health>1||!std::isfinite(state)||state<-1||state>1)return std::nullopt;
     const auto& spec=domain::specs[index];
     Scene scene;
-    const auto a=part_visual_axes(0);
+    const auto a=part_visual_axes(orientation);
     if(spec.has(domain::Flag::wheel)){
         scene.instances.push_back({{Kind::wheel,1,0},1,{{0,0,0},{0.49,tire_half_width,0.49},{a[2],a[0],a[1]},ShapeKind::prism24},spec.color,spec.id,a});
     }else{
-        const auto cells=domain::footprint(spec,{},0);
+        const auto cells=domain::footprint(spec,{},orientation);
         if(cells.empty())return std::nullopt;
         Vec3 center{};
         for(auto c:cells)center=center+Vec3{double(c.x),double(c.y),double(c.z)};
         center=center/double(cells.size());
         for(auto c:cells)scene.instances.push_back({{Kind::part,1,static_cast<std::uint32_t>(scene.instances.size())},1,
             {Vec3{double(c.x),double(c.y),double(c.z)}-center,{0.5,0.5,0.5},a},spec.color,spec.id,a});
+    }
+    for(auto& i:scene.instances){
+        i.visual_health=health;
+        i.color=health_color(spec.color,health);
+        i.grip_closed=state>=0.5;
+        i.electrical_level=state;
+        i.motion_level=state;
     }
     return scene;
 }

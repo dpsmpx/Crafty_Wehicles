@@ -68,7 +68,7 @@ struct App {
     render::GlesRenderer gallery_renderer;
     render::OrbitCamera gallery_camera;
     render::Batches gallery_batches;
-    int gallery_index=-1;
+    int gallery_index=-1,gallery_orientation=-1,gallery_health=-1,gallery_state=-2;
     bool gallery_detailed=false;
     render::GpuTimer gpu;
     diagnostics::Journal journal;
@@ -546,26 +546,26 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
 
 // Read-only catalog viewer, GL owner only. Independent renderer and
 // camera ensure the active terrain, editor draft and session stay intact.
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_galleryFrame(JNIEnv*,jclass,jlong handle,jint index,jint width,jint height,jboolean detailed,jboolean texture,jfloat yaw,jfloat pitch,jfloat zoom,jboolean reset){
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_galleryFrame(JNIEnv*,jclass,jlong handle,jint index,jint width,jint height,jboolean detailed,jboolean texture,jint orientation,jint health,jint state,jfloat yaw,jfloat pitch,jfloat zoom,jboolean reset){
     auto* a=get(handle);
-    if(!a||index<0||width<=0||height<=0)return JNI_FALSE;
+    if(!a||index<0||width<=0||height<=0||orientation<0||health<0||health>100||state<-1||state>100)return JNI_FALSE;
     try{
         if(a->session.lan()||!a->session.shared_status().empty())return JNI_FALSE;
         if(!a->gallery_renderer.initialize())return JNI_FALSE;
         const bool changed=a->gallery_index!=index;
-        if(changed||a->gallery_detailed!=bool(detailed)){
-            auto scene=render::gallery_scene(static_cast<std::size_t>(index));
-            if(!scene)return JNI_FALSE;
-            a->gallery_batches=render::batches(*scene,0,detailed);
-            // Inspect the authored near geometry, never a distant proxy.
-            a->gallery_batches.box_lod.clear();
-            a->gallery_index=index;a->gallery_detailed=detailed;
+        if(changed||a->gallery_detailed!=bool(detailed)||a->gallery_orientation!=orientation||
+           a->gallery_health!=health||a->gallery_state!=state){
+            auto models=render::gallery_models(static_cast<std::size_t>(index),static_cast<unsigned>(orientation),
+                health/100.0,state<0?-1.0:state/100.0,detailed);
+            if(!models)return JNI_FALSE;
+            a->gallery_batches=std::move(*models);
+            a->gallery_index=index;a->gallery_detailed=detailed;a->gallery_orientation=orientation;
+            a->gallery_health=health;a->gallery_state=state;
         }
         const double aspect=double(width)/height;
         if(changed||reset){
-            const auto& s=domain::specs[static_cast<std::size_t>(index)].size;
             a->gallery_camera={};
-            a->gallery_camera.distance=std::clamp(1.7*std::sqrt(double(s.x*s.x+s.y*s.y+s.z*s.z))/std::min(1.0,aspect),2.0,80.0);
+            a->gallery_camera.distance=std::clamp(1.7*render::gallery_extent(static_cast<std::size_t>(index))/std::min(1.0,aspect),2.0,80.0);
         }
         a->gallery_camera.orbit(yaw,pitch);a->gallery_camera.zoom(zoom);
         const auto vp=a->gallery_camera.matrix(aspect);
@@ -922,6 +922,17 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     return str(env,out);
 }
 
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_galleryCatalog(JNIEnv* env,jclass cls){
+    // Reuse the exact normal catalog order; only gallery adds hybrid rows.
+    auto base=Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_catalog(env,cls);
+    if(!base)return nullptr;
+    const char* text=env->GetStringUTFChars(base,nullptr);if(!text)return nullptr;
+    std::string out(text);env->ReleaseStringUTFChars(base,text);env->DeleteLocalRef(base);
+    for(const auto& item:render::gallery_hybrid){
+        out+=item.id;out+='\t';out+=item.name;out+="\tMechanisms and freight\t";out+=item.dimensions;out+="\t0\n";
+    }
+    return str(env,out);
+}
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_discoverLan(JNIEnv* env,jclass){
     // No activity handle, renderer access or shared simulation state.
     try{

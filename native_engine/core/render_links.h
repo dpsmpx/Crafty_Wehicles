@@ -67,6 +67,52 @@ inline void append_editor_flex(Batches& out,const Instance& i,frame::FlexKind ki
         }
     }
 }
+// Extra gallery entries in the same order as the JNI catalog extension.
+struct GalleryEntry {std::string_view id,name,dimensions;};
+inline constexpr std::array<GalleryEntry,6> gallery_hybrid{{
+    {"gallery_beam","Beam","0.36 x 0.36 x 2"},
+    {"gallery_free_node","Free node","0.2 x 0.2 x 0.2"},
+    {"gallery_port_node","Port node","0.2 x 0.2 x 0.2"},
+    {"gallery_rope","Rope","0.16 x 0.16 x 2"},
+    {"gallery_spring","Spring","0.24 x 0.24 x 2"},
+    {"gallery_damper","Damper","0.24 x 0.24 x 2"}
+}};
+inline constexpr std::size_t gallery_count=domain::specs.size()+gallery_hybrid.size();
+inline std::optional<Batches> gallery_models(std::size_t index,unsigned orientation,double health,double state,bool detailed){
+    if(index>=gallery_count||orientation>=domain::bases.size()||!std::isfinite(health)||health<0||health>1||
+       !std::isfinite(state)||state<-1||state>1)return std::nullopt;
+    if(index<domain::specs.size()){
+        auto scene=gallery_scene(index,orientation,health,state);
+        if(!scene)return std::nullopt;
+        auto out=batches(*scene,0,detailed);
+        out.box_lod.clear();
+        return out;
+    }
+    const auto kind=index-domain::specs.size();
+    const auto a=part_visual_axes(orientation);
+    const Vec3 tint=health_color({0.65,0.70,0.74},health);
+    const Vec3 node_color=health_color({0.12,0.82,0.92},health);
+    Batches out;
+    if(kind==1||kind==2){
+        if(detailed)append_editor_node(out,{},kind==2?std::optional<Vec3>{a[2]}:std::nullopt,node_color);
+        else out.boxes.push_back(pack(Instance{{Kind::prop,1,0},0,{{0,0,0},{0.10,0.10,0.10}},node_color}));
+    }else{
+        const double radius=kind==0?0.18:kind==3?0.08:0.12;
+        Instance i{{kind==0?Kind::beam:Kind::flex,1,0},0,{{0,0,0},{radius,radius,1},a},tint};
+        i.visual_health=health;
+        if(!detailed)out.boxes.push_back(pack(i));
+        else if(kind==0)detailed_frame_beam(out,i);
+        else append_editor_flex(out,i,kind==3?frame::FlexKind::rope:kind==4?frame::FlexKind::spring:frame::FlexKind::damper);
+    }
+    if(detailed)for(auto* group:{&out.boxes,&out.cylinders})for(auto& p:*group)shade_damaged(p,health);
+    return out;
+}
+inline double gallery_extent(std::size_t index){
+    if(index>=gallery_count)return 0;
+    if(index>=domain::specs.size())return 2.1;
+    const auto& s=domain::specs[index].size;
+    return std::sqrt(double(s.x*s.x+s.y*s.y+s.z*s.z));
+}
 // The coil samples depend only on tessellation, not the spring pose.
 inline constexpr unsigned coil_turns=6,coil_steps=coil_turns*8;
 struct CoilSample {double t,cosine,sine,taper;};
