@@ -12,6 +12,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$out" "$work/classes" "$work/dex" "$work/lib/arm64-v8a"
 test -s native_probe/assets/fixture.bin
 test -s native_probe/assets/replay.bin
+test -s native_probe/assets/live_frames.bin
 "$cxx" -std=c++17 -O3 -Wall -Wextra -fPIC -shared -static-libstdc++ -Wl,-z,max-page-size=16384 native_probe/renderer.cpp -o "$work/lib/arm64-v8a/libcv_renderer.so" -lGLESv3 -lEGL
 javac --release 8 -classpath "$jar" -d "$work/classes" native_probe/java/com/dpsmpx/craftyvehicles/renderprobe/ProbeActivity.java
 mapfile -t classes < <(find "$work/classes" -name '*.class')
@@ -30,7 +31,7 @@ printf 'Certificate SHA-256: %s\n' "$actual" > "$out/signing-certificate-native.
 cmp build/signing-certificate.txt "$out/signing-certificate-native.txt"
 "$sdk/zipalign" -c -P 16 4 "$out/CraftyVehicles-native-probe.apk"
 "$sdk/aapt" dump badging "$out/CraftyVehicles-native-probe.apk" > "$work/badging.txt"
-grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.renderprobe' versionCode='35' versionName='0\.1\.0-alpha\.13'" "$work/badging.txt"
+grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.renderprobe' versionCode='36' versionName='0\.1\.0-alpha\.14'" "$work/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$work/badging.txt"
 (cd "$out" && sha256sum CraftyVehicles-native-probe.apk > SHA256SUMS-native.txt)
 echo "Standalone native renderer probe signed and verified."

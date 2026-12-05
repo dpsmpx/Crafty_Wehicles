@@ -1,12 +1,14 @@
 #pragma once
 #include "replay.h"
 #include <mutex>
+#include <chrono>
 
 namespace cv_live {
 constexpr size_t packetBytes=16+sizeof(cv_motion::Palette);
 struct Frame {
  uint32_t generation=0,sequence=0;
  cv_motion::Palette poses{};
+ std::chrono::steady_clock::time_point received{};
 };
 inline bool decode(const uint8_t* bytes,size_t size,Frame& out){
  if(!bytes||size!=packetBytes||std::memcmp(bytes,"CVL1",4)||cv_replay::read32(bytes+12)!=cv_motion::objectCount)return false;
@@ -37,6 +39,7 @@ public:
   if(!decode(bytes,size,next))return false;
   std::lock_guard<std::mutex> lock(mutex_);
   if(next.generation!=generation_||(ready_&&next.sequence<=latest_.sequence))return false;
+  next.received=std::chrono::steady_clock::now();
   latest_=next;ready_=true;return true;
  }
  bool read(Frame& out){

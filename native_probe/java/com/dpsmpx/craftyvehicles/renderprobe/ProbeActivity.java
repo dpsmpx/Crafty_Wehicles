@@ -7,7 +7,12 @@ import android.opengl.GLSurfaceView;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
-import java.util.Arrays;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.microedition.khronos.egl.*;
 import javax.microedition.khronos.opengles.GL10;
 
@@ -17,9 +22,49 @@ public final class ProbeActivity extends Activity {
     private static native void resize(int width, int height);
     private static native String validatePcf();
     private static native String draw(double elapsed, int phase, boolean report, boolean measure);
+    private static native boolean beginLive(int generation);
+    private static native boolean submitLive(byte[] packet);
+    private static final int PACKET_BYTES=400, REPLAY_TICKS=480, POSE_HZ=120;
+    private static final AtomicInteger NEXT_GENERATION=new AtomicInteger();
+    private ScheduledExecutorService producer;
+    private volatile boolean resumed;
+    private byte[] livePackets;
+    private synchronized boolean startProducer() {
+        if(!resumed)return false;
+        if(producer!=null)return true;
+        final int generation=NEXT_GENERATION.incrementAndGet();
+        if(generation<=0||!beginLive(generation)){log("Live mailbox generation rejected");return false;}
+        final long epoch=System.nanoTime();
+        final byte[] packet=new byte[PACKET_BYTES];
+        final ByteBuffer header=ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN);
+        final long[] lastTick={-1};
+        producer=Executors.newSingleThreadScheduledExecutor(r->{
+            Thread t=new Thread(r,"CV-PoseProducer");
+            t.setDaemon(true);
+            return t;
+        });
+        producer.scheduleAtFixedRate(()->{
+            long tick=(System.nanoTime()-epoch)*POSE_HZ/1_000_000_000L;
+            if(tick<=lastTick[0]||tick>=Integer.MAX_VALUE)return;
+            lastTick[0]=tick;
+            int index=(int)(tick%REPLAY_TICKS);
+            System.arraycopy(livePackets,index*PACKET_BYTES,packet,0,PACKET_BYTES);
+            // Preserve the Godot matrix bytes; assign the current stream epoch
+            // and monotonic sequence, even when the recorded drive loops.
+            header.putInt(4,generation);
+            header.putInt(8,(int)tick);
+            if(!submitLive(packet)&&!Thread.currentThread().isInterrupted())
+                android.util.Log.w("CVNative","Pose packet rejected: generation="+generation+" sequence="+tick);
+        },0,1_000_000_000L/POSE_HZ,TimeUnit.NANOSECONDS);
+        log("Live producer started: generation="+generation+" rate=120 Hz recorded Godot source");
+        return true;
+    }
+    private synchronized void stopProducer(){
+        if(producer!=null){producer.shutdownNow();producer=null;}
+    }
     private GLSurfaceView view;
     private TextView status;
-    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.13\nStarter geometry and recorded Godot physics at 120 Hz, played through a batched pose buffer; no live solver or game UI.\nPCF4 vs PCF4+conservative camera frustum culling ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
+    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.14\nStarter geometry and recorded Godot physics at 120 Hz; separate Android producer and GLES consumer through CVL1/JNI. No interactive solver or game UI.\nPCF4 vs PCF4+conservative camera frustum culling ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
     private void log(String s) {
         synchronized(journal) { journal.append(s).append('\n'); }
         android.util.Log.i("CVNative",s);
@@ -71,17 +116,23 @@ public final class ProbeActivity extends Activity {
         try(InputStream in=getAssets().open("replay.bin");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);poses=out.toByteArray();
         }catch(IOException e){throw new IllegalStateException(e);}
+        try(InputStream in=getAssets().open("live_frames.bin");ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);livePackets=out.toByteArray();
+        }catch(IOException e){throw new IllegalStateException(e);}
+        if(livePackets.length!=(REPLAY_TICKS+1)*PACKET_BYTES)throw new IllegalStateException("Invalid live frame asset size");
         view.setRenderer(new GLSurfaceView.Renderer(){
             long start,last,window;int frames,previousPhase=-1;double worst;double total;
             boolean measuring,done;
             boolean ready;
             public void onSurfaceCreated(GL10 unused,EGLConfig config){
+                stopProducer();
                 String result=initialize(data,poses,selectedSamples);
                 ready=result.startsWith("OK ");
                 log(result);
                 start=last=window=System.nanoTime();frames=0;worst=total=0;previousPhase=-1;measuring=done=false;
             }
             public void onSurfaceChanged(GL10 unused,int w,int h){
+                stopProducer();
                 if(ready)resize(w,h);
                 log("Surface "+w+"x"+h+" display_hz="+getWindowManager().getDefaultDisplay().getRefreshRate()+" requested_samples="+selectedSamples);
                 if(ready){
@@ -95,8 +146,22 @@ public final class ProbeActivity extends Activity {
                 long now=System.nanoTime();
                 double elapsed=(now-start)/1e9;
                 if(elapsed>=88){
-                    if(!done){done=true;log("A/B complete. Recorded Godot 120 Hz physics replay active. Copy the full log.");}
-                    draw(elapsed-88,7,false,false);
+                    if(!done){
+                        done=true;window=last=now;frames=0;worst=total=0;
+                        log("A/B complete. Starting separate 120 Hz pose producer.");
+                    }
+                    if(!startProducer())return;
+                    double ms=(now-last)/1e6;last=now;
+                    if(ms>500){window=now;frames=0;worst=total=0;}
+                    else if(ms>0){frames++;total+=ms;worst=Math.max(worst,ms);}
+                    boolean report=now-window>=2_000_000_000L;
+                    String result=draw(elapsed-88,8,report,true);
+                    if("live_waiting_for_frame".equals(result)){draw(0,7,false,false);return;}
+                    if(report){
+                        log(String.format(java.util.Locale.US,"[CVNative] live_bridge fps=%.2f mean_interval_ms=%.3f worst_ms=%.3f %s",
+                            frames*1e9/(now-window),total/Math.max(1,frames),worst,result));
+                        window=now;frames=0;worst=total=0;
+                    }
                     return;
                 }
                 int block=Math.min(3,(int)(elapsed/22));
@@ -136,6 +201,7 @@ public final class ProbeActivity extends Activity {
             public void surfaceDestroyed(SurfaceHolder h){}
         });
     }
-    @Override protected void onPause(){super.onPause();view.onPause();}
-    @Override protected void onResume(){super.onResume();view.onResume();}
+    @Override protected void onPause(){resumed=false;stopProducer();super.onPause();view.onPause();}
+    @Override protected void onResume(){super.onResume();resumed=true;view.onResume();}
+    @Override protected void onDestroy(){resumed=false;stopProducer();super.onDestroy();}
 }

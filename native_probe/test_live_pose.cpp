@@ -23,12 +23,16 @@ int main(int argc,char**argv){
   const auto*p=bytes.data()+i*cv_live::packetBytes;
   assert(box.submit(p,cv_live::packetBytes)&&box.read(frame));
   assert(frame.sequence==i&&frame.generation==1&&frame.poses==expected[i]);
+  assert(frame.received.time_since_epoch().count()>0&&frame.received<=std::chrono::steady_clock::now());
   assert(!box.submit(p,cv_live::packetBytes));
  }
  assert(!box.submit(bytes.data(),cv_live::packetBytes-1));
  assert(box.read(frame)&&frame.sequence==expected.size()-1);
  assert(box.begin(2)&&!box.read(frame)&&!box.submit(bytes.data(),cv_live::packetBytes));
  assert(!box.begin(1)&&!box.begin(2));
+ auto next=std::vector<uint8_t>(bytes.begin(),bytes.begin()+cv_live::packetBytes);
+ next[4]=2;assert(box.submit(next.data(),next.size())&&box.read(frame)&&frame.generation==2&&frame.sequence==0);
+ assert(!box.submit(bytes.data(),cv_live::packetBytes));
  // Concurrent producer and consumer over a separate mailbox.
  cv_live::Mailbox concurrent;
  assert(concurrent.begin(1));

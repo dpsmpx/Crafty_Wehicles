@@ -17,6 +17,7 @@
 #include "frustum.h"
 #include "motion.h"
 #include "replay.h"
+#include "live_pose.h"
 namespace {
 struct V {float x,y,z;};
 V operator+(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
@@ -42,6 +43,11 @@ GLint movingDepthVP=-1;
 GLuint objectIdVbo=0,poseUbo=0;
 std::vector<uint8_t> objectIds;
 std::vector<cv_motion::Palette> replayFrames;
+cv_live::Mailbox liveMailbox;
+uint32_t lastLiveGeneration=0,lastLiveSequence=0;
+uint64_t liveReads=0,liveRepeats=0,liveSkipped=0;
+double liveAgeSum=0,liveAgePeak=0;
+void resetLiveWindow(){liveReads=liveRepeats=liveSkipped=0;liveAgeSum=liveAgePeak=0;}
 std::array<cv_motion::Pivot,cv_motion::objectCount> objectPivots{};
 static_assert(sizeof(cv_motion::Palette)==6*16*sizeof(float),"std140 matrix palette layout");
 uint32_t vehicleFirst=0;
@@ -383,7 +389,17 @@ bool setup(const std::vector<uint8_t>&d,int samples){
 }
 std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=false){
  if(!ready)return "not ready";
- if(phase<0||phase>7)return "invalid phase";
+ if(phase<0||phase>8)return "invalid phase";
+ cv_live::Frame live;
+ if(phase==8&&!liveMailbox.read(live))return "live_waiting_for_frame";
+ if(phase==8){
+  if(live.generation!=lastLiveGeneration){lastLiveGeneration=live.generation;lastLiveSequence=live.sequence;resetLiveWindow();}
+  else if(live.sequence==lastLiveSequence)liveRepeats++;
+  else if(live.sequence>lastLiveSequence)liveSkipped+=uint64_t(live.sequence)-lastLiveSequence-1;
+  lastLiveSequence=live.sequence;
+  const double age=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-live.received).count();
+  liveAgeSum+=age;liveAgePeak=std::max(liveAgePeak,age);liveReads++;
+ }
  if(activePhase!=phase){activePhase=phase;resetStats();}
  if(!measure||!wasMeasuring)resetStats();
  wasMeasuring=measure;
@@ -394,8 +410,8 @@ std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=
  Query* shadowQuery=measure?beginPass(queryPhase,0):nullptr;
  // Deterministic orbit: starts from the game's rear chase viewpoint.
  float a=float(t)*0.18f;V target{0,2.6f,0},eye{9*std::sin(a),6.6f,-9*std::cos(a)};
- if(phase==7||replayCamera){
-  const auto& chassis=replayFrames[cv_replay::sample(t,replayFrames.size())][1];
+ if(phase==7||phase==8||replayCamera){
+  const auto& chassis=phase==8?live.poses[1]:replayFrames[cv_replay::sample(t,replayFrames.size())][1];
   V shift{chassis[12],chassis[13],chassis[14]};target=target+shift;eye=eye+shift;
  }
  M view=look(eye,target);float aspect=float(width)/std::max(1,height);
@@ -404,7 +420,7 @@ std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=
  std::array<M,4> light{};constexpr float split[5]={.05f,10,20,50,100};
  const bool moving=phase>=6;
  if(moving){
-  const auto palette=phase==7?replayFrames[cv_replay::sample(t,replayFrames.size())]:cv_motion::palette(t,objectPivots);
+  const auto palette=phase==8?live.poses:(phase==7?replayFrames[cv_replay::sample(t,replayFrames.size())]:cv_motion::palette(t,objectPivots));
   glBindBuffer(GL_UNIFORM_BUFFER,poseUbo);
   // Orphan previous storage instead of overwriting GPU-in-flight data.
   glBufferData(GL_UNIFORM_BUFFER,sizeof(palette),palette.data(),GL_STREAM_DRAW);
@@ -469,12 +485,18 @@ std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
  cpuSum+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();cpuCount++;
  if(!report)return {};
- char b[512];
+ char b[768];
  const double shadow=gpuCount[0]&&!invalidGpuWindow?gpuSum[0]/gpuCount[0]:-1;
  const double color=gpuCount[1]&&!invalidGpuWindow?gpuSum[1]/gpuCount[1]:-1;
  std::snprintf(b,sizeof b,"gpu_pass_sum_ms=%.3f gpu_shadow_ms=%.3f gpu_color_ms=%.3f shadow_samples=%d color_samples=%d gpu_disjoint=%d cpu_submit_ms=%.3f draws=%d triangles_per_pass=%d index_bits=%d pcf_fetches=%d depth_prepass=%d sorted_opaque=%d order_bin=%d frustum_cull=%d color_triangles=%zu color_draws=%zu pose_upload_bytes=%zu",shadow>=0&&color>=0?shadow+color:-1,shadow,color,gpuCount[0],gpuCount[1],int(invalidGpuWindow),cpuSum/std::max(1,cpuCount),int(4+colorDraws+(phase==3?1:0)),indexCount/3,phase&&compactIndices?16:32,phase>=2?4:9,int(phase==3),int(phase==4),bin,int(phase==5),colorIndices/3,colorDraws,moving?sizeof(cv_motion::Palette):size_t(0));
+ std::string result=b;
+ if(phase==8){
+  char stats[256];
+  std::snprintf(stats,sizeof stats," live_generation=%u live_sequence=%u live_reads=%llu live_repeated=%llu live_skipped=%llu live_age_mean_ms=%.3f live_age_peak_ms=%.3f",live.generation,live.sequence,(unsigned long long)liveReads,(unsigned long long)liveRepeats,(unsigned long long)liveSkipped,liveAgeSum/std::max(uint64_t(1),liveReads),liveAgePeak);
+  result+=stats;resetLiveWindow();
+ }
  resetStats();
- return b;
+ return result;
 }
 // Compare resolved full-resolution window color at identical camera poses.
 // This is deliberately outside timed runs. No depth or quality setting changes.
@@ -553,6 +575,18 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_
  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);char buf[512];
  std::snprintf(buf,sizeof buf,"OK GLES=%s GPU=%s vertices=%u triangles=%u source_surfaces=%u MSAA=%d shadows=4x2048 depth24 PCF=3x3 GPU_timer=%d order_sectors=72 order_bytes=%zu vehicle_first=%u objects=6 pose_ubo_bytes=%zu replay_frames=%zu replay_hz=%u",glGetString(GL_VERSION),glGetString(GL_RENDERER),read32(d.data()+4),read32(d.data()+8)/3,read32(d.data()+12),actual,int(timer),sortedStride*cv_order::directions,vehicleFirst,sizeof(cv_motion::Palette),replayFrames.size(),cv_replay::rate);
  return env->NewStringUTF(buf);
+}
+// No GLES calls on the producer thread. A frame is accepted atomically or
+// rejected; the GL thread snapshots it once for camera and all render passes.
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_beginLive(JNIEnv*,jclass,jint generation){
+ return generation>0&&liveMailbox.begin(uint32_t(generation));
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_submitLive(JNIEnv* env,jclass,jbyteArray packet){
+ if(!packet||env->GetArrayLength(packet)!=jsize(cv_live::packetBytes))return JNI_FALSE;
+ std::array<uint8_t,cv_live::packetBytes> bytes{};
+ env->GetByteArrayRegion(packet,0,jsize(bytes.size()),reinterpret_cast<jbyte*>(bytes.data()));
+ if(env->ExceptionCheck())return JNI_FALSE;
+ return liveMailbox.submit(bytes.data(),bytes.size());
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_resize(JNIEnv*,jclass,jint w,jint h){width=std::max(1,int(w));height=std::max(1,int(h));}
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_draw(JNIEnv* env,jclass,jdouble t,jint phase,jboolean report,jboolean measure){
