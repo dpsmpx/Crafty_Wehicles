@@ -44,6 +44,7 @@ public final class NativeActivity extends Activity {
     private static native String galleryCatalog();
     private static native boolean galleryFrame(long handle,int index,int width,int height,boolean detailed,boolean texture,int orientation,int health,int state,float yaw,float pitch,float zoom,boolean reset);
     private static native void galleryClose(long handle,boolean currentContext);
+    private static native int[] galleryCapture(long handle,int index,int side,boolean texture,int orientation,int health,int state);
     private static native String orientationCatalog();
     private EditorUiState.Orientations orientationTable;
     private static native String discoverLan();
@@ -284,6 +285,90 @@ public final class NativeActivity extends Activity {
     private Button galleryModeButton,galleryTextureButton,galleryOrientationButton,galleryHealthButton,galleryStateButton;
     private PartCatalog galleryCatalog;
     private ModelReview galleryReview;
+    private static final int MODEL_IMAGE_EXPORT=189;
+    private static final class GalleryShot {
+        final int index,orientation,health,state;
+        final boolean texture;
+        final String id,build;
+        GalleryShot(int index,int orientation,int health,int state,boolean texture,String id,String build){
+            this.index=index;this.orientation=orientation;this.health=health;this.state=state;this.texture=texture;this.id=id;this.build=build;
+        }
+    }
+    private final java.util.concurrent.atomic.AtomicReference<GalleryShot> galleryShot=new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicBoolean galleryShotBusy=new java.util.concurrent.atomic.AtomicBoolean();
+    private AtomicFile modelImageFile(){return new AtomicFile(new File(getFilesDir(),"native-model-comparison.png"));}
+    private void requestGalleryShot(){
+        if(!galleryViewing||galleryClosing||!galleryShotBusy.compareAndSet(false,true))return;
+        galleryShot.set(new GalleryShot(galleryIndex,galleryOrientation,galleryHealth,galleryState,galleryTexture,
+            galleryCatalog.parts.get(galleryIndex).id,galleryBuild));
+    }
+    private void cancelQueuedGalleryShot(){
+        if(galleryShot.getAndSet(null)!=null)galleryShotBusy.set(false);
+    }
+    private void captureGalleryShot(int width,int height){
+        GalleryShot shot=galleryShot.getAndSet(null);if(shot==null)return;
+        final int side=Math.min(512,Math.min(width,height));
+        final int[] pixels=galleryCapture(handle,shot.index,side,shot.texture,shot.orientation,shot.health,shot.state);
+        if(pixels==null||pixels.length!=2*side*side){
+            galleryShotBusy.set(false);runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,tr("Model comparison capture failed"),Toast.LENGTH_SHORT).show();});return;
+        }
+        new Thread(()->{
+            boolean saved=false;
+            AtomicFile file=modelImageFile();FileOutputStream stream=null;
+            android.graphics.Bitmap sheet=null;
+            try{
+                // Stacked square views preserve every pixel, including at
+                // the maximum 512x512. Plain labels identify both modes.
+                final int header=76,label=30;
+                sheet=android.graphics.Bitmap.createBitmap(side,2*side+header+2*label,android.graphics.Bitmap.Config.ARGB_8888);
+                sheet.eraseColor(0xff202a36);
+                sheet.setPixels(pixels,0,side,0,header+label,side,side);
+                sheet.setPixels(pixels,side*side,side,0,header+2*label+side,side,side);
+                android.graphics.Canvas canvas=new android.graphics.Canvas(sheet);
+                android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                paint.setColor(Color.WHITE);paint.setTextSize(13);
+                canvas.drawText(shot.id,8,17,paint);
+                canvas.drawText("Orientation="+(shot.orientation+1)+" health="+shot.health+"% state="+shot.state,8,34,paint);
+                canvas.drawText("Texture="+shot.texture+" | "+side+"x"+side+" | fixed camera",8,51,paint);
+                paint.setTextSize(10);
+                String stamp=ModelReview.clean(shot.build,256);
+                int fits=paint.breakText(stamp,true,Math.max(1,side-16),null);
+                canvas.drawText(stamp.substring(0,fits),8,67,paint);
+                paint.setTextSize(18);
+                canvas.drawText("Legacy",8,header+22,paint);
+                canvas.drawText("Detailed",8,header+label+side+22,paint);
+                stream=file.startWrite();
+                if(!sheet.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream))throw new java.io.IOException();
+                file.finishWrite(stream);stream=null;saved=true;
+            }catch(java.io.IOException|RuntimeException ex){if(stream!=null)file.failWrite(stream);}
+            finally{if(sheet!=null)sheet.recycle();galleryShotBusy.set(false);}
+            final boolean ok=saved;
+            runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())Toast.makeText(this,tr(ok?"Model comparison saved":"Model comparison capture failed"),Toast.LENGTH_SHORT).show();});
+        },"CV-model-capture").start();
+    }
+    private void exportModelImage(){
+        if(galleryShotBusy.get()||!modelImageFile().getBaseFile().isFile()){
+            Toast.makeText(this,tr("No model comparison image"),Toast.LENGTH_SHORT).show();return;
+        }
+        android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("image/png")
+            .putExtra(android.content.Intent.EXTRA_TITLE,"crafty-model-comparison.png");
+        try{startActivityForResult(intent,MODEL_IMAGE_EXPORT);}catch(RuntimeException ex){Toast.makeText(this,tr("Report save failed"),Toast.LENGTH_SHORT).show();}
+    }
+    private void exportModelImageTo(android.net.Uri uri){
+        new Thread(()->{
+            boolean saved=false;
+            try(java.io.InputStream input=modelImageFile().openRead();
+                java.io.OutputStream output=getContentResolver().openOutputStream(uri,"wt")){
+                if(output==null)throw new java.io.IOException();
+                byte[] buffer=new byte[16384];int n;long total=0;
+                while((n=input.read(buffer))!=-1){total+=n;if(total>8*1024*1024)throw new java.io.IOException();output.write(buffer,0,n);}
+                output.flush();saved=true;
+            }catch(java.io.IOException|RuntimeException ex){}
+            final boolean ok=saved;
+            runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())Toast.makeText(this,tr(ok?"Model comparison exported":"Export failed. Destination may contain an incomplete file."),Toast.LENGTH_SHORT).show();});
+        },"CV-model-image-export").start();
+    }
     private String galleryBuild;
     private SharedPreferences reviewPrefs(){return getSharedPreferences("native_model_review",MODE_PRIVATE);}
     private void loadGalleryReview(){
@@ -381,6 +466,7 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void finishGalleryUi(){
+        cancelQueuedGalleryShot();
         galleryViewing=false;galleryClosing=false;modePending=false;
         galleryOverlay.setVisibility(View.GONE);resetTiming();
         if(!isDestroyed()){navigation.reset(Page.DIAGNOSTICS);hud.setVisibility(View.INVISIBLE);mainMenu.setVisibility(View.VISIBLE);buildMainMenu();}
@@ -390,6 +476,7 @@ public final class NativeActivity extends Activity {
     }
     private void drawGallery(int width,int height,float y,float p,float z){
         boolean resetGallery=galleryReset;galleryReset=false;
+        if(!galleryClosing)captureGalleryShot(width,height);
         if(galleryClosing||!galleryFrame(handle,galleryIndex,width,height,galleryDetailed,galleryTexture,galleryOrientation,galleryHealth,galleryState,y,p,z,resetGallery)){
             galleryClose(handle,true);galleryViewing=false;galleryClosing=true;
             runOnUiThread(()->finishGalleryUi());
@@ -870,6 +957,7 @@ public final class NativeActivity extends Activity {
                 menuAction(body,"Automatic benchmark",()->startBenchmark(),true);
                 menuAction(body,"Model gallery",()->startGallery(),false);
                 menuAction(body,"Model review report",()->exportModelReview(),false);
+                menuAction(body,"Export model comparison image",()->exportModelImage(),false);
                 menuAction(body,"Benchmark report",()->saveBenchmark(true),false);
                 break;
         }
@@ -4500,6 +4588,10 @@ public final class NativeActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
+        if(request==MODEL_IMAGE_EXPORT){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportModelImageTo(data.getData());
+            return;
+        }
         if(!libraryRequest(request)||request!=libraryPicker)return;
         final boolean maps=request==LIB_IMPORT_MAP||request==LIB_EXPORT_MAP;
         final boolean importing=request==LIB_IMPORT_VEHICLE||request==LIB_IMPORT_MAP;
@@ -5098,12 +5190,14 @@ public final class NativeActivity extends Activity {
         galleryModeButton=toggle("Detailed models",()->{galleryDetailed=!galleryDetailed;updateGalleryLabel();});galleryControls.addView(galleryModeButton);
         galleryTextureButton=toggle("Textures on",()->{galleryTexture=!galleryTexture;updateGalleryLabel();});galleryControls.addView(galleryTextureButton);
         galleryOrientationButton=toggle("Orientation",()->{
-            String[] options=new String[24];for(int i=0;i<24;i++)options[i]=tr("Orientation")+" "+(i+1);
-            new AlertDialog.Builder(this).setTitle(tr("Orientation")).setSingleChoiceItems(options,galleryOrientation,(d,i)->{galleryOrientation=i;updateGalleryLabel();d.dismiss();}).setNegativeButton(tr("Cancel"),null).show();
+            String[] orientationOptions=new String[24];for(int i=0;i<24;i++)orientationOptions[i]=tr("Orientation")+" "+(i+1);
+            new AlertDialog.Builder(this).setTitle(tr("Orientation")).setSingleChoiceItems(orientationOptions,galleryOrientation,(d,i)->{galleryOrientation=i;updateGalleryLabel();d.dismiss();}).setNegativeButton(tr("Cancel"),null).show();
         });galleryControls.addView(galleryOrientationButton);
         galleryHealthButton=toggle("Model health",()->{galleryHealth=galleryHealth==100?50:galleryHealth==50?0:100;updateGalleryLabel();});galleryControls.addView(galleryHealthButton);
         galleryStateButton=toggle("Preview state",()->{galleryState=galleryState<0?0:galleryState==0?50:galleryState==50?100:-1;updateGalleryLabel();});galleryControls.addView(galleryStateButton);
         galleryControls.addView(toggle("Review model",()->reviewGalleryPart()));
+        galleryControls.addView(toggle("Capture model comparison",()->requestGalleryShot()));
+        galleryControls.addView(toggle("Export model comparison image",()->exportModelImage()));
         galleryControls.addView(toggle("Model review report",()->exportModelReview()));
         galleryControls.addView(toggle("Reset camera",()->galleryReset=true));galleryControls.addView(toggle("Close",()->exitGallery()));
         HorizontalScrollView galleryScroll=new HorizontalScrollView(this);galleryScroll.addView(galleryControls);

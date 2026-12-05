@@ -489,6 +489,12 @@ final class UiLanguage {
         RU.put("Diagnostics","Диагностика");
         RU.put("Automatic benchmark","Автоматический бенчмарк");
         RU.put("Model gallery","Галерея моделей");
+        RU.put("Capture model comparison","Снимок сравнения моделей");
+        RU.put("Export model comparison image","Экспорт снимка сравнения");
+        RU.put("Model comparison saved","Снимок сравнения сохранён");
+        RU.put("Model comparison capture failed","Не удалось создать снимок сравнения");
+        RU.put("No model comparison image","Нет готового снимка сравнения");
+        RU.put("Model comparison exported","Снимок сравнения экспортирован");
         RU.put("Review model","Оценить модель");
         RU.put("Model review report","Отчёт приёмки моделей");
         RU.put("Model review notes","Замечания по модели");

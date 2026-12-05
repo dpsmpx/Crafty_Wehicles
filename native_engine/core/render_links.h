@@ -107,6 +107,21 @@ inline std::optional<Batches> gallery_models(std::size_t index,unsigned orientat
     if(detailed)for(auto* group:{&out.boxes,&out.cylinders})for(auto& p:*group)shade_damaged(p,health);
     return out;
 }
+// Readback conversion for the gallery's paired evidence image.
+inline constexpr int gallery_capture_limit=512;
+inline int gallery_capture_side(int width,int height){
+    return width>0&&height>0?std::min({width,height,gallery_capture_limit}):0;
+}
+inline bool gallery_argb(const std::vector<std::uint8_t>& rgba,int side,std::vector<std::uint32_t>& out){
+    if(side<=0||side>gallery_capture_limit||rgba.size()!=std::size_t(side)*side*4)return false;
+    out.resize(std::size_t(side)*side);
+    for(int y=0;y<side;++y)for(int x=0;x<side;++x){
+        const auto src=std::size_t((side-1-y)*side+x)*4;
+        out[std::size_t(y)*side+x]=0xff000000u|(std::uint32_t(rgba[src])<<16)|
+            (std::uint32_t(rgba[src+1])<<8)|std::uint32_t(rgba[src+2]);
+    }
+    return true;
+}
 inline double gallery_extent(std::size_t index){
     if(index>=gallery_count)return 0;
     if(index>=domain::specs.size())return 2.1;

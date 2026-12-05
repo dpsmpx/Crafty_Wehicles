@@ -257,6 +257,13 @@ int main(){
             check(off&&on&&(off->boxes!=on->boxes||off->cylinders!=on->cylinders),"gallery functional state visible");
         }
     }
+    {
+        check(r::gallery_capture_side(2400,1080)==512&&r::gallery_capture_side(250,320)==250&&r::gallery_capture_side(0,320)==0,"gallery capture bounded side");
+        std::vector<std::uint8_t> rgba{255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255};
+        std::vector<std::uint32_t> argb;
+        check(r::gallery_argb(rgba,2,argb)&&argb==std::vector<std::uint32_t>{0xff0000ffu,0xffffffffu,0xffff0000u,0xff00ff00u},"gallery readback row flip and ARGB");
+        check(!r::gallery_argb(rgba,3,argb)&&!r::gallery_argb(rgba,513,argb)&&!r::gallery_argb(rgba,0,argb),"gallery readback invalid size");
+    }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");
