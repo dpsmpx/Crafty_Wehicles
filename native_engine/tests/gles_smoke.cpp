@@ -260,7 +260,7 @@ int main(){
         lod.cylinders.push_back(r::pack(i,r::Material::metal));
     }
     auto compact=renderer.render(lod,identity,width,height,100,true,false,false,true);
-    check(compact&&compact->draws==1&&compact->instances==8&&compact->triangles==8*48,"small cylinders halve triangles");
+    check(compact&&compact->draws==1&&compact->instances==8&&compact->triangles==8*48&&compact->source_components==8&&compact->cylinder_lod_components==8,"small cylinders halve triangles");
     auto compact_again=renderer.render(lod,identity,width,height,100,true,false,false,true);
     check(compact_again&&compact_again->uploaded_bytes==0&&compact_again->reused_batches==1,"LOD resident batch reuse");
     auto mixed=lod;mixed.cylinders.push_back(simple.cylinders.front());
@@ -313,7 +313,7 @@ int main(){
         crowded.cylinders.push_back(r::pack(clip,r::Material::metal));
     }
     auto culled=renderer.render(crowded,identity,width,height,100,true,false,false,true);
-    check(culled&&culled->instances==3&&culled->draws==2&&culled->triangles==2*12+96,"offscreen components not submitted");
+    check(culled&&culled->instances==3&&culled->draws==2&&culled->triangles==2*12+96&&culled->source_components==83&&culled->culled_components==80&&culled->box_lod_saved==0,"offscreen components not submitted");
     std::vector<unsigned char> culled_pixels(visible_pixels.size());
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,culled_pixels.data());
     check(culled_pixels==visible_pixels&&glGetError()==GL_NO_ERROR,"frustum pixel parity");
@@ -338,7 +338,7 @@ int main(){
     auto close_solids=renderer.render(solid_batches,identity,width,height,100,true,false,false,true);
     check(close_solids&&close_solids->instances==21&&close_solids->triangles==252,"solid close full geometry");
     auto far_solids=renderer.render(solid_batches,zoomed_out,width,height,100,true,false,false,true);
-    check(far_solids&&far_solids->instances==3&&far_solids->triangles==36&&far_solids->draws==1,"solid far LOD");
+    check(far_solids&&far_solids->instances==3&&far_solids->triangles==36&&far_solids->draws==1&&far_solids->source_components==21&&far_solids->box_lod_saved==18&&far_solids->culled_components==0,"solid far LOD");
     auto far_repeat=renderer.render(solid_batches,zoomed_out,width,height,100,true,false,false,true);
     check(far_repeat&&far_repeat->uploaded_bytes==0,"solid proxy resident reuse");
     auto returned=renderer.render(solid_batches,identity,width,height,100,true,false,false,true);

@@ -593,10 +593,14 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
             const auto& selected=select_box_lod(b,vp,stats.render_width,stats.render_height,lod_boxes_);
             const auto& boxes=visible_detailed_instances(selected,planes,visible_boxes_);
             const auto& cylinders=visible_detailed_instances(b.cylinders,planes,visible_cylinders_);
+            stats.source_components=b.boxes.size()+b.cylinders.size();
+            stats.box_lod_saved=b.boxes.size()-selected.size();
+            stats.culled_components=selected.size()-boxes.size()+b.cylinders.size()-cylinders.size();
             ok=draw(boxes_,boxes,stats);
-            if(ok&&partition_cylinder_lod(cylinders,vp,stats.render_width,stats.render_height,full_cylinders_,small_cylinders_))
+            if(ok&&partition_cylinder_lod(cylinders,vp,stats.render_width,stats.render_height,full_cylinders_,small_cylinders_)){
+                stats.cylinder_lod_components=small_cylinders_.size();
                 ok=draw(cylinders_,full_cylinders_,stats)&&draw(cylinders_low_,small_cylinders_,stats);
-            else if(ok)ok=draw(cylinders_,cylinders,stats);
+            }else if(ok)ok=draw(cylinders_,cylinders,stats);
         }
     }
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);if(textured)glBindTexture(GL_TEXTURE_2D_ARRAY,0);glUseProgram(0);

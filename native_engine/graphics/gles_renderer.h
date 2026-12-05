@@ -15,6 +15,8 @@ struct DrawStats {
     bool base_shader{};
     int samples{};
     bool msaa_fallback{};
+    // Scene component counters exclude the separate terrain draw.
+    std::size_t source_components{},box_lod_saved{},culled_components{},cylinder_lod_components{};
 };
 class GlesRenderer {
     struct GpuMesh {

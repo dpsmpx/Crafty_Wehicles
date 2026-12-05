@@ -90,11 +90,13 @@ struct App {
     bool bench_measure=false,bench_skip=false;
     std::vector<double> bench_times;
     double bench_ms=0,bench_cpu=0,bench_sim=0,bench_gpu=0,bench_max=0;
+    std::uint64_t bench_components=0,bench_box_saved=0,bench_culled=0,bench_cylinder_lod=0,bench_upload_bytes=0,bench_reused_bytes=0,bench_triangles=0,bench_draws=0;
     std::uint64_t bench_frames=0,bench_ticks=0,bench_dropped=0,bench_over=0,bench_stalls=0,bench_gpu_count=0,bench_gpu_serial=0,bench_fallbacks=0;
     render::DrawStats bench_last{};
     void begin_bench(){
         bench_times.clear();bench_times.reserve(8192);bench_measure=true;bench_skip=true;
         bench_ms=bench_cpu=bench_sim=bench_gpu=bench_max=0;
+        bench_components=bench_box_saved=bench_culled=bench_cylinder_lod=bench_upload_bytes=bench_reused_bytes=bench_triangles=bench_draws=0;
         bench_frames=bench_ticks=bench_dropped=bench_over=bench_stalls=bench_gpu_count=bench_fallbacks=0;
         gpu.reset_samples();bench_gpu_serial=gpu.serial();next_gpu_sample={};
     }
@@ -258,6 +260,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                         if(auto ms=a->gpu.latest()){a->bench_gpu+=*ms;++a->bench_gpu_count;}
                     }
                     a->bench_fallbacks+=stats->scale_fallback||stats->post_fallback||stats->msaa_fallback||stats->texture!=texture||stats->fxaa!=fxaa||stats->samples!=samples||stats->brightness!=brightness;
+                    a->bench_components+=stats->source_components;
+                    a->bench_box_saved+=stats->box_lod_saved;
+                    a->bench_culled+=stats->culled_components;
+                    a->bench_cylinder_lod+=stats->cylinder_lod_components;
+                    a->bench_upload_bytes+=stats->uploaded_bytes;
+                    a->bench_reused_bytes+=stats->reused_bytes;
+                    a->bench_triangles+=stats->triangles;a->bench_draws+=stats->draws;
                     a->bench_last=*stats;
                 }
             }
@@ -285,7 +294,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             line<<" render="<<stats->render_width<<"x"<<stats->render_height<<" material="<<material<<" coil="<<coils<<" texture="<<stats->texture
                 <<" base_shader="<<stats->base_shader<<" fxaa="<<stats->fxaa<<" msaa="<<stats->samples<<" post_draws="<<stats->post_draws<<" draws="<<stats->draws
                 <<" instances="<<stats->instances<<" tris="<<stats->triangles<<" upload_bytes="<<stats->uploaded_bytes
-                <<" reused_bytes="<<stats->reused_bytes<<" upload_batches="<<stats->upload_batches<<" reused_batches="<<stats->reused_batches;
+                <<" reused_bytes="<<stats->reused_bytes<<" upload_batches="<<stats->upload_batches<<" reused_batches="<<stats->reused_batches
+                <<" source_components="<<stats->source_components<<" box_lod_saved="<<stats->box_lod_saved
+                <<" culled_components="<<stats->culled_components<<" cylinder_lod_components="<<stats->cylinder_lod_components;
             log(*a,line.str());a->reset_perf();
         }
         if(a->interval_ms<1000)return nullptr;
@@ -566,6 +577,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
       <<" actual_fxaa="<<s.fxaa<<" actual_texture="<<s.texture<<" actual_msaa="<<s.samples<<" actual_brightness="<<s.brightness
       <<" fallback_frames="<<a->bench_fallbacks<<" base_shader="<<s.base_shader<<" draws="<<s.draws<<" tris="<<s.triangles
       <<" bodies="<<(a->session.editing()?0:a->session.vehicle().world().body_count());
+    const auto avg=[&](std::uint64_t value){return double(value)/a->bench_frames;};
+    o<<" source_components_avg="<<avg(a->bench_components)<<" box_lod_saved_avg="<<avg(a->bench_box_saved)
+      <<" culled_components_avg="<<avg(a->bench_culled)<<" cylinder_lod_components_avg="<<avg(a->bench_cylinder_lod)
+      <<" upload_bytes_avg="<<avg(a->bench_upload_bytes)<<" reused_bytes_avg="<<avg(a->bench_reused_bytes)
+      <<" tris_avg="<<avg(a->bench_triangles)<<" draws_avg="<<avg(a->bench_draws);
     if(!a->session.editing()){
         unsigned grounded=0,sides=0;double max_side=0,max_bump=0;
         for(const auto& w:a->session.vehicle().wheels()){
