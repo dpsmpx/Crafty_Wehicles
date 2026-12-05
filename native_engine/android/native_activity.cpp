@@ -497,6 +497,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(m.free_for_all())priority<<"\nSurvivors "<<stats.friendly_alive+stats.enemy_alive<<"/4 | Rivals "<<stats.enemy_alive;
             else priority<<"\nTeam "<<stats.friendly_alive<<" vs "<<stats.enemy_alive;
             priority<<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
+            if(m.capture_enabled()){
+                const auto& capture=m.capture_state();
+                priority<<"\nZone score "<<capture.first<<" / "<<net::capture_target<<" vs "<<capture.second<<" / "<<net::capture_target;
+                for(unsigned zone=0;zone<net::capture_x.size();++zone)
+                    priority<<" | "<<net::capture_zone_name(zone)<<": "<<net::capture_occupancy_name(capture.zone(zone));
+            }
             if(m.objectives())priority<<"\nCombined mission "<<m.objective_done()<<"/"<<m.objective_total()<<" | checkpoints "<<m.objectives()->completed()<<"/"<<m.objectives()->total();
             if(m.service_enabled())priority<<"\nService credits "<<stats.credits<<" | restored "<<stats.restored<<" | actions "<<stats.service_actions;
         }

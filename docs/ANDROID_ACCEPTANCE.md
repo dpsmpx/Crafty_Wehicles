@@ -174,3 +174,7 @@ In free play, training and offline matches compare visible pulse misses, obstacl
 
 ### U13 free-for-all
 Open Combat > Free for all; cancel duration without starting, then select 1/3/5 minutes and start. Verify four independent cars, rival tints, no ally or service requirement, survivors/rivals HUD in RU/EN, elimination outcome, timeout draw with multiple survivors, terminal result saved once, editor return and unchanged draft. Test invalid or over-budget drafts through normal admission; repeat old duel, team, service and combined modes. Physical Android playability, color readability and FPS/physics Hz remain unverified. No respawn or network free-for-all acceptance claim.
+
+
+### U13 offline capture 2x2
+Open Combat > Zone capture 2 vs 2. Verify center/west/east ring and textual occupancy, unoccupied/contested/exclusive scoring, disabled vehicles excluded, bot travel to distinct assigned zones, victory at threshold or elimination and timeout score/draw. Check result/return to garage and earlier modes; compare LAN capture scoring on same occupancy. Measure real-device FPS and physics ticks; no respawn or advanced team strategy claim. Physical testing pending.

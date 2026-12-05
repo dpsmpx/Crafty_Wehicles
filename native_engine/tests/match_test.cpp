@@ -13,6 +13,25 @@ int main(){
             !rivals?MatchResult::win:timeout?MatchResult::draw:MatchResult::running;
         check(free_match_result(alive,rivals,timeout)==expected,"free match outcome matrix");
     }
+    for(unsigned mask=0;mask<=cv::net::capture_mask_limit;++mask){
+        cv::net::CaptureState score;score.step(mask);
+        unsigned first=0,second=0;
+        for(unsigned zone=0;zone<3;++zone){
+            const auto occupied=(mask>>(2*zone))&3u;
+            check(score.zone(zone)==occupied,"capture occupancy bits");
+            if(occupied==1)++first;else if(occupied==2)++second;
+        }
+        check(score.first==first&&score.second==second,"exclusive zone scoring");
+    }
+    cv::net::CaptureState zone_score;zone_score.first=120;zone_score.second=60;
+    check(offline_capture_result(zone_score,2,2,119,120)==MatchResult::running&&offline_capture_result(zone_score,2,2,120,120)==MatchResult::win,"local deadline and score");
+    check(offline_capture_result(zone_score,0,2,1,120)==MatchResult::loss&&offline_capture_result(zone_score,2,0,1,120)==MatchResult::win&&offline_capture_result(zone_score,0,0,1,120)==MatchResult::draw,"elimination precedence");
+    zone_score.second=cv::net::capture_target;
+    check(offline_capture_result(zone_score,2,2,1,120)==MatchResult::loss,"target score victory");
+    zone_score.first=cv::net::capture_target;
+    check(offline_capture_result(zone_score,2,2,1,120)==MatchResult::draw,"simultaneous target draw");
+    check(cv::net::inside_capture({0,1,6})&&!cv::net::inside_capture({0,1,6.01})&&!cv::net::inside_capture({0,5,0}),"capture footprint and height");
+    check(capture_bot_goal(2).x==0&&capture_bot_goal(3).x==-20&&capture_bot_goal(4).x==20,"distinct bot zone assignments");
     const std::vector<NavRect> wall{{-3,-1,3,1}};
     check(nav_clear({-10,0,-10},{-10,0,10},wall),"clear segment");
     check(!nav_clear({0,0,-10},{0,0,10},wall),"blocked segment");
@@ -62,6 +81,22 @@ int main(){
     auto teams=MatchSession::create(*d,MatchMode::teams);check(teams&&teams->arena().vehicles().size()==4&&teams->arena().allies(1,3)&&!teams->arena().allies(1,2),"team setup");
     auto f=teams->advance(std::chrono::nanoseconds(8333334),{});check(f&&f->ticks==1&&!f->batches.boxes.empty(),"arena rendering");
     for(const auto& [id,nav]:teams->navigation())check(nav.opponent&&nav.opponent!=id&&!teams->arena().allies(id,nav.opponent),"team bots pursue opposing cars");
+    auto zone_fixture=Arena::create();
+    check(zone_fixture&&zone_fixture->spawn(1,*d,{0,1,-4})&&zone_fixture->spawn(2,*d,{0,1,4})&&zone_fixture->spawn(3,*d,{-20,1,0})&&zone_fixture->spawn(4,*d,{20,1,0}),"physical zone occupancy fixture");
+    check(zone_fixture->set_team(1,1)&&zone_fixture->set_team(2,2)&&zone_fixture->set_team(3,1)&&zone_fixture->set_team(4,2),"capture teams");
+    cv::net::CaptureState occupied;occupied.step(offline_capture_mask(*zone_fixture));
+    check(occupied.zone(0)==3&&occupied.zone(1)==1&&occupied.zone(2)==2&&occupied.first==1&&occupied.second==1,"contested zone scores neither team");
+    check(zone_fixture->disable_recovery_cab(2),"disable zone participant");
+    occupied.step(offline_capture_mask(*zone_fixture));
+    check(occupied.zone(0)==1&&occupied.first==3&&occupied.second==2,"disabled participant does not occupy zone");
+    auto zone_match=MatchSession::create(*d,MatchMode::capture,1);
+    check(zone_match&&zone_match->capture_enabled()&&zone_match->arena().vehicles().size()==4&&zone_match->stats().friendly_alive==2&&zone_match->stats().enemy_alive==2,"offline capture setup");
+    const auto zone_frame=zone_match->advance(std::chrono::nanoseconds(8333334),{0,0,true});
+    check(zone_frame&&zone_frame->ticks==1&&zone_frame->batches.boxes.size()>=96,"capture ring presentation");
+    for(unsigned i=1;i<120;++i)check(zone_match->tick({0,0,true}),"capture match tick");
+    check(zone_match->stats().ticks==120&&zone_match->remaining()==0&&zone_match->stats().result!=MatchResult::running,"capture deadline");
+    const auto frozen=zone_match->capture_state();
+    check(zone_match->tick({1,1,false})&&zone_match->capture_state()==frozen&&zone_match->command("match_result").starts_with("MATCH RESULT\n"),"terminal capture freeze and result");
     auto free_match=MatchSession::create(*d,MatchMode::free_for_all,1);
     check(free_match&&free_match->free_for_all()&&free_match->arena().vehicles().size()==4&&free_match->stats().friendly_alive==1&&free_match->stats().enemy_alive==3,"free match setup");
     check(!free_match->service_enabled()&&!free_match->objectives()&&free_match->remaining()==1,"independent free match rules");
@@ -83,6 +118,7 @@ int main(){
         check(wb->command("match_free",invalid)=="Invalid match duration"&&wb->editing()&&!wb->match(),"invalid duration preserves editor");
     check(wb->command("match_free","60")=="OK PLAY"&&wb->match()->free_for_all()&&wb->match()->remaining()==60,"configured free match command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_free")=="OK PLAY"&&wb->match()->remaining()==180,"default free match duration");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_capture")=="OK PLAY"&&wb->match()->capture_enabled()&&wb->match()->remaining()==180,"capture menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("play")=="OK PLAY","normal mode restored");
     check(duel->command("match_result").starts_with("MATCH RESULT\n"),"terminal result");
     auto service=MatchSession::create(*d,MatchMode::service_duel);

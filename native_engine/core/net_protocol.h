@@ -370,14 +370,14 @@ inline bool inside_capture(Vec3 center,unsigned zone=0){
     return zone<capture_x.size()&&finite(center)&&std::abs(center.y-1)<=3&&std::hypot(center.x-capture_x[zone],center.z)<=capture_radius;
 }
 inline const char* capture_occupancy_name(unsigned mask){return mask==1?"team 1":mask==2?"team 2":mask==3?"contested":"empty";}
-inline MatchPhase capture_outcome(const CaptureState& score,unsigned first_alive,unsigned second_alive,std::uint64_t elapsed){
+inline MatchPhase capture_outcome(const CaptureState& score,unsigned first_alive,unsigned second_alive,std::uint64_t elapsed,std::uint64_t limit=21600){
     if(!first_alive&&!second_alive)return MatchPhase::draw;
     if(!first_alive)return MatchPhase::second_wins;
     if(!second_alive)return MatchPhase::first_wins;
     if(score.first>=capture_target&&score.second>=capture_target)return MatchPhase::draw;
     if(score.first>=capture_target)return MatchPhase::first_wins;
     if(score.second>=capture_target)return MatchPhase::second_wins;
-    if(elapsed<21600)return MatchPhase::running;
+    if(elapsed<limit)return MatchPhase::running;
     return score.first==score.second?MatchPhase::draw:score.first>score.second?MatchPhase::first_wins:MatchPhase::second_wins;
 }
 // Cumulative authoritative presentation counters, separate from match scores.

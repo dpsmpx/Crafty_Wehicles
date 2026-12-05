@@ -22,7 +22,7 @@ public final class UiNavigationTest {
                 check(!UiLanguage.text(a.label,true).equals(a.label),"Russian label "+a.id);
             }
         }
-        check(ids.size()==54,"53 legacy MAP actions and free match");
+        check(ids.size()==55,"53 legacy MAP actions and two new combat modes");
         // Independent legacy action signatures: retain every command and argument.
         String[] expected={
             "map_demo|SANDBOX|COMMAND|map_demo||-1",
@@ -42,6 +42,7 @@ public final class UiNavigationTest {
             "match_duel|COMBAT|COMMAND|match_duel||-1",
             "match_teams|COMBAT|COMMAND|match_teams||-1",
             "match_free|COMBAT|COMMAND|match_free||-1",
+            "match_capture|COMBAT|COMMAND|match_capture||-1",
             "match_service_duel|COMBAT|COMMAND|match_service_duel||-1",
             "map_rules_get|MAP_STUDIO|COMMAND|map_rules_get||-1",
             "save_map|MAP_STUDIO|SAVE_MAP|||-1",
@@ -87,13 +88,13 @@ public final class UiNavigationTest {
         }
         check(UiActionCatalog.byId("map_edit").available(false)&&!UiActionCatalog.byId("map_edit").available(true),"map edit visibility");
         check(UiActionCatalog.byId("map_exit").available(true)&&!UiActionCatalog.byId("map_exit").available(false),"map exit visibility");
-        check(UiActionCatalog.byId("convoy_start").startsRun()&&UiActionCatalog.byId("match_duel").startsRun()&&UiActionCatalog.byId("match_free").startsRun(),"run actions");
+        check(UiActionCatalog.byId("convoy_start").startsRun()&&UiActionCatalog.byId("match_duel").startsRun()&&UiActionCatalog.byId("match_free").startsRun()&&UiActionCatalog.byId("match_capture").startsRun(),"run actions");
         check(UiActionCatalog.byId("map_race_trial:sprint").selectsMap()&&!UiActionCatalog.byId("map_edit").selectsMap(),"map selection separate from launch");
         check(CvPalette.contrast(CvPalette.TEXT,CvPalette.PANEL)>=4.5,"text contrast");
         check(CvPalette.contrast(CvPalette.MUTED,CvPalette.RAISED)>=4.5,"secondary contrast");
         check(CvPalette.contrast(CvPalette.BACKGROUND,CvPalette.ACCENT)>=4.5,"primary button contrast");
         check(CvPalette.contrast(CvPalette.BORDER,CvPalette.PANEL)>=3.0,"control border contrast");
         check(CvPalette.TOUCH_DP>=48,"touch target");
-        System.out.println("UI navigation, palette and 54 actions passed");
+        System.out.println("UI navigation, palette and 55 actions passed");
     }
 }

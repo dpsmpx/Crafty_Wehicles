@@ -3,9 +3,10 @@
 #include "arena_scene.h"
 #include "engineering_presets.h"
 #include "bot_navigation.h"
+#include "net_protocol.h"
 namespace cv::play {
 using namespace cv::physics;
-enum class MatchMode {duel,teams,service_duel,patrol,freight,free_for_all};
+enum class MatchMode {duel,teams,service_duel,patrol,freight,free_for_all,capture};
 enum class MatchResult {running,win,loss,draw};
 struct MatchStats {
     std::uint64_t ticks{},activations{},contacts{},damage_received{};
@@ -28,6 +29,27 @@ inline MatchResult free_match_result(bool player_alive,unsigned rivals,bool time
     if(!player_alive)return rivals?MatchResult::loss:MatchResult::draw;
     if(!rivals)return MatchResult::win;
     return timeout?MatchResult::draw:MatchResult::running;
+}
+inline unsigned offline_capture_mask(const Arena& arena){
+    unsigned mask=0;
+    for(const auto& [id,v]:arena.vehicles())if(v.cab_operational()){
+        const unsigned side=id==1||arena.allies(1,id)?0u:1u;
+        for(unsigned zone=0;zone<net::capture_x.size();++zone)
+            if(net::inside_capture(v.body().pose().center,zone))mask|=1u<<(2*zone+side);
+    }
+    return mask;
+}
+inline MatchResult offline_capture_result(const net::CaptureState& score,unsigned friendly,unsigned enemy,std::uint64_t elapsed,std::uint64_t limit){
+    switch(net::capture_outcome(score,friendly,enemy,elapsed,limit)){
+        case net::MatchPhase::first_wins:return MatchResult::win;
+        case net::MatchPhase::second_wins:return MatchResult::loss;
+        case net::MatchPhase::draw:return MatchResult::draw;
+        default:return MatchResult::running;
+    }
+}
+inline Vec3 capture_bot_goal(PlayerId id){
+    const unsigned zone=id==3?1u:id==4?2u:0u;
+    return {net::capture_x[zone],1,0};
 }
 inline maps::Definition match_yard(){
     maps::Definition d;d.terrain.nx=d.terrain.nz=33;d.terrain.x=d.terrain.z=-32;d.terrain.spacing=2;
@@ -91,6 +113,7 @@ class MatchSession {
     render::CaptureScratch capture_storage_;
     std::optional<VehicleReport> report_;
     MatchStats stats_;
+    net::CaptureState capture_{};
     std::optional<maps::Mission> objectives_;
     std::map<PlayerId,BotNavigation> navigation_;
     unsigned initial_enemies_{};
@@ -119,7 +142,7 @@ public:
         auto bot=engineering::preset("pulse_rover");
         if(!arena||!bot||!arena->spawn(1,player,{0,1,-12})||!arena->spawn(2,*bot,{0,1,12}))return std::nullopt;
         if(combined_match(mode)&&!arena->spawn(4,*bot,{14,1,8}))return std::nullopt;
-        if(mode==MatchMode::teams&&(!arena->spawn(3,*bot,{-12,1,-8})||!arena->spawn(4,*bot,{12,1,8})))return std::nullopt;
+        if((mode==MatchMode::teams||mode==MatchMode::capture)&&(!arena->spawn(3,*bot,{-12,1,-8})||!arena->spawn(4,*bot,{12,1,8})))return std::nullopt;
         if(mode==MatchMode::free_for_all&&(!arena->spawn(3,*bot,{-12,1,0})||!arena->spawn(4,*bot,{12,1,0})))return std::nullopt;
         MatchSession m(std::move(*arena),mode);
         for(const auto& [id,v]:m.arena_.vehicles()){(void)v;if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;}
@@ -154,8 +177,10 @@ public:
     }
     bool service_enabled()const{return mode_==MatchMode::service_duel;}
     bool free_for_all()const{return mode_==MatchMode::free_for_all;}
+    bool capture_enabled()const{return mode_==MatchMode::capture;}
+    const net::CaptureState& capture_state()const{return capture_;}
     const char* mode_name()const{
-        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";default:return "Duel";}
+        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";default:return "Duel";}
     }
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
@@ -169,10 +194,10 @@ public:
             nav.set_opponent(bot_opponent(arena_,id,nav.opponent));
             const auto* opponent=arena_.vehicle(nav.opponent);
             if(!v.cab_operational()||!opponent){input.emplace(id,DriverInput{0,0,true});continue;}
-            const auto goal=opponent->body().pose().center;
-            const auto next=nav.update(arena_,v,goal,stats_.ticks,nav.opponent);
-            if(nav.recover(arena_,v,goal,stats_.ticks,6))input.emplace(id,DriverInput{-0.35,0,false});
-            else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):pursuit_drive(v,*next)):DriverInput{0,0,true});
+            const auto goal=capture_enabled()?capture_bot_goal(id):opponent->body().pose().center;
+            const auto next=nav.update(arena_,v,goal,stats_.ticks,capture_enabled()?0:nav.opponent);
+            if(nav.recover(arena_,v,goal,stats_.ticks,capture_enabled()?2.5:6.0))input.emplace(id,DriverInput{-0.35,0,false});
+            else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):capture_enabled()?bot_drive(v,*next,2.5):pursuit_drive(v,*next)):DriverInput{0,0,true});
             // Stagger bounded, read-only scene previews. The real runtime
             // still decides ammo, charge, cooldown, damage and collisions.
             if((stats_.ticks+id*31)%30==0){
@@ -194,6 +219,9 @@ public:
             stats_.result=combined_match_result(vehicle().cab_operational(),stats_.enemy_alive,objectives_->result(),stats_.ticks>=limit_ticks_,
                 vehicle().block_integrity()+1e-9>=objectives_->rules().min_block_integrity);
             recorded_done_=objective_done();
+        }else if(capture_enabled()){
+            capture_.step(offline_capture_mask(arena_));
+            stats_.result=offline_capture_result(capture_,stats_.friendly_alive,stats_.enemy_alive,stats_.ticks,limit_ticks_);
         }else if(free_for_all())stats_.result=free_match_result(vehicle().cab_operational(),stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         else stats_.result=match_result(stats_.friendly_alive,stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         return true;
@@ -296,6 +324,17 @@ public:
                 const double a=2*std::acos(-1.0)*k/sides,b=2*std::acos(-1.0)*(k+1)/sides;
                 render::append_link(batches,p+Vec3{4*std::cos(a),0,4*std::sin(a)},
                     p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.04,{0.2,0.9,0.4});
+            }
+        }
+        if(capture_enabled())for(unsigned zone=0;zone<net::capture_x.size();++zone){
+            const auto mask=capture_.zone(zone);
+            const Vec3 tint=mask==1?Vec3{0.25,0.55,1}:mask==2?Vec3{1,0.35,0.25}:mask==3?Vec3{1,0.8,0.2}:Vec3{0.5,0.8,0.5};
+            constexpr unsigned segments=32;
+            for(unsigned k=0;k<segments;++k){
+                const double a=6.283185307179586*double(k)/segments,b=6.283185307179586*double(k+1)/segments;
+                Vec3 from{net::capture_x[zone]+net::capture_radius*std::cos(a),0,net::capture_radius*std::sin(a)},to{net::capture_x[zone]+net::capture_radius*std::cos(b),0,net::capture_radius*std::sin(b)};
+                from.y=ground().sample(from).height+0.07;to.y=ground().sample(to).height+0.07;
+                render::append_link(batches,from,to,0.08,tint);
             }
         }
         render::PulseEffectBudget pulse_budget;

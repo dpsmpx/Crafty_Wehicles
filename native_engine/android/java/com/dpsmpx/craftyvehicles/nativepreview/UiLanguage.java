@@ -905,6 +905,11 @@ final class UiLanguage {
         RU.put("Arcade duel","Аркадная дуэль");
         RU.put("Team match 2 vs 2","Командный матч 2 на 2");
         RU.put("Free for all","Каждый за себя");
+        RU.put("Zone capture 2 vs 2","Захват зон 2 на 2");
+        String[] zoneNames={"Center","West","East"},zoneRu={"Центр","Запад","Восток"};
+        String[] zoneStates={"empty","team 1","team 2","contested"},stateRu={"свободна","команда 1","команда 2","оспаривается"};
+        for(int z=0;z<zoneNames.length;z++)for(int state=0;state<zoneStates.length;state++)
+            RU.put(zoneNames[z]+": "+zoneStates[state],zoneRu[z]+": "+stateRu[state]);
         RU.put("1 minute","1 минута");
         RU.put("3 minutes","3 минуты");
         RU.put("5 minutes","5 минут");
@@ -1190,6 +1195,7 @@ final class UiLanguage {
         {"Team ","Команда "},
         {"Survivors ","Уцелели "},
         {"Rivals ","Соперники "},
+        {"Zone score ","Очки за зоны "},
         {"hits ","Попадания "},
         {"hold ","Удержание "},
         {"Avg ","Среднее "},
