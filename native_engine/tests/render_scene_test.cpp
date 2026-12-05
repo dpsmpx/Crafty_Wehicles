@@ -339,6 +339,27 @@ int main(){
         scratch.instances.reserve(256);scratch.ropes.reserve(32);scratch.springs.reserve(32);scratch.actuator_rods.reserve(32);
         const auto cap=scratch.instances.capacity(),rope_cap=scratch.ropes.capacity();
         r::OrbitCamera camera;
+        r::CaptureScratch lookup;
+        lookup.rebuild(v->world(),0);
+        const auto pose_capacity=lookup.poses.capacity();
+        for(double alpha:{0.0,0.5,1.0}){
+            lookup.rebuild(v->world(),alpha);
+            const auto prior=r::capture_poses(v->world(),alpha);
+            for(const auto& [id,pose]:prior){
+                check(lookup.poses.contains(id)&&norm(lookup.poses.at(id).center-pose.center)<1e-12,"flat pose parity");
+            }
+            check(!lookup.poses.contains(0)&&lookup.poses.capacity()==pose_capacity,"flat pose reuse and missing ID");
+            r::Scene reference;
+            std::set<BodyId> owners;
+            r::capture_vehicle(reference,*v,prior,alpha,owners);
+            r::capture_environment(reference,v->world(),prior,owners);
+            r::sort_scene(reference);
+            r::capture_into(scratch,*v,alpha,&lookup);
+            const auto old_bytes=cv::replay::encode_sample({0,0,0,camera,reference});
+            const auto new_bytes=cv::replay::encode_sample({0,0,0,camera,scratch});
+            check(old_bytes&&new_bytes&&*old_bytes==*new_bytes,"flat capture reference parity");
+            check(lookup.wheels.empty()&&lookup.owned.size()==owners.size(),"no retained wheel pointers");
+        }
         for(double alpha:{0.0,0.5,1.0}){
             const auto expected=r::capture(*v,alpha);
             scratch.actuator_rods.push_back({{1,2,3},{4,5,6}});

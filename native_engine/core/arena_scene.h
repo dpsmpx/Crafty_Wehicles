@@ -2,12 +2,13 @@
 #include "arena.h"
 #include "render_scene.h"
 namespace cv::render {
-inline void capture_into(Scene& scene,const Arena& arena,double alpha=1){
+inline void capture_into(Scene& scene,const Arena& arena,double alpha=1,CaptureScratch* reuse=nullptr){
     clear_scene(scene);const auto t=alpha_value(alpha);
-    const auto poses=capture_poses(arena.world(),t);
-    std::set<BodyId> bodies;
-    for(const auto& [id,v]:arena.vehicles())capture_vehicle(scene,v,poses,t,bodies,id);
-    capture_environment(scene,arena.world(),poses,bodies);
+    CaptureScratch local;auto& scratch=reuse?*reuse:local;
+    scratch.rebuild(arena.world(),t);
+    BodyMarks bodies(scratch.owned);
+    for(const auto& [id,v]:arena.vehicles())capture_vehicle(scene,v,scratch.poses,t,bodies,id,&scratch.wheels);
+    capture_environment(scene,arena.world(),scratch.poses,bodies);
     sort_scene(scene);
 }
 inline Scene capture(const Arena& arena,double alpha=1){

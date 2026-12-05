@@ -32,6 +32,17 @@ int main(){
     n::Replica visual_replica(55);
     check(visual_replica.receive(*visual_wire)&&visual_replica.receive(*visual_next_wire),"replica visual frames");
     auto visual_middle=visual_replica.scene(0.5);
+    {
+        cv::render::Scene scratch;
+        scratch.instances.reserve(256);
+        const auto capacity=scratch.instances.capacity();
+        scratch.actuator_rods.push_back({{0,0,0},{1,0,0}});
+        visual_replica.scene_into(scratch,0.5);
+        check(scratch.instances.capacity()==capacity&&scratch.instances.size()==visual_middle.instances.size()&&scratch.actuator_rods.size()==visual_middle.actuator_rods.size(),"replica reusable snapshot");
+        check(cv::net::encode(cv::net::Snapshot{1,1,scratch})==cv::net::encode(cv::net::Snapshot{1,1,visual_middle}),"replica reuse wire parity");
+        cv::net::Replica empty(1);empty.scene_into(scratch);
+        check(scratch.instances.empty()&&scratch.ropes.empty()&&scratch.springs.empty()&&scratch.actuator_rods.empty()&&scratch.instances.capacity()==capacity,"empty replica clears stale snapshot");
+    }
     check(norm(visual_middle.instances.front().visual_axes[0]-rotate(rotation_delta({0,1,0},0.3),previous_axes[0]))<1e-5&&
           visual_middle.instances.front().visual_health==0.5,"visual orientation interpolates, health newest");
     n::Baseline visual_base{visual->tick,n::snapshot_digest(*visual_wire),*visual_wire};

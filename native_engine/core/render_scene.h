@@ -73,19 +73,64 @@ inline std::map<BodyId,Pose> capture_poses(const World& world,double alpha){
     for(const auto& [id,b]:world.bodies())poses.emplace(id,interpolated(b,alpha));
     return poses;
 }
-inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,Pose>& poses,double t,std::set<BodyId>& vehicle_bodies,std::uint32_t player=0){
+// Flat sorted pose table: bounded by actual body count, never by ID.
+// World::bodies() is ordered by BodyId.
+class PoseTable {
+    std::vector<std::pair<BodyId,Pose>> rows_;
+    auto find(BodyId id)const{
+        return std::lower_bound(rows_.begin(),rows_.end(),id,[](const auto& row,BodyId key){return row.first<key;});
+    }
+public:
+    void rebuild(const World& world,double alpha){
+        rows_.clear();rows_.reserve(world.bodies().size());
+        for(const auto& [id,body]:world.bodies())rows_.emplace_back(id,interpolated(body,alpha));
+    }
+    bool contains(BodyId id)const{auto p=find(id);return p!=rows_.end()&&p->first==id;}
+    const Pose& at(BodyId id)const{
+        auto p=find(id);if(p==rows_.end()||p->first!=id)throw std::out_of_range("render pose ID");
+        return p->second;
+    }
+    std::size_t capacity()const{return rows_.capacity();}
+};
+struct CaptureScratch {
+    PoseTable poses;
+    std::vector<BodyId> owned;
+    std::vector<const WheelState*> wheels;
+    void rebuild(const World& world,double alpha){
+        poses.rebuild(world,alpha);owned.clear();wheels.clear();
+    }
+};
+// Sorted unique ownership index; retain capacity without tree nodes.
+class BodyMarks {
+    std::vector<BodyId>& ids_;
+public:
+    explicit BodyMarks(std::vector<BodyId>& ids):ids_(ids){}
+    void insert(BodyId id){
+        auto it=std::lower_bound(ids_.begin(),ids_.end(),id);
+        if(it==ids_.end()||*it!=id)ids_.insert(it,id);
+    }
+    bool contains(BodyId id)const{return std::binary_search(ids_.begin(),ids_.end(),id);}
+};
+template<class Poses,class Marks>
+inline void capture_vehicle(Scene& scene,const Vehicle& v,const Poses& poses,double t,Marks& vehicle_bodies,std::uint32_t player=0,
+                            std::vector<const WheelState*>* scratch=nullptr){
     const auto& world=v.world();
     const auto begin=scene.instances.size();
-    std::map<PartId,const WheelState*> wheels;
-    for(const auto& w:v.wheels())wheels.emplace(w.id,&w);
+    std::vector<const WheelState*> local;
+    auto& wheels=scratch?*scratch:local;
+    wheels.clear();wheels.reserve(v.wheels().size());
+    for(const auto& w:v.wheels())wheels.push_back(&w);
+    std::sort(wheels.begin(),wheels.end(),[](const auto* a,const auto* b){
+        return a->id<b->id||(a->id==b->id&&a<b);
+    });
     for(const auto& p:v.design().parts){
         auto id=v.part_owner(p.id);if(!id)continue;
         const auto* body=world.body(*id);if(!body)continue;
         vehicle_bodies.insert(*id);const auto& pose=poses.at(*id);
         const auto& spec=*domain::find_spec(p.kind);
-        auto wheel=wheels.find(p.id);
-        if(wheel!=wheels.end()){
-            const auto& w=*wheel->second;
+        auto wheel=std::lower_bound(wheels.begin(),wheels.end(),p.id,[](const auto* w,PartId id){return w->id<id;});
+        if(wheel!=wheels.end()&&(*wheel)->id==p.id){
+            const auto& w=**wheel;
             const double length=w.previous_length+(w.suspension_length-w.previous_length)*t;
             const double steer=w.previous_angle+(w.angle-w.previous_angle)*t;
             const double spin=w.previous_rotation+std::remainder(w.rotation-w.previous_rotation,2*std::acos(-1.0))*t;
@@ -126,8 +171,11 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
         }
     }
     for(std::size_t i=begin;i<scene.instances.size();++i)scene.instances[i].key.player=player;
+    // Do not retain pointers to wheel state across ticks.
+    wheels.clear();
 }
-inline void capture_environment(Scene& scene,const World& world,const std::map<BodyId,Pose>& poses,const std::set<BodyId>& vehicle_bodies){
+template<class Poses,class Marks>
+inline void capture_environment(Scene& scene,const World& world,const Poses& poses,const Marks& vehicle_bodies){
     for(const auto& [id,b]:world.bodies())if(!vehicle_bodies.contains(id)){
         const auto& pose=poses.at(id);
         const auto body_axes=axes(pose.rotation);
@@ -155,12 +203,13 @@ inline void sort_scene(Scene& scene){
 inline void clear_scene(Scene& scene){
     scene.instances.clear();scene.ropes.clear();scene.springs.clear();scene.actuator_rods.clear();
 }
-inline void capture_into(Scene& scene,const Vehicle& v,double alpha=1){
+inline void capture_into(Scene& scene,const Vehicle& v,double alpha=1,CaptureScratch* reuse=nullptr){
     clear_scene(scene);const auto t=alpha_value(alpha);
-    const auto poses=capture_poses(v.world(),t);
-    std::set<BodyId> bodies;
-    capture_vehicle(scene,v,poses,t,bodies);
-    capture_environment(scene,v.world(),poses,bodies);
+    CaptureScratch local;auto& scratch=reuse?*reuse:local;
+    scratch.rebuild(v.world(),t);
+    BodyMarks bodies(scratch.owned);
+    capture_vehicle(scene,v,scratch.poses,t,bodies,0,&scratch.wheels);
+    capture_environment(scene,v.world(),scratch.poses,bodies);
     sort_scene(scene);
 }
 inline Scene capture(const Vehicle& v,double alpha=1){

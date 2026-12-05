@@ -758,33 +758,37 @@ public:
         const auto distance=norm(lead);if(distance>0.75)lead=lead*(0.75/distance);
         return lead;
     }
-    render::Scene scene(double alpha=1,unsigned blend_gap=12)const{
-        if(!current_)return {};
-        auto out=current_->scene;if(!previous_||interval_ticks()>std::min(24u,blend_gap))return out;
+    void scene_into(render::Scene& out,double alpha=1,unsigned blend_gap=12)const{
+        if(!current_){render::clear_scene(out);return;}
+        out=current_->scene;
+        if(!previous_||interval_ticks()>std::min(24u,blend_gap))return;
         const double t=render::alpha_value(alpha);
-        if(t>=1)return out;
-        // Topology and damage use the newest snapshot. Never blend across
-        // owner/shape changes or a large snapshot discontinuity.
-        std::map<render::Key,const render::Instance*> old;
-        for(const auto& i:previous_->scene.instances)old.emplace(i.key,&i);
+        if(t>=1)return;
+        // Decoders sort snapshots by stable Key. Walk both sorted
+        // sequences once, without allocating a per-frame lookup tree.
+        // Topology and damage still use the newest snapshot.
+        const auto& old=previous_->scene.instances;
+        auto p=old.begin();
         for(auto& i:out.instances){
-            auto p=old.find(i.key);
-            if(p==old.end()||p->second->owner!=i.owner)continue;
-            const auto& prior=p->second->shape;
+            while(p!=old.end()&&p->key<i.key)++p;
+            if(p==old.end()||p->key!=i.key||p->owner!=i.owner)continue;
+            const auto& prior=p->shape;
             if(prior.kind!=i.shape.kind||norm(prior.half-i.shape.half)>0.001||norm(prior.center-i.shape.center)>5)continue;
             i.shape.center=prior.center+(i.shape.center-prior.center)*t;
             i.shape.axes=render::axes(render::interpolate(axes_rotation(prior.axes),axes_rotation(i.shape.axes),t));
-            if(!i.visual_id.empty()&&i.visual_id==p->second->visual_id){
-                i.visual_axes=render::axes(render::interpolate(axes_rotation(p->second->visual_axes),axes_rotation(i.visual_axes),t));
-                if(i.motion_level>=0&&p->second->motion_level>=0){
+            if(!i.visual_id.empty()&&i.visual_id==p->visual_id){
+                i.visual_axes=render::axes(render::interpolate(axes_rotation(p->visual_axes),axes_rotation(i.visual_axes),t));
+                if(i.motion_level>=0&&p->motion_level>=0){
                     const auto pi=std::acos(-1.0);
-                    const auto before=render::model_angle(p->second->motion_level);
+                    const auto before=render::model_angle(p->motion_level);
                     const auto after=render::model_angle(i.motion_level);
                     i.motion_level=render::angle_level(std::remainder(before+std::remainder(after-before,2*pi)*t,2*pi));
                 }
             }
         }
-        return out;
+    }
+    render::Scene scene(double alpha=1,unsigned blend_gap=12)const{
+        render::Scene out;scene_into(out,alpha,blend_gap);return out;
     }
 };
 }

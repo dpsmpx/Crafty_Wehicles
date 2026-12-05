@@ -12,6 +12,7 @@ class LanPlay {
     net::LanClient client_;
     Ground ground_;
     core::FixedStep clock_;
+    render::Scene scene_storage_;
     net::PresentationClock presentation_;
     PartId cab_{};
     bool hosting_{},terrain_ready_{};
@@ -349,9 +350,10 @@ public:
         const auto gap=client_.replica()?client_.replica()->interval_ticks():0;
         const double interval=gap?double(gap)/120:0.05;
         const double alpha=presentation_.alpha();
-        render::Scene scene;
+        auto& scene=scene_storage_;
         visual_lead_ms_=0;
-        if(client_.replica())scene=client_.replica()->scene(alpha,net::PresentationClock::max_gap);
+        if(client_.replica())client_.replica()->scene_into(scene,alpha,net::PresentationClock::max_gap);
+        else render::clear_scene(scene);
         Vec3 lead{};
         if(connected()&&!hosting_&&!stalled_&&!client_.resyncing()&&snapshot_age_<0.15&&client_.replica()){
             // Half RTT is only an estimate. Limit the visual lookahead and
