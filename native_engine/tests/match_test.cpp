@@ -28,6 +28,16 @@ int main(){
     check(!recovery.update(151,{0,0,-0.4},true,true)&&!recovery.update(271,{0,0,-0.4},true,true),"retry cooldown");
     check(!recovery.update(272,{0,0,-0.4},false,true),"arrived resets recovery");
     auto d=cv::engineering::preset("pulse_rover");check(bool(d),"design");
+    auto selection=Arena::create();
+    check(selection&&selection->spawn(1,*d,{0,1,0})&&selection->spawn(2,*d,{0,1,12})&&selection->spawn(3,*d,{12,1,0})&&selection->spawn(4,*d,{-8,1,0}),"opponent fixture");
+    check(selection->set_team(1,1)&&selection->set_team(4,1)&&selection->set_team(2,2)&&selection->set_team(3,2),"opponent teams");
+    check(bot_opponent(*selection,1)==2&&bot_opponent(*selection,1,3)==3,"stable ties and target retention");
+    check(bot_opponent(*selection,1,4)==2&&bot_opponent(*selection,99)==0,"allies and invalid self excluded");
+    check(selection->disable_recovery_cab(2)&&bot_opponent(*selection,1,2)==3,"disabled opponent replaced");
+    check(selection->remove(3)&&bot_opponent(*selection,1,3)==0,"no hostile target");
+    BotNavigation changed;changed.opponent=2;changed.waypoint=Vec3{1,0,1};changed.next_plan=40;changed.reversing=true;
+    changed.set_opponent(2);check(changed.waypoint&&changed.next_plan==40,"same target keeps navigation");
+    changed.set_opponent(3);check(!changed.waypoint&&changed.next_plan==0&&!changed.reversing,"new target invalidates navigation");
     auto duel=MatchSession::create(*d,MatchMode::duel,1);
     check(duel&&duel->arena().vehicles().size()==2&&duel->stats().friendly_alive==1&&duel->stats().enemy_alive==1,"duel setup");
     check(duel->command("weapon_select","5")=="Match: select a pulse group in TOOLS","group bounds");
@@ -46,6 +56,7 @@ int main(){
     check(duel->tick({1,1,false})&&duel->stats().ticks==120,"terminal frozen");
     auto teams=MatchSession::create(*d,MatchMode::teams);check(teams&&teams->arena().vehicles().size()==4&&teams->arena().allies(1,3)&&!teams->arena().allies(1,2),"team setup");
     auto f=teams->advance(std::chrono::nanoseconds(8333334),{});check(f&&f->ticks==1&&!f->batches.boxes.empty(),"arena rendering");
+    for(const auto& [id,nav]:teams->navigation())check(nav.opponent&&nav.opponent!=id&&!teams->arena().allies(id,nav.opponent),"team bots pursue opposing cars");
     auto friendly=Arena::create();check(friendly&&friendly->spawn(1,*d,{0,1,0})&&friendly->spawn(2,*d,{0,1,12}),"friendly fixture");
     check(friendly->set_team(1,1)&&friendly->set_team(2,1)&&!friendly->set_team(99,1)&&friendly->fire_group(1,1),"team request");
     auto report=friendly->step();check(report&&report->vehicles.at(1).pulse_hits==0&&report->vehicles.at(2).damage_events==0,"friendly pulse blocked");

@@ -162,3 +162,7 @@ Build two servo/piston stages sharing a moving link; test opposite and same-dire
 
 ### CL-U03 analog input profiles
 Connect keyboard and gamepad; open Controller settings > Connected controllers, refresh after attach/detach and inspect reported axes and hardware flat. Compare linear/precise/strong steering and throttle on same vehicle and route, at center, half and full travel, both directions, trigger opposition, D-pad, simultaneous touch and brake. Verify inversion affects analog steering only, Apply/Discard/reset and restart persistence, neutral rearm on focus loss and profile change, disconnect, editor search focus and no stuck input. Measure responsiveness on device; advertised ranges are not live calibrated values. Keep physical acceptance open until tested.
+
+
+### U13 state-aware offline bots
+Run duel, teams, service duel and combined patrol/freight with the same draft. Check bots pursue active opposing cars rather than allied cars, reselect after destruction, navigate obstacles and stop when no opponent remains. Compare ammo use, reload, cooldown, friendly damage exclusion and obstructions; observe mixed groups and travelling orbs separately. Record completion, FPS/physics Hz and stuck recovery on physical Android. Do not equate current-scene preview with guaranteed future impact or full combat acceptance.

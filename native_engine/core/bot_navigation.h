@@ -124,10 +124,51 @@ struct BotRecovery {
         reverse_until=tick+75;retry_after=tick+300;++attempts;tracking=false;return true;
     }
 };
+// Match-local opponent selection. Stable ID ordering resolves exact ties;
+// keep the current opponent unless another is at least 20% closer.
+inline PlayerId bot_opponent(const Arena& arena,PlayerId self,PlayerId current=0){
+    const auto* own=arena.vehicle(self);
+    if(!own||!own->cab_operational())return 0;
+    PlayerId best=0;double nearest=std::numeric_limits<double>::infinity(),prior=nearest;
+    const auto origin=own->body().pose().center;
+    for(const auto& [id,v]:arena.vehicles()){
+        if(id==self||arena.allies(self,id)||!v.cab_operational())continue;
+        const auto delta=v.body().pose().center-origin;
+        const double distance=delta.x*delta.x+delta.z*delta.z;
+        if(id==current)prior=distance;
+        if(distance<nearest){nearest=distance;best=id;}
+    }
+    return std::isfinite(prior)&&nearest>=0.64*prior?current:best;
+}
+struct BotPulseChoice {unsigned fire{},reload{};};
+inline BotPulseChoice bot_pulse_choice(const Arena& arena,PlayerId id){
+    BotPulseChoice choice;
+    const auto* v=arena.vehicle(id);if(!v||!v->cab_operational())return choice;
+    unsigned loaded=0,empty=0;
+    for(const auto& w:v->weapon_states())if(w.available&&w.group>=1&&w.group<=4){
+        const unsigned bit=1u<<(w.group-1);
+        if(w.loaded)loaded|=bit;
+        else if(w.reserve&&!w.reload)empty|=bit;
+    }
+    choice.reload=empty&~loaded;
+    for(const auto& [group,trace]:v->ready_pulse_previews(arena.ground())){
+        const auto target=arena.owner(trace.target);
+        if(!trace.blocked||!target||*target==id||arena.allies(id,*target))continue;
+        const auto* rival=arena.vehicle(*target);
+        if(rival&&rival->cab_operational())choice.fire|=1u<<(group-1);
+    }
+    choice.fire&=~choice.reload;
+    return choice;
+}
 struct BotNavigation {
     std::optional<Vec3> waypoint;
     Vec3 destination{};
     std::uint64_t next_plan{};
+    PlayerId opponent{};
+    void set_opponent(PlayerId id){
+        if(opponent==id)return;
+        opponent=id;waypoint.reset();next_plan=0;recovery=BotRecovery{};reversing=rear_clear=false;
+    }
     unsigned plans{},blocked{};
     BotRecovery recovery;
     bool reversing{},rear_clear{};

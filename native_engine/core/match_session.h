@@ -153,26 +153,26 @@ public:
         if(stats_.result!=MatchResult::running)return true;
         if(!std::isfinite(human.throttle)||!std::isfinite(human.steer)||std::abs(human.throttle)>1||std::abs(human.steer)>1)return false;
         std::map<PlayerId,DriverInput> input{{1,vehicle().cab_operational()?human:DriverInput{0,0,true}}};
-        // NPCs drive to successive waypoints in the small arcade arena.
-        // Periodic activation uses exactly the same group request as a player.
-        constexpr std::array<Vec3,4> route{{{-15,0,-15},{15,0,-15},{15,0,15},{-15,0,15}}};
+        // Match NPCs use ordinary driver and equipment requests. Replan
+        // on opponent changes, otherwise retain the bounded navigation cadence.
         for(const auto& [id,v]:arena_.vehicles())if(id!=1){
-            const auto waypoint=route[(stats_.ticks/480+id)%route.size()];
-            if(objectives_){
-                const auto goal=vehicle().body().pose().center;
-                auto& nav=navigation_[id];
-                const auto next=nav.update(arena_,v,goal,stats_.ticks,1);
-                if(nav.recover(arena_,v,goal,stats_.ticks,6))input.emplace(id,DriverInput{-0.35,0,false});
-                else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):pursuit_drive(v,*next)):DriverInput{0,0,true});
-                if(v.cab_operational()&&(stats_.ticks+id*31)%120==0){
-                    arena_.reload_group(id,1);arena_.fire_group(id,1);
+            auto& nav=navigation_[id];
+            nav.set_opponent(bot_opponent(arena_,id,nav.opponent));
+            const auto* opponent=arena_.vehicle(nav.opponent);
+            if(!v.cab_operational()||!opponent){input.emplace(id,DriverInput{0,0,true});continue;}
+            const auto goal=opponent->body().pose().center;
+            const auto next=nav.update(arena_,v,goal,stats_.ticks,nav.opponent);
+            if(nav.recover(arena_,v,goal,stats_.ticks,6))input.emplace(id,DriverInput{-0.35,0,false});
+            else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):pursuit_drive(v,*next)):DriverInput{0,0,true});
+            // Stagger bounded, read-only scene previews. The real runtime
+            // still decides ammo, charge, cooldown, damage and collisions.
+            if((stats_.ticks+id*31)%30==0){
+                const auto choice=bot_pulse_choice(arena_,id);
+                for(unsigned group=1;group<=4;++group){
+                    const unsigned bit=1u<<(group-1);
+                    if(choice.reload&bit)arena_.reload_group(id,group);
+                    else if(choice.fire&bit)arena_.fire_group(id,group);
                 }
-            }else{
-                auto& nav=navigation_[id];
-                const auto next=nav.update(arena_,v,waypoint,stats_.ticks);
-                if(nav.recover(arena_,v,waypoint,stats_.ticks,3))input.emplace(id,DriverInput{-0.35,0,false});
-                else input.emplace(id,next?bot_drive(v,*next,nav.detour()?0.8:3.0):DriverInput{0,0,true});
-                if(v.cab_operational()&&(stats_.ticks+id*31)%120==0)arena_.fire_group(id,1);
             }
         }
         auto r=arena_.step(input);if(!r)return false;

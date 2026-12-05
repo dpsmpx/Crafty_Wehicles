@@ -888,6 +888,22 @@ public:
         if(!w||!w->turret||!energy_.alive(id)||!cab_operational()||!std::isfinite(yaw)||std::abs(yaw)>std::acos(-1.0))return false;
         w->aim=yaw;return true;
     }
+    // Read-only arcade preview using the same launch transform and scene
+    // trace as the actual pulse. For travelling orbs this is only a
+    // snapshot of current geometry, not a future collision prediction.
+    std::vector<std::pair<unsigned,PulseTrace>> ready_pulse_previews(const Ground& ground)const{
+        std::vector<std::pair<unsigned,PulseTrace>> out;
+        if(!cab_operational())return out;
+        const auto connected=attached_groups();
+        for(const auto& w:weapons_){
+            if(!energy_.alive(w.id)||!connected.contains(owners_.at(w.id))||!w.loaded||w.reload>0||w.cooldown>0||heat_.factor(w.id)<=0)continue;
+            const auto* body=world_->body(owners_.at(w.id));if(!body)continue;
+            auto direction=w.turret?rotate(rotation_delta(w.up,w.aim),w.forward):w.forward;
+            direction=rotate(body->pose().rotation,direction);
+            out.emplace_back(w.group,trace_pulse(*world_,ground,body->world_point(w.mount),direction,w.range,w.damage*energy_.health(w.id)));
+        }
+        return out;
+    }
     const std::vector<PulseTrace>& pulse_traces()const{return traces_;}
     const std::vector<PulseOrb>& pulse_orbs()const{return orbs_;}
     // Short, purely graphical direction marker for the selected game group.
