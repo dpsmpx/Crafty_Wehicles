@@ -158,3 +158,7 @@ Use piston/servo with battery, switch and load, compare moving, stationary unloa
 
 ### U07 coupled mechanism / failure gate
 Build two servo/piston stages sharing a moving link; test opposite and same-direction movement under load, then hold, reverse, disconnect power and push against stops. Compare individual actuator energy/work/braking and load; confirm no positive work beyond each budget, no regeneration, broken actuator no longer accepts commands, other intact mechanisms continue where physically connected. Repeat with mixed axes and multiplayer host, inspect abrupt loads, detached parts and travel overshoot. Device testing remains required; no material fatigue or real hardware strength claim.
+
+
+### CL-U03 analog input profiles
+Connect keyboard and gamepad; open Controller settings > Connected controllers, refresh after attach/detach and inspect reported axes and hardware flat. Compare linear/precise/strong steering and throttle on same vehicle and route, at center, half and full travel, both directions, trigger opposition, D-pad, simultaneous touch and brake. Verify inversion affects analog steering only, Apply/Discard/reset and restart persistence, neutral rearm on focus loss and profile change, disconnect, editor search focus and no stuck input. Measure responsiveness on device; advertised ranges are not live calibrated values. Keep physical acceptance open until tested.

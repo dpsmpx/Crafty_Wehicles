@@ -10,6 +10,11 @@ public final class SettingsDraftTest {
         SettingsDraft d=new SettingsDraft(GraphicsSettings.defaults(),TouchLayout.defaults(),keyboard,gamepad);
         d.reset(SettingsDraft.Category.OVERVIEW,true);
         check(d.same(baseline),"same defaults");
+        d.steeringCurve=AxisProfile.PRECISE;d.throttleCurve=AxisProfile.STRONG;d.invertSteering=true;
+        check(!d.same(baseline),"analog curves mark draft dirty");
+        d.reset(SettingsDraft.Category.GRAPHICS,true);check(d.steeringCurve==AxisProfile.PRECISE&&d.invertSteering,"graphics reset preserves input profiles");
+        d.steeringCurve=-5;d.throttleCurve=99;d.normalize();check(d.steeringCurve==AxisProfile.LINEAR&&d.throttleCurve==AxisProfile.LINEAR,"invalid profile fallback");
+        d.reset(SettingsDraft.Category.CONTROLLERS,true);check(d.same(baseline),"controller reset restores linear profiles and inversion");
         d.showFps=false;check(!d.same(baseline)&&d.extended,"FPS overlay is independent of diagnostics");
         d.reset(SettingsDraft.Category.DIAGNOSTICS,true);check(d.same(baseline),"diagnostic category resets FPS preference");
         d.touch=d.touch.withPosition(false,70,30);check(!d.same(baseline),"positions mark draft dirty");d.reset(SettingsDraft.Category.TOUCH,true);check(d.same(baseline),"reset positions");

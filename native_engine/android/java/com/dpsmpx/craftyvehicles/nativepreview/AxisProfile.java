@@ -26,5 +26,17 @@ final class AxisProfile {
         if(!centered(min,max)||Math.abs(value)<=flat)return 0;
         return Math.max(-1,Math.min(1,value/(value>=0?max:-min)));
     }
+    static final int LINEAR=0,PRECISE=1,STRONG=2;
+    static int sanitizeCurve(int profile){return profile>=LINEAR&&profile<=STRONG?profile:LINEAR;}
+    // Monotonic, symmetric response after deadzone, with full travel at +/-1.
+    static float response(float value,int profile){
+        if(!finite(value))return 0;
+        float x=Math.max(-1,Math.min(1,value)),a=Math.abs(x);
+        switch(sanitizeCurve(profile)){
+            case PRECISE:return x*(0.5f+0.5f*a);
+            case STRONG:return x*(1.5f-0.5f*a);
+            default:return x;
+        }
+    }
     static float invert(float value,boolean inverse){return inverse?-value:value;}
 }

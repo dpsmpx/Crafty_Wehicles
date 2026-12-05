@@ -37,6 +37,7 @@ final class ControlState {
     void cancel(int bit){set(bit).clear();publish();}
     void clear(){for(HashSet<Integer> f:fingers)f.clear();external.clear();publish();}
     void configureExternal(boolean enabled,int deadzone,boolean stick){external.configure(enabled,deadzone,stick);publish();}
+    void configureExternal(boolean enabled,int deadzone,boolean stick,int steering,int throttle,boolean invert){external.configure(enabled,deadzone,stick,steering,throttle,invert);publish();}
     void externalKey(int device,int key,int bit,boolean down,boolean repeat){external.key(device,key,bit,down,repeat);publish();}
     void externalAxes(int device,float x,float y,float gas,float reverse,float hatX,float hatY){externalAxes(device,x,y,gas,reverse,hatX,hatY,0,0);}
     void externalAxes(int device,float x,float y,float gas,float reverse,float hatX,float hatY,float cameraX,float cameraY){external.axes(device,x,y,gas,reverse,hatX,hatY,cameraX,cameraY);publish();}

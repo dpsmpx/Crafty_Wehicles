@@ -9,6 +9,8 @@ final class SettingsDraft {
     TouchLayout touch;
     final KeyBindings keyboard,gamepad;
     int fpsCap,volume,deadzone,cameraSensitivity,cameraAxes;
+    int steeringCurve=AxisProfile.LINEAR,throttleCurve=AxisProfile.LINEAR;
+    boolean invertSteering;
     int replayLimit=50;boolean replayAuto;
     boolean vsync,extended,showFps,sound,external,stickThrottle,cameraStick,invertX,invertY,signedTriggers;
     String language;
@@ -19,7 +21,7 @@ final class SettingsDraft {
         switch(category){
             case GRAPHICS:graphics=GraphicsSettings.defaults();fpsCap=prerelease?0:120;vsync=!prerelease;break;
             case TOUCH:touch=TouchLayout.defaults();break;
-            case CONTROLLERS:external=true;stickThrottle=true;deadzone=15;cameraStick=true;cameraSensitivity=100;cameraAxes=AxisProfile.AUTO;invertX=invertY=signedTriggers=false;break;
+            case CONTROLLERS:external=true;stickThrottle=true;deadzone=15;cameraStick=true;cameraSensitivity=100;cameraAxes=AxisProfile.AUTO;invertX=invertY=signedTriggers=invertSteering=false;steeringCurve=throttleCurve=AxisProfile.LINEAR;break;
             case KEYBOARD:keyboard.reset();break;
             case GAMEPAD:gamepad.reset();break;
             case AUDIO_LANGUAGE:sound=true;volume=60;language="system";break;
@@ -33,6 +35,7 @@ final class SettingsDraft {
     void normalize(){
         replayLimit=Math.max(1,Math.min(200,replayLimit));fpsCap=cap(fpsCap);volume=Math.max(0,Math.min(100,volume));deadzone=Math.max(0,Math.min(40,deadzone));
         cameraSensitivity=Math.max(25,Math.min(200,cameraSensitivity));cameraAxes=AxisProfile.sanitize(cameraAxes);
+        steeringCurve=AxisProfile.sanitizeCurve(steeringCurve);throttleCurve=AxisProfile.sanitizeCurve(throttleCurve);
         if(!"en".equals(language)&&!"ru".equals(language))language="system";
     }
     boolean same(SettingsDraft o){
@@ -42,6 +45,7 @@ final class SettingsDraft {
             &&touch.same(o.touch)&&replayLimit==o.replayLimit&&replayAuto==o.replayAuto
             &&fpsCap==o.fpsCap&&volume==o.volume&&deadzone==o.deadzone&&cameraSensitivity==o.cameraSensitivity&&cameraAxes==o.cameraAxes
             &&vsync==o.vsync&&extended==o.extended&&showFps==o.showFps&&sound==o.sound&&external==o.external&&stickThrottle==o.stickThrottle&&cameraStick==o.cameraStick
+            &&steeringCurve==o.steeringCurve&&throttleCurve==o.throttleCurve&&invertSteering==o.invertSteering
             &&invertX==o.invertX&&invertY==o.invertY&&signedTriggers==o.signedTriggers&&Objects.equals(language,o.language)
             &&keyboard.save().equals(o.keyboard.save())&&gamepad.save().equals(o.gamepad.save());
     }

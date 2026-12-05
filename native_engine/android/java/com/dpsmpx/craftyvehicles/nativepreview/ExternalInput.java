@@ -14,14 +14,19 @@ final class ExternalInput {
     }
     private final Map<Integer,Device> devices=new HashMap<>();
     private boolean enabled=true,stickThrottle=true;
-    private int deadzone=15;
+    private int deadzone=15,steeringCurve=AxisProfile.LINEAR,throttleCurve=AxisProfile.LINEAR;
+    private boolean invertSteering;
     static float dead(float value,int percent){
         if(Float.isNaN(value)||Float.isInfinite(value))return 0;
         float v=Math.max(-1f,Math.min(1f,value)),d=Math.max(0,Math.min(40,percent))/100f;
         return Math.abs(v)<=d?0:Math.copySign((Math.abs(v)-d)/(1-d),v);
     }
     void configure(boolean enable,int percent,boolean stick){
-        enabled=enable;deadzone=Math.max(0,Math.min(40,percent));stickThrottle=stick;clear();
+        configure(enable,percent,stick,AxisProfile.LINEAR,AxisProfile.LINEAR,false);
+    }
+    void configure(boolean enable,int percent,boolean stick,int steering,int throttle,boolean invert){
+        enabled=enable;deadzone=Math.max(0,Math.min(40,percent));stickThrottle=stick;
+        steeringCurve=AxisProfile.sanitizeCurve(steering);throttleCurve=AxisProfile.sanitizeCurve(throttle);invertSteering=invert;clear();
     }
     private Device device(int id){
         Device d=devices.get(id);
@@ -49,8 +54,9 @@ final class ExternalInput {
             d.throttle=d.steer=d.cameraX=d.cameraY=0;return;
         }
         d.cameraX=cx;d.cameraY=cy;
-        d.steer=hx!=0?-hx:-sx;
-        d.throttle=hy!=0?-hy:(g!=0||r!=0?g-r:stickThrottle?-sy:0);
+        // Hats remain discrete directional overrides, as do touch/keys.
+        d.steer=hx!=0?-hx:AxisProfile.invert(AxisProfile.response(-sx,steeringCurve),invertSteering);
+        d.throttle=hy!=0?-hy:AxisProfile.response(g!=0||r!=0?g-r:stickThrottle?-sy:0,throttleCurve);
     }
     float camera(boolean horizontal){
         float pos=0,neg=0;for(Device d:devices.values()){float v=horizontal?d.cameraX:d.cameraY;pos=Math.max(pos,v);neg=Math.min(neg,v);}return pos+neg;

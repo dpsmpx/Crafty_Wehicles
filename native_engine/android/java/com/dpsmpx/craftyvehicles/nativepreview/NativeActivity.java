@@ -123,7 +123,8 @@ public final class NativeActivity extends Activity {
     private int cameraAxes=AxisProfile.AUTO;
     private boolean invertCameraX=false,invertCameraY=false,signedTriggers=false;
     private volatile int cameraSensitivity=100;
-    private int inputDeadzone=15;
+    private int inputDeadzone=15,steeringCurve=AxisProfile.LINEAR,throttleCurve=AxisProfile.LINEAR;
+    private boolean invertSteering;
     private InputManager inputManager;
     private final InputManager.InputDeviceListener inputListener=new InputManager.InputDeviceListener(){
         public void onInputDeviceAdded(int id){}
@@ -3715,7 +3716,8 @@ public final class NativeActivity extends Activity {
         }
         EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search parts"));search.setText(partSearch);
         search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);partSearchField=search;form.addView(search);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);partSearchField=search;
+        search.setOnFocusChangeListener((v,focused)->{if(focused)clearInput();});form.addView(search);
         final Button filterButton=menuButton("Filters",()->{},false);
         filterButton.setTextSize(14);filterButton.setMinHeight(dp(48));filterButton.setMinimumHeight(dp(48));filterButton.setPadding(dp(6),dp(2),dp(6),dp(2));
         form.addView(filterButton,new LinearLayout.LayoutParams(-1,-2));
@@ -4864,7 +4866,7 @@ public final class NativeActivity extends Activity {
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("replayAuto",replayAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("detailedModels",graphics.models).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit().putBoolean("replayAuto",replayAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("detailedModels",graphics.models).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putInt("steeringCurve",steeringCurve).putInt("throttleCurve",throttleCurve).putBoolean("invertSteering",invertSteering).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
@@ -4947,6 +4949,7 @@ public final class NativeActivity extends Activity {
         SettingsDraft d=new SettingsDraft(graphics,touchLayout,keyboard,gamepad);
         d.fpsCap=fpsCap;d.vsync=vsync;d.extended=extended;d.showFps=showFps;d.sound=soundEnabled;d.volume=soundVolume;d.language=language;
         d.external=externalEnabled;d.stickThrottle=stickThrottle;d.deadzone=inputDeadzone;d.cameraStick=cameraStick;
+        d.steeringCurve=steeringCurve;d.throttleCurve=throttleCurve;d.invertSteering=invertSteering;
         d.cameraSensitivity=cameraSensitivity;d.cameraAxes=cameraAxes;d.invertX=invertCameraX;d.invertY=invertCameraY;d.signedTriggers=signedTriggers;
         d.replayAuto=replayAuto;d.replayLimit=replayLimit;d.normalize();return d;
     }
@@ -4966,9 +4969,10 @@ public final class NativeActivity extends Activity {
             long owner=handle;String autoRecord=replayAuto?"1":"0";if(owner!=0)view.queueEvent(()->{if(owner==handle)editorCommand(owner,"replay_auto",autoRecord);});
             soundEnabled=d.sound;soundVolume=d.volume;language=d.language;externalEnabled=d.external;stickThrottle=d.stickThrottle;
             inputDeadzone=d.deadzone;cameraStick=d.cameraStick;cameraSensitivity=d.cameraSensitivity;cameraAxes=d.cameraAxes;
+            steeringCurve=d.steeringCurve;throttleCurve=d.throttleCurve;invertSteering=d.invertSteering;
             invertCameraX=d.invertX;invertCameraY=d.invertY;signedTriggers=d.signedTriggers;
             keyboard.load(d.keyboard.save());gamepad.load(d.gamepad.save());
-            controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);applyTouchLayout();applyAudioSettings();saveSettings();resetTiming();
+            controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle,steeringCurve,throttleCurve,invertSteering);applyTouchLayout();applyAudioSettings();saveSettings();resetTiming();
         }
         leaveSettings();refreshLanguage();
     }
@@ -5018,9 +5022,42 @@ public final class NativeActivity extends Activity {
             public void onStopTrackingTouch(SeekBar b){}
         });return field;
     }
+    private void showConnectedControllers(){
+        clearInput();
+        StringBuilder report=new StringBuilder();int count=0;
+        for(int id:InputDevice.getDeviceIds()){
+            InputDevice device=InputDevice.getDevice(id);
+            if(device==null||device.isVirtual())continue;
+            int sources=device.getSources();
+            boolean joystick=(sources&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK;
+            boolean pad=(sources&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD;
+            boolean keys=(sources&InputDevice.SOURCE_KEYBOARD)==InputDevice.SOURCE_KEYBOARD&&device.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+            if(!joystick&&!pad&&!keys)continue;
+            if(++count>32)break;
+            if(report.length()>0)report.append("\n\n");
+            report.append(device.getName());
+            if(pad||joystick)report.append(" · ").append(tr("Gamepad"));
+            if(keys)report.append(" · ").append(tr("Keyboard"));
+            if(joystick)for(InputDevice.MotionRange range:device.getMotionRanges()){
+                if((range.getSource()&InputDevice.SOURCE_JOYSTICK)!=InputDevice.SOURCE_JOYSTICK)continue;
+                report.append("\n").append(MotionEvent.axisToString(range.getAxis())).append(": ").append(range.getMin()).append(" … ").append(range.getMax())
+                    .append(" · ").append(tr("Hardware dead zone")).append(" ").append(range.getFlat());
+            }
+        }
+        if(report.length()==0)report.append(tr("No physical keyboard or gamepad detected"));
+        TextView info=new TextView(this);info.setText(report.toString());info.setTextColor(CvPalette.TEXT);info.setTextSize(14);info.setPadding(dp(16),dp(8),dp(16),dp(8));
+        ScrollView scroll=new ScrollView(this);scroll.addView(info);
+        new AlertDialog.Builder(this).setTitle(tr("Connected controllers")).setView(scroll).setPositiveButton(tr("Close"),null)
+            .setNeutralButton(tr("Refresh"),(dialog,which)->{if(!paused&&!isDestroyed())showConnectedControllers();}).show();
+    }
     private void settingsControllers(LinearLayout body,SettingsDraft d){
         CheckBox external=settingsCheck(body,"Keyboard and gamepad",d.external),stick=settingsCheck(body,"Left stick controls throttle",d.stickThrottle);
         SeekBar dead=settingsSlider(body,"Gamepad dead zone",0,40,d.deadzone);
+        String[] curves={"Linear response","Precise response","Strong response"};
+        Spinner steering=settingsSpinner(body,"Steering response",curves,d.steeringCurve),throttle=settingsSpinner(body,"Throttle response",curves,d.throttleCurve);
+        CheckBox invert=settingsCheck(body,"Invert analog steering",d.invertSteering);
+        menuNote(body,"Response curves change analog inputs only. Digital controls retain full travel.");
+        menuAction(body,"Connected controllers",()->showConnectedControllers(),false);
         CheckBox camera=settingsCheck(body,"Right stick camera",d.cameraStick);
         SeekBar sensitivity=settingsSlider(body,"Camera sensitivity",25,200,d.cameraSensitivity);
         Spinner axes=settingsSpinner(body,"Right stick axes",new String[]{"Automatic axis pair","Z / RZ","RX / RY"},d.cameraAxes);
@@ -5029,6 +5066,7 @@ public final class NativeActivity extends Activity {
         menuNote(body,"Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo.");
         captureSettings=()->{
             d.external=external.isChecked();d.stickThrottle=stick.isChecked();d.deadzone=dead.getProgress();
+            d.steeringCurve=AxisProfile.sanitizeCurve(steering.getSelectedItemPosition());d.throttleCurve=AxisProfile.sanitizeCurve(throttle.getSelectedItemPosition());d.invertSteering=invert.isChecked();
             d.cameraStick=camera.isChecked();d.cameraSensitivity=sensitivity.getProgress()+25;d.cameraAxes=AxisProfile.sanitize(axes.getSelectedItemPosition());
             d.invertX=ix.isChecked();d.invertY=iy.isChecked();d.signedTriggers=signed.isChecked();
         };
@@ -5148,10 +5186,11 @@ public final class NativeActivity extends Activity {
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
         externalEnabled=prefs.getBoolean("externalEnabled",true);stickThrottle=prefs.getBoolean("stickThrottle",true);inputDeadzone=AudioSamples.clamp(prefs.getInt("inputDeadzone",15),0,40);
+        steeringCurve=AxisProfile.sanitizeCurve(prefs.getInt("steeringCurve",AxisProfile.LINEAR));throttleCurve=AxisProfile.sanitizeCurve(prefs.getInt("throttleCurve",AxisProfile.LINEAR));invertSteering=prefs.getBoolean("invertSteering",false);
         cameraStick=prefs.getBoolean("cameraStick",true);cameraSensitivity=AudioSamples.clamp(prefs.getInt("cameraSensitivity",100),25,200);
         cameraAxes=AxisProfile.sanitize(prefs.getInt("cameraAxes",AxisProfile.AUTO));invertCameraX=prefs.getBoolean("invertCameraX",false);invertCameraY=prefs.getBoolean("invertCameraY",false);signedTriggers=prefs.getBoolean("signedTriggers",false);
         keyboard.load(prefs.getString("keyboardBindings",""));gamepad.load(prefs.getString("gamepadBindings",""));
-        controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle);
+        controls.configureExternal(externalEnabled,inputDeadzone,stickThrottle,steeringCurve,throttleCurve,invertSteering);
         inputManager=(InputManager)getSystemService(INPUT_SERVICE);if(inputManager!=null)inputManager.registerInputDeviceListener(inputListener,new android.os.Handler(android.os.Looper.getMainLooper()));
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         audio=new GameAudio(this);audio.configure(soundEnabled,soundVolume);

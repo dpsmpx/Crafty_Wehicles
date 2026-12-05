@@ -1245,6 +1245,16 @@ final class UiLanguage {
         RU.put("Keyboard and gamepad","Клавиатура и геймпад");
         RU.put("Left stick controls throttle","Левый стик управляет газом");
         RU.put("Gamepad dead zone","Мёртвая зона геймпада");
+        RU.put("Steering response","Отклик руля");
+        RU.put("Throttle response","Отклик газа");
+        RU.put("Linear response","Линейный");
+        RU.put("Precise response","Точный");
+        RU.put("Strong response","Резкий");
+        RU.put("Invert analog steering","Инверсия аналогового руля");
+        RU.put("Response curves change analog inputs only. Digital controls retain full travel.","Кривые влияют только на аналоговый ввод. Цифровые кнопки сохраняют полный ход.");
+        RU.put("Connected controllers","Подключённые контроллеры");
+        RU.put("Hardware dead zone","Аппаратная мёртвая зона");
+        RU.put("No physical keyboard or gamepad detected","Физическая клавиатура или геймпад не обнаружены");
         RU.put("WASD / arrows: drive and steer; Space / gamepad A: brake. Left stick or D-pad: steer; right / left trigger: forward / reverse. Center controls after focus changes.","WASD / стрелки: движение и поворот; пробел / A геймпада: тормоз. Левый стик или крестовина: поворот; правый / левый курок: вперёд / назад. После смены фокуса верните органы управления в нейтраль.");
     }
     static {

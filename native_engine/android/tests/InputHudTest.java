@@ -54,6 +54,26 @@ public final class InputHudTest {
         s.externalAxes(1,0,0,0,0,0,0,0,0);
         s.externalAxes(1,0,0,0,0,0,0,1,-1);check(s.drive().cameraX==1&&s.drive().cameraY==-1&&s.drive().throttle==0,"camera independent");
         s.removeDevice(1);check(s.drive().cameraX==0&&s.drive().cameraY==0,"camera unplug");
+        for(int curve:new int[]{AxisProfile.LINEAR,AxisProfile.PRECISE,AxisProfile.STRONG,-1,99}){
+            float previous=-1;
+            for(int i=-100;i<=100;i++){
+                float input=i/100f,out=AxisProfile.response(input,curve);
+                check(out>=previous&&out>=-1&&out<=1,"monotonic bounded analog curve");
+                check(Math.abs(out+AxisProfile.response(-input,curve))<1e-6,"symmetric curve");
+                previous=out;
+            }
+            check(AxisProfile.response(-1,curve)==-1&&AxisProfile.response(0,curve)==0&&AxisProfile.response(1,curve)==1,"full endpoints");
+        }
+        check(AxisProfile.response(.5f,AxisProfile.PRECISE)==.375f&&AxisProfile.response(.5f,AxisProfile.STRONG)==.625f,"curve response values");
+        check(AxisProfile.response(Float.NaN,AxisProfile.STRONG)==0,"invalid response neutral");
+        s.configureExternal(true,0,true,AxisProfile.PRECISE,AxisProfile.STRONG,true);
+        s.externalAxes(9,.5f,-.5f,0,0,0,0);check(s.drive().throttle==0&&s.drive().steer==0,"profile change requires neutral");
+        s.externalAxes(9,0,0,0,0,0,0);
+        s.externalAxes(9,.5f,-.5f,0,0,0,0);check(s.drive().steer==.375f&&s.drive().throttle==.625f,"independent shaped axes and inversion");
+        s.externalAxes(9,0,0,.5f,.5f,0,0);check(s.drive().throttle==0,"opposed triggers remain neutral");
+        s.externalAxes(9,0,0,.5f,0,-1,-1);check(s.drive().steer==1&&s.drive().throttle==1,"hat ignores analog settings");
+        s.down(ControlState.RIGHT,1);s.down(ControlState.BRAKE,2);check(s.drive().steer==-1&&s.drive().throttle==0&&s.drive().brake,"digital priority unchanged");
+        s.clear();
         int[] defaults=new int[KeyBindings.COUNT];defaults[0]=10;defaults[1]=11;
         KeyBindings bindings=new KeyBindings(defaults,new int[]{10,11,12});
         bindings.bind(0,11);check(bindings.get(0)==11&&bindings.get(1)==10,"conflict swaps");
