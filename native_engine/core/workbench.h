@@ -1219,9 +1219,15 @@ public:
             auto c=play::ConvoySession::create(editor_.design(),action=="convoy_route",action=="convoy_supply",action=="convoy_recovery",action=="convoy_maintenance",action=="convoy_workshop"||action=="convoy_funded_workshop",action=="convoy_funded_repair"||action=="convoy_funded_workshop",action=="convoy_relay");if(!c)return "Convoy spawn invalid or body budget exceeded";
             convoy_=std::move(*c);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
-        if(action=="match_duel"||action=="match_teams"||action=="match_service_duel"||action=="match_patrol"||action=="match_freight"){
+        if(action=="match_duel"||action=="match_teams"||action=="match_service_duel"||action=="match_patrol"||action=="match_freight"||action=="match_free"){
             if(map_editing_)return "Return to vehicle editor first";
-            auto m=play::MatchSession::create(editor_.design(),action=="match_duel"?play::MatchMode::duel:action=="match_teams"?play::MatchMode::teams:action=="match_patrol"?play::MatchMode::patrol:action=="match_freight"?play::MatchMode::freight:play::MatchMode::service_duel);
+            unsigned seconds=180;
+            if(action=="match_free"&&!payload.empty()){
+                json::Value value;int duration=0;
+                if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,600,duration))return "Invalid match duration";
+                seconds=static_cast<unsigned>(duration);
+            }
+            auto m=play::MatchSession::create(editor_.design(),action=="match_duel"?play::MatchMode::duel:action=="match_teams"?play::MatchMode::teams:action=="match_patrol"?play::MatchMode::patrol:action=="match_freight"?play::MatchMode::freight:action=="match_free"?play::MatchMode::free_for_all:play::MatchMode::service_duel,seconds);
             if(!m)return "Match spawn invalid; check design and body budget";
             match_=std::move(*m);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }

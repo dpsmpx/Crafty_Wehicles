@@ -17,6 +17,9 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Game sound",false).equals("Game sound"));
         check(UiLanguage.text(null,true)==null);
         check(UiLanguage.text("Garage",true).equals("Гараж"));
+        check(UiLanguage.text("Free for all",true).equals("Каждый за себя"));
+        check(UiLanguage.text("3 minutes",true).equals("3 минуты"));
+        check(UiLanguage.hud("Free for all | running | 60 s\nSurvivors 4/4 | Rivals 3",true).equals("Каждый за себя | выполняется | 60 s\nУцелели 4/4 | Соперники 3"));
         check(UiLanguage.text("Import file",true).equals("Импорт файла"));
         check(UiLanguage.text("Quick save",true).equals("Быстрое сохранение"));
         check(UiLanguage.text("Keep open",true).equals("Закрепить"));

@@ -5,7 +5,7 @@
 #include "bot_navigation.h"
 namespace cv::play {
 using namespace cv::physics;
-enum class MatchMode {duel,teams,service_duel,patrol,freight};
+enum class MatchMode {duel,teams,service_duel,patrol,freight,free_for_all};
 enum class MatchResult {running,win,loss,draw};
 struct MatchStats {
     std::uint64_t ticks{},activations{},contacts{},damage_received{};
@@ -21,6 +21,13 @@ inline MatchResult match_result(unsigned friendly,unsigned enemy,bool timeout){
     if(!timeout)return MatchResult::running;
     if(friendly==enemy)return MatchResult::draw;
     return friendly>enemy?MatchResult::win:MatchResult::loss;
+}
+// No shared team victory or life-count tiebreak in free-for-all.
+// Survive as the last active car; a deadline with several survivors draws.
+inline MatchResult free_match_result(bool player_alive,unsigned rivals,bool timeout){
+    if(!player_alive)return rivals?MatchResult::loss:MatchResult::draw;
+    if(!rivals)return MatchResult::win;
+    return timeout?MatchResult::draw:MatchResult::running;
 }
 inline maps::Definition match_yard(){
     maps::Definition d;d.terrain.nx=d.terrain.nz=33;d.terrain.x=d.terrain.z=-32;d.terrain.spacing=2;
@@ -93,7 +100,7 @@ class MatchSession {
     bool guide_=true;
     std::uint64_t limit_ticks_=120*180;
     explicit MatchSession(Arena arena,MatchMode mode):arena_(std::move(arena)),mode_(mode){}
-    unsigned team(PlayerId id)const{return id==1||id==3?1u:2u;}
+    unsigned team(PlayerId id)const{return mode_==MatchMode::free_for_all?id:(id==1||id==3?1u:2u);}
     void count_alive(){
         stats_.friendly_alive=stats_.enemy_alive=0;
         for(const auto& [id,v]:arena_.vehicles())if(v.cab_operational()){
@@ -113,6 +120,7 @@ public:
         if(!arena||!bot||!arena->spawn(1,player,{0,1,-12})||!arena->spawn(2,*bot,{0,1,12}))return std::nullopt;
         if(combined_match(mode)&&!arena->spawn(4,*bot,{14,1,8}))return std::nullopt;
         if(mode==MatchMode::teams&&(!arena->spawn(3,*bot,{-12,1,-8})||!arena->spawn(4,*bot,{12,1,8})))return std::nullopt;
+        if(mode==MatchMode::free_for_all&&(!arena->spawn(3,*bot,{-12,1,0})||!arena->spawn(4,*bot,{12,1,0})))return std::nullopt;
         MatchSession m(std::move(*arena),mode);
         for(const auto& [id,v]:m.arena_.vehicles()){(void)v;if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;}
         m.limit_ticks_=std::uint64_t(seconds)*120;m.count_alive();
@@ -145,8 +153,9 @@ public:
         switch(stats_.result){case MatchResult::win:return "WIN";case MatchResult::loss:return "LOSS";case MatchResult::draw:return "DRAW";default:return "running";}
     }
     bool service_enabled()const{return mode_==MatchMode::service_duel;}
+    bool free_for_all()const{return mode_==MatchMode::free_for_all;}
     const char* mode_name()const{
-        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";default:return "Duel";}
+        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";default:return "Duel";}
     }
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
@@ -185,7 +194,8 @@ public:
             stats_.result=combined_match_result(vehicle().cab_operational(),stats_.enemy_alive,objectives_->result(),stats_.ticks>=limit_ticks_,
                 vehicle().block_integrity()+1e-9>=objectives_->rules().min_block_integrity);
             recorded_done_=objective_done();
-        }else stats_.result=match_result(stats_.friendly_alive,stats_.enemy_alive,stats_.ticks>=limit_ticks_);
+        }else if(free_for_all())stats_.result=free_match_result(vehicle().cab_operational(),stats_.enemy_alive,stats_.ticks>=limit_ticks_);
+        else stats_.result=match_result(stats_.friendly_alive,stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         return true;
     }
     std::string command(std::string_view action,std::string_view payload={}){
@@ -261,8 +271,14 @@ public:
         camera.target=render::interpolated(vehicle().body(),alpha).center+Vec3{0,0.6,0};
         auto& scene=scene_storage_;
         render::capture_into(scene,arena_,alpha,&capture_storage_);
-        for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=1)
-            inst.color=inst.color*0.55+(team(inst.key.player)==1?Vec3{0.12,0.32,0.45}:Vec3{0.45,0.13,0.1});
+        for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=1){
+            Vec3 tint=team(inst.key.player)==1?Vec3{0.12,0.32,0.45}:Vec3{0.45,0.13,0.1};
+            if(free_for_all()){
+                if(inst.key.player==3)tint={0.45,0.32,0.08};
+                if(inst.key.player==4)tint={0.30,0.12,0.45};
+            }
+            inst.color=inst.color*0.55+tint;
+        }
         // Optional caller-owned storage is transferred into this owned frame.
         // Existing callers without a reuse buffer retain value semantics.
         auto batches=reuse?std::move(*reuse):render::Batches{};

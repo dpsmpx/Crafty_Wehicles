@@ -8,6 +8,11 @@ int main(){
     check(match_result(1,0,false)==MatchResult::win&&match_result(0,1,false)==MatchResult::loss&&
           match_result(0,0,false)==MatchResult::draw&&match_result(1,1,true)==MatchResult::draw&&
           match_result(2,1,true)==MatchResult::win&&match_result(1,2,false)==MatchResult::running,"match rules");
+    for(bool alive:{false,true})for(unsigned rivals=0;rivals<=3;++rivals)for(bool timeout:{false,true}){
+        const auto expected=!alive?(rivals?MatchResult::loss:MatchResult::draw):
+            !rivals?MatchResult::win:timeout?MatchResult::draw:MatchResult::running;
+        check(free_match_result(alive,rivals,timeout)==expected,"free match outcome matrix");
+    }
     const std::vector<NavRect> wall{{-3,-1,3,1}};
     check(nav_clear({-10,0,-10},{-10,0,10},wall),"clear segment");
     check(!nav_clear({0,0,-10},{0,0,10},wall),"blocked segment");
@@ -57,11 +62,27 @@ int main(){
     auto teams=MatchSession::create(*d,MatchMode::teams);check(teams&&teams->arena().vehicles().size()==4&&teams->arena().allies(1,3)&&!teams->arena().allies(1,2),"team setup");
     auto f=teams->advance(std::chrono::nanoseconds(8333334),{});check(f&&f->ticks==1&&!f->batches.boxes.empty(),"arena rendering");
     for(const auto& [id,nav]:teams->navigation())check(nav.opponent&&nav.opponent!=id&&!teams->arena().allies(id,nav.opponent),"team bots pursue opposing cars");
+    auto free_match=MatchSession::create(*d,MatchMode::free_for_all,1);
+    check(free_match&&free_match->free_for_all()&&free_match->arena().vehicles().size()==4&&free_match->stats().friendly_alive==1&&free_match->stats().enemy_alive==3,"free match setup");
+    check(!free_match->service_enabled()&&!free_match->objectives()&&free_match->remaining()==1,"independent free match rules");
+    for(PlayerId a=1;a<=4;++a)for(PlayerId b=1;b<=4;++b)if(a!=b)check(!free_match->arena().allies(a,b),"every car independent");
+    check(!MatchSession::create(*d,MatchMode::free_for_all,0)&&!MatchSession::create(*d,MatchMode::free_for_all,601),"duration bounds");
+    auto first_frame=free_match->advance(std::chrono::nanoseconds(8333334),{0,0,true});
+    check(first_frame&&first_frame->ticks==1&&!first_frame->batches.boxes.empty(),"free match rendering");
+    for(const auto& [id,nav]:free_match->navigation())check(nav.opponent&&nav.opponent!=id,"independent bot opponent");
+    for(unsigned i=1;i<120;++i)check(free_match->tick({0,0,true}),"free match tick");
+    check(free_match->stats().ticks==120&&free_match->remaining()==0&&free_match->stats().result==MatchResult::draw,"multiple survivors draw at deadline");
+    check(free_match->tick({1,1,false})&&free_match->stats().ticks==120&&free_match->command("match_result").starts_with("MATCH RESULT\nDRAW\t120\t"),"free match terminal record");
     auto friendly=Arena::create();check(friendly&&friendly->spawn(1,*d,{0,1,0})&&friendly->spawn(2,*d,{0,1,12}),"friendly fixture");
     check(friendly->set_team(1,1)&&friendly->set_team(2,1)&&!friendly->set_team(99,1)&&friendly->fire_group(1,1),"team request");
     auto report=friendly->step();check(report&&report->vehicles.at(1).pulse_hits==0&&report->vehicles.at(2).damage_events==0,"friendly pulse blocked");
     auto wb=cv::editor::Workbench::create();check(wb&&wb->command("edit")=="OK EDIT"&&wb->command("preset","pulse_rover")=="OK"&&
           wb->command("match_duel")=="OK PLAY"&&wb->match().has_value(),"workbench match");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match(),"return from duel");
+    for(const auto invalid:{"0","601","1.5","null","[]","bad"})
+        check(wb->command("match_free",invalid)=="Invalid match duration"&&wb->editing()&&!wb->match(),"invalid duration preserves editor");
+    check(wb->command("match_free","60")=="OK PLAY"&&wb->match()->free_for_all()&&wb->match()->remaining()==60,"configured free match command");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_free")=="OK PLAY"&&wb->match()->remaining()==180,"default free match duration");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("play")=="OK PLAY","normal mode restored");
     check(duel->command("match_result").starts_with("MATCH RESULT\n"),"terminal result");
     auto service=MatchSession::create(*d,MatchMode::service_duel);

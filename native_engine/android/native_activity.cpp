@@ -493,9 +493,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             const auto& m=*a->session.match();const auto& stats=m.stats();
             objective=4;seconds=m.remaining();timer=2;
             if(m.objectives()){completed=m.objective_done();total=m.objective_total();}
-            priority<<"\n"<<m.mode_name()<<" | "<<m.status()
-               <<" | "<<m.remaining()<<" s\nTeam "<<stats.friendly_alive<<" vs "<<stats.enemy_alive
-               <<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
+            priority<<"\n"<<m.mode_name()<<" | "<<m.status()<<" | "<<m.remaining()<<" s";
+            if(m.free_for_all())priority<<"\nSurvivors "<<stats.friendly_alive+stats.enemy_alive<<"/4 | Rivals "<<stats.enemy_alive;
+            else priority<<"\nTeam "<<stats.friendly_alive<<" vs "<<stats.enemy_alive;
+            priority<<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
             if(m.objectives())priority<<"\nCombined mission "<<m.objective_done()<<"/"<<m.objective_total()<<" | checkpoints "<<m.objectives()->completed()<<"/"<<m.objectives()->total();
             if(m.service_enabled())priority<<"\nService credits "<<stats.credits<<" | restored "<<stats.restored<<" | actions "<<stats.service_actions;
         }

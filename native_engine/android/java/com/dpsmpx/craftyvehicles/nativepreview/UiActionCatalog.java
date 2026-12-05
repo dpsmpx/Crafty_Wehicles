@@ -46,6 +46,7 @@ final class UiActionCatalog {
         new Action("map_pulse","Pulse training yard",Group.COMBAT,Kind.COMMAND,"map_pulse","",-1),
         new Action("match_duel","Arcade duel",Group.COMBAT,Kind.COMMAND,"match_duel","",-1),
         new Action("match_teams","Team match 2 vs 2",Group.COMBAT,Kind.COMMAND,"match_teams","",-1),
+        new Action("match_free","Free for all",Group.COMBAT,Kind.COMMAND,"match_free","",-1),
         new Action("match_service_duel","Service duel",Group.COMBAT,Kind.COMMAND,"match_service_duel","",-1),
         new Action("map_rules_get","Contract rules",Group.MAP_STUDIO,Kind.COMMAND,"map_rules_get","",-1),
         new Action("save_map","Save map as",Group.MAP_STUDIO,Kind.SAVE_MAP,"","",-1),

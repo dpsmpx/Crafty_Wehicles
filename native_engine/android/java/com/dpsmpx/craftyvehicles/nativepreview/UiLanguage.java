@@ -904,6 +904,11 @@ final class UiLanguage {
         RU.put("Pulse training yard","Импульсный тир");
         RU.put("Arcade duel","Аркадная дуэль");
         RU.put("Team match 2 vs 2","Командный матч 2 на 2");
+        RU.put("Free for all","Каждый за себя");
+        RU.put("1 minute","1 минута");
+        RU.put("3 minutes","3 минуты");
+        RU.put("5 minutes","5 минут");
+        RU.put("Invalid match duration","Недопустимая длительность матча");
         RU.put("Service duel","Дуэль с обслуживанием");
         RU.put("Save map slot","Сохранить карту в слот");
         RU.put("Load map slot","Загрузить карту из слота");
@@ -1183,6 +1188,8 @@ final class UiLanguage {
         {"gaps ","Пропуски "},
         {"Room ","Комната "},
         {"Team ","Команда "},
+        {"Survivors ","Уцелели "},
+        {"Rivals ","Соперники "},
         {"hits ","Попадания "},
         {"hold ","Удержание "},
         {"Avg ","Среднее "},

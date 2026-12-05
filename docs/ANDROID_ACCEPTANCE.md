@@ -170,3 +170,7 @@ Run duel, teams, service duel and combined patrol/freight with the same draft. C
 
 ### U11 pulse feedback
 In free play, training and offline matches compare visible pulse misses, obstacle/ground contacts, direct target contacts and moving orbs, including simultaneous activations; contact burst must follow actual trace endpoint and expire, orb must interpolate without changing recorded outcomes. Check legacy/detailed models and 2400x1080 HUD readability. Stress multiple vehicles and record FPS/120 Hz/heat; extra geometry capped at 96 per frame, base markers preserved. No LAN/replay effect claim; physical testing pending.
+
+
+### U13 free-for-all
+Open Combat > Free for all; cancel duration without starting, then select 1/3/5 minutes and start. Verify four independent cars, rival tints, no ally or service requirement, survivors/rivals HUD in RU/EN, elimination outcome, timeout draw with multiple survivors, terminal result saved once, editor return and unchanged draft. Test invalid or over-budget drafts through normal admission; repeat old duel, team, service and combined modes. Physical Android playability, color readability and FPS/physics Hz remain unverified. No respawn or network free-for-all acceptance claim.
