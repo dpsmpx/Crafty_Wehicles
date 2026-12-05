@@ -9,6 +9,34 @@ Body cube(Vec3 position){
 }
 constexpr double dt=1.0/120;
 int main(){
+    check(std::abs(actuator_demand(0,0,1,0)-0.1)<1e-12,"idle draw");
+    check(std::abs(actuator_demand(0,0,1,0.5)-0.55)<1e-12,"holding load");
+    check(actuator_demand(0,0,1,1)==1&&actuator_demand(0,0.1,1,0)==1,"full demand");
+    // Analytic positive work cap, negative work and zero-energy reversal.
+    for(double k:{0.01,0.2,1.0,3.0})for(double v:{-10.0,-1.0,0.0,1.0,10.0})
+        for(double impulse:{-100.0,-1.0,1.0,100.0})for(double budget:{0.0,0.001,1.0,100.0}){
+            const double limited=actuator_energy_limited_impulse(impulse,v,k,budget);
+            check(std::abs(limited)<=std::abs(impulse)+1e-10&&limited*impulse>=0,"work limited impulse direction");
+            check(actuator_impulse_work(limited,v,k)<=budget+1e-8,"work cap");
+            if(actuator_impulse_work(impulse,v,k)<=budget)check(limited==impulse,"uncapped or braking impulse preserved");
+            else check(std::abs(actuator_impulse_work(limited,v,k)-budget)<1e-8,"analytic energy boundary");
+        }
+    for(auto kind:{JointKind::hinge,JointKind::slider})for(double budget:{0.0,0.01,1.0}){
+        auto a=cube({0,2,0}),b=cube({0,2,0});
+        Actuator j;j.kind=kind;j.axis_a={0,0,1};j.side_a={1,0,0};
+        j.low=-1;j.high=1;j.target=0.5;j.power=1;j.force=10000;j.work_budget=budget;
+        for(int pass=0;pass<12;++pass)solve_actuator(a,b,j,dt);
+        check(!j.broken&&j.motor_work<=budget+1e-9&&j.brake_work<1e-9,"solver work cap");
+        if(budget==0)check(j.motor_impulse==0,"no energy no acceleration");
+        else check(j.motor_work>0,"positive work measured");
+        // Apply an external impulse in the direction of motion, then
+        // command hold at the current position. Braking does not regenerate.
+        j.motor_impulse=0;j.motor_work=0;j.brake_work=0;j.work_budget=0;j.target=0;
+        if(kind==JointKind::hinge)check(b.add_angular_impulse({0,0,10}),"external angular load");
+        else check(b.add_impulse({0,0,10},b.pose().center),"external linear load");
+        solve_actuator(a,b,j,dt);
+        check(j.brake_work>0&&j.motor_work<1e-9,"dissipative holding at zero work budget");
+    }
     for(auto kind:{JointKind::hinge,JointKind::slider}){
         World w;check(w.add_body(1,cube({0,2,0}))&&w.add_body(2,cube({0,2,1})),"bodies");
         auto j=w.actuator(1,2,kind,{0,2,0.5},kind==JointKind::hinge?Vec3{0,1,0}:Vec3{0,0,1},0,1,1,1500);
@@ -131,6 +159,10 @@ int main(){
     auto pos=v->actuator_position(piston);
     check(pos&&*pos>0.45&&*pos<0.85,"powered piston travel");
     check(v->energy().charge(battery)<120,"piston consumes energy");
+    const auto states=v->mechanism_states();
+    check(states.size()==1&&states.front().load>=0&&states.front().load<=1,"mechanism load telemetry");
+    check(states.front().work<=states.front().energy*actuator_joules_per_energy+1e-7&&states.front().braking>=0,"vehicle work is funded");
+    check(!v->world().actuators().front().broken,"funded piston survives");
     // Actual attachment positions, not command target, determine the
     // render-only piston extension. Verify interpolated endpoints.
     for(double alpha:{0.0,0.5,1.0}){

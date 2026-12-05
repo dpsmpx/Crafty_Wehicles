@@ -1,6 +1,7 @@
 #pragma once
 #include "rigid_body.h"
 #include <utility>
+#include <limits>
 namespace cv::physics {
 enum class JointKind {hinge,slider,fixed};
 struct Actuator {
@@ -10,6 +11,9 @@ struct Actuator {
     Quat rest{};
     double low{},high{},target{},speed=1,force=1000,power=0,break_impulse=1e6;
     double motor_impulse{},limit_impulse{};
+    // Per-tick gross positive and dissipated motor-row work, in joules.
+    // Unlimited by default for direct World fixtures; vehicles supply a budget.
+    double motor_work{},brake_work{},work_budget=std::numeric_limits<double>::infinity();
     Vec3 linear_impulse{},angular_impulse{};
     bool broken=false;
 };
@@ -34,6 +38,25 @@ inline std::pair<double,double> actuator_limit_velocity(double position,double l
     };
     return {-allowed(position-low),allowed(high-position)};
 }
+// For an impulse p on a row with inverse effective mass k, the exact
+// change in kinetic energy at that row is p*(v + k*p/2).
+inline double actuator_impulse_work(double impulse,double velocity,double inverse_mass){
+    return impulse*(velocity+0.5*inverse_mass*impulse);
+}
+inline double actuator_energy_limited_impulse(double impulse,double velocity,double inverse_mass,double budget){
+    if(impulse==0||actuator_impulse_work(impulse,velocity,inverse_mass)<=budget)return impulse;
+    const double sign=impulse<0?-1.0:1.0, along=sign*velocity;
+    const double root=std::sqrt(along*along+2*inverse_mass*budget);
+    const double allowed=along>=0?(root+along>0?2*budget/(root+along):0):(root-along)/inverse_mass;
+    return sign*std::min(std::abs(impulse),allowed);
+}
+inline double actuator_demand(double position,double target,double speed,double previous_load){
+    if(std::abs(target-position)>0.01*speed)return 1;
+    return 0.1+0.9*std::clamp(previous_load,0.0,1.0);
+}
+// Game catalog energy is abstract; explicit calibration, not measured
+// electrical hardware efficiency. No regeneration is credited.
+inline constexpr double actuator_joules_per_energy=800;
 inline void solve_actuator(Body& a,Body& b,Actuator& j,double dt){
     if(j.broken)return;
     const auto pa=a.point_from_local(j.local_a),pb=b.point_from_local(j.local_b),error=pb-pa;
@@ -48,7 +71,11 @@ inline void solve_actuator(Body& a,Body& b,Actuator& j,double dt){
         if(motor){
             const double cap=j.force*j.power*dt;
             const double next=std::clamp(j.motor_impulse+value,-cap,cap);
-            value=next-j.motor_impulse;j.motor_impulse=next;
+            const double velocity=dot(relative,n);
+            value=actuator_energy_limited_impulse(next-j.motor_impulse,velocity,k,std::max(0.0,j.work_budget-j.motor_work));
+            const double work=actuator_impulse_work(value,velocity,k);
+            j.motor_work+=std::max(0.0,work);j.brake_work+=std::max(0.0,-work);
+            j.motor_impulse+=value;
         }else{
             auto& total=angular?j.angular_impulse:j.linear_impulse;
             const auto next=total+n*value;

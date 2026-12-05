@@ -183,7 +183,7 @@ struct WinchTelemetry {
     double length{},target{},force{},power{};
 };
 struct GripTelemetry {PartId part{};BodyId cargo{};bool attached{},queued{};double power{};};
-struct MechanismTelemetry {PartId part{};JointKind kind{};double low{},high{},position{},target{};bool automatic{};};
+struct MechanismTelemetry {PartId part{};JointKind kind{};double low{},high{},position{},target{};bool automatic{};double load{},work{},braking{},energy{};};
 struct WeaponTelemetry {
     PartId part{};unsigned group{},loaded{},reserve{};double cooldown{},reload{},aim{};bool powered{},turret{},available{};
 };
@@ -550,7 +550,7 @@ class Vehicle {
     struct DistanceSensor {PartId id;Vec3 mount,forward;};
     std::vector<DistanceSensor> distance_sensors_;
     runtime::SensorFrame last_sensors_;
-    struct Mechanism {runtime::Id id;std::size_t joint;unsigned channel;double limit,draw,target;};
+    struct Mechanism {runtime::Id id;std::size_t joint;unsigned channel;double limit,draw,target;double last_load{},last_energy{};};
     std::vector<Mechanism> mechanisms_;
     std::vector<std::pair<runtime::Id,unsigned>> position_sensors_;
     double steer_{};
@@ -934,7 +934,7 @@ public:
         std::vector<MechanismTelemetry> out;
         for(const auto& m:mechanisms_)if(energy_.alive(m.id)){
             const auto& j=world_->actuators().at(m.joint);
-            if(!j.broken)out.push_back({m.id,j.kind,j.low,j.high,world_->actuator_position(m.joint),m.target,m.channel!=0});
+            if(!j.broken)out.push_back({m.id,j.kind,j.low,j.high,world_->actuator_position(m.joint),m.target,m.channel!=0,m.last_load,j.motor_work,j.brake_work,m.last_energy});
         }
         return out;
     }
@@ -1108,12 +1108,20 @@ private:
         }
         for(auto id:lamps_)if(energy_.alive(id)&&logic_.lamp_enabled(id))energy_.consume(id,2*dt);
         for(auto& m:mechanisms_){
-            if(world_->actuators()[m.joint].broken)continue;
+            m.last_energy=0;
+            const auto& joint=world_->actuators()[m.joint];
+            if(joint.broken){m.last_load=0;continue;}
             if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
-            const double fraction=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))?energy_.consume(m.id,m.draw*dt)*energy_.health(m.id):0;
             const double thermal=heat_.factor(m.id);
-            heat_.load(m.id,thermal>0?std::clamp(fraction,0.0,1.0):0);
-            world_->command_actuator(m.joint,m.target,fraction*thermal);
+            const bool enabled=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))&&thermal>0;
+            const double demand=actuator_demand(world_->actuator_position(m.joint),m.target,joint.speed,m.last_load);
+            const double requested=enabled?m.draw*dt*demand*thermal:0;
+            const double supplied=requested>0?energy_.consume(m.id,requested):0;
+            m.last_energy=requested*supplied;
+            const double health=enabled?energy_.health(m.id):0;
+            const double power=supplied*health*thermal;
+            heat_.load(m.id,demand*power);
+            world_->command_actuator(m.joint,m.target,power,m.last_energy*actuator_joules_per_energy*health);
         }
         update_winches(dt,connected,cab_alive);
         update_grippers(dt,connected,cab_alive);
@@ -1342,6 +1350,14 @@ private:
         return report;
     }
     void finish_step(VehicleReport& report,const WorldReport& result){
+        // Both standalone and Arena shared-world ticks reach this point.
+        // Next-tick holding demand follows actual motor impulse, not the
+        // passive mechanical stop or unpowered structural reaction.
+        for(auto& m:mechanisms_){
+            const auto& joint=world_->actuators()[m.joint];
+            const double nominal=joint.force*energy_.step_seconds();
+            m.last_load=!joint.broken&&nominal>0?std::clamp(std::abs(joint.motor_impulse)/nominal,0.0,1.0):0;
+        }
         report.chassis=result.ground_reports.at(root_);
         report.heat=heat_.maximum();report.overheated=heat_.overheated();
         if(collision_damage_){

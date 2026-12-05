@@ -430,9 +430,9 @@ public:
         if(i>=actuators_.size()||actuators_[i].kind!=JointKind::fixed||actuators_[i].broken||!std::isfinite(impulse)||impulse<=0)return false;
         actuators_[i].break_impulse=impulse;return true;
     }
-    bool command_actuator(std::size_t i,double target,double power){
-        if(i>=actuators_.size()||actuators_[i].broken||actuators_[i].kind==JointKind::fixed||!std::isfinite(target)||!std::isfinite(power)||power<0||power>1)return false;
-        auto& j=actuators_[i];j.target=std::clamp(target,j.low,j.high);j.power=power;return true;
+    bool command_actuator(std::size_t i,double target,double power,double work_budget=std::numeric_limits<double>::infinity()){
+        if(i>=actuators_.size()||actuators_[i].broken||actuators_[i].kind==JointKind::fixed||!std::isfinite(target)||!std::isfinite(power)||power<0||power>1||std::isnan(work_budget)||work_budget<0)return false;
+        auto& j=actuators_[i];j.target=std::clamp(target,j.low,j.high);j.power=power;j.work_budget=work_budget;return true;
     }
     double actuator_position(std::size_t i)const{
         const auto& j=actuators_.at(i);return joint_position(*body(j.a),*body(j.b),j);
@@ -801,7 +801,7 @@ public:
         for(auto& pin:pins_)pin.accumulated={};
         for(auto& rope:ropes_)rope.tension_impulse=0;
         for(auto& s:springs_){s.impulse=0;s.force=0;}
-        for(auto& j:actuators_){j.linear_impulse={};j.angular_impulse={};j.motor_impulse=0;j.limit_impulse=0;}
+        for(auto& j:actuators_){j.linear_impulse={};j.angular_impulse={};j.motor_impulse=0;j.limit_impulse=0;j.motor_work=0;j.brake_work=0;}
         report.solver_passes=stack_contact&&linked.empty()?24:12;
         // Ground contacts must participate in the same iterative solve as
         // vertical stack contacts; otherwise the upper load pushes a base

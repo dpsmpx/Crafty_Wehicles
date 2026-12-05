@@ -393,8 +393,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(details&&!vehicle.sensor_values().empty()){
                 gameplay<<"\nSensors";for(const auto& [id,value]:vehicle.sensor_values())gameplay<<" #"<<id<<"="<<value;
             }
-            for(const auto& m:vehicle.mechanism_states())
+            for(const auto& m:vehicle.mechanism_states()){
                 gameplay<<"\n"<<(m.kind==physics::JointKind::hinge?"Servo #":"Piston #")<<m.part<<" | "<<m.position<<" / "<<m.target<<(m.automatic?" | logic":"");
+                if(details)diagnostic<<"\nActuator #"<<m.part<<" | load "<<m.load*100<<"% | work "<<m.work<<" J | braking "<<m.braking<<" J | energy "<<m.energy;
+            }
         }
         if(!a->session.editing()&&a->session.lan()){
             const auto& lan=*a->session.lan();

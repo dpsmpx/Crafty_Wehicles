@@ -150,3 +150,7 @@ On signed native APK compare before/after at 2400x1080, 1920x1080 and narrow saf
 
 ### Compact construction workspace gate
 At 2400x1080 and 1920x1080, RU/EN normal and enlarged font, open Parts and Properties; measure actual safe viewport width and panel coverage. Verify narrow/short layouts use dialogs; resize/insets and changing top/bottom HUD do not overlap panels, close/reopen without losing draft. Check search, all categories/sorts, favorites-only, favorite stars, filter count, Apply/Cancel/Reset, pin and recent parts; keyboard open/close, close parent and nested dialog, pause/resume, tap scene and place part, all inspector commands including destructive confirmations. Confirm no loss of map tools, undo/redo, group selection or controller input. Report screenshots and actual occupied pixels; CI budget tests alone do not prove 80% free scene.
+
+
+### U07 loaded mechanisms
+Use piston/servo with battery, switch and load, compare moving, stationary unloaded and loaded holding, then disable switch or disconnect battery. Record extended diagnostic actuator work/braking/load/energy, position, charge and temperature over matched intervals; confirm positive work <= delivered game energy x800 J (health can lower bound), no recharge from braking, travel stop and failure behavior preserved. Repeat with multiple actuators and LAN host, report overshoot, thermal shutdown/recovery and structural failures; 120 Hz device acceptance remains open. This is a calibrated game model, not SI battery validation.
