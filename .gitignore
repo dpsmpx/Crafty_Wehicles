@@ -3,3 +3,6 @@
 *.aab
 *.keystore
 export_credentials.cfg
+
+/native_bridge/bin/
+/native_bridge/cv_pose_bridge.gdextension

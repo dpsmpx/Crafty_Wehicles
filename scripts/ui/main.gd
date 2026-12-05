@@ -7,6 +7,8 @@ const Paint=preload("res://scripts/domain/paint.gd")
 const Recovery=preload("res://scripts/persistence/recovery.gd")
 const DeviceReport=preload("res://scripts/ui/device_report.gd")
 const PerformanceTrace=preload("res://scripts/ui/performance_trace.gd")
+const NativePoseBridge=preload("res://scripts/ui/native_pose_bridge.gd")
+var native_pose_bridge=NativePoseBridge.new()
 var trace=PerformanceTrace.new()
 var recovery=Recovery.new()
 var device_report=DeviceReport.new()
@@ -193,6 +195,7 @@ func _ready() -> void:
 		show_recovery.call_deferred()
 
 func clear_mode() -> void:
+	native_pose_bridge.reset()
 	if is_instance_valid(part_browser):
 		part_browser.hide()
 		part_browser.queue_free()
@@ -603,6 +606,7 @@ func start_test() -> void:
 	create_drive_controls(inputs)
 
 func spawn_vehicle() -> void:
+	native_pose_bridge.reset()
 	trace.reset_window()
 	trace.event("vehicle_spawn",{"mode":selected_mode,"parts":model.parts.size()})
 	weapon_group=0
@@ -724,6 +728,11 @@ func _physics_process(_delta: float) -> void:
 		return
 	var begin:=Time.get_ticks_usec()
 	run_drive_tick(_delta)
+	if not network_driving and selected_mode=="sandbox" and is_instance_valid(assembly) and assembly.bodies.size()==1:
+		var prior: String=native_pose_bridge.state
+		native_pose_bridge.step(vehicle)
+		if native_pose_bridge.state!=prior:
+			trace.event("native_pose_bridge",{"state":native_pose_bridge.state,"sequence":native_pose_bridge.last_sequence})
 	trace.physics_tick(Time.get_ticks_usec()-begin)
 
 func run_drive_tick(_delta: float) -> void:
@@ -2529,6 +2538,7 @@ func diagnostic_context() -> Dictionary:
 		"window_pixels":str(DisplayServer.window_get_size()) if DisplayServer.get_name()!="headless" else "headless",
 		"mode":"network:"+network.drive.mode if network_driving and is_instance_valid(network.drive) else (selected_mode if driving else "editor"),
 		"parts":model.parts.size(),"profile":settings.graphics_profile,"target_fps":settings.fps,
+		"native_pose_extension":native_pose_bridge.available(),
 		"physics_hz":Engine.physics_ticks_per_second,"requested_physics_hz":settings.physics_hz,
 		"network":network.state+" peers="+str(network.players.size())}
 

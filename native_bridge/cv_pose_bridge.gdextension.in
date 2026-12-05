@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "cv_pose_bridge_init"
+compatibility_minimum = "4.5"
+reloadable = false
+
+[libraries]
+linux.x86_64 = "res://native_bridge/bin/libcv_pose_bridge.linux.so"
+android.arm64 = "res://native_bridge/bin/libcv_pose_bridge.android.so"

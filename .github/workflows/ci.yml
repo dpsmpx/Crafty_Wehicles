@@ -33,11 +33,17 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           sudo install -m 0755 "/tmp/godot/Godot_v${GODOT_RELEASE}_linux.x86_64" /usr/local/bin/godot
           godot --version
+      - name: Build native Godot bridge (Linux)
+        run: |
+          python3 -m pip install --break-system-packages scons==4.9.1
+          bash native_bridge/build.sh linux
       - name: Import project and check scripts
         run: |
           set -o pipefail
           godot --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/import.log; then exit 1; fi
+      - name: Native extension live gameplay regression
+        run: bash tools/ci/run-godot-test.sh --fixed-fps 120 --script res://tests/native_extension_test.gd
       - name: Domain tests
         run: bash tools/ci/run-godot-test.sh --script res://tests/domain_test.gd
       - name: Settings and group tests
@@ -207,6 +213,12 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
+      - name: Build native Godot bridge (Linux and Android ARM64)
+        run: |
+          python3 -m pip install --break-system-packages scons==4.9.1
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;27.2.12479018"
+          bash native_bridge/build.sh linux
+          bash native_bridge/build.sh android
       - name: Export debug APK
         if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
         run: |
@@ -214,6 +226,7 @@ jobs:
           godot --headless --editor --path . --import
           godot --headless --path . --export-debug Android build/CraftyVehicles-debug.apk
           test -s build/CraftyVehicles-debug.apk
+          unzip -Z1 build/CraftyVehicles-debug.apk | grep -Fx lib/arm64-v8a/libcv_pose_bridge.android.so
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose build/CraftyVehicles-debug.apk
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
@@ -233,6 +246,7 @@ jobs:
           godot --headless --editor --path . --import
           godot --headless --path . --export-release Android build/CraftyVehicles-unsigned.apk
           test -s build/CraftyVehicles-unsigned.apk
+          unzip -Z1 build/CraftyVehicles-unsigned.apk | grep -Fx lib/arm64-v8a/libcv_pose_bridge.android.so
       - name: Sign release APK and verify certificate
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: bash
