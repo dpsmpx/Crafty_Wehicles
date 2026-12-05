@@ -9,6 +9,9 @@ const DeviceReport=preload("res://scripts/ui/device_report.gd")
 const PerformanceTrace=preload("res://scripts/ui/performance_trace.gd")
 const NativePoseBridge=preload("res://scripts/ui/native_pose_bridge.gd")
 var native_pose_bridge=NativePoseBridge.new()
+var native_preview_pending:=false
+var native_preview_size:=Vector2i.ZERO
+var native_preview_dialog:AcceptDialog
 var trace=PerformanceTrace.new()
 var recovery=Recovery.new()
 var device_report=DeviceReport.new()
@@ -195,6 +198,7 @@ func _ready() -> void:
 		show_recovery.call_deferred()
 
 func clear_mode() -> void:
+	clear_native_preview()
 	native_pose_bridge.reset()
 	if is_instance_valid(part_browser):
 		part_browser.hide()
@@ -559,6 +563,9 @@ func start_test() -> void:
 	button(top,"Graphics",show_graphics_settings)
 	button(top,"Device report",show_device_report)
 	button(top,"Copy log",copy_full_log)
+	if OS.get_name()=="Android" and selected_mode=="sandbox" and native_pose_bridge.available():
+		var preview_button:=button(top,"Native preview",request_native_preview)
+		preview_button.text="GLES3: кадр" if settings.locale=="ru" else "GLES3: preview"
 	button(top,"Touch controls",show_touch_settings)
 	button(top,"Gamepad settings",show_gamepad_settings)
 	if assembly.transmission.config["mode"]=="manual":
@@ -606,6 +613,7 @@ func start_test() -> void:
 	create_drive_controls(inputs)
 
 func spawn_vehicle() -> void:
+	clear_native_preview()
 	native_pose_bridge.reset()
 	trace.reset_window()
 	trace.event("vehicle_spawn",{"mode":selected_mode,"parts":model.parts.size()})
@@ -789,7 +797,66 @@ func run_drive_tick(_delta: float) -> void:
 	if vehicle.position.y < -15.0 and not is_instance_valid(track_run) and not is_instance_valid(race) and selected_mode != "convoy":
 		spawn_vehicle()
 
+func clear_native_preview()->void:
+	native_preview_pending=false
+	native_preview_size=Vector2i.ZERO
+	if is_instance_valid(native_preview_dialog):
+		native_preview_dialog.hide()
+		native_preview_dialog.queue_free()
+	native_preview_dialog=null
+
+func request_native_preview()->void:
+	if native_preview_pending or not driving or network_driving or selected_mode!="sandbox":
+		return
+	if device_report.active:
+		status.text="GLES3: stop device measurement first."
+		return
+	var pixels:=DisplayServer.window_get_size()
+	if not native_pose_bridge.request_preview(pixels,camera.global_position,camera.global_position-camera.global_basis.z):
+		status.text="GLES3: preview unavailable (scene, size or renderer)."
+		trace.event("native_preview",{"state":"rejected","size":str(pixels)})
+		return
+	native_preview_pending=true
+	native_preview_size=pixels
+	status.text="GLES3: rendering diagnostic frame..."
+	trace.reset_window()
+
+func poll_native_preview()->void:
+	if not native_preview_pending:
+		return
+	var state:int=native_pose_bridge.preview_state()
+	if state==1:
+		return
+	native_preview_pending=false
+	var message:String=native_pose_bridge.preview_message()
+	trace.event("native_preview",{"state":state,"message":message})
+	trace.reset_window()
+	if state!=2:
+		if is_instance_valid(status):
+			status.text="GLES3: "+message
+		return
+	var bytes:PackedByteArray=native_pose_bridge.take_preview()
+	if bytes.size()!=native_preview_size.x*native_preview_size.y*4:
+		status.text="GLES3: invalid frame size"
+		return
+	var image:=Image.create_from_data(native_preview_size.x,native_preview_size.y,false,Image.FORMAT_RGBA8,bytes)
+	image.flip_y()
+	clear_native_preview()
+	native_preview_dialog=AcceptDialog.new()
+	native_preview_dialog.title="GLES3 — diagnostic frame"
+	native_preview_dialog.dialog_text=message
+	var rect:=TextureRect.new()
+	rect.texture=ImageTexture.create_from_image(image)
+	rect.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rect.custom_minimum_size=Vector2(640,360)
+	rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	native_preview_dialog.add_child(rect)
+	add_child(native_preview_dialog)
+	native_preview_dialog.popup_centered_ratio(0.8)
+
 func _process(delta: float) -> void:
+	poll_native_preview()
 	if trace.observe(delta):
 		trace.sample(diagnostic_context(),get_viewport(),quality.report())
 	update_performance(delta)

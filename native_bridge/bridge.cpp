@@ -4,6 +4,11 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/vector3.hpp>
+#include <godot_cpp/variant/string.hpp>
+#ifdef ANDROID_ENABLED
+#include "offscreen.h"
+#endif
 using namespace godot;
 
 class CVNativePoseBridge : public RefCounted {
@@ -12,6 +17,9 @@ class CVNativePoseBridge : public RefCounted {
  cv_scene::Counts sceneCounts{};
  std::vector<uint8_t> sceneBytes;
  uint32_t epoch=0;
+#ifdef ANDROID_ENABLED
+ cv_offscreen::Job preview;
+#endif
 protected:
  static void _bind_methods(){
   ClassDB::bind_method(D_METHOD("begin_generation","generation"),&CVNativePoseBridge::begin_generation);
@@ -21,6 +29,10 @@ protected:
   ClassDB::bind_method(D_METHOD("set_geometry","generation","packet"),&CVNativePoseBridge::set_geometry);
   ClassDB::bind_method(D_METHOD("geometry_vertices"),&CVNativePoseBridge::geometry_vertices);
   ClassDB::bind_method(D_METHOD("geometry_triangles"),&CVNativePoseBridge::geometry_triangles);
+  ClassDB::bind_method(D_METHOD("request_preview","width","height","eye","target"),&CVNativePoseBridge::request_preview);
+  ClassDB::bind_method(D_METHOD("preview_state"),&CVNativePoseBridge::preview_state);
+  ClassDB::bind_method(D_METHOD("preview_message"),&CVNativePoseBridge::preview_message);
+  ClassDB::bind_method(D_METHOD("take_preview"),&CVNativePoseBridge::take_preview);
  }
 public:
  bool begin_generation(int64_t generation){
@@ -31,6 +43,37 @@ public:
   cv_scene::Counts next;
   if(generation!=epoch||!epoch||!sceneBytes.empty()||!cv_scene::validate(packet.ptr(),size_t(packet.size()),next))return false;
   sceneBytes.assign(packet.ptr(),packet.ptr()+packet.size());sceneCounts=next;return true;
+ }
+ bool request_preview(int64_t w,int64_t h,Vector3 eye,Vector3 target){
+#ifdef ANDROID_ENABLED
+  cv_live::Frame frame;
+  if(w<2||h<2||w>4000000||h>4000000||!mailbox.read(frame)||frame.generation!=epoch)return false;
+  return preview.start(sceneBytes,frame,int(w),int(h),{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}});
+#else
+  (void)w;(void)h;(void)eye;(void)target;return false;
+#endif
+ }
+ int64_t preview_state(){
+#ifdef ANDROID_ENABLED
+  return preview.state();
+#else
+  return 0;
+#endif
+ }
+ String preview_message(){
+#ifdef ANDROID_ENABLED
+  return String::utf8(preview.message().c_str());
+#else
+  return "Android only";
+#endif
+ }
+ PackedByteArray take_preview(){
+  PackedByteArray bytes;
+#ifdef ANDROID_ENABLED
+  auto pixels=preview.take();
+  if(!pixels.empty()){bytes.resize(pixels.size());std::memcpy(bytes.ptrw(),pixels.data(),pixels.size());}
+#endif
+  return bytes;
  }
  int64_t geometry_vertices(){return sceneCounts.vertices;}
  int64_t geometry_triangles(){return sceneCounts.indices/3;}

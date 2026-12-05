@@ -1,7 +1,9 @@
 env = SConscript("../SConstruct")
 env.Append(CPPPATH=["."])
+sources = ["bridge.cpp"]
 if env["platform"] == "android":
-    env.Append(LINKFLAGS=["-static-libstdc++", "-Wl,-z,max-page-size=16384"])
-library = env.SharedLibrary("bin/cv_pose_bridge", source=["bridge.cpp"])
+    env.Append(LINKFLAGS=["-static-libstdc++", "-Wl,-z,max-page-size=16384"], LIBS=["EGL","GLESv3"])
+    sources.append("offscreen.cpp")
+library = env.SharedLibrary("bin/cv_pose_bridge", source=sources)
 env.NoCache(library)
 Default(library)

@@ -1,7 +1,9 @@
 // Standalone GLES3 renderer; no Godot runtime or native engine library.
 // Frozen exact triangle fixture, full window MSAA, four directional shadow cascades.
 // Lighting is a prototype, not yet pixel-equivalent to the game.
+#ifndef CV_EMBEDDED_RENDERER
 #include <jni.h>
+#endif
 #include <GLES3/gl3.h>
 #include <EGL/egl.h>
 #include <algorithm>
@@ -253,7 +255,7 @@ GLuint program(const char*a,const char*b){
  GLint ok=0;glGetProgramiv(p,GL_LINK_STATUS,&ok);if(!ok){char msg[2048]{};glGetProgramInfoLog(p,sizeof msg,nullptr,msg);error=msg;glDeleteProgram(p);return 0;}return p;
 }
 uint32_t read32(const uint8_t*p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
-bool setup(const std::vector<uint8_t>&d,int samples){
+bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true){
  ready=false;error.clear();queries={};activePhase=-1;wasMeasuring=false;resetStats();
  if(d.size()<116||std::memcmp(d.data(),"CVM4",4)){error="invalid fixture header";return false;}
  uint32_t nv=read32(d.data()+4),ni=read32(d.data()+8),ns=read32(d.data()+12);
@@ -327,6 +329,8 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  }
  // Precompute immutable per-sector index orders, avoiding per-frame CPU sorting
  // or upload. A candidate only changes draw order, not the vertex/shadow stream.
+ sortedStride=0;
+ if(buildOrder){
  sortedStride=size_t(ni)*(compactIndices?2:4);
  if(sortedStride*cv_order::directions>64ull*1024*1024){error="sorted index budget exceeded";return false;}
  std::vector<uint8_t> orders(sortedStride*cv_order::directions);
@@ -342,6 +346,7 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  glGenBuffers(1,&sortedIbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,sortedIbo);
  glBufferData(GL_ELEMENT_ARRAY_BUFFER,orders.size(),orders.data(),GL_STATIC_DRAW);
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
+ }
  std::vector<float> positions(3ull*nv);
  for(uint32_t i=0;i<nv;i++)std::memcpy(positions.data()+3ull*i,d.data()+16+48ull*i,12);
  glGenVertexArrays(1,&depthVao);glBindVertexArray(depthVao);
@@ -387,11 +392,11 @@ bool setup(const std::vector<uint8_t>&d,int samples){
  if(glGetError()!=GL_NO_ERROR){error="GL initialization error";return false;}
  return ready=true;
 }
-std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=false){
+std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=false,const cv_live::Frame* external=nullptr,const V* externalCamera=nullptr){
  if(!ready)return "not ready";
  if(phase<0||phase>8)return "invalid phase";
  cv_live::Frame live;
- if(phase==8&&!liveMailbox.read(live))return "live_waiting_for_frame";
+ if(phase==8){if(external)live=*external;else if(!liveMailbox.read(live))return "live_waiting_for_frame";}
  if(phase==8){
   if(live.generation!=lastLiveGeneration){lastLiveGeneration=live.generation;lastLiveSequence=live.sequence;resetLiveWindow();}
   else if(live.sequence==lastLiveSequence)liveRepeats++;
@@ -414,6 +419,7 @@ std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=
   const auto& chassis=phase==8?live.poses[1]:replayFrames[cv_replay::sample(t,replayFrames.size())][1];
   V shift{chassis[12],chassis[13],chassis[14]};target=target+shift;eye=eye+shift;
  }
+ if(externalCamera){eye=externalCamera[0];target=externalCamera[1];}
  M view=look(eye,target);float aspect=float(width)/std::max(1,height);
  M vp=mul(perspective(aspect),view);
  V forward=norm(target-eye),sun=norm({-0.384f,0.743f,0.548f});
@@ -567,6 +573,7 @@ std::string validatePcf(){
  return frustum+"\n"+motion+"\n"+replay;
 }
 }
+#ifndef CV_EMBEDDED_RENDERER
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_initialize(JNIEnv* env,jclass,jbyteArray bytes,jbyteArray replay,jint samples){
  std::vector<uint8_t>d(env->GetArrayLength(bytes));env->GetByteArrayRegion(bytes,0,jsize(d.size()),reinterpret_cast<jbyte*>(d.data()));
  std::vector<uint8_t> poses(env->GetArrayLength(replay));env->GetByteArrayRegion(replay,0,jsize(poses.size()),reinterpret_cast<jbyte*>(poses.data()));
@@ -593,3 +600,5 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_
  auto s=frame(t,phase,report,measure);return s.empty()?nullptr:env->NewStringUTF(s.c_str());
 }
 extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_renderprobe_ProbeActivity_validatePcf(JNIEnv* env,jclass){return env->NewStringUTF(validatePcf().c_str());}
+
+#endif
