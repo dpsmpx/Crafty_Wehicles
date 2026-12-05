@@ -1,0 +1,70 @@
+#pragma once
+#include "render_links.h"
+#include "render_camera.h"
+#include <GLES3/gl3.h>
+#include <string>
+namespace cv::render {
+// Caller owns the current GLES3 context and thread. Release before context
+// destruction, or abandon after loss. Destructor never makes GL calls.
+struct DrawStats {
+    std::size_t draws{},instances{},triangles{},uploaded_bytes{},reused_bytes{},upload_batches{},reused_batches{};
+    int render_width{},render_height{};
+    bool scale_fallback{},post_fallback{},fxaa{},texture{};
+    int brightness{100};
+    unsigned post_draws{};
+    bool base_shader{};
+    int samples{};
+    bool msaa_fallback{};
+    // Scene component counters exclude the separate terrain draw.
+    std::size_t source_components{},box_lod_saved{},culled_components{},cylinder_lod_components{},merged_components_saved{};
+};
+class GlesRenderer {
+    struct GpuMesh {
+        GLuint vao{},vertices{},indices{},instances{},baked{};
+        GLsizei count{};
+        GLenum index_type{GL_UNSIGNED_INT};
+        std::size_t capacity{};
+        std::vector<PackedInstance> resident;
+    };
+    struct SceneProgram { GLuint program{}; GLint vp{-1},sampler{-1},baked{-1}; };
+    SceneProgram variants_[3]{};
+    GLuint base_program_{};
+    GLint base_vp_{-1};
+    GLuint composite_{},composite_vao_{},material_texture_{};
+    GLint scene_sampler_{-1},scene_texel_{-1},fxaa_uniform_{-1},brightness_uniform_{-1};
+    bool composite_failed_{},texture_failed_{};
+    bool experimental_compound_{}; // candidate rejected by visual CI; default off
+    bool ensure_composite();
+    bool ensure_material_texture();
+    bool present(int,int,int,int,bool,bool,int);
+    GLuint target_{},color_{},depth_{};
+    int target_width_{},target_height_{},failed_width_{},failed_height_{};
+    GLuint msaa_target_{},msaa_color_{},msaa_depth_{};
+    int msaa_width_{},msaa_height_{},msaa_samples_{},failed_msaa_width_{},failed_msaa_height_{},failed_msaa_samples_{};
+    void release_msaa();
+    bool ensure_msaa(int,int,int);
+    bool ensure_target(int,int);
+    void release_target();
+    GpuMesh boxes_,cylinders_,cylinders_low_,terrain_,standard_blocks_;
+    std::vector<PackedInstance> full_cylinders_,small_cylinders_;
+    std::vector<PackedInstance> visible_boxes_,visible_cylinders_,lod_boxes_,merged_blocks_,visible_blocks_;
+    std::string error_;
+    bool upload(GpuMesh&,const Mesh&);
+    bool draw(GpuMesh&,const std::vector<PackedInstance>&,DrawStats&);
+    static void destroy(GpuMesh&);
+public:
+    GlesRenderer()=default;
+    GlesRenderer(const GlesRenderer&)=delete;
+    GlesRenderer& operator=(const GlesRenderer&)=delete;
+    bool initialize();
+    void release();
+    void abandon();
+    bool ready()const{return base_program_!=0;}
+    const std::string& error()const{return error_;}
+    bool set_terrain(const Mesh&);
+    // Native experiment only; the Android game never enables this path.
+    // Promotion requires passing the unchanged visual acceptance gate.
+    void set_experimental_compound(bool enabled){experimental_compound_=enabled;}
+    std::optional<DrawStats> render(const Batches&,const Matrix&,int width,int height,int scale=100,bool linear=true,bool material=false,bool fxaa=false,bool texture=false,int brightness=100,int samples=0);
+};
+}

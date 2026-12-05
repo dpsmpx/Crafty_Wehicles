@@ -1,0 +1,52 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+
+final class HudMetrics {
+    static final int NONE=0,MISSION=1,TRAINING=2,COMBINED=3,MATCH=4,RACE=5,CARGO=6;
+    static final int ELAPSED=1,REMAINING=2;
+    final double speed,heat,integrity,seconds;
+    final int overheated,objective,done,total,timer,group,loaded,reserve;
+    private HudMetrics(double speed,double heat,int overheated,int objective,int done,int total,int timer,double seconds,double integrity,int group,int loaded,int reserve){
+        this.speed=speed;this.heat=heat;this.overheated=overheated;this.objective=objective;this.done=done;this.total=total;
+        this.timer=timer;this.seconds=seconds;this.integrity=integrity;this.group=group;this.loaded=loaded;this.reserve=reserve;
+    }
+    private static double number(String text,double max){
+        double n=Double.parseDouble(text);
+        if(!Double.isFinite(n)||(n<0&&n!=-1)||n>max)throw new IllegalArgumentException("Invalid metric");
+        return n;
+    }
+    private static int integer(String text,int max){
+        int n=Integer.parseInt(text);if(n< -1||n>max)throw new IllegalArgumentException("Invalid metric");return n;
+    }
+    static HudMetrics parse(String text){
+        if(text==null||text.length()>256)return null;
+        String[] f=text.split("\t",-1);if(f.length!=12)return null;
+        try{
+            double speed=number(f[0],1000000),heat=number(f[1],1000000),seconds=number(f[7],1000000000),integrity=number(f[8],100);
+            int hot=integer(f[2],100000000),objective=integer(f[3],6),done=integer(f[4],100000000),total=integer(f[5],100000000),
+                timer=integer(f[6],2),group=integer(f[9],4),loaded=integer(f[10],100000000),reserve=integer(f[11],100000000);
+            if(objective<0||timer<0||(done<0)!=(total<0)||done>total||(timer==0)!=(seconds<0)||
+                (group<1&&(group!=-1||loaded!=-1||reserve!=-1))||(group>=1&&(loaded<0||reserve<0)))return null;
+            return new HudMetrics(speed,heat,hot,objective,done,total,timer,seconds,integrity,group,loaded,reserve);
+        }catch(IllegalArgumentException ex){return null;}
+    }
+    static int progress(double fraction){
+        if(!Double.isFinite(fraction))return 0;
+        return (int)Math.round(Math.max(0,Math.min(1,fraction))*1000);
+    }
+    int objectiveProgress(){return total>0?progress((double)done/total):0;}
+    static String clock(double seconds,boolean remaining){
+        if(!Double.isFinite(seconds)||seconds<0)return "—";
+        long n=(long)(remaining?Math.ceil(seconds):Math.floor(seconds));
+        return n/60+":"+(n%60<10?"0":"")+n%60;
+    }
+    String objectiveLabel(){
+        switch(objective){
+            case TRAINING:return "Training targets";
+            case COMBINED:return "Combined mission";
+            case MATCH:return "Match objectives";
+            case RACE:return "Checkpoints";
+            case CARGO:return "Co-op cargo";
+            default:return "Mission objectives";
+        }
+    }
+}

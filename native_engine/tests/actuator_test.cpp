@@ -1,0 +1,154 @@
+#include "render_links.h"
+#include <cstdlib>
+#include <iostream>
+using namespace cv::physics;
+void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
+Body cube(Vec3 position){
+    cv::domain::Cluster c;c.properties.mass=12;c.properties.inertia={2,2,2,0,0,0};c.shapes.push_back({1,{0,0,0},12});
+    auto b=Body::create(c,position);check(bool(b),"cube");return std::move(*b);
+}
+constexpr double dt=1.0/120;
+int main(){
+    for(auto kind:{JointKind::hinge,JointKind::slider}){
+        World w;check(w.add_body(1,cube({0,2,0}))&&w.add_body(2,cube({0,2,1})),"bodies");
+        auto j=w.actuator(1,2,kind,{0,2,0.5},kind==JointKind::hinge?Vec3{0,1,0}:Vec3{0,0,1},0,1,1,1500);
+        check(bool(j)&&w.command_actuator(*j,0.7,1),"command");
+        for(int i=0;i<360;++i)check(bool(w.step(dt,{})),"step");
+        check(std::abs(w.actuator_position(*j)-0.7)<0.08,"target reached");
+        check(!w.actuators()[*j].broken,"joint alive");
+        check(w.command_actuator(*j,5,1)&&w.actuators()[*j].target==1,"clamped target");
+        for(int i=0;i<360;++i)check(bool(w.step(dt,{})),"limit step");
+        check(w.actuator_position(*j)<1.06&&w.actuator_position(*j)>0.9,"travel limit");
+        check(!w.command_actuator(*j,0,2),"invalid power");
+    }
+    // The limit allows free travel within the interval, stops outward
+    // motion in time for the next tick, and releases on reversal.
+    for(double h:{1.0/30,1.0/60,1.0/120})
+        for(double position:{-1.2,-1.0,-0.9,0.0,0.9,1.0,1.2}){
+            const auto [low,high]=actuator_limit_velocity(position,-1,1,h);
+            check(low<=high,"valid limit velocity interval");
+            if(position>=-1&&position<=1){
+                check(low<=0&&high>=0,"interior allows rest");
+                check(std::abs(position+h*low+1)<1e-10&&std::abs(position+h*high-1)<1e-10,"exact remaining travel");
+            }else if(position>1)check(high<0&&high>=-3,"upper stop recovery");
+            else check(low>0&&low<=3,"lower stop recovery");
+        }
+    for(auto kind:{JointKind::hinge,JointKind::slider})for(double sign:{-1.0,1.0}){
+        World guard;
+        check(guard.add_body(1,cube({0,2,0}))&&guard.add_body(2,cube({0,2,0})),"limit bodies");
+        const auto axis=kind==JointKind::hinge?Vec3{0,1,0}:Vec3{0,0,1};
+        auto id=guard.actuator(1,2,kind,{0,2,0},axis,-1,1,1,1000);
+        check(id&&guard.command_actuator(*id,0,0),"unpowered limit");
+        auto* body=guard.body(2);
+        if(kind==JointKind::hinge){
+            check(body->reset({body->pose().center,rotation_delta(axis,0.9*sign)}),"hinge near stop");
+            check(body->add_angular_impulse(axis*(sign*9/body->angular_inverse_mass(axis))),"hinge outward impulse");
+        }else{
+            check(body->translate(axis*(0.9*sign)),"slider near stop");
+            check(body->add_impulse(axis*(sign*9/body->inverse_mass()),body->pose().center),"slider outward impulse");
+        }
+        check(bool(guard.step(dt,{})),"predictive limit tick");
+        const auto position=guard.actuator_position(*id);
+        check(std::abs(position-0.975*sign)<1e-6,"pre-limit position");
+        const auto& joint=guard.actuators()[*id];
+        check(joint.limit_impulse*sign<0&&joint.motor_impulse==0&&!joint.broken,"passive unilateral stop");
+        const auto* base=guard.body(1);
+        const auto relative=kind==JointKind::hinge?body->angular_velocity()-base->angular_velocity():body->velocity()-base->velocity();
+        check(sign*dot(relative,axis)<=3+1e-6,"outward travel bounded");
+        check(bool(guard.step(dt,{})),"second limit tick");
+        check(std::abs(guard.actuator_position(*id))<=1+1e-6,"next tick inside limit");
+        // Reset to the interior and test an inward velocity with no motor.
+        // Set both poses and velocities explicitly to isolate the row.
+        check(guard.body(1)->reset({{0,2,0},{}}),"reset limit base");
+        if(kind==JointKind::hinge){
+            check(body->reset({{0,2,0},rotation_delta(axis,0.9*sign)}),"reset hinge");
+            check(body->add_angular_impulse(axis*(-sign/body->angular_inverse_mass(axis))),"hinge inward impulse");
+        }else check(body->reset({Vec3{0,2,0}+axis*(0.9*sign),{}},axis*(-sign)),"reset slider");
+        check(bool(guard.step(dt,{}))&&std::abs(guard.actuators()[*id].limit_impulse)<1e-8,"inward movement releases stop");
+    }
+    // Direct row tests isolate projected impulse accounting from pose
+    // integration and other world contacts. External impulses model a
+    // change in load between two iterations of the same solver tick.
+    for(double h:{1.0/30,1.0/60,1.0/120})
+        for(auto kind:{JointKind::hinge,JointKind::slider})
+            for(double sign:{-1.0,1.0}){
+                const bool hinge=kind==JointKind::hinge;
+                const Vec3 axis{0,0,1};
+                auto base=cube({0,2,0}),moving=cube({0,2,0});
+                Actuator joint;
+                joint.kind=kind;joint.axis_a=axis;joint.side_a={1,0,0};
+                joint.low=-1;joint.high=1;joint.target=sign;
+                const auto place=[&](){
+                    check(base.reset({{0,2,0},{}}),"direct limit base reset");
+                    check(moving.reset({Vec3{0,2,0}+(hinge?Vec3{}:axis*(0.99*sign)),hinge?rotation_delta(axis,0.99*sign):Quat{}}),"direct limit moving reset");
+                    joint.motor_impulse=joint.limit_impulse=0;
+                    joint.linear_impulse=joint.angular_impulse={};joint.broken=false;
+                };
+                const auto add_speed=[&](double v){
+                    if(hinge)check(moving.add_angular_impulse(axis*(v/moving.angular_inverse_mass(axis))),"direct angular impulse");
+                    else check(moving.add_impulse(axis*(v/moving.inverse_mass()),moving.pose().center),"direct linear impulse");
+                };
+                const auto speed=[&](){return dot(hinge?moving.angular_velocity()-base.angular_velocity():moving.velocity()-base.velocity(),axis);};
+                place();add_speed(10*sign);
+                solve_actuator(base,moving,joint,h);
+                check(!joint.broken&&joint.limit_impulse*sign<0&&std::abs(speed()-sign*0.01/h)<1e-8,"isolated passive stop");
+                add_speed(-10*sign);
+                solve_actuator(base,moving,joint,h);
+                check(std::abs(joint.limit_impulse)<1e-8&&std::abs(speed())<1e-8,"projected stop releases within tick");
+                place();joint.break_impulse=0.001;add_speed(10*sign);
+                solve_actuator(base,moving,joint,h);
+                check(joint.broken&&joint.motor_impulse==0,"mechanical stop overload breaks joint");
+                place();joint.break_impulse=1e6;joint.power=0.5;joint.force=1;add_speed(10*sign);
+                for(int pass=0;pass<12;++pass)solve_actuator(base,moving,joint,h);
+                check(!joint.broken&&std::abs(joint.motor_impulse)<=joint.force*joint.power*h+1e-10,"motor retains independent impulse budget");
+                check(sign*speed()<=0.01/h+1e-8,"powered stop bounds outward speed");
+            }
+    World off;check(off.add_body(1,cube({0,2,0}))&&off.add_body(2,cube({0,2,1})),"unpowered bodies");
+    auto j=off.actuator(1,2,JointKind::slider,{0,2,0.5},{0,0,1},0,1,1,1000);
+    check(j&&off.command_actuator(*j,1,0),"unpowered");
+    for(int i=0;i<120;++i)check(bool(off.step(dt,{})),"off step");
+    check(std::abs(off.actuator_position(*j))<1e-6,"no power no movement");
+    cv::domain::Blueprint b;
+    auto add=[&](const char* kind,cv::vehicle::Cell p,unsigned yaw=0){
+        auto id=b.next_id;check(cv::domain::add_part(b,kind,p,yaw)==cv::domain::Fault::none,"part");return id;
+    };
+    for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)add("block",{x,0,z});
+    add("cab",{0,1,0});add("motor",{0,1,1});
+    for(int x:{-2,2})for(int z=-1;z<=1;++z)add("wheel_drive",{x,0,z});
+    auto forward=std::find_if(cv::domain::bases.begin(),cv::domain::bases.end(),[](auto r){return r.z==cv::vehicle::Cell{0,1,0};});
+    auto backward=std::find_if(cv::domain::bases.begin(),cv::domain::bases.end(),[](auto r){return r.z==cv::vehicle::Cell{0,-1,0};});
+    auto piston=add("piston",{-1,1,0},static_cast<unsigned>(forward-cv::domain::bases.begin()));
+    add("actuator_head",{-1,2,0},static_cast<unsigned>(backward-cv::domain::bases.begin()));
+    auto battery=add("battery",{-1,1,-1});
+    auto sensor=add("sensor_position",{-1,1,1});
+    for(auto& p:b.parts){
+        if(p.id==piston)p.settings["logic"]={{"a",1.0}};
+        if(p.id==sensor)p.settings["logic"]={{"a",1.0},{"out",2.0}};
+    }
+    auto v=Vehicle::create(b);check(v&&v->world().actuators().size()==1,"vehicle piston");
+    v->logic().set_enabled(false);check(v->set_actuator_target(piston,0.65),"manual target");
+    for(int i=0;i<360;++i)check(bool(v->step(dt)),"vehicle step");
+    auto pos=v->actuator_position(piston);
+    check(pos&&*pos>0.45&&*pos<0.85,"powered piston travel");
+    check(v->energy().charge(battery)<120,"piston consumes energy");
+    // Actual attachment positions, not command target, determine the
+    // render-only piston extension. Verify interpolated endpoints.
+    for(double alpha:{0.0,0.5,1.0}){
+        const auto scene=cv::render::capture(*v,alpha);
+        const auto& joint=v->world().actuators().front();
+        const auto a=cv::render::at_local(cv::render::interpolated(*v->world().body(joint.a),alpha),joint.local_a);
+        const auto b=cv::render::at_local(cv::render::interpolated(*v->world().body(joint.b),alpha),joint.local_b);
+        check(scene.actuator_rods.size()==1&&norm(scene.actuator_rods.front().a-a)<1e-8&&norm(scene.actuator_rods.front().b-b)<1e-8,"actual interpolated slider rod");
+        cv::render::Scene rods;rods.actuator_rods=scene.actuator_rods;
+        check(cv::render::scene_batches(rods).cylinders.empty(),"legacy rod absent");
+        const auto detailed=cv::render::scene_batches(rods,cv::render::SpringStyle::simple,true);
+        check(detailed.cylinders.size()==1,"one detailed slider rod");
+        const auto& p=detailed.cylinders.front().model;
+        const Vec3 center{p[12],p[13],p[14]},half{p[4],p[5],p[6]};
+        check(norm(center-half-a)<1e-6&&norm(center+half-b)<1e-6,"rod mesh endpoints");
+    }
+    v->logic().set_enabled(true);
+    for(int i=0;i<2;++i)check(bool(v->step(dt)),"sensor tick");
+    check(v->logic().read(2)>0.3,"position sensor");
+    std::cout<<"actuator checks passed\n";
+}

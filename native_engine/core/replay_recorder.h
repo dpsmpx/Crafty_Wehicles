@@ -1,0 +1,41 @@
+#pragma once
+#include "replay_archive.h"
+
+namespace cv::replay {
+// One bounded recording at a time. Never discard an unsaved nonempty
+// archive merely because another run starts. GL owner only.
+class Recorder {
+    Timeline timeline_;
+    Bytes ground_;
+    std::uint64_t serial_=0,tick_=0;
+    bool automatic_=false;
+public:
+    bool active()const{return timeline_.state()==Timeline::State::recording;}
+    bool pending()const{return !active()&&timeline_.count()!=0;}
+    bool automatic()const{return automatic_;}
+    std::uint64_t serial()const{return serial_;}
+    bool start(std::uint64_t now,bool automatic,const physics::Ground& ground={}){
+        if(active()||pending()||serial_==UINT64_MAX)return false;
+        auto data=encode_ground(ground);if(!data)return false;
+        ground_=std::move(*data);timeline_=Timeline(archive_limit-ground_.size()-16);
+        ++serial_;tick_=0;automatic_=automatic;timeline_.start(now);return true;
+    }
+    void stop(){timeline_.stop();}
+    void observe(std::uint64_t now,unsigned ticks,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio){
+        if(!active())return;
+        tick_+=ticks;timeline_.observe(now,tick_,scene,camera,audio);
+    }
+    std::optional<Bytes> archive(std::uint64_t serial)const{
+        return serial==serial_&&pending()?pack_archive(timeline_,ground_):std::nullopt;
+    }
+    bool acknowledge(std::uint64_t serial){
+        if(serial!=serial_||!pending())return false;
+        timeline_=Timeline{};ground_.clear();automatic_=false;return true;
+    }
+    std::string status()const{
+        const char* state=active()?"REC":pending()?(timeline_.state()==Timeline::State::limit?"LIMIT":timeline_.state()==Timeline::State::invalid?"INVALID":"READY"):"IDLE";
+        return std::string("REPLAY1\t")+state+"\t"+std::to_string(serial_)+"\t"+std::to_string(timeline_.count())+"\t"+
+            std::to_string(timeline_.duration())+"\t"+std::to_string(timeline_.bytes()+(ground_.empty()?0:ground_.size()+16))+"\t"+std::to_string(timeline_.missed())+"\t"+std::to_string(automatic_);
+    }
+};
+}

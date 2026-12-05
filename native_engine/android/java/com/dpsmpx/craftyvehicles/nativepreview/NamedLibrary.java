@@ -1,0 +1,338 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+
+import java.io.*;
+import java.util.*;
+import java.util.zip.CRC32;
+
+// Versioned private collection. The payload is the original native JSON,
+// not a new blueprint/map schema. A damaged collection is never reset.
+final class NamedLibrary {
+    static final int MAX_ENTRIES=64,MAX_PAYLOAD=256*1024,MAX_BYTES=8*1024*1024;
+    private static final int MAGIC=0x43564c31;
+    static final class Entry {
+        final int id; final String name; final boolean favorite; final long modified;
+        private final byte[] payload;
+        Entry(int id,String name,boolean favorite,long modified,byte[] bytes){
+            this.id=id;this.name=name;this.favorite=favorite;this.modified=modified;this.payload=bytes.clone();
+        }
+        byte[] bytes(){return payload.clone();}
+        int size(){return payload.length;}
+    }
+    private final boolean maps;
+    private final int migrated,nextId;
+    private final List<Entry> entries;
+    NamedLibrary(boolean maps){this(maps,0,1,Collections.emptyList());}
+    private NamedLibrary(boolean maps,int migrated,int nextId,List<Entry> rows){
+        this.maps=maps;this.migrated=migrated;this.nextId=nextId;
+        this.entries=Collections.unmodifiableList(new ArrayList<>(rows));
+    }
+    static String cleanName(String name){
+        if(name==null)return null;
+        String n=name.trim();
+        if(n.isEmpty()||n.length()>48)return null;
+        for(int i=0;i<n.length();i++){
+            char ch=n.charAt(i);
+            if(Character.isISOControl(ch)||Character.getType(ch)==Character.FORMAT)return null;
+            if(Character.isHighSurrogate(ch)){
+                if(i+1==n.length()||!Character.isLowSurrogate(n.charAt(++i)))return null;
+            }else if(Character.isLowSurrogate(ch))return null;
+        }
+        return n;
+    }
+    List<Entry> entries(){return entries;}
+    Entry find(int id){for(Entry e:entries)if(e.id==id)return e;return null;}
+    boolean migrated(int slot){checkSlot(slot);return (migrated&(1<<slot))!=0;}
+    private void checkSlot(int slot){if(slot<0||slot>3)throw new IllegalArgumentException("Invalid legacy slot");}
+    private static String requireName(String n){String clean=cleanName(n);if(clean==null)throw new IllegalArgumentException("Invalid name");return clean;}
+    private static void requirePayload(byte[] bytes){if(bytes==null||bytes.length==0||bytes.length>MAX_PAYLOAD)throw new IllegalArgumentException("Invalid payload size");}
+    private NamedLibrary checked(int mask,int next,List<Entry> rows){
+        if(rows.size()>MAX_ENTRIES||next<=0||next>100000001)throw new IllegalArgumentException("Library limit");
+        long size=17+4;
+        for(Entry e:rows)size+=4+2+3L*e.name.length()+1+8+4+e.size();
+        if(size>MAX_BYTES)throw new IllegalArgumentException("Library storage limit");
+        return new NamedLibrary(maps,mask,next,rows);
+    }
+    NamedLibrary add(String name,byte[] bytes,long now){
+        requirePayload(bytes);name=requireName(name);
+        if(nextId>100000000||now<0)throw new IllegalArgumentException("Library limit");
+        List<Entry> rows=new ArrayList<>(entries);
+        rows.add(new Entry(nextId,name,false,now,bytes));
+        return checked(migrated,nextId+1,rows);
+    }
+    NamedLibrary migrate(int slot,String name,byte[] bytes,long now){
+        checkSlot(slot);if(migrated(slot))return this;
+        NamedLibrary added=add(name,bytes,now);
+        return added.checked(migrated|(1<<slot),added.nextId,added.entries);
+    }
+    NamedLibrary replace(int id,byte[] bytes,long now){
+        requirePayload(bytes);Entry e=require(id);return update(new Entry(id,e.name,e.favorite,now,bytes));
+    }
+    NamedLibrary rename(int id,String name,long now){
+        Entry e=require(id);return update(new Entry(id,requireName(name),e.favorite,now,e.payload));
+    }
+    NamedLibrary favorite(int id,long now){
+        Entry e=require(id);return update(new Entry(id,e.name,!e.favorite,now,e.payload));
+    }
+    NamedLibrary duplicate(int id,String name,long now){return add(name,require(id).payload,now);}
+    // Variants are separate immutable entries, not mutable links to a parent.
+    // Suggest a unique bounded name; preserve surrogate pairs at the cutoff.
+    String variantName(int id){
+        String original=require(id).name;
+        for(int i=2;i<=MAX_ENTRIES+2;i++){
+            String suffix=" ("+i+")";
+            int end=Math.min(original.length(),48-suffix.length());
+            if(end>0&&Character.isHighSurrogate(original.charAt(end-1)))--end;
+            String candidate=original.substring(0,end).trim()+suffix;
+            boolean found=false;
+            for(Entry entry:entries)if(entry.name.equalsIgnoreCase(candidate)){found=true;break;}
+            if(!found)return candidate;
+        }
+        throw new IllegalArgumentException("Library limit");
+    }
+    NamedLibrary remove(int id){
+        require(id);List<Entry> rows=new ArrayList<>(entries);rows.removeIf(e->e.id==id);return checked(migrated,nextId,rows);
+    }
+    private Entry require(int id){Entry e=find(id);if(e==null)throw new IllegalArgumentException("Missing entry");return e;}
+    private NamedLibrary update(Entry replacement){
+        if(replacement.modified<0)throw new IllegalArgumentException("Invalid timestamp");
+        List<Entry> rows=new ArrayList<>(entries);
+        for(int i=0;i<rows.size();i++)if(rows.get(i).id==replacement.id){rows.set(i,replacement);return checked(migrated,nextId,rows);}
+        throw new IllegalArgumentException("Missing entry");
+    }
+    // Collection backups merge without trusting foreign IDs or legacy migration markers.
+    // Identical name+payload pairs retain the existing entry and its metadata.
+    NamedLibrary mergeBackup(NamedLibrary backup){
+        if(backup==null||maps!=backup.maps)throw new IllegalArgumentException("Library kind");
+        List<Entry> rows=new ArrayList<>(entries);
+        int next=nextId;
+        for(Entry incoming:backup.entries){
+            boolean duplicate=false;
+            for(Entry existing:rows){
+                if(existing.name.equals(incoming.name)&&Arrays.equals(existing.payload,incoming.payload)){
+                    duplicate=true;break;
+                }
+            }
+            if(duplicate)continue;
+            if(rows.size()>=MAX_ENTRIES||next>100000000)throw new IllegalArgumentException("Library limit");
+            rows.add(new Entry(next++,incoming.name,incoming.favorite,incoming.modified,incoming.payload));
+        }
+        return checked(migrated,next,rows);
+    }
+    // Recovery has its own single-entry store, never a named design or legacy slot.
+    static NamedLibrary recovery(byte[] payload,long now){
+        return recovery(false,payload,now);
+    }
+    static NamedLibrary recovery(boolean maps,byte[] payload,long now){
+        return new NamedLibrary(maps).add("Recovery draft",payload,now);
+    }
+    static boolean mayCheckpoint(byte[] initial,byte[] snapshot,NamedLibrary recovery,byte[] owned){
+        return mayCheckpoint(false,initial,snapshot,recovery,owned,null);
+    }
+    static boolean mayCheckpoint(boolean maps,byte[] initial,byte[] snapshot,NamedLibrary recovery,byte[] owned,byte[] discarded){
+        if(snapshot==null||snapshot.length==0||snapshot.length>MAX_PAYLOAD||Arrays.equals(initial,snapshot)||Arrays.equals(discarded,snapshot))return false;
+        if(recovery.maps!=maps||recovery.entries.size()>1)return false;
+        if(recovery.entries.isEmpty())return true;
+        byte[] previous=recovery.entries.get(0).payload;
+        return owned!=null&&Arrays.equals(previous,owned)&&!Arrays.equals(previous,snapshot);
+    }
+    static boolean sameSavedPayload(Entry entry,byte[] expected){
+        return entry!=null&&expected!=null&&Arrays.equals(entry.payload,expected);
+    }
+    // A named save is distinct from a recovery checkpoint. Canonical live
+    // payload is captured after loading, since older JSON may normalize.
+    static String draftState(byte[] live,byte[] baseline,boolean linked){
+        if(live==null)return "Draft status unavailable";
+        if(!linked)return "Not linked to a save";
+        if(baseline==null)return "Checking draft";
+        return Arrays.equals(live,baseline)?"Saved":"Unsaved changes";
+    }
+    static boolean recoveryMatches(byte[] live,byte[] durable){
+        return live!=null&&durable!=null&&Arrays.equals(live,durable);
+    }
+    static boolean replacementNeedsWarning(byte[] live,byte[] baseline,byte[] initial,boolean linked){
+        byte[] reference=linked?baseline:initial;
+        return live==null||reference==null||!Arrays.equals(live,reference);
+    }
+    static boolean replacesVehicle(String command){
+        return "clear".equals(command)||"preset".equals(command)||"blueprint_import".equals(command);
+    }
+    static boolean replacesMap(String command){
+        switch(command){
+            case "map_demo":case "map_new":case "map_import":case "map_contract":
+            case "map_race_trial":case "map_career_challenge":case "map_pulse":
+            case "map_stress":case "map_moving":case "map_proving":case "map_delivery":case "map_crane":
+                return true;
+            default:return false;
+        }
+    }
+    // Separate trial store reuses the bounded, checksum-protected collection.
+    // SHA-256 is over the actual canonical blueprint bytes, not its name/ID.
+    static String trialDigest(byte[] bytes){
+        requirePayload(bytes);
+        try{
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder hex=new StringBuilder(64);
+            for(byte v:digest){int i=v&255;hex.append("0123456789abcdef".charAt(i>>>4)).append("0123456789abcdef".charAt(i&15));}
+            return hex.toString();
+        }catch(java.security.NoSuchAlgorithmException ex){throw new IllegalStateException(ex);}
+    }
+    static final class Trial {
+        static final String[] FIELDS={"Simulation time (s)","Physics ticks","Peak longitudinal speed (km/h)","Peak normalized heat","Remaining integrity (%)"};
+        static final String[] MOTION={"Horizontal path (m)","Mean acceleration-phase speed change (m/s2)","Brake entry speed (km/h)","Brake exit speed (km/h)","One-second brake path (m)","Peak turn tilt (deg)"};
+        final String digest,report;final double[] metrics;
+        final boolean cab,standard;
+        final String surface;
+        private Trial(String digest,String report,double[] metrics,boolean cab,boolean standard,String surface){this.digest=digest;this.report=report;this.metrics=metrics;this.cab=cab;this.standard=standard;this.surface=surface;}
+        boolean comparable(Trial other){
+            return standard==other.standard&&(!standard||surface.equals(other.surface)||digest.equals(other.digest));
+        }
+        static Trial parse(byte[] bytes){
+            if(bytes==null||bytes.length>4096)return null;
+            String value=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
+            String[] rows=value.split("\\n",-1);
+            boolean tagged=rows.length==19;
+            boolean extended=rows.length==18||tagged;
+            boolean standard=rows.length==12||extended;
+            if((rows.length!=10&&!standard)||!rows[0].equals("DRAFT HISTORY1")||!rows[1].matches("[0-9a-f]{64}")||!rows[2].equals("DRAFT TRIAL1"))return null;
+            double[] metrics=new double[extended?FIELDS.length+2+MOTION.length:standard?FIELDS.length+2:FIELDS.length];
+            try{
+                for(int i=0;i<FIELDS.length;i++){
+                    String prefix=FIELDS[i]+": ";
+                    if(!rows[i+3].startsWith(prefix))return null;
+                    String raw=rows[i+3].substring(prefix.length());
+                    if(!raw.matches(i==1?"[0-9]+":"[0-9]+\\.[0-9]{2}"))return null;
+                    metrics[i]=Double.parseDouble(raw);
+                    if(!Double.isFinite(metrics[i])||metrics[i]<0)return null;
+                }
+                if(metrics[1]<=0||metrics[4]>100)return null;
+                if(standard){
+                    if(metrics[1]!=720||metrics[0]!=6.0)return null;
+                    String[] energy={"Requested electrical energy (game units): ","Delivered electrical energy (game units): "};
+                    for(int i=0;i<2;i++){
+                        if(!rows[9+i].startsWith(energy[i]))return null;
+                        String raw=rows[9+i].substring(energy[i].length());
+                        if(!raw.matches("[0-9]+\\.[0-9]{2}"))return null;
+                        metrics[5+i]=Double.parseDouble(raw);if(!Double.isFinite(metrics[5+i])||metrics[5+i]<0)return null;
+                    }
+                    if(metrics[6]>metrics[5])return null;
+                    if(extended){
+                        for(int i=0;i<MOTION.length;i++){
+                            String prefix=MOTION[i]+": ";
+                            if(!rows[11+i].startsWith(prefix))return null;
+                            String raw=rows[11+i].substring(prefix.length());
+                            if(!raw.matches(i==1?"-?[0-9]+\\.[0-9]{2}":"[0-9]+\\.[0-9]{2}"))return null;
+                            double v=Double.parseDouble(raw);
+                            if(!Double.isFinite(v)||(i!=1&&v<0))return null;
+                            metrics[7+i]=v;
+                        }
+                        if(metrics[11]>metrics[7]||metrics[12]>180)return null;
+                    }
+                }
+            }catch(NumberFormatException ex){return null;}
+            boolean cab=rows[8].equals("Cab operational: yes");
+            if(!cab&&!rows[8].equals("Cab operational: no"))return null;
+            if(!rows[rows.length-1].equals(standard?"Note: Standard drive v1 complete":"Note: Free-drive test, not a standardized performance benchmark"))return null;
+            String surface=standard?"Asphalt":"";
+            if(tagged){
+                String prefix="Test surface: ";
+                if(!rows[17].startsWith(prefix))return null;
+                surface=rows[17].substring(prefix.length());
+                if(!Arrays.asList("Asphalt","Grass","Gravel","Mud","Ice").contains(surface))return null;
+            }
+            return new Trial(rows[1],String.join("\n",Arrays.copyOfRange(rows,2,rows.length)),metrics,cab,standard,surface);
+        }
+        static byte[] encode(byte[] blueprint,String report){
+            byte[] out=("DRAFT HISTORY1\n"+trialDigest(blueprint)+"\n"+report).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if(parse(out)==null)throw new IllegalArgumentException("Invalid trial");
+            return out;
+        }
+        String compare(Trial newer){
+            if(!comparable(newer))throw new IllegalArgumentException("Different test profiles");
+            StringBuilder out=new StringBuilder("First to second (delta = second minus first)");
+            if(standard)out.append("\nTest surface: ").append(surface).append(" -> ").append(newer.surface);
+            for(int i=0;i<FIELDS.length;i++)out.append('\n').append(FIELDS[i]).append(": ")
+                .append(String.format(Locale.ROOT,"%.2f -> %.2f (%+.2f)",metrics[i],newer.metrics[i],newer.metrics[i]-metrics[i]));
+            if(standard){
+                String[] labels={"Requested electrical energy (game units)","Delivered electrical energy (game units)"};
+                for(int i=0;i<2;i++)out.append('\n').append(labels[i]).append(": ").append(String.format(Locale.ROOT,"%.2f -> %.2f (%+.2f)",metrics[5+i],newer.metrics[5+i],newer.metrics[5+i]-metrics[5+i]));
+            }
+            if(standard){
+                if(metrics.length==13&&newer.metrics.length==13){
+                    for(int i=0;i<MOTION.length;i++)out.append('\n').append(MOTION[i]).append(": ")
+                        .append(String.format(Locale.ROOT,"%.2f -> %.2f (%+.2f)",metrics[7+i],newer.metrics[7+i],newer.metrics[7+i]-metrics[7+i]));
+                }else if(metrics.length!=newer.metrics.length)
+                    out.append("\nNote: Motion metrics unavailable in older test record");
+            }
+            out.append("\nCab operational: ").append(cab?"yes":"no").append(" -> ").append(newer.cab?"yes":"no");
+            return out.toString();
+        }
+    }
+    NamedLibrary addTrial(String token,byte[] record,long now){
+        if(maps||Trial.parse(record)==null)throw new IllegalArgumentException("Invalid trial");
+        for(Entry entry:entries)if(entry.name.equals(token)){
+            if(!Arrays.equals(entry.payload,record))throw new IllegalArgumentException("Conflicting trial");
+            return this;
+        }
+        return add(token,record,now);
+    }
+    enum Sort {NEWEST,OLDEST,NAME,SIZE}
+    long payloadBytes(){long total=0;for(Entry e:entries)total+=e.size();return total;}
+    List<Entry> search(String query,boolean favorites){return search(query,favorites,Sort.NEWEST);}
+    List<Entry> search(String query,boolean favorites,Sort sort){
+        String q=query==null?"":query.trim().toLowerCase(Locale.ROOT);
+        List<Entry> rows=new ArrayList<>();
+        for(Entry e:entries)if((!favorites||e.favorite)&&e.name.toLowerCase(Locale.ROOT).contains(q))rows.add(e);
+        Comparator<Entry> order;
+        switch(sort){
+            case OLDEST:order=Comparator.comparingLong(e->e.modified);break;
+            case NAME:order=Comparator.comparing((Entry e)->e.name.toLowerCase(Locale.ROOT));break;
+            case SIZE:order=Comparator.comparingInt(Entry::size).reversed();break;
+            default:order=Comparator.comparingLong((Entry e)->e.modified).reversed();break;
+        }
+        rows.sort(order.thenComparingInt(e->e.id));
+        return rows;
+    }
+    // A suggested document name, not a local filesystem path.
+    static String exportName(String name,boolean maps){
+        String clean=requireName(name).replaceAll("[^\\p{L}\\p{N} _.-]","_").replaceAll("^[. ]+|[. ]+$","");
+        if(clean.isEmpty())clean=maps?"map":"vehicle";
+        return clean+(maps?".cvmap.json":".cvvehicle.json");
+    }
+    byte[] encode()throws IOException{
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        DataOutputStream out=new DataOutputStream(bytes);
+        out.writeInt(MAGIC);out.writeBoolean(maps);out.writeInt(migrated);out.writeInt(nextId);out.writeInt(entries.size());
+        for(Entry e:entries){
+            out.writeInt(e.id);out.writeUTF(e.name);out.writeBoolean(e.favorite);out.writeLong(e.modified);
+            out.writeInt(e.size());out.write(e.payload);
+        }
+        out.flush();byte[] body=bytes.toByteArray();CRC32 crc=new CRC32();crc.update(body);
+        out.writeInt((int)crc.getValue());out.flush();
+        if(bytes.size()>MAX_BYTES)throw new IOException("Library storage limit");
+        return bytes.toByteArray();
+    }
+    static NamedLibrary decode(byte[] bytes,boolean maps)throws IOException{
+        if(bytes==null||bytes.length<21||bytes.length>MAX_BYTES)throw new IOException("Invalid library length");
+        CRC32 crc=new CRC32();crc.update(bytes,0,bytes.length-4);
+        DataInputStream footer=new DataInputStream(new ByteArrayInputStream(bytes,bytes.length-4,4));
+        if((int)crc.getValue()!=footer.readInt())throw new IOException("Library checksum");
+        DataInputStream in=new DataInputStream(new ByteArrayInputStream(bytes,0,bytes.length-4));
+        if(in.readInt()!=MAGIC||in.readUnsignedByte()!=(maps?1:0))throw new IOException("Library kind or version");
+        int mask=in.readInt(),next=in.readInt(),count=in.readInt();
+        if((mask&~15)!=0||next<1||next>100000001||count<0||count>MAX_ENTRIES)throw new IOException("Invalid library header");
+        Set<Integer> ids=new HashSet<>();List<Entry> rows=new ArrayList<>();
+        for(int i=0;i<count;i++){
+            int id=in.readInt();String name=in.readUTF();int flag=in.readUnsignedByte();long modified=in.readLong();int n=in.readInt();
+            if(id<1||id>=next||!ids.add(id)||!name.equals(cleanName(name))||flag>1||modified<0||n<1||n>MAX_PAYLOAD||n>in.available())throw new IOException("Invalid library entry");
+            byte[] data=new byte[n];in.readFully(data);rows.add(new Entry(id,name,flag==1,modified,data));
+        }
+        if(in.available()!=0)throw new IOException("Trailing library data");
+        try{return new NamedLibrary(maps,mask,next,rows).checked(mask,next,rows);}
+        catch(IllegalArgumentException ex){throw new IOException("Library limit",ex);}
+    }
+    static byte[] readBounded(InputStream in,int max)throws IOException{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] block=new byte[4096];int n;
+        while((n=in.read(block))!=-1){if(n==0)continue;if(n>max-out.size())throw new IOException("File too large");out.write(block,0,n);}
+        return out.toByteArray();
+    }
+}

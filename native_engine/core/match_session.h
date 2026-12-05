@@ -1,0 +1,297 @@
+#pragma once
+#include "play_session.h"
+#include "arena_scene.h"
+#include "engineering_presets.h"
+#include "bot_navigation.h"
+namespace cv::play {
+using namespace cv::physics;
+enum class MatchMode {duel,teams,service_duel,patrol,freight};
+enum class MatchResult {running,win,loss,draw};
+struct MatchStats {
+    std::uint64_t ticks{},activations{},contacts{},damage_received{};
+    unsigned friendly_alive{},enemy_alive{};
+    MatchResult result=MatchResult::running;
+    unsigned credits{},service_actions{};
+    double restored{};
+};
+inline MatchResult match_result(unsigned friendly,unsigned enemy,bool timeout){
+    if(friendly==0&&enemy==0)return MatchResult::draw;
+    if(enemy==0)return MatchResult::win;
+    if(friendly==0)return MatchResult::loss;
+    if(!timeout)return MatchResult::running;
+    if(friendly==enemy)return MatchResult::draw;
+    return friendly>enemy?MatchResult::win:MatchResult::loss;
+}
+inline maps::Definition match_yard(){
+    maps::Definition d;d.terrain.nx=d.terrain.nz=33;d.terrain.x=d.terrain.z=-32;d.terrain.spacing=2;
+    d.terrain.heights.assign(33*33,0);d.terrain.materials.assign(32*32,Surface::asphalt);
+    // Closed, simple arcade course with space for large hybrid drafts.
+    d.objects={{{1000,PropKind::platform,{-32,1,0},{0.5,1,32},100,{}},true},
+               {{1001,PropKind::platform,{32,1,0},{0.5,1,32},100,{}},true},
+               {{1002,PropKind::platform,{0,1,-32},{31,1,0.5},100,{}},true},
+               {{1003,PropKind::platform,{0,1,32},{31,1,0.5},100,{}},true}};
+    return d;
+}
+inline bool combined_match(MatchMode mode){return mode==MatchMode::patrol||mode==MatchMode::freight;}
+inline maps::Definition combat_course(MatchMode mode,unsigned seconds){
+    auto d=match_yard();d.time_limit=seconds;
+    d.rules={64,5000,0.6,seconds*0.4,seconds*0.75};
+    d.objects.push_back({{1100,PropKind::platform,{0,1,3},{4,1,0.6},100,{}},true});
+    d.objects.push_back({{1101,PropKind::platform,{12,1,-3},{0.6,1,4},100,{}},true});
+    if(mode==MatchMode::patrol)d.goals={{0,{0,1,-2},3,3,100,0},{0,{-12,1,6},3,3,2,0.5},{0,{0,1,23},3,3,0.8,1}};
+    else{
+        d.objects.push_back({{1200,PropKind::crate,{0,0.5,-17},{0.5,0.5,0.5},20,{}},false});
+        d.goals={{1200,{0,0.5,-17},3,2,2,0.1,maps::CargoCondition::attached},
+            {1200,{-12,0.5,20},3,2,2,0.25,maps::CargoCondition::attached},
+            {1200,{-12,0.5,20},3,1,0.5,1,maps::CargoCondition::released},
+            {0,{0,1,24},3,3,0.8,1}};
+    }
+    return d;
+}
+inline MatchResult combined_match_result(bool alive,unsigned enemies,maps::Result mission,bool timeout,bool integrity){
+    if(!alive||!integrity||mission==maps::Result::failed)return MatchResult::loss;
+    if(timeout||mission==maps::Result::timeout)return MatchResult::loss;
+    return !enemies&&mission==maps::Result::success?MatchResult::win:MatchResult::running;
+}
+// A deliberately simple fictional arcade controller. It only emits normal
+// driver input, cannot teleport, repair, change charge or bypass cooldown.
+inline DriverInput bot_drive(const Vehicle& v,Vec3 destination,double stop_radius=3){
+    if(!v.cab_operational()||!finite(destination))return {0,0,true};
+    const auto& b=v.body();auto delta=destination-b.pose().center;delta.y=0;
+    const auto length=norm(delta);if(length<stop_radius)return {0,0,true};
+    auto f=rotate(b.pose().rotation,{0,0,1});f.y=0;
+    if(norm(f)<1e-6)return {0,0,true};
+    f=f/norm(f);delta=delta/length;
+    const Vec3 right{f.z,0,-f.x};
+    const double turn=std::atan2(dot(delta,right),dot(delta,f));
+    const auto throttle=std::abs(turn)>1.2?0.35:0.65;
+    return {throttle,std::clamp(turn*1.5,-1.0,1.0),false};
+}
+// Bounded pursuit with a close-range stop and ordinary steering. No
+// direct position changes, damage application or privileged AI inputs.
+inline DriverInput pursuit_drive(const Vehicle& v,Vec3 destination){
+    auto input=bot_drive(v,destination);
+    const auto delta=destination-v.body().pose().center;
+    if(std::hypot(delta.x,delta.z)<6&&std::abs(input.steer)<0.3)return {0,0,true};
+    if(norm(v.body().velocity())>7)return {0,0,true};
+    return input;
+}
+class MatchSession {
+    Arena arena_;
+    MatchMode mode_;
+    core::FixedStep clock_;
+    render::Scene scene_storage_;
+    render::CaptureScratch capture_storage_;
+    std::optional<VehicleReport> report_;
+    MatchStats stats_;
+    std::optional<maps::Mission> objectives_;
+    std::map<PlayerId,BotNavigation> navigation_;
+    unsigned initial_enemies_{};
+    std::size_t recorded_done_{};
+    unsigned group_=1;
+    static constexpr Vec3 station_{0,1,-12};
+    bool guide_=true;
+    std::uint64_t limit_ticks_=120*180;
+    explicit MatchSession(Arena arena,MatchMode mode):arena_(std::move(arena)),mode_(mode){}
+    unsigned team(PlayerId id)const{return id==1||id==3?1u:2u;}
+    void count_alive(){
+        stats_.friendly_alive=stats_.enemy_alive=0;
+        for(const auto& [id,v]:arena_.vehicles())if(v.cab_operational()){
+            if(team(id)==1)++stats_.friendly_alive;else ++stats_.enemy_alive;
+        }
+    }
+public:
+    render::OrbitCamera camera;
+    render::SpringStyle spring_style=render::SpringStyle::simple;
+    bool detailed_models=false;
+    static std::optional<MatchSession> create(const frame::Design& player,MatchMode mode,unsigned seconds=180){
+        if(seconds<1||seconds>600)return std::nullopt;
+        auto map=combined_match(mode)?combat_course(mode,seconds):match_yard();
+        if(combined_match(mode)&&(!maps::valid(map)||!maps::admission(map,player).empty()))return std::nullopt;
+        auto arena=Arena::create(map);
+        auto bot=engineering::preset("pulse_rover");
+        if(!arena||!bot||!arena->spawn(1,player,{0,1,-12})||!arena->spawn(2,*bot,{0,1,12}))return std::nullopt;
+        if(combined_match(mode)&&!arena->spawn(4,*bot,{14,1,8}))return std::nullopt;
+        if(mode==MatchMode::teams&&(!arena->spawn(3,*bot,{-12,1,-8})||!arena->spawn(4,*bot,{12,1,8})))return std::nullopt;
+        MatchSession m(std::move(*arena),mode);
+        for(const auto& [id,v]:m.arena_.vehicles()){(void)v;if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;}
+        m.limit_ticks_=std::uint64_t(seconds)*120;m.count_alive();
+        if(mode==MatchMode::service_duel)m.stats_.credits=100;
+        if(combined_match(mode)){m.objectives_.emplace(map);m.initial_enemies_=m.stats_.enemy_alive;}
+        m.camera.distance=14;m.camera.pitch=0.48;m.camera.yaw=std::acos(-1.0);
+        return m;
+    }
+    const Arena& arena()const{return arena_;}
+    const Vehicle& vehicle()const{return *arena_.vehicle(1);}
+    const Ground& ground()const{return arena_.ground();}
+    const std::optional<VehicleReport>& report()const{return report_;}
+    const MatchStats& stats()const{return stats_;}
+    MatchMode mode()const{return mode_;}
+    const auto& navigation()const{return navigation_;}
+    const std::optional<maps::Mission>& objectives()const{return objectives_;}
+    std::size_t objective_done()const{return objectives_?objectives_->completed()+initial_enemies_-stats_.enemy_alive:0;}
+    std::size_t objective_total()const{return objectives_?objectives_->total()+initial_enemies_:0;}
+    std::optional<std::string> career_record()const{
+        if(!objectives_||stats_.result==MatchResult::running)return std::nullopt;
+        const bool win=stats_.result==MatchResult::win;
+        const bool timeout=!win&&stats_.ticks>=limit_ticks_;
+        const unsigned medal=win?(stats_.ticks<=limit_ticks_*4/10?3u:stats_.ticks<=limit_ticks_*3/4?2u:1u):0u;
+        const auto done=win?objective_total():std::min(recorded_done_,objective_total()-1);
+        return std::string("COMBINED\t")+(win?"SUCCESS":timeout?"TIMEOUT":"FAILED")+"\t"+std::to_string(stats_.ticks)+"\t"+std::to_string(medal)+"\t"+std::to_string(done)+"\t"+std::to_string(objective_total())+"\t0\t"+(mode_==MatchMode::patrol?"combat_patrol_0000000000000001":"combat_freight_0000000000000001");
+    }
+    unsigned selected_group()const{return group_;}
+    double remaining()const{return double(limit_ticks_-std::min(limit_ticks_,stats_.ticks))/120;}
+    const char* status()const{
+        switch(stats_.result){case MatchResult::win:return "WIN";case MatchResult::loss:return "LOSS";case MatchResult::draw:return "DRAW";default:return "running";}
+    }
+    bool service_enabled()const{return mode_==MatchMode::service_duel;}
+    const char* mode_name()const{
+        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";default:return "Duel";}
+    }
+    void resume(){clock_.reset_phase();}
+    bool tick(DriverInput human){
+        if(stats_.result!=MatchResult::running)return true;
+        if(!std::isfinite(human.throttle)||!std::isfinite(human.steer)||std::abs(human.throttle)>1||std::abs(human.steer)>1)return false;
+        std::map<PlayerId,DriverInput> input{{1,vehicle().cab_operational()?human:DriverInput{0,0,true}}};
+        // NPCs drive to successive waypoints in the small arcade arena.
+        // Periodic activation uses exactly the same group request as a player.
+        constexpr std::array<Vec3,4> route{{{-15,0,-15},{15,0,-15},{15,0,15},{-15,0,15}}};
+        for(const auto& [id,v]:arena_.vehicles())if(id!=1){
+            const auto waypoint=route[(stats_.ticks/480+id)%route.size()];
+            if(objectives_){
+                const auto goal=vehicle().body().pose().center;
+                auto& nav=navigation_[id];
+                const auto next=nav.update(arena_,v,goal,stats_.ticks,1);
+                if(nav.recover(arena_,v,goal,stats_.ticks,6))input.emplace(id,DriverInput{-0.35,0,false});
+                else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):pursuit_drive(v,*next)):DriverInput{0,0,true});
+                if(v.cab_operational()&&(stats_.ticks+id*31)%120==0){
+                    arena_.reload_group(id,1);arena_.fire_group(id,1);
+                }
+            }else{
+                auto& nav=navigation_[id];
+                const auto next=nav.update(arena_,v,waypoint,stats_.ticks);
+                if(nav.recover(arena_,v,waypoint,stats_.ticks,3))input.emplace(id,DriverInput{-0.35,0,false});
+                else input.emplace(id,next?bot_drive(v,*next,nav.detour()?0.8:3.0):DriverInput{0,0,true});
+                if(v.cab_operational()&&(stats_.ticks+id*31)%120==0)arena_.fire_group(id,1);
+            }
+        }
+        auto r=arena_.step(input);if(!r)return false;
+        ++stats_.ticks;
+        report_=std::move(r->vehicles.at(1));report_->world=std::move(r->world);
+        stats_.activations+=report_->pulse_activations;stats_.contacts+=report_->pulse_hits;stats_.damage_received+=report_->damage_events;
+        count_alive();
+        if(objectives_){
+            objectives_->tick(vehicle(),1.0/120);
+            stats_.result=combined_match_result(vehicle().cab_operational(),stats_.enemy_alive,objectives_->result(),stats_.ticks>=limit_ticks_,
+                vehicle().block_integrity()+1e-9>=objectives_->rules().min_block_integrity);
+            recorded_done_=objective_done();
+        }else stats_.result=match_result(stats_.friendly_alive,stats_.enemy_alive,stats_.ticks>=limit_ticks_);
+        return true;
+    }
+    std::string command(std::string_view action,std::string_view payload={}){
+        if(action=="match_result"){
+            if(objectives_)return "Record combined result in mission results";
+            if(stats_.result==MatchResult::running)return "Finish the match first";
+            return std::string("MATCH RESULT\n")+status()+"\t"+std::to_string(stats_.ticks)+"\t"+
+                std::to_string(stats_.activations)+"\t"+std::to_string(stats_.contacts)+"\t"+
+                std::to_string(stats_.service_actions);
+        }
+        if(action=="equipment_list"){
+            std::string out="EQUIPMENT\n";
+            if(mode_==MatchMode::freight)for(auto id:vehicle().winch_ids())out+=std::to_string(id)+"\twinch\n";
+            for(const auto& w:vehicle().weapon_states())if(w.available)
+                out+=std::to_string(w.part)+"\t"+(w.turret?"pulse turret":"pulse")+"\n";
+            return out;
+        }
+        if(action=="weapon_guide"){guide_=!guide_;return guide_?"Direction guide ON":"Direction guide OFF";}
+        if(stats_.result!=MatchResult::running)return "Match finished; return to EDIT to restart";
+        if(action=="match_service"){
+            if(!service_enabled())return "Service mode not enabled";
+            if(stats_.credits==0)return "No service credits";
+            const auto restored=arena_.service(1,station_,std::min(25.0,double(stats_.credits)));
+            if(restored<=0)return "Stop on the green service pad with damaged attached parts";
+            const auto cost=static_cast<unsigned>(std::ceil(restored));
+            stats_.credits-=std::min(cost,stats_.credits);stats_.restored+=restored;++stats_.service_actions;
+            return "Service completed; credits "+std::to_string(stats_.credits);
+        }
+        if(objectives_&&(action=="shift_up"||action=="shift_down"))return arena_.shift(1,action=="shift_up"?1:-1)?"Gear shifted":"Shift unavailable";
+        if(mode_==MatchMode::freight&&action.starts_with("winch_")){
+            json::Value value;int id=0;
+            if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Choose convoy equipment in TOOLS";
+            const auto part=static_cast<PartId>(id);
+            if(action=="winch_attach")return arena_.winch_attach(1,part,1200)?"Cargo attached":"No reachable free cargo";
+            if(action=="winch_release")return arena_.winch_release(1,part)?"Cargo released":"No attached cargo";
+            const auto state=vehicle().winch_state(part);
+            if(!state||!state->attached)return "Attach cargo first";
+            if(action!="winch_in"&&action!="winch_out"&&action!="winch_stop")return "Unavailable";
+            const auto target=action=="winch_stop"?state->length:state->target+(action=="winch_in"?-1:1);
+            return arena_.winch_target(1,part,std::clamp(target,0.6,8.0))?"Winch target updated":"Unavailable";
+        }
+        if(action=="weapon_selected")return arena_.fire_group(1,group_)?"Pulse requested":"No available group";
+        if(action=="weapon_reload_selected")return arena_.reload_group(1,group_)?"Reload requested":"No charges needed or remaining";
+        json::Value value;int n=0;
+        if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,n))return "Match: select a pulse group in TOOLS";
+        if((action=="weapon_select"||action=="weapon_group")&&n>4)return "Match: select a pulse group in TOOLS";
+        if(action=="weapon_select"){group_=static_cast<unsigned>(n);return "Pulse group "+std::to_string(n);}
+        if(action=="weapon_group")return arena_.fire_group(1,static_cast<unsigned>(n))?"Pulse requested":"No available group";
+        for(const auto& w:vehicle().weapon_states())if(w.part==static_cast<PartId>(n)&&w.available){
+            if(action=="weapon_fire")return arena_.fire_group(1,w.group)?"Pulse requested":"Unavailable group";
+            if(action=="weapon_reload")return arena_.reload_group(1,w.group)?"Reload requested":"No charges needed or remaining";
+            const double step=std::acos(-1.0)/12;
+            const double angle=action=="weapon_left"?w.aim+step:action=="weapon_right"?w.aim-step:0;
+            if(action=="weapon_left"||action=="weapon_right"||action=="weapon_center")
+                return arena_.aim_weapon(1,w.part,std::clamp(angle,-std::acos(-1.0),std::acos(-1.0)))?"Aim updated":"Fixed module";
+        }
+        return "Unavailable in this match prototype";
+    }
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false,render::Batches* reuse=nullptr){
+        const auto before=clock_.dropped_ticks();
+        const auto n=stats_.result==MatchResult::running?clock_.advance(elapsed):0u;
+        unsigned ran=0;
+        AudioFrame audio;
+        for(unsigned i=0;i<n&&stats_.result==MatchResult::running;++i){
+            const auto prior=objective_done();
+            if(!tick(input))return std::nullopt;
+            ++ran;
+            if(objectives_)audio.objective(static_cast<unsigned>(prior),static_cast<unsigned>(objective_done()),false,false);
+            if(report_)audio.observe(report_->motor_force,report_->speed,report_->pulse_activations>0,report_->damage_events>0);
+            if(stats_.result!=MatchResult::running)audio.objective(0,0,true,stats_.result==MatchResult::win);
+        }
+        const double alpha=stats_.result==MatchResult::running?clock_.alpha():1.0;
+        camera.target=render::interpolated(vehicle().body(),alpha).center+Vec3{0,0.6,0};
+        auto& scene=scene_storage_;
+        render::capture_into(scene,arena_,alpha,&capture_storage_);
+        for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=1)
+            inst.color=inst.color*0.55+(team(inst.key.player)==1?Vec3{0.12,0.32,0.45}:Vec3{0.45,0.13,0.1});
+        // Optional caller-owned storage is transferred into this owned frame.
+        // Existing callers without a reuse buffer retain value semantics.
+        auto batches=reuse?std::move(*reuse):render::Batches{};
+        render::scene_batches_into(batches,scene,spring_style,detailed_models);
+        if(objectives_)if(const auto* goal=objectives_->active_goal()){
+            const Vec3 p{goal->center.x,ground().sample(goal->center).height+0.07,goal->center.z};
+            const double r=goal->radius;
+            const std::array<Vec3,4> corners{p+Vec3{-r,0,-r},p+Vec3{r,0,-r},p+Vec3{r,0,r},p+Vec3{-r,0,r}};
+            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
+        }
+        if(service_enabled()){
+            const Vec3 p{station_.x,0.06,station_.z};
+            constexpr unsigned sides=24;
+            for(unsigned k=0;k<sides;++k){
+                const double a=2*std::acos(-1.0)*k/sides,b=2*std::acos(-1.0)*(k+1)/sides;
+                render::append_link(batches,p+Vec3{4*std::cos(a),0,4*std::sin(a)},
+                    p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.04,{0.2,0.9,0.4});
+            }
+        }
+        for(const auto& [id,v]:arena_.vehicles()){
+            (void)id;
+            for(const auto& p:v.pulse_traces())render::append_link(batches,p.start,p.end,0.025,{0.8,0.4,1});
+            for(const auto& o:v.pulse_orbs()){
+                const auto p=o.previous+(o.position-o.previous)*alpha;
+                render::append_link(batches,p-o.direction*0.18,p+o.direction*0.18,0.12,{0.6,0.35,1});
+            }
+        }
+        if(guide_)for(const auto& [a,b]:vehicle().pulse_guides(group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
+        return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};
+    }
+};
+}

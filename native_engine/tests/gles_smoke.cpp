@@ -1,0 +1,412 @@
+#include "gles_renderer.h"
+#include "gpu_timer.h"
+#include <EGL/egl.h>
+#include <cstdlib>
+#include <algorithm>
+#include <iostream>
+#include <limits>
+#include <utility>
+namespace r=cv::render;
+using namespace cv::physics;
+void check(bool pass,const char* message){if(!pass){std::cerr<<message<<'\n';std::exit(1);}}
+int main(int argc,char** argv){
+    const bool require_compound_parity=argc==2&&std::string_view(argv[1])=="--require-compound-parity";
+    constexpr int width=128,height=128;
+    EGLDisplay display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    check(display!=EGL_NO_DISPLAY&&eglInitialize(display,nullptr,nullptr),"EGL initialization");
+    check(eglBindAPI(EGL_OPENGL_ES_API)==EGL_TRUE,"EGL API");
+    const EGLint ca[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,0x0040,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_DEPTH_SIZE,24,EGL_NONE};
+    EGLConfig config{};EGLint count=0;
+    check(eglChooseConfig(display,ca,&config,1,&count)==EGL_TRUE&&count==1,"ES3 config");
+    const EGLint sa[]={EGL_WIDTH,width,EGL_HEIGHT,height,EGL_NONE};
+    const EGLint ctx[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+    auto surface=eglCreatePbufferSurface(display,config,sa);
+    auto context=eglCreateContext(display,config,EGL_NO_CONTEXT,ctx);
+    check(surface!=EGL_NO_SURFACE&&context!=EGL_NO_CONTEXT&&eglMakeCurrent(display,surface,surface,context)==EGL_TRUE,"EGL context");
+    std::cout<<"GLES renderer: "<<glGetString(GL_RENDERER)<<'\n';
+    r::GpuTimer timer;
+    const bool timing=timer.initialize();
+    r::GlesRenderer renderer;
+    check(renderer.initialize(),renderer.error().c_str());
+    check(renderer.initialize(),"idempotent init");
+    auto mesh=r::terrain_mesh(Ground{},10);
+    check(mesh&&renderer.set_terrain(*mesh),renderer.error().c_str());
+    r::Scene scene;
+    scene.instances.push_back({{r::Kind::prop,1,0},1,{{-1,0.75,0},{0.6,0.75,0.6}},{1,0.05,0.05}});
+    scene.instances.push_back({{r::Kind::prop,2,0},2,{{1,0.75,0},{0.6,0.75,0.6},{{{1,0,0},{0,1,0},{0,0,1}}},ShapeKind::prism24},{0.05,1,0.05}});
+    scene.springs.push_back({{-1,1.7,0},{1,1.7,0}});
+    scene.ropes.push_back({{-1,1.6,0},{1,1.6,0}});
+    r::OrbitCamera camera;camera.target={0,0.9,0};camera.yaw=0;camera.pitch=0.25;camera.distance=5;
+    auto matrix=camera.matrix(1);check(bool(matrix),"camera");
+    auto simple=r::scene_batches(scene,r::SpringStyle::simple);
+    if(timing)check(timer.begin(),"GPU query begin");
+    auto stats=renderer.render(simple,*matrix,width,height);
+    timer.end();
+    check(stats&&stats->base_shader&&stats->draws==3&&stats->instances==7,renderer.error().c_str());
+    std::vector<unsigned char> pixels(width*height*4);
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    check(glGetError()==GL_NO_ERROR,"pixel read");
+    unsigned red=0,green=0;
+    for(std::size_t i=0;i<pixels.size();i+=4){
+        if(pixels[i]>70&&pixels[i]>3*int(pixels[i+1])&&pixels[i]>3*int(pixels[i+2]))++red;
+        if(pixels[i+1]>70&&pixels[i+1]>3*int(pixels[i])&&pixels[i+1]>3*int(pixels[i+2]))++green;
+    }
+    check(red>100&&green>100,"box and cylinder pixels visible");
+    // Default and explicit base remain pixel-identical.
+    auto repeat=renderer.render(simple,*matrix,width,height,100,true,false);
+    check(stats->uploaded_bytes==stats->instances*sizeof(r::PackedInstance)&&stats->upload_batches==3,"initial uploads");
+    check(repeat&&repeat->uploaded_bytes==0&&repeat->reused_bytes==stats->uploaded_bytes&&repeat->reused_batches==3,"unchanged geometry reused");
+    std::vector<unsigned char> baseline(pixels.size());
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline==pixels,"base pixel parity");
+    auto changed=simple;changed.boxes.front().color={0.05f,0.05f,1.0f};
+    auto changed_stats=renderer.render(changed,*matrix,width,height);
+    check(changed_stats&&changed_stats->upload_batches==1&&changed_stats->uploaded_bytes==sizeof(r::PackedInstance)&&changed_stats->reused_bytes==(changed_stats->instances-1)*sizeof(r::PackedInstance)&&changed_stats->reused_batches==2,"only changed batch uploaded");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline!=pixels,"changed tint not stale");
+    auto restored=renderer.render(simple,*matrix,width,height);
+    check(restored&&restored->upload_batches==1,"restore changed batch");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline==pixels,"restored pixels");
+    auto empty=renderer.render(r::Batches{},*matrix,width,height);
+    check(empty&&empty->draws==1&&empty->uploaded_bytes==0,"empty batches not drawn");
+    auto reappear=renderer.render(simple,*matrix,width,height);
+    check(reappear&&reappear->draws==3&&reappear->uploaded_bytes==0,"unchanged batches reappear");
+    auto invalid_batch=simple;invalid_batch.boxes.front().model[0]=std::numeric_limits<float>::quiet_NaN();
+    check(!renderer.render(invalid_batch,*matrix,width,height),"invalid changed batch rejected");
+    auto after_invalid=renderer.render(simple,*matrix,width,height);
+    check(after_invalid&&after_invalid->uploaded_bytes==0,"valid resident cache survives invalid input");
+    auto moved_camera=camera;moved_camera.yaw+=0.1;auto moved_matrix=moved_camera.matrix(1);
+    check(moved_matrix.has_value(),"moved camera matrix");
+    auto camera_only=renderer.render(simple,*moved_matrix,width,height);
+    check(camera_only&&camera_only->uploaded_bytes==0,"camera-only movement reuses geometry");
+    for(bool linear:{false,true}){
+        auto low=renderer.render(simple,*matrix,width,height,50,linear,false);
+        check(low&&low->render_width==64&&low->render_height==64&&!low->scale_fallback,"scaled target");
+        check(low->draws==stats->draws&&low->instances==stats->instances&&low->triangles==stats->triangles,"scale preserves scene");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+        check(glGetError()==GL_NO_ERROR,"scaled presentation read");
+        unsigned visible=0;for(std::size_t i=0;i<baseline.size();i+=4)if(baseline[i]>70&&baseline[i]>3*int(baseline[i+1]))++visible;
+        check(visible>50,"scaled scene visible");
+    }
+    auto high=renderer.render(simple,*matrix,width,height,100,true,true);
+    check(high&&!high->base_shader&&high->render_width==width&&high->render_height==height,"high returns to full target");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"material option changes pixels");
+    auto textured=renderer.render(simple,*matrix,width,height,100,true,false,false,true,100);
+    check(textured&&!textured->base_shader&&textured->texture&&textured->draws==stats->draws&&textured->post_draws==0,"texture resource without post");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"texture affects pixels");
+    std::array<std::vector<unsigned char>,4> variant_pixels;
+    for(unsigned pass=0;pass<2;++pass)for(unsigned mask:{3u,1u,0u,2u}){
+        auto variant=renderer.render(simple,*matrix,width,height,100,true,bool(mask&1),false,bool(mask&2));
+        check(variant&&variant->base_shader==(mask==0)&&variant->texture==bool(mask&2)&&variant->draws==stats->draws,"specialized shader selection");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+        check(glGetError()==GL_NO_ERROR,"variant pixels");
+        if(!pass)variant_pixels[mask]=baseline;
+        else check(variant_pixels[mask]==baseline,"variant switching pixel parity");
+    }
+    check(variant_pixels[0]==pixels&&variant_pixels[1]!=pixels&&variant_pixels[2]!=pixels&&variant_pixels[3]!=variant_pixels[1]&&variant_pixels[3]!=variant_pixels[2],"all effects remain visible");
+    auto bright=renderer.render(simple,*matrix,width,height,100,true,false,false,false,120);
+    check(bright&&bright->brightness==120&&bright->post_draws==1&&!bright->post_fallback,"brightness composite");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(glGetError()==GL_NO_ERROR,"brightness pixels");
+    unsigned increases=0;
+    for(std::size_t i=0;i<pixels.size();i+=4)for(std::size_t c=0;c<3;++c){
+        check(int(baseline[i+c])+1>=pixels[i+c],"brightening monotonic");
+        if(baseline[i+c]>pixels[i+c]+1)++increases;
+    }
+    check(increases>100,"brightness visibly changes midtones");
+    for(int scale:{50,100}){
+        auto aa=renderer.render(simple,*matrix,width,height,scale,true,false,true,false,100);
+        check(aa&&aa->fxaa&&aa->post_draws==1&&!aa->post_fallback&&aa->draws==stats->draws,"FXAA at both scales");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+        check(glGetError()==GL_NO_ERROR&&baseline!=pixels,"FXAA pixels");
+    }
+    // GLES may expose 4x but round a 2x request upward. Compare against exact format support.
+    auto supports=[](GLenum format,int samples){
+        GLint n=0;glGetInternalformativ(GL_RENDERBUFFER,format,GL_NUM_SAMPLE_COUNTS,1,&n);
+        if(n<=0||n>64)return false;
+        std::vector<GLint> counts(static_cast<std::size_t>(n));
+        glGetInternalformativ(GL_RENDERBUFFER,format,GL_SAMPLES,n,counts.data());
+        return std::find(counts.begin(),counts.end(),samples)!=counts.end();
+    };
+    for(int count:{2,4})for(int scale:{50,100}){
+        bool expected=supports(GL_RGBA8,count)&&supports(GL_DEPTH_COMPONENT24,count);
+        auto aa=renderer.render(simple,*matrix,width,height,scale,true,false,true,false,100,count);
+        check(aa&&aa->draws==stats->draws&&aa->fxaa&&aa->post_draws==1,"MSAA combined with FXAA");
+        check(aa->samples==(expected?count:0)&&aa->msaa_fallback!=expected,"exact supported sample count or fallback");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+        check(glGetError()==GL_NO_ERROR,"MSAA resolved pixels");
+        unsigned visible=0;for(std::size_t i=0;i<baseline.size();i+=4)if(baseline[i]>70&&baseline[i]>3*int(baseline[i+1]))++visible;
+        check(visible>50,"MSAA scene visible");
+    }
+    check(bool(renderer.render(simple,*matrix,width,height)),"return to direct path");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline==pixels,"optional effects preserve default pixels");
+    auto coil=r::scene_batches(scene,r::SpringStyle::coil);
+    auto detailed=renderer.render(coil,*matrix,width,height);
+    check(detailed&&detailed->draws==3&&detailed->instances==stats->instances+47&&detailed->triangles>stats->triangles,"coil uses same batch");
+    // Large terrain deliberately references an index above uint16 range.
+    auto large=*mesh;
+    large.vertices.resize(65537,large.vertices.front());
+    large.vertices.back()=large.vertices[large.indices[0]];
+    large.indices[0]=65536;
+    check(renderer.set_terrain(large),"32-bit index mesh");
+    auto large_stats=renderer.render(simple,*matrix,width,height);
+    check(large_stats&&large_stats->upload_batches==2&&large_stats->draws==3,"new terrain and changed spring batch uploaded");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+    check(baseline==pixels,"large index pixel parity");
+    check(renderer.set_terrain(*mesh),"restore compact terrain");
+    auto invalid=*mesh;invalid.indices[0]=999999;
+    check(!renderer.set_terrain(invalid),"invalid terrain rejected");
+    check(bool(renderer.render(simple,*matrix,width,height)),"terrain retained");
+    check(!renderer.render(simple,*matrix,0,height),"invalid viewport");
+    renderer.release();check(!renderer.ready()&&renderer.initialize(),"resource recreation");
+    auto fresh=renderer.render(simple,*matrix,width,height);
+    check(fresh&&fresh->upload_batches==2&&fresh->reused_batches==0,"draw after recreate uploads fresh buffers");
+    auto recreated=renderer.render(simple,*matrix,width,height,75,true,true,true,true,90);
+    check(recreated&&recreated->texture&&recreated->fxaa&&recreated->brightness==90,"optional resources recreated");
+    if(timing){
+        glFinish(); // test only; never in production timer path
+        timer.poll();
+        if(auto ms=timer.latest())check(*ms>=0,"GPU time valid");
+        timer.reset_samples();check(!timer.latest(),"timer reset");
+    }
+    // Isolate a part against a constant clear color, and move the camera
+    // with it. Its projected image must retain its material pattern.
+    renderer.release();check(renderer.initialize(),"material motion test initialization");
+    r::Scene part_scene;
+    part_scene.instances.push_back({{r::Kind::prop,1,0},1,{{0,0,0},{0.5,0.375,0.25}},{0.8,0.7,0.6}});
+    auto part=r::batches(part_scene);
+    r::Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    auto shifted=part;
+    shifted.boxes.front().model[12]=0.375f;
+    shifted.boxes.front().model[13]=-0.25f;
+    auto inverse_shift=identity;inverse_shift[12]=-0.375f;inverse_shift[13]=0.25f;
+    auto rotated=part;
+    auto& rp=rotated.boxes.front();
+    for(unsigned i:{0u,1u}){
+        for(unsigned j=0;j<3;++j)rp.model[i*4+j]*=-1;
+        for(unsigned j=0;j<3;++j)rp.normal[i*3+j]*=-1;
+    }
+    auto inverse_rotation=identity;inverse_rotation[0]=-1;inverse_rotation[5]=-1;
+    auto capture=[&](const r::Batches& b,const r::Matrix& m,bool material,bool texture){
+        auto result=renderer.render(b,m,width,height,100,true,material,false,texture);
+        check(result&&result->texture==texture,"material motion render");
+        std::vector<unsigned char> data(width*height*4);
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,data.data());
+        check(glGetError()==GL_NO_ERROR,"material motion pixels");
+        return data;
+    };
+    const auto plain=capture(part,identity,false,false);
+    for(const auto& effect:std::array<std::pair<bool,bool>,3>{{{true,false},{false,true},{true,true}}}){
+        const auto initial=capture(part,identity,effect.first,effect.second);
+        const auto translated=capture(shifted,inverse_shift,effect.first,effect.second);
+        const auto turned=capture(rotated,inverse_rotation,effect.first,effect.second);
+        unsigned detailed_pixels=0;
+        // Interior of the front face; exclude edges and rasterization ties.
+        for(int y=44;y<84;++y)for(int x=36;x<92;++x){
+            auto i=static_cast<std::size_t>((y*width+x)*4);
+            for(unsigned channel=0;channel<3;++channel){
+                const auto k=i+channel;
+                if(std::abs(int(initial[k])-int(plain[k]))>1)++detailed_pixels;
+                check(std::abs(int(initial[k])-int(translated[k]))<=1,"material stays attached during translation");
+                check(std::abs(int(initial[k])-int(turned[k]))<=1,"material stays attached during rotation");
+            }
+        }
+        check(detailed_pixels>100,"visible material, not disabled");
+    }
+    // All specialized materials must render distinctly on the same
+    // geometry without increasing draw count or changing untextured pixels.
+    std::vector<std::vector<unsigned char>> layers;
+    for(unsigned layer=1;layer<r::material_layers;++layer){
+        auto model=part;
+        model.boxes.front().material=static_cast<float>(layer);
+        check(capture(model,identity,false,false)==plain,"UV material ignored by lightweight shader");
+        const auto textured=capture(model,identity,false,true);
+        check(textured!=plain&&std::find(layers.begin(),layers.end(),textured)==layers.end(),"distinct UV material pixels");
+        auto moved=model;moved.boxes.front().model=shifted.boxes.front().model;
+        const auto translated=capture(moved,inverse_shift,false,true);
+        for(int y=44;y<84;++y)for(int x=36;x<92;++x)for(unsigned channel=0;channel<3;++channel){
+            const auto k=static_cast<std::size_t>((y*width+x)*4+channel);
+            check(std::abs(int(textured[k])-int(translated[k]))<=1,"UV stays attached during motion");
+        }
+        layers.push_back(textured);
+    }
+    // Same physical face region, different part sizes: phase and texel
+    // density remain equal. Use the same camera and material.
+    auto small=part;
+    small.boxes.front().material=static_cast<float>(r::Material::wood);
+    auto bigger_scene=part_scene;
+    bigger_scene.instances.front().shape.half={0.75,0.60,0.25};
+    auto bigger=r::batches(bigger_scene);
+    bigger.boxes.front().material=static_cast<float>(r::Material::wood);
+    const auto small_pixels=capture(small,identity,false,true);
+    const auto big_pixels=capture(bigger,identity,false,true);
+    for(int y=44;y<84;++y)for(int x=36;x<92;++x)for(unsigned channel=0;channel<3;++channel){
+        const auto k=static_cast<std::size_t>((y*width+x)*4+channel);
+        check(std::abs(int(small_pixels[k])-int(big_pixels[k]))<=2,"physical UV density independent of box dimensions");
+    }
+    // Both primitive types exercise the detailed UV shader in one batch.
+    auto uv_scene=simple;uv_scene.cylinders.front().material=static_cast<float>(r::Material::rubber);
+    uv_scene.boxes.front().material=static_cast<float>(r::Material::wood);
+    auto uv_stats=renderer.render(uv_scene,*matrix,width,height,100,true,false,false,true);
+    check(uv_stats&&uv_stats->texture&&uv_stats->draws==2&&uv_stats->post_draws==0,"UV path keeps existing batches");
+    // Many small detailed cylinders use one 12-sided instanced draw.
+    // Large and legacy cylinders retain the 24-sided primitive.
+    r::Batches lod;
+    for(int k=0;k<8;++k){
+        r::Instance i{{},0,{{-0.7+0.2*k,0,0},{0.025,0.025,0.025}},{0.8,0.6,0.2}};
+        lod.cylinders.push_back(r::pack(i,r::Material::metal));
+    }
+    auto compact=renderer.render(lod,identity,width,height,100,true,false,false,true);
+    check(compact&&compact->draws==1&&compact->instances==8&&compact->triangles==8*48&&compact->source_components==8&&compact->cylinder_lod_components==8,"small cylinders halve triangles");
+    auto compact_again=renderer.render(lod,identity,width,height,100,true,false,false,true);
+    check(compact_again&&compact_again->uploaded_bytes==0&&compact_again->reused_batches==1,"LOD resident batch reuse");
+    auto mixed=lod;mixed.cylinders.push_back(simple.cylinders.front());
+    auto mixed_stats=renderer.render(mixed,identity,width,height,100,true,false,false,true);
+    check(mixed_stats&&mixed_stats->draws==2&&mixed_stats->instances==9&&mixed_stats->triangles==8*48+96,"mixed LOD and legacy");
+    auto full=lod;for(auto& i:full.cylinders)i.material=0;
+    auto full_stats=renderer.render(full,identity,width,height);
+    check(full_stats&&full_stats->draws==1&&full_stats->triangles==8*96,"legacy cylinder triangles unchanged");
+    // Real GPU sparse writes, nonzero offset, validation and prefix reuse.
+    r::Batches sparse_boxes;
+    for(int k=0;k<16;++k){
+        r::Instance i{{},0,{{-0.75+0.5*(k%4),-0.75+0.5*(k/4),0},{0.14,0.14,0.1}},{0.7,0.3,0.1}};
+        sparse_boxes.boxes.push_back(r::pack(i,r::Material::painted));
+    }
+    const auto old_pixels=capture(sparse_boxes,identity,false,false);
+    auto edited=sparse_boxes;edited.boxes[7].color={0.1f,0.8f,0.2f};
+    const auto sparse_stats=renderer.render(edited,identity,width,height);
+    check(sparse_stats&&sparse_stats->uploaded_bytes==sizeof(r::PackedInstance)&&sparse_stats->reused_bytes==15*sizeof(r::PackedInstance),"sparse GPU upload bytes");
+    std::vector<unsigned char> edited_pixels(old_pixels.size());
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,edited_pixels.data());
+    check(edited_pixels!=old_pixels&&glGetError()==GL_NO_ERROR,"nonzero GPU offset changes pixels");
+    auto invalid_sparse=edited;invalid_sparse.boxes[3].color[0]=0.9f;
+    invalid_sparse.boxes[12].material=std::numeric_limits<float>::quiet_NaN();
+    check(!renderer.render(invalid_sparse,identity,width,height),"reject all writes before partial upload");
+    check(capture(edited,identity,false,false)==edited_pixels,"invalid sparse update preserves resident pixels");
+    auto prefix=edited;prefix.boxes.resize(8);
+    auto prefix_stats=renderer.render(prefix,identity,width,height);
+    check(prefix_stats&&prefix_stats->uploaded_bytes==0&&prefix_stats->instances==8,"shrink prefix reuse");
+    auto appended=renderer.render(edited,identity,width,height);
+    check(appended&&appended->uploaded_bytes==8*sizeof(r::PackedInstance)&&appended->reused_bytes==8*sizeof(r::PackedInstance),"reappend only tail");
+    check(capture(edited,identity,false,false)==edited_pixels,"reappend exact pixels");
+    check(capture(sparse_boxes,identity,false,false)==old_pixels,"restore original sparse pixels");
+    auto grown=edited;grown.boxes.resize(512,edited.boxes.front());
+    const auto grow_stats=renderer.render(grown,identity,width,height);
+    check(grow_stats&&grow_stats->uploaded_bytes==grown.boxes.size()*sizeof(r::PackedInstance)&&grow_stats->reused_bytes==0,"allocation growth full upload");
+    // Detailed frustum filtering reduces actual submitted instances while
+    // preserving the visible image, including a partially clipped box.
+    r::Batches visible_fixture;
+    r::Instance clip{{},0,{{0,0,0},{0.22,0.22,0.22}},{0.6,0.4,0.2}};
+    visible_fixture.boxes.push_back(r::pack(clip,r::Material::painted));
+    clip.shape.center={0.95,0.45,0};
+    visible_fixture.boxes.push_back(r::pack(clip,r::Material::painted));
+    clip.shape.center={-0.45,0,0};
+    visible_fixture.cylinders.push_back(r::pack(clip,r::Material::metal));
+    const auto visible_pixels=capture(visible_fixture,identity,false,true);
+    auto crowded=visible_fixture;
+    for(int k=0;k<40;++k){
+        clip.shape.center={3.0+k,0,0};
+        crowded.boxes.push_back(r::pack(clip,r::Material::painted));
+        crowded.cylinders.push_back(r::pack(clip,r::Material::metal));
+    }
+    auto culled=renderer.render(crowded,identity,width,height,100,true,false,false,true);
+    check(culled&&culled->instances==3&&culled->draws==2&&culled->triangles==2*12+96&&culled->source_components==83&&culled->culled_components==80&&culled->box_lod_saved==0,"offscreen components not submitted");
+    std::vector<unsigned char> culled_pixels(visible_pixels.size());
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,culled_pixels.data());
+    check(culled_pixels==visible_pixels&&glGetError()==GL_NO_ERROR,"frustum pixel parity");
+    auto culled_again=renderer.render(crowded,identity,width,height,100,true,false,false,true);
+    check(culled_again&&culled_again->uploaded_bytes==0,"visible resident cache retained");
+    auto malformed_outside=crowded;malformed_outside.boxes.back().normal[0]=std::numeric_limits<float>::quiet_NaN();
+    check(!renderer.render(malformed_outside,identity,width,height),"offscreen invalid data still rejected");
+    auto legacy_outside=crowded;for(auto& x:legacy_outside.boxes)x.material=0;
+    for(auto& x:legacy_outside.cylinders)x.material=0;
+    auto legacy_stats=renderer.render(legacy_outside,identity,width,height);
+    check(legacy_stats&&legacy_stats->instances==83,"legacy submission unchanged");
+    // Closed structural models use one proxy per part at small screen
+    // size; source geometry, legacy path and near detail stay unchanged.
+    r::Scene solid_lod;
+    for(const auto id:{"block","reinforced_block","armor"}){
+        r::Instance i{{r::Kind::part,static_cast<unsigned>(solid_lod.instances.size()+1),0},1,
+            {{double(solid_lod.instances.size())-1,0,0},{0.5,0.5,0.5}},{0.6,0.4,0.2},id};
+        solid_lod.instances.push_back(i);
+    }
+    const auto solid_batches=r::batches(solid_lod,0,true);
+    const r::Matrix zoomed_out{0.03f,0,0,0,0,0.03f,0,0,0,0,0.03f,0,0,0,0,1};
+    auto close_solids=renderer.render(solid_batches,identity,width,height,100,true,false,false,true);
+    check(close_solids&&close_solids->instances==21&&close_solids->triangles==252,"solid close full geometry");
+    auto far_solids=renderer.render(solid_batches,zoomed_out,width,height,100,true,false,false,true);
+    check(far_solids&&far_solids->instances==3&&far_solids->triangles==36&&far_solids->draws==1&&far_solids->source_components==21&&far_solids->box_lod_saved==18&&far_solids->culled_components==0,"solid far LOD");
+    auto far_repeat=renderer.render(solid_batches,zoomed_out,width,height,100,true,false,false,true);
+    check(far_repeat&&far_repeat->uploaded_bytes==0,"solid proxy resident reuse");
+    auto returned=renderer.render(solid_batches,identity,width,height,100,true,false,false,true);
+    check(returned&&returned->instances==21&&solid_batches.boxes.size()==21,"solid zoom restores detailed instances");
+    // A physically coherent rotated grid and separated blocks. Rotate
+    // centers with the common basis, rather than intersecting neighboring
+    // cubes by rotating each one independently in place.
+    bool compound_accepted=true;
+    unsigned compound_cases=0,compound_failed=0;
+    for(double angle:{0.0,0.3})for(double spacing:{1.0,1.25}){
+        r::Scene compound_scene;
+        const auto q=rotation_delta({0,1,0},angle);
+        for(unsigned k=0;k<8;++k){
+            const auto center=rotate(q,{spacing*(double(k%4)-1.5),spacing*(double(k/4)-0.5),0});
+            r::Instance i{{r::Kind::part,k+1,0},1,{center,{0.5,0.5,0.5}},
+                {0.25+0.04*k,0.55,0.7},"block",r::axes(q)};
+            i.visual_health=0.7;compound_scene.instances.push_back(i);
+        }
+        auto compound=r::batches(compound_scene,0,true),reference=compound;reference.box_lod.clear();
+        const r::Matrix block_view{0.36f,0,0,0,0,0.36f,0,0,0,0,0.36f,0,0,0,0,1};
+        // Add an ordinary textured cylinder after the compound draw in
+        // the same frame; its material path must not inherit baked state.
+        r::Instance ordinary{{},0,{{0,-2.0,0},{0.18,0.18,0.18}},{0.3,0.65,0.2}};
+        compound.cylinders.push_back(r::pack(ordinary,r::Material::rubber));
+        reference.cylinders=compound.cylinders;
+        for(unsigned mask=0;mask<4;++mask){
+            const bool detail=bool(mask&1),texture=bool(mask&2);
+            renderer.set_experimental_compound(false);
+            const auto original_pixels=capture(reference,block_view,detail,texture);
+            // Strict regression: the shipped path must remain pixel-identical
+            // with or without candidate metadata, even after an experiment.
+            const auto baseline=renderer.render(compound,block_view,width,height,100,true,detail,false,texture);
+            check(baseline&&baseline->instances==57&&baseline->merged_components_saved==0&&baseline->box_lod_saved==0,"default compound fallback budget");
+            std::vector<unsigned char> baseline_pixels(original_pixels.size());
+            glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline_pixels.data());
+            check(glGetError()==GL_NO_ERROR&&baseline_pixels==original_pixels,"default compound fallback exact parity");
+            renderer.set_experimental_compound(true);
+            auto optimized=renderer.render(compound,block_view,width,height,100,true,detail,false,texture);
+            check(optimized&&optimized->instances==9&&optimized->triangles==8*72+96&&optimized->merged_components_saved==48&&optimized->box_lod_saved==0,"compound draw budget");
+            std::vector<unsigned char> result(original_pixels.size());
+            glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,result.data());
+            unsigned changed=0;std::uint64_t error=0;
+            for(std::size_t k=0;k<result.size();++k){
+                const auto diff=std::abs(int(result[k])-int(original_pixels[k]));
+                changed+=diff>3;error+=diff;
+            }
+            check(glGetError()==GL_NO_ERROR,"compound candidate GL validity");
+            const bool pass=changed<result.size()/30&&error<result.size()*2;
+            ++compound_cases;compound_failed+=!pass;compound_accepted&=pass;
+            std::cout<<"compound angle="<<angle<<" spacing="<<spacing<<" shader_mask="<<mask<<" changed_channels="<<changed
+                     <<" total_error="<<error<<" channels="<<result.size()<<" parity="<<(pass?"PASS":"REJECTED")<<'\n';
+            auto again=renderer.render(compound,block_view,width,height,100,true,detail,false,texture);
+            check(again&&again->uploaded_bytes==0,"compound resident reuse");
+            renderer.set_experimental_compound(false);
+            check(capture(compound,block_view,detail,texture)==original_pixels,"restore exact fallback after candidate");
+        }
+    }
+    std::cout<<"COMPOUND_ACCEPTANCE "<<(compound_accepted?"PASS":"REJECTED")
+             <<" cases="<<compound_cases<<" failed="<<compound_failed
+             <<" production=disabled"<<'\n';
+    // The production CTest proves exact safe fallback. The explicitly
+    // requested acceptance gate remains strict and returns nonzero for
+    // the rejected experiment; a green baseline never promotes it.
+    if(require_compound_parity)check(compound_accepted,"compound visual parity");
+    timer.release();
+    renderer.release();
+    eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+    eglDestroyContext(display,context);eglDestroySurface(display,surface);eglTerminate(display);
+    std::cout<<"GLES pixel smoke passed: red="<<red<<" green="<<green<<'\n';
+}

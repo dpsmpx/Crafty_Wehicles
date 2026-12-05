@@ -1,0 +1,297 @@
+name: Native engine host CI
+on:
+  push:
+    branches: ['main', 'feature/native-engine']
+    paths:
+      - 'native_engine/**'
+      - '.github/workflows/native-engine.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Preserve checks for each development checkpoint even when a later commit lands.
+  group: native-engine-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install EGL and GLES development libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri libssl-dev
+      - run: cmake -S native_engine -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCV_ENABLE_GLES=ON
+      - run: cmake --build build/native
+      - run: ctest --test-dir build/native --output-on-failure
+      - name: Collect Linux server distribution notices
+        run: |
+          mkdir -p build/linux-server-dist
+          install -m 755 build/native/cv_lan_server build/linux-server-dist/cv_lan_server
+          cp /usr/share/doc/libssl-dev/copyright build/linux-server-dist/OpenSSL-notice.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftyVehicles-LAN-server-linux-x64
+          path: build/linux-server-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-lan:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Identify Windows dependency cache
+        id: win-deps
+        shell: pwsh
+        run: |
+          $root = $env:VCPKG_INSTALLATION_ROOT
+          $revision = git -C "$root" rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or -not $revision) { throw "Cannot identify vcpkg revision" }
+          $cache = Join-Path $env:RUNNER_TEMP "cv-vcpkg-binary"
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" >> $env:GITHUB_ENV
+          "path=$cache" >> $env:GITHUB_OUTPUT
+          "key=cv-vcpkg-v1-$env:RUNNER_OS-x64-windows-static-md-$env:ImageVersion-$revision" >> $env:GITHUB_OUTPUT
+      - name: Restore Windows OpenSSL binary cache
+        id: win-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.win-deps.outputs.path }}
+          key: ${{ steps.win-deps.outputs.key }}
+          restore-keys: |
+            cv-vcpkg-v1-${{ runner.os }}-x64-windows-static-md-
+      - name: Install static OpenSSL for Windows
+        run: vcpkg install openssl:x64-windows-static-md
+      - name: Save Windows OpenSSL binary cache
+        if: steps.win-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.win-deps.outputs.path }}
+          key: ${{ steps.win-deps.outputs.key }}
+      - run: cmake -S native_engine -B build/native-windows -G "Visual Studio 17 2022" -A x64 -DCV_ENABLE_GLES=OFF -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+      - run: cmake --build build/native-windows --config Release --target cv_lan_server cv_lan_test cv_net_protocol_test cv_audio_frame_test cv_audio_presentation_test
+      - run: ctest --test-dir build/native-windows -C Release -R "cv_lan|cv_net_protocol|cv_audio" --output-on-failure
+      - name: Collect Windows server distribution notices
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build/windows-server-dist | Out-Null
+          Copy-Item build/native-windows/Release/cv_lan_server.exe build/windows-server-dist/
+          Copy-Item "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/share/openssl/copyright" build/windows-server-dist/OpenSSL-notice.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftyVehicles-LAN-server-windows-x64
+          path: build/windows-server-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  android-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned Android toolchain
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Restore Android OpenSSL
+        id: android-ssl-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/openssl-android
+          key: cv-openssl-android-v1-${{ runner.os }}-arm64-api24-ndk27.2.12479018-${{ hashFiles('native_engine/android/build-openssl.sh') }}
+      - name: Build pinned OpenSSL for Android
+        if: steps.android-ssl-cache.outputs.cache-hit != 'true'
+        run: bash native_engine/android/build-openssl.sh
+      - name: Validate OpenSSL build inputs
+        run: |
+          test -s build/openssl-android/lib/libssl.a
+          test -s build/openssl-android/lib/libcrypto.a
+          test -s build/openssl-android/include/openssl/ssl.h
+          test -s build/openssl-android/LICENSE.txt
+      - name: Save Android OpenSSL
+        if: steps.android-ssl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/openssl-android
+          key: cv-openssl-android-v1-${{ runner.os }}-arm64-api24-ndk27.2.12479018-${{ hashFiles('native_engine/android/build-openssl.sh') }}
+      - name: Cross-compile ARM64 native library
+        run: |
+          cmake -S native_engine -B build/native-android -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCV_ENABLE_GLES=ON -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static -DOPENSSL_ROOT_DIR="$PWD/build/openssl-android" -DOPENSSL_INCLUDE_DIR="$PWD/build/openssl-android/include" -DOPENSSL_SSL_LIBRARY="$PWD/build/openssl-android/lib/libssl.a" -DOPENSSL_CRYPTO_LIBRARY="$PWD/build/openssl-android/lib/libcrypto.a"
+          cmake --build build/native-android --target cv_native cv_server
+          test -s build/native-android/libcv_native.so
+          test -s build/native-android/libcv_server.so
+      - name: Compile Android Activity
+        run: |
+          mkdir -p build/native-android/classes
+          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/classes native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/*.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/net/LanInvitation.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/ui/*.java
+          mkdir -p build/native-android/input-tests
+          javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ControlState.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ExternalInput.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/KeyBindings.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/AxisProfile.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudInsets.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/TouchLayout.java native_engine/android/tests/InputHudTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.InputHudTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudGlyph.java native_engine/android/tests/HudGlyphTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.HudGlyphTest
+          javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerRecord.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerProgress.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerMapIndex.java native_engine/android/tests/CareerRecordTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.CareerRecordTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerBranch.java native_engine/android/tests/CareerBranchTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.CareerBranchTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ReplayStatus.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ReplayStore.java native_engine/android/tests/ReplayStoreTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.ReplayStoreTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ReplayClock.java native_engine/android/tests/ReplayClockTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.ReplayClockTest
+          javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/AudioSamples.java native_engine/android/tests/AudioSamplesTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.AudioSamplesTest
+          javac --release 8 -encoding UTF-8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/UiLanguage.java native_engine/android/tests/UiLanguageTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.UiLanguageTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/UiActionCatalog.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/UiNavigation.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/ui/CvPalette.java native_engine/android/tests/UiNavigationTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.UiNavigationTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/EditorUiState.java native_engine/android/tests/EditorUiStateTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.EditorUiStateTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/NamedLibrary.java native_engine/android/tests/NamedLibraryTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.NamedLibraryTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/SelectionInspector.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/PartCatalog.java native_engine/android/tests/EditorInspectorTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.EditorInspectorTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ModelReview.java native_engine/android/tests/ModelReviewTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.ModelReviewTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ModelRecognition.java native_engine/android/tests/ModelRecognitionTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.ModelRecognitionTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudState.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudMetrics.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/RenderActual.java native_engine/android/tests/HudStateTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.HudStateTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/EquipmentPanelModel.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/MatchRecord.java native_engine/android/tests/EquipmentResultTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.EquipmentResultTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/RunResult.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerReceipts.java native_engine/android/tests/RunResultTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.RunResultTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/GraphicsSettings.java native_engine/android/tests/GraphicsSettingsTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.GraphicsSettingsTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/SettingsDraft.java native_engine/android/tests/SettingsDraftTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.SettingsDraftTest
+          javac --release 8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/BenchmarkPlan.java native_engine/android/tests/BenchmarkPlanTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.BenchmarkPlanTest
+          javac --release 8 -d build/native-android/input-tests native_engine/android-common/java/com/dpsmpx/craftyvehicles/net/LanInvitation.java native_engine/android/tests/LanInvitationTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.LanInvitationTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/RoomDirectory.java native_engine/android/tests/RoomDirectoryTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.RoomDirectoryTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ActiveRoom.java native_engine/android/tests/ActiveRoomTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.ActiveRoomTest
+          test -s build/native-android/classes/com/dpsmpx/craftyvehicles/nativepreview/NativeActivity.class
+
+      - name: Compile dedicated server Activity and Service
+        run: |
+          mkdir -p build/native-android/server-classes
+          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/native-android/server-classes native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/*.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/net/LanInvitation.java native_engine/android-common/java/com/dpsmpx/craftyvehicles/ui/*.java
+          test -s build/native-android/server-classes/com/dpsmpx/craftyvehicles/server/ServerService.class
+          mkdir -p build/native-android/server-tests
+          javac --release 8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/RoomConfig.java native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/RunRequests.java native_engine/android-server/tests/RoomConfigTest.java
+          java -cp build/native-android/server-tests com.dpsmpx.craftyvehicles.server.RoomConfigTest
+          javac --release 8 -encoding UTF-8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/ServerLanguage.java native_engine/android-server/tests/ServerLanguageTest.java
+          java -cp build/native-android/server-tests com.dpsmpx.craftyvehicles.server.ServerLanguageTest
+          javac --release 8 -encoding UTF-8 -d build/native-android/server-tests native_engine/android-server/java/com/dpsmpx/craftyvehicles/server/ServerDashboard.java native_engine/android-server/tests/ServerDashboardTest.java
+          java -cp build/native-android/server-tests com.dpsmpx.craftyvehicles.server.ServerDashboardTest
+      - name: Package and sign standalone native preview
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: bash native_engine/android/package-preview.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftyVehicles-native-preview-arm64
+          path: build/native-preview/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Package and verify signed Android dedicated server
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          bash native_engine/android-server/package-server.sh
+          cmp build/native-preview/signing-certificate.txt build/native-server/signing-certificate.txt
+          (cd build/native-server && sha256sum --strict -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftyVehicles-Android-server-arm64
+          path: build/native-server/*
+          if-no-files-found: error
+          retention-days: 14
+
+  candidate-bundle:
+    needs: [host, windows-lan, android-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: CraftyVehicles-native-preview-arm64
+          path: candidate-input/game
+      - uses: actions/download-artifact@v4
+        with:
+          name: CraftyVehicles-Android-server-arm64
+          path: candidate-input/android-server
+      - uses: actions/download-artifact@v4
+        with:
+          name: CraftyVehicles-LAN-server-linux-x64
+          path: candidate-input/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: CraftyVehicles-LAN-server-windows-x64
+          path: candidate-input/windows
+      - name: Verify previous signing identity and assemble candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p previous candidate
+          gh release download v0.1.3-native-preview.4 --repo "$GITHUB_REPOSITORY" --pattern signing-certificate.txt --dir previous
+          cmp previous/signing-certificate.txt candidate-input/game/signing-certificate.txt
+          cmp previous/signing-certificate.txt candidate-input/android-server/signing-certificate.txt
+          (cd candidate-input/game && sha256sum --strict -c SHA256SUMS.txt)
+          (cd candidate-input/android-server && sha256sum --strict -c SHA256SUMS.txt)
+          cp candidate-input/game/CraftyVehicles-native-preview.apk candidate/
+          cp candidate-input/android-server/CraftyVehicles-native-server.apk candidate/
+          install -m 755 candidate-input/linux/cv_lan_server candidate/CraftyVehicles-LAN-server-linux-x64
+          cp candidate-input/windows/cv_lan_server.exe candidate/CraftyVehicles-LAN-server-windows-x64.exe
+          cp candidate-input/linux/OpenSSL-notice.txt candidate/OpenSSL-linux-notice.txt
+          cp candidate-input/windows/OpenSSL-notice.txt candidate/OpenSSL-windows-notice.txt
+          cp previous/signing-certificate.txt candidate/
+          cp candidate-input/game/badging.txt candidate/game-badging.txt
+          cp candidate-input/android-server/badging.txt candidate/server-badging.txt
+          cp docs/releases/v0.1.4-native-preview.5.md candidate/TESTING.md
+          printf 'Source SHA: %s\nCI run: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > candidate/BUILD.txt
+          (cd candidate && sha256sum * > SHA256SUMS.txt.tmp && mv SHA256SUMS.txt.tmp SHA256SUMS.txt && sha256sum --strict -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftyVehicles-native-candidate-0.1.4
+          path: candidate/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-preview:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[native-preview-release]')
+    needs: [candidate-bundle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: CraftyVehicles-native-candidate-0.1.4
+          path: release-assets
+      - name: Publish verified signed native preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.1.4-native-preview.5
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite"; exit 0
+          fi
+          (cd release-assets && sha256sum --strict -c SHA256SUMS.txt)
+          gh release create "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Crafty Vehicles Native Preview 0.1.4 (5)" --notes-file docs/releases/v0.1.4-native-preview.5.md --prerelease --latest=false

@@ -1,0 +1,94 @@
+#include "workbench.h"
+#include <iostream>
+#include <cstdlib>
+using namespace cv::physics;
+using namespace std::chrono_literals;
+namespace en=cv::engineering;
+namespace maps=cv::maps;
+void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
+int main(){
+    {
+        std::vector<WheelState> wheels;
+        for(double z:{-1.,0.,1.})for(double x:{-2.,2.}){
+            WheelState w;w.owner=1;w.mount={x,0,z};w.spring=100;wheels.push_back(w);
+        }
+        auto rows=en::static_axles(wheels,{},600);
+        check(rows&&rows->size()==3,"three axle estimates");
+        for(const auto& row:*rows)check(row.wheels==2&&std::abs(row.kg-200)<1e-8,"balanced axle");
+        rows=en::static_axles(wheels,{0,0,0.2},600);
+        double total=0,moment=0;check(bool(rows),"offset estimate");
+        for(const auto& row:*rows){total+=row.kg;moment+=row.kg*row.z;}
+        check(std::abs(total-600)<1e-8&&std::abs(moment-120)<1e-8&&rows->back().kg>rows->front().kg,"force and moment balance");
+        check(!en::static_axles(wheels,{0,0,2},600),"negative reactions rejected");
+        wheels.front().rest+=0.1;check(!en::static_axles(wheels,{},600),"unequal contact height rejected");
+        wheels.front().rest-=0.1;wheels.front().owner=2;check(!en::static_axles(wheels,{},600),"multiple bodies rejected");
+    }
+    for(auto key:{"rover","tow","carrier","crane"}){
+        auto d=en::preset(key);check(bool(d),key);
+        auto s=en::inspect(*d);check(s&&s->playable&&s->mass>0&&s->wheels==6&&s->driven==4&&s->steering==2,"diagnostics");
+        auto v=Vehicle::create_hybrid(*d);check(bool(v),"preset runtime");
+        double mass=0;for(auto id:v->owned_bodies())mass+=1/v->world().body(id)->inverse_mass();
+        check(std::abs(s->mass-mass)<1e-6,"mass parity");
+        auto bytes=cv::frame::encode_json(*d);cv::frame::Design copy;
+        check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*d,"preset roundtrip");
+        check(s->heat_modules>0&&s->radiators==0&&s->heat_without_radiator==s->heat_modules,"uncooled module diagnostic");
+        if(std::string_view(key)=="rover")check(s->axle_estimate&&s->axle_estimate->size()==3,"rover static axles");
+        if(std::string_view(key)=="crane"){
+            check(!s->axle_estimate,"articulated static estimate unavailable");
+            check(s->groups==2&&s->mechanisms==3,"crane equipment");
+            auto m=v->mechanism_states();check(m.size()==1&&v->mechanism_fraction(m[0].part,0.6),"lift");
+            for(int i=0;i<240;++i)check(bool(v->step(1.0/120)),"lift tick");
+            check(v->actuator_position(m[0].part).value_or(0)>0.3,"lift travel");
+        }
+    }
+    {
+        auto cooled=en::preset("rover");check(bool(cooled),"cooled fixture");
+        check(cv::domain::add_part(cooled->blocks,"radiator",{1,1,0})==cv::domain::Fault::none,"radiator placement");
+        auto stats=en::inspect(*cooled);
+        check(stats&&stats->playable&&stats->radiators==1&&stats->radiator_draw==2&&stats->heat_without_radiator==0,"same-body radiator diagnostic");
+    }
+    for(auto key:{"compact","offroad","electric","heavy_hauler"}){
+        auto draft=en::preset(key);check(bool(draft),key);
+        auto stats=en::inspect(*draft);auto runtime=Vehicle::create_hybrid(*draft);
+        check(stats&&stats->playable&&runtime&&stats->groups==1,"new preset admission");
+        const std::string_view kind=key;
+        check(stats->wheels==(kind=="compact"?4u:kind=="heavy_hauler"?8u:6u)&&stats->steering==2,"new preset wheel counts");
+        if(kind=="offroad"||kind=="heavy_hauler")for(const auto& wheel:runtime->wheels())check(wheel.offroad,"offroad tires");
+        if(kind=="electric"||kind=="heavy_hauler"){
+            check(stats->radiators==1&&stats->heat_without_radiator==0&&runtime->energy().circuit_count()==1,"connected cooling and power");
+            check(stats->storage==300&&stats->generation==32,"preset energy capacity");
+        }
+        if(kind=="heavy_hauler")check(runtime->first_winch().has_value(),"hauler winch");
+        const auto bytes=cv::frame::encode_json(*draft);cv::frame::Design copy;
+        check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*draft,"new preset roundtrip");
+        for(int i=0;i<120;++i)check(bool(runtime->step(1.0/120,{0.4,0,false})),"new preset drive tick");
+    }
+    check(!en::preset("unknown"),"unknown preset");
+    check(en::inspect(cv::frame::Design{}).has_value()&&!en::inspect(cv::frame::Design{})->playable,"incomplete diagnostics");
+    for(bool lift:{false,true}){
+        auto map=en::yard(lift);auto bytes=maps::encode(map);maps::Definition decoded;
+        check(bytes&&bytes->find("\"version\":5")!=std::string::npos&&maps::decode(*bytes,decoded)&&maps::encode(decoded)==bytes,"regulated yard v5 roundtrip");
+        auto legacy=map;legacy.rules={};auto old=maps::encode(legacy);maps::Definition old_decoded;
+        check(old&&old->find("\"version\":2")!=std::string::npos&&maps::decode(*old,old_decoded)&&maps::encode(old_decoded)==old,"legacy yard v2 roundtrip");
+        auto invalid=map;invalid.goals[0].body=0;check(!maps::valid(invalid),"cargo required");
+        auto d=en::preset(lift?"crane":"tow");check(d&&cv::play::Session::from_map(map,*d),"yard playable");
+    }
+    auto d=en::preset("tow");auto v=Vehicle::create_hybrid(*d);check(bool(v),"tow");
+    check(v->add_prop({1000,PropKind::crate,{0,1.8,-5},{0.5,0.5,0.5},20,{}}),"cargo");
+    maps::Definition map;
+    map.goals={{1000,{0,1.8,-5},2,2,100,0,maps::CargoCondition::attached},
+               {1000,{0,1.8,-5},2,2,100,0,maps::CargoCondition::released}};
+    maps::Mission mission(map);
+    check(mission.tick(*v,1.0/120)==maps::Result::running&&mission.completed()==0,"no pickup without cable");
+    auto id=v->first_winch();check(id&&v->winch_attach(*id,1000),"attach");
+    check(mission.tick(*v,1.0/120)==maps::Result::running&&mission.completed()==1,"pickup");
+    check(mission.tick(*v,1.0/120)==maps::Result::running&&mission.completed()==1,"no completion while bound");
+    check(v->winch_release(*id)&&mission.tick(*v,1.0/120)==maps::Result::success,"unload");
+    auto w=cv::editor::Workbench::create();check(w&&w->command("edit")=="OK EDIT","edit");
+    const auto initial=w->design();
+    check(w->command("preset","crane")=="OK"&&w->command("design_stats").starts_with("DESIGN STATS\n"),"library");
+    check(w->command("undo")=="OK"&&w->design()==initial,"undo preset");
+    check(w->command("preset","tow")=="OK"&&w->command("map_delivery")=="Engineering mission selected"&&w->command("play")=="OK PLAY","delivery session");
+    auto f=w->advance(8333334ns,{});check(f&&w->mission()&&w->mission()->active_goal(),"active goal render");
+    std::cout<<"engineering presets and cargo goals passed\n";
+}

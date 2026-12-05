@@ -1,0 +1,64 @@
+name: Publish native preview
+on:
+  push:
+    branches: ['feature/native-engine']
+    paths: ['.github/native-release-request.json']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-native-preview
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify completed CI and publish immutable native preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          request=.github/native-release-request.json
+          tag="$(jq -er .tag "$request")"
+          source="$(jq -er .source_sha "$request")"
+          run="$(jq -er .run_id "$request")"
+          artifact="$(jq -er .artifact_id "$request")"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-native-preview\.[0-9]+$ ]]
+          [[ "$source" =~ ^[0-9a-f]{40}$ && "$run" =~ ^[0-9]+$ && "$artifact" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > /tmp/native-run.json
+          jq -e --arg sha "$source" --arg repo "$GITHUB_REPOSITORY" '
+            .head_sha==$sha and .head_branch=="feature/native-engine" and .status=="completed" and .conclusion=="success"
+            and .head_repository.full_name==$repo and .path==".github/workflows/native-engine.yml"
+          ' /tmp/native-run.json >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" > /tmp/native-artifact.json
+          jq -e --arg sha "$source" --argjson run "$run" '
+            .name=="CraftyVehicles-native-preview-arm64" and .expired==false and .workflow_run.id==$run and .workflow_run.head_sha==$sha
+          ' /tmp/native-artifact.json >/dev/null
+          mkdir -p release-assets
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name CraftyVehicles-native-preview-arm64 --dir release-assets
+          cd release-assets
+          test -s CraftyVehicles-native-preview.apk
+          grep -Ex '[0-9a-f]{64}  CraftyVehicles-native-preview\.apk' SHA256SUMS.txt
+          [[ "$(wc -l < SHA256SUMS.txt)" == 1 ]]
+          sha256sum --strict -c SHA256SUMS.txt
+          grep -Ex 'Certificate SHA-256: [0-9a-f]{64}' signing-certificate.txt
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$sdk/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0"
+          fi
+          "$sdk/apksigner" verify --verbose --print-certs CraftyVehicles-native-preview.apk > /tmp/native-cert.txt
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' /tmp/native-cert.txt | tr '[:upper:]' '[:lower:]')"
+          [[ "$(grep -c 'certificate SHA-256 digest:' /tmp/native-cert.txt)" == 1 ]]
+          grep -Fx "Certificate SHA-256: $actual" signing-certificate.txt
+          "$sdk/zipalign" -c -P 16 4 CraftyVehicles-native-preview.apk
+          "$sdk/aapt" dump badging CraftyVehicles-native-preview.apk > /tmp/native-badging.txt
+          grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.nativepreview' versionCode='1' versionName='0\.1\.0'" /tmp/native-badging.txt
+          grep -Fx "native-code: 'arm64-v8a'" /tmp/native-badging.txt
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace assets."
+            exit 0
+          fi
+          gh release create "$tag" CraftyVehicles-native-preview.apk SHA256SUMS.txt signing-certificate.txt --repo "$GITHUB_REPOSITORY" --target "$source" --title "Crafty Vehicles Native Preview 0.1.0 (1)" --notes-file ../docs/releases/v0.1.0-native-preview.1.md --prerelease --latest=false

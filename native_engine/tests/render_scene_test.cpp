@@ -1,0 +1,936 @@
+#include "render_mesh.h"
+#include "replay_timeline.h"
+#include "replay_recorder.h"
+#include "replay_playback.h"
+#include <cstdlib>
+#include <iostream>
+using namespace cv::physics;
+namespace r=cv::render;
+void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
+bool near(double a,double b,double e=1e-6){return std::abs(a-b)<e;}
+int main(){
+    for(auto kind:{ShapeKind::box,ShapeKind::prism24}){
+        auto m=r::primitive(kind);
+        check(m.indices.size()==(kind==ShapeKind::box?36u:288u),"primitive triangles");
+        for(std::size_t i=0;i<m.indices.size();i+=3){
+            const auto& a=m.vertices[m.indices[i]];
+            const auto& b=m.vertices[m.indices[i+1]];
+            const auto& c=m.vertices[m.indices[i+2]];
+            check(near(norm(a.normal),1)&&dot(a.normal,(a.position+b.position+c.position)/3)>0,"outward winding");
+            const auto area=(b.uv[0]-a.uv[0])*(c.uv[1]-a.uv[1])-(c.uv[0]-a.uv[0])*(b.uv[1]-a.uv[1]);
+            check(std::abs(area)>1e-8,"nondegenerate primitive UV triangle");
+            check(a.chart==b.chart&&b.chart==c.chart&&a.chart!=r::UvChart::none,"consistent UV chart");
+            if(kind==ShapeKind::box){
+                const unsigned axis=std::abs(a.normal.x)>0.9?1u:std::abs(a.normal.y)>0.9?2u:3u;
+                check(static_cast<unsigned>(a.chart)==axis,"face chart matches normal");
+            }else check(a.chart==(i%12<6?r::UvChart::cylinder_side:r::UvChart::cylinder_cap),"cylinder side/cap charts");
+            for(const auto* v:{&a,&b,&c})check(v->uv[0]>=0&&v->uv[0]<=4&&v->uv[1]>=0&&v->uv[1]<=1,"UV range");
+            if(kind==ShapeKind::prism24&&i%12<6)
+                check(std::max({a.uv[0],b.uv[0],c.uv[0]})-std::min({a.uv[0],b.uv[0],c.uv[0]})<=4.0/24+1e-8,"no long interpolation at cylinder seam");
+        }
+    }
+    {
+        const auto cylinder=r::primitive(ShapeKind::prism24);
+        const auto& first=cylinder.vertices[cylinder.indices.front()];
+        const auto& last=cylinder.vertices[cylinder.indices[cylinder.indices.size()-7]];
+        check(norm(first.position-last.position)<1e-8&&near(first.uv[0],0)&&near(last.uv[0],4)&&near(first.uv[1],last.uv[1]),"duplicated wrap seam");
+    }
+    // Indexed upload must preserve every GPU attribute and triangle.
+    for(const auto kind:{ShapeKind::box,ShapeKind::prism24}){
+        const auto original=r::primitive(kind),compact=r::indexed_primitive(kind);
+        check(original.indices.size()==compact.indices.size()&&compact.vertices.size()<original.vertices.size(),"indexed primitive reduces vertices");
+        check(compact.vertices.size()<=(kind==ShapeKind::box?24u:160u),"indexed vertex budget");
+        for(std::size_t k=0;k<original.indices.size();++k)
+            check(r::gpu_vertex_key(original.vertices[original.indices[k]])==r::gpu_vertex_key(compact.vertices[compact.indices[k]]),"indexed GPU attribute parity");
+    }
+    {
+        const auto low=r::indexed_primitive(ShapeKind::prism24,2);
+        check(low.indices.size()==144&&low.vertices.size()<=80,"12-sided LOD mesh budget");
+        for(std::size_t k=0;k<low.indices.size();k+=3){
+            const auto& a=low.vertices[low.indices[k]],&b=low.vertices[low.indices[k+1]],&c=low.vertices[low.indices[k+2]];
+            check(dot(a.normal,(a.position+b.position+c.position)/3)>0,"LOD outward winding");
+            const auto area=(b.uv[0]-a.uv[0])*(c.uv[1]-a.uv[1])-(b.uv[1]-a.uv[1])*(c.uv[0]-a.uv[0]);
+            check(std::abs(area)>1e-8,"LOD UV island");
+        }
+        const r::Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        r::Instance i{{},0,{{0,0,0},{0.025,0.025,0.025}}, {1,1,1}};
+        auto small=r::pack(i,r::Material::metal),legacy=r::pack(i);
+        i.shape.half={0.25,0.25,0.25};auto big=r::pack(i,r::Material::metal);
+        check(r::small_detailed_cylinder(small,identity,128,128)&&!r::small_detailed_cylinder(big,identity,128,128)&&!r::small_detailed_cylinder(legacy,identity,128,128),"screen size and legacy LOD");
+        check(!r::small_detailed_cylinder(small,identity,1080,1080),"higher resolution retains detail");
+        auto near=small;near.model[14]=-1;
+        check(!r::small_detailed_cylinder(near,identity,128,128),"near-plane conservative LOD");
+        std::vector<r::PackedInstance> source(7,small),full,reduced;
+        source.push_back(big);
+        check(!r::partition_cylinder_lod(source,identity,128,128,full,reduced),"avoid tiny extra draw call");
+        source.push_back(small);source.push_back(legacy);
+        check(r::partition_cylinder_lod(source,identity,128,128,full,reduced)&&reduced.size()==8&&full.size()==2&&full[0]==big&&full[1]==legacy,"LOD partition preserves instances and order within batches");
+    }
+    {
+        const auto p=r::pack(r::Instance{{},0,{{0,0,0},{0.5,0.5,0.5}},{0.2,0.3,0.4}});
+        std::vector<r::PackedInstance> before(64,p),next=before;
+        const auto plan=[&](bool allocation=false){return r::plan_instance_upload(before,next,allocation);};
+        check(plan().count==0,"unchanged slots reuse");
+        next[3].color[0]=0.7f;next[6].color[0]=0.8f;next[25].color[0]=0.9f;
+        const auto sparse=plan();
+        check(sparse.count==2&&sparse.instances==5&&sparse.ranges[0].first==3&&sparse.ranges[0].count==4&&sparse.ranges[1].first==25&&sparse.ranges[1].count==1,"merge small gaps only");
+        auto reconstructed=before;
+        for(std::size_t k=0;k<sparse.count;++k){
+            const auto range=sparse.ranges[k];
+            std::copy_n(next.begin()+range.first,range.count,reconstructed.begin()+range.first);
+        }
+        check(reconstructed==next,"exact sparse reconstruction");
+        check(plan(true).count==1&&plan(true).instances==64,"allocation requires full transfer");
+        next=before;next.resize(20);check(plan().count==0,"shrink unchanged prefix");
+        next=before;next.resize(65,p);
+        check(plan().count==1&&plan().ranges[0].first==64&&plan().instances==1,"append within existing allocation");
+        next=before;for(unsigned k=0;k<9;++k)next[k*5].color[1]=0.9f;
+        check(plan().count==1&&plan().instances==64,"fragmented changes bounded full transfer");
+        next=before;for(unsigned k=0;k<48;++k)next[k].color[2]=0.9f;
+        check(plan().count==1&&plan().instances==64,"dense changes full transfer");
+        next.clear();check(plan().count==0&&plan(true).count==0,"empty transfer");
+    }
+    // All six homogeneous clip planes, stable ordering and conservative
+    // handling of intersecting or malformed instances.
+    {
+        const r::Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        const auto planes=r::clip_planes(identity);
+        r::Instance i{{},0,{{0,0,0},{0.2,0.2,0.2}},{0.6,0.5,0.4}};
+        const auto inside=r::pack(i,r::Material::metal);
+        for(unsigned axis=0;axis<3;++axis)for(float sign:{-1.f,1.f}){
+            auto outside=inside;outside.model[12+axis]=2*sign;
+            check(r::outside_detailed_frustum(outside,planes),"outside each clip plane");
+            outside.model[12+axis]=1.1f*sign;
+            check(!r::outside_detailed_frustum(outside,planes),"retain intersecting bounds");
+            outside.model[12+axis]=2*sign;outside.material=0;
+            check(!r::outside_detailed_frustum(outside,planes),"legacy not culled");
+        }
+        auto outside=inside;outside.model[12]=2;
+        auto malformed=outside;malformed.normal[0]=std::numeric_limits<float>::quiet_NaN();
+        check(!r::outside_detailed_frustum(malformed,planes),"invalid attributes remain for renderer validation");
+        auto non_affine=outside;non_affine.model[3]=0.1f;
+        check(!r::outside_detailed_frustum(non_affine,planes),"non-affine retained");
+        auto rotated=inside;
+        i.shape.center={1.2,0,0};i.shape.axes=r::axes(rotation_delta({0,0,1},0.7853981633974483));
+        rotated=r::pack(i,r::Material::metal);
+        check(!r::outside_detailed_frustum(rotated,planes),"rotated corner crossing plane retained");
+        std::vector<r::PackedInstance> source(31,outside),visible;
+        check(&r::visible_detailed_instances(source,planes,visible)==&source,"small batch unchanged");
+        source.push_back(inside);source.push_back(rotated);source.push_back(inside);
+        check(&r::visible_detailed_instances(source,planes,visible)==&visible&&visible==std::vector<r::PackedInstance>{inside,rotated,inside},"stable visible ordering");
+        std::vector<r::PackedInstance> all_visible(32,inside);
+        check(&r::visible_detailed_instances(all_visible,planes,visible)==&all_visible&&visible.empty(),"no unnecessary copy");
+        r::OrbitCamera camera;camera.target={0,0,0};camera.yaw=0;camera.pitch=0;camera.distance=5;
+        auto vp=camera.matrix(1);check(bool(vp),"frustum camera");
+        const auto perspective_planes=r::clip_planes(*vp);
+        i.shape.center={0,0,0};i.shape.axes=r::axes({});
+        check(!r::outside_detailed_frustum(r::pack(i,r::Material::metal),perspective_planes),"perspective visible");
+        i.shape.center={0,0,8};
+        check(r::outside_detailed_frustum(r::pack(i,r::Material::metal),perspective_planes),"behind perspective camera");
+        i.shape.center={0,0,4.9};
+        check(!r::outside_detailed_frustum(r::pack(i,r::Material::metal),perspective_planes),"near plane intersecting retained");
+    }
+    // Whole-part solid LOD retains full geometry in CPU batches and
+    // only selects an alternative at the final render target.
+    {
+        r::Scene solids;
+        for(const auto id:{"block","reinforced_block","armor","light_block","servo"}){
+            r::Instance i{{r::Kind::part,static_cast<unsigned>(solids.instances.size()+1),0},1,
+                {{double(solids.instances.size()),0,0},{0.5,0.5,0.5}},{0.3,0.5,0.7},id};
+            i.visual_health=0.5;solids.instances.push_back(i);
+        }
+        const auto full=r::batches(solids,0,true),legacy=r::batches(solids);
+        check(full.box_lod.size()==3&&legacy.box_lod.empty(),"only closed solids eligible");
+        for(const auto& group:full.box_lod)check(group.count==7,"seven detailed boxes");
+        r::Matrix far{0.02f,0,0,0,0,0.02f,0,0,0,0,0.02f,0,0,0,0,1};
+        r::Matrix near{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        std::vector<r::PackedInstance> selected;
+        check(&r::select_box_lod(full,near,128,128,selected)==&full.boxes&&selected.empty(),"near full detail");
+        check(&r::select_box_lod(full,far,128,128,selected)==&selected&&selected.size()==full.boxes.size()-18,"far closed solids replaced");
+        for(std::size_t k=0;k<3;++k)check(selected[k]==full.box_lod[k].proxy,"proxy order and damage");
+        check(std::equal(full.boxes.begin()+21,full.boxes.end(),selected.begin()+3),"functional and hollow components unchanged");
+        check(&r::select_box_lod(full,far,1080,1080,selected)==&full.boxes,"actual resolution controls LOD");
+        auto invalid=full;invalid.boxes[0].normal[0]=std::numeric_limits<float>::quiet_NaN();
+        const auto& kept=r::select_box_lod(invalid,far,128,128,selected);
+        check(kept.size()==full.boxes.size()-12&&std::isnan(kept[0].normal[0]),"invalid component remains visible to validator");
+        invalid=full;invalid.box_lod[1].first=0;
+        check(&r::select_box_lod(invalid,far,128,128,selected)==&invalid.boxes,"overlapping ranges rejected");
+        auto near_clip=far;near_clip[14]=-1;
+        check(&r::select_box_lod(full,near_clip,128,128,selected)==&full.boxes,"near plane retains solid detail");
+    }
+    // Authored compound mesh preserves the old UV/material mapping and
+    // removes exactly the six hidden panel faces (12 triangles).
+    {
+        const auto m=r::standard_block_mesh();
+        check(m.vertices.size()==168&&m.indices.size()==216&&m.baked.size()==m.vertices.size(),"compound mesh budget");
+        unsigned painted=0,metal=0;
+        for(std::size_t k=0;k<m.indices.size();k+=3){
+            const auto a=m.indices[k],b=m.indices[k+1],c=m.indices[k+2];
+            const auto& v=m.vertices[a];
+            check(dot(cross(m.vertices[b].position-v.position,m.vertices[c].position-v.position),v.normal)>0,"compound winding");
+            const auto layer=m.baked[a][3];
+            check(layer==m.baked[b][3]&&layer==m.baked[c][3],"flat material per face");
+            if(layer==static_cast<float>(r::Material::painted))++painted;
+            else if(layer==static_cast<float>(r::Material::metal))++metal;
+            for(auto n:{a,b,c})check(std::abs(m.vertices[n].position.x)<=1.000001&&std::abs(m.vertices[n].position.y)<=1.000001&&std::abs(m.vertices[n].position.z)<=1.000001,"compound bounds");
+        }
+        check(painted==12&&metal==60,"hidden panel face removal");
+        // The compound positions, normals and baked UVs must match the
+        // original component vertices, not only the aggregate bounds.
+        const auto unit=r::indexed_primitive(ShapeKind::box);
+        r::Instance original{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{1,1,1},"block"};
+        r::Batches original_batches;
+        check(r::detailed_part(original_batches,original)&&original_batches.boxes.size()==7,"direct block recipe");
+        for(std::size_t n=0;n<m.vertices.size();++n){
+            const auto& v=unit.vertices[n%unit.vertices.size()];
+            const auto& p=original_batches.boxes[n/unit.vertices.size()];
+            const auto apply=[&](const auto& a,Vec3 x,unsigned stride){
+                return Vec3{a[0]*x.x+a[stride]*x.y+a[stride*2]*x.z,
+                    a[1]*x.x+a[stride+1]*x.y+a[stride*2+1]*x.z,
+                    a[2]*x.x+a[stride+2]*x.y+a[stride*2+2]*x.z};
+            };
+            const auto direct=apply(p.model,v.position,4)+Vec3{p.model[12],p.model[13],p.model[14]};
+            check(norm(direct-m.vertices[n].position*0.5)<1e-6,"compound position parity");
+            check(norm(apply(p.normal,v.normal,3)-m.vertices[n].normal*2)<1e-5,"compound normal parity");
+            const auto local=apply(p.model,v.position,4);
+            const auto& baked=m.baked[n];
+            check(norm(local-Vec3{baked[0],baked[1],baked[2]})<1e-6,"compound procedural phase parity");
+            const unsigned axis=static_cast<unsigned>(v.chart)-1;
+            const std::array<double,3> half{p.model[0],p.model[5],p.model[10]};
+            check(near(m.vertices[n].uv[0],(v.uv[0]-0.5)*4*half[(axis+1)%3]+0.5)&&
+                  near(m.vertices[n].uv[1],(v.uv[1]-0.5)*4*half[(axis+2)%3]+0.5),"compound UV parity");
+            check(baked[3]==p.material&&near(m.vertices[n].color.x,p.color[0]),"compound material and tint parity");
+        }
+        r::Scene fixture;
+        for(unsigned k=0;k<8;++k)fixture.instances.push_back({{r::Kind::part,k+1,0},1,{{double(k),0,0},{0.5,0.5,0.5}},{0.3,0.6,0.8},"block"});
+        const auto full=r::batches(fixture,0,true);
+        r::Matrix near{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        std::vector<r::PackedInstance> selected,merged;
+        check(r::select_box_lod(full,near,128,128,selected,&merged).empty()&&merged.size()==8&&full.boxes.size()==56,"compound group selection");
+        auto seven=full;seven.box_lod.pop_back();
+        check(&r::select_box_lod(seven,near,128,128,selected,&merged)==&seven.boxes&&merged.empty(),"small compound batch fallback");
+        auto invalid=full;invalid.boxes[0].normal[0]=std::numeric_limits<float>::quiet_NaN();
+        check(&r::select_box_lod(invalid,near,128,128,selected,&merged)==&invalid.boxes&&merged.empty(),"malformed compound fallback");
+        auto far=near;far[0]=far[5]=far[10]=0.02f;
+        check(r::select_box_lod(full,far,128,128,selected,&merged).size()==8&&merged.empty(),"distant proxy takes priority");
+    }
+    // Catalog inspection fixture: all IDs, centered footprint, both
+    // render modes, no invalid index or duplicate cell proxy.
+    {
+        check(!r::gallery_scene(cv::domain::specs.size()),"gallery invalid index");
+        for(std::size_t k=0;k<cv::domain::specs.size();++k){
+            const auto& spec=cv::domain::specs[k];
+            auto scene=r::gallery_scene(k);check(scene&&!scene->instances.empty(),"gallery catalog coverage");
+            Vec3 center{};
+            for(const auto& i:scene->instances){center=center+i.shape.center;check(i.visual_id==spec.id,"gallery catalog identity");}
+            check(norm(center)<1e-8,"gallery footprint centered");
+            auto legacy=r::batches(*scene),detail=r::batches(*scene,0,true);
+            check(!legacy.boxes.empty()||!legacy.cylinders.empty(),"gallery legacy geometry");
+            check(!detail.boxes.empty()||!detail.cylinders.empty(),"gallery detailed geometry");
+            check(detail.boxes.size()+detail.cylinders.size()<=16,"gallery bounded geometry");
+            for(const auto* group:{&detail.boxes,&detail.cylinders})
+                for(const auto& p:*group)check(r::valid_instance_attributes(p),"gallery valid packed geometry");
+        }
+    }
+    // Full gallery orientation/state coverage, including hybrid fixtures.
+    {
+        check(r::gallery_count==75&&!r::gallery_models(75,0,1,-1,true),"gallery hybrid bounds");
+        check(!r::gallery_models(0,24,1,-1,true)&&!r::gallery_models(0,0,-0.1,-1,true),"gallery invalid parameters");
+        for(std::size_t k=0;k<r::gallery_count;++k){
+            check(r::gallery_extent(k)>0,"gallery extent");
+            for(unsigned orientation=0;orientation<24;++orientation){
+                for(double state:{-1.0,0.0,0.5,1.0}){
+                    for(double health:{0.0,0.5,1.0}){
+                        auto detailed=r::gallery_models(k,orientation,health,state,true);
+                        check(detailed&&detailed->box_lod.empty()&&detailed->boxes.size()+detailed->cylinders.size()>0&&detailed->boxes.size()+detailed->cylinders.size()<=16,"gallery state geometry budget");
+                        for(const auto* group:{&detailed->boxes,&detailed->cylinders})
+                            for(const auto& p:*group)check(r::valid_instance_attributes(p),"gallery state valid geometry");
+                    }
+                }
+                auto legacy=r::gallery_models(k,orientation,1,-1,false);
+                check(legacy&&legacy->boxes.size()+legacy->cylinders.size()>0,"gallery legacy orientation");
+            }
+        }
+        check(r::gallery_extent(75)==0,"gallery extent invalid index");
+        for(std::size_t k=0;k<cv::domain::specs.size();++k)if(cv::domain::specs[k].id=="switch"||cv::domain::specs[k].id=="gripper"||cv::domain::specs[k].id=="lamp"){
+            auto off=r::gallery_models(k,0,1,0,true),on=r::gallery_models(k,0,1,1,true);
+            check(off&&on&&(off->boxes!=on->boxes||off->cylinders!=on->cylinders),"gallery functional state visible");
+        }
+    }
+    {
+        check(r::gallery_capture_side(2400,1080)==512&&r::gallery_capture_side(250,320)==250&&r::gallery_capture_side(0,320)==0,"gallery capture bounded side");
+        std::vector<std::uint8_t> rgba{255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255};
+        std::vector<std::uint32_t> argb;
+        check(r::gallery_argb(rgba,2,argb)&&argb==std::vector<std::uint32_t>{0xff0000ffu,0xffffffffu,0xffff0000u,0xff00ff00u},"gallery readback row flip and ARGB");
+        check(!r::gallery_argb(rgba,3,argb)&&!r::gallery_argb(rgba,513,argb)&&!r::gallery_argb(rgba,0,argb),"gallery readback invalid size");
+    }
+    // Resident mirror and scratch batch reuse: same values and ordering,
+    // including sparse edits, shrink/grow, empty frames and mode changes.
+    {
+        std::vector<r::PackedInstance> before(32),next=before;
+        before.reserve(64);
+        const auto capacity=before.capacity();
+        next[3].color[0]=0.5f;next[25].color[1]=0.75f;
+        auto plan=r::plan_instance_upload(before,next,false);
+        check(plan.count==2&&plan.instances==2,"resident sparse copy plan");
+        r::update_resident(before,next,plan);
+        check(before==next&&before.capacity()==capacity,"resident sparse copy parity");
+        next.resize(8);plan=r::plan_instance_upload(before,next,false);
+        check(plan.count==0,"resident shrink no upload");
+        r::update_resident(before,next,plan);
+        check(before==next&&before.capacity()==capacity,"resident shrink parity");
+        next.resize(32);next[31].color[2]=0.9f;
+        plan=r::plan_instance_upload(before,next,false);r::update_resident(before,next,plan);
+        check(before==next&&before.capacity()==capacity,"resident regrow parity");
+        next.clear();r::update_resident(before,next,r::plan_instance_upload(before,next,false));
+        check(before.empty()&&before.capacity()==capacity,"resident empty parity");
+        r::Scene fixture;
+        for(unsigned n=0;n<12;++n)fixture.instances.push_back({{r::Kind::part,n+1,0},0,{{double(n),0,0},{0.5,0.5,0.5}},{0.3,0.5,0.7},"block"});
+        r::Batches scratch;
+        r::scene_batches_into(scratch,fixture,r::SpringStyle::coil,true);
+        const auto boxes_capacity=scratch.boxes.capacity(),lod_capacity=scratch.box_lod.capacity();
+        for(bool detailed:{false,true,false,true}){
+            const auto expected=r::scene_batches(fixture,r::SpringStyle::coil,detailed);
+            r::scene_batches_into(scratch,fixture,r::SpringStyle::coil,detailed);
+            check(scratch.boxes==expected.boxes&&scratch.cylinders==expected.cylinders&&scratch.box_lod.size()==expected.box_lod.size(),"scratch batch parity");
+            for(std::size_t i=0;i<scratch.box_lod.size();++i){
+                const auto& a=scratch.box_lod[i];const auto& b=expected.box_lod[i];
+                check(a.first==b.first&&a.count==b.count&&a.proxy==b.proxy&&a.standard_block==b.standard_block,"scratch LOD parity");
+            }
+            check(scratch.boxes.capacity()==boxes_capacity&&scratch.box_lod.capacity()==lod_capacity,"scratch capacity reused");
+        }
+        r::scene_batches_into(scratch,r::Scene{},r::SpringStyle::simple,false);
+        check(scratch.boxes.empty()&&scratch.cylinders.empty()&&scratch.box_lod.empty()&&scratch.boxes.capacity()==boxes_capacity,"scratch empty clears metadata");
+    }
+    Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
+    check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
+    auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");
+    for(std::size_t i=0;i<mesh->vertices.size();i+=3){
+        const auto& a=mesh->vertices[i];const auto& b=mesh->vertices[i+1];const auto& c=mesh->vertices[i+2];
+        auto p=(a.position+b.position+c.position)/3;auto sample=g.sample(p);
+        check(near(p.y,sample.height)&&dot(a.normal,sample.normal)>0.999,"terrain parity");
+    }
+    auto b=Body::box({0,3,0},{1,1,1},10);
+    check(b&&b->reset({{0,3,0},{}},{12,0,0})&&b->step(1.0/120,{},std::nullopt),"interpolation setup");
+    check(near(r::interpolated(*b,0.5).center.x,0.05),"interpolated position");
+    cv::domain::Blueprint d;
+    auto add=[&](const char* kind,cv::vehicle::Cell p){auto id=d.next_id;check(cv::domain::add_part(d,kind,p)==cv::domain::Fault::none,"part");return id;};
+    auto cab=add("cab",{0,1,0});auto connector=add("block",{0,1,1});auto motor=add("motor",{0,1,2});
+    add("wheel_drive",{-1,1,0});add("wheel_drive",{1,1,0});add("wheel_free",{-1,1,2});add("wheel_free",{1,1,2});
+    d.parts.front().settings["paint"]={{"value",2.0}};
+    auto v=Vehicle::create(d);check(bool(v),"vehicle");
+    check(v->add_prop({80,PropKind::barrel,{4,1,4},{0.5,0.7,0.5},20,{}})&&v->add_obstacle(90,{8,1,8},{1,1,1}),"props");
+    check(bool(v->add_rope(v->root_id(),80,v->body().pose().center,{4,1,4},8)),"rope");
+    auto scene=r::capture(*v);auto batches=r::batches(scene);
+    {
+        for(const auto& spec:cv::domain::specs)for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+            const cv::vehicle::Cell anchor{1,2,3};
+            std::vector<cv::vehicle::Cell> expected,visited;
+            for(int x=-(spec.size.x/2);x<=spec.size.x/2;++x)
+                for(int y=0;y<spec.size.y;++y)for(int z=0;z<spec.size.z;++z)
+                    expected.push_back(cv::vehicle::add(anchor,cv::vehicle::transform(cv::domain::bases[yaw],{x,y,z})));
+            cv::domain::for_each_footprint(spec,anchor,yaw,[&](auto c){visited.push_back(c);});
+            check(visited==expected&&cv::domain::footprint(spec,anchor,yaw)==expected,"visitor canonical footprint");
+        }
+        unsigned visited=0;
+        cv::domain::for_each_footprint(cv::domain::specs.front(),{},24,[&](auto){++visited;});
+        check(visited==0,"invalid footprint orientation");
+        r::Scene scratch;
+        scratch.instances.reserve(256);scratch.ropes.reserve(32);scratch.springs.reserve(32);scratch.actuator_rods.reserve(32);
+        const auto cap=scratch.instances.capacity(),rope_cap=scratch.ropes.capacity();
+        r::OrbitCamera camera;
+        r::CaptureScratch lookup;
+        lookup.rebuild(v->world(),0);
+        const auto pose_capacity=lookup.poses.capacity();
+        for(double alpha:{0.0,0.5,1.0}){
+            lookup.rebuild(v->world(),alpha);
+            const auto prior=r::capture_poses(v->world(),alpha);
+            for(const auto& [id,pose]:prior){
+                check(lookup.poses.contains(id)&&norm(lookup.poses.at(id).center-pose.center)<1e-12,"flat pose parity");
+            }
+            check(!lookup.poses.contains(0)&&lookup.poses.capacity()==pose_capacity,"flat pose reuse and missing ID");
+            r::Scene reference;
+            std::set<BodyId> owners;
+            r::capture_vehicle(reference,*v,prior,alpha,owners);
+            r::capture_environment(reference,v->world(),prior,owners);
+            r::sort_scene(reference);
+            r::capture_into(scratch,*v,alpha,&lookup);
+            const auto old_bytes=cv::replay::encode_sample({0,0,0,camera,reference});
+            const auto new_bytes=cv::replay::encode_sample({0,0,0,camera,scratch});
+            check(old_bytes&&new_bytes&&*old_bytes==*new_bytes,"flat capture reference parity");
+            check(lookup.wheels.empty()&&lookup.owned.size()==owners.size(),"no retained wheel pointers");
+        }
+        for(double alpha:{0.0,0.5,1.0}){
+            const auto expected=r::capture(*v,alpha);
+            scratch.actuator_rods.push_back({{1,2,3},{4,5,6}});
+            r::capture_into(scratch,*v,alpha);
+            const auto a=cv::replay::encode_sample({0,0,0,camera,expected});
+            const auto b=cv::replay::encode_sample({0,0,0,camera,scratch});
+            check(a&&b&&*a==*b,"reused capture replay byte parity");
+            check(scratch.actuator_rods.size()==expected.actuator_rods.size()&&scratch.instances.capacity()==cap&&scratch.ropes.capacity()==rope_cap,"capture clears stale data and reuses capacity");
+        }
+    }
+    check(scene.instances.size()==9&&batches.boxes.size()==4&&batches.cylinders.size()==5&&scene.ropes.size()==1,"batches");
+    check(std::any_of(scene.instances.begin(),scene.instances.end(),[&](const auto& i){return i.key.kind==r::Kind::part&&i.key.id==cab&&norm(i.color-cv::domain::paint_palette[2])<1e-8;}),"runtime paint color");
+    auto detailed=r::batches(scene,0,true);
+    check(detailed.boxes.size()>batches.boxes.size()&&detailed.cylinders.size()>batches.cylinders.size(),"detailed local model pack expands geometry");
+    check(r::batches(scene).boxes==batches.boxes&&r::batches(scene).cylinders==batches.cylinders,"legacy mode unchanged");
+    const auto textures=r::material_pixels_data();
+    check(textures==r::material_pixels_data(),"deterministic material pixels");
+    std::uint32_t seed=0x5d931a7bu;
+    for(std::size_t p=0;p<r::material_pixels;++p){
+        seed=1664525u*seed+1013904223u;
+        check(textures[p]==64u+(seed>>25),"legacy texture byte parity");
+    }
+    for(unsigned a=0;a<r::material_layers;++a)for(unsigned b=a+1;b<r::material_layers;++b)
+        check(!std::equal(textures.begin()+a*r::material_pixels,textures.begin()+(a+1)*r::material_pixels,textures.begin()+b*r::material_pixels),"distinct material tiles");
+    unsigned supported=0;
+    std::set<unsigned> used_materials;
+    for(const auto& spec:cv::domain::specs){
+        r::Instance instance{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec.color,spec.id};
+        r::Batches model;
+        if(!r::detailed_part(model,instance))continue;
+        ++supported;
+        check(!model.boxes.empty()||!model.cylinders.empty(),"model nonempty");
+        check(model.boxes.size()+model.cylinders.size()<=16,"bounded first model pack");
+        for(const auto* group:{&model.boxes,&model.cylinders})for(const auto& p:*group){
+            for(float x:p.model)check(std::isfinite(x),"finite model transform");
+            for(float x:p.normal)check(std::isfinite(x),"finite normal transform");
+            check(p.material>=1&&p.material<r::material_layers&&std::floor(p.material)==p.material,"valid detailed material");
+            used_materials.insert(static_cast<unsigned>(p.material));
+        }
+        // Every supported model must remain inside its complete footprint
+        // for every legal orientation. The origin is the first occupied
+        // cell, so its local interval is [-0.5,size-0.5] on each axis.
+        for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+            instance.visual_axes=r::part_visual_axes(yaw);
+            r::Batches oriented;
+            check(r::detailed_part(oriented,instance),"rotated model");
+            for(bool cylinder:{false,true}){
+                const auto mesh=r::primitive(cylinder?ShapeKind::prism24:ShapeKind::box);
+                for(const auto& p:cylinder?oriented.cylinders:oriented.boxes){
+                    for(const auto& v:mesh.vertices){
+                        const auto x=v.position;
+                        const Vec3 point{p.model[0]*x.x+p.model[4]*x.y+p.model[8]*x.z+p.model[12],
+                            p.model[1]*x.x+p.model[5]*x.y+p.model[9]*x.z+p.model[13],
+                            p.model[2]*x.x+p.model[6]*x.y+p.model[10]*x.z+p.model[14]};
+                        const auto& axes=instance.visual_axes;
+                        const Vec3 q{dot(point,axes[0]),dot(point,axes[1]),dot(point,axes[2])};
+                        check(q.x>=-0.500001&&q.y>=-0.500001&&q.z>=-0.500001&&
+                              q.x<=spec.size.x-0.499999&&q.y<=spec.size.y-0.499999&&q.z<=spec.size.z-0.499999,"model inside footprint envelope");
+                    }
+                }
+            }
+        }
+    }
+    check(supported==cv::domain::specs.size()&&supported==69&&used_materials.size()==r::material_layers-1,"full catalog model and material coverage");
+    // Cache is catalog-bounded, paint independent and produces the same
+    // geometry as the direct generator, including arbitrary body rotation.
+    {
+        const auto& models=r::local_model_catalog();
+        unsigned cached=0;
+        const auto same=[](const r::Batches& a,const r::Batches& b){
+            for(const auto& pair:std::array<std::pair<const std::vector<r::PackedInstance>*,const std::vector<r::PackedInstance>*>,2>{{{&a.boxes,&b.boxes},{&a.cylinders,&b.cylinders}}}){
+                if(pair.first->size()!=pair.second->size())return false;
+                for(std::size_t k=0;k<pair.first->size();++k){
+                    const auto& x=(*pair.first)[k];const auto& y=(*pair.second)[k];
+                    if(x.material!=y.material)return false;
+                    for(unsigned n=0;n<16;++n)if(!near(x.model[n],y.model[n],2e-6))return false;
+                    for(unsigned n=0;n<9;++n)if(!near(x.normal[n],y.normal[n],2e-5))return false;
+                    for(unsigned n=0;n<3;++n)if(!near(x.color[n],y.color[n],1e-6))return false;
+                }
+            }
+            return true;
+        };
+        for(std::size_t k=0;k<cv::domain::specs.size();++k){
+            const auto& spec=cv::domain::specs[k];
+            check(models[k].valid==r::cacheable_model(spec),"exact static cache coverage");
+            if(models[k].valid){++cached;check(models[k].pieces.size()<=16,"bounded local recipe");}
+            for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw)for(auto color:{Vec3{0,0,0},Vec3{1,1,1},Vec3{0.12,0.57,0.91}}){
+                r::Instance i{{r::Kind::part,1,0},1,{{2.25,-1.7,3.8},{0.5,0.5,0.5}},color,spec.id,
+                    r::part_visual_axes(yaw,rotation_delta({0.3,-0.5,0.2},0.8))};
+                i.grip_closed=true;i.electrical_level=0.37;i.motion_level=0.81;
+                r::Batches direct,cached_model;
+                check(r::detailed_part(direct,i)&&r::cached_detailed_part(cached_model,i)&&same(direct,cached_model),"cached/direct geometry and paint parity");
+            }
+        }
+        check(cached>=40&&cached<models.size()&& &models==&r::local_model_catalog(),"one immutable bounded catalog");
+    }
+    // Compare mechanical models with identical colors/material-independent
+    // geometry so that catalog variants do not rely on color alone.
+    const auto shape_for=[&](std::string_view id,bool closed=false){
+        r::Instance i{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{0.5,0.5,0.5},id};
+        i.grip_closed=closed;
+        r::Batches b;
+        check(r::detailed_part(b,i),"equipment model");
+        std::vector<std::array<float,16>> result;
+        for(const auto& p:b.boxes)result.push_back(p.model);
+        for(const auto& p:b.cylinders)result.push_back(p.model);
+        return result;
+    };
+    // Verify the visible powertrain details without depending on paint.
+    const std::array<std::string_view,3> combustion{"motor_light","motor","motor_heavy"};
+    const std::array<std::string_view,3> electric{"electric_motor_light","electric_motor","electric_motor_heavy"};
+    for(std::size_t k=0;k<combustion.size();++k){
+        r::Batches b;
+        const auto* spec=cv::domain::find_spec(combustion[k]);
+        check(r::detailed_part(b,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"combustion motor");
+        check(b.boxes.size()==5+k&&b.cylinders.size()==4,"combustion rib and shaft count");
+        check(std::count_if(b.cylinders.begin(),b.cylinders.end(),[](const auto& p){return std::abs(p.model[12])>0.44;})==2,"combustion exposed shaft ends");
+        check(shape_for(combustion[k])!=shape_for(electric[k]),"electric and combustion distinct");
+    }
+    for(const auto* id:{"battery_light","battery","battery_large"}){
+        const auto* spec=cv::domain::find_spec(id);
+        r::Batches b;
+        check(r::detailed_part(b,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"battery model");
+        check(b.boxes.size()>=2&&b.cylinders.size()==2,"battery terminal geometry");
+        const auto& lid=b.boxes[1];
+        const double lid_top=lid.model[13]+std::abs(lid.model[5]);
+        for(const auto& terminal:b.cylinders)
+            check(terminal.model[13]-std::abs(terminal.model[5])<=lid_top+1e-6&&terminal.model[13]+std::abs(terminal.model[5])>lid_top,"battery terminal contacts lid");
+    }
+    // Generator saddle, filler and terminal seating; radiator port
+    // exposure. These tests are geometry assertions, not a visual verdict.
+    for(const auto* id:{"generator","generator_heavy"}){
+        const auto* spec=cv::domain::find_spec(id);
+        r::Batches model;
+        check(r::detailed_part(model,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"generator model");
+        const auto bottom=[](const auto& p){return p.model[13]-std::abs(p.model[5]);};
+        const auto top=[](const auto& p){return p.model[13]+std::abs(p.model[5]);};
+        check(model.boxes.size()>=7&&model.cylinders.size()==5,"generator hardware count");
+        check(bottom(model.boxes[1])<top(model.boxes[0])&&top(model.boxes[1])>bottom(model.boxes[2]),"generator saddle joins engine to skid");
+        check(model.boxes.size()+model.cylinders.size()<=16,"generator budget");
+    }
+    {
+        const auto* spec=cv::domain::find_spec("radiator");
+        r::Batches model;
+        check(r::detailed_part(model,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"radiator model");
+        check(model.boxes.size()==11&&model.cylinders.size()==4,"radiator fin rails and ports");
+        const auto top=model.boxes[0].model[5];
+        for(std::size_t k=2;k<4;++k){
+            const auto& port=model.cylinders[k];
+            check(std::abs(port.model[13])-std::abs(port.model[5])<top&&std::abs(port.model[13])+std::abs(port.model[5])>top+0.03,"radiator seated visible hose neck");
+        }
+    }
+    {
+        // A non-square damper must respect the narrower radial extent.
+        r::Batches model;
+        r::Instance link{{r::Kind::flex,1,0},0,{{0,0,0},{0.12,0.04,1}},{0.6,0.7,0.8}};
+        r::append_editor_flex(model,link,cv::frame::FlexKind::damper);
+        check(model.cylinders.size()==3,"damper hardware count");
+        for(const auto& p:model.cylinders){
+            const auto primitive=r::indexed_primitive(ShapeKind::prism24);
+            for(const auto& v:primitive.vertices){
+                const auto q=v.position;
+                const double y=p.model[1]*q.x+p.model[5]*q.y+p.model[9]*q.z+p.model[13];
+                check(std::abs(y)<=0.04+1e-6,"damper narrow cross section");
+            }
+        }
+    }
+    const std::array<std::string_view,10> equipment{"cargo","coupler","trailer_hitch","servo","servo_heavy","piston","piston_long","actuator_head","gripper","winch"};
+    for(std::size_t i=0;i<equipment.size();++i)for(std::size_t k=i+1;k<equipment.size();++k)
+        check(shape_for(equipment[i])!=shape_for(equipment[k]),"equipment distinct geometry");
+    check(shape_for("gripper",true)!=shape_for("gripper",false),"grip state changes jaw geometry");
+    const std::array<std::string_view,29> electronics{
+        "pulse","rapid","heavy_pulse","turret","wire","switch","lamp",
+        "sensor_distance","sensor_speed","sensor_tilt","sensor_position","sensor_charge",
+        "logic_and","logic_or","logic_not","logic_compare","logic_timer","logic_input",
+        "logic_xor","logic_nand","logic_nor","logic_add","logic_subtract","logic_multiply",
+        "logic_min","logic_max","logic_latch","logic_edge","logic_constant"};
+    for(std::size_t i=0;i<electronics.size();++i)for(std::size_t k=i+1;k<electronics.size();++k)
+        check(shape_for(electronics[i])!=shape_for(electronics[k]),"M05 distinct geometry without paint");
+    // Audit same-facing coplanar box faces in the canonical structural
+    // models. Opposite-facing contact faces are allowed; a positive-area
+    // same-facing overlap is a potential depth-buffer conflict.
+    {
+        const auto no_coplanar_overlap=[](const std::vector<r::PackedInstance>& boxes){
+            for(std::size_t i=0;i<boxes.size();++i)for(std::size_t j=i+1;j<boxes.size();++j){
+                const auto& first=boxes[i].model;
+                const auto& second=boxes[j].model;
+                std::array<double,3> c1{first[12],first[13],first[14]},c2{second[12],second[13],second[14]};
+                std::array<double,3> h1{std::abs(first[0]),std::abs(first[5]),std::abs(first[10])},
+                    h2{std::abs(second[0]),std::abs(second[5]),std::abs(second[10])};
+                for(unsigned axis=0;axis<3;++axis)for(double sign:{-1.0,1.0}){
+                    if(std::abs(c1[axis]+sign*h1[axis]-c2[axis]-sign*h2[axis])>1e-6)continue;
+                    const auto overlap=[&](unsigned k){
+                        return std::min(c1[k]+h1[k],c2[k]+h2[k])-std::max(c1[k]-h1[k],c2[k]-h2[k]);
+                    };
+                    if(overlap((axis+1)%3)>1e-6&&overlap((axis+2)%3)>1e-6)return false;
+                }
+            }
+            return true;
+        };
+        // Negative control: overlapping equal-depth faces must be detected.
+        r::Batches bad;
+        const r::Instance fixture{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{0.5,0.5,0.5},"block"};
+        bad.boxes.push_back(r::pack(fixture));bad.boxes.push_back(bad.boxes.front());
+        check(!no_coplanar_overlap(bad.boxes),"coplanar audit negative control");
+        for(const auto* id:{"block","light_block","reinforced_block","armor","armor_long","beam_2","beam_3","beam_5","crossbeam_3","pillar","platform"}){
+            const auto* spec=cv::domain::find_spec(id);
+            r::Batches model;
+            check(r::detailed_part(model,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec->color,spec->id}),"structural audit model");
+            check(model.cylinders.empty()&&no_coplanar_overlap(model.boxes),"structural same-facing planes");
+            if(spec->id=="platform"){
+                check(model.boxes.size()==8,"platform component budget");
+                const auto& deck=model.boxes[0].model;
+                const double bottom=deck[13]-std::abs(deck[5]);
+                for(std::size_t k=5;k<8;++k){
+                    const auto& rib=model.boxes[k].model;
+                    check(rib[13]+std::abs(rib[5])>bottom,"platform rib contacts deck");
+                }
+            }
+        }
+        for(unsigned axis=0;axis<3;++axis){
+            std::array<double,3> half{0.12,0.08,0.10};half[axis]=1.7;
+            r::Batches beam;
+            check(r::detailed_frame_beam(beam,{{r::Kind::beam,1,0},0,{{0,0,0},{half[0],half[1],half[2]}},{0.5,0.5,0.5}}),"freeform structural audit");
+            check(beam.boxes.size()==5&&no_coplanar_overlap(beam.boxes),"freeform beam same-facing planes");
+        }
+    }
+    // All occupied-cell proxies remain available in legacy batches. Only
+    // the first emits a continuous detailed structural model, regardless
+    // of orientation or scene order.
+    for(const auto* id:{"beam_2","beam_3","beam_5","crossbeam_3","pillar","platform","armor_long"}){
+        const auto& spec=*cv::domain::find_spec(id);
+        for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+            r::Scene structure;
+            const auto footprint=cv::domain::footprint(spec,{0,8,0},yaw);
+            std::uint32_t piece=0;
+            for(auto c:footprint)structure.instances.push_back({{r::Kind::part,1,piece++},0,
+                {{double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5}},spec.color,spec.id,r::part_visual_axes(yaw)});
+            check(footprint.size()>1,"multi-cell model fixture");
+            const auto legacy=r::batches(structure);
+            check(legacy.boxes.size()==footprint.size()&&legacy.cylinders.empty(),"legacy occupied cells preserved");
+            r::Batches first;
+            check(r::detailed_part(first,structure.instances.front()),"complete structural model");
+            const auto model=r::batches(structure,0,true);
+            check(model.boxes==first.boxes&&model.cylinders==first.cylinders,"one model per multi-cell part");
+            std::reverse(structure.instances.begin(),structure.instances.end());
+            const auto reversed=r::batches(structure,0,true);
+            check(reversed.boxes==model.boxes&&reversed.cylinders==model.cylinders,"multi-cell model independent of snapshot order");
+        }
+    }
+    for(unsigned axis=0;axis<3;++axis){
+        const auto a=r::axes(rotation_delta({0,1,0},0.47));
+        std::array<double,3> h{0.08,0.08,0.08};h[axis]=1.7;
+        const r::Instance beam{{r::Kind::beam,1,0},0,{{1,2,3},{h[0],h[1],h[2]},a},{0.6,0.7,0.8}};
+        r::Scene frame;frame.instances.push_back(beam);
+        const auto simple=r::batches(frame),detailed=r::batches(frame,0,true);
+        check(simple.boxes.size()==1&&detailed.boxes.size()==5&&detailed.cylinders.empty(),"freeform beam I-section");
+        const auto mesh=r::primitive(ShapeKind::box);
+        for(const auto& p:detailed.boxes)for(const auto& v:mesh.vertices){
+            const auto x=v.position;
+            const Vec3 point{p.model[0]*x.x+p.model[4]*x.y+p.model[8]*x.z+p.model[12]-1,
+                p.model[1]*x.x+p.model[5]*x.y+p.model[9]*x.z+p.model[13]-2,
+                p.model[2]*x.x+p.model[6]*x.y+p.model[10]*x.z+p.model[14]-3};
+            for(unsigned k=0;k<3;++k)check(std::abs(dot(point,a[k]))<=h[k]+1e-6,"frame beam stays within oriented bounds");
+        }
+    }
+    for(bool off:{false,true}){
+        const auto wheel=[&](std::string_view id){
+            r::Batches result;
+            check(r::detailed_part(result,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{0.5,0.5,0.5},id}),"wheel variant");
+            // Compare geometry alone, not palette or material.
+            std::vector<std::array<float,16>> shape;
+            for(const auto& p:result.boxes)shape.push_back(p.model);
+            for(const auto& p:result.cylinders)shape.push_back(p.model);
+            return shape;
+        };
+        const auto drive=wheel(off?"wheel_offroad_drive":"wheel_drive");
+        const auto steer=wheel(off?"wheel_offroad_steer":"wheel_steer");
+        const auto free=wheel(off?"wheel_offroad_free":"wheel_free");
+        check(drive!=steer&&steer!=free&&drive!=free,"wheel roles differ in geometry");
+    }
+    // Tire components must fit inside the physical prism, including
+    // corners of each off-road lug. Check all actual mesh vertices
+    // against every supporting plane, in every catalog orientation.
+    for(const auto& spec:cv::domain::specs)if(spec.has(cv::domain::Flag::wheel)){
+        for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+            const auto a=r::part_visual_axes(yaw);
+            const double radius=0.49,width=tire_half_width;
+            r::Instance i{{r::Kind::wheel,1,0},0,{{1,2,3},{radius,width,radius},{a[2],a[0],a[1]},ShapeKind::prism24},spec.color,spec.id,a};
+            r::Batches models;check(r::detailed_part(models,i),"physical wheel model");
+            for(bool cylinder:{false,true}){
+                const auto primitive=r::indexed_primitive(cylinder?ShapeKind::prism24:ShapeKind::box);
+                const auto& group=cylinder?models.cylinders:models.boxes;
+                for(const auto& p:group)for(const auto& v:primitive.vertices){
+                    const auto q=v.position;
+                    const Vec3 point{p.model[0]*q.x+p.model[4]*q.y+p.model[8]*q.z+p.model[12]-1,
+                        p.model[1]*q.x+p.model[5]*q.y+p.model[9]*q.z+p.model[13]-2,
+                        p.model[2]*q.x+p.model[6]*q.y+p.model[10]*q.z+p.model[14]-3};
+                    check(std::abs(dot(point,a[0]))<=width+1e-6,"wheel physical width");
+                    for(unsigned k=0;k<24;++k){
+                        const auto theta=(k+0.5)*std::acos(-1.0)/12;
+                        const auto normal=a[1]*std::cos(theta)+a[2]*std::sin(theta);
+                        check(dot(point,normal)<=radius*std::cos(std::acos(-1.0)/24)+1e-6,"wheel physical polygon");
+                    }
+                }
+            }
+        }
+    }
+    // Orientation witness must be visible and in a common asymmetric
+    // location; all 17 logic parts still fit the 16-component budget.
+    for(const auto& spec:cv::domain::specs)if(spec.id.starts_with("logic_")){
+        r::Batches b;
+        check(r::detailed_part(b,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec.color,spec.id}),"logic witness model");
+        check(b.boxes.size()+b.cylinders.size()<=16,"logic marker budget");
+        check(std::any_of(b.boxes.begin(),b.boxes.end(),[](const auto& p){
+            return near(p.model[12],-0.285)&&near(p.model[13],0.335)&&near(p.model[14],0.285)&&near(p.color[0],0.89);
+        }),"logic asymmetric orientation witness");
+    }
+    // Damage and repair propagate from the real vehicle to the detailed
+    // snapshot. Each subpiece keeps its transform and material.
+    const auto damaged_model=[&](const r::Instance& i){r::Scene x;x.instances.push_back(i);return r::batches(x,0,true);};
+    const auto instance_for=[&](const r::Scene& x,PartId id){
+        const auto it=std::find_if(x.instances.begin(),x.instances.end(),[&](const auto& i){return i.key.kind==r::Kind::part&&i.key.id==id;});
+        check(it!=x.instances.end(),"damage fixture part");return *it;
+    };
+    const auto pristine=instance_for(scene,motor);
+    check(pristine.visual_health==1,"pristine snapshot health");
+    const auto pristine_model=damaged_model(pristine);
+    check(v->hit_part(motor,10),"nonfatal motor damage");
+    const auto worn=instance_for(r::capture(*v),motor);
+    check(worn.visual_health>0&&worn.visual_health<1&&near(worn.visual_health,v->damage().health(motor)),"actual visual health");
+    const auto worn_model=damaged_model(worn);
+    for(const auto& pair:std::array<std::pair<const std::vector<r::PackedInstance>*,const std::vector<r::PackedInstance>*>,2>{{{&pristine_model.boxes,&worn_model.boxes},{&pristine_model.cylinders,&worn_model.cylinders}}}){
+        check(pair.first->size()==pair.second->size(),"damage keeps component count");
+        for(std::size_t k=0;k<pair.first->size();++k){
+            const auto& a=(*pair.first)[k];const auto& b=(*pair.second)[k];
+            check(a.model==b.model&&a.normal==b.normal&&a.material==b.material,"damage keeps transforms and materials");
+            check(a.color!=b.color,"all components reflect wear");
+        }
+    }
+    check(v->repair_attached(100,motor)>0,"repair motor");
+    const auto repaired=instance_for(r::capture(*v),motor);
+    check(repaired.visual_health==1&&damaged_model(repaired).boxes==pristine_model.boxes&&damaged_model(repaired).cylinders==pristine_model.cylinders,"repair restores visual state");
+    // Legacy rendering ignores the added metadata.
+    r::Scene legacy_damage;legacy_damage.instances.push_back(pristine);
+    const auto old=r::batches(legacy_damage);
+    legacy_damage.instances.front().visual_health=0.4;
+    check(r::batches(legacy_damage).boxes==old.boxes,"legacy damage metadata ignored");
+    // Real electrical runtime, not an invented presentation state.
+    {
+        auto electrical=d;
+        const auto battery=electrical.next_id;
+        check(cv::domain::add_part(electrical,"battery",{0,2,0})==cv::domain::Fault::none,"visual battery fixture");
+        const auto sw=electrical.next_id;
+        check(cv::domain::add_part(electrical,"switch",{0,3,0})==cv::domain::Fault::none,"visual switch fixture");
+        const auto lamp=electrical.next_id;
+        check(cv::domain::add_part(electrical,"lamp",{0,4,0})==cv::domain::Fault::none,"visual lamp fixture");
+        auto car=Vehicle::create(electrical);check(bool(car),"electrical vehicle");
+        car->collision_damage(false);
+        const auto initial=r::capture(*car);
+        check(instance_for(initial,battery).electrical_level==1&&instance_for(initial,sw).electrical_level==1&&instance_for(initial,lamp).electrical_level==0,"initial electrical levels");
+        check(bool(car->step(1.0/120)),"power tick");
+        const auto powered=r::capture(*car);
+        const auto charged=instance_for(powered,battery),closed=instance_for(powered,sw),lit=instance_for(powered,lamp);
+        check(charged.electrical_level<1&&charged.electrical_level>0&&near(charged.electrical_level,car->energy().charge(battery)/120),"actual charge");
+        check(closed.electrical_level==1&&lit.electrical_level==1,"actual lamp supply");
+        check(car->energy().set_switch(sw,false)&&car->step(1.0/120),"open electrical path");
+        const auto off=r::capture(*car);
+        const auto opened=instance_for(off,sw),unlit=instance_for(off,lamp);
+        check(opened.electrical_level==0&&unlit.electrical_level==0,"open switch and unpowered lamp");
+        // Physics advances between the two captures. Compare their actual
+        // electrical states above, then isolate rendering on one world pose.
+        auto off_at_same_pose=lit;off_at_same_pose.electrical_level=unlit.electrical_level;
+        const auto a=damaged_model(lit),b=damaged_model(off_at_same_pose);
+        check(a.cylinders.size()==b.cylinders.size()&&a.cylinders.back().model==b.cylinders.back().model&&a.cylinders.back().color!=b.cylinders.back().color,"lamp brightness only");
+        auto open_at_same_pose=closed;open_at_same_pose.electrical_level=opened.electrical_level;
+        const auto closed_model=damaged_model(closed),opened_model=damaged_model(open_at_same_pose);
+        check(closed_model.boxes.front()==opened_model.boxes.front()&&closed_model.boxes.back().model!=opened_model.boxes.back().model,"switch lever moves");
+        auto empty=charged;empty.electrical_level=0;
+        const auto full_model=damaged_model(charged),empty_model=damaged_model(empty);
+        check(full_model.boxes.size()==empty_model.boxes.size()&&full_model.boxes.back().model==empty_model.boxes.back().model&&full_model.boxes.back().color!=empty_model.boxes.back().color,"charge bars reflect storage");
+        check(car->energy().set_relay(sw,true)&&car->energy().switch_closed(sw),"relay overrides manual");
+        check(car->energy().set_switches_enabled(false)&&!car->energy().switch_closed(sw),"global switch override");
+        r::Scene l;l.instances={lit};r::Scene u;u.instances={off_at_same_pose};
+        check(r::batches(l).boxes==r::batches(u).boxes&&r::batches(l).cylinders==r::batches(u).cylinders,"electrical state legacy parity");
+    }
+    // Real turret yaw drives only the moving assembly, never the collider.
+    {
+        auto draft=d;
+        const auto id=draft.next_id;
+        check(cv::domain::add_part(draft,"turret",{0,2,0})==cv::domain::Fault::none,"turret fixture");
+        auto car=Vehicle::create(draft);check(bool(car),"turret vehicle");
+        const auto straight=instance_for(r::capture(*car),id);
+        check(near(straight.motion_level,0.5),"initial turret yaw");
+        check(car->aim_weapon(id,std::acos(-1.0)/2),"turret aim");
+        const auto turned=instance_for(r::capture(*car),id);
+        check(near(turned.motion_level,0.75)&&turned.electrical_level==-1,"actual turret angle");
+        const auto a=damaged_model(straight),b=damaged_model(turned);
+        check(a.boxes.front()==b.boxes.front()&&a.cylinders[0]==b.cylinders[0]&&a.cylinders[1]==b.cylinders[1],"fixed turret base");
+        const auto axis=Vec3{b.cylinders.back().model[4],b.cylinders.back().model[5],b.cylinders.back().model[6]};
+        check(dot(axis,turned.visual_axes[0])>0&&norm(cross(axis,turned.visual_axes[0]))<1e-7,"rotating emitter follows aim");
+        r::Scene old_pose;old_pose.instances={straight};r::Scene new_pose;new_pose.instances={turned};
+        check(r::batches(old_pose).boxes==r::batches(new_pose).boxes,"turret legacy unchanged");
+        for(const auto* spec:{"servo","servo_heavy"}){
+            auto marker=straight;marker.visual_id=spec;marker.motion_level=0.5;
+            const auto before=damaged_model(marker);
+            marker.motion_level=0.75;
+            const auto after=damaged_model(marker);
+            check(before.boxes.size()==after.boxes.size()&&before.cylinders==after.cylinders&&before.boxes.back().model!=after.boxes.back().model,"servo dial moves only");
+        }
+    }
+    auto before=scene;
+    check(v->hit_part(connector,10000),"fracture");
+    scene=r::capture(*v);
+    auto owner=[&](PartId id){for(const auto& i:scene.instances)if(i.key.kind==r::Kind::part&&i.key.id==id)return i.owner;return BodyId{};};
+    check(owner(cab)==v->root_id()&&owner(motor)!=v->root_id()&&owner(motor)!=0&&scene.ropes.empty(),"fragment snapshot");
+    check(before.ropes.size()==1&&before.instances.size()==9,"owned snapshot");
+    auto packed=r::pack(scene.instances.front());
+    check(near(packed.model[15],1),"instance matrix");
+    namespace replay=cv::replay;
+    r::OrbitCamera camera;camera.target={1,2,3};
+    auto encoded=replay::encode_sample({50000,6,cv::play::AudioFrame::impact,camera,scene});
+    check(encoded.has_value(),"replay sample encoded");
+    auto decoded=replay::decode_sample(*encoded);
+    check(decoded&&decoded->tick==6&&decoded->time_us==50000&&decoded->audio==cv::play::AudioFrame::impact&&decoded->scene.instances.size()==scene.instances.size()&&near(decoded->camera.target.y,2),"replay camera and scene roundtrip");
+    check(decoded->scene.instances.front().key==scene.instances.front().key,"stable object key");
+    for(std::size_t k=0;k<scene.instances.size();++k){
+        const auto& a=scene.instances[k];const auto& b=decoded->scene.instances[k];
+        check(a.key==b.key&&a.visual_id==b.visual_id&&a.grip_closed==b.grip_closed&&near(a.visual_health,b.visual_health),"visual metadata roundtrip");
+        for(unsigned axis=0;axis<3;++axis)check(norm(a.visual_axes[axis]-b.visual_axes[axis])<1e-6,"visual axes roundtrip");
+    }
+    // Old CRF1 remains readable and must not invent catalog identity.
+    auto old_scene=scene;
+    for(auto& i:old_scene.instances){i.visual_id={};i.visual_health=1;i.grip_closed=false;}
+    old_scene.actuator_rods.clear();
+    auto old_frame=replay::encode_sample({50000,6,0,camera,old_scene});
+    check(old_frame&&cv::net::Reader(*old_frame).u32()==replay::frame_magic,"legacy CRF1 frame");
+    auto old_decoded=replay::decode_sample(*old_frame);
+    check(old_decoded&&r::batches(old_decoded->scene,0,true).boxes==r::batches(old_decoded->scene).boxes,"legacy replay fallback for parts");
+    // Use a reversed scene and multiple player keys, plus a rod and grip
+    // state, to test canonical ordering and bounded metadata parsing.
+    r::Scene visual;
+    for(unsigned player:{2u,1u}){
+        r::Instance grip{{r::Kind::part,1,0,player},player,{{double(player),2,0},{0.5,0.5,0.5}},{0.6,0.5,0.3},"gripper",r::part_visual_axes(player),player==2,0.5};
+        visual.instances.push_back(grip);
+    }
+    visual.actuator_rods.push_back({{0,2,0},{0,2,0.75}});
+    const auto visual_frame=replay::encode_sample({0,0,0,camera,visual});
+    check(visual_frame&&cv::net::Reader(*visual_frame).u32()==replay::frame_visual_magic,"visual CRF2 frame");
+    const auto visual_decoded=replay::decode_sample(*visual_frame);
+    check(visual_decoded&&visual_decoded->scene.instances[0].key.player==1&&!visual_decoded->scene.instances[0].grip_closed&&
+          visual_decoded->scene.instances[1].key.player==2&&visual_decoded->scene.instances[1].grip_closed&&
+          near(visual_decoded->scene.instances[1].visual_health,0.5)&&visual_decoded->scene.actuator_rods.size()==1&&
+          norm(visual_decoded->scene.actuator_rods.front().b-visual.actuator_rods.front().b)<1e-6,"ordered metadata and rod");
+    auto invalid_visual=visual;invalid_visual.instances.front().visual_id="unknown";
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject unknown model");
+    invalid_visual=visual;invalid_visual.instances.front().visual_axes[0]={};
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject invalid visual orientation");
+    invalid_visual=visual;invalid_visual.instances.front().visual_axes[2]=invalid_visual.instances.front().visual_axes[2]*(-1);
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject left-handed visual basis");
+    invalid_visual=visual;invalid_visual.instances.front().visual_axes[1]=invalid_visual.instances.front().visual_axes[0];
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject parallel visual axes");
+    for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+        auto rotated=visual;
+        rotated.instances.front().visual_axes=r::part_visual_axes(yaw,rotation_delta({0.3,0.5,-0.2},0.7));
+        const auto frame=replay::encode_sample({0,0,0,camera,rotated});
+        check(frame.has_value()&&replay::decode_sample(*frame).has_value(),"CRF2 accepts rotated right-handed bases");
+    }
+    invalid_visual=visual;invalid_visual.instances.front().visual_health=1.5;
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"reject invalid visual health");
+    invalid_visual=visual;invalid_visual.actuator_rods.resize(257);
+    check(!replay::encode_sample({0,0,0,camera,invalid_visual}),"bound visual rods");
+    // The CRC is not the only check: alter an extension field and repair
+    // the checksum, then require semantic rejection.
+    auto malformed=*visual_frame;
+    cv::net::Reader length(std::span<const std::uint8_t>(malformed).subspan(48,4));
+    const auto extension=52+length.u32();
+    malformed[extension+4]=255;
+    cv::net::Writer crc;crc.u32(replay::crc32(std::span<const std::uint8_t>(malformed).first(malformed.size()-4)));
+    const auto suffix=crc.finish();std::copy(suffix.begin(),suffix.end(),malformed.end()-4);
+    check(!replay::decode_sample(malformed),"reject malformed extension with valid CRC");
+    // CRF3 stores the electrical field without changing old CRF2 bytes.
+    r::Scene electric_replay;
+    r::Instance light{{r::Kind::part,1,0},1,{{0,1,0},{0.5,0.5,0.5}},{0.7,0.6,0.4},"lamp"};
+    light.electrical_level=0.4;electric_replay.instances.push_back(light);
+    const auto new_frame=replay::encode_sample({0,0,0,camera,electric_replay});
+    check(new_frame&&cv::net::Reader(*new_frame).u32()==replay::frame_state_magic,"CRF3 frame");
+    auto new_sample=replay::decode_sample(*new_frame);
+    check(new_sample&&std::abs(new_sample->scene.instances[0].electrical_level-0.4)<=0.5/254,"electrical replay roundtrip");
+    auto no_state=electric_replay;no_state.instances[0].electrical_level=-1;
+    auto prior_frame=replay::encode_sample({0,0,0,camera,no_state});
+    check(prior_frame&&cv::net::Reader(*prior_frame).u32()==replay::frame_visual_magic,"CRF2 frame remains available");
+    auto prior_sample=replay::decode_sample(*prior_frame);
+    check(prior_sample&&prior_sample->scene.instances[0].electrical_level==-1,"old electrical state unknown");
+    auto invalid_state=electric_replay;invalid_state.instances[0].electrical_level=1.1;
+    check(!replay::encode_sample({0,0,0,camera,invalid_state}),"reject out of range level");
+    invalid_state=electric_replay;invalid_state.instances[0].visual_id="switch";
+    check(!replay::encode_sample({0,0,0,camera,invalid_state}),"reject fractional contact");
+    // Tamper a valid switch frame with a fractional contact and repair CRC.
+    invalid_state.instances[0].electrical_level=1;
+    auto switch_frame=replay::encode_sample({0,0,0,camera,invalid_state});
+    check(switch_frame.has_value(),"valid switch frame");
+    (*switch_frame)[switch_frame->size()-9]=127;
+    cv::net::Writer state_crc;state_crc.u32(replay::crc32(std::span<const std::uint8_t>(*switch_frame).first(switch_frame->size()-4)));
+    const auto state_suffix=state_crc.finish();std::copy(state_suffix.begin(),state_suffix.end(),switch_frame->end()-4);
+    check(!replay::decode_sample(*switch_frame),"reject invalid contact with valid CRC");
+    auto rotating_replay=electric_replay;
+    rotating_replay.instances[0].visual_id="turret";
+    rotating_replay.instances[0].electrical_level=-1;
+    rotating_replay.instances[0].motion_level=0.75;
+    auto rotation_frame=replay::encode_sample({0,0,0,camera,rotating_replay});
+    check(rotation_frame&&cv::net::Reader(*rotation_frame).u32()==replay::frame_state_magic,"rotation CRF3 frame");
+    auto rotation_sample=replay::decode_sample(*rotation_frame);
+    check(rotation_sample&&rotation_sample->scene.instances[0].electrical_level==-1&&std::abs(rotation_sample->scene.instances[0].motion_level-0.75)<=0.5/254,"rotation replay roundtrip");
+    rotating_replay.instances[0].electrical_level=1;
+    check(!replay::encode_sample({0,0,0,camera,rotating_replay}),"reject mixed state");
+    rotating_replay.instances[0].electrical_level=-1;
+    rotating_replay.instances[0].visual_id="block";
+    check(!replay::encode_sample({0,0,0,camera,rotating_replay}),"reject unrelated angle");
+    // The separate network format stays byte-identical.
+    check(cv::net::encode(cv::net::Snapshot{1,6,scene})==cv::net::encode(cv::net::Snapshot{1,6,old_scene}),"network unchanged by replay metadata");
+    auto corrupt=*encoded;corrupt[20]^=1;check(!replay::decode_sample(corrupt),"reject corrupted camera");
+    camera.distance=0;check(!replay::encode_sample({0,0,0,camera,scene}),"reject invalid camera");camera.distance=10;
+    replay::Timeline timeline;
+    timeline.start(100000);
+    check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
+    check(timeline.observe(120000,2,before,camera,cv::play::AudioFrame::pulse)==replay::Timeline::Append::ignored,"rate cap");
+    check(timeline.observe(250000,18,scene,camera,cv::play::AudioFrame::impact)==replay::Timeline::Append::stored&&timeline.missed()==2,"real timestamps and missed intervals");
+    auto early=timeline.at(149999),late=timeline.at(150000);
+    check(early&&late&&early->scene.ropes.size()==1&&late->scene.ropes.empty()&&late->audio==(cv::play::AudioFrame::impact|cv::play::AudioFrame::pulse),"seek across fracture and accumulated cues");
+    check(!timeline.finish(),"cannot export active timeline");timeline.stop();
+    auto archive=timeline.finish();check(archive&&archive->size()==timeline.bytes(),"exact archive byte count");
+    auto imported=replay::Timeline::decode(*archive);check(imported&&imported->count()==2&&imported->duration()==150000&&imported->missed()==2,"archive roundtrip");
+    replay::Playback playback(std::move(*imported));
+    check(playback.count()==2&&playback.duration()==150000,"playback metadata");
+    check(playback.step(0,1)==150000&&playback.step(150000,-1)==0&&playback.step(149999,-1)==0,"exact sample stepping");
+    check(playback.select(0,true,cv::render::SpringStyle::simple),"original camera");
+    const auto original=playback.camera().target;
+    const auto legacy_batches=playback.batches();
+    check(playback.select(0,true,r::SpringStyle::simple,0,0,1,0,0,true),"toggle detailed replay same sample");
+    check(playback.batches().boxes.size()>legacy_batches.boxes.size(),"replay expands model geometry");
+    check(playback.select(0,true,r::SpringStyle::simple)&&playback.batches().boxes==legacy_batches.boxes&&playback.batches().cylinders==legacy_batches.cylinders,"toggle replay restores lightweight geometry");
+    check(playback.select(150000,false,cv::render::SpringStyle::coil,0.2,0,1,2,3)&&playback.camera().target.x==original.x+2,"independent adjustable camera");
+    check(playback.select(0,true,cv::render::SpringStyle::simple)&&playback.camera().target.x==original.x,"return original camera");
+    auto bad=*archive;bad.back()^=1;check(!replay::Timeline::decode(bad),"archive integrity");
+    bad=*archive;bad.pop_back();check(!replay::Timeline::decode(bad),"truncated archive");
+    replay::Timeline tiny(16);tiny.start(0);
+    check(tiny.observe(0,0,scene,camera,0)==replay::Timeline::Append::stopped&&tiny.state()==replay::Timeline::State::limit&&!tiny.finish(),"bounded memory");
+    timeline.start(0);check(timeline.count()==0&&timeline.state()==replay::Timeline::State::recording,"explicit new capture");
+    check(timeline.observe(0,0,before,camera,0)==replay::Timeline::Append::stored,"restart");
+    check(timeline.observe(50,0,before,camera,0)==replay::Timeline::Append::ignored&&timeline.observe(49,0,before,camera,0)==replay::Timeline::Append::stopped,"reject backwards time");
+    replay::Recorder recording;
+    check(recording.start(100000,true)&&recording.active()&&!recording.start(100001,false),"one active recorder");
+    recording.observe(100000,1,before,camera,0);recording.observe(150000,6,scene,camera,0);recording.stop();
+    auto saved=recording.archive(recording.serial());
+    check(saved&&recording.pending()&&!recording.start(200000,false)&&!recording.acknowledge(recording.serial()+1),"retain unsaved archive");
+    check(recording.acknowledge(recording.serial())&&!recording.pending()&&recording.start(200000,false),"new fragment after durable acknowledgment");
+    replay::Recorder terrain_recording;
+    check(terrain_recording.start(0,false,g),"record with terrain");
+    terrain_recording.observe(0,1,before,camera,0);terrain_recording.observe(50000,6,scene,camera,0);terrain_recording.stop();
+    auto with_ground=terrain_recording.archive(terrain_recording.serial());check(with_ground.has_value(),"v2 archive");
+    auto restored=replay::Archive::decode(*with_ground);
+    check(restored&&restored->has_terrain&&restored->timeline.count()==2&&restored->timeline.duration()==50000&&restored->ground.field&&near(restored->ground.sample({11,0,-2}).height,g.sample({11,0,-2}).height)&&restored->ground.sample({11,0,-2}).surface==Surface::mud,"terrain parity");
+    auto damaged=*with_ground;damaged[14]^=1;check(!replay::Archive::decode(damaged),"terrain integrity");
+    auto legacy=replay::Archive::decode(*archive);check(legacy&&!legacy->has_terrain,"v1 explicitly scene only");
+    replay::Playback terrain_playback(std::move(*restored));
+    check(terrain_playback.has_terrain()&&terrain_playback.select(50000,true,r::SpringStyle::simple)&&near(terrain_playback.ground().sample({11,0,-2}).height,g.sample({11,0,-2}).height),"playback owns terrain");
+    Ground flat;flat.height=2.5;flat.base=Surface::ice;flat.boundary=4;flat.beyond=Surface::mud;
+    auto flat_bytes=replay::encode_ground(flat);check(flat_bytes.has_value(),"flat terrain encode");
+    auto flat_decoded=replay::decode_ground(*flat_bytes);
+    check(flat_decoded&&flat_decoded->height==2.5&&flat_decoded->at({0,0,5})==Surface::mud&&flat_decoded->at({0,0,0})==Surface::ice,"flat material boundary");
+    flat_bytes->pop_back();check(!replay::decode_ground(*flat_bytes),"reject truncated terrain");
+    std::cout<<"render scene and replay timeline checks passed\n";
+}

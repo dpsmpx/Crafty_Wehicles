@@ -1,0 +1,97 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+
+import java.util.*;
+
+// No key, invitation, raw JSON or credential field is representable here.
+// Discovery advertisements are unverified and never enter recent history.
+final class RoomDirectory {
+    static final int LIMIT=32;
+    static final class Endpoint {
+        final String ip;final int port;final boolean shared,protectedRoom;
+        Endpoint(String ip,int port,boolean shared,boolean protectedRoom){this.ip=ip;this.port=port;this.shared=shared;this.protectedRoom=protectedRoom;}
+        static Endpoint create(String ip,int port,boolean shared,boolean protectedRoom){
+            return validAddress(ip)&&port>=1024&&port<=65535?new Endpoint(ip,port,shared,protectedRoom):null;
+        }
+        String id(){return (shared?"E":"G")+":"+ip+":"+port;}
+        String display(){return ip+":"+port;}
+    }
+    static boolean validAddress(String ip){
+        if(ip==null||ip.length()<7||ip.length()>15)return false;
+        String[] parts=ip.split("\\.",-1);if(parts.length!=4)return false;
+        for(int i=0;i<4;i++){
+            String p=parts[i];if(!p.matches("0|[1-9][0-9]{0,2}"))return false;
+            int value=Integer.parseInt(p);if(value>255||(i==0&&(value==0||value>=224)))return false;
+        }
+        return true;
+    }
+    static final class Found {
+        final Endpoint endpoint;final int players,capacity;final String mode;
+        Found(Endpoint endpoint,int players,int capacity,String mode){this.endpoint=endpoint;this.players=players;this.capacity=capacity;this.mode=mode;}
+    }
+    static List<Found> discovery(String raw){
+        ArrayList<Found> out=new ArrayList<>();Set<String> seen=new HashSet<>();
+        if(raw==null||raw.length()>32768)return out;
+        for(String line:raw.split("\n",-1)){
+            if(out.size()>=64)break;
+            String[] f=line.split("\t",-1);
+            if(f.length!=6||!f[4].matches("sandbox|co-op|duel|teams 2x2|service duel|sprint race|capture 2x2|slalom race")||(!f[5].equals("0")&&!f[5].equals("1")))continue;
+            try{
+                int port=Integer.parseInt(f[1]),players=Integer.parseInt(f[2]),capacity=Integer.parseInt(f[3]);
+                Endpoint e=Endpoint.create(f[0],port,false,f[5].equals("1"));
+                if(e==null||capacity<1||capacity>8||players<0||players>capacity||!seen.add(e.id()))continue;
+                out.add(new Found(e,players,capacity,f[4]));
+            }catch(NumberFormatException ignored){}
+        }
+        return out;
+    }
+    static final class Recent {
+        final Endpoint endpoint;final long lastSuccess;final boolean favorite;
+        Recent(Endpoint endpoint,long lastSuccess,boolean favorite){this.endpoint=endpoint;this.lastSuccess=lastSuccess;this.favorite=favorite;}
+    }
+    final ArrayList<Recent> entries=new ArrayList<>();
+    static RoomDirectory parse(String raw){
+        RoomDirectory d=new RoomDirectory();Set<String> seen=new HashSet<>();
+        if(raw==null||raw.length()>8192)return d;
+        for(String line:raw.split("\n",-1)){
+            if(d.entries.size()>=LIMIT)break;
+            String[] p=line.split("\t",-1);
+            if(p.length!=6||(!p[0].equals("G")&&!p[0].equals("E"))||(!p[3].equals("0")&&!p[3].equals("1"))||(!p[5].equals("0")&&!p[5].equals("1")))continue;
+            try{
+                Endpoint e=Endpoint.create(p[1],Integer.parseInt(p[2]),p[0].equals("E"),p[3].equals("1"));
+                long when=Long.parseLong(p[4]);
+                if(e==null||when<=0||!seen.add(e.id()))continue;
+                d.entries.add(new Recent(e,when,p[5].equals("1")));
+            }catch(NumberFormatException ignored){}
+        }
+        d.sort();return d;
+    }
+    private void sort(){Collections.sort(entries,(a,b)->{
+        int favorite=Boolean.compare(b.favorite,a.favorite);return favorite!=0?favorite:Long.compare(b.lastSuccess,a.lastSuccess);
+    });}
+    void record(Endpoint e,long when){
+        if(e==null||when<=0)return;
+        boolean favorite=false;
+        for(int i=0;i<entries.size();i++)if(entries.get(i).endpoint.id().equals(e.id())){favorite=entries.remove(i).favorite;break;}
+        if(entries.size()>=LIMIT){
+            int remove=-1;for(int i=entries.size()-1;i>=0;i--)if(!entries.get(i).favorite){remove=i;break;}
+            if(remove<0)return;entries.remove(remove);
+        }
+        entries.add(new Recent(e,when,favorite));sort();
+    }
+    void toggle(String id){
+        for(int i=0;i<entries.size();i++){
+            Recent old=entries.get(i);if(old.endpoint.id().equals(id)){entries.set(i,new Recent(old.endpoint,old.lastSuccess,!old.favorite));break;}
+        }
+        sort();
+    }
+    void remove(String id){for(int i=entries.size()-1;i>=0;i--)if(entries.get(i).endpoint.id().equals(id))entries.remove(i);}
+    void clearRecent(){for(int i=entries.size()-1;i>=0;i--)if(!entries.get(i).favorite)entries.remove(i);}
+    String encode(){
+        StringBuilder out=new StringBuilder();
+        for(Recent item:entries){
+            Endpoint e=item.endpoint;
+            out.append(e.shared?"E":"G").append('\t').append(e.ip).append('\t').append(e.port).append('\t').append(e.protectedRoom?1:0).append('\t').append(item.lastSuccess).append('\t').append(item.favorite?1:0).append('\n');
+        }
+        return out.toString();
+    }
+}
