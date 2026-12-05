@@ -57,6 +57,28 @@ int main(){
   assert(v[1]==2&&n[1]==0);
   assert(std::abs(cv_motion::transform(m,point,false)[0]+m[12]-v[0])<1e-6);
  }
+ std::array<cv_motion::Pivot,cv_motion::objectCount> pivots{};
+ pivots[2]={{2,1.6f,1,1}};pivots[3]={{-2,1.6f,1,1}};
+ pivots[4]={{2,1.6f,-1,0}};pivots[5]={{-2,1.6f,-1,0}};
+ const auto initial=cv_motion::palette(0,pivots);
+ for(auto&m:initial)assert(m==cv_motion::identity());
+ for(int i=1;i<=100;i++){
+  const double t=i*.25;
+  const auto matrices=cv_motion::palette(t,pivots);
+  assert(matrices[0]==cv_motion::identity());
+  assert(matrices[1]==cv_motion::pose(t));
+  for(size_t id=2;id<cv_motion::objectCount;id++){
+   const auto& p=pivots[id];
+   const auto actual=cv_motion::transform(matrices[id],p.data(),true);
+   const float vertical=float(0.09*std::sin(t*2.0+double(id-2)*0.7)-0.09*std::sin(double(id-2)*0.7));
+   const float moved[3]={p[0],p[1]+vertical,p[2]};
+   const auto expected=cv_motion::transform(matrices[1],moved,true);
+   for(int k=0;k<3;k++)assert(std::abs(actual[k]-expected[k])<2e-6);
+   const auto n=cv_motion::transform(matrices[id],normal,false);
+   assert(std::abs(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]-1)<2e-6);
+  }
+ }
+ std::cout<<"Wheel palette: four pivots, independent rigid transforms and normal lengths passed\n";
  std::cout<<"Rigid object motion: identity, translation and rotation passed\\n";
  std::cout<<"Conservative frustum: six planes, boundary, perspective and original span order passed\n";
  std::cout<<"Opaque surface order: all 72 sectors passed; stable ties and exact span preservation\n";

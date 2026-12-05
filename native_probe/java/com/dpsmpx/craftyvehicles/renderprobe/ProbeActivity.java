@@ -19,7 +19,7 @@ public final class ProbeActivity extends Activity {
     private static native String draw(double elapsed, int phase, boolean report, boolean measure);
     private GLSurfaceView view;
     private TextView status;
-    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.11\nStarter geometry with a rigid vehicle motion demo; no live physics or game UI.\nPCF4 vs PCF4+conservative camera frustum culling ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
+    private final StringBuilder journal=new StringBuilder("Crafty Vehicles native renderer probe alpha.12\nStarter geometry with independently animated wheels and a batched pose buffer; no live physics or game UI.\nPCF4 vs PCF4+conservative camera frustum culling ABBA: 4 blocks of 4s warmup + 18s measured; same orbit. Pixel comparison before timing. -1 GPU means unavailable.\n");
     private void log(String s) {
         synchronized(journal) { journal.append(s).append('\n'); }
         android.util.Log.i("CVNative",s);
@@ -91,7 +91,7 @@ public final class ProbeActivity extends Activity {
                 long now=System.nanoTime();
                 double elapsed=(now-start)/1e9;
                 if(elapsed>=88){
-                    if(!done){done=true;log("A/B complete. Dynamic rigid vehicle demo active. Copy the full log.");}
+                    if(!done){done=true;log("A/B complete. Dynamic chassis and wheel demo active. Copy the full log.");}
                     draw(elapsed-88,6,false,false);
                     return;
                 }

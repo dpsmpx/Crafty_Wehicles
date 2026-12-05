@@ -29,7 +29,7 @@ printf 'Certificate SHA-256: %s\n' "$actual" > "$out/signing-certificate-native.
 cmp build/signing-certificate.txt "$out/signing-certificate-native.txt"
 "$sdk/zipalign" -c -P 16 4 "$out/CraftyVehicles-native-probe.apk"
 "$sdk/aapt" dump badging "$out/CraftyVehicles-native-probe.apk" > "$work/badging.txt"
-grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.renderprobe' versionCode='33' versionName='0\.1\.0-alpha\.11'" "$work/badging.txt"
+grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.renderprobe' versionCode='34' versionName='0\.1\.0-alpha\.12'" "$work/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$work/badging.txt"
 (cd "$out" && sha256sum CraftyVehicles-native-probe.apk > SHA256SUMS-native.txt)
 echo "Standalone native renderer probe signed and verified."
