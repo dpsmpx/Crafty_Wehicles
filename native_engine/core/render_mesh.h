@@ -7,7 +7,12 @@ using UV=std::array<double,2>;
 // actual repeat density is derived from the instance half extents.
 enum class UvChart : unsigned {none,face_x,face_y,face_z,cylinder_side,cylinder_cap};
 struct Vertex {Vec3 position,normal,color;UV uv{};UvChart chart=UvChart::none;};
-struct Mesh {std::vector<Vertex> vertices;std::vector<std::uint32_t> indices;};
+struct Mesh {
+    std::vector<Vertex> vertices;std::vector<std::uint32_t> indices;
+    // Optional per-vertex component-local metres and material layer.
+    // Only authored compound meshes supply this stream.
+    std::vector<std::array<float,4>> baked;
+};
 inline void triangle(Mesh& mesh,Vec3 a,Vec3 b,Vec3 c,Vec3 color,UV ta={},UV tb={},UV tc={},UvChart chart=UvChart::none){
     auto n=cross(b-a,c-a);const auto l=norm(n);if(l<1e-12)return;
     n=n/l;const auto first=static_cast<std::uint32_t>(mesh.vertices.size());
@@ -127,7 +132,7 @@ inline UploadPlan plan_instance_upload(const std::vector<PackedInstance>& reside
 }
 // Explicit group ranges are emitted only for approved solid catalog
 // parts. The source remains full detail for picking and other consumers.
-struct BoxLodGroup {std::size_t first{},count{};PackedInstance proxy;};
+struct BoxLodGroup {std::size_t first{},count{};PackedInstance proxy;bool standard_block{};};
 struct Batches {
     std::vector<PackedInstance> boxes,cylinders;
     std::vector<BoxLodGroup> box_lod;
@@ -229,8 +234,10 @@ inline bool partition_cylinder_lod(const std::vector<PackedInstance>& source,con
 // can replace its constituent boxes; no generic small-box deletion.
 inline constexpr double solid_box_lod_pixels=6;
 inline const std::vector<PackedInstance>& select_box_lod(const Batches& b,
-    const std::array<float,16>& vp,int width,int height,std::vector<PackedInstance>& out){
+    const std::array<float,16>& vp,int width,int height,std::vector<PackedInstance>& out,
+    std::vector<PackedInstance>* merged=nullptr){
     out.clear();
+    if(merged)merged->clear();
     if(b.box_lod.empty())return b.boxes;
     // Validate ranges before using them: stale or malformed group metadata
     // must not suppress arbitrary elements or overflow an index.
@@ -240,19 +247,27 @@ inline const std::vector<PackedInstance>& select_box_lod(const Batches& b,
            g.count>b.boxes.size()-g.first)return b.boxes;
         previous_end=g.first+g.count;
     }
+    const auto coarse=[&](const BoxLodGroup& g){return small_detailed_cylinder(g.proxy,vp,width,height,solid_box_lod_pixels);};
+    const auto valid_group=[&](const BoxLodGroup& g){
+        if(!valid_instance_attributes(g.proxy))return false;
+        for(auto k=g.first;k<g.first+g.count;++k)
+            if(b.boxes[k].material<1||!valid_instance_attributes(b.boxes[k]))return false;
+        return true;
+    };
+    // The original source remains available for small batches and for
+    // any unsupported geometry. Do not introduce a draw for <8 blocks.
+    std::size_t eligible=0;
+    if(merged)for(const auto& g:b.box_lod)
+        if(g.standard_block&&g.count==7&&!coarse(g)&&valid_group(g))++eligible;
     std::size_t copied=0;bool reduced=false;
     for(const auto& g:b.box_lod){
-        if(!small_detailed_cylinder(g.proxy,vp,width,height,solid_box_lod_pixels)||
-           !valid_instance_attributes(g.proxy))continue;
-        bool valid=true;
-        for(auto k=g.first;k<g.first+g.count;++k){
-            const auto& p=b.boxes[k];
-            if(p.material<1||!valid_instance_attributes(p)){valid=false;break;}
-        }
-        if(!valid)continue;
+        const bool low=coarse(g);
+        const bool combine=!low&&merged&&eligible>=8&&g.standard_block&&g.count==7;
+        if((!low&&!combine)||!valid_group(g))continue;
         if(!reduced){out.reserve(b.boxes.size());reduced=true;}
         out.insert(out.end(),b.boxes.begin()+copied,b.boxes.begin()+g.first);
-        out.push_back(g.proxy);copied=g.first+g.count;
+        if(combine)merged->push_back(g.proxy);else out.push_back(g.proxy);
+        copied=g.first+g.count;
     }
     if(!reduced)return b.boxes;
     out.insert(out.end(),b.boxes.begin()+copied,b.boxes.end());
@@ -727,6 +742,36 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
 inline void emit_component(Batches& out,BodyId owner,const Box& shape,Vec3 color,Material material){
     (shape.kind==ShapeKind::box?out.boxes:out.cylinders).push_back(pack(Instance{{},owner,shape,color},material));
 }
+// Build one shared authored mesh from the same standard block recipe.
+// Positions use the one-cell proxy's half extents; UVs and grain phase
+// are baked in the original individual component's local coordinates.
+// The panels' inner faces touch the solid core and cannot be seen.
+inline Mesh standard_block_mesh(){
+    Mesh m;
+    const auto unit=indexed_primitive(ShapeKind::box);
+    Instance i{{Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},{1,1,1},"block"};
+    auto emit=[&](const Box& shape,Vec3 color,Material material){
+        const auto offset=static_cast<std::uint32_t>(m.vertices.size());
+        for(auto v:unit.vertices){
+            const Vec3 local{v.position.x*shape.half.x,v.position.y*shape.half.y,v.position.z*shape.half.z};
+            v.position=(shape.center+local)*2;
+            v.color=color;
+            const auto chart=static_cast<unsigned>(v.chart);
+            const std::array<double,3> half{shape.half.x,shape.half.y,shape.half.z};
+            const unsigned axis=chart-1;
+            v.uv={(v.uv[0]-0.5)*4*half[(axis+1)%3]+0.5,(v.uv[1]-0.5)*4*half[(axis+2)%3]+0.5};
+            m.vertices.push_back(v);
+            m.baked.push_back({float(local.x),float(local.y),float(local.z),static_cast<float>(material)});
+        }
+        for(std::size_t k=0;k<unit.indices.size();k+=3){
+            const auto& normal=unit.vertices[unit.indices[k]].normal;
+            if(material==Material::metal&&dot(normal,shape.center)<-0.4)continue;
+            for(unsigned n=0;n<3;++n)m.indices.push_back(offset+unit.indices[k+n]);
+        }
+    };
+    structural_geometry(emit,i,*domain::find_spec("block"));
+    return m;
+}
 inline bool detailed_part(Batches& out,const Instance& i){
     auto emit=[&](const Box& shape,Vec3 color,Material material){emit_component(out,i.owner,shape,color,material);};
     return detailed_geometry(emit,i,domain::find_spec(i.visual_id));
@@ -828,7 +873,7 @@ inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detaile
                     auto coarse=i;coarse.shape={i.shape.center,{0.5,0.5,0.5},i.visual_axes};
                     auto proxy=pack(coarse,i.visual_id=="armor"?Material::metal:Material::painted);
                     shade_damaged(proxy,i.visual_health);
-                    result.box_lod.push_back({box_begin,result.boxes.size()-box_begin,proxy});
+                    result.box_lod.push_back({box_begin,result.boxes.size()-box_begin,proxy,i.visual_id=="block"});
                 }
                 continue;
             }

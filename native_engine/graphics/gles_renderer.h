@@ -16,11 +16,11 @@ struct DrawStats {
     int samples{};
     bool msaa_fallback{};
     // Scene component counters exclude the separate terrain draw.
-    std::size_t source_components{},box_lod_saved{},culled_components{},cylinder_lod_components{};
+    std::size_t source_components{},box_lod_saved{},culled_components{},cylinder_lod_components{},merged_components_saved{};
 };
 class GlesRenderer {
     struct GpuMesh {
-        GLuint vao{},vertices{},indices{},instances{};
+        GLuint vao{},vertices{},indices{},instances{},baked{};
         GLsizei count{};
         GLenum index_type{GL_UNSIGNED_INT};
         std::size_t capacity{};
@@ -44,9 +44,9 @@ class GlesRenderer {
     bool ensure_msaa(int,int,int);
     bool ensure_target(int,int);
     void release_target();
-    GpuMesh boxes_,cylinders_,cylinders_low_,terrain_;
+    GpuMesh boxes_,cylinders_,cylinders_low_,terrain_,standard_blocks_;
     std::vector<PackedInstance> full_cylinders_,small_cylinders_;
-    std::vector<PackedInstance> visible_boxes_,visible_cylinders_,lod_boxes_;
+    std::vector<PackedInstance> visible_boxes_,visible_cylinders_,lod_boxes_,merged_blocks_,visible_blocks_;
     std::string error_;
     bool upload(GpuMesh&,const Mesh&);
     bool draw(GpuMesh&,const std::vector<PackedInstance>&,DrawStats&);

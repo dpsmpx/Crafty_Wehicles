@@ -158,6 +158,36 @@ int main(){
         auto near_clip=far;near_clip[14]=-1;
         check(&r::select_box_lod(full,near_clip,128,128,selected)==&full.boxes,"near plane retains solid detail");
     }
+    // Authored compound mesh preserves the old UV/material mapping and
+    // removes exactly the six hidden panel faces (12 triangles).
+    {
+        const auto m=r::standard_block_mesh();
+        check(m.vertices.size()==168&&m.indices.size()==216&&m.baked.size()==m.vertices.size(),"compound mesh budget");
+        unsigned painted=0,metal=0;
+        for(std::size_t k=0;k<m.indices.size();k+=3){
+            const auto a=m.indices[k],b=m.indices[k+1],c=m.indices[k+2];
+            const auto& v=m.vertices[a];
+            check(dot(cross(m.vertices[b].position-v.position,m.vertices[c].position-v.position),v.normal)>0,"compound winding");
+            const auto layer=m.baked[a][3];
+            check(layer==m.baked[b][3]&&layer==m.baked[c][3],"flat material per face");
+            if(layer==static_cast<float>(r::Material::painted))++painted;
+            else if(layer==static_cast<float>(r::Material::metal))++metal;
+            for(auto n:{a,b,c})check(std::abs(m.vertices[n].position.x)<=1.000001&&std::abs(m.vertices[n].position.y)<=1.000001&&std::abs(m.vertices[n].position.z)<=1.000001,"compound bounds");
+        }
+        check(painted==12&&metal==60,"hidden panel face removal");
+        r::Scene fixture;
+        for(unsigned k=0;k<8;++k)fixture.instances.push_back({{r::Kind::part,k+1,0},1,{{double(k),0,0},{0.5,0.5,0.5}},{0.3,0.6,0.8},"block"});
+        const auto full=r::batches(fixture,0,true);
+        r::Matrix near{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        std::vector<r::PackedInstance> selected,merged;
+        check(r::select_box_lod(full,near,128,128,selected,&merged).empty()&&merged.size()==8&&full.boxes.size()==56,"compound group selection");
+        auto seven=full;seven.box_lod.pop_back();
+        check(&r::select_box_lod(seven,near,128,128,selected,&merged)==&seven.boxes&&merged.empty(),"small compound batch fallback");
+        auto invalid=full;invalid.boxes[0].normal[0]=std::numeric_limits<float>::quiet_NaN();
+        check(&r::select_box_lod(invalid,near,128,128,selected,&merged)==&invalid.boxes&&merged.empty(),"malformed compound fallback");
+        auto far=near;far[0]=far[5]=far[10]=0.02f;
+        check(r::select_box_lod(full,far,128,128,selected,&merged).size()==8&&merged.empty(),"distant proxy takes priority");
+    }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");

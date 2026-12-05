@@ -44,6 +44,9 @@ layout(location=3) in mat4 model;
 layout(location=7) in mat3 normalMatrix;
 layout(location=10) in vec3 tint;
 uniform mat4 viewProjection;
+#if CV_DETAIL || CV_TEXTURE
+layout(location=13) in vec4 bakedComponent;
+#endif
 out highp vec3 worldNormal;
 #if CV_DETAIL
 out highp vec3 materialPosition;
@@ -66,12 +69,14 @@ void main(){
     vec3 partScale=vec3(length(model[0].xyz),length(model[1].xyz),length(model[2].xyz));
 #endif
 #if CV_DETAIL
-    materialPosition=position*partScale;
+    materialPosition=bakedComponent.w>0.5?bakedComponent.xyz:position*partScale;
 #endif
 #if CV_TEXTURE
     localPosition=position;localNormal=normal;materialLayer=instanceMaterial;
     partUV=vertexUV.xy;
-    if(instanceMaterial>0.5){
+    if(bakedComponent.w>0.5){
+        materialLayer=bakedComponent.w;
+    }else if(instanceMaterial>0.5){
         // Two repeats per metre, centered on the face so differently
         // sized components have the same texel density and phase.
         vec2 repeatUV=vec2(1.0);
@@ -248,16 +253,16 @@ void attrib(GLuint id,GLint size,GLsizei stride,std::size_t offset,GLuint diviso
 }
 void GlesRenderer::destroy(GpuMesh& m){
     if(m.vao)glDeleteVertexArrays(1,&m.vao);
-    GLuint buffers[]={m.vertices,m.indices,m.instances};
-    glDeleteBuffers(3,buffers);m={};
+    GLuint buffers[]={m.vertices,m.indices,m.instances,m.baked};
+    glDeleteBuffers(4,buffers);m={};
 }
 void GlesRenderer::abandon(){
     for(auto& variant:variants_)variant={};
     base_program_=composite_=composite_vao_=material_texture_=0;base_vp_=-1;
     scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
-    composite_failed_=texture_failed_=false;boxes_={};cylinders_={};cylinders_low_={};terrain_={};
+    composite_failed_=texture_failed_=false;boxes_={};cylinders_={};cylinders_low_={};terrain_={};standard_blocks_={};
     full_cylinders_={};small_cylinders_={};
-    visible_boxes_={};visible_cylinders_={};lod_boxes_={};
+    visible_boxes_={};visible_cylinders_={};lod_boxes_={};merged_blocks_={};visible_blocks_={};
     target_=color_=depth_=0;target_width_=target_height_=failed_width_=failed_height_=0;
     msaa_target_=msaa_color_=msaa_depth_=0;msaa_width_=msaa_height_=msaa_samples_=failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;
 }
@@ -393,7 +398,7 @@ bool GlesRenderer::present(int rw,int rh,int width,int height,bool linear,bool f
     return gl_ok(error_,"composite presentation");
 }
 void GlesRenderer::release(){
-    release_target();destroy(boxes_);destroy(cylinders_);destroy(cylinders_low_);destroy(terrain_);
+    release_target();destroy(boxes_);destroy(cylinders_);destroy(cylinders_low_);destroy(terrain_);destroy(standard_blocks_);
     for(auto& variant:variants_)if(variant.program)glDeleteProgram(variant.program);
     if(base_program_)glDeleteProgram(base_program_);
     if(composite_)glDeleteProgram(composite_);
@@ -406,6 +411,13 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
         error_="invalid mesh size";return false;
     }
     for(auto i:mesh.indices)if(i>=mesh.vertices.size()){error_="mesh index out of bounds";return false;}
+    if(!mesh.baked.empty()){
+        if(mesh.baked.size()!=mesh.vertices.size()){error_="invalid baked stream size";return false;}
+        for(const auto& v:mesh.baked){
+            for(float x:v)if(!std::isfinite(x)){error_="invalid baked component";return false;}
+            if(v[3]<1||v[3]>=material_layers||std::floor(v[3])!=v[3]){error_="invalid baked material";return false;}
+        }
+    }
     std::vector<GpuVertex> verts;verts.reserve(mesh.vertices.size());
     for(const auto& v:mesh.vertices){
         if(!finite(v.position)||!finite(v.normal)||!finite(v.color)||norm(v.position)>1e6||norm(v.normal)<1e-8||
@@ -424,6 +436,11 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     attrib(1,3,sizeof(GpuVertex),offsetof(GpuVertex,normal));
     attrib(2,3,sizeof(GpuVertex),offsetof(GpuVertex,color));
     attrib(12,3,sizeof(GpuVertex),offsetof(GpuVertex,uv));
+    if(!mesh.baked.empty()){
+        glGenBuffers(1,&m.baked);glBindBuffer(GL_ARRAY_BUFFER,m.baked);
+        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(mesh.baked.size()*sizeof(mesh.baked.front())),mesh.baked.data(),GL_STATIC_DRAW);
+        attrib(13,4,sizeof(mesh.baked.front()),0);
+    }
     glGenBuffers(1,&m.indices);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,m.indices);
     if(mesh.vertices.size()<=65536){
         // Same indices, narrower representation for small meshes.
@@ -441,7 +458,7 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     attrib(11,1,sizeof(PackedInstance),offsetof(PackedInstance,material),1);
     glBindVertexArray(0);glBindBuffer(GL_ARRAY_BUFFER,0);
     m.count=static_cast<GLsizei>(mesh.indices.size());
-    if(!m.vao||!m.vertices||!m.indices||!m.instances||!gl_ok(error_,"mesh upload")){
+    if(!m.vao||!m.vertices||!m.indices||!m.instances||(!mesh.baked.empty()&&!m.baked)||!gl_ok(error_,"mesh upload")){
         destroy(m);return false;
     }
     destroy(target);target=std::move(m);return true;
@@ -452,7 +469,7 @@ bool GlesRenderer::initialize(){
     if(!glGetString(GL_VERSION)){error_="no current GLES context";return false;}
     GLint major=0,attributes=0;
     glGetIntegerv(GL_MAJOR_VERSION,&major);glGetIntegerv(GL_MAX_VERTEX_ATTRIBS,&attributes);
-    if(major<3||attributes<13){error_="GLES 3 with 13 attributes required";return false;}
+    if(major<3||attributes<14){error_="GLES 3 with 14 attributes required";return false;}
     // Bit 0 = procedural detail, bit 1 = texture. Compile all three
     // effect permutations at initialization, never on a gameplay frame.
     for(unsigned mask=1;mask<=3;++mask){
@@ -489,7 +506,7 @@ bool GlesRenderer::initialize(){
     if(bfs)glDeleteShader(bfs);
     if(!base_ok){if(base_program_)error_=info(base_program_,false);release();return false;}
     base_vp_=glGetUniformLocation(base_program_,"viewProjection");
-    if(base_vp_<0||!upload(boxes_,indexed_primitive(ShapeKind::box))||!upload(cylinders_,indexed_primitive(ShapeKind::prism24))||!upload(cylinders_low_,indexed_primitive(ShapeKind::prism24,2))){
+    if(base_vp_<0||!upload(boxes_,indexed_primitive(ShapeKind::box))||!upload(cylinders_,indexed_primitive(ShapeKind::prism24))||!upload(cylinders_low_,indexed_primitive(ShapeKind::prism24,2))||!upload(standard_blocks_,standard_block_mesh())){
         if(error_.empty())error_="renderer initialization failed";
         release();return false;
     }
@@ -578,6 +595,9 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     }
     DrawStats stats;stats.render_width=offscreen?rw:width;stats.render_height=offscreen?rh:height;
     stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;stats.base_shader=base;stats.samples=multisampled?samples:0;stats.msaa_fallback=samples!=0&&!multisampled;bool ok=true;
+    // Attribute 13 is disabled on ordinary VAOs. Explicit zero selects
+    // their existing shader path (generic default w would be one).
+    glVertexAttrib4f(13,0,0,0,0);
     if(terrain_.vao){
         static const std::vector<PackedInstance> identity=[]{
             PackedInstance p;p.model={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -590,13 +610,15 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         if(b.boxes.size()>32768||b.cylinders.size()>32768){error_="invalid instance batch";ok=false;}
         else{
             const auto planes=clip_planes(vp);
-            const auto& selected=select_box_lod(b,vp,stats.render_width,stats.render_height,lod_boxes_);
+            const auto& selected=select_box_lod(b,vp,stats.render_width,stats.render_height,lod_boxes_,&merged_blocks_);
+            const auto& blocks=visible_detailed_instances(merged_blocks_,planes,visible_blocks_);
             const auto& boxes=visible_detailed_instances(selected,planes,visible_boxes_);
             const auto& cylinders=visible_detailed_instances(b.cylinders,planes,visible_cylinders_);
             stats.source_components=b.boxes.size()+b.cylinders.size();
-            stats.box_lod_saved=b.boxes.size()-selected.size();
-            stats.culled_components=selected.size()-boxes.size()+b.cylinders.size()-cylinders.size();
-            ok=draw(boxes_,boxes,stats);
+            stats.merged_components_saved=merged_blocks_.size()*6;
+            stats.box_lod_saved=b.boxes.size()-selected.size()-merged_blocks_.size()*7;
+            stats.culled_components=selected.size()-boxes.size()+b.cylinders.size()-cylinders.size()+merged_blocks_.size()-blocks.size();
+            ok=draw(boxes_,boxes,stats)&&draw(standard_blocks_,blocks,stats);
             if(ok&&partition_cylinder_lod(cylinders,vp,stats.render_width,stats.render_height,full_cylinders_,small_cylinders_)){
                 stats.cylinder_lod_components=small_cylinders_.size();
                 ok=draw(cylinders_,full_cylinders_,stats)&&draw(cylinders_low_,small_cylinders_,stats);
