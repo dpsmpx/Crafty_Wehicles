@@ -480,9 +480,16 @@ final class SelectionInspector {
             return result;
         }catch(IllegalArgumentException ex){return null;}
     }
+    static final int DOCK_MIN_DP=240,DOCK_MAX_DP=300,DOCK_MIN_HEIGHT_DP=180;
     static int dockWidth(int width,int height){
-        if(width<720||height<180)return 0;
-        int panel=Math.min(340,Math.min(width*40/100,width-400));
-        return panel>=280?panel:0;
+        if(width<800||height<DOCK_MIN_HEIGHT_DP)return 0;
+        int panel=Math.min(DOCK_MAX_DP,Math.min(width*30/100,width-480));
+        return panel>=DOCK_MIN_DP?panel:0;
+    }
+    static int dockHeight(int safeHeight,int top,int bottom,int gap){
+        return Math.max(0,safeHeight-Math.max(0,top)-Math.max(0,bottom)-2*Math.max(0,gap));
+    }
+    static int filterCount(int category,int sort,boolean favorites){
+        return (category!=0?1:0)+(sort!=0?1:0)+(favorites?1:0);
     }
 }

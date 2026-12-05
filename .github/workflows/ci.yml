@@ -3,6 +3,15 @@ name: Godot CI
 on:
   push:
     branches: [main]
+    # The independent native workflow covers these source-only changes.
+    # Shared release/config/bridge files and all PRs still run Godot CI.
+    paths-ignore:
+      - 'native_engine/**'
+      - '.github/workflows/native-engine.yml'
+      - 'docs/ROADMAP.md'
+      - 'docs/ANDROID_ACCEPTANCE.md'
+      - 'docs/UI_REDESIGN.md'
+      - 'docs/PART_MODELS_PLAN.md'
   pull_request:
   workflow_dispatch:
 

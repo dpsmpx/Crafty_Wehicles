@@ -98,6 +98,7 @@ public final class NativeActivity extends Activity {
     private boolean partFavoritesOnly,partPinned;
     private View partDock;
     private EditText partSearchField;
+    private AlertDialog partFilterDialog;
     private AlertDialog partDialog;
     private PartCatalog cachedParts;
     private volatile int editorStateBits; // immutable bit snapshot, written on UI thread
@@ -3236,7 +3237,7 @@ public final class NativeActivity extends Activity {
     private int inspectorWidth(){
         if(hud==null||hudTop==null||editorPanel==null)return 0;
         int width=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
-        int height=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom()-hudTop.getMeasuredHeight()-editorPanel.getMeasuredHeight()-dp(8);
+        int height=SelectionInspector.dockHeight(hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom(),hudTop.getMeasuredHeight(),editorPanel.getMeasuredHeight(),dp(4));
         float density=getResources().getDisplayMetrics().density;
         return SelectionInspector.dockWidth((int)(width/density),(int)(height/density));
     }
@@ -3244,7 +3245,8 @@ public final class NativeActivity extends Activity {
         if(inspectorDock==null)return;
         int width=inspectorWidth();if(width==0){closeInspector();return;}
         int top=hudTop.getMeasuredHeight()+dp(4);
-        int height=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom()-top-editorPanel.getMeasuredHeight()-dp(4);
+        int height=SelectionInspector.dockHeight(hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom(),hudTop.getMeasuredHeight(),editorPanel.getMeasuredHeight(),dp(4));
+        if(height<=0){closeInspector();return;}
         FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)inspectorDock.getLayoutParams();
         if(old.width!=dp(width)||old.height!=height||old.topMargin!=top){
             FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(width),height,Gravity.TOP|Gravity.RIGHT);p.topMargin=top;
@@ -3257,7 +3259,9 @@ public final class NativeActivity extends Activity {
         closePartBrowser();clearInput();editCommand("editor_inspect","");
     }
     private void inspectorAction(LinearLayout body,String key,Runnable action,boolean primary,Runnable dismiss){
-        menuAction(body,key,()->{if(!inspectorContext())return;dismiss.run();action.run();},primary);
+        Button button=menuButton(key,()->{if(!inspectorContext())return;dismiss.run();action.run();},primary);
+        button.setTextSize(14);button.setMinHeight(dp(48));button.setMinimumHeight(dp(48));button.setPadding(dp(6),dp(3),dp(6),dp(3));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(2),dp(1),dp(2),dp(1));body.addView(button,lp);
     }
     private String inspectorValue(String key,String value){
         try{
@@ -3277,14 +3281,17 @@ public final class NativeActivity extends Activity {
         AlertDialog[] dialog=new AlertDialog[1];
         Runnable dismiss=()->{if(docked)closeInspector();else if(dialog[0]!=null)dialog[0].dismiss();};
         LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title=new TextView(this);title.setText(tr("Properties"));title.setTextColor(CvPalette.TEXT);title.setTextSize(20);title.setTypeface(null,Typeface.BOLD);
+        TextView title=new TextView(this);title.setText(tr("Properties"));title.setTextColor(CvPalette.TEXT);title.setTextSize(16);title.setTypeface(null,Typeface.BOLD);
         head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        Button close=menuButton("Close",dismiss,false);close.setTextSize(13);head.addView(close);shell.addView(head);
+        Button close=menuButton("Close",dismiss,false);close.setTextSize(13);close.setMinimumHeight(dp(48));close.setMinHeight(dp(48));close.setPadding(dp(6),dp(2),dp(6),dp(2));head.addView(close);shell.addView(head);
         ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
         shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         TextView name=new TextView(this);name.setText(tr(info.name)+(info.id>0?" #"+info.id:info.count>0?" · "+info.count:""));
-        name.setTextColor(CvPalette.ACCENT);name.setTextSize(18);name.setPadding(dp(4),dp(4),dp(4),dp(6));body.addView(name);
-        for(java.util.Map.Entry<String,String> field:info.properties.entrySet())menuNote(body,tr(field.getKey())+": "+inspectorValue(field.getKey(),field.getValue()));
+        name.setTextColor(CvPalette.ACCENT);name.setTextSize(16);name.setPadding(dp(2),dp(2),dp(2),dp(3));body.addView(name);
+        for(java.util.Map.Entry<String,String> field:info.properties.entrySet()){
+            TextView detail=new TextView(this);detail.setText(tr(field.getKey())+": "+inspectorValue(field.getKey(),field.getValue()));
+            detail.setTextColor(CvPalette.TEXT);detail.setTextSize(13);detail.setPadding(dp(2),dp(1),dp(2),dp(1));body.addView(detail);
+        }
         if(info.kind!=SelectionInspector.Kind.NONE){
             if(info.has(SelectionInspector.POSITION))inspectorAction(body,"Edit selected position",()->editCommand("element_position",""),true,dismiss);
             if(info.has(SelectionInspector.BEAM_PROFILE)||info.has(SelectionInspector.FLEX_PROFILE))inspectorAction(body,"Connection profile",()->connectionProfile(info),true,dismiss);
@@ -3674,13 +3681,14 @@ public final class NativeActivity extends Activity {
     private void closePartBrowser(){
         if(partDock!=null&&hud!=null)hud.removeView(partDock);
         partDock=null;partSearchField=null;
+        AlertDialog filters=partFilterDialog;partFilterDialog=null;if(filters!=null)filters.dismiss();
         AlertDialog old=partDialog;partDialog=null;if(old!=null)old.dismiss();
     }
     private void layoutPartBrowser(){
         if(partDock==null)return;
         int width=inspectorWidth();if(width==0){closePartBrowser();return;}
         int top=hudTop.getMeasuredHeight()+dp(4);
-        int height=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom()-top-editorPanel.getMeasuredHeight()-dp(4);
+        int height=SelectionInspector.dockHeight(hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom(),hudTop.getMeasuredHeight(),editorPanel.getMeasuredHeight(),dp(4));
         if(height<=0){closePartBrowser();return;}
         FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)partDock.getLayoutParams();
         if(old.width!=dp(width)||old.height!=height||old.topMargin!=top){
@@ -3703,24 +3711,14 @@ public final class NativeActivity extends Activity {
             LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
             TextView title=new TextView(this);title.setText(tr("Browse parts"));title.setTextColor(CvPalette.TEXT);title.setTextSize(16);title.setTypeface(null,Typeface.BOLD);
             header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-            header.addView(menuButton("Close",()->closePartBrowser(),false));form.addView(header);
+            Button close=menuButton("Close",()->closePartBrowser(),false);close.setTextSize(13);close.setMinHeight(dp(48));close.setMinimumHeight(dp(48));close.setPadding(dp(6),dp(2),dp(6),dp(2));header.addView(close);form.addView(header);
         }
         EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search parts"));search.setText(partSearch);
         search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
         search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);partSearchField=search;form.addView(search);
-        LinearLayout filters=new LinearLayout(this);
-        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(PartCatalog.CATEGORIES)));
-        filter.setSelection(Math.max(0,Math.min(PartCatalog.CATEGORIES.length-1,partCategory)));filter.setContentDescription(tr("Part category"));filters.addView(filter,new LinearLayout.LayoutParams(0,-2,1));
-        Spinner order=new Spinner(this);order.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(PartCatalog.SORTS)));
-        order.setSelection(PartCatalog.normalizeSort(partSort));order.setContentDescription(tr("Sort parts"));filters.addView(order,new LinearLayout.LayoutParams(0,-2,1));form.addView(filters);
-        LinearLayout options=new LinearLayout(this);options.setGravity(Gravity.CENTER_VERTICAL);
-        CheckBox only=new CheckBox(this);only.setText(tr("Favorites only"));only.setChecked(partFavoritesOnly);options.addView(only,new LinearLayout.LayoutParams(0,-2,1));
-        if(docked){
-            CheckBox pin=new CheckBox(this);pin.setText(tr("Keep open"));pin.setChecked(partPinned);
-            pin.setOnCheckedChangeListener((b,checked)->{partPinned=checked;prefs.edit().putBoolean("construction_palette_pin",checked).apply();});
-            options.addView(pin,new LinearLayout.LayoutParams(0,-2,1));
-        }
-        options.addView(menuButton("Reset filters",()->{search.setText("");filter.setSelection(0);order.setSelection(0);only.setChecked(false);},false));form.addView(options);
+        final Button filterButton=menuButton("Filters",()->{},false);
+        filterButton.setTextSize(14);filterButton.setMinHeight(dp(48));filterButton.setMinimumHeight(dp(48));filterButton.setPadding(dp(6),dp(2),dp(6),dp(2));
+        form.addView(filterButton,new LinearLayout.LayoutParams(-1,-2));
         TextView hint=new TextView(this);hint.setTextColor(CvPalette.MUTED);form.addView(hint);
         ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         final java.util.ArrayList<PartCatalog.Part> visible=new java.util.ArrayList<>();
@@ -3762,7 +3760,9 @@ public final class NativeActivity extends Activity {
         };
         list.setAdapter(adapter);
         refresh[0]=()->{
-            partSearch=search.getText().toString();partCategory=filter.getSelectedItemPosition();partSort=PartCatalog.normalizeSort(order.getSelectedItemPosition());partFavoritesOnly=only.isChecked();
+            partSearch=search.getText().toString();
+            int active=SelectionInspector.filterCount(partCategory,partSort,partFavoritesOnly);
+            filterButton.setText(tr("Filters")+(active>0?" ("+active+")":""));
             visible.clear();visible.addAll(parts.filter(partCategory,partSearch,favorites,recent,this::tr,partFavoritesOnly,partSort));adapter.notifyDataSetChanged();
             hint.setText(visible.isEmpty()?tr("No matching parts"):tr("Choose a part to place; use the star for favorites")+" ("+visible.size()+"/"+parts.parts.size()+")");
         };
@@ -3771,11 +3771,33 @@ public final class NativeActivity extends Activity {
             public void onTextChanged(CharSequence s,int start,int before,int count){refresh[0].run();}
             public void afterTextChanged(android.text.Editable e){}
         });
-        android.widget.AdapterView.OnItemSelectedListener changed=new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){refresh[0].run();}
-            public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        };
-        filter.setOnItemSelectedListener(changed);order.setOnItemSelectedListener(changed);only.setOnCheckedChangeListener((b,checked)->refresh[0].run());
+        filterButton.setOnClickListener(v->{
+            if(!inspectorContext()||partFilterDialog!=null)return;
+            search.clearFocus();form.requestFocus();
+            ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(search.getWindowToken(),0);
+            LinearLayout options=new LinearLayout(this);options.setOrientation(LinearLayout.VERTICAL);options.setPadding(dp(12),dp(4),dp(12),dp(4));
+            menuNote(options,"Part category");
+            Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(PartCatalog.CATEGORIES)));
+            filter.setSelection(Math.max(0,Math.min(PartCatalog.CATEGORIES.length-1,partCategory)));filter.setContentDescription(tr("Part category"));options.addView(filter,new LinearLayout.LayoutParams(-1,dp(48)));
+            menuNote(options,"Sort parts");
+            Spinner order=new Spinner(this);order.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(PartCatalog.SORTS)));
+            order.setSelection(PartCatalog.normalizeSort(partSort));order.setContentDescription(tr("Sort parts"));options.addView(order,new LinearLayout.LayoutParams(-1,dp(48)));
+            CheckBox only=new CheckBox(this);only.setText(tr("Favorites only"));only.setChecked(partFavoritesOnly);only.setMinimumHeight(dp(48));options.addView(only);
+            CheckBox pin=new CheckBox(this);pin.setText(tr("Keep open"));pin.setChecked(partPinned);pin.setMinimumHeight(dp(48));if(docked)options.addView(pin);
+            ScrollView filterScroll=new ScrollView(this);filterScroll.addView(options);
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Filters")).setView(filterScroll)
+                .setPositiveButton(tr("Apply"),(d,w)->{
+                    if(!inspectorContext()||partSearchField!=search)return;
+                    partCategory=filter.getSelectedItemPosition();partSort=PartCatalog.normalizeSort(order.getSelectedItemPosition());partFavoritesOnly=only.isChecked();
+                    if(docked){partPinned=pin.isChecked();prefs.edit().putBoolean("construction_palette_pin",partPinned).apply();}
+                    refresh[0].run();
+                }).setNeutralButton(tr("Reset filters"),(d,w)->{
+                    if(!inspectorContext()||partSearchField!=search)return;
+                    partCategory=0;partSort=0;partFavoritesOnly=false;search.setText("");refresh[0].run();
+                }).setNegativeButton(tr("Cancel"),null).create();
+            partFilterDialog=dialog;dialog.setOnDismissListener(d->{if(partFilterDialog==dialog)partFilterDialog=null;});
+            dialog.show();
+        });
         list.setOnItemClickListener((parent,v,position,id)->{if(position<visible.size())choose.accept(visible.get(position));});
         refresh[0].run();
         if(docked){
@@ -5301,6 +5323,8 @@ public final class NativeActivity extends Activity {
         View.OnLayoutChangeListener statusBudget=(v,l,t,r,b,ol,ot,or,ob)->fitStatus.run();
         header.addOnLayoutChangeListener(statusBudget);metricStrip.addOnLayoutChangeListener(statusBudget);
         drivingHud.addOnLayoutChangeListener(statusBudget);editorPanel.addOnLayoutChangeListener(statusBudget);
+        View.OnLayoutChangeListener dockBudget=(v,l,t,r,b,ol,ot,or,ob)->{layoutInspector();layoutPartBrowser();};
+        hudTop.addOnLayoutChangeListener(dockBudget);editorPanel.addOnLayoutChangeListener(dockBudget);
         hud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             int safeWidth=r-l-hud.getPaddingLeft()-hud.getPaddingRight();
             boolean stacked=HudGlyph.stackHeader((int)(safeWidth/getResources().getDisplayMetrics().density));

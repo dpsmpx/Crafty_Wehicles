@@ -146,3 +146,7 @@ Shared editor: join private room, cancel during TCP/TLS, wrong key, pause before
 
 ### Compact HUD — metric/report layout gate
 On signed native APK compare before/after at 2400x1080, 1920x1080 and narrow safe area (cutout/insets), RU/EN and normal/large font. Record same-camera screenshot and occupied HUD area, including steering and pedals. Check all six metrics with long labels and values, heat warning, low integrity, low time/ammo, horizontal scroll and no clipping; short reports wrap, longer reports remain vertically scrollable and fully accessible in Details. Confirm editor/full error reports remain readable; open/close Details and verify simultaneous driving controls, no stuck input, no inaccessible mode actions. No device performance/occlusion acceptance until measured.
+
+
+### Compact construction workspace gate
+At 2400x1080 and 1920x1080, RU/EN normal and enlarged font, open Parts and Properties; measure actual safe viewport width and panel coverage. Verify narrow/short layouts use dialogs; resize/insets and changing top/bottom HUD do not overlap panels, close/reopen without losing draft. Check search, all categories/sorts, favorites-only, favorite stars, filter count, Apply/Cancel/Reset, pin and recent parts; keyboard open/close, close parent and nested dialog, pause/resume, tap scene and place part, all inspector commands including destructive confirmations. Confirm no loss of map tools, undo/redo, group selection or controller input. Report screenshots and actual occupied pixels; CI budget tests alone do not prove 80% free scene.

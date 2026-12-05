@@ -1574,6 +1574,7 @@ final class UiLanguage {
         RU.put("Favorites only","Только избранные");
         RU.put("Keep open","Закрепить");
         RU.put("Reset filters","Сбросить фильтры");
+        RU.put("Filters","Фильтры");
     }
     static {
         RU.put("Show construction grid","Показывать сетку");

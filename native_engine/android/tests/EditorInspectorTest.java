@@ -39,7 +39,16 @@ public final class EditorInspectorTest {
         check(SelectionInspector.parse("INSPECTOR1\nBEAM\t7\t1\t2\tBeam\nMaterial\t2\nSection\t1")!=null,"beam profile");
         check(SelectionInspector.parse("INSPECTOR1\nBEAM\t7\t1\t2\tBeam\nMaterial\t3\nSection\t1")==null,"invalid beam");
         check(SelectionInspector.parse("INSPECTOR1\nNONE\t1\t0\t0\tNone")==null,"invalid selection id");
-        check(SelectionInspector.dockWidth(800,200)==320&&SelectionInspector.dockWidth(600,300)==0&&SelectionInspector.dockWidth(900,120)==0,"dock reserve");
+        check(SelectionInspector.dockWidth(800,200)==240&&SelectionInspector.dockWidth(799,300)==0&&SelectionInspector.dockWidth(900,179)==0,"compact dock threshold");
+        check(SelectionInspector.dockWidth(1000,300)==300&&SelectionInspector.dockWidth(2000,300)==300,"dock max");
+        for(int w=800;w<=2400;w++)for(int h:new int[]{180,360,720}){
+            int d=SelectionInspector.dockWidth(w,h);
+            check(d>=240&&d<=300&&d<=w*30/100&&w-d>=480,"dock viewport reserve");
+        }
+        check(SelectionInspector.dockHeight(400,60,55,4)==277,"dock available height");
+        check(SelectionInspector.dockHeight(100,60,55,4)==0,"dock exhausted height");
+        for(int category:new int[]{0,1})for(int sort:new int[]{0,1})for(boolean favorites:new boolean[]{false,true})
+            check(SelectionInspector.filterCount(category,sort,favorites)==category+sort+(favorites?1:0),"filter badge count");
         PartCatalog c=PartCatalog.parse("block\tBlock\tStructure and cab\t1x1x1\t10\nwheel\tWheel\tDrive and wheels\t1x1x1\t2\nblock\tDuplicate\tStructure and cab\t1x1x1\t1\nbad\tBad\tDrive and wheels\tx\tNaN");
         check(c.parts.size()==2,"duplicate and invalid rows");
         Set<String> f=c.validFavorites(new HashSet<>(Arrays.asList("block","old")));
