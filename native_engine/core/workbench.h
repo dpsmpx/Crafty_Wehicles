@@ -574,8 +574,8 @@ class Workbench {
                        std::none_of(map_preview_.picks.begin(),map_preview_.picks.end(),[&](const auto& old){return old.first==selection;}))
                         staged.scene.instances[i].color={0.12,0.95,0.28};
                 }
-                cache_=render::scene_batches(staged.scene,spring_style);
-            }else cache_=render::scene_batches(scene,spring_style);
+                render::scene_batches_into(cache_,staged.scene,spring_style);
+            }else render::scene_batches_into(cache_,scene,spring_style);
             if(map_grid_){
                 const auto& t=map_editor_.design().terrain;
                 const auto node=[&](unsigned x,unsigned z){return Vec3{t.x+x*t.spacing,t.heights[z*t.nx+x]+0.035,t.z+z*t.spacing};};
@@ -666,7 +666,7 @@ class Workbench {
                 render::append_editor_node(connection_models,center,normal,color);
             }else scene.instances.push_back({{render::Kind::prop,n.id,0},0,{center,{0.10,0.10,0.10}},color});
         }
-        cache_=render::batches(scene,0,detailed_models);
+        render::batches_into(cache_,scene,0,detailed_models);
         cache_.boxes.insert(cache_.boxes.end(),connection_models.boxes.begin(),connection_models.boxes.end());
         cache_.cylinders.insert(cache_.cylinders.end(),connection_models.cylinders.begin(),connection_models.cylinders.end());
         if(grid_){

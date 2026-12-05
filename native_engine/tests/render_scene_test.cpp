@@ -264,6 +264,44 @@ int main(){
         check(r::gallery_argb(rgba,2,argb)&&argb==std::vector<std::uint32_t>{0xff0000ffu,0xffffffffu,0xffff0000u,0xff00ff00u},"gallery readback row flip and ARGB");
         check(!r::gallery_argb(rgba,3,argb)&&!r::gallery_argb(rgba,513,argb)&&!r::gallery_argb(rgba,0,argb),"gallery readback invalid size");
     }
+    // Resident mirror and scratch batch reuse: same values and ordering,
+    // including sparse edits, shrink/grow, empty frames and mode changes.
+    {
+        std::vector<r::PackedInstance> before(32),next=before;
+        before.reserve(64);
+        const auto capacity=before.capacity();
+        next[3].color[0]=0.5f;next[25].color[1]=0.75f;
+        auto plan=r::plan_instance_upload(before,next,false);
+        check(plan.count==2&&plan.instances==2,"resident sparse copy plan");
+        r::update_resident(before,next,plan);
+        check(before==next&&before.capacity()==capacity,"resident sparse copy parity");
+        next.resize(8);plan=r::plan_instance_upload(before,next,false);
+        check(plan.count==0,"resident shrink no upload");
+        r::update_resident(before,next,plan);
+        check(before==next&&before.capacity()==capacity,"resident shrink parity");
+        next.resize(32);next[31].color[2]=0.9f;
+        plan=r::plan_instance_upload(before,next,false);r::update_resident(before,next,plan);
+        check(before==next&&before.capacity()==capacity,"resident regrow parity");
+        next.clear();r::update_resident(before,next,r::plan_instance_upload(before,next,false));
+        check(before.empty()&&before.capacity()==capacity,"resident empty parity");
+        r::Scene fixture;
+        for(unsigned n=0;n<12;++n)fixture.instances.push_back({{r::Kind::part,n+1,0},0,{{double(n),0,0},{0.5,0.5,0.5}},{0.3,0.5,0.7},"block"});
+        r::Batches scratch;
+        r::scene_batches_into(scratch,fixture,r::SpringStyle::coil,true);
+        const auto boxes_capacity=scratch.boxes.capacity(),lod_capacity=scratch.box_lod.capacity();
+        for(bool detailed:{false,true,false,true}){
+            const auto expected=r::scene_batches(fixture,r::SpringStyle::coil,detailed);
+            r::scene_batches_into(scratch,fixture,r::SpringStyle::coil,detailed);
+            check(scratch.boxes==expected.boxes&&scratch.cylinders==expected.cylinders&&scratch.box_lod.size()==expected.box_lod.size(),"scratch batch parity");
+            for(std::size_t i=0;i<scratch.box_lod.size();++i){
+                const auto& a=scratch.box_lod[i];const auto& b=expected.box_lod[i];
+                check(a.first==b.first&&a.count==b.count&&a.proxy==b.proxy&&a.standard_block==b.standard_block,"scratch LOD parity");
+            }
+            check(scratch.boxes.capacity()==boxes_capacity&&scratch.box_lod.capacity()==lod_capacity,"scratch capacity reused");
+        }
+        r::scene_batches_into(scratch,r::Scene{},r::SpringStyle::simple,false);
+        check(scratch.boxes.empty()&&scratch.cylinders.empty()&&scratch.box_lod.empty()&&scratch.boxes.capacity()==boxes_capacity,"scratch empty clears metadata");
+    }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");

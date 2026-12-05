@@ -130,6 +130,15 @@ inline UploadPlan plan_instance_upload(const std::vector<PackedInstance>& reside
     if(p.count&&p.instances*4>=next.size()*3)return full();
     return p;
 }
+// Mirror exactly the ranges scheduled for GPU upload, retaining the
+// unchanged prefix and capacity. Caller validates the complete plan first.
+inline void update_resident(std::vector<PackedInstance>& resident,const std::vector<PackedInstance>& next,const UploadPlan& plan){
+    resident.resize(next.size());
+    for(std::size_t k=0;k<plan.count;++k){
+        const auto range=plan.ranges[k];
+        std::copy_n(next.begin()+range.first,range.count,resident.begin()+range.first);
+    }
+}
 // Explicit group ranges are emitted only for approved solid catalog
 // parts. The source remains full detail for picking and other consumers.
 struct BoxLodGroup {std::size_t first{},count{};PackedInstance proxy;bool standard_block{};};
@@ -226,8 +235,23 @@ inline bool partition_cylinder_lod(const std::vector<PackedInstance>& source,con
                                    std::vector<PackedInstance>& full,std::vector<PackedInstance>& small){
     full.clear();small.clear();
     if(source.size()<min_cylinder_lod_batch)return false;
-    for(const auto& p:source)(small_detailed_cylinder(p,vp,width,height)?small:full).push_back(p);
-    if(small.size()<min_cylinder_lod_batch){full.clear();small.clear();return false;}
+    // Before the extra draw is justified, remember only indices. Avoid
+    // copying the entire source batch on the common close-view fallback.
+    std::array<std::size_t,min_cylinder_lod_batch> first{};
+    std::size_t found=0,k=0;
+    for(;k<source.size();++k){
+        if(!small_detailed_cylinder(source[k],vp,width,height))continue;
+        first[found++]=k;
+        if(found==first.size())break;
+    }
+    if(found<first.size())return false;
+    std::size_t cursor=0;
+    for(auto index:first){
+        full.insert(full.end(),source.begin()+cursor,source.begin()+index);
+        small.push_back(source[index]);cursor=index+1;
+    }
+    for(;cursor<source.size();++cursor)
+        (small_detailed_cylinder(source[cursor],vp,width,height)?small:full).push_back(source[cursor]);
     return true;
 }
 // Conservative whole-part screen LOD. Only a group created by batches()
@@ -856,8 +880,8 @@ inline void shade_damaged(PackedInstance& p,double health){
     const double gray=0.299*p.color[0]+0.587*p.color[1]+0.114*p.color[2];
     for(auto& c:p.color)c=static_cast<float>((c*(1-0.35*wear)+gray*0.35*wear)*(1-0.45*wear));
 }
-inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detailed=false){
-    Batches result;
+inline void batches_into(Batches& result,const Scene& scene,std::size_t extra_boxes=0,bool detailed=false){
+    result.boxes.clear();result.cylinders.clear();result.box_lod.clear();
     const auto boxes=static_cast<std::size_t>(std::count_if(scene.instances.begin(),scene.instances.end(),
         [](const Instance& i){return i.shape.kind==ShapeKind::box;}));
     result.boxes.reserve(boxes+extra_boxes);
@@ -883,7 +907,9 @@ inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detaile
         }
         (i.shape.kind==ShapeKind::box?result.boxes:result.cylinders).push_back(pack(i));
     }
-    return result;
+}
+inline Batches batches(const Scene& scene,std::size_t extra_boxes=0,bool detailed=false){
+    Batches result;batches_into(result,scene,extra_boxes,detailed);return result;
 }
 // Isolated catalog inspection fixture, with no simulation or editor state.
 // Anchor and piece order match capture_vehicle; center the entire footprint.

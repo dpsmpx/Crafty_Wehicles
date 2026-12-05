@@ -536,7 +536,9 @@ bool GlesRenderer::draw(GpuMesh& mesh,const std::vector<PackedInstance>& instanc
             if(!std::isfinite(i.material)||i.material<0||i.material>=material_layers||std::floor(i.material)!=i.material){error_="invalid material layer";return false;}
         }
     }
-    if(plan.count||mesh.resident.size()!=instances.size())mesh.resident=instances;
+    // Allocation (if needed) happens before any GPU mutation. Copy
+    // only the ranges already validated and scheduled for upload.
+    if(plan.count||mesh.resident.size()!=instances.size())update_resident(mesh.resident,instances,plan);
     glBindVertexArray(mesh.vao);
     if(plan.count){
         glBindBuffer(GL_ARRAY_BUFFER,mesh.instances);

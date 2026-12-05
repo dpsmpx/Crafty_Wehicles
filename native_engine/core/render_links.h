@@ -142,8 +142,8 @@ inline const std::array<CoilSample,coil_steps+1>& coil_samples(){
     }();
     return samples;
 }
-inline Batches scene_batches(const Scene& scene,SpringStyle style=SpringStyle::simple,bool detailed=false){
-    auto out=batches(scene,scene.ropes.size()+scene.springs.size()*(style==SpringStyle::coil?coil_steps+2:3),detailed);
+inline void scene_batches_into(Batches& out,const Scene& scene,SpringStyle style=SpringStyle::simple,bool detailed=false){
+    batches_into(out,scene,scene.ropes.size()+scene.springs.size()*(style==SpringStyle::coil?coil_steps+2:3),detailed);
     for(const auto& r:scene.ropes){
         if(detailed)append_round_link(out,r.a,r.b,0.025,{0.35,0.28,0.16},Material::cable);
         else append_link(out,r.a,r.b,0.025,{0.35,0.28,0.16});
@@ -182,6 +182,8 @@ inline Batches scene_batches(const Scene& scene,SpringStyle style=SpringStyle::s
             previous=next;
         }
     }
-    return out;
+}
+inline Batches scene_batches(const Scene& scene,SpringStyle style=SpringStyle::simple,bool detailed=false){
+    Batches out;scene_batches_into(out,scene,style,detailed);return out;
 }
 } // namespace cv::render

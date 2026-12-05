@@ -31,7 +31,7 @@ public:
         if(changed){auto next=timeline_.sample_at(i);if(!next)return false;sample_=std::move(next);index_=i;}
         if(!sample_)return false;
         if(changed||style!=style_||detailed!=detailed_){
-            batches_=render::scene_batches(sample_->scene,style,detailed);style_=style;detailed_=detailed;
+            render::scene_batches_into(batches_,sample_->scene,style,detailed);style_=style;detailed_=detailed;
         }
         if(!original&&original_)free_=sample_->camera;
         original_=original;
