@@ -255,6 +255,19 @@ GLuint program(const char*a,const char*b){
  GLint ok=0;glGetProgramiv(p,GL_LINK_STATUS,&ok);if(!ok){char msg[2048]{};glGetProgramInfoLog(p,sizeof msg,nullptr,msg);error=msg;glDeleteProgram(p);return 0;}return p;
 }
 uint32_t read32(const uint8_t*p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
+// Only call with the owning context current. Shared GL objects otherwise
+// survive destruction of the worker context as long as Godot is alive.
+void destroyRenderer(){
+ const GLuint buffers[]={vbo,ibo,depthVbo,compactIbo,sortedIbo,objectIdVbo,poseUbo};
+ glDeleteBuffers(GLsizei(sizeof buffers/sizeof buffers[0]),buffers);
+ const GLuint vaos[]={vao,depthVao};glDeleteVertexArrays(2,vaos);
+ glDeleteTextures(1,&depthTex);glDeleteFramebuffers(1,&fbo);
+ const GLuint programs[]={mainProgram,optimizedProgram,pcfProgram,depthProgram,movingDepthProgram,movingColorProgram};
+ for(GLuint p:programs)if(p)glDeleteProgram(p);
+ vao=vbo=ibo=depthVbo=compactIbo=sortedIbo=objectIdVbo=poseUbo=depthVao=depthTex=fbo=0;
+ mainProgram=optimizedProgram=pcfProgram=depthProgram=movingDepthProgram=movingColorProgram=0;
+ ready=false;
+}
 bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true,GLuint colorTarget=0){
  ready=false;error.clear();queries={};activePhase=-1;wasMeasuring=false;resetStats();resetLiveWindow();lastLiveGeneration=lastLiveSequence=0;
  if(d.size()<116||std::memcmp(d.data(),"CVM4",4)){error="invalid fixture header";return false;}

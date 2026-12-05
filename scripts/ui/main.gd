@@ -12,6 +12,10 @@ var native_pose_bridge=NativePoseBridge.new()
 var native_preview_pending:=false
 var native_preview_size:=Vector2i.ZERO
 var native_preview_dialog:AcceptDialog
+const NativeGpuTexture=preload("res://scripts/ui/native_gpu_texture.gd")
+var native_preview_owner:Object
+var native_preview_shared:=false
+var native_preview_texture:TextureRect
 var trace=PerformanceTrace.new()
 var recovery=Recovery.new()
 var device_report=DeviceReport.new()
@@ -568,6 +572,9 @@ func start_test() -> void:
 		preview_button.text="GLES3: кадр" if settings.locale=="ru" else "GLES3: preview"
 		var batch_button:=button(top,"Native batch",func(): request_native_preview(true))
 		batch_button.text="GLES3: тест 30 кадров" if settings.locale=="ru" else "GLES3: 30-frame test"
+		if RenderingServer.get_current_rendering_method()=="gl_compatibility":
+			var gpu_button:=button(top,"Native GPU preview",func(): request_native_preview(false,true))
+			gpu_button.text="GLES3: GPU-кадр" if settings.locale=="ru" else "GLES3: GPU frame"
 	button(top,"Touch controls",show_touch_settings)
 	button(top,"Gamepad settings",show_gamepad_settings)
 	if assembly.transmission.config["mode"]=="manual":
@@ -800,24 +807,46 @@ func run_drive_tick(_delta: float) -> void:
 		spawn_vehicle()
 
 func clear_native_preview()->void:
+	var was_pending:=native_preview_pending
 	native_preview_pending=false
 	native_preview_size=Vector2i.ZERO
+	if is_instance_valid(native_preview_texture):
+		native_preview_texture.texture=null
+	native_preview_texture=null
 	if is_instance_valid(native_preview_dialog):
 		native_preview_dialog.hide()
+		if native_preview_dialog.get_parent()!=null:
+			native_preview_dialog.get_parent().remove_child(native_preview_dialog)
 		native_preview_dialog.queue_free()
 	native_preview_dialog=null
+	if is_instance_valid(native_preview_owner):
+		if native_preview_shared:
+			# Detach the canvas before destroying the imported RID. This
+			# command runs after prior queued drawing on the render thread.
+			RenderingServer.force_sync()
+			RenderingServer.call_on_render_thread(Callable(native_preview_owner,"release_shared_texture"))
+			RenderingServer.force_sync()
+		if was_pending:
+			native_preview_owner.call("stop_preview")
+	native_preview_owner=null
+	native_preview_shared=false
 
-func request_native_preview(batch:bool=false)->void:
+func request_native_preview(batch:bool=false,shared:bool=false)->void:
 	if native_preview_pending or not driving or network_driving or selected_mode!="sandbox":
 		return
 	if device_report.active:
 		status.text="GLES3: stop device measurement first."
 		return
+	clear_native_preview()
 	var pixels:=DisplayServer.window_get_size()
-	if not native_pose_bridge.request_preview(pixels,camera.global_position,camera.global_position-camera.global_basis.z,batch):
+	var eye:=camera.global_position
+	var target:=camera.global_position-camera.global_basis.z
+	if not native_pose_bridge.request_preview(pixels,eye,target,batch,shared):
 		status.text="GLES3: preview unavailable (scene, size or renderer)."
-		trace.event("native_preview",{"state":"rejected","size":str(pixels)})
+		trace.event("native_preview",{"state":"rejected","size":str(pixels),"shared":shared})
 		return
+	native_preview_owner=native_pose_bridge.sink
+	native_preview_shared=shared
 	native_preview_pending=true
 	native_preview_size=pixels
 	status.text="GLES3: rendering 30 frames..." if batch else "GLES3: rendering diagnostic frame..."
@@ -826,34 +855,57 @@ func request_native_preview(batch:bool=false)->void:
 func poll_native_preview()->void:
 	if not native_preview_pending:
 		return
-	var state:int=native_pose_bridge.preview_state()
+	if not is_instance_valid(native_preview_owner) or native_preview_owner!=native_pose_bridge.sink:
+		clear_native_preview()
+		return
+	var state:=int(native_preview_owner.call("preview_state"))
 	if state==1:
 		return
 	native_preview_pending=false
-	var message:String=native_pose_bridge.preview_message()
-	trace.event("native_preview",{"state":state,"message":message})
+	var message:=str(native_preview_owner.call("preview_message"))
+	trace.event("native_preview",{"state":state,"message":message,"shared":native_preview_shared})
 	trace.reset_window()
 	if state!=2:
 		if is_instance_valid(status):
 			status.text="GLES3: "+message
+		clear_native_preview()
 		return
-	var bytes:PackedByteArray=native_pose_bridge.take_preview()
-	if bytes.size()!=native_preview_size.x*native_preview_size.y*4:
-		status.text="GLES3: invalid frame size"
-		return
-	var image:=Image.create_from_data(native_preview_size.x,native_preview_size.y,false,Image.FORMAT_RGBA8,bytes)
-	image.flip_y()
-	clear_native_preview()
+	var texture:Texture2D
+	if native_preview_shared:
+		RenderingServer.call_on_render_thread(Callable(native_preview_owner,"wrap_shared_texture").bind(native_preview_size.x,native_preview_size.y))
+		RenderingServer.force_sync()
+		var rid:RID=native_preview_owner.call("shared_rid")
+		if not rid.is_valid():
+			status.text="GLES3: GPU texture import failed; use diagnostic preview."
+			clear_native_preview()
+			return
+		var borrowed=NativeGpuTexture.new()
+		borrowed.borrowed_rid=rid
+		borrowed.dimensions=native_preview_size
+		texture=borrowed
+	else:
+		var bytes:PackedByteArray=native_preview_owner.call("take_preview")
+		if bytes.size()!=native_preview_size.x*native_preview_size.y*4:
+			status.text="GLES3: invalid frame size"
+			clear_native_preview()
+			return
+		var image:=Image.create_from_data(native_preview_size.x,native_preview_size.y,false,Image.FORMAT_RGBA8,bytes)
+		image.flip_y()
+		texture=ImageTexture.create_from_image(image)
 	native_preview_dialog=AcceptDialog.new()
-	native_preview_dialog.title="GLES3 — diagnostic frame"
+	native_preview_dialog.title="GLES3 — GPU frame" if native_preview_shared else "GLES3 — diagnostic frame"
 	native_preview_dialog.dialog_text=message
 	var rect:=TextureRect.new()
-	rect.texture=ImageTexture.create_from_image(image)
+	rect.texture=texture
+	rect.flip_v=native_preview_shared
 	rect.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rect.custom_minimum_size=Vector2(640,360)
 	rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	native_preview_texture=rect
 	native_preview_dialog.add_child(rect)
+	native_preview_dialog.confirmed.connect(clear_native_preview.call_deferred)
+	native_preview_dialog.canceled.connect(clear_native_preview.call_deferred)
 	add_child(native_preview_dialog)
 	native_preview_dialog.popup_centered_ratio(0.8)
 
@@ -926,6 +978,9 @@ func track_touch(index: int, point: Vector2) -> void:
 			touches[index] = id
 			break
 
+func _exit_tree()->void:
+	clear_native_preview()
+
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_RESUMED] and is_node_ready():
 		trace.event("lifecycle",{"notification":what})
@@ -936,6 +991,9 @@ func _notification(what: int) -> void:
 		drive_focused=true
 	elif what==NOTIFICATION_APPLICATION_PAUSED:
 		drive_paused=true
+		clear_native_preview()
+		if is_instance_valid(native_pose_bridge.sink):
+			native_pose_bridge.sink.call("stop_preview")
 	elif what==NOTIFICATION_APPLICATION_RESUMED:
 		drive_paused=false
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:

@@ -6,8 +6,14 @@
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 #include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/rid.hpp>
+#include <godot_cpp/classes/rendering_server.hpp>
+#include <godot_cpp/classes/image.hpp>
+#include <atomic>
 #ifdef ANDROID_ENABLED
 #include "offscreen.h"
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
 #endif
 using namespace godot;
 
@@ -19,6 +25,8 @@ class CVNativePoseBridge : public RefCounted {
  uint32_t epoch=0;
 #ifdef ANDROID_ENABLED
  cv_offscreen::Job preview;
+ std::atomic<uintptr_t> hostDisplay{0},hostContext{0};
+ RID sharedRid;
 #endif
 protected:
  static void _bind_methods(){
@@ -31,6 +39,12 @@ protected:
   ClassDB::bind_method(D_METHOD("geometry_triangles"),&CVNativePoseBridge::geometry_triangles);
   ClassDB::bind_method(D_METHOD("request_preview","width","height","eye","target"),&CVNativePoseBridge::request_preview);
   ClassDB::bind_method(D_METHOD("request_batch","width","height","eye","target"),&CVNativePoseBridge::request_batch);
+  ClassDB::bind_method(D_METHOD("capture_host_context"),&CVNativePoseBridge::capture_host_context);
+  ClassDB::bind_method(D_METHOD("request_shared","width","height","eye","target"),&CVNativePoseBridge::request_shared);
+  ClassDB::bind_method(D_METHOD("wrap_shared_texture","width","height"),&CVNativePoseBridge::wrap_shared_texture);
+  ClassDB::bind_method(D_METHOD("shared_rid"),&CVNativePoseBridge::shared_rid);
+  ClassDB::bind_method(D_METHOD("release_shared_texture"),&CVNativePoseBridge::release_shared_texture);
+  ClassDB::bind_method(D_METHOD("stop_preview"),&CVNativePoseBridge::stop_preview);
   ClassDB::bind_method(D_METHOD("preview_state"),&CVNativePoseBridge::preview_state);
   ClassDB::bind_method(D_METHOD("preview_message"),&CVNativePoseBridge::preview_message);
   ClassDB::bind_method(D_METHOD("take_preview"),&CVNativePoseBridge::take_preview);
@@ -50,13 +64,58 @@ public:
  }
  bool request_preview(int64_t w,int64_t h,Vector3 eye,Vector3 target){return request_frames(w,h,eye,target,1);}
  bool request_batch(int64_t w,int64_t h,Vector3 eye,Vector3 target){return request_frames(w,h,eye,target,30);}
- bool request_frames(int64_t w,int64_t h,Vector3 eye,Vector3 target,int frames){
+ // Capture only on Godot's render thread; do not make its context current on
+ // the physics thread. Caller synchronizes the command queue once per request.
+ void stop_preview(){
+#ifdef ANDROID_ENABLED
+  if(!sharedRid.is_valid())preview.stop();
+#endif
+ }
+ void capture_host_context(){
+#ifdef ANDROID_ENABLED
+  if(!RenderingServer::get_singleton()->is_on_render_thread()){hostDisplay.store(0);hostContext.store(0);return;}
+  const auto display=eglGetCurrentDisplay();
+  const auto context=eglGetCurrentContext();
+  hostDisplay.store(reinterpret_cast<uintptr_t>(display));
+  hostContext.store(reinterpret_cast<uintptr_t>(context));
+#endif
+ }
+ bool request_shared(int64_t w,int64_t h,Vector3 eye,Vector3 target){return request_frames(w,h,eye,target,1,true);}
+ void wrap_shared_texture(int64_t w,int64_t h){
+#ifdef ANDROID_ENABLED
+  // This method is dispatched on the owning Godot render thread.
+  if(sharedRid.is_valid()||eglGetCurrentContext()!=reinterpret_cast<EGLContext>(hostContext.load())||eglGetCurrentDisplay()!=reinterpret_cast<EGLDisplay>(hostDisplay.load()))return;
+  const GLuint id=preview.texture();
+  if(!id||!glIsTexture(id))return;
+  sharedRid=RenderingServer::get_singleton()->texture_create_from_native_handle(RenderingServer::TEXTURE_TYPE_2D,Image::FORMAT_RGBA8,id,int(w),int(h),1);
+#else
+  (void)w;(void)h;
+#endif
+ }
+ RID shared_rid(){
+#ifdef ANDROID_ENABLED
+  return sharedRid;
+#else
+  return RID();
+#endif
+ }
+ void release_shared_texture(){
+#ifdef ANDROID_ENABLED
+  // Called on render thread AFTER removing the canvas item. Native owner
+  // retains the texture until the wrapper RID is released.
+  if(sharedRid.is_valid()){RenderingServer::get_singleton()->free_rid(sharedRid);sharedRid=RID();}
+  preview.release_texture();
+#endif
+ }
+ bool request_frames(int64_t w,int64_t h,Vector3 eye,Vector3 target,int frames,bool shared=false){
 #ifdef ANDROID_ENABLED
   cv_live::Frame frame;
   if(w<2||h<2||w>4000000||h>4000000||!mailbox.read(frame)||frame.generation!=epoch)return false;
-  return preview.start(sceneBytes,frame,int(w),int(h),{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}},&mailbox,frames);
+  const uintptr_t d=shared?hostDisplay.load():0,ctx=shared?hostContext.load():0;
+  if(shared&&(!d||!ctx))return false;
+  return preview.start(sceneBytes,frame,int(w),int(h),{{float(eye.x),float(eye.y),float(eye.z),float(target.x),float(target.y),float(target.z)}},&mailbox,frames,d,ctx);
 #else
-  (void)w;(void)h;(void)eye;(void)target;(void)frames;return false;
+  (void)w;(void)h;(void)eye;(void)target;(void)frames;(void)shared;return false;
 #endif
  }
  int64_t preview_state(){

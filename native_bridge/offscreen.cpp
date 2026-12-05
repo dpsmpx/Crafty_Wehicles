@@ -13,9 +13,11 @@ struct Context {
  EGLSurface surface=EGL_NO_SURFACE;
  GLuint msFbo=0,resolveFbo=0,color=0,depth=0,resolved=0;
  int samples=0;
+ bool rendererOwned=false;
  ~Context(){
   if(display!=EGL_NO_DISPLAY){
    if(context!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context){
+    if(rendererOwned)destroyRenderer();
     glDeleteFramebuffers(1,&msFbo);glDeleteFramebuffers(1,&resolveFbo);
     glDeleteRenderbuffers(1,&color);glDeleteRenderbuffers(1,&depth);glDeleteTextures(1,&resolved);
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -26,8 +28,8 @@ struct Context {
   }
   eglReleaseThread();
  }
- bool open(int w,int h,int& actualSamples,std::string& msg){
-  display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+ bool open(int w,int h,int& actualSamples,std::string& msg,uintptr_t shareDisplay,uintptr_t shareContext){
+  display=shareDisplay?reinterpret_cast<EGLDisplay>(shareDisplay):eglGetDisplay(EGL_DEFAULT_DISPLAY);
   if(display==EGL_NO_DISPLAY||!eglInitialize(display,nullptr,nullptr)||!eglBindAPI(EGL_OPENGL_ES_API)){msg="EGL initialization failed";return false;}
   // EGL provides only the context; multisampling belongs to explicit GLES FBOs.
   const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,0x40,
@@ -36,7 +38,7 @@ struct Context {
   EGLint count=0;EGLConfig config=nullptr;
   if(!eglChooseConfig(display,attrs,&config,1,&count)||count<1){msg="No GLES3 pbuffer config";return false;}
   const EGLint ca[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
-  context=eglCreateContext(display,config,EGL_NO_CONTEXT,ca);
+  context=eglCreateContext(display,config,shareContext?reinterpret_cast<EGLContext>(shareContext):EGL_NO_CONTEXT,ca);
   const EGLint pa[]={EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
   surface=eglCreatePbufferSurface(display,config,pa);
   if(context==EGL_NO_CONTEXT||surface==EGL_NO_SURFACE||!eglMakeCurrent(display,surface,surface,context)){msg="Isolated EGL context creation failed";return false;}
@@ -90,16 +92,16 @@ void Job::stop(){
  wake_.notify_one();
  if(worker_.joinable())worker_.join();
  std::lock_guard<std::mutex> lock(mutex_);
- stopping_=false;state_=0;pixels_.clear();message_.clear();
+ stopping_=false;state_=0;texture_=0;pixels_.clear();message_.clear();
 }
-bool Job::start(const std::vector<uint8_t>& geometry,const cv_live::Frame& pose,int w,int h,const std::array<float,6>& camera,cv_live::Mailbox* source,int frames){
- if(geometry.empty()||w<2||h<2||int64_t(w)*h>4000000||frames<1||frames>30)return false;
+bool Job::start(const std::vector<uint8_t>& geometry,const cv_live::Frame& pose,int w,int h,const std::array<float,6>& camera,cv_live::Mailbox* source,int frames,uintptr_t shareDisplay,uintptr_t shareContext){
+ if(bool(shareDisplay)!=bool(shareContext)||geometry.empty()||w<2||h<2||int64_t(w)*h>4000000||frames<1||frames>30)return false;
  for(float v:camera)if(!std::isfinite(v))return false;
  const V eye{camera[0],camera[1],camera[2]},target{camera[3],camera[4],camera[5]};
  if(dot(eye-target,eye-target)<1e-4f)return false;
  std::lock_guard<std::mutex> lock(mutex_);
- if(state_==1||stopping_)return false;
- request_={pose,w,h,frames,camera};pending_=true;
+ if(state_==1||stopping_||texture_)return false;
+ request_={pose,w,h,frames,camera,shareDisplay,shareContext};pending_=true;
  pixels_.clear();message_.clear();state_=1;
  if(!worker_.joinable())worker_=std::thread(&Job::run,this,geometry,source);
  wake_.notify_one();
@@ -112,6 +114,7 @@ void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
  std::unique_ptr<Context> context;
  int currentW=0,currentH=0,samples=0,initializations=0;
  uint32_t contextGeneration=0;
+ uintptr_t activeDisplay=0,activeShare=0;
  for(;;){
   Request req;
   {
@@ -124,19 +127,20 @@ void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
   std::vector<uint8_t> output;
   bool ok=false,reused=false;
   double setupMs=0,renderMs=0,readbackMs=0;
-  uint32_t endSequence=req.pose.sequence;
+  uint32_t endSequence=req.pose.sequence,texture=0;
   if(!owner.owns_lock())msg="Another native context is active";
   else{
-   reused=context&&currentW==req.w&&currentH==req.h&&contextGeneration==req.pose.generation;
+   reused=context&&currentW==req.w&&currentH==req.h&&contextGeneration==req.pose.generation&&activeDisplay==req.shareDisplay&&activeShare==req.shareContext;
    if(!reused){
     ready=false;context.reset();
     auto t=std::chrono::steady_clock::now();
     context=std::make_unique<Context>();
-    if(context->open(req.w,req.h,samples,msg)){
+    if(context->open(req.w,req.h,samples,msg,req.shareDisplay,req.shareContext)){
+     context->rendererOwned=true;
      width=req.w;height=req.h;
      std::fprintf(stderr,"[CV EGL] renderer setup begin\n");std::fflush(stderr);
      if(!setup(geometry,samples,false,context->msFbo))msg=error.empty()?"renderer setup failed":error;
-     else{currentW=req.w;currentH=req.h;contextGeneration=req.pose.generation;initializations++;std::fprintf(stderr,"[CV EGL] renderer setup complete\n");std::fflush(stderr);}
+     else{currentW=req.w;currentH=req.h;contextGeneration=req.pose.generation;activeDisplay=req.shareDisplay;activeShare=req.shareContext;initializations++;std::fprintf(stderr,"[CV EGL] renderer setup complete\n");std::fflush(stderr);}
     }
     setupMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
     if(!msg.empty()){ready=false;context.reset();}
@@ -166,6 +170,8 @@ void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
     renderMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
     GLenum e=glGetError();
     if(drawn==req.frames&&msg.empty()&&e==GL_NO_ERROR){
+     if(req.shareContext){texture=context->resolved;}
+     else{
      const auto readStart=std::chrono::steady_clock::now();
      output.resize(size_t(req.w)*req.h*4);
      std::fprintf(stderr,"[CV EGL] resolved readback begin\n");std::fflush(stderr);
@@ -173,9 +179,10 @@ void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
      glReadPixels(0,0,req.w,req.h,GL_RGBA,GL_UNSIGNED_BYTE,output.data());
      e=glGetError();
      readbackMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-readStart).count();
+     }
      if(e==GL_NO_ERROR){
       ok=true;char info[512];
-      std::snprintf(info,sizeof info,"GLES3 %dx%d MSAA=%d shadows=4x2048 frames=%d sequence=%u..%u context_reused=%d context_initializations=%d setup_ms=%.3f render_batch_ms=%.3f completed_fps=%.2f readback_ms=%.3f readbacks=1",req.w,req.h,samples,drawn,req.pose.sequence,endSequence,int(reused),initializations,setupMs,renderMs,1000.0*drawn/std::max(renderMs,0.001),readbackMs);
+      std::snprintf(info,sizeof info,"GLES3 %dx%d MSAA=%d shadows=4x2048 frames=%d sequence=%u..%u context_reused=%d context_initializations=%d setup_ms=%.3f render_batch_ms=%.3f completed_fps=%.2f readback_ms=%.3f readbacks=%d shared_texture=%u",req.w,req.h,samples,drawn,req.pose.sequence,endSequence,int(reused),initializations,setupMs,renderMs,1000.0*drawn/std::max(renderMs,0.001),readbackMs,req.shareContext?0:1,texture);
       msg=info;
      }
     }
@@ -185,7 +192,7 @@ void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
   {
    std::lock_guard<std::mutex> lock(mutex_);
    if(stopping_)break;
-   if(ok)pixels_=std::move(output);
+   if(ok){pixels_=std::move(output);texture_=texture;}
    message_=std::move(msg);state_=ok?2:3;
   }
  }

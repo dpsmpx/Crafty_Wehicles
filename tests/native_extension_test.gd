@@ -22,6 +22,7 @@ func run_test()->void:
 	if OS.get_name()!="Android":
 		check(not bridge.request_preview(Vector2i(640,360),Vector3(0,5,-9),Vector3.ZERO) and bridge.preview_state()==0 and bridge.take_preview().is_empty(),"unsupported desktop preview falls back safely")
 		check(not bridge.request_preview(Vector2i(640,360),Vector3(0,5,-9),Vector3.ZERO,true),"unsupported desktop batch falls back safely")
+		check(not bridge.request_preview(Vector2i(640,360),Vector3(0,5,-9),Vector3.ZERO,false,true),"unsupported shared texture falls back safely")
 	session.held["gas"]=true
 	for i in range(240):
 		await physics_frame
