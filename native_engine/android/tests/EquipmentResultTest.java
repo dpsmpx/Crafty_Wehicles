@@ -24,6 +24,28 @@ public final class EquipmentResultTest {
         MatchRecord win=MatchRecord.parse("WIN\t120\t4\t2\t1");
         check(win!=null&&win.ticks==120&&win.contacts==2&&win.services==1,"result parser");
         check(MatchRecord.parse("running\t0\t0\t0\t0")==null&&MatchRecord.parse("LOSS\t72001\t0\t0\t0")==null&&MatchRecord.parse("DRAW\t120\t-1\t0\t0")==null,"invalid results");
+        MatchRecord sprint=MatchRecord.parse("RACE1\tsprint\tWIN\t840\t3\t2\t840\t0");
+        check(sprint!=null&&sprint.racing()&&sprint.gates==3&&sprint.finish==840&&sprint.rivalFinish==0&&sprint.racePrefix().equals("ai_race_sprint_"),"sprint completed");
+        MatchRecord slalom=MatchRecord.parse("RACE1\tslalom\tLOSS\t1200\t4\t5\t0\t1200");
+        check(slalom!=null&&slalom.gates==5&&slalom.finish==0&&slalom.racePrefix().equals("ai_race_slalom_"),"slalom rival finished");
+        check(MatchRecord.parse("RACE1\tsprint\tDRAW\t21600\t2\t2\t0\t0")!=null,"deadline draw");
+        check(MatchRecord.parse("RACE1\tsprint\tWIN\t21600\t2\t1\t0\t0")!=null,"deadline win without finish");
+        check(MatchRecord.parse("RACE1\tslalom\tDRAW\t1200\t5\t5\t1200\t1200")!=null,"same tick finish");
+        check(!win.racing()&&win.racePrefix().isEmpty(),"legacy combat parser unchanged");
+        for(String bad:new String[]{
+            "RACE1\tunknown\tWIN\t120\t3\t2\t120\t0",
+            "RACE1\tsprint\tWIN\t0\t0\t0\t0\t0",
+            "RACE1\tsprint\tWIN\t21601\t3\t2\t21601\t0",
+            "RACE1\tsprint\tWIN\t120\t4\t2\t120\t0",
+            "RACE1\tsprint\tWIN\t120\t3\t2\t0\t0",
+            "RACE1\tsprint\tWIN\t120\t2\t1\t120\t0",
+            "RACE1\tsprint\tWIN\t120\t3\t2\t121\t0",
+            "RACE1\tsprint\tLOSS\t120\t3\t2\t120\t0",
+            "RACE1\tsprint\tWIN\t120\t3\t2\t119\t0",
+            "RACE1\tslalom\tDRAW\t120\t5\t5\t120\t119",
+            "RACE1\tsprint\tWIN\t120\t3\t-1\t120\t0"})
+            check(MatchRecord.parse(bad)==null,"invalid race: "+bad);
+        check(CareerProgress.bestTime(0,sprint.finish,sprint.finish>0)==840&&CareerProgress.bestTime(840,slalom.finish,slalom.finish>0)==840,"only actual finish sets record");
         System.out.println("Equipment action inventory, context and result validation passed");
     }
 }

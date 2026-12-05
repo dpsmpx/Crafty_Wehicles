@@ -1035,7 +1035,10 @@ public final class NativeActivity extends Activity {
                 menuRow(body,"Convoy",()->openPage(Page.CONVOY),"Map studio",()->openPage(Page.MAP_STUDIO));
                 break;
             case SANDBOX:catalogRows(body,UiActionCatalog.Group.SANDBOX);break;
-            case RACE:catalogRows(body,UiActionCatalog.Group.RACE);break;
+            case RACE:
+                catalogRows(body,UiActionCatalog.Group.RACE);
+                menuAction(body,"AI race records",()->showRaceRecords(),false);
+                break;
             case COMBAT:catalogRows(body,UiActionCatalog.Group.COMBAT);break;
             case ENGINEERING:catalogRows(body,UiActionCatalog.Group.ENGINEERING);break;
             case CONVOY:catalogRows(body,UiActionCatalog.Group.CONVOY);break;
@@ -1799,6 +1802,14 @@ public final class NativeActivity extends Activity {
     }
     private void showMatchResult(MatchRecord record,String status,boolean saved){
         String outcome=record.outcome.equals("WIN")?"Victory":record.outcome.equals("LOSS")?"Defeat":"Draw";
+        if(record.racing()){
+            showRunResult("Race result",outcome,record.outcome.equals("WIN")?CvPalette.SUCCESS:record.outcome.equals("LOSS")?CvPalette.ERROR:CvPalette.WARNING,
+                new String[]{"Mode","Time","Your checkpoints","Rival checkpoints","Your finish time","Rival finish time"},
+                new String[]{tr(record.race.equals("sprint")?"Sprint race vs AI":"Slalom race vs AI"),CareerProgress.time(record.ticks),
+                    record.checkpoints+" / "+record.gates,record.rivalCheckpoints+" / "+record.gates,
+                    CareerProgress.time(record.finish),CareerProgress.time(record.rivalFinish)},status,saved,record.checkpoints,record.gates);
+            return;
+        }
         showRunResult("Match result",outcome,record.outcome.equals("WIN")?CvPalette.SUCCESS:record.outcome.equals("LOSS")?CvPalette.ERROR:CvPalette.WARNING,
             new String[]{"Time","Activations","Contacts","Service actions"},
             new String[]{CareerProgress.time(record.ticks),Long.toString(record.activations),Long.toString(record.contacts),Long.toString(record.services)},status,saved,0,0);
@@ -1859,6 +1870,17 @@ public final class NativeActivity extends Activity {
         if(existing!=0){
             if(show)showMatchResult(record,tr(existing>0?"Match already recorded":"Could not save result"),existing>0);
             return existing>0;
+        }
+        if(record.racing()){
+            String prefix=record.racePrefix(),key=prefix+record.outcome;
+            SharedPreferences.Editor edit=career.edit().putLong(key,CareerRecord.add(career.getLong(key,0),1))
+                .putLong(prefix+"ticks",CareerRecord.add(career.getLong(prefix+"ticks",0),record.ticks))
+                .putLong(prefix+"best_ticks",CareerProgress.bestTime(career.getLong(prefix+"best_ticks",0),record.finish,record.finish>0))
+                .putLong(prefix+"completed",CareerRecord.add(career.getLong(prefix+"completed",0),record.finish>0?1:0));
+            boolean ok=commitResult(career,edit,receipt);
+            if(show)showMatchResult(record,tr(ok?"Result recorded":"Could not save result"),ok);
+            else if(ok&&!paused)Toast.makeText(this,tr("Result saved automatically"),Toast.LENGTH_SHORT).show();
+            return ok;
         }
         String key="result_"+record.outcome;
         long winsBefore=career.getLong("result_WIN",0);
@@ -2198,6 +2220,21 @@ public final class NativeActivity extends Activity {
             default:label="Custom map";break;
         }
         return tr(label)+" ["+CareerMapIndex.fingerprint(entry)+"]";
+    }
+    private void showRaceRecords(){
+        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
+        StringBuilder report=new StringBuilder();
+        for(String mode:new String[]{"sprint","slalom"}){
+            String prefix="ai_race_"+mode+"_";
+            if(report.length()>0)report.append("\n\n");
+            long wins=c.getLong(prefix+"WIN",0),losses=c.getLong(prefix+"LOSS",0),draws=c.getLong(prefix+"DRAW",0);
+            report.append(tr(mode.equals("sprint")?"Sprint race vs AI":"Slalom race vs AI")).append("\n")
+                .append(careerCount("Attempts",CareerProgress.attempts(wins,losses,draws))).append("\n")
+                .append(careerCount("Victory",wins)).append(" | ").append(careerCount("Defeat",losses)).append(" | ").append(careerCount("Draw",draws)).append("\n")
+                .append(careerCount("Complete",c.getLong(prefix+"completed",0))).append("\n")
+                .append(careerTime("Fastest completion",c.getLong(prefix+"best_ticks",0)));
+        }
+        new AlertDialog.Builder(this).setTitle(tr("AI race records")).setMessage(report.toString()).setPositiveButton(tr("Close"),null).show();
     }
     private void mapRecords(){
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);

@@ -353,6 +353,9 @@ public:
         if(action=="match_result"){
             if(objectives_)return "Record combined result in mission results";
             if(stats_.result==MatchResult::running)return "Finish the match first";
+            if(racing())return std::string("MATCH RESULT\nRACE1\t")+(mode_==MatchMode::race_sprint?"sprint":"slalom")+"\t"+status()+"\t"+
+                std::to_string(stats_.ticks)+"\t"+std::to_string(racers_[0].checkpoints)+"\t"+std::to_string(racers_[1].checkpoints)+"\t"+
+                std::to_string(racers_[0].finish_tick)+"\t"+std::to_string(racers_[1].finish_tick);
             return std::string("MATCH RESULT\n")+status()+"\t"+std::to_string(stats_.ticks)+"\t"+
                 std::to_string(stats_.activations)+"\t"+std::to_string(stats_.contacts)+"\t"+
                 std::to_string(stats_.service_actions);

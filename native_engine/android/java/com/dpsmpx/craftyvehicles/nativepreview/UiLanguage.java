@@ -916,6 +916,12 @@ final class UiLanguage {
         RU.put("Invalid match duration","Недопустимая длительность матча");
         RU.put("Service duel","Дуэль с обслуживанием");
         RU.put("Resource duel","Ресурсная дуэль");
+        RU.put("AI race records","Рекорды гонок против ИИ");
+        RU.put("Race result","Результат гонки");
+        RU.put("Your checkpoints","Ваши контрольные точки");
+        RU.put("Rival checkpoints","Контрольные точки соперника");
+        RU.put("Your finish time","Ваше время финиша");
+        RU.put("Rival finish time","Время финиша соперника");
         RU.put("Sprint race vs AI","Спринт против ИИ");
         RU.put("Slalom race vs AI","Слалом против ИИ");
         RU.put("Equipment disabled in racing","Боевое оборудование отключено в гонках");

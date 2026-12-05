@@ -165,7 +165,10 @@ int main(){
         check(race->countdown()==0&&race->stats().ticks==0&&norm(race->vehicle().body().pose().center-start)<1e-8,"countdown freezes physics and timer");
         for(unsigned i=0;i<120;++i)check(race->tick({0,0,true}),"race physical tick");
         check(race->stats().ticks==120&&race->remaining()==0&&race->stats().result!=MatchResult::running&&race->stats().activations==0,"race deadline and no activation");
-        check(race->command("match_result").starts_with("MATCH RESULT\n")&&race->tick({1,1,false})&&race->stats().ticks==120,"race terminal record frozen");
+        const auto row=race->command("match_result");
+        const auto expected=std::string("MATCH RESULT\nRACE1\t")+(mode==MatchMode::race_sprint?"sprint":"slalom")+"\t"+race->status()+"\t120\t"+
+            std::to_string(race->racers()[0].checkpoints)+"\t"+std::to_string(race->racers()[1].checkpoints)+"\t0\t0";
+        check(row==expected&&race->tick({1,1,false})&&race->stats().ticks==120&&race->command("match_result")==row,"race terminal record frozen");
     }
     check(!MatchSession::create(*d,MatchMode::race_sprint,181),"race duration upper limit");
     auto resource_match=MatchSession::create(*d,MatchMode::resource_duel,1);
