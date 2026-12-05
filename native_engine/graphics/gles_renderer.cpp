@@ -262,6 +262,7 @@ void GlesRenderer::abandon(){
     base_program_=composite_=composite_vao_=material_texture_=0;base_vp_=-1;
     scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
     composite_failed_=texture_failed_=false;boxes_={};cylinders_={};cylinders_low_={};terrain_={};standard_blocks_={};
+    experimental_compound_=false;
     full_cylinders_={};small_cylinders_={};
     visible_boxes_={};visible_cylinders_={};lod_boxes_={};merged_blocks_={};visible_blocks_={};
     target_=color_=depth_=0;target_width_=target_height_=failed_width_=failed_height_=0;
@@ -508,7 +509,7 @@ bool GlesRenderer::initialize(){
     if(bfs)glDeleteShader(bfs);
     if(!base_ok){if(base_program_)error_=info(base_program_,false);release();return false;}
     base_vp_=glGetUniformLocation(base_program_,"viewProjection");
-    if(base_vp_<0||!upload(boxes_,indexed_primitive(ShapeKind::box))||!upload(cylinders_,indexed_primitive(ShapeKind::prism24))||!upload(cylinders_low_,indexed_primitive(ShapeKind::prism24,2))||!upload(standard_blocks_,standard_block_mesh())){
+    if(base_vp_<0||!upload(boxes_,indexed_primitive(ShapeKind::box))||!upload(cylinders_,indexed_primitive(ShapeKind::prism24))||!upload(cylinders_low_,indexed_primitive(ShapeKind::prism24,2))){
         if(error_.empty())error_="renderer initialization failed";
         release();return false;
     }
@@ -565,6 +566,8 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     error_.clear();
     if(!ready()||width<=0||height<=0||width>16384||height>16384){error_="invalid renderer or viewport";return std::nullopt;}
     for(float x:vp)if(!std::isfinite(x)){error_="invalid camera matrix";return std::nullopt;}
+    // Do not allocate a rejected candidate's GPU resources in normal play.
+    if(experimental_compound_&&!standard_blocks_.vao&&!upload(standard_blocks_,standard_block_mesh()))return std::nullopt;
     scale=std::clamp(scale,50,100);
     const int rw=std::max(1,width*scale/100),rh=std::max(1,height*scale/100);
     const bool wants_scale=rw!=width||rh!=height;
@@ -613,7 +616,9 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         if(b.boxes.size()>32768||b.cylinders.size()>32768){error_="invalid instance batch";ok=false;}
         else{
             const auto planes=clip_planes(vp);
-            const auto& selected=select_box_lod(b,vp,stats.render_width,stats.render_height,lod_boxes_,&merged_blocks_);
+            merged_blocks_.clear();
+            const auto& selected=select_box_lod(b,vp,stats.render_width,stats.render_height,lod_boxes_,
+                experimental_compound_?&merged_blocks_:nullptr);
             const auto& blocks=visible_detailed_instances(merged_blocks_,planes,visible_blocks_);
             const auto& boxes=visible_detailed_instances(selected,planes,visible_boxes_);
             const auto& cylinders=visible_detailed_instances(b.cylinders,planes,visible_cylinders_);

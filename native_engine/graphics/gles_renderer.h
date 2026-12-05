@@ -33,6 +33,7 @@ class GlesRenderer {
     GLuint composite_{},composite_vao_{},material_texture_{};
     GLint scene_sampler_{-1},scene_texel_{-1},fxaa_uniform_{-1},brightness_uniform_{-1};
     bool composite_failed_{},texture_failed_{};
+    bool experimental_compound_{}; // candidate rejected by visual CI; default off
     bool ensure_composite();
     bool ensure_material_texture();
     bool present(int,int,int,int,bool,bool,int);
@@ -61,6 +62,9 @@ public:
     bool ready()const{return base_program_!=0;}
     const std::string& error()const{return error_;}
     bool set_terrain(const Mesh&);
+    // Native experiment only; the Android game never enables this path.
+    // Promotion requires passing the unchanged visual acceptance gate.
+    void set_experimental_compound(bool enabled){experimental_compound_=enabled;}
     std::optional<DrawStats> render(const Batches&,const Matrix&,int width,int height,int scale=100,bool linear=true,bool material=false,bool fxaa=false,bool texture=false,int brightness=100,int samples=0);
 };
 }
