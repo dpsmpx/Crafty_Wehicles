@@ -1119,9 +1119,9 @@ private:
             const double supplied=requested>0?energy_.consume(m.id,requested):0;
             m.last_energy=requested*supplied;
             const double health=enabled?energy_.health(m.id):0;
-            const double power=supplied*health*thermal;
-            heat_.load(m.id,demand*power);
-            world_->command_actuator(m.joint,m.target,power,m.last_energy*actuator_joules_per_energy*health);
+            const double actuator_power=supplied*health*thermal;
+            heat_.load(m.id,demand*actuator_power);
+            world_->command_actuator(m.joint,m.target,actuator_power,m.last_energy*actuator_joules_per_energy*health);
         }
         update_winches(dt,connected,cab_alive);
         update_grippers(dt,connected,cab_alive);

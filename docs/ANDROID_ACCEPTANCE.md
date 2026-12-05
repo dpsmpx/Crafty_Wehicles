@@ -154,3 +154,7 @@ At 2400x1080 and 1920x1080, RU/EN normal and enlarged font, open Parts and Prope
 
 ### U07 loaded mechanisms
 Use piston/servo with battery, switch and load, compare moving, stationary unloaded and loaded holding, then disable switch or disconnect battery. Record extended diagnostic actuator work/braking/load/energy, position, charge and temperature over matched intervals; confirm positive work <= delivered game energy x800 J (health can lower bound), no recharge from braking, travel stop and failure behavior preserved. Repeat with multiple actuators and LAN host, report overshoot, thermal shutdown/recovery and structural failures; 120 Hz device acceptance remains open. This is a calibrated game model, not SI battery validation.
+
+
+### U07 coupled mechanism / failure gate
+Build two servo/piston stages sharing a moving link; test opposite and same-direction movement under load, then hold, reverse, disconnect power and push against stops. Compare individual actuator energy/work/braking and load; confirm no positive work beyond each budget, no regeneration, broken actuator no longer accepts commands, other intact mechanisms continue where physically connected. Repeat with mixed axes and multiplayer host, inspect abrupt loads, detached parts and travel overshoot. Device testing remains required; no material fatigue or real hardware strength claim.

@@ -37,6 +37,65 @@ int main(){
         solve_actuator(a,b,j,dt);
         check(j.brake_work>0&&j.motor_work<1e-9,"dissipative holding at zero work budget");
     }
+    // Independent motor budgets on a common moving link. At coincident
+    // anchors and fixed aligned poses, passive rows do no work: the exact
+    // total kinetic energy is the sum of signed motor-row work.
+    for(auto kind:{JointKind::hinge,JointKind::slider})
+        for(double h:{1.0/30,1.0/60,1.0/120})
+            for(double direction:{-1.0,1.0})
+                for(bool reverse_order:{false,true})
+                    for(double budget:{0.0,0.01,1.0}){
+                        auto first=cube({0,2,0}),middle=cube({0,2,0}),last=cube({0,2,0});
+                        const Vec3 axis{0,0,1};
+                        Actuator left,right;
+                        left.kind=right.kind=kind;left.axis_a=right.axis_a=axis;left.side_a=right.side_a={1,0,0};
+                        left.low=right.low=-1;left.high=right.high=1;
+                        left.target=direction*0.5;right.target=-direction*0.5;
+                        left.power=right.power=1;left.force=right.force=10000;
+                        left.work_budget=budget;right.work_budget=0.25;
+                        const auto solve_left=[&](){solve_actuator(first,middle,left,h);};
+                        const auto solve_right=[&](){solve_actuator(middle,last,right,h);};
+                        for(int pass=0;pass<12;++pass){
+                            if(reverse_order){solve_right();solve_left();}
+                            else{solve_left();solve_right();}
+                        }
+                        check(!left.broken&&!right.broken,"coupled joints survive");
+                        check(left.motor_work<=budget+1e-8&&right.motor_work<=0.25+1e-8,"independent coupled work caps");
+                        check(std::abs(left.motor_impulse)<=left.force*h+1e-8&&std::abs(right.motor_impulse)<=right.force*h+1e-8,"independent coupled force caps");
+                        const auto speed=[&](const Body& body){return dot(kind==JointKind::hinge?body.angular_velocity():body.velocity(),axis);};
+                        const double inv=kind==JointKind::hinge?first.angular_inverse_mass(axis):first.inverse_mass();
+                        const double a_speed=speed(first),b_speed=speed(middle),c_speed=speed(last);
+                        const double kinetic=(a_speed*a_speed+b_speed*b_speed+c_speed*c_speed)/(2*inv);
+                        check(std::abs(a_speed+b_speed+c_speed)<1e-8,"coupled momentum conserved");
+                        check(std::abs(kinetic-(left.motor_work+right.motor_work-left.brake_work-right.brake_work))<1e-8,"coupled signed work balance");
+                    }
+    // A force-capped but mechanically weak actuator can fail due to its
+    // own motor, while insufficient electrical work cannot break it at rest.
+    for(auto kind:{JointKind::hinge,JointKind::slider})for(double direction:{-1.0,1.0}){
+        auto first=cube({0,2,0}),second=cube({0,2,0});
+        Actuator joint;joint.kind=kind;joint.axis_a={0,0,1};joint.side_a={1,0,0};
+        joint.low=-1;joint.high=1;joint.target=direction*0.5;joint.power=1;joint.force=10000;joint.break_impulse=0.01;
+        joint.work_budget=0;solve_actuator(first,second,joint,dt);
+        check(!joint.broken&&joint.motor_work==0,"energy starvation does not break unloaded actuator");
+        joint.work_budget=100;solve_actuator(first,second,joint,dt);
+        check(joint.broken&&joint.motor_impulse==0&&joint.motor_work==0,"motor overload rejects increment");
+        solve_actuator(first,second,joint,dt);
+        check(joint.motor_work==0&&norm(first.velocity())==0&&norm(second.velocity())==0&&norm(first.angular_velocity())==0&&norm(second.angular_velocity())==0,"broken joint cannot apply work");
+        const Vec3 axis{0,0,1};joint.break_impulse=1;
+        joint.linear_impulse=joint.angular_impulse={0.8,0,0};
+        const bool angular=kind==JointKind::hinge;
+        check(!actuator_axis_overload(joint,axis,angular,0.3,0.2),"combined reaction inside threshold");
+        check(actuator_axis_overload(joint,axis,angular,0.5,0.3),"combined reaction overload");
+        check(actuator_axis_overload(joint,axis,angular,1.1,-1.1),"internal motor overload despite opposing stop");
+        check(actuator_axis_overload(joint,axis,angular,-0.5,0.8),"passive stop overload despite opposing motor");
+        World failed;
+        check(failed.add_body(1,cube({0,2,0}))&&failed.add_body(2,cube({0,2,1})),"weak joint bodies");
+        auto weak=failed.actuator(1,2,kind,{0,2,0.5},{0,0,1},-1,1,1,10000,0.01);
+        check(weak&&failed.command_actuator(*weak,direction*0.5,1,100),"weak joint command");
+        auto failure=failed.step(dt,{});
+        check(failure&&failure->broken_actuators==1&&failed.actuators()[*weak].broken,"world reports motor failure");
+        check(!failed.command_actuator(*weak,0,1),"broken joint rejects command");
+    }
     for(auto kind:{JointKind::hinge,JointKind::slider}){
         World w;check(w.add_body(1,cube({0,2,0}))&&w.add_body(2,cube({0,2,1})),"bodies");
         auto j=w.actuator(1,2,kind,{0,2,0.5},kind==JointKind::hinge?Vec3{0,1,0}:Vec3{0,0,1},0,1,1,1500);

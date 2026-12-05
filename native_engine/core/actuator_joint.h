@@ -57,6 +57,15 @@ inline double actuator_demand(double position,double target,double speed,double 
 // Game catalog energy is abstract; explicit calibration, not measured
 // electrical hardware efficiency. No regeneration is credited.
 inline constexpr double actuator_joules_per_energy=800;
+// Preserve the passive stop strength check and additionally bound the motor
+// and combined reaction on its free axis. Linear and angular impulses have
+// different units and must never be added to one another.
+inline bool actuator_axis_overload(const Actuator& joint,Vec3 axis,bool angular,double motor,double limit){
+    const auto structural=angular?joint.angular_impulse:joint.linear_impulse;
+    return std::abs(motor)>joint.break_impulse||
+        norm(structural+axis*limit)>joint.break_impulse||
+        norm(structural+axis*(motor+limit))>joint.break_impulse;
+}
 inline void solve_actuator(Body& a,Body& b,Actuator& j,double dt){
     if(j.broken)return;
     const auto pa=a.point_from_local(j.local_a),pb=b.point_from_local(j.local_b),error=pb-pa;
@@ -73,9 +82,13 @@ inline void solve_actuator(Body& a,Body& b,Actuator& j,double dt){
             const double next=std::clamp(j.motor_impulse+value,-cap,cap);
             const double velocity=dot(relative,n);
             value=actuator_energy_limited_impulse(next-j.motor_impulse,velocity,k,std::max(0.0,j.work_budget-j.motor_work));
+            const double actual_motor=j.motor_impulse+value;
+            // Do not debit work or apply the rejected increment if it
+            // exceeds the connection strength. Earlier impulses remain.
+            if(actuator_axis_overload(j,n,angular,actual_motor,j.limit_impulse)){j.broken=true;return;}
             const double work=actuator_impulse_work(value,velocity,k);
             j.motor_work+=std::max(0.0,work);j.brake_work+=std::max(0.0,-work);
-            j.motor_impulse+=value;
+            j.motor_impulse=actual_motor;
         }else{
             auto& total=angular?j.angular_impulse:j.linear_impulse;
             const auto next=total+n*value;
@@ -115,8 +128,7 @@ inline void solve_actuator(Body& a,Body& b,Actuator& j,double dt){
     const auto relative=hinge?b.angular_velocity()-a.angular_velocity():b.point_velocity(pb)-a.point_velocity(pa);
     const double free=dot(relative,axis)-k*j.limit_impulse;
     const double next=(std::clamp(free,lower,upper)-free)/k;
-    const auto total=(hinge?j.angular_impulse:j.linear_impulse)+axis*next;
-    if(norm(total)>j.break_impulse){j.broken=true;return;}
+    if(actuator_axis_overload(j,axis,hinge,j.motor_impulse,next)){j.broken=true;return;}
     const auto impulse=axis*(next-j.limit_impulse);
     j.limit_impulse=next;
     if(hinge){a.add_angular_impulse(impulse*(-1));b.add_angular_impulse(impulse);}
