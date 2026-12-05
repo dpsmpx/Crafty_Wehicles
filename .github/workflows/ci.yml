@@ -167,9 +167,13 @@ jobs:
       - name: Real offscreen GLES3 context reuse (Mesa software renderer)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri
-          c++ -std=c++17 -O2 -pthread -I native_probe native_bridge/offscreen.cpp native_bridge/test_offscreen.cpp -lEGL -lGLESv2 -o /tmp/cv-offscreen-test
-          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 timeout 120s /tmp/cv-offscreen-test native_probe/assets/fixture.bin native_probe/assets/live_frames.bin
+          sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri gdb
+          c++ -std=c++17 -O2 -g -fno-omit-frame-pointer -pthread -I native_probe native_bridge/offscreen.cpp native_bridge/test_offscreen.cpp -lEGL -lGLESv2 -o /tmp/cv-offscreen-test
+          export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
+          if ! timeout 120s /tmp/cv-offscreen-test native_probe/assets/fixture.bin native_probe/assets/live_frames.bin; then
+            timeout 90s gdb -batch -ex run -ex 'thread apply all bt 12' --args /tmp/cv-offscreen-test native_probe/assets/fixture.bin native_probe/assets/live_frames.bin || true
+            exit 1
+          fi
       - name: Gameplay smoke test at default 120 Hz
         run: bash tools/ci/run-godot-test.sh --fixed-fps 120 --script res://tests/session_test.gd
   android:

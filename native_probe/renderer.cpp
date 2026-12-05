@@ -255,8 +255,8 @@ GLuint program(const char*a,const char*b){
  GLint ok=0;glGetProgramiv(p,GL_LINK_STATUS,&ok);if(!ok){char msg[2048]{};glGetProgramInfoLog(p,sizeof msg,nullptr,msg);error=msg;glDeleteProgram(p);return 0;}return p;
 }
 uint32_t read32(const uint8_t*p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
-bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true){
- ready=false;error.clear();queries={};activePhase=-1;wasMeasuring=false;resetStats();
+bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true,GLuint colorTarget=0){
+ ready=false;error.clear();queries={};activePhase=-1;wasMeasuring=false;resetStats();resetLiveWindow();lastLiveGeneration=lastLiveSequence=0;
  if(d.size()<116||std::memcmp(d.data(),"CVM4",4)){error="invalid fixture header";return false;}
  uint32_t nv=read32(d.data()+4),ni=read32(d.data()+8),ns=read32(d.data()+12);
  if(nv==0||ni==0||ni%3||nv>1000000||ni>3000000||ns==0||ns>ni/3||116ull+49ull*nv+4ull*ni+4ull*ns!=d.size()){error="invalid fixture size";return false;}
@@ -300,6 +300,7 @@ bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true){
   bounds.push_back(bound);spans.push_back(span);offset+=count;
  }
  if(offset!=ni){error="incomplete surface coverage";return false;}
+ glBindFramebuffer(GL_FRAMEBUFFER,colorTarget);
  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);if(actual<2||samples<2){error="MSAA framebuffer unavailable";return false;}
  const auto pcfSource=makePcfFragment();if(pcfSource.empty())return false;
  mainProgram=program(vertex,fragment);optimizedProgram=program(optimizedVertex,optimizedFragment);
@@ -387,12 +388,12 @@ bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true){
  timer=extensions.find("GL_EXT_disjoint_timer_query ")!=std::string::npos;
  genQ=reinterpret_cast<GenQ>(eglGetProcAddress("glGenQueriesEXT"));beginQ=reinterpret_cast<BeginQ>(eglGetProcAddress("glBeginQueryEXT"));
  endQ=reinterpret_cast<EndQ>(eglGetProcAddress("glEndQueryEXT"));getQ=reinterpret_cast<GetQ>(eglGetProcAddress("glGetQueryObjectuivEXT"));getQ64=reinterpret_cast<GetQ64>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
- timer=timer&&genQ&&beginQ&&endQ&&getQ&&getQ64;
+ timer=timer&&genQ&&beginQ&&endQ&&getQ&&getQ64&&buildOrder;
  if(timer)for(auto&q:queries)genQ(1,&q.id);
  if(glGetError()!=GL_NO_ERROR){error="GL initialization error";return false;}
  return ready=true;
 }
-std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=false,const cv_live::Frame* external=nullptr,const V* externalCamera=nullptr){
+std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=false,const cv_live::Frame* external=nullptr,const V* externalCamera=nullptr,GLuint colorTarget=0){
  if(!ready)return "not ready";
  if(phase<0||phase>8)return "invalid phase";
  cv_live::Frame live;
@@ -444,7 +445,7 @@ std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=
    glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,depthTex,0,i);glClear(GL_DEPTH_BUFFER_BIT);
    glUniformMatrix4fv(moving?movingDepthVP:depthVP,1,GL_FALSE,light[i].v);glDrawElements(GL_TRIANGLES,indexCount,phase&&compactIndices?GL_UNSIGNED_SHORT:GL_UNSIGNED_INT,nullptr);
  }
- glDisable(GL_POLYGON_OFFSET_FILL);glBindFramebuffer(GL_FRAMEBUFFER,0);
+ glDisable(GL_POLYGON_OFFSET_FILL);glBindFramebuffer(GL_FRAMEBUFFER,colorTarget);
  finishPass(shadowQuery);
  Query* colorQuery=measure?beginPass(queryPhase,1):nullptr;
  glViewport(0,0,width,height);
@@ -486,7 +487,7 @@ std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=
  if(phase==3){glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);}
  // The default depth buffer is cleared every frame, never read after color.
  // Avoid writing unused tile depth back to system memory.
- if(phase){GLenum attachment=GL_DEPTH;glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&attachment);}
+ if(phase&&!colorTarget){GLenum attachment=GL_DEPTH;glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&attachment);}
  finishPass(colorQuery);
  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
  cpuSum+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();cpuCount++;

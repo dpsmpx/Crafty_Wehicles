@@ -1,5 +1,6 @@
 #include "offscreen.h"
 #include <memory>
+#include <cstdio>
 // Same renderer as standalone probe, isolated state in this translation unit.
 #define CV_EMBEDDED_RENDERER
 #include "renderer.cpp"
@@ -10,49 +11,74 @@ struct Context {
  EGLDisplay display=EGL_NO_DISPLAY;
  EGLContext context=EGL_NO_CONTEXT;
  EGLSurface surface=EGL_NO_SURFACE;
+ GLuint msFbo=0,resolveFbo=0,color=0,depth=0,resolved=0;
+ int samples=0;
  ~Context(){
   if(display!=EGL_NO_DISPLAY){
-   if(context!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context)
+   if(context!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context){
+    glDeleteFramebuffers(1,&msFbo);glDeleteFramebuffers(1,&resolveFbo);
+    glDeleteRenderbuffers(1,&color);glDeleteRenderbuffers(1,&depth);glDeleteTextures(1,&resolved);
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+   }
    if(context!=EGL_NO_CONTEXT)eglDestroyContext(display,context);
    if(surface!=EGL_NO_SURFACE)eglDestroySurface(display,surface);
    // Default display is shared with Godot: never eglTerminate here.
   }
   eglReleaseThread();
  }
- bool open(int w,int h,int& samples,std::string& msg){
+ bool open(int w,int h,int& actualSamples,std::string& msg){
   display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
   if(display==EGL_NO_DISPLAY||!eglInitialize(display,nullptr,nullptr)||!eglBindAPI(EGL_OPENGL_ES_API)){msg="EGL initialization failed";return false;}
+  // EGL provides only the context; multisampling belongs to explicit GLES FBOs.
   const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,0x40,
    EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,
-   EGL_DEPTH_SIZE,24,EGL_SAMPLE_BUFFERS,1,EGL_SAMPLES,2,EGL_NONE};
-  EGLint count=0;
-  if(!eglChooseConfig(display,attrs,nullptr,0,&count)||count<1){msg="No GLES3 MSAA pbuffer config";return false;}
-  std::vector<EGLConfig> configs(size_t(count),nullptr);
-  if(!eglChooseConfig(display,attrs,configs.data(),count,&count)){msg="EGL config enumeration failed";return false;}
-  EGLConfig config=nullptr;int best=1000000;
-  for(int i=0;i<count;i++){
-   EGLint s=0,d=0,maxW=0,maxH=0,maxP=0;
-   eglGetConfigAttrib(display,configs[i],EGL_SAMPLES,&s);
-   eglGetConfigAttrib(display,configs[i],EGL_DEPTH_SIZE,&d);
-   eglGetConfigAttrib(display,configs[i],EGL_MAX_PBUFFER_WIDTH,&maxW);
-   eglGetConfigAttrib(display,configs[i],EGL_MAX_PBUFFER_HEIGHT,&maxH);
-   eglGetConfigAttrib(display,configs[i],EGL_MAX_PBUFFER_PIXELS,&maxP);
-   if(s<2||d<24||maxW<w||maxH<h||(maxP>0&&int64_t(w)*h>maxP))continue;
-   const int score=s*1000+d;
-   if(score<best){best=score;config=configs[i];samples=s;}
-  }
-  if(!config){msg="Requested full-size MSAA pbuffer unavailable";return false;}
+   EGL_SAMPLE_BUFFERS,0,EGL_SAMPLES,0,EGL_NONE};
+  EGLint count=0;EGLConfig config=nullptr;
+  if(!eglChooseConfig(display,attrs,&config,1,&count)||count<1){msg="No GLES3 pbuffer config";return false;}
   const EGLint ca[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
   context=eglCreateContext(display,config,EGL_NO_CONTEXT,ca);
-  const EGLint pa[]={EGL_WIDTH,w,EGL_HEIGHT,h,EGL_NONE};
+  const EGLint pa[]={EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
   surface=eglCreatePbufferSurface(display,config,pa);
   if(context==EGL_NO_CONTEXT||surface==EGL_NO_SURFACE||!eglMakeCurrent(display,surface,surface,context)){msg="Isolated EGL context creation failed";return false;}
-  EGLint actualW=0,actualH=0;
-  eglQuerySurface(display,surface,EGL_WIDTH,&actualW);
-  eglQuerySurface(display,surface,EGL_HEIGHT,&actualH);
-  if(actualW!=w||actualH!=h){msg="Unexpected EGL surface size";return false;}
+  std::fprintf(stderr,"[CV EGL] context current: %s / %s\n",glGetString(GL_VERSION),glGetString(GL_RENDERER));std::fflush(stderr);
+  GLint maxSize=0;glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,&maxSize);
+  if(w>maxSize||h>maxSize){msg="Full-size renderbuffer unsupported";return false;}
+  auto supported=[](GLenum format){
+   GLint n=0;glGetInternalformativ(GL_RENDERBUFFER,format,GL_NUM_SAMPLE_COUNTS,1,&n);
+   std::vector<GLint> values(size_t(std::max(0,n)));
+   if(n>0)glGetInternalformativ(GL_RENDERBUFFER,format,GL_SAMPLES,n,values.data());
+   return values;
+  };
+  auto colors=supported(GL_RGBA8),depths=supported(GL_DEPTH_COMPONENT24);
+  for(int s:colors)if(s>=2&&std::find(depths.begin(),depths.end(),s)!=depths.end()&&(!samples||s<samples))samples=s;
+  if(samples<2){msg="No shared >=2x MSAA color/depth24 sample count";return false;}
+  glGenFramebuffers(1,&msFbo);glBindFramebuffer(GL_FRAMEBUFFER,msFbo);
+  glGenRenderbuffers(1,&color);glBindRenderbuffer(GL_RENDERBUFFER,color);
+  glRenderbufferStorageMultisample(GL_RENDERBUFFER,samples,GL_RGBA8,w,h);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,color);
+  glGenRenderbuffers(1,&depth);glBindRenderbuffer(GL_RENDERBUFFER,depth);
+  glRenderbufferStorageMultisample(GL_RENDERBUFFER,samples,GL_DEPTH_COMPONENT24,w,h);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depth);
+  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){msg="MSAA framebuffer incomplete";return false;}
+  GLint actual=0;glGetIntegerv(GL_SAMPLES,&actual);
+  if(actual<2){msg="Actual MSAA unavailable";return false;}
+  actualSamples=actual;
+  glGenFramebuffers(1,&resolveFbo);glBindFramebuffer(GL_FRAMEBUFFER,resolveFbo);
+  glGenTextures(1,&resolved);glBindTexture(GL_TEXTURE_2D,resolved);
+  glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,w,h);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+  glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,resolved,0);
+  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE||glGetError()!=GL_NO_ERROR){msg="Resolve framebuffer incomplete";return false;}
+  std::fprintf(stderr,"[CV EGL] explicit MSAA target %dx%d samples=%d\n",w,h,actualSamples);std::fflush(stderr);
   return true;
+ }
+ bool resolve(int w,int h){
+  glBindFramebuffer(GL_READ_FRAMEBUFFER,msFbo);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,resolveFbo);
+  glBlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+  glBindFramebuffer(GL_FRAMEBUFFER,resolveFbo);
+  return glGetError()==GL_NO_ERROR;
  }
 };
 }
@@ -108,8 +134,9 @@ void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
     context=std::make_unique<Context>();
     if(context->open(req.w,req.h,samples,msg)){
      width=req.w;height=req.h;
-     if(!setup(geometry,samples,false))msg=error;
-     else{currentW=req.w;currentH=req.h;contextGeneration=req.pose.generation;initializations++;}
+     std::fprintf(stderr,"[CV EGL] renderer setup begin\n");std::fflush(stderr);
+     if(!setup(geometry,samples,false,context->msFbo))msg=error.empty()?"renderer setup failed":error;
+     else{currentW=req.w;currentH=req.h;contextGeneration=req.pose.generation;initializations++;std::fprintf(stderr,"[CV EGL] renderer setup complete\n");std::fflush(stderr);}
     }
     setupMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
     if(!msg.empty()){ready=false;context.reset();}
@@ -128,16 +155,21 @@ void Job::run(std::vector<uint8_t> geometry,cv_live::Mailbox* source){
      const auto& current=pose.poses[1];
      const V shift{current[12]-original[12],current[13]-original[13],current[14]-original[14]};
      const V camera[2]={{req.camera[0]+shift.x,req.camera[1]+shift.y,req.camera[2]+shift.z},{req.camera[3]+shift.x,req.camera[4]+shift.y,req.camera[5]+shift.z}};
-     msg=frame(0,8,false,false,false,&pose,camera);
+     if(i==0){std::fprintf(stderr,"[CV EGL] frame begin\n");std::fflush(stderr);}
+     msg=frame(0,8,false,false,false,&pose,camera,context->msFbo);
      if(!msg.empty())break;
+     if(!context->resolve(req.w,req.h)){msg="MSAA GPU resolve failed";break;}
      drawn++;endSequence=pose.sequence;
     }
+    std::fprintf(stderr,"[CV EGL] batch submitted frames=%d\n",drawn);std::fflush(stderr);
     glFinish(); // measure completion of the batch, not merely CPU submission
     renderMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
     GLenum e=glGetError();
     if(drawn==req.frames&&msg.empty()&&e==GL_NO_ERROR){
      const auto readStart=std::chrono::steady_clock::now();
      output.resize(size_t(req.w)*req.h*4);
+     std::fprintf(stderr,"[CV EGL] resolved readback begin\n");std::fflush(stderr);
+     glBindFramebuffer(GL_FRAMEBUFFER,context->resolveFbo);
      glReadPixels(0,0,req.w,req.h,GL_RGBA,GL_UNSIGNED_BYTE,output.data());
      e=glGetError();
      readbackMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-readStart).count();
