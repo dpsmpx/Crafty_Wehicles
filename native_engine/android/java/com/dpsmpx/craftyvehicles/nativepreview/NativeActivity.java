@@ -116,7 +116,7 @@ public final class NativeActivity extends Activity {
     private float downX,downY;
     private boolean moved;
     private FrameLayout hud;
-    private ScrollView detailsScroll;
+    private HudDetailScroll detailsScroll;
     private final ControlState controls=new ControlState();
     private boolean externalEnabled=true,stickThrottle=true,cameraStick=true;
     private int cameraAxes=AxisProfile.AUTO;
@@ -761,7 +761,7 @@ public final class NativeActivity extends Activity {
                 currentHud=parsed;renderGameHud(parsed);refreshQuickActions(false);
             }else{
                 currentHud=null;if(metricStrip!=null)metricStrip.clear();latestFps="FPS --";refreshHudChrome();status.setText(tr(s));
-                detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
+                detailsScroll.setCompact(false);detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
             }
             }finally{hudQueued.set(false);if(pendingHud.get()!=null)scheduleHud();}
         });
@@ -786,6 +786,7 @@ public final class NativeActivity extends Activity {
     private void renderGameHud(HudState state){
         latestFps=state.fps;refreshHudChrome();
         if(metricStrip!=null)metricStrip.render(editing?null:state.metrics,this::tr);
+        detailsScroll.setCompact(!editing);
         String game=UiLanguage.hud(state.gameplay(),russian);
         if(!game.contentEquals(status.getText()))status.setText(game);
         int visibility=game.isEmpty()?View.GONE:View.VISIBLE;
@@ -795,7 +796,10 @@ public final class NativeActivity extends Activity {
         if(paused||modePending)return;
         clearInput();
         HudState snapshot=currentHud;
-        if(snapshot==null){new AlertDialog.Builder(this).setMessage(tr("Waiting for game status")).setPositiveButton(tr("OK"),null).show();return;}
+        if(snapshot==null){
+            String report=status.getText().toString();
+            new AlertDialog.Builder(this).setMessage(report.isEmpty()?tr("Waiting for game status"):report).setPositiveButton(tr("OK"),null).show();return;
+        }
         new AlertDialog.Builder(this).setTitle(tr("Details"))
             .setItems(tr(new String[]{"Game information","Diagnostics"}),(d,i)->{
                 if(paused||isDestroyed())return;
@@ -1256,7 +1260,7 @@ public final class NativeActivity extends Activity {
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
             ++runUiGeneration;closeEquipmentPanel();closeActiveRoomPanel();
             closePartBrowser();closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
-            currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
+            currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             latestFps="FPS --";refreshHudChrome();
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
@@ -5141,7 +5145,7 @@ public final class NativeActivity extends Activity {
         fps.setBackgroundColor(CvPalette.PANEL);fps.setPadding(dp(8),dp(3),dp(8),dp(3));fps.setText("FPS --");fps.setMaxLines(3);
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setBackgroundColor(0xd920313e);
         status.setPadding(dp(6),dp(2),dp(6),dp(2));status.setTextSize(11);status.setText(tr("Initializing native scene"));
-        detailsScroll=new ScrollView(this);detailsScroll.setFillViewport(false);detailsScroll.addView(status,new ScrollView.LayoutParams(-1,-2));
+        detailsScroll=new HudDetailScroll(this,status);
         view=new GLSurfaceView(this);
         view.setEGLContextClientVersion(3);
         view.setEGLConfigChooser(8,8,8,0,24,0);
@@ -5267,7 +5271,7 @@ public final class NativeActivity extends Activity {
         refreshHudChrome();
         metricStrip=new GameMetricStrip(this);top.addView(metricStrip,new LinearLayout.LayoutParams(-1,-2));
         // Bound gameplay detail height; compact metrics are a separate strip.
-        top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,dp(72)));
+        top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,-2));
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drivingHud=new LinearLayout(this);drivingHud.setOrientation(LinearLayout.VERTICAL);drivingHud.setMotionEventSplittingEnabled(true);
         quickActions=new LinearLayout(this);quickActions.setMotionEventSplittingEnabled(true);
@@ -5290,6 +5294,13 @@ public final class NativeActivity extends Activity {
         editorPanel.addView(compactHudScroll(editorToolbar),new LinearLayout.LayoutParams(-2,-2));refreshEditorToolbar(true);
         editorPanel.setVisibility(View.GONE);
         hud.addView(editorPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        Runnable fitStatus=()->{
+            int available=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-(metricStrip.getVisibility()==View.VISIBLE?metricStrip.getMeasuredHeight():0)-(editing?editorPanel.getMeasuredHeight():drivingHud.getMeasuredHeight())-dp(8);
+            detailsScroll.setAvailableHeight(available);
+        };
+        View.OnLayoutChangeListener statusBudget=(v,l,t,r,b,ol,ot,or,ob)->fitStatus.run();
+        header.addOnLayoutChangeListener(statusBudget);metricStrip.addOnLayoutChangeListener(statusBudget);
+        drivingHud.addOnLayoutChangeListener(statusBudget);editorPanel.addOnLayoutChangeListener(statusBudget);
         hud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             int safeWidth=r-l-hud.getPaddingLeft()-hud.getPaddingRight();
             boolean stacked=HudGlyph.stackHeader((int)(safeWidth/getResources().getDisplayMetrics().density));
@@ -5299,10 +5310,8 @@ public final class NativeActivity extends Activity {
                 fps.setLayoutParams(stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
                 headerActions.setLayoutParams(new LinearLayout.LayoutParams(stacked?-1:headerActionsWidth,-2));
             }
-            int available=b-t-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-(metricStrip.getVisibility()==View.VISIBLE?metricStrip.getMeasuredHeight():0)-(editing?editorPanel.getMeasuredHeight():drivingHud.getMeasuredHeight())-dp(8);
             fitTouchButtons();
-            int height=Math.max(0,Math.min(dp(84),available));
-            if(detailsScroll.getLayoutParams().height!=height){detailsScroll.getLayoutParams().height=height;detailsScroll.requestLayout();}
+            fitStatus.run();
             layoutInspector();layoutPartBrowser();
         });
         mainMenu=new FrameLayout(this);mainMenu.setBackgroundColor(CvPalette.BACKGROUND);mainMenu.setClickable(true);mainMenu.setFocusableInTouchMode(true);mainMenu.setPadding(dp(20),dp(20),dp(20),dp(20));

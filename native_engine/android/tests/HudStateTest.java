@@ -19,6 +19,13 @@ public final class HudStateTest {
         check(HudMetrics.parse("NaN\t0\t0\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1")==null,"reject nonfinite metric");
         check(HudMetrics.parse("0\t0\t0\t1\t4\t3\t1\t0\t100\t1\t0\t10")==null,"invalid progress");
         check(HudMetrics.progress(1.7)==1000&&HudMetrics.progress(-0.2)==0,"safe bars");
+        check(HudMetrics.MIN_TILE_DP<124,"compact minimum metric width");
+        check(HudMetrics.detailHeight(300,84,14,4,true)==32,"two normal text lines");
+        check(HudMetrics.detailHeight(300,84,28,8,true)==64,"large font keeps two lines");
+        check(HudMetrics.detailHeight(20,84,28,8,true)==20,"safe area cap");
+        check(HudMetrics.detailHeight(-1,84,14,4,true)==0,"exhausted safe area");
+        check(HudMetrics.detailHeight(300,84,14,4,false)==84,"editor and error report cap");
+        check(HudMetrics.detailHeight(30,84,14,4,false)==30,"editor safe area cap");
         check(HudState.parse("HUD3\nFPS NaN\n0\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid FPS");
         check(HudState.parse("HUD3\nFPS 1.0\n2\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid mode");
         check(HudState.quick(0).isEmpty(),"editor");

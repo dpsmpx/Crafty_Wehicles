@@ -3,6 +3,12 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 final class HudMetrics {
     static final int NONE=0,MISSION=1,TRAINING=2,COMBINED=3,MATCH=4,RACE=5,CARGO=6;
     static final int ELAPSED=1,REMAINING=2;
+    static final int MIN_TILE_DP=64,COMPACT_STATUS_LINES=2;
+    // Inputs are measured pixels, including the actual scaled text line height.
+    static int detailHeight(int available,int normalLimit,int lineHeight,int padding,boolean compact){
+        long preferred=compact?(long)Math.max(0,lineHeight)*COMPACT_STATUS_LINES+Math.max(0,padding):Math.max(0,normalLimit);
+        return (int)Math.min(Math.max(0,available),preferred);
+    }
     final double speed,heat,integrity,seconds;
     final int overheated,objective,done,total,timer,group,loaded,reserve;
     private HudMetrics(double speed,double heat,int overheated,int objective,int done,int total,int timer,double seconds,double integrity,int group,int loaded,int reserve){

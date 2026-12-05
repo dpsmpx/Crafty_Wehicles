@@ -20,20 +20,20 @@ final class GameMetricStrip extends HorizontalScrollView {
         final TextView label,value;
         final ProgressBar bar;
         Tile(boolean progress){
-            super(GameMetricStrip.this.getContext());setOrientation(VERTICAL);setPadding(dp(7),dp(3),dp(7),dp(3));setBackgroundColor(CvPalette.PANEL);
-            label=new TextView(getContext());label.setTextSize(11);label.setTextColor(CvPalette.MUTED);label.setSingleLine(true);addView(label,new LinearLayout.LayoutParams(-1,-2));
-            value=new TextView(getContext());value.setTextSize(16);value.setTypeface(null,Typeface.BOLD);value.setSingleLine(true);value.setTextColor(CvPalette.TEXT);addView(value,new LinearLayout.LayoutParams(-1,-2));
+            super(GameMetricStrip.this.getContext());setOrientation(VERTICAL);setPadding(dp(4),dp(1),dp(4),dp(1));setBackgroundColor(CvPalette.PANEL);setMinimumWidth(dp(HudMetrics.MIN_TILE_DP));
+            label=new TextView(getContext());label.setTextSize(11);label.setTextColor(CvPalette.MUTED);label.setSingleLine(true);label.setIncludeFontPadding(false);addView(label,new LinearLayout.LayoutParams(-2,-2));
+            value=new TextView(getContext());value.setTextSize(14);value.setTypeface(null,Typeface.BOLD);value.setSingleLine(true);value.setIncludeFontPadding(false);value.setTextColor(CvPalette.TEXT);addView(value,new LinearLayout.LayoutParams(-2,-2));
             bar=new ProgressBar(getContext(),null,android.R.attr.progressBarStyleHorizontal);
             bar.setMax(1000);bar.setProgressBackgroundTintList(ColorStateList.valueOf(CvPalette.DISABLED));bar.setProgressTintList(ColorStateList.valueOf(CvPalette.ACCENT));
-            if(progress)addView(bar,new LinearLayout.LayoutParams(-1,dp(5)));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(124),-2);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(this,lp);
+            if(progress)addView(bar,new LinearLayout.LayoutParams(-1,dp(3)));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(dp(1),dp(1),dp(1),dp(1));row.addView(this,lp);
             setVisibility(GONE);
         }
         void update(String caption,String text,int color,int progress){
             if(!caption.contentEquals(label.getText()))label.setText(caption);
             if(!text.contentEquals(value.getText()))value.setText(text);
             if(value.getCurrentTextColor()!=color)value.setTextColor(color);
-            if(bar.getParent()!=null){bar.setProgress(progress);bar.setProgressTintList(ColorStateList.valueOf(color==CvPalette.TEXT?CvPalette.ACCENT:color));}
+            if(bar.getParent()!=null){if(bar.getProgress()!=progress)bar.setProgress(progress);int tint=color==CvPalette.TEXT?CvPalette.ACCENT:color;ColorStateList old=bar.getProgressTintList();if(old==null||old.getDefaultColor()!=tint)bar.setProgressTintList(ColorStateList.valueOf(tint));}
             if(getVisibility()!=VISIBLE)setVisibility(VISIBLE);
         }
         void hide(){if(getVisibility()!=GONE)setVisibility(GONE);}
