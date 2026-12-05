@@ -33,6 +33,18 @@ func run_test()->void:
 	var first:PackedByteArray=bridge.latest_payload()
 	check(first.size()==384,"native snapshot has six matrices")
 	check(bridge.geometry_vertices>0 and bridge.geometry_triangles>0,"native geometry captured from actual batched scene")
+	var collector=preload("res://scripts/ui/native_scene_packet.gd").new()
+	var mat:=StandardMaterial3D.new()
+	mat.roughness=0.37
+	mat.metallic=0.65
+	mat.metallic_specular=0.23
+	collector.collect_mesh(BoxMesh.new(),mat,Transform3D.IDENTITY,1)
+	check(collector.last_error.is_empty() and not collector.materials.is_empty() and collector.materials.size()==int(collector.vertices.size()/12)*3,"material attributes follow every vertex")
+	check(is_equal_approx(collector.materials[0],0.37) and is_equal_approx(collector.materials[1],0.65) and is_equal_approx(collector.materials[2],0.23),"material parameters preserved")
+	var rejected=preload("res://scripts/ui/native_scene_packet.gd").new()
+	mat.emission_enabled=true
+	rejected.collect_mesh(BoxMesh.new(),mat,Transform3D.IDENTITY,1)
+	check(not rejected.last_error.is_empty() and rejected.vertices.is_empty(),"unsupported emission rejected rather than silently dropped")
 	if OS.get_name()!="Android":
 		check(not bridge.request_preview(Vector2i(640,360),Vector3(0,5,-9),Vector3.ZERO) and bridge.preview_state()==0 and bridge.take_preview().is_empty(),"unsupported desktop preview falls back safely")
 		check(not bridge.request_preview(Vector2i(640,360),Vector3(0,5,-9),Vector3.ZERO,true),"unsupported desktop batch falls back safely")

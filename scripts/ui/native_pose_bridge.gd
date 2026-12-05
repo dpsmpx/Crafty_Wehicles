@@ -1,6 +1,6 @@
 extends RefCounted
-# Optional telemetry-only GDExtension bridge. The stock renderer remains
-# authoritative; never hide meshes, alter physics or change gameplay on failure.
+# Optional native renderer bridge. The stock renderer remains authoritative
+# on unsupported scenes; never change physics or gameplay on failure.
 const PoseSource=preload("res://scripts/ui/native_pose_source.gd")
 const NATIVE_CLASS="CVNativePoseBridge"
 const ScenePacket=preload("res://scripts/ui/native_scene_packet.gd")
@@ -29,6 +29,14 @@ func reset()->void:
 	last_error=""
 	state="idle" if available() else "unavailable"
 
+func invalidate(next_state:String,error:String)->void:
+	sink=null
+	state=next_state
+	last_error=error
+	last_sequence=-1
+	geometry_vertices=0
+	geometry_triangles=0
+
 func step(body:VehicleBody3D,world:Node3D)->void:
 	if not available() or not is_instance_valid(body):
 		return
@@ -42,8 +50,7 @@ func step(body:VehicleBody3D,world:Node3D)->void:
 		if child is VehicleWheel3D and not child.is_queued_for_deletion():
 			wheels.append(child)
 	if wheels.size()!=4 or body.get_meta("runtime_parts",{}).size()!=15:
-		sink=null
-		state="unsupported"
+		invalidate("unsupported","vehicle topology changed")
 		return
 	if sink==null:
 		ticks+=1
@@ -72,9 +79,7 @@ func step(body:VehicleBody3D,world:Node3D)->void:
 		state="streaming"
 	var packet:PackedByteArray=source.capture()
 	if packet.is_empty() or not sink.call("submit_packet",packet):
-		sink=null
-		state="failed"
-		last_sequence=-1
+		invalidate("failed",source.last_error if not source.last_error.is_empty() else "native pose rejected")
 		return
 	last_sequence=int(sink.call("latest_sequence"))
 

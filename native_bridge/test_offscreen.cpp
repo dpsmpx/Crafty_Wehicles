@@ -1,4 +1,5 @@
 #include "offscreen.h"
+#include "scene_packet.h"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <cassert>
@@ -11,7 +12,7 @@ std::vector<uint8_t> load(const char* path){
  std::ifstream in(path,std::ios::binary);
  return {std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
 }
-void await_frame(cv_offscreen::Job& job,int w,int h,const char* expected){
+std::vector<uint8_t> await_frame(cv_offscreen::Job& job,int w,int h,const char* expected){
  auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
  while(job.state()==1&&std::chrono::steady_clock::now()<deadline)std::this_thread::sleep_for(std::chrono::milliseconds(10));
  std::cout<<job.message()<<std::endl;
@@ -23,6 +24,7 @@ void await_frame(cv_offscreen::Job& job,int w,int h,const char* expected){
  bool varied=false;
  for(size_t i=4;i<pixels.size();i+=4)if(std::memcmp(pixels.data(),pixels.data()+i,3)!=0){varied=true;break;}
  assert(varied);
+ return pixels;
 }
 int main(int argc,char**argv){
  assert(argc==3);
@@ -42,6 +44,29 @@ int main(int argc,char**argv){
  assert(job.start(geometry,pose,352,198,camera,&source));
  await_frame(job,352,198,"context_reused=0 context_initializations=2");
  job.stop();assert(job.state()==0);
+ // CVM5 adds immutable material attributes, preserving original geometry.
+ cv_scene::Counts counts;assert(cv_scene::validate(geometry.data(),geometry.size(),counts));
+ auto pbr=geometry;pbr[3]='5';
+ for(uint32_t i=0;i<counts.vertices;i++){
+  const float params[]={0.85f,0.f,0.5f};
+  const auto* raw=reinterpret_cast<const uint8_t*>(params);pbr.insert(pbr.end(),raw,raw+sizeof(params));
+ }
+ assert(cv_scene::validate(pbr.data(),pbr.size(),counts));
+ auto invalid=pbr;float bad=1.5f;std::memcpy(invalid.data()+invalid.size()-4,&bad,4);
+ assert(!cv_scene::validate(invalid.data(),invalid.size(),counts));
+ invalid=pbr;invalid.pop_back();assert(!cv_scene::validate(invalid.data(),invalid.size(),counts));
+ assert(job.start(pbr,pose,320,180,camera,&source));
+ const auto matte=await_frame(job,320,180,"context_reused=0 context_initializations=1");
+ job.stop();
+ auto polished=pbr;
+ for(uint32_t i=0;i<counts.vertices;i++){
+  const float params[]={0.23f,0.65f,0.8f};
+  std::memcpy(polished.data()+geometry.size()+12ull*i,params,sizeof(params));
+ }
+ assert(job.start(polished,pose,320,180,camera,&source));
+ const auto glossy=await_frame(job,320,180,"context_reused=0 context_initializations=1");
+ assert(matte!=glossy);job.stop();
+ std::cout<<"CVM5 material attributes, PBR shader, malformed material rejection: PASS\n";
  // Host context is current on this test thread; worker shares its texture.
  EGLDisplay d=eglGetDisplay(EGL_DEFAULT_DISPLAY);assert(d!=EGL_NO_DISPLAY&&eglInitialize(d,nullptr,nullptr));
  assert(eglBindAPI(EGL_OPENGL_ES_API));
@@ -68,7 +93,7 @@ int main(int argc,char**argv){
  assert(glGetError()==GL_NO_ERROR&&varied);
  glBindFramebuffer(GL_FRAMEBUFFER,0);glDeleteFramebuffers(1,&framebuffer);
  job.release_texture();job.stop();assert(!glIsTexture(id));
- assert(job.start(geometry,pose,320,180,camera,&source,1,reinterpret_cast<uintptr_t>(d),reinterpret_cast<uintptr_t>(host),true));
+ assert(job.start(pbr,pose,320,180,camera,&source,1,reinterpret_cast<uintptr_t>(d),reinterpret_cast<uintptr_t>(host),true));
  auto next_texture=[&](){
   auto end=std::chrono::steady_clock::now()+std::chrono::seconds(30);
   GLuint next=0;

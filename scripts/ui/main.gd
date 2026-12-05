@@ -777,6 +777,8 @@ func _physics_process(_delta: float) -> void:
 		native_pose_bridge.step(vehicle,world)
 		if native_pose_bridge.state!=prior:
 			trace.event("native_pose_bridge",{"state":native_pose_bridge.state,"sequence":native_pose_bridge.last_sequence,"vertices":native_pose_bridge.geometry_vertices,"triangles":native_pose_bridge.geometry_triangles,"error":native_pose_bridge.last_error})
+	elif native_pose_bridge.body_id!=0:
+		native_pose_bridge.reset()
 	trace.physics_tick(Time.get_ticks_usec()-begin)
 
 func run_drive_tick(_delta: float) -> void:
@@ -2955,7 +2957,7 @@ func diagnostic_context() -> Dictionary:
 		"window_pixels":str(DisplayServer.window_get_size()) if DisplayServer.get_name()!="headless" else "headless",
 		"mode":"network:"+network.drive.mode if network_driving and is_instance_valid(network.drive) else (selected_mode if driving else "editor"),
 		"parts":model.parts.size(),"profile":settings.graphics_profile,"target_fps":settings.fps,
-		"native_pose_extension":native_pose_bridge.available(),"backend":native_backend(),"stock_3d":not get_viewport().disable_3d,
+		"native_pose_extension":native_pose_bridge.available(),"backend":native_backend(),"stock_3d":not get_viewport().disable_3d,"native_material_contract":"CVM5 Burley/GGX",
 		"physics_hz":Engine.physics_ticks_per_second,"requested_physics_hz":settings.physics_hz,
 		"network":network.state+" peers="+str(network.players.size())}
 

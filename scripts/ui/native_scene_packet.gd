@@ -1,8 +1,10 @@
 extends RefCounted
-# Build the CVM4 geometry in the SAME world-space rest pose as CVL1.
+# Build CVM5 geometry in the SAME world-space rest pose as CVL1.
+# CVM4 layout plus per-vertex roughness, metallic, specular (float32 x3).
 # Only opaque, indexed, solid-color triangles supported by the GLES probe.
 # MultiMesh instances are expanded exactly once, not every physics tick.
 var vertices:=PackedFloat32Array()
+var materials:=PackedFloat32Array()
 var indices:=PackedInt32Array()
 var spans:=PackedInt32Array()
 var ids:=PackedByteArray()
@@ -17,6 +19,10 @@ func collect_mesh(mesh:Mesh,mat:Material,pose:Transform3D,id:int)->void:
 	var material:=mat as StandardMaterial3D
 	if mesh==null or material==null or material.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or material.albedo_texture!=null:
 		last_error="unsupported material or mesh"
+		return
+	# Unsupported material features must not silently disappear in native mode.
+	if material.shading_mode!=BaseMaterial3D.SHADING_MODE_PER_PIXEL or material.diffuse_mode!=BaseMaterial3D.DIFFUSE_BURLEY or material.specular_mode!=BaseMaterial3D.SPECULAR_SCHLICK_GGX or material.emission_enabled or material.normal_enabled or material.ao_enabled or material.rim_enabled or material.clearcoat_enabled or material.anisotropy_enabled or material.metallic_texture!=null or material.roughness_texture!=null or material.cull_mode!=BaseMaterial3D.CULL_BACK or material.vertex_color_use_as_albedo:
+		last_error="unsupported material feature"
 		return
 	if not pose.is_finite() or absf(pose.basis.determinant())<0.00001:
 		last_error="invalid geometry transform"
@@ -44,6 +50,7 @@ func collect_mesh(mesh:Mesh,mat:Material,pose:Transform3D,id:int)->void:
 				last_error="invalid vertex"
 				return
 			vertices.append_array(PackedFloat32Array([v.x,v.y,v.z,n.x,n.y,n.z,color.r,color.g,color.b,color.a,uv[i].x,uv[i].y]))
+			materials.append_array(PackedFloat32Array([material.roughness,material.metallic,material.metallic_specular]))
 			ids.append(id)
 		for index in source:
 			if index<0 or index>=points.size():
@@ -95,7 +102,7 @@ func build(world:Node3D,body:VehicleBody3D,wheels:Array[Node3D])->PackedByteArra
 	collect(body,1,wheel_ids)
 	if not last_error.is_empty() or vehicle_first==0 or vehicle_first>=int(vertices.size()/12):
 		return PackedByteArray()
-	var bytes:PackedByteArray="CVM4".to_ascii_buffer()
+	var bytes:PackedByteArray="CVM5".to_ascii_buffer()
 	bytes.resize(16)
 	bytes.encode_u32(4,int(vertices.size()/12))
 	bytes.encode_u32(8,indices.size())
@@ -109,4 +116,5 @@ func build(world:Node3D,body:VehicleBody3D,wheels:Array[Node3D])->PackedByteArra
 	bytes.append_array(trailer)
 	bytes.append_array(ids)
 	bytes.append_array(pivots.to_byte_array())
+	bytes.append_array(materials.to_byte_array())
 	return bytes

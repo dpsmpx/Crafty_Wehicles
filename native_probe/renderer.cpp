@@ -20,6 +20,7 @@
 #include "motion.h"
 #include "replay.h"
 #include "live_pose.h"
+#include "scene_packet.h"
 namespace {
 struct V {float x,y,z;};
 V operator+(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
@@ -42,7 +43,9 @@ GLsizei indexCount=0; int width=1,height=1;
 GLint depthVP=-1;
 GLuint movingDepthProgram=0,movingColorProgram=0;
 GLint movingDepthVP=-1;
-GLuint objectIdVbo=0,poseUbo=0;
+GLuint objectIdVbo=0,poseUbo=0,materialVbo=0;
+bool materialPbr=false;
+GLint pbrEye=-1;
 std::vector<uint8_t> objectIds;
 std::vector<cv_motion::Palette> replayFrames;
 cv_live::Mailbox liveMailbox;
@@ -258,21 +261,75 @@ uint32_t read32(const uint8_t*p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint
 // Only call with the owning context current. Shared GL objects otherwise
 // survive destruction of the worker context as long as Godot is alive.
 void destroyRenderer(){
- const GLuint buffers[]={vbo,ibo,depthVbo,compactIbo,sortedIbo,objectIdVbo,poseUbo};
+ const GLuint buffers[]={vbo,ibo,depthVbo,compactIbo,sortedIbo,objectIdVbo,poseUbo,materialVbo};
  glDeleteBuffers(GLsizei(sizeof buffers/sizeof buffers[0]),buffers);
  const GLuint vaos[]={vao,depthVao};glDeleteVertexArrays(2,vaos);
  glDeleteTextures(1,&depthTex);glDeleteFramebuffers(1,&fbo);
  const GLuint programs[]={mainProgram,optimizedProgram,pcfProgram,depthProgram,movingDepthProgram,movingColorProgram};
  for(GLuint p:programs)if(p)glDeleteProgram(p);
- vao=vbo=ibo=depthVbo=compactIbo=sortedIbo=objectIdVbo=poseUbo=depthVao=depthTex=fbo=0;
+ vao=vbo=ibo=depthVbo=compactIbo=sortedIbo=objectIdVbo=poseUbo=materialVbo=depthVao=depthTex=fbo=0;
+ materialPbr=false;pbrEye=-1;
  mainProgram=optimizedProgram=pcfProgram=depthProgram=movingDepthProgram=movingColorProgram=0;
  ready=false;
 }
+// CVM5 uses actual material parameters. CVM4 retains its baseline shaders.
+bool replace_once(std::string& s,const std::string& a,const std::string& b){
+ const auto i=s.find(a);if(i==std::string::npos)return false;s.replace(i,a.size(),b);return true;
+}
+bool pbrShaders(std::string& vs,std::string& fs){
+ const char* srgb=R"GLSL(
+vec3 toLinear(vec3 c){
+ c=clamp(c,0.0,1.0);
+ return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),greaterThan(c,vec3(0.04045)));
+}
+)GLSL";
+ const char* pbr=R"GLSL(
+vec3 toSrgb(vec3 c){
+ c=max(c,vec3(0.0));
+ return mix(c*12.92,1.055*pow(c,vec3(1.0/2.4))-0.055,greaterThan(c,vec3(0.0031308)));
+}
+float fresnel5(float x){float y=1.0-clamp(x,0.0,1.0);float y2=y*y;return y2*y2*y;}
+vec3 shadePbr(vec3 n,float shadow){
+ float rough=materialParams.x;
+ float metal=materialParams.y;
+ float spec=materialParams.z;
+ vec3 v=normalize(cameraEye-worldPosition);
+ vec3 h=normalize(v+lightDir);
+ float nl=max(dot(n,lightDir),0.0);
+ float nv=max(dot(n,v),0.0001);
+ float nh=clamp(dot(n,h),0.0,1.0);
+ float lh=clamp(dot(lightDir,h),0.0,1.0);
+ vec3 f0=mix(vec3(0.16*spec*spec),linearAlbedo,metal);
+ float fd=2.0*lh*lh*rough-0.5;
+ float diffuse=(1.0+fd*fresnel5(nv))*(1.0+fd*fresnel5(nl))*nl;
+ vec3 specular=vec3(0.0);
+ if(rough>0.0&&nl>0.0){
+  float a=rough*rough;
+  float k=a/max(1.0-nh*nh+(nh*a)*(nh*a),0.0000001);
+  float visibility=0.5/max(mix(2.0*nl*nv,nl+nv,a),0.0000001);
+  vec3 f=f0+(vec3(clamp(50.0*f0.g,0.0,1.0))-f0)*fresnel5(lh);
+  specular=nl*k*k*visibility*f;
+ }
+ vec3 ambient=toLinear(vec3(0.85,0.91,1.0))*0.75*linearAlbedo*(1.0-metal);
+ vec3 direct=1.15*shadow*(linearAlbedo*(1.0-metal)*diffuse+specular);
+ return clamp(toSrgb(ambient+direct),0.0,1.0);
+}
+)GLSL";
+ return replace_once(vs,"layout(location=0) in vec3 p;","layout(location=4) in vec3 materialInput;\nlayout(location=0) in vec3 p;")&&
+ replace_once(vs,"out highp float distanceView;","out highp float distanceView;\nout highp vec3 worldPosition;\nflat out highp vec3 materialParams;")&&
+ replace_once(vs,"void main(){",std::string(srgb)+"void main(){")&&
+ replace_once(vs,"linearAlbedo=pow(color.rgb,vec3(2.2));","linearAlbedo=toLinear(color.rgb);worldPosition=pos.xyz;materialParams=materialInput;")&&
+ replace_once(fs,"in highp float distanceView;","in highp float distanceView;\nin highp vec3 worldPosition;\nflat in highp vec3 materialParams;\nuniform vec3 cameraEye;")&&
+ replace_once(fs,"void main(){",std::string(srgb)+pbr+"void main(){")&&
+ replace_once(fs,"vec3 lin=linearAlbedo;\n vec3 lit=lin*(vec3(0.85,0.91,1.0)*0.75+vec3(1.15)*ndl*shade);\n frag=vec4(pow(clamp(lit,0.0,1.0),vec3(1.0/2.2)),1.0);","frag=vec4(shadePbr(n,shade),1.0);");
+}
 bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true,GLuint colorTarget=0){
  ready=false;error.clear();queries={};activePhase=-1;wasMeasuring=false;resetStats();resetLiveWindow();lastLiveGeneration=lastLiveSequence=0;
- if(d.size()<116||std::memcmp(d.data(),"CVM4",4)){error="invalid fixture header";return false;}
+ cv_scene::Counts validated;
+ if(!cv_scene::validate(d.data(),d.size(),validated)){error="invalid scene packet";return false;}
+ materialPbr=!std::memcmp(d.data(),"CVM5",4);
  uint32_t nv=read32(d.data()+4),ni=read32(d.data()+8),ns=read32(d.data()+12);
- if(nv==0||ni==0||ni%3||nv>1000000||ni>3000000||ns==0||ns>ni/3||116ull+49ull*nv+4ull*ni+4ull*ns!=d.size()){error="invalid fixture size";return false;}
+ if(nv==0||ni==0||ni%3||nv>1000000||ni>3000000||ns==0||ns>ni/3||116ull+(materialPbr?61ull:49ull)*nv+4ull*ni+4ull*ns!=d.size()){error="invalid fixture size";return false;}
  const size_t trailer=16ull+48ull*nv+4ull*ni+4ull*ns;
  vehicleFirst=read32(d.data()+trailer);
  if(!vehicleFirst||vehicleFirst>=nv){error="invalid vehicle vertex partition";return false;}
@@ -319,10 +376,13 @@ bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true,GLuint 
  mainProgram=program(vertex,fragment);optimizedProgram=program(optimizedVertex,optimizedFragment);
  pcfProgram=program(optimizedVertex,pcfSource.c_str());
  depthProgram=program(depthVertex,depthFragment);if(!mainProgram||!optimizedProgram||!pcfProgram||!depthProgram)return false;
- const auto movingDepth=movingVertex(depthVertex,true),movingColor=movingVertex(optimizedVertex,false);
+ const auto movingDepth=movingVertex(depthVertex,true);
+ auto movingColor=movingVertex(optimizedVertex,false);
+ auto movingFragment=pcfSource;
+ if(materialPbr&&!pbrShaders(movingColor,movingFragment)){error="material shader source mismatch";return false;}
  if(movingDepth.empty()||movingColor.empty()){error="dynamic vertex shader mismatch";return false;}
  movingDepthProgram=program(movingDepth.c_str(),depthFragment);
- movingColorProgram=program(movingColor.c_str(),pcfSource.c_str());
+ movingColorProgram=program(movingColor.c_str(),movingFragment.c_str());
  if(!movingDepthProgram||!movingColorProgram)return false;
  indexCount=GLsizei(ni);
  glGenVertexArrays(1,&vao);glBindVertexArray(vao);
@@ -332,6 +392,11 @@ bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true,GLuint 
  glGenBuffers(1,&objectIdVbo);glBindBuffer(GL_ARRAY_BUFFER,objectIdVbo);
  glBufferData(GL_ARRAY_BUFFER,objectIds.size(),objectIds.data(),GL_STATIC_DRAW);
  glEnableVertexAttribArray(3);glVertexAttribIPointer(3,1,GL_UNSIGNED_BYTE,1,nullptr);
+ if(materialPbr){
+  glGenBuffers(1,&materialVbo);glBindBuffer(GL_ARRAY_BUFFER,materialVbo);
+  glBufferData(GL_ARRAY_BUFFER,12ull*nv,d.data()+trailer+4+nv+sizeof(objectPivots),GL_STATIC_DRAW);
+  glEnableVertexAttribArray(4);glVertexAttribPointer(4,3,GL_FLOAT,GL_FALSE,12,nullptr);
+ }
  // Compact immutable position/index streams retain every vertex and index.
  compactIndices=nv<=65536;
  if(compactIndices){
@@ -394,6 +459,8 @@ bool setup(const std::vector<uint8_t>&d,int samples,bool buildOrder=true,GLuint 
   uniforms[i]={glGetUniformLocation(p,"vp"),glGetUniformLocation(p,"view"),glGetUniformLocation(p,"lightVP[0]"),glGetUniformLocation(p,"lightDir")};
   glUseProgram(p);glUniform1i(glGetUniformLocation(p,"shadowMap"),0);
  }
+ pbrEye=materialPbr?glGetUniformLocation(movingColorProgram,"cameraEye"):-1;
+ if(materialPbr&&pbrEye<0){error="PBR camera uniform unavailable";return false;}
  glEnable(GL_DEPTH_TEST);glEnable(GL_CULL_FACE);glFrontFace(GL_CW); // Godot triangle winding
  glCullFace(GL_BACK);
  std::string extensions;
@@ -483,6 +550,7 @@ std::string frame(double t,int phase,bool report,bool measure,bool replayCamera=
  const auto&u=uniforms[moving?3:std::min(phase,2)];
  glUniformMatrix4fv(u.vp,1,GL_FALSE,vp.v);glUniformMatrix4fv(u.view,1,GL_FALSE,view.v);
  glUniformMatrix4fv(u.light,4,GL_FALSE,light[0].v);glUniform3f(u.sun,sun.x,sun.y,sun.z);
+ if(moving&&materialPbr)glUniform3f(pbrEye,eye.x,eye.y,eye.z);
  glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,depthTex);
  const int bin=phase==4?cv_order::sector(a):-1;
  const void* indexOffset=nullptr;
