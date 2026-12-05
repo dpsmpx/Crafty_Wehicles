@@ -41,11 +41,22 @@ int main(){
     check(arena->set_team(1,1)&&arena->set_team(2,1)&&!(cv::play::bot_pulse_choice(*arena,1).fire&1u),"allied preview excluded");
     check(arena->set_team(2,2),"restore opposition");
     auto blocked_map=cv::engineering::pulse_yard();
+    check(cv::maps::valid(blocked_map),"original training map valid");
     blocked_map.objects.clear();blocked_map.goals.clear();
+    // Training target references must not survive removal of their bodies.
+    check(!cv::maps::valid(blocked_map)&&!Arena::create(blocked_map),"dangling target references rejected");
+    blocked_map.targets.clear();
     blocked_map.objects.push_back({{1000,PropKind::platform,{0,2,6},{5,2,0.5},100,{}},true});
+    check(cv::maps::valid(blocked_map),"obstruction fixture valid");
     auto blocked=Arena::create(blocked_map);
-    check(blocked&&blocked->spawn(1,*draft,{0,1,0})&&blocked->spawn(2,*target,{0,1,12}),"blocked preview arena");
+    check(bool(blocked),"blocked preview arena");
+    check(blocked->spawn(1,*draft,{0,1,0}),"blocked preview source");
+    check(blocked->spawn(2,*target,{0,1,12}),"blocked preview opponent");
+    const auto previews=blocked->vehicle(1)->ready_pulse_previews(blocked->ground());
+    const auto first=std::find_if(previews.begin(),previews.end(),[](const auto& entry){return entry.first==1;});
+    check(first!=previews.end()&&first->second.blocked&&first->second.target==1000,"preview intersects fixture obstruction");
     check(!(cv::play::bot_pulse_choice(*blocked,1).fire&1u),"solid obstruction blocks preview");
+    check(blocked->vehicle(1)->weapon_states()[0].loaded==before[0].loaded,"blocked preview preserves ammo");
     check(!arena->fire_group(9,1)&&arena->fire_group(1,1),"host command");
     auto report=arena->step();check(report&&report->vehicles.at(1).pulse_hits==1&&arena->vehicle(2)->damage().health(armor)<1&&
         arena->vehicle(2)->damage().health(armor)>0.9,"armored game damage");
