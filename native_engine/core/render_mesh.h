@@ -724,7 +724,7 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         // Asymmetric front-corner orientation witness on every chip.
         // Without it an AND wedge turned 180 degrees looks like OR.
         // It is outside the symbol field and within the mounting envelope.
-        box({-0.335,0.267,0.315},{0.027,0.025,0.027},{0.89,0.60,0.19},Material::plastic);
+        box({-0.285,0.335,0.285},{0.027,0.025,0.027},{0.89,0.60,0.19},Material::plastic);
         const auto wedge=[&](bool up){
             const double s=up?1.0:-1.0;
             stroke(-0.23,-0.18*s,0,0.18*s);stroke(0,0.18*s,0.23,-0.18*s);

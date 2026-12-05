@@ -568,7 +568,7 @@ int main(){
         check(r::detailed_part(b,{{r::Kind::part,1,0},0,{{0,0,0},{0.5,0.5,0.5}},spec.color,spec.id}),"logic witness model");
         check(b.boxes.size()+b.cylinders.size()<=16,"logic marker budget");
         check(std::any_of(b.boxes.begin(),b.boxes.end(),[](const auto& p){
-            return near(p.model[12],-0.335)&&near(p.model[13],0.267)&&near(p.model[14],0.315)&&near(p.color[0],0.89);
+            return near(p.model[12],-0.285)&&near(p.model[13],0.335)&&near(p.model[14],0.285)&&near(p.color[0],0.89);
         }),"logic asymmetric orientation witness");
     }
     // Damage and repair propagate from the real vehicle to the detailed
