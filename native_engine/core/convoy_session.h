@@ -94,6 +94,7 @@ class ConvoySession {
     std::optional<maps::Mission> mission_;
     std::optional<VehicleReport> report_;
     core::FixedStep clock_;
+    render::Scene scene_storage_;
     PlayerId selected_=1;
     std::set<PlayerId> followers_;
     std::optional<PlayerId> service_order_,staging_order_;
@@ -581,7 +582,8 @@ public:
         }
         const auto alpha=clock_.alpha();
         camera.target=render::interpolated(vehicle().body(),alpha).center+Vec3{0,0.6,0};
-        auto scene=render::capture(arena_,alpha);
+        auto& scene=scene_storage_;
+        render::capture_into(scene,arena_,alpha);
         for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=selected_)inst.color=inst.color*0.65+Vec3{0.12,0.25,0.35};
         // Optional caller-owned storage is transferred into this owned frame.
         // Existing callers without a reuse buffer retain value semantics.

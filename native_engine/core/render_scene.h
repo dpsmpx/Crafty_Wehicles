@@ -105,11 +105,15 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
             const auto angle=spec.id=="turret"?v.turret_angle(p.id):v.actuator_position(p.id);
             if(angle)motion_level=angle_level(*angle);
         }
+        const auto body_axes=axes(pose.rotation);
+        const auto visual_axes=part_visual_axes(p.yaw,pose.rotation);
+        const auto health=v.damage().health(p.id);
+        const auto color=health_color(domain::paint_color(spec.color,p.settings),health);
         std::uint32_t piece=0;
-        for(auto cell:domain::footprint(spec,p.anchor,p.yaw)){
+        domain::for_each_footprint(spec,p.anchor,p.yaw,[&](vehicle::Cell cell){
             const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
-            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},axes(pose.rotation)},health_color(domain::paint_color(spec.color,p.settings),v.damage().health(p.id)),spec.id,part_visual_axes(p.yaw,pose.rotation),grip&&grip->attached,v.damage().health(p.id),electrical_level,motion_level});
-        }
+            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},body_axes},color,spec.id,visual_axes,grip&&grip->attached,health,electrical_level,motion_level});
+        });
     }
     if(v.hybrid_design()){
         for(const auto& g:v.beam_geometry()){
@@ -126,8 +130,9 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const std::map<BodyId,
 inline void capture_environment(Scene& scene,const World& world,const std::map<BodyId,Pose>& poses,const std::set<BodyId>& vehicle_bodies){
     for(const auto& [id,b]:world.bodies())if(!vehicle_bodies.contains(id)){
         const auto& pose=poses.at(id);
+        const auto body_axes=axes(pose.rotation);
         for(std::size_t i=0;i<b.local_cells().size();++i){
-            auto a=axes(pose.rotation);
+            auto a=body_axes;
             if(!b.local_axes().empty())for(std::size_t k=0;k<3;++k)a[k]=rotate(pose.rotation,b.local_axes()[i][k]);
             scene.instances.push_back({{Kind::prop,id,static_cast<std::uint32_t>(i)},id,{at_local(pose,b.local_cells()[i]),b.local_half_extents()[i],a,b.shape_kind()},{0.6,0.42,0.24}});
         }
@@ -147,12 +152,18 @@ inline void capture_environment(Scene& scene,const World& world,const std::map<B
 inline void sort_scene(Scene& scene){
     std::sort(scene.instances.begin(),scene.instances.end(),[](const auto& a,const auto& b){return a.key<b.key;});
 }
-inline Scene capture(const Vehicle& v,double alpha=1){
-    Scene scene;const auto t=alpha_value(alpha);
+inline void clear_scene(Scene& scene){
+    scene.instances.clear();scene.ropes.clear();scene.springs.clear();scene.actuator_rods.clear();
+}
+inline void capture_into(Scene& scene,const Vehicle& v,double alpha=1){
+    clear_scene(scene);const auto t=alpha_value(alpha);
     const auto poses=capture_poses(v.world(),t);
     std::set<BodyId> bodies;
     capture_vehicle(scene,v,poses,t,bodies);
     capture_environment(scene,v.world(),poses,bodies);
-    sort_scene(scene);return scene;
+    sort_scene(scene);
+}
+inline Scene capture(const Vehicle& v,double alpha=1){
+    Scene scene;capture_into(scene,v,alpha);return scene;
 }
 } // namespace cv::render

@@ -89,6 +89,7 @@ struct DraftTrial {
 class Session {
     Vehicle vehicle_;
     core::FixedStep clock_;
+    render::Scene scene_storage_;
     Ground ground_;
     std::optional<maps::Mission> mission_;
     std::optional<VehicleReport> last_report_;
@@ -244,7 +245,8 @@ public:
         const auto pose=render::interpolated(vehicle_.body(),alpha);
         camera.target=pose.center+Vec3{0,0.6,0};
         const auto dropped=clock_.dropped_ticks()-before;
-        auto scene=render::capture(vehicle_,alpha);
+        auto& scene=scene_storage_;
+        render::capture_into(scene,vehicle_,alpha);
         if(training_)for(auto& i:scene.instances){
             if(i.key.kind!=render::Kind::prop&&i.key.kind!=render::Kind::obstacle)continue;
             auto t=training_->targets().find(i.key.id);if(t==training_->targets().end())continue;

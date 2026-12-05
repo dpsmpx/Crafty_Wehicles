@@ -80,6 +80,7 @@ class MatchSession {
     Arena arena_;
     MatchMode mode_;
     core::FixedStep clock_;
+    render::Scene scene_storage_;
     std::optional<VehicleReport> report_;
     MatchStats stats_;
     std::optional<maps::Mission> objectives_;
@@ -257,7 +258,8 @@ public:
         }
         const double alpha=stats_.result==MatchResult::running?clock_.alpha():1.0;
         camera.target=render::interpolated(vehicle().body(),alpha).center+Vec3{0,0.6,0};
-        auto scene=render::capture(arena_,alpha);
+        auto& scene=scene_storage_;
+        render::capture_into(scene,arena_,alpha);
         for(auto& inst:scene.instances)if(inst.key.player&&inst.key.player!=1)
             inst.color=inst.color*0.55+(team(inst.key.player)==1?Vec3{0.12,0.32,0.45}:Vec3{0.45,0.13,0.1});
         // Optional caller-owned storage is transferred into this owned frame.

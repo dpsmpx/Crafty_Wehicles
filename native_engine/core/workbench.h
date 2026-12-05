@@ -962,7 +962,8 @@ public:
     void resume(){if(lan_)lan_->resume();else if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}
     std::optional<play::Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false,render::Batches* reuse=nullptr){
         if(editing_){
-            if(shared_)sync_shared();if(dirty_)rebuild();
+            if(shared_)sync_shared();
+            if(dirty_)rebuild();
             // The editor cache remains owned by the editor. Copy into the
             // caller's reusable capacity, never borrow a mutable snapshot.
             if(reuse){*reuse=cache_;return play::Frame{0,0,0,std::move(*reuse)};}

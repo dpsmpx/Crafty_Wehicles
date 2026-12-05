@@ -108,12 +108,17 @@ constexpr auto legacy_rotations() {
     return a;
 }
 inline constexpr auto bases=legacy_rotations();
+// Preserve the canonical order without allocating a temporary vector.
+template<class Emit>
+inline void for_each_footprint(const Spec& s,Cell anchor,unsigned yaw,Emit&& emit){
+    if(yaw>=bases.size()||!vehicle::inside(anchor))return;
+    for(int x=-(s.size.x/2);x<=s.size.x/2;++x)
+        for(int y=0;y<s.size.y;++y)for(int z=0;z<s.size.z;++z)
+            emit(vehicle::add(anchor,vehicle::transform(bases[yaw],{x,y,z})));
+}
 inline std::vector<Cell> footprint(const Spec& s, Cell anchor, unsigned yaw) {
     std::vector<Cell> out;
-    if (yaw>=bases.size() || !vehicle::inside(anchor)) return out;
-    for (int x=-(s.size.x/2); x<=s.size.x/2; ++x)
-        for (int y=0;y<s.size.y;++y) for (int z=0;z<s.size.z;++z)
-            out.push_back(vehicle::add(anchor,vehicle::transform(bases[yaw],{x,y,z})));
+    for_each_footprint(s,anchor,yaw,[&](Cell cell){out.push_back(cell);});
     return out;
 }
 } // namespace cv::domain

@@ -322,6 +322,33 @@ int main(){
     check(v->add_prop({80,PropKind::barrel,{4,1,4},{0.5,0.7,0.5},20,{}})&&v->add_obstacle(90,{8,1,8},{1,1,1}),"props");
     check(bool(v->add_rope(v->root_id(),80,v->body().pose().center,{4,1,4},8)),"rope");
     auto scene=r::capture(*v);auto batches=r::batches(scene);
+    {
+        for(const auto& spec:cv::domain::specs)for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
+            const cv::vehicle::Cell anchor{1,2,3};
+            std::vector<cv::vehicle::Cell> expected,visited;
+            for(int x=-(spec.size.x/2);x<=spec.size.x/2;++x)
+                for(int y=0;y<spec.size.y;++y)for(int z=0;z<spec.size.z;++z)
+                    expected.push_back(cv::vehicle::add(anchor,cv::vehicle::transform(cv::domain::bases[yaw],{x,y,z})));
+            cv::domain::for_each_footprint(spec,anchor,yaw,[&](auto c){visited.push_back(c);});
+            check(visited==expected&&cv::domain::footprint(spec,anchor,yaw)==expected,"visitor canonical footprint");
+        }
+        unsigned visited=0;
+        cv::domain::for_each_footprint(cv::domain::specs.front(),{},24,[&](auto){++visited;});
+        check(visited==0,"invalid footprint orientation");
+        r::Scene scratch;
+        scratch.instances.reserve(256);scratch.ropes.reserve(32);scratch.springs.reserve(32);scratch.actuator_rods.reserve(32);
+        const auto cap=scratch.instances.capacity(),rope_cap=scratch.ropes.capacity();
+        r::OrbitCamera camera;
+        for(double alpha:{0.0,0.5,1.0}){
+            const auto expected=r::capture(*v,alpha);
+            scratch.actuator_rods.push_back({{1,2,3},{4,5,6}});
+            r::capture_into(scratch,*v,alpha);
+            const auto a=cv::replay::encode_sample({0,0,0,camera,expected});
+            const auto b=cv::replay::encode_sample({0,0,0,camera,scratch});
+            check(a&&b&&*a==*b,"reused capture replay byte parity");
+            check(scratch.actuator_rods.size()==expected.actuator_rods.size()&&scratch.instances.capacity()==cap&&scratch.ropes.capacity()==rope_cap,"capture clears stale data and reuses capacity");
+        }
+    }
     check(scene.instances.size()==9&&batches.boxes.size()==4&&batches.cylinders.size()==5&&scene.ropes.size()==1,"batches");
     check(std::any_of(scene.instances.begin(),scene.instances.end(),[&](const auto& i){return i.key.kind==r::Kind::part&&i.key.id==cab&&norm(i.color-cv::domain::paint_palette[2])<1e-8;}),"runtime paint color");
     auto detailed=r::batches(scene,0,true);
