@@ -77,6 +77,21 @@ int main(){
     check(sandbox->sandbox_command("sandbox_clear")=="Temporary objects cleared"&&sandbox->sandbox_count()==0,"clear mixed temporary objects");
     check(sandbox->vehicle().world().body_count()==initial&&sandbox->vehicle().world().body(82)&&sandbox->vehicle().world().id_available(fixed_id),"clear preserves original linked prop and removes fixed object");
     check(sandbox->sandbox_command("sandbox_clear")=="No temporary objects","repeat clear harmless");
+    for(const auto* bad:{"crate:front:4:0","crate:front:31:0","crate:front:10:360","crate:front:10:14","crate:front:010:0","crate:front:-5:0","crate:front:10:0:1","crate:front:10:"})
+        check(sandbox->sandbox_command("sandbox_spawn",bad)=="Invalid placement distance or rotation","invalid placement options");
+    check(sandbox->sandbox_command("sandbox_spawn","crate:unknown:10:0")=="Invalid placement direction","unknown extended direction");
+    check(sandbox->sandbox_count()==0,"invalid requests allocate nothing");
+    const auto diagonal=(forward+right)/std::sqrt(2.0);
+    check(sandbox->sandbox_command("sandbox_spawn","plank:front_right:15:90")=="Temporary object placed","extended diagonal plank");
+    const auto* rotated=sandbox->vehicle().world().body(fixed_id+1);
+    check(rotated!=nullptr,"extended plank identity");
+    auto diagonal_delta=rotated->pose().center-origin;diagonal_delta.y=0;
+    check(norm(diagonal_delta-diagonal*15.0)<1e-6,"diagonal distance normalized");
+    check(norm(rotate(rotated->pose().rotation,{0,0,1})-right)<1e-6,"vehicle relative yaw");
+    check(sandbox->sandbox_command("sandbox_spawn","platform:front_right:15:45")=="Placement blocked; move vehicle","rotated overlap");
+    check(sandbox->sandbox_command("sandbox_spawn","platform:back_left:30:45")=="Temporary object placed","rotated fixed platform at maximum distance");
+    check(sandbox->sandbox_command("sandbox_spawn","crate:back_right:5:0")=="Temporary object placed","minimum distance diagonal");
+    check(sandbox->sandbox_command("sandbox_clear")=="Temporary objects cleared"&&sandbox->sandbox_count()==0,"extended cleanup");
     auto fixture=cv::play::demo_vehicle();
     check(fixture&&!fixture->remove_free_prop(82)&&!fixture->remove_free_prop(fixture->root_id()),"linked and vehicle bodies protected");
     check(fixture->remove_free_prop(80)&&!fixture->world().body(80),"free prop removed");

@@ -954,6 +954,13 @@ final class UiLanguage {
         RU.put("Temporary objects cleared","Временные объекты убраны");
         RU.put("Attached temporary objects retained","Прикреплённые временные объекты сохранены");
         RU.put("Invalid placement direction","Некорректное направление размещения");
+        RU.put("Front left","Спереди слева");
+        RU.put("Front right","Спереди справа");
+        RU.put("Back left","Сзади слева");
+        RU.put("Back right","Сзади справа");
+        RU.put("Placement distance (m)","Расстояние размещения (м)");
+        RU.put("Rotation relative to vehicle","Поворот относительно машины");
+        RU.put("Invalid placement distance or rotation","Некорректное расстояние или поворот");
         RU.put("Your laps","Ваши круги");
         RU.put("Rival laps","Круги соперника");
         RU.put("Slalom race vs AI","Слалом против ИИ");

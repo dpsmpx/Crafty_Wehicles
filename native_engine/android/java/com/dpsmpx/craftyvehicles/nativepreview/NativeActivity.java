@@ -2311,13 +2311,7 @@ public final class NativeActivity extends Activity {
             if(!sandboxActionsAvailable())return;
             clearInput();
             if(i<kinds.length){
-                String[] labels={"Ahead of vehicle","Behind vehicle","Left of vehicle","Right of vehicle"};
-                String[] directions={"front","back","left","right"};
-                new AlertDialog.Builder(this).setTitle(tr("Placement direction")).setItems(tr(labels),(directionDialog,index)->{
-                    if(!sandboxActionsAvailable())return;
-                    clearInput();
-                    editCommand("sandbox_spawn",kinds[i]+":"+directions[index]);
-                }).setNegativeButton(tr("Cancel"),null).show();
+                sandboxPlacementDialog(kinds[i]);
             }else if(i==kinds.length)editCommand("sandbox_remove","");
             else new AlertDialog.Builder(this).setTitle(tr("Clear unattached temporary objects"))
                 .setMessage(tr("Original map objects and attached objects will remain."))
@@ -2327,6 +2321,37 @@ public final class NativeActivity extends Activity {
                     editCommand("sandbox_clear","");
                 }).show();
         }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void sandboxPlacementDialog(String kind){
+        if(!sandboxActionsAvailable())return;
+        String[] directions={"front","back","left","right","front_left","front_right","back_left","back_right"};
+        String[] labels={"Ahead of vehicle","Behind vehicle","Left of vehicle","Right of vehicle",
+            "Front left","Front right","Back left","Back right"};
+        String[] distances=new String[26],rotations=new String[24];
+        for(int i=0;i<distances.length;i++)distances[i]=Integer.toString(i+5);
+        for(int i=0;i<rotations.length;i++)rotations[i]=(i*15)+"°";
+        String[] captions={"Placement direction","Placement distance (m)","Rotation relative to vehicle"};
+        String[][] options={tr(labels),distances,rotations};
+        int[] defaults={0,5,0};
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
+        Spinner[] choices=new Spinner[3];
+        for(int i=0;i<choices.length;i++){
+            TextView label=new TextView(this);label.setText(tr(captions[i]));form.addView(label);
+            Spinner spin=new Spinner(this);
+            spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options[i]));
+            spin.setSelection(defaults[i]);spin.setContentDescription(tr(captions[i]));form.addView(spin);
+            choices[i]=spin;
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle(tr("Placement settings")).setView(scroll)
+            .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Apply"),(dialog,which)->{
+                if(!sandboxActionsAvailable())return;
+                int d=choices[0].getSelectedItemPosition(),r=choices[1].getSelectedItemPosition(),a=choices[2].getSelectedItemPosition();
+                if(d<0||d>=directions.length||r<0||r>=distances.length||a<0||a>=rotations.length)return;
+                clearInput();
+                editCommand("sandbox_spawn",kind+":"+directions[d]+":"+(r+5)+":"+(a*15));
+            }).show();
     }
     private boolean sandboxActionsAvailable(){
         return !editing&&!paused&&!modePending&&!menuVisible()&&currentHud!=null&&HudState.has(currentHud.flags,HudState.SANDBOX);

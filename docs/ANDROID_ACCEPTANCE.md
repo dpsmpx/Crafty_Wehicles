@@ -205,3 +205,6 @@ Start free play (default or goal-free custom map). Game actions > Temporary worl
 
 ### Priority 6 — directional placement and cleanup
 In free play, choose each temporary object type and front/back/left/right, including after turning the vehicle. Verify placement 10 units relative to heading, reject occupied space and moving vehicle. Cancel direction chooser and cleanup confirmation without changes. Create several temporary objects including a fixed platform, attach one dynamic object to a mechanism, confirm cleanup: only unbound temporary objects disappear and original map objects remain. Release and clear retained object; verify last-object removal, repeated cleanup and RU/EN messages. Repeat after returning from menus or leaving free play to ensure commands stay context-bound. Device acceptance pending.
+
+### Priority 6 — adjustable placement settings
+In local free play, choose each of eight bearings, distances 5/10/30 m and angles 0/45/90/345 degrees after turning the vehicle. Check physical plank/container and fixed platform rotation, diagonal distance, slope placement, blocked rotated footprint, bounds, moving vehicle refusal and ordinary collisions. Cancel without creating an object; verify compact scrollable dialog in landscape and both languages, then remove/clear. Physical device acceptance pending.

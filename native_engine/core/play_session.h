@@ -91,8 +91,19 @@ struct SandboxObject {
     bool fixed{};
 };
 inline constexpr unsigned sandbox_object_limit=12;
-inline bool sandbox_placement_clear(const World& world,Vec3 center,Vec3 half){
-    const auto box=make_box(center,half+Vec3{0.25,0.25,0.25},{});
+// Bounded canonical decimal tokens; reject empty, signed, padded or oversized input.
+inline std::optional<unsigned> sandbox_unsigned(std::string_view token,unsigned lo,unsigned hi){
+    if(token.empty()||token.size()>3||(token.size()>1&&token.front()=='0'))return std::nullopt;
+    unsigned value=0;
+    for(char c:token){
+        if(c<'0'||c>'9')return std::nullopt;
+        value=value*10+static_cast<unsigned>(c-'0');
+    }
+    if(value<lo||value>hi)return std::nullopt;
+    return value;
+}
+inline bool sandbox_placement_clear(const World& world,Vec3 center,Vec3 half,Quat rotation={}){
+    const auto box=make_box(center,half+Vec3{0.25,0.25,0.25},rotation);
     if(!box)return false;
     const auto area=bounds(*box);
     for(const auto& [id,b]:world.bodies()){(void)id;if(overlaps(area,collider(b).bounds))return false;}
@@ -247,8 +258,22 @@ public:
         }
         if(action!="sandbox_spawn")return "Invalid sandbox command";
         const auto separator=payload.find(':');
-        const auto direction=separator==std::string_view::npos?std::string_view("front"):payload.substr(separator+1);
-        if(direction!="front"&&direction!="back"&&direction!="left"&&direction!="right")
+        auto direction=separator==std::string_view::npos?std::string_view("front"):payload.substr(separator+1);
+        unsigned distance=10,yaw=0;
+        bool relative_rotation=false;
+        const auto settings=direction.find(':');
+        if(settings!=std::string_view::npos){
+            const auto options=direction.substr(settings+1);
+            const auto split=options.find(':');
+            if(split==std::string_view::npos)return "Invalid placement direction";
+            const auto d=sandbox_unsigned(options.substr(0,split),5,30);
+            const auto a=sandbox_unsigned(options.substr(split+1),0,345);
+            if(!d||!a||*a%15!=0)return "Invalid placement distance or rotation";
+            distance=*d;yaw=*a;relative_rotation=true;
+            direction=direction.substr(0,settings);
+        }
+        if(direction!="front"&&direction!="back"&&direction!="left"&&direction!="right"&&
+            direction!="front_left"&&direction!="front_right"&&direction!="back_left"&&direction!="back_right")
             return "Invalid placement direction";
         payload=payload.substr(0,separator);
         PropKind kind=PropKind::crate;Vec3 half{0.6,0.6,0.6};double mass=30;bool fixed=false;
@@ -265,17 +290,29 @@ public:
             norm(body.angular_velocity())>0.3)return "Stop vehicle before placing objects";
         forward=forward/norm(forward);
         const Vec3 right{forward.z,0,-forward.x};
-        const auto offset=direction=="back"?forward*(-1):direction=="left"?right*(-1):direction=="right"?right:forward;
-        auto center=body.pose().center+offset*10.0;
+        const double longitudinal=direction.starts_with("front")?1.0:direction.starts_with("back")?-1.0:0.0;
+        const double lateral=direction.ends_with("right")?1.0:direction.ends_with("left")?-1.0:0.0;
+        const auto offset=forward*longitudinal+right*lateral;
+        auto center=body.pose().center+offset*(static_cast<double>(distance)/norm(offset));
+        Quat rotation{};
+        if(relative_rotation){
+            constexpr double pi=3.14159265358979323846;
+            const double angle=std::atan2(forward.x,forward.z)+static_cast<double>(yaw)*pi/180.0;
+            rotation={std::cos(angle*0.5),0,std::sin(angle*0.5),0};
+        }
+        // Sample corners, edge midpoints and center of the actual rotated footprint.
         double height=ground_.sample(center).height;
-        for(double x:{-half.x,half.x})for(double z:{-half.z,half.z})
-            height=std::max(height,ground_.sample(center+Vec3{x,0,z}).height);
+        for(double x:{-half.x,0.0,half.x})for(double z:{-half.z,0.0,half.z}){
+            const auto sample=center+rotate(rotation,{x,0,z});
+            if(!maps::location({sample.x,0,sample.z}))return "Placement blocked; move vehicle";
+            height=std::max(height,ground_.sample(sample).height);
+        }
         center.y=height+half.y+(fixed?0.0:0.1);
-        if(!maps::location(center)||!sandbox_placement_clear(world,center,half))return "Placement blocked; move vehicle";
+        if(!maps::location(center)||!sandbox_placement_clear(world,center,half,rotation))return "Placement blocked; move vehicle";
         while(sandbox_next_<904096&&!world.id_available(sandbox_next_))++sandbox_next_;
         if(sandbox_next_>=904096)return "Sandbox object limit reached";
         const auto id=sandbox_next_;
-        if(!(fixed?vehicle_.add_obstacle(id,center,half):vehicle_.add_prop({id,kind,center,half,mass,{}})))return "Sandbox placement failed";
+        if(!(fixed?vehicle_.add_obstacle(id,center,half,rotation):vehicle_.add_prop({id,kind,center,half,mass,rotation})))return "Sandbox placement failed";
         ++sandbox_next_;sandbox_objects_.push_back({id,fixed});return "Temporary object placed";
     }
     const Ground& ground()const{return ground_;}
