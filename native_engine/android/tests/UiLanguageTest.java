@@ -22,6 +22,8 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Sprint race vs AI",true).equals("Спринт против ИИ"));
         check(UiLanguage.text("AI race records",true).equals("Рекорды гонок против ИИ"));
         check(UiLanguage.text("Race result",true).equals("Результат гонки"));
+        check(UiLanguage.text("Circuit race vs AI",true).equals("Кольцевая гонка против ИИ"));
+        check(UiLanguage.hud("Your laps 2/3 | Rival laps 1/3",true).equals("Ваши круги 2/3 | Круги соперника 1/3"));
         check(UiLanguage.hud("Race starts in 3\nYour checkpoints 0/3 | Rival checkpoints 1/3",true).equals("Старт через 3\nВаши контрольные точки 0/3 | Контрольные точки соперника 1/3"));
         check(UiLanguage.hud("Zone score 1 / 3600 vs 2 / 3600 | Center: contested | West: team 1 | East: empty",true).equals("Очки за зоны 1 / 3600 vs 2 / 3600 | Центр: оспаривается | Запад: команда 1 | Восток: свободна"));
         check(UiLanguage.text("3 minutes",true).equals("3 минуты"));

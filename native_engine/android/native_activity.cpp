@@ -499,6 +499,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 if(m.countdown())priority<<"\nRace starts in "<<(m.countdown()+119)/120;
                 priority<<"\nYour checkpoints "<<m.racers()[0].checkpoints<<"/"<<m.race_gates()
                     <<" | Rival checkpoints "<<m.racers()[1].checkpoints<<"/"<<m.race_gates();
+                if(m.circuit())priority<<"\nYour laps "<<m.race_laps(0)<<"/"<<play::circuit_laps<<" | Rival laps "<<m.race_laps(1)<<"/"<<play::circuit_laps;
             }else if(m.free_for_all())priority<<"\nSurvivors "<<stats.friendly_alive+stats.enemy_alive<<"/4 | Rivals "<<stats.enemy_alive;
             else priority<<"\nTeam "<<stats.friendly_alive<<" vs "<<stats.enemy_alive;
             if(!m.racing())priority<<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;

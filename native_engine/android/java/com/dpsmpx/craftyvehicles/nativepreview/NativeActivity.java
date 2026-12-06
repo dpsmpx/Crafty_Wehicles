@@ -1803,6 +1803,14 @@ public final class NativeActivity extends Activity {
     private void showMatchResult(MatchRecord record,String status,boolean saved){
         String outcome=record.outcome.equals("WIN")?"Victory":record.outcome.equals("LOSS")?"Defeat":"Draw";
         if(record.racing()){
+            if(record.circuit()){
+                showRunResult("Race result",outcome,record.outcome.equals("WIN")?CvPalette.SUCCESS:record.outcome.equals("LOSS")?CvPalette.ERROR:CvPalette.WARNING,
+                    new String[]{"Mode","Time","Your laps","Rival laps","Your checkpoints","Rival checkpoints","Your finish time","Rival finish time"},
+                    new String[]{tr(MatchRecord.raceLabel(record.race)),CareerProgress.time(record.ticks),record.laps()+" / 3",record.rivalLaps()+" / 3",
+                        record.checkpoints+" / "+record.gates,record.rivalCheckpoints+" / "+record.gates,
+                        CareerProgress.time(record.finish),CareerProgress.time(record.rivalFinish)},status,saved,record.checkpoints,record.gates);
+                return;
+            }
             showRunResult("Race result",outcome,record.outcome.equals("WIN")?CvPalette.SUCCESS:record.outcome.equals("LOSS")?CvPalette.ERROR:CvPalette.WARNING,
                 new String[]{"Mode","Time","Your checkpoints","Rival checkpoints","Your finish time","Rival finish time"},
                 new String[]{tr(MatchRecord.raceLabel(record.race)),CareerProgress.time(record.ticks),
@@ -2224,7 +2232,7 @@ public final class NativeActivity extends Activity {
     private void showRaceRecords(){
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
         StringBuilder report=new StringBuilder();
-        for(String mode:new String[]{"sprint","slalom","mixed"}){
+        for(String mode:new String[]{"sprint","slalom","mixed","circuit"}){
             String prefix="ai_race_"+mode+"_";
             if(report.length()>0)report.append("\n\n");
             long wins=c.getLong(prefix+"WIN",0),losses=c.getLong(prefix+"LOSS",0),draws=c.getLong(prefix+"DRAW",0);

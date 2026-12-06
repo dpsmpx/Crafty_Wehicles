@@ -194,3 +194,7 @@ Finish, lose, draw or time out in sprint/slalom against AI, then open result via
 
 ### Priority 5 — mixed surfaces and race AI
 Open Racing > Mixed-surface race vs AI and Mixed-surface endurance trial without career prerequisites. Verify five surface transitions and gentle rise, ground-following gate presentation, low-grip behavior, missed-gate retry and recovery, normal vehicle physics, finish and separate mixed-course best time. Compare original sprint/slalom records and behavior. Complete each race with actual player and AI; assess braking, turning and collision recovery, no artificial progress. Measure physical Android FPS and 120 Hz; full acceptance pending.
+
+
+### Priority 5 — three-lap circuit against AI
+Open Racing > Circuit race vs AI. Verify side-by-side start, countdown, central physical island, visible directional markers, correct cyclic order, reverse or missed gate rejection, progression 0–3 laps and finish only after all 12 crossings. Drive three complete laps; check rival can follow each turn and recover after missed gates, physical collisions and normal steering. Verify timeout, HUD, result dialog, circuit-specific record after restart and no contamination of other race/combat records. Device FPS, 120 Hz and full physical race completion remain pending.

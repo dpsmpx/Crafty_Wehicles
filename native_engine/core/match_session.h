@@ -6,7 +6,7 @@
 #include "net_protocol.h"
 namespace cv::play {
 using namespace cv::physics;
-enum class MatchMode {duel,teams,service_duel,patrol,freight,free_for_all,capture,resource_duel,race_sprint,race_slalom,race_mixed};
+enum class MatchMode {duel,teams,service_duel,patrol,freight,free_for_all,capture,resource_duel,race_sprint,race_slalom,race_mixed,race_circuit};
 enum class MatchResult {running,win,loss,draw};
 struct MatchStats {
     std::uint64_t ticks{},activations{},contacts{},damage_received{};
@@ -30,9 +30,9 @@ inline MatchResult free_match_result(bool player_alive,unsigned rivals,bool time
     if(!rivals)return MatchResult::win;
     return timeout?MatchResult::draw:MatchResult::running;
 }
-inline bool race_match(MatchMode mode){return mode==MatchMode::race_sprint||mode==MatchMode::race_slalom||mode==MatchMode::race_mixed;}
+inline bool race_match(MatchMode mode){return mode==MatchMode::race_sprint||mode==MatchMode::race_slalom||mode==MatchMode::race_mixed||mode==MatchMode::race_circuit;}
 inline net::Competition race_competition(MatchMode mode){return mode==MatchMode::race_sprint?net::Competition::race:net::Competition::slalom;}
-inline const char* race_id(MatchMode mode){return mode==MatchMode::race_sprint?"sprint":mode==MatchMode::race_slalom?"slalom":"mixed";}
+inline const char* race_id(MatchMode mode){return mode==MatchMode::race_sprint?"sprint":mode==MatchMode::race_slalom?"slalom":mode==MatchMode::race_mixed?"mixed":"circuit";}
 inline MatchResult offline_race_result(const net::MatchMember& a,const net::MatchMember& b,std::uint64_t elapsed,std::uint64_t limit){
     switch(net::race_outcome(a,b,elapsed,limit)){
         case net::MatchPhase::first_wins:return MatchResult::win;
@@ -60,6 +60,38 @@ struct RaceBotRoute {
         if(center.z>=gate.z)retry=true;
         if(retry&&center.z<=gate.z-3&&std::abs(center.x-gate.x)<=gate.half_width*0.75)retry=false;
         return retry?Vec3{gate.x,1,gate.z-5}:race_bot_goal(mode,completed,center);
+    }
+};
+struct CircuitGate {Vec3 center,forward;double half_width;};
+inline constexpr std::array<CircuitGate,4> circuit_gates{{
+    {{-17,1,0},{0,0,1},6},{{0,1,17},{1,0,0},6},
+    {{17,1,0},{0,0,-1},6},{{0,1,-17},{-1,0,0},6}
+}};
+inline constexpr unsigned circuit_laps=3,circuit_total=circuit_gates.size()*circuit_laps;
+inline unsigned circuit_completed_laps(unsigned progress){return std::min(progress,circuit_total)/circuit_gates.size();}
+inline void circuit_observe(net::MatchMember& member,Vec3 before,Vec3 after,std::uint64_t tick){
+    if(!member.alive||member.finish_tick||member.checkpoints>=circuit_total||!tick||tick>21600||!finite(before)||!finite(after))return;
+    const auto& gate=circuit_gates[member.checkpoints%circuit_gates.size()];
+    const double a=dot(before-gate.center,gate.forward),b=dot(after-gate.center,gate.forward);
+    if(a>=0||b<0)return;
+    const auto crossing=before+(after-before)*(-a/(b-a));
+    const Vec3 lateral{gate.forward.z,0,-gate.forward.x};
+    if(std::abs(dot(crossing-gate.center,lateral))>gate.half_width||std::abs(crossing.y-gate.center.y)>3)return;
+    if(++member.checkpoints==circuit_total)member.finish_tick=static_cast<std::uint32_t>(tick);
+}
+struct CircuitBotRoute {
+    unsigned progress{};
+    bool retry{};
+    Vec3 goal(unsigned completed,Vec3 center){
+        if(completed!=progress){progress=completed;retry=false;}
+        if(completed>=circuit_total)return center;
+        const auto& gate=circuit_gates[completed%circuit_gates.size()];
+        const auto delta=center-gate.center;
+        const double along=dot(delta,gate.forward);
+        const Vec3 lateral{gate.forward.z,0,-gate.forward.x};
+        if(along>=0)retry=true;
+        if(retry&&along<=-3&&std::abs(dot(delta,lateral))<=gate.half_width*0.75)retry=false;
+        return gate.center+gate.forward*(retry?-5.0:3.0);
     }
 };
 inline double race_speed_limit(Surface surface,double steer){
@@ -95,6 +127,16 @@ inline maps::Definition match_yard(){
                {{1001,PropKind::platform,{32,1,0},{0.5,1,32},100,{}},true},
                {{1002,PropKind::platform,{0,1,-32},{31,1,0.5},100,{}},true},
                {{1003,PropKind::platform,{0,1,32},{31,1,0.5},100,{}},true}};
+    return d;
+}
+inline maps::Definition circuit_race_yard(){
+    auto d=match_yard();
+    d.objects.push_back({{1100,PropKind::platform,{0,1,0},{8,1,8},100,{}},true});
+    auto& t=d.terrain;
+    for(unsigned z=0;z+1<t.nz;++z)for(unsigned x=0;x+1<t.nx;++x){
+        const double wx=t.x+t.spacing*x+1,wz=t.z+t.spacing*z+1;
+        if(std::abs(wx)>25||std::abs(wz)>25|| (std::abs(wx)<10&&std::abs(wz)<10))t.materials[z*(t.nx-1)+x]=Surface::grass;
+    }
     return d;
 }
 // A distinct offline course using the same ordered slalom gates.
@@ -207,6 +249,7 @@ class MatchSession {
     std::array<net::MatchMember,2> racers_{};
     unsigned countdown_{};
     RaceBotRoute race_route_{};
+    CircuitBotRoute circuit_route_{};
     MatchSupply supply_{};
     unsigned restocked_{};
     std::optional<maps::Mission> objectives_;
@@ -248,12 +291,12 @@ public:
     bool detailed_models=false;
     static std::optional<MatchSession> create(const frame::Design& player,MatchMode mode,unsigned seconds=180){
         if(seconds<1||seconds>600||(race_match(mode)&&seconds>180))return std::nullopt;
-        auto map=combined_match(mode)?combat_course(mode,seconds):mode==MatchMode::resource_duel?resource_yard():mode==MatchMode::race_mixed?mixed_race_yard():match_yard();
+        auto map=combined_match(mode)?combat_course(mode,seconds):mode==MatchMode::resource_duel?resource_yard():mode==MatchMode::race_mixed?mixed_race_yard():mode==MatchMode::race_circuit?circuit_race_yard():match_yard();
         if(combined_match(mode)&&(!maps::valid(map)||!maps::admission(map,player).empty()))return std::nullopt;
         auto arena=Arena::create(map);
         auto bot=engineering::preset(race_match(mode)?"rover":"pulse_rover");
-        const auto start=race_match(mode)?Vec3{-5,1,-24}:Vec3{0,1,-12};
-        const auto rival=race_match(mode)?Vec3{5,1,-24}:Vec3{0,1,12};
+        const auto start=mode==MatchMode::race_circuit?Vec3{-20,1,-20}:race_match(mode)?Vec3{-5,1,-24}:Vec3{0,1,-12};
+        const auto rival=mode==MatchMode::race_circuit?Vec3{-12,1,-20}:race_match(mode)?Vec3{5,1,-24}:Vec3{0,1,12};
         if(!arena||!bot||!arena->spawn(1,player,start)||!arena->spawn(2,*bot,rival))return std::nullopt;
         if(combined_match(mode)&&!arena->spawn(4,*bot,{14,1,8}))return std::nullopt;
         if((mode==MatchMode::teams||mode==MatchMode::capture)&&(!arena->spawn(3,*bot,{-12,1,-8})||!arena->spawn(4,*bot,{12,1,8})))return std::nullopt;
@@ -297,7 +340,9 @@ public:
     bool racing()const{return race_match(mode_);}
     unsigned countdown()const{return countdown_;}
     const auto& racers()const{return racers_;}
-    unsigned race_gates()const{return racing()?net::gate_count(race_competition(mode_)):0;}
+    bool circuit()const{return mode_==MatchMode::race_circuit;}
+    unsigned race_gates()const{return circuit()?circuit_total:racing()?net::gate_count(race_competition(mode_)):0;}
+    unsigned race_laps(unsigned racer)const{return circuit()&&racer<racers_.size()?circuit_completed_laps(racers_[racer].checkpoints):0;}
     bool resource_enabled()const{return mode_==MatchMode::resource_duel;}
     bool service_enabled()const{return mode_==MatchMode::service_duel||resource_enabled();}
     const MatchSupply& supply()const{return supply_;}
@@ -306,7 +351,7 @@ public:
     bool capture_enabled()const{return mode_==MatchMode::capture;}
     const net::CaptureState& capture_state()const{return capture_;}
     const char* mode_name()const{
-        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";case MatchMode::resource_duel:return "Resource duel";case MatchMode::race_sprint:return "Sprint race vs AI";case MatchMode::race_slalom:return "Slalom race vs AI";case MatchMode::race_mixed:return "Mixed-surface race vs AI";default:return "Duel";}
+        switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";case MatchMode::resource_duel:return "Resource duel";case MatchMode::race_sprint:return "Sprint race vs AI";case MatchMode::race_slalom:return "Slalom race vs AI";case MatchMode::race_mixed:return "Mixed-surface race vs AI";case MatchMode::race_circuit:return "Circuit race vs AI";default:return "Duel";}
     }
     void resume(){clock_.reset_phase();}
     bool tick(DriverInput human){
@@ -324,7 +369,7 @@ public:
             if(racing()){
                 if(!v.cab_operational()){input.emplace(id,DriverInput{0,0,true});continue;}
                 const auto center=v.body().pose().center;
-                const auto goal=race_route_.goal(race_competition(mode_),racers_[id-1].checkpoints,center);
+                const auto goal=circuit()?circuit_route_.goal(racers_[id-1].checkpoints,center):race_route_.goal(race_competition(mode_),racers_[id-1].checkpoints,center);
                 // Bounded obstacle recovery and ordinary steering, with a
                 // surface-dependent speed target; no privileged progress.
                 const auto next=nav.update(arena_,v,goal,stats_.ticks);
@@ -382,7 +427,8 @@ public:
             for(unsigned i=0;i<2;++i){
                 const auto* v=arena_.vehicle(i+1);
                 racers_[i].alive=v->cab_operational();
-                net::race_observe(racers_[i],previous[i],v->body().pose().center,stats_.ticks,race_competition(mode_));
+                if(circuit())circuit_observe(racers_[i],previous[i],v->body().pose().center,stats_.ticks);
+                else net::race_observe(racers_[i],previous[i],v->body().pose().center,stats_.ticks,race_competition(mode_));
             }
             stats_.result=offline_race_result(racers_[0],racers_[1],stats_.ticks,limit_ticks_);
         }else if(capture_enabled()){
@@ -498,7 +544,18 @@ public:
             const std::array<Vec3,4> corners{p+Vec3{-r,0,-r},p+Vec3{r,0,-r},p+Vec3{r,0,r},p+Vec3{-r,0,r}};
             for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
         }
-        if(racing()){
+        if(circuit()){
+            for(unsigned k=0;k<circuit_gates.size();++k){
+                const auto& gate=circuit_gates[k];
+                const Vec3 point{gate.center.x,ground().sample(gate.center).height+0.07,gate.center.z};
+                const Vec3 lateral{gate.forward.z,0,-gate.forward.x};
+                const auto progress=racers_[0].checkpoints;
+                const bool active=progress<circuit_total&&k==progress%circuit_gates.size();
+                const Vec3 tint=active?Vec3{0.25,0.85,0.35}:Vec3{0.8,0.65,0.25};
+                render::append_link(batches,point-lateral*gate.half_width,point+lateral*gate.half_width,0.08,tint);
+                render::append_link(batches,point,point+gate.forward*2,0.06,tint);
+            }
+        }else if(racing()){
             const auto competition=race_competition(mode_);
             for(unsigned k=0;k<net::gate_count(competition);++k){
                 const auto gate=net::race_gate(competition,k);

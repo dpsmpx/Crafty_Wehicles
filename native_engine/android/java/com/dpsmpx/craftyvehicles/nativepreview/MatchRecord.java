@@ -16,12 +16,15 @@ final class MatchRecord {
         this.gates=gates;this.finish=finish;this.rivalFinish=rivalFinish;activations=contacts=services=0;
     }
     boolean racing(){return !race.isEmpty();}
+    boolean circuit(){return race.equals("circuit");}
+    int laps(){return circuit()?checkpoints/4:0;}
+    int rivalLaps(){return circuit()?rivalCheckpoints/4:0;}
     String racePrefix(){return racing()?"ai_race_"+race+"_":"";}
-    static String raceLabel(String mode){return mode.equals("sprint")?"Sprint race vs AI":mode.equals("slalom")?"Slalom race vs AI":"Mixed-surface race vs AI";}
+    static String raceLabel(String mode){return mode.equals("sprint")?"Sprint race vs AI":mode.equals("slalom")?"Slalom race vs AI":mode.equals("mixed")?"Mixed-surface race vs AI":"Circuit race vs AI";}
     private static boolean outcome(String value){return value.equals("WIN")||value.equals("LOSS")||value.equals("DRAW");}
     private static MatchRecord parseRace(String[] p){
         if(p.length!=8||!p[0].equals("RACE1")||!outcome(p[2]))return null;
-        int gates=p[1].equals("sprint")?3:(p[1].equals("slalom")||p[1].equals("mixed"))?5:0;
+        int gates=p[1].equals("sprint")?3:(p[1].equals("slalom")||p[1].equals("mixed"))?5:p[1].equals("circuit")?12:0;
         if(gates==0)return null;
         try{
             long ticks=Long.parseLong(p[3]),finish=Long.parseLong(p[6]),rival=Long.parseLong(p[7]);

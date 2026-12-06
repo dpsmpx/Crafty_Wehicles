@@ -35,6 +35,10 @@ public final class EquipmentResultTest {
         check(mixed!=null&&mixed.gates==5&&mixed.racePrefix().equals("ai_race_mixed_")&&mixed.finish==2400,"mixed course separate records");
         check(MatchRecord.parse("RACE1\tmixed\tWIN\t2400\t6\t4\t2400\t0")==null,"mixed course gate count");
         check(MatchRecord.raceLabel("mixed").equals("Mixed-surface race vs AI"),"mixed result label");
+        MatchRecord circuit=MatchRecord.parse("RACE1\tcircuit\tWIN\t7200\t12\t7\t7200\t0");
+        check(circuit!=null&&circuit.circuit()&&circuit.laps()==3&&circuit.rivalLaps()==1&&circuit.racePrefix().equals("ai_race_circuit_"),"circuit separate lap record");
+        check(MatchRecord.parse("RACE1\tcircuit\tWIN\t7200\t11\t7\t7200\t0")==null,"incomplete circuit finish rejected");
+        check(MatchRecord.parse("RACE1\tcircuit\tWIN\t7200\t13\t7\t7200\t0")==null,"circuit overflow rejected");
         check(!win.racing()&&win.racePrefix().isEmpty(),"legacy combat parser unchanged");
         for(String bad:new String[]{
             "RACE1\tunknown\tWIN\t120\t3\t2\t120\t0",

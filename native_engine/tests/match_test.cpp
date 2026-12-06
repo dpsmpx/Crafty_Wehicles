@@ -74,6 +74,27 @@ int main(){
     check(retry_route.goal(cv::net::Competition::slalom,0,{gate0.x,1,gate0.z-1}).z<gate0.z&&retry_route.retry,"retry stays latched behind plane");
     check(retry_route.goal(cv::net::Competition::slalom,0,{gate0.x,1,gate0.z-4}).z>gate0.z&&!retry_route.retry,"full approach rearms gate");
     check(race_speed_limit(Surface::ice,0)<race_speed_limit(Surface::mud,0)&&race_speed_limit(Surface::gravel,0)<race_speed_limit(Surface::asphalt,0)&&race_speed_limit(Surface::asphalt,1)<race_speed_limit(Surface::asphalt,0),"surface and turn speed caps");
+    check(cv::maps::valid(circuit_race_yard()),"circuit map valid");
+    cv::net::MatchMember circuit_member{};circuit_member.alive=true;
+    const auto first_gate=circuit_gates[0];
+    const Vec3 lateral{first_gate.forward.z,0,-first_gate.forward.x};
+    circuit_observe(circuit_member,first_gate.center+first_gate.forward,first_gate.center-first_gate.forward,1);
+    circuit_observe(circuit_member,first_gate.center-first_gate.forward+lateral*7,first_gate.center+first_gate.forward+lateral*7,2);
+    circuit_observe(circuit_member,circuit_gates[1].center-circuit_gates[1].forward,circuit_gates[1].center+circuit_gates[1].forward,3);
+    check(circuit_member.checkpoints==0,"reverse missed and out of order gate rejected");
+    CircuitBotRoute circuit_retry;
+    check(dot(circuit_retry.goal(0,first_gate.center+first_gate.forward)-first_gate.center,first_gate.forward)<0&&circuit_retry.retry,"circuit retry starts");
+    check(dot(circuit_retry.goal(0,first_gate.center-first_gate.forward)-first_gate.center,first_gate.forward)<0&&circuit_retry.retry,"circuit retry latched");
+    check(dot(circuit_retry.goal(0,first_gate.center-first_gate.forward*4)-first_gate.center,first_gate.forward)>0&&!circuit_retry.retry,"circuit retry rearms");
+    for(unsigned k=0;k<circuit_total;++k){
+        const auto gate=circuit_gates[k%circuit_gates.size()];
+        circuit_observe(circuit_member,gate.center-gate.forward*2,gate.center+gate.forward*2,10+k);
+        check(circuit_member.checkpoints==k+1&&circuit_completed_laps(circuit_member.checkpoints)==(k+1)/4,"ordered three laps");
+        check((circuit_member.finish_tick>0)==(k+1==circuit_total),"finish only after third lap");
+    }
+    check(circuit_member.finish_tick==21&&circuit_completed_laps(100)==3,"finish tick and bounded laps");
+    circuit_observe(circuit_member,first_gate.center-first_gate.forward,first_gate.center+first_gate.forward,22);
+    check(circuit_member.checkpoints==12&&circuit_member.finish_tick==21,"finished circuit immutable");
     const std::vector<NavRect> wall{{-3,-1,3,1}};
     check(nav_clear({-10,0,-10},{-10,0,10},wall),"clear segment");
     check(!nav_clear({0,0,-10},{0,0,10},wall),"blocked segment");
@@ -165,9 +186,10 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_sprint")=="OK PLAY"&&wb->match()->racing()&&wb->match()->race_gates()==3,"sprint menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_slalom")=="OK PLAY"&&wb->match()->race_gates()==5,"slalom menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_mixed")=="OK PLAY"&&wb->match()->race_gates()==5&&wb->match()->ground().sample({0,0,14}).surface==Surface::ice,"mixed race menu command");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_circuit")=="OK PLAY"&&wb->match()->circuit()&&wb->match()->race_gates()==12,"circuit race menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("play")=="OK PLAY","normal mode restored");
     check(duel->command("match_result").starts_with("MATCH RESULT\n"),"terminal result");
-    for(auto mode:{MatchMode::race_sprint,MatchMode::race_slalom,MatchMode::race_mixed}){
+    for(auto mode:{MatchMode::race_sprint,MatchMode::race_slalom,MatchMode::race_mixed,MatchMode::race_circuit}){
         auto race=MatchSession::create(*d,mode,1);
         check(race&&race->racing()&&race->arena().vehicles().size()==2&&race->countdown()==360&&race->remaining()==1,"race setup");
         check(race->command("weapon_selected")=="Equipment disabled in racing"&&race->command("weapon_group","1")=="Equipment disabled in racing"&&race->command("equipment_list")=="EQUIPMENT\n","race equipment disabled");

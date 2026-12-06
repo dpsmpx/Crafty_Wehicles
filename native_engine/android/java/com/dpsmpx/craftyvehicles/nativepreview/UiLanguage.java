@@ -924,6 +924,9 @@ final class UiLanguage {
         RU.put("Rival finish time","Время финиша соперника");
         RU.put("Sprint race vs AI","Спринт против ИИ");
         RU.put("Mixed-surface race vs AI","Гонка по смешанному покрытию против ИИ");
+        RU.put("Circuit race vs AI","Кольцевая гонка против ИИ");
+        RU.put("Your laps","Ваши круги");
+        RU.put("Rival laps","Круги соперника");
         RU.put("Slalom race vs AI","Слалом против ИИ");
         RU.put("Equipment disabled in racing","Боевое оборудование отключено в гонках");
         RU.put("Stop on your service pad away from opponents","Остановитесь на своей сервисной площадке вдали от соперников");
@@ -1215,6 +1218,8 @@ final class UiLanguage {
         {"Race starts in ","Старт через "},
         {"Your checkpoints ","Ваши контрольные точки "},
         {"Rival checkpoints ","Контрольные точки соперника "},
+        {"Your laps ","Ваши круги "},
+        {"Rival laps ","Круги соперника "},
         {"hits ","Попадания "},
         {"hold ","Удержание "},
         {"Avg ","Среднее "},
