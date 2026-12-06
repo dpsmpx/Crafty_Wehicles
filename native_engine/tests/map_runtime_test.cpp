@@ -62,5 +62,28 @@ int main(){
     maps::Definition flat_map;
     check(flat_export.starts_with(prefix)&&maps::decode(flat_export.substr(prefix.size()),flat_map)&&flat_map.objects.size()==1,"default export excludes demo fixtures");
     check(cv::play::Session::from_map(flat_map,design).has_value(),"default exported map playable");
+    // The complete articulated deck is one temporary layout item.
+    auto bridge_session=cv::play::Session::from_map(base_map,design);
+    check(bool(bridge_session),"bridge sandbox setup");
+    const auto& bw=bridge_session->vehicle().world();
+    const auto initial_bodies=bw.body_count(),initial_pins=bw.pins().size(),initial_ropes=bw.ropes().size();
+    check(bridge_session->sandbox_command("sandbox_spawn","bridge_short:back:18:0")=="Temporary object placed","live short bridge");
+    check(bridge_session->sandbox_count()==1&&bw.body_count()==initial_bodies+4&&bw.pins().size()==initial_pins+5&&bw.ropes().size()==initial_ropes+10,"physical deck joints");
+    check(bridge_session->sandbox_command("sandbox_spawn","bridge_long:back:18:0")=="Bridge needs clear level banks","overlapping bridge refused");
+    check(bridge_session->sandbox_command("sandbox_spawn","bridge_long:left:20:90")=="Temporary object placed","live rotated long bridge");
+    check(bridge_session->sandbox_count()==2&&bw.body_count()==initial_bodies+10,"two live decks");
+    const auto bridge_export=bridge_session->sandbox_command("sandbox_export");
+    maps::Definition bridge_map;
+    check(bridge_export.starts_with(prefix)&&maps::decode(bridge_export.substr(prefix.size()),bridge_map)&&bridge_map.bridges.size()==2&&bridge_map.objects.size()==1,"bridge export");
+    check(bridge_map.bridges[0].first_id==900001&&bridge_map.bridges[0].segments==4&&bridge_map.bridges[1].segments==6,"bridge contiguous identities");
+    check(std::abs(norm(bridge_map.bridges[1].end-bridge_map.bridges[1].start)-12)<1e-8,"long span");
+    check(cv::play::Session::from_map(bridge_map,design).has_value(),"bridge map playable");
+    for(int i=0;i<120;++i)check(bool(bridge_session->advance(8333334ns,{})),"live bridge simulation");
+    check(bridge_session->sandbox_command("sandbox_export")==bridge_export,"bridge layout immutable");
+    check(bridge_session->sandbox_command("sandbox_remove")=="Temporary object removed"&&bw.body_count()==initial_bodies+4,"remove entire long deck");
+    check(bridge_session->sandbox_command("sandbox_clear")=="Temporary objects cleared"&&bw.body_count()==initial_bodies&&bw.body(900000),"clear deck preserves base props");
+    check(std::all_of(bw.pins().begin(),bw.pins().end(),[](const auto& p){return p.broken;})&&
+          std::all_of(bw.ropes().begin(),bw.ropes().end(),[](const auto& r){return r.broken;}),"removed bridge constraints inactive");
+    check(bridge_session->advance(8333334ns,{}).has_value(),"tick after bridge removal");
     std::cout<<"map and mission checks passed\n";
 }

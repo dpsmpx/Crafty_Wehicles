@@ -90,6 +90,7 @@ struct SandboxObject {
     BodyId id{};
     bool fixed{}; // runtime removal path, including kinematic platforms
     maps::Object definition; // original placement, independent of subsequent simulation
+    std::optional<BridgeDesc> bridge{};
 };
 inline constexpr unsigned sandbox_object_limit=12;
 // Bounded canonical decimal tokens; reject empty, signed, padded or oversized input.
@@ -118,7 +119,7 @@ inline bool sandbox_placement_clear(const World& world,Vec3 center,Vec3 half,Qua
 }
 // Conservative terrain extrema: every vertex of every heightfield cell touched
 // by the swept AABB is included, including clamped edge extensions.
-inline std::optional<double> sandbox_platform_ground(const Ground& ground,Vec3 center,Vec3 half,Quat rotation,Vec3 travel){
+inline std::optional<double> sandbox_platform_ground(const Ground& ground,Vec3 center,Vec3 half,Quat rotation,Vec3 travel,bool require_level=true){
     auto box=make_box(center,half,rotation);
     if(!box||!finite(travel)||!ground.valid())return std::nullopt;
     const auto initial=bounds(*box);
@@ -138,7 +139,7 @@ inline std::optional<double> sandbox_platform_ground(const Ground& ground,Vec3 c
         const auto h=f.heights()[z*f.width()+x];
         low=std::min(low,h);high=std::max(high,h);
     }
-    if(high-low>0.25)return std::nullopt;
+    if(require_level&&high-low>0.25)return std::nullopt;
     return ground.height+high;
 }
 class Session {
@@ -268,6 +269,10 @@ public:
     }
     bool sandbox_enabled()const{return sandbox_&&!draft_trial_&&!training_&&!combined_;}
     std::size_t sandbox_count()const{return sandbox_objects_.size();}
+    bool remove_sandbox_item(const SandboxObject& item){
+        if(item.bridge)return vehicle_.remove_sandbox_bridge(*item.bridge);
+        return item.fixed?vehicle_.remove_sandbox_obstacle(item.id):vehicle_.remove_free_prop(item.id);
+    }
     std::string sandbox_command(std::string_view action,std::string_view payload={}){
         if(!sandbox_enabled())return "Sandbox tools unavailable in this mode";
         if(action=="sandbox_export"){
@@ -276,7 +281,10 @@ public:
             // Default demo scenery is not a map document. Export new placements
             // on a clean flat map; existing custom map documents are preserved.
             auto map=sandbox_base_map_.value_or(maps::Definition{});
-            for(const auto& item:sandbox_objects_)map.objects.push_back(item.definition);
+            for(const auto& item:sandbox_objects_){
+                if(item.bridge)map.bridges.push_back(*item.bridge);
+                else map.objects.push_back(item.definition);
+            }
             const auto bytes=maps::encode(map);
             return bytes?"SANDBOX MAP JSON\n"+*bytes:"Sandbox map export failed";
         }
@@ -284,7 +292,7 @@ public:
             if(!payload.empty())return "Invalid sandbox command";
             if(sandbox_objects_.empty())return "No temporary objects";
             const auto last=sandbox_objects_.back();
-            if(!(last.fixed?vehicle_.remove_sandbox_obstacle(last.id):vehicle_.remove_free_prop(last.id)))
+            if(!remove_sandbox_item(last))
                 return "Release attached object before removal";
             sandbox_objects_.pop_back();return "Temporary object removed";
         }
@@ -293,7 +301,7 @@ public:
             if(sandbox_objects_.empty())return "No temporary objects";
             auto it=sandbox_objects_.begin();
             while(it!=sandbox_objects_.end()){
-                const bool removed=it->fixed?vehicle_.remove_sandbox_obstacle(it->id):vehicle_.remove_free_prop(it->id);
+                const bool removed=remove_sandbox_item(*it);
                 if(removed)it=sandbox_objects_.erase(it);
                 else ++it;
             }
@@ -321,11 +329,12 @@ public:
         payload=payload.substr(0,separator);
         PropKind kind=PropKind::crate;Vec3 half{0.6,0.6,0.6};double mass=30;bool fixed=false;
         const bool moving=payload=="platform_slide"||payload=="platform_cross"||payload=="platform_lift";
+        const bool bridge=payload=="bridge_short"||payload=="bridge_long";
         if(payload=="barrel"){kind=PropKind::barrel;half={0.45,0.7,0.45};mass=35;}
         else if(payload=="container"){kind=PropKind::container;half={1,0.8,1.5};mass=150;}
         else if(payload=="plank"){kind=PropKind::plank;half={0.5,0.15,1.5};mass=20;}
         else if(payload=="platform"||moving){kind=PropKind::platform;half={1.5,0.5,1.5};mass=100;fixed=true;}
-        else if(payload!="crate")return "Invalid sandbox object";
+        else if(payload!="crate"&&!bridge)return "Invalid sandbox object";
         const auto& world=vehicle_.world();
         if(sandbox_objects_.size()>=sandbox_object_limit||(!fixed&&world.body_count()>=48))return "Sandbox object limit reached";
         const auto& body=vehicle_.body();
@@ -343,6 +352,49 @@ public:
             constexpr double pi=3.14159265358979323846;
             const double angle=std::atan2(forward.x,forward.z)+static_cast<double>(yaw)*pi/180.0;
             rotation={std::cos(angle*0.5),0,std::sin(angle*0.5),0};
+        }
+        if(bridge){
+            BridgeDesc d;
+            d.segments=payload=="bridge_short"?4u:6u;
+            d.width=6;d.segment_mass=180;d.cable_height=2;
+            const double span=2.0*d.segments;
+            const auto base_count=sandbox_base_map_?sandbox_base_map_->bridges.size():0;
+            const auto live_count=std::count_if(sandbox_objects_.begin(),sandbox_objects_.end(),[](const SandboxObject& item){return item.bridge.has_value();});
+            if(base_count+static_cast<std::size_t>(live_count)>=8||world.body_count()+d.segments>48||
+               world.pins().size()+d.segments+1>128||world.ropes().size()+2*(d.segments+1)>256)
+                return "Sandbox object limit reached";
+            const auto axis=rotate(rotation,{0,0,1}),side=rotate(rotation,{1,0,0});
+            d.start=center-axis*(span*0.5);d.end=center+axis*(span*0.5);
+            // Equal-height anchored deck; allow a valley between the ends,
+            // but never put the deck through a ridge or existing obstruction.
+            double low=ground_.sample(d.start).height,high=low;
+            for(const auto end:{d.start,d.end})for(double x:{-d.width*0.5,0.0,d.width*0.5}){
+                const auto p=end+side*x;
+                const double h=ground_.sample(p).height;
+                low=std::min(low,h);high=std::max(high,h);
+            }
+            const auto maximum=sandbox_platform_ground(ground_,center,{d.width*0.5,d.thickness*0.5,span*0.5},rotation,{},false);
+            if(!maximum||high-low>0.25||*maximum>high+0.01)return "Bridge needs clear level banks";
+            d.start.y=d.end.y=high+0.14;
+            center.y=d.start.y+d.cable_height*0.5;
+            if(!maps::location(d.start)||!maps::location(d.end)||
+               !maps::location(center+Vec3{0,d.cable_height*0.5+d.thickness*0.5,0})||
+               !sandbox_placement_clear(world,center,{d.width*0.5,d.cable_height*0.5+d.thickness*0.5,span*0.5},rotation))
+                return "Bridge needs clear level banks";
+            // Find a contiguous fresh ID range without aliasing old joint slots.
+            while(sandbox_next_<=904096-d.segments){
+                bool available=true;
+                for(unsigned i=0;i<d.segments;++i)if(!world.id_available(sandbox_next_+i)){
+                    sandbox_next_+=i+1;available=false;break;
+                }
+                if(available)break;
+            }
+            if(sandbox_next_>904096-d.segments)return "Sandbox object limit reached";
+            d.first_id=sandbox_next_;
+            if(!vehicle_.add_bridge(d))return "Sandbox placement failed";
+            sandbox_next_+=d.segments;
+            sandbox_objects_.push_back({d.first_id,false,{},d});
+            return "Temporary object placed";
         }
         PlatformMotion motion{};
         if(moving){

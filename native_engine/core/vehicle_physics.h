@@ -839,6 +839,33 @@ public:
         if(!world_->remove_bodies({id}))return false;
         towable_.erase(id);props_.erase(it);return true;
     }
+    // Only the sandbox owner passes its own bridge descriptor. Remove the
+    // complete deck as one group, retaining indices of all unrelated links.
+    bool remove_sandbox_bridge(const BridgeDesc& d){
+        if(energy_.in_tick()||d.segments<2||d.segments>32||!d.first_id||d.first_id>UINT32_MAX-d.segments)return false;
+        std::set<BodyId> ids;
+        for(unsigned i=0;i<d.segments;++i){
+            const auto id=d.first_id+i;
+            if(!world_->body(id)||clusters_.contains(id)||towable_.contains(id)||
+               std::find(props_.begin(),props_.end(),id)==props_.end())return false;
+            ids.insert(id);
+        }
+        const auto external=[&](const auto& links,bool allow_owned){
+            for(const auto& j:links){
+                if(j.broken)continue;
+                const bool a=ids.contains(j.a),b=ids.contains(j.b);
+                if(!a&&!b)continue;
+                if(allow_owned&&((a&&b)||(a&&!j.b)||(b&&!j.a)))continue;
+                return true;
+            }
+            return false;
+        };
+        if(external(world_->pins(),true)||external(world_->ropes(),true)||
+           external(world_->actuators(),false)||external(world_->springs(),false))return false;
+        if(!world_->remove_bodies(ids))return false;
+        props_.erase(std::remove_if(props_.begin(),props_.end(),[&](BodyId id){return ids.contains(id);}),props_.end());
+        return true;
+    }
     bool remove_sandbox_obstacle(BodyId id){
         return !energy_.in_tick()&&world_->remove_obstacle(id);
     }

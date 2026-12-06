@@ -22,6 +22,12 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Sprint race vs AI",true).equals("Спринт против ИИ"));
         check(UiLanguage.text("AI race records",true).equals("Рекорды гонок против ИИ"));
         check(UiLanguage.text("Race result",true).equals("Результат гонки"));
+        check(UiLanguage.text("Place short bridge (8 m)",true).equals("Построить короткий мост (8 м)"));
+        check(UiLanguage.text("Place short bridge (8 m)",false).equals("Place short bridge (8 m)"));
+        check(UiLanguage.text("Place long bridge (12 m)",true).equals("Построить длинный мост (12 м)"));
+        check(UiLanguage.text("Place long bridge (12 m)",false).equals("Place long bridge (12 m)"));
+        check(UiLanguage.text("Bridge needs clear level banks",true).equals("Для моста нужны свободные берега одинаковой высоты"));
+        check(UiLanguage.text("Bridge needs clear level banks",false).equals("Bridge needs clear level banks"));
         check(UiLanguage.text("Save sandbox layout as map",true).equals("Сохранить окружение как карту"));
         check(UiLanguage.text("Save sandbox layout as map",false).equals("Save sandbox layout as map"));
         check(UiLanguage.text("Copy sandbox layout JSON",true).equals("Копировать JSON окружения"));

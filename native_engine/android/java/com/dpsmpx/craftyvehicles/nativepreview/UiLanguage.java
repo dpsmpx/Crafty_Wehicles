@@ -944,6 +944,9 @@ final class UiLanguage {
         RU.put("Placement blocked; move vehicle","Место занято — переместите машину");
         RU.put("Sandbox placement failed","Не удалось разместить объект");
         RU.put("Temporary object placed","Временный объект размещён");
+        RU.put("Place short bridge (8 m)","Построить короткий мост (8 м)");
+        RU.put("Place long bridge (12 m)","Построить длинный мост (12 м)");
+        RU.put("Bridge needs clear level banks","Для моста нужны свободные берега одинаковой высоты");
         RU.put("Save sandbox layout as map","Сохранить окружение как карту");
         RU.put("Copy sandbox layout JSON","Копировать JSON окружения");
         RU.put("Save original placements, not live physics. Custom maps are preserved; default demo props are excluded.","Сохраняется исходная расстановка, а не текущее состояние физики. Пользовательская карта сохраняется; демонстрационные объекты стандартной карты не включаются.");
