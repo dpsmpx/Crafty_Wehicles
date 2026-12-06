@@ -273,6 +273,7 @@ public final class NativeActivity extends Activity {
     private final RoomDirectory.Scan roomScan=new RoomDirectory.Scan();
     private RoomDirectory.Filter roomFilter=RoomDirectory.Filter.ALL;
     private AlertDialog roomBrowser;
+    private WifiDirectPanel wifiDirect;
     private AlertDialog activeRoomPanel;
     private RoomDirectory.Endpoint pendingRoom;
     private java.util.List<RoomDirectory.Found> discoveredRooms=java.util.Collections.emptyList();
@@ -1054,6 +1055,7 @@ public final class NativeActivity extends Activity {
                 menuNote(body,"Trusted local network only. Do not expose the port to the Internet.");
                 menuAction(body,"Current room / workspace",()->editCommand("active_room_ui",""),false);
                 menuAction(body,"Join room",()->showRoomBrowser(false),true);
+                menuAction(body,"Wi-Fi Direct",()->showWifiDirect(),false);
                 menuAction(body,"Create room",()->openPage(Page.HOST),false);
                 menuAction(body,"Shared editor workspace",()->menuGarage(()->sharedEditorMenu()),false);
                 break;
@@ -3096,6 +3098,14 @@ public final class NativeActivity extends Activity {
         cancelRoomScan();
         if(roomBrowser!=null){AlertDialog old=roomBrowser;roomBrowser=null;old.dismiss();}
         discoveredRooms=java.util.Collections.emptyList();roomScanDone=false;roomScanStatus="";
+    }
+    private void showWifiDirect(){
+        if(paused||modePending||isFinishing()||isDestroyed())return;
+        closeRoomBrowser();clearInput();
+        if(wifiDirect==null)wifiDirect=new WifiDirectPanel(this,this::tr,
+            (shared,ip)->directRoomDialog(shared,ip,shared?27853:27851,false),
+            ()->openPage(Page.HOST),()->showRoomBrowser(true));
+        wifiDirect.show();
     }
     private void findLanRooms(){showRoomBrowser(true);}
     private void showRoomBrowser(boolean scan){
@@ -5632,6 +5642,7 @@ public final class NativeActivity extends Activity {
         cancelReplacement();
         closePartBrowser();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
         ++sharedInvitationGeneration;
+        if(wifiDirect!=null)wifiDirect.close();
         closeRoomBrowser();pendingRoom=null;
         final boolean interruptedJoin=joinActive;
         if(interruptedJoin){joinActive=false;++joinGeneration;dismissJoinProgress();modePending=false;}
@@ -5670,6 +5681,7 @@ public final class NativeActivity extends Activity {
         closePartBrowser();
         cancelReplacement();
         ++replayLoadGeneration;
+        if(wifiDirect!=null){wifiDirect.destroy();wifiDirect=null;}
         closeRoomBrowser();pendingRoom=null;joinActive=false;++joinGeneration;dismissJoinProgress();
         if(!paused){view.onPause();paused=true;}
         if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}
