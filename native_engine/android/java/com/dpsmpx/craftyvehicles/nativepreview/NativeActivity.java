@@ -3125,7 +3125,7 @@ public final class NativeActivity extends Activity {
                 RoomDirectory.Endpoint e=room.endpoint;
                 menuNote(body,e.display()+" · "+tr(room.mode)+" · "+room.players+"/"+room.capacity);
                 menuAction(body,tr("Join")+" · "+tr(e.protectedRoom?"Private room (invitation key)":"Open room (not authenticated)"),()->{
-                    closeRoomBrowser();directRoomDialog(false,e.ip,e.port,e.protectedRoom);
+                    closeRoomBrowser();directRoomDialog(e.shared,e.ip,e.port,e.protectedRoom);
                 },false);
             }
         }

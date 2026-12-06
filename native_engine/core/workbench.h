@@ -1155,6 +1155,7 @@ public:
             if(!ip||!code||!net::valid_room_code(*code))return "Invalid address or invitation";
             auto room=net::SharedEditorRoom::host(editor_.design(),static_cast<std::uint16_t>(port),*code);
             if(!room)return "Could not open shared editor";
+            room->enable_discovery(); // manual IP/invitation remains usable if UDP is unavailable
             private_editor_=editor_;shared_=std::move(*room);
             Editor workspace;
             if(action=="shared_host")workspace.set_design(editor_.design());
@@ -2235,6 +2236,7 @@ public:
         auto room=net::SharedEditorRoom::restore(bytes,port,code,bind);
         if(!room)return false;
         Editor workspace;if(!workspace.load(room->latest()))return false;
+        room->enable_discovery();
         private_editor_=editor_;shared_=std::move(*room);
         editor_=std::move(workspace);clear_selection();return true;
     }

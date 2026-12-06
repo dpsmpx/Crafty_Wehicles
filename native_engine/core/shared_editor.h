@@ -86,6 +86,8 @@ class SharedEditorRoom {
     std::unique_ptr<SocketRuntime> runtime_;
     std::optional<TcpSocket> listener_;
     std::shared_ptr<TlsContext> tls_;
+    std::optional<DiscoveryResponder> discovery_;
+    Time discovery_start_{};
     struct Peer {FramedSocket socket;Time opened;std::optional<Time> proposal;std::uint64_t serial{};bool joined{};};
     std::vector<Peer> peers_;
     std::optional<FramedSocket> guest_;
@@ -238,11 +240,20 @@ public:
         if(!hosting_||!ready()||!lan_invitation_allowed_||!tls_||!port())return std::nullopt;
         return std::to_string(port())+"\n"+tls_->invitation_code()+"\n"+std::to_string(epoch_);
     }
+    // Advertisement is optional, host-only and never enables a new TCP listener.
+    bool enable_discovery(std::uint16_t udp_port=discovery_port){
+        if(!hosting_||!ready()||!lan_invitation_allowed_)return false;
+        if(discovery_)return true;
+        discovery_=DiscoveryResponder::create("0.0.0.0",udp_port);
+        if(discovery_)discovery_start_=std::chrono::steady_clock::now();
+        return discovery_.has_value();
+    }
+    std::optional<std::uint16_t> discovery_endpoint()const{return discovery_?discovery_->port():std::nullopt;}
     std::uint64_t revision()const{return revision_;}
     std::uint64_t base()const{return base_;}
     DraftResult result()const{return result_;}
     std::size_t participants()const{return hosting_?1+static_cast<std::size_t>(std::count_if(peers_.begin(),peers_.end(),[](const auto& peer){return peer.joined&&peer.socket.open();})):0;}
-    void close(){if(listener_)listener_->close();if(guest_)guest_->close();peers_.clear();dialing_.reset();tls_.reset();pending_=0;guest_ready_=false;reconnecting_=false;}
+    void close(){discovery_.reset();if(listener_)listener_->close();if(guest_)guest_->close();peers_.clear();dialing_.reset();tls_.reset();pending_=0;guest_ready_=false;reconnecting_=false;}
     const std::string& latest()const{return draft_;}
     bool pulled(){if(!ready()||pending())return false;base_=revision_;base_json_=draft_;needs_pull_=false;uncertain_=false;result_=DraftResult::state;return true;}
     bool needs_pull()const{return needs_pull_;}
@@ -315,6 +326,11 @@ public:
                 if(answer==DraftResult::accepted||answer==DraftResult::merged)broadcast(&peer);
             }
             std::erase_if(peers_,[](const auto& peer){return !peer.socket.open();});
+            if(discovery_){
+                const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(now-discovery_start_).count();
+                discovery_->pump(static_cast<std::uint64_t>(std::max<std::int64_t>(0,seconds))*120,
+                    DiscoveryInfo{0,epoch_,port(),static_cast<unsigned>(participants()),5,false,Competition::none,tls_->protected_room(),true});
+            }
             return true;
         }
         if(!guest_->pump()||(!guest_ready_&&now>handshake_deadline_)){lost();return reconnecting_;}

@@ -944,13 +944,30 @@ static int shared_editor_test(){
     auto shared=SharedEditorRoom::host(*draft,0,invite,"127.0.0.1");
     check(bool(shared),"shared editor host");
     check(!shared->invitation(),"loopback-only shared editor invitation refused");
+    check(!shared->enable_discovery(0),"loopback editor is not advertised");
     {
         auto lan_room=SharedEditorRoom::host(*draft,0,invite);
         check(lan_room&&lan_room->invitation(),"LAN editor invitation available");
         const auto token=*lan_room->invitation();
         check(token.starts_with(std::to_string(lan_room->port())+"\n"+invite+"\n"),"actual shared port and private key");
         check(lan_room->status().find(invite)==std::string::npos,"no key in shared status");
-        lan_room->close();check(!lan_room->invitation(),"closed editor cannot export");
+        check(lan_room->enable_discovery(0)&&lan_room->discovery_endpoint(),"shared discovery opt-in");
+        auto shared_probe=DiscoveryProbe::create(7821);
+        check(shared_probe&&shared_probe->query("127.0.0.1",*lan_room->discovery_endpoint()),"shared UDP query");
+        for(int i=0;i<60&&shared_probe->rooms().empty();++i){
+            check(lan_room->pump(),"shared discovery pump");
+            shared_probe->poll();std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(shared_probe->rooms().size()==1,"shared editor discovered");
+        const auto info=shared_probe->rooms().front().info;
+        check(info.shared&&info.code_required&&info.tcp_port==lan_room->port()&&info.players==1&&info.capacity==5,"shared advertisement metadata");
+        auto invalid=info;invalid.cooperative=true;
+        check(!discovery_reply(invalid),"reject mixed editor game mode");
+        invalid=info;invalid.capacity=8;check(!discovery_reply(invalid),"reject editor capacity");
+        invalid=info;invalid.players=0;check(!discovery_reply(invalid),"reject missing host");
+        auto wire=discovery_reply(info);check(wire&&wire->size()==32,"same bounded datagram size");
+        wire->at(30)=5;check(!decode_discovery(*wire,true),"reject contradictory mode bits");
+        lan_room->close();check(!lan_room->invitation()&&!lan_room->discovery_endpoint()&&!lan_room->enable_discovery(0),"closed editor cannot advertise or export");
         auto open_room=SharedEditorRoom::host(*draft,0,"");
         check(open_room&&open_room->invitation()&&open_room->invitation()->starts_with(std::to_string(open_room->port())+"\n\n"),"open editor invitation");
     }
@@ -964,6 +981,7 @@ static int shared_editor_test(){
     }
     check(editor_a->ready()&&editor_b->ready()&&shared->participants()==3,"shared editor joined");
     check(!editor_a->invitation()&&!editor_b->invitation(),"guests cannot export editor keys");
+    check(!editor_a->enable_discovery(0)&&!editor_b->enable_discovery(0),"guests cannot advertise rooms");
     check(!editor_a->publish(*draft)&&editor_a->pulled()&&editor_b->pulled(),"explicit initial pull");
     cv::frame::Design empty_draft;
     check(editor_a->publish(empty_draft),"publish incomplete but valid draft");

@@ -217,3 +217,6 @@ In free play, place dynamic, fixed and moving objects; remove one, move cargo an
 
 ### Priority 6 — live articulated bridges
 Place 8 m and 12 m bridges with different orientations in free play and over a suitable valley with level banks; check independent sections, anchored ends, two cable chains and ordinary collision/vehicle crossing. Reject ridge, uneven bank, overlapping prop or reserved moving-platform path. Save layout, reload and verify span, orientation and existing map elements. Remove last or clear; original map bridges remain and no orphan live deck links. Repeat until joint limit and verify explicit refusal rather than partial construction. Check RU/EN and physical Android performance. Device acceptance pending.
+
+### Priority 7 — shared editor LAN discovery
+Host a shared editor on device A, search LAN rooms on B, verify Shared editor mode, actual port, 1/5 occupancy, protected flag, explicit reviewed join with correct key and no key in discovery. Join a guest and scan again for updated occupancy. Verify new and restored editor rooms, closed/loopback refusal, normal game rooms and manual invitation fallback when UDP blocked or port occupied. Older clients should ignore editor advertisements while retaining direct editor join. Repeat Wi-Fi/hotspot with actual devices. Physical acceptance pending.

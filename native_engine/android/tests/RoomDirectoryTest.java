@@ -7,6 +7,8 @@ public final class RoomDirectoryTest {
         check(!RoomDirectory.validAddress("0.0.0.0")&&!RoomDirectory.validAddress("01.2.3.4")&&!RoomDirectory.validAddress("224.0.0.1")&&!RoomDirectory.validAddress("host.local"),"strict endpoint");
         List<RoomDirectory.Found> found=RoomDirectory.discovery("192.168.1.1\t27851\t2\t8\tsandbox\t1\n192.168.1.1\t27851\t2\t8\tsandbox\t1\n192.168.1.2\tbad\t2\t8\tduel\t0\n192.168.1.3\t27851\t9\t8\tsandbox\t0\n192.168.1.4\t27851\t2\t8\tunknown\t0\n");
         check(found.size()==1&&found.get(0).endpoint.protectedRoom&&found.get(0).players==2,"discovery validation");
+        List<RoomDirectory.Found> shared=RoomDirectory.discovery("192.168.1.1\t27851\t1\t5\tShared editor\t1\n192.168.1.1\t27851\t2\t8\tsandbox\t0\n192.168.1.2\t27851\t0\t5\tShared editor\t0\n192.168.1.3\t27851\t2\t8\tShared editor\t0\n");
+        check(shared.size()==2&&shared.get(0).endpoint.shared&&shared.get(0).endpoint.protectedRoom&&!shared.get(1).endpoint.shared,"shared discovery routes and occupancy");
         RoomDirectory d=RoomDirectory.parse("");
         RoomDirectory.Endpoint g=RoomDirectory.Endpoint.create("192.168.1.1",27851,false,true),e=RoomDirectory.Endpoint.create("192.168.1.1",27851,true,false);
         d.record(g,10);d.toggle(g.id());d.record(e,20);d.record(g,30);
