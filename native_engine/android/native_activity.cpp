@@ -988,9 +988,21 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     }
     return str(env,out);
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_discoverLan(JNIEnv* env,jclass){
-    // No activity handle, renderer access or shared simulation state.
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_discoverLan(JNIEnv* env,jclass,jobject cancel_token){
+    // The worker owns the socket. The Java AtomicBoolean is scoped to this scan,
+    // not to an activity, renderer or shared simulation object.
+    if(!cancel_token)return str(env,"ERROR: discovery token unavailable");
+    auto token_class=env->GetObjectClass(cancel_token);
+    if(!token_class)return nullptr;
+    auto get=env->GetMethodID(token_class,"get","()Z");
+    env->DeleteLocalRef(token_class);
+    if(!get)return nullptr;
+    const auto cancelled=[&]{
+        return env->ExceptionCheck()||env->CallBooleanMethod(cancel_token,get)==JNI_TRUE||env->ExceptionCheck();
+    };
+    const auto cancelled_result=[&]()->jstring{return env->ExceptionCheck()?nullptr:str(env,"CANCELLED");};
     try{
+        if(cancelled())return cancelled_result();
         cv::net::SocketRuntime runtime;if(!runtime.ready())return str(env,"ERROR: network unavailable");
         std::random_device random;const auto nonce=(std::uint64_t(random())<<32)^std::uint64_t(random());
         auto probe=cv::net::DiscoveryProbe::create(nonce?nonce:1);
@@ -1001,17 +1013,23 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         const auto start=Clock::now();
         bool sent=false;
         const auto send_round=[&]{
-            for(const auto& ip:targets.addresses())if(probe->query(ip))sent=true;
+            for(const auto& ip:targets.addresses()){
+                if(cancelled())break;
+                if(probe->query(ip))sent=true;
+            }
         };
+        if(cancelled())return cancelled_result();
         send_round();
         unsigned rounds=1;
         while(Clock::now()-start<std::chrono::milliseconds(750)){
+            if(cancelled())return cancelled_result();
             probe->poll();
             if(rounds<3&&Clock::now()-start>=std::chrono::milliseconds(250*rounds)){
                 ++rounds;send_round();
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+        if(cancelled())return cancelled_result();
         if(!sent)return str(env,"ERROR: discovery send failed");
         probe->poll();std::string out;
         for(const auto& room:probe->rooms()){
