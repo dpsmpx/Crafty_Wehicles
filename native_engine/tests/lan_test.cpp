@@ -529,6 +529,21 @@ static int regression_test(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(!excess->open()&&!excess->greeting()&&limited->host().arena().vehicles().size()==1,"server enforces capacity");
+    DiscoveryTargets targets;
+    check(targets.addresses()==std::vector<std::string>{"255.255.255.255","127.0.0.1"},"discovery fallbacks");
+    check(targets.add_subnet(0xc0a80128u,0xffffff00u)&&targets.addresses().back()=="192.168.1.255","directed /24 broadcast");
+    check(targets.add_subnet(0xac100207u,0xfffffe00u)&&targets.addresses().back()=="172.16.3.255","directed /23 broadcast");
+    check(!targets.add_subnet(0xc0a80129u,0xffffff00u)&&!targets.add_subnet(0x7f000001u,0xff000000u)&&
+          !targets.add_subnet(0xe0000001u,0xffffff00u)&&!targets.add_subnet(0x0a000001u,0u)&&
+          !targets.add_subnet(0x0a000001u,0xfffffffeu)&&!targets.add_subnet(0x0a000001u,0xffffffffu)&&
+          !targets.add_subnet(0x0a000001u,0xff00ff00u)&&!targets.add_subnet(0x0a000000u,0xffffff00u)&&
+          !targets.add_subnet(0x0a0000ffu,0xffffff00u),"reject duplicates and invalid broadcast links");
+    for(std::uint32_t i=1;i<20;++i)targets.add_subnet(0x0a000001u|(i<<8),0xffffff00u);
+    check(targets.addresses().size()==DiscoveryTargets::limit,"bounded discovery destinations");
+#ifndef _WIN32
+    const auto local_targets=local_discovery_targets();
+    check(local_targets.addresses().size()>=2&&local_targets.addresses().size()<=DiscoveryTargets::limit,"local discovery enumeration bounded");
+#endif
     auto query=discovery_query(123);check(query.size()==32&&decode_discovery(query,false)&&!decode_discovery(query,true),"fixed discovery request");
     auto reply=discovery_reply(DiscoveryInfo{123,101,*limited->port(),1,1,false});
     check(reply&&reply->size()==query.size()&&decode_discovery(*reply,true)&&!decode_discovery(*reply,false),"equal-size discovery response");

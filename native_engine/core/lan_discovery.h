@@ -1,5 +1,9 @@
 #pragma once
 #include "tcp_transport.h"
+#ifndef _WIN32
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
 namespace cv::net {
 inline constexpr std::uint64_t handshake_version=20;
 inline constexpr std::uint16_t discovery_port=27852;
@@ -109,6 +113,46 @@ public:
         }
     }
 };
+// Fixed, bounded list of broadcasts; no address-range scanning or persistent interface data.
+// Inputs are in host byte order. Reject noncontiguous masks, host-only links,
+// invalid source addresses, and /0 (the limited broadcast is already included).
+class DiscoveryTargets {
+    std::vector<std::string> addresses_{"255.255.255.255","127.0.0.1"};
+public:
+    static constexpr std::size_t limit=10;
+    bool add_subnet(std::uint32_t ip,std::uint32_t mask){
+        const std::uint32_t host=~mask;
+        const auto first=ip>>24;
+        if(!mask||host<3||(host&(host+1u))||!first||first==127||first>=224||
+            !(ip&host)||(ip&host)==host)return false;
+        in_addr address{};address.s_addr=htonl(ip|host);
+        std::array<char,16> value{};
+        if(!inet_ntop(AF_INET,&address,value.data(),static_cast<AddressLength>(value.size())))return false;
+        if(std::find(addresses_.begin(),addresses_.end(),value.data())!=addresses_.end())return false;
+        if(addresses_.size()>=limit)return false;
+        addresses_.emplace_back(value.data());return true;
+    }
+    const std::vector<std::string>& addresses()const{return addresses_;}
+};
+#ifndef _WIN32
+inline DiscoveryTargets local_discovery_targets(){
+    DiscoveryTargets targets;
+    ifaddrs* interfaces=nullptr;
+    if(getifaddrs(&interfaces)!=0)return targets;
+    // Always release the interface snapshot, even if allocating a string fails.
+    const std::unique_ptr<ifaddrs,decltype(&freeifaddrs)> guard(interfaces,freeifaddrs);
+    for(auto* entry=interfaces;entry&&targets.addresses().size()<DiscoveryTargets::limit;entry=entry->ifa_next){
+        if(!entry->ifa_addr||!entry->ifa_netmask||entry->ifa_addr->sa_family!=AF_INET||
+            entry->ifa_netmask->sa_family!=AF_INET||
+            !(entry->ifa_flags&IFF_UP)||!(entry->ifa_flags&IFF_BROADCAST)||
+            (entry->ifa_flags&(IFF_LOOPBACK|IFF_POINTOPOINT)))continue;
+        const auto* address=reinterpret_cast<const sockaddr_in*>(entry->ifa_addr);
+        const auto* mask=reinterpret_cast<const sockaddr_in*>(entry->ifa_netmask);
+        targets.add_subnet(ntohl(address->sin_addr.s_addr),ntohl(mask->sin_addr.s_addr));
+    }
+    return targets;
+}
+#endif
 struct DiscoveredRoom {std::string ip;DiscoveryInfo info;};
 class DiscoveryProbe {
     DiscoverySocket socket_;

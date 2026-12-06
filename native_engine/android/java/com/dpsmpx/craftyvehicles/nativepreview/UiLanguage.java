@@ -883,6 +883,7 @@ final class UiLanguage {
         RU.put("Host LAN driving session","Создать поездку LAN");
         RU.put("Join LAN session","Войти в комнату LAN");
         RU.put("Find LAN rooms","Поиск комнат LAN");
+        RU.put("Reported full — refresh or try joining","По данным поиска комната заполнена — обновите список или попробуйте войти");
         RU.put("Searching local IPv4 network…","Поиск в локальной сети IPv4…");
         RU.put("LAN rooms","Комнаты LAN");
         RU.put("Direct IP","Прямой IP");

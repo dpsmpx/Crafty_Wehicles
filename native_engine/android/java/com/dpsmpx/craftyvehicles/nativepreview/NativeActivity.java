@@ -3124,6 +3124,7 @@ public final class NativeActivity extends Activity {
             for(RoomDirectory.Found room:discoveredRooms){
                 RoomDirectory.Endpoint e=room.endpoint;
                 menuNote(body,e.display()+" · "+tr(room.mode)+" · "+room.players+"/"+room.capacity);
+                if(room.full())menuNote(body,"Reported full — refresh or try joining");
                 menuAction(body,tr("Join")+" · "+tr(e.protectedRoom?"Private room (invitation key)":"Open room (not authenticated)"),()->{
                     closeRoomBrowser();directRoomDialog(e.shared,e.ip,e.port,e.protectedRoom);
                 },false);

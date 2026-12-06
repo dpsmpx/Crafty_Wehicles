@@ -9,6 +9,9 @@ public final class RoomDirectoryTest {
         check(found.size()==1&&found.get(0).endpoint.protectedRoom&&found.get(0).players==2,"discovery validation");
         List<RoomDirectory.Found> shared=RoomDirectory.discovery("192.168.1.1\t27851\t1\t5\tShared editor\t1\n192.168.1.1\t27851\t2\t8\tsandbox\t0\n192.168.1.2\t27851\t0\t5\tShared editor\t0\n192.168.1.3\t27851\t2\t8\tShared editor\t0\n");
         check(shared.size()==2&&shared.get(0).endpoint.shared&&shared.get(0).endpoint.protectedRoom&&!shared.get(1).endpoint.shared,"shared discovery routes and occupancy");
+        List<RoomDirectory.Found> ordered=RoomDirectory.discovery("192.168.1.1\t27851\t2\t2\tduel\t0\n192.168.1.2\t27853\t1\t5\tShared editor\t1\n192.168.1.3\t27851\t1\t8\tsandbox\t0\n192.168.1.4\t27853\t5\t5\tShared editor\t0\n");
+        check(ordered.size()==4&&ordered.get(0).endpoint.shared&&!ordered.get(0).full()&&!ordered.get(1).full()&&
+            ordered.get(2).full()&&!ordered.get(2).endpoint.shared&&ordered.get(3).full()&&ordered.get(3).endpoint.shared,"available rooms first, stable full-room ordering");
         RoomDirectory d=RoomDirectory.parse("");
         RoomDirectory.Endpoint g=RoomDirectory.Endpoint.create("192.168.1.1",27851,false,true),e=RoomDirectory.Endpoint.create("192.168.1.1",27851,true,false);
         d.record(g,10);d.toggle(g.id());d.record(e,20);d.record(g,30);

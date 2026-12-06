@@ -995,16 +995,24 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         std::random_device random;const auto nonce=(std::uint64_t(random())<<32)^std::uint64_t(random());
         auto probe=cv::net::DiscoveryProbe::create(nonce?nonce:1);
         if(!probe)return str(env,"ERROR: discovery socket unavailable");
+        // Re-enumerate active broadcast-capable IPv4 links for every scan,
+        // including hotspot subnets; never send a unicast address-range sweep.
+        const auto targets=cv::net::local_discovery_targets();
         const auto start=Clock::now();
-        probe->query("255.255.255.255");probe->query("127.0.0.1");
-        bool repeated=false;
+        bool sent=false;
+        const auto send_round=[&]{
+            for(const auto& ip:targets.addresses())if(probe->query(ip))sent=true;
+        };
+        send_round();
+        unsigned rounds=1;
         while(Clock::now()-start<std::chrono::milliseconds(750)){
             probe->poll();
-            if(!repeated&&Clock::now()-start>=std::chrono::milliseconds(250)){
-                repeated=true;probe->query("255.255.255.255");probe->query("127.0.0.1");
+            if(rounds<3&&Clock::now()-start>=std::chrono::milliseconds(250*rounds)){
+                ++rounds;send_round();
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+        if(!sent)return str(env,"ERROR: discovery send failed");
         probe->poll();std::string out;
         for(const auto& room:probe->rooms()){
             const auto& info=room.info;

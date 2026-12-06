@@ -27,6 +27,7 @@ final class RoomDirectory {
     static final class Found {
         final Endpoint endpoint;final int players,capacity;final String mode;
         Found(Endpoint endpoint,int players,int capacity,String mode){this.endpoint=endpoint;this.players=players;this.capacity=capacity;this.mode=mode;}
+        boolean full(){return players>=capacity;}
     }
     static List<Found> discovery(String raw){
         ArrayList<Found> out=new ArrayList<>();Set<String> seen=new HashSet<>();
@@ -44,6 +45,9 @@ final class RoomDirectory {
                 out.add(new Found(e,players,capacity,f[4]));
             }catch(NumberFormatException ignored){}
         }
+        // Available rooms first; full rooms may become available by the time of
+        // admission, so keep them visible and selectable. Stable within each group.
+        Collections.sort(out,(a,b)->Boolean.compare(a.full(),b.full()));
         return out;
     }
     static final class Recent {
