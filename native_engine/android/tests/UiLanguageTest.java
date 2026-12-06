@@ -22,6 +22,14 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Sprint race vs AI",true).equals("Спринт против ИИ"));
         check(UiLanguage.text("AI race records",true).equals("Рекорды гонок против ИИ"));
         check(UiLanguage.text("Race result",true).equals("Результат гонки"));
+        check(UiLanguage.text("Save sandbox layout as map",true).equals("Сохранить окружение как карту"));
+        check(UiLanguage.text("Save sandbox layout as map",false).equals("Save sandbox layout as map"));
+        check(UiLanguage.text("Copy sandbox layout JSON",true).equals("Копировать JSON окружения"));
+        check(UiLanguage.text("Copy sandbox layout JSON",false).equals("Copy sandbox layout JSON"));
+        check(UiLanguage.text("Save original placements, not live physics. Custom maps are preserved; default demo props are excluded.",true).equals("Сохраняется исходная расстановка, а не текущее состояние физики. Пользовательская карта сохраняется; демонстрационные объекты стандартной карты не включаются."));
+        check(UiLanguage.text("Save original placements, not live physics. Custom maps are preserved; default demo props are excluded.",false).equals("Save original placements, not live physics. Custom maps are preserved; default demo props are excluded."));
+        check(UiLanguage.text("Sandbox map export failed",true).equals("Не удалось экспортировать карту песочницы"));
+        check(UiLanguage.text("Sandbox map export failed",false).equals("Sandbox map export failed"));
         check(UiLanguage.text("Place longitudinal platform",true).equals("Поставить продольную платформу"));
         check(UiLanguage.text("Place longitudinal platform",false).equals("Place longitudinal platform"));
         check(UiLanguage.text("Place transverse platform",true).equals("Поставить поперечную платформу"));

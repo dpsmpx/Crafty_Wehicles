@@ -88,7 +88,8 @@ struct DraftTrial {
 };
 struct SandboxObject {
     BodyId id{};
-    bool fixed{};
+    bool fixed{}; // runtime removal path, including kinematic platforms
+    maps::Object definition; // original placement, independent of subsequent simulation
 };
 inline constexpr unsigned sandbox_object_limit=12;
 // Bounded canonical decimal tokens; reject empty, signed, padded or oversized input.
@@ -156,6 +157,7 @@ class Session {
     bool sandbox_=true;
     BodyId sandbox_next_=900000;
     std::vector<SandboxObject> sandbox_objects_;
+    std::optional<maps::Definition> sandbox_base_map_;
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
@@ -168,6 +170,7 @@ public:
         Session s(std::move(*v));s.ground_=std::move(*g);s.mission_.emplace(map);if(!map.targets.empty())s.training_.emplace(map);
         if(!map.targets.empty()&&!map.goals.empty())s.combined_.emplace(map);
         s.sandbox_=map.goals.empty()&&map.targets.empty()&&!map.rules.enabled()&&map.time_limit==0;
+        if(s.sandbox_)s.sandbox_base_map_=map;
         return s;
     }
     const std::optional<maps::Mission>& mission()const{return mission_;}
@@ -267,6 +270,16 @@ public:
     std::size_t sandbox_count()const{return sandbox_objects_.size();}
     std::string sandbox_command(std::string_view action,std::string_view payload={}){
         if(!sandbox_enabled())return "Sandbox tools unavailable in this mode";
+        if(action=="sandbox_export"){
+            if(!payload.empty())return "Invalid sandbox command";
+            if(sandbox_objects_.empty())return "No temporary objects";
+            // Default demo scenery is not a map document. Export new placements
+            // on a clean flat map; existing custom map documents are preserved.
+            auto map=sandbox_base_map_.value_or(maps::Definition{});
+            for(const auto& item:sandbox_objects_)map.objects.push_back(item.definition);
+            const auto bytes=maps::encode(map);
+            return bytes?"SANDBOX MAP JSON\n"+*bytes:"Sandbox map export failed";
+        }
         if(action=="sandbox_remove"){
             if(!payload.empty())return "Invalid sandbox command";
             if(sandbox_objects_.empty())return "No temporary objects";
@@ -359,7 +372,9 @@ public:
         const bool placed=moving?vehicle_.add_platform({id,kind,center,half,mass,rotation},motion):
             fixed?vehicle_.add_obstacle(id,center,half,rotation):vehicle_.add_prop({id,kind,center,half,mass,rotation});
         if(!placed)return "Sandbox placement failed";
-        ++sandbox_next_;sandbox_objects_.push_back({id,fixed});return "Temporary object placed";
+        const maps::Object definition{{id,kind,center,half,mass,rotation},fixed&&!moving,
+            moving?std::optional<PlatformMotion>(motion):std::nullopt};
+        ++sandbox_next_;sandbox_objects_.push_back({id,fixed,definition});return "Temporary object placed";
     }
     const Ground& ground()const{return ground_;}
     void resume(){clock_.reset_phase();}

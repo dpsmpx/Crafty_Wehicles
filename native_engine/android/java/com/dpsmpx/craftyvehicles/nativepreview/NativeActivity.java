@@ -2306,7 +2306,7 @@ public final class NativeActivity extends Activity {
         if(editing||paused||modePending||menuVisible()||currentHud==null||!HudState.has(currentHud.flags,HudState.SANDBOX))return;
         clearInput();
         String[] names={"Place crate","Place barrel","Place container","Place plank","Place fixed platform",
-            "Place longitudinal platform","Place transverse platform","Place lift platform","Remove last temporary object","Clear unattached temporary objects"};
+            "Place longitudinal platform","Place transverse platform","Place lift platform","Remove last temporary object","Clear unattached temporary objects","Save sandbox layout as map","Copy sandbox layout JSON"};
         String[] kinds={"crate","barrel","container","plank","platform","platform_slide","platform_cross","platform_lift"};
         new AlertDialog.Builder(this).setTitle(tr("Temporary world objects")).setItems(tr(names),(d,i)->{
             if(!sandboxActionsAvailable())return;
@@ -2314,6 +2314,8 @@ public final class NativeActivity extends Activity {
             if(i<kinds.length){
                 sandboxPlacementDialog(kinds[i]);
             }else if(i==kinds.length)editCommand("sandbox_remove","");
+            else if(i==kinds.length+2)saveSandboxLayout();
+            else if(i==kinds.length+3)captureSandboxLayout(null);
             else new AlertDialog.Builder(this).setTitle(tr("Clear unattached temporary objects"))
                 .setMessage(tr("Original map objects and attached objects will remain."))
                 .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Clear"),(dialog,which)->{
@@ -2322,6 +2324,46 @@ public final class NativeActivity extends Activity {
                     editCommand("sandbox_clear","");
                 }).show();
         }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void saveSandboxLayout(){
+        if(!sandboxActionsAvailable()||libraryBusy)return;
+        final long generation=runUiGeneration;
+        new AlertDialog.Builder(this).setTitle(tr("Save sandbox layout as map"))
+            .setMessage(tr("Save original placements, not live physics. Custom maps are preserved; default demo props are excluded."))
+            .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Continue"),(dialog,which)->{
+                if(generation!=runUiGeneration||!sandboxActionsAvailable())return;
+                libraryName("Save map as","",name->{
+                    if(generation==runUiGeneration)captureSandboxLayout(name);
+                });
+            }).show();
+    }
+    private void captureSandboxLayout(String name){
+        if(!sandboxActionsAvailable()||libraryBusy||handle==0||isFinishing()||isDestroyed())return;
+        clearInput();libraryBusy=true;
+        final long owner=handle,generation=runUiGeneration;
+        view.queueEvent(()->{
+            final String result=editorCommand(owner,"sandbox_export","");
+            runOnUiThread(()->{
+                libraryBusy=false;
+                if(owner!=handle||generation!=runUiGeneration||isFinishing()||isDestroyed()||!sandboxActionsAvailable())return;
+                final String prefix="SANDBOX MAP JSON\n";
+                if(result==null||!result.startsWith(prefix)){
+                    Toast.makeText(this,tr(result==null?"Sandbox map export failed":result),Toast.LENGTH_LONG).show();return;
+                }
+                final String json=result.substring(prefix.length());
+                if(name==null){
+                    ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("Crafty Vehicles JSON",json));
+                    Toast.makeText(this,tr("JSON copied"),Toast.LENGTH_SHORT).show();return;
+                }
+                try{
+                    LibraryStore store=libraryStore(true);
+                    NamedLibrary changed=store.read().add(name,json.getBytes(StandardCharsets.UTF_8),System.currentTimeMillis());
+                    store.write(changed);
+                    Toast.makeText(this,tr("Map saved"),Toast.LENGTH_SHORT).show();
+                }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
+            });
+        });
     }
     private void sandboxPlacementDialog(String kind){
         if(!sandboxActionsAvailable())return;

@@ -211,3 +211,6 @@ In local free play, choose each of eight bearings, distances 5/10/30 m and angle
 
 ### Priority 6 — live moving platforms
 Place longitudinal, transverse and lift platforms in free play. Verify orientation-dependent 4 m horizontal travel / 12 s and 2 m vertical / 8 s, carry a vehicle or cargo, attempt placement in an occupied future path and on uneven terrain. Place objects after a platform moves away; path remains reserved. Remove last and clear, verify no lingering movement, original map paths remain intact, check localized menu and actual Android performance. Device acceptance pending.
+
+### Priority 6 — reusable sandbox layout
+In free play, place dynamic, fixed and moving objects; remove one, move cargo and wait for platform travel. Save layout under a new name, copy JSON, return to editor and load the saved map; verify original placement transforms, paths and removed objects, and play again. For a goal-free custom map verify original terrain, objects and links remain and the original saved entry is unchanged. For default demo verify only newly created objects are saved on a clean flat map (disclosed in dialog). Cancel save, try empty export and full library, verify no data loss, RU/EN and no action in objective modes. Device acceptance pending.
