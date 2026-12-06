@@ -50,10 +50,38 @@ int main(){
         check(sandbox->sandbox_command("sandbox_remove")=="Temporary object removed","remove another prop type");
     }
     check(!sandbox->vehicle().world().body(900000)&&sandbox->vehicle().world().body_count()==initial,"removed identity and original world intact");
+    check(sandbox->sandbox_command("sandbox_spawn","crate:")=="Invalid placement direction","empty direction");
+    check(sandbox->sandbox_command("sandbox_spawn","crate:left:back")=="Invalid placement direction","invalid compound direction");
+    check(sandbox->sandbox_command("sandbox_spawn","invalid:left")=="Invalid sandbox object","invalid directed kind");
+    check(sandbox->sandbox_command("sandbox_clear","extra")=="Invalid sandbox command","clear rejects payload");
+    const auto origin=sandbox->vehicle().body().pose().center;
+    auto forward=rotate(sandbox->vehicle().body().pose().rotation,{0,0,1});
+    forward.y=0;forward=forward/norm(forward);
+    const Vec3 right{forward.z,0,-forward.x};
+    const std::array<const char*,4> directed{"crate:front","crate:back","crate:left","crate:right"};
+    const std::array<Vec3,4> offsets{forward,forward*(-1),right*(-1),right};
+    BodyId next_id=900005;
+    for(std::size_t i=0;i<directed.size();++i,++next_id){
+        check(sandbox->sandbox_command("sandbox_spawn",directed[i])=="Temporary object placed","directed spawn");
+        const auto* prop=sandbox->vehicle().world().body(next_id);
+        check(prop!=nullptr,"directed prop identity");
+        auto delta=prop->pose().center-origin;delta.y=0;
+        check(norm(delta-offsets[i]*10.0)<1e-6,"vehicle-relative placement");
+    }
+    check(sandbox->sandbox_count()==4,"four directions coexist");
+    check(sandbox->sandbox_command("sandbox_spawn","crate:left")=="Placement blocked; move vehicle","directed overlap");
+    check(sandbox->sandbox_command("sandbox_remove")=="Temporary object removed","directed last removal");
+    check(sandbox->sandbox_command("sandbox_spawn","platform:right")=="Temporary object placed","mixed fixed and dynamic objects");
+    const auto fixed_id=next_id;
+    check(!sandbox->vehicle().world().id_available(fixed_id),"fixed object allocated");
+    check(sandbox->sandbox_command("sandbox_clear")=="Temporary objects cleared"&&sandbox->sandbox_count()==0,"clear mixed temporary objects");
+    check(sandbox->vehicle().world().body_count()==initial&&sandbox->vehicle().world().body(82)&&sandbox->vehicle().world().id_available(fixed_id),"clear preserves original linked prop and removes fixed object");
+    check(sandbox->sandbox_command("sandbox_clear")=="No temporary objects","repeat clear harmless");
     auto fixture=cv::play::demo_vehicle();
     check(fixture&&!fixture->remove_free_prop(82)&&!fixture->remove_free_prop(fixture->root_id()),"linked and vehicle bodies protected");
     check(fixture->remove_free_prop(80)&&!fixture->world().body(80),"free prop removed");
     sandbox->enable_draft_trial();
     check(!sandbox->sandbox_enabled()&&sandbox->sandbox_command("sandbox_spawn","crate")=="Sandbox tools unavailable in this mode","draft test protected");
+    check(sandbox->sandbox_command("sandbox_clear")=="Sandbox tools unavailable in this mode","draft clear protected");
     std::cout<<"play session checks passed\n";
 }

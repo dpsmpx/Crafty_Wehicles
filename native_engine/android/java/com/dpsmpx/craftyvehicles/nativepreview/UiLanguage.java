@@ -944,6 +944,16 @@ final class UiLanguage {
         RU.put("Placement blocked; move vehicle","Место занято — переместите машину");
         RU.put("Sandbox placement failed","Не удалось разместить объект");
         RU.put("Temporary object placed","Временный объект размещён");
+        RU.put("Clear unattached temporary objects","Убрать свободные временные объекты");
+        RU.put("Placement direction","Направление размещения");
+        RU.put("Ahead of vehicle","Перед машиной");
+        RU.put("Behind vehicle","За машиной");
+        RU.put("Left of vehicle","Слева от машины");
+        RU.put("Right of vehicle","Справа от машины");
+        RU.put("Original map objects and attached objects will remain.","Исходные объекты карты и прикреплённые объекты останутся.");
+        RU.put("Temporary objects cleared","Временные объекты убраны");
+        RU.put("Attached temporary objects retained","Прикреплённые временные объекты сохранены");
+        RU.put("Invalid placement direction","Некорректное направление размещения");
         RU.put("Your laps","Ваши круги");
         RU.put("Rival laps","Круги соперника");
         RU.put("Slalom race vs AI","Слалом против ИИ");

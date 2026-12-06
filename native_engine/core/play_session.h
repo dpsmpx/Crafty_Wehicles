@@ -234,7 +234,23 @@ public:
                 return "Release attached object before removal";
             sandbox_objects_.pop_back();return "Temporary object removed";
         }
+        if(action=="sandbox_clear"){
+            if(!payload.empty())return "Invalid sandbox command";
+            if(sandbox_objects_.empty())return "No temporary objects";
+            auto it=sandbox_objects_.begin();
+            while(it!=sandbox_objects_.end()){
+                const bool removed=it->fixed?vehicle_.remove_sandbox_obstacle(it->id):vehicle_.remove_free_prop(it->id);
+                if(removed)it=sandbox_objects_.erase(it);
+                else ++it;
+            }
+            return sandbox_objects_.empty()?"Temporary objects cleared":"Attached temporary objects retained";
+        }
         if(action!="sandbox_spawn")return "Invalid sandbox command";
+        const auto separator=payload.find(':');
+        const auto direction=separator==std::string_view::npos?std::string_view("front"):payload.substr(separator+1);
+        if(direction!="front"&&direction!="back"&&direction!="left"&&direction!="right")
+            return "Invalid placement direction";
+        payload=payload.substr(0,separator);
         PropKind kind=PropKind::crate;Vec3 half{0.6,0.6,0.6};double mass=30;bool fixed=false;
         if(payload=="barrel"){kind=PropKind::barrel;half={0.45,0.7,0.45};mass=35;}
         else if(payload=="container"){kind=PropKind::container;half={1,0.8,1.5};mass=150;}
@@ -247,7 +263,10 @@ public:
         auto forward=rotate(body.pose().rotation,{0,0,1});forward.y=0;
         if(!vehicle_.cab_operational()||!finite(forward)||norm(forward)<1e-6||norm(body.velocity())>0.5||
             norm(body.angular_velocity())>0.3)return "Stop vehicle before placing objects";
-        auto center=body.pose().center+forward*(10.0/norm(forward));
+        forward=forward/norm(forward);
+        const Vec3 right{forward.z,0,-forward.x};
+        const auto offset=direction=="back"?forward*(-1):direction=="left"?right*(-1):direction=="right"?right:forward;
+        auto center=body.pose().center+offset*10.0;
         double height=ground_.sample(center).height;
         for(double x:{-half.x,half.x})for(double z:{-half.z,half.z})
             height=std::max(height,ground_.sample(center+Vec3{x,0,z}).height);

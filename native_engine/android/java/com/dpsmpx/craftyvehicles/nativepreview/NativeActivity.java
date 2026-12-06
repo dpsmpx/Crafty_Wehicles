@@ -2305,14 +2305,31 @@ public final class NativeActivity extends Activity {
     private void sandboxObjectsMenu(){
         if(editing||paused||modePending||menuVisible()||currentHud==null||!HudState.has(currentHud.flags,HudState.SANDBOX))return;
         clearInput();
-        String[] names={"Place crate","Place barrel","Place container","Place plank","Place fixed platform","Remove last temporary object"};
+        String[] names={"Place crate","Place barrel","Place container","Place plank","Place fixed platform","Remove last temporary object","Clear unattached temporary objects"};
         String[] kinds={"crate","barrel","container","plank","platform"};
         new AlertDialog.Builder(this).setTitle(tr("Temporary world objects")).setItems(tr(names),(d,i)->{
-            if(editing||paused||modePending||menuVisible()||currentHud==null||!HudState.has(currentHud.flags,HudState.SANDBOX))return;
+            if(!sandboxActionsAvailable())return;
             clearInput();
-            if(i<kinds.length)editCommand("sandbox_spawn",kinds[i]);
-            else editCommand("sandbox_remove","");
+            if(i<kinds.length){
+                String[] labels={"Ahead of vehicle","Behind vehicle","Left of vehicle","Right of vehicle"};
+                String[] directions={"front","back","left","right"};
+                new AlertDialog.Builder(this).setTitle(tr("Placement direction")).setItems(tr(labels),(directionDialog,index)->{
+                    if(!sandboxActionsAvailable())return;
+                    clearInput();
+                    editCommand("sandbox_spawn",kinds[i]+":"+directions[index]);
+                }).setNegativeButton(tr("Cancel"),null).show();
+            }else if(i==kinds.length)editCommand("sandbox_remove","");
+            else new AlertDialog.Builder(this).setTitle(tr("Clear unattached temporary objects"))
+                .setMessage(tr("Original map objects and attached objects will remain."))
+                .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Clear"),(dialog,which)->{
+                    if(!sandboxActionsAvailable())return;
+                    clearInput();
+                    editCommand("sandbox_clear","");
+                }).show();
         }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private boolean sandboxActionsAvailable(){
+        return !editing&&!paused&&!modePending&&!menuVisible()&&currentHud!=null&&HudState.has(currentHud.flags,HudState.SANDBOX);
     }
     private void gameActionsMenu(){
         if(editing||paused||modePending||menuVisible())return;
