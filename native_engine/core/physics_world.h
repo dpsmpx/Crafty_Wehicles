@@ -268,6 +268,15 @@ public:
         paths_.emplace(id,Path{center,motion,0});return true;
     }
     bool moving_platform(BodyId id)const{return kinematic_velocity_.contains(id);}
+    // Full prescribed translation envelope, independent of the current phase.
+    std::optional<Aabb> platform_path_bounds(BodyId id)const{
+        const auto it=paths_.find(id);
+        if(it==paths_.end())return std::nullopt;
+        auto box=obstacles_.at(id);box.center=it->second.start;
+        const auto initial=bounds(box);
+        box.center=box.center+it->second.motion.travel;
+        return unite(initial,bounds(box));
+    }
     bool set_kinematic_velocity(BodyId id,Vec3 velocity){
         auto it=kinematic_velocity_.find(id);
         if(it==kinematic_velocity_.end()||paths_.contains(id)||!finite(velocity)||norm(velocity)>3)return false;

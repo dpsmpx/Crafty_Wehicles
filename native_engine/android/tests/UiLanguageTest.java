@@ -22,6 +22,14 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Sprint race vs AI",true).equals("Спринт против ИИ"));
         check(UiLanguage.text("AI race records",true).equals("Рекорды гонок против ИИ"));
         check(UiLanguage.text("Race result",true).equals("Результат гонки"));
+        check(UiLanguage.text("Place longitudinal platform",true).equals("Поставить продольную платформу"));
+        check(UiLanguage.text("Place longitudinal platform",false).equals("Place longitudinal platform"));
+        check(UiLanguage.text("Place transverse platform",true).equals("Поставить поперечную платформу"));
+        check(UiLanguage.text("Place transverse platform",false).equals("Place transverse platform"));
+        check(UiLanguage.text("Place lift platform",true).equals("Поставить подъёмную платформу"));
+        check(UiLanguage.text("Place lift platform",false).equals("Place lift platform"));
+        check(UiLanguage.text("Moving platform needs a level clear path",true).equals("Для подвижной платформы нужна ровная свободная траектория"));
+        check(UiLanguage.text("Moving platform needs a level clear path",false).equals("Moving platform needs a level clear path"));
         check(UiLanguage.text("Clear unattached temporary objects",true).equals("Убрать свободные временные объекты"));
         check(UiLanguage.text("Clear unattached temporary objects",false).equals("Clear unattached temporary objects"));
         check(UiLanguage.text("Placement direction",true).equals("Направление размещения"));

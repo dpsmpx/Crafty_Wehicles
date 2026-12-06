@@ -102,13 +102,43 @@ inline std::optional<unsigned> sandbox_unsigned(std::string_view token,unsigned 
     if(value<lo||value>hi)return std::nullopt;
     return value;
 }
-inline bool sandbox_placement_clear(const World& world,Vec3 center,Vec3 half,Quat rotation={}){
-    const auto box=make_box(center,half+Vec3{0.25,0.25,0.25},rotation);
+inline bool sandbox_placement_clear(const World& world,Vec3 center,Vec3 half,Quat rotation={},Vec3 travel={}){
+    auto box=make_box(center,half+Vec3{0.25,0.25,0.25},rotation);
     if(!box)return false;
-    const auto area=bounds(*box);
+    const auto initial=bounds(*box);
+    box->center=box->center+travel;
+    const auto area=unite(initial,bounds(*box));
     for(const auto& [id,b]:world.bodies()){(void)id;if(overlaps(area,collider(b).bounds))return false;}
-    for(const auto& [id,b]:world.obstacles()){(void)id;if(overlaps(area,bounds(b)))return false;}
+    for(const auto& [id,b]:world.obstacles()){
+        const auto path=world.platform_path_bounds(id);
+        if(overlaps(area,path.value_or(bounds(b))))return false;
+    }
     return true;
+}
+// Conservative terrain extrema: every vertex of every heightfield cell touched
+// by the swept AABB is included, including clamped edge extensions.
+inline std::optional<double> sandbox_platform_ground(const Ground& ground,Vec3 center,Vec3 half,Quat rotation,Vec3 travel){
+    auto box=make_box(center,half,rotation);
+    if(!box||!finite(travel)||!ground.valid())return std::nullopt;
+    const auto initial=bounds(*box);
+    box->center=box->center+travel;
+    const auto area=unite(initial,bounds(*box));
+    if(!maps::location({area.low.x,0,area.low.z})||!maps::location({area.high.x,0,area.high.z}))return std::nullopt;
+    if(!ground.field)return ground.height;
+    const auto& f=*ground.field;
+    const auto index=[&](double p,double origin,std::size_t n,bool upper){
+        const double t=std::clamp((p-origin)/f.spacing(),0.0,static_cast<double>(n-1));
+        return static_cast<std::size_t>(upper?std::ceil(t):std::floor(t));
+    };
+    const auto x0=index(area.low.x,f.x_origin(),f.width(),false),x1=index(area.high.x,f.x_origin(),f.width(),true);
+    const auto z0=index(area.low.z,f.z_origin(),f.depth(),false),z1=index(area.high.z,f.z_origin(),f.depth(),true);
+    double low=f.heights()[z0*f.width()+x0],high=low;
+    for(auto z=z0;z<=z1;++z)for(auto x=x0;x<=x1;++x){
+        const auto h=f.heights()[z*f.width()+x];
+        low=std::min(low,h);high=std::max(high,h);
+    }
+    if(high-low>0.25)return std::nullopt;
+    return ground.height+high;
 }
 class Session {
     Vehicle vehicle_;
@@ -277,10 +307,11 @@ public:
             return "Invalid placement direction";
         payload=payload.substr(0,separator);
         PropKind kind=PropKind::crate;Vec3 half{0.6,0.6,0.6};double mass=30;bool fixed=false;
+        const bool moving=payload=="platform_slide"||payload=="platform_cross"||payload=="platform_lift";
         if(payload=="barrel"){kind=PropKind::barrel;half={0.45,0.7,0.45};mass=35;}
         else if(payload=="container"){kind=PropKind::container;half={1,0.8,1.5};mass=150;}
         else if(payload=="plank"){kind=PropKind::plank;half={0.5,0.15,1.5};mass=20;}
-        else if(payload=="platform"){kind=PropKind::platform;half={1.5,0.5,1.5};mass=100;fixed=true;}
+        else if(payload=="platform"||moving){kind=PropKind::platform;half={1.5,0.5,1.5};mass=100;fixed=true;}
         else if(payload!="crate")return "Invalid sandbox object";
         const auto& world=vehicle_.world();
         if(sandbox_objects_.size()>=sandbox_object_limit||(!fixed&&world.body_count()>=48))return "Sandbox object limit reached";
@@ -300,7 +331,19 @@ public:
             const double angle=std::atan2(forward.x,forward.z)+static_cast<double>(yaw)*pi/180.0;
             rotation={std::cos(angle*0.5),0,std::sin(angle*0.5),0};
         }
+        PlatformMotion motion{};
+        if(moving){
+            if(payload=="platform_lift")motion={{0,2,0},8};
+            else motion={rotate(rotation,payload=="platform_slide"?Vec3{0,0,4}:Vec3{4,0,0}),12};
+            const auto height=sandbox_platform_ground(ground_,center,half,rotation,motion.travel);
+            if(!height)return "Moving platform needs a level clear path";
+            center.y=*height+half.y;
+            if(!maps::location(center)||!maps::location(center+motion.travel)||
+                !sandbox_placement_clear(world,center,half,rotation,motion.travel))
+                return "Moving platform needs a level clear path";
+        }
         // Sample corners, edge midpoints and center of the actual rotated footprint.
+        if(!moving){
         double height=ground_.sample(center).height;
         for(double x:{-half.x,0.0,half.x})for(double z:{-half.z,0.0,half.z}){
             const auto sample=center+rotate(rotation,{x,0,z});
@@ -309,10 +352,13 @@ public:
         }
         center.y=height+half.y+(fixed?0.0:0.1);
         if(!maps::location(center)||!sandbox_placement_clear(world,center,half,rotation))return "Placement blocked; move vehicle";
+        }
         while(sandbox_next_<904096&&!world.id_available(sandbox_next_))++sandbox_next_;
         if(sandbox_next_>=904096)return "Sandbox object limit reached";
         const auto id=sandbox_next_;
-        if(!(fixed?vehicle_.add_obstacle(id,center,half,rotation):vehicle_.add_prop({id,kind,center,half,mass,rotation})))return "Sandbox placement failed";
+        const bool placed=moving?vehicle_.add_platform({id,kind,center,half,mass,rotation},motion):
+            fixed?vehicle_.add_obstacle(id,center,half,rotation):vehicle_.add_prop({id,kind,center,half,mass,rotation});
+        if(!placed)return "Sandbox placement failed";
         ++sandbox_next_;sandbox_objects_.push_back({id,fixed});return "Temporary object placed";
     }
     const Ground& ground()const{return ground_;}

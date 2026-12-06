@@ -208,3 +208,6 @@ In free play, choose each temporary object type and front/back/left/right, inclu
 
 ### Priority 6 — adjustable placement settings
 In local free play, choose each of eight bearings, distances 5/10/30 m and angles 0/45/90/345 degrees after turning the vehicle. Check physical plank/container and fixed platform rotation, diagonal distance, slope placement, blocked rotated footprint, bounds, moving vehicle refusal and ordinary collisions. Cancel without creating an object; verify compact scrollable dialog in landscape and both languages, then remove/clear. Physical device acceptance pending.
+
+### Priority 6 — live moving platforms
+Place longitudinal, transverse and lift platforms in free play. Verify orientation-dependent 4 m horizontal travel / 12 s and 2 m vertical / 8 s, carry a vehicle or cargo, attempt placement in an occupied future path and on uneven terrain. Place objects after a platform moves away; path remains reserved. Remove last and clear, verify no lingering movement, original map paths remain intact, check localized menu and actual Android performance. Device acceptance pending.

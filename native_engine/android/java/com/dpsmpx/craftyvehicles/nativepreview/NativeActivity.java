@@ -2305,8 +2305,9 @@ public final class NativeActivity extends Activity {
     private void sandboxObjectsMenu(){
         if(editing||paused||modePending||menuVisible()||currentHud==null||!HudState.has(currentHud.flags,HudState.SANDBOX))return;
         clearInput();
-        String[] names={"Place crate","Place barrel","Place container","Place plank","Place fixed platform","Remove last temporary object","Clear unattached temporary objects"};
-        String[] kinds={"crate","barrel","container","plank","platform"};
+        String[] names={"Place crate","Place barrel","Place container","Place plank","Place fixed platform",
+            "Place longitudinal platform","Place transverse platform","Place lift platform","Remove last temporary object","Clear unattached temporary objects"};
+        String[] kinds={"crate","barrel","container","plank","platform","platform_slide","platform_cross","platform_lift"};
         new AlertDialog.Builder(this).setTitle(tr("Temporary world objects")).setItems(tr(names),(d,i)->{
             if(!sandboxActionsAvailable())return;
             clearInput();

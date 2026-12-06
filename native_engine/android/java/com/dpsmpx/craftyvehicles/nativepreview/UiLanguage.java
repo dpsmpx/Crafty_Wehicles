@@ -944,6 +944,10 @@ final class UiLanguage {
         RU.put("Placement blocked; move vehicle","Место занято — переместите машину");
         RU.put("Sandbox placement failed","Не удалось разместить объект");
         RU.put("Temporary object placed","Временный объект размещён");
+        RU.put("Place longitudinal platform","Поставить продольную платформу");
+        RU.put("Place transverse platform","Поставить поперечную платформу");
+        RU.put("Place lift platform","Поставить подъёмную платформу");
+        RU.put("Moving platform needs a level clear path","Для подвижной платформы нужна ровная свободная траектория");
         RU.put("Clear unattached temporary objects","Убрать свободные временные объекты");
         RU.put("Placement direction","Направление размещения");
         RU.put("Ahead of vehicle","Перед машиной");
