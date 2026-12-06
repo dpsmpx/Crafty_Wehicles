@@ -47,7 +47,7 @@ public final class NativeActivity extends Activity {
     private static native int[] galleryCapture(long handle,int index,int side,boolean texture,int orientation,int health,int state);
     private static native String orientationCatalog();
     private EditorUiState.Orientations orientationTable;
-    private static native String discoverLan();
+    private static native String discoverLan(java.util.concurrent.atomic.AtomicBoolean cancelled);
     private static native String editorCommand(long handle,String command,String payload);
     private static native String editorTap(long handle,float x,float y,float aspect);
     private static native int editorUiState(long handle);
@@ -270,7 +270,10 @@ public final class NativeActivity extends Activity {
     private boolean paused=true;
     private boolean discovering;
     private int discoveryGeneration;
+    private final RoomDirectory.Scan roomScan=new RoomDirectory.Scan();
+    private RoomDirectory.Filter roomFilter=RoomDirectory.Filter.ALL;
     private AlertDialog roomBrowser;
+    private WifiDirectPanel wifiDirect;
     private AlertDialog activeRoomPanel;
     private RoomDirectory.Endpoint pendingRoom;
     private java.util.List<RoomDirectory.Found> discoveredRooms=java.util.Collections.emptyList();
@@ -1052,6 +1055,7 @@ public final class NativeActivity extends Activity {
                 menuNote(body,"Trusted local network only. Do not expose the port to the Internet.");
                 menuAction(body,"Current room / workspace",()->editCommand("active_room_ui",""),false);
                 menuAction(body,"Join room",()->showRoomBrowser(false),true);
+                menuAction(body,"Wi-Fi Direct",()->showWifiDirect(),false);
                 menuAction(body,"Create room",()->openPage(Page.HOST),false);
                 menuAction(body,"Shared editor workspace",()->menuGarage(()->sharedEditorMenu()),false);
                 break;
@@ -3087,22 +3091,33 @@ public final class NativeActivity extends Activity {
     private void saveRoomDirectory(RoomDirectory directory){
         getSharedPreferences("native_room_directory",MODE_PRIVATE).edit().putString("endpoints",directory.encode()).apply();
     }
+    private void cancelRoomScan(){
+        roomScan.cancel();++discoveryGeneration;discovering=false;
+    }
     private void closeRoomBrowser(){
-        ++discoveryGeneration;discovering=false;
+        cancelRoomScan();
         if(roomBrowser!=null){AlertDialog old=roomBrowser;roomBrowser=null;old.dismiss();}
         discoveredRooms=java.util.Collections.emptyList();roomScanDone=false;roomScanStatus="";
+    }
+    private void showWifiDirect(){
+        if(paused||modePending||isFinishing()||isDestroyed())return;
+        closeRoomBrowser();clearInput();
+        if(wifiDirect==null)wifiDirect=new WifiDirectPanel(this,this::tr,
+            (shared,ip)->directRoomDialog(shared,ip,shared?27853:27851,false),
+            ()->openPage(Page.HOST),()->showRoomBrowser(true));
+        wifiDirect.show();
     }
     private void findLanRooms(){showRoomBrowser(true);}
     private void showRoomBrowser(boolean scan){
         if(paused||modePending||isFinishing()||isDestroyed())return;
-        closeRoomBrowser();clearInput();
+        closeRoomBrowser();clearInput();roomFilter=RoomDirectory.Filter.ALL;
         LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setPadding(dp(8),dp(6),dp(8),dp(6));
         shell.setBackgroundColor(CvPalette.BACKGROUND);
         ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(body);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Join room")).setView(shell).setNegativeButton(tr("Close"),null).create();
         roomBrowser=dialog;
-        dialog.setOnDismissListener(d->{if(roomBrowser==dialog){roomBrowser=null;++discoveryGeneration;discovering=false;discoveredRooms=java.util.Collections.emptyList();}});
+        dialog.setOnDismissListener(d->{if(roomBrowser==dialog){roomBrowser=null;cancelRoomScan();discoveredRooms=java.util.Collections.emptyList();}});
         renderRoomBrowser(body,dialog);dialog.show();
         if(dialog.getWindow()!=null){
             int available=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
@@ -3117,13 +3132,32 @@ public final class NativeActivity extends Activity {
         menuAction(body,"Join from invitation",()->{closeRoomBrowser();joinInvitationDialog();},true);
         menuRow(body,"Direct game IP",()->{closeRoomBrowser();directRoomDialog(false,"",27851,false);},
             "Direct shared editor IP",()->{closeRoomBrowser();directRoomDialog(true,"",27853,false);});
-        menuAction(body,discovering?"Searching local IPv4 network…":"Find LAN rooms",()->scanRoomBrowser(body,owner),false);
+        if(discovering){
+            menuNote(body,"Searching local IPv4 network…");
+            menuAction(body,"Cancel search",()->{
+                cancelRoomScan();roomScanDone=true;roomScanStatus="Search cancelled";renderRoomBrowser(body,owner);
+            },false);
+        }else menuAction(body,"Find LAN rooms",()->scanRoomBrowser(body,owner),false);
         if(roomScanDone){
             menuNote(body,"Discovered LAN rooms (unverified)");
             if(discoveredRooms.isEmpty())menuNote(body,roomScanStatus.isEmpty()?"No rooms found. Check local network or use direct IP.":roomScanStatus);
-            for(RoomDirectory.Found room:discoveredRooms){
+            else {
+                LinearLayout filters=new LinearLayout(this);
+                String[] labels={"All rooms","Game rooms","Shared editor rooms"};
+                RoomDirectory.Filter[] options=RoomDirectory.Filter.values();
+                for(int i=0;i<options.length;i++){
+                    final RoomDirectory.Filter choice=options[i];
+                    Button b=menuButton(labels[i],()->{roomFilter=choice;renderRoomBrowser(body,owner);},choice==roomFilter);
+                    b.setEnabled(choice!=roomFilter);
+                    filters.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+                }
+                body.addView(filters);
+                if(RoomDirectory.filtered(discoveredRooms,roomFilter).isEmpty())menuNote(body,"No rooms match this filter");
+            }
+            for(RoomDirectory.Found room:RoomDirectory.filtered(discoveredRooms,roomFilter)){
                 RoomDirectory.Endpoint e=room.endpoint;
                 menuNote(body,e.display()+" · "+tr(room.mode)+" · "+room.players+"/"+room.capacity);
+                if(room.full())menuNote(body,"Reported full — refresh or try joining");
                 menuAction(body,tr("Join")+" · "+tr(e.protectedRoom?"Private room (invitation key)":"Open room (not authenticated)"),()->{
                     closeRoomBrowser();directRoomDialog(e.shared,e.ip,e.port,e.protectedRoom);
                 },false);
@@ -3160,8 +3194,7 @@ public final class NativeActivity extends Activity {
         if(roomBrowser!=owner||paused||discovering||modePending)return;
         discovering=true;roomScanDone=false;roomScanStatus="";discoveredRooms=java.util.Collections.emptyList();
         final int generation=++discoveryGeneration;renderRoomBrowser(body,owner);
-        new Thread(()->{
-            String result=discoverLan();
+        roomScan.start(NativeActivity::discoverLan,result->{
             java.util.List<RoomDirectory.Found> rows=RoomDirectory.discovery(result);
             runOnUiThread(()->{
                 if(generation!=discoveryGeneration||roomBrowser!=owner||paused||isFinishing()||isDestroyed())return;
@@ -3169,7 +3202,7 @@ public final class NativeActivity extends Activity {
                 if(result!=null&&result.startsWith("ERROR:"))roomScanStatus="LAN discovery unavailable";
                 renderRoomBrowser(body,owner);
             });
-        },"CV-LAN-discovery").start();
+        });
     }
     private void directRoomDialog(boolean shared,String initialAddress,int initialPort,boolean codeRequired){
         if(paused||modePending||isFinishing()||isDestroyed())return;
@@ -5609,6 +5642,7 @@ public final class NativeActivity extends Activity {
         cancelReplacement();
         closePartBrowser();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
         ++sharedInvitationGeneration;
+        if(wifiDirect!=null)wifiDirect.close();
         closeRoomBrowser();pendingRoom=null;
         final boolean interruptedJoin=joinActive;
         if(interruptedJoin){joinActive=false;++joinGeneration;dismissJoinProgress();modePending=false;}
@@ -5647,6 +5681,7 @@ public final class NativeActivity extends Activity {
         closePartBrowser();
         cancelReplacement();
         ++replayLoadGeneration;
+        if(wifiDirect!=null){wifiDirect.destroy();wifiDirect=null;}
         closeRoomBrowser();pendingRoom=null;joinActive=false;++joinGeneration;dismissJoinProgress();
         if(!paused){view.onPause();paused=true;}
         if(benchmarkHandle!=0){destroy(benchmarkHandle);benchmarkHandle=0;}

@@ -172,6 +172,8 @@ jobs:
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.LanInvitationTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/RoomDirectory.java native_engine/android/tests/RoomDirectoryTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.RoomDirectoryTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/WifiDirectLink.java native_engine/android/tests/WifiDirectLinkTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.WifiDirectLinkTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ActiveRoom.java native_engine/android/tests/ActiveRoomTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.ActiveRoomTest
           test -s build/native-android/classes/com/dpsmpx/craftyvehicles/nativepreview/NativeActivity.class
