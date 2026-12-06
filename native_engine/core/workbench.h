@@ -928,7 +928,7 @@ public:
     enum GameUiFlag : std::uint32_t {
         hud_driving=1u,hud_lan=2u,hud_host=4u,hud_competitive=8u,hud_pulse=16u,
         hud_fleet=32u,hud_match=64u,hud_service=128u,hud_mission=256u,
-        hud_training=512u,hud_lesson=1024u,hud_guide=2048u,hud_draft_trial=4096u,hud_auto_trial=8192u
+        hud_training=512u,hud_lesson=1024u,hud_guide=2048u,hud_draft_trial=4096u,hud_auto_trial=8192u,hud_sandbox=16384u
     };
     std::uint32_t game_ui_flags()const{
         if(editing_)return 0;
@@ -953,9 +953,10 @@ public:
             if(match_->racing())flags&=~(hud_pulse|hud_guide);
             if(match_->service_enabled())flags|=hud_service;
         }
+        if(!match_&&lesson_.empty()&&session_.sandbox_enabled())flags|=hud_sandbox;
         if(!lesson_.empty())flags|=hud_lesson;
         else{
-            if(combined()||mission())flags|=hud_mission;
+            if(combined()||(mission()&&!(flags&hud_sandbox)))flags|=hud_mission;
             if(!combined()&&training())flags|=hud_training;
         }
         return flags;
@@ -1130,6 +1131,10 @@ public:
                     return command(key,id);
             }
             return "Equipment selection changed";
+        }
+        if(action.starts_with("sandbox_")){
+            if(editing_||lan_||convoy_||match_||!lesson_.empty())return "Sandbox tools unavailable in this mode";
+            return session_.sandbox_command(action,payload);
         }
         if(!editing_&&lan_)return lan_->command(action,payload);
         if(!editing_&&convoy_)return convoy_->command(action,payload);

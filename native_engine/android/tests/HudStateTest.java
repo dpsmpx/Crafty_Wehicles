@@ -51,6 +51,11 @@ public final class HudStateTest {
         check(HudState.workspace(false,false,trial).equals("Draft test drive")&&command(trial,"draft_trial_result")&&!command(trial,"replay_menu")&&!command(trial,"mission_record"),"isolated test drive actions");
         int standard=HudState.DRIVING|HudState.DRAFT_TRIAL|HudState.AUTO_TRIAL;
         check(HudState.quick(standard).equals(Collections.singletonList(HudState.Quick.ACTIONS))&&command(standard,"draft_trial_result")&&HudState.workspace(false,false,standard).equals("Standard draft test"),"standard test HUD");
+        int sandbox=local|HudState.SANDBOX;
+        check(command(sandbox,"sandbox_menu")&&HudState.workspace(false,false,sandbox).equals("Sandbox"),"sandbox tools");
+        for(int restricted:new int[]{HudState.LAN,HudState.FLEET,HudState.MATCH,HudState.MISSION,HudState.TRAINING,HudState.LESSON,HudState.DRAFT_TRIAL})
+            check(!command(sandbox|restricted,"sandbox_menu"),"sandbox tools excluded from other modes");
+        check(!command(local,"sandbox_menu"),"explicit sandbox capability required");
         System.out.println("Structured HUD and context action routing passed");
     }
 }

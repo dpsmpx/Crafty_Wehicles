@@ -86,6 +86,19 @@ struct DraftTrial {
         peak_heat=std::max(peak_heat,report.heat);
     }
 };
+struct SandboxObject {
+    BodyId id{};
+    bool fixed{};
+};
+inline constexpr unsigned sandbox_object_limit=12;
+inline bool sandbox_placement_clear(const World& world,Vec3 center,Vec3 half){
+    const auto box=make_box(center,half+Vec3{0.25,0.25,0.25},{});
+    if(!box)return false;
+    const auto area=bounds(*box);
+    for(const auto& [id,b]:world.bodies()){(void)id;if(overlaps(area,collider(b).bounds))return false;}
+    for(const auto& [id,b]:world.obstacles()){(void)id;if(overlaps(area,bounds(b)))return false;}
+    return true;
+}
 class Session {
     Vehicle vehicle_;
     core::FixedStep clock_;
@@ -99,6 +112,9 @@ class Session {
     std::optional<CombinedObjective> combined_;
     unsigned selected_group_=1;
     bool guide_=true;
+    bool sandbox_=true;
+    BodyId sandbox_next_=900000;
+    std::vector<SandboxObject> sandbox_objects_;
 public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
@@ -110,6 +126,7 @@ public:
         if(!v||!g)return std::nullopt;
         Session s(std::move(*v));s.ground_=std::move(*g);s.mission_.emplace(map);if(!map.targets.empty())s.training_.emplace(map);
         if(!map.targets.empty()&&!map.goals.empty())s.combined_.emplace(map);
+        s.sandbox_=map.goals.empty()&&map.targets.empty()&&!map.rules.enabled()&&map.time_limit==0;
         return s;
     }
     const std::optional<maps::Mission>& mission()const{return mission_;}
@@ -204,6 +221,43 @@ public:
         else if(action=="mechanism_max")fraction=1;
         else if(action!="mechanism_min")return "Unknown equipment command";
         return vehicle_.mechanism_fraction(part,fraction)?"Target updated":"Mechanism unavailable or logic-controlled";
+    }
+    bool sandbox_enabled()const{return sandbox_&&!draft_trial_&&!training_&&!combined_;}
+    std::size_t sandbox_count()const{return sandbox_objects_.size();}
+    std::string sandbox_command(std::string_view action,std::string_view payload={}){
+        if(!sandbox_enabled())return "Sandbox tools unavailable in this mode";
+        if(action=="sandbox_remove"){
+            if(!payload.empty())return "Invalid sandbox command";
+            if(sandbox_objects_.empty())return "No temporary objects";
+            const auto last=sandbox_objects_.back();
+            if(!(last.fixed?vehicle_.remove_sandbox_obstacle(last.id):vehicle_.remove_free_prop(last.id)))
+                return "Release attached object before removal";
+            sandbox_objects_.pop_back();return "Temporary object removed";
+        }
+        if(action!="sandbox_spawn")return "Invalid sandbox command";
+        PropKind kind=PropKind::crate;Vec3 half{0.6,0.6,0.6};double mass=30;bool fixed=false;
+        if(payload=="barrel"){kind=PropKind::barrel;half={0.45,0.7,0.45};mass=35;}
+        else if(payload=="container"){kind=PropKind::container;half={1,0.8,1.5};mass=150;}
+        else if(payload=="plank"){kind=PropKind::plank;half={0.5,0.15,1.5};mass=20;}
+        else if(payload=="platform"){kind=PropKind::platform;half={1.5,0.5,1.5};mass=100;fixed=true;}
+        else if(payload!="crate")return "Invalid sandbox object";
+        const auto& world=vehicle_.world();
+        if(sandbox_objects_.size()>=sandbox_object_limit||(!fixed&&world.body_count()>=48))return "Sandbox object limit reached";
+        const auto& body=vehicle_.body();
+        auto forward=rotate(body.pose().rotation,{0,0,1});forward.y=0;
+        if(!vehicle_.cab_operational()||!finite(forward)||norm(forward)<1e-6||norm(body.velocity())>0.5||
+            norm(body.angular_velocity())>0.3)return "Stop vehicle before placing objects";
+        auto center=body.pose().center+forward*(10.0/norm(forward));
+        double height=ground_.sample(center).height;
+        for(double x:{-half.x,half.x})for(double z:{-half.z,half.z})
+            height=std::max(height,ground_.sample(center+Vec3{x,0,z}).height);
+        center.y=height+half.y+(fixed?0.0:0.1);
+        if(!maps::location(center)||!sandbox_placement_clear(world,center,half))return "Placement blocked; move vehicle";
+        while(sandbox_next_<904096&&!world.id_available(sandbox_next_))++sandbox_next_;
+        if(sandbox_next_>=904096)return "Sandbox object limit reached";
+        const auto id=sandbox_next_;
+        if(!(fixed?vehicle_.add_obstacle(id,center,half):vehicle_.add_prop({id,kind,center,half,mass,{}})))return "Sandbox placement failed";
+        ++sandbox_next_;sandbox_objects_.push_back({id,fixed});return "Temporary object placed";
     }
     const Ground& ground()const{return ground_;}
     void resume(){clock_.reset_phase();}

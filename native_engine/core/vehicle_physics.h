@@ -831,6 +831,17 @@ public:
         if(!cv::physics::add_prop(*world_,desc))return false;
         props_.push_back(desc.id);if(desc.kind!=PropKind::platform)towable_.insert(desc.id);return true;
     }
+    // Caller owns the sandbox object's identity. Never remove vehicle bodies
+    // or cargo with a live constraint; retain all surviving joint indices.
+    bool remove_free_prop(BodyId id){
+        const auto it=std::find(props_.begin(),props_.end(),id);
+        if(it==props_.end()||clusters_.contains(id)||energy_.in_tick()||!cargo_free(id))return false;
+        if(!world_->remove_bodies({id}))return false;
+        towable_.erase(id);props_.erase(it);return true;
+    }
+    bool remove_sandbox_obstacle(BodyId id){
+        return !energy_.in_tick()&&world_->remove_obstacle(id);
+    }
     bool add_platform(const PropDesc& desc,PlatformMotion motion){
         return desc.kind==PropKind::platform&&world_->add_platform(desc.id,desc.center,desc.half,desc.rotation,motion);
     }

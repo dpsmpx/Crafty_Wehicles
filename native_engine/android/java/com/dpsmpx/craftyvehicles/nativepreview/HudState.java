@@ -3,8 +3,8 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 import java.util.*;
 
 final class HudState {
-    static final int DRIVING=1,LAN=2,HOST=4,COMPETITIVE=8,PULSE=16,FLEET=32,MATCH=64,SERVICE=128,MISSION=256,TRAINING=512,LESSON=1024,GUIDE=2048,DRAFT_TRIAL=4096,AUTO_TRIAL=8192;
-    static final int ALL_FLAGS=16383;
+    static final int DRIVING=1,LAN=2,HOST=4,COMPETITIVE=8,PULSE=16,FLEET=32,MATCH=64,SERVICE=128,MISSION=256,TRAINING=512,LESSON=1024,GUIDE=2048,DRAFT_TRIAL=4096,AUTO_TRIAL=8192,SANDBOX=16384;
+    static final int ALL_FLAGS=32767;
     enum Quick {
         EQUIPMENT("Equipment"),FIRE("Fire pulse"),FLEET("Fleet"),ACTIONS("Game actions");
         final String label;
@@ -12,7 +12,7 @@ final class HudState {
     }
     static String workspace(boolean editing,boolean map,int flags){
         if(editing)return map?"Map studio":"Garage";
-        return has(flags,AUTO_TRIAL)?"Standard draft test":has(flags,DRAFT_TRIAL)?"Draft test drive":has(flags,LAN)?"LAN session":has(flags,FLEET)?"Convoy":has(flags,LESSON)?"Interactive lesson":has(flags,MATCH)?"Combat":has(flags,MISSION)?"Mission":has(flags,TRAINING)?"Training":"Driving";
+        return has(flags,AUTO_TRIAL)?"Standard draft test":has(flags,DRAFT_TRIAL)?"Draft test drive":has(flags,LAN)?"LAN session":has(flags,FLEET)?"Convoy":has(flags,LESSON)?"Interactive lesson":has(flags,MATCH)?"Combat":has(flags,MISSION)?"Mission":has(flags,TRAINING)?"Training":has(flags,SANDBOX)?"Sandbox":"Driving";
     }
     static String modeAction(boolean editing,boolean map){return editing?(map?"Vehicle editor":"Start run"):"Garage";}
     static String header(String workspace,String fps,boolean showFps,String recording){
@@ -94,6 +94,7 @@ final class HudState {
             return rows;
         }
         if(has(flags,DRAFT_TRIAL)){add(rows,"View draft test result","draft_trial_result");return rows;}
+        if(has(flags,SANDBOX)&&!has(flags,MATCH|FLEET|MISSION|TRAINING|LESSON))add(rows,"Temporary world objects","sandbox_menu");
         add(rows,"Replay recording","replay_menu");
         if(has(flags,MATCH))add(rows,"View match result","match_result");
         if(has(flags,LESSON))add(rows,"View lesson result","lesson_record");

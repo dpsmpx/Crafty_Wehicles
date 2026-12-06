@@ -36,5 +36,24 @@ int main(){
         check(owned->batches.boxes==saved,"previous owned frame independent");
     }
     check(bool(s->camera.matrix(16.0/9)),"follow camera");
+    auto sandbox=cv::play::Session::create();
+    check(sandbox&&sandbox->sandbox_enabled()&&sandbox->sandbox_count()==0,"sandbox setup");
+    const auto initial=sandbox->vehicle().world().body_count();
+    check(sandbox->sandbox_command("sandbox_remove")=="No temporary objects","original props protected");
+    check(sandbox->sandbox_command("sandbox_spawn","invalid")=="Invalid sandbox object","invalid kind refused");
+    check(sandbox->sandbox_command("sandbox_spawn","crate")=="Temporary object placed"&&sandbox->sandbox_count()==1&&sandbox->vehicle().world().body_count()==initial+1,"live crate");
+    check(sandbox->sandbox_command("sandbox_spawn","crate")=="Placement blocked; move vehicle"&&sandbox->sandbox_count()==1,"overlap rejected");
+    check(sandbox->advance(0ns,{}).has_value(),"render live object");
+    check(sandbox->sandbox_command("sandbox_remove")=="Temporary object removed"&&sandbox->vehicle().world().body_count()==initial&&sandbox->sandbox_count()==0,"remove only temporary crate");
+    for(const auto* kind:{"barrel","container","plank","platform"}){
+        check(sandbox->sandbox_command("sandbox_spawn",kind)=="Temporary object placed","spawn another prop type");
+        check(sandbox->sandbox_command("sandbox_remove")=="Temporary object removed","remove another prop type");
+    }
+    check(!sandbox->vehicle().world().body(900000)&&sandbox->vehicle().world().body_count()==initial,"removed identity and original world intact");
+    auto fixture=cv::play::demo_vehicle();
+    check(fixture&&!fixture->remove_free_prop(82)&&!fixture->remove_free_prop(fixture->root_id()),"linked and vehicle bodies protected");
+    check(fixture->remove_free_prop(80)&&!fixture->world().body(80),"free prop removed");
+    sandbox->enable_draft_trial();
+    check(!sandbox->sandbox_enabled()&&sandbox->sandbox_command("sandbox_spawn","crate")=="Sandbox tools unavailable in this mode","draft test protected");
     std::cout<<"play session checks passed\n";
 }

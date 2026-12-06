@@ -198,3 +198,7 @@ Open Racing > Mixed-surface race vs AI and Mixed-surface endurance trial without
 
 ### Priority 5 — three-lap circuit against AI
 Open Racing > Circuit race vs AI. Verify side-by-side start, countdown, central physical island, visible directional markers, correct cyclic order, reverse or missed gate rejection, progression 0–3 laps and finish only after all 12 crossings. Drive three complete laps; check rival can follow each turn and recover after missed gates, physical collisions and normal steering. Verify timeout, HUD, result dialog, circuit-specific record after restart and no contamination of other race/combat records. Device FPS, 120 Hz and full physical race completion remain pending.
+
+
+### Priority 6 — temporary sandbox objects
+Start free play (default or goal-free custom map). Game actions > Temporary world objects. Stop, place each object, drive around and collide/tow/grip dynamic cargo; verify ordinary physics and static platform support, occupied placement rejection and moving vehicle refusal. Remove last object, refuse constrained cargo until released, never remove original world objects. Verify object and body budget, no changes to saved map or vehicle, fresh session starts clean; tools absent from missions, lessons, races, combat, convoy, draft tests and LAN. Check RU/EN menu and messages and physical Android performance. Device acceptance pending.

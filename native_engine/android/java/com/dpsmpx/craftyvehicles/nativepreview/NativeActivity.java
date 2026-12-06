@@ -2302,6 +2302,18 @@ public final class NativeActivity extends Activity {
                 }catch(NumberFormatException e){Toast.makeText(this,tr("Invalid player ID"),Toast.LENGTH_SHORT).show();}
             }).show();
     }
+    private void sandboxObjectsMenu(){
+        if(editing||paused||modePending||menuVisible()||currentHud==null||!HudState.has(currentHud.flags,HudState.SANDBOX))return;
+        clearInput();
+        String[] names={"Place crate","Place barrel","Place container","Place plank","Place fixed platform","Remove last temporary object"};
+        String[] kinds={"crate","barrel","container","plank","platform"};
+        new AlertDialog.Builder(this).setTitle(tr("Temporary world objects")).setItems(tr(names),(d,i)->{
+            if(editing||paused||modePending||menuVisible()||currentHud==null||!HudState.has(currentHud.flags,HudState.SANDBOX))return;
+            clearInput();
+            if(i<kinds.length)editCommand("sandbox_spawn",kinds[i]);
+            else editCommand("sandbox_remove","");
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
     private void gameActionsMenu(){
         if(editing||paused||modePending||menuVisible())return;
         clearInput();
@@ -2316,7 +2328,7 @@ public final class NativeActivity extends Activity {
             HudState.Action chosen=actions.get(i);
             for(HudState.Action available:HudState.actions(currentHud.flags)){
                 if(available.command.equals(chosen.command)&&available.payload.equals(chosen.payload)){
-                    if(chosen.command.equals("replay_menu"))replayMenu();else editCommand(chosen.command,chosen.payload);return;
+                    if(chosen.command.equals("replay_menu"))replayMenu();else if(chosen.command.equals("sandbox_menu"))sandboxObjectsMenu();else editCommand(chosen.command,chosen.payload);return;
                 }
             }
         }).setNegativeButton(tr("Cancel"),null).show();
