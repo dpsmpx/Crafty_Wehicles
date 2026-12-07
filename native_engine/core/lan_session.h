@@ -209,7 +209,7 @@ public:
     static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false,unsigned capacity=8,bool map_spawns=false,Competition competition=Competition::none,std::uint64_t grace=3600,std::string_view code={}){
         if(!valid_room_code(code)||!epoch||capacity<1||capacity>8||grace>3600||static_cast<unsigned>(competition)>6||(competition!=Competition::none&&(cooperative||capacity!=match_capacity(competition)||map_spawns)))return std::nullopt;
         auto cargo=cooperative?CoopCargo::create(map):std::nullopt;
-        if(cooperative&&!cargo)return std::nullopt;
+        if(cooperative&&(!cargo||(cargo->relay()&&capacity<2)))return std::nullopt;
         auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
         if(!json||!arena||!socket)return std::nullopt;
         LanHost room(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo),capacity,map_spawns,competition,grace);
@@ -477,7 +477,7 @@ public:
                     // Requests never refresh drive input or the idle deadline.
                 }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::equipment)){
                     auto receipt=host_.receive_equipment(c.id,*packet,
-                        cargo_?std::optional<BodyId>(cargo_->pickup_target()):std::nullopt,cargo_stage_tick_);
+                        cargo_?std::optional<BodyId>(cargo_->pickup_target(c.id)):std::nullopt,cargo_stage_tick_);
                     if(!receipt){++protocol_closes_;c.socket.close();}
                     else if(!c.socket.queue(encode_receipt(*receipt)))c.socket.close();
                     else c.last=host_.tick();

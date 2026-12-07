@@ -3165,7 +3165,7 @@ public final class NativeActivity extends Activity {
         final Spinner cargoRoute=new Spinner(this);
         if(cooperative){
             cargoRoute.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
-                tr(new String[]{"Basic cargo delivery","Mixed-surface two-cargo route","Three-cargo logistics route","Use selected / imported map"})));
+                tr(new String[]{"Basic cargo delivery","Mixed-surface two-cargo route","Three-cargo logistics route","Two-player cargo relay (change carrier at exchange)","Use selected / imported map"})));
         }
         CheckBox advertise=new CheckBox(this);advertise.setText(tr("Advertise room on local network"));advertise.setChecked(true);
         EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Optional invitation key (64 hex characters)");
@@ -3200,7 +3200,7 @@ public final class NativeActivity extends Activity {
                 String access=code.getText().toString();
                 if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")){editorMessage("Invalid room code");return;}
                 clearInput();modePending=true;
-                int mapChoice=cooperative?new int[]{0,2,3,1}[cargoRoute.getSelectedItemPosition()]:selectedMap.isChecked()?1:0;
+                int mapChoice=cooperative?new int[]{0,2,3,4,1}[cargoRoute.getSelectedItemPosition()]:selectedMap.isChecked()?1:0;
                 if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":competition==4?"lan_host_race":competition==5?"lan_host_capture":competition==6?"lan_host_slalom":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(mapChoice).put(advertise.isChecked()?1:0).put(access).toString());
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).put(access).toString());
             }catch(NumberFormatException e){editorMessage("Invalid room settings");}

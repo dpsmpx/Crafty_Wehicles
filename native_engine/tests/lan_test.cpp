@@ -446,6 +446,9 @@ static int coop_logistics_test(){
     auto tow=cv::engineering::preset("tow");check(bool(tow),"cooperative tow draft");
     const auto route=cv::play::convoy_route(),supply=cv::play::convoy_supply_route();
     check(CoopCargo::create(route)&&route.goals.size()==6&&CoopCargo::create(supply)&&supply.goals.size()==9,"built-in multi-cargo contracts");
+    const auto relay_map=cv::net::cooperative_relay_map();
+    check(cv::maps::valid(relay_map)&&relay_map.goals.size()==6&&CoopCargo::create(relay_map)->relay(),"relay map admission");
+    check(!LanHost::create(relay_map,447,"127.0.0.1",0,true,1,true),"relay requires two slots");
     auto map=cv::play::convoy_yard();
     map.objects={{{1000,PropKind::crate,{0,1.8,-5},{0.5,0.5,0.5},20,{}},false},
                  {{1001,PropKind::crate,{4,0.5,0},{0.5,0.5,0.5},20,{}},false}};

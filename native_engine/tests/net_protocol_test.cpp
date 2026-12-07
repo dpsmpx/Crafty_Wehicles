@@ -191,6 +191,24 @@ int main(){
     check(!guarded.receive_equipment(1,*g2,BodyId{9999})->accepted,"missing target never falls back to nearby crate");
     check(!guarded.receive_equipment(1,*g3,BodyId{1000},1)->accepted,"previous-stage tick refused");
     check(guarded.receive_equipment(1,*g4,BodyId{1000})->accepted&&guarded.arena().vehicle(1)->cargo_attached(1000),"explicit objective target attached");
+    // The role rule is tied only to the canonical relay route.
+    const auto relay_map=n::cooperative_relay_map();
+    auto relay=n::CoopCargo::create(relay_map);
+    check(relay&&relay->relay()&&relay->total()==6&&relay->pickup_target(1)==1000,"relay admission");
+    auto altered_relay=relay_map;altered_relay.time_limit=601;
+    const auto altered_contract=n::CoopCargo::create(altered_relay);
+    check(altered_contract&&!altered_contract->relay(),"edited relay remains ordinary cargo contract");
+    n::RelayRoles roles;
+    check(roles.allows(0,1)&&!roles.allows(0,0)&&!roles.allows(3,2),"relay initial role");
+    roles.complete(0,1);
+    check(roles.first==1&&roles.allows(1,1)&&!roles.allows(1,2)&&!roles.allows(2,1),"first carrier locked and release only");
+    check(!roles.allows(3,1)&&roles.allows(3,2),"different player at exchange");
+    roles.complete(3,1);check(!roles.second,"same carrier cannot claim second leg");
+    roles.complete(3,2);
+    check(roles.second==2&&roles.allows(4,2)&&!roles.allows(4,1)&&!roles.allows(4,3)&&!roles.allows(5,2),"second carrier locked and final release");
+    // Real attachment in the existing authoritative guarded fixture.
+    for(unsigned i=0;i<12;++i)relay->step(guarded.arena());
+    check(relay->completed()==1&&relay->pickup_target(1)==1000&&!relay->pickup_target(2),"physical pickup commits first role");
     // A cooperative goal follows the actual shared cargo across peers.
     cargo.goals={{1000,{0,1.8,-5},3,3,100,0,cv::maps::CargoCondition::attached},
                  {1000,{0,1.8,-5},3,3,100,0,cv::maps::CargoCondition::released}};

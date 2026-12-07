@@ -67,6 +67,8 @@ final class UiLanguage {
         RU.put("Basic cargo delivery","Базовая доставка груза");
         RU.put("Mixed-surface two-cargo route","Два груза на смешанном покрытии");
         RU.put("Three-cargo logistics route","Логистический маршрут с тремя грузами");
+        RU.put("Two-player cargo relay (change carrier at exchange)","Грузовая эстафета: смена перевозчика на площадке");
+        RU.put("Cargo relay requires at least two player slots","Для эстафеты необходимо минимум два места для игроков");
         RU.put("Cooperative cargo objective unavailable","Текущая цель совместной доставки недоступна");
         RU.put("Release cargo at cooperative checkpoint","Освободите груз в контрольной точке");
         RU.put("Not connected","Нет подключения");

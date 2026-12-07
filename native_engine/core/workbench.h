@@ -1204,7 +1204,7 @@ public:
                 int capacity=8,selected=0,discover=0;
                 const auto* row=value.as<json::Value::Array>();
                 if(!row||row->size()!=5||!domain::integer(&(*row)[0],1024,65535,port)||
-                   !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,3,selected)||
+                   !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,4,selected)||
                    !domain::integer(&(*row)[3],0,1,discover))return "Invalid room settings";
                 const auto* code=(*row)[4].as<std::string>();if(!code||!net::valid_room_code(*code))return "Invalid room code";
                 const bool cooperative=action=="lan_host_coop";
@@ -1215,10 +1215,15 @@ public:
                 std::optional<maps::Definition> builtin;
                 if(selected==2)builtin=play::convoy_route();
                 if(selected==3)builtin=play::convoy_supply_route();
+                if(selected==4)builtin=net::cooperative_relay_map();
                 const auto* map=selected==1?&map_editor_.design():builtin?&*builtin:nullptr;
                 if(map){
                     const auto reason=maps::admission(*map,editor_.design());if(!reason.empty())return reason;
-                    if(cooperative&&!net::CoopCargo::create(*map))return "Selected map requires supported cargo-only goals for co-op";
+                    if(cooperative){
+                        const auto contract=net::CoopCargo::create(*map);
+                        if(!contract)return "Selected map requires supported cargo-only goals for co-op";
+                        if(contract->relay()&&capacity<2)return "Cargo relay requires at least two player slots";
+                    }
                 }
                 candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map,discover!=0,competition,*code);
             }
