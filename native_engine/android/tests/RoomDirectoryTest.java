@@ -10,6 +10,9 @@ public final class RoomDirectoryTest {
         check("172.31.255.255".equals(RoomDirectory.subnetBroadcast("172.16.4.3",12)),"private network boundary");
         check("169.254.255.255".equals(RoomDirectory.subnetBroadcast("169.254.8.9",16)),"link-local broadcast");
         check(RoomDirectory.subnetBroadcast("8.8.8.8",24)==null&&RoomDirectory.subnetBroadcast("172.16.1.1",11)==null&&RoomDirectory.subnetBroadcast("192.168.1.2",31)==null&&RoomDirectory.subnetBroadcast("192.168.1.255",24)==null,"reject public or invalid subnet");
+        check("192.168.49.1".equals(RoomDirectory.p2pOwnerAddress("192.168.49.1"))&&RoomDirectory.p2pOwnerAddress("127.0.0.1")==null&&RoomDirectory.p2pOwnerAddress("fe80::1")==null,"P2P owner IPv4 validation");
+        check(RoomDirectory.p2pPeerAddress("02:11:22:33:44:55")&&!RoomDirectory.p2pPeerAddress("01:11:22:33:44:55")&&!RoomDirectory.p2pPeerAddress("ff:ff:ff:ff:ff:ff")&&!RoomDirectory.p2pPeerAddress("00:00:00:00:00:00"),"P2P peer identity validation");
+        check(RoomDirectory.p2pPeerLabel("  device\n\u202e name  ").equals("device name")&&RoomDirectory.p2pPeerLabel(null).isEmpty(),"untrusted peer label");
         List<RoomDirectory.Found> found=RoomDirectory.discovery("192.168.1.1\t27851\t2\t8\tsandbox\t1\n192.168.1.1\t27851\t2\t8\tsandbox\t1\n192.168.1.2\tbad\t2\t8\tduel\t0\n192.168.1.3\t27851\t9\t8\tsandbox\t0\n192.168.1.4\t27851\t2\t8\tunknown\t0\n");
         check(found.size()==1&&found.get(0).endpoint.protectedRoom&&found.get(0).players==2,"discovery validation");
         List<RoomDirectory.Found> shared=RoomDirectory.discovery("192.168.1.1\t27851\t1\t5\tShared editor\t1\n192.168.1.1\t27851\t2\t8\tsandbox\t0\n192.168.1.2\t27851\t0\t5\tShared editor\t0\n192.168.1.3\t27851\t2\t8\tShared editor\t0\n");

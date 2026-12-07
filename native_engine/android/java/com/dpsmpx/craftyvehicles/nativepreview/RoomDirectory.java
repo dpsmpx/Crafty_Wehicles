@@ -56,6 +56,19 @@ final class RoomDirectory {
         }catch(java.net.SocketException|SecurityException ignored){}
         return String.join("\n",targets);
     }
+    static String p2pOwnerAddress(String ip){
+        return validAddress(ip)&&!ip.startsWith("127.")?ip:null;
+    }
+    static boolean p2pPeerAddress(String address){
+        return address!=null&&address.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")&&
+            !address.equals("00:00:00:00:00:00")&&!address.equalsIgnoreCase("ff:ff:ff:ff:ff:ff")&&
+            (Integer.parseInt(address.substring(0,2),16)&1)==0;
+    }
+    static String p2pPeerLabel(String name){
+        if(name==null)return "";
+        String clean=name.replaceAll("[\\p{Cntrl}\\p{Cf}]","").trim();
+        return clean.length()<=64?clean:clean.substring(0,64);
+    }
     static final class Found {
         final Endpoint endpoint;final int players,capacity;final String mode;
         Found(Endpoint endpoint,int players,int capacity,String mode){this.endpoint=endpoint;this.players=players;this.capacity=capacity;this.mode=mode;}

@@ -1054,6 +1054,7 @@ public final class NativeActivity extends Activity {
                 menuAction(body,"Current room / workspace",()->editCommand("active_room_ui",""),false);
                 menuAction(body,"Join room",()->showRoomBrowser(false),true);
                 menuAction(body,"Create room",()->openPage(Page.HOST),false);
+                menuAction(body,"Wi-Fi Direct (experimental)",()->openWifiDirect(),false);
                 menuAction(body,"Shared editor workspace",()->menuGarage(()->sharedEditorMenu()),false);
                 break;
             case HOST:
@@ -3131,6 +3132,41 @@ public final class NativeActivity extends Activity {
         if(roomBrowser!=null){AlertDialog old=roomBrowser;roomBrowser=null;old.dismiss();}
         discoveredRooms=java.util.Collections.emptyList();roomScanDone=false;roomScanStatus="";
     }
+    private WifiDirectPanel wifiDirectPanel;
+    private void closeWifiDirect(){
+        if(wifiDirectPanel!=null){WifiDirectPanel old=wifiDirectPanel;wifiDirectPanel=null;old.close();}
+    }
+    private void openWifiDirect(){
+        if(paused||modePending||isFinishing()||isDestroyed())return;
+        if(!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI_DIRECT)){
+            Toast.makeText(this,tr("Wi-Fi Direct is unavailable on this device."),Toast.LENGTH_LONG).show();return;
+        }
+        String permission=Build.VERSION.SDK_INT>=33?android.Manifest.permission.NEARBY_WIFI_DEVICES:android.Manifest.permission.ACCESS_FINE_LOCATION;
+        if(checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            new AlertDialog.Builder(this).setTitle(tr("Wi-Fi Direct (experimental)"))
+                .setMessage(tr("Wi-Fi Direct needs nearby-device permission, or precise location permission on older Android. Offline play and normal LAN do not need it."))
+                .setPositiveButton(tr("Allow"),(d,w)->{
+                    if(paused)return;
+                    String[] permissions=Build.VERSION.SDK_INT>=33?new String[]{permission}:
+                        new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION};
+                    requestPermissions(permissions,6134);
+                }).setNegativeButton(tr("Cancel"),null).show();return;
+        }
+        closeRoomBrowser();closeWifiDirect();clearInput();
+        wifiDirectPanel=new WifiDirectPanel(this,this::tr,(ip,shared)->{
+            closeWifiDirect();if(!paused&&!modePending)directRoomDialog(shared,ip,shared?27853:27851,false);
+        },()->{
+            closeWifiDirect();if(!paused&&!modePending)openPage(Page.HOST);
+        });
+        wifiDirectPanel.show();
+    }
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode!=6134)return;
+        String permission=Build.VERSION.SDK_INT>=33?android.Manifest.permission.NEARBY_WIFI_DEVICES:android.Manifest.permission.ACCESS_FINE_LOCATION;
+        if(!paused&&checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED)openWifiDirect();
+        else Toast.makeText(this,tr("Open Wi-Fi Direct again after granting permission. Normal LAN remains available."),Toast.LENGTH_LONG).show();
+    }
     private void findLanRooms(){showRoomBrowser(true);}
     private void showRoomBrowser(boolean scan){
         if(paused||modePending||isFinishing()||isDestroyed())return;
@@ -3154,6 +3190,7 @@ public final class NativeActivity extends Activity {
         body.removeAllViews();
         menuNote(body,"Trusted local network only. Do not expose the port to the Internet.");
         menuAction(body,"Join from invitation",()->{closeRoomBrowser();joinInvitationDialog();},true);
+        menuAction(body,"Wi-Fi Direct (experimental)",()->openWifiDirect(),false);
         menuRow(body,"Direct game IP",()->{closeRoomBrowser();directRoomDialog(false,"",27851,false);},
             "Direct shared editor IP",()->{closeRoomBrowser();directRoomDialog(true,"",27853,false);});
         menuAction(body,discovering?"Searching local IPv4 network…":"Find LAN rooms",()->scanRoomBrowser(body,owner),false);
@@ -5654,7 +5691,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
-        closeInvitationQr();
+        closeWifiDirect();closeInvitationQr();
         cancelReplacement();
         closePartBrowser();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
         ++sharedInvitationGeneration;
@@ -5693,7 +5730,7 @@ public final class NativeActivity extends Activity {
         super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
     }
     @Override protected void onDestroy(){
-        closePartBrowser();
+        closeWifiDirect();closePartBrowser();
         cancelReplacement();
         ++replayLoadGeneration;
         closeRoomBrowser();pendingRoom=null;joinActive=false;++joinGeneration;dismissJoinProgress();

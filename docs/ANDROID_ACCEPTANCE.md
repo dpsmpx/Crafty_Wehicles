@@ -226,3 +226,6 @@ On two Android devices test same Wi-Fi and hotspot both directions, with and wit
 
 ### Priority 7 — QR invitation display
 Generate QR for open/private game, shared editor, and dedicated server; use another device's scanner to read canonical CVLAN1/CVEDIT1 text, paste in Join from invitation, review and explicitly join. Compare endpoint/key with original invitation, test maximum IPv4/port/key, light/dark theme and small landscape screens, no screenshots of secure dialog, close on pause, stale active-room checks and fallback to copy/share. No new camera permission or automatic join. Physical QR scan acceptance pending.
+
+### Priority 7 — Wi-Fi Direct experimental setup
+Two Android devices without shared router: verify feature check, optional runtime permissions on API 24–32 and 33+, denial/offline/manual fallback, Location disabled, peer search and confirmation, create group, connect, owner address and role. Owner hosts existing game or editor; peer reviews direct endpoint (edit custom port) and enters TLS key. Verify cancel, group removal warning, close/reopen, channel loss, pause and foreground return. Measure latency and stability, test OEM variation; confirm group remains usable after panel closes. Do not mark production P2P or Bluetooth ready until physical acceptance. Device acceptance pending.
