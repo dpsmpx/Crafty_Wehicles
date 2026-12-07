@@ -14,7 +14,7 @@ final class RunResult {
             long id=Long.parseLong(f[0]);if(id<=0||!Long.toString(id).equals(f[0]))return null;
             boolean valid=f[1].equals("MATCH")?MatchRecord.parse(f[2])!=null:
                 f[1].equals("OBJECTIVE")?CareerRecord.parse(f[2])!=null:
-                f[1].equals("LESSON")&&f[2].matches("drive|cargo|target");
+                f[1].equals("LESSON")&&CareerProgress.Lesson.byKey(f[2])!=null;
             return valid?new RunResult(id,f[1],f[2]):null;
         }catch(NumberFormatException ex){return null;}
     }

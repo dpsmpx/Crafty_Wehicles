@@ -304,6 +304,25 @@ inline std::optional<Lesson> lesson(std::string_view key){
         d.time_limit=120;
         return Lesson{"drive","rover",std::move(d)};
     }
+    if(key=="reverse"||key=="steering"){
+        auto& t=d.terrain;t.nx=t.nz=25;t.x=t.z=-24;t.spacing=2;
+        t.heights.assign(25*25,0);t.materials.assign(24*24,Surface::asphalt);
+        d.time_limit=180;
+        if(key=="reverse"){
+            // Behind the starting cab, then back to the original position.
+            d.goals={{0,{0,1,-5},1.8,2,2,0},
+                     {0,{0,1,-10},1.8,2,0.5,1},
+                     {0,{0,1,0},2,2,0.5,1}};
+            return Lesson{"reverse","rover",std::move(d)};
+        }
+        // Physical barriers plus offset targets teach steering and braking.
+        d.objects={{{1000,PropKind::container,{0,1,7},{2,1,0.75},100,{}},true},
+                   {{1001,PropKind::container,{0,1,15},{2,1,0.75},100,{}},true}};
+        d.goals={{0,{-5,1,7},2.5,2,3,0},
+                 {0,{5,1,15},2.5,2,3,0},
+                 {0,{0,1,21},2,2,0.5,1}};
+        return Lesson{"steering","rover",std::move(d)};
+    }
     if(key=="cargo")return Lesson{"cargo","tow",yard(false)};
     if(key=="target"){
         d=pulse_yard();d.targets={{1002,25,100}};d.time_limit=120;

@@ -1964,12 +1964,12 @@ public final class NativeActivity extends Activity {
         return ok;
     }
     private boolean recordLesson(String key,String receipt,boolean show){
-        if(!key.equals("drive")&&!key.equals("cargo")&&!key.equals("target"))return false;
+        CareerProgress.Lesson spec=CareerProgress.Lesson.byKey(key);if(spec==null)return false;
         SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
         int existing=existingReceipt(lessons,receipt);
         boolean already=lessons.getBoolean(key,false);
         boolean ok=existing!=0?existing>0:commitResult(lessons,lessons.edit().putBoolean(key,true),receipt);
-        String lesson=key.equals("drive")?"Drive and park":key.equals("cargo")?"Attach and deliver cargo":"Target practice";
+        String lesson=spec.label;
         if(show)showRunResult("Lesson result","Complete",CvPalette.SUCCESS,new String[]{"Lesson"},new String[]{tr(lesson)},
             tr(!ok?"Could not save lesson completion":already?"Lesson already completed":"Lesson completed and saved"),ok,1,1);
         else if(ok&&!already&&!paused)Toast.makeText(this,tr("Lesson completed and saved"),Toast.LENGTH_SHORT).show();
@@ -1978,18 +1978,19 @@ public final class NativeActivity extends Activity {
     private void lessonMenu(){
         if(!editing||mapEditing||modePending||paused){Toast.makeText(this,tr("Open vehicle editor first"),Toast.LENGTH_SHORT).show();return;}
         SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
-        String[] keys={"drive","cargo","target"};
-        String[] names={"Drive and park","Attach and deliver cargo","Target practice"};
-        String[] instructions={"Drive through the first goal, then park in the second. Use DRIVE, LEFT/RIGHT and BRAKE.","Reverse toward the crate. Use Equipment to attach the winch, tow it to the goal, then stop and release.","Select group 1 in Game actions, align with the center target and use Fire pulse."};
-        String[] labels=new String[3];
-        for(int i=0;i<3;i++)labels[i]=tr(names[i])+tr(lessons.getBoolean(keys[i],false)?" — completed":" — not completed");
-        new AlertDialog.Builder(this).setTitle(tr("Interactive lessons")).setItems(tr(labels),(d,i)->{
-            new AlertDialog.Builder(this).setTitle(tr(names[i])).setMessage(tr(instructions[i])+"\n\n"+tr("A temporary training vehicle is supplied. Your draft and selected map are kept. Successful lessons are recorded automatically."))
-                .setPositiveButton(tr("Start"),(a,b)->{
-                    if(!editing||mapEditing||modePending||paused)return;
-                    clearInput();modePending=true;editCommand("lesson_start",keys[i]);
-                }).setNegativeButton(tr("Cancel"),null).show();
-        }).setNegativeButton(tr("Close"),null).show();
+        CareerProgress.Lesson[] specs=CareerProgress.Lesson.values();
+        String[] labels=new String[specs.length];
+        for(int i=0;i<specs.length;i++)labels[i]=tr(specs[i].label)+tr(lessons.getBoolean(specs[i].key,false)?" — completed":" — not completed");
+        new AlertDialog.Builder(this).setTitle(tr("Interactive lessons")).setItems(labels,(d,i)->lessonBriefing(specs[i]))
+            .setNegativeButton(tr("Close"),null).show();
+    }
+    private void lessonBriefing(CareerProgress.Lesson spec){
+        if(!editing||mapEditing||modePending||paused)return;
+        new AlertDialog.Builder(this).setTitle(tr(spec.label)).setMessage(tr(spec.instructions)+"\n\n"+tr("A temporary training vehicle is supplied. Your draft and selected map are kept. Successful lessons are recorded automatically."))
+            .setPositiveButton(tr("Start"),(a,b)->{
+                if(!editing||mapEditing||modePending||paused)return;
+                clearInput();modePending=true;editCommand("lesson_start",spec.key);
+            }).setNegativeButton(tr("Cancel"),null).show();
     }
     private String careerProgress(long completed,boolean challenge){
         int level=CareerProgress.level(completed);
@@ -2157,8 +2158,11 @@ public final class NativeActivity extends Activity {
     private void careerOverview(LinearLayout body){
         menuNote(body,"Personal results across maps; not a leaderboard. Best times and scores start with new recorded results.");
         SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
-        int completed=0;for(String key:new String[]{"drive","cargo","target"})if(lessons.getBoolean(key,false))completed++;
-        menuAction(body,tr("Interactive lessons")+" · "+completed+"/3",()->menuGarage(()->lessonMenu()),true);
+        int completed=CareerProgress.Lesson.completed(key->lessons.getBoolean(key,false));
+        menuAction(body,tr("Interactive lessons")+" · "+completed+"/"+CareerProgress.Lesson.values().length,()->menuGarage(()->lessonMenu()),true);
+        CareerProgress.Lesson next=CareerProgress.Lesson.next(key->lessons.getBoolean(key,false));
+        if(next!=null)menuAction(body,tr("Recommended lesson")+": "+tr(next.label),()->menuGarage(()->lessonBriefing(next)),false);
+        else menuNote(body,"All interactive lessons completed");
         menuRow(body,"Challenges",()->menuGarage(()->careerChallenges()),"Map records",()->mapRecords());
         menuAction(body,"Replay library",()->showReplayLibrary(),false);
         for(CareerBranch.Kind kind:CareerBranch.Kind.values()){

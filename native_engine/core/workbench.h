@@ -763,6 +763,16 @@ public:
         if(!m||m->result()!=maps::Result::running)return "Lesson ended — return to EDIT and retry";
         const auto step=m->completed();
         if(lesson_=="drive")return step==0?"LESSON 1/2: Hold DRIVE toward the first green goal. LEFT/RIGHT steer.":"LESSON 2/2: Approach the next goal slowly, hold BRAKE inside for half a second.";
+        if(lesson_=="reverse"){
+            if(step==0)return "LESSON 1/3: Reverse slowly toward the first marker.";
+            if(step==1)return "LESSON 2/3: Reverse into the far bay and hold BRAKE for one second.";
+            return "LESSON 3/3: Drive back to the start and stop for one second.";
+        }
+        if(lesson_=="steering"){
+            if(step==0)return "LESSON 1/3: Steer around the first barrier toward the left marker.";
+            if(step==1)return "LESSON 2/3: Cross to the right marker without hitting the barrier.";
+            return "LESSON 3/3: Straighten the vehicle and park at the final marker.";
+        }
         if(lesson_=="cargo"){
             if(step==0)return "LESSON 1/3: Reverse toward the crate; Equipment > winch attach.";
             if(step==1)return "LESSON 2/3: Tow the attached crate to the marked delivery zone.";

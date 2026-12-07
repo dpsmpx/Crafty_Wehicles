@@ -11,6 +11,9 @@ public final class RunResultTest {
         check(RunResult.batch("RUN_RESULTS1\n"+mission+"\n1\tLESSON\tdrive\n").size()==1,"stop on out-of-order");
         check(RunResult.batch("RUN_RESULTS1\n1\tMATCH\trunning\t0\t0\t0\t0\n"+mission).isEmpty(),"no acknowledge past invalid result");
         check(RunResult.single("RUN_RESULT1\n0\tLESSON\tdrive")==null&&RunResult.single("RUN_RESULT1\n1\tLESSON\tother")==null,"reject invalid IDs and lesson");
+        check(RunResult.single("RUN_RESULT1\n4\tLESSON\treverse")!=null&&
+              RunResult.single("RUN_RESULT1\n5\tLESSON\tsteering")!=null,"new lesson receipts");
+        check(RunResult.batch("RUN_RESULTS1\n4\tLESSON\treverse\n5\tLESSON\tbad\n6\tLESSON\tsteering\n").size()==1,"invalid lesson stops acknowledgement");
         String race="4\tMATCH\tRACE1\tsprint\tWIN\t840\t3\t2\t840\t0";
         check(RunResult.single("RUN_RESULT1\n"+race)!=null,"versioned racing result in existing mailbox");
         check(RunResult.batch("RUN_RESULTS1\n"+race+"\n5\tMATCH\tRACE1\tslalom\tWIN\t100\t5\t2\t0\t0\n6\tLESSON\tdrive\n").size()==1,"invalid race stops acknowledgement");

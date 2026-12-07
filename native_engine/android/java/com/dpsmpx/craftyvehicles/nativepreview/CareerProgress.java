@@ -4,6 +4,23 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 // paid advantages or authoritative network privileges.
 final class CareerProgress {
     private CareerProgress(){}
+    // Stable keys preserve the original three lesson preference flags.
+    enum Lesson {
+        DRIVE("drive","Drive and park","Drive through the first goal, then park in the second. Use DRIVE, LEFT/RIGHT and BRAKE."),
+        REVERSE("reverse","Reverse and return","Reverse through the two rear markers, stop in the far bay, then drive back and park at the start."),
+        STEERING("steering","Steer around obstacles","Drive around alternating barriers through the left and right markers, then park at the end."),
+        CARGO("cargo","Attach and deliver cargo","Reverse toward the crate. Use Equipment to attach the winch, tow it to the goal, then stop and release."),
+        TARGET("target","Target practice","Select group 1 in Game actions, align with the center target and use Fire pulse.");
+        final String key,label,instructions;
+        Lesson(String key,String label,String instructions){this.key=key;this.label=label;this.instructions=instructions;}
+        static Lesson byKey(String key){for(Lesson l:values())if(l.key.equals(key))return l;return null;}
+        static int completed(java.util.function.Predicate<String> read){
+            int count=0;for(Lesson l:values())if(read.test(l.key))count++;return count;
+        }
+        static Lesson next(java.util.function.Predicate<String> read){
+            for(Lesson l:values())if(!read.test(l.key))return l;return null;
+        }
+    }
     static int level(long completed){
         return completed>=10?3:completed>=3?2:completed>=1?1:0;
     }

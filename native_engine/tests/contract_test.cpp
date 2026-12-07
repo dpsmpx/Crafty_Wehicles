@@ -52,10 +52,17 @@ int main(){
     check(!cv::engineering::career_challenge("invalid"),"unknown challenge");
     check(wb->command("map_career_challenge","engineering")=="Career challenge selected; choose PLAY to start","challenge selection");
     check(wb->command("map_career_challenge","bad")=="Invalid career challenge","invalid challenge selection");
-    for(auto key:{"drive","cargo","target"}){
+    for(auto key:{"drive","cargo","target","reverse","steering"}){
         auto lesson=cv::engineering::lesson(key);check(lesson&&valid(lesson->map),"valid lesson map");
         auto vehicle=cv::engineering::preset(lesson->preset_key);check(vehicle&&instantiate(lesson->map,*vehicle),"lesson vehicle admission");
     }
+    auto reverse_lesson=cv::engineering::lesson("reverse"),steering_lesson=cv::engineering::lesson("steering");
+    check(reverse_lesson&&reverse_lesson->map.goals.size()==3&&reverse_lesson->map.goals[0].center.z<0&&
+          reverse_lesson->map.goals[1].center.z<reverse_lesson->map.goals[0].center.z&&
+          reverse_lesson->map.goals[1].dwell==1&&reverse_lesson->map.goals.back().center.z==0,"reverse route and parking dwell");
+    check(steering_lesson&&steering_lesson->map.objects.size()==2&&steering_lesson->map.goals.size()==3&&
+          steering_lesson->map.goals[0].center.x<0&&steering_lesson->map.goals[1].center.x>0&&
+          steering_lesson->map.goals.back().max_speed==0.5,"steering route and stop");
     check(!cv::engineering::lesson("invalid"),"unknown lesson");
     const auto draft_before=wb->command("blueprint_export"),map_before=wb->command("map_export");
     check(wb->command("lesson_start","invalid")=="Unknown lesson"&&wb->editing(),"invalid lesson atomic");
@@ -74,6 +81,13 @@ int main(){
     check(wb->command("mission_record")=="Open Game actions > View lesson result","completed lesson excluded from mission career");
     check(wb->command("training_record")=="Open Game actions > View lesson result","completed lesson excluded from training career");
     check(wb->command("edit")=="OK EDIT"&&wb->lesson_hint().empty()&&wb->command("blueprint_export")==draft_before&&wb->command("map_export")==map_before,"lesson preserves workspace");
+    for(auto key:{"reverse","steering"}){
+        check(wb->command("lesson_start",key)=="OK PLAY"&&!wb->editing()&&wb->lesson_hint().find("1/3")!=std::string::npos,"new lesson starts with contextual hint");
+        check(wb->command("lesson_record")=="Finish the active lesson first"&&
+              wb->command("mission_record")=="Open Game actions > View lesson result","new lesson isolated from career awards");
+        check(bool(wb->advance(std::chrono::nanoseconds(8333334),{0,0,true})),"new lesson physics");
+        check(wb->command("edit")=="OK EDIT"&&wb->command("blueprint_export")==draft_before&&wb->command("map_export")==map_before,"new lesson preserves workspace");
+    }
     for(auto key:{"mixed_surface","parking","ridge_crossing","switchback_yard","two_cargo"}){
         auto map=cv::engineering::contract(key);check(map&&valid(*map),"official contract valid");
         auto json=encode(*map);Definition roundtrip;

@@ -860,6 +860,18 @@ final class UiLanguage {
         RU.put("Copy group","Копировать группу");
         RU.put("Move group","Переместить группу");
         RU.put("Drive and park","Движение и парковка");
+        RU.put("Reverse and return","Задний ход и возвращение");
+        RU.put("Steer around obstacles","Маневрирование между препятствиями");
+        RU.put("Recommended lesson","Рекомендуемый урок");
+        RU.put("All interactive lessons completed","Все интерактивные уроки пройдены");
+        RU.put("Reverse through the two rear markers, stop in the far bay, then drive back and park at the start.","Проедьте задним ходом через две задние отметки, остановитесь в дальней зоне, затем вернитесь к старту и припаркуйтесь.");
+        RU.put("Drive around alternating barriers through the left and right markers, then park at the end.","Объезжайте препятствия через левую и правую отметки, затем припаркуйтесь на финише.");
+        RU.put("LESSON 1/3: Reverse slowly toward the first marker.","УРОК 1/3: медленно двигайтесь задним ходом к первой отметке.");
+        RU.put("LESSON 2/3: Reverse into the far bay and hold BRAKE for one second.","УРОК 2/3: въедьте задним ходом в дальнюю зону и удерживайте тормоз одну секунду.");
+        RU.put("LESSON 3/3: Drive back to the start and stop for one second.","УРОК 3/3: вернитесь к старту и остановитесь на одну секунду.");
+        RU.put("LESSON 1/3: Steer around the first barrier toward the left marker.","УРОК 1/3: объедьте первое препятствие к левой отметке.");
+        RU.put("LESSON 2/3: Cross to the right marker without hitting the barrier.","УРОК 2/3: доберитесь до правой отметки, не задев препятствие.");
+        RU.put("LESSON 3/3: Straighten the vehicle and park at the final marker.","УРОК 3/3: выровняйте машину и припаркуйтесь у конечной отметки.");
         RU.put("Attach and deliver cargo","Захват и доставка груза");
         RU.put("Target practice","Стрельба по мишеням");
         RU.put("Drive through the first goal, then park in the second. Use DRIVE, LEFT/RIGHT and BRAKE.","Проедьте через первую цель, затем припаркуйтесь во второй. Используйте ГАЗ, ВЛЕВО/ВПРАВО и ТОРМОЗ.");

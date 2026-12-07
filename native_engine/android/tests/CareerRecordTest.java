@@ -75,6 +75,12 @@ public final class CareerRecordTest {
         check(CareerMapIndex.validEntry("CONVOY:convoy_relay_0000000000000001"));
         check(!CareerMapIndex.validEntry("FREIGHT:convoy_relay_0000000000000001"));
         check(CareerRecord.parse("CONVOY\tSUCCESS\t120\t3\t6\t6\t0\tconvoy_relay_0000000000000001")!=null);
+        java.util.Set<String> oldLessons=new java.util.HashSet<>(java.util.Arrays.asList("drive","cargo","target"));
+        check(CareerProgress.Lesson.values().length==5&&CareerProgress.Lesson.completed(oldLessons::contains)==3);
+        check(CareerProgress.Lesson.next(oldLessons::contains)==CareerProgress.Lesson.REVERSE);
+        oldLessons.add("reverse");check(CareerProgress.Lesson.next(oldLessons::contains)==CareerProgress.Lesson.STEERING);
+        oldLessons.add("steering");check(CareerProgress.Lesson.completed(oldLessons::contains)==5&&CareerProgress.Lesson.next(oldLessons::contains)==null);
+        check(CareerProgress.Lesson.byKey("unknown")==null&&CareerProgress.Lesson.byKey(null)==null);
         System.out.println("Career records and branch progression validated");
     }
 }
