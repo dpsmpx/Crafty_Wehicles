@@ -99,6 +99,7 @@ class ConvoySession {
     PlayerId selected_=1;
     std::set<PlayerId> followers_;
     std::optional<PlayerId> service_order_,staging_order_;
+    std::map<PlayerId,Vec3> waypoints_;
     std::map<PlayerId,BotNavigation> navigation_;
     bool route_{},supply_route_{},recovery_{},neutral_rearm_{},maintenance_{},maintenance_complete_{},overhaul_{},funded_repair_{},relay_{};
     static constexpr unsigned overhaul_cost_=80;
@@ -243,13 +244,39 @@ public:
         const auto* v=arena_.vehicle(id);
         return service_order_==id&&v&&!service_waiting()&&stopped_at(*v,station_,2.5);
     }
+    std::optional<Vec3> waypoint(PlayerId id)const{
+        const auto it=waypoints_.find(id);
+        return it==waypoints_.end()?std::nullopt:std::optional<Vec3>(it->second);
+    }
+    bool order_waypoint(PlayerId id,int x,int z){
+        const auto* v=arena_.vehicle(id);
+        if(mission_->result()!=maps::Result::running||id==selected_||!v||!v->cab_operational()||
+           carrying(*v)||x< -28||x>28||z< -28||z>28)return false;
+        Vec3 destination{double(x),1,double(z)};
+        // Reserve separation from other orders and the shared service area.
+        if(route_&&(std::hypot(destination.x-station_.x,destination.z-station_.z)<6||
+                   std::hypot(destination.x-staging_.x,destination.z-staging_.z)<6))return false;
+        for(const auto& [other,target]:waypoints_)if(other!=id&&
+            std::hypot(destination.x-target.x,destination.z-target.z)<6)return false;
+        if(service_order_==id)service_order_.reset();
+        if(staging_order_==id)staging_order_.reset();
+        followers_.erase(id);navigation_.erase(id);waypoints_[id]=destination;return true;
+    }
+    void validate_waypoints(){
+        for(auto it=waypoints_.begin();it!=waypoints_.end();){
+            const auto* v=arena_.vehicle(it->first);
+            if(mission_->result()!=maps::Result::running||it->first==selected_||!v||!v->cab_operational()||carrying(*v)){
+                navigation_.erase(it->first);it=waypoints_.erase(it);
+            }else ++it;
+        }
+    }
     bool order_service(PlayerId id){
         const auto* v=arena_.vehicle(id);
         if(!route_||mission_->result()!=maps::Result::running||id==selected_||!v||!v->cab_operational()||carrying(*v))return false;
         // Serialize dispatches to the shared pad; do not silently replace an order.
         if(service_order_)return *service_order_==id;
         if(staging_order_==id)staging_order_.reset();
-        followers_.erase(id);navigation_.erase(id);service_order_=id;return true;
+        followers_.erase(id);waypoints_.erase(id);navigation_.erase(id);service_order_=id;return true;
     }
     bool order_staging(){
         if(!route_||mission_->result()!=maps::Result::running||!service_order_||staging_order_)return false;
@@ -261,13 +288,14 @@ public:
         if(id==selected_||!arena_.vehicle(id)||!arena_.vehicle(id)->cab_operational())return false;
         if(service_order_==id){service_order_.reset();navigation_.erase(id);}
         if(staging_order_==id){staging_order_.reset();navigation_.erase(id);}
+        if(waypoints_.erase(id))navigation_.erase(id);
         if(follow)followers_.insert(id);else{followers_.erase(id);navigation_.erase(id);}
         return true;
     }
     bool select(PlayerId id){
         const auto* v=arena_.vehicle(id);
         if(!v||!v->cab_operational())return false;
-        selected_=id;followers_.erase(id);if(service_order_==id)service_order_.reset();if(staging_order_==id)staging_order_.reset();navigation_.clear();report_.reset();return true;
+        selected_=id;followers_.erase(id);waypoints_.erase(id);if(service_order_==id)service_order_.reset();if(staging_order_==id)staging_order_.reset();navigation_.clear();report_.reset();return true;
     }
     // Component service uses the same physical station and mission gates as
     // bulk service. The explicit vehicle and part IDs bind each confirmation.
@@ -330,7 +358,7 @@ public:
         if(required)maintenance_complete_=true;
         // Retain a dispatched rebuilt vehicle at the pad for staging, and
         // preserve other assignments. Only a reconstructed manual cab rearms.
-        navigation_.clear();report_.reset();followers_.erase(id);if(id==selected_)neutral_rearm_=true;
+        navigation_.clear();report_.reset();followers_.erase(id);waypoints_.erase(id);if(id==selected_)neutral_rearm_=true;
         return required?"Workshop overhaul complete; freight objective unlocked":"Vehicle reconstruction complete";
     }
 #ifdef CV_NETWORK_TEST_HOOKS
@@ -350,7 +378,7 @@ public:
             for(const auto& [id,v]:arena_.vehicles())operational.emplace(id,v.cab_operational());
             const auto next=convoy_control_choice(selected_,operational);
             if(next&&next!=selected_&&select(next)){
-                ++automatic_switches_;followers_.clear();service_order_.reset();staging_order_.reset();neutral_rearm_=true;
+                ++automatic_switches_;followers_.clear();service_order_.reset();staging_order_.reset();waypoints_.clear();neutral_rearm_=true;
             }
         }
         // Never apply held driving input to a newly selected emergency cab.
@@ -365,7 +393,7 @@ public:
                 navigation_.erase(*order);order.reset();
             }
         };
-        validate_order(service_order_);validate_order(staging_order_);
+        validate_order(service_order_);validate_order(staging_order_);validate_waypoints();
         std::map<PlayerId,DriverInput> inputs;
         const auto& leader=vehicle().body();
         auto heading=rotate(leader.pose().rotation,{0,0,1});heading.y=0;
@@ -375,8 +403,8 @@ public:
             if(v.cab_operational()){
                 if(id==selected_)input=human;
                 else if(service_order_==id&&service_waiting())navigation_.erase(id);
-                else if(service_order_==id||staging_order_==id){
-                    const auto destination=service_order_==id?station_:staging_;
+                else if(service_order_==id||staging_order_==id||waypoints_.contains(id)){
+                    const auto destination=service_order_==id?station_:staging_order_==id?staging_:waypoints_.at(id);
                     const auto delta=v.body().pose().center-destination;
                     if(std::hypot(delta.x,delta.z)>2.5||std::abs(delta.y)>3){
                         auto& nav=navigation_[id];
@@ -417,7 +445,7 @@ public:
         if(const auto assigned=relay_vehicle())responsible=arena_.vehicle(assigned);
         mission_->tick(*responsible,1.0/120,!repair_gate());
         if(supply_route_)supply_.observe(mission_->completed(),credits_);
-        validate_order(service_order_);validate_order(staging_order_);
+        validate_order(service_order_);validate_order(staging_order_);validate_waypoints();
         return true;
     }
     std::optional<std::string> career_record()const{
@@ -440,7 +468,7 @@ public:
             for(const auto& [id,v]:arena_.vehicles()){(void)v;order(id,true);}
             return "Unselected vehicles follow";
         }
-        if(action=="convoy_hold"){followers_.clear();service_order_.reset();staging_order_.reset();navigation_.clear();return "Unselected vehicles hold";}
+        if(action=="convoy_hold"){followers_.clear();service_order_.reset();staging_order_.reset();waypoints_.clear();navigation_.clear();return "Unselected vehicles hold";}
         if(action=="convoy_workshop_quote"||action=="convoy_workshop_purchase"){
             json::Value value;int raw=0;
             if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,raw))return "Vehicle unavailable";
@@ -486,6 +514,15 @@ public:
             const bool ready=route_&&mission_->result()==maps::Result::running&&v->cab_operational()&&arrived&&!carrying(*v)&&price>0&&(!funded_repair_||supplied())&&(!maintenance_pending()||(!overhaul_&&id==repair_vehicle_));
             return "CONVOY SERVICE\n"+std::to_string(id)+"\t"+std::to_string(static_cast<unsigned>(std::ceil(damage)))+"\t"+std::to_string(ready?price:0)+"\t"+(ready?"Ready":"Unavailable");
         }
+        if(action=="convoy_waypoint"){
+            json::Value value;int id=0,x=0,z=0;
+            if(!json::Parser(payload).parse(value))return "Waypoint order unavailable";
+            const auto* a=value.as<json::Value::Array>();
+            if(!a||a->size()!=3||!domain::integer(&(*a)[0],1,3,id)||
+               !domain::integer(&(*a)[1],-28,28,x)||!domain::integer(&(*a)[2],-28,28,z))
+                return "Waypoint order unavailable";
+            return order_waypoint(static_cast<PlayerId>(id),x,z)?"Vehicle ordered to waypoint":"Waypoint order unavailable";
+        }
         if(action=="convoy_service_order"){
             json::Value value;int id=0;
             if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,3,id))return "Vehicle unavailable";
@@ -500,8 +537,10 @@ public:
         if(action=="convoy_status"){
             std::string out="CONVOY STATUS\n";
             for(const auto& [id,v]:arena_.vehicles()){
-                const char* state=!v.cab_operational()?(recovery_custodian(id)?"Under tow":"Disabled"):towing_casualty(id)?"Recovery tow":id==selected_?"Manual":carrying(v)?"Cargo hold":service_order_==id?(service_waiting()?"Waiting for clear service pad":service_arrived(id)?"At service pad":"To service pad"):staging_order_==id?(stopped_at(v,staging_,2.5)?"At staging area":"To staging area"):following(id)?"Follow":"Hold";
-                out+=std::to_string(id)+"\t"+state+"\n";
+                const char* state=!v.cab_operational()?(recovery_custodian(id)?"Under tow":"Disabled"):towing_casualty(id)?"Recovery tow":id==selected_?"Manual":carrying(v)?"Cargo hold":service_order_==id?(service_waiting()?"Waiting for clear service pad":service_arrived(id)?"At service pad":"To service pad"):staging_order_==id?(stopped_at(v,staging_,2.5)?"At staging area":"To staging area"):waypoints_.contains(id)?(stopped_at(v,waypoints_.at(id),2.5)?"At waypoint":"To waypoint"):following(id)?"Follow":"Hold";
+                out+=std::to_string(id)+"\t"+state;
+                if(const auto target=waypoint(id))out+="\t"+std::to_string(static_cast<int>(target->x))+"\t"+std::to_string(static_cast<int>(target->z));
+                out+="\n";
             }
             out+=std::to_string(active_cargo())+"\t"+std::to_string(cargo_owner().value_or(0))+"\t"+std::to_string(credits_)+"\t"+std::to_string(services_)+"\t"+(supply_route_?(supplied()?"Delivered":"Pending"):"N/A")+"\t"+std::to_string(automatic_switches_);
             if(maintenance_)out+="\t"+std::string(maintenance_pending()?(funded_repair_&&!supplied()?"Deliver supplies first":overhaul_?"Overhaul required":"Pending"):"Repaired")+"\t"+std::to_string(static_cast<unsigned>(std::ceil(maintenance_damage()-1e-8)));
@@ -606,6 +645,13 @@ public:
                 const double a=2*std::acos(-1.0)*k/16,b=2*std::acos(-1.0)*(k+1)/16;
                 render::append_link(batches,p+Vec3{3*std::cos(a),0,3*std::sin(a)},p+Vec3{3*std::cos(b),0,3*std::sin(b)},0.06,color);
             }
+        }
+        for(const auto& [id,target]:waypoints_){
+            const Vec3 p{target.x,ground().sample(target).height+0.08,target.z};
+            const double radius=2.5;
+            const Vec3 color=id==2?Vec3{0.95,0.65,0.15}:Vec3{0.65,0.4,0.95};
+            const std::array<Vec3,4> corners{p+Vec3{-radius,0,-radius},p+Vec3{radius,0,-radius},p+Vec3{radius,0,radius},p+Vec3{-radius,0,radius}};
+            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.06,color);
         }
         if(staging_order_){
             const Vec3 p{staging_.x,ground().sample(staging_).height+0.07,staging_.z};

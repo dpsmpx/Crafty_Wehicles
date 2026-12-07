@@ -2465,9 +2465,9 @@ public final class NativeActivity extends Activity {
     private void fleetMenu(){
         if(editing||paused||modePending)return;
         clearInput();
-        String[] names={"Custom vehicle","Tow truck","Support vehicle","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad","Service quote","Repair dispatched vehicle","Send serviced vehicle to staging area","Rebuild dispatched tow truck","Reconstruct civilian vehicle","Tow disabled vehicle","Repair individual component"};
+        String[] names={"Custom vehicle","Tow truck","Support vehicle","Follow selected","Hold other vehicles","Individual follow order","Individual hold order","Convoy status","Service vehicle","Workshop overhaul","Send vehicle to service pad","Service quote","Repair dispatched vehicle","Send serviced vehicle to staging area","Rebuild dispatched tow truck","Reconstruct civilian vehicle","Tow disabled vehicle","Repair individual component","Send vehicle to waypoint"};
         String[] sections={"Choose vehicle","Movement orders","Maintenance and recovery"};
-        int[][] groups={{0,1,2},{3,4,5,6,7},{8,9,10,11,12,13,14,15,16,17}};
+        int[][] groups={{0,1,2},{3,4,5,6,7,18},{8,9,10,11,12,13,14,15,16,17}};
         new AlertDialog.Builder(this).setTitle(tr("Convoy")).setItems(tr(sections),(d,category)->{
             if(editing||paused||modePending)return;
             int[] indices=groups[category];String[] labels=new String[indices.length];
@@ -2488,9 +2488,31 @@ public final class NativeActivity extends Activity {
             else if(i==15)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"}),(x,j)->editCommand("convoy_workshop_quote",Integer.toString(j+1))).show();
             else if(i==16)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"}),(x,j)->editCommand("convoy_recover_vehicle",Integer.toString(j+1))).show();
             else if(i==17)new AlertDialog.Builder(this).setTitle(tr(names[i])).setItems(tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"}),(x,j)->editCommand("convoy_component_list",Integer.toString(j+1))).show();
+            else if(i==18)convoyWaypointDialog();
             else editCommand(i==7?"convoy_status":"match_service","");
             }).setNegativeButton(tr("Back"),(x,y)->fleetMenu()).show();
         }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void convoyWaypointDialog(){
+        if(editing||paused||modePending)return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        Spinner vehicle=new Spinner(this);vehicle.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Custom vehicle","Tow truck","Support vehicle"})));form.addView(vehicle);
+        EditText x=new EditText(this),z=new EditText(this);
+        for(EditText field:new EditText[]{x,z}){
+            field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);form.addView(field);
+        }
+        x.setHint("X (-28..28)");z.setHint("Z (-28..28)");
+        new AlertDialog.Builder(this).setTitle(tr("Send vehicle to waypoint")).setView(form)
+            .setPositiveButton(tr("OK"),(d,w)->{
+                if(editing||paused||modePending)return;
+                String payload;
+                try{
+                    int px=Integer.parseInt(x.getText().toString()),pz=Integer.parseInt(z.getText().toString());
+                    if(px< -28||px>28||pz< -28||pz>28)throw new NumberFormatException();
+                    payload="["+ (vehicle.getSelectedItemPosition()+1)+","+px+","+pz+"]";
+                }catch(NumberFormatException e){payload="[]";}
+                editCommand("convoy_waypoint",payload);
+            }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void equipmentMenu(){
         if(editing||modePending||paused)return;
@@ -3454,8 +3476,10 @@ public final class NativeActivity extends Activity {
         String[] rows=raw.split("\\n",-1);if(rows.length!=4)return;
         StringBuilder text=new StringBuilder();String[] roles={"Custom vehicle","Tow truck","Support vehicle"};
         for(int i=0;i<3;i++){
-            String[] row=rows[i].split("\\t",-1);if(row.length!=2||!row[0].equals(Integer.toString(i+1)))return;
-            text.append(tr(roles[i])).append(": ").append(tr(row[1])).append("\n");
+            String[] row=rows[i].split("\\t",-1);if((row.length!=2&&row.length!=4)||!row[0].equals(Integer.toString(i+1)))return;
+            text.append(tr(roles[i])).append(": ").append(tr(row[1]));
+            if(row.length==4)text.append(" (X ").append(row[2]).append(", Z ").append(row[3]).append(")");
+            text.append("\n");
         }
         String[] stats=rows[3].split("\\t",-1);if(stats.length!=6&&stats.length!=7&&stats.length!=8&&stats.length!=9)return;
         text.append("\n").append(tr("Active cargo")).append(": ").append(stats[0])

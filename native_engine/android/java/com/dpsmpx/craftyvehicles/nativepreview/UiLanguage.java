@@ -1551,6 +1551,11 @@ final class UiLanguage {
         RU.put("Individual hold order","Команда остановки отдельной машине");
         RU.put("Convoy status","Состояние конвоя");
         RU.put("Vehicle follows","Машина следует");
+        RU.put("Send vehicle to waypoint","Отправить машину к точке");
+        RU.put("Waypoint order unavailable","Отправка к точке недоступна");
+        RU.put("Vehicle ordered to waypoint","Машина отправлена к точке");
+        RU.put("To waypoint","Движение к точке");
+        RU.put("At waypoint","У заданной точки");
         RU.put("Vehicle holds","Машина ожидает");
         RU.put("Disabled","Неисправна");
         RU.put("Manual","Ручное управление");

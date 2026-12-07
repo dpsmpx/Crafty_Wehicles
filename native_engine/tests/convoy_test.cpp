@@ -37,6 +37,20 @@ int main(){
     check(dispatch->order_service(2)&&dispatch->command("convoy_hold")=="Unselected vehicles hold"&&!dispatch->service_order(),"global hold cancels dispatch");
     check(dispatch->command("convoy_remote_service")=="Wait for dispatched vehicle at service pad","remote service requires dispatch arrival");
     check(dispatch->command("convoy_stage_order")=="Staging dispatch unavailable","no staging without arrived vehicle");
+    check(dispatch->command("convoy_waypoint","[1,10,10]")=="Waypoint order unavailable","manual waypoint refused");
+    check(dispatch->command("convoy_waypoint","[2,29,0]")=="Waypoint order unavailable"&&
+          dispatch->command("convoy_waypoint","[2,1.5,0]")=="Waypoint order unavailable"&&
+          dispatch->command("convoy_waypoint","[2,0,12]")=="Waypoint order unavailable","waypoint bounds and service reserve");
+    check(dispatch->order(2,true)&&dispatch->command("convoy_waypoint","[2,-15,5]")=="Vehicle ordered to waypoint"&&
+          dispatch->waypoint(2)&&!dispatch->following(2),"waypoint replaces follow");
+    check(!dispatch->order_waypoint(3,-14,5)&&dispatch->order_waypoint(3,18,8)&&dispatch->waypoint(3),"separate waypoints");
+    check(dispatch->command("convoy_status").find("2\tTo waypoint\t-15\t5")!=std::string::npos,"waypoint status coordinates");
+    for(unsigned i=0;i<30;++i)check(dispatch->tick({0,0,true}),"waypoint physics");
+    check(dispatch->waypoint(2)&&dispatch->waypoint(3)&&dispatch->credits()==100,"no charge or automatic reassignment");
+    check(dispatch->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"waypoint marker render");
+    check(dispatch->order_service(2)&&!dispatch->waypoint(2)&&dispatch->waypoint(3),"service replaces only its waypoint");
+    check(dispatch->select(3)&&!dispatch->waypoint(3),"manual selection clears waypoint");
+    check(dispatch->order_waypoint(1,-20,-10)&&dispatch->command("convoy_hold")=="Unselected vehicles hold"&&!dispatch->waypoint(1),"global hold cancels waypoint");
     auto route=ConvoySession::create(*draft,true);
     check(route&&route->route()&&route->credits()==100&&route->mission()->total()==6,"service freight route");
     check(route->arena().world().body(1003)!=nullptr&&route->active_cargo()==1000,"two real cargo bodies");
@@ -47,7 +61,7 @@ int main(){
     check(route->command("match_service")=="Stop on the green service pad with damaged attached parts"&&route->credits()==100,"invalid service no charge");
     check(route->select(2)&&route->command("winch_attach",std::to_string(*route->vehicle().first_winch()))=="Cargo attached","active cargo pickup");
     check(route->cargo_owner(1000)==2&&!route->cargo_owner(1003),"separate cargo custody");
-    check(route->select(1)&&!route->order_service(2)&&route->select(2),"loaded vehicle cannot be dispatched");
+    check(route->select(1)&&!route->order_service(2)&&!route->order_waypoint(2,-20,5)&&route->select(2),"loaded vehicle cannot be dispatched");
     check(route->command("match_service")=="Release cargo before service"&&route->credits()==100,"loaded service blocked");
     check(route->command("convoy_status").starts_with("CONVOY STATUS\n"),"status");
     for(unsigned i=0;i<15;++i)check(route->tick({0,0,true}),"route tick");
