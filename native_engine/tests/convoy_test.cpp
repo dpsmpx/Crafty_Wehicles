@@ -37,7 +37,13 @@ int main(){
     check(dispatch->order_service(2)&&dispatch->command("convoy_hold")=="Unselected vehicles hold"&&!dispatch->service_order(),"global hold cancels dispatch");
     check(dispatch->command("convoy_remote_service")=="Wait for dispatched vehicle at service pad","remote service requires dispatch arrival");
     check(dispatch->command("convoy_stage_order")=="Staging dispatch unavailable","no staging without arrived vehicle");
-    check(dispatch->command("convoy_waypoint","[1,10,10]")=="Waypoint order unavailable","manual waypoint refused");
+    // The preceding service test selected vehicle 3. Verify that cab is
+    // protected, then explicitly select the leader for the waypoint fixture.
+    check(dispatch->selected()==3&&dispatch->command("convoy_waypoint","[3,18,8]")=="Waypoint order unavailable"&&
+          !dispatch->waypoint(3),"current manual cab protected after service test");
+    check(dispatch->select(1)&&dispatch->selected()==1,"select waypoint fixture leader");
+    check(dispatch->command("convoy_waypoint","[1,10,10]")=="Waypoint order unavailable"&&
+          !dispatch->waypoint(1),"manual waypoint refused");
     check(dispatch->command("convoy_waypoint","[2,29,0]")=="Waypoint order unavailable"&&
           dispatch->command("convoy_waypoint","[2,1.5,0]")=="Waypoint order unavailable"&&
           dispatch->command("convoy_waypoint","[2,0,12]")=="Waypoint order unavailable","waypoint bounds and service reserve");
