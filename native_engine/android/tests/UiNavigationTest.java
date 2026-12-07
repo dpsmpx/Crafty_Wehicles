@@ -22,7 +22,7 @@ public final class UiNavigationTest {
                 check(!UiLanguage.text(a.label,true).equals(a.label),"Russian label "+a.id);
             }
         }
-        check(ids.size()==61,"53 legacy MAP actions and eight new entries");
+        check(ids.size()==63,"61 existing MAP actions and two new engineering contracts");
         // Independent legacy action signatures: retain every command and argument.
         String[] expected={
             "map_demo|SANDBOX|COMMAND|map_demo||-1",
@@ -61,6 +61,8 @@ public final class UiNavigationTest {
             "host:6|HOST|HOST|||6",
             "map_contract:mixed_surface|ENGINEERING|COMMAND|map_contract|mixed_surface|-1",
             "map_contract:parking|ENGINEERING|COMMAND|map_contract|parking|-1",
+            "map_contract:ridge_crossing|ENGINEERING|COMMAND|map_contract|ridge_crossing|-1",
+            "map_contract:switchback_yard|ENGINEERING|COMMAND|map_contract|switchback_yard|-1",
             "map_contract:two_cargo|ENGINEERING|COMMAND|map_contract|two_cargo|-1",
             "map_race_trial:sprint|RACE|COMMAND|map_race_trial|sprint|-1",
             "map_race_trial:slalom|RACE|COMMAND|map_race_trial|slalom|-1",
@@ -101,6 +103,6 @@ public final class UiNavigationTest {
         check(CvPalette.contrast(CvPalette.BACKGROUND,CvPalette.ACCENT)>=4.5,"primary button contrast");
         check(CvPalette.contrast(CvPalette.BORDER,CvPalette.PANEL)>=3.0,"control border contrast");
         check(CvPalette.TOUCH_DP>=48,"touch target");
-        System.out.println("UI navigation, palette and 61 actions passed");
+        System.out.println("UI navigation, palette and 63 actions passed");
     }
 }

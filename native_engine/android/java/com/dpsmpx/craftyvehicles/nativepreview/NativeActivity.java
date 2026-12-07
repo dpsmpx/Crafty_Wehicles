@@ -2203,6 +2203,8 @@ public final class NativeActivity extends Activity {
             case "pulse":label="Pulse training yard";break;
             case "mixed_surface":label="Mixed-surface contract";break;
             case "parking":label="Precision parking contract";break;
+            case "ridge_crossing":label="Uneven ridge crossing";break;
+            case "switchback_yard":label="Switchback obstacle yard";break;
             case "two_cargo":label="Two-cargo delivery contract";break;
             case "hill_haul":label="Hill freight contract";break;
             case "recovery":label="Lowland cargo recovery";break;

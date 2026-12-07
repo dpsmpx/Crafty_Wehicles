@@ -66,6 +66,8 @@ final class UiActionCatalog {
         new Action("host:6","Host LAN slalom race",Group.HOST,Kind.HOST,"","",6),
         new Action("map_contract:mixed_surface","Mixed-surface contract",Group.ENGINEERING,Kind.COMMAND,"map_contract","mixed_surface",-1),
         new Action("map_contract:parking","Precision parking contract",Group.ENGINEERING,Kind.COMMAND,"map_contract","parking",-1),
+        new Action("map_contract:ridge_crossing","Uneven ridge crossing",Group.ENGINEERING,Kind.COMMAND,"map_contract","ridge_crossing",-1),
+        new Action("map_contract:switchback_yard","Switchback obstacle yard",Group.ENGINEERING,Kind.COMMAND,"map_contract","switchback_yard",-1),
         new Action("map_contract:two_cargo","Two-cargo delivery contract",Group.ENGINEERING,Kind.COMMAND,"map_contract","two_cargo",-1),
         new Action("map_race_trial:sprint","Sprint time trial",Group.RACE,Kind.COMMAND,"map_race_trial","sprint",-1),
         new Action("map_race_trial:slalom","Slalom time trial",Group.RACE,Kind.COMMAND,"map_race_trial","slalom",-1),

@@ -74,7 +74,7 @@ int main(){
     check(wb->command("mission_record")=="Open Game actions > View lesson result","completed lesson excluded from mission career");
     check(wb->command("training_record")=="Open Game actions > View lesson result","completed lesson excluded from training career");
     check(wb->command("edit")=="OK EDIT"&&wb->lesson_hint().empty()&&wb->command("blueprint_export")==draft_before&&wb->command("map_export")==map_before,"lesson preserves workspace");
-    for(auto key:{"mixed_surface","parking","two_cargo"}){
+    for(auto key:{"mixed_surface","parking","ridge_crossing","switchback_yard","two_cargo"}){
         auto map=cv::engineering::contract(key);check(map&&valid(*map),"official contract valid");
         auto json=encode(*map);Definition roundtrip;
         check(json&&decode(*json,roundtrip)&&encode(roundtrip)==json,"official contract canonical map exchange");
@@ -86,6 +86,17 @@ int main(){
     check(mixed&&mixed->goals.size()==5&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::mud)>0&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::ice)>0,"mixed surface objectives");
     auto parking=cv::engineering::contract("parking");
     check(parking&&parking->goals.back().max_speed==0.5&&parking->goals.back().dwell==2,"precision parking dwell");
+    auto ridge=cv::engineering::contract("ridge_crossing");
+    check(ridge&&ridge->goals.size()==4&&ridge->goals.back().dwell==2&&
+          *std::max_element(ridge->terrain.heights.begin(),ridge->terrain.heights.end())==2.4&&
+          cv::engineering::career_map_id(*ridge).starts_with("ridge_crossing_"),"ridge geometry and record");
+    auto switchback=cv::engineering::contract("switchback_yard");
+    check(switchback&&switchback->objects.size()==3&&switchback->goals.size()==8&&
+          switchback->goals.front().center.x==8&&switchback->goals[1].center.x==-8&&
+          switchback->goals.back().center.z==0&&switchback->goals.back().dwell==2&&
+          cv::engineering::career_map_id(*switchback).starts_with("switchback_yard_"),"switchback return and record");
+    auto modified=*switchback;modified.goals.back().dwell=3;
+    check(cv::engineering::career_map_id(modified).starts_with("custom_"),"modified challenge gets custom identity");
     auto multi=cv::engineering::contract("two_cargo");
     check(multi&&multi->goals.size()==6&&multi->goals[2].body!=multi->goals[5].body&&multi->goals[2].condition==CargoCondition::released&&multi->goals[5].condition==CargoCondition::released,"two independent cargo deliveries");
     const auto selected_map=wb->command("map_export");

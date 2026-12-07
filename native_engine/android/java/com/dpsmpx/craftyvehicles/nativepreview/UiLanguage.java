@@ -1077,6 +1077,8 @@ final class UiLanguage {
         RU.put("Host LAN slalom race","Создать слалом LAN");
         RU.put("Mixed-surface contract","Контракт: смешанные покрытия");
         RU.put("Precision parking contract","Контракт: точная парковка");
+        RU.put("Uneven ridge crossing","Преодоление неровного гребня");
+        RU.put("Switchback obstacle yard","Полигон: препятствия и развороты");
         RU.put("Two-cargo delivery contract","Контракт: два груза");
         RU.put("Maps and exchange","Карты и обмен");
         RU.put("Crate","Ящик");

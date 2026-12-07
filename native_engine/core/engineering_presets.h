@@ -146,6 +146,33 @@ inline std::optional<maps::Definition> contract(std::string_view key){
         d.goals={{0,{-3,1,6},2.5,3,100,0},{0,{3,1,14},2.5,3,100,0},
                  {0,{0,1,24},2,3,0.5,2}};
         d.time_limit=120;d.rules={48,3500,0.9,45,80};
+    }else if(key=="ridge_crossing"){
+        // A broad uneven ridge with staggered summits and two different
+        // approaches; no fixed vehicle design or artificial traction aid.
+        for(unsigned z=0;z<t.nz;++z)for(unsigned x=0;x<t.nx;++x){
+            const auto wx=t.x+t.spacing*x,wz=t.z+t.spacing*z;
+            const auto first=std::max(0.0,2.4-0.24*std::abs(wz-14)-0.08*std::abs(wx+4));
+            const auto second=std::max(0.0,1.8-0.20*std::abs(wz-30)-0.08*std::abs(wx-4));
+            t.heights[z*t.nx+x]=std::max(first,second);
+        }
+        for(unsigned z=0;z+1<t.nz;++z)for(unsigned x=0;x+1<t.nx;++x){
+            const auto wz=t.z+t.spacing*z;
+            t.materials[z*(t.nx-1)+x]=wz<6?Surface::asphalt:wz<24?Surface::gravel:wz<38?Surface::grass:Surface::asphalt;
+        }
+        d.goals={{0,{0,1,5},3,2,4,0},{0,{-4,3.4,14},2.5,2,3,0.5},
+                 {0,{4,2.8,30},2.5,2,3,0.5},{0,{0,1,44},2.5,2,0.6,2}};
+        d.time_limit=180;d.rules={64,4000,0.85,75,125};
+    }else if(key=="switchback_yard"){
+        // Alternating physical barriers leave a wide passage at opposite
+        // ends. Checkpoints require both turns and a return to the start.
+        d.objects={{{1000,PropKind::container,{-4,1,12},{8,1,0.75},100,{}},true},
+                   {{1001,PropKind::container,{4,1,24},{8,1,0.75},100,{}},true},
+                   {{1002,PropKind::container,{-4,1,36},{8,1,0.75},100,{}},true}};
+        d.goals={{0,{8,1,12},2.5,2,3,0},{0,{-8,1,24},2.5,2,3,0},
+                 {0,{8,1,36},2.5,2,3,0},{0,{0,1,43},2.5,2,0.8,1},
+                 {0,{8,1,36},2.5,2,3,0},{0,{-8,1,24},2.5,2,3,0},
+                 {0,{8,1,12},2.5,2,3,0},{0,{0,1,0},2,2,0.5,2}};
+        d.time_limit=300;d.rules={64,4000,0.9,120,210};
     }else if(key=="two_cargo"){
         const std::array<Vec3,2> origins{{{0,0.5,-5},{10,0.5,4}}};
         const std::array<Vec3,2> destinations{{{-7,0.5,20},{7,0.5,20}}};
@@ -247,7 +274,7 @@ inline std::string career_map_id(const maps::Definition& map){
     else if(same(yard(true)))key="crane";
     else if(same(pulse_yard()))key="pulse";
     else {
-        for(const auto name:{"mixed_surface","parking","two_cargo","hill_haul","recovery","bridge_freight","high_transfer","combined_patrol","combined_freight"}){
+        for(const auto name:{"mixed_surface","parking","ridge_crossing","switchback_yard","two_cargo","hill_haul","recovery","bridge_freight","high_transfer","combined_patrol","combined_freight"}){
             auto d=contract(name);if(d&&same(*d)){key=name;break;}
         }
         if(key=="custom")for(const auto name:{"engineering","freight","training"}){
