@@ -16,7 +16,28 @@ public final class LanInvitationTest {
             return hex.toString();
         }catch(java.security.NoSuchAlgorithmException e){throw new AssertionError(e);}
     }
-    public static void main(String[] args){
+    private static byte[] bluetoothFrame(LanInvitation invite)throws java.io.IOException{
+        java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();invite.writeBluetooth(out);return out.toByteArray();
+    }
+    private static boolean rejectsBluetooth(byte[] bytes){
+        try{LanInvitation.readBluetooth(new java.io.ByteArrayInputStream(bytes));return false;}
+        catch(java.io.IOException expected){return true;}
+    }
+    private static void bluetoothTests()throws java.io.IOException{
+        for(LanInvitation value:new LanInvitation[]{LanInvitation.create("10.0.0.2",27851,""),
+            LanInvitation.createShared("192.168.49.1",65535,"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")}){
+            byte[] frame=bluetoothFrame(value);
+            check(frame.length==6+value.encode().length(),"bounded Bluetooth frame");
+            check(LanInvitation.readBluetooth(new java.io.ByteArrayInputStream(frame)).encode().equals(value.encode()),"Bluetooth round trip");
+            check(rejectsBluetooth(java.util.Arrays.copyOf(frame,frame.length-1)),"truncated frame");
+            byte[] bad=frame.clone();bad[3]^=1;check(rejectsBluetooth(bad),"unknown frame version");
+            bad=frame.clone();bad[4]=1;bad[5]=0;check(rejectsBluetooth(bad),"oversized frame");
+            bad=frame.clone();bad[6]=0;check(rejectsBluetooth(bad),"control byte");
+            bad=frame.clone();bad[6]='X';check(rejectsBluetooth(bad),"invalid token");
+        }
+    }
+    public static void main(String[] args)throws java.io.IOException{
+        bluetoothTests();
         // Independent Python qrcode byte-mode, version 5-L, mask 0 fixtures.
         check(matrixHash(LanInvitation.create("10.0.0.2",27851,"")).equals("d6c8e6ceba4d990db0a56b1e63ce2746c30c4d96a8d50f1a6a1de2bfa8a5b293"),"open game QR");
         check(matrixHash(LanInvitation.createShared("192.168.1.23",27853,"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")).equals("6327ccaff66a2f6f091e9e198af9b077298b11a5b9c7b50dc01d52f0d86cabab"),"private editor QR");

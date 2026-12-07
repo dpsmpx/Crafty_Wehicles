@@ -1281,7 +1281,7 @@ public final class NativeActivity extends Activity {
             editorHint.setText(tr("JSON copied"));return;
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
-            ++runUiGeneration;closeInvitationQr();closeEquipmentPanel();closeActiveRoomPanel();
+            ++runUiGeneration;closeBluetoothInvitation();closeInvitationQr();closeEquipmentPanel();closeActiveRoomPanel();
             closePartBrowser();closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             latestFps="FPS --";refreshHudChrome();
@@ -2941,7 +2941,8 @@ public final class NativeActivity extends Activity {
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private void joinInvitationDialog(){joinInvitationDialog(false);}
-    private void joinInvitationDialog(boolean sharedOnly){
+    private void joinInvitationDialog(boolean sharedOnly){joinInvitationDialog(sharedOnly,null);}
+    private void joinInvitationDialog(boolean sharedOnly,LanInvitation received){
         if(modePending||paused||isDestroyed()||isFinishing())return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView note=new TextView(this);note.setText(tr("Paste an invitation from a trusted host. Nothing connects until you confirm."));form.addView(note);
@@ -2949,6 +2950,7 @@ public final class NativeActivity extends Activity {
         token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         token.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(LanInvitation.MAX_LENGTH)});
         token.setHint(sharedOnly?"CVEDIT1|…":"CVLAN1 / CVEDIT1");form.addView(token);
+        if(received!=null&&(!sharedOnly||received.sharedEditor))token.setText(received.encode());
         Button paste=new Button(this);paste.setText(tr("Paste invitation"));form.addView(paste);
         paste.setOnClickListener(v->{
             ClipData clip=getSystemService(ClipboardManager.class).getPrimaryClip();
@@ -3012,8 +3014,11 @@ public final class NativeActivity extends Activity {
         if(invitationQrDialog!=null){AlertDialog old=invitationQrDialog;invitationQrDialog=null;old.dismiss();}
     }
     private void showInvitationQr(LanInvitation invite,boolean active,boolean shared,String proof,int generation,long run){
+        withCurrentInvitation(invite,active,shared,proof,generation,run,()->displayInvitationQr(invite));
+    }
+    private void withCurrentInvitation(LanInvitation invite,boolean active,boolean shared,String proof,int generation,long run,Runnable action){
         if(run!=runUiGeneration||!invitationUiAllowed(active,shared,generation))return;
-        if(!active){displayInvitationQr(invite);return;}
+        if(!active){action.run();return;}
         final long h=handle;if(h==0)return;
         final String expected=shared?proof:"LAN INVITATION\n"+invite.port+"\n"+invite.code;
         view.queueEvent(()->{
@@ -3021,7 +3026,7 @@ public final class NativeActivity extends Activity {
             runOnUiThread(()->{
                 if(h!=handle||run!=runUiGeneration||!invitationUiAllowed(active,shared,generation))return;
                 if(expected==null||!expected.equals(current)){editorMessage("Invitation expired");return;}
-                displayInvitationQr(invite);
+                action.run();
             });
         });
     }
@@ -3065,8 +3070,14 @@ public final class NativeActivity extends Activity {
                     try{startActivity(android.content.Intent.createChooser(send,tr(shared?"Share shared editor invitation":"Share LAN invitation")));}
                     catch(android.content.ActivityNotFoundException ex){editorMessage("No sharing app available");}
                 });
-                Button qr=new Button(this);qr.setText(tr("Show invitation QR code"));
-                AlertDialog exportDialog=export.setView(qr).create();
+                LinearLayout options=new LinearLayout(this);options.setOrientation(LinearLayout.VERTICAL);
+                Button qr=new Button(this);qr.setText(tr("Show invitation QR code"));options.addView(qr);
+                Button bluetooth=new Button(this);bluetooth.setText(tr("Send Bluetooth invitation"));options.addView(bluetooth);
+                AlertDialog exportDialog=export.setView(options).create();
+                bluetooth.setOnClickListener(v->{
+                    exportDialog.dismiss();
+                    withCurrentInvitation(invite,active,shared,proof,generation,run,()->openBluetoothInvitation(invite));
+                });
                 qr.setOnClickListener(v->{
                     exportDialog.dismiss();showInvitationQr(invite,active,shared,proof,generation,run);
                 });
@@ -3132,6 +3143,29 @@ public final class NativeActivity extends Activity {
         if(roomBrowser!=null){AlertDialog old=roomBrowser;roomBrowser=null;old.dismiss();}
         discoveredRooms=java.util.Collections.emptyList();roomScanDone=false;roomScanStatus="";
     }
+    private BluetoothInvitationPanel bluetoothInvitationPanel;
+    private void closeBluetoothInvitation(){
+        if(bluetoothInvitationPanel!=null){BluetoothInvitationPanel old=bluetoothInvitationPanel;bluetoothInvitationPanel=null;old.close();}
+    }
+    private void openBluetoothInvitation(LanInvitation outgoing){
+        if(paused||modePending||isFinishing()||isDestroyed())return;
+        if(!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_BLUETOOTH)){
+            Toast.makeText(this,tr("Bluetooth invitation unavailable."),Toast.LENGTH_LONG).show();return;
+        }
+        if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            new AlertDialog.Builder(this).setTitle(tr("Bluetooth invitation"))
+                .setMessage(tr("Bluetooth invitation transfer needs access to paired devices. Grant permission, then reopen the invitation."))
+                .setPositiveButton(tr("Allow"),(d,w)->{
+                    if(!paused)requestPermissions(new String[]{android.Manifest.permission.BLUETOOTH_CONNECT},6135);
+                }).setNegativeButton(tr("Cancel"),null).show();return;
+        }
+        closeRoomBrowser();closeWifiDirect();closeBluetoothInvitation();clearInput();
+        final long run=runUiGeneration;
+        bluetoothInvitationPanel=new BluetoothInvitationPanel(this,this::tr,invite->{
+            if(!paused&&!modePending&&run==runUiGeneration)joinInvitationDialog(false,invite);
+        });
+        bluetoothInvitationPanel.show(outgoing);
+    }
     private WifiDirectPanel wifiDirectPanel;
     private void closeWifiDirect(){
         if(wifiDirectPanel!=null){WifiDirectPanel old=wifiDirectPanel;wifiDirectPanel=null;old.close();}
@@ -3162,6 +3196,9 @@ public final class NativeActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==6135){
+            Toast.makeText(this,tr("Reopen the Bluetooth invitation after granting permission. Normal LAN remains available."),Toast.LENGTH_LONG).show();return;
+        }
         if(requestCode!=6134)return;
         String permission=Build.VERSION.SDK_INT>=33?android.Manifest.permission.NEARBY_WIFI_DEVICES:android.Manifest.permission.ACCESS_FINE_LOCATION;
         if(!paused&&checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED)openWifiDirect();
@@ -3190,6 +3227,7 @@ public final class NativeActivity extends Activity {
         body.removeAllViews();
         menuNote(body,"Trusted local network only. Do not expose the port to the Internet.");
         menuAction(body,"Join from invitation",()->{closeRoomBrowser();joinInvitationDialog();},true);
+        menuAction(body,"Receive Bluetooth invitation",()->openBluetoothInvitation(null),false);
         menuAction(body,"Wi-Fi Direct (experimental)",()->openWifiDirect(),false);
         menuRow(body,"Direct game IP",()->{closeRoomBrowser();directRoomDialog(false,"",27851,false);},
             "Direct shared editor IP",()->{closeRoomBrowser();directRoomDialog(true,"",27853,false);});
@@ -5691,7 +5729,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
-        closeWifiDirect();closeInvitationQr();
+        closeBluetoothInvitation();closeWifiDirect();closeInvitationQr();
         cancelReplacement();
         closePartBrowser();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
         ++sharedInvitationGeneration;
@@ -5730,7 +5768,7 @@ public final class NativeActivity extends Activity {
         super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
     }
     @Override protected void onDestroy(){
-        closeWifiDirect();closePartBrowser();
+        closeBluetoothInvitation();closeWifiDirect();closePartBrowser();
         cancelReplacement();
         ++replayLoadGeneration;
         closeRoomBrowser();pendingRoom=null;joinActive=false;++joinGeneration;dismissJoinProgress();

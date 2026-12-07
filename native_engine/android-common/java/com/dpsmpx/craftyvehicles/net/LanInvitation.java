@@ -149,6 +149,26 @@ public final class LanInvitation {
             qrSet(dark,reserved,x+dx,y+dy,d!=2&&d!=4);
         }
     }
+    // One bounded binary invitation frame for an explicitly selected bonded
+    // Bluetooth peer. The receiving Activity still requires reviewed admission.
+    private static final int BLUETOOTH_MAGIC=0x43564231; // CVB1
+    public void writeBluetooth(java.io.OutputStream stream)throws java.io.IOException{
+        byte[] bytes=encode().getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        java.io.DataOutputStream out=new java.io.DataOutputStream(stream);
+        out.writeInt(BLUETOOTH_MAGIC);out.writeShort(bytes.length);out.write(bytes);out.flush();
+    }
+    public static LanInvitation readBluetooth(java.io.InputStream stream)throws java.io.IOException{
+        java.io.DataInputStream in=new java.io.DataInputStream(stream);
+        if(in.readInt()!=BLUETOOTH_MAGIC)throw new java.io.IOException("Invitation version");
+        int length=in.readUnsignedShort();
+        if(length<1||length>MAX_LENGTH)throw new java.io.IOException("Invitation size");
+        byte[] bytes=new byte[length];in.readFully(bytes);
+        for(byte b:bytes)if(b<32||b>126)throw new java.io.IOException("Invitation encoding");
+        String raw=new String(bytes,java.nio.charset.StandardCharsets.US_ASCII);
+        LanInvitation invite=parseAny(raw);
+        if(invite==null||!invite.encode().equals(raw))throw new java.io.IOException("Invitation format");
+        return invite;
+    }
     public String encode(){return (sharedEditor?"CVEDIT1|":"CVLAN1|")+address+"|"+port+"|"+code;}
     public String endpoint(){return address+":"+port;}
     public boolean protectedRoom(){return !code.isEmpty();}
