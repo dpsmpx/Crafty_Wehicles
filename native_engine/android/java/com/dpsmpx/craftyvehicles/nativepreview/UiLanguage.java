@@ -1005,6 +1005,17 @@ final class UiLanguage {
         RU.put("Connect to a sandbox room first","Сначала подключитесь к комнате песочницы");
         RU.put("Only free-play room layouts can be saved","Можно сохранять только окружение комнат свободной игры");
         RU.put("Host world objects","Объекты мира (хост)");
+        RU.put("Guest world objects","Размещение объектов (гость)");
+        RU.put("Allow guest building","Разрешить строительство гостям");
+        RU.put("Disable guest building","Запретить строительство гостям");
+        RU.put("Allow all connected and future guests to place temporary world objects? Only the host can remove them.","Разрешить текущим и будущим гостям размещать временные объекты? Удалять их сможет только хост.");
+        RU.put("Guest building allowed","Строительство гостям разрешено");
+        RU.put("Guest building disabled","Строительство гостям запрещено");
+        RU.put("Build request queued; refresh room status","Запрос отправлен; обновите состояние комнаты");
+        RU.put("Build request unavailable","Запрос строительства недоступен");
+        RU.put("Build request pending","Запрос строительства ожидает ответа");
+        RU.put("Build request accepted","Запрос строительства принят");
+        RU.put("Build request refused","Запрос строительства отклонён");
         RU.put("Only the connected room host can build","Строить может только подключённый хост комнаты");
         RU.put("Save constructed room layout","Сохранить построенное окружение комнаты");
         RU.put("Copy constructed room JSON","Копировать JSON построенного окружения");

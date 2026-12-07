@@ -2387,14 +2387,15 @@ public final class NativeActivity extends Activity {
         });
     }
     private void sandboxPlacementDialog(String kind){sandboxPlacementDialog(kind,false);}
-    private void lanSandboxMenu(){
+    private void lanSandboxMenu(boolean host){
         if(!lanMapCaptureAvailable())return;
         final long generation=runUiGeneration;
         clearInput();
         String[] names={"Place crate","Place barrel","Place container","Place plank","Place fixed platform",
             "Place longitudinal platform","Place transverse platform","Place lift platform","Place short bridge (8 m)","Place long bridge (12 m)","Remove last temporary object","Clear unattached temporary objects"};
         String[] kinds={"crate","barrel","container","plank","platform","platform_slide","platform_cross","platform_lift","bridge_short","bridge_long"};
-        new AlertDialog.Builder(this).setTitle(tr("Host world objects")).setItems(tr(names),(d,i)->{
+        if(!host)names=java.util.Arrays.copyOf(names,kinds.length);
+        new AlertDialog.Builder(this).setTitle(tr(host?"Host world objects":"Guest world objects")).setItems(tr(names),(d,i)->{
             if(generation!=runUiGeneration||!lanMapCaptureAvailable())return;
             if(i<kinds.length)sandboxPlacementDialog(kinds[i],true);
             else if(i==kinds.length)editCommand("lan_sandbox_remove","");
@@ -4323,9 +4324,18 @@ public final class NativeActivity extends Activity {
             panelAction(body,"Save room layout as map",()->saveLanRoomLayout(),false,room.connected);
             panelAction(body,"Copy room layout JSON",()->captureRoomLayout(null,true),false,room.connected);
             if(room.host){
-                panelAction(body,"Host world objects",()->lanSandboxMenu(),false,room.connected);
+                panelAction(body,"Host world objects",()->lanSandboxMenu(true),false,room.connected);
+                panelAction(body,room.guestBuild?"Disable guest building":"Allow guest building",()->{
+                    if(room.guestBuild)editCommand("lan_build_deny","");
+                    else new AlertDialog.Builder(this).setMessage(tr("Allow all connected and future guests to place temporary world objects? Only the host can remove them."))
+                        .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Apply"),(d,w)->editCommand("lan_build_allow","")).show();
+                },false,room.connected);
                 panelAction(body,"Save constructed room layout",()->saveLanRoomLayout(true),false,room.connected);
                 panelAction(body,"Copy constructed room JSON",()->captureRoomLayout(null,true,true),false,room.connected);
+            }else{
+                menuNote(body,room.guestBuild?"Guest building allowed":"Guest building disabled");
+                if(room.buildStatus>0)menuNote(body,new String[]{"","Build request pending","Build request accepted","Build request refused"}[room.buildStatus]);
+                panelAction(body,"Guest world objects",()->lanSandboxMenu(false),false,room.connected&&room.guestBuild&&room.buildStatus!=1);
             }
         }
         menuNote(body,"Players");

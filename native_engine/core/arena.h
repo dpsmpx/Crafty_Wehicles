@@ -73,11 +73,14 @@ public:
         for(const auto& [player,v]:vehicles_)if(v.clusters_.contains(id))return player;
         return std::nullopt;
     }
-    // Only the local listen-server operator can call this through LanHost.
-    // Keep ownership fixed for the lifetime of the arena.
-    std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload){
-        auto it=vehicles_.find(player);
-        if(it==vehicles_.end()||(sandbox_operator_&&sandbox_operator_!=player))return "Only the connected room host can build";
+    // The server explicitly identifies the operator; guests may only place.
+    // Transfer placement bookkeeping to the host so guest departure cannot
+    // orphan the original descriptors or prevent subsequent host cleanup.
+    std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload,PlayerId operator_id=0){
+        if(!operator_id)operator_id=player;
+        auto it=vehicles_.find(player),owner=vehicles_.find(operator_id);
+        if(it==vehicles_.end()||owner==vehicles_.end()||(sandbox_operator_&&sandbox_operator_!=operator_id)||
+           (player!=operator_id&&action!="lan_sandbox_spawn"))return "Only the connected room host can build";
         auto& v=it->second;
         if(action=="lan_sandbox_spawn"){
             const auto kind=payload.substr(0,payload.find(':'));
@@ -86,8 +89,16 @@ public:
             if(!bridge&&sandbox_base_objects_+live_objects>=128)return "Sandbox object limit reached";
             const auto result=play::sandbox_place(v,ground_,sandbox_next_,sandbox_objects_,sandbox_base_bridges_,payload);
             if(result=="Temporary object placed"){
-                sandbox_operator_=player;
+                sandbox_operator_=operator_id;
                 const auto& item=sandbox_objects_.back();
+                if(player!=operator_id&&!item.fixed){
+                    const auto count=item.bridge?item.bridge->segments:1u;
+                    for(unsigned i=0;i<count;++i){
+                        const auto id=item.id+i;
+                        std::erase(v.props_,id);
+                        owner->second.props_.push_back(id);
+                    }
+                }
                 if(!item.fixed&&!item.bridge){
                     towable_.insert(item.id);
                     for(auto& [id,vehicle]:vehicles_){(void)id;vehicle.towable_.insert(item.id);}

@@ -11,13 +11,14 @@ final class ActiveRoom {
         Player(int id,boolean detached,boolean ready,int team){this.id=id;this.detached=detached;this.ready=ready;this.team=team;}
     }
     static final class Game {
-        final boolean host,connected,cooperative;
+        final boolean host,connected,cooperative,guestBuild;
+        final int buildStatus;
         final int local,lock,capacity,competition,phase,round,countdown;
         final String status;
         final List<Player> players;
-        Game(boolean host,boolean connected,int local,int lock,String status,int capacity,int competition,int phase,int round,int countdown,boolean cooperative,List<Player> players){
+        Game(boolean host,boolean connected,int local,int lock,String status,int capacity,int competition,int phase,int round,int countdown,boolean cooperative,List<Player> players,boolean guestBuild,int buildStatus){
             this.host=host;this.connected=connected;this.local=local;this.lock=lock;this.status=status;this.capacity=capacity;this.competition=competition;this.phase=phase;
-            this.round=round;this.countdown=countdown;this.cooperative=cooperative;this.players=Collections.unmodifiableList(new ArrayList<>(players));
+            this.round=round;this.countdown=countdown;this.cooperative=cooperative;this.players=Collections.unmodifiableList(new ArrayList<>(players));this.guestBuild=guestBuild;this.buildStatus=buildStatus;
         }
         boolean admin(){return host&&connected&&lock>=0;}
         boolean canKick(Player p){return admin()&&p.id!=local;}
@@ -28,11 +29,13 @@ final class ActiveRoom {
         static Game parse(String text){
             if(text==null||text.length()>4096||!text.startsWith("LAN_ROOM1\n"))return null;
             String[] lines=text.split("\n",-1);if(lines.length<3||lines.length>11)return null;
-            String[] h=lines[1].split("\t",-1);if(h.length!=11)return null;
+            String[] h=lines[1].split("\t",-1);if(h.length!=11&&h.length!=13)return null;
             try{
                 boolean host=bit(h[0]),connected=bit(h[1]),coop=bit(h[10]);
                 int local=number(h[2],0,1000000),lock=number(h[3],-1,1),capacity=number(h[5],0,8),competition=number(h[6],0,6),phase=number(h[7],0,5),round=number(h[8],0,Integer.MAX_VALUE),countdown=number(h[9],0,360);
                 if((!host||!connected)&&lock!=-1||!h[4].matches("reconnecting|disconnected|resynchronizing|connected|connecting")||connected&&local==0)return null;
+                boolean guestBuild=h.length==13&&bit(h[11]);int buildStatus=h.length==13?number(h[12],0,3):0;
+                if((!connected||coop||competition!=0)&&(guestBuild||buildStatus!=0))return null;
                 ArrayList<Player> players=new ArrayList<>();Set<Integer> ids=new HashSet<>();
                 for(int i=2;i<lines.length;i++){
                     if(i==lines.length-1&&lines[i].isEmpty())continue;
@@ -40,7 +43,7 @@ final class ActiveRoom {
                     int id=number(row[0],1,1000000);if(!ids.add(id)||players.size()>=capacity)return null;
                     players.add(new Player(id,bit(row[1]),bit(row[2]),number(row[3],0,2)));
                 }
-                return new Game(host,connected,local,lock,h[4],capacity,competition,phase,round,countdown,coop,players);
+                return new Game(host,connected,local,lock,h[4],capacity,competition,phase,round,countdown,coop,players,guestBuild,buildStatus);
             }catch(IllegalArgumentException ex){return null;}
         }
     }

@@ -468,6 +468,8 @@ static int regression_test(){
     check(guest->shapes()>=34,"shared render replica");
     check(guest->command("lan_sandbox_spawn","crate")=="Only the connected room host can build","guest cannot mutate world");
     check(guest->command("lan_live_map_export")=="Only the connected room host can build","guest cannot export host-only live layout");
+    check(guest->command("lan_build_allow")=="Only the connected room host can build","guest cannot grant permission");
+    check(hosted->command("lan_build_allow")=="Guest building allowed"&&hosted->command("lan_build_deny")=="Guest building disabled","host grant and revoke");
     const auto room_layout=cv::maps::encode(cv::play::match_yard());
     check(room_layout&&hosted->command("lan_map_export")=="SANDBOX MAP JSON\n"+*room_layout&&
           guest->command("lan_map_export")==hosted->command("lan_map_export"),"host and guest export identical original room layout");
@@ -608,6 +610,28 @@ static int regression_test(){
         check(!visible(900000)&&!visible(900001)&&!visible(900002)&&!visible(900005)&&limited->host().arena().world().obstacles().contains(1000),"removal replicated; original map preserved");
         auto original=cv::maps::encode(custom);
         check(original&&limited->sandbox_command(player,"lan_live_map_export")==prefix+*original,"removed objects excluded from export");
+    }
+    {
+        auto room=LanHost::create(cv::play::match_yard(),444,"127.0.0.1",0,false,2);
+        check(room&&room->port(),"guest construction room");
+        auto owner=LanClient::connect("127.0.0.1",*room->port(),*draft);
+        auto builder=LanClient::connect("127.0.0.1",*room->port(),*draft);
+        check(owner&&builder,"construction participants");
+        const auto pump=[&]{check(owner->poll()&&builder->poll()&&room->tick(),"construction pump");};
+        for(unsigned i=0;i<200&&(!owner->roster()||!builder->roster());++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+        check(owner->roster()&&builder->roster()&&!builder->guest_build_allowed()&&!builder->request_build("crate"),"default deny");
+        const auto host_id=owner->greeting()->player,guest_id=builder->greeting()->player;
+        check(room->set_guest_build(host_id,true)&&!room->set_guest_build(guest_id,false),"only registered operator can alter policy");
+        for(unsigned i=0;i<120&&!builder->guest_build_allowed();++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+        check(builder->guest_build_allowed(),"grant delivered");
+        const auto center=room->host().arena().vehicle(guest_id)->body().pose().center;
+        check(room->test_place(guest_id,center)&&builder->request_build("crate:front:10:0")&&!builder->request_build("crate"),"one outstanding build request");
+        for(unsigned i=0;i<120&&builder->build_status()==1;++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+        check(builder->build_status()==2&&room->host().arena().world().body(900000),"server accepted guest placement");
+        check(builder->request_build("crate:back:10:0")&&room->set_guest_build(host_id,false),"revoke queued placement");
+        for(unsigned i=0;i<120&&(builder->guest_build_allowed()||builder->build_status()==1);++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+        check(!builder->guest_build_allowed()&&builder->build_status()==3&&!room->host().arena().world().body(900001),"revocation enforced before mutation");
+        check(room->kick(guest_id)&&room->sandbox_command(host_id,"lan_sandbox_clear")=="Temporary objects cleared"&&!room->host().arena().world().body(900000),"host cleanup survives guest departure");
     }
     auto excess=LanClient::connect("127.0.0.1",*limited->port(),*draft);check(bool(excess),"extra socket");
     for(int i=0;i<200&&excess->open();++i){

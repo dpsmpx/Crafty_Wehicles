@@ -9,7 +9,7 @@ using namespace cv::physics;
 // peer and supplies its bound player ID, not the incoming packet.
 inline constexpr std::uint32_t magic=0x31564e43u;
 inline constexpr std::size_t max_snapshot=256*1024;
-enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9,ping=10,pong=11,state_bundle=12,resync=13,resume=14,lobby_vote=15,match_history=16,draft_hello=17,draft_proposal=18,draft_state=19,draft_merge=20,draft_patch=21,draft_patch_merge=22,snapshot_visual=23,snapshot_visual_state=24};
+enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9,ping=10,pong=11,state_bundle=12,resync=13,resume=14,lobby_vote=15,match_history=16,draft_hello=17,draft_proposal=18,draft_state=19,draft_merge=20,draft_patch=21,draft_patch_merge=22,snapshot_visual=23,snapshot_visual_state=24,build_policy=25,build_request=26,build_receipt=27};
 using Bytes=std::vector<std::uint8_t>;
 class Writer {
     Bytes out_;
@@ -254,6 +254,47 @@ inline std::optional<Receipt> decode_receipt(std::span<const std::uint8_t> data)
     Reader r(data);auto epoch=r.header(Kind::receipt);if(!epoch)return std::nullopt;
     Receipt out{*epoch,r.u64(),false};const auto flag=r.u8();out.accepted=flag!=0;
     return r.done()&&out.sequence&&flag<=1?std::optional<Receipt>(out):std::nullopt;
+}
+// Separate serial space from equipment and drive input. Permission revision
+// prevents queued requests from crossing a revoke/re-enable boundary.
+struct BuildPolicy {std::uint64_t epoch{},revision{};bool allowed{};};
+inline Bytes encode_build_policy(BuildPolicy p){
+    Writer w;w.header(Kind::build_policy,p.epoch);w.u64(p.revision);w.u8(p.allowed?1:0);return w.finish();
+}
+inline std::optional<BuildPolicy> decode_build_policy(std::span<const std::uint8_t> data){
+    if(data.size()!=22)return std::nullopt;
+    Reader r(data);auto epoch=r.header(Kind::build_policy);if(!epoch)return std::nullopt;
+    const auto revision=r.u64();const auto allowed=r.u8();
+    if(!r.done()||!revision||allowed>1)return std::nullopt;
+    return BuildPolicy{*epoch,revision,allowed!=0};
+}
+struct BuildRequest {std::uint64_t epoch{},revision{},serial{};std::string placement;};
+inline bool valid(const BuildRequest& p){
+    return p.epoch&&p.revision&&p.serial&&!p.placement.empty()&&p.placement.size()<=64&&
+        std::all_of(p.placement.begin(),p.placement.end(),[](char x){return (x>='a'&&x<='z')||(x>='0'&&x<='9')||x=='_'||x==':';});
+}
+inline std::optional<Bytes> encode_build_request(const BuildRequest& p){
+    if(!valid(p))return std::nullopt;
+    Writer w;w.header(Kind::build_request,p.epoch);w.u64(p.revision);w.u64(p.serial);
+    for(char x:p.placement)w.u8(static_cast<std::uint8_t>(x));
+    return w.finish();
+}
+inline std::optional<BuildRequest> decode_build_request(std::span<const std::uint8_t> data){
+    if(data.size()<30||data.size()>93)return std::nullopt;
+    Reader r(data);auto epoch=r.header(Kind::build_request);if(!epoch)return std::nullopt;
+    BuildRequest p{*epoch,r.u64(),r.u64(),{}};
+    for(std::size_t i=29;i<data.size();++i)p.placement.push_back(static_cast<char>(r.u8()));
+    return r.done()&&valid(p)?std::optional<BuildRequest>(std::move(p)):std::nullopt;
+}
+inline Bytes encode_build_receipt(Receipt p){
+    Writer w;w.header(Kind::build_receipt,p.epoch);w.u64(p.sequence);w.u8(p.accepted?1:0);return w.finish();
+}
+inline std::optional<Receipt> decode_build_receipt(std::span<const std::uint8_t> data){
+    if(data.size()!=22)return std::nullopt;
+    Reader r(data);auto epoch=r.header(Kind::build_receipt);if(!epoch)return std::nullopt;
+    const auto serial=r.u64();const auto accepted=r.u8();
+    if(!r.done()||!serial||accepted>1)return std::nullopt;
+    return Receipt{*epoch,serial,accepted!=0};
 }
 enum class ModuleKind:std::uint8_t {winch,gripper,servo,piston};
 struct ModuleState {
@@ -582,14 +623,14 @@ class Host {
 public:
     explicit Host(Arena arena,std::uint64_t epoch):arena_(std::move(arena)),epoch_(epoch){}
     const Arena& arena()const{return arena_;}
-    std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload){
+    std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload,PlayerId operator_id=0){
         if(action=="lan_sandbox_spawn"){
             const auto scene=render::capture(arena_);
             const auto kind=payload.substr(0,payload.find(':'));
             const bool bridge=kind=="bridge_short"||kind=="bridge_long";
             if(scene.instances.size()>=2036||(bridge&&scene.ropes.size()>242))return "Sandbox object limit reached";
         }
-        return arena_.sandbox_command(player,action,payload);
+        return arena_.sandbox_command(player,action,payload,operator_id);
     }
 #ifdef CV_NETWORK_TEST_HOOKS
     bool test_place(PlayerId id,Vec3 center,Vec3 velocity={}){return arena_.test_place(id,center,velocity);}

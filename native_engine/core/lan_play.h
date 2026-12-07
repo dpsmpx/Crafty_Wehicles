@@ -212,7 +212,9 @@ public:
             std::string out="LAN_ROOM1\n"+std::to_string(hosting_)+"\t"+std::to_string(connected_now)+"\t"+std::to_string(player())+
                 "\t"+std::to_string(lock)+"\t"+status()+"\t"+std::to_string(r?r->capacity:0)+"\t"+
                 std::to_string(r?static_cast<unsigned>(r->competition):0)+"\t"+std::to_string(r?static_cast<unsigned>(r->phase):0)+"\t"+
-                std::to_string(r?r->round:0)+"\t"+std::to_string(r?r->countdown:0)+"\t"+std::to_string(r&&r->cooperative)+"\n";
+                std::to_string(r?r->round:0)+"\t"+std::to_string(r?r->countdown:0)+"\t"+std::to_string(r&&r->cooperative)+"\t"+
+                std::to_string(connected_now&&(server_?server_->guest_build_allowed():client_.guest_build_allowed()))+"\t"+
+                std::to_string(connected_now?client_.build_status():0u)+"\n";
             if(r)for(auto id:r->players){
                 const bool detached=std::find(r->detached.begin(),r->detached.end(),id)!=r->detached.end();
                 const bool ready=std::find(r->ready.begin(),r->ready.end(),id)!=r->ready.end();
@@ -231,6 +233,15 @@ public:
                !map.targets.empty()||map.time_limit!=0||map.rules.enabled())return "Only free-play room layouts can be saved";
             auto json=maps::encode(map);
             return json?"SANDBOX MAP JSON\n"+*json:"Sandbox map export failed";
+        }
+        if(action=="lan_build_allow"||action=="lan_build_deny"){
+            if(!server_||!hosting_||!connected()||client_.resyncing()||!payload.empty())return "Only the connected room host can build";
+            return server_->set_guest_build(player(),action=="lan_build_allow")?
+                (action=="lan_build_allow"?"Guest building allowed":"Guest building disabled"):"Sandbox tools unavailable in this mode";
+        }
+        if(action=="lan_sandbox_spawn"&&!hosting_){
+            if(!connected()||!client_.guest_build_allowed())return "Only the connected room host can build";
+            return client_.request_build(payload)?"Build request queued; refresh room status":"Build request unavailable";
         }
         if(action=="lan_sandbox_spawn"||action=="lan_sandbox_remove"||action=="lan_sandbox_clear"||action=="lan_live_map_export"){
             if(!server_||!hosting_||!connected()||client_.resyncing())return "Only the connected room host can build";
