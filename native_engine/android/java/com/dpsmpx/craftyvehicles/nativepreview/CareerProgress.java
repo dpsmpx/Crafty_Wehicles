@@ -21,6 +21,49 @@ final class CareerProgress {
             for(Lesson l:values())if(!read.test(l.key))return l;return null;
         }
     }
+    // Recognition only: derived from current local records, not an inventory or entitlement.
+    enum Milestone {
+        FIRST_CONTRACT("First contract",1),
+        THREE_DISCIPLINES("Versatile engineer",3),
+        FIVE_OFFICIAL_MAPS("Course explorer",5),
+        THREE_GOLD_MAPS("Gold collector",3),
+        ALL_LESSONS("Training graduate",Lesson.values().length),
+        TEN_CONTRACTS("Experienced engineer",10);
+        final String label;final int target;
+        Milestone(String label,int target){this.label=label;this.target=target;}
+    }
+    static final class Milestones {
+        private final long total;
+        private final int disciplines,officialMaps,goldMaps,lessons;
+        Milestones(java.util.function.ToLongFunction<String> read,java.util.List<String> index,int lessons){
+            long completed=0;int branches=0,maps=0,golds=0;
+            for(String category:new String[]{"ENGINEERING","FREIGHT","TRAINING","RACING","CONVOY","COMBINED"}){
+                long n=Math.max(0,read.applyAsLong("objective_"+category+"_SUCCESS"));
+                completed=CareerRecord.add(completed,n);if(n>0)branches++;
+            }
+            // Only unique non-custom map entries, never repeated wins on the same map.
+            java.util.Set<String> seen=new java.util.HashSet<>();
+            for(String entry:index){
+                if(seen.size()>=CareerMapIndex.LIMIT)break;
+                if(!CareerMapIndex.validEntry(entry)||!seen.add(entry)||CareerMapIndex.label(entry).equals("custom"))continue;
+                String prefix=CareerMapIndex.prefix(entry);
+                if(read.applyAsLong(prefix+"SUCCESS")>0){maps++;if(read.applyAsLong(prefix+"medal_3")>0)golds++;}
+            }
+            total=completed;disciplines=branches;officialMaps=maps;goldMaps=golds;this.lessons=Math.max(0,Math.min(Lesson.values().length,lessons));
+        }
+        int progress(Milestone m){
+            long n;
+            switch(m){
+                case FIRST_CONTRACT:case TEN_CONTRACTS:n=total;break;
+                case THREE_DISCIPLINES:n=disciplines;break;
+                case FIVE_OFFICIAL_MAPS:n=officialMaps;break;
+                case THREE_GOLD_MAPS:n=goldMaps;break;
+                default:n=lessons;
+            }
+            return (int)Math.min(m.target,n);
+        }
+        int earned(){int n=0;for(Milestone m:Milestone.values())if(progress(m)==m.target)n++;return n;}
+    }
     static int level(long completed){
         return completed>=10?3:completed>=3?2:completed>=1?1:0;
     }

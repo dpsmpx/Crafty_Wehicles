@@ -49,6 +49,16 @@ int main(){
     check(challenge&&challenge->rules.min_block_integrity==0.85&&challenge->time_limit==120&&challenge->goals.size()==3,"engineering challenge");
     check(freight_challenge&&freight_challenge->rules.min_block_integrity==0.8&&freight_challenge->goals.front().body!=0,"freight challenge");
     check(training_challenge&&training_challenge->targets.size()==5&&training_challenge->targets.front().health==75,"training challenge");
+    for(auto key:{"engineering_precision","freight_precision","training_precision"}){
+        auto map=cv::engineering::career_challenge(key);
+        check(map&&valid(*map),"precision career challenge valid");
+        auto data=encode(*map);Definition roundtrip;
+        check(data&&decode(*data,roundtrip)&&encode(roundtrip)==data,"precision challenge roundtrip");
+        auto vehicle=cv::engineering::preset(std::string_view(key)=="freight_precision"?"tow":std::string_view(key)=="training_precision"?"pulse_rover":"rover");
+        check(vehicle&&instantiate(*map,*vehicle),"precision challenge admission");
+        check(cv::engineering::career_map_id(*map).starts_with(std::string("challenge_")+key+"_"),"precision challenge distinct career ID");
+        check(wb->command("map_career_challenge",key)=="Career challenge selected; choose PLAY to start","precision challenge selection");
+    }
     check(!cv::engineering::career_challenge("invalid"),"unknown challenge");
     check(wb->command("map_career_challenge","engineering")=="Career challenge selected; choose PLAY to start","challenge selection");
     check(wb->command("map_career_challenge","bad")=="Invalid career challenge","invalid challenge selection");

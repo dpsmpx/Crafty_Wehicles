@@ -112,6 +112,31 @@ inline std::optional<maps::Definition> career_challenge(std::string_view key){
         d.rules={64,4000,0.85,60,90};
     }else if(key=="freight"){
         d=yard(true);d.time_limit=180;d.rules={64,4000,0.8,75,120};
+    }else if(key=="engineering_precision"){
+        auto& t=d.terrain;t.nx=25;t.nz=33;t.x=-24;t.z=-16;t.spacing=2;
+        t.heights.assign(t.nx*t.nz,0);t.materials.assign((t.nx-1)*(t.nz-1),Surface::asphalt);
+        // Three tight approaches and a full stop. Physical barriers delimit the bay.
+        d.objects.push_back({{1000,PropKind::container,{-6,1,18},{1,1,3},100,{}},true});
+        d.objects.push_back({{1001,PropKind::container,{6,1,18},{1,1,3},100,{}},true});
+        d.goals={{0,{-4,1,6},2.5,3,100,0},{0,{4,1,12},2.5,3,100,0},
+                 {0,{0,1,20},2.5,3,0.5,2}};
+        d.time_limit=150;d.rules={64,4000,0.9,55,100};
+    }else if(key=="freight_precision"){
+        d=yard(false);
+        // A longer, mixed-grip towing approach, then an exact release dwell.
+        auto& t=d.terrain;
+        for(unsigned z=0;z+1<t.nz;++z)for(unsigned x=0;x+1<t.nx;++x){
+            const auto world_z=t.z+t.spacing*z;
+            t.materials[z*(t.nx-1)+x]=world_z<0?Surface::asphalt:world_z<12?Surface::gravel:Surface::mud;
+        }
+        d.goals[1].center={0,0.5,23};d.goals[1].radius=2.5;
+        d.goals[2].center={0,0.5,23};d.goals[2].radius=2;d.goals[2].dwell=2;
+        d.time_limit=240;d.rules={64,4000,0.85,100,180};
+    }else if(key=="training_precision"){
+        d=pulse_yard();d.time_limit=150;
+        for(auto& target:d.targets){target.health=100;target.points=200;}
+        // A second cover panel introduces an alternate firing position.
+        d.objects.push_back({{1101,PropKind::platform,{-5,1.5,6},{1.5,1.5,0.25},100,{}},true});
     }else if(key=="racing"){
         return race_trial("endurance");
     }else if(key=="training"){
@@ -277,7 +302,7 @@ inline std::string career_map_id(const maps::Definition& map){
         for(const auto name:{"mixed_surface","parking","ridge_crossing","switchback_yard","two_cargo","hill_haul","recovery","bridge_freight","high_transfer","combined_patrol","combined_freight"}){
             auto d=contract(name);if(d&&same(*d)){key=name;break;}
         }
-        if(key=="custom")for(const auto name:{"engineering","freight","training"}){
+        if(key=="custom")for(const auto name:{"engineering","freight","training","engineering_precision","freight_precision","training_precision"}){
             auto d=career_challenge(name);if(d&&same(*d)){key=std::string("challenge_")+name;break;}
         }
         if(key=="custom")for(const auto name:{"sprint","slalom","endurance"}){

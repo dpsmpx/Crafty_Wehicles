@@ -81,6 +81,21 @@ public final class CareerRecordTest {
         oldLessons.add("reverse");check(CareerProgress.Lesson.next(oldLessons::contains)==CareerProgress.Lesson.STEERING);
         oldLessons.add("steering");check(CareerProgress.Lesson.completed(oldLessons::contains)==5&&CareerProgress.Lesson.next(oldLessons::contains)==null);
         check(CareerProgress.Lesson.byKey("unknown")==null&&CareerProgress.Lesson.byKey(null)==null);
+        java.util.Map<String,Long> totals=new java.util.HashMap<>();
+        java.util.function.ToLongFunction<String> read=k->totals.getOrDefault(k,0L);
+        check(new CareerProgress.Milestones(read,java.util.Collections.emptyList(),0).earned()==0);
+        totals.put("objective_ENGINEERING_SUCCESS",10L);
+        totals.put("objective_FREIGHT_SUCCESS",1L);totals.put("objective_TRAINING_SUCCESS",1L);
+        String official="ENGINEERING:challenge_engineering_precision_0123456789abcdef";
+        String customEntry="ENGINEERING:custom_0123456789abcdef";
+        totals.put(CareerMapIndex.prefix(official)+"SUCCESS",5L);
+        totals.put(CareerMapIndex.prefix(official)+"medal_3",5L);
+        totals.put(CareerMapIndex.prefix(customEntry)+"SUCCESS",9L);
+        totals.put(CareerMapIndex.prefix(customEntry)+"medal_3",9L);
+        CareerProgress.Milestones badges=new CareerProgress.Milestones(read,java.util.Arrays.asList(official,official,customEntry,"invalid"),5);
+        check(badges.progress(CareerProgress.Milestone.FIVE_OFFICIAL_MAPS)==1&&badges.progress(CareerProgress.Milestone.THREE_GOLD_MAPS)==1);
+        check(badges.progress(CareerProgress.Milestone.THREE_DISCIPLINES)==3&&badges.earned()==4);
+        check(new CareerProgress.Milestones(read,java.util.Collections.emptyList(),5).progress(CareerProgress.Milestone.FIVE_OFFICIAL_MAPS)==0);
         System.out.println("Career records and branch progression validated");
     }
 }

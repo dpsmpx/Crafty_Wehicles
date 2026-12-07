@@ -2165,6 +2165,8 @@ public final class NativeActivity extends Activity {
         else menuNote(body,"All interactive lessons completed");
         menuRow(body,"Challenges",()->menuGarage(()->careerChallenges()),"Map records",()->mapRecords());
         menuAction(body,"Replay library",()->showReplayLibrary(),false);
+        CareerProgress.Milestones milestones=careerMilestones();
+        menuAction(body,tr("Local achievements")+" · "+milestones.earned()+"/"+CareerProgress.Milestone.values().length,()->showCareerMilestones(),false);
         for(CareerBranch.Kind kind:CareerBranch.Kind.values()){
             CareerBranch branch=careerSnapshot(kind);
             LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(10),dp(6),dp(10),dp(8));
@@ -2175,6 +2177,21 @@ public final class NativeActivity extends Activity {
             careerMetric(panel,kind==CareerBranch.Kind.COMBAT?"Fastest win":"Fastest completion",CareerProgress.time(branch.bestTicks));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(4),dp(4),dp(4),dp(4));body.addView(panel,lp);
         }
+    }
+    private CareerProgress.Milestones careerMilestones(){
+        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE),l=getSharedPreferences("native_lessons",MODE_PRIVATE);
+        return new CareerProgress.Milestones(key->c.getLong(key,0),CareerMapIndex.parse(c.getString(CareerMapIndex.KEY,"")),
+            CareerProgress.Lesson.completed(key->l.getBoolean(key,false)));
+    }
+    private void showCareerMilestones(){
+        CareerProgress.Milestones snapshot=careerMilestones();
+        StringBuilder text=new StringBuilder(tr("Recognition only. No gameplay or multiplayer advantage. Map achievements follow current saved map records."));
+        for(CareerProgress.Milestone m:CareerProgress.Milestone.values()){
+            int progress=snapshot.progress(m);
+            text.append("\n\n").append(progress==m.target?"✓ ":"○ ").append(tr(m.label)).append(" · ").append(progress).append("/").append(m.target);
+        }
+        new AlertDialog.Builder(this).setTitle(tr("Local achievements")+" ("+snapshot.earned()+"/"+CareerProgress.Milestone.values().length+")")
+            .setMessage(text.toString()).setPositiveButton(tr("Close"),null).show();
     }
     private void careerBranchDetails(LinearLayout body){
         CareerBranch b=careerSnapshot(careerBranch);
@@ -2221,6 +2238,9 @@ public final class NativeActivity extends Activity {
             case "challenge_engineering":label="Bridge precision";break;
             case "challenge_freight":label="Crane integrity";break;
             case "challenge_training":label="Target endurance";break;
+            case "challenge_engineering_precision":label="Precision engineering";break;
+            case "challenge_freight_precision":label="Mixed-grip freight";break;
+            case "challenge_training_precision":label="Protected target course";break;
             case "race_sprint":label="Sprint time trial";break;
             case "race_slalom":label="Slalom time trial";break;
             case "race_endurance":label="Mixed-surface endurance trial";break;
@@ -2282,9 +2302,9 @@ public final class NativeActivity extends Activity {
     private void careerChallenges(){
         if(!editing||mapEditing||modePending||paused){Toast.makeText(this,tr("Open vehicle editor first"),Toast.LENGTH_SHORT).show();return;}
         SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
-        String[] categories={"ENGINEERING","FREIGHT","TRAINING","RACING"};
-        String[] keys={"engineering","freight","training","racing"};
-        String[] names={"Bridge precision","Crane integrity","Target endurance","Mixed-surface endurance trial"};
+        String[] categories={"ENGINEERING","ENGINEERING","FREIGHT","FREIGHT","TRAINING","TRAINING","RACING"};
+        String[] keys={"engineering","engineering_precision","freight","freight_precision","training","training_precision","racing"};
+        String[] names={"Bridge precision","Precision engineering","Crane integrity","Mixed-grip freight","Target endurance","Protected target course","Mixed-surface endurance trial"};
         String[] labels=new String[categories.length];
         for(int i=0;i<categories.length;i++){
             long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);

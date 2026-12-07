@@ -862,6 +862,17 @@ final class UiLanguage {
         RU.put("Drive and park","Движение и парковка");
         RU.put("Reverse and return","Задний ход и возвращение");
         RU.put("Steer around obstacles","Маневрирование между препятствиями");
+        RU.put("Local achievements","Локальные достижения");
+        RU.put("Recognition only. No gameplay or multiplayer advantage. Map achievements follow current saved map records.","Только награды за прогресс, без игровых и сетевых преимуществ. Достижения по картам учитывают текущие сохранённые рекорды.");
+        RU.put("First contract","Первый контракт");
+        RU.put("Versatile engineer","Универсальный инженер");
+        RU.put("Course explorer","Исследователь трасс");
+        RU.put("Gold collector","Коллекционер золота");
+        RU.put("Training graduate","Выпускник обучения");
+        RU.put("Experienced engineer","Опытный инженер");
+        RU.put("Precision engineering","Точная инженерия");
+        RU.put("Mixed-grip freight","Перевозка по смешанным покрытиям");
+        RU.put("Protected target course","Полигон с укрытиями");
         RU.put("Recommended lesson","Рекомендуемый урок");
         RU.put("All interactive lessons completed","Все интерактивные уроки пройдены");
         RU.put("Reverse through the two rear markers, stop in the far bay, then drive back and park at the start.","Проедьте задним ходом через две задние отметки, остановитесь в дальней зоне, затем вернитесь к старту и припаркуйтесь.");
