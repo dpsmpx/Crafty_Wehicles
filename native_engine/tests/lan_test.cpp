@@ -529,6 +529,10 @@ static int regression_test(){
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(!excess->open()&&!excess->greeting()&&limited->host().arena().vehicles().size()==1,"server enforces capacity");
+    const auto destinations=discovery_destinations("192.168.43.255\n10.0.0.255\n192.168.43.255\n8.8.8.8\n224.0.0.1\n169.254.255.255");
+    check(destinations==std::vector<std::string>{"255.255.255.255","127.0.0.1","192.168.43.255","10.0.0.255","169.254.255.255"},"bounded private discovery destinations");
+    check(discovery_destinations(std::string(129,'x')).size()==2,"oversized target list ignored");
+    check(!private_discovery_address("172.32.0.255")&&private_discovery_address("172.16.0.255")&&!private_discovery_address("127.0.0.1"),"private range bounds");
     auto query=discovery_query(123);check(query.size()==32&&decode_discovery(query,false)&&!decode_discovery(query,true),"fixed discovery request");
     auto reply=discovery_reply(DiscoveryInfo{123,101,*limited->port(),1,1,false});
     check(reply&&reply->size()==query.size()&&decode_discovery(*reply,true)&&!decode_discovery(*reply,false),"equal-size discovery response");

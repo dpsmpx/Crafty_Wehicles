@@ -24,6 +24,38 @@ final class RoomDirectory {
         }
         return true;
     }
+    private static boolean privateAddress(long n){
+        return (n&0xff000000L)==0x0a000000L||(n&0xfff00000L)==0xac100000L||
+            (n&0xffff0000L)==0xc0a80000L||(n&0xffff0000L)==0xa9fe0000L;
+    }
+    // Compute directed broadcast from an actual local interface and prefix.
+    // /31 and /32 are point-to-point/host routes, not broadcast networks.
+    static String subnetBroadcast(String address,int prefix){
+        if(!validAddress(address)||prefix<8||prefix>30)return null;
+        long ip=0;
+        for(String octet:address.split("\\."))ip=(ip<<8)|Integer.parseInt(octet);
+        long mask=(0xffffffffL<<(32-prefix))&0xffffffffL;
+        long network=ip&mask,broadcast=network|(~mask&0xffffffffL);
+        if(!privateAddress(ip)||!privateAddress(network)||!privateAddress(broadcast)||
+            ip==network||ip==broadcast)return null;
+        return ((broadcast>>24)&255)+"."+((broadcast>>16)&255)+"."+((broadcast>>8)&255)+"."+(broadcast&255);
+    }
+    static String broadcastTargets(){
+        TreeSet<String> targets=new TreeSet<>();
+        try{
+            Enumeration<java.net.NetworkInterface> interfaces=java.net.NetworkInterface.getNetworkInterfaces();
+            while(interfaces!=null&&interfaces.hasMoreElements()){
+                java.net.NetworkInterface network=interfaces.nextElement();
+                if(!network.isUp()||network.isLoopback()||network.isPointToPoint())continue;
+                for(java.net.InterfaceAddress row:network.getInterfaceAddresses()){
+                    if(!(row.getAddress() instanceof java.net.Inet4Address)||row.getBroadcast()==null)continue;
+                    String target=subnetBroadcast(row.getAddress().getHostAddress(),row.getNetworkPrefixLength());
+                    if(target!=null&&target.equals(row.getBroadcast().getHostAddress())&&targets.size()<8)targets.add(target);
+                }
+            }
+        }catch(java.net.SocketException|SecurityException ignored){}
+        return String.join("\n",targets);
+    }
     static final class Found {
         final Endpoint endpoint;final int players,capacity;final String mode;
         Found(Endpoint endpoint,int players,int capacity,String mode){this.endpoint=endpoint;this.players=players;this.capacity=capacity;this.mode=mode;}

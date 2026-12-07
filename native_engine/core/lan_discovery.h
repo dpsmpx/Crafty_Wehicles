@@ -3,6 +3,29 @@
 namespace cv::net {
 inline constexpr std::uint64_t handshake_version=20;
 inline constexpr std::uint16_t discovery_port=27852;
+inline constexpr std::uint16_t editor_discovery_fallback_port=27854;
+// Additional destinations are limited to private/link-local IPv4 networks.
+// No public unicast probing, DNS, interface-wide host sweeps or IPv6 guesses.
+inline bool private_discovery_address(std::string_view ip){
+    if(ip.empty()||ip.size()>15||ip.find('\0')!=std::string_view::npos)return false;
+    in_addr addr{};
+    if(inet_pton(AF_INET,std::string(ip).c_str(),&addr)!=1)return false;
+    const auto value=ntohl(addr.s_addr);
+    return (value&0xff000000u)==0x0a000000u||(value&0xfff00000u)==0xac100000u||
+           (value&0xffff0000u)==0xc0a80000u||(value&0xffff0000u)==0xa9fe0000u;
+}
+inline std::vector<std::string> discovery_destinations(std::string_view extra){
+    std::vector<std::string> out{"255.255.255.255","127.0.0.1"};
+    if(extra.size()>128)return out;
+    while(!extra.empty()&&out.size()<10){
+        const auto split=extra.find('\n');
+        const auto ip=extra.substr(0,split);
+        if(private_discovery_address(ip)&&std::find(out.begin(),out.end(),ip)==out.end())out.emplace_back(ip);
+        if(split==std::string_view::npos)break;
+        extra.remove_prefix(split+1);
+    }
+    return out;
+}
 inline constexpr std::uint32_t discovery_magic=0x444c5643;
 // Fixed-size request and reply (32 bytes each). No user data, strings,
 // map contents or arbitrary reply address in the discovery protocol.

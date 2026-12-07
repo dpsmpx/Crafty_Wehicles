@@ -90,6 +90,8 @@ final class UiLanguage {
         RU.put("Optional invitation key (64 hex characters)","Ключ приглашения (64 шестнадцатеричных символа, необязательно)");
         RU.put("Host IPv4 address","IPv4-адрес хоста");
         RU.put("LAN discovery unavailable","Поиск комнат LAN недоступен");
+        RU.put("Previous LAN scan is finishing. Search again.","Предыдущий поиск LAN завершается. Повторите поиск.");
+        RU.put("Room reports full","По данным комнаты, мест нет");
         RU.put("Clear recent connections while keeping favorites?","Очистить историю подключений, сохранив избранное?");
         RU.put("Clear non-favorite history","Очистить историю без избранного");
         RU.put("Last connection was open","Последнее подключение было открытым");

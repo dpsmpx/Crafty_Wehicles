@@ -47,7 +47,7 @@ public final class NativeActivity extends Activity {
     private static native int[] galleryCapture(long handle,int index,int side,boolean texture,int orientation,int health,int state);
     private static native String orientationCatalog();
     private EditorUiState.Orientations orientationTable;
-    private static native String discoverLan();
+    private static native String discoverLan(String broadcastTargets);
     private static native String editorCommand(long handle,String command,String payload);
     private static native String editorTap(long handle,float x,float y,float aspect);
     private static native int editorUiState(long handle);
@@ -269,6 +269,7 @@ public final class NativeActivity extends Activity {
     private final java.util.ArrayList<Button> driveButtons=new java.util.ArrayList<>();
     private boolean paused=true;
     private boolean discovering;
+    private static final java.util.concurrent.atomic.AtomicBoolean discoveryWorker=new java.util.concurrent.atomic.AtomicBoolean();
     private int discoveryGeneration;
     private AlertDialog roomBrowser;
     private AlertDialog activeRoomPanel;
@@ -3123,7 +3124,8 @@ public final class NativeActivity extends Activity {
             if(discoveredRooms.isEmpty())menuNote(body,roomScanStatus.isEmpty()?"No rooms found. Check local network or use direct IP.":roomScanStatus);
             for(RoomDirectory.Found room:discoveredRooms){
                 RoomDirectory.Endpoint e=room.endpoint;
-                menuNote(body,e.display()+" · "+tr(room.mode)+" · "+room.players+"/"+room.capacity);
+                menuNote(body,e.display()+" · "+tr(room.mode)+" · "+room.players+"/"+room.capacity+
+                    (room.players==room.capacity?" · "+tr("Room reports full"):""));
                 menuAction(body,tr("Join")+" · "+tr(e.protectedRoom?"Private room (invitation key)":"Open room (not authenticated)"),()->{
                     closeRoomBrowser();directRoomDialog(e.shared,e.ip,e.port,e.protectedRoom);
                 },false);
@@ -3158,10 +3160,18 @@ public final class NativeActivity extends Activity {
     }
     private void scanRoomBrowser(LinearLayout body,AlertDialog owner){
         if(roomBrowser!=owner||paused||discovering||modePending)return;
+        if(!discoveryWorker.compareAndSet(false,true)){
+            roomScanDone=true;roomScanStatus="Previous LAN scan is finishing. Search again.";
+            renderRoomBrowser(body,owner);return;
+        }
         discovering=true;roomScanDone=false;roomScanStatus="";discoveredRooms=java.util.Collections.emptyList();
         final int generation=++discoveryGeneration;renderRoomBrowser(body,owner);
         new Thread(()->{
-            String result=discoverLan();
+            String raw;
+            try{raw=discoverLan(RoomDirectory.broadcastTargets());}
+            catch(RuntimeException|LinkageError ex){raw="ERROR: discovery failed";}
+            finally{discoveryWorker.set(false);}
+            final String result=raw;
             java.util.List<RoomDirectory.Found> rows=RoomDirectory.discovery(result);
             runOnUiThread(()->{
                 if(generation!=discoveryGeneration||roomBrowser!=owner||paused||isFinishing()||isDestroyed())return;

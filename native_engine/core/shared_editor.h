@@ -245,6 +245,8 @@ public:
         if(!hosting_||!ready()||!lan_invitation_allowed_)return false;
         if(discovery_)return true;
         discovery_=DiscoveryResponder::create("0.0.0.0",udp_port);
+        if(!discovery_&&udp_port==discovery_port)
+            discovery_=DiscoveryResponder::create("0.0.0.0",editor_discovery_fallback_port);
         if(discovery_)discovery_start_=std::chrono::steady_clock::now();
         return discovery_.has_value();
     }

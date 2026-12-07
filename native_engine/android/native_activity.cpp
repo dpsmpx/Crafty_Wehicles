@@ -988,20 +988,33 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     }
     return str(env,out);
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_discoverLan(JNIEnv* env,jclass){
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_discoverLan(JNIEnv* env,jclass,jstring destinations){
     // No activity handle, renderer access or shared simulation state.
     try{
         cv::net::SocketRuntime runtime;if(!runtime.ready())return str(env,"ERROR: network unavailable");
         std::random_device random;const auto nonce=(std::uint64_t(random())<<32)^std::uint64_t(random());
         auto probe=cv::net::DiscoveryProbe::create(nonce?nonce:1);
         if(!probe)return str(env,"ERROR: discovery socket unavailable");
+        std::string extra;
+        if(destinations&&env->GetStringUTFLength(destinations)<=128){
+            const char* data=env->GetStringUTFChars(destinations,nullptr);
+            if(!data)return nullptr;
+            extra=data;env->ReleaseStringUTFChars(destinations,data);
+        }
+        const auto targets=net::discovery_destinations(extra);
+        const auto query=[&]{
+            for(const auto& ip:targets){
+                probe->query(ip);
+                probe->query(ip,net::editor_discovery_fallback_port);
+            }
+        };
         const auto start=Clock::now();
-        probe->query("255.255.255.255");probe->query("127.0.0.1");
+        query();
         bool repeated=false;
         while(Clock::now()-start<std::chrono::milliseconds(750)){
             probe->poll();
             if(!repeated&&Clock::now()-start>=std::chrono::milliseconds(250)){
-                repeated=true;probe->query("255.255.255.255");probe->query("127.0.0.1");
+                repeated=true;query();
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }

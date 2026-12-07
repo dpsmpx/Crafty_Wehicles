@@ -220,3 +220,6 @@ Place 8 m and 12 m bridges with different orientations in free play and over a s
 
 ### Priority 7 — shared editor LAN discovery
 Host a shared editor on device A, search LAN rooms on B, verify Shared editor mode, actual port, 1/5 occupancy, protected flag, explicit reviewed join with correct key and no key in discovery. Join a guest and scan again for updated occupancy. Verify new and restored editor rooms, closed/loopback refusal, normal game rooms and manual invitation fallback when UDP blocked or port occupied. Older clients should ignore editor advertisements while retaining direct editor join. Repeat Wi-Fi/hotspot with actual devices. Physical acceptance pending.
+
+### Priority 7 — LAN multi-interface search
+On two Android devices test same Wi-Fi and hotspot both directions, with and without other network interfaces/VPN. Compare directed broadcast discovery with manual connection; verify editor UDP fallback when 27852 is occupied (27854), normal game discovery and old-client direct join. Repeatedly close/reopen search and pause/resume during scan; ensure no overlapping scans or stale results. Verify full room indication is unverified and reviewed join remains possible. Check no permissions regressions and no public subnet probing. Device acceptance pending.

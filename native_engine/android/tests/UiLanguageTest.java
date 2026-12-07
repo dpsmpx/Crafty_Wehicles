@@ -22,6 +22,10 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Sprint race vs AI",true).equals("Спринт против ИИ"));
         check(UiLanguage.text("AI race records",true).equals("Рекорды гонок против ИИ"));
         check(UiLanguage.text("Race result",true).equals("Результат гонки"));
+        check(UiLanguage.text("Previous LAN scan is finishing. Search again.",true).equals("Предыдущий поиск LAN завершается. Повторите поиск."));
+        check(UiLanguage.text("Previous LAN scan is finishing. Search again.",false).equals("Previous LAN scan is finishing. Search again."));
+        check(UiLanguage.text("Room reports full",true).equals("По данным комнаты, мест нет"));
+        check(UiLanguage.text("Room reports full",false).equals("Room reports full"));
         check(UiLanguage.text("Place short bridge (8 m)",true).equals("Построить короткий мост (8 м)"));
         check(UiLanguage.text("Place short bridge (8 m)",false).equals("Place short bridge (8 m)"));
         check(UiLanguage.text("Place long bridge (12 m)",true).equals("Построить длинный мост (12 м)"));
