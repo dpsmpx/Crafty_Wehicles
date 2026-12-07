@@ -998,6 +998,12 @@ final class UiLanguage {
         RU.put("Copy sandbox layout JSON","Копировать JSON окружения");
         RU.put("Save original placements, not live physics. Custom maps are preserved; default demo props are excluded.","Сохраняется исходная расстановка, а не текущее состояние физики. Пользовательская карта сохраняется; демонстрационные объекты стандартной карты не включаются.");
         RU.put("Sandbox map export failed","Не удалось экспортировать карту песочницы");
+        RU.put("Room layout","Окружение комнаты");
+        RU.put("Save room layout as map","Сохранить окружение комнаты как карту");
+        RU.put("Copy room layout JSON","Копировать JSON окружения комнаты");
+        RU.put("Save the original room layout only, without vehicles, live physics, players or invitations.","Сохранить только исходное окружение комнаты, без машин, текущей физики, игроков и приглашений.");
+        RU.put("Connect to a sandbox room first","Сначала подключитесь к комнате песочницы");
+        RU.put("Only free-play room layouts can be saved","Можно сохранять только окружение комнат свободной игры");
         RU.put("Place longitudinal platform","Поставить продольную платформу");
         RU.put("Place transverse platform","Поставить поперечную платформу");
         RU.put("Place lift platform","Поставить подъёмную платформу");

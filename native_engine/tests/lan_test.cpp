@@ -466,8 +466,12 @@ static int regression_test(){
     check(hosted->command("lan_invitation")=="LAN INVITATION\n"+std::to_string(hosted->port())+"\n","open host invitation");
     check(guest->command("lan_invitation")=="Only the connected room host can share an invitation","guest cannot export invitation");
     check(guest->shapes()>=34,"shared render replica");
+    const auto room_layout=cv::maps::encode(cv::play::match_yard());
+    check(room_layout&&hosted->command("lan_map_export")=="SANDBOX MAP JSON\n"+*room_layout&&
+          guest->command("lan_map_export")==hosted->command("lan_map_export"),"host and guest export identical original room layout");
     const auto prior_player=guest->player();const auto prior_generation=guest->terrain_generation();
     check(guest->reconnect()&&!guest->connected()&&std::string_view(guest->status())=="reconnecting","explicit reconnect");
+    check(guest->command("lan_map_export")=="Connect to a sandbox room first","reconnecting guest cannot export stale map");
     for(int i=0;i<600&&!guest->connected();++i){
         check(hosted->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&
               guest->advance(std::chrono::nanoseconds(8333334),{1,0,false}).has_value(),"nonblocking reconnect pump");
@@ -479,6 +483,7 @@ static int regression_test(){
         check(hosted->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&guest->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"neutral pump");
     }
     check(guest->controls_armed(),"neutral input rearms");
+    check(guest->command("lan_map_export")=="SANDBOX MAP JSON\n"+*room_layout,"rejoined guest exports same immutable layout");
     check(guest->command("lan_lock").find("Only the connected room host")!=std::string::npos,"guest admin denied");
     check(hosted->command("lan_admin").starts_with("LAN ADMIN")&&hosted->command("lan_lock").starts_with("Admission locked"),"listen host admin");
     check(hosted->command("lan_invitation")=="Unlock room admission before sharing an invitation","locked room cannot export invitation");
@@ -496,6 +501,36 @@ static int regression_test(){
     check(hosted->host_diagnostics().find("kicks 1")!=std::string::npos,"listen kick accounting");
     guest->suspend();check(!guest->connected()&&std::string_view(guest->status())=="disconnected"&&!guest->reconnect(),"lifecycle close cancels reconnect");
     hosted->suspend();check(!hosted->connected(),"host close");
+    check(hosted->command("lan_map_export")=="Connect to a sandbox room first","closed room cannot export");
+    {
+        auto layout=cv::maps::moving_yard();
+        auto expected=cv::maps::encode(layout);
+        auto map_host=cv::play::LanPlay::host(*draft,0,"127.0.0.1",false,2,&layout);
+        check(expected&&map_host,"custom moving platform room");
+        auto map_guest=cv::play::LanPlay::join(*draft,"127.0.0.1",map_host->port());
+        check(bool(map_guest),"custom map guest");
+        for(unsigned i=0;i<300;++i){
+            check(map_host->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&
+                  map_guest->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"custom map export pump");
+            if(map_host->connected()&&map_guest->connected()&&map_host->roster()&&map_guest->roster())break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(map_host->command("lan_map_export")=="SANDBOX MAP JSON\n"+*expected&&
+              map_guest->command("lan_map_export")==map_host->command("lan_map_export"),"custom original objects and platform paths preserved");
+        cv::maps::Definition decoded;
+        check(cv::maps::decode(std::string_view(*expected),decoded)&&cv::maps::valid(decoded)&&decoded.objects.size()==layout.objects.size(),"exported custom layout playable");
+    }
+    {
+        auto protected_map=cv::play::convoy_yard();
+        auto coop_play=cv::play::LanPlay::host(*draft,0,"127.0.0.1",true,2,&protected_map);
+        check(bool(coop_play),"cooperative export exclusion fixture");
+        for(unsigned i=0;i<300;++i){
+            check(coop_play->advance(std::chrono::nanoseconds(8333334),{}).has_value(),"cooperative export pump");
+            if(coop_play->connected()&&coop_play->roster())break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(coop_play->command("lan_map_export")=="Only free-play room layouts can be saved","cooperative objectives not exported as free play");
+    }
     auto coop_map=cv::play::convoy_yard();
     auto coop=LanHost::create(coop_map,99,"127.0.0.1",0,true);check(coop&&coop->port(),"cooperative room");
     auto co1=LanClient::connect("127.0.0.1",*coop->port(),*draft);

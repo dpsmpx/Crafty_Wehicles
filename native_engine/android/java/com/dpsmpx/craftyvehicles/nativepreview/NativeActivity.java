@@ -2339,15 +2339,32 @@ public final class NativeActivity extends Activity {
                 });
             }).show();
     }
-    private void captureSandboxLayout(String name){
-        if(!sandboxActionsAvailable()||libraryBusy||handle==0||isFinishing()||isDestroyed())return;
+    private void captureSandboxLayout(String name){captureRoomLayout(name,false);}
+    private boolean lanMapCaptureAvailable(){
+        return !editing&&!paused&&!modePending&&handle!=0&&!isFinishing()&&!isDestroyed();
+    }
+    private void saveLanRoomLayout(){
+        if(!lanMapCaptureAvailable()||libraryBusy)return;
+        final long generation=runUiGeneration;
+        new AlertDialog.Builder(this).setTitle(tr("Save room layout as map"))
+            .setMessage(tr("Save the original room layout only, without vehicles, live physics, players or invitations."))
+            .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Continue"),(dialog,which)->{
+                if(generation!=runUiGeneration||!lanMapCaptureAvailable())return;
+                libraryName("Save map as","",name->{
+                    if(generation==runUiGeneration)captureRoomLayout(name,true);
+                });
+            }).show();
+    }
+    private void captureRoomLayout(String name,boolean lan){
+        if(!(lan?lanMapCaptureAvailable():sandboxActionsAvailable())||libraryBusy||handle==0||isFinishing()||isDestroyed())return;
         clearInput();libraryBusy=true;
         final long owner=handle,generation=runUiGeneration;
         view.queueEvent(()->{
-            final String result=editorCommand(owner,"sandbox_export","");
+            final String result=editorCommand(owner,lan?"lan_map_export":"sandbox_export","");
             runOnUiThread(()->{
                 libraryBusy=false;
-                if(owner!=handle||generation!=runUiGeneration||isFinishing()||isDestroyed()||!sandboxActionsAvailable())return;
+                if(owner!=handle||generation!=runUiGeneration||isFinishing()||isDestroyed()||
+                   !(lan?lanMapCaptureAvailable():sandboxActionsAvailable()))return;
                 final String prefix="SANDBOX MAP JSON\n";
                 if(result==null||!result.startsWith(prefix)){
                     Toast.makeText(this,tr(result==null?"Sandbox map export failed":result),Toast.LENGTH_LONG).show();return;
@@ -4279,6 +4296,11 @@ public final class NativeActivity extends Activity {
             panelAction(body,"LAN match history",()->editCommand("lan_history",""),false,room.connected);
         }
         panelAction(body,"Refresh room status",()->editCommand("lan_room_ui",""),false,true);
+        if(room.competition==0&&!room.cooperative){
+            menuNote(body,"Room layout");
+            panelAction(body,"Save room layout as map",()->saveLanRoomLayout(),false,room.connected);
+            panelAction(body,"Copy room layout JSON",()->captureRoomLayout(null,true),false,room.connected);
+        }
         menuNote(body,"Players");
         for(ActiveRoom.Player player:room.players){
             String name="#"+player.id+(player.id==room.local?" · "+tr("You"):"")+(player.team>0?" · "+tr("Team")+" "+player.team:"");

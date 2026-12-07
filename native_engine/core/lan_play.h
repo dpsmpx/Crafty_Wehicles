@@ -221,6 +221,17 @@ public:
             }
             return out;
         }
+        // The greeting already contains the validated original map. Export only
+        // that immutable layout, never current poses, player designs or TLS data.
+        if(action=="lan_map_export"){
+            if(!connected()||!roster()||!client_.greeting()||client_.resyncing())return "Connect to a sandbox room first";
+            const auto& r=*roster();
+            const auto& map=client_.greeting()->map;
+            if(r.cooperative||r.competition!=net::Competition::none||!map.goals.empty()||
+               !map.targets.empty()||map.time_limit!=0||map.rules.enabled())return "Only free-play room layouts can be saved";
+            auto json=maps::encode(map);
+            return json?"SANDBOX MAP JSON\n"+*json:"Sandbox map export failed";
+        }
         if(action=="lan_reconnect")return reconnect()?"Reconnecting":"Reconnect unavailable";
         // Never send this response over the network or include it in diagnostics.
         if(action=="lan_invitation"){
