@@ -11,6 +11,8 @@ public final class ActiveRoomTest {
         ActiveRoom.Game builder=ActiveRoom.Game.parse("LAN_ROOM1\n0\t1\t2\t-1\tconnected\t4\t0\t0\t0\t0\t0\t1\t2\n2\t0\t0\t0\n");
         check(builder!=null&&builder.guestBuild&&builder.buildStatus==2&&!builder.admin(),"guest building distinct from administration");
         check(ActiveRoom.Game.parse("LAN_ROOM1\n0\t1\t2\t-1\tconnected\t4\t2\t2\t1\t0\t0\t1\t0\n")==null,"no competitive build grant");
+        ActiveRoom.Game acl=ActiveRoom.Game.parse("LAN_ROOM1\n1\t1\t1\t0\tconnected\t4\t0\t0\t0\t0\t0\t0\t0\n1\t0\t0\t0\t0\n2\t0\t0\t0\t1\n");
+        check(acl!=null&&acl.players.get(1).canBuild&&!acl.players.get(0).canBuild,"individual permission");
         ActiveRoom.Shared privateDraft=ActiveRoom.Shared.parse("SHARED_UI1\n0\t0\t0\t0\t0\t0\t0\t0\t0\n");
         check(privateDraft!=null&&!privateDraft.active(),"private");
         ActiveRoom.Shared shared=ActiveRoom.Shared.parse("SHARED_UI1\n1\t1\t0\t0\t1\t3\t3\t2\t0\nHost");

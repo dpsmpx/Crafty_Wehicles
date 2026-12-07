@@ -1011,6 +1011,11 @@ final class UiLanguage {
         RU.put("Allow all connected and future guests to place temporary world objects? Only the host can remove them.","Разрешить текущим и будущим гостям размещать временные объекты? Удалять их сможет только хост.");
         RU.put("Guest building allowed","Строительство гостям разрешено");
         RU.put("Guest building disabled","Строительство гостям запрещено");
+        RU.put("Allow player building","Разрешить строительство игроку");
+        RU.put("Disable player building","Запретить строительство игроку");
+        RU.put("Player building allowed","Строительство игроку разрешено");
+        RU.put("Player building disabled","Строительство игроку запрещено");
+        RU.put("Player build permission unavailable","Изменение прав игрока недоступно");
         RU.put("Build request queued; refresh room status","Запрос отправлен; обновите состояние комнаты");
         RU.put("Build request unavailable","Запрос строительства недоступен");
         RU.put("Build request pending","Запрос строительства ожидает ответа");

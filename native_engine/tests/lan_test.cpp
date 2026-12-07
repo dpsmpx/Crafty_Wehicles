@@ -381,7 +381,9 @@ static int sandbox_guest_test(){
         for(unsigned i=0;i<200&&(!owner->roster()||!builder->roster());++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
         check(owner->roster()&&builder->roster()&&!builder->guest_build_allowed()&&!builder->request_build("crate"),"default deny");
         const auto host_id=owner->greeting()->player,guest_id=builder->greeting()->player;
-        check(room->set_guest_build(host_id,true)&&!room->set_guest_build(guest_id,false),"only registered operator can alter policy");
+        check(room->set_player_build(host_id,guest_id,true)&&!room->set_guest_build(guest_id,false),"only registered operator can alter policy");
+        check(!room->guest_build_allowed()&&room->guest_build_allowed(guest_id)&&!room->guest_build_allowed(host_id),"individual grant independent of default");
+        check(!room->set_player_build(host_id,999999,true)&&!room->set_player_build(host_id,host_id,true),"reject unknown and self target");
         for(unsigned i=0;i<120&&!builder->guest_build_allowed();++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
         check(builder->guest_build_allowed(),"grant delivered");
         const auto center=room->host().arena().vehicle(guest_id)->body().pose().center;
@@ -393,7 +395,7 @@ static int sandbox_guest_test(){
         for(unsigned i=0;i<120&&builder->layout_pending();++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
         const auto prefix=std::string("SANDBOX MAP JSON\n");
         check(builder->constructed_layout()&&room->sandbox_command(host_id,"lan_live_map_export")==prefix+*builder->constructed_layout(),"guest and host export identical retained layout");
-        check(builder->request_build("crate:back:10:0")&&room->set_guest_build(host_id,false),"revoke queued placement");
+        check(builder->request_build("crate:back:10:0")&&room->set_player_build(host_id,guest_id,false),"revoke queued placement");
         for(unsigned i=0;i<120&&(builder->guest_build_allowed()||builder->build_status()==1);++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
         check(!builder->guest_build_allowed()&&builder->build_status()==3&&!room->host().arena().world().body(900001),"revocation enforced before mutation");
         check(room->sandbox_command(host_id,"lan_sandbox_clear")=="Temporary objects cleared"&&room->layout_revision()==3,"clear advances layout revision");
@@ -401,6 +403,8 @@ static int sandbox_guest_test(){
         check(builder->layout_revision()==3&&!builder->constructed_layout(),"stale guest map invalidated");
         check(room->sandbox_command(host_id,"lan_sandbox_clear")=="No temporary objects"&&room->layout_revision()==3,"no-op preserves revision");
         check(room->set_guest_build(host_id,true),"grant again");
+        check(room->set_player_build(host_id,guest_id,false)&&!room->guest_build_allowed(guest_id),"individual deny overrides global grant");
+        check(room->set_guest_build(host_id,true)&&room->guest_build_allowed(guest_id),"global grant resets individual overrides");
         for(unsigned i=0;i<120&&!builder->guest_build_allowed();++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
         for(unsigned i=0;i<35;++i)pump();
         check(room->test_place(guest_id,center)&&builder->request_build("crate:front:10:0"),"second guest placement");

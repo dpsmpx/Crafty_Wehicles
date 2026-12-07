@@ -4325,9 +4325,9 @@ public final class NativeActivity extends Activity {
             panelAction(body,"Copy room layout JSON",()->captureRoomLayout(null,true),false,room.connected);
             if(room.host){
                 panelAction(body,"Host world objects",()->lanSandboxMenu(true),false,room.connected);
-                panelAction(body,room.guestBuild?"Disable guest building":"Allow guest building",()->{
-                    if(room.guestBuild)editCommand("lan_build_deny","");
-                    else new AlertDialog.Builder(this).setMessage(tr("Allow all connected and future guests to place temporary world objects? Only the host can remove them."))
+                panelAction(body,"Disable guest building",()->editCommand("lan_build_deny",""),false,room.connected);
+                panelAction(body,"Allow guest building",()->{
+                    new AlertDialog.Builder(this).setMessage(tr("Allow all connected and future guests to place temporary world objects? Only the host can remove them."))
                         .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Apply"),(d,w)->editCommand("lan_build_allow","")).show();
                 },false,room.connected);
                 panelAction(body,"Save constructed room layout",()->saveLanRoomLayout(true),false,room.connected);
@@ -4346,6 +4346,11 @@ public final class NativeActivity extends Activity {
             String name="#"+player.id+(player.id==room.local?" · "+tr("You"):"")+(player.team>0?" · "+tr("Team")+" "+player.team:"");
             String state=player.detached?"Reconnecting":player.ready?"Ready":"Not ready";
             menuNote(body,name+" | "+tr(state));
+            if(room.admin()&&room.competition==0&&!room.cooperative&&player.id!=room.local){
+                panelAction(body,tr(player.canBuild?"Disable player building":"Allow player building")+" #"+player.id,()->{
+                    if(!editing&&!paused&&!modePending)editCommand(player.canBuild?"lan_build_player_deny":"lan_build_player_allow",Integer.toString(player.id));
+                },false,true);
+            }
             if(room.canKick(player))panelAction(body,tr("Remove player")+" #"+player.id,()->new AlertDialog.Builder(this)
                 .setMessage(tr("Remove player without reconnect reservation?")+" #"+player.id)
                 .setPositiveButton(tr("Remove"),(d,w)->{if(!editing&&!paused&&!modePending)editCommand("lan_kick",Integer.toString(player.id));})

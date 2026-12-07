@@ -219,7 +219,8 @@ public:
                 const bool detached=std::find(r->detached.begin(),r->detached.end(),id)!=r->detached.end();
                 const bool ready=std::find(r->ready.begin(),r->ready.end(),id)!=r->ready.end();
                 unsigned team=0;for(const auto& m:r->members)if(m.id==id){team=m.team;break;}
-                out+=std::to_string(id)+"\t"+std::to_string(detached)+"\t"+std::to_string(ready)+"\t"+std::to_string(team)+"\n";
+                const bool can_build=server_&&hosting_&&connected_now&&id!=player()&&server_->guest_build_allowed(id);
+                out+=std::to_string(id)+"\t"+std::to_string(detached)+"\t"+std::to_string(ready)+"\t"+std::to_string(team)+"\t"+std::to_string(can_build)+"\n";
             }
             return out;
         }
@@ -239,6 +240,14 @@ public:
             if(client_.constructed_layout())return action=="lan_layout_sync"?"Constructed room layout synchronized":"SANDBOX MAP JSON\n"+*client_.constructed_layout();
             if(client_.layout_pending())return "Room layout request pending";
             return client_.request_layout()?"Room layout requested; retry after synchronization":"Room layout unavailable; retry shortly";
+        }
+        if(action=="lan_build_player_allow"||action=="lan_build_player_deny"){
+            if(!server_||!hosting_||!connected()||client_.resyncing())return "Only the connected room host can build";
+            json::Value value;int id=0;
+            if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,1000000,id)||static_cast<PlayerId>(id)==player())return "Invalid player ID";
+            const bool allowed=action=="lan_build_player_allow";
+            return server_->set_player_build(player(),static_cast<PlayerId>(id),allowed)?
+                (allowed?"Player building allowed":"Player building disabled"):"Player build permission unavailable";
         }
         if(action=="lan_build_allow"||action=="lan_build_deny"){
             if(!server_||!hosting_||!connected()||client_.resyncing()||!payload.empty())return "Only the connected room host can build";

@@ -7,8 +7,8 @@ final class ActiveRoom {
     static boolean bit(String x){if(!"0".equals(x)&&!"1".equals(x))throw new IllegalArgumentException("bit");return x.equals("1");}
     static int number(String x,int min,int max){int n=Integer.parseInt(x);if(n<min||n>max)throw new IllegalArgumentException("range");return n;}
     static final class Player {
-        final int id,team;final boolean detached,ready;
-        Player(int id,boolean detached,boolean ready,int team){this.id=id;this.detached=detached;this.ready=ready;this.team=team;}
+        final int id,team;final boolean detached,ready,canBuild;
+        Player(int id,boolean detached,boolean ready,int team,boolean canBuild){this.id=id;this.detached=detached;this.ready=ready;this.team=team;this.canBuild=canBuild;}
     }
     static final class Game {
         final boolean host,connected,cooperative,guestBuild;
@@ -39,9 +39,11 @@ final class ActiveRoom {
                 ArrayList<Player> players=new ArrayList<>();Set<Integer> ids=new HashSet<>();
                 for(int i=2;i<lines.length;i++){
                     if(i==lines.length-1&&lines[i].isEmpty())continue;
-                    String[] row=lines[i].split("\t",-1);if(row.length!=4)return null;
+                    String[] row=lines[i].split("\t",-1);if(row.length!=4&&row.length!=5)return null;
                     int id=number(row[0],1,1000000);if(!ids.add(id)||players.size()>=capacity)return null;
-                    players.add(new Player(id,bit(row[1]),bit(row[2]),number(row[3],0,2)));
+                    boolean canBuild=row.length==5&&bit(row[4]);
+                    if(canBuild&&(!host||!connected||id==local||coop||competition!=0))return null;
+                    players.add(new Player(id,bit(row[1]),bit(row[2]),number(row[3],0,2),canBuild));
                 }
                 return new Game(host,connected,local,lock,h[4],capacity,competition,phase,round,countdown,coop,players,guestBuild,buildStatus);
             }catch(IllegalArgumentException ex){return null;}
