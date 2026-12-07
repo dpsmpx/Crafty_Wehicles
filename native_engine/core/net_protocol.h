@@ -679,7 +679,10 @@ public:
         p.has_drive=active_&&i->tick>=round_tick_&&tick_-i->tick<=drive_view_limit;
         return true;
     }
-    std::optional<Receipt> receive_equipment(PlayerId peer,std::span<const std::uint8_t> data){
+    // An engaged optional restricts new manual attachments to the current
+    // contract body. Zero means attachment forbidden; nullopt is free play.
+    std::optional<Receipt> receive_equipment(PlayerId peer,std::span<const std::uint8_t> data,
+        std::optional<BodyId> pickup_target={},std::uint64_t pickup_since=0){
         auto it=peers_.find(peer);auto c=decode_equipment(data);
         if(it==peers_.end()||!c||c->epoch!=epoch_||c->sequence<=it->second.sequence||c->tick>tick_||tick_-c->tick>120)return std::nullopt;
         // A command that is well-formed but impossible consumes its
@@ -694,8 +697,10 @@ public:
         bool ok=false;
         if(!active_||c->tick<round_tick_||tick_-c->tick>drive_view_limit)return Receipt{epoch_,c->sequence,false};
         using A=EquipmentAction;
+        const bool pickup=c->action==A::attach||c->action==A::grip_close;
+        if(pickup&&pickup_target&&(!*pickup_target||c->tick<pickup_since))return Receipt{epoch_,c->sequence,false};
         switch(c->action){
-            case A::attach:ok=arena_.winch_attach(peer,c->part);break;
+            case A::attach:ok=arena_.winch_attach(peer,c->part,pickup_target.value_or(0));break;
             case A::release:ok=arena_.winch_release(peer,c->part);break;
             case A::reel_in:case A::reel_out:case A::reel_stop:{
                 auto state=arena_.vehicle(peer)->winch_state(c->part);
@@ -704,7 +709,7 @@ public:
                     ok=arena_.winch_target(peer,c->part,std::clamp(target,0.6,8.0));
                 }break;
             }
-            case A::grip_close:ok=arena_.grip_close(peer,c->part);break;
+            case A::grip_close:ok=arena_.grip_close(peer,c->part,pickup_target.value_or(0));break;
             case A::grip_open:ok=arena_.grip_open(peer,c->part);break;
             case A::mechanism_min:case A::mechanism_mid:case A::mechanism_max:
                 ok=arena_.mechanism_fraction(peer,c->part,c->action==A::mechanism_min?0:c->action==A::mechanism_mid?0.5:1);break;

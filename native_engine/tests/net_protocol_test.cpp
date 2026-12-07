@@ -177,16 +177,31 @@ int main(){
     check(sound_release&&audio_host.receive_equipment(1,*sound_release)->accepted,"audio release");
     for(int i=0;i<6;++i)check(audio_host.step().has_value(),"audio release tick");
     check(audio_host.sounds()[0].coupling==2&&audio_host.sounds()[1].coupling==0,"authoritative release sampled once");
+    // Restriction is enforced after normal sequence/rate checks; a denied
+    // request cannot be replayed as a new attachment.
+    auto guarded_world=Arena::create(cargo);check(bool(guarded_world),"restricted cargo world");
+    n::Host guarded(std::move(*guarded_world),93);
+    check(guarded.join(1,*tow,{0,1,0}),"restricted tow");
+    auto g1=n::encode(n::EquipmentCommand{93,1,0,n::EquipmentAction::attach,part});
+    auto g2=n::encode(n::EquipmentCommand{93,2,0,n::EquipmentAction::attach,part});
+    auto g3=n::encode(n::EquipmentCommand{93,3,0,n::EquipmentAction::attach,part});
+    auto g4=n::encode(n::EquipmentCommand{93,4,0,n::EquipmentAction::attach,part});
+    check(g1&&g2&&g3&&g4,"restricted requests");
+    check(!guarded.receive_equipment(1,*g1,BodyId{0})->accepted&&!guarded.receive_equipment(1,*g1),"release/terminal denies new pickup and replay");
+    check(!guarded.receive_equipment(1,*g2,BodyId{9999})->accepted,"missing target never falls back to nearby crate");
+    check(!guarded.receive_equipment(1,*g3,BodyId{1000},1)->accepted,"previous-stage tick refused");
+    check(guarded.receive_equipment(1,*g4,BodyId{1000})->accepted&&guarded.arena().vehicle(1)->cargo_attached(1000),"explicit objective target attached");
     // A cooperative goal follows the actual shared cargo across peers.
     cargo.goals={{1000,{0,1.8,-5},3,3,100,0,cv::maps::CargoCondition::attached},
                  {1000,{0,1.8,-5},3,3,100,0,cv::maps::CargoCondition::released}};
     auto mission=n::CoopCargo::create(cargo);check(bool(mission),"cargo contract");
     auto empty=Arena::create(cargo);check(bool(empty),"empty arena");
     mission->step(*empty);check(mission->elapsed()==0,"empty room pauses mission");
-    mission->step(authority.arena());check(mission->completed()==1,"physical attachment advances objective");
+    check(mission->pickup_target()==1000,"active cooperative pickup");
+    mission->step(authority.arena());check(mission->completed()==1&&!mission->pickup_target(),"physical attachment advances to release-only objective");
     auto release_next=n::encode(n::EquipmentCommand{91,8,1,n::EquipmentAction::release,part});
     check(release_next&&authority.receive_equipment(1,*release_next)->accepted,"release for second objective");
-    mission->step(authority.arena());check(mission->completed()==2&&mission->result()==cv::maps::Result::success,"physical release completes co-op");
+    mission->step(authority.arena());check(mission->completed()==2&&mission->result()==cv::maps::Result::success&&!mission->pickup_target(),"physical release completes co-op");
     mission->step(authority.arena());check(mission->elapsed()==2,"terminal mission frozen");
     auto progress=n::encode(n::CargoProgress{91,8,2,0,2,2,cv::maps::Result::success});
     check(progress&&n::decode_cargo_progress(*progress)->completed==2,"progress codec");

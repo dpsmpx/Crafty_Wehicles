@@ -354,6 +354,12 @@ public:
             {"grip_close",A::grip_close},{"grip_open",A::grip_open},{"mechanism_min",A::mechanism_min},{"mechanism_mid",A::mechanism_mid},{"mechanism_max",A::mechanism_max},{"mechanism_hold",A::mechanism_hold}};
         const auto it=actions.find(action);
         if(it==actions.end())return "Command unavailable in LAN";
+        if((it->second==A::attach||it->second==A::grip_close)&&roster()&&roster()->cooperative){
+            if(!cargo()||!client_.greeting()||cargo()->result!=maps::Result::running||cargo()->completed>=cargo()->total)
+                return "Cooperative cargo objective unavailable";
+            const auto& goal=client_.greeting()->map.goals[cargo()->completed];
+            if(goal.condition==maps::CargoCondition::released)return "Release cargo at cooperative checkpoint";
+        }
         json::Value value;int part=0;
         if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,part))return "Select equipment";
         return client_.equipment(it->second,static_cast<PartId>(part))?"Request queued; check host receipt":"Request failed";

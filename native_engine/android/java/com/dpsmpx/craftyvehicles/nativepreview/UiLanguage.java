@@ -63,6 +63,12 @@ final class UiLanguage {
         RU.put("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.","Изменить историю комнаты? Все участники получат новую версию. Локальные рабочие области не изменятся до загрузки.");
         RU.put("Save the published room draft? This replaces the previous room checkpoint, not your personal blueprints. Unpublished edits are excluded.","Сохранить опубликованный чертёж комнаты? Предыдущая контрольная точка будет заменена, личные чертежи не изменятся. Неопубликованные правки не сохраняются.");
         RU.put("Cargo co-op","Совместная доставка");
+        RU.put("Cooperative contract","Кооперативный контракт");
+        RU.put("Basic cargo delivery","Базовая доставка груза");
+        RU.put("Mixed-surface two-cargo route","Два груза на смешанном покрытии");
+        RU.put("Three-cargo logistics route","Логистический маршрут с тремя грузами");
+        RU.put("Cooperative cargo objective unavailable","Текущая цель совместной доставки недоступна");
+        RU.put("Release cargo at cooperative checkpoint","Освободите груз в контрольной точке");
         RU.put("Not connected","Нет подключения");
         RU.put("Ready","Готов");
         RU.put("Not ready","Не готов");

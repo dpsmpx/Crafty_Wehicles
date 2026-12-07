@@ -87,6 +87,7 @@ class LanHost {
     std::string map_json_;
     maps::Definition map_;
     std::optional<CoopCargo> cargo_;
+    std::uint64_t cargo_stage_tick_{};
     unsigned capacity_=8;
     bool map_spawns_{};
     std::uint64_t grace_ticks_=3600,match_elapsed_{};
@@ -475,7 +476,8 @@ public:
                     if(c.socket.open()&&!c.socket.queue(encode_build_receipt({epoch_,request->serial,accepted})))c.socket.close();
                     // Requests never refresh drive input or the idle deadline.
                 }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::equipment)){
-                    auto receipt=host_.receive_equipment(c.id,*packet);
+                    auto receipt=host_.receive_equipment(c.id,*packet,
+                        cargo_?std::optional<BodyId>(cargo_->pickup_target()):std::nullopt,cargo_stage_tick_);
                     if(!receipt){++protocol_closes_;c.socket.close();}
                     else if(!c.socket.queue(encode_receipt(*receipt)))c.socket.close();
                     else c.last=host_.tick();
@@ -543,7 +545,11 @@ public:
                 phase_=outcome;host_.active(false);if(!record_result())return false;
             }
         }
-        if(cargo_)cargo_->step(host_.arena());
+        if(cargo_){
+            const auto before=cargo_->completed();
+            cargo_->step(host_.arena());
+            if(cargo_->completed()!=before)cargo_stage_tick_=host_.tick();
+        }
         if(discovery_&&!admission_locked_)discovery_->pump(host_.tick(),DiscoveryInfo{0,epoch_,port().value_or(0),static_cast<unsigned>(host_.arena().vehicles().size()),capacity_,cargo_.has_value(),competition_,code_required()});
         if(host_.tick()%6==0&&!host_.arena().vehicles().empty()&&std::none_of(connections_.begin(),connections_.end(),[](const auto& c){return c.id!=0&&c.socket.open();}))++skipped_state_ticks_;
         if(host_.tick()%6==0){

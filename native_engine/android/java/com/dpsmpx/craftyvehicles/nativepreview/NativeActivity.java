@@ -3138,6 +3138,11 @@ public final class NativeActivity extends Activity {
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
         EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText((competition==2||competition==5)?"4":match?"2":"8");capacity.setEnabled(!match);
         CheckBox selectedMap=new CheckBox(this);selectedMap.setText(tr("Use selected / imported map"));selectedMap.setEnabled(!match);
+        final Spinner cargoRoute=new Spinner(this);
+        if(cooperative){
+            cargoRoute.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+                tr(new String[]{"Basic cargo delivery","Mixed-surface two-cargo route","Three-cargo logistics route","Use selected / imported map"})));
+        }
         CheckBox advertise=new CheckBox(this);advertise.setText(tr("Advertise room on local network"));advertise.setChecked(true);
         EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Optional invitation key (64 hex characters)");
         code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);form.addView(code);
@@ -3154,7 +3159,11 @@ public final class NativeActivity extends Activity {
                 }catch(NumberFormatException ex){port.setError(tr("Invalid port"));}
             });
             TextView capacityLabel=new TextView(this);capacityLabel.setText(tr("Maximum players including host (1–8)"));
-            form.addView(capacityLabel);form.addView(capacity);form.addView(selectedMap);form.addView(advertise);
+            form.addView(capacityLabel);form.addView(capacity);
+            if(cooperative){
+                TextView routeLabel=new TextView(this);routeLabel.setText(tr("Cooperative contract"));form.addView(routeLabel);form.addView(cargoRoute);
+            }else form.addView(selectedMap);
+            form.addView(advertise);
             TextView note=new TextView(this);note.setText(tr(cooperative?"Selected map must have cargo-only goals.":match?"All players confirm ready in Game actions > Current room. 180 second limit. Service duel has repair credits.":"Sandbox uses map physics, not mission scoring."));form.addView(note);
         }
         ScrollView hostScroll=new ScrollView(this);hostScroll.addView(form);
@@ -3167,7 +3176,8 @@ public final class NativeActivity extends Activity {
                 String access=code.getText().toString();
                 if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")){editorMessage("Invalid room code");return;}
                 clearInput();modePending=true;
-                if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":competition==4?"lan_host_race":competition==5?"lan_host_capture":competition==6?"lan_host_slalom":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(selectedMap.isChecked()?1:0).put(advertise.isChecked()?1:0).put(access).toString());
+                int mapChoice=cooperative?new int[]{0,2,3,1}[cargoRoute.getSelectedItemPosition()]:selectedMap.isChecked()?1:0;
+                if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":competition==4?"lan_host_race":competition==5?"lan_host_capture":competition==6?"lan_host_slalom":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(mapChoice).put(advertise.isChecked()?1:0).put(access).toString());
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).put(access).toString());
             }catch(NumberFormatException e){editorMessage("Invalid room settings");}
         }).setNegativeButton(tr("Cancel"),null).create());

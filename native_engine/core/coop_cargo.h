@@ -25,6 +25,12 @@ public:
     std::uint32_t completed()const{return completed_;}
     std::uint32_t total()const{return static_cast<std::uint32_t>(goals_.size());}
     maps::Result result()const{return result_;}
+    const maps::Goal* active_goal()const{return result_==maps::Result::running&&completed_<goals_.size()?&goals_[completed_]:nullptr;}
+    // Zero is a denial, not a request for nearest arbitrary cargo.
+    physics::BodyId pickup_target()const{
+        const auto* goal=active_goal();
+        return goal&&goal->condition!=maps::CargoCondition::released?goal->body:0;
+    }
     void step(const physics::Arena& arena){
         if(result_!=maps::Result::running)return;
         if(arena.vehicles().empty()){hold_=0;return;}

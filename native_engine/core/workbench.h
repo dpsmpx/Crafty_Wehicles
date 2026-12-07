@@ -1204,14 +1204,18 @@ public:
                 int capacity=8,selected=0,discover=0;
                 const auto* row=value.as<json::Value::Array>();
                 if(!row||row->size()!=5||!domain::integer(&(*row)[0],1024,65535,port)||
-                   !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,1,selected)||
+                   !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,3,selected)||
                    !domain::integer(&(*row)[3],0,1,discover))return "Invalid room settings";
                 const auto* code=(*row)[4].as<std::string>();if(!code||!net::valid_room_code(*code))return "Invalid room code";
                 const bool cooperative=action=="lan_host_coop";
                 const auto competition=action=="lan_host_duel"?net::Competition::duel:action=="lan_host_teams"?net::Competition::teams:action=="lan_host_service"?net::Competition::service_duel:action=="lan_host_race"?net::Competition::race:action=="lan_host_capture"?net::Competition::capture:action=="lan_host_slalom"?net::Competition::slalom:net::Competition::none;
                 if(competition!=net::Competition::none&&(static_cast<unsigned>(capacity)!=net::match_capacity(competition)||selected))return "Match requires configured team size and built-in arena";
-                if(selected&&!map_enabled_)return "Select or import a map first";
-                const auto* map=selected?&map_editor_.design():nullptr;
+                if(selected>1&&!cooperative)return "Invalid room settings";
+                if(selected==1&&!map_enabled_)return "Select or import a map first";
+                std::optional<maps::Definition> builtin;
+                if(selected==2)builtin=play::convoy_route();
+                if(selected==3)builtin=play::convoy_supply_route();
+                const auto* map=selected==1?&map_editor_.design():builtin?&*builtin:nullptr;
                 if(map){
                     const auto reason=maps::admission(*map,editor_.design());if(!reason.empty())return reason;
                     if(cooperative&&!net::CoopCargo::create(*map))return "Selected map requires supported cargo-only goals for co-op";

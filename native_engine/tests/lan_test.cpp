@@ -441,6 +441,38 @@ static int dedicated_sandbox_test(){
     check(!admin.apply(*room,*clear,stop)&&!parse_admin("445 4 build-clear 1")&&!parse_admin("445 4 build-allow"),"strict local commands");
     return 0;
 }
+static int coop_logistics_test(){
+    SocketRuntime sockets;check(sockets.ready(),"cooperative logistics sockets");
+    auto tow=cv::engineering::preset("tow");check(bool(tow),"cooperative tow draft");
+    const auto route=cv::play::convoy_route(),supply=cv::play::convoy_supply_route();
+    check(CoopCargo::create(route)&&route.goals.size()==6&&CoopCargo::create(supply)&&supply.goals.size()==9,"built-in multi-cargo contracts");
+    auto map=cv::play::convoy_yard();
+    map.objects={{{1000,PropKind::crate,{0,1.8,-5},{0.5,0.5,0.5},20,{}},false},
+                 {{1001,PropKind::crate,{4,0.5,0},{0.5,0.5,0.5},20,{}},false}};
+    map.spawn={0,1,0};
+    map.goals={{1000,{0,0.5,-5},3,3,100,0.1,cv::maps::CargoCondition::attached},
+               {1000,{0,0.5,-5},3,3,100,0.1,cv::maps::CargoCondition::released}};
+    auto room=LanHost::create(map,446,"127.0.0.1",0,true,2,true);
+    check(room&&room->port(),"cooperative logistics room");
+    auto peer=LanClient::connect("127.0.0.1",*room->port(),*tow);check(bool(peer),"cooperative tow peer");
+    const auto pump=[&]{check(peer->poll()&&room->tick(),"cooperative logistics pump");};
+    for(unsigned i=0;i<200&&!peer->cargo();++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(peer->cargo()&&peer->cargo()->completed==0,"initial objective delivered");
+    const auto id=peer->greeting()->player;
+    const auto part=*room->host().arena().vehicle(id)->first_winch();
+    check(room->test_place(id,{0,1,0})&&peer->equipment(EquipmentAction::attach,part),"request contract cargo");
+    for(unsigned i=0;i<120&&(!peer->receipt()||peer->cargo()->completed<1);++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(peer->receipt()&&peer->receipt()->accepted&&peer->cargo()->completed==1&&room->host().arena().vehicle(id)->cargo_attached(1000)&&!room->host().arena().vehicle(id)->cargo_attached(1001),"only contract body attached");
+    const auto old=peer->receipt()->sequence;
+    check(peer->equipment(EquipmentAction::release,part),"release cargo");
+    for(unsigned i=0;i<120&&(!peer->receipt()||peer->receipt()->sequence==old||peer->cargo()->result==cv::maps::Result::running);++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(peer->receipt()->accepted&&peer->cargo()->result==cv::maps::Result::success,"physical release completes shared contract");
+    const auto released=peer->receipt()->sequence;
+    check(peer->equipment(EquipmentAction::attach,part),"terminal pickup request");
+    for(unsigned i=0;i<120&&peer->receipt()->sequence==released;++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(peer->receipt()->sequence>released&&!peer->receipt()->accepted&&room->host().arena().vehicle(id)->cargo_free(1000),"terminal pickup refused without disconnect");
+    return 0;
+}
 static int regression_test(){
     std::cerr<<"LAN regression start\n";
     staged_join_test();
@@ -1390,6 +1422,7 @@ static int editor_checkpoint_test(){
     return 0;
 }
 int main(int argc,char** argv){
+    if(argc==2&&std::string_view(argv[1])=="--coop-logistics")return coop_logistics_test();
     if(argc==2&&std::string_view(argv[1])=="--sandbox-dedicated")return dedicated_sandbox_test();
     if(argc==2&&std::string_view(argv[1])=="--sandbox-host")return sandbox_host_test();
     if(argc==2&&std::string_view(argv[1])=="--sandbox-guest")return sandbox_guest_test();
