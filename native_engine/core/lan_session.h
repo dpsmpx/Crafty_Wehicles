@@ -98,7 +98,7 @@ class LanHost {
     std::vector<Roster> history_;
     bool admission_locked_{};
     PlayerId build_operator_{};
-    bool guest_build_{};
+    bool guest_build_{},dedicated_build_admin_{};
     std::map<PlayerId,bool> guest_build_overrides_;
     std::uint64_t build_revision_=1,layout_revision_=1;
     std::shared_ptr<TlsContext> tls_;
@@ -227,7 +227,7 @@ public:
         return it==guest_build_overrides_.end()?guest_build_:it->second;
     }
     bool build_admin(PlayerId player)const{
-        return free_play_layout()&&player&&(!build_operator_||build_operator_==player)&&
+        return !dedicated_build_admin_&&free_play_layout()&&player&&(!build_operator_||build_operator_==player)&&
             std::any_of(connections_.begin(),connections_.end(),[&](const auto& c){return c.id==player&&c.socket.open();});
     }
     void publish_build_policy(){
@@ -250,9 +250,34 @@ public:
         if(changed)publish_build_policy();
         return true;
     }
+    // Selected only by the local dedicated runtime at creation.
+    void enable_dedicated_build_admin(){dedicated_build_admin_=true;}
+    bool dedicated_build_admin()const{return dedicated_build_admin_&&free_play_layout();}
+    bool set_dedicated_build(PlayerId target,bool allowed){
+        if(!dedicated_build_admin()||build_revision_==UINT64_MAX)return false;
+        if(!target){
+            const bool changed=guest_build_!=allowed||!guest_build_overrides_.empty();
+            guest_build_=allowed;guest_build_overrides_.clear();
+            if(changed)publish_build_policy();
+            return true;
+        }
+        if(!host_.arena().vehicle(target))return false;
+        const bool changed=guest_build_allowed(target)!=allowed;
+        if(allowed==guest_build_)guest_build_overrides_.erase(target);
+        else guest_build_overrides_[target]=allowed;
+        if(changed)publish_build_policy();
+        return true;
+    }
+    bool dedicated_cleanup(){
+        if(!dedicated_build_admin())return false;
+        const auto before=host_.arena().sandbox_count();
+        const auto result=host_.sandbox_cleanup("lan_sandbox_clear");
+        publish_layout_change(before);
+        return result=="Temporary objects cleared"||result=="No temporary objects";
+    }
     // Local operator path only, not a TCP packet handler.
     std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload={}){
-        if(!free_play_layout())return "Sandbox tools unavailable in this mode";
+        if(!free_play_layout()||dedicated_build_admin_)return "Sandbox tools unavailable in this mode";
         if(!std::any_of(connections_.begin(),connections_.end(),[&](const auto& c){return c.id==player&&c.id&&c.socket.open();}))
             return "Only the connected room host can build";
         if(build_operator_&&build_operator_!=player)return "Only the connected room host can build";
@@ -444,8 +469,8 @@ public:
                     const bool fresh=!c.build_serial||host_.tick()-c.build_tick>=30;
                     c.build_serial=request->serial;if(fresh)c.build_tick=host_.tick();
                     const auto before=host_.arena().sandbox_count();
-                    const bool accepted=fresh&&free_play_layout()&&guest_build_allowed(c.id)&&build_operator_&&c.id!=build_operator_&&
-                        request->revision==build_revision_&&host_.sandbox_command(c.id,"lan_sandbox_spawn",request->placement,build_operator_)=="Temporary object placed";
+                    const bool accepted=fresh&&free_play_layout()&&guest_build_allowed(c.id)&&(dedicated_build_admin_||build_operator_)&&c.id!=build_operator_&&
+                        request->revision==build_revision_&&host_.sandbox_command(c.id,"lan_sandbox_spawn",request->placement,build_operator_,dedicated_build_admin_)=="Temporary object placed";
                     publish_layout_change(before);
                     if(c.socket.open()&&!c.socket.queue(encode_build_receipt({epoch_,request->serial,accepted})))c.socket.close();
                     // Requests never refresh drive input or the idle deadline.

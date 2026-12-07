@@ -98,7 +98,7 @@ public final class ServerService extends Service {
     boolean adminBusy(){return adminPending;}
     void adminFor(long run,int action,int player){
         if(!invitationActive(run))return;
-        if(action==2){ServerDashboard d=dashboard();if(d==null||!d.contains(player))return;}
+        if(action==2||((action==3||action==4)&&player!=0)){ServerDashboard d=dashboard();if(d==null||!d.contains(player))return;}
         admin(action,player);
     }
     private Notification notification(){

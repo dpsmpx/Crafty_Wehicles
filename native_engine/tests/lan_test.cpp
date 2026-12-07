@@ -414,6 +414,33 @@ static int sandbox_guest_test(){
     }
     return 0;
 }
+static int dedicated_sandbox_test(){
+    SocketRuntime sockets;check(sockets.ready(),"dedicated construction sockets");
+    auto draft=cv::engineering::preset("rover");check(bool(draft),"dedicated construction draft");
+    auto room=LanHost::create(cv::play::match_yard(),445,"127.0.0.1",0,false,2);
+    check(room&&room->port(),"headless sandbox");
+    room->enable_dedicated_build_admin();
+    LocalAdmin admin;bool stop=false;
+    auto allow=parse_admin("445 1 build-allow 0");
+    check(allow&&admin.apply(*room,*allow,stop)==true&&!stop,"local global grant before any player");
+    auto peer=LanClient::connect("127.0.0.1",*room->port(),*draft);check(bool(peer),"dedicated builder");
+    const auto pump=[&]{check(peer->poll()&&room->tick(),"headless construction pump");};
+    for(unsigned i=0;i<200&&(!peer->roster()||!peer->guest_build_allowed());++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(peer->roster()&&peer->guest_build_allowed(),"dedicated policy delivered");
+    const auto id=peer->greeting()->player;
+    check(!room->set_guest_build(id,true),"dedicated player cannot become operator");
+    const auto center=room->host().arena().vehicle(id)->body().pose().center;
+    check(room->test_place(id,center)&&peer->request_build("crate:front:10:0"),"dedicated placement");
+    for(unsigned i=0;i<120&&peer->build_status()==1;++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+    check(peer->build_status()==2&&room->host().arena().world().body(900000)&&room->layout_revision()==2,"headless construction accepted");
+    auto deny=parse_admin("445 2 build-deny "+std::to_string(id));
+    check(deny&&admin.apply(*room,*deny,stop)==true&&!room->guest_build_allowed(id),"dedicated individual revoke");
+    check(room->kick(id)&&room->host().arena().vehicles().empty()&&room->host().arena().world().body(900000),"construction survives all departures");
+    auto clear=parse_admin("445 3 build-clear");
+    check(clear&&admin.apply(*room,*clear,stop)==true&&!room->host().arena().world().body(900000)&&room->layout_revision()==3,"headless cleanup with zero players");
+    check(!admin.apply(*room,*clear,stop)&&!parse_admin("445 4 build-clear 1")&&!parse_admin("445 4 build-allow"),"strict local commands");
+    return 0;
+}
 static int regression_test(){
     std::cerr<<"LAN regression start\n";
     staged_join_test();
@@ -1363,6 +1390,7 @@ static int editor_checkpoint_test(){
     return 0;
 }
 int main(int argc,char** argv){
+    if(argc==2&&std::string_view(argv[1])=="--sandbox-dedicated")return dedicated_sandbox_test();
     if(argc==2&&std::string_view(argv[1])=="--sandbox-host")return sandbox_host_test();
     if(argc==2&&std::string_view(argv[1])=="--sandbox-guest")return sandbox_guest_test();
     if(argc==2&&std::string_view(argv[1])=="--shared-editor")return shared_editor_test();

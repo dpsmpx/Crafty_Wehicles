@@ -39,6 +39,7 @@ int main(int argc,char** argv){
         std::string_view option=argv[i];
         if(option=="--help"){
             std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel | --race | --capture | --slalom] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
+                <<"Admin file: epoch serial build-allow ID / build-deny ID (0 = all), build-clear; sandbox only.\n"
                 <<"History: up to four 1 MiB append-only segments (base, .1, .2, .3); archive offline when full. No automatic deletion.\n"
                 <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; TLS 1.3; open rooms lack authentication, set CV_ROOM_CODE to a random 64-hex key.\n";
             return 0;
@@ -94,6 +95,7 @@ int main(int argc,char** argv){
     std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
     auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),competition,grace*120,room_code);
     if(!server||!server->port()){std::cerr<<"Could not open LAN listener or invalid cooperative cargo contract\n";return 1;}
+    server->enable_dedicated_build_admin();
     if(discover&&!server->enable_discovery(bind))std::cerr<<"UDP discovery unavailable; direct TCP connection remains available\n";
     std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
     std::cout<<"Listening on "<<bind<<":"<<*server->port()<<" | 120 Hz | epoch "<<server->epoch()<<" | trusted LAN only | discovery "<<(server->discovery_endpoint()?"on":"off")<<std::endl;

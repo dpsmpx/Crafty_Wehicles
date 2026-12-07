@@ -32,6 +32,12 @@ final class ServerLanguage {
         RU.put("No players","Нет игроков");
         RU.put("Room administration","Управление комнатой");
         RU.put("Player roster","Список игроков");
+        RU.put("Allow all builders","Разрешить всем");
+        RU.put("Deny all builders","Запретить всем");
+        RU.put("Clear construction","Очистить постройки");
+        RU.put("Remove unattached temporary objects?","Удалить незакреплённые временные объекты?");
+        RU.put("Allow building","Разрешить строительство");
+        RU.put("Deny building","Запретить строительство");
         RU.put("Recent matches","Последние матчи");
         RU.put("Saved match history","Сохранённая история матчей");
         RU.put("Saved history remains on this device.","Сохранённая история остаётся на устройстве.");

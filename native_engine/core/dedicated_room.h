@@ -56,6 +56,7 @@ public:
         room->host_=LanHost::create(*map,epoch,bind,config.port,config.cooperative,config.capacity,room->custom_map_,config.competition,
                                    std::uint64_t(config.grace_seconds)*120,config.code);
         if(!room->host_)return {};
+        room->host_->enable_dedicated_build_admin();
         if(!journal_path.empty()){
             if(!room->journal_.open(journal_path))return {};
         }
@@ -105,6 +106,8 @@ public:
     std::uint64_t long_gaps()const{return long_gaps_;}
     void lock(bool enabled){host_->lock_admission(enabled);}
     bool kick(PlayerId id){return host_->kick(id);}
+    bool build_permission(PlayerId id,bool allowed){return host_->set_dedicated_build(id,allowed);}
+    bool clear_construction(){return host_->dedicated_cleanup();}
     std::string status()const{
         std::ostringstream out;
         out<<std::fixed<<std::setprecision(2);
@@ -137,9 +140,9 @@ public:
         std::ostringstream out;
         out<<"SERVER_UI1\t"<<host_->port().value_or(0)<<"\t"<<host_->capacity()<<"\t"
            <<unsigned(host_->admission_locked())<<"\t"<<unsigned(host_->code_required())<<"\t"
-           <<unsigned(host_->discovery_endpoint().has_value())<<"\t"<<journal_.bytes()<<"\t"<<journal_.segment_count()<<"\t"<<unsigned(journal_.failed());
+           <<unsigned(host_->discovery_endpoint().has_value())<<"\t"<<journal_.bytes()<<"\t"<<journal_.segment_count()<<"\t"<<unsigned(journal_.failed())<<"\t"<<unsigned(host_->dedicated_build_admin())<<"\t"<<unsigned(host_->guest_build_allowed());
         for(const auto& [id,v]:host_->host().arena().vehicles()){
-            (void)v;out<<"\n"<<id<<"\t"<<unsigned(host_->player_reserved(id));
+            (void)v;out<<"\n"<<id<<"\t"<<unsigned(host_->player_reserved(id))<<"\t"<<unsigned(host_->guest_build_allowed(id));
         }
         return out.str();
     }

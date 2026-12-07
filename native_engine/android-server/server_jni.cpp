@@ -63,6 +63,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_server_Serv
         auto* instance=room(handle);if(!instance)return JNI_FALSE;
         if(action==0||action==1){instance->lock(action==0);return JNI_TRUE;}
         if(action==2&&player>0&&player<=1000000)return instance->kick(static_cast<cv::physics::PlayerId>(player))?JNI_TRUE:JNI_FALSE;
+        if((action==3||action==4)&&player>=0&&player<=1000000)return instance->build_permission(static_cast<cv::physics::PlayerId>(player),action==3)?JNI_TRUE:JNI_FALSE;
+        if(action==5&&player==0)return instance->clear_construction()?JNI_TRUE:JNI_FALSE;
     }catch(...){}
     return JNI_FALSE;
 }

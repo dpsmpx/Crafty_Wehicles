@@ -422,6 +422,7 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME cv_lan COMMAND cv_lan_test)
   add_test(NAME cv_lan_sandbox_host COMMAND cv_lan_test --sandbox-host)
+  add_test(NAME cv_lan_sandbox_dedicated COMMAND cv_lan_test --sandbox-dedicated)
   add_test(NAME cv_lan_sandbox_guest COMMAND cv_lan_test --sandbox-guest)
   # Separate processes release sockets, TLS buffers and large stack fixtures.
   add_test(NAME cv_lan_shared_editor COMMAND cv_lan_test --shared-editor)

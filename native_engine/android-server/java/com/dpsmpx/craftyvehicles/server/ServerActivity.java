@@ -177,9 +177,25 @@ public final class ServerActivity extends Activity {
         shareInvitation.setEnabled(d!=null&&!d.locked&&config!=null&&config.lan);
         setText(journalSummary,d==null?ServerLanguage.text("Saved history remains on this device."):ServerLanguage.text("Journal usage")+": "+d.journalBytes+" B · "+d.segments+"/4"+(d.journalFailed?" · "+ServerLanguage.text("Journal full or failed"):""));
         journalSummary.setTextColor(d!=null&&d.journalFailed?CvPalette.ERROR:CvPalette.MUTED);
-        String signature=d==null?"none":Long.toString(owner.roomGeneration())+":"+d.players.stream().map(x->x.id+":"+x.reserved).collect(java.util.stream.Collectors.joining(","));
+        String signature=d==null?"none":Long.toString(owner.roomGeneration())+":"+d.buildAvailable+":"+d.globalBuild+":"+d.players.stream().map(x->x.id+":"+x.reserved+":"+x.canBuild).collect(java.util.stream.Collectors.joining(","));
         if(!signature.equals(rosterSignature)){
             rosterSignature=signature;playerRows.removeAllViews();
+            if(d!=null&&d.buildAvailable){
+                final long run=owner.roomGeneration();
+                LinearLayout controls=new LinearLayout(this);
+                for(int action:new int[]{3,4,5}){
+                    Button b=new Button(this);b.setText(ServerLanguage.text(action==3?"Allow all builders":action==4?"Deny all builders":"Clear construction"));
+                    style(b,false,action==5);controls.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+                    b.setOnClickListener(v->{
+                        if(service!=owner||!owner.invitationActive(run))return;
+                        if(action==5)new AlertDialog.Builder(this).setMessage(ServerLanguage.text("Remove unattached temporary objects?"))
+                            .setPositiveButton(ServerLanguage.text("Remove"),(dialog,which)->owner.adminFor(run,5,0))
+                            .setNegativeButton(ServerLanguage.text("Cancel"),null).show();
+                        else owner.adminFor(run,action,0);
+                    });
+                }
+                playerRows.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+            }
             if(d==null||d.players.isEmpty()){
                 TextView empty=new TextView(this);empty.setText(ServerLanguage.text(d==null?"No active room":"No players"));empty.setTextColor(CvPalette.MUTED);playerRows.addView(empty);
             }else for(ServerDashboard.Player entry:d.players){
@@ -194,12 +210,20 @@ public final class ServerActivity extends Activity {
                         .setPositiveButton(ServerLanguage.text("Remove"),(dialog,which)->{if(service==owner)owner.adminFor(run,2,entry.id);})
                         .setNegativeButton(ServerLanguage.text("Cancel"),null).show();
                 });
+                if(d.buildAvailable){
+                    Button build=new Button(this);build.setText(ServerLanguage.text(entry.canBuild?"Deny building":"Allow building"));style(build,false,false);row.addView(build);
+                    build.setOnClickListener(v->{if(service==owner)owner.adminFor(run,entry.canBuild?4:3,entry.id);});
+                }
                 playerRows.addView(row,new LinearLayout.LayoutParams(-1,-2));
             }
         }
         for(int i=0;i<playerRows.getChildCount();i++){
             View row=playerRows.getChildAt(i);
-            if(row instanceof LinearLayout)((LinearLayout)row).getChildAt(1).setEnabled(d!=null&&!owner.adminBusy());
+            if(row instanceof LinearLayout){
+                LinearLayout group=(LinearLayout)row;
+                for(int j=0;j<group.getChildCount();j++)if(group.getChildAt(j) instanceof Button)
+                    group.getChildAt(j).setEnabled(d!=null&&!owner.adminBusy());
+            }
         }
         boolean notifications=Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;
         setText(permissionSummary,ServerLanguage.text(notifications?"Notification permission granted":"Notification permission not granted"));

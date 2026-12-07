@@ -73,14 +73,12 @@ public:
         for(const auto& [player,v]:vehicles_)if(v.clusters_.contains(id))return player;
         return std::nullopt;
     }
-    // The server explicitly identifies the operator; guests may only place.
-    // Transfer placement bookkeeping to the host so guest departure cannot
-    // orphan the original descriptors or prevent subsequent host cleanup.
-    std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload,PlayerId operator_id=0){
+    // Temporary construction belongs to the arena, never a vehicle.
+    std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload,PlayerId operator_id=0,bool dedicated=false){
         if(!operator_id)operator_id=player;
-        auto it=vehicles_.find(player),owner=vehicles_.find(operator_id);
-        if(it==vehicles_.end()||owner==vehicles_.end()||(sandbox_operator_&&sandbox_operator_!=operator_id)||
-           (player!=operator_id&&action!="lan_sandbox_spawn"))return "Only the connected room host can build";
+        auto it=vehicles_.find(player);
+        if(it==vehicles_.end()||(!dedicated&&(!vehicles_.contains(operator_id)||(sandbox_operator_&&sandbox_operator_!=operator_id)||
+           (player!=operator_id&&action!="lan_sandbox_spawn")))||(dedicated&&action!="lan_sandbox_spawn"))return "Only the connected room host can build";
         auto& v=it->second;
         if(action=="lan_sandbox_spawn"){
             const auto kind=payload.substr(0,payload.find(':'));
@@ -89,15 +87,11 @@ public:
             if(!bridge&&sandbox_base_objects_+live_objects>=128)return "Sandbox object limit reached";
             const auto result=play::sandbox_place(v,ground_,sandbox_next_,sandbox_objects_,sandbox_base_bridges_,payload);
             if(result=="Temporary object placed"){
-                sandbox_operator_=operator_id;
+                if(!dedicated)sandbox_operator_=operator_id;
                 const auto& item=sandbox_objects_.back();
-                if(player!=operator_id&&!item.fixed){
+                if(!item.fixed){
                     const auto count=item.bridge?item.bridge->segments:1u;
-                    for(unsigned i=0;i<count;++i){
-                        const auto id=item.id+i;
-                        std::erase(v.props_,id);
-                        owner->second.props_.push_back(id);
-                    }
+                    for(unsigned i=0;i<count;++i)std::erase(v.props_,item.id+i);
                 }
                 if(!item.fixed&&!item.bridge){
                     towable_.insert(item.id);
@@ -106,12 +100,38 @@ public:
             }
             return result;
         }
-        if(action!="lan_sandbox_remove"&&action!="lan_sandbox_clear")return "Invalid sandbox command";
         if(!payload.empty())return "Invalid sandbox command";
+        return sandbox_cleanup(action);
+    }
+    // Local server operator only. Membership is checked by the caller.
+    std::string sandbox_cleanup(std::string_view action){
+        if(action!="lan_sandbox_remove"&&action!="lan_sandbox_clear")return "Invalid sandbox command";
         if(sandbox_objects_.empty())return "No temporary objects";
         const auto remove=[&](const play::SandboxObject& item){
-            const bool ok=item.bridge?v.remove_sandbox_bridge(*item.bridge):
-                item.fixed?v.remove_sandbox_obstacle(item.id):v.remove_free_prop(item.id);
+            bool ok=false;
+            if(item.fixed)ok=world_->remove_obstacle(item.id);
+            else{
+                std::set<BodyId> ids;
+                const auto count=item.bridge?item.bridge->segments:1u;
+                for(unsigned i=0;i<count;++i){
+                    const auto id=item.id+i;
+                    if(!world_->body(id)||owner(id))return false;
+                    ids.insert(id);
+                }
+                const auto external=[&](const auto& links,bool own){
+                    for(const auto& j:links){
+                        if(j.broken)continue;
+                        const bool a=ids.contains(j.a),b=ids.contains(j.b);
+                        if(!a&&!b)continue;
+                        if(own&&((a&&b)||(a&&!j.b)||(b&&!j.a)))continue;
+                        return true;
+                    }
+                    return false;
+                };
+                if(external(world_->pins(),item.bridge.has_value())||external(world_->ropes(),item.bridge.has_value())||
+                   external(world_->actuators(),false)||external(world_->springs(),false))return false;
+                ok=world_->remove_bodies(ids);
+            }
             if(ok&&!item.fixed&&!item.bridge){
                 towable_.erase(item.id);
                 for(auto& [id,vehicle]:vehicles_){(void)id;vehicle.towable_.erase(item.id);}

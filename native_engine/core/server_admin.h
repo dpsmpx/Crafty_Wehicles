@@ -3,7 +3,7 @@
 #include <charconv>
 #include <sstream>
 namespace cv::net {
-enum class AdminAction {status,lock,unlock,kick,stop};
+enum class AdminAction {status,lock,unlock,kick,stop,build_allow,build_deny,build_clear};
 struct AdminCommand {std::uint64_t epoch{},serial{};AdminAction action{};PlayerId player{};};
 inline std::optional<AdminCommand> parse_admin(std::string_view text){
     if(text.empty()||text.size()>256||text.find('\0')!=std::string_view::npos)return std::nullopt;
@@ -19,9 +19,11 @@ inline std::optional<AdminCommand> parse_admin(std::string_view text){
     else if(action=="lock")c.action=AdminAction::lock;
     else if(action=="unlock")c.action=AdminAction::unlock;
     else if(action=="stop")c.action=AdminAction::stop;
-    else if(action=="kick"){
-        c.action=AdminAction::kick;std::uint64_t id=0;
-        if(!(input>>player)||!number(player,id)||!id||id>1000000)return std::nullopt;
+    else if(action=="build-clear")c.action=AdminAction::build_clear;
+    else if(action=="kick"||action=="build-allow"||action=="build-deny"){
+        c.action=action=="kick"?AdminAction::kick:action=="build-allow"?AdminAction::build_allow:AdminAction::build_deny;
+        std::uint64_t id=0;
+        if(!(input>>player)||!number(player,id)||(action=="kick"&&!id)||id>1000000)return std::nullopt;
         c.player=static_cast<PlayerId>(id);
     }else return std::nullopt;
     if(input>>extra)return std::nullopt;
@@ -41,6 +43,9 @@ public:
             case AdminAction::unlock:host.lock_admission(false);return true;
             case AdminAction::kick:return host.kick(c.player);
             case AdminAction::stop:stop=true;return true;
+            case AdminAction::build_allow:return host.set_dedicated_build(c.player,true);
+            case AdminAction::build_deny:return host.set_dedicated_build(c.player,false);
+            case AdminAction::build_clear:return host.dedicated_cleanup();
         }
         return false;
     }
