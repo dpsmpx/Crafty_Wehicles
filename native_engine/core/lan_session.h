@@ -58,6 +58,22 @@ inline std::optional<Welcome> decode_welcome(std::span<const std::uint8_t> bytes
     if(!r.done()||!w.player||w.player>1000000||!w.token.valid()||!maps::decode(std::string_view(reinterpret_cast<const char*>(bytes.data()+41),bytes.size()-41),w.map))return std::nullopt;
     return w;
 }
+// Revision announcements are tiny and reliable; full maps are pulled explicitly.
+// Empty state is a bounded refusal (rate limit, pressure or invalid export).
+struct LayoutMarker {std::uint64_t epoch{},revision{};};
+inline Bytes layout_marker(Kind kind,LayoutMarker m){
+    Writer w;w.header(kind,m.epoch);w.u64(m.revision);return w.finish();
+}
+inline std::optional<LayoutMarker> decode_layout_marker(Kind kind,std::span<const std::uint8_t> bytes){
+    if(bytes.size()!=21)return std::nullopt;
+    Reader r(bytes);auto epoch=r.header(kind);if(!epoch)return std::nullopt;
+    const auto revision=r.u64();if(!r.done()||!revision)return std::nullopt;
+    return LayoutMarker{*epoch,revision};
+}
+inline std::optional<Bytes> layout_state(LayoutMarker m,std::string_view json){
+    if(!m.epoch||!m.revision||json.size()>max_snapshot-16)return std::nullopt;
+    auto b=layout_marker(Kind::layout_state,m);b.insert(b.end(),json.begin(),json.end());return b;
+}
 // Trusted LAN prototype. Identity is assigned to a TCP connection, never
 // accepted from gameplay payloads. TLS 1.3; PSK rooms authenticate the
 // shared invite key. Open rooms have no first-contact identity verification.
@@ -83,7 +99,7 @@ class LanHost {
     bool admission_locked_{};
     PlayerId build_operator_{};
     bool guest_build_{};
-    std::uint64_t build_revision_=1;
+    std::uint64_t build_revision_=1,layout_revision_=1;
     std::shared_ptr<TlsContext> tls_;
     std::uint64_t wire_tx_retired_{},wire_rx_retired_{};
     std::uint64_t delta_builds_{},delta_reuses_{},skipped_state_ticks_{},adaptive_skips_{},deferred_frames_{};
@@ -94,7 +110,7 @@ class LanHost {
     struct Reservation {PlayerId id{};unsigned slot{};std::uint64_t expires{};};
     std::map<ResumeToken,Reservation> detached_;
     std::optional<DiscoveryResponder> discovery_;
-    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline{};bool force_full=false;ResumeToken token{};std::uint64_t vote_serial{};bool ready=false;SnapshotPacing pacing{};std::uint64_t last_replaced{};std::size_t send_budget=65536;std::uint64_t build_serial{},build_tick{};};
+    struct Connection {FramedSocket socket;PlayerId id{};unsigned slot{};std::uint64_t last{},echo_serial{},echo_tick{},last_send{},sent{},resync_serial{};std::shared_ptr<const Baseline> baseline{};bool force_full=false;ResumeToken token{};std::uint64_t vote_serial{};bool ready=false;SnapshotPacing pacing{};std::uint64_t last_replaced{};std::size_t send_budget=65536;std::uint64_t build_serial{},build_tick{},layout_tick{};bool layout_requested=false;};
     std::vector<Connection> connections_;
     PlayerId next_id_=1;
     std::uint64_t retired_replaced_{},slow_disconnects_{};
@@ -117,6 +133,14 @@ class LanHost {
     bool send_build_policy(Connection& c){
         return !free_play_layout()||c.socket.queue(encode_build_policy({epoch_,build_revision_,guest_build_}));
     }
+    bool send_layout_revision(Connection& c){
+        return !free_play_layout()||c.socket.queue(layout_marker(Kind::layout_revision,{epoch_,layout_revision_}));
+    }
+    void publish_layout_change(std::size_t before){
+        if(before==host_.arena().sandbox_count())return;
+        ++layout_revision_;
+        for(auto& c:connections_)if(c.id&&c.socket.open()&&!send_layout_revision(c))c.socket.close();
+    }
     bool send_history(Connection& c){
         if(competition_==Competition::none)return true;
         auto packet=encode_history(epoch_,history_);return packet&&c.socket.queue(*packet);
@@ -138,7 +162,7 @@ class LanHost {
             const auto saved=it->second;
             auto packet=welcome(epoch_,host_.tick(),saved.id,map_json_,resume->second);
             if(!packet||!c.socket.queue(*packet)||!host_.stop_peer(saved.id,true))return false;
-            c.id=saved.id;c.slot=saved.slot;c.token=resume->second;c.last=host_.tick();detached_.erase(it);++resumed_;return send_history(c)&&send_build_policy(c);
+            c.id=saved.id;c.slot=saved.slot;c.token=resume->second;c.last=host_.tick();detached_.erase(it);++resumed_;return send_history(c)&&send_build_policy(c)&&send_layout_revision(c);
         }
         if(admission_locked_||(phase_!=MatchPhase::none&&phase_!=MatchPhase::waiting))return false;
         auto design=decode_hello(data);if(!design||next_id_==0||next_id_>1000000||!maps::admission(map_,*design).empty())return false;
@@ -175,7 +199,7 @@ class LanHost {
             c.id=next_id_++;c.slot=slot;c.last=host_.tick();c.token=token;++admitted_;
             if(phase_!=MatchPhase::none){designs_.emplace(c.id,std::move(*design));if(!host_.team(c.id,slot%2+1))return false;}
             auto packet=welcome(epoch_,host_.tick(),c.id,map_json_,c.token);
-            return packet&&c.socket.queue(*packet)&&send_history(c)&&send_build_policy(c);
+            return packet&&c.socket.queue(*packet)&&send_history(c)&&send_build_policy(c)&&send_layout_revision(c);
         }
         return false;
     }
@@ -217,8 +241,11 @@ public:
             return json?"SANDBOX MAP JSON\n"+*json:"Sandbox map export failed";
         }
         if(build_operator_&&build_operator_!=player)return "Only the connected room host can build";
-        return host_.sandbox_command(player,action,payload);
+        const auto before=host_.arena().sandbox_count();
+        const auto result=host_.sandbox_command(player,action,payload);
+        publish_layout_change(before);return result;
     }
+    std::uint64_t layout_revision()const{return layout_revision_;}
     std::uint64_t epoch()const{return epoch_;}
     const std::vector<Roster>& history()const{return history_;}
     bool admission_locked()const{return admission_locked_;}
@@ -376,14 +403,28 @@ public:
                         c.echo_tick=host_.tick();auto reply=encode_echo(Kind::pong,*echo);
                         if(!reply||!c.socket.queue(*reply))c.socket.close();
                     }
+                }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::layout_request)){
+                    auto request=decode_layout_marker(Kind::layout_request,*packet);
+                    if(!request||request->epoch!=epoch_||request->revision>layout_revision_||!free_play_layout()){
+                        ++protocol_closes_;c.socket.close();continue;
+                    }
+                    const bool fresh=!c.layout_requested||host_.tick()-c.layout_tick>=120;
+                    if(fresh){c.layout_requested=true;c.layout_tick=host_.tick();}
+                    std::optional<std::string> json;
+                    if(fresh&&c.socket.pending()<=max_frame/2)json=maps::encode(host_.arena().sandbox_layout(map_));
+                    if(json&&json->size()>max_snapshot-16)json.reset();
+                    auto reply=layout_state({epoch_,layout_revision_},json?std::string_view(*json):std::string_view{});
+                    if(!reply||!c.socket.queue(*reply))c.socket.close();
                 }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::build_request)){
                     auto request=decode_build_request(*packet);
                     if(!request||request->epoch!=epoch_||request->serial<=c.build_serial){++protocol_closes_;c.socket.close();continue;}
                     const bool fresh=!c.build_serial||host_.tick()-c.build_tick>=30;
                     c.build_serial=request->serial;if(fresh)c.build_tick=host_.tick();
+                    const auto before=host_.arena().sandbox_count();
                     const bool accepted=fresh&&free_play_layout()&&guest_build_&&build_operator_&&c.id!=build_operator_&&
                         request->revision==build_revision_&&host_.sandbox_command(c.id,"lan_sandbox_spawn",request->placement,build_operator_)=="Temporary object placed";
-                    if(!c.socket.queue(encode_build_receipt({epoch_,request->serial,accepted})))c.socket.close();
+                    publish_layout_change(before);
+                    if(c.socket.open()&&!c.socket.queue(encode_build_receipt({epoch_,request->serial,accepted})))c.socket.close();
                     // Requests never refresh drive input or the idle deadline.
                 }else if(packet->size()>4&&(*packet)[4]==static_cast<std::uint8_t>(Kind::equipment)){
                     auto receipt=host_.receive_equipment(c.id,*packet);
@@ -515,7 +556,11 @@ class LanClient {
     std::optional<Replica> replica_;
     std::optional<Receipt> receipt_,build_receipt_;
     std::optional<BuildPolicy> build_policy_;
-    std::uint64_t build_serial_{};
+    std::uint64_t build_serial_{},layout_revision_{};
+    std::optional<std::string> layout_json_;
+    bool layout_pending_=false;
+    std::optional<LinkTelemetry::Time> layout_requested_;
+    std::uint64_t layout_request_tick_{};
     std::optional<Modules> modules_;
     std::optional<CargoProgress> cargo_;
     std::optional<Roster> roster_;
@@ -588,6 +633,19 @@ public:
     const std::optional<Replica>& replica()const{return replica_;}
     const std::optional<Receipt>& receipt()const{return receipt_;}
     bool guest_build_allowed()const{return build_policy_&&build_policy_->allowed;}
+    std::uint64_t layout_revision()const{return layout_revision_;}
+    const std::optional<std::string>& constructed_layout()const{return layout_json_;}
+    bool layout_pending()const{return layout_pending_;}
+    bool request_layout(){
+        const auto now=LinkTelemetry::Clock::now();
+        // Server rate limit uses simulated ticks, so the client also waits
+        // for its latest authoritative snapshot to advance 120 ticks.
+        if(!open()||!welcome_||resyncing()||!layout_revision_||layout_pending_||layout_json_||!replica_||!replica_->current())return false;
+        const auto tick=replica_->current()->tick;
+        if(layout_requested_&&(now-*layout_requested_<std::chrono::seconds(2)||tick-layout_request_tick_<240))return false;
+        if(!socket_.queue(layout_marker(Kind::layout_request,{welcome_->epoch,layout_revision_})))return false;
+        layout_pending_=true;layout_requested_=now;layout_request_tick_=tick;return true;
+    }
     unsigned build_status()const{return !build_serial_?0u:!build_receipt_||build_receipt_->sequence!=build_serial_?1u:build_receipt_->accepted?2u:3u;}
     bool request_build(std::string_view placement){
         if(!open()||!welcome_||resyncing()||!guest_build_allowed()||build_status()==1||build_serial_==UINT64_MAX)return false;
@@ -633,6 +691,23 @@ public:
                 if(!echo||echo->epoch!=welcome_->epoch||echo->serial>echo_serial_){close();return false;}
                 if(echo_sent_&&echo->serial==echo_serial_){
                     telemetry_.echo(*echo_sent_,LinkTelemetry::Clock::now());echo_sent_.reset();
+                }
+            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::layout_revision)){
+                auto revision=decode_layout_marker(Kind::layout_revision,*p);
+                if(!revision||revision->epoch!=welcome_->epoch||revision->revision<=layout_revision_){close();return false;}
+                layout_revision_=revision->revision;layout_json_.reset();
+            }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::layout_state)){
+                if(!layout_pending_||p->size()<21||p->size()>21+max_snapshot-16){close();return false;}
+                auto revision=decode_layout_marker(Kind::layout_state,std::span<const std::uint8_t>(*p).first(21));
+                if(!revision||revision->epoch!=welcome_->epoch||revision->revision!=layout_revision_){close();return false;}
+                layout_pending_=false;layout_json_.reset();
+                if(p->size()>21){
+                    std::string json(reinterpret_cast<const char*>(p->data()+21),p->size()-21);
+                    maps::Definition map;
+                    if(!maps::decode(json,map)||!map.goals.empty()||!map.targets.empty()||map.time_limit!=0||map.rules.enabled()){
+                        close();return false;
+                    }
+                    layout_json_=std::move(json);
                 }
             }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::build_policy)){
                 auto policy=decode_build_policy(*p);

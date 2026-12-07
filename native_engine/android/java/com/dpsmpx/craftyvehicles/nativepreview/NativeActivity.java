@@ -4336,6 +4336,9 @@ public final class NativeActivity extends Activity {
                 menuNote(body,room.guestBuild?"Guest building allowed":"Guest building disabled");
                 if(room.buildStatus>0)menuNote(body,new String[]{"","Build request pending","Build request accepted","Build request refused"}[room.buildStatus]);
                 panelAction(body,"Guest world objects",()->lanSandboxMenu(false),false,room.connected&&room.guestBuild&&room.buildStatus!=1);
+                panelAction(body,"Synchronize constructed room layout",()->editCommand("lan_layout_sync",""),false,room.connected);
+                panelAction(body,"Save constructed room layout",()->saveLanRoomLayout(true),false,room.connected);
+                panelAction(body,"Copy constructed room JSON",()->captureRoomLayout(null,true,true),false,room.connected);
             }
         }
         menuNote(body,"Players");

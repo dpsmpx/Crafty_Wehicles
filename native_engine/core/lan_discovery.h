@@ -1,7 +1,7 @@
 #pragma once
 #include "tcp_transport.h"
 namespace cv::net {
-inline constexpr std::uint64_t handshake_version=21;
+inline constexpr std::uint64_t handshake_version=22;
 inline constexpr std::uint16_t discovery_port=27852;
 inline constexpr std::uint16_t editor_discovery_fallback_port=27854;
 // Additional destinations are limited to private/link-local IPv4 networks.

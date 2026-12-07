@@ -234,6 +234,12 @@ public:
             auto json=maps::encode(map);
             return json?"SANDBOX MAP JSON\n"+*json:"Sandbox map export failed";
         }
+        if(action=="lan_layout_sync"||(!hosting_&&action=="lan_live_map_export")){
+            if(!payload.empty()||!connected()||client_.resyncing()||!client_.layout_revision())return "Connect to a sandbox room first";
+            if(client_.constructed_layout())return action=="lan_layout_sync"?"Constructed room layout synchronized":"SANDBOX MAP JSON\n"+*client_.constructed_layout();
+            if(client_.layout_pending())return "Room layout request pending";
+            return client_.request_layout()?"Room layout requested; retry after synchronization":"Room layout unavailable; retry shortly";
+        }
         if(action=="lan_build_allow"||action=="lan_build_deny"){
             if(!server_||!hosting_||!connected()||client_.resyncing()||!payload.empty())return "Only the connected room host can build";
             return server_->set_guest_build(player(),action=="lan_build_allow")?

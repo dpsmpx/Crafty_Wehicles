@@ -9,7 +9,7 @@ using namespace cv::physics;
 // peer and supplies its bound player ID, not the incoming packet.
 inline constexpr std::uint32_t magic=0x31564e43u;
 inline constexpr std::size_t max_snapshot=256*1024;
-enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9,ping=10,pong=11,state_bundle=12,resync=13,resume=14,lobby_vote=15,match_history=16,draft_hello=17,draft_proposal=18,draft_state=19,draft_merge=20,draft_patch=21,draft_patch_merge=22,snapshot_visual=23,snapshot_visual_state=24,build_policy=25,build_request=26,build_receipt=27};
+enum class Kind:std::uint8_t {input=1,snapshot=2,hello=3,welcome=4,equipment=5,receipt=6,modules=7,cargo_progress=8,roster=9,ping=10,pong=11,state_bundle=12,resync=13,resume=14,lobby_vote=15,match_history=16,draft_hello=17,draft_proposal=18,draft_state=19,draft_merge=20,draft_patch=21,draft_patch_merge=22,snapshot_visual=23,snapshot_visual_state=24,build_policy=25,build_request=26,build_receipt=27,layout_revision=28,layout_request=29,layout_state=30};
 using Bytes=std::vector<std::uint8_t>;
 class Writer {
     Bytes out_;

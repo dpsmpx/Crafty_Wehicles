@@ -125,6 +125,7 @@ public:
         std::erase_if(sandbox_objects_,remove);
         return sandbox_objects_.empty()?"Temporary objects cleared":"Attached temporary objects retained";
     }
+    std::size_t sandbox_count()const{return sandbox_objects_.size();}
     // Append only original descriptors, never current body transforms.
     maps::Definition sandbox_layout(maps::Definition base)const{
         for(const auto& item:sandbox_objects_){

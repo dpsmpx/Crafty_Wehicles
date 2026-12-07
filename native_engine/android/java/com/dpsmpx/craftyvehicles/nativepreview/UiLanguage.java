@@ -1019,6 +1019,11 @@ final class UiLanguage {
         RU.put("Only the connected room host can build","Строить может только подключённый хост комнаты");
         RU.put("Save constructed room layout","Сохранить построенное окружение комнаты");
         RU.put("Copy constructed room JSON","Копировать JSON построенного окружения");
+        RU.put("Synchronize constructed room layout","Синхронизировать построенное окружение");
+        RU.put("Constructed room layout synchronized","Построенное окружение синхронизировано");
+        RU.put("Room layout request pending","Ожидается ответ на запрос окружения");
+        RU.put("Room layout requested; retry after synchronization","Окружение запрошено; повторите после синхронизации");
+        RU.put("Room layout unavailable; retry shortly","Окружение недоступно; повторите немного позже");
         RU.put("Save original map and current retained construction placements, not live physics or players.","Сохранить исходную карту и оставшиеся размещённые конструкции, без текущего состояния физики и игроков.");
         RU.put("Place longitudinal platform","Поставить продольную платформу");
         RU.put("Place transverse platform","Поставить поперечную платформу");
