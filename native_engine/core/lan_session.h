@@ -185,12 +185,20 @@ public:
         return room;
     }
     const Host& host()const{return host_;}
+    bool free_play_layout()const{
+        return !cargo_&&competition_==Competition::none&&map_.goals.empty()&&map_.targets.empty()&&
+            map_.time_limit==0&&!map_.rules.enabled();
+    }
     // Local operator path only, not a TCP packet handler.
     std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload={}){
-        if(cargo_||competition_!=Competition::none||!map_.goals.empty()||!map_.targets.empty()||
-           map_.time_limit!=0||map_.rules.enabled())return "Sandbox tools unavailable in this mode";
+        if(!free_play_layout())return "Sandbox tools unavailable in this mode";
         if(!std::any_of(connections_.begin(),connections_.end(),[&](const auto& c){return c.id==player&&c.id&&c.socket.open();}))
             return "Only the connected room host can build";
+        if(action=="lan_live_map_export"){
+            if(!payload.empty())return "Invalid sandbox command";
+            const auto json=maps::encode(host_.arena().sandbox_layout(map_));
+            return json?"SANDBOX MAP JSON\n"+*json:"Sandbox map export failed";
+        }
         return host_.sandbox_command(player,action,payload);
     }
     std::uint64_t epoch()const{return epoch_;}

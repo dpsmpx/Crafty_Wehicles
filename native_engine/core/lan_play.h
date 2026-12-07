@@ -232,7 +232,7 @@ public:
             auto json=maps::encode(map);
             return json?"SANDBOX MAP JSON\n"+*json:"Sandbox map export failed";
         }
-        if(action=="lan_sandbox_spawn"||action=="lan_sandbox_remove"||action=="lan_sandbox_clear"){
+        if(action=="lan_sandbox_spawn"||action=="lan_sandbox_remove"||action=="lan_sandbox_clear"||action=="lan_live_map_export"){
             if(!server_||!hosting_||!connected()||client_.resyncing())return "Only the connected room host can build";
             return server_->sandbox_command(player(),action,payload);
         }

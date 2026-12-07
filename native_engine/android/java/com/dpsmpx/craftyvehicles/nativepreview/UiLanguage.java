@@ -1006,7 +1006,9 @@ final class UiLanguage {
         RU.put("Only free-play room layouts can be saved","Можно сохранять только окружение комнат свободной игры");
         RU.put("Host world objects","Объекты мира (хост)");
         RU.put("Only the connected room host can build","Строить может только подключённый хост комнаты");
-        RU.put("Network bridges are not available yet","Сетевые мосты пока недоступны");
+        RU.put("Save constructed room layout","Сохранить построенное окружение комнаты");
+        RU.put("Copy constructed room JSON","Копировать JSON построенного окружения");
+        RU.put("Save original map and current retained construction placements, not live physics or players.","Сохранить исходную карту и оставшиеся размещённые конструкции, без текущего состояния физики и игроков.");
         RU.put("Place longitudinal platform","Поставить продольную платформу");
         RU.put("Place transverse platform","Поставить поперечную платформу");
         RU.put("Place lift platform","Поставить подъёмную платформу");

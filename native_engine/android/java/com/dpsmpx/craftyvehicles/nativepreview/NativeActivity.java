@@ -2343,24 +2343,26 @@ public final class NativeActivity extends Activity {
     private boolean lanMapCaptureAvailable(){
         return !editing&&!paused&&!modePending&&handle!=0&&!isFinishing()&&!isDestroyed();
     }
-    private void saveLanRoomLayout(){
+    private void saveLanRoomLayout(){saveLanRoomLayout(false);}
+    private void saveLanRoomLayout(boolean live){
         if(!lanMapCaptureAvailable()||libraryBusy)return;
         final long generation=runUiGeneration;
-        new AlertDialog.Builder(this).setTitle(tr("Save room layout as map"))
-            .setMessage(tr("Save the original room layout only, without vehicles, live physics, players or invitations."))
+        new AlertDialog.Builder(this).setTitle(tr(live?"Save constructed room layout":"Save room layout as map"))
+            .setMessage(tr(live?"Save original map and current retained construction placements, not live physics or players.":"Save the original room layout only, without vehicles, live physics, players or invitations."))
             .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Continue"),(dialog,which)->{
                 if(generation!=runUiGeneration||!lanMapCaptureAvailable())return;
                 libraryName("Save map as","",name->{
-                    if(generation==runUiGeneration)captureRoomLayout(name,true);
+                    if(generation==runUiGeneration)captureRoomLayout(name,true,live);
                 });
             }).show();
     }
-    private void captureRoomLayout(String name,boolean lan){
+    private void captureRoomLayout(String name,boolean lan){captureRoomLayout(name,lan,false);}
+    private void captureRoomLayout(String name,boolean lan,boolean live){
         if(!(lan?lanMapCaptureAvailable():sandboxActionsAvailable())||libraryBusy||handle==0||isFinishing()||isDestroyed())return;
         clearInput();libraryBusy=true;
         final long owner=handle,generation=runUiGeneration;
         view.queueEvent(()->{
-            final String result=editorCommand(owner,lan?"lan_map_export":"sandbox_export","");
+            final String result=editorCommand(owner,lan?(live?"lan_live_map_export":"lan_map_export"):"sandbox_export","");
             runOnUiThread(()->{
                 libraryBusy=false;
                 if(owner!=handle||generation!=runUiGeneration||isFinishing()||isDestroyed()||
@@ -2390,8 +2392,8 @@ public final class NativeActivity extends Activity {
         final long generation=runUiGeneration;
         clearInput();
         String[] names={"Place crate","Place barrel","Place container","Place plank","Place fixed platform",
-            "Place longitudinal platform","Place transverse platform","Place lift platform","Remove last temporary object","Clear unattached temporary objects"};
-        String[] kinds={"crate","barrel","container","plank","platform","platform_slide","platform_cross","platform_lift"};
+            "Place longitudinal platform","Place transverse platform","Place lift platform","Place short bridge (8 m)","Place long bridge (12 m)","Remove last temporary object","Clear unattached temporary objects"};
+        String[] kinds={"crate","barrel","container","plank","platform","platform_slide","platform_cross","platform_lift","bridge_short","bridge_long"};
         new AlertDialog.Builder(this).setTitle(tr("Host world objects")).setItems(tr(names),(d,i)->{
             if(generation!=runUiGeneration||!lanMapCaptureAvailable())return;
             if(i<kinds.length)sandboxPlacementDialog(kinds[i],true);
@@ -4320,7 +4322,11 @@ public final class NativeActivity extends Activity {
             menuNote(body,"Room layout");
             panelAction(body,"Save room layout as map",()->saveLanRoomLayout(),false,room.connected);
             panelAction(body,"Copy room layout JSON",()->captureRoomLayout(null,true),false,room.connected);
-            if(room.host)panelAction(body,"Host world objects",()->lanSandboxMenu(),false,room.connected);
+            if(room.host){
+                panelAction(body,"Host world objects",()->lanSandboxMenu(),false,room.connected);
+                panelAction(body,"Save constructed room layout",()->saveLanRoomLayout(true),false,room.connected);
+                panelAction(body,"Copy constructed room JSON",()->captureRoomLayout(null,true,true),false,room.connected);
+            }
         }
         menuNote(body,"Players");
         for(ActiveRoom.Player player:room.players){

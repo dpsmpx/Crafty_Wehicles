@@ -583,7 +583,12 @@ public:
     explicit Host(Arena arena,std::uint64_t epoch):arena_(std::move(arena)),epoch_(epoch){}
     const Arena& arena()const{return arena_;}
     std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload){
-        if(action=="lan_sandbox_spawn"&&render::capture(arena_).instances.size()>=2036)return "Sandbox object limit reached";
+        if(action=="lan_sandbox_spawn"){
+            const auto scene=render::capture(arena_);
+            const auto kind=payload.substr(0,payload.find(':'));
+            const bool bridge=kind=="bridge_short"||kind=="bridge_long";
+            if(scene.instances.size()>=2036||(bridge&&scene.ropes.size()>242))return "Sandbox object limit reached";
+        }
         return arena_.sandbox_command(player,action,payload);
     }
 #ifdef CV_NETWORK_TEST_HOOKS

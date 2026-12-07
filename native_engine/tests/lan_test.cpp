@@ -467,10 +467,11 @@ static int regression_test(){
     check(guest->command("lan_invitation")=="Only the connected room host can share an invitation","guest cannot export invitation");
     check(guest->shapes()>=34,"shared render replica");
     check(guest->command("lan_sandbox_spawn","crate")=="Only the connected room host can build","guest cannot mutate world");
-    check(hosted->command("lan_sandbox_spawn","bridge_short")=="Network bridges are not available yet","bridge needs separate network acceptance");
+    check(guest->command("lan_live_map_export")=="Only the connected room host can build","guest cannot export host-only live layout");
     const auto room_layout=cv::maps::encode(cv::play::match_yard());
     check(room_layout&&hosted->command("lan_map_export")=="SANDBOX MAP JSON\n"+*room_layout&&
           guest->command("lan_map_export")==hosted->command("lan_map_export"),"host and guest export identical original room layout");
+    check(hosted->command("lan_live_map_export")=="SANDBOX MAP JSON\n"+*room_layout,"empty construction export equals original map");
     const auto prior_player=guest->player();const auto prior_generation=guest->terrain_generation();
     check(guest->reconnect()&&!guest->connected()&&std::string_view(guest->status())=="reconnecting","explicit reconnect");
     check(guest->command("lan_map_export")=="Connect to a sandbox room first","reconnecting guest cannot export stale map");
@@ -578,13 +579,35 @@ static int regression_test(){
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         check(visible(900000)&&visible(900001),"new objects replicated through existing snapshot");
+        check(limited->test_place(player,center),"stationary bridge fixture");
+        check(limited->sandbox_command(player,"lan_sandbox_spawn","bridge_short:back:15:0")=="Temporary object placed","authoritative articulated bridge");
+        check(limited->host().arena().world().body(900002)&&limited->host().arena().world().body(900005),"four physical deck sections");
+        auto bridge_visible=[&]{
+            return visible(900002)&&visible(900003)&&visible(900004)&&visible(900005)&&
+                first->replica()->current()->scene.ropes.size()>=10;
+        };
+        for(unsigned i=0;i<120&&!bridge_visible();++i){
+            check(first->poll()&&limited->tick(),"bridge network snapshot pump");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(bridge_visible(),"bridge sections and cables replicated");
+        const auto prefix=std::string("SANDBOX MAP JSON\n");
+        auto exported=limited->sandbox_command(player,"lan_live_map_export");
+        cv::maps::Definition built;
+        check(exported.starts_with(prefix)&&cv::maps::decode(std::string_view(exported).substr(prefix.size()),built)&&
+              built.objects.size()==custom.objects.size()+2&&built.bridges.size()==1&&built.bridges.front().first_id==900002&&
+              cv::physics::Arena::create(built).has_value(),"retained layout export is reusable");
+        check(limited->sandbox_command(player,"lan_sandbox_remove")=="Temporary object removed","remove whole bridge");
+        check(!limited->host().arena().world().body(900002)&&!limited->host().arena().world().body(900005),"all bridge bodies removed");
         check(limited->sandbox_command(player,"lan_sandbox_remove")=="Temporary object removed","remove last lift");
         check(limited->sandbox_command(player,"lan_sandbox_clear")=="Temporary objects cleared","clear remaining props");
-        for(unsigned i=0;i<120&&(visible(900000)||visible(900001));++i){
+        for(unsigned i=0;i<120&&(visible(900000)||visible(900001)||visible(900002)||visible(900005));++i){
             check(first->poll()&&limited->tick(),"network removal snapshot pump");
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        check(!visible(900000)&&!visible(900001)&&limited->host().arena().world().obstacles().contains(1000),"removal replicated; original map preserved");
+        check(!visible(900000)&&!visible(900001)&&!visible(900002)&&!visible(900005)&&limited->host().arena().world().obstacles().contains(1000),"removal replicated; original map preserved");
+        auto original=cv::maps::encode(custom);
+        check(original&&limited->sandbox_command(player,"lan_live_map_export")==prefix+*original,"removed objects excluded from export");
     }
     auto excess=LanClient::connect("127.0.0.1",*limited->port(),*draft);check(bool(excess),"extra socket");
     for(int i=0;i<200&&excess->open();++i){
