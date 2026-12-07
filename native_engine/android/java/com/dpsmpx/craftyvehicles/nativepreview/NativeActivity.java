@@ -1280,7 +1280,7 @@ public final class NativeActivity extends Activity {
             editorHint.setText(tr("JSON copied"));return;
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
-            ++runUiGeneration;closeEquipmentPanel();closeActiveRoomPanel();
+            ++runUiGeneration;closeInvitationQr();closeEquipmentPanel();closeActiveRoomPanel();
             closePartBrowser();closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             latestFps="FPS --";refreshHudChrome();
@@ -3006,8 +3006,41 @@ public final class NativeActivity extends Activity {
             });
         });
     }
+    private AlertDialog invitationQrDialog;
+    private void closeInvitationQr(){
+        if(invitationQrDialog!=null){AlertDialog old=invitationQrDialog;invitationQrDialog=null;old.dismiss();}
+    }
+    private void showInvitationQr(LanInvitation invite,boolean active,boolean shared,String proof,int generation,long run){
+        if(run!=runUiGeneration||!invitationUiAllowed(active,shared,generation))return;
+        if(!active){displayInvitationQr(invite);return;}
+        final long h=handle;if(h==0)return;
+        final String expected=shared?proof:"LAN INVITATION\n"+invite.port+"\n"+invite.code;
+        view.queueEvent(()->{
+            String current=editorCommand(h,shared?"shared_invitation":"lan_invitation","");
+            runOnUiThread(()->{
+                if(h!=handle||run!=runUiGeneration||!invitationUiAllowed(active,shared,generation))return;
+                if(expected==null||!expected.equals(current)){editorMessage("Invitation expired");return;}
+                displayInvitationQr(invite);
+            });
+        });
+    }
+    private void displayInvitationQr(LanInvitation invite){
+        closeInvitationQr();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        menuNote(form,invite.endpoint());
+        menuNote(form,"Scan with another device, copy the text, then review the invitation in Crafty Vehicles.");
+        if(invite.protectedRoom())menuNote(form,"Invitation includes the private room key. Share only with intended players.");
+        form.addView(new com.dpsmpx.craftyvehicles.ui.InvitationQrView(this,invite,tr("Invitation QR code")));
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Invitation QR code")).setView(scroll).setPositiveButton(tr("Close"),null).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        invitationQrDialog=dialog;
+        dialog.setOnDismissListener(d->{if(invitationQrDialog==dialog)invitationQrDialog=null;});
+        dialog.show();
+    }
     private void offerInvitation(int actualPort,String key,boolean active,boolean shared,String proof){
         final int generation=sharedInvitationGeneration;
+        final long run=runUiGeneration;
         if(!invitationUiAllowed(active,shared,generation))return;
         final String[] choices=LanInvitation.localAddresses();
         if(choices.length==0){editorMessage("No usable local IPv4 address");return;}
@@ -3031,7 +3064,12 @@ public final class NativeActivity extends Activity {
                     try{startActivity(android.content.Intent.createChooser(send,tr(shared?"Share shared editor invitation":"Share LAN invitation")));}
                     catch(android.content.ActivityNotFoundException ex){editorMessage("No sharing app available");}
                 });
-                secureDialog(export.create());
+                Button qr=new Button(this);qr.setText(tr("Show invitation QR code"));
+                AlertDialog exportDialog=export.setView(qr).create();
+                qr.setOnClickListener(v->{
+                    exportDialog.dismiss();showInvitationQr(invite,active,shared,proof,generation,run);
+                });
+                secureDialog(exportDialog);
             }).setNegativeButton(tr("Cancel"),null).create();
         secureDialog(pick);
     }
@@ -5616,6 +5654,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
+        closeInvitationQr();
         cancelReplacement();
         closePartBrowser();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
         ++sharedInvitationGeneration;

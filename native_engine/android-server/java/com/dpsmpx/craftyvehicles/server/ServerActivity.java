@@ -51,6 +51,24 @@ public final class ServerActivity extends Activity {
         dialog.show();
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
     }
+    private AlertDialog invitationQrDialog;
+    private void closeInvitationQr(){
+        if(invitationQrDialog!=null){AlertDialog old=invitationQrDialog;invitationQrDialog=null;old.dismiss();}
+    }
+    private void showInvitationQr(LanInvitation invite){
+        closeInvitationQr();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        TextView note=new TextView(this);note.setText(invite.endpoint()+"\n"+ServerLanguage.text("Scan with another device, copy the text, then review the invitation in Crafty Vehicles.")+
+            (invite.protectedRoom()?"\n"+ServerLanguage.text("Invitation includes the private room key. Share only with intended players."):""));
+        form.addView(note);
+        form.addView(new com.dpsmpx.craftyvehicles.ui.InvitationQrView(this,invite,ServerLanguage.text("Invitation QR code")));
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(ServerLanguage.text("Invitation QR code")).setView(scroll).setPositiveButton(ServerLanguage.text("Close"),null).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        invitationQrDialog=dialog;
+        dialog.setOnDismissListener(d->{if(invitationQrDialog==dialog)invitationQrDialog=null;});
+        dialog.show();
+    }
     private void shareInvitation(){
         final ServerService owner=service;
         if(owner==null||owner.state()!=ServerService.RUNNING)return;
@@ -68,7 +86,8 @@ public final class ServerActivity extends Activity {
                     LanInvitation invite=invites.get(i);
                     String detail=invite.endpoint()+"\n"+ServerLanguage.text(invite.protectedRoom()?"Invitation includes the private room key. Share only with intended players.":"Open room (not authenticated)")+
                         "\n"+ServerLanguage.text("Trusted local network only. Do not expose the port to the Internet.");
-                    AlertDialog share=new AlertDialog.Builder(this).setTitle(ServerLanguage.text("Share LAN invitation")).setMessage(detail)
+                    Button qr=new Button(this);qr.setText(ServerLanguage.text("Show invitation QR code"));
+                    AlertDialog share=new AlertDialog.Builder(this).setTitle(ServerLanguage.text("Share LAN invitation")).setMessage(detail).setView(qr)
                         .setPositiveButton(ServerLanguage.text("Share"),(d,w)->{
                             if(service!=owner||!owner.invitationActive(run))return;
                             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,invite.encode());
@@ -77,6 +96,10 @@ public final class ServerActivity extends Activity {
                         }).setNeutralButton(ServerLanguage.text("Copy"),(d,w)->{
                             if(service==owner&&owner.invitationActive(run)){copySensitive(invite.encode());Toast.makeText(this,ServerLanguage.text("Invitation copied"),Toast.LENGTH_SHORT).show();}
                         }).setNegativeButton(ServerLanguage.text("Cancel"),null).create();
+                    qr.setOnClickListener(v->{
+                        share.dismiss();
+                        if(service==owner&&owner.invitationActive(run)&&!isFinishing()&&!isDestroyed())showInvitationQr(invite);
+                    });
                     secureDialog(share);
                 }).setNegativeButton(ServerLanguage.text("Cancel"),null).create();
             secureDialog(choose);
@@ -391,6 +414,7 @@ public final class ServerActivity extends Activity {
         super.onStart();bound=bindService(new Intent(this,ServerService.class),connection,BIND_AUTO_CREATE);main.post(refresh);
     }
     @Override protected void onStop(){
+        closeInvitationQr();
         main.removeCallbacks(refresh);if(bound){unbindService(connection);bound=false;}service=null;super.onStop();
     }
 }

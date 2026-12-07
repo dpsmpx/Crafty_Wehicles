@@ -4,7 +4,23 @@ import com.dpsmpx.craftyvehicles.net.LanInvitation;
 
 public final class LanInvitationTest {
     private static void check(boolean ok,String name){if(!ok)throw new AssertionError(name);}
+    private static String matrixHash(LanInvitation invite){
+        try{
+            java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+            boolean[][] qr=invite.qrMatrix();check(qr.length==37,"QR version 5");
+            for(boolean[] row:qr){
+                check(row.length==37,"QR square");
+                for(boolean bit:row)digest.update((byte)(bit?1:0));
+            }
+            StringBuilder hex=new StringBuilder();for(byte b:digest.digest())hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+            return hex.toString();
+        }catch(java.security.NoSuchAlgorithmException e){throw new AssertionError(e);}
+    }
     public static void main(String[] args){
+        // Independent Python qrcode byte-mode, version 5-L, mask 0 fixtures.
+        check(matrixHash(LanInvitation.create("10.0.0.2",27851,"")).equals("d6c8e6ceba4d990db0a56b1e63ce2746c30c4d96a8d50f1a6a1de2bfa8a5b293"),"open game QR");
+        check(matrixHash(LanInvitation.createShared("192.168.1.23",27853,"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")).equals("6327ccaff66a2f6f091e9e198af9b077298b11a5b9c7b50dc01d52f0d86cabab"),"private editor QR");
+        check(matrixHash(LanInvitation.createShared("223.255.255.255",65535,"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")).equals("86f9cec95f2fa22d3e8bb3adaebbe5b26f74e0117f5b34dcdedc9b54c1a4e928"),"maximum invitation QR");
         String key="0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
         LanInvitation invite=LanInvitation.create("192.168.1.23",27851,key);
         check(invite!=null&&invite.protectedRoom(),"private");

@@ -63,6 +63,92 @@ public final class LanInvitation {
         }catch(java.net.SocketException|SecurityException e){addresses.clear();}
         return addresses.toArray(new String[0]);
     }
+    // QR Model 2, version 5-L, byte mode, mask 0. All canonical invitation
+    // strings fit its 106-byte capacity. No network, files, Android or external
+    // dependency. A fresh row-major matrix is returned only on explicit request.
+    public boolean[][] qrMatrix(){
+        final byte[] bytes=encode().getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        if(bytes.length>106)throw new IllegalStateException("Invitation exceeds QR capacity");
+        final int[] words=new int[134];
+        int bit=0;
+        bit=appendBits(words,bit,4,4);
+        bit=appendBits(words,bit,bytes.length,8);
+        for(byte b:bytes)bit=appendBits(words,bit,b&255,8);
+        bit+=Math.min(4,108*8-bit);
+        int used=(bit+7)/8;
+        for(int i=used;i<108;i++)words[i]=(i-used)%2==0?0xec:0x11;
+        // Version 5-L has one RS block: 108 data and 26 parity codewords.
+        int[] generator=new int[27];generator[0]=1;
+        int root=1;
+        for(int degree=0;degree<26;degree++){
+            for(int j=degree+1;j>0;j--)generator[j]^=qrMultiply(generator[j-1],root);
+            root=qrMultiply(root,2);
+        }
+        int[] remainder=words.clone();
+        for(int i=0;i<108;i++){
+            int factor=remainder[i];
+            for(int j=0;j<=26;j++)remainder[i+j]^=qrMultiply(generator[j],factor);
+        }
+        System.arraycopy(remainder,108,words,108,26);
+        final int size=37;
+        boolean[][] dark=new boolean[size][size],reserved=new boolean[size][size];
+        for(int i=0;i<size;i++){
+            qrSet(dark,reserved,6,i,i%2==0);
+            qrSet(dark,reserved,i,6,i%2==0);
+        }
+        qrFinder(dark,reserved,3,3);
+        qrFinder(dark,reserved,size-4,3);
+        qrFinder(dark,reserved,3,size-4);
+        for(int dy=-2;dy<=2;dy++)for(int dx=-2;dx<=2;dx++)
+            qrSet(dark,reserved,30+dx,30+dy,Math.max(Math.abs(dx),Math.abs(dy))!=1);
+        // BCH format word for error-correction L and mask 0, including XOR mask.
+        int format=0x77c4;
+        for(int i=0;i<6;i++)qrSet(dark,reserved,8,i,((format>>>i)&1)!=0);
+        qrSet(dark,reserved,8,7,((format>>>6)&1)!=0);
+        qrSet(dark,reserved,8,8,((format>>>7)&1)!=0);
+        qrSet(dark,reserved,7,8,((format>>>8)&1)!=0);
+        for(int i=9;i<15;i++)qrSet(dark,reserved,14-i,8,((format>>>i)&1)!=0);
+        for(int i=0;i<8;i++)qrSet(dark,reserved,size-1-i,8,((format>>>i)&1)!=0);
+        for(int i=8;i<15;i++)qrSet(dark,reserved,8,size-15+i,((format>>>i)&1)!=0);
+        qrSet(dark,reserved,8,size-8,true);
+        int cursor=0;
+        for(int right=size-1;right>=1;right-=2){
+            if(right==6)right=5;
+            boolean up=((right+1)&2)==0;
+            for(int step=0;step<size;step++){
+                int y=up?size-1-step:step;
+                for(int x=right;x>=right-1;x--){
+                    if(reserved[y][x])continue;
+                    boolean value=cursor<words.length*8&&((words[cursor/8]>>>(7-cursor%8))&1)!=0;
+                    dark[y][x]=value^((x+y)%2==0);cursor++;
+                }
+            }
+        }
+        if(cursor!=words.length*8+7)throw new IllegalStateException("QR layout");
+        return dark;
+    }
+    private static int appendBits(int[] words,int pos,int value,int count){
+        for(int i=count-1;i>=0;i--,pos++)words[pos/8]|=((value>>>i)&1)<<(7-pos%8);
+        return pos;
+    }
+    private static int qrMultiply(int a,int b){
+        int result=0;
+        while(b!=0){
+            if((b&1)!=0)result^=a;
+            b>>>=1;a<<=1;if((a&256)!=0)a^=0x11d;
+        }
+        return result;
+    }
+    private static void qrSet(boolean[][] dark,boolean[][] reserved,int x,int y,boolean value){
+        if(x<0||y<0||x>=dark.length||y>=dark.length)return;
+        dark[y][x]=value;reserved[y][x]=true;
+    }
+    private static void qrFinder(boolean[][] dark,boolean[][] reserved,int x,int y){
+        for(int dy=-4;dy<=4;dy++)for(int dx=-4;dx<=4;dx++){
+            int d=Math.max(Math.abs(dx),Math.abs(dy));
+            qrSet(dark,reserved,x+dx,y+dy,d!=2&&d!=4);
+        }
+    }
     public String encode(){return (sharedEditor?"CVEDIT1|":"CVLAN1|")+address+"|"+port+"|"+code;}
     public String endpoint(){return address+":"+port;}
     public boolean protectedRoom(){return !code.isEmpty();}

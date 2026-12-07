@@ -90,6 +90,10 @@ final class UiLanguage {
         RU.put("Optional invitation key (64 hex characters)","Ключ приглашения (64 шестнадцатеричных символа, необязательно)");
         RU.put("Host IPv4 address","IPv4-адрес хоста");
         RU.put("LAN discovery unavailable","Поиск комнат LAN недоступен");
+        RU.put("Invitation expired","Приглашение устарело");
+        RU.put("Show invitation QR code","Показать QR-код приглашения");
+        RU.put("Invitation QR code","QR-код приглашения");
+        RU.put("Scan with another device, copy the text, then review the invitation in Crafty Vehicles.","Отсканируйте другим устройством, скопируйте текст и проверьте приглашение в Crafty Vehicles.");
         RU.put("Previous LAN scan is finishing. Search again.","Предыдущий поиск LAN завершается. Повторите поиск.");
         RU.put("Room reports full","По данным комнаты, мест нет");
         RU.put("Clear recent connections while keeping favorites?","Очистить историю подключений, сохранив избранное?");

@@ -43,6 +43,9 @@ final class ServerLanguage {
         RU.put("Notification permission not granted","Нет разрешения на уведомления");
         RU.put("Request notification permission","Запросить разрешение на уведомления");
         RU.put("Share LAN invitation","Поделиться приглашением");
+        RU.put("Show invitation QR code","Показать QR-код приглашения");
+        RU.put("Invitation QR code","QR-код приглашения");
+        RU.put("Scan with another device, copy the text, then review the invitation in Crafty Vehicles.","Отсканируйте другим устройством, скопируйте текст и проверьте приглашение в Crafty Vehicles.");
         RU.put("Invitation unavailable. Enable LAN, unlock admission and check local IPv4.","Приглашение недоступно. Включите LAN, разрешите вход и проверьте IPv4.");
         RU.put("Choose address reachable by your player","Выберите адрес, доступный другому игроку");
         RU.put("Invitation includes the private room key. Share only with intended players.","Приглашение содержит ключ закрытой комнаты. Передавайте только нужным игрокам.");
