@@ -466,6 +466,8 @@ static int regression_test(){
     check(hosted->command("lan_invitation")=="LAN INVITATION\n"+std::to_string(hosted->port())+"\n","open host invitation");
     check(guest->command("lan_invitation")=="Only the connected room host can share an invitation","guest cannot export invitation");
     check(guest->shapes()>=34,"shared render replica");
+    check(guest->command("lan_sandbox_spawn","crate")=="Only the connected room host can build","guest cannot mutate world");
+    check(hosted->command("lan_sandbox_spawn","bridge_short")=="Network bridges are not available yet","bridge needs separate network acceptance");
     const auto room_layout=cv::maps::encode(cv::play::match_yard());
     check(room_layout&&hosted->command("lan_map_export")=="SANDBOX MAP JSON\n"+*room_layout&&
           guest->command("lan_map_export")==hosted->command("lan_map_export"),"host and guest export identical original room layout");
@@ -558,6 +560,32 @@ static int regression_test(){
     check(first->roster()&&first->roster()->capacity==1&&first->roster()->players.size()==1&&
         first->greeting()->map.spawn.x==5,"map and capacity replicated");
     check(std::abs(limited->host().arena().vehicle(first->greeting()->player)->body().pose().center.x-5)<3,"authored spawn used");
+    {
+        const auto player=first->greeting()->player;
+        const auto center=limited->host().arena().vehicle(player)->body().pose().center;
+        check(limited->test_place(player,center),"stationary placement fixture");
+        check(limited->sandbox_command(0,"lan_sandbox_spawn","crate")=="Only the connected room host can build","unbound operator refused");
+        check(limited->sandbox_command(player,"lan_sandbox_spawn","crate:front:10:0")=="Temporary object placed","authoritative dynamic prop");
+        check(limited->host().arena().world().body(900000)!=nullptr,"server owns new prop");
+        check(limited->sandbox_command(player,"lan_sandbox_spawn","crate:front:10:0")=="Placement blocked; move vehicle","overlap refused");
+        check(limited->sandbox_command(player,"lan_sandbox_spawn","platform_lift:right:10:0")=="Temporary object placed","authoritative lift");
+        auto visible=[&](BodyId id){
+            return first->replica()&&first->replica()->current()&&std::any_of(first->replica()->current()->scene.instances.begin(),
+                first->replica()->current()->scene.instances.end(),[&](const auto& i){return i.key.player==0&&i.key.id==id;});
+        };
+        for(unsigned i=0;i<120&&(!visible(900000)||!visible(900001));++i){
+            check(first->poll()&&limited->tick(),"network prop snapshot pump");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(visible(900000)&&visible(900001),"new objects replicated through existing snapshot");
+        check(limited->sandbox_command(player,"lan_sandbox_remove")=="Temporary object removed","remove last lift");
+        check(limited->sandbox_command(player,"lan_sandbox_clear")=="Temporary objects cleared","clear remaining props");
+        for(unsigned i=0;i<120&&(visible(900000)||visible(900001));++i){
+            check(first->poll()&&limited->tick(),"network removal snapshot pump");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(!visible(900000)&&!visible(900001)&&limited->host().arena().world().obstacles().contains(1000),"removal replicated; original map preserved");
+    }
     auto excess=LanClient::connect("127.0.0.1",*limited->port(),*draft);check(bool(excess),"extra socket");
     for(int i=0;i<200&&excess->open();++i){
         excess->poll();check(first->poll()&&limited->tick(),"room refusal pump");

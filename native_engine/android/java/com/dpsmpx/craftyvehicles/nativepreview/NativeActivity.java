@@ -2384,8 +2384,28 @@ public final class NativeActivity extends Activity {
             });
         });
     }
-    private void sandboxPlacementDialog(String kind){
-        if(!sandboxActionsAvailable())return;
+    private void sandboxPlacementDialog(String kind){sandboxPlacementDialog(kind,false);}
+    private void lanSandboxMenu(){
+        if(!lanMapCaptureAvailable())return;
+        final long generation=runUiGeneration;
+        clearInput();
+        String[] names={"Place crate","Place barrel","Place container","Place plank","Place fixed platform",
+            "Place longitudinal platform","Place transverse platform","Place lift platform","Remove last temporary object","Clear unattached temporary objects"};
+        String[] kinds={"crate","barrel","container","plank","platform","platform_slide","platform_cross","platform_lift"};
+        new AlertDialog.Builder(this).setTitle(tr("Host world objects")).setItems(tr(names),(d,i)->{
+            if(generation!=runUiGeneration||!lanMapCaptureAvailable())return;
+            if(i<kinds.length)sandboxPlacementDialog(kinds[i],true);
+            else if(i==kinds.length)editCommand("lan_sandbox_remove","");
+            else new AlertDialog.Builder(this).setTitle(tr("Clear unattached temporary objects"))
+                .setMessage(tr("Original map objects and attached objects will remain."))
+                .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Clear"),(a,b)->{
+                    if(generation==runUiGeneration&&lanMapCaptureAvailable())editCommand("lan_sandbox_clear","");
+                }).show();
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
+    private void sandboxPlacementDialog(String kind,boolean lan){
+        if(!(lan?lanMapCaptureAvailable():sandboxActionsAvailable()))return;
+        final long generation=runUiGeneration;
         String[] directions={"front","back","left","right","front_left","front_right","back_left","back_right"};
         String[] labels={"Ahead of vehicle","Behind vehicle","Left of vehicle","Right of vehicle",
             "Front left","Front right","Back left","Back right"};
@@ -2408,11 +2428,11 @@ public final class NativeActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
         new AlertDialog.Builder(this).setTitle(tr("Placement settings")).setView(scroll)
             .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Apply"),(dialog,which)->{
-                if(!sandboxActionsAvailable())return;
+                if(generation!=runUiGeneration||!(lan?lanMapCaptureAvailable():sandboxActionsAvailable()))return;
                 int d=choices[0].getSelectedItemPosition(),r=choices[1].getSelectedItemPosition(),a=choices[2].getSelectedItemPosition();
                 if(d<0||d>=directions.length||r<0||r>=distances.length||a<0||a>=rotations.length)return;
                 clearInput();
-                editCommand("sandbox_spawn",kind+":"+directions[d]+":"+(r+5)+":"+(a*15));
+                editCommand(lan?"lan_sandbox_spawn":"sandbox_spawn",kind+":"+directions[d]+":"+(r+5)+":"+(a*15));
             }).show();
     }
     private boolean sandboxActionsAvailable(){
@@ -4300,6 +4320,7 @@ public final class NativeActivity extends Activity {
             menuNote(body,"Room layout");
             panelAction(body,"Save room layout as map",()->saveLanRoomLayout(),false,room.connected);
             panelAction(body,"Copy room layout JSON",()->captureRoomLayout(null,true),false,room.connected);
+            if(room.host)panelAction(body,"Host world objects",()->lanSandboxMenu(),false,room.connected);
         }
         menuNote(body,"Players");
         for(ActiveRoom.Player player:room.players){

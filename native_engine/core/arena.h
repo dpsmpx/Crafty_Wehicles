@@ -1,5 +1,6 @@
 #pragma once
 #include "map_definition.h"
+#include "sandbox_placement.h"
 namespace cv::physics {
 using PlayerId=std::uint32_t;
 struct ArenaReport {WorldReport world;std::map<PlayerId,VehicleReport> vehicles;std::uint64_t tick{};};
@@ -12,6 +13,9 @@ class Arena {
     std::set<BodyId> towable_;
     std::map<PlayerId,unsigned> teams_;
     std::uint64_t tick_{};
+    BodyId sandbox_next_=900000;
+    std::vector<play::SandboxObject> sandbox_objects_;
+    PlayerId sandbox_operator_{};
     Arena(World w,Ground g):world_(std::make_shared<World>(std::move(w))),ground_(std::move(g)){}
 public:
     Arena(Arena&&)=default;
@@ -66,6 +70,44 @@ public:
     std::optional<PlayerId> owner(BodyId id)const{
         for(const auto& [player,v]:vehicles_)if(v.clusters_.contains(id))return player;
         return std::nullopt;
+    }
+    // Only the local listen-server operator can call this through LanHost.
+    // Keep ownership fixed for the lifetime of the arena.
+    std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload){
+        auto it=vehicles_.find(player);
+        if(it==vehicles_.end()||(sandbox_operator_&&sandbox_operator_!=player))return "Only the connected room host can build";
+        auto& v=it->second;
+        if(action=="lan_sandbox_spawn"){
+            // Bridge topology and link budget need separate network acceptance.
+            if(payload.starts_with("bridge_"))return "Network bridges are not available yet";
+            const auto result=play::sandbox_place(v,ground_,sandbox_next_,sandbox_objects_,0,payload);
+            if(result=="Temporary object placed"){
+                sandbox_operator_=player;
+                const auto& item=sandbox_objects_.back();
+                if(!item.fixed&&!item.bridge){
+                    towable_.insert(item.id);
+                    for(auto& [id,vehicle]:vehicles_){(void)id;vehicle.towable_.insert(item.id);}
+                }
+            }
+            return result;
+        }
+        if(action!="lan_sandbox_remove"&&action!="lan_sandbox_clear")return "Invalid sandbox command";
+        if(!payload.empty())return "Invalid sandbox command";
+        if(sandbox_objects_.empty())return "No temporary objects";
+        const auto remove=[&](const play::SandboxObject& item){
+            const bool ok=item.fixed?v.remove_sandbox_obstacle(item.id):v.remove_free_prop(item.id);
+            if(ok&&!item.fixed){
+                towable_.erase(item.id);
+                for(auto& [id,vehicle]:vehicles_){(void)id;vehicle.towable_.erase(item.id);}
+            }
+            return ok;
+        };
+        if(action=="lan_sandbox_remove"){
+            if(!remove(sandbox_objects_.back()))return "Release attached object before removal";
+            sandbox_objects_.pop_back();return "Temporary object removed";
+        }
+        std::erase_if(sandbox_objects_,remove);
+        return sandbox_objects_.empty()?"Temporary objects cleared":"Attached temporary objects retained";
     }
     // Host-only commands; caller supplies the authenticated player's ID.
     bool winch_attach(PlayerId player,PartId part,BodyId cargo=0){

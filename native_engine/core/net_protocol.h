@@ -582,6 +582,10 @@ class Host {
 public:
     explicit Host(Arena arena,std::uint64_t epoch):arena_(std::move(arena)),epoch_(epoch){}
     const Arena& arena()const{return arena_;}
+    std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload){
+        if(action=="lan_sandbox_spawn"&&render::capture(arena_).instances.size()>=2036)return "Sandbox object limit reached";
+        return arena_.sandbox_command(player,action,payload);
+    }
 #ifdef CV_NETWORK_TEST_HOOKS
     bool test_place(PlayerId id,Vec3 center,Vec3 velocity={}){return arena_.test_place(id,center,velocity);}
 #endif

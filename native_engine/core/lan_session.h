@@ -185,6 +185,14 @@ public:
         return room;
     }
     const Host& host()const{return host_;}
+    // Local operator path only, not a TCP packet handler.
+    std::string sandbox_command(PlayerId player,std::string_view action,std::string_view payload={}){
+        if(cargo_||competition_!=Competition::none||!map_.goals.empty()||!map_.targets.empty()||
+           map_.time_limit!=0||map_.rules.enabled())return "Sandbox tools unavailable in this mode";
+        if(!std::any_of(connections_.begin(),connections_.end(),[&](const auto& c){return c.id==player&&c.id&&c.socket.open();}))
+            return "Only the connected room host can build";
+        return host_.sandbox_command(player,action,payload);
+    }
     std::uint64_t epoch()const{return epoch_;}
     const std::vector<Roster>& history()const{return history_;}
     bool admission_locked()const{return admission_locked_;}

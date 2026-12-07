@@ -232,6 +232,10 @@ public:
             auto json=maps::encode(map);
             return json?"SANDBOX MAP JSON\n"+*json:"Sandbox map export failed";
         }
+        if(action=="lan_sandbox_spawn"||action=="lan_sandbox_remove"||action=="lan_sandbox_clear"){
+            if(!server_||!hosting_||!connected()||client_.resyncing())return "Only the connected room host can build";
+            return server_->sandbox_command(player(),action,payload);
+        }
         if(action=="lan_reconnect")return reconnect()?"Reconnecting":"Reconnect unavailable";
         // Never send this response over the network or include it in diagnostics.
         if(action=="lan_invitation"){
