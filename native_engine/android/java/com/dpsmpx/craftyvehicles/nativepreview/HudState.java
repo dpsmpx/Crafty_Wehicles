@@ -91,6 +91,7 @@ final class HudState {
         if(has(flags,SERVICE))add(rows,"Service vehicle","match_service");
         if(has(flags,LAN)){
             add(rows,"Current room","lan_room_ui");
+            add(rows,"Replay recording","replay_menu");
             return rows;
         }
         if(has(flags,DRAFT_TRIAL)){add(rows,"View draft test result","draft_trial_result");return rows;}
