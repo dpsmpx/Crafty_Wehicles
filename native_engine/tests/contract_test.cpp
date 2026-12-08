@@ -1,4 +1,5 @@
 #include "workbench.h"
+#include "replay_archive.h"
 #include <iostream>
 #include <cstdlib>
 using namespace cv::physics;
@@ -105,6 +106,38 @@ int main(){
         auto vehicle=cv::engineering::preset(std::string_view(key)=="two_cargo"?"tow":"rover");
         check(vehicle&&instantiate(*map,*vehicle),"official contract vehicle admission");
         check(wb->command("map_contract",key)=="Official contract selected; choose PLAY","contract selection");
+    }
+    // Large maps go through the same public map/editor/session paths as
+    // existing contracts, rather than a second world format.
+    for(const std::string_view key:{"highland_basin","ridge_expedition","dune_rally","ravine_freight","quarry_range","combined_outpost"}){
+        const bool race=key=="dune_rally",freight=key=="ravine_freight",training=key=="quarry_range",combined=key=="combined_outpost";
+        auto expedition=race?cv::engineering::race_trial(key):cv::engineering::contract(key);
+        check(expedition&&valid(*expedition),"large map validates");
+        const auto& terrain=expedition->terrain;
+        check(terrain.nx==33&&terrain.nz==33&&terrain.spacing==8&&terrain.heights.size()==1089&&terrain.materials.size()==1024,"256m terrain budget");
+        const auto extremes=std::minmax_element(terrain.heights.begin(),terrain.heights.end());
+        check(*extremes.second-*extremes.first>4,"nontrivial relief");
+        auto expedition_ground=ground(*expedition);check(expedition_ground.has_value(),"large terrain compiles");
+        check(std::abs(expedition_ground->sample(expedition->spawn).height+1-expedition->spawn.y)<0.001,"spawn relative to ground");
+        check(expedition->objects.size()<=128&&expedition->goals.size()<=64&&expedition->targets.size()<=32,"object and objective limits");
+        auto expedition_json=encode(*expedition);Definition expedition_copy;
+        check(expedition_json&&decode(*expedition_json,expedition_copy)&&encode(expedition_copy)==expedition_json,"large map canonical JSON exchange");
+        check(encode(*cv::engineering::expedition_map(key))==expedition_json,"deterministic map recipe");
+        auto rover=cv::engineering::preset(freight?"tow":training||combined?"pulse_rover":"offroad");
+        check(rover&&instantiate(*expedition,*rover),"large map vehicle admission");
+        auto expedition_session=cv::play::Session::from_map(*expedition,*rover);
+        check(expedition_session&&expedition_session->advance(std::chrono::nanoseconds(8333334),{}),"large map first physics tick");
+        const std::string expected_id=(race?"race_":"")+std::string(key)+"_";
+        check(cv::engineering::career_map_id(*expedition).starts_with(expected_id),"stable expedition record identity");
+        check(wb->command(race?"map_race_trial":"map_contract",key)==(race?"Time trial selected; choose PLAY":"Official contract selected; choose PLAY"),"select large map through workbench");
+        auto terrain_bytes=cv::replay::encode_ground(*expedition_ground);check(terrain_bytes.has_value(),"large map replay terrain encoding");
+        auto terrain_copy=cv::replay::decode_ground(*terrain_bytes);
+        check(terrain_copy&&terrain_copy->field&&terrain_copy->field->materials()==terrain.materials,"replay surface parity");
+        if(race)check(expedition->goals.size()==8&&std::count(terrain.materials.begin(),terrain.materials.end(),Surface::sand)>0,"dune route and sand");
+        if(freight)check(expedition->goals.front().condition==CargoCondition::attached&&expedition->goals.back().condition==CargoCondition::released,"freight load and unload");
+        if(training||combined)check(expedition->targets.size()==6&&expedition_session->training().has_value(),"damageable target course");
+        if(combined)check(expedition_session->combined().has_value(),"combined mission");
+        if(key=="highland_basin")check(!expedition_session->mission()&&!expedition_session->training(),"unrestricted sandbox");
     }
     auto mixed=cv::engineering::contract("mixed_surface");
     check(mixed&&mixed->goals.size()==5&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::mud)>0&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::ice)>0,"mixed surface objectives");
