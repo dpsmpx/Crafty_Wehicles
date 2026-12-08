@@ -40,6 +40,15 @@ int main(){
     a.roster(sandbox,1,locate,f);check(f.cues==(AudioFrame::impact|AudioFrame::coupling|AudioFrame::remote_pulse)&&f.remote_equipment==2);
     f={};a.roster(sandbox,1,locate,f);check(f.cues==0&&f.remote_equipment==0);
     a.reset();a.roster(sandbox,1,locate,f);check(f.cues==0&&f.remote_equipment==0);
+    {
+        AudioPresentation live,recorded;AudioFrame live_frame,recorded_frame;
+        live.roster(sandbox,1,locate,live_frame);recorded.roster(sandbox,1,locate,recorded_frame);
+        check(!live_frame.cues&&!recorded_frame.cues);
+        auto next=sandbox;++next.tick;++next.sounds[0].pulse;++next.sounds[1].mechanism;
+        live.roster(next,1,locate,live_frame);recorded.roster(next,1,locate,recorded_frame);
+        check(live_frame.packed()==recorded_frame.packed()&&recorded_frame.cues==AudioFrame::pulse&&recorded_frame.remote_equipment==2);
+        recorded.reset();recorded_frame={};recorded.roster(next,1,locate,recorded_frame);check(!recorded_frame.cues&&!recorded_frame.remote_equipment);
+    }
     check(rolling_level(0)==0&&rolling_level(2)>0&&rolling_level(101)==0);
     rolling_source(f,2,left);check(f.rolling>0&&f.rolling_pan==0);
     rolling_source(f,1,right);check(f.rolling_pan==0);
