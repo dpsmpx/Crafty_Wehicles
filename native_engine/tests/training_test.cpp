@@ -44,10 +44,10 @@ int main(){
     cv::play::CombinedObjective aggregate(mixed);
     mixedMission.tick(s->vehicle(),1.0/120);
     aggregate.tick(1.0/120,true,1,mixedMission,mixedTraining);
-    check(aggregate.completed()==1&&!aggregate.career_record(),"checkpoints alone not combined success");
+    check(aggregate.completed()==1&&!aggregate.career_record()&&aggregate.medal()==cv::maps::Medal::none,"checkpoints alone not combined success");
     mixedTraining.tick(1.0/120,true,{{{},{},1002,true,25,0.12}});
     aggregate.tick(1.0/120,true,1,mixedMission,mixedTraining);
-    check(aggregate.result()==cv::maps::Result::success&&aggregate.career_record()==std::optional<std::string>("COMBINED\tSUCCESS\t2\t3\t2\t2\t0"),"aggregate success");
+    check(aggregate.result()==cv::maps::Result::success&&aggregate.medal()==cv::maps::Medal::gold&&aggregate.career_record()==std::optional<std::string>("COMBINED\tSUCCESS\t2\t3\t2\t2\t0"),"aggregate success");
     cv::play::CombinedObjective broken(mixed);
     broken.tick(1.0/120,true,0.1,mixedMission,mixedTraining);
     check(broken.result()==cv::maps::Result::failed,"integrity failure after checkpoint success");
