@@ -1576,9 +1576,9 @@ public:
             if(!map_editing_)return "Open map editor first";
             json::Value value;if(!json::Parser(payload).parse(value))return "Invalid surface brush";
             const auto* a=value.as<json::Value::Array>();unsigned surface=0,radius=0;
-            if(!a||a->size()!=2||!maps::uint((*a)[0],0,4,surface)||!maps::uint((*a)[1],0,3,radius))return "Invalid surface brush";
+            if(!a||a->size()!=2||!maps::uint((*a)[0],0,static_cast<int>(Surface::sand),surface)||!maps::uint((*a)[1],0,3,radius))return "Invalid surface brush";
             static_assert(static_cast<unsigned>(Surface::asphalt)==0&&static_cast<unsigned>(Surface::grass)==1&&
-                static_cast<unsigned>(Surface::gravel)==2&&static_cast<unsigned>(Surface::mud)==3&&static_cast<unsigned>(Surface::ice)==4,
+                static_cast<unsigned>(Surface::gravel)==2&&static_cast<unsigned>(Surface::mud)==3&&static_cast<unsigned>(Surface::ice)==4&&static_cast<unsigned>(Surface::sand)==5,
                 "Android surface selector order must match native enum");
             map_surface_=static_cast<Surface>(surface);map_brush_=radius;map_tool_="paint";
             map_selected_.reset();clear_map_stage();invalidate();return "Surface brush ready";
