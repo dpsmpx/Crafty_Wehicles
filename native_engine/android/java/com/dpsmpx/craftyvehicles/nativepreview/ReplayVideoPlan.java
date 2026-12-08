@@ -10,7 +10,7 @@ final class ReplayVideoPlan {
     final int width,height,fps,bitrate,frames,format,msaa,brightness;
     final boolean fxaa,material,texture,models,coil;
     final long start,end;
-    final boolean audio;
+    final boolean audio,hud,russian;
     final ReplayCameraPath cameraPath;
     ReplayVideoPlan(int resolution,int rate,int quality,long start,long end,long duration){
         this(resolution,rate,quality,start,end,duration,false);
@@ -24,12 +24,16 @@ final class ReplayVideoPlan {
     }
     ReplayVideoPlan(int resolution,int rate,int quality,long start,long end,long duration,boolean audio,int format,int msaa,int brightness,
                     boolean fxaa,boolean material,boolean texture,boolean models,boolean coil,ReplayCameraPath cameraPath){
+        this(resolution,rate,quality,start,end,duration,audio,format,msaa,brightness,fxaa,material,texture,models,coil,cameraPath,false,false);
+    }
+    ReplayVideoPlan(int resolution,int rate,int quality,long start,long end,long duration,boolean audio,int format,int msaa,int brightness,
+                    boolean fxaa,boolean material,boolean texture,boolean models,boolean coil,ReplayCameraPath cameraPath,boolean hud,boolean russian){
         if(cameraPath==null||(cameraPath.size()>0&&cameraPath.time(cameraPath.size()-1)>duration)||format<AVC||format>WEBM||(msaa!=0&&msaa!=2&&msaa!=4)||brightness<80||brightness>120||
             resolution<0||resolution>=WIDTH.length||rate<0||rate>=FPS.length||quality<0||quality>=BITRATE.length||
             start<0||end<=start||end>duration||end-start>MAX_DURATION||duration>1800000000L)throw new IllegalArgumentException("Video range");
         width=WIDTH[resolution];height=HEIGHT[resolution];fps=FPS[rate];bitrate=BITRATE[quality];
         this.start=start;this.end=end;this.audio=audio;this.format=format;this.msaa=msaa;this.brightness=brightness;
-        this.fxaa=fxaa;this.material=material;this.texture=texture;this.models=models;this.coil=coil;this.cameraPath=cameraPath;
+        this.fxaa=fxaa;this.material=material;this.texture=texture;this.models=models;this.coil=coil;this.cameraPath=cameraPath;this.hud=hud;this.russian=russian;
         frames=(int)(((end-start)*fps+999999)/1000000);
     }
     String videoMime(){return format==HEVC?"video/hevc":format==WEBM?"video/x-vnd.on2.vp8":"video/avc";}
