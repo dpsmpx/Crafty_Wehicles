@@ -279,6 +279,8 @@ final class UiLanguage {
         RU.put("Checkpoints","Контрольные точки");
         RU.put("Match objectives","Цели боя");
         RU.put("Integrity","Целостность");
+        RU.put("Repairable damage","Устранимые повреждения");
+        RU.put("Overhaul price","Стоимость капитального ремонта");
         RU.put("Heat","Нагрев");
         RU.put("km/h","км/ч");
         RU.put("Speed","Скорость");
