@@ -14,7 +14,9 @@ public final class ReplayVideoPlanTest {
         check(hevc.videoMime().equals("video/hevc")&&hevc.documentMime().equals("video/mp4")&&hevc.extension().equals(".mp4")&&hevc.audio&&hevc.msaa==4&&hevc.brightness==120&&hevc.models&&hevc.fxaa,"HEVC and independent quality");
         ReplayVideoPlan webm=new ReplayVideoPlan(0,0,0,0,1000000,2000000,false,ReplayVideoPlan.WEBM,0,80,false,false,false,false,false);
         check(webm.videoMime().equals("video/x-vnd.on2.vp8")&&webm.documentMime().equals("video/webm")&&webm.extension().equals(".webm")&&!webm.audio,"WebM mapping");
-        check(p.format==ReplayVideoPlan.AVC&&p.videoMime().equals("video/avc"),"legacy AVC default");
+        check(p.format==ReplayVideoPlan.AVC&&p.videoMime().equals("video/avc")&&!p.hud&&!p.russian,"legacy AVC default without HUD");
+        ReplayVideoPlan hud=new ReplayVideoPlan(1,2,1,1000000,2000001,3000000,false,ReplayVideoPlan.AVC,0,100,false,false,false,false,false,ReplayCameraPath.EMPTY,true,true);
+        check(hud.hud&&hud.russian&&hud.frames==p.frames&&hud.pts(60)==p.pts(60)&&hud.sceneTime(60)==p.sceneTime(60)&&hud.reservedBytes()==p.reservedBytes(),"HUD does not alter timing or storage policy");
         ReplayVideoPlan opus=new ReplayVideoPlan(0,1,0,0,1000000,2000000,true,ReplayVideoPlan.WEBM,0,100,false,false,false,false,false);
         check(opus.opus()&&opus.audioMime().equals("audio/opus")&&opus.supportedApi(29)&&!opus.supportedApi(28),"Opus WebM API guard");
         check(webm.supportedApi(24)&&!hevc.supportedApi(28)&&hevc.supportedApi(29)&&hevc.audioMime().equals("audio/mp4a-latm"),"container compatibility");
