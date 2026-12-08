@@ -1,0 +1,96 @@
+#pragma once
+#include "map_definition.h"
+
+namespace cv::engineering {
+using namespace cv::physics;
+// Original, deterministic layouts. The existing 33x33 map budget is retained;
+// 8 m spacing gives 256x256 m without increasing terrain triangle count.
+inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    const bool sandbox=key=="highland_basin",ridge=key=="ridge_expedition",rally=key=="dune_rally",
+        freight=key=="ravine_freight",training=key=="quarry_range",combined=key=="combined_outpost";
+    if(!sandbox&&!ridge&&!rally&&!freight&&!training&&!combined)return std::nullopt;
+    maps::Definition d;auto& t=d.terrain;t.nx=t.nz=33;t.x=t.z=-128;t.spacing=8;
+    const std::vector<Vec3> route=rally?std::vector<Vec3>{{0,0,-104},{-48,0,-72},{-80,0,-16},{-40,0,48},{24,0,88},{80,0,48},{80,0,-24},{32,0,-80},{0,0,-104}}:
+        ridge?std::vector<Vec3>{{0,0,-104},{-32,0,-64},{-64,0,-16},{-32,0,24},{32,0,48},{64,0,88},{0,0,104}}:
+        freight?std::vector<Vec3>{{0,0,-104},{0,0,-80},{-40,0,-40},{-40,0,8},{24,0,48},{48,0,88}}:
+        std::vector<Vec3>{{0,0,-104},{0,0,-64},{-40,0,-16},{0,0,32},{48,0,64},{0,0,104}};
+    const auto distance=[&](double x,double z){
+        double best=1e9;
+        for(std::size_t i=1;i<route.size();++i){
+            const auto a=route[i-1],b=route[i],v=b-a;
+            const double u=std::clamp(((x-a.x)*v.x+(z-a.z)*v.z)/(v.x*v.x+v.z*v.z),0.0,1.0);
+            best=std::min(best,std::hypot(x-a.x-u*v.x,z-a.z-u*v.z));
+        }
+        return best;
+    };
+    const auto smooth=[](double v){v=std::clamp(v,0.0,1.0);return v*v*(3-2*v);};
+    t.heights.clear();t.materials.clear();
+    for(unsigned iz=0;iz<t.nz;++iz)for(unsigned ix=0;ix<t.nx;++ix){
+        const double x=t.x+t.spacing*ix,z=t.z+t.spacing*iz;
+        const double edge=smooth((std::max(std::abs(x),std::abs(z))-108)/20);
+        const double lane=smooth((distance(x,z)-8)/24);
+        const double start=smooth((std::hypot(x,z+104)-12)/16);
+        const double base=rally?2.8*std::sin((z+0.38*x)/25)+1.4*std::cos(x/18):
+            ridge?5*std::sin(z/45)+2.5*std::cos(x/32):
+            freight?-4*std::exp(-std::pow((z-4)/28,2))+2*std::sin(x/36):
+            2.0*std::sin(z/37)+1.6*std::cos(x/29);
+        const double relief=rally?5*std::sin(x/17+z/35):
+            training||combined?4*std::cos(x/21)*std::sin(z/26):
+            8*std::sin(x/29)*std::cos(z/31)+3*std::cos((x+z)/21);
+        t.heights.push_back(std::round((start*(base+lane*relief)+edge*4)*100)/100);
+    }
+    for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
+        const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
+        const auto dist=distance(x,z);
+        const auto surface=rally?(dist<10?Surface::gravel:Surface::sand):
+            dist<10?Surface::gravel:freight&&std::abs(z-4)<24?Surface::mud:
+            ridge&&z>56&&std::abs(x)>48?Surface::ice:
+            training||combined?(dist<26?Surface::asphalt:Surface::sand):
+            std::abs(x)>76?Surface::gravel:Surface::grass;
+        t.materials.push_back(surface);
+    }
+    const auto ground=maps::ground(d);if(!ground)return std::nullopt;
+    const auto at=[&](double x,double z,double lift){return Vec3{x,ground->sample({x,0,z}).height+lift,z};};
+    d.spawn=at(0,-104,1);
+    // Fixed collidable cover and boulders use existing validated primitives,
+    // kept off the main route; no hidden changes to collision or body budget.
+    BodyId object_id=1000;
+    for(int iz=-2;iz<=2;++iz)for(int ix:{-2,-1,1,2}){
+        const double x=ix*40.0+(iz%2)*6,z=iz*40.0+12;
+        if(distance(x,z)<16||std::hypot(x,z+104)<24)continue;
+        const Vec3 half{2.0+0.5*std::abs(ix),1.2+0.3*std::abs(iz),2.0};
+        d.objects.push_back({{object_id++,PropKind::container,at(x,z,half.y),half,100,{}},true});
+    }
+    if(!sandbox&&!training&&!freight){
+        for(std::size_t i=1;i<route.size();++i){
+            const auto p=route[i];const bool finish=i+1==route.size();
+            d.goals.push_back({0,at(p.x,p.z,1),rally?8.0:6.0,4,rally||!finish?100.0:2.0,finish&&!rally?0.5:0});
+        }
+        d.time_limit=rally?360:600;
+        d.rules={0,0,0,rally?110.0:180.0,rally?220.0:360.0};
+    }
+    if(freight){
+        constexpr BodyId cargo=1200;
+        d.objects.push_back({{cargo,PropKind::crate,at(0,-88,0.5),{0.5,0.5,0.5},25,{}},false});
+        d.goals.push_back({cargo,at(0,-88,0.5),4,3,2,0.1,maps::CargoCondition::attached});
+        for(std::size_t i=2;i<route.size();++i){
+            const auto p=route[i];
+            d.goals.push_back({cargo,at(p.x,p.z,0.5),7,4,8,0.1,maps::CargoCondition::attached});
+        }
+        d.goals.push_back({cargo,at(48,88,0.5),7,3,0.5,1,maps::CargoCondition::released});
+        d.time_limit=900;d.rules={0,0,0,300,600};
+    }
+    if(training||combined){
+        // Real damageable training targets (not AI bots).
+        const std::array<Vec3,6> target_positions{{{-8,0,-72},{12,0,-48},{-24,0,-24},{-26,0,4},{16,0,40},{40,0,80}}};
+        BodyId target_id=1300;
+        for(const auto p:target_positions){
+            d.objects.push_back({{target_id,PropKind::barrel,at(p.x,p.z,0.9),{0.8,0.9,0.8},40,{}},true});
+            d.targets.push_back({target_id++,50,100});
+        }
+        if(training)d.time_limit=600;
+    }
+    if(!maps::valid(d))return std::nullopt;
+    return d;
+}
+} // namespace cv::engineering
