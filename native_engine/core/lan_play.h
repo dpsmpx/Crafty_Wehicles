@@ -148,6 +148,28 @@ public:
     bool stalled()const{return stalled_;}
     bool audio_ready()const{return connected()&&!stalled_&&!client_.resyncing();}
     bool replay_ready()const{return terrain_ready_&&audio_ready();}
+    // Independent consumer: recording must not drain the live audio baseline.
+    void replay_audio(AudioPresentation& presentation,std::optional<std::uint64_t>& module_tick,AudioFrame& audio)const{
+        if(!replay_ready()){presentation.reset();module_tick.reset();return;}
+        if(roster())presentation.roster(*roster(),player(),[&](PlayerId source_id){
+            const auto source=audio_source(source_id);
+            return source?audio_location(*source,camera.target,camera.yaw):AudioLocation{};
+        },audio);
+        if(cargo())presentation.cargo(*cargo(),audio);
+        if(roster()&&roster()->sounds.empty()&&modules()&&module_tick!=modules()->tick){
+            module_tick=modules()->tick;
+            std::vector<AudioEquipment> equipment;
+            equipment.reserve(std::min<std::size_t>(128,modules()->entries.size()));
+            for(const auto& module:modules()->entries){
+                if(equipment.size()>=128)break;
+                const bool winch=module.kind==net::ModuleKind::winch;
+                const bool actuator=module.kind==net::ModuleKind::servo||module.kind==net::ModuleKind::piston;
+                equipment.push_back({module.part,module.cargo,module.position,actuator||(winch&&module.cargo!=0),false});
+            }
+            presentation.equipment(std::move(equipment),audio);
+        }
+        if(audio.cues&(AudioFrame::success|AudioFrame::failure)){audio.engine=0;audio.rolling=0;}
+    }
     void audio_rolling(AudioFrame& audio)const{
         if(!audio_ready()||!roster()||!client_.replica()||!client_.replica()->current()||!client_.replica()->previous())return;
         const auto& r=*roster();
