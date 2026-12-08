@@ -2,6 +2,7 @@
 #include "fixed_step.h"
 #include "performance_monitor.h"
 #include "render_links.h"
+#include "render_training_markers.h"
 #include "render_camera.h"
 #include "map_json.h"
 #include "sandbox_placement.h"
@@ -17,6 +18,7 @@ struct Frame {
     AudioFrame audio{};
     std::optional<render::Scene> replay_scene{};
     diagnostics::WorldTickMetrics world_metrics{};
+    std::vector<render::TargetBar> replay_target_bars{};
 };
 inline bool add_demo_props(Vehicle& v){
     if(!v.add_prop({80,PropKind::crate,{0,0.6,6},{0.5,0.5,0.5},25,{}})||
@@ -314,15 +316,17 @@ public:
         render::PulseEffectBudget pulse_budget;
         render::append_pulse_effects(batches,vehicle_,alpha,pulse_budget);
         if(guide_)for(const auto& [a,b]:vehicle_.pulse_guides(selected_group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
+        std::vector<render::TargetBar> replay_bars;
+        if(record_scene&&training_)replay_bars.reserve(training_->targets().size());
         if(training_)for(const auto& [id,t]:training_->targets()){
             if(t.health<=0)continue;
             Vec3 center;double height=1;
             if(const auto* body=vehicle_.world().body(id)){center=body->pose().center;height=collider(*body).bounds.high.y-center.y;}
             else if(auto it=vehicle_.world().obstacles().find(id);it!=vehicle_.world().obstacles().end()){center=it->second.center;height=bounds(it->second).high.y-center.y;}
             else continue;
-            const auto left=center+Vec3{-0.5,height+0.3,0};
-            render::append_link(batches,left,left+Vec3{1,0,0},0.045,{0.2,0.2,0.2});
-            render::append_link(batches,left,left+Vec3{t.health/t.maximum,0,0},0.055,{0.25,0.85,0.35});
+            const render::TargetBar bar{center+Vec3{-0.5,height+0.3,0},t.health/t.maximum};
+            render::append_target_bar(batches,bar);
+            if(record_scene&&render::valid_target_bar(bar)&&replay_bars.size()<render::target_bar_limit)replay_bars.push_back(bar);
         }
         if(mission_)if(const auto* g=mission_->active_goal()){
             const double r=g->radius,y=ground_.sample(g->center).height+0.07;
@@ -331,7 +335,7 @@ public:
             for(std::size_t i=0;i<corners.size();++i)render::append_link(batches,corners[i],corners[(i+1)%corners.size()],0.04,color);
             render::append_link(batches,p,p+Vec3{0,1.5,0},0.04,color);
         }
-        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics};
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics,std::move(replay_bars)};
     }
 };
 }
