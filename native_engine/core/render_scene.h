@@ -85,13 +85,20 @@ public:
         rows_.clear();rows_.reserve(world.bodies().size());
         for(const auto& [id,body]:world.bodies())rows_.emplace_back(id,interpolated(body,alpha));
     }
-    bool contains(BodyId id)const{auto p=find(id);return p!=rows_.end()&&p->first==id;}
+    const Pose* get(BodyId id)const{
+        const auto p=find(id);return p!=rows_.end()&&p->first==id?&p->second:nullptr;
+    }
+    bool contains(BodyId id)const{return get(id)!=nullptr;}
     const Pose& at(BodyId id)const{
-        auto p=find(id);if(p==rows_.end()||p->first!=id)throw std::out_of_range("render pose ID");
-        return p->second;
+        const auto* p=get(id);if(!p)throw std::out_of_range("render pose ID");
+        return *p;
     }
     std::size_t capacity()const{return rows_.capacity();}
 };
+inline const Pose* pose_if(const PoseTable& poses,BodyId id){return poses.get(id);}
+inline const Pose* pose_if(const std::map<BodyId,Pose>& poses,BodyId id){
+    const auto p=poses.find(id);return p==poses.end()?nullptr:&p->second;
+}
 struct CaptureScratch {
     PoseTable poses;
     std::vector<BodyId> owned;
@@ -115,7 +122,22 @@ template<class Poses,class Marks>
 inline void capture_vehicle(Scene& scene,const Vehicle& v,const Poses& poses,double t,Marks& vehicle_bodies,std::uint32_t player=0,
                             std::vector<const WheelState*>* scratch=nullptr){
     const auto& world=v.world();
-    const auto begin=scene.instances.size();
+    // Cache the last rigid cluster only for this capture call. Many
+    // adjacent parts share it; no body/pose pointers survive the frame.
+    BodyId last_id{};
+    const Body* body=nullptr;
+    const Pose* body_pose=nullptr;
+    std::optional<std::array<Vec3,3>> body_basis,visual_basis;
+    unsigned last_yaw{};
+    const auto select_body=[&](BodyId id){
+        if(body&&last_id==id)return true;
+        body=world.body(id);body_pose=nullptr;
+        body_basis.reset();visual_basis.reset();
+        if(!body)return false;
+        last_id=id;body_pose=&poses.at(id);
+        vehicle_bodies.insert(id);
+        return true;
+    };
     std::vector<const WheelState*> local;
     auto& wheels=scratch?*scratch:local;
     wheels.clear();wheels.reserve(v.wheels().size());
@@ -124,9 +146,8 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const Poses& poses,dou
         return a->id<b->id||(a->id==b->id&&a<b);
     });
     for(const auto& p:v.design().parts){
-        auto id=v.part_owner(p.id);if(!id)continue;
-        const auto* body=world.body(*id);if(!body)continue;
-        vehicle_bodies.insert(*id);const auto& pose=poses.at(*id);
+        auto id=v.part_owner(p.id);if(!id||!select_body(*id))continue;
+        const auto& pose=*body_pose;
         const auto& spec=*domain::find_spec(p.kind);
         auto wheel=std::lower_bound(wheels.begin(),wheels.end(),p.id,[](const auto* w,PartId id){return w->id<id;});
         if(wheel!=wheels.end()&&(*wheel)->id==p.id){
@@ -137,7 +158,7 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const Poses& poses,dou
             const auto orientation=pose.rotation*rotation_delta({0,1,0},steer)*rotation_delta({1,0,0},spin);
             const auto a=axes(orientation);
             auto center=at_design(*body,pose,w.mount)-rotate(pose.rotation,{0,1,0})*length;
-            scene.instances.push_back({{Kind::wheel,p.id,0},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings),spec.id,a,false,v.damage().health(p.id)});
+            scene.instances.push_back({{Kind::wheel,p.id,0,player},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings),spec.id,a,false,v.damage().health(p.id)});
             continue;
         }
         const auto grip=spec.equipment=="gripper"?v.grip_state(p.id):std::optional<GripTelemetry>{};
@@ -150,27 +171,30 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const Poses& poses,dou
             const auto angle=spec.id=="turret"?v.turret_angle(p.id):v.actuator_position(p.id);
             if(angle)motion_level=angle_level(*angle);
         }
-        const auto body_axes=axes(pose.rotation);
-        const auto visual_axes=part_visual_axes(p.yaw,pose.rotation);
+        if(!body_basis)body_basis=axes(pose.rotation);
+        if(!visual_basis||last_yaw!=p.yaw){
+            visual_basis=part_visual_axes(p.yaw,pose.rotation);last_yaw=p.yaw;
+        }
+        const auto& body_axes=*body_basis;
+        const auto& visual_axes=*visual_basis;
         const auto health=v.damage().health(p.id);
         const auto color=health_color(domain::paint_color(spec.color,p.settings),health);
         std::uint32_t piece=0;
         domain::for_each_footprint(spec,p.anchor,p.yaw,[&](vehicle::Cell cell){
             const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
-            scene.instances.push_back({{Kind::part,p.id,piece++},*id,{center,{0.5,0.5,0.5},body_axes},color,spec.id,visual_axes,grip&&grip->attached,health,electrical_level,motion_level});
+            scene.instances.push_back({{Kind::part,p.id,piece++,player},*id,{center,{0.5,0.5,0.5},body_axes},color,spec.id,visual_axes,grip&&grip->attached,health,electrical_level,motion_level});
         });
     }
     if(v.hybrid_design()){
         for(const auto& g:v.beam_geometry()){
-            auto id=v.beam_owner(g.id);if(!id||!world.body(*id))continue;
-            vehicle_bodies.insert(*id);
-            const auto& pose=poses.at(*id);
+            auto id=v.beam_owner(g.id);if(!id||!select_body(*id))continue;
+            const auto& pose=*body_pose;
             auto a=g.shape.axes;for(auto& x:a)x=rotate(pose.rotation,x);
-            const auto center=at_design(*world.body(*id),pose,g.shape.center);
-            scene.instances.push_back({{Kind::beam,g.id,0},*id,{center,g.shape.half,a},health_color({0.65,0.7,0.74},v.beam_health(g.id)),{},a,false,v.beam_health(g.id)});
+            const auto center=at_design(*body,pose,g.shape.center);
+            const auto health=v.beam_health(g.id);
+            scene.instances.push_back({{Kind::beam,g.id,0,player},*id,{center,g.shape.half,a},health_color({0.65,0.7,0.74},health),{},a,false,health});
         }
     }
-    for(std::size_t i=begin;i<scene.instances.size();++i)scene.instances[i].key.player=player;
     // Do not retain pointers to wheel state across ticks.
     wheels.clear();
 }
@@ -186,14 +210,20 @@ inline void capture_environment(Scene& scene,const World& world,const Poses& pos
         }
     }
     for(const auto& [id,box]:world.obstacles())scene.instances.push_back({{Kind::obstacle,id,0},0,box,world.moving_platform(id)?Vec3{0.25,0.55,0.8}:Vec3{0.48,0.49,0.51}});
-    for(const auto& r:world.ropes())if(!r.broken){
-        if(!poses.contains(r.a)||(r.b&&!poses.contains(r.b)))continue;
-        scene.ropes.push_back({at_local(poses.at(r.a),r.local_a),r.b?at_local(poses.at(r.b),r.local_b):r.local_b});
-    }
-    for(const auto& s:world.springs())if(!s.broken&&poses.contains(s.a)&&(!s.b||poses.contains(s.b)))
-        scene.springs.push_back({at_local(poses.at(s.a),s.local_a),s.b?at_local(poses.at(s.b),s.local_b):s.local_b});
-    for(const auto& j:world.actuators())if(!j.broken&&j.kind==JointKind::slider&&poses.contains(j.a)&&poses.contains(j.b)){
-        const auto a=at_local(poses.at(j.a),j.local_a),b=at_local(poses.at(j.b),j.local_b);
+    // Resolve each endpoint once; a zero second ID for rope/spring
+    // is the original world-space anchor, not a missing body.
+    const auto append_segment=[&](auto& out,const auto& joint){
+        const auto* a=pose_if(poses,joint.a);
+        const auto* b=joint.b?pose_if(poses,joint.b):nullptr;
+        if(!a||(joint.b&&!b))return;
+        out.push_back({at_local(*a,joint.local_a),b?at_local(*b,joint.local_b):joint.local_b});
+    };
+    for(const auto& r:world.ropes())if(!r.broken)append_segment(scene.ropes,r);
+    for(const auto& s:world.springs())if(!s.broken)append_segment(scene.springs,s);
+    for(const auto& j:world.actuators())if(!j.broken&&j.kind==JointKind::slider){
+        const auto* pa=pose_if(poses,j.a);const auto* pb=pose_if(poses,j.b);
+        if(!pa||!pb)continue;
+        const auto a=at_local(*pa,j.local_a),b=at_local(*pb,j.local_b);
         if(finite(a)&&finite(b)&&norm(b-a)>1e-7)scene.actuator_rods.push_back({a,b});
     }
 }

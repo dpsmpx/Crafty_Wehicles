@@ -420,9 +420,9 @@ int main(){
             lookup.rebuild(v->world(),alpha);
             const auto prior=r::capture_poses(v->world(),alpha);
             for(const auto& [id,pose]:prior){
-                check(lookup.poses.contains(id)&&norm(lookup.poses.at(id).center-pose.center)<1e-12,"flat pose parity");
+                check(lookup.poses.contains(id)&&lookup.poses.get(id)==&lookup.poses.at(id)&&norm(lookup.poses.at(id).center-pose.center)<1e-12,"flat pose parity");
             }
-            check(!lookup.poses.contains(0)&&lookup.poses.capacity()==pose_capacity,"flat pose reuse and missing ID");
+            check(!lookup.poses.contains(0)&&!lookup.poses.get(0)&&!r::pose_if(prior,0)&&lookup.poses.capacity()==pose_capacity,"flat pose reuse and missing ID");
             r::Scene reference;
             std::set<BodyId> owners;
             r::capture_vehicle(reference,*v,prior,alpha,owners);
@@ -433,6 +433,38 @@ int main(){
             const auto new_bytes=cv::replay::encode_sample({0,0,0,camera,scratch});
             check(old_bytes&&new_bytes&&*old_bytes==*new_bytes,"flat capture reference parity");
             check(lookup.wheels.empty()&&lookup.owned.size()==owners.size(),"no retained wheel pointers");
+            // Compare cached bases and positions with direct calculations,
+            // not another invocation of the optimized capture.
+            for(const auto& part:v->design().parts){
+                const auto owner=v->part_owner(part.id);
+                check(bool(owner),"fixture owner");
+                const auto& pose=prior.at(*owner);
+                const auto basis=r::axes(pose.rotation);
+                const auto visual=r::part_visual_axes(part.yaw,pose.rotation);
+                const auto* spec=cv::domain::find_spec(part.kind);
+                if(spec->has(cv::domain::Flag::wheel))continue;
+                std::uint32_t piece=0;
+                cv::domain::for_each_footprint(*spec,part.anchor,part.yaw,[&](auto cell){
+                    const auto key=r::Key{r::Kind::part,part.id,piece++};
+                    const auto it=std::find_if(scratch.instances.begin(),scratch.instances.end(),[&](const auto& item){return item.key==key;});
+                    check(it!=scratch.instances.end(),"captured footprint piece");
+                    check(norm(it->shape.center-r::at_design(*v->world().body(*owner),pose,{double(cell.x),double(cell.y),double(cell.z)}))<1e-12,"direct pose center parity");
+                    for(unsigned axis=0;axis<3;++axis){
+                        check(norm(it->shape.axes[axis]-basis[axis])<1e-12,"cached rigid basis parity");
+                        check(norm(it->visual_axes[axis]-visual[axis])<1e-12,"cached visual basis parity");
+                    }
+                });
+            }
+            check(scratch.ropes.size()==1,"captured rope count");
+            const auto& rope=v->world().ropes().front();
+            check(norm(scratch.ropes[0].a-r::at_local(prior.at(rope.a),rope.local_a))<1e-12&&
+                norm(scratch.ropes[0].b-r::at_local(prior.at(rope.b),rope.local_b))<1e-12,"direct rope endpoints parity");
+            r::Scene player_scene;
+            player_scene.instances.push_back({});
+            std::set<BodyId> player_owners;
+            r::capture_vehicle(player_scene,*v,prior,alpha,player_owners,42);
+            check(player_scene.instances.front().key.player==0&&player_scene.instances.size()>1,"existing scene unaffected");
+            for(std::size_t k=1;k<player_scene.instances.size();++k)check(player_scene.instances[k].key.player==42,"player ID assigned at emission");
         }
         for(double alpha:{0.0,0.5,1.0}){
             const auto expected=r::capture(*v,alpha);
