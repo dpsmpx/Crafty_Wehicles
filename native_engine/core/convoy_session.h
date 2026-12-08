@@ -1,5 +1,6 @@
 #pragma once
 #include "match_session.h"
+#include "render_convoy_markers.h"
 namespace cv::play {
 inline maps::Definition convoy_yard(){
     maps::Definition d;
@@ -108,7 +109,7 @@ class ConvoySession {
     ConvoySupply supply_;
     unsigned credits_{},services_{},automatic_switches_{};
     std::uint64_t ticks_{};
-    static constexpr Vec3 station_{0,1,12},staging_{8,1,26};
+    static constexpr Vec3 station_=render::convoy_station,staging_=render::convoy_staging;
     static constexpr PlayerId casualty_=3;
     ConvoySession(Arena arena,const maps::Definition& map,bool route,bool supply):arena_(std::move(arena)),mission_(map),route_(route||supply),supply_route_(supply),credits_(supply?25:route?100:0){}
 public:
@@ -243,6 +244,14 @@ public:
     bool service_arrived(PlayerId id)const{
         const auto* v=arena_.vehicle(id);
         return service_order_==id&&v&&!service_waiting()&&stopped_at(*v,station_,2.5);
+    }
+    // Stable presentation codes shared by live HUD and CRF8 recording.
+    unsigned vehicle_status(PlayerId id,const Vehicle& v)const{
+        return !v.cab_operational()?(recovery_custodian(id)?1u:0u):towing_casualty(id)?2u:id==selected_?3u:carrying(v)?4u:service_order_==id?(service_waiting()?5u:service_arrived(id)?6u:7u):staging_order_==id?(stopped_at(v,staging_,2.5)?8u:9u):waypoints_.contains(id)?(stopped_at(v,waypoints_.at(id),2.5)?10u:11u):following(id)?12u:13u;
+    }
+    static const char* vehicle_status_name(unsigned state){
+        constexpr std::array<const char*,14> names{"Disabled","Under tow","Recovery tow","Manual","Cargo hold","Waiting for clear service pad","At service pad","To service pad","At staging area","To staging area","At waypoint","To waypoint","Follow","Hold"};
+        return state<names.size()?names[state]:"Hold";
     }
     std::optional<Vec3> waypoint(PlayerId id)const{
         const auto it=waypoints_.find(id);
@@ -538,7 +547,7 @@ public:
         if(action=="convoy_status"){
             std::string out="CONVOY STATUS\n";
             for(const auto& [id,v]:arena_.vehicles()){
-                const char* state=!v.cab_operational()?(recovery_custodian(id)?"Under tow":"Disabled"):towing_casualty(id)?"Recovery tow":id==selected_?"Manual":carrying(v)?"Cargo hold":service_order_==id?(service_waiting()?"Waiting for clear service pad":service_arrived(id)?"At service pad":"To service pad"):staging_order_==id?(stopped_at(v,staging_,2.5)?"At staging area":"To staging area"):waypoints_.contains(id)?(stopped_at(v,waypoints_.at(id),2.5)?"At waypoint":"To waypoint"):following(id)?"Follow":"Hold";
+                const char* state=vehicle_status_name(vehicle_status(id,v));
                 out+=std::to_string(id)+"\t"+state;
                 if(const auto target=waypoint(id))out+="\t"+std::to_string(static_cast<int>(target->x))+"\t"+std::to_string(static_cast<int>(target->z));
                 out+="\n";
@@ -631,41 +640,14 @@ public:
         // Existing callers without a reuse buffer retain value semantics.
         auto batches=reuse?std::move(*reuse):render::Batches{};
         render::scene_batches_into(batches,scene,spring_style,detailed_models);
-        if(route_||recovery_){
-            const Vec3 p{station_.x,ground().sample(station_).height+0.07,station_.z};
-            for(unsigned k=0;k<24;++k){
-                const double a=2*std::acos(-1.0)*k/24,b=2*std::acos(-1.0)*(k+1)/24;
-                render::append_link(batches,p+Vec3{4*std::cos(a),0,4*std::sin(a)},p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.06,{0.15,0.85,0.4});
-            }
-        }
+        if(route_||recovery_)render::append_convoy_station(batches,ground());
         if(route_&&!recovery_)for(const auto& [id,v]:arena_.vehicles())if(!v.cab_operational()){
             const auto body=arena_.world().body(arena_.recovery_body(id));if(!body)continue;
-            const auto center=render::interpolated(*body,alpha).center;
-            const Vec3 p{center.x,ground().sample(center).height+0.09,center.z};
-            const Vec3 color=recovery_custodian(id)?Vec3{0.25,0.65,0.95}:Vec3{0.95,0.55,0.12};
-            for(unsigned k=0;k<16;++k){
-                const double a=2*std::acos(-1.0)*k/16,b=2*std::acos(-1.0)*(k+1)/16;
-                render::append_link(batches,p+Vec3{3*std::cos(a),0,3*std::sin(a)},p+Vec3{3*std::cos(b),0,3*std::sin(b)},0.06,color);
-            }
+            render::append_convoy_recovery(batches,ground(),render::interpolated(*body,alpha).center,recovery_custodian(id).has_value());
         }
-        for(const auto& [id,target]:waypoints_){
-            const Vec3 p{target.x,ground().sample(target).height+0.08,target.z};
-            const double radius=2.5;
-            const Vec3 color=id==2?Vec3{0.95,0.65,0.15}:Vec3{0.65,0.4,0.95};
-            const std::array<Vec3,4> corners{p+Vec3{-radius,0,-radius},p+Vec3{radius,0,-radius},p+Vec3{radius,0,radius},p+Vec3{-radius,0,radius}};
-            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.06,color);
-        }
-        if(staging_order_){
-            const Vec3 p{staging_.x,ground().sample(staging_).height+0.07,staging_.z};
-            const std::array<Vec3,4> corners{p+Vec3{-2.5,0,-2.5},p+Vec3{2.5,0,-2.5},p+Vec3{2.5,0,2.5},p+Vec3{-2.5,0,2.5}};
-            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.06,{0.2,0.6,0.95});
-        }
-        if(!repair_gate())if(const auto* goal=mission_->active_goal()){
-            const Vec3 p{goal->center.x,ground().sample(goal->center).height+0.07,goal->center.z};
-            const double r=goal->radius;
-            const std::array<Vec3,4> corners{p+Vec3{-r,0,-r},p+Vec3{r,0,-r},p+Vec3{r,0,r},p+Vec3{-r,0,r}};
-            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
-        }
+        for(const auto& [id,target]:waypoints_)render::append_convoy_waypoint(batches,ground(),target,id);
+        if(staging_order_)render::append_convoy_staging(batches,ground());
+        if(!repair_gate())if(const auto* goal=mission_->active_goal())render::append_cargo_marker(batches,ground(),{goal->center.x,goal->center.z,goal->radius});
         return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics};
     }
 };
