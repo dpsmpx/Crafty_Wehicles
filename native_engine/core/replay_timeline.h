@@ -2,7 +2,7 @@
 #include "net_protocol.h"
 #include "render_camera.h"
 #include "audio_frame.h"
-#include "render_match_markers.h"
+#include "render_convoy_markers.h"
 #include <limits>
 
 namespace cv::replay {
@@ -15,6 +15,7 @@ inline constexpr std::uint32_t frame_context_magic=0x34465243u; // CRF4
 inline constexpr std::uint32_t frame_perspective_magic=0x35465243u; // CRF5
 inline constexpr std::uint32_t frame_local_magic=0x36465243u; // CRF6
 inline constexpr std::uint32_t frame_ai_magic=0x37465243u; // CRF7
+inline constexpr std::uint32_t frame_convoy_magic=0x38465243u; // CRF8
 inline constexpr std::uint32_t archive_magic=0x31505243u; // CRP1
 inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000000;
 inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u, frame_limit=scene_frame_limit+512u;
@@ -66,6 +67,35 @@ inline bool valid_ai(const AiMatch& a){
     if((a.total>0)!=objectives||a.total>68||a.done>a.total)return false;
     return !a.marker||(objectives&&a.result==0&&render::valid_cargo_marker(*a.marker));
 }
+struct ConvoyPoint {double x{},z{};};
+struct ConvoyDetail {
+    enum Flag:std::uint32_t {route=1,recovery=2,supply=4,supplied=8,maintenance=16,pending=32,repair_gate=64,relay=128,overhaul=256,funded=512};
+    std::uint32_t flags{},selected{},credits{},services{},switches{},service{},staging{},relay_vehicle{},cargo_owner{},states{};
+    std::array<std::optional<ConvoyPoint>,3> waypoints{},casualties{};
+    unsigned state(unsigned index)const{return (states>>(4*index))&15u;}
+};
+inline bool valid_convoy(const ConvoyDetail& d,const LocalObjective& o){
+    using C=ConvoyDetail;
+    if(o.kind!=LocalKind::convoy||d.flags>1023||d.selected<1||d.selected>3||d.credits>10000||d.services>1000000||d.switches>1000000||d.service>3||d.staging>3||d.relay_vehicle>3||d.cargo_owner>3||d.states>0xfffu)return false;
+    if((d.service&&d.service==d.selected)||(d.staging&&d.staging==d.selected)||(d.service&&d.service==d.staging))return false;
+    if((d.flags&C::supplied)&&!(d.flags&C::supply))return false;
+    if((d.flags&(C::pending|C::overhaul|C::funded))&&!(d.flags&C::maintenance))return false;
+    if((d.flags&C::repair_gate)&&(!(d.flags&C::pending)||o.marker))return false;
+    if(d.relay_vehicle&&!(d.flags&C::relay))return false;
+    for(unsigned i=0;i<3;++i){
+        if(d.state(i)>13)return false;
+        const auto id=i+1;
+        if(d.waypoints[i]){
+            const auto p=*d.waypoints[i];
+            if(!std::isfinite(p.x)||!std::isfinite(p.z)||std::abs(p.x)>28||std::abs(p.z)>28||id==d.selected||id==d.service||id==d.staging)return false;
+        }
+        if(d.casualties[i]){
+            const auto p=*d.casualties[i];
+            if(!(d.flags&C::route)||(d.flags&C::recovery)||d.state(i)>1||!std::isfinite(p.x)||!std::isfinite(p.z)||std::abs(p.x)>10000||std::abs(p.z)>10000)return false;
+        }
+    }
+    return true;
+}
 struct Sample {
     std::uint64_t time_us{},tick{},audio{};
     render::OrbitCamera camera;
@@ -76,6 +106,7 @@ struct Sample {
     std::optional<render::CargoMarker> cargo_marker{};
     std::optional<LocalObjective> local{};
     std::optional<AiMatch> ai{};
+    std::optional<ConvoyDetail> convoy{};
 };
 inline bool valid_perspective(const Sample& sample){
     if(sample.viewer&&(!sample.roster||!*sample.viewer||!std::binary_search(sample.roster->players.begin(),sample.roster->players.end(),*sample.viewer)))return false;
@@ -128,7 +159,7 @@ inline std::optional<Sample> decode_scene_sample(std::span<const std::uint8_t> b
 // Local epoch is fixed; sound counters, addresses, tokens and credentials are excluded.
 inline std::optional<Bytes> encode_sample(const Sample& sample){
     auto base=encode_scene_sample(sample);if(!base)return std::nullopt;
-    if(!valid_perspective(sample))return std::nullopt;
+    if(!valid_perspective(sample)||(sample.convoy&&(!sample.local||!valid_convoy(*sample.convoy,*sample.local))))return std::nullopt;
     if(sample.ai){
         if(sample.local||sample.roster||sample.cargo||sample.viewer||sample.cargo_marker||!valid_ai(*sample.ai))return std::nullopt;
         const auto& a=*sample.ai;net::Writer w;w.u32(frame_ai_magic);w.u32(static_cast<std::uint32_t>(base->size()));
@@ -139,10 +170,17 @@ inline std::optional<Bytes> encode_sample(const Sample& sample){
     }
     if(sample.local){
         if(sample.roster||sample.cargo||sample.viewer||sample.cargo_marker||!valid_local(*sample.local))return std::nullopt;
-        const auto& o=*sample.local;net::Writer w;w.u32(frame_local_magic);w.u32(static_cast<std::uint32_t>(base->size()));
+        const auto& o=*sample.local;net::Writer w;w.u32(sample.convoy?frame_convoy_magic:frame_local_magic);w.u32(static_cast<std::uint32_t>(base->size()));
         w.u32(static_cast<std::uint32_t>(o.kind));w.u32(static_cast<std::uint32_t>(o.result));w.u32(o.completed);w.u32(o.total);
         w.u64(o.elapsed_ticks);w.u64(o.score);w.u32(static_cast<std::uint32_t>(o.medal));w.u32(o.marker?1u:0u);
         const auto m=o.marker.value_or(render::CargoMarker{});w.f32(m.x);w.f32(m.z);w.f32(m.radius);
+        if(sample.convoy){
+            const auto& d=*sample.convoy;
+            for(const auto value:{d.flags,d.selected,d.credits,d.services,d.switches,d.service,d.staging,d.relay_vehicle,d.cargo_owner,d.states})w.u32(value);
+            for(const auto* points:{&d.waypoints,&d.casualties})for(const auto& point:*points){
+                w.u32(point?1u:0u);const auto p=point.value_or(ConvoyPoint{});w.f32(p.x);w.f32(p.z);
+            }
+        }
         auto out=w.finish();out.insert(out.end(),base->begin(),base->end());
         if(out.size()+4>frame_limit)return std::nullopt;
         net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
@@ -177,19 +215,30 @@ inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
         auto sample=decode_scene_sample(bytes.subspan(ai_header,size));if(!sample)return std::nullopt;
         sample->ai=a;return sample;
     }
-    if(kind==frame_local_magic){
-        constexpr std::size_t local_header=60;
+    if(kind==frame_local_magic||kind==frame_convoy_magic){
+        const std::size_t local_header=kind==frame_convoy_magic?172u:60u;
         if(bytes.size()<local_header+4)return std::nullopt;
         net::Reader h(bytes.first(local_header));h.u32();const auto size=h.u32();
         LocalObjective o;o.kind=static_cast<LocalKind>(h.u32());o.result=static_cast<maps::Result>(h.u32());o.completed=h.u32();o.total=h.u32();
         o.elapsed_ticks=h.u64();o.score=h.u64();o.medal=static_cast<maps::Medal>(h.u32());const auto present=h.u32();
         const render::CargoMarker m{h.f32(),h.f32(),h.f32()};
+        std::optional<ConvoyDetail> detail;
+        if(kind==frame_convoy_magic){
+            ConvoyDetail d;
+            for(auto* value:{&d.flags,&d.selected,&d.credits,&d.services,&d.switches,&d.service,&d.staging,&d.relay_vehicle,&d.cargo_owner,&d.states})*value=h.u32();
+            for(auto* points:{&d.waypoints,&d.casualties})for(auto& point:*points){
+                const auto has=h.u32();const ConvoyPoint p{h.f32(),h.f32()};
+                if(has>1||(!has&&(p.x!=0||p.z!=0)))return std::nullopt;
+                if(has)point=p;
+            }
+            detail=d;
+        }
         if(!h.done()||present>1||(!present&&(m.x!=0||m.z!=0||m.radius!=0))||size>scene_frame_limit||local_header+4ull+size!=bytes.size())return std::nullopt;
         if(present)o.marker=m;
-        if(!valid_local(o))return std::nullopt;
+        if(!valid_local(o)||(detail&&!valid_convoy(*detail,o)))return std::nullopt;
         net::Reader crc(bytes.last(4));if(crc.u32()!=crc32(bytes.first(bytes.size()-4)))return std::nullopt;
         auto sample=decode_scene_sample(bytes.subspan(local_header,size));if(!sample)return std::nullopt;
-        sample->local=o;return sample;
+        sample->local=o;sample->convoy=detail;return sample;
     }
     if(kind!=frame_context_magic&&kind!=frame_perspective_magic)return decode_scene_sample(bytes);
     const std::size_t header_size=kind==frame_perspective_magic?36u:16u;
@@ -235,7 +284,7 @@ public:
     std::size_t bytes()const{return bytes_;}
     std::uint64_t missed()const{return missed_;}
     std::uint64_t duration()const{return entries_.empty()?0:entries_.back().time;}
-    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr,std::optional<std::uint32_t> viewer=std::nullopt,std::optional<render::CargoMarker> marker=std::nullopt,std::optional<LocalObjective> local=std::nullopt,std::optional<AiMatch> ai=std::nullopt){
+    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr,std::optional<std::uint32_t> viewer=std::nullopt,std::optional<render::CargoMarker> marker=std::nullopt,std::optional<LocalObjective> local=std::nullopt,std::optional<AiMatch> ai=std::nullopt,std::optional<ConvoyDetail> convoy=std::nullopt){
         if(state_!=State::recording)return Append::ignored;
         if(now<last_seen_||(!entries_.empty()&&tick<entries_.back().tick)||(audio>>62)!=0){state_=State::invalid;return Append::stopped;}
         last_seen_=now;
@@ -251,7 +300,7 @@ public:
         const auto time=now-origin_;
         if(time>duration_limit_us){state_=State::limit;return Append::stopped;}
         if(!entries_.empty()&&time-entries_.back().time<interval_us)return Append::ignored;
-        auto encoded=encode_sample({time,tick,audio_,camera,scene,roster?std::optional<net::Roster>(*roster):std::nullopt,cargo?std::optional<net::CargoProgress>(*cargo):std::nullopt,viewer,marker,local,ai});
+        auto encoded=encode_sample({time,tick,audio_,camera,scene,roster?std::optional<net::Roster>(*roster):std::nullopt,cargo?std::optional<net::CargoProgress>(*cargo):std::nullopt,viewer,marker,local,ai,convoy});
         if(!encoded){state_=State::invalid;return Append::stopped;}
         if(entries_.size()>=count_limit||bytes_>limit_||encoded->size()+4>limit_-bytes_){state_=State::limit;return Append::stopped;}
         if(!entries_.empty())missed_+=(time-entries_.back().time)/interval_us-1;
