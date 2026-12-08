@@ -404,7 +404,9 @@ int main(){
     auto identicalRules="[\""+freshRev+"\",120,100,1000,0.125,30,60]";
     check(w->command("map_rules_checked",identicalRules)=="Contract rules saved"&&std::to_string(w->terrain_revision())==freshRev,"identical rules no history");
     check(w->command("undo")=="OK"&&w->command("map_export")==rulesBefore,"rules atomic undo");
-    check(w->command("map_paint_config","[5,3]")=="Invalid surface brush","invalid surface config");
+    check(w->command("map_paint_config","[5,3]")=="Surface brush ready","sand brush config");
+    check(w->command("map_paint_config","[6,3]")=="Invalid surface brush","invalid surface config");
+    check(w->command("map_paint_config","[3,3]")=="Surface brush ready","restore mud brush");
     auto viewBefore=w->command("map_export");auto viewRev=w->terrain_revision();
     check(w->command("map_view","fit")=="Map camera updated"&&w->camera().target.z==16,"fit camera");
     check(w->command("map_view","east")=="Map camera updated"&&w->camera().target.x==-4,"pan camera");
