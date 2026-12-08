@@ -2,6 +2,7 @@
 #include "net_protocol.h"
 #include "render_camera.h"
 #include "audio_frame.h"
+#include "render_match_markers.h"
 #include <limits>
 
 namespace cv::replay {
@@ -11,6 +12,7 @@ inline constexpr std::uint32_t frame_magic=0x31465243u; // CRF1
 inline constexpr std::uint32_t frame_visual_magic=0x32465243u; // CRF2
 inline constexpr std::uint32_t frame_state_magic=0x33465243u; // CRF3
 inline constexpr std::uint32_t frame_context_magic=0x34465243u; // CRF4
+inline constexpr std::uint32_t frame_perspective_magic=0x35465243u; // CRF5
 inline constexpr std::uint32_t archive_magic=0x31505243u; // CRP1
 inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000000;
 inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u, frame_limit=scene_frame_limit+512u;
@@ -35,7 +37,13 @@ struct Sample {
     render::Scene scene;
     std::optional<net::Roster> roster{};
     std::optional<net::CargoProgress> cargo{};
+    std::optional<std::uint32_t> viewer{};
+    std::optional<render::CargoMarker> cargo_marker{};
 };
+inline bool valid_perspective(const Sample& sample){
+    if(sample.viewer&&(!sample.roster||!*sample.viewer||!std::binary_search(sample.roster->players.begin(),sample.roster->players.end(),*sample.viewer)))return false;
+    return !sample.cargo_marker||(sample.cargo&&sample.cargo->result==maps::Result::running&&sample.cargo->completed<sample.cargo->total&&render::valid_cargo_marker(*sample.cargo_marker));
+}
 // CRF2 appends bounded render-only metadata after the unchanged network
 // snapshot. Record stable catalog strings, never arbitrary remote meshes.
 // Canonical key ordering is shared by encoder and the snapshot decoder.
@@ -83,25 +91,41 @@ inline std::optional<Sample> decode_scene_sample(std::span<const std::uint8_t> b
 // Local epoch is fixed; sound counters, addresses, tokens and credentials are excluded.
 inline std::optional<Bytes> encode_sample(const Sample& sample){
     auto base=encode_scene_sample(sample);if(!base)return std::nullopt;
+    if(!valid_perspective(sample))return std::nullopt;
     if(!sample.roster&&!sample.cargo)return base;
+    const bool extended=sample.viewer.has_value()||sample.cargo_marker.has_value();
     Bytes roster,cargo;
     if(sample.roster){auto r=*sample.roster;r.epoch=1;r.sounds.clear();auto b=net::encode(r);if(!b)return std::nullopt;roster=std::move(*b);}
     if(sample.cargo){auto c=*sample.cargo;c.epoch=1;auto b=net::encode(c);if(!b)return std::nullopt;cargo=std::move(*b);}
-    net::Writer w;w.u32(frame_context_magic);w.u32(static_cast<std::uint32_t>(base->size()));w.u32(static_cast<std::uint32_t>(roster.size()));w.u32(static_cast<std::uint32_t>(cargo.size()));
+    net::Writer w;w.u32(extended?frame_perspective_magic:frame_context_magic);w.u32(static_cast<std::uint32_t>(base->size()));w.u32(static_cast<std::uint32_t>(roster.size()));w.u32(static_cast<std::uint32_t>(cargo.size()));
+    if(extended){
+        w.u32(sample.viewer.value_or(0));w.u32(sample.cargo_marker?1u:0u);
+        const auto marker=sample.cargo_marker.value_or(render::CargoMarker{});w.f32(marker.x);w.f32(marker.z);w.f32(marker.radius);
+    }
     auto out=w.finish();out.insert(out.end(),base->begin(),base->end());out.insert(out.end(),roster.begin(),roster.end());out.insert(out.end(),cargo.begin(),cargo.end());
     if(out.size()+4>frame_limit)return std::nullopt;
     net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
 }
 inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
     if(bytes.size()<4||bytes.size()>frame_limit)return std::nullopt;
-    net::Reader magic(bytes.first(4));if(magic.u32()!=frame_context_magic)return decode_scene_sample(bytes);
-    if(bytes.size()<20)return std::nullopt;
-    net::Reader header(bytes.first(16));header.u32();const auto base=header.u32(),roster=header.u32(),cargo=header.u32();
-    if(!header.done()||base>scene_frame_limit||roster>378||(cargo!=0&&cargo!=46)||(!roster&&!cargo)||20ull+base+roster+cargo!=bytes.size())return std::nullopt;
+    net::Reader magic(bytes.first(4));const auto kind=magic.u32();
+    if(kind!=frame_context_magic&&kind!=frame_perspective_magic)return decode_scene_sample(bytes);
+    const std::size_t header_size=kind==frame_perspective_magic?36u:16u;
+    if(bytes.size()<header_size+4)return std::nullopt;
+    net::Reader header(bytes.first(header_size));header.u32();const auto base=header.u32(),roster=header.u32(),cargo=header.u32();
+    std::optional<std::uint32_t> viewer;std::optional<render::CargoMarker> marker;
+    if(kind==frame_perspective_magic){
+        const auto id=header.u32(),present=header.u32();const render::CargoMarker value{header.f32(),header.f32(),header.f32()};
+        if(present>1||(!present&&(value.x!=0||value.z!=0||value.radius!=0))||(!id&&!present))return std::nullopt;
+        if(id)viewer=id;if(present)marker=value;
+    }
+    if(!header.done()||base>scene_frame_limit||roster>378||(cargo!=0&&cargo!=46)||(!roster&&!cargo)||header_size+4ull+base+roster+cargo!=bytes.size())return std::nullopt;
     net::Reader crc(bytes.last(4));if(crc.u32()!=crc32(bytes.first(bytes.size()-4)))return std::nullopt;
-    auto result=decode_scene_sample(bytes.subspan(16,base));if(!result)return std::nullopt;
-    if(roster){auto r=net::decode_roster(bytes.subspan(16+base,roster));if(!r||r->epoch!=1||!r->sounds.empty())return std::nullopt;result->roster=std::move(*r);}
-    if(cargo){auto c=net::decode_cargo_progress(bytes.subspan(16+base+roster,cargo));if(!c||c->epoch!=1)return std::nullopt;result->cargo=std::move(*c);}
+    auto result=decode_scene_sample(bytes.subspan(header_size,base));if(!result)return std::nullopt;
+    if(roster){auto r=net::decode_roster(bytes.subspan(header_size+base,roster));if(!r||r->epoch!=1||!r->sounds.empty())return std::nullopt;result->roster=std::move(*r);}
+    if(cargo){auto c=net::decode_cargo_progress(bytes.subspan(header_size+base+roster,cargo));if(!c||c->epoch!=1)return std::nullopt;result->cargo=std::move(*c);}
+    result->viewer=viewer;result->cargo_marker=marker;
+    if(!valid_perspective(*result))return std::nullopt;
     return result;
 }
 // Bounded capture window. Sample actual presented scenes, not repeated input.
@@ -128,7 +152,7 @@ public:
     std::size_t bytes()const{return bytes_;}
     std::uint64_t missed()const{return missed_;}
     std::uint64_t duration()const{return entries_.empty()?0:entries_.back().time;}
-    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr){
+    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr,std::optional<std::uint32_t> viewer=std::nullopt,std::optional<render::CargoMarker> marker=std::nullopt){
         if(state_!=State::recording)return Append::ignored;
         if(now<last_seen_||(!entries_.empty()&&tick<entries_.back().tick)||(audio>>62)!=0){state_=State::invalid;return Append::stopped;}
         last_seen_=now;
@@ -144,7 +168,7 @@ public:
         const auto time=now-origin_;
         if(time>duration_limit_us){state_=State::limit;return Append::stopped;}
         if(!entries_.empty()&&time-entries_.back().time<interval_us)return Append::ignored;
-        auto encoded=encode_sample({time,tick,audio_,camera,scene,roster?std::optional<net::Roster>(*roster):std::nullopt,cargo?std::optional<net::CargoProgress>(*cargo):std::nullopt});
+        auto encoded=encode_sample({time,tick,audio_,camera,scene,roster?std::optional<net::Roster>(*roster):std::nullopt,cargo?std::optional<net::CargoProgress>(*cargo):std::nullopt,viewer,marker});
         if(!encoded){state_=State::invalid;return Append::stopped;}
         if(entries_.size()>=count_limit||bytes_>limit_||encoded->size()+4>limit_-bytes_){state_=State::limit;return Append::stopped;}
         if(!entries_.empty())missed_+=(time-entries_.back().time)/interval_us-1;
