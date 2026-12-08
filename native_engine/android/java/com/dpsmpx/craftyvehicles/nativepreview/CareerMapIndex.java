@@ -11,7 +11,7 @@ final class CareerMapIndex {
     static boolean raceId(String id){
         if(!validId(id))return false;
         String label=id.substring(0,id.length()-17);
-        return label.equals("race_sprint")||label.equals("race_slalom")||label.equals("race_endurance");
+        return label.equals("race_sprint")||label.equals("race_slalom")||label.equals("race_endurance")||label.equals("race_dune_rally");
     }
     static boolean convoyId(String id){
         if(!validId(id))return false;
@@ -20,7 +20,7 @@ final class CareerMapIndex {
             &&id.endsWith("_0000000000000001");
     }
     static boolean officialCombinedId(String id){
-        return validId(id)&&(id.startsWith("combined_patrol_")||id.startsWith("combined_freight_")||id.equals("combat_patrol_0000000000000001")||id.equals("combat_freight_0000000000000001"));
+        return validId(id)&&(id.startsWith("combined_patrol_")||id.startsWith("combined_freight_")||id.startsWith("combined_outpost_")||id.equals("combat_patrol_0000000000000001")||id.equals("combat_freight_0000000000000001"));
     }
     static boolean combinedId(String id){return officialCombinedId(id)||(validId(id)&&id.startsWith("custom_"));}
     static boolean validEntry(String entry){
