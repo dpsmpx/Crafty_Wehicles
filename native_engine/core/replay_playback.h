@@ -73,6 +73,7 @@ public:
     std::size_t count()const{return timeline_.count();}
     std::uint64_t step(std::uint64_t time,int direction)const{
         auto i=timeline_.index_at(time);
+        if(direction>0&&count()&&time<timeline_.time_at(0))return timeline_.time_at(0);
         if(direction>0&&i+1<count())++i;
         else if(direction<0&&i&&timeline_.time_at(i)==time)--i;
         return timeline_.time_at(i);
