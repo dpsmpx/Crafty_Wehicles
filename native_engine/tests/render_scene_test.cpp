@@ -1156,6 +1156,50 @@ int main(){
         check(replay::valid_ai(long_match),"ten minute free for all");
         long_match.ticks=72001;check(!replay::valid_ai(long_match),"bounded match duration");
     }
+    {
+        Ground parity_ground;parity_ground.height=2;
+        r::Batches circuit_initial,circuit_next,circuit_final,service_one,service_two;
+        r::append_circuit_markers(circuit_initial,parity_ground,0);
+        r::append_circuit_markers(circuit_next,parity_ground,5);
+        r::append_circuit_markers(circuit_final,parity_ground,12);
+        r::append_offline_service_markers(service_one,false);
+        r::append_offline_service_markers(service_two,true);
+        const std::array<float,3> active_gate{0.25f,0.85f,0.35f},inactive_gate{0.8f,0.65f,0.25f};
+        check(circuit_initial.boxes.size()==8&&circuit_initial.boxes[0].color==active_gate&&circuit_initial.boxes[1].color==active_gate,"circuit gate and direction active");
+        check(circuit_next.boxes.size()==8&&circuit_next.boxes[0].color==inactive_gate&&circuit_next.boxes[2].color==active_gate&&circuit_next.boxes[3].color==active_gate,"next lap wraps gate index");
+        check(std::all_of(circuit_final.boxes.begin(),circuit_final.boxes.end(),[&](const auto& box){return box.color==inactive_gate;}),"completed circuit has no active gate");
+        check(std::abs(circuit_initial.boxes[0].model[13]-2.07f)<0.001f,"circuit terrain elevation");
+        check(service_one.boxes.size()==24&&service_two.boxes.size()==48&&std::equal(service_one.boxes.begin(),service_one.boxes.end(),service_two.boxes.begin()),"offline service duel and resource pads");
+        check(service_two.boxes[0].color==std::array<float,3>{0.2f,0.9f,0.4f}&&service_two.boxes[24].color==std::array<float,3>{1.f,0.45f,0.2f},"team service pad colors");
+        replay::Timeline parity_timeline;parity_timeline.start(0);
+        replay::AiMatch marker_ai;marker_ai.mode=11;marker_ai.gates=12;marker_ai.ticks=120;marker_ai.friendly=1;marker_ai.enemy=1;
+        check(parity_timeline.observe(0,0,before,camera,0,nullptr,nullptr,{},{},{},marker_ai)==replay::Timeline::Append::stored,"circuit initial sample");
+        marker_ai.progress=5;marker_ai.ticks=126;
+        check(parity_timeline.observe(50000,6,before,camera,0,nullptr,nullptr,{},{},{},marker_ai)==replay::Timeline::Append::stored,"circuit next lap sample");
+        marker_ai.progress=12;marker_ai.ticks=132;marker_ai.finish=132;marker_ai.result=1;
+        check(parity_timeline.observe(100000,12,before,camera,0,nullptr,nullptr,{},{},{},marker_ai)==replay::Timeline::Append::stored,"circuit completed sample");
+        marker_ai={};marker_ai.mode=2;marker_ai.ticks=138;marker_ai.friendly=1;marker_ai.enemy=1;
+        check(parity_timeline.observe(150000,18,before,camera,0,nullptr,nullptr,{},{},{},marker_ai)==replay::Timeline::Append::stored,"service sample");
+        marker_ai.mode=7;marker_ai.ticks=144;
+        check(parity_timeline.observe(200000,24,before,camera,0,nullptr,nullptr,{},{},{},marker_ai)==replay::Timeline::Append::stored,"resource sample");
+        parity_timeline.stop();
+        auto parity_terrain=replay::encode_ground(parity_ground);check(parity_terrain.has_value(),"parity terrain");
+        auto parity_archive=replay::pack_archive(parity_timeline,*parity_terrain);check(parity_archive.has_value(),"parity archive");
+        auto parity_restored=replay::Archive::decode(*parity_archive);check(parity_restored.has_value(),"parity decode");
+        replay::Playback parity_player(std::move(*parity_restored));
+        r::Batches parity_plain;r::scene_batches_into(parity_plain,before,r::SpringStyle::simple,false);
+        const auto parity_count=parity_plain.boxes.size();
+        const auto matches=[&](const r::Batches& expected){
+            const auto& boxes=parity_player.batches().boxes;
+            return boxes.size()==parity_count+expected.boxes.size()&&std::equal(expected.boxes.begin(),expected.boxes.end(),boxes.begin()+static_cast<std::ptrdiff_t>(parity_count));
+        };
+        check(parity_player.select(49999,true,r::SpringStyle::simple)&&matches(circuit_initial),"circuit state held until sample");
+        check(parity_player.select(50000,false,r::SpringStyle::simple)&&matches(circuit_next),"free camera circuit parity");
+        check(parity_player.select(100000,true,r::SpringStyle::simple)&&matches(circuit_final),"circuit completion parity");
+        check(parity_player.select(150000,true,r::SpringStyle::simple)&&matches(service_one),"service duel replay parity");
+        check(parity_player.select(200000,true,r::SpringStyle::simple)&&matches(service_two),"resource duel replay parity");
+        check(parity_player.select(0,true,r::SpringStyle::simple)&&matches(circuit_initial),"reverse seek restores circuit without stale markers");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
