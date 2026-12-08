@@ -3333,9 +3333,9 @@ public final class NativeActivity extends Activity {
         if(!editing||!mapEditing||modePending||paused)return;
         String[] parts=raw.split("\\t",-1);if(parts.length!=2)return;
         final int material,brush;try{material=Integer.parseInt(parts[0]);brush=Integer.parseInt(parts[1]);}catch(NumberFormatException ex){return;}
-        if(material<0||material>4||brush<0||brush>3)return;
+        if(material<0||material>5||brush<0||brush>3)return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        Spinner surface=new Spinner(this);surface.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Asphalt","Grass","Gravel","Mud","Ice"})));surface.setSelection(material);form.addView(surface);
+        Spinner surface=new Spinner(this);surface.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Asphalt","Grass","Gravel","Mud","Ice","Sand"})));surface.setSelection(material);form.addView(surface);
         Spinner radius=new Spinner(this);radius.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"1 × 1","3 × 3","5 × 5","7 × 7"}));radius.setSelection(brush);form.addView(radius);
         new AlertDialog.Builder(this).setTitle(tr("Surface brush")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
             if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_paint_config",new org.json.JSONArray().put(surface.getSelectedItemPosition()).put(radius.getSelectedItemPosition()).toString());
@@ -3901,7 +3901,7 @@ public final class NativeActivity extends Activity {
         if(!editing||!mapEditing||m==null){mapStatus.setVisibility(View.GONE);return;}
         StringBuilder label=new StringBuilder(tr("Active tool")).append(": ").append(tr(m.toolName()));
         if(m.tool.equals("paint")){
-            label.append(" · ").append(tr(new String[]{"Asphalt","Grass","Gravel","Mud","Ice"}[m.material]));
+            label.append(" · ").append(tr(new String[]{"Asphalt","Grass","Gravel","Mud","Ice","Sand"}[m.material]));
         }
         if(m.tool.equals("paint")||m.tool.equals("raise")||m.tool.equals("lower")||m.tool.equals("level")){
             int diameter=m.radius*2+1;
