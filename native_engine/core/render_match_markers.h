@@ -1,6 +1,7 @@
 #pragma once
 #include "net_protocol.h"
 #include "render_links.h"
+#include "circuit_layout.h"
 
 namespace cv::render {
 struct CargoMarker {double x{},z{},radius{};};
@@ -35,6 +36,32 @@ inline void append_race_markers(Batches& batches,const physics::Ground& ground,n
             const Vec3 tint=progress&&k<*progress?Vec3{0.35,0.4,0.4}:progress&&k==*progress?Vec3{0.25,0.85,0.35}:Vec3{0.8,0.65,0.25};
             append_link(batches,point+Vec3{-gate.half_width,0,0},point+Vec3{gate.half_width,0,0},0.08,tint);
         }
+}
+// Offline circuit geometry uses the same immutable layout as the gate physics.
+inline void append_circuit_markers(Batches& batches,const physics::Ground& ground,unsigned progress){
+    for(unsigned k=0;k<play::circuit_gates.size();++k){
+        const auto& gate=play::circuit_gates[k];
+        const Vec3 point{gate.center.x,ground.sample(gate.center).height+0.07,gate.center.z};
+        const Vec3 lateral{gate.forward.z,0,-gate.forward.x};
+        const bool active=progress<play::circuit_total&&k==progress%play::circuit_gates.size();
+        const Vec3 tint=active?Vec3{0.25,0.85,0.35}:Vec3{0.8,0.65,0.25};
+        append_link(batches,point-lateral*gate.half_width,point+lateral*gate.half_width,0.08,tint);
+        append_link(batches,point,point+gate.forward*2,0.06,tint);
+    }
+}
+// Offline arenas use fixed-height circular service pads, unlike LAN squares.
+inline void append_offline_service_markers(Batches& batches,bool resource){
+    const unsigned pads=resource?2u:1u;
+    for(unsigned id=1;id<=pads;++id){
+        const auto station=net::service_station(id);
+        const Vec3 point{station.x,0.06,station.z};
+        constexpr unsigned sides=24;
+        const Vec3 tint=id==1?Vec3{0.2,0.9,0.4}:Vec3{1,0.45,0.2};
+        for(unsigned k=0;k<sides;++k){
+            const double a=2*std::acos(-1.0)*k/sides,b=2*std::acos(-1.0)*(k+1)/sides;
+            append_link(batches,point+Vec3{4*std::cos(a),0,4*std::sin(a)},point+Vec3{4*std::cos(b),0,4*std::sin(b)},0.04,tint);
+        }
+    }
 }
 // Pure presentation shared by live LAN, replay preview and offline export.
 // An absent or unknown viewing player cannot imply any particular race progress.
