@@ -1092,9 +1092,8 @@ extern "C" JNIEXPORT jdoubleArray JNICALL Java_com_dpsmpx_craftyvehicles_nativep
     if(result)env->SetDoubleArrayRegion(result,0,7,pose);
     return result;
 }
-extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_replayContext(JNIEnv* env,jclass,jlong handle){
-    auto* a=get(handle);if(!a||!a->playback)return nullptr;
-    const auto* sample=a->playback->context();if(!sample||(!sample->roster&&!sample->cargo&&!sample->local&&!sample->ai))return nullptr;
+static jlongArray replay_context_values(JNIEnv* env,const replay::Sample* sample,bool empty_if_missing){
+    if(!sample||(!sample->roster&&!sample->cargo&&!sample->local&&!sample->ai))return empty_if_missing?env->NewLongArray(0):nullptr;
     try{
         const auto* r=sample->roster?&*sample->roster:nullptr;const auto* c=sample->cargo?&*sample->cargo:nullptr;
         std::vector<jlong> values{r?static_cast<jlong>(r->competition):-1,r?static_cast<jlong>(r->phase):0,r?r->round:0,r?static_cast<jlong>(r->elapsed):0,r?r->capture.first:0,r?r->capture.second:0,r?r->capture.occupancy:0,r?r->countdown:0,c?c->completed:0,c?c->total:0,c?static_cast<jlong>(c->result):-1,r?static_cast<jlong>(r->members.size()):0,sample->viewer.value_or(0)};
@@ -1113,6 +1112,15 @@ extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepre
         if(sample->ai){const auto& m=*sample->ai;values={-3,m.mode,m.result,m.ticks,m.friendly,m.enemy,m.progress,m.opponent_progress,m.gates,m.finish,m.opponent_finish,m.countdown,m.first_score,m.second_score,m.occupancy,m.done,m.total,m.credits,m.services};}
         auto out=env->NewLongArray(static_cast<jsize>(values.size()));if(out)env->SetLongArrayRegion(out,0,static_cast<jsize>(values.size()),values.data());return out;
     }catch(...){return nullptr;}
+}
+extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_replayContext(JNIEnv* env,jclass,jlong handle){
+    auto* a=get(handle);if(!a||!a->playback)return nullptr;
+    return replay_context_values(env,a->playback->context(),false);
+}
+extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_context(JNIEnv* env,jclass,jlong owner){
+    const auto* video=reinterpret_cast<ReplayVideo*>(static_cast<std::uintptr_t>(owner));
+    if(!video)return nullptr;
+    return replay_context_values(env,video->playback.context(),true);
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frameReplay(JNIEnv* env,jclass,jlong handle,jint width,jint height,jlong time,jboolean original,jfloat yaw,jfloat pitch,jfloat zoom,jfloat dx,jfloat dz,jboolean coil,jint cap,jint scale,jboolean linear,jboolean material,jboolean fxaa,jboolean texture,jint brightness,jint samples,jboolean models,jdoubleArray camera_override){
     auto* a=get(handle);if(!a||!a->playback||width<=0||height<=0||time<0)return JNI_FALSE;
