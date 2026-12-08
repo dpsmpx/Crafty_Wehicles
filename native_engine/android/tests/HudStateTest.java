@@ -40,9 +40,9 @@ public final class HudStateTest {
         int convoy=HudState.DRIVING|HudState.FLEET|HudState.MISSION;
         check(HudState.quick(convoy).contains(HudState.Quick.FLEET)&&command(convoy,"mission_record"),"convoy");
         int client=HudState.DRIVING|HudState.LAN|HudState.COMPETITIVE|HudState.PULSE;
-        check(command(client,"lan_room_ui")&&!command(client,"lan_admin")&&!command(client,"weapon_guide"),"client room panel");
+        check(command(client,"lan_room_ui")&&command(client,"replay_menu")&&!command(client,"lan_admin")&&!command(client,"weapon_guide")&&!command(client,"match_result"),"client room panel and manual replay");
         int host=client|HudState.HOST|HudState.SERVICE;
-        check(command(host,"lan_room_ui")&&command(host,"match_service")&&!command(host,"lan_admin"),"host room panel");
+        check(command(host,"lan_room_ui")&&command(host,"replay_menu")&&command(host,"match_service")&&!command(host,"lan_admin"),"host room panel and manual replay");
         check(HudState.quick(host).size()==3,"bounded actions");
         check(command(local|HudState.LESSON|HudState.MISSION,"lesson_record")&&!command(local|HudState.LESSON|HudState.MISSION,"mission_record"),"lesson record precedence");
         check(command(local|HudState.MATCH|HudState.MISSION,"match_result"),"match results");
