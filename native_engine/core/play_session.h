@@ -59,6 +59,7 @@ struct DraftTrial {
             case Surface::gravel:return "Gravel";
             case Surface::mud:return "Mud";
             case Surface::ice:return "Ice";
+            case Surface::sand:return "Sand";
             default:return "Asphalt";
         }
     }
