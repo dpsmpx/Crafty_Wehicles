@@ -2113,7 +2113,7 @@ public final class NativeActivity extends Activity {
         java.util.List<ReplayStore.Entry> rows=replayStore.entries();
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
         menuNote(body,tr("Replay library")+" · "+rows.size()+" · "+replaySize(ReplayStore.total(rows)));
-        menuNote(body,"Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced.");
+        menuNote(body,"Recorded scenes, terrain, synthesized sound and available objective state. Older recordings may lack terrain or objectives.");
         if(rows.isEmpty())menuNote(body,"No saved replays");
         AlertDialog[] holder={null};
         menuRow(body,"Import replay file",()->{holder[0].dismiss();chooseReplayDocument(null);},
@@ -5871,7 +5871,7 @@ public final class NativeActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
         });
         menuNote(body,"A lower limit removes oldest ordinary recordings only after the next successful save. Favorites are protected.");
-        menuNote(body,"Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced.");
+        menuNote(body,"Recorded scenes, terrain, synthesized sound and available objective state. Older recordings may lack terrain or objectives.");
         captureSettings=()->{d.replayAuto=automatic.isChecked();d.replayLanAuto=lanAutomatic.isChecked();d.replayLimit=count.getProgress()+1;};
     }
     private void settingsDiagnostics(LinearLayout body,SettingsDraft d){
@@ -6224,7 +6224,7 @@ public final class NativeActivity extends Activity {
         transport.addView(toggle("Close",()->exitReplayViewer()));
         HorizontalScrollView replayControls=new HorizontalScrollView(this);replayControls.addView(transport);
         replayOverlay.addView(replayControls,new LinearLayout.LayoutParams(-1,-2));
-        replayNotice=new TextView(this);replayNotice.setTextColor(Color.WHITE);replayNotice.setText(tr("Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced."));replayOverlay.addView(replayNotice);
+        replayNotice=new TextView(this);replayNotice.setTextColor(Color.WHITE);replayNotice.setText(tr("Recorded scenes, terrain, synthesized sound and available objective state. Older recordings may lack terrain or objectives."));replayOverlay.addView(replayNotice);
         replayContextLabel=new TextView(this);replayContextLabel.setTextColor(Color.WHITE);replayContextLabel.setVisibility(View.GONE);replayOverlay.addView(replayContextLabel);
         replayOverlay.setVisibility(View.GONE);root.addView(replayOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         setContentView(root);root.requestApplyInsets();
