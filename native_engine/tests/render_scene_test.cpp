@@ -1000,6 +1000,21 @@ int main(){
         check((packed&255ull)==cv::play::AudioFrame::remote_pulse&&((packed>>8)&127ull)==42&&((packed>>15)&127ull)==90&&((packed>>22)&127ull)==10&&((packed>>50)&3ull)==2&&((packed>>52)&31ull)==27&&((packed>>57)&31ull)==6,"preserve strongest cue metadata and latest continuous level");
         check(spatial.observe(100000,12,before,camera,latest.packed())==replay::Timeline::Append::stored&&(spatial.audio_at(2)&255ull)==0&&((spatial.audio_at(2)>>50)&3ull)==0,"spatial cues not repeated");
     }
+    {
+        cv::net::Roster context;context.epoch=77;context.tick=120;context.capacity=2;context.players={1,2};
+        context.competition=cv::net::Competition::duel;context.phase=cv::net::MatchPhase::running;context.round=1;context.elapsed=120;
+        context.members={{1,1,0,0,true},{2,2,0,0,true}};context.sounds={{1,1,0,0,0},{2,0,0,0,0}};
+        replay::Timeline match_timeline;match_timeline.start(0);
+        check(match_timeline.observe(0,0,before,camera,0,&context)==replay::Timeline::Append::stored,"record match metadata");
+        context.phase=cv::net::MatchPhase::first_wins;context.members[1].alive=false;context.tick=126;context.elapsed=126;
+        check(match_timeline.observe(50000,6,scene,camera,0,&context)==replay::Timeline::Append::stored,"record terminal metadata");
+        match_timeline.stop();auto encoded_context=match_timeline.finish();check(encoded_context.has_value(),"match archive");
+        auto decoded_context=replay::Timeline::decode(*encoded_context);check(decoded_context.has_value(),"match archive roundtrip");
+        replay::Playback match_player(std::move(*decoded_context));
+        check(match_player.select(49999,true,r::SpringStyle::simple)&&match_player.context()&&match_player.context()->roster&&match_player.context()->roster->phase==cv::net::MatchPhase::running&&match_player.context()->roster->epoch==1&&match_player.context()->roster->sounds.empty(),"no premature result, scrubbed context, no sound counters");
+        check(match_player.select(50000,true,r::SpringStyle::simple)&&match_player.context()->roster->phase==cv::net::MatchPhase::first_wins&&!match_player.context()->roster->members[1].alive,"terminal result at timestamp");
+        auto wrapped=replay::encode_sample({0,0,0,camera,before,context,{}});check(wrapped.has_value(),"context frame");wrapped->back()^=1;check(!replay::decode_sample(*wrapped),"context CRC rejection");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
