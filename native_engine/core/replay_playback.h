@@ -119,7 +119,12 @@ public:
                         render::append_link(batches_,point,point+render::Vec3{0,1.5,0},0.04,{0.25,0.85,0.35});
                     }
                 }
-                if(sample_->ai&&sample_->ai->marker)render::append_cargo_marker(batches_,ground_,*sample_->ai->marker);
+                if(sample_->ai){
+                    const auto& ai=*sample_->ai;
+                    if(ai.marker)render::append_cargo_marker(batches_,ground_,*ai.marker);
+                    if(ai.mode==6)render::append_capture_markers(batches_,ground_,net::CaptureState{ai.first_score,ai.second_score,ai.occupancy});
+                    if(ai.mode>=8&&ai.mode<=10)render::append_race_markers(batches_,ground_,ai.mode==8?net::Competition::race:net::Competition::slalom,ai.progress);
+                }
             }
             rendered_time_=visual_time;style_=style;detailed_=detailed;
         }
