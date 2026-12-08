@@ -72,6 +72,7 @@ final class UiLanguage {
         RU.put("Original camera","Исходная камера");
         RU.put("Free camera","Свободная камера");
         RU.put("Local driving session required","Требуется локальный заезд");
+        RU.put("Wait for synchronized LAN scene","Дождитесь синхронизации сетевой сцены");
         RU.put("Recording active or unsaved","Запись уже идёт или ожидает сохранения");
         RU.put("Replay ID conflict","Конфликт идентификатора реплея");
         RU.put("Invalid replay archive","Некорректный архив реплея");
