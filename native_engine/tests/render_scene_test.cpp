@@ -1200,6 +1200,47 @@ int main(){
         check(parity_player.select(200000,true,r::SpringStyle::simple)&&matches(service_two),"resource duel replay parity");
         check(parity_player.select(0,true,r::SpringStyle::simple)&&matches(circuit_initial),"reverse seek restores circuit without stale markers");
     }
+    {
+        using Detail=replay::ConvoyDetail;
+        replay::LocalObjective convoy_goal{replay::LocalKind::convoy,cv::maps::Result::running,1,3,120,0,cv::maps::Medal::none,r::CargoMarker{4,-7,3}};
+        Detail detail;detail.flags=Detail::route|Detail::supply|Detail::supplied;detail.selected=1;detail.credits=75;detail.services=2;detail.switches=1;
+        detail.states=3u|(11u<<4)|(1u<<8);detail.waypoints[1]=replay::ConvoyPoint{8,-9};detail.casualties[2]=replay::ConvoyPoint{10,12};
+        replay::Sample convoy_sample{0,0,0,camera,before,{},{},{},{},convoy_goal,{},detail};
+        auto convoy_bytes=replay::encode_sample(convoy_sample);check(convoy_bytes.has_value(),"CRF8 encode");
+        auto convoy_read=replay::decode_sample(*convoy_bytes);
+        check(convoy_read&&convoy_read->convoy&&convoy_read->convoy->credits==75&&convoy_read->convoy->state(2)==1&&convoy_read->convoy->waypoints[1]->z==-9,"CRF8 convoy roundtrip");
+        convoy_sample.convoy->selected=2;check(!replay::encode_sample(convoy_sample),"reject selected vehicle waypoint");
+        convoy_sample.convoy=detail;convoy_sample.convoy->waypoints[1]->x=29;check(!replay::encode_sample(convoy_sample),"reject out of range waypoint");
+        convoy_sample.convoy=detail;convoy_sample.convoy->flags|=Detail::maintenance|Detail::pending|Detail::repair_gate;check(!replay::encode_sample(convoy_sample),"reject cargo marker while repair blocked");
+        convoy_sample.convoy=detail;convoy_sample.local.reset();check(!replay::encode_sample(convoy_sample),"reject detached convoy context");
+        auto convoy_corrupt=*convoy_bytes;convoy_corrupt.back()^=1;check(!replay::decode_sample(convoy_corrupt),"CRF8 CRC");
+        convoy_sample.local=convoy_goal;convoy_sample.convoy.reset();
+        auto legacy_convoy=replay::encode_sample(convoy_sample);check(legacy_convoy&&replay::decode_sample(*legacy_convoy)->local&&!replay::decode_sample(*legacy_convoy)->convoy,"legacy CRF6 convoy remains readable");
+        Ground convoy_ground;convoy_ground.height=2;
+        r::Batches convoy_expected;r::append_convoy_station(convoy_expected,convoy_ground);
+        r::append_convoy_recovery(convoy_expected,convoy_ground,{10,0,12},true);r::append_convoy_waypoint(convoy_expected,convoy_ground,{8,1,-9},2);r::append_cargo_marker(convoy_expected,convoy_ground,*convoy_goal.marker);
+        check(convoy_expected.boxes.size()==48,"convoy station recovery waypoint and cargo geometry");
+        replay::Timeline convoy_timeline;convoy_timeline.start(0);
+        check(convoy_timeline.observe(0,0,before,camera,0,nullptr,nullptr,{},{},convoy_goal,{},detail)==replay::Timeline::Append::stored,"convoy detail capture");
+        detail.waypoints[1].reset();detail.casualties[2].reset();detail.staging=2;detail.states=3u|(9u<<4)|(13u<<8);
+        detail.flags|=Detail::maintenance|Detail::pending|Detail::repair_gate;convoy_goal.marker.reset();
+        check(convoy_timeline.observe(50000,6,before,camera,0,nullptr,nullptr,{},{},convoy_goal,{},detail)==replay::Timeline::Append::stored,"convoy repair and staging capture");
+        convoy_timeline.stop();
+        auto convoy_terrain=replay::encode_ground(convoy_ground);check(convoy_terrain.has_value(),"convoy terrain");
+        auto convoy_archive=replay::pack_archive(convoy_timeline,*convoy_terrain);check(convoy_archive.has_value(),"convoy archive");
+        auto convoy_restored=replay::Archive::decode(*convoy_archive);check(convoy_restored.has_value(),"convoy archive roundtrip");
+        replay::Playback convoy_player(std::move(*convoy_restored));
+        r::Batches convoy_plain;r::scene_batches_into(convoy_plain,before,r::SpringStyle::simple,false);
+        const auto convoy_count=convoy_plain.boxes.size();
+        const auto convoy_matches=[&](const r::Batches& expected){
+            const auto& boxes=convoy_player.batches().boxes;
+            return boxes.size()==convoy_count+expected.boxes.size()&&std::equal(expected.boxes.begin(),expected.boxes.end(),boxes.begin()+static_cast<std::ptrdiff_t>(convoy_count));
+        };
+        r::Batches staging_expected;r::append_convoy_station(staging_expected,convoy_ground);r::append_convoy_staging(staging_expected,convoy_ground);
+        check(convoy_player.select(49999,true,r::SpringStyle::simple)&&convoy_matches(convoy_expected),"convoy marker parity before repair");
+        check(convoy_player.select(50000,false,r::SpringStyle::simple)&&convoy_matches(staging_expected),"repair gate hides cargo and restores staging");
+        check(convoy_player.select(0,true,r::SpringStyle::simple)&&convoy_matches(convoy_expected),"reverse seek restores convoy markers");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
