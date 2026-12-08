@@ -2613,6 +2613,12 @@ public final class NativeActivity extends Activity {
             case "race_sprint":label="Sprint time trial";break;
             case "race_slalom":label="Slalom time trial";break;
             case "race_endurance":label="Mixed-surface endurance trial";break;
+            case "highland_basin":label="Highland basin — free exploration";break;
+            case "ridge_expedition":label="Mountain ridge expedition";break;
+            case "race_dune_rally":label="Dune rally — long course";break;
+            case "ravine_freight":label="Ravine freight expedition";break;
+            case "quarry_range":label="Quarry target range";break;
+            case "combined_outpost":label="Outpost patrol — combined mission";break;
             case "convoy_peaceful":label="Peaceful convoy";break;
             case "convoy_route":label="Convoy freight and service route";break;
             case "convoy_supply":label="Convoy supply route";break;
