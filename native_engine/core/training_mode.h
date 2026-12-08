@@ -64,6 +64,7 @@ class CombinedObjective {
 public:
     explicit CombinedObjective(const maps::Definition& map):total_(map.goals.size()+map.targets.size()),limit_(map.time_limit),rules_(map.rules){}
     maps::Result result()const{return result_;}
+    maps::Medal medal()const{return medal_;}
     std::size_t completed()const{return done_;}
     std::size_t total()const{return total_;}
     double elapsed()const{return elapsed_;}
