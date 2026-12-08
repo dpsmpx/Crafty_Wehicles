@@ -1094,6 +1094,12 @@ int main(){
     timeline.start(0);check(timeline.count()==0&&timeline.state()==replay::Timeline::State::recording,"explicit new capture");
     check(timeline.observe(0,0,before,camera,0)==replay::Timeline::Append::stored,"restart");
     check(timeline.observe(50,0,before,camera,0)==replay::Timeline::Append::ignored&&timeline.observe(49,0,before,camera,0)==replay::Timeline::Append::stopped,"reject backwards time");
+    replay::LanRoundCapture round_capture;
+    check(!round_capture.eligible(false,true,true,false,1)&&!round_capture.eligible(true,false,true,false,1)&&!round_capture.eligible(true,true,false,false,1),"LAN auto opt-in and synchronized running phase");
+    check(round_capture.eligible(true,true,true,false,1),"first round eligible");round_capture.mark(1);
+    check(round_capture.matches(1)&&!round_capture.eligible(true,true,true,false,1),"manual stop or limit prevents restarting the same round");
+    check(!round_capture.matches(2)&&!round_capture.eligible(true,true,true,true,2)&&round_capture.eligible(true,true,true,false,2),"new round waits for previous archive acknowledgment");
+    round_capture.mark(2);round_capture.reset();check(round_capture.eligible(true,true,true,false,2),"new room resets round policy");
     replay::Recorder recording;
     check(recording.start(100000,true)&&recording.active()&&!recording.start(100001,false),"one active recorder");
     recording.observe(100000,1,before,camera,0);
