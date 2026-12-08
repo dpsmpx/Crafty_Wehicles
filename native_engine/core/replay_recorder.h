@@ -34,9 +34,9 @@ public:
         ++serial_;tick_=0;automatic_=automatic;timeline_.start(now);return true;
     }
     void stop(){timeline_.stop();}
-    Timeline::Append observe(std::uint64_t now,unsigned ticks,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr,std::optional<std::uint32_t> viewer=std::nullopt,std::optional<render::CargoMarker> marker=std::nullopt){
+    Timeline::Append observe(std::uint64_t now,unsigned ticks,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr,std::optional<std::uint32_t> viewer=std::nullopt,std::optional<render::CargoMarker> marker=std::nullopt,std::optional<LocalObjective> local=std::nullopt){
         if(!active())return Timeline::Append::ignored;
-        tick_+=ticks;return timeline_.observe(now,tick_,scene,camera,audio,roster,cargo,viewer,marker);
+        tick_+=ticks;return timeline_.observe(now,tick_,scene,camera,audio,roster,cargo,viewer,marker,local);
     }
     // CRJ1 is a private recovery chunk, not a public replay format.
     // Header: magic, first frame index, frame count, terrain byte count.
