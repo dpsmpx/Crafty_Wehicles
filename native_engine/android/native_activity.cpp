@@ -50,14 +50,32 @@ struct App {
     replay::Recorder recording;
     std::optional<replay::Playback> playback;
     Clock::time_point replay_frame_last{};
-    bool replay_auto=false;
+    bool replay_auto=false,lan_replay_auto=false;
+    replay::LanRoundCapture lan_round_capture;
     std::optional<std::uint64_t> lan_replay_tick;
     std::uint64_t lan_replay_terrain=0;
     play::AudioPresentation lan_replay_audio;
     std::optional<std::uint64_t> lan_replay_module_tick;
     static std::uint64_t replay_now(){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count());}
+    bool start_replay(bool automatic){
+        const auto& lan=session.lan();
+        if(!recording.start(replay_now(),automatic,session.ground()))return false;
+        lan_replay_tick.reset();lan_replay_audio.reset();lan_replay_module_tick.reset();
+        if(lan){
+            lan_replay_tick=lan->snapshot_tick();lan_replay_terrain=lan->terrain_generation();
+            play::AudioFrame baseline;lan->replay_audio(lan_replay_audio,lan_replay_module_tick,baseline);
+            if(lan->roster()&&lan->roster()->competition!=net::Competition::none&&lan->roster()->phase==net::MatchPhase::running)lan_round_capture.mark(lan->roster()->round);
+        }
+        return true;
+    }
+    void maybe_start_lan_replay(){
+        const auto& lan=session.lan();
+        if(session.editing()||!lan||!lan->roster()||lan->roster()->competition==net::Competition::none)return;
+        const auto& r=*lan->roster();
+        if(lan_round_capture.eligible(lan_replay_auto,lan->replay_ready(),r.phase==net::MatchPhase::running,recording.active()||recording.pending(),r.round))start_replay(true);
+    }
     void finish_automatic(){
-        if(recording.active()&&recording.automatic()&&(results.captured(0)||results.captured(1)||results.captured(2)||results.captured(3)))recording.stop();
+        if(!lan_replay_tick&&!session.lan()&&recording.active()&&recording.automatic()&&(results.captured(0)||results.captured(1)||results.captured(2)||results.captured(3)))recording.stop();
     }
     void collect_results(){
         if(session.editing()||session.lan())return;
@@ -222,6 +240,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         a->session.camera().orbit(yaw,pitch);a->session.camera().zoom(zoom);
         a->session.spring_style=coil==JNI_TRUE?cv::render::SpringStyle::coil:cv::render::SpringStyle::simple;
         a->session.set_detailed_models(models);
+        a->maybe_start_lan_replay();
         auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE},a->recording.active(),&a->frame_storage);
         auto matrix=a->session.camera().matrix(double(width)/height);
         if(!frame||!matrix){
@@ -234,12 +253,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 // Client physics ticks are zero. Use authoritative snapshot progress,
                 // and end the fragment at disconnect/resync or terrain replacement.
                 const auto& lan=a->session.lan();
-                if(!lan||!lan->replay_ready()||a->lan_replay_terrain!=lan->terrain_generation()||lan->snapshot_tick()<*a->lan_replay_tick||lan->snapshot_tick()-*a->lan_replay_tick>UINT32_MAX)a->recording.stop();
+                const bool round_valid=!a->recording.automatic()||(lan&&lan->roster()&&lan->roster()->competition!=net::Competition::none&&a->lan_round_capture.matches(lan->roster()->round));
+                if(!round_valid||!lan||!lan->replay_ready()||a->lan_replay_terrain!=lan->terrain_generation()||lan->snapshot_tick()<*a->lan_replay_tick||lan->snapshot_tick()-*a->lan_replay_tick>UINT32_MAX)a->recording.stop();
                 else{
                     const auto tick=lan->snapshot_tick();
                     lan->replay_audio(a->lan_replay_audio,a->lan_replay_module_tick,frame->audio);
                     a->recording.observe(App::replay_now(),static_cast<unsigned>(tick-*a->lan_replay_tick),*frame->replay_scene,a->session.camera(),frame->audio.packed());
                     a->lan_replay_tick=tick;
+                    if(a->recording.automatic()&&lan->roster()&&lan->roster()->phase!=net::MatchPhase::running)a->recording.stop();
                 }
             }else if(!a->session.lan())a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed());
             else a->recording.stop();
@@ -802,25 +823,26 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         if(action=="replay_status")result=a->recording.status();
         else if(action=="replay_auto"){
             a->replay_auto=std::string_view(data)=="1";
-            if(!a->replay_auto&&a->recording.automatic())a->recording.stop();
+            if(!a->replay_auto&&a->recording.automatic()&&!a->lan_replay_tick)a->recording.stop();
+            result=a->recording.status();
+        }
+        else if(action=="replay_lan_auto"){
+            a->lan_replay_auto=std::string_view(data)=="1";
+            if(!a->lan_replay_auto&&a->recording.automatic()&&a->lan_replay_tick)a->recording.stop();
             result=a->recording.status();
         }
         else if(action=="replay_start"){
             const auto& lan=a->session.lan();
             if(previous||a->session.draft_trial_active())result="Local driving session required";
             else if(lan&&!lan->replay_ready())result="Wait for synchronized LAN scene";
-            else if(!a->recording.start(App::replay_now(),false,a->session.ground()))result="Recording active or unsaved";
-            else{
-                a->lan_replay_tick.reset();
-                a->lan_replay_audio.reset();a->lan_replay_module_tick.reset();
-                if(lan){
-                    a->lan_replay_tick=lan->snapshot_tick();a->lan_replay_terrain=lan->terrain_generation();
-                    play::AudioFrame baseline;lan->replay_audio(a->lan_replay_audio,a->lan_replay_module_tick,baseline);
-                }
-                result=a->recording.status();
-            }
+            else if(!a->start_replay(false))result="Recording active or unsaved";
+            else result=a->recording.status();
         }
-        else if(action=="replay_stop"){a->recording.stop();result=a->recording.status();}
+        else if(action=="replay_stop"){
+            const auto& lan=a->session.lan();
+            if(lan&&lan->roster()&&lan->roster()->competition!=net::Competition::none&&lan->roster()->phase==net::MatchPhase::running)a->lan_round_capture.mark(lan->roster()->round);
+            a->recording.stop();result=a->recording.status();
+        }
         else if(action=="replay_ack"){
             std::uint64_t id=0;std::string_view value(data);
             auto parsed=std::from_chars(value.data(),value.data()+value.size(),id);
@@ -834,8 +856,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             else{
                 result=a->session.command(cmd,data);
                 if(result=="OK PLAY"){
-                    a->results.new_run();a->recording.stop();a->lan_replay_tick.reset();
-                    if(a->replay_auto&&!a->session.lan()&&!a->session.draft_trial_active())a->recording.start(App::replay_now(),true,a->session.ground());
+                    a->results.new_run();a->recording.stop();a->lan_replay_tick.reset();a->lan_round_capture.reset();
+                    if(a->replay_auto&&!a->session.lan()&&!a->session.draft_trial_active())a->start_replay(true);
                 }else if(result=="OK EDIT")a->recording.stop();
                 else if(auto event=a->results.observe(result);!event.empty())result=std::move(event);
                 if(previous!=a->session.editing()||rev!=a->session.terrain_revision()){a->reset_clock();log(*a,result);}
