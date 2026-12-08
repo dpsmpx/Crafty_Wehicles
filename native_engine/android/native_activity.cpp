@@ -871,6 +871,18 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
         return JNI_TRUE;
     }catch(...){a->playback.reset();return JNI_FALSE;}
 }
+// Shared override used by preview and offline export. Java owns the path;
+// native validates every pose before using it for a projection matrix.
+namespace {
+bool replay_camera_override(JNIEnv* env,jdoubleArray values,render::OrbitCamera& camera){
+    if(!values)return true;
+    if(env->GetArrayLength(values)!=7)return false;
+    jdouble pose[7]{};env->GetDoubleArrayRegion(values,0,7,pose);
+    if(env->ExceptionCheck())return false;
+    camera.target={pose[0],pose[1],pose[2]};camera.yaw=pose[3];camera.pitch=pose[4];camera.distance=pose[5];camera.fov=pose[6];
+    return replay::valid_camera(camera);
+}
+}
 // Isolated encoder context owned by the Java export worker, no live App.
 namespace {
 struct ReplayVideo {
@@ -944,18 +956,6 @@ extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_N
         a->playback.reset();a->uploaded_terrain=UINT64_MAX;
         a->replay_frame_last={};a->reset_clock();
     }
-}
-// Shared override used by preview and offline export. Java owns the path;
-// native validates every pose before using it for a projection matrix.
-namespace {
-bool replay_camera_override(JNIEnv* env,jdoubleArray values,render::OrbitCamera& camera){
-    if(!values)return true;
-    if(env->GetArrayLength(values)!=7)return false;
-    jdouble pose[7]{};env->GetDoubleArrayRegion(values,0,7,pose);
-    if(env->ExceptionCheck())return false;
-    camera.target={pose[0],pose[1],pose[2]};camera.yaw=pose[3];camera.pitch=pose[4];camera.distance=pose[5];camera.fov=pose[6];
-    return replay::valid_camera(camera);
-}
 }
 extern "C" JNIEXPORT jdoubleArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_replayCameraPose(JNIEnv* env,jclass,jlong handle){
     auto* a=get(handle);if(!a||!a->playback)return nullptr;
