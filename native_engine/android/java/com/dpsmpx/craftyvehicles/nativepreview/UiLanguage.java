@@ -101,6 +101,8 @@ final class UiLanguage {
         RU.put("A lower limit removes oldest ordinary recordings only after the next successful save. Favorites are protected.","Уменьшенный лимит применяется после следующего успешного сохранения: удаляются старейшие обычные записи, избранное защищено.");
         RU.put("Recent replay limit","Лимит обычных реплеев");
         RU.put("Automatically record local runs","Автоматически записывать локальные заезды");
+        RU.put("Automatically record LAN matches","Автоматически записывать сетевые матчи");
+        RU.put("LAN recordings are stored locally. One automatic fragment per round; unfinished fragments are retained.","Сетевые записи хранятся локально. Один автоматический фрагмент на раунд; незавершённые фрагменты сохраняются.");
         RU.put("Replay settings","Настройки реплеев");
         RU.put("Refresh","Обновить");
         RU.put("View training result","Результат тренировки");
