@@ -8,11 +8,12 @@ import java.io.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 // One foreground export at a time; codec surface owns its independent GLES3
-// context. No screenshot, live App handle or UI overlay.
+// context. No screenshot or live App handle. Optional recorded HUD is composited before submit.
 final class ReplayVideoExporter {
     private static native long open(byte[] archive);
     private static native boolean render(long owner,int width,int height,long time,boolean coil,boolean material,boolean texture,boolean models,boolean fxaa,int brightness,int msaa,double[] camera);
     private static native void close(long owner);
+    private static native long[] context(long owner);
     private static native long[] audioTrack(long owner,long start,long end);
     static int muxFormat(ReplayVideoPlan plan){
         return plan.format==ReplayVideoPlan.WEBM?MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM:MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4;
@@ -132,6 +133,7 @@ final class ReplayVideoExporter {
         String name=encoder(plan);if(name==null)throw new IOException("Unsupported encoder");
         MediaCodec codec=null;MediaMuxer mux=null;Surface input=null;Egl egl=new Egl();
         long owner=0;boolean codecStarted=false,muxFinished=false;
+        ReplayHudOverlay hud=null;
         try{
             checkCancel(cancel);
             codec=MediaCodec.createByCodecName(name);
@@ -147,10 +149,15 @@ final class ReplayVideoExporter {
             Drain drain=new Drain(codec,mux,file);
             egl.open(input);owner=open(archive);
             if(owner==0)throw new IOException("Replay renderer unavailable");
+            if(plan.hud)hud=new ReplayHudOverlay(plan.width,plan.height);
             for(int i=0;i<plan.frames;i++){
                 checkCancel(cancel);drain.read(false,cancel);
                 if(drain.eos||!render(owner,plan.width,plan.height,plan.sceneTime(i),plan.coil,plan.material,plan.texture,plan.models,plan.fxaa,plan.brightness,plan.msaa,plan.cameraPath.at(plan.sceneTime(i))))
                     throw new IOException("Replay render failed");
+                if(hud!=null){
+                    long[] values=context(owner);if(values==null)throw new IOException("Recorded HUD unavailable");
+                    hud.draw(ReplayContextText.format(values,plan.russian));
+                }
                 egl.submit(plan.pts(i));drain.read(false,cancel);
                 if(i%Math.max(1,plan.fps/4)==0)progress.update(i+1,plan.frames);
             }
@@ -164,6 +171,7 @@ final class ReplayVideoExporter {
             if(plan.audio&&track==null)throw new IOException("Audio schedule unavailable");
             return track;
         }finally{
+            if(hud!=null)hud.close();
             if(owner!=0)close(owner);
             egl.close();
             if(codec!=null){if(codecStarted)try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}}
