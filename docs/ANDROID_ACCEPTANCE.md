@@ -252,3 +252,7 @@ Record a local drive with turns, fracture, rotating actuator/turret, switch chan
 
 ### CL-R07 — replay file exchange
 From private garage replay library export a CRP2 and older CRP1 to local Documents, transfer to another Android device through its file manager, import and play; compare exact file bytes, metadata, recorded terrain and playback. Import a corrupted/truncated/unknown archive and an oversized document, cancel picker, rotate/recreate Activity during picker, deny provider access, fill ordinary count/quota with favorites and check refusal without eviction. Verify no draft/career changes, imported entries are ordinary manual-labelled copies with new IDs. Export to an unavailable/full provider and check clear failure; external partial file may remain. Physical device acceptance pending; system share intent, video and interrupted recording recovery separate.
+
+
+### CL-R07/08 — share and completed-file recovery
+From garage share a saved replay through Android chooser, read exact bytes with a receiving app, import on another device. Cancel chooser, remove original after staging, verify read-only URI grant (write and unrelated token access refused), four active copies limit, expired cache cleanup and OS cache removal. Simulate interruption after completed .part sync before rename; use Recover completed replays and verify full metadata/CRC, original ID, favorites untouched, no eviction when full, duplicate cleanup and truncated/conflicting temp retained. Active in-memory recordings are not recovered by this path. Physical acceptance pending.

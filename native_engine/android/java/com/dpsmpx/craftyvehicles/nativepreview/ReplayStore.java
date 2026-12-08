@@ -116,6 +116,92 @@ final class ReplayStore {
             return null;
         }
     }
+    // Recover only complete, native-validated .part archives left by a
+    // process interruption before rename. No guessing at truncated frames.
+    // The global store lock excludes a concurrent writer of the same file.
+    static final class Recovery {
+        int restored,retained,duplicates;
+    }
+    Recovery recoverCompleted(int requestedLimit,java.util.function.Function<byte[],ReplayStatus> inspect){
+        synchronized(ReplayStore.class){
+            Recovery result=new Recovery();
+            File[] files=directory.listFiles();if(files==null)return result;
+            Arrays.sort(files,Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
+            int checked=0;
+            for(File temp:files){
+                String name=temp.getName();
+                if(!name.startsWith("r_")||!name.endsWith(".crp.part")||!temp.isFile())continue;
+                String finalName=name.substring(0,name.length()-5);
+                Matcher m=NAME.matcher(finalName);
+                if(!m.matches())continue;
+                if(++checked>8){result.retained++;continue;}
+                Entry pending=new Entry(temp,m);
+                if(!pending.valid()){result.retained++;continue;}
+                try{
+                    byte[] data;
+                    try(InputStream in=new BufferedInputStream(new FileInputStream(temp))){data=readDocument(in);}
+                    if(data.length!=pending.bytes||!validArchive(data,pending.count)){result.retained++;continue;}
+                    ReplayStatus verified=inspect.apply(data);
+                    if(verified==null||!verified.pending()||verified.bytes!=pending.bytes||
+                        verified.count!=pending.count||verified.duration!=pending.duration||verified.missed!=pending.missed){
+                        result.retained++;continue;
+                    }
+                    List<Entry> existing=scan();Entry duplicate=null;int ordinary=0;
+                    for(Entry row:existing){if(row.id.equals(pending.id))duplicate=row;if(!row.favorite)ordinary++;}
+                    if(duplicate!=null){
+                        if(same(duplicate.file,data)&&temp.delete())result.duplicates++;
+                        else result.retained++;
+                        continue;
+                    }
+                    File target=new File(directory,finalName);
+                    if(ordinary>=limit(requestedLimit)||total(existing)+data.length>TOTAL_LIMIT||target.exists()){
+                        result.retained++;continue;
+                    }
+                    // Synchronize recovered content before publishing it.
+                    try(RandomAccessFile file=new RandomAccessFile(temp,"rw")){file.getFD().sync();}
+                    if(temp.renameTo(target))result.restored++;else result.retained++;
+                }catch(IOException|RuntimeException ex){result.retained++;}
+            }
+            return result;
+        }
+    }
+    static final long SHARE_TTL=24L*60*60*1000;
+    static final int SHARE_LIMIT=4;
+    private static boolean shareToken(String token){return token!=null&&token.matches("[0-9a-f]{32}");}
+    static File sharedFile(File dir,String token,long now){
+        synchronized(ReplayStore.class){
+            if(!shareToken(token))return null;
+            File f=new File(dir,token+".crp");long age=now-f.lastModified();
+            return f.isFile()&&f.length()>=12&&f.length()<=MAX_ARCHIVE&&age>=0&&age<SHARE_TTL?f:null;
+        }
+    }
+    // Private, immutable cache copies. Never grant access to the library
+    // itself or evict another unexpired share to make room.
+    static String stageShare(File dir,byte[] data,long now)throws IOException{
+        synchronized(ReplayStore.class){
+            if(data==null||data.length<12||data.length>MAX_ARCHIVE||!validArchive(data,(int)u32(data,4)))throw new IOException("Invalid archive");
+            if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Share directory unavailable");
+            File[] files=dir.listFiles();if(files==null)throw new IOException("Share directory unavailable");
+            int count=0;long used=0;
+            for(File f:files){
+                String name=f.getName();
+                if(!f.isFile()||!name.matches("[0-9a-f]{32}\\.crp(?:\\.part)?"))continue;
+                long age=now-f.lastModified();
+                if((age<0||age>=SHARE_TTL||name.endsWith(".part"))&&f.delete())continue;
+                count++;used+=f.length();
+            }
+            if(count>=SHARE_LIMIT||used+data.length>(long)SHARE_LIMIT*MAX_ARCHIVE||
+                dir.getUsableSpace()<data.length+1024L*1024)throw new IOException("Share cache full");
+            String token=UUID.randomUUID().toString().replace("-","");
+            File target=new File(dir,token+".crp"),temp=new File(dir,token+".crp.part");
+            if(target.exists()||!temp.createNewFile())throw new IOException("Share conflict");
+            try{
+                try(FileOutputStream out=new FileOutputStream(temp)){out.write(data);out.getFD().sync();}
+                if(temp.length()!=data.length||!temp.setLastModified(now)||!temp.renameTo(target))throw new IOException("Share commit failed");
+                return token;
+            }finally{if(temp.exists())temp.delete();}
+        }
+    }
     boolean favorite(String id,boolean value){
         synchronized(ReplayStore.class){
             for(Entry e:scan())if(e.id.equals(id)){

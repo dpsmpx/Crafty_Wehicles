@@ -14,6 +14,12 @@ final class UiLanguage {
         RU.put("Watch replay","Смотреть реплей");
         RU.put("Import replay file","Импортировать файл реплея");
         RU.put("Export replay file","Экспортировать файл реплея");
+        RU.put("Share replay file","Поделиться файлом реплея");
+        RU.put("Could not prepare replay share. Try again later.","Не удалось подготовить реплей для отправки. Повторите позже.");
+        RU.put("Recover completed replays","Восстановить завершённые реплеи");
+        RU.put("Recovered","Восстановлено");
+        RU.put("Duplicates removed","Удалено дубликатов");
+        RU.put("Temporary files retained","Оставлено временных файлов");
         RU.put("Replay imported. Current draft unchanged.","Реплей импортирован. Текущий чертёж не изменён.");
         RU.put("Replay exported","Реплей экспортирован");
         RU.put("Invalid or unreadable replay file","Некорректный или нечитаемый файл реплея");

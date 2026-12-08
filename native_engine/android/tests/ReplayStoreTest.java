@@ -41,8 +41,33 @@ public final class ReplayStoreTest {
             };
             boolean refused=false;try{ReplayStore.readDocument(oversize);}catch(IOException ex){refused=true;}
             check(refused,"bounded external stream");
-            bytes[10]^=1;check(store.importValidated(a,bytes,3)!=null&&store.entries().size()==3,"damaged import without eviction");
-            check(store.save(uuid,b,bytes,1)!=null&&store.entries().size()==3,"reject damaged archive without eviction");
+            File pending=new File(dir,"r_"+uuid+"_4_50000_1_0_m.crp.part");
+            Files.write(pending.toPath(),bytes);
+            ReplayStore.Recovery full=store.recoverCompleted(2,data->a);
+            check(full.restored==0&&full.retained==1&&pending.exists(),"recovery no eviction at limit");
+            ReplayStore.Recovery wrong=store.recoverCompleted(3,data->ReplayStatus.parse("REPLAY1\\tREADY\\t1\\t1\\t0\\t24\\t0\\t0".replace("\\t","\t")));
+            check(wrong.retained==1&&pending.exists(),"recovery metadata mismatch");
+            ReplayStore.Recovery recovered=store.recoverCompleted(3,data->a);
+            check(recovered.restored==1&&!pending.exists()&&Arrays.equals(store.read(uuid+"_4"),bytes),"completed temp recovered");
+            Files.write(pending.toPath(),bytes);
+            check(store.recoverCompleted(3,data->a).duplicates==1&&!pending.exists(),"same archive duplicate cleanup");
+            File partial=new File(dir,"r_"+uuid+"_5_50000_1_0_m.crp.part");Files.write(partial.toPath(),new byte[]{1,2,3});
+            check(store.recoverCompleted(4,data->a).retained==1&&partial.exists(),"partial retained");
+            File cache=Files.createTempDirectory("cv-replay-share").toFile();
+            try{
+                long now=System.currentTimeMillis();
+                String token=ReplayStore.stageShare(cache,bytes,now);
+                File copy=ReplayStore.sharedFile(cache,token,now);
+                check(copy!=null&&Arrays.equals(Files.readAllBytes(copy.toPath()),bytes),"immutable share");
+                check(ReplayStore.sharedFile(cache,"../"+token,now)==null&&ReplayStore.sharedFile(cache,token,now+ReplayStore.SHARE_TTL)==null,"path and expiry");
+                for(int i=1;i<ReplayStore.SHARE_LIMIT;i++)ReplayStore.stageShare(cache,bytes,now);
+                boolean fullCache=false;try{ReplayStore.stageShare(cache,bytes,now);}catch(IOException ex){fullCache=true;}
+                check(fullCache&&copy.exists(),"unexpired shares not evicted");
+                String fresh=ReplayStore.stageShare(cache,bytes,now+ReplayStore.SHARE_TTL);
+                check(!copy.exists()&&ReplayStore.sharedFile(cache,fresh,now+ReplayStore.SHARE_TTL)!=null,"expired share cleanup");
+            }finally{for(File f:cache.listFiles())f.delete();cache.delete();}
+            bytes[10]^=1;check(store.importValidated(a,bytes,4)!=null&&store.entries().size()==4,"damaged import without eviction");
+            check(store.save(uuid,b,bytes,1)!=null&&store.entries().size()==4,"reject damaged archive without eviction");
         }finally{for(File file:dir.listFiles())file.delete();dir.delete();}
         System.out.println("Replay local store and retention passed");
     }

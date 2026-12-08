@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
     <application android:label="Crafty Vehicles Native Preview" android:allowBackup="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <provider android:name=".ReplayShareProvider"
+            android:authorities="com.dpsmpx.craftyvehicles.nativepreview.replayshare"
+            android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".NativeActivity" android:exported="true" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>

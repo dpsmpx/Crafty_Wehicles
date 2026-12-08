@@ -2068,7 +2068,8 @@ public final class NativeActivity extends Activity {
         menuNote(body,"Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced.");
         if(rows.isEmpty())menuNote(body,"No saved replays");
         AlertDialog[] holder={null};
-        menuAction(body,"Import replay file",()->{holder[0].dismiss();chooseReplayDocument(null);},true);
+        menuRow(body,"Import replay file",()->{holder[0].dismiss();chooseReplayDocument(null);},
+            "Recover completed replays",()->{holder[0].dismiss();recoverReplayFiles();});
         for(boolean favorite:new boolean[]{true,false}){
             boolean heading=false;
             for(ReplayStore.Entry e:rows){
@@ -2078,6 +2079,7 @@ public final class NativeActivity extends Activity {
                 menuNote(body,tr(e.automatic?"Automatic run":"Manual fragment")+" · "+e.count+" "+tr("Scene samples")+" · "+tr("Missed sample intervals")+": "+e.missed);
                 menuRow(body,"Watch replay",()->{holder[0].dismiss();openReplayViewer(e);},
                     "Export replay file",()->{holder[0].dismiss();chooseReplayDocument(e.id);});
+                menuAction(body,"Share replay file",()->{holder[0].dismiss();shareReplayFile(e.id);},true);
                 menuRow(body,e.favorite?"Remove from favorites":"Add to favorites",()->{
                     boolean ok=replayStore.favorite(e.id,!e.favorite);if(!ok)Toast.makeText(this,tr("Could not save replay"),Toast.LENGTH_SHORT).show();
                     holder[0].dismiss();showReplayLibrary();
@@ -2089,6 +2091,45 @@ public final class NativeActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         holder[0]=new AlertDialog.Builder(this).setTitle(tr("Replay library")).setView(scroll).setPositiveButton(tr("Close"),null).create();
         holder[0].show();
+    }
+    private void recoverReplayFiles(){
+        if(!libraryAllowed(false)||replayStore==null)return;
+        final ReplayStore store=replayStore;final int limit=replayLimit;
+        libraryBusy=true;
+        new Thread(()->{
+            final ReplayStore.Recovery result=store.recoverCompleted(limit,bytes->ReplayStatus.parse(inspectReplayArchive(bytes)));
+            runOnUiThread(()->{
+                libraryBusy=false;
+                if(isDestroyed()||isFinishing())return;
+                Toast.makeText(this,tr("Recovered")+": "+result.restored+" · "+tr("Duplicates removed")+": "+result.duplicates+
+                    " · "+tr("Temporary files retained")+": "+result.retained,Toast.LENGTH_LONG).show();
+                if(libraryAllowed(false))showReplayLibrary();
+            });
+        },"CV-Replay-recover").start();
+    }
+    private void shareReplayFile(String id){
+        if(!libraryAllowed(false)||replayStore==null)return;
+        final ReplayStore store=replayStore;final File directory=ReplayShareProvider.directory(this);
+        libraryBusy=true;clearInput();
+        new Thread(()->{
+            String token=null;
+            try{
+                byte[] bytes=store.read(id);
+                token=ReplayStore.stageShare(directory,bytes,System.currentTimeMillis());
+            }catch(java.io.IOException|RuntimeException ex){/* no library mutation */}
+            final String shareToken=token;
+            runOnUiThread(()->{
+                libraryBusy=false;
+                if(isDestroyed()||isFinishing()||paused)return;
+                if(shareToken==null){Toast.makeText(this,tr("Could not prepare replay share. Try again later."),Toast.LENGTH_LONG).show();return;}
+                android.net.Uri uri=ReplayShareProvider.uri(shareToken);
+                android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/octet-stream")
+                    .putExtra(android.content.Intent.EXTRA_STREAM,uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(android.content.ClipData.newRawUri("Crafty Vehicles replay",uri));
+                try{startActivity(android.content.Intent.createChooser(send,tr("Share replay file")));}
+                catch(RuntimeException ex){Toast.makeText(this,tr("Could not prepare replay share. Try again later."),Toast.LENGTH_LONG).show();}
+            });
+        },"CV-Replay-share").start();
     }
     private void chooseReplayDocument(String id){
         if(!libraryAllowed(false)||replayLoading||replayViewing||replayStore==null){
