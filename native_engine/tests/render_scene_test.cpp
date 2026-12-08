@@ -120,6 +120,32 @@ int main(){
         next=before;for(unsigned k=0;k<48;++k)next[k].color[2]=0.9f;
         check(plan().count==1&&plan().instances==64,"dense changes full transfer");
         next.clear();check(plan().count==0&&plan(true).count==0,"empty transfer");
+        // Compare exact ranges against the original full-scan algorithm,
+        // including threshold rounding, short prefixes and dense tails.
+        const auto reference=[](const auto& old,const auto& fresh){
+            const auto all=[&](){r::UploadPlan x;if(!fresh.empty()){x.ranges[0]={0,fresh.size()};x.count=1;x.instances=fresh.size();}return x;};
+            r::UploadPlan x;
+            for(std::size_t k=0;k<fresh.size();++k){
+                if(k<old.size()&&old[k]==fresh[k])continue;
+                if(x.count){
+                    auto& prev=x.ranges[x.count-1];const auto end=prev.first+prev.count;
+                    if(k-end<=2){const auto add=k+1-end;prev.count+=add;x.instances+=add;continue;}
+                }
+                if(x.count==r::UploadPlan::max_ranges)return all();
+                x.ranges[x.count++]={k,1};++x.instances;
+            }
+            return x.count&&x.instances*4>=fresh.size()*3?all():x;
+        };
+        for(unsigned size=0;size<=40;++size)for(unsigned old_size=0;old_size<=40;++old_size)
+            for(unsigned pattern=0;pattern<8;++pattern){
+                std::vector<r::PackedInstance> old(old_size,p),fresh(size,p);
+                for(unsigned k=0;k<size;++k)if((k*17+pattern*13)%11<pattern)fresh[k].color[1]=0.99f;
+                const auto expected=reference(old,fresh),actual=r::plan_instance_upload(old,fresh,false);
+                check(expected.count==actual.count&&expected.instances==actual.instances,"early full upload parity");
+                for(std::size_t i=0;i<actual.count;++i)
+                    check(expected.ranges[i].first==actual.ranges[i].first&&expected.ranges[i].count==actual.ranges[i].count,"exact range parity");
+                r::update_resident(old,fresh,actual);check(old==fresh,"mirror parity across growth and shrink");
+            }
     }
     // All six homogeneous clip planes, stable ordering and conservative
     // handling of intersecting or malformed instances.
@@ -332,6 +358,23 @@ int main(){
         }
         r::scene_batches_into(scratch,r::Scene{},r::SpringStyle::simple,false);
         check(scratch.boxes.empty()&&scratch.cylinders.empty()&&scratch.box_lod.empty()&&scratch.boxes.capacity()==boxes_capacity,"scratch empty clears metadata");
+    }
+    {
+        for(const auto& spec:cv::domain::specs){
+            check(cv::domain::find_spec(spec.id)==&spec,"catalog lookup preserves identity");
+            check(!cv::domain::find_spec(std::string(spec.id)+"!"),"unknown suffix rejected");
+        }
+        check(!cv::domain::find_spec("")&&!cv::domain::find_spec("BLOCK")&&!cv::domain::find_spec("unknown"),"unknown catalog IDs");
+        r::Scene fixture;
+        fixture.ropes.push_back({{0,0,0},{1,0,0}});
+        fixture.springs.push_back({{0,0,0},{0,1,0}});
+        fixture.actuator_rods.push_back({{0,0,0},{0,0,1}});
+        for(bool detailed:{false,true})for(auto style:{r::SpringStyle::simple,r::SpringStyle::coil}){
+            const auto result=r::scene_batches(fixture,style,detailed);
+            const bool coil=style==r::SpringStyle::coil;
+            check(result.boxes.size()==(detailed?(coil?r::coil_steps:0u):(coil?r::coil_steps+3:4u)),"mechanical box count unchanged");
+            check(result.cylinders.size()==(detailed?(coil?4u:5u):0u),"mechanical cylinder count unchanged");
+        }
     }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;

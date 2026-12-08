@@ -91,8 +91,35 @@ inline constexpr std::array<Spec,69> specs{{
     {"piston_long", "Long-stroke piston", {1,1,1}, 65.0, 97.5, {0.37,0.55,0.63}, Flag::electric, 0, 0, 0, 0, 16.0, 0, 0, 0, 0, 0, 0, "piston", "", "", 1.25, 1, 1.5},
     {"radiator", "Powered radiator", {1,1,1}, 18.0, 60, {0.35,0.60,0.68}, Flag::electric, 0, 0, 0, 0, 2.0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
 }};
+// Build a sorted index at compile time. Keep the canonical array in
+// its original order, including pointer identity used by model recipes.
+inline constexpr auto spec_id_order=[]{
+    std::array<std::size_t,specs.size()> order{};
+    for(std::size_t i=0;i<order.size();++i){
+        std::size_t j=i;
+        while(j>0&&specs[i].id<specs[order[j-1]].id){
+            order[j]=order[j-1];--j;
+        }
+        order[j]=i;
+    }
+    return order;
+}();
+static_assert([]{
+    for(std::size_t i=1;i<spec_id_order.size();++i)
+        if(!(specs[spec_id_order[i-1]].id<specs[spec_id_order[i]].id))return false;
+    return true;
+}(),"catalog identifiers must be unique");
 inline constexpr const Spec* find_spec(std::string_view id) {
-    for (const auto& s:specs) if (s.id==id) return &s;
+    // Preserve the cheap lookup for the three original building staples.
+    for(std::size_t i=0;i<3;++i)if(specs[i].id==id)return &specs[i];
+    std::size_t first=0,last=spec_id_order.size();
+    while(first<last){
+        const auto middle=first+(last-first)/2;
+        const auto& spec=specs[spec_id_order[middle]];
+        const int cmp=id.compare(spec.id);
+        if(cmp==0)return &spec;
+        if(cmp<0)last=middle;else first=middle+1;
+    }
     return nullptr;
 }
 // Exact legacy basis order, including schema-1 yaw 0..3.

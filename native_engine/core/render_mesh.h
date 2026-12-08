@@ -116,27 +116,47 @@ inline UploadPlan plan_instance_upload(const std::vector<PackedInstance>& reside
     };
     if(next.empty())return {};
     if(allocation_changed)return full();
+    // The full-upload decision is monotonic. Once scheduled bytes reach
+    // 75%, inspecting more slots cannot change it. An appended tail
+    // alone may already satisfy the same threshold.
+    const auto dense=next.size()-next.size()/4;
+    if(next.size()>resident.size()&&next.size()-resident.size()>=dense)return full();
     UploadPlan p;
     for(std::size_t k=0;k<next.size();++k){
         if(k<resident.size()&&resident[k]==next[k])continue;
         if(p.count){
             auto& prev=p.ranges[p.count-1];
             const auto end=prev.first+prev.count;
-            if(k-end<=2){const auto add=k+1-end;prev.count+=add;p.instances+=add;continue;}
+            if(k-end<=2){
+                const auto add=k+1-end;prev.count+=add;p.instances+=add;
+                if(p.instances>=dense)return full();
+                continue;
+            }
         }
         if(p.count==UploadPlan::max_ranges)return full();
         p.ranges[p.count++]={k,1};++p.instances;
+        if(p.instances>=dense)return full();
     }
-    if(p.count&&p.instances*4>=next.size()*3)return full();
     return p;
 }
 // Mirror exactly the ranges scheduled for GPU upload, retaining the
 // unchanged prefix and capacity. Caller validates the complete plan first.
 inline void update_resident(std::vector<PackedInstance>& resident,const std::vector<PackedInstance>& next,const UploadPlan& plan){
-    resident.resize(next.size());
+    if(plan.count==1&&plan.ranges[0].first==0&&plan.ranges[0].count==next.size()){
+        resident.assign(next.begin(),next.end());
+        return;
+    }
+    // Append directly from the validated source, instead of zero-filling
+    // every new slot and then writing it again. Existing slots are still
+    // copied only when scheduled for upload.
+    const auto overlap=std::min(resident.size(),next.size());
+    if(next.size()>resident.size())
+        resident.insert(resident.end(),next.begin()+overlap,next.end());
+    else resident.resize(next.size());
     for(std::size_t k=0;k<plan.count;++k){
         const auto range=plan.ranges[k];
-        std::copy_n(next.begin()+range.first,range.count,resident.begin()+range.first);
+        if(range.first>=overlap)continue;
+        std::copy_n(next.begin()+range.first,std::min(range.count,overlap-range.first),resident.begin()+range.first);
     }
 }
 // Explicit group ranges are emitted only for approved solid catalog
@@ -950,12 +970,12 @@ inline void shade_damaged(PackedInstance& p,double health){
     const double gray=0.299*p.color[0]+0.587*p.color[1]+0.114*p.color[2];
     for(auto& c:p.color)c=static_cast<float>((c*(1-0.35*wear)+gray*0.35*wear)*(1-0.45*wear));
 }
-inline void batches_into(Batches& result,const Scene& scene,std::size_t extra_boxes=0,bool detailed=false){
+inline void batches_into(Batches& result,const Scene& scene,std::size_t extra_boxes=0,bool detailed=false,std::size_t extra_cylinders=0){
     result.boxes.clear();result.cylinders.clear();result.box_lod.clear();
     const auto boxes=static_cast<std::size_t>(std::count_if(scene.instances.begin(),scene.instances.end(),
         [](const Instance& i){return i.shape.kind==ShapeKind::box;}));
     result.boxes.reserve(boxes+extra_boxes);
-    result.cylinders.reserve(scene.instances.size()-boxes);
+    result.cylinders.reserve(scene.instances.size()-boxes+extra_cylinders);
     for(const auto& i:scene.instances){
         if(detailed){
             const auto box_begin=result.boxes.size(),cylinder_begin=result.cylinders.size();
