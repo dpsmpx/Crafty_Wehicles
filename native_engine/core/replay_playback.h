@@ -112,6 +112,11 @@ public:
             if(has_terrain_){
                 if(sample_->roster)render::append_match_markers(batches_,ground_,*sample_->roster,sample_->viewer);
                 if(sample_->cargo_marker)render::append_cargo_marker(batches_,ground_,*sample_->cargo_marker);
+                if(sample_->local&&sample_->local->marker){
+                    const auto& marker=*sample_->local->marker;render::append_cargo_marker(batches_,ground_,marker);
+                    const Vec3 point{marker.x,ground_.sample({marker.x,0,marker.z}).height+0.07,marker.z};
+                    render::append_link(batches_,point,point+Vec3{0,1.5,0},0.04,{0.25,0.85,0.35});
+                }
             }
             rendered_time_=visual_time;style_=style;detailed_=detailed;
         }
