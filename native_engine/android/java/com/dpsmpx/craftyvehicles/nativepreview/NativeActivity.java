@@ -698,7 +698,7 @@ public final class NativeActivity extends Activity {
     private volatile boolean extended=true,vsync;
     private volatile int fpsCap;
     private SharedPreferences prefs;
-    private boolean replayAuto;
+    private boolean replayAuto,replayLanAuto;
     private volatile int replayLimit=ReplayStore.DEFAULT_LIMIT;
     private volatile ReplayStatus replayStatus;
     private final java.util.concurrent.atomic.AtomicBoolean replaySaving=new java.util.concurrent.atomic.AtomicBoolean();
@@ -5639,7 +5639,7 @@ public final class NativeActivity extends Activity {
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void saveSettings(){
-        prefs.edit().putBoolean("replayAuto",replayAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("detailedModels",graphics.models).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putInt("steeringCurve",steeringCurve).putInt("throttleCurve",throttleCurve).putBoolean("invertSteering",invertSteering).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit() .putBoolean("replayAuto",replayAuto).putBoolean("replayLanAuto",replayLanAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("detailedModels",graphics.models).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putInt("steeringCurve",steeringCurve).putInt("throttleCurve",throttleCurve).putBoolean("invertSteering",invertSteering).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
@@ -5724,7 +5724,7 @@ public final class NativeActivity extends Activity {
         d.external=externalEnabled;d.stickThrottle=stickThrottle;d.deadzone=inputDeadzone;d.cameraStick=cameraStick;
         d.steeringCurve=steeringCurve;d.throttleCurve=throttleCurve;d.invertSteering=invertSteering;
         d.cameraSensitivity=cameraSensitivity;d.cameraAxes=cameraAxes;d.invertX=invertCameraX;d.invertY=invertCameraY;d.signedTriggers=signedTriggers;
-        d.replayAuto=replayAuto;d.replayLimit=replayLimit;d.normalize();return d;
+        d.replayAuto=replayAuto;d.replayLanAuto=replayLanAuto;d.replayLimit=replayLimit;d.normalize();return d;
     }
     private void clearSettingsDraft(){
         settingsDraft=null;settingsCategory=SettingsDraft.Category.OVERVIEW;captureSettings=()->{};
@@ -5738,8 +5738,8 @@ public final class NativeActivity extends Activity {
         captureSettings.run();SettingsDraft d=settingsDraft;d.normalize();
         if(!d.same(snapshotSettings())){
             clearInput();graphics=d.graphics;touchLayout=d.touch;fpsCap=d.fpsCap;vsync=d.vsync;extended=d.extended;showFps=d.showFps;
-            replayAuto=d.replayAuto;replayLimit=d.replayLimit;
-            long owner=handle;String autoRecord=replayAuto?"1":"0";if(owner!=0)view.queueEvent(()->{if(owner==handle)editorCommand(owner,"replay_auto",autoRecord);});
+            replayAuto=d.replayAuto;replayLanAuto=d.replayLanAuto;replayLimit=d.replayLimit;
+            long owner=handle;String autoRecord=replayAuto?"1":"0",lanAutoRecord=replayLanAuto?"1":"0";if(owner!=0)view.queueEvent(()->{if(owner==handle){editorCommand(owner,"replay_auto",autoRecord);editorCommand(owner,"replay_lan_auto",lanAutoRecord);}});
             soundEnabled=d.sound;soundVolume=d.volume;language=d.language;externalEnabled=d.external;stickThrottle=d.stickThrottle;
             inputDeadzone=d.deadzone;cameraStick=d.cameraStick;cameraSensitivity=d.cameraSensitivity;cameraAxes=d.cameraAxes;
             steeringCurve=d.steeringCurve;throttleCurve=d.throttleCurve;invertSteering=d.invertSteering;
@@ -5854,6 +5854,8 @@ public final class NativeActivity extends Activity {
     }
     private void settingsReplays(LinearLayout body,SettingsDraft d){
         CheckBox automatic=settingsCheck(body,"Automatically record local runs",d.replayAuto);
+        CheckBox lanAutomatic=settingsCheck(body,"Automatically record LAN matches",d.replayLanAuto);
+        menuNote(body,"LAN recordings are stored locally. One automatic fragment per round; unfinished fragments are retained.");
         TextView label=new TextView(this);body.addView(label);
         SeekBar count=new SeekBar(this);count.setMax(ReplayStore.MAX_LIMIT-1);count.setProgress(d.replayLimit-1);count.setMinimumHeight(dp(48));body.addView(count);
         label.setText(tr("Recent replay limit")+": "+d.replayLimit);
@@ -5863,7 +5865,7 @@ public final class NativeActivity extends Activity {
         });
         menuNote(body,"A lower limit removes oldest ordinary recordings only after the next successful save. Favorites are protected.");
         menuNote(body,"Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced.");
-        captureSettings=()->{d.replayAuto=automatic.isChecked();d.replayLimit=count.getProgress()+1;};
+        captureSettings=()->{d.replayAuto=automatic.isChecked();d.replayLanAuto=lanAutomatic.isChecked();d.replayLimit=count.getProgress()+1;};
     }
     private void settingsDiagnostics(LinearLayout body,SettingsDraft d){
         CheckBox detail=settingsCheck(body,"Extended diagnostics",d.extended);
@@ -5952,7 +5954,7 @@ public final class NativeActivity extends Activity {
         // distribution channel, not the Java or CMake debug flag.
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
         partPinned=prefs.getBoolean("construction_palette_pin",false);
-        replayAuto=prefs.getBoolean("replayAuto",false);replayLimit=ReplayStore.limit(prefs.getInt("replayLimit",ReplayStore.DEFAULT_LIMIT));
+        replayAuto=prefs.getBoolean("replayAuto",false);replayLanAuto=prefs.getBoolean("replayLanAuto",false);replayLimit=ReplayStore.limit(prefs.getInt("replayLimit",ReplayStore.DEFAULT_LIMIT));
         replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
         replayJournal=new ReplayJournal(new File(getFilesDir(),"native-replay-journals"),careerSession);
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
@@ -5971,7 +5973,7 @@ public final class NativeActivity extends Activity {
         audio=new GameAudio(this);audio.configure(soundEnabled,soundVolume);
         handle=create(prerelease);
         if(handle!=0){
-            editorCommand(handle,"replay_auto",replayAuto?"1":"0");initialDraft[0]=exportBlueprint(handle);
+            editorCommand(handle,"replay_auto",replayAuto?"1":"0");editorCommand(handle,"replay_lan_auto",replayLanAuto?"1":"0");initialDraft[0]=exportBlueprint(handle);
             String map=editorCommand(handle,"map_export","");
             if(map!=null&&map.startsWith("MAP JSON\n"))initialDraft[1]=map.substring("MAP JSON\n".length()).getBytes(StandardCharsets.UTF_8);
         }
