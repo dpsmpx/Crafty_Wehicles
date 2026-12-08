@@ -31,8 +31,10 @@ int main(){
     map.targets={{1002,25,100}};auto s=cv::play::Session::from_map(map,*draft);
     check(s&&s->training()&&s->weapon_command("weapon_select","2")=="Pulse group 2"&&s->selected_group()==2,"group selection");
     check(s->weapon_command("weapon_select","5")=="Invalid group"&&s->selected_group()==2,"group guard");
+    auto bar_frame=s->advance(0ns,{},true);check(bar_frame&&bar_frame->replay_target_bars.size()==1&&bar_frame->replay_target_bars[0].health==1,"capture live full target bar");
+    auto no_bar_frame=s->advance(0ns,{});check(no_bar_frame&&no_bar_frame->replay_target_bars.empty(),"no extra capture outside recording");
     check(s->weapon_command("weapon_select","1")=="Pulse group 1"&&s->weapon_command("weapon_selected","")=="Pulse requested","activate");
-    auto frame=s->advance(8333334ns,{});check(frame&&s->report()&&s->report()->pulse_events.size()==1,"authoritative pulse event");
+    auto frame=s->advance(8333334ns,{},true);check(frame&&frame->replay_target_bars.empty()&&s->report()&&s->report()->pulse_events.size()==1,"authoritative pulse event");
     check(s->training()->score()==100&&s->training()->completed()==1,"session target hit");
     for(int i=0;i<30;++i)check(bool(s->advance(8333334ns,{})),"render trace aging");
     check(s->training()->attempts()==1&&s->training()->score()==100,"visual traces do not rescore");
