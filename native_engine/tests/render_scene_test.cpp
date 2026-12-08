@@ -1015,6 +1015,46 @@ int main(){
         check(match_player.select(50000,true,r::SpringStyle::simple)&&match_player.context()->roster->phase==cv::net::MatchPhase::first_wins&&!match_player.context()->roster->members[1].alive,"terminal result at timestamp");
         auto wrapped=replay::encode_sample({0,0,0,camera,before,context,{}});check(wrapped.has_value(),"context frame");wrapped->back()^=1;check(!replay::decode_sample(*wrapped),"context CRC rejection");
     }
+    {
+        Ground marker_ground;marker_ground.height=2.5;
+        cv::net::Roster marker_roster;marker_roster.epoch=42;marker_roster.tick=120;marker_roster.elapsed=120;marker_roster.round=1;
+        marker_roster.capacity=4;marker_roster.players={1,2,3,4};
+        marker_roster.competition=cv::net::Competition::capture;marker_roster.phase=cv::net::MatchPhase::running;
+        marker_roster.members={{1,1,0,0,true},{2,2,0,0,true},{3,1,0,0,true},{4,2,0,0,true}};
+        marker_roster.capture={30,10,1u|(2u<<2)|(3u<<4)};
+        r::Batches first_markers;r::append_match_markers(first_markers,marker_ground,marker_roster);
+        check(first_markers.boxes.size()==96&&first_markers.boxes[0].color==std::array<float,3>{0.25f,0.55f,1.f}&&
+              first_markers.boxes[32].color==std::array<float,3>{1.f,0.35f,0.25f}&&first_markers.boxes[64].color==std::array<float,3>{1.f,0.8f,0.2f},"capture rings reflect each zone");
+        check(std::abs(first_markers.boxes[0].model[13]-2.57f)<0.001f,"marker uses recorded terrain height");
+        replay::Timeline marker_timeline;marker_timeline.start(0);
+        check(marker_timeline.observe(0,0,before,camera,0,&marker_roster)==replay::Timeline::Append::stored,"record zone markers");
+        marker_roster.capture.occupancy=2;marker_roster.tick=126;marker_roster.elapsed=126;
+        check(marker_timeline.observe(50000,6,before,camera,0,&marker_roster)==replay::Timeline::Append::stored,"record changed zone");
+        marker_timeline.stop();
+        auto marker_ground_bytes=replay::encode_ground(marker_ground);check(marker_ground_bytes.has_value(),"marker terrain");
+        auto marker_archive=replay::pack_archive(marker_timeline,*marker_ground_bytes);check(marker_archive.has_value(),"marker archive");
+        auto marker_decoded=replay::Archive::decode(*marker_archive);check(marker_decoded.has_value(),"decode marker archive");
+        replay::Playback marker_player(std::move(*marker_decoded));
+        r::Batches plain_scene;r::scene_batches_into(plain_scene,before,r::SpringStyle::simple,false);
+        const auto plain_count=plain_scene.boxes.size();
+        check(marker_player.select(49999,true,r::SpringStyle::simple)&&marker_player.batches().boxes.size()==plain_count+96&&
+              marker_player.batches().boxes[plain_count].color==first_markers.boxes[0].color,"marker state held until recorded timestamp");
+        check(marker_player.select(50000,false,r::SpringStyle::simple)&&marker_player.batches().boxes[plain_count].color==std::array<float,3>{1.f,0.35f,0.25f},"free camera shows new zone state");
+        check(marker_player.select(0,true,r::SpringStyle::simple)&&marker_player.batches().boxes.size()==plain_count+96&&
+              marker_player.batches().boxes[plain_count].color==first_markers.boxes[0].color,"reverse seek restores markers without duplication");
+        auto scene_only=replay::Timeline::decode(*marker_timeline.finish());check(scene_only.has_value(),"scene-only context");
+        replay::Playback no_ground_player(std::move(*scene_only));
+        check(no_ground_player.select(0,true,r::SpringStyle::simple)&&no_ground_player.batches().boxes.size()==plain_count,"no invented terrain marker heights");
+        marker_roster.competition=cv::net::Competition::race;marker_roster.members[0].checkpoints=1;
+        r::Batches race_neutral,race_live;r::append_match_markers(race_neutral,marker_ground,marker_roster);
+        r::append_match_markers(race_live,marker_ground,marker_roster,1u);
+        check(race_neutral.boxes.size()==3&&race_live.boxes.size()==3&&race_neutral.boxes[0].color==std::array<float,3>{0.8f,0.65f,0.25f}&&
+              race_live.boxes[0].color==std::array<float,3>{0.35f,0.4f,0.4f}&&race_live.boxes[1].color==std::array<float,3>{0.25f,0.85f,0.35f},"neutral replay race and live viewer progress");
+        marker_roster.competition=cv::net::Competition::slalom;r::Batches slalom_markers;r::append_match_markers(slalom_markers,marker_ground,marker_roster);
+        check(slalom_markers.boxes.size()==5,"slalom markers");
+        marker_roster.competition=cv::net::Competition::service_duel;r::Batches service_markers;r::append_match_markers(service_markers,marker_ground,marker_roster);
+        check(service_markers.boxes.size()==8,"two service pad outlines");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
