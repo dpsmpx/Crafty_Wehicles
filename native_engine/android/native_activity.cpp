@@ -50,7 +50,7 @@ struct App {
     replay::Recorder recording;
     std::optional<replay::Playback> playback;
     Clock::time_point replay_frame_last{};
-    bool replay_auto=false,lan_replay_auto=false;
+    bool replay_auto=false,lan_replay_auto=false,local_terminal_pending=false;
     replay::LanRoundCapture lan_round_capture;
     std::optional<std::uint64_t> lan_replay_tick;
     std::uint64_t lan_replay_terrain=0;
@@ -60,7 +60,7 @@ struct App {
     bool start_replay(bool automatic){
         const auto& lan=session.lan();
         if(!recording.start(replay_now(),automatic,session.ground()))return false;
-        lan_replay_tick.reset();lan_replay_audio.reset();lan_replay_module_tick.reset();
+        local_terminal_pending=false;lan_replay_tick.reset();lan_replay_audio.reset();lan_replay_module_tick.reset();
         if(lan){
             lan_replay_tick=lan->snapshot_tick();lan_replay_terrain=lan->terrain_generation();
             play::AudioFrame baseline;lan->replay_audio(lan_replay_audio,lan_replay_module_tick,baseline);
@@ -74,8 +74,26 @@ struct App {
         const auto& r=*lan->roster();
         if(lan_round_capture.eligible(lan_replay_auto,lan->replay_ready(),r.phase==net::MatchPhase::running,recording.active()||recording.pending(),r.round))start_replay(true);
     }
+    std::optional<replay::LocalObjective> local_objective()const{
+        if(session.editing()||session.lan()||session.match()||session.convoy())return std::nullopt;
+        replay::LocalObjective o;double elapsed=0;
+        if(const auto& combined=session.combined();combined&&combined->total()){
+            o.kind=replay::LocalKind::combined;o.result=combined->result();o.completed=static_cast<std::uint32_t>(combined->completed());o.total=static_cast<std::uint32_t>(combined->total());elapsed=combined->elapsed();
+        }else if(const auto& training=session.training();training&&!training->targets().empty()){
+            o.kind=replay::LocalKind::training;o.result=training->result()==play::TrainingResult::complete?maps::Result::success:training->result()==play::TrainingResult::timeout?maps::Result::timeout:training->result()==play::TrainingResult::failed?maps::Result::failed:maps::Result::running;
+            o.completed=static_cast<std::uint32_t>(training->completed());o.total=static_cast<std::uint32_t>(training->targets().size());elapsed=training->elapsed();o.score=training->score();
+        }else if(const auto& mission=session.mission();mission&&mission->total()){
+            o.kind=mission->freight()?replay::LocalKind::freight:replay::LocalKind::engineering;o.result=mission->result();o.completed=static_cast<std::uint32_t>(mission->completed());o.total=static_cast<std::uint32_t>(mission->total());elapsed=mission->elapsed();o.medal=mission->medal();
+        }else return std::nullopt;
+        if(!std::isfinite(elapsed)||elapsed<0||elapsed>86400)return std::nullopt;
+        o.elapsed_ticks=static_cast<std::uint64_t>(std::llround(elapsed*120));
+        if(o.kind!=replay::LocalKind::training&&o.result==maps::Result::running&&session.mission())if(const auto* goal=session.mission()->active_goal()){
+            const render::CargoMarker marker{goal->center.x,goal->center.z,goal->radius};if(render::valid_cargo_marker(marker))o.marker=marker;
+        }
+        return replay::valid_local(o)?std::optional<replay::LocalObjective>(o):std::nullopt;
+    }
     void finish_automatic(){
-        if(!lan_replay_tick&&!session.lan()&&recording.active()&&recording.automatic()&&(results.captured(0)||results.captured(1)||results.captured(2)||results.captured(3)))recording.stop();
+        if(!local_terminal_pending&&!lan_replay_tick&&!session.lan()&&recording.active()&&recording.automatic()&&(results.captured(0)||results.captured(1)||results.captured(2)||results.captured(3)))recording.stop();
     }
     void collect_results(){
         if(session.editing()||session.lan())return;
@@ -266,7 +284,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                     // at the 20 Hz sampling boundary. Round-change guard remains above.
                     if(a->recording.automatic()&&lan->roster()&&lan->roster()->phase!=net::MatchPhase::running&&captured!=replay::Timeline::Append::ignored)a->recording.stop();
                 }
-            }else if(!a->session.lan())a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed());
+            }else if(!a->session.lan()){
+                const auto local=a->local_objective();
+                const auto captured=a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed(),nullptr,nullptr,{},{},local);
+                a->local_terminal_pending=local&&local->result!=maps::Result::running&&captured==replay::Timeline::Append::ignored;
+                if(local&&local->result!=maps::Result::running&&!a->local_terminal_pending){a->collect_results();a->finish_automatic();}
+            }
             else a->recording.stop();
             if(frame->audio.cues&(play::AudioFrame::success|play::AudioFrame::failure)){a->collect_results();a->finish_automatic();}
         }
@@ -1019,11 +1042,12 @@ extern "C" JNIEXPORT jdoubleArray JNICALL Java_com_dpsmpx_craftyvehicles_nativep
 }
 extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_replayContext(JNIEnv* env,jclass,jlong handle){
     auto* a=get(handle);if(!a||!a->playback)return nullptr;
-    const auto* sample=a->playback->context();if(!sample||(!sample->roster&&!sample->cargo))return nullptr;
+    const auto* sample=a->playback->context();if(!sample||(!sample->roster&&!sample->cargo&&!sample->local))return nullptr;
     try{
         const auto* r=sample->roster?&*sample->roster:nullptr;const auto* c=sample->cargo?&*sample->cargo:nullptr;
         std::vector<jlong> values{r?static_cast<jlong>(r->competition):-1,r?static_cast<jlong>(r->phase):0,r?r->round:0,r?static_cast<jlong>(r->elapsed):0,r?r->capture.first:0,r?r->capture.second:0,r?r->capture.occupancy:0,r?r->countdown:0,c?c->completed:0,c?c->total:0,c?static_cast<jlong>(c->result):-1,r?static_cast<jlong>(r->members.size()):0,sample->viewer.value_or(0)};
         if(r)for(const auto& m:r->members){values.push_back(m.id);values.push_back(m.team);values.push_back(m.alive?1:0);values.push_back(m.checkpoints);values.push_back(m.finish_tick);}
+        if(sample->local){const auto& o=*sample->local;values={-2,static_cast<jlong>(o.kind),static_cast<jlong>(o.result),o.completed,o.total,static_cast<jlong>(o.elapsed_ticks),static_cast<jlong>(o.score),static_cast<jlong>(o.medal)};}
         auto out=env->NewLongArray(static_cast<jsize>(values.size()));if(out)env->SetLongArrayRegion(out,0,static_cast<jsize>(values.size()),values.data());return out;
     }catch(...){return nullptr;}
 }
