@@ -24,7 +24,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     if(heights->size()!=t.nx*t.nz||materials->size()!=(t.nx-1)*(t.nz-1)||objects->size()>128||bridges->size()>8||links->size()>128||goals->size()>64)return false;
     t.heights.clear();t.materials.clear();
     for(const auto& h:*heights){double x;if(!number(h,x))return false;t.heights.push_back(x);}
-    for(const auto& m:*materials){unsigned x;if(!uint(m,0,4,x))return false;t.materials.push_back(static_cast<Surface>(x));}
+    for(const auto& m:*materials){unsigned x;if(!uint(m,0,static_cast<int>(Surface::sand),x))return false;t.materials.push_back(static_cast<Surface>(x));}
     for(const auto& item:*objects){
         auto* a=item.as<json::Value::Array>();Object row;unsigned kind=0,fixed=0;auto& p=row.prop;
         if(!a||a->size()!=(version>=3?18u:14u)||!uint((*a)[0],1000,1000000,p.id)||!uint((*a)[1],0,4,kind)||!uint((*a)[2],0,1,fixed)||!vec(*a,3,p.center)||!vec(*a,6,p.half)||!number((*a)[9],p.mass)||!number((*a)[10],p.rotation.w)||!number((*a)[11],p.rotation.x)||!number((*a)[12],p.rotation.y)||!number((*a)[13],p.rotation.z))return false;
