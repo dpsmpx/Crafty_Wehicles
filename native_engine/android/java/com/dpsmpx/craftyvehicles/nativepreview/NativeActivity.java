@@ -2489,7 +2489,7 @@ public final class NativeActivity extends Activity {
         });
     }
     private String replayContextText(long[] v){
-        if(v==null||v.length<12||v[11]<0||v[11]>4||v.length!=12+5*v[11])return "";
+        if(v==null||v.length<13||v[11]<0||v[11]>4||v.length!=13+5*v[11])return "";
         StringBuilder text=new StringBuilder();
         if(v[0]>0&&v[0]<=6&&v[1]>=0&&v[1]<=5){
             String[] modes={"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"};
@@ -2500,8 +2500,8 @@ public final class NativeActivity extends Activity {
                 for(int k=0;k<3;k++)text.append(" · ").append(tr(zones[k])).append(": ").append(tr(ownership[(int)(v[6]>>(2*k)&3)]));
             }
             if(v[7]>0)text.append(" · ").append(tr("Countdown")).append(": ").append((v[7]+119)/120);
-            for(int i=12;i<v.length;i+=5){
-                text.append("\n").append(tr("Player")).append(' ').append(v[i]).append(" · ").append(tr("Team")).append(' ').append(v[i+1]).append(" · ").append(tr(v[i+2]!=0?"Active":"Disabled"));
+            for(int i=13;i<v.length;i+=5){
+                text.append("\n").append(tr(v[12]!=0&&v[12]==v[i]?"Recording player":"Player")).append(' ').append(v[i]).append(" · ").append(tr("Team")).append(' ').append(v[i+1]).append(" · ").append(tr(v[i+2]!=0?"Active":"Disabled"));
                 if(v[0]==4||v[0]==6)text.append(" · ").append(tr("Checkpoints")).append(' ').append(v[i+3]).append('/').append(v[0]==6?5:3);
                 if(v[i+4]>0)text.append(" · ").append(ReplayStatus.clock(v[i+4]*1000000/120));
             }
