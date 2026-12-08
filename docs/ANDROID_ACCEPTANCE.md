@@ -268,3 +268,7 @@ Record local drive with motor, pulse, impact and terminal objective cues; play a
 
 ### CL-R05 — independent silent MP4 export
 From replay library export 360p/720p/1080p at supported 24/30/60 FPS and bitrates, whole short recording and selected range. Inspect generated MP4 for AVC video, resolution, constant frame intervals, expected count ceil((end-start)*fps/1e6), scene/terrain/original camera, no HUD and no audio track. Test unsupported codec tuple, empty/range >120 s, cancel render/copy, background/recreation, disk/provider failure, and subsequent successful export. Confirm garage and replay unchanged. EGL/codec behavior and video playback need physical Android tests; no screen recording or live physics. Silent first slice only.
+
+
+### CL-R05 — AAC video soundtrack
+Export same selected range with sound on/off; inspect MP4 AVC and AAC-LC tracks, stereo 48 kHz, nominal 96 kbps, expected time origin and duration within video frame/AAC padding tolerance. Verify no pre-clip cue replay, motor and rolling levels, impacts/pulse, stereo pan, stale gap silence, deterministic PCM across block sizes, and clip end. Test unsupported AAC encoder, cancellation during audio/remux/provider copy, storage pressure and cleanup. Actual sync and media codec output require device acceptance; silent export remains available. No original audio recording.

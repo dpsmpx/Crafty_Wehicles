@@ -8,11 +8,15 @@ final class ReplayVideoPlan {
     static final long MAX_DURATION=120000000L,MAX_FILE=192L*1024*1024;
     final int width,height,fps,bitrate,frames;
     final long start,end;
+    final boolean audio;
     ReplayVideoPlan(int resolution,int rate,int quality,long start,long end,long duration){
+        this(resolution,rate,quality,start,end,duration,false);
+    }
+    ReplayVideoPlan(int resolution,int rate,int quality,long start,long end,long duration,boolean audio){
         if(resolution<0||resolution>=WIDTH.length||rate<0||rate>=FPS.length||quality<0||quality>=BITRATE.length||
             start<0||end<=start||end>duration||end-start>MAX_DURATION||duration>1800000000L)throw new IllegalArgumentException("Video range");
         width=WIDTH[resolution];height=HEIGHT[resolution];fps=FPS[rate];bitrate=BITRATE[quality];
-        this.start=start;this.end=end;
+        this.start=start;this.end=end;this.audio=audio;
         frames=(int)(((end-start)*fps+999999)/1000000);
     }
     static long parseSeconds(String text){
@@ -22,5 +26,8 @@ final class ReplayVideoPlan {
     static String seconds(long us){return BigDecimal.valueOf(us,6).stripTrailingZeros().toPlainString();}
     long pts(int i){if(i<0||i>=frames)throw new IllegalArgumentException("Frame");return i*1000000L/fps;}
     long sceneTime(int i){return start+pts(i);}
-    long reservedBytes(){return Math.min(MAX_FILE,(end-start)*bitrate/8000000L+16L*1024*1024);}
+    long reservedBytes(){
+        long video=Math.min(MAX_FILE,(end-start)*bitrate/8000000L+16L*1024*1024);
+        return audio?video*2+8L*1024*1024:video;
+    }
 }

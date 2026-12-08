@@ -15,7 +15,8 @@ final class UiLanguage {
         RU.put("Import replay file","Импортировать файл реплея");
         RU.put("Export replay file","Экспортировать файл реплея");
         RU.put("Export replay video","Экспорт реплея в видео");
-        RU.put("MP4/H.264 — silent video, recorded camera, no HUD. Maximum clip: 120 seconds.","MP4/H.264 — без звука и HUD, исходная камера. Максимальная длительность: 120 секунд.");
+        RU.put("MP4/H.264 — recorded camera, no HUD. Maximum clip: 120 seconds.","MP4/H.264 — без HUD, исходная камера. Максимальная длительность: 120 секунд.");
+        RU.put("Include recorded sound (AAC)","Включить записанные звуки (AAC)");
         RU.put("Video FPS","Частота кадров видео");
         RU.put("Video bitrate","Битрейт видео");
         RU.put("Start time (seconds)","Начало (секунды)");

@@ -2183,7 +2183,8 @@ public final class NativeActivity extends Activity {
     private void configureReplayVideo(ReplayStore.Entry entry){
         if(!libraryAllowed(false)||entry.duration<=0)return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
-        menuNote(body,"MP4/H.264 — silent video, recorded camera, no HUD. Maximum clip: 120 seconds.");
+        menuNote(body,"MP4/H.264 — recorded camera, no HUD. Maximum clip: 120 seconds.");
+        CheckBox includeAudio=new CheckBox(this);includeAudio.setText(tr("Include recorded sound (AAC)"));includeAudio.setChecked(true);body.addView(includeAudio);
         Spinner resolution=videoChoice(body,"Resolution",new String[]{"640 × 360","1280 × 720","1920 × 1080"},1);
         Spinner rate=videoChoice(body,"Video FPS",new String[]{"24","30","60"},1);
         Spinner quality=videoChoice(body,"Video bitrate",new String[]{"2 Mbps","4 Mbps","8 Mbps"},1);
@@ -2197,7 +2198,7 @@ public final class NativeActivity extends Activity {
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             ReplayVideoPlan plan;
             try{plan=new ReplayVideoPlan(resolution.getSelectedItemPosition(),rate.getSelectedItemPosition(),quality.getSelectedItemPosition(),
-                ReplayVideoPlan.parseSeconds(start.getText().toString()),ReplayVideoPlan.parseSeconds(end.getText().toString()),entry.duration);}
+                ReplayVideoPlan.parseSeconds(start.getText().toString()),ReplayVideoPlan.parseSeconds(end.getText().toString()),entry.duration,includeAudio.isChecked());}
             catch(RuntimeException ex){Toast.makeText(this,tr("Invalid video range or settings"),Toast.LENGTH_LONG).show();return;}
             if(!libraryAllowed(false))return;
             videoPlan=plan;videoEntry=entry.id;libraryBusy=true;dialog.dismiss();

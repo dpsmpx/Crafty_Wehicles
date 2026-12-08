@@ -908,6 +908,18 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
         return result&&result->texture==bool(texture)&&result->render_width==width&&result->render_height==height?JNI_TRUE:JNI_FALSE;
     }catch(...){return JNI_FALSE;}
 }
+extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_audioTrack(JNIEnv* env,jclass,jlong owner,jlong start,jlong end){
+    auto* video=reinterpret_cast<ReplayVideo*>(static_cast<std::uintptr_t>(owner));
+    if(!video||start<0||end<=start||static_cast<std::uint64_t>(end)>video->playback.duration()||end-start>120000000)return nullptr;
+    try{
+        const auto track=video->playback.audio_track(static_cast<std::uint64_t>(start),static_cast<std::uint64_t>(end));
+        std::vector<jlong> values;values.reserve(track.size());
+        for(auto value:track)values.push_back(static_cast<jlong>(value));
+        auto out=env->NewLongArray(static_cast<jsize>(values.size()));
+        if(out&&!values.empty())env->SetLongArrayRegion(out,0,static_cast<jsize>(values.size()),values.data());
+        return out;
+    }catch(...){return nullptr;}
+}
 extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_close(JNIEnv*,jclass,jlong owner){
     auto* video=reinterpret_cast<ReplayVideo*>(static_cast<std::uintptr_t>(owner));
     if(video){video->renderer.release();delete video;}

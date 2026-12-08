@@ -8,11 +8,12 @@ import java.io.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 // One foreground export at a time; codec surface owns its independent GLES3
-// context. No screenshot, live App handle, audio track or UI overlay.
+// context. No screenshot, live App handle or UI overlay.
 final class ReplayVideoExporter {
     private static native long open(byte[] archive);
     private static native boolean render(long owner,int width,int height,long time,boolean coil,boolean material,boolean texture,boolean models);
     private static native void close(long owner);
+    private static native long[] audioTrack(long owner,long start,long end);
     private static final String MIME="video/avc";
     private static final AtomicBoolean BUSY=new AtomicBoolean();
     interface Progress {void update(int completed,int total);}
@@ -100,6 +101,21 @@ final class ReplayVideoExporter {
     }
     static void encode(byte[] archive,ReplayVideoPlan plan,GraphicsSettings graphics,File file,AtomicBoolean cancel,Progress progress)throws IOException{
         if(file.getParentFile().getUsableSpace()<plan.reservedBytes())throw new IOException("Not enough video storage");
+        if(!plan.audio){encodeVideo(archive,plan,graphics,file,cancel,progress);return;}
+        File silent=null,audio=null;
+        try{
+            silent=File.createTempFile("cv-video-only-",".mp4",file.getParentFile());
+            audio=File.createTempFile("cv-audio-only-",".mp4",file.getParentFile());
+            long[] track=encodeVideo(archive,plan,graphics,silent,cancel,
+                (done,total)->progress.update(done*90/100,total));
+            checkCancel(cancel);
+            ReplayAudioExport.encode(track,plan,audio,cancel);
+            progress.update(plan.frames*95/100,plan.frames);
+            ReplayAudioExport.combine(silent,audio,file,cancel);
+            progress.update(plan.frames,plan.frames);
+        }finally{if(silent!=null)silent.delete();if(audio!=null)audio.delete();}
+    }
+    private static long[] encodeVideo(byte[] archive,ReplayVideoPlan plan,GraphicsSettings graphics,File file,AtomicBoolean cancel,Progress progress)throws IOException{
         String name=encoder(plan);if(name==null)throw new IOException("Unsupported encoder");
         MediaCodec codec=null;MediaMuxer mux=null;Surface input=null;Egl egl=new Egl();
         long owner=0;boolean codecStarted=false,muxFinished=false;
@@ -130,6 +146,9 @@ final class ReplayVideoExporter {
             if(file.length()<=0||file.length()>ReplayVideoPlan.MAX_FILE)throw new IOException("Video size");
             try(RandomAccessFile saved=new RandomAccessFile(file,"rw")){saved.getFD().sync();}
             progress.update(plan.frames,plan.frames);
+            long[] track=plan.audio?audioTrack(owner,plan.start,plan.end):null;
+            if(plan.audio&&track==null)throw new IOException("Audio schedule unavailable");
+            return track;
         }finally{
             if(owner!=0)close(owner);
             egl.close();

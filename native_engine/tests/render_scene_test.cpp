@@ -1017,6 +1017,10 @@ int main(){
         check(sound_player.audio_between(50000,100000)==motor&&sound_player.audio_between(100000,200000)==0,"fresh loops and silent gaps");
         check(sound_player.audio_between(0,400000)==0,"discard old cues after long stall");
         check(sound_player.audio_between(350000,400000)==cv::play::AudioFrame::success,"terminal sound");
+        const auto audio_clip=sound_player.audio_track(25000,400000);
+        check(audio_clip==std::vector<std::uint64_t>{0,motor|cv::play::AudioFrame::pulse,50000,motor|cv::play::AudioFrame::impact},"offline audio exact timestamps and preceding state");
+        check(sound_player.audio_track(50000,400000)==std::vector<std::uint64_t>{50000,motor|cv::play::AudioFrame::impact},"exclusive end and exact start");
+        check(sound_player.audio_track(400000,400000).empty(),"empty audio range");
     }
     check(playback.count()==2&&playback.duration()==150000,"playback metadata");
     check(playback.step(0,1)==150000&&playback.step(150000,-1)==0&&playback.step(149999,-1)==0,"exact sample stepping");
