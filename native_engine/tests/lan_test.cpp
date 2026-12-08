@@ -646,8 +646,8 @@ static int regression_test(){
         auto hf=hosted->advance(std::chrono::nanoseconds(0),{},nullptr,true);
         auto gf=guest->advance(std::chrono::nanoseconds(0),{},nullptr,true);
         check(hf&&gf&&hf->replay_scene&&gf->replay_scene&&gf->ticks==0,"LAN host and guest capture without guest physics");
-        for(const auto id:{hosted->player(),guest->player()}){
-            check(std::any_of(gf->replay_scene->instances.begin(),gf->replay_scene->instances.end(),[id](const auto& i){return i.key.player==id;}),"LAN replay includes both participants");
+        for(const auto participant_id:{hosted->player(),guest->player()}){
+            check(std::any_of(gf->replay_scene->instances.begin(),gf->replay_scene->instances.end(),[participant_id](const auto& i){return i.key.player==participant_id;}),"LAN replay includes both participants");
         }
     }
     check(guest->command("lan_sandbox_spawn","crate")=="Only the connected room host can build","guest cannot mutate world");
