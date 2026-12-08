@@ -110,7 +110,7 @@ int main(){
     // Large maps go through the same public map/editor/session paths as
     // existing contracts, rather than a second world format.
     for(const std::string_view key:{"highland_basin","ridge_expedition","dune_rally","ravine_freight","quarry_range","combined_outpost"}){
-        const bool race=key=="dune_rally",freight=key=="ravine_freight",training=key=="quarry_range",combined=key=="combined_outpost";
+        const bool race=key=="dune_rally",is_freight=key=="ravine_freight",training=key=="quarry_range",combined=key=="combined_outpost";
         auto expedition=race?cv::engineering::race_trial(key):cv::engineering::contract(key);
         check(expedition&&valid(*expedition),"large map validates");
         const auto& terrain=expedition->terrain;
@@ -123,7 +123,7 @@ int main(){
         auto expedition_json=encode(*expedition);Definition expedition_copy;
         check(expedition_json&&decode(*expedition_json,expedition_copy)&&encode(expedition_copy)==expedition_json,"large map canonical JSON exchange");
         check(encode(*cv::engineering::expedition_map(key))==expedition_json,"deterministic map recipe");
-        auto rover=cv::engineering::preset(freight?"tow":training||combined?"pulse_rover":"offroad");
+        auto rover=cv::engineering::preset(is_freight?"tow":training||combined?"pulse_rover":"offroad");
         check(rover&&instantiate(*expedition,*rover),"large map vehicle admission");
         auto expedition_session=cv::play::Session::from_map(*expedition,*rover);
         check(expedition_session&&expedition_session->advance(std::chrono::nanoseconds(8333334),{}),"large map first physics tick");
@@ -134,7 +134,7 @@ int main(){
         auto terrain_copy=cv::replay::decode_ground(*terrain_bytes);
         check(terrain_copy&&terrain_copy->field&&terrain_copy->field->materials()==terrain.materials,"replay surface parity");
         if(race)check(expedition->goals.size()==8&&std::count(terrain.materials.begin(),terrain.materials.end(),Surface::sand)>0,"dune route and sand");
-        if(freight)check(expedition->goals.front().condition==CargoCondition::attached&&expedition->goals.back().condition==CargoCondition::released,"freight load and unload");
+        if(is_freight)check(expedition->goals.front().condition==CargoCondition::attached&&expedition->goals.back().condition==CargoCondition::released,"freight load and unload");
         if(training||combined)check(expedition->targets.size()==6&&expedition_session->training().has_value(),"damageable target course");
         if(combined)check(expedition_session->combined().has_value(),"combined mission");
         if(key=="highland_basin")check(!expedition_session->mission()&&!expedition_session->training(),"unrestricted sandbox");
