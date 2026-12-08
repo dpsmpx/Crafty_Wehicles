@@ -6,19 +6,30 @@ import java.math.BigDecimal;
 final class ReplayVideoPlan {
     static final int[] WIDTH={640,1280,1920},HEIGHT={360,720,1080},FPS={24,30,60},BITRATE={2000000,4000000,8000000};
     static final long MAX_DURATION=120000000L,MAX_FILE=192L*1024*1024;
-    final int width,height,fps,bitrate,frames;
+    static final int AVC=0,HEVC=1,WEBM=2;
+    final int width,height,fps,bitrate,frames,format,msaa,brightness;
+    final boolean fxaa,material,texture,models,coil;
     final long start,end;
     final boolean audio;
     ReplayVideoPlan(int resolution,int rate,int quality,long start,long end,long duration){
         this(resolution,rate,quality,start,end,duration,false);
     }
     ReplayVideoPlan(int resolution,int rate,int quality,long start,long end,long duration,boolean audio){
-        if(resolution<0||resolution>=WIDTH.length||rate<0||rate>=FPS.length||quality<0||quality>=BITRATE.length||
+        this(resolution,rate,quality,start,end,duration,audio,AVC,0,100,false,false,false,false,false);
+    }
+    ReplayVideoPlan(int resolution,int rate,int quality,long start,long end,long duration,boolean audio,int format,int msaa,int brightness,
+                    boolean fxaa,boolean material,boolean texture,boolean models,boolean coil){
+        if(format<AVC||format>WEBM||(format==WEBM&&audio)||(msaa!=0&&msaa!=2&&msaa!=4)||brightness<80||brightness>120||
+            resolution<0||resolution>=WIDTH.length||rate<0||rate>=FPS.length||quality<0||quality>=BITRATE.length||
             start<0||end<=start||end>duration||end-start>MAX_DURATION||duration>1800000000L)throw new IllegalArgumentException("Video range");
         width=WIDTH[resolution];height=HEIGHT[resolution];fps=FPS[rate];bitrate=BITRATE[quality];
-        this.start=start;this.end=end;this.audio=audio;
+        this.start=start;this.end=end;this.audio=audio;this.format=format;this.msaa=msaa;this.brightness=brightness;
+        this.fxaa=fxaa;this.material=material;this.texture=texture;this.models=models;this.coil=coil;
         frames=(int)(((end-start)*fps+999999)/1000000);
     }
+    String videoMime(){return format==HEVC?"video/hevc":format==WEBM?"video/x-vnd.on2.vp8":"video/avc";}
+    String documentMime(){return format==WEBM?"video/webm":"video/mp4";}
+    String extension(){return format==WEBM?".webm":".mp4";}
     static long parseSeconds(String text){
         if(text==null||!text.matches("[0-9]{1,4}(?:[.,][0-9]{1,6})?"))throw new IllegalArgumentException("Time");
         return new BigDecimal(text.replace(',','.')).movePointRight(6).longValueExact();

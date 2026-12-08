@@ -15,7 +15,17 @@ final class UiLanguage {
         RU.put("Import replay file","Импортировать файл реплея");
         RU.put("Export replay file","Экспортировать файл реплея");
         RU.put("Export replay video","Экспорт реплея в видео");
-        RU.put("MP4/H.264 — recorded camera, no HUD. Maximum clip: 120 seconds.","MP4/H.264 — без HUD, исходная камера. Максимальная длительность: 120 секунд.");
+        RU.put("Recorded camera, no HUD. Maximum clip: 120 seconds.","Исходная камера, без HUD. Максимальная длительность: 120 секунд.");
+        RU.put("Video format","Формат видео");
+        RU.put("HEVC requires Android 10 or later. WebM is video only.","HEVC требует Android 10 или новее. WebM — только видео.");
+        RU.put("Export graphics — independent of game settings","Графика экспорта — независимо от настроек игры");
+        RU.put("Detailed export models","Детализированные модели");
+        RU.put("Export material detail","Детализация материалов");
+        RU.put("Export textures","Текстуры");
+        RU.put("Export coil springs","Спиральные пружины");
+        RU.put("Export MSAA","Сглаживание MSAA");
+        RU.put("Export brightness (80–120%)","Яркость экспорта (80–120%)");
+        RU.put("Selected video codec or settings are unavailable","Выбранный видеокодек или параметры недоступны");
         RU.put("Include recorded sound (AAC)","Включить записанные звуки (AAC)");
         RU.put("Video FPS","Частота кадров видео");
         RU.put("Video bitrate","Битрейт видео");

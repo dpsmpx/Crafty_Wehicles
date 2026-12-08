@@ -90,12 +90,13 @@ final class ReplayAudioExport {
         }
         throw new IOException("Track missing");
     }
-    static void combine(File video,File audio,File output,AtomicBoolean cancel)throws IOException{
+    static void combine(File video,File audio,File output,String videoMime,AtomicBoolean cancel)throws IOException{
+        if(!"video/avc".equals(videoMime)&&!"video/hevc".equals(videoMime))throw new IOException("Unsupported MP4 video track");
         if(video.length()+audio.length()>ReplayVideoPlan.MAX_FILE)throw new IOException("Video quota");
         MediaExtractor v=new MediaExtractor(),a=new MediaExtractor();MediaMuxer mux=null;
         try{
             v.setDataSource(video.getAbsolutePath());a.setDataSource(audio.getAbsolutePath());
-            int vi=track(v,"video/avc"),ai=track(a,MIME);
+            int vi=track(v,videoMime),ai=track(a,MIME);
             mux=new MediaMuxer(output.getAbsolutePath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             int vt=mux.addTrack(v.getTrackFormat(vi)),at=mux.addTrack(a.getTrackFormat(ai));mux.start();
             ByteBuffer data=ByteBuffer.allocateDirect(8*1024*1024);

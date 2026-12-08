@@ -10,6 +10,13 @@ public final class ReplayVideoPlanTest {
         check(max.frames==7200&&max.reservedBytes()<=ReplayVideoPlan.MAX_FILE,"bounded clip");
         try{new ReplayVideoPlan(0,0,0,0,120000001,1800000000);throw new AssertionError("duration");}catch(IllegalArgumentException expected){}
         try{new ReplayVideoPlan(0,0,0,100,100,100);throw new AssertionError("empty");}catch(IllegalArgumentException expected){}
+        ReplayVideoPlan hevc=new ReplayVideoPlan(2,1,2,0,1000000,2000000,true,ReplayVideoPlan.HEVC,4,120,true,true,true,true,true);
+        check(hevc.videoMime().equals("video/hevc")&&hevc.documentMime().equals("video/mp4")&&hevc.extension().equals(".mp4")&&hevc.audio&&hevc.msaa==4&&hevc.brightness==120&&hevc.models&&hevc.fxaa,"HEVC and independent quality");
+        ReplayVideoPlan webm=new ReplayVideoPlan(0,0,0,0,1000000,2000000,false,ReplayVideoPlan.WEBM,0,80,false,false,false,false,false);
+        check(webm.videoMime().equals("video/x-vnd.on2.vp8")&&webm.documentMime().equals("video/webm")&&webm.extension().equals(".webm")&&!webm.audio,"WebM mapping");
+        check(p.format==ReplayVideoPlan.AVC&&p.videoMime().equals("video/avc"),"legacy AVC default");
+        try{new ReplayVideoPlan(0,0,0,0,1,1,true,ReplayVideoPlan.WEBM,0,100,false,false,false,false,false);throw new AssertionError("WebM audio");}catch(IllegalArgumentException expected){}
+        try{new ReplayVideoPlan(0,0,0,0,1,1,false,ReplayVideoPlan.AVC,3,100,false,false,false,false,false);throw new AssertionError("MSAA");}catch(IllegalArgumentException expected){}
         try{ReplayVideoPlan.parseSeconds("1e3");throw new AssertionError("numeric format");}catch(IllegalArgumentException expected){}
     }
 }

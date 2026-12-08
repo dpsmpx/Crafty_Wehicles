@@ -2180,14 +2180,37 @@ public final class NativeActivity extends Activity {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         choice.setAdapter(adapter);choice.setSelection(selected);body.addView(choice);return choice;
     }
+    private CheckBox videoFlag(LinearLayout body,String label,boolean checked){
+        CheckBox flag=new CheckBox(this);flag.setText(tr(label));flag.setChecked(checked);body.addView(flag);return flag;
+    }
     private void configureReplayVideo(ReplayStore.Entry entry){
         if(!libraryAllowed(false)||entry.duration<=0)return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
-        menuNote(body,"MP4/H.264 — recorded camera, no HUD. Maximum clip: 120 seconds.");
-        CheckBox includeAudio=new CheckBox(this);includeAudio.setText(tr("Include recorded sound (AAC)"));includeAudio.setChecked(true);body.addView(includeAudio);
+        menuNote(body,"Recorded camera, no HUD. Maximum clip: 120 seconds.");
+        Spinner container=videoChoice(body,"Video format",new String[]{"MP4 / H.264","MP4 / HEVC","WebM / VP8"},0);
+        CheckBox includeAudio=videoFlag(body,"Include recorded sound (AAC)",true);
+        menuNote(body,"HEVC requires Android 10 or later. WebM is video only.");
+        container.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
+                boolean webm=position==ReplayVideoPlan.WEBM;
+                if(webm)includeAudio.setChecked(false);
+                includeAudio.setEnabled(!webm);
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
         Spinner resolution=videoChoice(body,"Resolution",new String[]{"640 × 360","1280 × 720","1920 × 1080"},1);
         Spinner rate=videoChoice(body,"Video FPS",new String[]{"24","30","60"},1);
         Spinner quality=videoChoice(body,"Video bitrate",new String[]{"2 Mbps","4 Mbps","8 Mbps"},1);
+        GraphicsSettings current=graphics;
+        menuNote(body,"Export graphics — independent of game settings");
+        CheckBox models=videoFlag(body,"Detailed export models",current.models);
+        CheckBox material=videoFlag(body,"Export material detail",current.material);
+        CheckBox texture=videoFlag(body,"Export textures",current.texture);
+        CheckBox coil=videoFlag(body,"Export coil springs",current.coil);
+        CheckBox fxaa=videoFlag(body,"FXAA anti-aliasing",current.fxaa);
+        Spinner msaa=videoChoice(body,"Export MSAA",new String[]{"Off","2×","4×"},current.msaa==4?2:current.msaa==2?1:0);
+        menuNote(body,"Export brightness (80–120%)");
+        SeekBar brightness=new SeekBar(this);brightness.setMax(40);brightness.setProgress(current.brightness-80);body.addView(brightness);
         menuNote(body,"Start time (seconds)");EditText start=new EditText(this);
         start.setSingleLine(true);start.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);start.setText("0");body.addView(start);
         menuNote(body,"End time (seconds)");EditText end=new EditText(this);
@@ -2198,12 +2221,17 @@ public final class NativeActivity extends Activity {
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             ReplayVideoPlan plan;
             try{plan=new ReplayVideoPlan(resolution.getSelectedItemPosition(),rate.getSelectedItemPosition(),quality.getSelectedItemPosition(),
-                ReplayVideoPlan.parseSeconds(start.getText().toString()),ReplayVideoPlan.parseSeconds(end.getText().toString()),entry.duration,includeAudio.isChecked());}
+                ReplayVideoPlan.parseSeconds(start.getText().toString()),ReplayVideoPlan.parseSeconds(end.getText().toString()),entry.duration,includeAudio.isChecked(),
+                container.getSelectedItemPosition(),new int[]{0,2,4}[msaa.getSelectedItemPosition()],80+brightness.getProgress(),
+                fxaa.isChecked(),material.isChecked(),texture.isChecked(),models.isChecked(),coil.isChecked());}
             catch(RuntimeException ex){Toast.makeText(this,tr("Invalid video range or settings"),Toast.LENGTH_LONG).show();return;}
             if(!libraryAllowed(false))return;
+            if(ReplayVideoExporter.encoder(plan)==null){
+                Toast.makeText(this,tr("Selected video codec or settings are unavailable"),Toast.LENGTH_LONG).show();return;
+            }
             videoPlan=plan;videoEntry=entry.id;libraryBusy=true;dialog.dismiss();
             android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
-                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(android.content.Intent.EXTRA_TITLE,"crafty-vehicles-replay.mp4");
+                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(plan.documentMime()).putExtra(android.content.Intent.EXTRA_TITLE,"crafty-vehicles-replay"+plan.extension());
             try{startActivityForResult(intent,REPLAY_VIDEO);}
             catch(RuntimeException ex){videoPlan=null;videoEntry=null;libraryBusy=false;libraryFailure();}
         }));
@@ -2215,7 +2243,6 @@ public final class NativeActivity extends Activity {
         if(plan==null||id==null||result!=RESULT_OK||data==null||data.getData()==null){libraryBusy=false;return;}
         if(!ReplayVideoExporter.acquire()){libraryBusy=false;Toast.makeText(this,tr("Video export already active"),Toast.LENGTH_LONG).show();return;}
         final android.net.Uri uri=data.getData();final ReplayStore store=replayStore;
-        final GraphicsSettings settings=graphics;
         final java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
         videoCancel=cancel;
         ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -2227,12 +2254,12 @@ public final class NativeActivity extends Activity {
             File temp=null;String message="Video export failed";
             try{
                 byte[] archive=store.read(id);if(archive==null)throw new java.io.IOException();
-                temp=File.createTempFile("cv-video-",".mp4",getCacheDir());
-                ReplayVideoExporter.encode(archive,plan,settings,temp,cancel,(done,total)->runOnUiThread(()->{
+                temp=File.createTempFile("cv-video-",plan.extension(),getCacheDir());
+                ReplayVideoExporter.encode(archive,plan,temp,cancel,(done,total)->runOnUiThread(()->{
                     if(videoCancel==cancel&&!isDestroyed())progress.setProgress(done);
                 }));
                 ReplayVideoExporter.checkCancel(cancel);
-                // Only a finalized private MP4 is copied to the provider.
+                // Only a finalized private video is copied to the provider.
                 message="Export failed. Destination may contain an incomplete file.";
                 try(java.io.InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(temp));
                     java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){

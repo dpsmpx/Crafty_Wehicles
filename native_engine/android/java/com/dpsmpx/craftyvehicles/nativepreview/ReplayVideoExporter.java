@@ -11,25 +11,32 @@ import java.util.concurrent.atomic.AtomicBoolean;
 // context. No screenshot, live App handle or UI overlay.
 final class ReplayVideoExporter {
     private static native long open(byte[] archive);
-    private static native boolean render(long owner,int width,int height,long time,boolean coil,boolean material,boolean texture,boolean models);
+    private static native boolean render(long owner,int width,int height,long time,boolean coil,boolean material,boolean texture,boolean models,boolean fxaa,int brightness,int msaa);
     private static native void close(long owner);
     private static native long[] audioTrack(long owner,long start,long end);
-    private static final String MIME="video/avc";
+    private static int muxFormat(ReplayVideoPlan plan){
+        return plan.format==ReplayVideoPlan.WEBM?MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM:MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4;
+    }
+    private static int profile(ReplayVideoPlan plan){
+        return plan.format==ReplayVideoPlan.HEVC?MediaCodecInfo.CodecProfileLevel.HEVCProfileMain:MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline;
+    }
     private static final AtomicBoolean BUSY=new AtomicBoolean();
     interface Progress {void update(int completed,int total);}
     static boolean acquire(){return BUSY.compareAndSet(false,true);}
     static void release(){BUSY.set(false);}
     static String encoder(ReplayVideoPlan plan){
+        // HEVC Main requires explicit no-B-frame control for strict PTS ordering.
+        if(plan.format==ReplayVideoPlan.HEVC&&android.os.Build.VERSION.SDK_INT<29)return null;
         for(MediaCodecInfo info:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
             if(!info.isEncoder())continue;
             try{
-                MediaCodecInfo.CodecCapabilities caps=info.getCapabilitiesForType(MIME);
-                boolean surface=false,baseline=false;
+                MediaCodecInfo.CodecCapabilities caps=info.getCapabilitiesForType(plan.videoMime());
+                boolean surface=false,profileSupported=plan.format==ReplayVideoPlan.WEBM;
                 for(int format:caps.colorFormats)if(format==MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)surface=true;
                 for(MediaCodecInfo.CodecProfileLevel profile:caps.profileLevels)
-                    if(profile.profile==MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)baseline=true;
+                    if(profile.profile==profile(plan))profileSupported=true;
                 MediaCodecInfo.VideoCapabilities video=caps.getVideoCapabilities();
-                if(surface&&baseline&&video!=null&&video.areSizeAndRateSupported(plan.width,plan.height,plan.fps)&&video.getBitrateRange().contains(plan.bitrate))return info.getName();
+                if(surface&&profileSupported&&video!=null&&video.areSizeAndRateSupported(plan.width,plan.height,plan.fps)&&video.getBitrateRange().contains(plan.bitrate))return info.getName();
             }catch(RuntimeException ex){/* another encoder may support the requested tuple */}
         }
         return null;
@@ -99,43 +106,44 @@ final class ReplayVideoExporter {
             }
         }
     }
-    static void encode(byte[] archive,ReplayVideoPlan plan,GraphicsSettings graphics,File file,AtomicBoolean cancel,Progress progress)throws IOException{
+    static void encode(byte[] archive,ReplayVideoPlan plan,File file,AtomicBoolean cancel,Progress progress)throws IOException{
         if(file.getParentFile().getUsableSpace()<plan.reservedBytes())throw new IOException("Not enough video storage");
-        if(!plan.audio){encodeVideo(archive,plan,graphics,file,cancel,progress);return;}
+        if(!plan.audio){encodeVideo(archive,plan,file,cancel,progress);return;}
         File silent=null,audio=null;
         try{
             silent=File.createTempFile("cv-video-only-",".mp4",file.getParentFile());
             audio=File.createTempFile("cv-audio-only-",".mp4",file.getParentFile());
-            long[] track=encodeVideo(archive,plan,graphics,silent,cancel,
+            long[] track=encodeVideo(archive,plan,silent,cancel,
                 (done,total)->progress.update(done*90/100,total));
             checkCancel(cancel);
             ReplayAudioExport.encode(track,plan,audio,cancel);
             progress.update(plan.frames*95/100,plan.frames);
-            ReplayAudioExport.combine(silent,audio,file,cancel);
+            ReplayAudioExport.combine(silent,audio,file,plan.videoMime(),cancel);
             progress.update(plan.frames,plan.frames);
         }finally{if(silent!=null)silent.delete();if(audio!=null)audio.delete();}
     }
-    private static long[] encodeVideo(byte[] archive,ReplayVideoPlan plan,GraphicsSettings graphics,File file,AtomicBoolean cancel,Progress progress)throws IOException{
+    private static long[] encodeVideo(byte[] archive,ReplayVideoPlan plan,File file,AtomicBoolean cancel,Progress progress)throws IOException{
         String name=encoder(plan);if(name==null)throw new IOException("Unsupported encoder");
         MediaCodec codec=null;MediaMuxer mux=null;Surface input=null;Egl egl=new Egl();
         long owner=0;boolean codecStarted=false,muxFinished=false;
         try{
             checkCancel(cancel);
             codec=MediaCodec.createByCodecName(name);
-            MediaFormat format=MediaFormat.createVideoFormat(MIME,plan.width,plan.height);
+            MediaFormat format=MediaFormat.createVideoFormat(plan.videoMime(),plan.width,plan.height);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-            format.setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            if(plan.format!=ReplayVideoPlan.WEBM)format.setInteger(MediaFormat.KEY_PROFILE,profile(plan));
+            if(plan.format==ReplayVideoPlan.HEVC)format.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
             format.setInteger(MediaFormat.KEY_BIT_RATE,plan.bitrate);format.setInteger(MediaFormat.KEY_FRAME_RATE,plan.fps);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
             codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
             input=codec.createInputSurface();codec.start();codecStarted=true;
-            mux=new MediaMuxer(file.getAbsolutePath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            mux=new MediaMuxer(file.getAbsolutePath(),muxFormat(plan));
             Drain drain=new Drain(codec,mux,file);
             egl.open(input);owner=open(archive);
             if(owner==0)throw new IOException("Replay renderer unavailable");
             for(int i=0;i<plan.frames;i++){
                 checkCancel(cancel);drain.read(false,cancel);
-                if(drain.eos||!render(owner,plan.width,plan.height,plan.sceneTime(i),graphics.coil,graphics.material,graphics.texture,graphics.models))
+                if(drain.eos||!render(owner,plan.width,plan.height,plan.sceneTime(i),plan.coil,plan.material,plan.texture,plan.models,plan.fxaa,plan.brightness,plan.msaa))
                     throw new IOException("Replay render failed");
                 egl.submit(plan.pts(i));drain.read(false,cancel);
                 if(i%Math.max(1,plan.fps/4)==0)progress.update(i+1,plan.frames);

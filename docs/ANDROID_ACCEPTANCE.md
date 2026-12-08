@@ -272,3 +272,7 @@ From replay library export 360p/720p/1080p at supported 24/30/60 FPS and bitrate
 
 ### CL-R05 — AAC video soundtrack
 Export same selected range with sound on/off; inspect MP4 AVC and AAC-LC tracks, stereo 48 kHz, nominal 96 kbps, expected time origin and duration within video frame/AAC padding tolerance. Verify no pre-clip cue replay, motor and rolling levels, impacts/pulse, stereo pan, stale gap silence, deterministic PCM across block sizes, and clip end. Test unsupported AAC encoder, cancellation during audio/remux/provider copy, storage pressure and cleanup. Actual sync and media codec output require device acceptance; silent export remains available. No original audio recording.
+
+
+### CL-R05 — format and quality options
+Export same clip to MP4 AVC, MP4 HEVC (Android 10+, AAC on/off), WebM VP8 (silent), inspect container, extension, tracks, PTS and frame count. Confirm unsupported tuple refuses before picker, no automatic downgrade, verify graphics toggles and brightness, 2x/4x MSAA and FXAA against source render, failure if GPU cannot supply chosen quality. Verify original game settings unchanged. Test actual device HEVC B-frame control, VP8 surface codec, WebM mux and AAC remux; host CI is not evidence of runtime support. Camera paths and WebM audio remain open.

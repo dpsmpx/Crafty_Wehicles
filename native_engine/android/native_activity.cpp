@@ -896,16 +896,20 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(video.release()));
     }catch(...){return 0;}
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_render(JNIEnv*,jclass,jlong owner,jint width,jint height,jlong time,jboolean coil,jboolean material,jboolean texture,jboolean models){
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_render(JNIEnv*,jclass,jlong owner,jint width,jint height,jlong time,jboolean coil,jboolean material,jboolean texture,jboolean models,jboolean fxaa,jint brightness,jint msaa){
     auto* video=reinterpret_cast<ReplayVideo*>(static_cast<std::uintptr_t>(owner));
     if(!video||time<0||static_cast<std::uint64_t>(time)>video->playback.duration()||
+        brightness<80||brightness>120||(msaa!=0&&msaa!=2&&msaa!=4)||
         !((width==640&&height==360)||(width==1280&&height==720)||(width==1920&&height==1080)))return JNI_FALSE;
     try{
         auto& player=video->playback;
         if(!player.select(static_cast<std::uint64_t>(time),true,coil==JNI_TRUE?render::SpringStyle::coil:render::SpringStyle::simple,0,0,1,0,0,models==JNI_TRUE))return JNI_FALSE;
         auto matrix=player.camera().matrix(double(width)/height);if(!matrix)return JNI_FALSE;
-        auto result=video->renderer.render(player.batches(),*matrix,width,height,100,true,material==JNI_TRUE,false,texture==JNI_TRUE);
-        return result&&result->texture==bool(texture)&&result->render_width==width&&result->render_height==height?JNI_TRUE:JNI_FALSE;
+        auto result=video->renderer.render(player.batches(),*matrix,width,height,100,true,material==JNI_TRUE,fxaa==JNI_TRUE,texture==JNI_TRUE,brightness,msaa);
+        // Exports are explicit quality requests; never silently degrade them.
+        return result&&!result->post_fallback&&!result->msaa_fallback&&!result->scale_fallback&&
+            result->texture==bool(texture)&&result->fxaa==bool(fxaa)&&result->brightness==brightness&&result->samples==msaa&&
+            result->render_width==width&&result->render_height==height?JNI_TRUE:JNI_FALSE;
     }catch(...){return JNI_FALSE;}
 }
 extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_audioTrack(JNIEnv* env,jclass,jlong owner,jlong start,jlong end){
