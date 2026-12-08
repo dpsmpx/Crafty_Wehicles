@@ -212,6 +212,12 @@ public:
     const char* status()const{return retrying_?"reconnecting":!client_.open()?"disconnected":client_.resyncing()?"resynchronizing":connected()?"connected":"connecting";}
     const std::optional<net::Modules>& modules()const{return client_.modules();}
     const std::optional<net::CargoProgress>& cargo()const{return client_.cargo();}
+    std::optional<render::CargoMarker> cargo_marker()const{
+        if(!client_.open()||!cargo()||cargo()->result!=maps::Result::running||!client_.greeting()||cargo()->completed>=cargo()->total||cargo()->completed>=client_.greeting()->map.goals.size())return std::nullopt;
+        const auto& goal=client_.greeting()->map.goals[cargo()->completed];
+        const render::CargoMarker marker{goal.center.x,goal.center.z,goal.radius};
+        return render::valid_cargo_marker(marker)?std::optional<render::CargoMarker>(marker):std::nullopt;
+    }
     const std::optional<net::Roster>& roster()const{return client_.roster();}
     const net::LinkTelemetry& telemetry()const{return client_.telemetry();}
     std::uint64_t keyframes()const{return client_.keyframes();}
@@ -448,13 +454,7 @@ public:
         auto batches=reuse?std::move(*reuse):render::Batches{};
         render::scene_batches_into(batches,scene,spring_style,detailed_models);
         if(roster())render::append_match_markers(batches,ground_,*roster(),player());
-        if(client_.open()&&cargo()&&cargo()->result==maps::Result::running&&client_.greeting()&&cargo()->completed<cargo()->total){
-            const auto& goal=client_.greeting()->map.goals[cargo()->completed];
-            const Vec3 point{goal.center.x,ground_.sample(goal.center).height+0.07,goal.center.z};
-            const double radius=goal.radius;
-            const std::array<Vec3,4> corners{point+Vec3{-radius,0,-radius},point+Vec3{radius,0,-radius},point+Vec3{radius,0,radius},point+Vec3{-radius,0,radius}};
-            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
-        }
+        if(const auto marker=cargo_marker())render::append_cargo_marker(batches,ground_,*marker);
         Frame frame{ticks,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches)};
         // Capture the same presented scene, not a second simulation or stale replica.
         if(record_scene&&replay_ready()&&!scene.instances.empty()){
