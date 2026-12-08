@@ -20,6 +20,7 @@ final class UiLanguage {
         RU.put("Engineering objectives","Инженерные цели");RU.put("Freight objectives","Грузовые цели");RU.put("Combined objectives","Комбинированные цели");
         RU.put("Duel","Дуэль");RU.put("Teams 2x2","Команды 2×2");RU.put("Sprint race","Спринт");RU.put("Slalom race","Слалом");RU.put("Capture 2x2","Захват 2×2");
         RU.put("Round","Раунд");RU.put("Player","Игрок");RU.put("Recording player","Игрок записи");RU.put("Team","Команда");RU.put("Active","Активен");RU.put("Waiting","Ожидание");RU.put("Running","Идёт");RU.put("Team 1 wins","Команда 1 победила");RU.put("Team 2 wins","Команда 2 победила");RU.put("Draw","Ничья");RU.put("Countdown","Обратный отсчёт");
+        RU.put("Laps","Круги");
         RU.put("Center","Центр");RU.put("West","Запад");RU.put("East","Восток");RU.put("Empty","Пусто");RU.put("Team 1","Команда 1");RU.put("Team 2","Команда 2");RU.put("Contested","Оспаривается");RU.put("Success","Успех");RU.put("Timeout","Время истекло");
         RU.put("Import replay file","Импортировать файл реплея");
         RU.put("Export replay file","Экспортировать файл реплея");
