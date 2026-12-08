@@ -2489,11 +2489,24 @@ public final class NativeActivity extends Activity {
         });
     }
     private String replayContextText(long[] v){
-        if(v!=null&&v.length==8&&v[0]==-2&&v[1]>=0&&v[1]<=4&&v[2]>=0&&v[2]<=3&&v[7]>=0&&v[7]<=3){
+        if(v!=null&&(v.length==8||(v.length==27&&v[1]==4))&&v[0]==-2&&v[1]>=0&&v[1]<=4&&v[2]>=0&&v[2]<=3&&v[7]>=0&&v[7]<=3){
             String[] kinds={"Engineering objectives","Freight objectives","Training","Combined objectives","Convoy"},results={"Running","Success","Timeout","Failed"},medals={"","Bronze","Silver","Gold"};
             String info=tr(kinds[(int)v[1]])+": "+v[3]+"/"+v[4]+" · "+tr(results[(int)v[2]])+" · "+ReplayStatus.clock(v[5]*1000000/120);
             if(v[1]==2)info+=" · "+tr("Score")+": "+v[6];
             if(v[7]>0)info+=" · "+tr("Medal")+": "+tr(medals[(int)v[7]]);
+            if(v.length==27){
+                String[] states={"Disabled","Under tow","Recovery tow","Manual","Cargo hold","Waiting for clear service pad","At service pad","To service pad","At staging area","To staging area","At waypoint","To waypoint","Follow","Hold"};
+                for(int i=0;i<3;i++){
+                    int state=(int)(v[17]>>(4*i)&15);if(state>=states.length)return "";
+                    info+="\n"+tr("Vehicle")+" "+(i+1)+(v[9]==i+1?" *":"")+": "+tr(states[state]);
+                    if(v[18+3*i]!=0)info+=" ("+v[19+3*i]+", "+v[20+3*i]+")";
+                }
+                info+="\n"+tr("Credits")+": "+v[10]+" · "+tr("Service actions")+": "+v[11]+" · "+tr("Automatic switches")+": "+v[12];
+                if((v[8]&4)!=0)info+="\n"+tr("Supply")+": "+tr((v[8]&8)!=0?"Delivered":"Pending");
+                if((v[8]&16)!=0)info+="\n"+tr("Maintenance")+": "+tr((v[8]&32)==0?"Repaired":(v[8]&512)!=0&&(v[8]&8)==0?"Deliver supplies first":(v[8]&256)!=0?"Overhaul required":"Pending");
+                if(v[16]>0)info+=" · "+tr("Cargo owner")+": "+v[16];
+                if(v[15]>0)info+=" · "+tr("Relay vehicle")+": "+v[15];
+            }
             return info;
         }
         if(v!=null&&v.length==19&&v[0]==-3&&v[1]>=0&&v[1]<=11&&v[2]>=0&&v[2]<=3){
