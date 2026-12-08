@@ -1,6 +1,6 @@
 #pragma once
 #include "replay_archive.h"
-#include "render_links.h"
+#include "render_match_markers.h"
 namespace cv::replay {
 // Vec3 is declared in cv::vehicle; arithmetic lives in cv::physics.
 using physics::operator+;
@@ -108,6 +108,9 @@ public:
                 render::scene_batches_into(batches_,sample_->scene,style,detailed);
                 presented_=sample_->camera;
             }
+            // CRF4 has no recording-player ID: race gates use neutral tint.
+            // No terrain means no defensible world-space marker height.
+            if(has_terrain_&&sample_->roster)render::append_match_markers(batches_,ground_,*sample_->roster);
             rendered_time_=visual_time;style_=style;detailed_=detailed;
         }
         if(!original&&original_)free_=presented_;
