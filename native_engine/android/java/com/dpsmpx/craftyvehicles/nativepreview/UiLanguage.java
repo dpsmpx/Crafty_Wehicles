@@ -16,6 +16,10 @@ final class UiLanguage {
         RU.put("Scene only — original terrain unavailable; recorded synthesized sound.","Только сцена — исходный ландшафт недоступен; записанный синтезированный звук.");
         RU.put("Capture score","Очки захвата");
         RU.put("Cargo objectives","Грузовые цели");
+        RU.put("No recorded match or cargo state at this time.","В этот момент состояние матча или грузовых целей не записано.");
+        RU.put("Duel","Дуэль");RU.put("Teams 2x2","Команды 2×2");RU.put("Sprint race","Спринт");RU.put("Slalom race","Слалом");RU.put("Capture 2x2","Захват 2×2");
+        RU.put("Round","Раунд");RU.put("Player","Игрок");RU.put("Team","Команда");RU.put("Active","Активен");RU.put("Waiting","Ожидание");RU.put("Running","Идёт");RU.put("Team 1 wins","Команда 1 победила");RU.put("Team 2 wins","Команда 2 победила");RU.put("Draw","Ничья");RU.put("Countdown","Обратный отсчёт");
+        RU.put("Center","Центр");RU.put("West","Запад");RU.put("East","Восток");RU.put("Empty","Пусто");RU.put("Team 1","Команда 1");RU.put("Team 2","Команда 2");RU.put("Contested","Оспаривается");RU.put("Success","Успех");RU.put("Timeout","Время истекло");
         RU.put("Import replay file","Импортировать файл реплея");
         RU.put("Export replay file","Экспортировать файл реплея");
         RU.put("Export replay video","Экспорт реплея в видео");
