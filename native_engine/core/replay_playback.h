@@ -2,6 +2,11 @@
 #include "replay_archive.h"
 #include "render_links.h"
 namespace cv::replay {
+// Vec3 is declared in cv::vehicle; arithmetic lives in cv::physics.
+using physics::operator+;
+using physics::operator-;
+using physics::operator*;
+using physics::norm;
 // Replay uses the earlier sample's topology and discrete state until
 // the next recorded timestamp. Unlike a live replica, a replay must not
 // reveal a fracture, spawn, damage or switch state before it was recorded.
