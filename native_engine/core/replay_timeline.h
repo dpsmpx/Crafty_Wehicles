@@ -3,6 +3,7 @@
 #include "render_camera.h"
 #include "audio_frame.h"
 #include "render_convoy_markers.h"
+#include "render_training_markers.h"
 #include <limits>
 
 namespace cv::replay {
@@ -16,9 +17,10 @@ inline constexpr std::uint32_t frame_perspective_magic=0x35465243u; // CRF5
 inline constexpr std::uint32_t frame_local_magic=0x36465243u; // CRF6
 inline constexpr std::uint32_t frame_ai_magic=0x37465243u; // CRF7
 inline constexpr std::uint32_t frame_convoy_magic=0x38465243u; // CRF8
+inline constexpr std::uint32_t frame_detail_magic=0x39465243u; // CRF9
 inline constexpr std::uint32_t archive_magic=0x31505243u; // CRP1
 inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000000;
-inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u, frame_limit=scene_frame_limit+512u;
+inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u, legacy_frame_limit=scene_frame_limit+512u, frame_limit=scene_frame_limit+1024u;
 inline constexpr std::size_t count_limit=36001;
 using net::Bytes;
 inline std::uint32_t crc32(std::span<const std::uint8_t> bytes){
@@ -96,6 +98,16 @@ inline bool valid_convoy(const ConvoyDetail& d,const LocalObjective& o){
     }
     return true;
 }
+struct ConvoyCondition {
+    std::array<double,3> integrity{};
+    double maintenance_damage{};
+    std::uint32_t overhaul_price{};
+};
+struct ReplayDetails {
+    std::vector<render::TargetBar> targets;
+    std::optional<ConvoyCondition> condition;
+    bool empty()const{return targets.empty()&&!condition;}
+};
 struct Sample {
     std::uint64_t time_us{},tick{},audio{};
     render::OrbitCamera camera;
@@ -107,7 +119,25 @@ struct Sample {
     std::optional<LocalObjective> local{};
     std::optional<AiMatch> ai{};
     std::optional<ConvoyDetail> convoy{};
+    ReplayDetails details{};
 };
+inline bool valid_details(const Sample& s){
+    const auto& d=s.details;if(d.empty())return true;
+    if(!s.local||s.roster||s.cargo||s.ai||d.targets.size()>render::target_bar_limit)return false;
+    if(!d.targets.empty()){
+        if(s.local->kind!=LocalKind::training&&s.local->kind!=LocalKind::combined)return false;
+        if(d.targets.size()>s.local->total||!std::all_of(d.targets.begin(),d.targets.end(),render::valid_target_bar))return false;
+    }
+    if(d.condition){
+        if(!s.convoy||s.local->kind!=LocalKind::convoy)return false;
+        const auto& c=*d.condition;
+        if(!std::all_of(c.integrity.begin(),c.integrity.end(),[](double x){return std::isfinite(x)&&x>=0&&x<=1;}))return false;
+        if(!std::isfinite(c.maintenance_damage)||c.maintenance_damage<0||c.maintenance_damage>10000000||c.overhaul_price>10000)return false;
+        if(!(s.convoy->flags&ConvoyDetail::maintenance)&&c.maintenance_damage!=0)return false;
+        if(c.overhaul_price&&(!(s.convoy->flags&ConvoyDetail::overhaul)||!(s.convoy->flags&ConvoyDetail::pending)))return false;
+    }
+    return true;
+}
 inline bool valid_perspective(const Sample& sample){
     if(sample.viewer&&(!sample.roster||!*sample.viewer||!std::binary_search(sample.roster->players.begin(),sample.roster->players.end(),*sample.viewer)))return false;
     return !sample.cargo_marker||(sample.cargo&&sample.cargo->result==maps::Result::running&&sample.cargo->completed<sample.cargo->total&&render::valid_cargo_marker(*sample.cargo_marker));
@@ -157,7 +187,7 @@ inline std::optional<Sample> decode_scene_sample(std::span<const std::uint8_t> b
 }
 // CRF4 wraps one legacy scene frame and validated presentation-only context.
 // Local epoch is fixed; sound counters, addresses, tokens and credentials are excluded.
-inline std::optional<Bytes> encode_sample(const Sample& sample){
+inline std::optional<Bytes> encode_base_sample(const Sample& sample){
     auto base=encode_scene_sample(sample);if(!base)return std::nullopt;
     if(!valid_perspective(sample)||(sample.convoy&&(!sample.local||!valid_convoy(*sample.convoy,*sample.local))))return std::nullopt;
     if(sample.ai){
@@ -199,7 +229,7 @@ inline std::optional<Bytes> encode_sample(const Sample& sample){
     if(out.size()+4>frame_limit)return std::nullopt;
     net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
 }
-inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
+inline std::optional<Sample> decode_base_sample(std::span<const std::uint8_t> bytes){
     if(bytes.size()<4||bytes.size()>frame_limit)return std::nullopt;
     net::Reader magic(bytes.first(4));const auto kind=magic.u32();
     if(kind==frame_ai_magic){
@@ -260,6 +290,39 @@ inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
     if(!valid_perspective(*result))return std::nullopt;
     return result;
 }
+// CRF9 is a single, nonrecursive envelope around a CRF6 or CRF8 frame.
+inline std::optional<Bytes> encode_sample(const Sample& sample){
+    if(!valid_details(sample))return std::nullopt;
+    auto inner=encode_base_sample(sample);if(!inner||inner->size()>legacy_frame_limit)return std::nullopt;
+    if(sample.details.empty())return inner;
+    const auto& d=sample.details;net::Writer w;w.u32(frame_detail_magic);w.u32(static_cast<std::uint32_t>(inner->size()));
+    w.u32(static_cast<std::uint32_t>(d.targets.size()));w.u32(d.condition?1u:0u);
+    for(const auto& bar:d.targets){w.vec(bar.left);w.f32(bar.health);}
+    if(d.condition){for(double value:d.condition->integrity)w.f32(value);w.f32(d.condition->maintenance_damage);w.u32(d.condition->overhaul_price);}
+    auto out=w.finish();out.insert(out.end(),inner->begin(),inner->end());if(out.size()+4>frame_limit)return std::nullopt;
+    net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
+}
+inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
+    if(bytes.size()<4||bytes.size()>frame_limit)return std::nullopt;
+    net::Reader magic(bytes.first(4));if(magic.u32()!=frame_detail_magic){
+        if(bytes.size()>legacy_frame_limit)return std::nullopt;
+        return decode_base_sample(bytes);
+    }
+    if(bytes.size()<20)return std::nullopt;
+    net::Reader head(bytes.first(16));head.u32();const auto size=head.u32(),count=head.u32(),condition=head.u32();
+    if(count>render::target_bar_limit||condition>1||(!count&&!condition)||size<4||size>legacy_frame_limit)return std::nullopt;
+    const std::size_t offset=16u+16u*count+20u*condition;
+    if(offset+4ull+size!=bytes.size())return std::nullopt;
+    net::Reader crc(bytes.last(4));if(crc.u32()!=crc32(bytes.first(bytes.size()-4)))return std::nullopt;
+    auto inner=bytes.subspan(offset,size);net::Reader inner_magic(inner.first(4));const auto kind=inner_magic.u32();
+    if(kind!=frame_local_magic&&kind!=frame_convoy_magic)return std::nullopt;
+    auto sample=decode_base_sample(inner);if(!sample)return std::nullopt;
+    net::Reader r(bytes.subspan(16,offset-16));sample->details.targets.reserve(count);
+    for(unsigned i=0;i<count;++i)sample->details.targets.push_back({r.vec(),r.f32()});
+    if(condition){ConvoyCondition c;for(auto& value:c.integrity)value=r.f32();c.maintenance_damage=r.f32();c.overhaul_price=r.u32();sample->details.condition=c;}
+    if(!r.done()||!valid_details(*sample))return std::nullopt;
+    return sample;
+}
 // Bounded capture window. Sample actual presented scenes, not repeated input.
 // If the producer misses an interval, retain the real timestamp; never invent
 // intermediate snapshots. Multiple audio cues coalesce until next capture.
@@ -284,7 +347,7 @@ public:
     std::size_t bytes()const{return bytes_;}
     std::uint64_t missed()const{return missed_;}
     std::uint64_t duration()const{return entries_.empty()?0:entries_.back().time;}
-    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr,std::optional<std::uint32_t> viewer=std::nullopt,std::optional<render::CargoMarker> marker=std::nullopt,std::optional<LocalObjective> local=std::nullopt,std::optional<AiMatch> ai=std::nullopt,std::optional<ConvoyDetail> convoy=std::nullopt){
+    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr,std::optional<std::uint32_t> viewer=std::nullopt,std::optional<render::CargoMarker> marker=std::nullopt,std::optional<LocalObjective> local=std::nullopt,std::optional<AiMatch> ai=std::nullopt,std::optional<ConvoyDetail> convoy=std::nullopt,const ReplayDetails& details={}){
         if(state_!=State::recording)return Append::ignored;
         if(now<last_seen_||(!entries_.empty()&&tick<entries_.back().tick)||(audio>>62)!=0){state_=State::invalid;return Append::stopped;}
         last_seen_=now;
@@ -300,7 +363,7 @@ public:
         const auto time=now-origin_;
         if(time>duration_limit_us){state_=State::limit;return Append::stopped;}
         if(!entries_.empty()&&time-entries_.back().time<interval_us)return Append::ignored;
-        auto encoded=encode_sample({time,tick,audio_,camera,scene,roster?std::optional<net::Roster>(*roster):std::nullopt,cargo?std::optional<net::CargoProgress>(*cargo):std::nullopt,viewer,marker,local,ai,convoy});
+        auto encoded=encode_sample({time,tick,audio_,camera,scene,roster?std::optional<net::Roster>(*roster):std::nullopt,cargo?std::optional<net::CargoProgress>(*cargo):std::nullopt,viewer,marker,local,ai,convoy,details});
         if(!encoded){state_=State::invalid;return Append::stopped;}
         if(entries_.size()>=count_limit||bytes_>limit_||encoded->size()+4>limit_-bytes_){state_=State::limit;return Append::stopped;}
         if(!entries_.empty())missed_+=(time-entries_.back().time)/interval_us-1;
