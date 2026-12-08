@@ -983,7 +983,7 @@ public:
         }
         if(lan_){
             lan_->spring_style=spring_style;lan_->detailed_models=detailed_models;const auto before=lan_->terrain_generation();
-            auto f=lan_->advance(elapsed,input,reuse);
+            auto f=lan_->advance(elapsed,input,reuse,record_scene);
             if(before!=lan_->terrain_generation())++terrain_revision_;
             return f;
         }
