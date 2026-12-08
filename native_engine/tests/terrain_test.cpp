@@ -5,6 +5,8 @@ using namespace cv::physics;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 bool near(double a,double b,double e=1e-8){return std::abs(a-b)<e;}
 int main(){
+    check(valid_surface(Surface::sand)&&!valid_surface(static_cast<Surface>(6)),"sand material validation");
+    check(surface_profile(Surface::sand).grip<surface_profile(Surface::gravel).grip&&surface_profile(Surface::sand).drag>surface_profile(Surface::gravel).drag,"sand traction and drag");
     auto field=Heightfield::create(2,2,0,0,1,{0,0,0,1},{Surface::gravel});
     check(bool(field),"grid creation");
     auto a=field->sample(0.25,0.25,Surface::asphalt),b=field->sample(0.75,0.75,Surface::asphalt);
