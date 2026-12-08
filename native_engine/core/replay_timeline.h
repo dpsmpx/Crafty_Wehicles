@@ -117,7 +117,8 @@ inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
     if(kind==frame_perspective_magic){
         const auto id=header.u32(),present=header.u32();const render::CargoMarker value{header.f32(),header.f32(),header.f32()};
         if(present>1||(!present&&(value.x!=0||value.z!=0||value.radius!=0))||(!id&&!present))return std::nullopt;
-        if(id)viewer=id;if(present)marker=value;
+        if(id)viewer=id;
+        if(present)marker=value;
     }
     if(!header.done()||base>scene_frame_limit||roster>378||(cargo!=0&&cargo!=46)||(!roster&&!cargo)||header_size+4ull+base+roster+cargo!=bytes.size())return std::nullopt;
     net::Reader crc(bytes.last(4));if(crc.u32()!=crc32(bytes.first(bytes.size()-4)))return std::nullopt;
