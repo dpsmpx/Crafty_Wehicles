@@ -54,8 +54,14 @@ public final class CareerRecordTest {
         check(CareerRecord.parse("CONVOY\tSUCCESS\t120\t3\t3\t3\t0\t"+custom)==null);
         check(CareerMapIndex.validEntry("CONVOY:"+convoy)&&!CareerMapIndex.validEntry("FREIGHT:"+convoy));
         String combined="combined_patrol_0123456789abcdef";
-        check(CareerMapIndex.raceId("race_dune_rally_0123456789abcdef"),"dune rally career identity");
-        check(CareerMapIndex.officialCombinedId("combined_outpost_0123456789abcdef"),"outpost combined identity");
+        String dune="race_dune_rally_0123456789abcdef",outpost="combined_outpost_0123456789abcdef";
+        check(CareerMapIndex.raceId(dune));
+        check(CareerMapIndex.officialCombinedId(outpost));
+        check(CareerMapIndex.validEntry("RACING:"+dune)&&!CareerMapIndex.validEntry("ENGINEERING:"+dune));
+        check(CareerMapIndex.validEntry("COMBINED:"+outpost)&&!CareerMapIndex.validEntry("TRAINING:"+outpost));
+        check(!CareerMapIndex.raceId("race_dune_rally_bad")&&!CareerMapIndex.officialCombinedId("combined_outpost_bad"));
+        check(CareerRecord.parse("RACING\tSUCCESS\t120\t3\t8\t8\t0\t"+dune)!=null);
+        check(CareerRecord.parse("COMBINED\tSUCCESS\t120\t3\t10\t10\t600\t"+outpost)!=null);
         check(CareerRecord.parse("COMBINED\tSUCCESS\t120\t3\t96\t96\t0\t"+combined)!=null);
         check(CareerRecord.parse("COMBINED\tFAILED\t120\t0\t1\t6\t0\t"+custom)!=null);
         check(CareerRecord.parse("COMBINED\tSUCCESS\t120\t3\t97\t97\t0\t"+combined)==null);

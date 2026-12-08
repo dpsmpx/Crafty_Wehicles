@@ -137,7 +137,16 @@ int main(){
         if(is_freight)check(expedition->goals.front().condition==CargoCondition::attached&&expedition->goals.back().condition==CargoCondition::released,"freight load and unload");
         if(training||combined)check(expedition->targets.size()==6&&expedition_session->training().has_value(),"damageable target course");
         if(combined)check(expedition_session->combined().has_value(),"combined mission");
-        if(key=="highland_basin")check(!expedition_session->mission()&&!expedition_session->training(),"unrestricted sandbox");
+        const bool sandbox=key=="highland_basin";
+        check(expedition_session->sandbox_enabled()==sandbox,"large map sandbox mode matches recipe");
+        if(sandbox){
+            // from_map retains a Mission even when the map has no goals.
+            const auto& empty_mission=expedition_session->mission();
+            check(empty_mission&&empty_mission->total()==0&&empty_mission->completed()==0&&!empty_mission->active_goal(),"sandbox has no objectives");
+            check(empty_mission->result()==Result::running&&!empty_mission->career_record(),"sandbox has no terminal career outcome");
+            check(!expedition_session->training()&&!expedition_session->combined(),"sandbox has no training or combined goals");
+            check(expedition_session->sandbox_command("sandbox_export")=="No temporary objects","sandbox tools accessible");
+        }
     }
     auto mixed=cv::engineering::contract("mixed_surface");
     check(mixed&&mixed->goals.size()==5&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::mud)>0&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::ice)>0,"mixed surface objectives");
