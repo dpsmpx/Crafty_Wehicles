@@ -147,6 +147,7 @@ public:
     bool controls_armed()const{return connected()&&!stalled_&&!neutral_required_&&!client_.resyncing();}
     bool stalled()const{return stalled_;}
     bool audio_ready()const{return connected()&&!stalled_&&!client_.resyncing();}
+    bool replay_ready()const{return terrain_ready_&&audio_ready();}
     void audio_rolling(AudioFrame& audio)const{
         if(!audio_ready()||!roster()||!client_.replica()||!client_.replica()->current()||!client_.replica()->previous())return;
         const auto& r=*roster();
@@ -366,7 +367,7 @@ public:
     }
     void resume(){clock_.reset_phase();since_input_=1;}
     void suspend(){disconnect();}
-    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,render::Batches* reuse=nullptr){
+    std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,render::Batches* reuse=nullptr,bool record_scene=false){
         if(!std::isfinite(input.throttle)||!std::isfinite(input.steer)||std::abs(input.throttle)>1||std::abs(input.steer)>1)return std::nullopt;
         const double seconds=std::max(0.0,std::chrono::duration<double>(elapsed).count());
         since_input_+=seconds;snapshot_age_+=seconds;connecting_time_+=seconds;
@@ -461,7 +462,13 @@ public:
             const std::array<Vec3,4> corners{point+Vec3{-radius,0,-radius},point+Vec3{radius,0,-radius},point+Vec3{radius,0,radius},point+Vec3{-radius,0,radius}};
             for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
         }
-        return Frame{ticks,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches)};
+        Frame frame{ticks,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches)};
+        // Capture the same presented scene, not a second simulation or stale replica.
+        if(record_scene&&replay_ready()&&!scene.instances.empty()){
+            frame.replay_scene=scene;
+            audio_rolling(frame.audio);
+        }
+        return frame;
     }
 };
 }
