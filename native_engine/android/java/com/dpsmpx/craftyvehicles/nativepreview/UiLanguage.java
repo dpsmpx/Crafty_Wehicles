@@ -1655,6 +1655,11 @@ final class UiLanguage {
         RU.put("Follow","Следование");
         RU.put("Hold","Ожидание");
         RU.put("Active cargo","Активный груз");
+        RU.put("Vehicle","Машина");
+        RU.put("Automatic switches","Автопереключения");
+        RU.put("Supply","Снабжение");
+        RU.put("Maintenance","Техническое обслуживание");
+        RU.put("Relay vehicle","Машина эстафеты");
         RU.put("Cargo owner","Владелец груза");
         RU.put("Free","Свободен");
         RU.put("Service credits","Ресурсы обслуживания");
