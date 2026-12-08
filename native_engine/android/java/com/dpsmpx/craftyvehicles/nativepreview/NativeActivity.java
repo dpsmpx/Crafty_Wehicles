@@ -61,7 +61,8 @@ public final class NativeActivity extends Activity {
     private static native long stepReplay(long handle,long time,int direction);
     private static native long replayAudio(long handle,long from,long time);
     private static native void closeReplay(long handle);
-    private static native boolean frameReplay(long handle,int w,int h,long time,boolean original,float yaw,float pitch,float zoom,float dx,float dz,boolean coil,int cap,int scale,boolean linear,boolean material,boolean fxaa,boolean texture,int brightness,int samples,boolean models);
+    private static native boolean frameReplay(long handle,int w,int h,long time,boolean original,float yaw,float pitch,float zoom,float dx,float dz,boolean coil,int cap,int scale,boolean linear,boolean material,boolean fxaa,boolean texture,int brightness,int samples,boolean models,double[] camera);
+    private static native double[] replayCameraPose(long handle);
     private static native boolean importBlueprint(long handle,byte[] data);
     private static native boolean validateLibraryPayload(boolean maps,byte[] data);
     private static native byte[] exportSharedRoom(long handle);
@@ -727,6 +728,11 @@ public final class NativeActivity extends Activity {
     private Button replayPlay,replayCamera;
     private boolean replayDragging,replayLoading;
     private long lastReplayUi,lastReplayAudio; // GL owner; independent of live renderer cadence
+    private long replayPresentedTime=-1; // GL owner; last successfully rendered frame
+    private volatile ReplayCameraPath directorPath=ReplayCameraPath.EMPTY;
+    private String directorReplayId;
+    private volatile boolean directorPreview;
+    private Button directorButton;
     private float replayPanX,replayPanZ; // cameraLock
     private String language="system";
     private boolean russian;
@@ -2186,7 +2192,10 @@ public final class NativeActivity extends Activity {
     private void configureReplayVideo(ReplayStore.Entry entry){
         if(!libraryAllowed(false)||entry.duration<=0)return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
-        menuNote(body,"Recorded camera, no HUD. Maximum clip: 120 seconds.");
+        menuNote(body,"No HUD. Maximum clip: 120 seconds.");
+        final ReplayCameraPath cameraDraft=entry.id.equals(directorReplayId)?directorPath:ReplayCameraPath.EMPTY;
+        CheckBox useDirector=videoFlag(body,tr("Director camera path")+" ("+cameraDraft.size()+")",false);
+        useDirector.setEnabled(cameraDraft.size()>0);
         Spinner container=videoChoice(body,"Video format",new String[]{"MP4 / H.264","MP4 / HEVC","WebM / VP8"},0);
         CheckBox includeAudio=videoFlag(body,"Include recorded sound (AAC / Opus)",true);
         menuNote(body,"HEVC and WebM with Opus require Android 10 or later.");
@@ -2224,7 +2233,7 @@ public final class NativeActivity extends Activity {
             try{plan=new ReplayVideoPlan(resolution.getSelectedItemPosition(),rate.getSelectedItemPosition(),quality.getSelectedItemPosition(),
                 ReplayVideoPlan.parseSeconds(start.getText().toString()),ReplayVideoPlan.parseSeconds(end.getText().toString()),entry.duration,includeAudio.isChecked(),
                 container.getSelectedItemPosition(),new int[]{0,2,4}[msaa.getSelectedItemPosition()],80+brightness.getProgress(),
-                fxaa.isChecked(),material.isChecked(),texture.isChecked(),models.isChecked(),coil.isChecked());}
+                fxaa.isChecked(),material.isChecked(),texture.isChecked(),models.isChecked(),coil.isChecked(),useDirector.isChecked()?cameraDraft:ReplayCameraPath.EMPTY);}
             catch(RuntimeException ex){Toast.makeText(this,tr("Invalid video range or settings"),Toast.LENGTH_LONG).show();return;}
             if(!libraryAllowed(false))return;
             if(ReplayVideoExporter.encoder(plan)==null){
@@ -2343,6 +2352,8 @@ public final class NativeActivity extends Activity {
         if(paused||modePending||handle==0||!editing||mapEditing){
             Toast.makeText(this,tr("Open replays from the private garage"),Toast.LENGTH_LONG).show();return;
         }
+        if(!entry.id.equals(directorReplayId)){directorReplayId=entry.id;directorPath=ReplayCameraPath.EMPTY;}
+        directorPreview=false;
         clearInput();resetReplayAudio();modePending=true;replayLoading=true;
         final long owner=handle,generation=++replayLoadGeneration;
         final ReplayStore store=replayStore;
@@ -2359,7 +2370,7 @@ public final class NativeActivity extends Activity {
                     replayOriginal=true;replayViewing=true;
                     synchronized(cameraLock){yaw=pitch=replayPanX=replayPanZ=0;zoom=1;}
                 }
-                lastReplayUi=0;lastReplayAudio=0;
+                lastReplayUi=0;lastReplayAudio=0;replayPresentedTime=-1;
                 runOnUiThread(()->{
                     if(generation!=replayLoadGeneration||owner!=handle||paused||isDestroyed())return;
                     replayLoading=false;
@@ -2368,10 +2379,54 @@ public final class NativeActivity extends Activity {
                     replayNotice.setText(tr(recordedTerrain?"Recorded terrain and synthesized sound; objectives not reproduced.":"Scene only — original terrain unavailable; recorded synthesized sound; objectives not reproduced."));
                     replaySeek.setMax((int)((entry.duration+999)/1000));replaySeek.setProgress(0);
                     replayClockLabel.setText(ReplayStatus.clock(0)+" / "+ReplayStatus.clock(entry.duration));
-                    replayPlay.setText(tr("Play"));replayCamera.setText(tr("Original camera"));replayOverlay.setVisibility(View.VISIBLE);
+                    replayPlay.setText(tr("Play"));replayCamera.setText(tr("Original camera"));updateDirectorButton();replayOverlay.setVisibility(View.VISIBLE);
                 });
             });
         },"CV-Replay-read").start();
+    }
+    private void updateDirectorButton(){
+        if(directorButton!=null)directorButton.setText(tr("Director")+" ("+directorPath.size()+")"+(directorPreview?" ▶":""));
+    }
+    private void captureDirectorKey(){
+        if(!replayViewing||directorPreview)return;
+        playbackClock.pause(replayNow());resetReplayAudio();
+        final long owner=handle,generation=replayLoadGeneration,duration=playbackClock.duration();
+        view.queueEvent(()->{
+            if(owner!=handle||generation!=replayLoadGeneration||!replayViewing||directorPreview)return;
+            final long stamp=replayPresentedTime;
+            final double[] pose=stamp<0?null:replayCameraPose(owner);
+            runOnUiThread(()->{
+                if(generation!=replayLoadGeneration||!replayViewing||directorPreview)return;
+                try{directorPath=directorPath.put(stamp,pose,duration);updateDirectorButton();
+                    Toast.makeText(this,tr("Camera key saved")+": "+ReplayStatus.clock(stamp),Toast.LENGTH_SHORT).show();}
+                catch(RuntimeException ex){Toast.makeText(this,tr("Camera key unavailable or path full"),Toast.LENGTH_LONG).show();}
+            });
+        });
+    }
+    private void directorMenu(){
+        if(!replayViewing)return;
+        playbackClock.pause(replayNow());resetReplayAudio();
+        final ReplayCameraPath snapshot=directorPath;
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
+        menuNote(body,"Set free camera, seek, then capture keys. Draft lasts until another replay is opened or the app closes.");
+        AlertDialog[] holder={null};
+        if(!directorPreview)menuAction(body,"Capture camera key",()->{holder[0].dismiss();captureDirectorKey();},true);
+        if(snapshot.size()>0){
+            menuAction(body,directorPreview?"Stop director preview":"Preview director path",()->{
+                directorPreview=!directorPreview;updateDirectorButton();holder[0].dismiss();
+            },true);
+            for(int i=0;i<snapshot.size();i++){
+                final int key=i;final long time=snapshot.time(i);
+                menuRow(body,ReplayStatus.clock(time),()->{playbackClock.seek(time,replayNow());resetReplayAudio();holder[0].dismiss();},
+                    "Delete",()->{directorPath=snapshot.remove(key);if(directorPath.size()==0)directorPreview=false;updateDirectorButton();holder[0].dismiss();directorMenu();});
+            }
+            menuAction(body,"Clear camera path",()->new AlertDialog.Builder(this).setMessage(tr("Clear camera path?"))
+                .setPositiveButton(tr("Delete"),(d,w)->{directorPath=ReplayCameraPath.EMPTY;directorPreview=false;updateDirectorButton();holder[0].dismiss();})
+                .setNegativeButton(tr("Cancel"),null).show(),false);
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        holder[0]=new AlertDialog.Builder(this).setTitle(tr("Director camera path")).setView(scroll).setPositiveButton(tr("Close"),null).create();
+        holder[0].show();
     }
     private void resetReplayAudio(){
         ++audioGeneration;
@@ -2404,7 +2459,9 @@ public final class NativeActivity extends Activity {
         GraphicsSettings q=graphics;
         float dx,dz;synchronized(cameraLock){dx=replayPanX;dz=replayPanZ;replayPanX=replayPanZ=0;}
         long time=playbackClock.position(now);
-        boolean ok=frameReplay(handle,width,height,time,replayOriginal,y,p,z,dx,dz,q.coil,fpsCap,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models);
+        final double[] override=directorPreview?directorPath.at(time):null;
+        boolean ok=frameReplay(handle,width,height,time,replayOriginal,y,p,z,dx,dz,q.coil,fpsCap,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models,override);
+        if(ok)replayPresentedTime=time;
         if(now-lastReplayAudio>=50&&audioQueued.compareAndSet(false,true)){
             lastReplayAudio=now;
             final int audioVersion=audioGeneration;
@@ -6115,8 +6172,9 @@ public final class NativeActivity extends Activity {
         transport.addView(toggle("0.5×",()->{playbackClock.speed(0.5,replayNow());resetReplayAudio();}));
         transport.addView(toggle("1×",()->{playbackClock.speed(1,replayNow());resetReplayAudio();}));
         transport.addView(toggle("2×",()->{playbackClock.speed(2,replayNow());resetReplayAudio();}));
-        replayCamera=toggle("Original camera",()->{replayOriginal=!replayOriginal;replayCamera.setText(tr(replayOriginal?"Original camera":"Free camera"));});
+        replayCamera=toggle("Original camera",()->{directorPreview=false;updateDirectorButton();replayOriginal=!replayOriginal;replayCamera.setText(tr(replayOriginal?"Original camera":"Free camera"));});
         transport.addView(replayCamera);
+        directorButton=toggle("Director",()->directorMenu());transport.addView(directorButton);
         transport.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
         transport.addView(toggle("-",()->{synchronized(cameraLock){zoom*=1.18f;}}));
         transport.addView(toggle("X−",()->{synchronized(cameraLock){replayPanX-=1;}}));

@@ -280,3 +280,7 @@ Export same clip to MP4 AVC, MP4 HEVC (Android 10+, AAC on/off), WebM VP8 (silen
 
 ### CL-R05 — WebM Opus and final-file checks
 On API 29+ export VP8/Opus and VP8 silent from same clip; inspect stereo Opus 48 kHz, nominal 96 kbps, expected video frame count and PTS. On API 24–28 verify silent VP8 stays available, audio unavailable explicitly. Test requested unavailable audio encoder before picker; verify AAC MP4 unaffected. Compare clips with exact and fractional frame durations, gap silence and trim boundaries. Final validation must reject mismatched tracks, dimensions, frame count or timestamps; check cancellation during validation and no provider copy before it passes. Physical codec and decoded playback acceptance remain open.
+
+
+### CL-R05/06 — director camera draft
+Open replay, pause/seek, switch free camera and set distinct views; use Director > Capture camera key at two or more displayed times. Preview path, scrub/reverse/step and play, check shortest yaw and smoothstep, endpoint hold, replace/delete keys, clear path, return original/free camera. Close viewer and select Export replay video with director path enabled; compare preview at exact PTS, verify audio/scene untouched and export original camera remains selectable. Draft is session-only for same replay; opening another or Activity recreation resets it. Verify no capture during preview, max 32 keys, no invalid pose acceptance. Physical device acceptance pending.

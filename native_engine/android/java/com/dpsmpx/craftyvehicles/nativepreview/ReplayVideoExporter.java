@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 // context. No screenshot, live App handle or UI overlay.
 final class ReplayVideoExporter {
     private static native long open(byte[] archive);
-    private static native boolean render(long owner,int width,int height,long time,boolean coil,boolean material,boolean texture,boolean models,boolean fxaa,int brightness,int msaa);
+    private static native boolean render(long owner,int width,int height,long time,boolean coil,boolean material,boolean texture,boolean models,boolean fxaa,int brightness,int msaa,double[] camera);
     private static native void close(long owner);
     private static native long[] audioTrack(long owner,long start,long end);
     static int muxFormat(ReplayVideoPlan plan){
@@ -149,7 +149,7 @@ final class ReplayVideoExporter {
             if(owner==0)throw new IOException("Replay renderer unavailable");
             for(int i=0;i<plan.frames;i++){
                 checkCancel(cancel);drain.read(false,cancel);
-                if(drain.eos||!render(owner,plan.width,plan.height,plan.sceneTime(i),plan.coil,plan.material,plan.texture,plan.models,plan.fxaa,plan.brightness,plan.msaa))
+                if(drain.eos||!render(owner,plan.width,plan.height,plan.sceneTime(i),plan.coil,plan.material,plan.texture,plan.models,plan.fxaa,plan.brightness,plan.msaa,plan.cameraPath.at(plan.sceneTime(i))))
                     throw new IOException("Replay render failed");
                 egl.submit(plan.pts(i));drain.read(false,cancel);
                 if(i%Math.max(1,plan.fps/4)==0)progress.update(i+1,plan.frames);

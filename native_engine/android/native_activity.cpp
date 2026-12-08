@@ -896,7 +896,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(video.release()));
     }catch(...){return 0;}
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_render(JNIEnv*,jclass,jlong owner,jint width,jint height,jlong time,jboolean coil,jboolean material,jboolean texture,jboolean models,jboolean fxaa,jint brightness,jint msaa){
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_render(JNIEnv* env,jclass,jlong owner,jint width,jint height,jlong time,jboolean coil,jboolean material,jboolean texture,jboolean models,jboolean fxaa,jint brightness,jint msaa,jdoubleArray camera_override){
     auto* video=reinterpret_cast<ReplayVideo*>(static_cast<std::uintptr_t>(owner));
     if(!video||time<0||static_cast<std::uint64_t>(time)>video->playback.duration()||
         brightness<80||brightness>120||(msaa!=0&&msaa!=2&&msaa!=4)||
@@ -904,7 +904,9 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
     try{
         auto& player=video->playback;
         if(!player.select(static_cast<std::uint64_t>(time),true,coil==JNI_TRUE?render::SpringStyle::coil:render::SpringStyle::simple,0,0,1,0,0,models==JNI_TRUE))return JNI_FALSE;
-        auto matrix=player.camera().matrix(double(width)/height);if(!matrix)return JNI_FALSE;
+        auto camera=player.camera();
+        if(!replay_camera_override(env,camera_override,camera))return JNI_FALSE;
+        auto matrix=camera.matrix(double(width)/height);if(!matrix)return JNI_FALSE;
         auto result=video->renderer.render(player.batches(),*matrix,width,height,100,true,material==JNI_TRUE,fxaa==JNI_TRUE,texture==JNI_TRUE,brightness,msaa);
         // Exports are explicit quality requests; never silently degrade them.
         return result&&!result->post_fallback&&!result->msaa_fallback&&!result->scale_fallback&&
@@ -943,7 +945,27 @@ extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_N
         a->replay_frame_last={};a->reset_clock();
     }
 }
-extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frameReplay(JNIEnv*,jclass,jlong handle,jint width,jint height,jlong time,jboolean original,jfloat yaw,jfloat pitch,jfloat zoom,jfloat dx,jfloat dz,jboolean coil,jint cap,jint scale,jboolean linear,jboolean material,jboolean fxaa,jboolean texture,jint brightness,jint samples,jboolean models){
+// Shared override used by preview and offline export. Java owns the path;
+// native validates every pose before using it for a projection matrix.
+namespace {
+bool replay_camera_override(JNIEnv* env,jdoubleArray values,render::OrbitCamera& camera){
+    if(!values)return true;
+    if(env->GetArrayLength(values)!=7)return false;
+    jdouble pose[7]{};env->GetDoubleArrayRegion(values,0,7,pose);
+    if(env->ExceptionCheck())return false;
+    camera.target={pose[0],pose[1],pose[2]};camera.yaw=pose[3];camera.pitch=pose[4];camera.distance=pose[5];camera.fov=pose[6];
+    return replay::valid_camera(camera);
+}
+}
+extern "C" JNIEXPORT jdoubleArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_replayCameraPose(JNIEnv* env,jclass,jlong handle){
+    auto* a=get(handle);if(!a||!a->playback)return nullptr;
+    const auto& camera=a->playback->camera();
+    const jdouble pose[]={camera.target.x,camera.target.y,camera.target.z,camera.yaw,camera.pitch,camera.distance,camera.fov};
+    auto result=env->NewDoubleArray(7);
+    if(result)env->SetDoubleArrayRegion(result,0,7,pose);
+    return result;
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frameReplay(JNIEnv* env,jclass,jlong handle,jint width,jint height,jlong time,jboolean original,jfloat yaw,jfloat pitch,jfloat zoom,jfloat dx,jfloat dz,jboolean coil,jint cap,jint scale,jboolean linear,jboolean material,jboolean fxaa,jboolean texture,jint brightness,jint samples,jboolean models,jdoubleArray camera_override){
     auto* a=get(handle);if(!a||!a->playback||width<=0||height<=0||time<0)return JNI_FALSE;
     try{
         if(cap>0&&diagnostics::valid_fps_cap(cap)&&a->replay_frame_last!=Clock::time_point{})
@@ -951,7 +973,9 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
         a->replay_frame_last=Clock::now();
         auto& player=*a->playback;
         if(!player.select(static_cast<std::uint64_t>(time),original==JNI_TRUE,coil==JNI_TRUE?render::SpringStyle::coil:render::SpringStyle::simple,yaw,pitch,zoom,dx,dz,models==JNI_TRUE))return JNI_FALSE;
-        auto matrix=player.camera().matrix(double(width)/height);
+        auto camera=player.camera();
+        if(!replay_camera_override(env,camera_override,camera))return JNI_FALSE;
+        auto matrix=camera.matrix(double(width)/height);
         if(!matrix)return JNI_FALSE;
         return a->renderer.render(player.batches(),*matrix,width,height,std::clamp(static_cast<int>(scale),50,100),
             linear==JNI_TRUE,material==JNI_TRUE,fxaa==JNI_TRUE,texture==JNI_TRUE,std::clamp(static_cast<int>(brightness),80,120),samples==2||samples==4?samples:0)?JNI_TRUE:JNI_FALSE;

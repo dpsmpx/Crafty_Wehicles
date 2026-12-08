@@ -15,7 +15,17 @@ final class UiLanguage {
         RU.put("Import replay file","Импортировать файл реплея");
         RU.put("Export replay file","Экспортировать файл реплея");
         RU.put("Export replay video","Экспорт реплея в видео");
-        RU.put("Recorded camera, no HUD. Maximum clip: 120 seconds.","Исходная камера, без HUD. Максимальная длительность: 120 секунд.");
+        RU.put("No HUD. Maximum clip: 120 seconds.","Без HUD. Максимальная длительность: 120 секунд.");
+        RU.put("Director","Режиссёр");
+        RU.put("Director camera path","Траектория режиссёрской камеры");
+        RU.put("Set free camera, seek, then capture keys. Draft lasts until another replay is opened or the app closes.","Выберите свободную камеру, нужный момент и сохраните ракурс. Черновик хранится до открытия другого реплея или закрытия приложения.");
+        RU.put("Capture camera key","Записать ключевой ракурс");
+        RU.put("Camera key saved","Ключевой ракурс сохранён");
+        RU.put("Camera key unavailable or path full","Ракурс недоступен или достигнут лимит ключей");
+        RU.put("Stop director preview","Остановить предпросмотр траектории");
+        RU.put("Preview director path","Предпросмотр траектории");
+        RU.put("Clear camera path","Очистить траекторию");
+        RU.put("Clear camera path?","Удалить все ключевые ракурсы?");
         RU.put("Video format","Формат видео");
         RU.put("HEVC and WebM with Opus require Android 10 or later.","HEVC и WebM со звуком Opus требуют Android 10 или новее.");
         RU.put("Include recorded sound (AAC / Opus)","Включить записанные звуки (AAC / Opus)");
