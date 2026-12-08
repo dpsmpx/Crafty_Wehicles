@@ -4,7 +4,7 @@
 #include <array>
 #include <cstddef>
 namespace cv::physics {
-enum class Surface {asphalt,grass,gravel,mud,ice};
+enum class Surface {asphalt,grass,gravel,mud,ice,sand};
 struct SurfaceProfile {double grip,drag,offroad;};
 inline SurfaceProfile surface_profile(Surface s){
     switch(s){
@@ -12,12 +12,13 @@ inline SurfaceProfile surface_profile(Surface s){
         case Surface::gravel:return {1.55,0.18,1.18};
         case Surface::mud:return {0.95,0.65,1.35};
         case Surface::ice:return {0.45,0.035,1};
+        case Surface::sand:return {1.15,0.42,1.30};
         default:return {2.5,0,0.88};
     }
 }
 
 struct GroundSample {double height{};Vec3 normal{0,1,0};Surface surface=Surface::asphalt;};
-inline bool valid_surface(Surface s){return static_cast<unsigned>(s)<=static_cast<unsigned>(Surface::ice);}
+inline bool valid_surface(Surface s){return static_cast<unsigned>(s)<=static_cast<unsigned>(Surface::sand);}
 // Regular triangulated heightfield. Outside the rectangle the edge height
 // extends continuously; each outside dimension has zero slope.
 class Heightfield {
