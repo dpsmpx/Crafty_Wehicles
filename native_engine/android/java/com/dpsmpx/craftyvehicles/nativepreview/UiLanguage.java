@@ -25,7 +25,8 @@ final class UiLanguage {
         RU.put("Import replay file","Импортировать файл реплея");
         RU.put("Export replay file","Экспортировать файл реплея");
         RU.put("Export replay video","Экспорт реплея в видео");
-        RU.put("No HUD. Maximum clip: 120 seconds.","Без HUD. Максимальная длительность: 120 секунд.");
+        RU.put("Maximum clip: 120 seconds. Optional recorded objective HUD.","Максимальная длительность: 120 секунд. Можно добавить записанный HUD целей.");
+        RU.put("Include recorded objective HUD","Добавить записанный HUD целей");
         RU.put("Director","Режиссёр");
         RU.put("Director camera path","Траектория режиссёрской камеры");
         RU.put("Set free camera, seek, then capture keys. Paths are saved automatically for this replay.","Выберите свободную камеру, нужный момент и сохраните ракурс. Траектория автоматически сохраняется для этого реплея.");
