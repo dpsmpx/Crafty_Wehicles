@@ -3,6 +3,7 @@
 #include "convoy_session.h"
 #include "presentation_clock.h"
 #include "audio_presentation.h"
+#include "render_match_markers.h"
 #include <random>
 namespace cv::play {
 class LanPlay {
@@ -446,37 +447,7 @@ public:
         // Existing callers without a reuse buffer retain value semantics.
         auto batches=reuse?std::move(*reuse):render::Batches{};
         render::scene_batches_into(batches,scene,spring_style,detailed_models);
-        if(roster()&&roster()->competition==net::Competition::capture){
-            for(unsigned zone=0;zone<net::capture_x.size();++zone){
-            const auto mask=roster()->capture.zone(zone);
-            const Vec3 tint=mask==1?Vec3{0.25,0.55,1}:mask==2?Vec3{1,0.35,0.25}:mask==3?Vec3{1,0.8,0.2}:Vec3{0.5,0.8,0.5};
-            constexpr unsigned segments=32;
-            for(unsigned k=0;k<segments;++k){
-                const double a=6.283185307179586*double(k)/segments,b=6.283185307179586*double(k+1)/segments;
-                Vec3 from{net::capture_x[zone]+net::capture_radius*std::cos(a),0,net::capture_radius*std::sin(a)},to{net::capture_x[zone]+net::capture_radius*std::cos(b),0,net::capture_radius*std::sin(b)};
-                from.y=ground_.sample(from).height+0.07;to.y=ground_.sample(to).height+0.07;
-                render::append_link(batches,from,to,0.08,tint);
-            }
-            }
-        }
-        if(roster()&&net::is_race(roster()->competition)){
-            const auto mode=roster()->competition;
-            unsigned progress=0;
-            for(const auto& member:roster()->members)if(member.id==player())progress=member.checkpoints;
-            for(unsigned k=0;k<net::gate_count(mode);++k){
-                const auto gate=net::race_gate(mode,k);
-                const Vec3 point{gate.x,ground_.sample({gate.x,0,gate.z}).height+0.07,gate.z};
-                const Vec3 tint=k<progress?Vec3{0.35,0.4,0.4}:k==progress?Vec3{0.25,0.85,0.35}:Vec3{0.8,0.65,0.25};
-                render::append_link(batches,point+Vec3{-gate.half_width,0,0},point+Vec3{gate.half_width,0,0},0.08,tint);
-            }
-        }
-        if(roster()&&roster()->competition==net::Competition::service_duel){
-            for(unsigned team=1;team<=2;++team){
-                const auto station=net::service_station(team);const Vec3 point{station.x,ground_.sample(station).height+0.07,station.z};
-                const std::array<Vec3,4> corners{point+Vec3{-4,0,-4},point+Vec3{4,0,-4},point+Vec3{4,0,4},point+Vec3{-4,0,4}};
-                for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.06,{0.25,0.85,0.35});
-            }
-        }
+        if(roster())render::append_match_markers(batches,ground_,*roster(),player());
         if(client_.open()&&cargo()&&cargo()->result==maps::Result::running&&client_.greeting()&&cargo()->completed<cargo()->total){
             const auto& goal=client_.greeting()->map.goals[cargo()->completed];
             const Vec3 point{goal.center.x,ground_.sample(goal.center).height+0.07,goal.center.z};
