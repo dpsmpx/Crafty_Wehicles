@@ -108,9 +108,11 @@ public:
                 render::scene_batches_into(batches_,sample_->scene,style,detailed);
                 presented_=sample_->camera;
             }
-            // CRF4 has no recording-player ID: race gates use neutral tint.
-            // No terrain means no defensible world-space marker height.
-            if(has_terrain_&&sample_->roster)render::append_match_markers(batches_,ground_,*sample_->roster);
+            // Old frames have no viewer or cargo geometry; never infer either.
+            if(has_terrain_){
+                if(sample_->roster)render::append_match_markers(batches_,ground_,*sample_->roster,sample_->viewer);
+                if(sample_->cargo_marker)render::append_cargo_marker(batches_,ground_,*sample_->cargo_marker);
+            }
             rendered_time_=visual_time;style_=style;detailed_=detailed;
         }
         if(!original&&original_)free_=presented_;
