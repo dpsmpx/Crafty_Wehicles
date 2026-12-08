@@ -96,7 +96,7 @@ struct App {
         if(session.editing()||session.lan()||!session.match())return std::nullopt;
         const auto& m=*session.match();const auto& stats=m.stats();
         static_assert(static_cast<unsigned>(play::MatchMode::race_circuit)==11&&static_cast<unsigned>(play::MatchResult::draw)==3);
-        if(stats.ticks>21600)return std::nullopt;
+        if(stats.ticks>72000)return std::nullopt;
         replay::AiMatch a;
         a.mode=static_cast<std::uint32_t>(m.mode());a.result=static_cast<std::uint32_t>(stats.result);a.ticks=static_cast<std::uint32_t>(stats.ticks);
         a.friendly=stats.friendly_alive;a.enemy=stats.enemy_alive;a.credits=stats.credits;a.services=stats.service_actions;
