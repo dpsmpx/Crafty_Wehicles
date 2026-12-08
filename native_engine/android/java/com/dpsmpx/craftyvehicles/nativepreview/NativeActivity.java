@@ -2489,6 +2489,13 @@ public final class NativeActivity extends Activity {
         });
     }
     private String replayContextText(long[] v){
+        if(v!=null&&v.length==8&&v[0]==-2&&v[1]>=0&&v[1]<=3&&v[2]>=0&&v[2]<=3&&v[7]>=0&&v[7]<=3){
+            String[] kinds={"Engineering objectives","Freight objectives","Training","Combined objectives"},results={"Running","Success","Timeout","Failed"},medals={"","Bronze","Silver","Gold"};
+            String info=tr(kinds[(int)v[1]])+": "+v[3]+"/"+v[4]+" · "+tr(results[(int)v[2]])+" · "+ReplayStatus.clock(v[5]*1000000/120);
+            if(v[1]==2)info+=" · "+tr("Score")+": "+v[6];
+            if(v[7]>0)info+=" · "+tr("Medal")+": "+tr(medals[(int)v[7]]);
+            return info;
+        }
         if(v==null||v.length<13||v[11]<0||v[11]>4||v.length!=13+5*v[11])return "";
         StringBuilder text=new StringBuilder();
         if(v[0]>0&&v[0]<=6&&v[1]>=0&&v[1]<=5){
@@ -2538,7 +2545,7 @@ public final class NativeActivity extends Activity {
         runOnUiThread(()->{
             if(generation!=replayLoadGeneration||!replayViewing||paused||isDestroyed())return;
             if(!ok){Toast.makeText(this,tr("Could not open replay"),Toast.LENGTH_LONG).show();exitReplayViewer();return;}
-            String info=replayContextText(context);replayContextLabel.setText(info.isEmpty()?tr("No recorded match or cargo state at this time."):info);replayContextLabel.setVisibility(View.VISIBLE);
+            String info=replayContextText(context);replayContextLabel.setText(info.isEmpty()?tr("No recorded objective state at this time."):info);replayContextLabel.setVisibility(View.VISIBLE);
             if(!replayDragging){replaySeek.setProgress((int)(time/1000));replayClockLabel.setText(ReplayStatus.clock(time)+" / "+ReplayStatus.clock(playbackClock.duration()));}
             replayPlay.setText(tr(playbackClock.playing()?"Pause":"Play"));
         });
