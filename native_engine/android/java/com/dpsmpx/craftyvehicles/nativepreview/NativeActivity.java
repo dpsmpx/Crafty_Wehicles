@@ -2504,7 +2504,12 @@ public final class NativeActivity extends Activity {
             if(v[8]>0){info+="\n"+tr("Checkpoints")+": "+v[6]+"/"+v[8]+" : "+v[7]+"/"+v[8];
                 if(v[9]>0||v[10]>0)info+=" · "+(v[9]>0?ReplayStatus.clock(v[9]*1000000/120):"—")+" : "+(v[10]>0?ReplayStatus.clock(v[10]*1000000/120):"—");
                 if(v[11]>0)info+=" · "+tr("Countdown")+": "+(v[11]+119)/120;}
-            if(v[1]==6)info+="\n"+tr("Capture score")+": "+v[12]+" : "+v[13];
+            if(v[1]==11)info+="\n"+tr("Laps")+": "+Math.min(v[6]/4,3)+"/3 : "+Math.min(v[7]/4,3)+"/3";
+            if(v[1]==6){
+                info+="\n"+tr("Capture score")+": "+v[12]+" : "+v[13];
+                String[] zones={"Center","West","East"},ownership={"Empty","Team 1","Team 2","Contested"};
+                for(int k=0;k<3;k++)info+=" · "+tr(zones[k])+": "+tr(ownership[(int)(v[14]>>(2*k)&3)]);
+            }
             if(v[16]>0)info+="\n"+tr("Combined objectives")+": "+v[15]+"/"+v[16];
             if(v[1]==2||v[1]==7)info+="\n"+tr("Credits")+": "+v[17]+" · "+tr("Service actions")+": "+v[18];
             return info;
