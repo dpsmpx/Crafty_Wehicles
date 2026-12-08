@@ -2495,7 +2495,10 @@ public final class NativeActivity extends Activity {
             String[] modes={"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"};
             String[] phases={"Waiting","Waiting","Running","Team 1 wins","Team 2 wins","Draw"};
             text.append(tr(modes[(int)v[0]])).append(" · ").append(tr("Round")).append(' ').append(v[2]).append(" · ").append(tr(phases[(int)v[1]])).append(" · ").append(ReplayStatus.clock(v[3]*1000000/120));
-            if(v[0]==5)text.append("\n").append(tr("Capture score")).append(": ").append(v[4]).append(" : ").append(v[5]);
+            if(v[0]==5){text.append("\n").append(tr("Capture score")).append(": ").append(v[4]).append(" : ").append(v[5]);
+                String[] zones={"Center","West","East"},ownership={"Empty","Team 1","Team 2","Contested"};
+                for(int k=0;k<3;k++)text.append(" · ").append(tr(zones[k])).append(": ").append(tr(ownership[(int)(v[6]>>(2*k)&3)]));
+            }
             if(v[7]>0)text.append(" · ").append(tr("Countdown")).append(": ").append((v[7]+119)/120);
             for(int i=12;i<v.length;i+=5){
                 text.append("\n").append(tr("Player")).append(' ').append(v[i]).append(" · ").append(tr("Team")).append(' ').append(v[i+1]).append(" · ").append(tr(v[i+2]!=0?"Active":"Disabled"));
@@ -2503,7 +2506,8 @@ public final class NativeActivity extends Activity {
                 if(v[i+4]>0)text.append(" · ").append(ReplayStatus.clock(v[i+4]*1000000/120));
             }
         }
-        if(v[9]>0){if(text.length()>0)text.append('\n');text.append(tr("Cargo objectives")).append(": ").append(v[8]).append('/').append(v[9]);}
+        if(v[9]>0){if(text.length()>0)text.append('\n');text.append(tr("Cargo objectives")).append(": ").append(v[8]).append('/').append(v[9]);
+            String[] results={"Running","Success","Timeout","Failed"};if(v[10]>=0&&v[10]<results.length)text.append(" · ").append(tr(results[(int)v[10]]));}
         return text.toString();
     }
     private void replayFrame(int width,int height,float y,float p,float z,long now){
@@ -2534,7 +2538,7 @@ public final class NativeActivity extends Activity {
         runOnUiThread(()->{
             if(generation!=replayLoadGeneration||!replayViewing||paused||isDestroyed())return;
             if(!ok){Toast.makeText(this,tr("Could not open replay"),Toast.LENGTH_LONG).show();exitReplayViewer();return;}
-            String info=replayContextText(context);replayContextLabel.setText(info);replayContextLabel.setVisibility(info.isEmpty()?View.GONE:View.VISIBLE);
+            String info=replayContextText(context);replayContextLabel.setText(info.isEmpty()?tr("No recorded match or cargo state at this time."):info);replayContextLabel.setVisibility(View.VISIBLE);
             if(!replayDragging){replaySeek.setProgress((int)(time/1000));replayClockLabel.setText(ReplayStatus.clock(time)+" / "+ReplayStatus.clock(playbackClock.duration()));}
             replayPlay.setText(tr(playbackClock.playing()?"Pause":"Play"));
         });
