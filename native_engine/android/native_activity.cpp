@@ -258,7 +258,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 else{
                     const auto tick=lan->snapshot_tick();
                     lan->replay_audio(a->lan_replay_audio,a->lan_replay_module_tick,frame->audio);
-                    const auto captured=a->recording.observe(App::replay_now(),static_cast<unsigned>(tick-*a->lan_replay_tick),*frame->replay_scene,a->session.camera(),frame->audio.packed(),lan->roster()?&*lan->roster():nullptr,lan->cargo()?&*lan->cargo():nullptr);
+                    std::optional<std::uint32_t> viewer;
+                    if(lan->roster()&&lan->player()&&std::binary_search(lan->roster()->players.begin(),lan->roster()->players.end(),lan->player()))viewer=lan->player();
+                    const auto captured=a->recording.observe(App::replay_now(),static_cast<unsigned>(tick-*a->lan_replay_tick),*frame->replay_scene,a->session.camera(),frame->audio.packed(),lan->roster()?&*lan->roster():nullptr,lan->cargo()?&*lan->cargo():nullptr,viewer,lan->cargo_marker());
                     a->lan_replay_tick=tick;
                     // Wait for a real sampled terminal frame, rather than losing the result
                     // at the 20 Hz sampling boundary. Round-change guard remains above.
@@ -1020,7 +1022,7 @@ extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepre
     const auto* sample=a->playback->context();if(!sample||(!sample->roster&&!sample->cargo))return nullptr;
     try{
         const auto* r=sample->roster?&*sample->roster:nullptr;const auto* c=sample->cargo?&*sample->cargo:nullptr;
-        std::vector<jlong> values{r?static_cast<jlong>(r->competition):-1,r?static_cast<jlong>(r->phase):0,r?r->round:0,r?static_cast<jlong>(r->elapsed):0,r?r->capture.first:0,r?r->capture.second:0,r?r->capture.occupancy:0,r?r->countdown:0,c?c->completed:0,c?c->total:0,c?static_cast<jlong>(c->result):-1,r?static_cast<jlong>(r->members.size()):0};
+        std::vector<jlong> values{r?static_cast<jlong>(r->competition):-1,r?static_cast<jlong>(r->phase):0,r?r->round:0,r?static_cast<jlong>(r->elapsed):0,r?r->capture.first:0,r?r->capture.second:0,r?r->capture.occupancy:0,r?r->countdown:0,c?c->completed:0,c?c->total:0,c?static_cast<jlong>(c->result):-1,r?static_cast<jlong>(r->members.size()):0,sample->viewer.value_or(0)};
         if(r)for(const auto& m:r->members){values.push_back(m.id);values.push_back(m.team);values.push_back(m.alive?1:0);values.push_back(m.checkpoints);values.push_back(m.finish_tick);}
         auto out=env->NewLongArray(static_cast<jsize>(values.size()));if(out)env->SetLongArrayRegion(out,0,static_cast<jsize>(values.size()),values.data());return out;
     }catch(...){return nullptr;}
