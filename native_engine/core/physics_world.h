@@ -758,7 +758,7 @@ public:
             auto* a=&x;auto* b=&y;
             if(!a->body||(b->body&&b->id<a->id))std::swap(a,b);
             best.clear();
-            const auto collect=[&](BoxContact point){
+            const auto collect_contact=[&](BoxContact point){
                 for(auto& h:best)if(norm(h.point-point.point)<0.02&&dot(h.normal,point.normal)>0.99){
                     if(point.depth>h.depth)h=point;
                     return;
@@ -781,8 +781,8 @@ public:
                 const bool support=material_.restitution==0&&a->shape.boxes.size()==1&&b->shape.boxes.size()==1&&
                     std::abs(dot(vb-va,hit->normal))<1&&std::abs(hit->normal.y)>0.7;
                 if(support){
-                    for(auto point:face_manifold(a->shape.boxes[u],b->shape.boxes[v],*hit))collect(point);
-                }else collect(*hit);
+                    for(auto point:face_manifold(a->shape.boxes[u],b->shape.boxes[v],*hit))collect_contact(point);
+                }else collect_contact(*hit);
             }
             }
             const auto start=contacts_.size();
