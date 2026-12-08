@@ -10,9 +10,10 @@ namespace cv::replay {
 inline constexpr std::uint32_t frame_magic=0x31465243u; // CRF1
 inline constexpr std::uint32_t frame_visual_magic=0x32465243u; // CRF2
 inline constexpr std::uint32_t frame_state_magic=0x33465243u; // CRF3
+inline constexpr std::uint32_t frame_context_magic=0x34465243u; // CRF4
 inline constexpr std::uint32_t archive_magic=0x31505243u; // CRP1
 inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000000;
-inline constexpr std::size_t archive_limit=32u*1024u*1024u, frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u;
+inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u, frame_limit=scene_frame_limit+512u;
 inline constexpr std::size_t count_limit=36001;
 using net::Bytes;
 inline std::uint32_t crc32(std::span<const std::uint8_t> bytes){
@@ -32,6 +33,8 @@ struct Sample {
     std::uint64_t time_us{},tick{},audio{};
     render::OrbitCamera camera;
     render::Scene scene;
+    std::optional<net::Roster> roster{};
+    std::optional<net::CargoProgress> cargo{};
 };
 // CRF2 appends bounded render-only metadata after the unchanged network
 // snapshot. Record stable catalog strings, never arbitrary remote meshes.
@@ -39,7 +42,7 @@ struct Sample {
 using net::has_visual;
 using net::encode_visual;
 using net::decode_visual;
-inline std::optional<Bytes> encode_sample(const Sample& sample){
+inline std::optional<Bytes> encode_scene_sample(const Sample& sample){
     if(sample.time_us>duration_limit_us||!valid_camera(sample.camera)||(sample.audio>>62)!=0)return std::nullopt;
     net::Snapshot snapshot{1,sample.tick,sample.scene};
     const bool electrical=net::has_state(snapshot.scene);
@@ -54,13 +57,13 @@ inline std::optional<Bytes> encode_sample(const Sample& sample){
     w.u32(static_cast<std::uint32_t>(scene->size()));
     auto out=w.finish();out.insert(out.end(),scene->begin(),scene->end());
     out.insert(out.end(),extension->begin(),extension->end());
-    if(out.size()+4>frame_limit)return std::nullopt;
+    if(out.size()+4>scene_frame_limit)return std::nullopt;
     net::Writer checksum;checksum.u32(crc32(out));auto tail=checksum.finish();out.insert(out.end(),tail.begin(),tail.end());
     return out;
 }
-inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
+inline std::optional<Sample> decode_scene_sample(std::span<const std::uint8_t> bytes){
     constexpr std::size_t header=52,tail=4;
-    if(bytes.size()<header+33+tail||bytes.size()>frame_limit)return std::nullopt;
+    if(bytes.size()<header+33+tail||bytes.size()>scene_frame_limit)return std::nullopt;
     net::Reader r(bytes.first(header));
     const auto magic=r.u32();
     if(magic!=frame_magic&&magic!=frame_visual_magic&&magic!=frame_state_magic)return std::nullopt;
@@ -75,6 +78,31 @@ inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
     if(!scene||scene->epoch!=1)return std::nullopt;
     if(magic!=frame_magic&&!decode_visual(bytes.subspan(header+size,bytes.size()-header-size-tail),scene->scene,magic==frame_state_magic))return std::nullopt;
     sample.tick=scene->tick;sample.scene=std::move(scene->scene);return sample;
+}
+// CRF4 wraps one legacy scene frame and validated presentation-only context.
+// Local epoch is fixed; sound counters, addresses, tokens and credentials are excluded.
+inline std::optional<Bytes> encode_sample(const Sample& sample){
+    auto base=encode_scene_sample(sample);if(!base)return std::nullopt;
+    if(!sample.roster&&!sample.cargo)return base;
+    Bytes roster,cargo;
+    if(sample.roster){auto r=*sample.roster;r.epoch=1;r.sounds.clear();auto b=net::encode(r);if(!b)return std::nullopt;roster=std::move(*b);}
+    if(sample.cargo){auto c=*sample.cargo;c.epoch=1;auto b=net::encode(c);if(!b)return std::nullopt;cargo=std::move(*b);}
+    net::Writer w;w.u32(frame_context_magic);w.u32(static_cast<std::uint32_t>(base->size()));w.u32(static_cast<std::uint32_t>(roster.size()));w.u32(static_cast<std::uint32_t>(cargo.size()));
+    auto out=w.finish();out.insert(out.end(),base->begin(),base->end());out.insert(out.end(),roster.begin(),roster.end());out.insert(out.end(),cargo.begin(),cargo.end());
+    if(out.size()+4>frame_limit)return std::nullopt;
+    net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
+}
+inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
+    if(bytes.size()<4||bytes.size()>frame_limit)return std::nullopt;
+    net::Reader magic(bytes.first(4));if(magic.u32()!=frame_context_magic)return decode_scene_sample(bytes);
+    if(bytes.size()<20)return std::nullopt;
+    net::Reader header(bytes.first(16));header.u32();const auto base=header.u32(),roster=header.u32(),cargo=header.u32();
+    if(!header.done()||base>scene_frame_limit||roster>378||(cargo!=0&&cargo!=46)||(!roster&&!cargo)||20ull+base+roster+cargo!=bytes.size())return std::nullopt;
+    net::Reader crc(bytes.last(4));if(crc.u32()!=crc32(bytes.first(bytes.size()-4)))return std::nullopt;
+    auto result=decode_scene_sample(bytes.subspan(16,base));if(!result)return std::nullopt;
+    if(roster){auto r=net::decode_roster(bytes.subspan(16+base,roster));if(!r||r->epoch!=1||!r->sounds.empty())return std::nullopt;result->roster=std::move(*r);}
+    if(cargo){auto c=net::decode_cargo_progress(bytes.subspan(16+base+roster,cargo));if(!c||c->epoch!=1)return std::nullopt;result->cargo=std::move(*c);}
+    return result;
 }
 // Bounded capture window. Sample actual presented scenes, not repeated input.
 // If the producer misses an interval, retain the real timestamp; never invent
@@ -100,7 +128,7 @@ public:
     std::size_t bytes()const{return bytes_;}
     std::uint64_t missed()const{return missed_;}
     std::uint64_t duration()const{return entries_.empty()?0:entries_.back().time;}
-    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio){
+    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr){
         if(state_!=State::recording)return Append::ignored;
         if(now<last_seen_||(!entries_.empty()&&tick<entries_.back().tick)||(audio>>62)!=0){state_=State::invalid;return Append::stopped;}
         last_seen_=now;
@@ -116,7 +144,7 @@ public:
         const auto time=now-origin_;
         if(time>duration_limit_us){state_=State::limit;return Append::stopped;}
         if(!entries_.empty()&&time-entries_.back().time<interval_us)return Append::ignored;
-        auto encoded=encode_sample({time,tick,audio_,camera,scene});
+        auto encoded=encode_sample({time,tick,audio_,camera,scene,roster?std::optional<net::Roster>(*roster):std::nullopt,cargo?std::optional<net::CargoProgress>(*cargo):std::nullopt});
         if(!encoded){state_=State::invalid;return Append::stopped;}
         if(entries_.size()>=count_limit||bytes_>limit_||encoded->size()+4>limit_-bytes_){state_=State::limit;return Append::stopped;}
         if(!entries_.empty())missed_+=(time-entries_.back().time)/interval_us-1;
