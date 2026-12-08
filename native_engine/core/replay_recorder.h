@@ -2,6 +2,19 @@
 #include "replay_archive.h"
 
 namespace cv::replay {
+// GL-owner policy: at most one automatic fragment per observed competitive
+// round in a room session. Busy storage is never overwritten; a later frame
+// may start the current round once the previous archive is acknowledged.
+class LanRoundCapture {
+    std::optional<std::uint32_t> attempted_;
+public:
+    bool eligible(bool enabled,bool ready,bool running,bool busy,std::uint32_t round)const{
+        return enabled&&ready&&running&&!busy&&attempted_!=round;
+    }
+    void mark(std::uint32_t round){attempted_=round;}
+    bool matches(std::uint32_t round)const{return attempted_==round;}
+    void reset(){attempted_.reset();}
+};
 // One bounded recording at a time. Never discard an unsaved nonempty
 // archive merely because another run starts. GL owner only.
 class Recorder {
