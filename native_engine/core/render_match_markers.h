@@ -3,6 +3,17 @@
 #include "render_links.h"
 
 namespace cv::render {
+struct CargoMarker {double x{},z{},radius{};};
+inline bool valid_cargo_marker(const CargoMarker& marker){
+    return std::isfinite(marker.x)&&std::isfinite(marker.z)&&std::isfinite(marker.radius)&&std::abs(marker.x)<=1000&&std::abs(marker.z)<=1000&&marker.radius>=0.1&&marker.radius<=100;
+}
+inline void append_cargo_marker(Batches& batches,const physics::Ground& ground,const CargoMarker& marker){
+    if(!valid_cargo_marker(marker))return;
+    const Vec3 point{marker.x,ground.sample({marker.x,0,marker.z}).height+0.07,marker.z};
+    const double radius=marker.radius;
+    const std::array<Vec3,4> corners{point+Vec3{-radius,0,-radius},point+Vec3{radius,0,-radius},point+Vec3{radius,0,radius},point+Vec3{-radius,0,radius}};
+    for(unsigned k=0;k<4;++k)append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
+}
 // Pure presentation shared by live LAN, replay preview and offline export.
 // An absent or unknown viewing player cannot imply any particular race progress.
 inline void append_match_markers(Batches& batches,const physics::Ground& ground,const net::Roster& roster,
