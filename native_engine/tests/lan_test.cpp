@@ -640,6 +640,16 @@ static int regression_test(){
     check(hosted->command("lan_invitation")=="LAN INVITATION\n"+std::to_string(hosted->port())+"\n","open host invitation");
     check(guest->command("lan_invitation")=="Only the connected room host can share an invitation","guest cannot export invitation");
     check(guest->shapes()>=34,"shared render replica");
+    {
+        auto normal=guest->advance(std::chrono::nanoseconds(0),{});
+        check(normal&&!normal->replay_scene,"LAN recording opt-in");
+        auto hf=hosted->advance(std::chrono::nanoseconds(0),{},nullptr,true);
+        auto gf=guest->advance(std::chrono::nanoseconds(0),{},nullptr,true);
+        check(hf&&gf&&hf->replay_scene&&gf->replay_scene&&gf->ticks==0,"LAN host and guest capture without guest physics");
+        for(const auto id:{hosted->player(),guest->player()}){
+            check(std::any_of(gf->replay_scene->instances.begin(),gf->replay_scene->instances.end(),[id](const auto& i){return i.key.player==id;}),"LAN replay includes both participants");
+        }
+    }
     check(guest->command("lan_sandbox_spawn","crate")=="Only the connected room host can build","guest cannot mutate world");
     check(guest->command("lan_live_map_export")=="Room layout requested; retry after synchronization","guest requests validated layout");
     check(guest->command("lan_build_allow")=="Only the connected room host can build","guest cannot grant permission");
@@ -650,6 +660,7 @@ static int regression_test(){
     check(hosted->command("lan_live_map_export")=="SANDBOX MAP JSON\n"+*room_layout,"empty construction export equals original map");
     const auto prior_player=guest->player();const auto prior_generation=guest->terrain_generation();
     check(guest->reconnect()&&!guest->connected()&&std::string_view(guest->status())=="reconnecting","explicit reconnect");
+    {auto f=guest->advance(std::chrono::nanoseconds(0),{},nullptr,true);check(f&&!f->replay_scene&&!guest->replay_ready(),"no stale replay capture during reconnect");}
     check(guest->command("lan_map_export")=="Connect to a sandbox room first","reconnecting guest cannot export stale map");
     for(int i=0;i<600&&!guest->connected();++i){
         check(hosted->advance(std::chrono::nanoseconds(8333334),{}).has_value()&&
