@@ -1095,6 +1095,36 @@ int main(){
         check(perspective_player.select(100000,true,r::SpringStyle::simple)&&perspective_player.batches().boxes.size()==perspective_count,"terminal goal marker removed");
         check(perspective_player.select(50000,true,r::SpringStyle::simple)&&perspective_player.batches().boxes.size()==perspective_count+4,"reverse seek restores cargo marker");
     }
+    {
+        replay::LocalObjective objective{replay::LocalKind::engineering,cv::maps::Result::running,1,2,120,0,cv::maps::Medal::none,r::CargoMarker{4,-7,3}};
+        replay::Sample local_sample{0,0,0,camera,before,{},{},{},{},objective};
+        auto local_encoded=replay::encode_sample(local_sample);check(local_encoded.has_value(),"CRF6 local objective");
+        auto local_decoded=replay::decode_sample(*local_encoded);
+        check(local_decoded&&local_decoded->local&&local_decoded->local->completed==1&&local_decoded->local->marker&&local_decoded->local->marker->z==-7,"local objective roundtrip");
+        local_sample.local->completed=3;check(!replay::encode_sample(local_sample),"reject impossible progress");
+        local_sample.local=objective;local_sample.local->result=cv::maps::Result::success;check(!replay::encode_sample(local_sample),"reject incomplete success");
+        local_sample.local=objective;local_sample.local->marker->radius=101;check(!replay::encode_sample(local_sample),"reject invalid local marker");
+        auto local_damaged=*local_encoded;local_damaged.back()^=1;check(!replay::decode_sample(local_damaged),"CRF6 checksum");
+        replay::Timeline local_timeline;local_timeline.start(0);
+        check(local_timeline.observe(0,0,before,camera,0,nullptr,nullptr,{},{},objective)==replay::Timeline::Append::stored,"record local goal");
+        objective.completed=2;objective.result=cv::maps::Result::success;objective.medal=cv::maps::Medal::gold;objective.marker.reset();
+        check(local_timeline.observe(20000,2,before,camera,0,nullptr,nullptr,{},{},objective)==replay::Timeline::Append::ignored,"terminal still below sample interval");
+        check(local_timeline.observe(50000,6,before,camera,0,nullptr,nullptr,{},{},objective)==replay::Timeline::Append::stored,"record terminal local result");
+        local_timeline.stop();
+        Ground local_ground;local_ground.height=2;
+        auto local_terrain=replay::encode_ground(local_ground);check(local_terrain.has_value(),"local terrain");
+        auto local_archive=replay::pack_archive(local_timeline,*local_terrain);check(local_archive.has_value(),"local archive");
+        auto local_restored=replay::Archive::decode(*local_archive);check(local_restored.has_value(),"local archive roundtrip");
+        replay::Playback local_player(std::move(*local_restored));
+        r::Batches local_plain;r::scene_batches_into(local_plain,before,r::SpringStyle::simple,false);
+        const auto local_count=local_plain.boxes.size();
+        check(local_player.select(49999,true,r::SpringStyle::simple)&&local_player.context()->local->result==cv::maps::Result::running&&local_player.batches().boxes.size()==local_count+5,"local marker and progress held until recorded result");
+        check(local_player.select(50000,true,r::SpringStyle::simple)&&local_player.context()->local->medal==cv::maps::Medal::gold&&local_player.batches().boxes.size()==local_count,"terminal result removes marker");
+        check(local_player.select(0,true,r::SpringStyle::simple)&&local_player.batches().boxes.size()==local_count+5,"reverse local seek");
+        replay::LocalObjective target_objective{replay::LocalKind::training,cv::maps::Result::success,3,3,360,300,cv::maps::Medal::none,{}};
+        auto target_frame=replay::encode_sample({0,0,0,camera,before,{},{},{},{},target_objective});
+        check(target_frame&&replay::decode_sample(*target_frame)->local->score==300,"training score roundtrip");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
