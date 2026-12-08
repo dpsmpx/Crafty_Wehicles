@@ -10,6 +10,8 @@ public final class SettingsDraftTest {
         SettingsDraft d=new SettingsDraft(GraphicsSettings.defaults(),TouchLayout.defaults(),keyboard,gamepad);
         d.reset(SettingsDraft.Category.OVERVIEW,true);
         check(d.same(baseline),"same defaults");
+        d.replayLanAuto=true;check(!d.same(baseline)&&!d.replayAuto,"LAN opt-in independent of local recording");
+        d.reset(SettingsDraft.Category.REPLAYS,true);check(d.same(baseline)&&!d.replayLanAuto,"replay reset disables LAN auto");
         d.steeringCurve=AxisProfile.PRECISE;d.throttleCurve=AxisProfile.STRONG;d.invertSteering=true;
         check(!d.same(baseline),"analog curves mark draft dirty");
         d.reset(SettingsDraft.Category.GRAPHICS,true);check(d.steeringCurve==AxisProfile.PRECISE&&d.invertSteering,"graphics reset preserves input profiles");
