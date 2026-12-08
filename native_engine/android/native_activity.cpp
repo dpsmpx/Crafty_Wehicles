@@ -835,6 +835,22 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     auto* a=get(handle);if(!a)return str(env,"No session");
     try{return str(env,a->session.tap(x,y,aspect));}catch(...){return str(env,"Editor error");}
 }
+// Background file validation: no live App, GL state, or career data.
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_inspectReplayArchive(JNIEnv* env,jclass,jbyteArray bytes){
+    if(!bytes)return nullptr;
+    try{
+        const auto size=env->GetArrayLength(bytes);
+        if(size<12||static_cast<std::size_t>(size)>replay::archive_limit)return nullptr;
+        replay::Bytes data(static_cast<std::size_t>(size));
+        env->GetByteArrayRegion(bytes,0,size,reinterpret_cast<jbyte*>(data.data()));
+        if(env->ExceptionCheck())return nullptr;
+        auto archive=replay::Archive::decode(data);
+        if(!archive)return nullptr;
+        const auto& timeline=archive->timeline;
+        return str(env,"REPLAY1\tREADY\t1\t"+std::to_string(timeline.count())+"\t"+
+            std::to_string(timeline.duration())+"\t"+std::to_string(size)+"\t"+std::to_string(timeline.missed())+"\t0");
+    }catch(...){return nullptr;}
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_loadReplay(JNIEnv* env,jclass,jlong handle,jbyteArray bytes,jint count,jlong duration,jlong missed){
     auto* a=get(handle);
     if(!a||!bytes||!a->session.replay_allowed()||a->recording.active()||a->playback||count<1||duration<0||missed<0)return JNI_FALSE;

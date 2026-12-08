@@ -5,7 +5,7 @@ import java.util.*;
 import java.util.regex.*;
 import java.util.zip.CRC32;
 
-// Private completed scene archives; only generated local files are admitted.
+// Private completed scene archives; external archives require full native validation before import.
 // All file mutations are serialized and never evict a favorite.
 final class ReplayStore {
     static final int DEFAULT_LIMIT=50,MAX_LIMIT=200,MAX_ARCHIVE=32*1024*1024;
@@ -52,6 +52,14 @@ final class ReplayStore {
     // A lower count limit takes effect on the next successful new archive,
     // never on merely opening Settings. Admission accounts for favorite bytes.
     String save(String session,ReplayStatus status,byte[] bytes,int requestedLimit){
+        return commit(session,status,bytes,requestedLimit,true);
+    }
+    // Metadata must come from the full native decoder, not a document
+    // name or provider metadata. Imports never evict existing recordings.
+    String importValidated(ReplayStatus status,byte[] bytes,int requestedLimit){
+        return commit(UUID.randomUUID().toString().replace("-",""),status,bytes,requestedLimit,false);
+    }
+    private String commit(String session,ReplayStatus status,byte[] bytes,int requestedLimit,boolean evict){
         synchronized(ReplayStore.class){
             if(session==null||!session.matches("[0-9a-f]{32}")||status==null||!status.pending()||bytes==null||bytes.length!=status.bytes||!validArchive(bytes,status.count))return "Invalid replay archive";
             String id=session+"_"+status.serial;
@@ -63,6 +71,10 @@ final class ReplayStore {
                     if(e.id.equals(id))return same(e.file,bytes)?null:"Replay ID conflict";
                     if(e.favorite)favorites+=e.bytes;
                 }
+                if(!evict){
+                    int existing=0;for(Entry e:before)if(!e.favorite)existing++;
+                    if(existing>=limit(requestedLimit)||total(before)+bytes.length>TOTAL_LIMIT)return "Replay library full. Free space before importing.";
+                }
                 if(favorites+bytes.length>TOTAL_LIMIT||directory.getUsableSpace()<bytes.length+1024L*1024)return "Not enough replay storage";
                 File target=new File(directory,name),temp=new File(directory,name+".part");
                 if(target.exists())return "Replay ID conflict";
@@ -70,6 +82,7 @@ final class ReplayStore {
                     try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);out.getFD().sync();}
                     if(temp.length()!=bytes.length||!temp.renameTo(target))return "Could not commit replay";
                 }finally{if(temp.exists())temp.delete();}
+                if(!evict)return null;
                 List<Entry> after=scan();long total=total(after);int ordinary=0;for(Entry e:after)if(!e.favorite)ordinary++;
                 for(int i=after.size()-1;i>=0&&(ordinary>limit(requestedLimit)||total>TOTAL_LIMIT);i--){
                     Entry e=after.get(i);if(e.favorite||e.id.equals(id))continue;
@@ -81,7 +94,16 @@ final class ReplayStore {
             }catch(IOException e){return "Could not save replay";}
         }
     }
-    // Copy under the same lock as deletion/eviction. Playback owns bytes.
+    // Bounded stream read: reject oversize input regardless of provider metadata.
+    static byte[] readDocument(InputStream in)throws IOException{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] block=new byte[16384];
+        for(int n;(n=in.read(block))!=-1;){
+            if(n<=0||n>MAX_ARCHIVE-out.size())throw new IOException("Invalid replay stream or size");
+            out.write(block,0,n);
+        }
+        return out.toByteArray();
+    }
+    // Copy under the same lock as deletion/eviction. Playback/export owns bytes.
     byte[] read(String id){
         synchronized(ReplayStore.class){
             for(Entry entry:scan())if(entry.id.equals(id)){

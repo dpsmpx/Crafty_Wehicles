@@ -55,6 +55,7 @@ public final class NativeActivity extends Activity {
     private static native byte[] exportBlueprint(long handle);
     private static native byte[] exportRecoveryDraft(long handle,boolean maps);
     private static native byte[] exportReplay(long handle,long serial);
+    private static native String inspectReplayArchive(byte[] data);
     private static native boolean loadReplay(long handle,byte[] data,int count,long duration,long missed);
     private static native long stepReplay(long handle,long time,int direction);
     private static native void closeReplay(long handle);
@@ -702,6 +703,10 @@ public final class NativeActivity extends Activity {
     private volatile long replayRetryAfter;
     private volatile String replaySaveError="";
     private ReplayStore replayStore;
+    private static final int REPLAY_IMPORT=190,REPLAY_EXPORT=191;
+    private int replayPicker;
+    private String replayExportId;
+    private static boolean replayRequest(int request){return request==REPLAY_IMPORT||request==REPLAY_EXPORT;}
     private final ReplayClock playbackClock=new ReplayClock();
     private volatile boolean replayViewing,replayOriginal=true;
     private volatile long replayLoadGeneration;
@@ -2063,6 +2068,7 @@ public final class NativeActivity extends Activity {
         menuNote(body,"Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced.");
         if(rows.isEmpty())menuNote(body,"No saved replays");
         AlertDialog[] holder={null};
+        menuAction(body,"Import replay file",()->{holder[0].dismiss();chooseReplayDocument(null);},true);
         for(boolean favorite:new boolean[]{true,false}){
             boolean heading=false;
             for(ReplayStore.Entry e:rows){
@@ -2070,7 +2076,8 @@ public final class NativeActivity extends Activity {
                 if(!heading){menuNote(body,favorite?"Favorites":"Recent replays");heading=true;}
                 menuNote(body,new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(e.modified))+" · "+ReplayStatus.clock(e.duration)+" · "+replaySize(e.bytes));
                 menuNote(body,tr(e.automatic?"Automatic run":"Manual fragment")+" · "+e.count+" "+tr("Scene samples")+" · "+tr("Missed sample intervals")+": "+e.missed);
-                menuAction(body,"Watch replay",()->{holder[0].dismiss();openReplayViewer(e);},true);
+                menuRow(body,"Watch replay",()->{holder[0].dismiss();openReplayViewer(e);},
+                    "Export replay file",()->{holder[0].dismiss();chooseReplayDocument(e.id);});
                 menuRow(body,e.favorite?"Remove from favorites":"Add to favorites",()->{
                     boolean ok=replayStore.favorite(e.id,!e.favorite);if(!ok)Toast.makeText(this,tr("Could not save replay"),Toast.LENGTH_SHORT).show();
                     holder[0].dismiss();showReplayLibrary();
@@ -2082,6 +2089,60 @@ public final class NativeActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         holder[0]=new AlertDialog.Builder(this).setTitle(tr("Replay library")).setView(scroll).setPositiveButton(tr("Close"),null).create();
         holder[0].show();
+    }
+    private void chooseReplayDocument(String id){
+        if(!libraryAllowed(false)||replayLoading||replayViewing||replayStore==null){
+            Toast.makeText(this,tr("Open replays from the private garage"),Toast.LENGTH_LONG).show();return;
+        }
+        final int request=id==null?REPLAY_IMPORT:REPLAY_EXPORT;
+        android.content.Intent intent=new android.content.Intent(id==null?android.content.Intent.ACTION_OPEN_DOCUMENT:android.content.Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(id==null?"*/*":"application/octet-stream");
+        if(id!=null)intent.putExtra(android.content.Intent.EXTRA_TITLE,"crafty-vehicles-"+id+".crp");
+        replayPicker=request;replayExportId=id;libraryBusy=true;clearInput();
+        try{startActivityForResult(intent,request);}
+        catch(RuntimeException ex){replayPicker=0;replayExportId=null;libraryBusy=false;libraryFailure();}
+    }
+    private void replayDocumentResult(int request,int result,android.content.Intent data){
+        if(request!=replayPicker)return;
+        final String id=replayExportId;
+        replayPicker=0;replayExportId=null;
+        if(result!=RESULT_OK||data==null||data.getData()==null){libraryBusy=false;return;}
+        final android.net.Uri uri=data.getData();
+        final ReplayStore store=replayStore;
+        final int limit=replayLimit;
+        new Thread(()->{
+            String error=null;
+            if(request==REPLAY_IMPORT){
+                try{
+                    byte[] bytes;
+                    try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
+                        if(in==null)throw new java.io.IOException();
+                        bytes=ReplayStore.readDocument(in);
+                    }
+                    ReplayStatus metadata=ReplayStatus.parse(inspectReplayArchive(bytes));
+                    error=metadata==null?"Invalid replay archive":store.importValidated(metadata,bytes,limit);
+                }catch(java.io.IOException|RuntimeException ex){error="Invalid or unreadable replay file";}
+            }else{
+                try{
+                    byte[] bytes=store.read(id);
+                    if(bytes==null)error="Could not open replay";
+                    else{
+                        try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                            if(out==null)throw new java.io.IOException();
+                            out.write(bytes);out.flush();
+                        }
+                    }
+                }catch(java.io.IOException|RuntimeException ex){error="Export failed. Destination may contain an incomplete file.";}
+            }
+            final String message=error==null?(request==REPLAY_IMPORT?"Replay imported. Current draft unchanged.":"Replay exported"):error;
+            final boolean ok=error==null;
+            runOnUiThread(()->{
+                libraryBusy=false;
+                if(isDestroyed()||isFinishing())return;
+                Toast.makeText(this,tr(message),ok?Toast.LENGTH_SHORT:Toast.LENGTH_LONG).show();
+                if(request==REPLAY_IMPORT&&ok&&libraryAllowed(false))showReplayLibrary();
+            });
+        },"CV-Replay-document").start();
     }
     private long replayNow(){return android.os.SystemClock.elapsedRealtime();}
     private void openReplayViewer(ReplayStore.Entry entry){
@@ -5140,6 +5201,7 @@ public final class NativeActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putInt("libraryPicker",libraryPicker);out.putInt("libraryExportId",libraryExportId);
         out.putString("libraryImportName",libraryImportName);
+        out.putInt("replayPicker",replayPicker);out.putString("replayExportId",replayExportId);
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
@@ -5147,6 +5209,7 @@ public final class NativeActivity extends Activity {
             if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportModelImageTo(data.getData());
             return;
         }
+        if(replayRequest(request)){replayDocumentResult(request,result,data);return;}
         if(!libraryRequest(request)||request!=libraryPicker)return;
         final boolean maps=request==LIB_IMPORT_MAP||request==LIB_EXPORT_MAP;
         final boolean importing=request==LIB_IMPORT_VEHICLE||request==LIB_IMPORT_MAP;
@@ -5578,7 +5641,8 @@ public final class NativeActivity extends Activity {
         super.onCreate(state);
         if(state!=null){
             libraryPicker=state.getInt("libraryPicker");libraryExportId=state.getInt("libraryExportId");libraryImportName=state.getString("libraryImportName");
-            libraryBusy=libraryRequest(libraryPicker);
+            replayPicker=state.getInt("replayPicker");replayExportId=state.getString("replayExportId");
+            libraryBusy=libraryRequest(libraryPicker)||replayRequest(replayPicker);
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(5894|1024|512);

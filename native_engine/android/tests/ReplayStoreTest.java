@@ -28,7 +28,21 @@ public final class ReplayStoreTest {
             List<ReplayStore.Entry> rows=store.entries();
             check(rows.size()==2&&ReplayStore.total(rows)==48,"retain favorite plus latest ordinary");
             check(rows.stream().anyMatch(x->x.favorite&&x.id.equals(uuid+"_1"))&&rows.stream().anyMatch(x->x.id.equals(uuid+"_3")),"protected favorite");
-            bytes[10]^=1;check(store.save(uuid,b,bytes,1)!=null&&store.entries().size()==2,"reject damaged archive without eviction");
+            check(store.importValidated(a,bytes,1)!=null&&store.entries().size()==2,"full import never evicts");
+            check(store.importValidated(a,bytes,2)==null&&store.entries().size()==3,"import creates independent local ID");
+            List<ReplayStore.Entry> imported=store.entries();
+            check(imported.stream().anyMatch(x->!x.id.startsWith(uuid)&&Arrays.equals(store.read(x.id),bytes)),"import bytes preserved");
+            check(imported.stream().anyMatch(x->x.favorite&&x.id.equals(uuid+"_1")),"import protects favorites");
+            check(Arrays.equals(ReplayStore.readDocument(new ByteArrayInputStream(bytes)),bytes),"document bytes");
+            InputStream oversize=new InputStream(){
+                int remaining=ReplayStore.MAX_ARCHIVE+1;
+                public int read(){return remaining-->0?0:-1;}
+                public int read(byte[] out,int off,int len){if(remaining<=0)return -1;int n=Math.min(len,remaining);remaining-=n;return n;}
+            };
+            boolean refused=false;try{ReplayStore.readDocument(oversize);}catch(IOException ex){refused=true;}
+            check(refused,"bounded external stream");
+            bytes[10]^=1;check(store.importValidated(a,bytes,3)!=null&&store.entries().size()==3,"damaged import without eviction");
+            check(store.save(uuid,b,bytes,1)!=null&&store.entries().size()==3,"reject damaged archive without eviction");
         }finally{for(File file:dir.listFiles())file.delete();dir.delete();}
         System.out.println("Replay local store and retention passed");
     }

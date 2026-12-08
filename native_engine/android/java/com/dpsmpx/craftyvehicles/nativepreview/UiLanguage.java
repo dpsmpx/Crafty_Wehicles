@@ -12,6 +12,12 @@ final class UiLanguage {
         RU.put("Recorded terrain; objectives and sound are not reproduced.","Записанный рельеф. Цели и звук не воспроизводятся.");
         RU.put("Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced.","Записанные сцены и рельеф. В старых записях используется нейтральная поверхность. Цели и звук не воспроизводятся.");
         RU.put("Watch replay","Смотреть реплей");
+        RU.put("Import replay file","Импортировать файл реплея");
+        RU.put("Export replay file","Экспортировать файл реплея");
+        RU.put("Replay imported. Current draft unchanged.","Реплей импортирован. Текущий чертёж не изменён.");
+        RU.put("Replay exported","Реплей экспортирован");
+        RU.put("Invalid or unreadable replay file","Некорректный или нечитаемый файл реплея");
+        RU.put("Replay library full. Free space before importing.","Библиотека реплеев заполнена. Освободите место перед импортом.");
         RU.put("Open replays from the private garage","Открывайте реплеи из личного гаража");
         RU.put("Loading replay","Загрузка реплея");
         RU.put("Could not open replay","Не удалось открыть реплей");
