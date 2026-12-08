@@ -71,6 +71,21 @@ int main(){
     const auto rotating_hit=tire_side_sweep(rotating,*tire,{0,1,0},{},dt,{15},nullptr,&budget);
     check(rotating_hit&&rotating_hit->predicted&&rotating_hit->dynamic_body==15&&rotating_hit->fraction>0&&rotating_hit->fraction<1&&finite(rotating_hit->point),"angular obstacle crossing");
     check(budget<512&&budget>=448,"angular pair budget");
+    {
+        const TireObstacleCache cache(rotating,{15});
+        std::size_t cached_budget=512;
+        const auto cached=tire_side_sweep(rotating,*tire,{0,1,0},{},dt,{15},nullptr,&cached_budget,&cache);
+        check(cached&&cached_budget==budget&&cached->fraction==rotating_hit->fraction&&cached->dynamic_body==rotating_hit->dynamic_body&&
+            norm(cached->point-rotating_hit->point)==0&&norm(cached->normal-rotating_hit->normal)==0,"cached angular sweep exact parity");
+        const TireObstacleCache moving_cache(moving,{});
+        const auto cached_moving=tire_side_sweep(moving,*tire,{0,1,0},{},dt,{},nullptr,nullptr,&moving_cache);
+        check(cached_moving&&cached_moving->fraction==moving_hit->fraction&&cached_moving->obstacle==moving_hit->obstacle&&
+            norm(cached_moving->surface_velocity-moving_hit->surface_velocity)==0,"cached moving sweep exact parity");
+        const TireObstacleCache dynamic_cache(dynamic,{14});
+        const auto cached_dynamic=tire_side_sweep(dynamic,*tire,{0,1,0},{48,0,0},dt,{14},nullptr,nullptr,&dynamic_cache);
+        check(cached_dynamic&&cached_dynamic->fraction==dynamic_hit->fraction&&cached_dynamic->dynamic_body==dynamic_hit->dynamic_body&&
+            norm(cached_dynamic->point-dynamic_hit->point)==0&&norm(cached_dynamic->normal-dynamic_hit->normal)==0,"cached dynamic sweep exact parity");
+    }
     std::size_t empty_budget=0;
     check(!tire_side_sweep(rotating,*tire,{0,1,0},{},dt,{15},nullptr,&empty_budget)&&empty_budget==0,"angular budget exhaustion fallback");
     // Pure carrier yaw changes the tire's orientation, without rim spin.

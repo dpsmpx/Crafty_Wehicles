@@ -1245,6 +1245,12 @@ private:
         // Per-vehicle cap across all wheel/obstacle angular SAT probes.
         std::size_t tire_angular_budget=512;
         if(cache_contacts){
+            // All geometry queries happen before any wheel force is applied.
+            // Avoid building a snapshot for zero/one live wheel.
+            std::optional<TireObstacleCache> geometry_cache;
+            if(std::count_if(wheels_.begin(),wheels_.end(),[&](const auto& wheel){return energy_.alive(wheel.id);})>1)
+                geometry_cache.emplace(*world_,supports);
+            const auto* geometry=geometry_cache?&*geometry_cache:nullptr;
             cached_contacts.resize(wheels_.size());
             cached_sides.resize(wheels_.size());
             for(std::size_t k=0;k<wheels_.size();++k){
@@ -1256,12 +1262,12 @@ private:
                 const auto up=rotate(orientation,{0,1,0});
                 const auto forward=rotate(orientation,{std::sin(angle),0,std::cos(angle)});
                 const auto mount=chassis.world_point(w.mount);
-                cached_contacts[k]=finite_tire_contact(*world_,ground,mount,up,forward,w.radius,w.rest+w.travel,supports);
+                cached_contacts[k]=finite_tire_contact(*world_,ground,mount,up,forward,w.radius,w.rest+w.travel,supports,geometry);
                 if(cached_contacts[k]&&cached_contacts[k]->dynamic_body)++support_counts[cached_contacts[k]->dynamic_body];
                 const auto length=cached_contacts[k]?std::clamp(cached_contacts[k]->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
                 if(auto tire=tire_shape(mount-up*length,up,forward,w.radius)){
-                    cached_sides[k]=tire_side_contact(*world_,*tire,up,supports);
-                    if(!cached_sides[k])cached_sides[k]=tire_side_sweep(*world_,*tire,up,chassis.point_velocity(tire->center),dt,supports,&chassis,&tire_angular_budget);
+                    cached_sides[k]=tire_side_contact(*world_,*tire,up,supports,geometry);
+                    if(!cached_sides[k])cached_sides[k]=tire_side_sweep(*world_,*tire,up,chassis.point_velocity(tire->center),dt,supports,&chassis,&tire_angular_budget,geometry);
                     if(cached_sides[k]&&cached_sides[k]->dynamic_body)++side_counts[cached_sides[k]->dynamic_body];
                     if(wheel_sweeps&&cached_sides[k]&&cached_sides[k]->predicted&&wheel_sweeps->size()<256){
                         const auto obstacle=cached_sides[k]->dynamic_body?cached_sides[k]->dynamic_body:cached_sides[k]->obstacle;

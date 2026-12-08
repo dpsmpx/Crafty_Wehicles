@@ -150,8 +150,37 @@ inline Vec3 tire_contact_point(const Box& tire,const Box& obstacle,Vec3 normal){
     for(std::size_t i=0;i<3;++i)q=q+obstacle.axes[i]*std::clamp(dot(d,obstacle.axes[i]),-h[i],h[i]);
     return q;
 }
+// Tick-local geometry snapshot for the private-world wheel prepass.
+// Construct after topology updates, before accumulating wheel forces.
+// Preserve obstacle ID order and the caller's prop order (even duplicates).
+// No cached body pointers, velocities or state survive the prepass.
+struct TireObstacleCache {
+    struct StaticShape {BodyId id;Box box;Aabb area;};
+    struct DynamicShape {BodyId id;Compound shape;std::vector<Aabb> areas;};
+    std::vector<StaticShape> obstacles;
+    std::vector<DynamicShape> dynamic;
+    TireObstacleCache(const World& world,const std::vector<BodyId>& props){
+        obstacles.reserve(world.obstacles().size());dynamic.reserve(props.size());
+        for(const auto& [id,box]:world.obstacles())obstacles.push_back({id,box,bounds(box)});
+        for(auto id:props)if(const auto* body=world.body(id)){
+            auto& row=dynamic.emplace_back(DynamicShape{id,{},{}});
+            collider_into(row.shape,*body,body->pose(),&row.areas);
+        }
+    }
+};
 template<class Visit>
-inline void visit_tire_obstacles(const World& world,const std::vector<BodyId>& props,const Aabb& area,Visit visit){
+inline void visit_tire_obstacles(const World& world,const std::vector<BodyId>& props,const Aabb& area,Visit visit,
+                                 const TireObstacleCache* cache=nullptr){
+    if(cache){
+        for(const auto& row:cache->obstacles)if(overlaps(area,row.area))
+            visit(row.box,BodyId{},world.kinematic_velocity(row.id).value_or(Vec3{}));
+        for(const auto& row:cache->dynamic){
+            if(!overlaps(area,row.shape.bounds))continue;
+            for(std::size_t k=0;k<row.shape.boxes.size();++k)if(overlaps(area,row.areas[k]))
+                visit(row.shape.boxes[k],row.id,Vec3{});
+        }
+        return;
+    }
     for(const auto& [id,box]:world.obstacles())if(overlaps(area,bounds(box)))
         visit(box,BodyId{},world.kinematic_velocity(id).value_or(Vec3{}));
     for(auto id:props)if(const auto* body=world.body(id)){
@@ -160,7 +189,8 @@ inline void visit_tire_obstacles(const World& world,const std::vector<BodyId>& p
         for(const auto& box:shape.boxes)if(overlaps(area,bounds(box)))visit(box,id,Vec3{});
     }
 }
-inline std::optional<SceneWheelHit> finite_tire_contact(const World& world,const Ground& ground,Vec3 mount,Vec3 up,Vec3 forward,double r,double max_length,const std::vector<BodyId>& props){
+inline std::optional<SceneWheelHit> finite_tire_contact(const World& world,const Ground& ground,Vec3 mount,Vec3 up,Vec3 forward,double r,double max_length,const std::vector<BodyId>& props,
+                                                       const TireObstacleCache* cache=nullptr){
     const auto tire=tire_shape(mount,up,forward,r);
     if(!tire||!ground.valid()||up.y<0.15||!std::isfinite(max_length)||max_length<0||max_length>4)return std::nullopt;
     std::optional<SceneWheelHit> best;
@@ -181,14 +211,15 @@ inline std::optional<SceneWheelHit> finite_tire_contact(const World& world,const
         if(normal.y<0.15||dot(normal,up)<0.15||(best&&length>=best->hit.length-1e-7))return;
         auto at=*tire;at.center=mount-up*length;
         best=SceneWheelHit{{length,tire_contact_point(at,box,normal),normal,Surface::asphalt},id,velocity};
-    });
+    },cache);
     return best;
 }
 struct TireSideHit {Vec3 point{},normal{};double depth{};BodyId dynamic_body{};Vec3 surface_velocity{};double fraction=1;bool predicted=false;BodyId obstacle{};};
 // One deepest non-supporting side contact per tire, to bound work and
 // avoid multiplying forces at overlapping obstacles. This handles existing
 // penetration; the predictive translation sweep below handles future hits.
-inline std::optional<TireSideHit> tire_side_contact(const World& world,const Box& tire,Vec3 up,const std::vector<BodyId>& props){
+inline std::optional<TireSideHit> tire_side_contact(const World& world,const Box& tire,Vec3 up,const std::vector<BodyId>& props,
+                                                   const TireObstacleCache* cache=nullptr){
     std::optional<TireSideHit> best;
     visit_tire_obstacles(world,props,bounds(tire),[&](const Box& box,BodyId id,Vec3 velocity){
         auto h=intersect_narrow(tire,box);if(!h)return;
@@ -196,7 +227,7 @@ inline std::optional<TireSideHit> tire_side_contact(const World& world,const Box
         if(normal.y>=0.15&&dot(normal,up)>=0.15)return;
         if(best&&h->depth<=best->depth)return;
         best=TireSideHit{tire_contact_point(tire,box,normal),normal,h->depth,id,velocity};
-    });
+    },cache);
     return best;
 }
 // Optional angular prediction uses the rigid carrier pose, not an
@@ -220,7 +251,8 @@ inline ShapeMotion tire_shape_motion(const Box& box,Vec3 velocity,double dt,cons
 // the fast path. Optional conservative angular advancement has a shared
 // probe budget; exhaustion falls back to the translation approximation.
 inline std::optional<TireSideHit> tire_side_sweep(const World& world,const Box& tire,Vec3 up,Vec3 velocity,double dt,const std::vector<BodyId>& props,
-                                                 const Body* carrier=nullptr,std::size_t* angular_budget=nullptr){
+                                                 const Body* carrier=nullptr,std::size_t* angular_budget=nullptr,
+                                                 const TireObstacleCache* cache=nullptr){
     if(!finite(velocity)||!finite(up)||!std::isfinite(dt)||dt<=0||dt>1.0/30)return std::nullopt;
     const auto da=velocity*dt;
     auto end=tire;end.center=end.center+da;
@@ -271,10 +303,20 @@ inline std::optional<TireSideHit> tire_side_sweep(const World& world,const Box& 
         }else point=point-da*h->fraction;
         best=TireSideHit{point,normal,0,id,other_velocity,h->fraction,true,obstacle_id};
     };
-    for(const auto& [id,box]:world.obstacles())visit(box,0,world.kinematic_velocity(id).value_or(Vec3{}),nullptr,id);
-    for(auto id:props)if(const auto* body=world.body(id)){
-        const auto shape=collider(*body);
-        for(const auto& box:shape.boxes)visit(box,id,body->point_velocity(box.center),body,0);
+    if(cache){
+        // Swept motion and velocities remain live; only geometry is shared.
+        // Do not prune by current bounds: moving/rotating bodies can enter
+        // the swept area later in the tick.
+        for(const auto& row:cache->obstacles)
+            visit(row.box,0,world.kinematic_velocity(row.id).value_or(Vec3{}),nullptr,row.id);
+        for(const auto& row:cache->dynamic)if(const auto* body=world.body(row.id))
+            for(const auto& box:row.shape.boxes)visit(box,row.id,body->point_velocity(box.center),body,0);
+    }else{
+        for(const auto& [id,box]:world.obstacles())visit(box,0,world.kinematic_velocity(id).value_or(Vec3{}),nullptr,id);
+        for(auto id:props)if(const auto* body=world.body(id)){
+            const auto shape=collider(*body);
+            for(const auto& box:shape.boxes)visit(box,id,body->point_velocity(box.center),body,0);
+        }
     }
     return best;
 }

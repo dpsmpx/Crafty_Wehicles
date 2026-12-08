@@ -66,6 +66,40 @@ int main(){
     auto turned=tire_shape({0,0.6,0},up,{1,0,0},0.49);
     check(turned&&tire_side_contact(wall,*turned,up,{}),"steered tire uses rotated geometry");
     check(!tire_shape({},up,up,0.49)&&!tire_shape({},up,forward,NAN),"invalid tire basis");
+    // Shared prepass geometry retains exact selected contact and tie order
+    // for static, moving and registered compound obstacles.
+    {
+        World mixed;
+        check(mixed.add_kinematic_box(41,{0,0.2,0},{1,0.2,1},{0.5,0,0}),"cached moving platform");
+        check(mixed.add_obstacle(42,{0.22,0.7,0},{0.1,0.6,0.5}),"cached wall");
+        std::vector<MassBox> cells;
+        for(int z=-1;z<=1;++z){
+            MassBox cell;cell.center={0,0,double(z)};cell.half={0.4,0.2,0.4};cell.mass=5;cells.push_back(cell);
+        }
+        auto compound=Body::compound(cells,{2,0.4,0});
+        check(compound&&mixed.add_body(43,std::move(*compound)),"cached compound");
+        const std::vector<BodyId> registered{43,999,43};
+        const TireObstacleCache cache(mixed,registered);
+        check(cache.obstacles.size()==2&&cache.dynamic.size()==2&&cache.dynamic.front().areas.size()==3,"cache preserves traversal and skips missing IDs");
+        for(double x:{-1.0,0.0,0.1,1.0,2.0,3.0})for(double angle:{0.0,0.4}){
+            const Vec3 direction{std::sin(angle),0,std::cos(angle)};
+            const Vec3 mount{x,1.1,0};
+            const auto direct=finite_tire_contact(mixed,Ground{},mount,up,direction,0.49,0.7,registered);
+            const auto reused=finite_tire_contact(mixed,Ground{},mount,up,direction,0.49,0.7,registered,&cache);
+            check(bool(direct)==bool(reused),"cached tread presence");
+            if(direct)check(direct->dynamic_body==reused->dynamic_body&&direct->hit.length==reused->hit.length&&
+                norm(direct->hit.point-reused->hit.point)==0&&norm(direct->hit.normal-reused->hit.normal)==0&&
+                norm(direct->surface_velocity-reused->surface_velocity)==0&&direct->hit.surface==reused->hit.surface,"cached tread exact parity");
+            const auto proxy=tire_shape(mount-up*0.4,up,direction,0.49);
+            check(bool(proxy),"cache tire");
+            const auto direct_side=tire_side_contact(mixed,*proxy,up,registered);
+            const auto reused_side=tire_side_contact(mixed,*proxy,up,registered,&cache);
+            check(bool(direct_side)==bool(reused_side),"cached side presence");
+            if(direct_side)check(direct_side->dynamic_body==reused_side->dynamic_body&&direct_side->depth==reused_side->depth&&
+                norm(direct_side->point-reused_side->point)==0&&norm(direct_side->normal-reused_side->normal)==0&&
+                norm(direct_side->surface_velocity-reused_side->surface_velocity)==0,"cached side exact parity");
+        }
+    }
     cv::domain::Blueprint b;
     auto add=[&](const char* kind,cv::vehicle::Cell p){check(cv::domain::add_part(b,kind,p)==cv::domain::Fault::none,"part");};
     for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)add("block",{x,0,z});
