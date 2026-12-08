@@ -36,7 +36,7 @@ jobs:
           retention-days: 14
 
   windows-lan:
-    runs-on: [self-hosted, Windows, X64, DP]
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
