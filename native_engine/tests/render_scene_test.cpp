@@ -1055,6 +1055,46 @@ int main(){
         marker_roster.competition=cv::net::Competition::service_duel;r::Batches service_markers;r::append_match_markers(service_markers,marker_ground,marker_roster);
         check(service_markers.boxes.size()==8,"two service pad outlines");
     }
+    {
+        cv::net::Roster race_context;race_context.epoch=77;race_context.tick=120;race_context.elapsed=120;race_context.capacity=2;race_context.round=1;
+        race_context.players={1,2};race_context.competition=cv::net::Competition::race;race_context.phase=cv::net::MatchPhase::running;
+        race_context.members={{1,1,0,0,true},{2,2,0,0,true}};race_context.members[0].checkpoints=1;
+        replay::Sample perspective_sample{0,0,0,camera,before,race_context,{},1u,{}};
+        auto perspective_bytes=replay::encode_sample(perspective_sample);check(perspective_bytes.has_value(),"CRF5 perspective encode");
+        auto perspective_decoded=replay::decode_sample(*perspective_bytes);check(perspective_decoded&&perspective_decoded->viewer==1u,"CRF5 perspective roundtrip");
+        perspective_sample.viewer=3u;check(!replay::encode_sample(perspective_sample),"reject unknown recording player");
+        perspective_sample.viewer.reset();auto old_context=replay::encode_sample(perspective_sample);
+        check(old_context&&replay::decode_sample(*old_context)&&!replay::decode_sample(*old_context)->viewer,"CRF4 retains unknown viewer");
+        cv::net::CargoProgress cargo_context{77,120,120,0,0,2,cv::maps::Result::running};
+        r::CargoMarker cargo_shape{7,-4,2};
+        replay::Sample cargo_sample{0,0,0,camera,before,{},cargo_context,{},cargo_shape};
+        auto cargo_bytes=replay::encode_sample(cargo_sample);check(cargo_bytes.has_value(),"CRF5 cargo encode");
+        auto cargo_decoded=replay::decode_sample(*cargo_bytes);
+        check(cargo_decoded&&cargo_decoded->cargo_marker&&cargo_decoded->cargo_marker->x==7&&cargo_decoded->cargo_marker->z==-4&&cargo_decoded->cargo_marker->radius==2,"cargo marker roundtrip");
+        cargo_sample.cargo_marker->radius=101;check(!replay::encode_sample(cargo_sample),"reject oversized cargo marker");
+        cargo_sample.cargo_marker=cargo_shape;cargo_sample.cargo.reset();check(!replay::encode_sample(cargo_sample),"reject marker without cargo progress");
+        replay::Timeline perspective_timeline;perspective_timeline.start(0);
+        check(perspective_timeline.observe(0,0,before,camera,0,&race_context,nullptr,1u)==replay::Timeline::Append::stored,"record race perspective");
+        check(perspective_timeline.observe(50000,6,before,camera,0,nullptr,&cargo_context,{},cargo_shape)==replay::Timeline::Append::stored,"record cargo geometry");
+        cargo_context.result=cv::maps::Result::success;cargo_context.completed=2;
+        check(perspective_timeline.observe(100000,12,before,camera,0,nullptr,&cargo_context)==replay::Timeline::Append::stored,"terminal cargo without marker");
+        perspective_timeline.stop();
+        Ground perspective_ground;perspective_ground.height=2;
+        auto perspective_terrain=replay::encode_ground(perspective_ground);check(perspective_terrain.has_value(),"perspective terrain");
+        auto perspective_archive=replay::pack_archive(perspective_timeline,*perspective_terrain);check(perspective_archive.has_value(),"perspective archive");
+        auto perspective_restored=replay::Archive::decode(*perspective_archive);check(perspective_restored.has_value(),"perspective archive roundtrip");
+        replay::Playback perspective_player(std::move(*perspective_restored));
+        r::Batches perspective_plain;r::scene_batches_into(perspective_plain,before,r::SpringStyle::simple,false);
+        const auto perspective_count=perspective_plain.boxes.size();
+        check(perspective_player.select(0,true,r::SpringStyle::simple)&&perspective_player.batches().boxes.size()==perspective_count+3&&
+              perspective_player.batches().boxes[perspective_count].color==std::array<float,3>{0.35f,0.4f,0.4f}&&
+              perspective_player.batches().boxes[perspective_count+1].color==std::array<float,3>{0.25f,0.85f,0.35f},"recording player race progress colors");
+        check(perspective_player.select(50000,false,r::SpringStyle::simple)&&perspective_player.batches().boxes.size()==perspective_count+4&&
+              std::abs(perspective_player.batches().boxes[perspective_count].model[13]-2.07f)<0.001f,"cargo square uses recorded terrain");
+        check(perspective_player.select(99999,true,r::SpringStyle::simple)&&perspective_player.batches().boxes.size()==perspective_count+4,"hold cargo geometry until terminal sample");
+        check(perspective_player.select(100000,true,r::SpringStyle::simple)&&perspective_player.batches().boxes.size()==perspective_count,"terminal goal marker removed");
+        check(perspective_player.select(50000,true,r::SpringStyle::simple)&&perspective_player.batches().boxes.size()==perspective_count+4,"reverse seek restores cargo marker");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
