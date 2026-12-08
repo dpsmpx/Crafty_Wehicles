@@ -95,14 +95,21 @@ final class ReplayJournal {
             frames.write(data,chunk.framesAt,data.length-4-chunk.framesAt);count+=chunk.count;
         }
         if(count==0||ground==null)return null;
-        ByteArrayOutputStream archive=new ByteArrayOutputStream();
-        put32(archive,0x32505243L);put32(archive,count);put32(archive,ground.length);archive.write(ground);
-        ByteArrayOutputStream inner=new ByteArrayOutputStream();
-        put32(inner,0x31505243L);put32(inner,count);frames.writeTo(inner);
-        byte[] payload=inner.toByteArray();put32(inner,crc(payload,payload.length));
-        inner.writeTo(archive);
-        byte[] outer=archive.toByteArray();put32(archive,crc(outer,outer.length));
-        return archive.toByteArray();
+        // Allocate the final archive once; do not make multiple full-size copies
+        // of a potentially 32 MiB recording while calculating nested checksums.
+        byte[] archive=new byte[28+ground.length+frames.size()];
+        java.nio.ByteBuffer out=java.nio.ByteBuffer.wrap(archive).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        out.putInt(0x32505243).putInt(count).putInt(ground.length).put(ground);
+        int innerStart=out.position();
+        out.putInt(0x31505243).putInt(count);
+        frames.writeTo(new OutputStream(){
+            @Override public void write(int value){out.put((byte)value);}
+            @Override public void write(byte[] bytes,int offset,int length){out.put(bytes,offset,length);}
+        });
+        CRC32 innerCrc=new CRC32();innerCrc.update(archive,innerStart,out.position()-innerStart);
+        out.putInt((int)innerCrc.getValue());
+        out.putInt((int)crc(archive,out.position()));
+        return archive;
     }
     private static void clear(File dir){
         File[] files=dir.listFiles();if(files!=null)for(File f:files)
