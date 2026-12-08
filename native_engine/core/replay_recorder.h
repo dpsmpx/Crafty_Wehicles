@@ -34,9 +34,9 @@ public:
         ++serial_;tick_=0;automatic_=automatic;timeline_.start(now);return true;
     }
     void stop(){timeline_.stop();}
-    void observe(std::uint64_t now,unsigned ticks,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio){
-        if(!active())return;
-        tick_+=ticks;timeline_.observe(now,tick_,scene,camera,audio);
+    Timeline::Append observe(std::uint64_t now,unsigned ticks,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr){
+        if(!active())return Timeline::Append::ignored;
+        tick_+=ticks;return timeline_.observe(now,tick_,scene,camera,audio,roster,cargo);
     }
     // CRJ1 is a private recovery chunk, not a public replay format.
     // Header: magic, first frame index, frame count, terrain byte count.
