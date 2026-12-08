@@ -1000,6 +1000,24 @@ int main(){
     auto archive=timeline.finish();check(archive&&archive->size()==timeline.bytes(),"exact archive byte count");
     auto imported=replay::Timeline::decode(*archive);check(imported&&imported->count()==2&&imported->duration()==150000&&imported->missed()==2,"archive roundtrip");
     replay::Playback playback(std::move(*imported));
+    check(playback.audio_between(-1,0)==0&&playback.audio_between(0,149999)==0,"replay cues do not precede timestamp");
+    check((playback.audio_between(149999,150000)&255)==(cv::play::AudioFrame::impact|cv::play::AudioFrame::pulse),"replay crossed cues");
+    check((playback.audio_between(150000,150000)&255)==0&&playback.audio_between(150000,0)==0,"no repeated or reverse cues");
+    {
+        replay::Timeline sounds;sounds.start(0);
+        const auto motor=std::uint64_t(70)<<8;
+        check(sounds.observe(0,0,before,camera,motor|cv::play::AudioFrame::pulse)==replay::Timeline::Append::stored&&
+            sounds.observe(50000,6,before,camera,motor|cv::play::AudioFrame::impact)==replay::Timeline::Append::stored&&
+            sounds.observe(400000,48,scene,camera,cv::play::AudioFrame::success)==replay::Timeline::Append::stored,"sound recording");
+        sounds.stop();auto sound_bytes=sounds.finish();check(sound_bytes.has_value(),"sound archive");
+        auto decoded_sounds=replay::Timeline::decode(*sound_bytes);check(decoded_sounds.has_value(),"decode sound archive");
+        replay::Playback sound_player(std::move(*decoded_sounds));
+        check(sound_player.audio_between(-1,0)==(motor|cv::play::AudioFrame::pulse),"start sound");
+        check(sound_player.audio_between(0,50000)==(motor|cv::play::AudioFrame::impact),"cross sound");
+        check(sound_player.audio_between(50000,100000)==motor&&sound_player.audio_between(100000,200000)==0,"fresh loops and silent gaps");
+        check(sound_player.audio_between(0,400000)==0,"discard old cues after long stall");
+        check(sound_player.audio_between(350000,400000)==cv::play::AudioFrame::success,"terminal sound");
+    }
     check(playback.count()==2&&playback.duration()==150000,"playback metadata");
     check(playback.step(0,1)==150000&&playback.step(150000,-1)==0&&playback.step(149999,-1)==0,"exact sample stepping");
     check(playback.select(0,true,cv::render::SpringStyle::simple),"original camera");

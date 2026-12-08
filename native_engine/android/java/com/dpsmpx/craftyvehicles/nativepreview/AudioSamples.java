@@ -19,6 +19,8 @@ final class AudioSamples {
     static int equipmentPan(long sample){return (int)((sample>>>57)&31)*100/31;}
     static float stereoLeft(int pan){return Math.min(1,2*(100-clamp(pan,0,100))/100f);}
     static float stereoRight(int pan){return Math.min(1,2*clamp(pan,0,100)/100f);}
+    static float playbackRate(float base,float speed){return Math.max(0.5f,Math.min(2f,base*speed));}
+    static long eventsOnly(long sample){return sample&~((127L<<8)|(((1L<<21)-1)<<29));}
     static float pitch(int level){return 0.65f+0.009f*clamp(level,0,100);}
     static float gain(int level){return 0.12f+0.38f*clamp(level,0,100)/100f;}
     static byte[] wav(int id){

@@ -59,6 +59,7 @@ public final class NativeActivity extends Activity {
     private static native String inspectReplayArchive(byte[] data);
     private static native boolean loadReplay(long handle,byte[] data,int count,long duration,long missed);
     private static native long stepReplay(long handle,long time,int direction);
+    private static native long replayAudio(long handle,long from,long time);
     private static native void closeReplay(long handle);
     private static native boolean frameReplay(long handle,int w,int h,long time,boolean original,float yaw,float pitch,float zoom,float dx,float dz,boolean coil,int cap,int scale,boolean linear,boolean material,boolean fxaa,boolean texture,int brightness,int samples,boolean models);
     private static native boolean importBlueprint(long handle,byte[] data);
@@ -2100,7 +2101,7 @@ public final class NativeActivity extends Activity {
         java.util.List<ReplayStore.Entry> rows=replayStore.entries();
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
         menuNote(body,tr("Replay library")+" · "+rows.size()+" · "+replaySize(ReplayStore.total(rows)));
-        menuNote(body,"Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced.");
+        menuNote(body,"Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced.");
         if(rows.isEmpty())menuNote(body,"No saved replays");
         AlertDialog[] holder={null};
         menuRow(body,"Import replay file",()->{holder[0].dismiss();chooseReplayDocument(null);},
@@ -2227,7 +2228,7 @@ public final class NativeActivity extends Activity {
         if(paused||modePending||handle==0||!editing||mapEditing){
             Toast.makeText(this,tr("Open replays from the private garage"),Toast.LENGTH_LONG).show();return;
         }
-        clearInput();modePending=true;replayLoading=true;
+        clearInput();resetReplayAudio();modePending=true;replayLoading=true;
         final long owner=handle,generation=++replayLoadGeneration;
         final ReplayStore store=replayStore;
         Toast.makeText(this,tr("Loading replay"),Toast.LENGTH_SHORT).show();
@@ -2249,7 +2250,7 @@ public final class NativeActivity extends Activity {
                     replayLoading=false;
                     if(!ok){modePending=false;Toast.makeText(this,tr("Could not open replay"),Toast.LENGTH_LONG).show();return;}
                     replayDragging=false;mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
-                    replayNotice.setText(tr(recordedTerrain?"Recorded terrain; objectives and sound are not reproduced.":"Scene only — original terrain unavailable; objectives and sound are not reproduced."));
+                    replayNotice.setText(tr(recordedTerrain?"Recorded terrain and synthesized sound; objectives not reproduced.":"Scene only — original terrain unavailable; recorded synthesized sound; objectives not reproduced."));
                     replaySeek.setMax((int)((entry.duration+999)/1000));replaySeek.setProgress(0);
                     replayClockLabel.setText(ReplayStatus.clock(0)+" / "+ReplayStatus.clock(entry.duration));
                     replayPlay.setText(tr("Play"));replayCamera.setText(tr("Original camera"));replayOverlay.setVisibility(View.VISIBLE);
@@ -2257,10 +2258,14 @@ public final class NativeActivity extends Activity {
             });
         },"CV-Replay-read").start();
     }
+    private void resetReplayAudio(){
+        ++audioGeneration;
+        if(audio!=null)audio.silence();
+    }
     private void replayStep(int direction){
         final long owner=handle,generation=replayLoadGeneration;
         if(!replayViewing||owner==0)return;
-        playbackClock.pause(replayNow());
+        playbackClock.pause(replayNow());resetReplayAudio();
         view.queueEvent(()->{
             if(generation!=replayLoadGeneration||owner!=handle||!replayViewing)return;
             long time=stepReplay(owner,playbackClock.position(replayNow()),direction);
@@ -2269,7 +2274,7 @@ public final class NativeActivity extends Activity {
     }
     private void exitReplayViewer(){
         final long generation=++replayLoadGeneration;replayLoading=false;clearInput();
-        playbackClock.pause(replayNow());replayOverlay.setVisibility(View.GONE);replayDragging=false;
+        playbackClock.pause(replayNow());resetReplayAudio();replayOverlay.setVisibility(View.GONE);replayDragging=false;
         final long owner=handle;
         view.queueEvent(()->{
             if(owner!=handle)return;
@@ -2285,6 +2290,21 @@ public final class NativeActivity extends Activity {
         float dx,dz;synchronized(cameraLock){dx=replayPanX;dz=replayPanZ;replayPanX=replayPanZ=0;}
         long time=playbackClock.position(now);
         boolean ok=frameReplay(handle,width,height,time,replayOriginal,y,p,z,dx,dz,q.coil,fpsCap,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models);
+        if(now-lastAudioSample>=50&&audioQueued.compareAndSet(false,true)){
+            lastAudioSample=now;
+            final int audioVersion=audioGeneration;
+            final long replayVersion=replayLoadGeneration;
+            final ReplayClock.AudioWindow window=ok?playbackClock.audioWindow(now):null;
+            final long raw=window==null?0:replayAudio(handle,window.from,window.time);
+            final long sound=window!=null&&window.ended?AudioSamples.eventsOnly(raw):raw;
+            runOnUiThread(()->{
+                try{
+                    if(audioVersion==audioGeneration&&replayVersion==replayLoadGeneration&&replayViewing&&!paused&&!isDestroyed()&&audio!=null&&
+                        (window==null||window.epoch==playbackClock.audioEpoch()))
+                        audio.accept(sound,window==null?1:window.speed);
+                }finally{audioQueued.set(false);}
+            });
+        }
         if(now-lastReplayUi<100)return;
         lastReplayUi=now;final long generation=replayLoadGeneration;
         runOnUiThread(()->{
@@ -5638,7 +5658,7 @@ public final class NativeActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
         });
         menuNote(body,"A lower limit removes oldest ordinary recordings only after the next successful save. Favorites are protected.");
-        menuNote(body,"Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced.");
+        menuNote(body,"Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced.");
         captureSettings=()->{d.replayAuto=automatic.isChecked();d.replayLimit=count.getProgress()+1;};
     }
     private void settingsDiagnostics(LinearLayout body,SettingsDraft d){
@@ -5969,16 +5989,16 @@ public final class NativeActivity extends Activity {
         replayClockLabel=new TextView(this);replayClockLabel.setTextColor(Color.WHITE);replayOverlay.addView(replayClockLabel);
         replaySeek=new SeekBar(this);replayOverlay.addView(replaySeek,new LinearLayout.LayoutParams(-1,dp(48)));
         replaySeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onStartTrackingTouch(SeekBar s){replayDragging=true;}
-            public void onProgressChanged(SeekBar s,int v,boolean user){if(user){playbackClock.seek(v*1000L,replayNow());replayClockLabel.setText(ReplayStatus.clock(v*1000L)+" / "+ReplayStatus.clock(playbackClock.duration()));}}
+            public void onStartTrackingTouch(SeekBar s){replayDragging=true;playbackClock.pause(replayNow());resetReplayAudio();}
+            public void onProgressChanged(SeekBar s,int v,boolean user){if(user){playbackClock.pause(replayNow());playbackClock.seek(v*1000L,replayNow());resetReplayAudio();replayClockLabel.setText(ReplayStatus.clock(v*1000L)+" / "+ReplayStatus.clock(playbackClock.duration()));}}
             public void onStopTrackingTouch(SeekBar s){replayDragging=false;}
         });
         LinearLayout transport=new LinearLayout(this);
-        replayPlay=toggle("Play",()->playbackClock.toggle(replayNow()));transport.addView(replayPlay);
+        replayPlay=toggle("Play",()->{playbackClock.toggle(replayNow());resetReplayAudio();});transport.addView(replayPlay);
         transport.addView(toggle("◀",()->replayStep(-1)));transport.addView(toggle("▶",()->replayStep(1)));
-        transport.addView(toggle("0.5×",()->playbackClock.speed(0.5,replayNow())));
-        transport.addView(toggle("1×",()->playbackClock.speed(1,replayNow())));
-        transport.addView(toggle("2×",()->playbackClock.speed(2,replayNow())));
+        transport.addView(toggle("0.5×",()->{playbackClock.speed(0.5,replayNow());resetReplayAudio();}));
+        transport.addView(toggle("1×",()->{playbackClock.speed(1,replayNow());resetReplayAudio();}));
+        transport.addView(toggle("2×",()->{playbackClock.speed(2,replayNow());resetReplayAudio();}));
         replayCamera=toggle("Original camera",()->{replayOriginal=!replayOriginal;replayCamera.setText(tr(replayOriginal?"Original camera":"Free camera"));});
         transport.addView(replayCamera);
         transport.addView(toggle("+",()->{synchronized(cameraLock){zoom*=0.85f;}}));
@@ -5990,7 +6010,7 @@ public final class NativeActivity extends Activity {
         transport.addView(toggle("Close",()->exitReplayViewer()));
         HorizontalScrollView replayControls=new HorizontalScrollView(this);replayControls.addView(transport);
         replayOverlay.addView(replayControls,new LinearLayout.LayoutParams(-1,-2));
-        replayNotice=new TextView(this);replayNotice.setTextColor(Color.WHITE);replayNotice.setText(tr("Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced."));replayOverlay.addView(replayNotice);
+        replayNotice=new TextView(this);replayNotice.setTextColor(Color.WHITE);replayNotice.setText(tr("Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced."));replayOverlay.addView(replayNotice);
         replayOverlay.setVisibility(View.GONE);root.addView(replayOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         setContentView(root);root.requestApplyInsets();
         if(handle==0){status.setText("ERROR: demo creation");closeMainMenu();}

@@ -26,6 +26,8 @@ public final class AudioSamplesTest {
         check(AudioSamples.cues(motion)==0&&AudioSamples.engine(motion)==0);
         check(AudioSamples.engine(-1)==100&&AudioSamples.clamp(-2,0,100)==0);
         check(AudioSamples.pitch(0)<AudioSamples.pitch(100)&&AudioSamples.gain(0)<AudioSamples.gain(100));
+        check(AudioSamples.playbackRate(1,0.5f)==0.5f&&AudioSamples.playbackRate(1.5f,2)==2&&AudioSamples.playbackRate(0.65f,0.5f)==0.5f);
+        check(AudioSamples.eventsOnly(motion|packed)==((motion|packed)&~((127L<<8)|(((1L<<21)-1)<<29))));
         try{AudioSamples.wav(AudioSamples.COUNT);throw new AssertionError();}catch(IllegalArgumentException expected){}
     }
 }

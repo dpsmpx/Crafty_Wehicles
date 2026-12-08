@@ -121,6 +121,32 @@ public:
         }
         return true;
     }
+    // Recorded synthesized sound state. Continuous levels use the latest
+    // sample only while fresh. Events are crossed once in (from,time].
+    // A long rendering stall discards old cues rather than bursting them.
+    std::uint64_t audio_between(std::int64_t from,std::uint64_t time)const{
+        using U=std::uint64_t;
+        constexpr U continuous=(127ull<<8)|(((1ull<<21)-1)<<29);
+        constexpr U remote=((1ull<<14)-1)<<15;
+        constexpr U equipment=((1ull<<12)-1)<<50;
+        if(!count()||from<-1)return 0;
+        time=std::min(time,duration());
+        if(from>=0&&static_cast<U>(from)>time)return 0;
+        const auto last=timeline_.index_at(time);
+        if(timeline_.time_at(last)>time)return 0;
+        U result=time-timeline_.time_at(last)<=2*interval_us?timeline_.audio_at(last)&continuous:0;
+        if(time-(from<0?0:static_cast<U>(from))>250000)return result;
+        const auto first=from<0?0:timeline_.index_at(static_cast<U>(from));
+        for(std::size_t k=first;k<=last;++k){
+            const auto stamp=timeline_.time_at(k);
+            if(from>=0&&stamp<=static_cast<U>(from))continue;
+            const auto sound=timeline_.audio_at(k);
+            result|=sound&255ull;
+            if(sound&play::AudioFrame::remote_pulse)result=(result&~remote)|(sound&remote);
+            if((sound>>50)&3ull)result=(result&~equipment)|(sound&equipment);
+        }
+        return result;
+    }
     const render::Batches& batches()const{return batches_;}
     const render::OrbitCamera& camera()const{return original_?presented_:free_;}
 };

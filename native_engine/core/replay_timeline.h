@@ -84,7 +84,7 @@ public:
     enum class State {idle,recording,complete,limit,invalid};
     enum class Append {ignored,stored,stopped};
 private:
-    struct Entry {std::uint64_t time,tick;Bytes bytes;};
+    struct Entry {std::uint64_t time,tick,audio;Bytes bytes;};
     std::vector<Entry> entries_;
     std::size_t bytes_=12,limit_=archive_limit;
     std::uint64_t origin_=0,last_seen_=0,audio_=0,missed_=0;
@@ -111,7 +111,7 @@ public:
         if(!encoded){state_=State::invalid;return Append::stopped;}
         if(entries_.size()>=count_limit||bytes_>limit_||encoded->size()+4>limit_-bytes_){state_=State::limit;return Append::stopped;}
         if(!entries_.empty())missed_+=(time-entries_.back().time)/interval_us-1;
-        bytes_+=encoded->size()+4;entries_.push_back({time,tick,std::move(*encoded)});audio_=0;return Append::stored;
+        bytes_+=encoded->size()+4;entries_.push_back({time,tick,audio_,std::move(*encoded)});audio_=0;return Append::stored;
     }
     std::size_t index_at(std::uint64_t time)const{
         if(entries_.empty())return 0;
@@ -120,6 +120,7 @@ public:
         return static_cast<std::size_t>(it-entries_.begin());
     }
     std::uint64_t time_at(std::size_t i)const{return entries_.empty()?0:entries_[std::min(i,entries_.size()-1)].time;}
+    std::uint64_t audio_at(std::size_t i)const{return i<entries_.size()?entries_[i].audio:0;}
     std::optional<Sample> sample_at(std::size_t i)const{return i<entries_.size()?decode_sample(entries_[i].bytes):std::nullopt;}
     std::optional<Sample> at(std::uint64_t time)const{return sample_at(index_at(time));}
     // Copy only newly captured complete frames, bounded independently
@@ -162,7 +163,7 @@ public:
             if(!sample||(!result.entries_.empty()&&(sample->time_us<=result.entries_.back().time||
                sample->time_us-result.entries_.back().time<interval_us||sample->tick<result.entries_.back().tick)))return std::nullopt;
             if(!result.entries_.empty())result.missed_+=(sample->time_us-result.entries_.back().time)/interval_us-1;
-            result.entries_.push_back({sample->time_us,sample->tick,Bytes(data.begin(),data.end())});pos+=length;
+            result.entries_.push_back({sample->time_us,sample->tick,sample->audio,Bytes(data.begin(),data.end())});pos+=length;
         }
         if(pos!=end)return std::nullopt;
         result.bytes_=bytes.size();result.state_=State::complete;return result;

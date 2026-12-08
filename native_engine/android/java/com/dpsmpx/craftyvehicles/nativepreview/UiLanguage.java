@@ -8,9 +8,9 @@ import java.util.Map;
 final class UiLanguage {
     private static final Map<String,String> RU=new HashMap<>();
     static {
-        RU.put("Scene only — original terrain unavailable; objectives and sound are not reproduced.","Только сцена — исходный рельеф недоступен. Цели и звук не воспроизводятся.");
-        RU.put("Recorded terrain; objectives and sound are not reproduced.","Записанный рельеф. Цели и звук не воспроизводятся.");
-        RU.put("Recorded scenes and terrain. Earlier recordings use neutral terrain. Objectives and sound are not reproduced.","Записанные сцены и рельеф. В старых записях используется нейтральная поверхность. Цели и звук не воспроизводятся.");
+        RU.put("Scene only — original terrain unavailable; recorded synthesized sound; objectives not reproduced.","Только сцена — исходный рельеф недоступен. Записанные синтезированные звуки; цели не воспроизводятся.");
+        RU.put("Recorded terrain and synthesized sound; objectives not reproduced.","Записанный рельеф и синтезированные звуки; цели не воспроизводятся.");
+        RU.put("Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced.","Записанные сцены, рельеф и синтезированные звуки. В старых записях используется нейтральная поверхность. Цели не воспроизводятся.");
         RU.put("Watch replay","Смотреть реплей");
         RU.put("Import replay file","Импортировать файл реплея");
         RU.put("Export replay file","Экспортировать файл реплея");

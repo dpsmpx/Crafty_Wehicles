@@ -260,3 +260,7 @@ From garage share a saved replay through Android chooser, read exact bytes with 
 
 ### CL-R08 — active replay checkpoints
 Start a local manual/automatic recording, inspect checkpoint samples in recording menu. Force-stop process after several checkpoints; reopen and use recovery. Verify contiguous prefix, terrain, original ID, correct recording flag, no career/draft change, no duplicate if normal archive exists, favorites protected at quota, torn/missing chunk stops recovery and invalid archive retained. Stop normally and verify journal cleanup. Compare FPS/120 Hz and frame time with recording disabled/enabled, long runs and low storage. Only committed segments recover; latest unsynced interval can be lost, current-process journals excluded. Physical acceptance pending.
+
+
+### CL-R06 — replay synthesized audio
+Record local drive with motor, pulse, impact and terminal objective cues; play at 0.5/1/2x, pause, seek/step backwards and forwards, resume, restart at end, change camera, background and regain focus. Verify no premature or repeated cues, no stale motor loops during pause/large gaps/end, terminal cue once on normal finish, existing volume/mute respected. Sound is synthesized from packed recorded state and event bits, not original PCM; coalescing and rate limits apply. Validate old CRP1/CRP2 and recovered journals, record/playback FPS and 120 Hz separately. Actual sound synchronization on device pending.

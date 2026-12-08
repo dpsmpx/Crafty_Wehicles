@@ -65,12 +65,14 @@ final class GameAudio implements AutoCloseable {
         if(!focused)stop(); // even duck requests silence the game, rather than compete
         if(change==AudioManager.AUDIOFOCUS_LOSS)abandon();
     }
-    void accept(long sample){
+    void accept(long sample){accept(sample,1);}
+    void silence(){stop();}
+    void accept(long sample,float speed){
         if(closed||pool==null||!active||!enabled||!focused||volume==0)return;
         int level=AudioSamples.engine(sample),cues=AudioSamples.cues(sample);
         if(level==0)stopEngine();
         else if(loaded[AudioSamples.ENGINE]){
-            float gain=volume*AudioSamples.gain(level),pitch=AudioSamples.pitch(level);
+            float gain=volume*AudioSamples.gain(level),pitch=AudioSamples.playbackRate(AudioSamples.pitch(level),speed);
             if(engineStream==0)engineStream=pool.play(ids[AudioSamples.ENGINE],gain,gain,3,-1,pitch);
             else{pool.setVolume(engineStream,gain,gain);pool.setRate(engineStream,pitch);}
         }
@@ -78,7 +80,7 @@ final class GameAudio implements AutoCloseable {
         if(rolling==0||attenuation==0||(cues&24)!=0)stopRolling();
         else if(loaded[AudioSamples.ENGINE]){
             float gain=volume*AudioSamples.gain(rolling)*attenuation/100f*0.55f;
-            float left=gain*AudioSamples.stereoLeft(pan),right=gain*AudioSamples.stereoRight(pan),pitch=AudioSamples.pitch(rolling);
+            float left=gain*AudioSamples.stereoLeft(pan),right=gain*AudioSamples.stereoRight(pan),pitch=AudioSamples.playbackRate(AudioSamples.pitch(rolling),speed);
             if(rollingStream==0)rollingStream=pool.play(ids[AudioSamples.ENGINE],left,right,2,-1,pitch);
             else{pool.setVolume(rollingStream,left,right);pool.setRate(rollingStream,pitch);}
         }
@@ -97,7 +99,7 @@ final class GameAudio implements AutoCloseable {
             }
             // Never let a distant event evict the local engine or terminal cue.
             int priority=id==AudioSamples.SUCCESS||id==AudioSamples.FAILURE?4:id==AudioSamples.REMOTE_PULSE?0:1;
-            streams[id]=pool.play(ids[id],left,right,priority,0,1);
+            streams[id]=pool.play(ids[id],left,right,priority,0,AudioSamples.playbackRate(1,speed));
         }
         int equipment=AudioSamples.remoteEquipment(sample);
         if(equipment>0&&equipment<=2&&AudioSamples.equipmentGain(sample)>0&&(cues&24)==0&&(lastRemoteEquipment==0||now-lastRemoteEquipment>=180)){
@@ -107,7 +109,7 @@ final class GameAudio implements AutoCloseable {
                 if(remoteEquipmentStream!=0)pool.stop(remoteEquipmentStream);
                 float gain=volume*0.55f*AudioSamples.equipmentGain(sample)/100f;
                 int epan=AudioSamples.equipmentPan(sample);
-                remoteEquipmentStream=pool.play(ids[id],gain*AudioSamples.stereoLeft(epan),gain*AudioSamples.stereoRight(epan),0,0,1);
+                remoteEquipmentStream=pool.play(ids[id],gain*AudioSamples.stereoLeft(epan),gain*AudioSamples.stereoRight(epan),0,0,AudioSamples.playbackRate(1,speed));
             }
         }
     }

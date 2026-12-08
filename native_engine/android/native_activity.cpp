@@ -871,6 +871,11 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
         return JNI_TRUE;
     }catch(...){a->playback.reset();return JNI_FALSE;}
 }
+extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_replayAudio(JNIEnv*,jclass,jlong handle,jlong from,jlong time){
+    auto* a=get(handle);
+    if(!a||!a->playback||from<-1||time<0)return 0;
+    return static_cast<jlong>(a->playback->audio_between(static_cast<std::int64_t>(from),static_cast<std::uint64_t>(time)));
+}
 extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_stepReplay(JNIEnv*,jclass,jlong handle,jlong time,jint direction){
     auto* a=get(handle);if(!a||!a->playback||time<0)return -1;
     return static_cast<jlong>(a->playback->step(static_cast<std::uint64_t>(time),direction));
