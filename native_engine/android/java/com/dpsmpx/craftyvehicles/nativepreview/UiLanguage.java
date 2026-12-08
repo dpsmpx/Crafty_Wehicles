@@ -984,6 +984,7 @@ final class UiLanguage {
         RU.put("Follow selected","Следовать за выбранной");
         RU.put("Hold other vehicles","Остановить другие машины");
         RU.put("Convoy","Колонна");
+        RU.put("Friendly vehicles","Союзные машины");RU.put("Opponents","Противники");RU.put("Victory","Победа");RU.put("Defeat","Поражение");RU.put("Team match","Командный матч");RU.put("Credits","Кредиты");
         RU.put("Vehicle equipment","Оборудование машины");
         RU.put("Activate group","Активировать группу");
         RU.put("Reload group","Перезарядить группу");
