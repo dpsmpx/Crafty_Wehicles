@@ -722,7 +722,7 @@ public final class NativeActivity extends Activity {
     private SeekBar replaySeek;
     private Button replayPlay,replayCamera;
     private boolean replayDragging,replayLoading;
-    private long lastReplayUi;
+    private long lastReplayUi,lastReplayAudio; // GL owner; independent of live renderer cadence
     private float replayPanX,replayPanZ; // cameraLock
     private String language="system";
     private boolean russian;
@@ -2244,7 +2244,7 @@ public final class NativeActivity extends Activity {
                     replayOriginal=true;replayViewing=true;
                     synchronized(cameraLock){yaw=pitch=replayPanX=replayPanZ=0;zoom=1;}
                 }
-                lastReplayUi=0;
+                lastReplayUi=0;lastReplayAudio=0;
                 runOnUiThread(()->{
                     if(generation!=replayLoadGeneration||owner!=handle||paused||isDestroyed())return;
                     replayLoading=false;
@@ -2290,8 +2290,8 @@ public final class NativeActivity extends Activity {
         float dx,dz;synchronized(cameraLock){dx=replayPanX;dz=replayPanZ;replayPanX=replayPanZ=0;}
         long time=playbackClock.position(now);
         boolean ok=frameReplay(handle,width,height,time,replayOriginal,y,p,z,dx,dz,q.coil,fpsCap,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models);
-        if(now-lastAudioSample>=50&&audioQueued.compareAndSet(false,true)){
-            lastAudioSample=now;
+        if(now-lastReplayAudio>=50&&audioQueued.compareAndSet(false,true)){
+            lastReplayAudio=now;
             final int audioVersion=audioGeneration;
             final long replayVersion=replayLoadGeneration;
             final ReplayClock.AudioWindow window=ok?playbackClock.audioWindow(now):null;
