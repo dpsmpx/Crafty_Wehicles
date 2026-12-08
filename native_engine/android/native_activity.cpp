@@ -51,6 +51,8 @@ struct App {
     std::optional<replay::Playback> playback;
     Clock::time_point replay_frame_last{};
     bool replay_auto=false;
+    std::optional<std::uint64_t> lan_replay_tick;
+    std::uint64_t lan_replay_terrain=0;
     static std::uint64_t replay_now(){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count());}
     void finish_automatic(){
         if(recording.active()&&recording.automatic()&&(results.captured(0)||results.captured(1)||results.captured(2)||results.captured(3)))recording.stop();
@@ -225,7 +227,18 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             return str(env,"ERROR: simulation");
         }
         if(a->recording.active()){
-            if(frame->replay_scene)a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed());
+            if(!frame->replay_scene)a->recording.stop();
+            else if(a->lan_replay_tick){
+                // Client physics ticks are zero. Use authoritative snapshot progress,
+                // and end the fragment at disconnect/resync or terrain replacement.
+                const auto& lan=a->session.lan();
+                if(!lan||!lan->replay_ready()||a->lan_replay_terrain!=lan->terrain_generation()||lan->snapshot_tick()<*a->lan_replay_tick||lan->snapshot_tick()-*a->lan_replay_tick>UINT32_MAX)a->recording.stop();
+                else{
+                    const auto tick=lan->snapshot_tick();
+                    a->recording.observe(App::replay_now(),static_cast<unsigned>(tick-*a->lan_replay_tick),*frame->replay_scene,a->session.camera(),frame->audio.packed());
+                    a->lan_replay_tick=tick;
+                }
+            }else if(!a->session.lan())a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed());
             else a->recording.stop();
             if(frame->audio.cues&(play::AudioFrame::success|play::AudioFrame::failure)){a->collect_results();a->finish_automatic();}
         }
@@ -790,9 +803,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             result=a->recording.status();
         }
         else if(action=="replay_start"){
-            if(previous||a->session.lan()||a->session.draft_trial_active())result="Local driving session required";
+            const auto& lan=a->session.lan();
+            if(previous||a->session.draft_trial_active())result="Local driving session required";
+            else if(lan&&!lan->replay_ready())result="Wait for synchronized LAN scene";
             else if(!a->recording.start(App::replay_now(),false,a->session.ground()))result="Recording active or unsaved";
-            else result=a->recording.status();
+            else{
+                a->lan_replay_tick.reset();
+                if(lan){a->lan_replay_tick=lan->snapshot_tick();a->lan_replay_terrain=lan->terrain_generation();}
+                result=a->recording.status();
+            }
         }
         else if(action=="replay_stop"){a->recording.stop();result=a->recording.status();}
         else if(action=="replay_ack"){
@@ -808,7 +827,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             else{
                 result=a->session.command(cmd,data);
                 if(result=="OK PLAY"){
-                    a->results.new_run();a->recording.stop();
+                    a->results.new_run();a->recording.stop();a->lan_replay_tick.reset();
                     if(a->replay_auto&&!a->session.lan()&&!a->session.draft_trial_active())a->recording.start(App::replay_now(),true,a->session.ground());
                 }else if(result=="OK EDIT")a->recording.stop();
                 else if(auto event=a->results.observe(result);!event.empty())result=std::move(event);
