@@ -1281,6 +1281,66 @@ int main(){
         repair_sample.details.condition->integrity[0]=-1;check(!replay::encode_sample(repair_sample),"reject negative integrity");
         repair_sample.details=repair_extras;repair_sample.convoy.reset();check(!replay::encode_sample(repair_sample),"reject condition without convoy");
     }
+    {
+        const std::array<std::uint8_t,9> crc_reference{'1','2','3','4','5','6','7','8','9'};
+        check(replay::crc32(crc_reference)==0xcbf43926u&&replay::crc32({})==0,"IEEE CRC32 reference");
+        replay::Recorder mixed_recorder;
+        Ground mixed_ground;mixed_ground.height=2;
+        check(mixed_recorder.start(0,false,mixed_ground),"mixed format recording");
+        check(mixed_recorder.observe(50000,6,old_scene,camera,0)==replay::Timeline::Append::stored,"mixed CRF1");
+        check(mixed_recorder.observe(100000,6,visual,camera,0)==replay::Timeline::Append::stored,"mixed CRF2");
+        check(mixed_recorder.observe(150000,6,electric_replay,camera,0)==replay::Timeline::Append::stored,"mixed CRF3");
+        cv::net::Roster mixed_roster;mixed_roster.epoch=77;mixed_roster.tick=120;mixed_roster.elapsed=120;mixed_roster.capacity=2;mixed_roster.round=1;
+        mixed_roster.players={1,2};mixed_roster.competition=cv::net::Competition::race;mixed_roster.phase=cv::net::MatchPhase::running;
+        mixed_roster.members={{1,1,0,0,true},{2,2,0,0,true}};
+        check(mixed_recorder.observe(200000,6,before,camera,0,&mixed_roster)==replay::Timeline::Append::stored,"mixed CRF4");
+        check(mixed_recorder.observe(250000,6,before,camera,0,&mixed_roster,nullptr,1u)==replay::Timeline::Append::stored,"mixed CRF5");
+        replay::LocalObjective mixed_local{replay::LocalKind::training,cv::maps::Result::running,0,2,120,0,cv::maps::Medal::none,{}};
+        check(mixed_recorder.observe(300000,6,before,camera,0,nullptr,nullptr,{},{},mixed_local)==replay::Timeline::Append::stored,"mixed CRF6");
+        replay::AiMatch mixed_ai;mixed_ai.mode=8;mixed_ai.gates=3;mixed_ai.ticks=120;mixed_ai.friendly=1;mixed_ai.enemy=1;
+        check(mixed_recorder.observe(350000,6,before,camera,0,nullptr,nullptr,{},{},{},mixed_ai)==replay::Timeline::Append::stored,"mixed CRF7");
+        replay::LocalObjective mixed_convoy{replay::LocalKind::convoy,cv::maps::Result::running,0,3,120,0,cv::maps::Medal::none,{}};
+        replay::ConvoyDetail mixed_detail;mixed_detail.selected=1;mixed_detail.flags=replay::ConvoyDetail::route;
+        check(mixed_recorder.observe(400000,6,before,camera,0,nullptr,nullptr,{},{},mixed_convoy,{},mixed_detail)==replay::Timeline::Append::stored,"mixed CRF8");
+        replay::ReplayDetails mixed_extras;mixed_extras.targets={{{1,2,3},0.5}};
+        check(mixed_recorder.observe(450000,6,before,camera,cv::play::AudioFrame::impact,nullptr,nullptr,{},{},mixed_local,{},{},mixed_extras)==replay::Timeline::Append::stored,"mixed CRF9");
+        const auto mixed_serial=mixed_recorder.serial();
+        auto mixed_chunk=mixed_recorder.checkpoint(mixed_serial,0);
+        check(mixed_chunk.has_value(),"mixed recovery chunk");
+        cv::net::Reader mixed_header(std::span<const std::uint8_t>(*mixed_chunk).first(16));
+        check(mixed_header.u32()==0x314a5243u&&mixed_header.u32()==0&&mixed_header.u32()==9,"all versions in checkpoint");
+        const auto mixed_terrain_size=mixed_header.u32();
+        std::size_t mixed_offset=16+mixed_terrain_size;
+        for(unsigned version=1;version<=9;++version){
+            cv::net::Reader frame_length(std::span<const std::uint8_t>(*mixed_chunk).subspan(mixed_offset,4));
+            const auto length=frame_length.u32();mixed_offset+=4;
+            const auto data=std::span<const std::uint8_t>(*mixed_chunk).subspan(mixed_offset,length);
+            check(cv::net::Reader(data).u32()==0x30465243u+(version<<24)&&replay::decode_sample(data).has_value(),"checkpoint version and decode");
+            mixed_offset+=length;
+        }
+        check(mixed_offset==mixed_chunk->size(),"no trailing checkpoint bytes");
+        mixed_recorder.stop();auto mixed_archive=mixed_recorder.archive(mixed_serial);check(mixed_archive.has_value(),"mixed archive");
+        auto mixed_restored=replay::Archive::decode(*mixed_archive);check(mixed_restored&&mixed_restored->timeline.count()==9,"mixed archive validated");
+        auto mixed_inner=mixed_restored->timeline.finish();check(mixed_inner.has_value(),"mixed CRP1");
+        check(std::equal(mixed_chunk->begin()+static_cast<std::ptrdiff_t>(16+mixed_terrain_size),mixed_chunk->end(),mixed_inner->begin()+8,mixed_inner->end()-4),"journal frame bytes equal normal archive");
+        replay::Playback mixed_viewer(std::move(*mixed_restored));
+        check(mixed_viewer.step(0,1)==50000&&mixed_viewer.step(50000,1)==100000,"delayed first sample stepping");
+        for(unsigned version=9;version>0;--version){
+            check(mixed_viewer.select(version*50000ull,true,r::SpringStyle::simple),"mixed reverse seek");
+            const auto* context=mixed_viewer.context();
+            check(context&&context->time_us==version*50000ull,"exact mixed sample");
+            check(context->roster.has_value()==(version==4||version==5)&&context->viewer.has_value()==(version==5)&&
+                context->local.has_value()==(version==6||version==8||version==9)&&context->ai.has_value()==(version==7)&&
+                context->convoy.has_value()==(version==8)&&context->details.targets.size()==(version==9?1u:0u),"no stale mixed context");
+        }
+        check(mixed_viewer.audio_track(400000,450000).size()==2,"clip excludes terminal audio at end");
+        auto invalid_mixed=*mixed_inner;
+        invalid_mixed[12]=0xff; // unsupported frame magic, even if archive CRC is valid
+        cv::net::Writer mixed_crc;mixed_crc.u32(replay::crc32(std::span<const std::uint8_t>(invalid_mixed).first(invalid_mixed.size()-4)));
+        const auto mixed_suffix=mixed_crc.finish();std::copy(mixed_suffix.begin(),mixed_suffix.end(),invalid_mixed.end()-4);
+        check(!replay::Timeline::decode(invalid_mixed),"reject corrupt mixed archive with recomputed outer CRC");
+        check(mixed_recorder.acknowledge(mixed_serial),"mixed archive acknowledgement");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
