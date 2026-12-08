@@ -1010,6 +1010,50 @@ int main(){
     check(playback.select(0,true,r::SpringStyle::simple)&&playback.batches().boxes==legacy_batches.boxes&&playback.batches().cylinders==legacy_batches.cylinders,"toggle replay restores lightweight geometry");
     check(playback.select(150000,false,cv::render::SpringStyle::coil,0.2,0,1,2,3)&&playback.camera().target.x==original.x+2,"independent adjustable camera");
     check(playback.select(0,true,cv::render::SpringStyle::simple)&&playback.camera().target.x==original.x,"return original camera");
+    // Short, regular replay intervals interpolate only stable geometry
+    // and recorded camera; discrete states and link topology stay earlier.
+    {
+        r::Scene start_scene,end_scene,expected_scene;
+        r::Instance item{{r::Kind::part,101,0},7,{{0,2,0},{0.5,0.5,0.5}},{1,0,0}};
+        item.visual_id="block";
+        start_scene.instances.push_back(item);
+        auto detached=item;detached.key.id=102;detached.shape.center={0,3,0};
+        start_scene.instances.push_back(detached);
+        auto removed=item;removed.key.id=103;removed.shape.center={0,4,0};start_scene.instances.push_back(removed);
+        start_scene.ropes.push_back({{0,2,0},{0,3,0}});
+        end_scene=start_scene;
+        end_scene.instances[0].shape.center.x=2;
+        end_scene.instances[0].shape.axes=r::axes(rotation_delta({0,1,0},1.0));
+        end_scene.instances[0].color={0,1,0};end_scene.instances[0].visual_health=0.5;
+        end_scene.instances[1].owner=8;end_scene.instances[1].shape.center.x=4;
+        end_scene.instances.pop_back();
+        auto spawned=item;spawned.key.id=104;end_scene.instances.push_back(spawned);end_scene.ropes.clear();
+        replay::blend_replay_scene(expected_scene,start_scene,end_scene,0.5);
+        check(expected_scene.instances.size()==3&&expected_scene.instances[2].key.id==103&&expected_scene.ropes.size()==1,"replay topology held before timestamp");
+        check(near(expected_scene.instances[0].shape.center.x,1)&&norm(expected_scene.instances[0].shape.axes[0]-r::axes(rotation_delta({0,1,0},0.5))[0])<1e-8,"replay rigid midpoint");
+        check(expected_scene.instances[0].color.x==1&&expected_scene.instances[0].visual_health==1&&expected_scene.instances[1].shape.center.x==0,"replay damage and changed owner held");
+        replay::blend_replay_scene(expected_scene,start_scene,end_scene,1);
+        check(expected_scene.instances[2].key.id==104&&expected_scene.ropes.empty(),"exact recorded topology at endpoint");
+        r::OrbitCamera from_camera,to_camera;from_camera.yaw=3.0;to_camera.yaw=-3.0;to_camera.target={2,0,0};to_camera.distance=20;
+        replay::Timeline smooth;
+        smooth.start(0);
+        check(smooth.observe(0,0,start_scene,from_camera,0)==replay::Timeline::Append::stored&&
+            smooth.observe(50000,6,end_scene,to_camera,0)==replay::Timeline::Append::stored&&
+            smooth.observe(250000,30,start_scene,from_camera,0)==replay::Timeline::Append::stored,"smooth timeline");
+        smooth.stop();
+        replay::Playback viewer(std::move(smooth));
+        check(viewer.select(0,true,r::SpringStyle::simple),"smooth start");
+        const auto start_batches=viewer.batches();
+        check(viewer.select(25000,true,r::SpringStyle::simple)&&near(viewer.camera().target.x,1)&&near(viewer.camera().distance,15)&&
+            near(std::abs(viewer.camera().yaw),std::acos(-1.0))&&viewer.batches().boxes!=start_batches.boxes,"interpolated camera and geometry");
+        const auto mid_batches=viewer.batches();
+        check(viewer.select(25000,false,r::SpringStyle::simple,0,0,1,2,0)&&near(viewer.camera().target.x,3),"free camera begins at displayed pose");
+        check(viewer.select(50000,false,r::SpringStyle::simple)&&near(viewer.camera().target.x,3),"free camera independent of scene time");
+        const auto end_batches=viewer.batches();
+        check(viewer.select(150000,true,r::SpringStyle::simple)&&viewer.batches().boxes==end_batches.boxes&&near(viewer.camera().target.x,2),"large gap held without extrapolation");
+        check(viewer.select(25000,true,r::SpringStyle::simple)&&viewer.batches().boxes==mid_batches.boxes&&near(viewer.camera().target.x,1),"backward seek same interpolation");
+        check(viewer.select(0,true,r::SpringStyle::simple)&&viewer.batches().boxes==start_batches.boxes&&viewer.step(25000,1)==50000&&viewer.step(25000,-1)==0,"exact sample stepping unchanged");
+    }
     auto bad=*archive;bad.back()^=1;check(!replay::Timeline::decode(bad),"archive integrity");
     bad=*archive;bad.pop_back();check(!replay::Timeline::decode(bad),"truncated archive");
     replay::Timeline tiny(16);tiny.start(0);

@@ -2,13 +2,59 @@
 #include "replay_archive.h"
 #include "render_links.h"
 namespace cv::replay {
+// Replay uses the earlier sample's topology and discrete state until
+// the next recorded timestamp. Unlike a live replica, a replay must not
+// reveal a fracture, spawn, damage or switch state before it was recorded.
+inline void blend_replay_scene(render::Scene& out,const render::Scene& before,const render::Scene& after,double alpha){
+    out=before;
+    const auto t=render::alpha_value(alpha);
+    if(t<=0)return;
+    if(t>=1){out=after;return;}
+    auto next=after.instances.begin();
+    for(auto& instance:out.instances){
+        while(next!=after.instances.end()&&next->key<instance.key)++next;
+        if(next==after.instances.end()||next->key!=instance.key||next->owner!=instance.owner||
+           next->visual_id!=instance.visual_id)continue;
+        const auto& shape=next->shape;
+        if(shape.kind!=instance.shape.kind||norm(shape.half-instance.shape.half)>0.001||
+           norm(shape.center-instance.shape.center)>5)continue;
+        instance.shape.center=instance.shape.center+(shape.center-instance.shape.center)*t;
+        instance.shape.axes=render::axes(render::interpolate(net::axes_rotation(instance.shape.axes),net::axes_rotation(shape.axes),t));
+        if(!instance.visual_id.empty()){
+            instance.visual_axes=render::axes(render::interpolate(net::axes_rotation(instance.visual_axes),net::axes_rotation(next->visual_axes),t));
+            if(instance.motion_level>=0&&next->motion_level>=0){
+                const auto pi=std::acos(-1.0);
+                const auto from=render::model_angle(instance.motion_level),to=render::model_angle(next->motion_level);
+                instance.motion_level=render::angle_level(std::remainder(from+std::remainder(to-from,2*pi)*t,2*pi));
+            }
+        }
+    }
+    // Link segments have no stable IDs in CRP1/2. Keep their recorded
+    // endpoints rather than inventing correspondence after a link breaks.
+}
+inline render::OrbitCamera blend_replay_camera(const render::OrbitCamera& before,const render::OrbitCamera& after,double alpha){
+    const auto t=render::alpha_value(alpha);
+    if(t<=0)return before;
+    if(t>=1)return after;
+    auto camera=before;
+    const auto turn=2*std::acos(-1.0);
+    camera.target=before.target+(after.target-before.target)*t;
+    camera.yaw=std::remainder(before.yaw+std::remainder(after.yaw-before.yaw,turn)*t,turn);
+    camera.pitch=before.pitch+(after.pitch-before.pitch)*t;
+    camera.distance=before.distance+(after.distance-before.distance)*t;
+    camera.fov=before.fov+(after.fov-before.fov)*t;
+    return camera;
+}
 // Pure presentation; never advances physics or sends a game command.
 class Playback {
     Timeline timeline_;
     physics::Ground ground_;
     bool has_terrain_=false;
     std::size_t index_=std::numeric_limits<std::size_t>::max();
-    std::optional<Sample> sample_;
+    std::optional<Sample> sample_,next_;
+    render::Scene blended_;
+    render::OrbitCamera presented_;
+    std::uint64_t rendered_time_=std::numeric_limits<std::uint64_t>::max();
     render::Batches batches_;
     render::SpringStyle style_=render::SpringStyle::simple;
     render::OrbitCamera free_;
@@ -27,13 +73,39 @@ public:
         return timeline_.time_at(i);
     }
     bool select(std::uint64_t time,bool original,render::SpringStyle style,double yaw=0,double pitch=0,double zoom=1,double dx=0,double dz=0,bool detailed=false){
-        auto i=timeline_.index_at(std::min(time,duration()));const bool changed=i!=index_;
-        if(changed){auto next=timeline_.sample_at(i);if(!next)return false;sample_=std::move(next);index_=i;}
-        if(!sample_)return false;
-        if(changed||style!=style_||detailed!=detailed_){
-            render::scene_batches_into(batches_,sample_->scene,style,detailed);style_=style;detailed_=detailed;
+        time=std::min(time,duration());
+        const auto i=timeline_.index_at(time);const bool changed=i!=index_;
+        if(changed){
+            if(next_&&i==index_+1)sample_=std::move(next_);
+            else{
+                auto decoded=timeline_.sample_at(i);if(!decoded)return false;
+                sample_=std::move(decoded);
+            }
+            next_.reset();index_=i;
         }
-        if(!original&&original_)free_=sample_->camera;
+        if(!sample_)return false;
+        // Hold the earlier scene across larger recording gaps. Never
+        // extrapolate, including after the last sample.
+        const bool between=i+1<count()&&time>sample_->time_us&&
+            timeline_.time_at(i+1)-sample_->time_us<=2*interval_us;
+        double alpha=0;
+        if(between){
+            if(!next_){next_=timeline_.sample_at(i+1);if(!next_)return false;}
+            alpha=double(time-sample_->time_us)/double(next_->time_us-sample_->time_us);
+        }
+        const auto visual_time=between?time:sample_->time_us;
+        if(changed||visual_time!=rendered_time_||style!=style_||detailed!=detailed_){
+            if(between){
+                blend_replay_scene(blended_,sample_->scene,next_->scene,alpha);
+                render::scene_batches_into(batches_,blended_,style,detailed);
+                presented_=blend_replay_camera(sample_->camera,next_->camera,alpha);
+            }else{
+                render::scene_batches_into(batches_,sample_->scene,style,detailed);
+                presented_=sample_->camera;
+            }
+            rendered_time_=visual_time;style_=style;detailed_=detailed;
+        }
+        if(!original&&original_)free_=presented_;
         original_=original;
         if(!original_){
             free_.orbit(yaw,pitch);free_.zoom(zoom);
@@ -45,6 +117,6 @@ public:
         return true;
     }
     const render::Batches& batches()const{return batches_;}
-    const render::OrbitCamera& camera()const{return original_?sample_->camera:free_;}
+    const render::OrbitCamera& camera()const{return original_?presented_:free_;}
 };
 }
