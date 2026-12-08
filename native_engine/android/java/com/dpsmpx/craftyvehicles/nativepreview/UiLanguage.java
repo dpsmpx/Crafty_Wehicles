@@ -1639,6 +1639,13 @@ final class UiLanguage {
         RU.put("Mud","Грязь");
         RU.put("Ice","Лёд");
         RU.put("Grass","Трава");
+        RU.put("Sand","Песок");
+        RU.put("Highland basin — free exploration","Высокогорная котловина — свободная игра");
+        RU.put("Mountain ridge expedition","Экспедиция через горный хребет");
+        RU.put("Dune rally — long course","Ралли по дюнам — длинная трасса");
+        RU.put("Ravine freight expedition","Грузовая экспедиция через овраг");
+        RU.put("Quarry target range","Карьер — огневой полигон");
+        RU.put("Outpost patrol — combined mission","Патруль заставы — комбинированная миссия");
     }
     static {
         RU.put("Convoy freight and service route","Грузовой конвой с обслуживанием");
