@@ -14,6 +14,7 @@ inline constexpr std::uint32_t frame_state_magic=0x33465243u; // CRF3
 inline constexpr std::uint32_t frame_context_magic=0x34465243u; // CRF4
 inline constexpr std::uint32_t frame_perspective_magic=0x35465243u; // CRF5
 inline constexpr std::uint32_t frame_local_magic=0x36465243u; // CRF6
+inline constexpr std::uint32_t frame_ai_magic=0x37465243u; // CRF7
 inline constexpr std::uint32_t archive_magic=0x31505243u; // CRP1
 inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000000;
 inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u, frame_limit=scene_frame_limit+512u;
@@ -32,19 +33,38 @@ inline bool valid_camera(const render::OrbitCamera& c){
         std::isfinite(c.pitch)&&std::abs(c.pitch)<=1.451&&std::isfinite(c.distance)&&c.distance>=2&&c.distance<=80&&
         std::isfinite(c.fov)&&c.fov>0.01&&c.fov<3.13;
 }
-enum class LocalKind:std::uint32_t {engineering,freight,training,combined};
+enum class LocalKind:std::uint32_t {engineering,freight,training,combined,convoy};
 struct LocalObjective {
     LocalKind kind{};maps::Result result{};std::uint32_t completed{},total{};
     std::uint64_t elapsed_ticks{},score{};maps::Medal medal{};
     std::optional<render::CargoMarker> marker{};
 };
 inline bool valid_local(const LocalObjective& o){
-    return static_cast<unsigned>(o.kind)<=3&&static_cast<unsigned>(o.result)<=3&&static_cast<unsigned>(o.medal)<=3&&
+    return static_cast<unsigned>(o.kind)<=4&&static_cast<unsigned>(o.result)<=3&&static_cast<unsigned>(o.medal)<=3&&
         o.total>0&&o.total<=(o.kind==LocalKind::training?32u:o.kind==LocalKind::combined?96u:64u)&&o.completed<=o.total&&
         o.elapsed_ticks<=86400ull*120&&o.score<=320000&&
         (o.result!=maps::Result::success||o.completed==o.total)&&
         (o.medal==maps::Medal::none||o.result==maps::Result::success)&&
         (!o.marker||(o.kind!=LocalKind::training&&o.result==maps::Result::running&&o.completed<o.total&&render::valid_cargo_marker(*o.marker)));
+}
+// MatchMode and MatchResult ordinals are fixed here independently of LAN.
+struct AiMatch {
+    std::uint32_t mode{},result{},ticks{},friendly{},enemy{},progress{},opponent_progress{},gates{},finish{},opponent_finish{},countdown{};
+    std::uint32_t first_score{},second_score{},occupancy{},done{},total{},credits{},services{};
+    std::optional<render::CargoMarker> marker{};
+};
+inline bool valid_ai(const AiMatch& a){
+    if(a.mode>11||a.result>3||a.ticks>21600||a.friendly>4||a.enemy>4||a.credits>10000||a.services>1000000||a.countdown>360)return false;
+    const unsigned gates=a.mode==8?3u:a.mode==9||a.mode==10?5u:a.mode==11?12u:0u;
+    if(a.gates!=gates||a.progress>gates||a.opponent_progress>gates||a.finish>a.ticks||a.opponent_finish>a.ticks)return false;
+    if(!gates&&(a.finish||a.opponent_finish||a.countdown))return false;
+    if(gates&&((a.progress==gates)!=(a.finish!=0)||(a.opponent_progress==gates)!=(a.opponent_finish!=0)))return false;
+    if(a.mode==6){
+        if(a.first_score>net::capture_target||a.second_score>net::capture_target||a.occupancy>net::capture_mask_limit)return false;
+    }else if(a.first_score||a.second_score||a.occupancy)return false;
+    const bool objectives=a.mode==3||a.mode==4;
+    if((a.total>0)!=objectives||a.total>68||a.done>a.total)return false;
+    return !a.marker||(objectives&&a.result==0&&render::valid_cargo_marker(*a.marker));
 }
 struct Sample {
     std::uint64_t time_us{},tick{},audio{};
@@ -55,6 +75,7 @@ struct Sample {
     std::optional<std::uint32_t> viewer{};
     std::optional<render::CargoMarker> cargo_marker{};
     std::optional<LocalObjective> local{};
+    std::optional<AiMatch> ai{};
 };
 inline bool valid_perspective(const Sample& sample){
     if(sample.viewer&&(!sample.roster||!*sample.viewer||!std::binary_search(sample.roster->players.begin(),sample.roster->players.end(),*sample.viewer)))return false;
@@ -108,6 +129,14 @@ inline std::optional<Sample> decode_scene_sample(std::span<const std::uint8_t> b
 inline std::optional<Bytes> encode_sample(const Sample& sample){
     auto base=encode_scene_sample(sample);if(!base)return std::nullopt;
     if(!valid_perspective(sample))return std::nullopt;
+    if(sample.ai){
+        if(sample.local||sample.roster||sample.cargo||sample.viewer||sample.cargo_marker||!valid_ai(*sample.ai))return std::nullopt;
+        const auto& a=*sample.ai;net::Writer w;w.u32(frame_ai_magic);w.u32(static_cast<std::uint32_t>(base->size()));
+        for(const auto value:{a.mode,a.result,a.ticks,a.friendly,a.enemy,a.progress,a.opponent_progress,a.gates,a.finish,a.opponent_finish,a.countdown,a.first_score,a.second_score,a.occupancy,a.done,a.total,a.credits,a.services})w.u32(value);
+        w.u32(a.marker?1u:0u);const auto m=a.marker.value_or(render::CargoMarker{});w.f32(m.x);w.f32(m.z);w.f32(m.radius);
+        auto out=w.finish();out.insert(out.end(),base->begin(),base->end());if(out.size()+4>frame_limit)return std::nullopt;
+        net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
+    }
     if(sample.local){
         if(sample.roster||sample.cargo||sample.viewer||sample.cargo_marker||!valid_local(*sample.local))return std::nullopt;
         const auto& o=*sample.local;net::Writer w;w.u32(frame_local_magic);w.u32(static_cast<std::uint32_t>(base->size()));
@@ -135,6 +164,19 @@ inline std::optional<Bytes> encode_sample(const Sample& sample){
 inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
     if(bytes.size()<4||bytes.size()>frame_limit)return std::nullopt;
     net::Reader magic(bytes.first(4));const auto kind=magic.u32();
+    if(kind==frame_ai_magic){
+        constexpr std::size_t ai_header=96;
+        if(bytes.size()<ai_header+4)return std::nullopt;
+        net::Reader h(bytes.first(ai_header));h.u32();const auto size=h.u32();AiMatch a;
+        for(auto* value:{&a.mode,&a.result,&a.ticks,&a.friendly,&a.enemy,&a.progress,&a.opponent_progress,&a.gates,&a.finish,&a.opponent_finish,&a.countdown,&a.first_score,&a.second_score,&a.occupancy,&a.done,&a.total,&a.credits,&a.services})*value=h.u32();
+        const auto present=h.u32();const render::CargoMarker m{h.f32(),h.f32(),h.f32()};
+        if(!h.done()||present>1||(!present&&(m.x!=0||m.z!=0||m.radius!=0))||size>scene_frame_limit||ai_header+4ull+size!=bytes.size())return std::nullopt;
+        if(present)a.marker=m;
+        if(!valid_ai(a))return std::nullopt;
+        net::Reader crc(bytes.last(4));if(crc.u32()!=crc32(bytes.first(bytes.size()-4)))return std::nullopt;
+        auto sample=decode_scene_sample(bytes.subspan(ai_header,size));if(!sample)return std::nullopt;
+        sample->ai=a;return sample;
+    }
     if(kind==frame_local_magic){
         constexpr std::size_t local_header=60;
         if(bytes.size()<local_header+4)return std::nullopt;
@@ -193,7 +235,7 @@ public:
     std::size_t bytes()const{return bytes_;}
     std::uint64_t missed()const{return missed_;}
     std::uint64_t duration()const{return entries_.empty()?0:entries_.back().time;}
-    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr,std::optional<std::uint32_t> viewer=std::nullopt,std::optional<render::CargoMarker> marker=std::nullopt,std::optional<LocalObjective> local=std::nullopt){
+    Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio,const net::Roster* roster=nullptr,const net::CargoProgress* cargo=nullptr,std::optional<std::uint32_t> viewer=std::nullopt,std::optional<render::CargoMarker> marker=std::nullopt,std::optional<LocalObjective> local=std::nullopt,std::optional<AiMatch> ai=std::nullopt){
         if(state_!=State::recording)return Append::ignored;
         if(now<last_seen_||(!entries_.empty()&&tick<entries_.back().tick)||(audio>>62)!=0){state_=State::invalid;return Append::stopped;}
         last_seen_=now;
@@ -209,7 +251,7 @@ public:
         const auto time=now-origin_;
         if(time>duration_limit_us){state_=State::limit;return Append::stopped;}
         if(!entries_.empty()&&time-entries_.back().time<interval_us)return Append::ignored;
-        auto encoded=encode_sample({time,tick,audio_,camera,scene,roster?std::optional<net::Roster>(*roster):std::nullopt,cargo?std::optional<net::CargoProgress>(*cargo):std::nullopt,viewer,marker,local});
+        auto encoded=encode_sample({time,tick,audio_,camera,scene,roster?std::optional<net::Roster>(*roster):std::nullopt,cargo?std::optional<net::CargoProgress>(*cargo):std::nullopt,viewer,marker,local,ai});
         if(!encoded){state_=State::invalid;return Append::stopped;}
         if(entries_.size()>=count_limit||bytes_>limit_||encoded->size()+4>limit_-bytes_){state_=State::limit;return Append::stopped;}
         if(!entries_.empty())missed_+=(time-entries_.back().time)/interval_us-1;
