@@ -159,6 +159,7 @@ public:
         }
         return rows;
     }
+    const Sample* context()const{return sample_?&*sample_:nullptr;}
     const render::Batches& batches()const{return batches_;}
     const render::OrbitCamera& camera()const{return original_?presented_:free_;}
 };
