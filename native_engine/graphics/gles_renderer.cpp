@@ -297,10 +297,9 @@ bool GlesRenderer::ensure_target(int width,int height){
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color_,0);
     glBindTexture(GL_TEXTURE_2D,0);
-    glGenRenderbuffers(1,&depth_);glBindRenderbuffer(GL_RENDERBUFFER,depth_);
-    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,width,height);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depth_);
-    const bool complete=target_&&color_&&depth_&&glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    // Resolve and presentation only need color. Allocate depth separately
+    // when this framebuffer actually becomes the scene draw target.
+    const bool complete=target_&&color_&&glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
     const bool clean=gl_ok(error_,"scaled target");
     glBindFramebuffer(GL_FRAMEBUFFER,0);glBindRenderbuffer(GL_RENDERBUFFER,0);
     if(!complete||!clean){
@@ -310,6 +309,30 @@ bool GlesRenderer::ensure_target(int width,int height){
         return false;
     }
     target_width_=width;target_height_=height;return true;
+}
+bool GlesRenderer::ensure_target_depth(){
+    if(depth_)return true;
+    if(!target_)return false;
+    glBindFramebuffer(GL_FRAMEBUFFER,target_);
+    glGenRenderbuffers(1,&depth_);glBindRenderbuffer(GL_RENDERBUFFER,depth_);
+    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,target_width_,target_height_);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depth_);
+    const bool complete=depth_&&glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    const bool clean=gl_ok(error_,"single-sample depth");
+    glBindFramebuffer(GL_FRAMEBUFFER,0);glBindRenderbuffer(GL_RENDERBUFFER,0);
+    if(!complete||!clean){
+        release_target(); // keep the original direct-render fallback semantics
+        for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+        return false;
+    }
+    return true;
+}
+void GlesRenderer::release_target_depth(){
+    if(!depth_)return;
+    glBindFramebuffer(GL_FRAMEBUFFER,target_);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,0);
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+    glDeleteRenderbuffers(1,&depth_);depth_=0;
 }
 bool GlesRenderer::ensure_msaa(int width,int height,int samples){
     if(msaa_target_&&msaa_width_==width&&msaa_height_==height&&msaa_samples_==samples)return true;
@@ -580,8 +603,15 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     if(!samples){if(msaa_target_)release_msaa();failed_msaa_width_=failed_msaa_height_=failed_msaa_samples_=0;}
     const bool wants_target=wants_scale||post||samples!=0;
     if(!wants_target){if(target_)release_target();failed_width_=failed_height_=0;}
-    const bool offscreen=wants_target&&ensure_target(rw,rh);
+    bool offscreen=wants_target&&ensure_target(rw,rh);
     const bool multisampled=offscreen&&samples!=0&&ensure_msaa(rw,rh,samples);
+    if(multisampled){
+        // No depth resolve: the scene uses msaa_depth_ exclusively.
+        release_target_depth();
+    }else if(offscreen&&!ensure_target_depth()){
+        failed_width_=rw;failed_height_=rh;
+        offscreen=false;
+    }
     glActiveTexture(GL_TEXTURE0);
     const bool textured=texture&&ensure_material_texture();
     error_.clear();
@@ -603,6 +633,7 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
         if(textured){glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,material_texture_);glUniform1i(variant.sampler,0);}
     }
     DrawStats stats;stats.render_width=offscreen?rw:width;stats.render_height=offscreen?rh:height;
+    stats.single_sample_depth=depth_!=0;
     stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;stats.base_shader=base;stats.samples=multisampled?samples:0;stats.msaa_fallback=samples!=0&&!multisampled;bool ok=true;
     // The per-draw uniform selects the baked stream; generic attribute
     // values may become unspecified after drawing an enabled array.

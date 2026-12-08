@@ -236,3 +236,7 @@ Pair two Android devices in system settings. In Join room choose Receive Bluetoo
 
 ### Priority 10 — interpreting ABBA summary v2
 Use the model comparison and sustained ABBA suites on the same physical device with matching actual graphics settings. `*_fps120=met` means both measured case mean FPS values in that comparison reach 120; it does not mean every frame reaches the target. Inspect the reported minimum per-case 1% and 0.1% lows (not pooled percentiles). For driving scenes `*_physics120=within_screen` means each case reports local play, 119–121 measured Hz and no dropped ticks; unknown data cannot certify acceptance. Editor physics is not applicable. In the sustained suite inspect all six windows and per-phase drift; missing, duplicate, reordered, invalid or incomparable windows invalidate drift. Review raw report, heat, input response and visual screenshots separately. No automatic release or model-default decision.
+
+
+### Priority 10 — resolve attachment memory
+With 100% and 50% render scale toggle FXAA, 2x/4x MSAA and direct rendering, including unsupported exact sample counts. In benchmark RESULT rows expect single_sample_depth=0 during actual MSAA or direct rendering, and 1 for single-sample offscreen rendering. Verify overlapping geometry/depth, image and settings transitions; compare GPU memory and frame times on physical Android, without interpreting nominal attachment sizes as measured allocation.

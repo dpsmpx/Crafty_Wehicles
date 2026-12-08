@@ -136,12 +136,28 @@ int main(int argc,char** argv){
         auto aa=renderer.render(simple,*matrix,width,height,scale,true,false,true,false,100,count);
         check(aa&&aa->draws==stats->draws&&aa->fxaa&&aa->post_draws==1,"MSAA combined with FXAA");
         check(aa->samples==(expected?count:0)&&aa->msaa_fallback!=expected,"exact supported sample count or fallback");
+        check(aa->single_sample_depth!=expected,"resolve-only framebuffer has no redundant depth; fallback retains depth");
         glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
         check(glGetError()==GL_NO_ERROR,"MSAA resolved pixels");
         unsigned visible=0;for(std::size_t i=0;i<baseline.size();i+=4)if(baseline[i]>70&&baseline[i]>3*int(baseline[i+1]))++visible;
         check(visible>50,"MSAA scene visible");
     }
-    check(bool(renderer.render(simple,*matrix,width,height)),"return to direct path");
+    // At fixed dimensions, toggle single-sample depth off/on without changing
+    // the color texture or losing depth testing on the non-MSAA path.
+    auto single=renderer.render(simple,*matrix,width,height,100,true,false,true,false);
+    check(single&&single->single_sample_depth&&single->fxaa,"single-sample depth attached");
+    std::vector<unsigned char> single_pixels(pixels.size());
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,single_pixels.data());
+    for(int pass=0;pass<2;++pass){
+        auto multi=renderer.render(simple,*matrix,width,height,100,true,false,true,false,100,4);
+        check(multi&&multi->single_sample_depth==(multi->samples==0),"MSAA depth ownership");
+        auto again=renderer.render(simple,*matrix,width,height,100,true,false,true,false);
+        check(again&&again->single_sample_depth&&again->fxaa&&!again->post_fallback,"single-sample depth restored");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
+        check(glGetError()==GL_NO_ERROR&&baseline==single_pixels,"same-size depth toggle pixel parity");
+    }
+    auto direct=renderer.render(simple,*matrix,width,height);
+    check(direct&&!direct->single_sample_depth,"return to direct path releases optional depth");
     glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,baseline.data());
     check(baseline==pixels,"optional effects preserve default pixels");
     auto coil=r::scene_batches(scene,r::SpringStyle::coil);

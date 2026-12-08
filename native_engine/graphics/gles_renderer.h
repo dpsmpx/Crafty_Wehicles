@@ -14,7 +14,7 @@ struct DrawStats {
     unsigned post_draws{};
     bool base_shader{};
     int samples{};
-    bool msaa_fallback{};
+    bool msaa_fallback{},single_sample_depth{};
     // Scene component counters exclude the separate terrain draw.
     std::size_t source_components{},box_lod_saved{},culled_components{},cylinder_lod_components{},merged_components_saved{};
 };
@@ -44,6 +44,8 @@ class GlesRenderer {
     void release_msaa();
     bool ensure_msaa(int,int,int);
     bool ensure_target(int,int);
+    bool ensure_target_depth();
+    void release_target_depth();
     void release_target();
     GpuMesh boxes_,cylinders_,cylinders_low_,terrain_,standard_blocks_;
     std::vector<PackedInstance> full_cylinders_,small_cylinders_;

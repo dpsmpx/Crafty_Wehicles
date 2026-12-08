@@ -672,7 +672,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     diagnostics::write_simulation_metrics(o,a->session.editing(),false,a->bench_ticks,a->bench_dropped,a->bench_ms);
     o<<" display_hz="<<a->display_hz<<" swap_accepted="<<a->swap_ok<<" render="<<s.render_width<<"x"<<s.render_height
       <<" actual_fxaa="<<s.fxaa<<" actual_texture="<<s.texture<<" actual_msaa="<<s.samples<<" actual_brightness="<<s.brightness
-      <<" fallback_frames="<<a->bench_fallbacks<<" base_shader="<<s.base_shader<<" draws="<<s.draws<<" tris="<<s.triangles
+      <<" fallback_frames="<<a->bench_fallbacks<<" base_shader="<<s.base_shader<<" single_sample_depth="<<s.single_sample_depth<<" draws="<<s.draws<<" tris="<<s.triangles
       <<" bodies="<<(a->session.editing()?0:a->session.vehicle().world().body_count());
     const auto avg=[&](std::uint64_t value){return double(value)/a->bench_frames;};
     o<<" source_components_avg="<<avg(a->bench_components)<<" box_lod_saved_avg="<<avg(a->bench_box_saved)
