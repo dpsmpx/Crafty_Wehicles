@@ -45,6 +45,40 @@ int main(){
     World weak;
     check(weak.add_body(1,cube({0,2,0},{0,0,10}))&&weak.add_body(2,cube({0,2,-1}))&&weak.pin(1,2,{0,2,-0.5},0.1),"weak pin");
     auto wr=weak.step(dt,{});check(wr&&wr->broken_pins==1,"break threshold");
+    // A pin broken during the solve excludes the pair for that tick only.
+    // The following tick must rebuild exclusions and see the overlap.
+    World release;
+    release.enable_ccd(false);
+    check(release.add_body(7,cube({0,2,0}))&&release.add_body(3,cube({0.8,2,0},{-1,0,0}))&&
+        release.pin(7,3,{0.4,2,0},0.001),"reversed-ID weak pin");
+    auto first_tick=release.step(dt,{});
+    check(first_tick&&first_tick->contacts==0&&first_tick->broken_pins==1,"pin excluded until solver break");
+    auto second_tick=release.step(dt,{});
+    check(second_tick&&second_tick->contacts>0,"broken pin no longer excludes collision");
+    // Flexible links never disable collisions, including reversed IDs.
+    World flexible;
+    flexible.enable_ccd(false);
+    check(flexible.add_body(7,cube({0,2,0}))&&flexible.add_body(3,cube({0.8,2,0}))&&
+        flexible.rope(7,3,{0,2,0},{0.8,2,0},2)&&
+        flexible.spring(3,7,{0.8,2,0},{0,2,0},0.8,100,10,1000,10000),"flex links");
+    auto flex_tick=flexible.step(dt,{});
+    check(flex_tick&&flex_tick->contacts>0,"flex links retain collision");
+    // Releasing and reusing a fixed gripper slot must not leave a stale
+    // exclusion. World anchors continue to use a null second endpoint.
+    World grip_world;
+    grip_world.enable_ccd(false);
+    check(grip_world.add_body(9,cube({0,2,0}))&&grip_world.add_body(4,cube({0.8,2,0}))&&
+        grip_world.anchor(9,{0,2,0}),"anchored grip fixture");
+    auto slot=grip_world.grip(9,4,{0.4,2,0},10000);
+    check(bool(slot),"fixed grip");
+    auto held=grip_world.step(dt,{});
+    check(held&&held->contacts==0,"fixed grip excludes collision");
+    check(grip_world.release_grip(*slot),"release grip");
+    auto free_tick=grip_world.step(dt,{});
+    check(free_tick&&free_tick->contacts>0,"released grip collides");
+    check(grip_world.grip(4,9,{0.4,2,0},10000,slot)==slot,"reuse grip slot");
+    auto reheld=grip_world.step(dt,{});
+    check(reheld&&reheld->contacts==0,"reused grip excludes collision");
     check(!weak.step(1),"invalid tick");
     std::cout<<"world checks passed\n";
 }

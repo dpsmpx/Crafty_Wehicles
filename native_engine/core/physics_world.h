@@ -121,9 +121,8 @@ class World {
     // Implicit compliant distance constraint. The impulse accumulator is
     // reset per tick, not per solver iteration. Both compression and tension
     // are supported; damping works on relative anchor velocity.
-    void solve_spring(Spring& s,double dt){
+    static void solve_spring(Spring& s,Body& a,Body* b,double dt){
         if(s.broken)return;
-        auto& a=bodies_.at(s.a);auto* b=s.b?&bodies_.at(s.b):nullptr;
         const auto pa=a.point_from_local(s.local_a),pb=b?b->point_from_local(s.local_b):s.local_b;
         const auto delta=pb-pa;const double distance=norm(delta);
         if(distance<1e-8)return;
@@ -141,10 +140,8 @@ class World {
         s.impulse=next;s.force=next/dt;
         a.add_impulse(j,pa);if(b)b->add_impulse(j*(-1),pb);
     }
-    void solve_rope(Rope& rope,double dt){
+    static void solve_rope(Rope& rope,Body& a,Body* b,double dt){
         if(rope.broken)return;
-        auto& a=bodies_.at(rope.a);
-        auto* b=rope.b?&bodies_.at(rope.b):nullptr;
         const auto pa=a.point_from_local(rope.local_a),pb=b?b->point_from_local(rope.local_b):rope.local_b;
         const auto delta=pb-pa;
         const double distance=norm(delta);
@@ -166,9 +163,8 @@ class World {
         a.add_impulse(impulse,pa);
         if(b)b->add_impulse(impulse*(-1),pb);
     }
-    void solve_pin(Pin& pin,double dt){
+    static void solve_pin(Pin& pin,Body& a,Body* b,double dt){
         if(pin.broken)return;
-        auto& a=bodies_.at(pin.a);auto* b=pin.b?&bodies_.at(pin.b):nullptr;
         const auto pa=a.point_from_local(pin.local_a),pb=b?b->point_from_local(pin.local_b):pin.local_b;
         const auto error=pb-pa;
         for(auto axis:std::array<Vec3,3>{{{1,0,0},{0,1,0},{0,0,1}}}){
@@ -480,6 +476,22 @@ public:
         std::set<BodyId> stack_ground;
         const auto collect=[&](const auto& links){for(const auto& l:links)if(!l.broken){linked.insert(l.a);if(l.b)linked.insert(l.b);}};
         collect(pins_);collect(actuators_);collect(ropes_);collect(springs_);
+        // The collision passes precede constraint solving, and do not
+        // change joint topology. Build exact unordered pair exclusions
+        // once per tick rather than scanning every pin and actuator per pair.
+        std::vector<std::pair<BodyId,BodyId>> collision_exclusions;
+        collision_exclusions.reserve(pins_.size()+actuators_.size());
+        const auto collect_exclusions=[&](const auto& links){
+            for(const auto& link:links)if(!link.broken&&link.b)
+                collision_exclusions.emplace_back(std::min(link.a,link.b),std::max(link.a,link.b));
+        };
+        collect_exclusions(pins_);collect_exclusions(actuators_);
+        std::sort(collision_exclusions.begin(),collision_exclusions.end());
+        collision_exclusions.erase(std::unique(collision_exclusions.begin(),collision_exclusions.end()),collision_exclusions.end());
+        const auto tick_excluded=[&](BodyId first,BodyId second){
+            return std::binary_search(collision_exclusions.begin(),collision_exclusions.end(),
+                std::pair{std::min(first,second),std::max(first,second)});
+        };
         const bool can_sleep=sleep_enabled_&&ground&&std::abs(gravity.x)<1e-9&&std::abs(gravity.z)<1e-9&&gravity.y<-0.1;
         std::set<BodyId> grouped;
         const auto wake_stack=[&](const Stack& group){
@@ -609,7 +621,7 @@ public:
                     ++report.sweep_broad_checks;
                     const auto a=std::min(order[i],order[j]),b=std::max(order[i],order[j]);
                     const auto& x=proxies[a];const auto& y=proxies[b];
-                    if((!x.body&&!y.body)||!overlaps(swept[a],swept[b])||excluded(x.id,y.id))continue;
+                    if((!x.body&&!y.body)||!overlaps(swept[a],swept[b])||tick_excluded(x.id,y.id))continue;
                     const bool angular=motion[a].angular||motion[b].angular;
                     if(angular){
                         if((!motion[a].linear&&!motion[a].angular)||(!motion[b].linear&&!motion[b].angular)||
@@ -660,7 +672,7 @@ public:
                     if(wheel.owner==wheel.obstacle||linked.contains(wheel.owner)||linked.contains(wheel.obstacle))continue;
                     const auto ai=std::find_if(proxies.begin(),proxies.end(),[&](const auto& x){return x.id==wheel.owner&&x.body;});
                     const auto bi=std::find_if(proxies.begin(),proxies.end(),[&](const auto& x){return x.id==wheel.obstacle;});
-                    if(ai==proxies.end()||bi==proxies.end()||excluded(ai->id,bi->id))continue;
+                    if(ai==proxies.end()||bi==proxies.end()||tick_excluded(ai->id,bi->id))continue;
                     const auto a=static_cast<std::size_t>(ai-proxies.begin()),b=static_cast<std::size_t>(bi-proxies.begin());
                     const ShapeMotion carrier{wheel.initial,motion[a].from,motion[a].to};
                     const double angle=carrier.angle();
@@ -760,7 +772,7 @@ public:
         for(std::size_t i=0;i<proxies.size();++i)for(std::size_t j=i+1;j<proxies.size();++j){
             auto& x=proxies[i];auto& y=proxies[j];
             if(y.shape.bounds.low.x>x.shape.bounds.high.x)break;
-            if((!x.body&&!y.body)||!overlaps(x.shape.bounds,y.shape.bounds)||excluded(x.id,y.id)||swept_pairs.contains(std::minmax(x.id,y.id)))continue;
+            if((!x.body&&!y.body)||!overlaps(x.shape.bounds,y.shape.bounds)||tick_excluded(x.id,y.id)||swept_pairs.contains(std::minmax(x.id,y.id)))continue;
             const auto inactive=[](const Proxy& p){return p.body?p.body->sleeping():norm(p.velocity)<1e-12;};
             if(inactive(x)&&inactive(y))continue;
             ++report.broad_pairs;
@@ -842,13 +854,33 @@ public:
         if(!ground||!linked.empty())stack_ground.clear();
         std::vector<BodyId> grounded_stack;
         for(auto id:stack_ground)if(report.ground_reports.at(id).contacts>0)grounded_stack.push_back(id);
+        // Resolve body addresses once, after collision correction.
+        // No body or joint container is mutated structurally during solve.
+        // Keep original constraint order and check broken flags each pass;
+        // never retain these pointers across ticks or topology changes.
+        struct JointBodies {std::size_t index;Body* first;Body* second;};
+        const auto bind_joints=[&](const auto& links){
+            std::vector<JointBodies> rows;
+            rows.reserve(links.size());
+            for(std::size_t i=0;i<links.size();++i){
+                const auto& link=links[i];
+                if(!link.broken)rows.push_back({i,&bodies_.at(link.a),link.b?&bodies_.at(link.b):nullptr});
+            }
+            return rows;
+        };
+        const auto pin_rows=bind_joints(pins_),rope_rows=bind_joints(ropes_),
+            spring_rows=bind_joints(springs_),actuator_rows=bind_joints(actuators_);
+        std::vector<Body*> ground_rows;
+        ground_rows.reserve(grounded_stack.size());
+        for(auto id:grounded_stack)ground_rows.push_back(&bodies_.at(id));
         for(std::size_t pass=0;pass<report.solver_passes;++pass){
             for(auto& contact:contacts_)contact.solve();
-            for(auto& pin:pins_)solve_pin(pin,dt);
-            for(auto& rope:ropes_)solve_rope(rope,dt);
-            for(auto& s:springs_)solve_spring(s,dt);
-            for(auto& j:actuators_)if(!j.broken)solve_actuator(bodies_.at(j.a),bodies_.at(j.b),j,dt);
-            for(auto id:grounded_stack)bodies_.at(id).solve_ground_pass();
+            for(const auto& row:pin_rows)solve_pin(pins_[row.index],*row.first,row.second,dt);
+            for(const auto& row:rope_rows)solve_rope(ropes_[row.index],*row.first,row.second,dt);
+            for(const auto& row:spring_rows)solve_spring(springs_[row.index],*row.first,row.second,dt);
+            for(const auto& row:actuator_rows)if(!actuators_[row.index].broken)
+                solve_actuator(*row.first,*row.second,actuators_[row.index],dt);
+            for(auto* ground_body:ground_rows)ground_body->solve_ground_pass();
         }
         for(auto id:grounded_stack){
             auto& g=report.ground_reports.at(id);bodies_.at(id).refresh_ground_report(g);
