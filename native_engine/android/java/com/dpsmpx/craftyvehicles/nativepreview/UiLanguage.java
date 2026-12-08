@@ -14,6 +14,18 @@ final class UiLanguage {
         RU.put("Watch replay","Смотреть реплей");
         RU.put("Import replay file","Импортировать файл реплея");
         RU.put("Export replay file","Экспортировать файл реплея");
+        RU.put("Export replay video","Экспорт реплея в видео");
+        RU.put("MP4/H.264 — silent video, recorded camera, no HUD. Maximum clip: 120 seconds.","MP4/H.264 — без звука и HUD, исходная камера. Максимальная длительность: 120 секунд.");
+        RU.put("Video FPS","Частота кадров видео");
+        RU.put("Video bitrate","Битрейт видео");
+        RU.put("Start time (seconds)","Начало (секунды)");
+        RU.put("End time (seconds)","Конец (секунды)");
+        RU.put("Invalid video range or settings","Недопустимый диапазон или параметры видео");
+        RU.put("Video export already active","Экспорт видео уже выполняется");
+        RU.put("Rendering replay video","Рендер видео реплея");
+        RU.put("Video export failed","Не удалось экспортировать видео");
+        RU.put("Video export cancelled","Экспорт видео отменён");
+        RU.put("Replay video exported","Видео реплея экспортировано");
         RU.put("Share replay file","Поделиться файлом реплея");
         RU.put("Could not prepare replay share. Try again later.","Не удалось подготовить реплей для отправки. Повторите позже.");
         RU.put("Recover completed replays","Восстановить завершённые реплеи");

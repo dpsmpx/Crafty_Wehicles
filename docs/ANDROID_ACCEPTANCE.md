@@ -264,3 +264,7 @@ Start a local manual/automatic recording, inspect checkpoint samples in recordin
 
 ### CL-R06 — replay synthesized audio
 Record local drive with motor, pulse, impact and terminal objective cues; play at 0.5/1/2x, pause, seek/step backwards and forwards, resume, restart at end, change camera, background and regain focus. Verify no premature or repeated cues, no stale motor loops during pause/large gaps/end, terminal cue once on normal finish, existing volume/mute respected. Sound is synthesized from packed recorded state and event bits, not original PCM; coalescing and rate limits apply. Validate old CRP1/CRP2 and recovered journals, record/playback FPS and 120 Hz separately. Actual sound synchronization on device pending.
+
+
+### CL-R05 — independent silent MP4 export
+From replay library export 360p/720p/1080p at supported 24/30/60 FPS and bitrates, whole short recording and selected range. Inspect generated MP4 for AVC video, resolution, constant frame intervals, expected count ceil((end-start)*fps/1e6), scene/terrain/original camera, no HUD and no audio track. Test unsupported codec tuple, empty/range >120 s, cancel render/copy, background/recreation, disk/provider failure, and subsequent successful export. Confirm garage and replay unchanged. EGL/codec behavior and video playback need physical Android tests; no screen recording or live physics. Silent first slice only.

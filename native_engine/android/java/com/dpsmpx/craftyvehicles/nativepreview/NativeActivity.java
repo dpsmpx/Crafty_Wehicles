@@ -709,7 +709,11 @@ public final class NativeActivity extends Activity {
     private volatile long checkpointSerial,checkpointNextAt;
     private volatile int checkpointFrames;
     private volatile String checkpointError="";
-    private static final int REPLAY_IMPORT=190,REPLAY_EXPORT=191;
+    private static final int REPLAY_IMPORT=190,REPLAY_EXPORT=191,REPLAY_VIDEO=192;
+    private ReplayVideoPlan videoPlan;
+    private String videoEntry;
+    private java.util.concurrent.atomic.AtomicBoolean videoCancel;
+    private AlertDialog videoDialog;
     private int replayPicker;
     private String replayExportId;
     private static boolean replayRequest(int request){return request==REPLAY_IMPORT||request==REPLAY_EXPORT;}
@@ -2115,7 +2119,8 @@ public final class NativeActivity extends Activity {
                 menuNote(body,tr(e.automatic?"Automatic run":"Manual fragment")+" · "+e.count+" "+tr("Scene samples")+" · "+tr("Missed sample intervals")+": "+e.missed);
                 menuRow(body,"Watch replay",()->{holder[0].dismiss();openReplayViewer(e);},
                     "Export replay file",()->{holder[0].dismiss();chooseReplayDocument(e.id);});
-                menuAction(body,"Share replay file",()->{holder[0].dismiss();shareReplayFile(e.id);},true);
+                menuRow(body,"Share replay file",()->{holder[0].dismiss();shareReplayFile(e.id);},
+                    "Export replay video",()->{holder[0].dismiss();configureReplayVideo(e);});
                 menuRow(body,e.favorite?"Remove from favorites":"Add to favorites",()->{
                     boolean ok=replayStore.favorite(e.id,!e.favorite);if(!ok)Toast.makeText(this,tr("Could not save replay"),Toast.LENGTH_SHORT).show();
                     holder[0].dismiss();showReplayLibrary();
@@ -2168,6 +2173,84 @@ public final class NativeActivity extends Activity {
                 catch(RuntimeException ex){Toast.makeText(this,tr("Could not prepare replay share. Try again later."),Toast.LENGTH_LONG).show();}
             });
         },"CV-Replay-share").start();
+    }
+    private Spinner videoChoice(LinearLayout body,String label,String[] values,int selected){
+        menuNote(body,label);Spinner choice=new Spinner(this);
+        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        choice.setAdapter(adapter);choice.setSelection(selected);body.addView(choice);return choice;
+    }
+    private void configureReplayVideo(ReplayStore.Entry entry){
+        if(!libraryAllowed(false)||entry.duration<=0)return;
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
+        menuNote(body,"MP4/H.264 — silent video, recorded camera, no HUD. Maximum clip: 120 seconds.");
+        Spinner resolution=videoChoice(body,"Resolution",new String[]{"640 × 360","1280 × 720","1920 × 1080"},1);
+        Spinner rate=videoChoice(body,"Video FPS",new String[]{"24","30","60"},1);
+        Spinner quality=videoChoice(body,"Video bitrate",new String[]{"2 Mbps","4 Mbps","8 Mbps"},1);
+        menuNote(body,"Start time (seconds)");EditText start=new EditText(this);
+        start.setSingleLine(true);start.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);start.setText("0");body.addView(start);
+        menuNote(body,"End time (seconds)");EditText end=new EditText(this);
+        end.setSingleLine(true);end.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        end.setText(ReplayVideoPlan.seconds(Math.min(entry.duration,ReplayVideoPlan.MAX_DURATION)));body.addView(end);
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Export replay video")).setView(scroll).setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Export"),null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            ReplayVideoPlan plan;
+            try{plan=new ReplayVideoPlan(resolution.getSelectedItemPosition(),rate.getSelectedItemPosition(),quality.getSelectedItemPosition(),
+                ReplayVideoPlan.parseSeconds(start.getText().toString()),ReplayVideoPlan.parseSeconds(end.getText().toString()),entry.duration);}
+            catch(RuntimeException ex){Toast.makeText(this,tr("Invalid video range or settings"),Toast.LENGTH_LONG).show();return;}
+            if(!libraryAllowed(false))return;
+            videoPlan=plan;videoEntry=entry.id;libraryBusy=true;dialog.dismiss();
+            android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(android.content.Intent.EXTRA_TITLE,"crafty-vehicles-replay.mp4");
+            try{startActivityForResult(intent,REPLAY_VIDEO);}
+            catch(RuntimeException ex){videoPlan=null;videoEntry=null;libraryBusy=false;libraryFailure();}
+        }));
+        dialog.show();
+    }
+    private void replayVideoResult(int result,android.content.Intent data){
+        final ReplayVideoPlan plan=videoPlan;final String id=videoEntry;
+        videoPlan=null;videoEntry=null;
+        if(plan==null||id==null||result!=RESULT_OK||data==null||data.getData()==null){libraryBusy=false;return;}
+        if(!ReplayVideoExporter.acquire()){libraryBusy=false;Toast.makeText(this,tr("Video export already active"),Toast.LENGTH_LONG).show();return;}
+        final android.net.Uri uri=data.getData();final ReplayStore store=replayStore;
+        final GraphicsSettings settings=graphics;
+        final java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
+        videoCancel=cancel;
+        ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(plan.frames);progress.setPadding(dp(12),dp(12),dp(12),dp(12));
+        videoDialog=new AlertDialog.Builder(this).setTitle(tr("Rendering replay video")).setView(progress)
+            .setNegativeButton(tr("Cancel"),(d,w)->cancel.set(true)).setCancelable(false).create();
+        videoDialog.show();
+        new Thread(()->{
+            File temp=null;String message="Video export failed";
+            try{
+                byte[] archive=store.read(id);if(archive==null)throw new java.io.IOException();
+                temp=File.createTempFile("cv-video-",".mp4",getCacheDir());
+                ReplayVideoExporter.encode(archive,plan,settings,temp,cancel,(done,total)->runOnUiThread(()->{
+                    if(videoCancel==cancel&&!isDestroyed())progress.setProgress(done);
+                }));
+                ReplayVideoExporter.checkCancel(cancel);
+                // Only a finalized private MP4 is copied to the provider.
+                message="Export failed. Destination may contain an incomplete file.";
+                try(java.io.InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(temp));
+                    java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                    if(out==null)throw new java.io.IOException();
+                    byte[] block=new byte[65536];int n;
+                    while((n=in.read(block))!=-1){ReplayVideoExporter.checkCancel(cancel);out.write(block,0,n);}out.flush();
+                }
+                message="Replay video exported";
+            }catch(java.io.IOException|RuntimeException ex){
+                if(cancel.get()&&!message.startsWith("Export failed."))message="Video export cancelled";
+            }finally{
+                if(temp!=null)temp.delete();ReplayVideoExporter.release();
+            }
+            final String feedback=message;
+            runOnUiThread(()->{
+                if(videoCancel==cancel){videoCancel=null;if(videoDialog!=null){videoDialog.dismiss();videoDialog=null;}libraryBusy=false;}
+                if(!isDestroyed()&&!isFinishing())Toast.makeText(this,tr(feedback),Toast.LENGTH_LONG).show();
+            });
+        },"CV-Replay-video").start();
     }
     private void chooseReplayDocument(String id){
         if(!libraryAllowed(false)||replayLoading||replayViewing||replayStore==null){
@@ -5307,6 +5390,7 @@ public final class NativeActivity extends Activity {
             if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportModelImageTo(data.getData());
             return;
         }
+        if(request==REPLAY_VIDEO){replayVideoResult(result,data);return;}
         if(replayRequest(request)){replayDocumentResult(request,result,data);return;}
         if(!libraryRequest(request)||request!=libraryPicker)return;
         final boolean maps=request==LIB_IMPORT_MAP||request==LIB_EXPORT_MAP;
@@ -6019,6 +6103,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
+        if(videoCancel!=null)videoCancel.set(true);
         closeBluetoothInvitation();closeWifiDirect();closeInvitationQr();
         cancelReplacement();
         closePartBrowser();closeInspector();closeEquipmentPanel();closeActiveRoomPanel();++runUiGeneration;
@@ -6058,6 +6143,8 @@ public final class NativeActivity extends Activity {
         super.onWindowFocusChanged(focused);++audioGeneration;if(!focused)clearInput();if(audio!=null)audio.setActive(focused&&!paused);
     }
     @Override protected void onDestroy(){
+        if(videoCancel!=null)videoCancel.set(true);
+        if(videoDialog!=null){videoDialog.dismiss();videoDialog=null;}
         closeBluetoothInvitation();closeWifiDirect();closePartBrowser();
         cancelReplacement();
         ++replayLoadGeneration;

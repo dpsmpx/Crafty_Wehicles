@@ -871,6 +871,47 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
         return JNI_TRUE;
     }catch(...){a->playback.reset();return JNI_FALSE;}
 }
+// Isolated encoder context owned by the Java export worker, no live App.
+namespace {
+struct ReplayVideo {
+    replay::Playback playback;
+    render::GlesRenderer renderer;
+    explicit ReplayVideo(replay::Archive archive):playback(std::move(archive)){}
+};
+}
+extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_open(JNIEnv* env,jclass,jbyteArray bytes){
+    if(!bytes)return 0;
+    try{
+        const auto size=env->GetArrayLength(bytes);
+        if(size<12||static_cast<std::size_t>(size)>replay::archive_limit)return 0;
+        replay::Bytes data(static_cast<std::size_t>(size));
+        env->GetByteArrayRegion(bytes,0,size,reinterpret_cast<jbyte*>(data.data()));
+        if(env->ExceptionCheck())return 0;
+        auto archive=replay::Archive::decode(data);if(!archive)return 0;
+        auto video=std::make_unique<ReplayVideo>(std::move(*archive));
+        try{
+            auto mesh=render::terrain_mesh(video->playback.ground(),120);
+            if(!mesh||!video->renderer.initialize()||!video->renderer.set_terrain(*mesh)){video->renderer.release();return 0;}
+        }catch(...){video->renderer.release();return 0;}
+        return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(video.release()));
+    }catch(...){return 0;}
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_render(JNIEnv*,jclass,jlong owner,jint width,jint height,jlong time,jboolean coil,jboolean material,jboolean texture,jboolean models){
+    auto* video=reinterpret_cast<ReplayVideo*>(static_cast<std::uintptr_t>(owner));
+    if(!video||time<0||static_cast<std::uint64_t>(time)>video->playback.duration()||
+        !((width==640&&height==360)||(width==1280&&height==720)||(width==1920&&height==1080)))return JNI_FALSE;
+    try{
+        auto& player=video->playback;
+        if(!player.select(static_cast<std::uint64_t>(time),true,coil==JNI_TRUE?render::SpringStyle::coil:render::SpringStyle::simple,0,0,1,0,0,models==JNI_TRUE))return JNI_FALSE;
+        auto matrix=player.camera().matrix(double(width)/height);if(!matrix)return JNI_FALSE;
+        auto result=video->renderer.render(player.batches(),*matrix,width,height,100,true,material==JNI_TRUE,false,texture==JNI_TRUE);
+        return result&&result->texture==bool(texture)&&result->render_width==width&&result->render_height==height?JNI_TRUE:JNI_FALSE;
+    }catch(...){return JNI_FALSE;}
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_ReplayVideoExporter_close(JNIEnv*,jclass,jlong owner){
+    auto* video=reinterpret_cast<ReplayVideo*>(static_cast<std::uintptr_t>(owner));
+    if(video){video->renderer.release();delete video;}
+}
 extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_replayAudio(JNIEnv*,jclass,jlong handle,jlong from,jlong time){
     auto* a=get(handle);
     if(!a||!a->playback||from<-1||time<0)return 0;
