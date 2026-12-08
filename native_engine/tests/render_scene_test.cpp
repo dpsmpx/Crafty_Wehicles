@@ -1241,6 +1241,46 @@ int main(){
         check(convoy_player.select(50000,false,r::SpringStyle::simple)&&convoy_matches(staging_expected),"repair gate hides cargo and restores staging");
         check(convoy_player.select(0,true,r::SpringStyle::simple)&&convoy_matches(convoy_expected),"reverse seek restores convoy markers");
     }
+    {
+        replay::LocalObjective target_goal{replay::LocalKind::training,cv::maps::Result::running,0,2,120,0,cv::maps::Medal::none,{}};
+        replay::ReplayDetails extras;extras.targets={{{1,2,3},0.5},{{4,2,3},1}};
+        replay::Sample target_sample{0,0,0,camera,before,{},{},{},{},target_goal,{},{},extras};
+        auto health_bytes=replay::encode_sample(target_sample);check(health_bytes.has_value(),"CRF9 training encode");
+        auto health_read=replay::decode_sample(*health_bytes);
+        check(health_read&&health_read->details.targets.size()==2&&health_read->details.targets[0].health==0.5,"target health roundtrip");
+        target_sample.details.targets[0].health=1.1;check(!replay::encode_sample(target_sample),"reject invalid health ratio");
+        target_sample.details=extras;target_sample.details.targets[0].left.y=10001;check(!replay::encode_sample(target_sample),"reject invalid bar position");
+        target_sample.details=extras;target_sample.local.reset();check(!replay::encode_sample(target_sample),"reject detached details");
+        auto broken_health=*health_bytes;broken_health.back()^=1;check(!replay::decode_sample(broken_health),"CRF9 CRC");
+        target_sample.local=target_goal;target_sample.local->total=32;target_sample.details.targets.assign(32,extras.targets[0]);
+        auto maximum_bars=replay::encode_sample(target_sample);check(maximum_bars&&replay::decode_sample(*maximum_bars)->details.targets.size()==32,"maximum target bars");
+        target_sample.details.targets.push_back(extras.targets[0]);check(!replay::encode_sample(target_sample),"reject excessive bars");
+        replay::Timeline health_timeline;health_timeline.start(0);
+        check(health_timeline.observe(0,0,before,camera,0,nullptr,nullptr,{},{},target_goal,{},{},extras)==replay::Timeline::Append::stored,"record target bars");
+        extras.targets.erase(extras.targets.begin());target_goal.completed=1;target_goal.score=100;
+        check(health_timeline.observe(50000,6,before,camera,0,nullptr,nullptr,{},{},target_goal,{},{},extras)==replay::Timeline::Append::stored,"record target destruction");
+        extras.targets.clear();target_goal.completed=2;target_goal.result=cv::maps::Result::success;
+        check(health_timeline.observe(100000,12,before,camera,0,nullptr,nullptr,{},{},target_goal)==replay::Timeline::Append::stored,"record no surviving bars");
+        health_timeline.stop();
+        Ground health_ground;auto health_terrain=replay::encode_ground(health_ground);check(health_terrain.has_value(),"health terrain");
+        auto health_archive=replay::pack_archive(health_timeline,*health_terrain);check(health_archive.has_value(),"health archive");
+        auto health_restored=replay::Archive::decode(*health_archive);check(health_restored.has_value(),"health archive decode");
+        replay::Playback health_player(std::move(*health_restored));
+        r::Batches health_plain;r::scene_batches_into(health_plain,before,r::SpringStyle::simple,false);
+        const auto health_count=health_plain.boxes.size();
+        check(health_player.select(49999,true,r::SpringStyle::simple)&&health_player.batches().boxes.size()==health_count+4,"bars held before destruction");
+        check(health_player.select(50000,false,r::SpringStyle::simple)&&health_player.batches().boxes.size()==health_count+2,"one bar after destruction");
+        check(health_player.select(100000,true,r::SpringStyle::simple)&&health_player.batches().boxes.size()==health_count,"no destroyed target bars");
+        check(health_player.select(0,true,r::SpringStyle::simple)&&health_player.batches().boxes.size()==health_count+4,"reverse health seek");
+        replay::LocalObjective repair_goal{replay::LocalKind::convoy,cv::maps::Result::running,0,3,120,0,cv::maps::Medal::none,{}};
+        replay::ConvoyDetail repair_detail;repair_detail.selected=1;repair_detail.flags=replay::ConvoyDetail::maintenance|replay::ConvoyDetail::pending|replay::ConvoyDetail::overhaul;
+        replay::ReplayDetails repair_extras;repair_extras.condition=replay::ConvoyCondition{{1,0.5,0.75},25,80};
+        replay::Sample repair_sample{0,0,0,camera,before,{},{},{},{},repair_goal,{},repair_detail,repair_extras};
+        auto repair_bytes=replay::encode_sample(repair_sample);check(repair_bytes.has_value(),"CRF9 convoy condition");
+        auto repair_read=replay::decode_sample(*repair_bytes);check(repair_read&&repair_read->details.condition&&repair_read->details.condition->integrity[1]==0.5&&repair_read->details.condition->overhaul_price==80,"condition roundtrip");
+        repair_sample.details.condition->integrity[0]=-1;check(!replay::encode_sample(repair_sample),"reject negative integrity");
+        repair_sample.details=repair_extras;repair_sample.convoy.reset();check(!replay::encode_sample(repair_sample),"reject condition without convoy");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
