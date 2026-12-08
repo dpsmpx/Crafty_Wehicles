@@ -1313,10 +1313,20 @@ int main(){
         std::size_t mixed_offset=16+mixed_terrain_size;
         for(unsigned version=1;version<=9;++version){
             cv::net::Reader frame_length(std::span<const std::uint8_t>(*mixed_chunk).subspan(mixed_offset,4));
-            const auto length=frame_length.u32();mixed_offset+=4;
-            const auto data=std::span<const std::uint8_t>(*mixed_chunk).subspan(mixed_offset,length);
-            check(cv::net::Reader(data).u32()==0x30465243u+(version<<24)&&replay::decode_sample(data).has_value(),"checkpoint version and decode");
-            mixed_offset+=length;
+            const auto mixed_length=frame_length.u32();mixed_offset+=4;
+            const auto mixed_data=std::span<const std::uint8_t>(*mixed_chunk).subspan(mixed_offset,mixed_length);
+            check(cv::net::Reader(mixed_data).u32()==0x30465243u+(version<<24)&&replay::decode_sample(mixed_data).has_value(),"checkpoint version and decode");
+            if(version==9){
+                const auto resign_mixed=[](replay::Bytes& bytes){
+                    cv::net::Writer checksum;checksum.u32(replay::crc32(std::span<const std::uint8_t>(bytes).first(bytes.size()-4)));
+                    const auto tail=checksum.finish();std::copy(tail.begin(),tail.end(),bytes.end()-4);
+                };
+                replay::Bytes malformed_count(mixed_data.begin(),mixed_data.end());malformed_count[8]=33;resign_mixed(malformed_count);
+                check(!replay::decode_sample(malformed_count),"CRF9 rejects oversized count with valid CRC");
+                replay::Bytes nested_detail(mixed_data.begin(),mixed_data.end());nested_detail[32+3]='9';resign_mixed(nested_detail);
+                check(!replay::decode_sample(nested_detail),"CRF9 rejects recursive envelope with valid CRC");
+            }
+            mixed_offset+=mixed_length;
         }
         check(mixed_offset==mixed_chunk->size(),"no trailing checkpoint bytes");
         mixed_recorder.stop();auto mixed_archive=mixed_recorder.archive(mixed_serial);check(mixed_archive.has_value(),"mixed archive");
