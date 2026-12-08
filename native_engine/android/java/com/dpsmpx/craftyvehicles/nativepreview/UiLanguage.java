@@ -10,7 +10,7 @@ final class UiLanguage {
     static {
         RU.put("Scene only — original terrain unavailable; recorded synthesized sound; objectives not reproduced.","Только сцена — исходный рельеф недоступен. Записанные синтезированные звуки; цели не воспроизводятся.");
         RU.put("Recorded terrain and synthesized sound; objectives not reproduced.","Записанный рельеф и синтезированные звуки; цели не воспроизводятся.");
-        RU.put("Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced.","Записанные сцены, рельеф и синтезированные звуки. В старых записях используется нейтральная поверхность. Цели не воспроизводятся.");
+        RU.put("Recorded scenes, terrain, synthesized sound and available objective state. Older recordings may lack terrain or objectives.","Записанные сцены, рельеф, синтезированные звуки и доступное состояние целей. Старые записи могут не содержать рельефа или целей.");
         RU.put("Watch replay","Смотреть реплей");
         RU.put("Recorded terrain and synthesized sound.","Записанный ландшафт и синтезированный звук.");
         RU.put("Scene only — original terrain unavailable; recorded synthesized sound.","Только сцена — исходный ландшафт недоступен; записанный синтезированный звук.");
