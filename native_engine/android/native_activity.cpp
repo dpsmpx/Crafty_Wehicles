@@ -258,9 +258,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 else{
                     const auto tick=lan->snapshot_tick();
                     lan->replay_audio(a->lan_replay_audio,a->lan_replay_module_tick,frame->audio);
-                    a->recording.observe(App::replay_now(),static_cast<unsigned>(tick-*a->lan_replay_tick),*frame->replay_scene,a->session.camera(),frame->audio.packed());
+                    const auto captured=a->recording.observe(App::replay_now(),static_cast<unsigned>(tick-*a->lan_replay_tick),*frame->replay_scene,a->session.camera(),frame->audio.packed(),lan->roster()?&*lan->roster():nullptr,lan->cargo()?&*lan->cargo():nullptr);
                     a->lan_replay_tick=tick;
-                    if(a->recording.automatic()&&lan->roster()&&lan->roster()->phase!=net::MatchPhase::running)a->recording.stop();
+                    // Wait for a real sampled terminal frame, rather than losing the result
+                    // at the 20 Hz sampling boundary. Round-change guard remains above.
+                    if(a->recording.automatic()&&lan->roster()&&lan->roster()->phase!=net::MatchPhase::running&&captured!=replay::Timeline::Append::ignored)a->recording.stop();
                 }
             }else if(!a->session.lan())a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed());
             else a->recording.stop();
@@ -1012,6 +1014,16 @@ extern "C" JNIEXPORT jdoubleArray JNICALL Java_com_dpsmpx_craftyvehicles_nativep
     auto result=env->NewDoubleArray(7);
     if(result)env->SetDoubleArrayRegion(result,0,7,pose);
     return result;
+}
+extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_replayContext(JNIEnv* env,jclass,jlong handle){
+    auto* a=get(handle);if(!a||!a->playback)return nullptr;
+    const auto* sample=a->playback->context();if(!sample||(!sample->roster&&!sample->cargo))return nullptr;
+    try{
+        const auto* r=sample->roster?&*sample->roster:nullptr;const auto* c=sample->cargo?&*sample->cargo:nullptr;
+        std::vector<jlong> values{r?static_cast<jlong>(r->competition):-1,r?static_cast<jlong>(r->phase):0,r?r->round:0,r?static_cast<jlong>(r->elapsed):0,r?r->capture.first:0,r?r->capture.second:0,r?r->capture.occupancy:0,r?r->countdown:0,c?c->completed:0,c?c->total:0,c?static_cast<jlong>(c->result):-1,r?static_cast<jlong>(r->members.size()):0};
+        if(r)for(const auto& m:r->members){values.push_back(m.id);values.push_back(m.team);values.push_back(m.alive?1:0);values.push_back(m.checkpoints);values.push_back(m.finish_tick);}
+        auto out=env->NewLongArray(static_cast<jsize>(values.size()));if(out)env->SetLongArrayRegion(out,0,static_cast<jsize>(values.size()),values.data());return out;
+    }catch(...){return nullptr;}
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_frameReplay(JNIEnv* env,jclass,jlong handle,jint width,jint height,jlong time,jboolean original,jfloat yaw,jfloat pitch,jfloat zoom,jfloat dx,jfloat dz,jboolean coil,jint cap,jint scale,jboolean linear,jboolean material,jboolean fxaa,jboolean texture,jint brightness,jint samples,jboolean models,jdoubleArray camera_override){
     auto* a=get(handle);if(!a||!a->playback||width<=0||height<=0||time<0)return JNI_FALSE;
