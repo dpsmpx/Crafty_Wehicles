@@ -989,6 +989,17 @@ int main(){
     check(cv::net::encode(cv::net::Snapshot{1,6,scene})==cv::net::encode(cv::net::Snapshot{1,6,old_scene}),"network unchanged by replay metadata");
     auto corrupt=*encoded;corrupt[20]^=1;check(!replay::decode_sample(corrupt),"reject corrupted camera");
     camera.distance=0;check(!replay::encode_sample({0,0,0,camera,scene}),"reject invalid camera");camera.distance=10;
+    {
+        replay::Timeline spatial;spatial.start(0);
+        check(spatial.observe(0,0,before,camera,0)==replay::Timeline::Append::stored,"spatial replay baseline");
+        cv::play::AudioFrame loud;loud.cues=cv::play::AudioFrame::remote_pulse;loud.remote_gain=90;loud.remote_pan=10;loud.remote_equipment=2;loud.equipment_gain=90;loud.equipment_pan=20;
+        cv::play::AudioFrame quiet=loud;quiet.remote_gain=20;quiet.remote_pan=90;quiet.equipment_gain=20;quiet.equipment_pan=80;
+        cv::play::AudioFrame latest;latest.engine=42;
+        check(spatial.observe(10000,1,before,camera,loud.packed())==replay::Timeline::Append::ignored&&spatial.observe(20000,2,before,camera,quiet.packed())==replay::Timeline::Append::ignored&&spatial.observe(50000,6,before,camera,latest.packed())==replay::Timeline::Append::stored,"spatial cues between samples");
+        const auto packed=spatial.audio_at(1);
+        check((packed&255ull)==cv::play::AudioFrame::remote_pulse&&((packed>>8)&127ull)==42&&((packed>>15)&127ull)==90&&((packed>>22)&127ull)==10&&((packed>>50)&3ull)==2&&((packed>>52)&31ull)==27&&((packed>>57)&31ull)==6,"preserve strongest cue metadata and latest continuous level");
+        check(spatial.observe(100000,12,before,camera,latest.packed())==replay::Timeline::Append::stored&&(spatial.audio_at(2)&255ull)==0&&((spatial.audio_at(2)>>50)&3ull)==0,"spatial cues not repeated");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
