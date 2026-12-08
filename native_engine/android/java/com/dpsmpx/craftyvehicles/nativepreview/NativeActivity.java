@@ -731,6 +731,7 @@ public final class NativeActivity extends Activity {
     private long replayPresentedTime=-1; // GL owner; last successfully rendered frame
     private volatile ReplayCameraPath directorPath=ReplayCameraPath.EMPTY;
     private String directorReplayId;
+    private boolean directorSaving; // UI owner, one edit in flight
     private volatile boolean directorPreview;
     private Button directorButton;
     private float replayPanX,replayPanZ; // cameraLock
@@ -2193,7 +2194,14 @@ public final class NativeActivity extends Activity {
         if(!libraryAllowed(false)||entry.duration<=0)return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
         menuNote(body,"No HUD. Maximum clip: 120 seconds.");
-        final ReplayCameraPath cameraDraft=entry.id.equals(directorReplayId)?directorPath:ReplayCameraPath.EMPTY;
+        if(directorSaving){Toast.makeText(this,tr("Camera path save in progress"),Toast.LENGTH_SHORT).show();return;}
+        ReplayCameraPath loaded;
+        try{loaded=replayStore.readCamera(entry.id);}
+        catch(java.io.IOException|RuntimeException ex){
+            loaded=ReplayCameraPath.EMPTY;
+            Toast.makeText(this,tr("Saved camera path unavailable. Original camera will be used."),Toast.LENGTH_LONG).show();
+        }
+        final ReplayCameraPath cameraDraft=loaded;
         CheckBox useDirector=videoFlag(body,tr("Director camera path")+" ("+cameraDraft.size()+")",false);
         useDirector.setEnabled(cameraDraft.size()>0);
         Spinner container=videoChoice(body,"Video format",new String[]{"MP4 / H.264","MP4 / HEVC","WebM / VP8"},0);
@@ -2352,14 +2360,18 @@ public final class NativeActivity extends Activity {
         if(paused||modePending||handle==0||!editing||mapEditing){
             Toast.makeText(this,tr("Open replays from the private garage"),Toast.LENGTH_LONG).show();return;
         }
-        if(!entry.id.equals(directorReplayId)){directorReplayId=entry.id;directorPath=ReplayCameraPath.EMPTY;}
-        directorPreview=false;
+        if(directorSaving){Toast.makeText(this,tr("Camera path save in progress"),Toast.LENGTH_SHORT).show();return;}
+        directorReplayId=entry.id;directorPath=ReplayCameraPath.EMPTY;directorPreview=false;
         clearInput();resetReplayAudio();modePending=true;replayLoading=true;
         final long owner=handle,generation=++replayLoadGeneration;
         final ReplayStore store=replayStore;
         Toast.makeText(this,tr("Loading replay"),Toast.LENGTH_SHORT).show();
         new Thread(()->{
             byte[] data=store.read(entry.id);
+            ReplayCameraPath loaded;boolean pathError=false;
+            try{loaded=store.readCamera(entry.id);}
+            catch(java.io.IOException|RuntimeException ex){loaded=ReplayCameraPath.EMPTY;pathError=true;}
+            final ReplayCameraPath savedPath=loaded;final boolean badPath=pathError;
             if(generation!=replayLoadGeneration)return;
             view.queueEvent(()->{
                 if(generation!=replayLoadGeneration||owner!=handle)return;
@@ -2375,6 +2387,8 @@ public final class NativeActivity extends Activity {
                     if(generation!=replayLoadGeneration||owner!=handle||paused||isDestroyed())return;
                     replayLoading=false;
                     if(!ok){modePending=false;Toast.makeText(this,tr("Could not open replay"),Toast.LENGTH_LONG).show();return;}
+                    directorPath=savedPath;
+                    if(badPath)Toast.makeText(this,tr("Saved camera path unavailable. Original camera will be used."),Toast.LENGTH_LONG).show();
                     replayDragging=false;mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
                     replayNotice.setText(tr(recordedTerrain?"Recorded terrain and synthesized sound; objectives not reproduced.":"Scene only — original terrain unavailable; recorded synthesized sound; objectives not reproduced."));
                     replaySeek.setMax((int)((entry.duration+999)/1000));replaySeek.setProgress(0);
@@ -2387,8 +2401,24 @@ public final class NativeActivity extends Activity {
     private void updateDirectorButton(){
         if(directorButton!=null)directorButton.setText(tr("Director")+" ("+directorPath.size()+")"+(directorPreview?" ▶":""));
     }
+    private void saveDirectorPath(ReplayCameraPath next,Runnable success){
+        if(directorSaving||!replayViewing||directorReplayId==null||replayStore==null)return;
+        final ReplayStore store=replayStore;final String id=directorReplayId;
+        final long generation=replayLoadGeneration;
+        directorSaving=true;
+        new Thread(()->{
+            final boolean ok=store.saveCamera(id,next);
+            runOnUiThread(()->{
+                directorSaving=false;
+                if(generation!=replayLoadGeneration||!replayViewing||isDestroyed()||!id.equals(directorReplayId))return;
+                if(!ok){Toast.makeText(this,tr("Could not save camera path"),Toast.LENGTH_LONG).show();return;}
+                directorPath=next;if(next.size()==0)directorPreview=false;updateDirectorButton();
+                if(success!=null)success.run();
+            });
+        },"CV-Replay-camera-save").start();
+    }
     private void captureDirectorKey(){
-        if(!replayViewing||directorPreview)return;
+        if(!replayViewing||directorPreview||directorSaving)return;
         playbackClock.pause(replayNow());resetReplayAudio();
         final long owner=handle,generation=replayLoadGeneration,duration=playbackClock.duration();
         view.queueEvent(()->{
@@ -2397,18 +2427,19 @@ public final class NativeActivity extends Activity {
             final double[] pose=stamp<0?null:replayCameraPose(owner);
             runOnUiThread(()->{
                 if(generation!=replayLoadGeneration||!replayViewing||directorPreview)return;
-                try{directorPath=directorPath.put(stamp,pose,duration);updateDirectorButton();
-                    Toast.makeText(this,tr("Camera key saved")+": "+ReplayStatus.clock(stamp),Toast.LENGTH_SHORT).show();}
+                try{saveDirectorPath(directorPath.put(stamp,pose,duration),()->{
+                    Toast.makeText(this,tr("Camera key saved")+": "+ReplayStatus.clock(stamp),Toast.LENGTH_SHORT).show();});}
                 catch(RuntimeException ex){Toast.makeText(this,tr("Camera key unavailable or path full"),Toast.LENGTH_LONG).show();}
             });
         });
     }
     private void directorMenu(){
         if(!replayViewing)return;
+        if(directorSaving){Toast.makeText(this,tr("Camera path save in progress"),Toast.LENGTH_SHORT).show();return;}
         playbackClock.pause(replayNow());resetReplayAudio();
         final ReplayCameraPath snapshot=directorPath;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
-        menuNote(body,"Set free camera, seek, then capture keys. Draft lasts until another replay is opened or the app closes.");
+        menuNote(body,"Set free camera, seek, then capture keys. Paths are saved automatically for this replay.");
         AlertDialog[] holder={null};
         if(!directorPreview)menuAction(body,"Capture camera key",()->{holder[0].dismiss();captureDirectorKey();},true);
         if(snapshot.size()>0){
@@ -2418,10 +2449,10 @@ public final class NativeActivity extends Activity {
             for(int i=0;i<snapshot.size();i++){
                 final int key=i;final long time=snapshot.time(i);
                 menuRow(body,ReplayStatus.clock(time),()->{playbackClock.seek(time,replayNow());resetReplayAudio();holder[0].dismiss();},
-                    "Delete",()->{directorPath=snapshot.remove(key);if(directorPath.size()==0)directorPreview=false;updateDirectorButton();holder[0].dismiss();directorMenu();});
+                    "Delete",()->{holder[0].dismiss();saveDirectorPath(snapshot.remove(key),()->directorMenu());});
             }
             menuAction(body,"Clear camera path",()->new AlertDialog.Builder(this).setMessage(tr("Clear camera path?"))
-                .setPositiveButton(tr("Delete"),(d,w)->{directorPath=ReplayCameraPath.EMPTY;directorPreview=false;updateDirectorButton();holder[0].dismiss();})
+                .setPositiveButton(tr("Delete"),(d,w)->{holder[0].dismiss();saveDirectorPath(ReplayCameraPath.EMPTY,null);})
                 .setNegativeButton(tr("Cancel"),null).show(),false);
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(body);

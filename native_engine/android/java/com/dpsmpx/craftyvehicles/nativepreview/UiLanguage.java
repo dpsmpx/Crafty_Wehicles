@@ -18,7 +18,10 @@ final class UiLanguage {
         RU.put("No HUD. Maximum clip: 120 seconds.","Без HUD. Максимальная длительность: 120 секунд.");
         RU.put("Director","Режиссёр");
         RU.put("Director camera path","Траектория режиссёрской камеры");
-        RU.put("Set free camera, seek, then capture keys. Draft lasts until another replay is opened or the app closes.","Выберите свободную камеру, нужный момент и сохраните ракурс. Черновик хранится до открытия другого реплея или закрытия приложения.");
+        RU.put("Set free camera, seek, then capture keys. Paths are saved automatically for this replay.","Выберите свободную камеру, нужный момент и сохраните ракурс. Траектория автоматически сохраняется для этого реплея.");
+        RU.put("Camera path save in progress","Траектория камеры сохраняется");
+        RU.put("Could not save camera path","Не удалось сохранить траекторию камеры");
+        RU.put("Saved camera path unavailable. Original camera will be used.","Сохранённая траектория недоступна. Будет использована исходная камера.");
         RU.put("Capture camera key","Записать ключевой ракурс");
         RU.put("Camera key saved","Ключевой ракурс сохранён");
         RU.put("Camera key unavailable or path full","Ракурс недоступен или достигнут лимит ключей");

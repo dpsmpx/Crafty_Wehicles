@@ -23,8 +23,31 @@ public final class ReplayStoreTest {
             ReplayStore store=new ReplayStore(dir);String uuid="0123456789abcdef0123456789abcdef";
             check(store.save(uuid,a,bytes,1)==null&&store.save(uuid,a,bytes,1)==null&&store.entries().size()==1,"idempotent commit");
             check(Arrays.equals(store.read(uuid+"_1"),bytes)&&store.read("missing")==null,"bounded playback read");
+            double[] pose={0,2,0,0.7,0.4,10,1};
+            ReplayCameraPath path=ReplayCameraPath.EMPTY.put(0,pose,50000).put(50000,new double[]{2,2,0,1,0.4,12,1},50000);
+            check(store.saveCamera(uuid+"_1",path),"save camera path");
+            check(new ReplayStore(dir).readCamera(uuid+"_1").size()==2,"persistent reload");
+            check(store.readCamera(uuid+"_1").at(25000)[0]==1,"interpolation preserved");
+            check(!store.saveCamera("../bad",path)&&!store.saveCamera(uuid+"_99",path),"reject missing or unsafe ID");
             check(store.favorite(uuid+"_1",true),"favorite");
-            check(store.save(uuid,b,bytes,1)==null&&store.save(uuid,c,bytes,1)==null,"new archive");
+            check(store.readCamera(uuid+"_1").size()==2,"favorite retains camera path");
+            check(store.saveCamera(uuid+"_1",path.remove(0))&&store.readCamera(uuid+"_1").size()==1,"atomic replacement");
+            check(store.saveCamera(uuid+"_1",path),"restore two keys");
+            File sidecar=new File(dir,uuid+"_1.cvc");
+            byte[] original=Files.readAllBytes(sidecar.toPath());byte[] damaged=original.clone();damaged[35]^=1;
+            Files.write(sidecar.toPath(),damaged);
+            boolean bad=false;try{store.readCamera(uuid+"_1");}catch(IOException ex){bad=true;}
+            check(bad&&Arrays.equals(store.read(uuid+"_1"),bytes),"bad sidecar leaves replay intact");
+            Files.write(sidecar.toPath(),original);
+            check(store.saveCamera(uuid+"_1",ReplayCameraPath.EMPTY)&&!sidecar.exists()&&store.readCamera(uuid+"_1").size()==0,"clear persisted");
+            check(store.saveCamera(uuid+"_1",path),"favorite path restored");
+            byte[] encoded=ReplayCameraFile.encode(path,50000,24,1);
+            check(encoded.length==160&&ReplayCameraFile.decode(encoded,50000,24,1).size()==2,"CVC1 exact size");
+            bad=false;try{ReplayCameraFile.decode(encoded,50001,24,1);}catch(IOException ex){bad=true;}
+            check(bad,"metadata mismatch");
+            check(store.save(uuid,b,bytes,1)==null&&store.saveCamera(uuid+"_2",path),"ordinary path");
+            check(store.save(uuid,c,bytes,1)==null&&!new File(dir,uuid+"_2.cvc").exists(),"eviction cleans camera path");
+            check(store.saveCamera(uuid+"_3",path),"new ordinary path");
             List<ReplayStore.Entry> rows=store.entries();
             check(rows.size()==2&&ReplayStore.total(rows)==48,"retain favorite plus latest ordinary");
             check(rows.stream().anyMatch(x->x.favorite&&x.id.equals(uuid+"_1"))&&rows.stream().anyMatch(x->x.id.equals(uuid+"_3")),"protected favorite");
@@ -66,6 +89,11 @@ public final class ReplayStoreTest {
                 String fresh=ReplayStore.stageShare(cache,bytes,now+ReplayStore.SHARE_TTL);
                 check(!copy.exists()&&ReplayStore.sharedFile(cache,fresh,now+ReplayStore.SHARE_TTL)!=null,"expired share cleanup");
             }finally{for(File f:cache.listFiles())f.delete();cache.delete();}
+            check(store.readCamera(uuid+"_1").size()==2,"favorite sidecar still present");
+            check(store.remove(uuid+"_3")&&!new File(dir,uuid+"_3.cvc").exists(),"explicit delete cleans sidecar");
+            check(store.save(uuid,c,bytes,4)==null&&store.readCamera(uuid+"_3").size()==0,"new archive has no orphan path");
+            File orphan=new File(dir,uuid+"_99.cvc");Files.write(orphan.toPath(),original);store.entries();
+            check(!orphan.exists(),"orphan cleanup");
             bytes[10]^=1;check(store.importValidated(a,bytes,4)!=null&&store.entries().size()==4,"damaged import without eviction");
             check(store.save(uuid,b,bytes,1)!=null&&store.entries().size()==4,"reject damaged archive without eviction");
         }finally{for(File file:dir.listFiles())file.delete();dir.delete();}

@@ -30,7 +30,62 @@ final class ReplayStore {
         }
         list.sort((a,b)->{int time=Long.compare(b.modified,a.modified);return time!=0?time:b.id.compareTo(a.id);});return list;
     }
-    synchronized List<Entry> entries(){synchronized(ReplayStore.class){return scan();}}
+    synchronized List<Entry> entries(){synchronized(ReplayStore.class){
+        List<Entry> rows=scan();cleanupCameraOrphans(rows);return rows;
+    }}
+    private static boolean cameraId(String id){return id!=null&&id.matches("[0-9a-f]{32}_[1-9][0-9]{0,18}");}
+    private File cameraFile(String id){return new File(directory,id+".cvc");}
+    private void removeCamera(String id){
+        if(!cameraId(id))return;
+        cameraFile(id).delete();new File(directory,id+".cvc.part").delete();
+    }
+    private void cleanupCameraOrphans(List<Entry> rows){
+        Set<String> live=new HashSet<>();for(Entry e:rows)live.add(e.id);
+        File[] files=directory.listFiles();if(files==null)return;
+        for(File f:files){
+            String name=f.getName();
+            if(!f.isFile()||!name.matches("[0-9a-f]{32}_[1-9][0-9]{0,18}\\.cvc(?:\\.part)?"))continue;
+            String id=name.substring(0,name.indexOf('.'));
+            if(!live.contains(id))f.delete();
+        }
+    }
+    ReplayCameraPath readCamera(String id)throws IOException{
+        synchronized(ReplayStore.class){
+            if(!cameraId(id))throw new IOException("Camera ID");
+            for(Entry e:scan())if(e.id.equals(id)){
+                File file=cameraFile(id);
+                if(!file.exists())return ReplayCameraPath.EMPTY;
+                long length=file.length();if(length<32||length>ReplayCameraFile.MAX_BYTES)throw new IOException("Camera size");
+                byte[] data=new byte[(int)length];
+                try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(file)))){
+                    in.readFully(data);if(in.read()!=-1)throw new IOException("Camera changed");
+                }
+                return ReplayCameraFile.decode(data,e.duration,e.bytes,e.count);
+            }
+            throw new IOException("Replay missing");
+        }
+    }
+    boolean saveCamera(String id,ReplayCameraPath path){
+        synchronized(ReplayStore.class){
+            if(!cameraId(id)||path==null)return false;
+            for(Entry e:scan())if(e.id.equals(id)){
+                File target=cameraFile(id),temp=new File(directory,id+".cvc.part");
+                if(path.size()==0){
+                    if(temp.exists()&&!temp.delete())return false;
+                    return !target.exists()||target.delete();
+                }
+                try{
+                    byte[] data=ReplayCameraFile.encode(path,e.duration,e.bytes,e.count);
+                    try(FileOutputStream out=new FileOutputStream(temp)){out.write(data);out.getFD().sync();}
+                    // Same-directory replacement on Android/Linux. If it
+                    // fails, keep the old committed path untouched.
+                    return temp.length()==data.length&&temp.renameTo(target);
+                }catch(IOException|RuntimeException ex){return false;}
+                finally{if(temp.exists())temp.delete();}
+            }
+            return false;
+        }
+    }
     static long total(List<Entry> entries){long bytes=0;for(Entry e:entries)bytes+=e.bytes;return bytes;}
     static boolean hasTerrain(byte[] bytes){return bytes!=null&&bytes.length>=12&&u32(bytes,0)==0x32505243L;}
     private static long u32(byte[] b,int at){return (b[at]&255L)|((b[at+1]&255L)<<8)|((b[at+2]&255L)<<16)|((b[at+3]&255L)<<24);}
@@ -94,7 +149,7 @@ final class ReplayStore {
                 List<Entry> after=scan();long total=total(after);int ordinary=0;for(Entry e:after)if(!e.favorite)ordinary++;
                 for(int i=after.size()-1;i>=0&&(ordinary>limit(requestedLimit)||total>TOTAL_LIMIT);i--){
                     Entry e=after.get(i);if(e.favorite||e.id.equals(id))continue;
-                    if(e.file.delete()){ordinary--;total-=e.bytes;}
+                    if(e.file.delete()){removeCamera(e.id);ordinary--;total-=e.bytes;}
                 }
                 // New file is already durable: never report failure in a way
                 // that would create a duplicate. Failed cleanup remains visible.
@@ -221,6 +276,9 @@ final class ReplayStore {
         }
     }
     boolean remove(String id){
-        synchronized(ReplayStore.class){for(Entry e:scan())if(e.id.equals(id))return e.file.delete();return false;}
+        synchronized(ReplayStore.class){for(Entry e:scan())if(e.id.equals(id)){
+            if(!e.file.delete())return false;
+            removeCamera(id);return true;
+        }return false;}
     }
 }

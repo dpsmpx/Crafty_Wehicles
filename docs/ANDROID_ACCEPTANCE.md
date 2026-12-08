@@ -284,3 +284,7 @@ On API 29+ export VP8/Opus and VP8 silent from same clip; inspect stereo Opus 48
 
 ### CL-R05/06 — director camera draft
 Open replay, pause/seek, switch free camera and set distinct views; use Director > Capture camera key at two or more displayed times. Preview path, scrub/reverse/step and play, check shortest yaw and smoothstep, endpoint hold, replace/delete keys, clear path, return original/free camera. Close viewer and select Export replay video with director path enabled; compare preview at exact PTS, verify audio/scene untouched and export original camera remains selectable. Draft is session-only for same replay; opening another or Activity recreation resets it. Verify no capture during preview, max 32 keys, no invalid pose acceptance. Physical device acceptance pending.
+
+
+### CL-R05/06 — persistent director trajectories
+Capture keys, wait for save confirmation, close/reopen viewer, switch to another replay, restart Activity/process, select video export without opening viewer. Verify same poses, favorite/unfavorite retains path, clear and individual deletion persist, ordinary eviction and explicit delete remove sidecar, import/share CRP does not carry local path. Corrupt sidecar or simulate storage failure; archive stays playable, warning is displayed, previous committed path retained on failed replacement. Check background during save and no stale UI after exit. Real device and filesystem interruption acceptance pending.
