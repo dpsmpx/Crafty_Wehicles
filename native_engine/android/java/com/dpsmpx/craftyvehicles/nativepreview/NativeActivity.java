@@ -63,6 +63,7 @@ public final class NativeActivity extends Activity {
     private static native void closeReplay(long handle);
     private static native boolean frameReplay(long handle,int w,int h,long time,boolean original,float yaw,float pitch,float zoom,float dx,float dz,boolean coil,int cap,int scale,boolean linear,boolean material,boolean fxaa,boolean texture,int brightness,int samples,boolean models,double[] camera);
     private static native double[] replayCameraPose(long handle);
+    private static native long[] replayContext(long handle);
     private static native boolean importBlueprint(long handle,byte[] data);
     private static native boolean validateLibraryPayload(boolean maps,byte[] data);
     private static native byte[] exportSharedRoom(long handle);
@@ -722,7 +723,7 @@ public final class NativeActivity extends Activity {
     private volatile boolean replayViewing,replayOriginal=true;
     private volatile long replayLoadGeneration;
     private LinearLayout replayOverlay;
-    private TextView replayNotice;
+    private TextView replayNotice,replayContextLabel;
     private TextView replayClockLabel;
     private SeekBar replaySeek;
     private Button replayPlay,replayCamera;
@@ -2390,7 +2391,8 @@ public final class NativeActivity extends Activity {
                     directorPath=savedPath;
                     if(badPath)Toast.makeText(this,tr("Saved camera path unavailable. Original camera will be used."),Toast.LENGTH_LONG).show();
                     replayDragging=false;mainMenu.setVisibility(View.GONE);hud.setVisibility(View.INVISIBLE);
-                    replayNotice.setText(tr(recordedTerrain?"Recorded terrain and synthesized sound; objectives not reproduced.":"Scene only — original terrain unavailable; recorded synthesized sound; objectives not reproduced."));
+                    replayContextLabel.setVisibility(View.GONE);replayContextLabel.setText("");
+                    replayNotice.setText(tr(recordedTerrain?"Recorded terrain and synthesized sound.":"Scene only — original terrain unavailable; recorded synthesized sound."));
                     replaySeek.setMax((int)((entry.duration+999)/1000));replaySeek.setProgress(0);
                     replayClockLabel.setText(ReplayStatus.clock(0)+" / "+ReplayStatus.clock(entry.duration));
                     replayPlay.setText(tr("Play"));replayCamera.setText(tr("Original camera"));updateDirectorButton();replayOverlay.setVisibility(View.VISIBLE);
@@ -2486,6 +2488,24 @@ public final class NativeActivity extends Activity {
             });
         });
     }
+    private String replayContextText(long[] v){
+        if(v==null||v.length<12||v[11]<0||v[11]>4||v.length!=12+5*v[11])return "";
+        StringBuilder text=new StringBuilder();
+        if(v[0]>0&&v[0]<=6&&v[1]>=0&&v[1]<=5){
+            String[] modes={"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"};
+            String[] phases={"Waiting","Waiting","Running","Team 1 wins","Team 2 wins","Draw"};
+            text.append(tr(modes[(int)v[0]])).append(" · ").append(tr("Round")).append(' ').append(v[2]).append(" · ").append(tr(phases[(int)v[1]])).append(" · ").append(ReplayStatus.clock(v[3]*1000000/120));
+            if(v[0]==5)text.append("\n").append(tr("Capture score")).append(": ").append(v[4]).append(" : ").append(v[5]);
+            if(v[7]>0)text.append(" · ").append(tr("Countdown")).append(": ").append((v[7]+119)/120);
+            for(int i=12;i<v.length;i+=5){
+                text.append("\n").append(tr("Player")).append(' ').append(v[i]).append(" · ").append(tr("Team")).append(' ').append(v[i+1]).append(" · ").append(tr(v[i+2]!=0?"Active":"Disabled"));
+                if(v[0]==4||v[0]==6)text.append(" · ").append(tr("Checkpoints")).append(' ').append(v[i+3]).append('/').append(v[0]==6?5:3);
+                if(v[i+4]>0)text.append(" · ").append(ReplayStatus.clock(v[i+4]*1000000/120));
+            }
+        }
+        if(v[9]>0){if(text.length()>0)text.append('\n');text.append(tr("Cargo objectives")).append(": ").append(v[8]).append('/').append(v[9]);}
+        return text.toString();
+    }
     private void replayFrame(int width,int height,float y,float p,float z,long now){
         GraphicsSettings q=graphics;
         float dx,dz;synchronized(cameraLock){dx=replayPanX;dz=replayPanZ;replayPanX=replayPanZ=0;}
@@ -2510,9 +2530,11 @@ public final class NativeActivity extends Activity {
         }
         if(now-lastReplayUi<100)return;
         lastReplayUi=now;final long generation=replayLoadGeneration;
+        final long[] context=ok?replayContext(handle):null;
         runOnUiThread(()->{
             if(generation!=replayLoadGeneration||!replayViewing||paused||isDestroyed())return;
             if(!ok){Toast.makeText(this,tr("Could not open replay"),Toast.LENGTH_LONG).show();exitReplayViewer();return;}
+            String info=replayContextText(context);replayContextLabel.setText(info);replayContextLabel.setVisibility(info.isEmpty()?View.GONE:View.VISIBLE);
             if(!replayDragging){replaySeek.setProgress((int)(time/1000));replayClockLabel.setText(ReplayStatus.clock(time)+" / "+ReplayStatus.clock(playbackClock.duration()));}
             replayPlay.setText(tr(playbackClock.playing()?"Pause":"Play"));
         });
@@ -6218,6 +6240,7 @@ public final class NativeActivity extends Activity {
         HorizontalScrollView replayControls=new HorizontalScrollView(this);replayControls.addView(transport);
         replayOverlay.addView(replayControls,new LinearLayout.LayoutParams(-1,-2));
         replayNotice=new TextView(this);replayNotice.setTextColor(Color.WHITE);replayNotice.setText(tr("Recorded scenes, terrain and synthesized sound. Earlier recordings use neutral terrain. Objectives not reproduced."));replayOverlay.addView(replayNotice);
+        replayContextLabel=new TextView(this);replayContextLabel.setTextColor(Color.WHITE);replayContextLabel.setVisibility(View.GONE);replayOverlay.addView(replayContextLabel);
         replayOverlay.setVisibility(View.GONE);root.addView(replayOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         setContentView(root);root.requestApplyInsets();
         if(handle==0){status.setText("ERROR: demo creation");closeMainMenu();}
