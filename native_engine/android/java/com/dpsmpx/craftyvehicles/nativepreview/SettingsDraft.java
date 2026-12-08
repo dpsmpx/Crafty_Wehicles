@@ -11,7 +11,7 @@ final class SettingsDraft {
     int fpsCap,volume,deadzone,cameraSensitivity,cameraAxes;
     int steeringCurve=AxisProfile.LINEAR,throttleCurve=AxisProfile.LINEAR;
     boolean invertSteering;
-    int replayLimit=50;boolean replayAuto;
+    int replayLimit=50;boolean replayAuto,replayLanAuto;
     boolean vsync,extended,showFps,sound,external,stickThrottle,cameraStick,invertX,invertY,signedTriggers;
     String language;
     SettingsDraft(GraphicsSettings graphics,TouchLayout touch,KeyBindings keyboard,KeyBindings gamepad){
@@ -26,7 +26,7 @@ final class SettingsDraft {
             case GAMEPAD:gamepad.reset();break;
             case AUDIO_LANGUAGE:sound=true;volume=60;language="system";break;
             case DIAGNOSTICS:extended=prerelease;showFps=prerelease;break;
-            case REPLAYS:replayLimit=50;replayAuto=false;break;
+            case REPLAYS:replayLimit=50;replayAuto=replayLanAuto=false;break;
             case OVERVIEW:
                 for(Category c:Category.values())if(c!=Category.OVERVIEW)reset(c,prerelease);break;
         }
@@ -42,7 +42,7 @@ final class SettingsDraft {
         if(o==null)return false;
         GraphicsSettings a=graphics,b=o.graphics;
         return a.scale==b.scale&&a.brightness==b.brightness&&a.msaa==b.msaa&&a.linear==b.linear&&a.material==b.material&&a.coil==b.coil&&a.fxaa==b.fxaa&&a.texture==b.texture&&a.models==b.models
-            &&touch.same(o.touch)&&replayLimit==o.replayLimit&&replayAuto==o.replayAuto
+            &&touch.same(o.touch)&&replayLimit==o.replayLimit&&replayAuto==o.replayAuto&&replayLanAuto==o.replayLanAuto
             &&fpsCap==o.fpsCap&&volume==o.volume&&deadzone==o.deadzone&&cameraSensitivity==o.cameraSensitivity&&cameraAxes==o.cameraAxes
             &&vsync==o.vsync&&extended==o.extended&&showFps==o.showFps&&sound==o.sound&&external==o.external&&stickThrottle==o.stickThrottle&&cameraStick==o.cameraStick
             &&steeringCurve==o.steeringCurve&&throttleCurve==o.throttleCurve&&invertSteering==o.invertSteering
