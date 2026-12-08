@@ -71,6 +71,9 @@ public final class EditorUiStateTest {
         check(MapSelection.parse("MAP SELECTED1\nbridge\t1100\nMAP OBJECTS1\n42")==null&&MapSelection.parse("MAP SELECTED1\ngoal\t65\nMAP GOALS\n42\t0")==null,"reject invalid selection envelope");
         MapHud hud=MapHud.parse("MAP HUD1\tpaint\t1\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t3\t2\t0.5\t0");
         check(hud!=null&&hud.grid&&hud.radius==2&&hud.material==3&&hud.toolName().equals("Surface brush"),"map HUD brush");
+        MapHud sand=MapHud.parse("MAP HUD1\tpaint\t1\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t5\t2\t0.5\t0");
+        check(sand!=null&&sand.material==5,"sand brush HUD");
+        check(MapHud.parse("MAP HUD1\tpaint\t1\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t6\t2\t0.5\t0")==null,"reject unknown surface");
         MapHud selected=MapHud.parse("MAP HUD1\tselect\t0\t0\tbridge\t1100\t0\t0.14\t22\t4\t1\t3\t0\t0\t0.5\t0");
         check(selected!=null&&selected.id==1100&&selected.selectionName().equals("Bridge"),"map HUD selection");
         MapHud pending=MapHud.parse("MAP HUD1\tbridge\t0\t1\tnone\t0\t1\t0\t2\t4\t1\t3\t0\t0\t0.5\t0");
