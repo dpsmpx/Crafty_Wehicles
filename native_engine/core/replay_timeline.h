@@ -123,10 +123,10 @@ struct Sample {
 };
 inline bool valid_details(const Sample& s){
     const auto& d=s.details;if(d.empty())return true;
-    if(!s.local||s.roster||s.cargo||s.ai||d.targets.size()>render::target_bar_limit)return false;
+    if(!s.local||!valid_local(*s.local)||s.roster||s.cargo||s.ai||d.targets.size()>render::target_bar_limit)return false;
     if(!d.targets.empty()){
         if(s.local->kind!=LocalKind::training&&s.local->kind!=LocalKind::combined)return false;
-        if(d.targets.size()>s.local->total||!std::all_of(d.targets.begin(),d.targets.end(),render::valid_target_bar))return false;
+        if(d.targets.size()>s.local->total-s.local->completed||!std::all_of(d.targets.begin(),d.targets.end(),render::valid_target_bar))return false;
     }
     if(d.condition){
         if(!s.convoy||s.local->kind!=LocalKind::convoy)return false;
