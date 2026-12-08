@@ -54,9 +54,9 @@ struct AiMatch {
     std::optional<render::CargoMarker> marker{};
 };
 inline bool valid_ai(const AiMatch& a){
-    if(a.mode>11||a.result>3||a.ticks>21600||a.friendly>4||a.enemy>4||a.credits>10000||a.services>1000000||a.countdown>360)return false;
+    if(a.mode>11||a.result>3||a.ticks>72000||a.friendly>4||a.enemy>4||a.credits>10000||a.services>1000000||a.countdown>360)return false;
     const unsigned gates=a.mode==8?3u:a.mode==9||a.mode==10?5u:a.mode==11?12u:0u;
-    if(a.gates!=gates||a.progress>gates||a.opponent_progress>gates||a.finish>a.ticks||a.opponent_finish>a.ticks)return false;
+    if((gates&&a.ticks>21600)||a.gates!=gates||a.progress>gates||a.opponent_progress>gates||a.finish>a.ticks||a.opponent_finish>a.ticks)return false;
     if(!gates&&(a.finish||a.opponent_finish||a.countdown))return false;
     if(gates&&((a.progress==gates)!=(a.finish!=0)||(a.opponent_progress==gates)!=(a.opponent_finish!=0)))return false;
     if(a.mode==6){
