@@ -2194,7 +2194,8 @@ public final class NativeActivity extends Activity {
     private void configureReplayVideo(ReplayStore.Entry entry){
         if(!libraryAllowed(false)||entry.duration<=0)return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
-        menuNote(body,"No HUD. Maximum clip: 120 seconds.");
+        menuNote(body,"Maximum clip: 120 seconds. Optional recorded objective HUD.");
+        CheckBox includeHud=videoFlag(body,"Include recorded objective HUD",false);
         if(directorSaving){Toast.makeText(this,tr("Camera path save in progress"),Toast.LENGTH_SHORT).show();return;}
         ReplayCameraPath loaded;
         try{loaded=replayStore.readCamera(entry.id);}
@@ -2242,7 +2243,7 @@ public final class NativeActivity extends Activity {
             try{plan=new ReplayVideoPlan(resolution.getSelectedItemPosition(),rate.getSelectedItemPosition(),quality.getSelectedItemPosition(),
                 ReplayVideoPlan.parseSeconds(start.getText().toString()),ReplayVideoPlan.parseSeconds(end.getText().toString()),entry.duration,includeAudio.isChecked(),
                 container.getSelectedItemPosition(),new int[]{0,2,4}[msaa.getSelectedItemPosition()],80+brightness.getProgress(),
-                fxaa.isChecked(),material.isChecked(),texture.isChecked(),models.isChecked(),coil.isChecked(),useDirector.isChecked()?cameraDraft:ReplayCameraPath.EMPTY);}
+                fxaa.isChecked(),material.isChecked(),texture.isChecked(),models.isChecked(),coil.isChecked(),useDirector.isChecked()?cameraDraft:ReplayCameraPath.EMPTY,includeHud.isChecked(),russian);}
             catch(RuntimeException ex){Toast.makeText(this,tr("Invalid video range or settings"),Toast.LENGTH_LONG).show();return;}
             if(!libraryAllowed(false))return;
             if(ReplayVideoExporter.encoder(plan)==null){
@@ -2488,69 +2489,8 @@ public final class NativeActivity extends Activity {
             });
         });
     }
-    private String replayContextText(long[] v){
-        if(v!=null&&(v.length==8||((v.length==27||v.length==32)&&v[1]==4))&&v[0]==-2&&v[1]>=0&&v[1]<=4&&v[2]>=0&&v[2]<=3&&v[7]>=0&&v[7]<=3){
-            String[] kinds={"Engineering objectives","Freight objectives","Training","Combined objectives","Convoy"},results={"Running","Success","Timeout","Failed"},medals={"","Bronze","Silver","Gold"};
-            String info=tr(kinds[(int)v[1]])+": "+v[3]+"/"+v[4]+" · "+tr(results[(int)v[2]])+" · "+ReplayStatus.clock(v[5]*1000000/120);
-            if(v[1]==2)info+=" · "+tr("Score")+": "+v[6];
-            if(v[7]>0)info+=" · "+tr("Medal")+": "+tr(medals[(int)v[7]]);
-            if(v.length==27||v.length==32){
-                String[] states={"Disabled","Under tow","Recovery tow","Manual","Cargo hold","Waiting for clear service pad","At service pad","To service pad","At staging area","To staging area","At waypoint","To waypoint","Follow","Hold"};
-                for(int i=0;i<3;i++){
-                    int state=(int)(v[17]>>(4*i)&15);if(state>=states.length)return "";
-                    info+="\n"+tr("Vehicle")+" "+(i+1)+(v[9]==i+1?" *":"")+": "+tr(states[state]);
-                    if(v[18+3*i]!=0)info+=" ("+v[19+3*i]+", "+v[20+3*i]+")";
-                    if(v.length==32)info+=" · "+tr("Integrity")+": "+v[27+i]+"%";
-                }
-                info+="\n"+tr("Credits")+": "+v[10]+" · "+tr("Service actions")+": "+v[11]+" · "+tr("Automatic switches")+": "+v[12];
-                if((v[8]&4)!=0)info+="\n"+tr("Supply")+": "+tr((v[8]&8)!=0?"Delivered":"Pending");
-                if((v[8]&16)!=0)info+="\n"+tr("Maintenance")+": "+tr((v[8]&32)==0?"Repaired":(v[8]&512)!=0&&(v[8]&8)==0?"Deliver supplies first":(v[8]&256)!=0?"Overhaul required":"Pending");
-                if(v[16]>0)info+=" · "+tr("Cargo owner")+": "+v[16];
-                if(v[15]>0)info+=" · "+tr("Relay vehicle")+": "+v[15];
-                if(v.length==32&&(v[8]&16)!=0)info+="\n"+tr("Repairable damage")+": "+v[30];
-                if(v.length==32&&v[31]>0)info+=" · "+tr("Overhaul price")+": "+v[31];
-            }
-            return info;
-        }
-        if(v!=null&&v.length==19&&v[0]==-3&&v[1]>=0&&v[1]<=11&&v[2]>=0&&v[2]<=3){
-            String[] modes={"Duel","Team match","Service duel","Combat patrol","Contested freight","Free for all","Zone capture 2 vs 2","Resource duel","Sprint race vs AI","Slalom race vs AI","Mixed-surface race vs AI","Circuit race vs AI"};
-            String[] outcomes={"Running","Victory","Defeat","Draw"};
-            String info=tr(modes[(int)v[1]])+" · "+tr(outcomes[(int)v[2]])+" · "+ReplayStatus.clock(v[3]*1000000/120);
-            info+="\n"+tr("Friendly vehicles")+": "+v[4]+" · "+tr("Opponents")+": "+v[5];
-            if(v[8]>0){info+="\n"+tr("Checkpoints")+": "+v[6]+"/"+v[8]+" : "+v[7]+"/"+v[8];
-                if(v[9]>0||v[10]>0)info+=" · "+(v[9]>0?ReplayStatus.clock(v[9]*1000000/120):"—")+" : "+(v[10]>0?ReplayStatus.clock(v[10]*1000000/120):"—");
-                if(v[11]>0)info+=" · "+tr("Countdown")+": "+(v[11]+119)/120;}
-            if(v[1]==11)info+="\n"+tr("Laps")+": "+Math.min(v[6]/4,3)+"/3 : "+Math.min(v[7]/4,3)+"/3";
-            if(v[1]==6){
-                info+="\n"+tr("Capture score")+": "+v[12]+" : "+v[13];
-                String[] zones={"Center","West","East"},ownership={"Empty","Team 1","Team 2","Contested"};
-                for(int k=0;k<3;k++)info+=" · "+tr(zones[k])+": "+tr(ownership[(int)(v[14]>>(2*k)&3)]);
-            }
-            if(v[16]>0)info+="\n"+tr("Combined objectives")+": "+v[15]+"/"+v[16];
-            if(v[1]==2||v[1]==7)info+="\n"+tr("Credits")+": "+v[17]+" · "+tr("Service actions")+": "+v[18];
-            return info;
-        }
-        if(v==null||v.length<13||v[11]<0||v[11]>4||v.length!=13+5*v[11])return "";
-        StringBuilder text=new StringBuilder();
-        if(v[0]>0&&v[0]<=6&&v[1]>=0&&v[1]<=5){
-            String[] modes={"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"};
-            String[] phases={"Waiting","Waiting","Running","Team 1 wins","Team 2 wins","Draw"};
-            text.append(tr(modes[(int)v[0]])).append(" · ").append(tr("Round")).append(' ').append(v[2]).append(" · ").append(tr(phases[(int)v[1]])).append(" · ").append(ReplayStatus.clock(v[3]*1000000/120));
-            if(v[0]==5){text.append("\n").append(tr("Capture score")).append(": ").append(v[4]).append(" : ").append(v[5]);
-                String[] zones={"Center","West","East"},ownership={"Empty","Team 1","Team 2","Contested"};
-                for(int k=0;k<3;k++)text.append(" · ").append(tr(zones[k])).append(": ").append(tr(ownership[(int)(v[6]>>(2*k)&3)]));
-            }
-            if(v[7]>0)text.append(" · ").append(tr("Countdown")).append(": ").append((v[7]+119)/120);
-            for(int i=13;i<v.length;i+=5){
-                text.append("\n").append(tr(v[12]!=0&&v[12]==v[i]?"Recording player":"Player")).append(' ').append(v[i]).append(" · ").append(tr("Team")).append(' ').append(v[i+1]).append(" · ").append(tr(v[i+2]!=0?"Active":"Disabled"));
-                if(v[0]==4||v[0]==6)text.append(" · ").append(tr("Checkpoints")).append(' ').append(v[i+3]).append('/').append(v[0]==6?5:3);
-                if(v[i+4]>0)text.append(" · ").append(ReplayStatus.clock(v[i+4]*1000000/120));
-            }
-        }
-        if(v[9]>0){if(text.length()>0)text.append('\n');text.append(tr("Cargo objectives")).append(": ").append(v[8]).append('/').append(v[9]);
-            String[] results={"Running","Success","Timeout","Failed"};if(v[10]>=0&&v[10]<results.length)text.append(" · ").append(tr(results[(int)v[10]]));}
-        return text.toString();
-    }
+    private String replayContextText(long[] v){return ReplayContextText.format(v,russian);}
+
     private void replayFrame(int width,int height,float y,float p,float z,long now){
         GraphicsSettings q=graphics;
         float dx,dz;synchronized(cameraLock){dx=replayPanX;dz=replayPanZ;replayPanX=replayPanZ=0;}
