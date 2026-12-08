@@ -329,7 +329,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             }else if(!a->session.lan()){
                 const auto local=a->local_objective();const auto ai=a->ai_objective();
                 const auto detail=local?a->convoy_detail(*local,frame->alpha):std::nullopt;
-                const auto captured=a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed(),nullptr,nullptr,{},{},local,ai,detail);
+                replay::ReplayDetails extras;
+                if(local&&(local->kind==replay::LocalKind::training||local->kind==replay::LocalKind::combined))extras.targets=std::move(frame->replay_target_bars);
+                if(detail&&a->session.convoy()){
+                    const auto& c=*a->session.convoy();replay::ConvoyCondition condition;
+                    for(const auto& [id,v]:c.arena().vehicles())if(id>=1&&id<=3)condition.integrity[id-1]=v.block_integrity();
+                    condition.maintenance_damage=c.maintenance_damage();condition.overhaul_price=c.overhaul_price();
+                    extras.condition=condition;
+                }
+                const auto captured=a->recording.observe(App::replay_now(),frame->ticks,*frame->replay_scene,a->session.camera(),frame->audio.packed(),nullptr,nullptr,{},{},local,ai,detail,extras);
                 const bool terminal=(local&&local->result!=maps::Result::running)||(ai&&ai->result!=0);
                 a->local_terminal_pending=terminal&&captured==replay::Timeline::Append::ignored;
                 if(terminal&&!a->local_terminal_pending){a->collect_results();a->finish_automatic();}
@@ -1095,6 +1103,12 @@ extern "C" JNIEXPORT jlongArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepre
         if(sample->convoy){const auto& d=*sample->convoy;
             for(const auto v:{d.flags,d.selected,d.credits,d.services,d.switches,d.service,d.staging,d.relay_vehicle,d.cargo_owner,d.states})values.push_back(v);
             for(const auto& point:d.waypoints){values.push_back(point?1:0);values.push_back(point?static_cast<jlong>(std::llround(point->x)):0);values.push_back(point?static_cast<jlong>(std::llround(point->z)):0);}
+        }
+        if(sample->details.condition){
+            const auto& condition=*sample->details.condition;
+            for(double integrity:condition.integrity)values.push_back(static_cast<jlong>(std::llround(integrity*100)));
+            values.push_back(static_cast<jlong>(std::ceil(std::max(0.0,condition.maintenance_damage-1e-8))));
+            values.push_back(condition.overhaul_price);
         }
         if(sample->ai){const auto& m=*sample->ai;values={-3,m.mode,m.result,m.ticks,m.friendly,m.enemy,m.progress,m.opponent_progress,m.gates,m.finish,m.opponent_finish,m.countdown,m.first_score,m.second_score,m.occupancy,m.done,m.total,m.credits,m.services};}
         auto out=env->NewLongArray(static_cast<jsize>(values.size()));if(out)env->SetLongArrayRegion(out,0,static_cast<jsize>(values.size()),values.data());return out;
