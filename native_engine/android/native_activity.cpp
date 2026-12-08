@@ -100,8 +100,10 @@ struct App {
     std::uint64_t bench_components=0,bench_box_saved=0,bench_culled=0,bench_cylinder_lod=0,bench_upload_bytes=0,bench_reused_bytes=0,bench_triangles=0,bench_draws=0,bench_merged=0;
     std::uint64_t bench_frames=0,bench_ticks=0,bench_dropped=0,bench_over=0,bench_stalls=0,bench_gpu_count=0,bench_gpu_serial=0,bench_fallbacks=0;
     render::DrawStats bench_last{};
+    diagnostics::WorldTickMetrics bench_world{};
     void begin_bench(){
         bench_times.clear();bench_times.reserve(8192);bench_measure=true;bench_skip=true;
+        bench_world={};
         bench_ms=bench_cpu=bench_sim=bench_gpu=bench_max=0;
         bench_components=bench_box_saved=bench_culled=bench_cylinder_lod=bench_upload_bytes=bench_reused_bytes=bench_triangles=bench_draws=bench_merged=0;
         bench_frames=bench_ticks=bench_dropped=bench_over=bench_stalls=bench_gpu_count=bench_fallbacks=0;
@@ -264,6 +266,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                     ++a->bench_frames;a->bench_ms+=f.ms;a->bench_cpu+=submit_ms;a->bench_sim+=sim_ms;
                     a->bench_max=std::max(a->bench_max,f.ms);
                     a->bench_ticks+=f.physics_ticks;a->bench_dropped+=f.dropped_ticks;
+                    a->bench_world.merge(frame->world_metrics);
                     a->bench_over+=f.ms>1000.0/120.0;a->bench_stalls+=f.ms>25;
                     if(a->bench_times.size()<65536)a->bench_times.push_back(f.ms);
                     if(a->gpu.serial()!=a->bench_gpu_serial){
@@ -362,7 +365,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                    <<" | passes "<<w.solver_passes<<" | CCD "<<w.ccd_contacts<<"/"<<w.sweep_tests
                    <<" | swept pairs "<<w.sweep_broad_checks<<" | angular CCD "<<w.angular_ccd<<"/"<<w.angular_probes<<" | exhausted "<<w.angular_exhausted
                    <<"\nShape AABB "<<w.shape_aabb_checks<<" | swept "<<w.swept_shape_checks<<" | static cache "<<w.static_cache_hits<<"/"<<w.static_cache_misses
-                   <<" | BVH refit/build "<<w.index_refits<<"/"<<w.index_rebuilds
+                   <<" | BVH refit/build "<<w.index_refits<<"/"<<w.index_rebuilds<<" | swept builds "<<w.swept_index_builds
                    <<"\nPhysics ms (last tick): "<<w.total_ms<<" | integrate "<<w.integrate_ms<<" | CCD "<<w.ccd_ms<<" | contacts "<<w.contacts_ms<<" | solve "<<w.solve_ms;
             }
         }
@@ -670,6 +673,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     if(a->bench_gpu_count)o<<a->bench_gpu/a->bench_gpu_count;else o<<"N/A";
     o<<" gpu_samples="<<a->bench_gpu_count;
     diagnostics::write_simulation_metrics(o,a->session.editing(),false,a->bench_ticks,a->bench_dropped,a->bench_ms);
+    a->bench_world.write(o);
     o<<" display_hz="<<a->display_hz<<" swap_accepted="<<a->swap_ok<<" render="<<s.render_width<<"x"<<s.render_height
       <<" actual_fxaa="<<s.fxaa<<" actual_texture="<<s.texture<<" actual_msaa="<<s.samples<<" actual_brightness="<<s.brightness
       <<" fallback_frames="<<a->bench_fallbacks<<" base_shader="<<s.base_shader<<" single_sample_depth="<<s.single_sample_depth<<" draws="<<s.draws<<" tris="<<s.triangles

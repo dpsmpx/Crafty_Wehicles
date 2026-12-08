@@ -48,6 +48,43 @@ inline void write_simulation_metrics(std::ostream& out,bool editing,bool lan,
     if(!editing&&!lan)out<<dropped;else out<<"N/A";
     out<<" mode="<<(editing?"edit":"play")<<" lan="<<(lan?1:0);
 }
+// Exact per-world-step telemetry, not frame-weighted last-report sampling.
+struct WorldTickMetrics {
+    std::uint64_t count{},over_budget{},sat{},ccd{},swept_builds{},index_builds{},index_refits{};
+    double total{},integrate{},sweep{},contacts{},solve{},maximum{};
+    template<class Report> void observe(const Report& r){
+        ++count;over_budget+=r.total_ms>1000.0/120.0;
+        total+=r.total_ms;integrate+=r.integrate_ms;sweep+=r.ccd_ms;
+        contacts+=r.contacts_ms;solve+=r.solve_ms;maximum=std::max(maximum,r.total_ms);
+        sat+=r.box_tests;ccd+=r.sweep_tests;swept_builds+=r.swept_index_builds;
+        index_builds+=r.index_rebuilds;index_refits+=r.index_refits;
+    }
+    void merge(const WorldTickMetrics& m){
+        count+=m.count;over_budget+=m.over_budget;total+=m.total;integrate+=m.integrate;
+        sweep+=m.sweep;contacts+=m.contacts;solve+=m.solve;maximum=std::max(maximum,m.maximum);
+        sat+=m.sat;ccd+=m.ccd;swept_builds+=m.swept_builds;index_builds+=m.index_builds;index_refits+=m.index_refits;
+    }
+    void write(std::ostream& out)const{
+        out<<" world_tick_samples="<<count;
+        const double divisor=count?static_cast<double>(count):1.0;
+        const auto field=[&](const char* name,double value){
+            out<<' '<<name<<'=';
+            if(count)out<<value;else out<<"N/A";
+        };
+        field("world_tick_ms",count?total/divisor:0);
+        field("world_tick_max_ms",maximum);
+        field("world_integrate_ms",count?integrate/divisor:0);
+        field("world_ccd_ms",count?sweep/divisor:0);
+        field("world_contacts_ms",count?contacts/divisor:0);
+        field("world_solve_ms",count?solve/divisor:0);
+        field("world_over_budget_pct",count?100.0*static_cast<double>(over_budget)/divisor:0);
+        field("world_sat_avg",count?double(sat)/divisor:0);
+        field("world_sweep_avg",count?double(ccd)/divisor:0);
+        field("world_swept_builds_avg",count?double(swept_builds)/divisor:0);
+        field("world_index_builds_avg",count?double(index_builds)/divisor:0);
+        field("world_index_refits_avg",count?double(index_refits)/divisor:0);
+    }
+};
 struct Summary {
     std::size_t count{};
     double fps{},low1{},low01{},p99_ms{},max_ms{};

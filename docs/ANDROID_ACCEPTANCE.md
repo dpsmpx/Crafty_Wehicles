@@ -240,3 +240,7 @@ Use the model comparison and sustained ABBA suites on the same physical device w
 
 ### Priority 10 — resolve attachment memory
 With 100% and 50% render scale toggle FXAA, 2x/4x MSAA and direct rendering, including unsupported exact sample counts. In benchmark RESULT rows expect single_sample_depth=0 during actual MSAA or direct rendering, and 1 for single-sample offscreen rendering. Verify overlapping geometry/depth, image and settings transitions; compare GPU memory and frame times on physical Android, without interpreting nominal attachment sizes as measured allocation.
+
+
+### Priority 10 — world tick profiling
+Automatic benchmark RESULT/WINDOW includes world_tick_samples (actual completed World::step calls, not render frames or countdown ticks), world_tick_ms and world_tick_max_ms, mean integrate/CCD/contacts/solve stage times, fraction of world ticks above 8.333 ms as world_over_budget_pct, SAT/sweep tests and BVH build/refit means per world tick. No samples => N/A for all derived values, including editor. Convoy reports the shared world once per authoritative step, not once per vehicle. ABBA shows equal-weight case means of selected fields, not pooled tick means; inspect raw max and sample counts separately. World timings exclude vehicle preparation and rendering, and are not the full physics tick wall time; compare sim_ms (frame simulation + scene preparation) and observed physics_hz/dropped. Run matched High ABBA and sustained windows on Adreno 610, record thermal status and physical visual acceptance separately.

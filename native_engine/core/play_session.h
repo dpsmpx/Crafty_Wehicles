@@ -16,6 +16,7 @@ struct Frame {
     render::Batches batches;
     AudioFrame audio{};
     std::optional<render::Scene> replay_scene{};
+    diagnostics::WorldTickMetrics world_metrics{};
 };
 inline bool add_demo_props(Vehicle& v){
     if(!v.add_prop({80,PropKind::crate,{0,0.6,6},{0.5,0.5,0.5},25,{}})||
@@ -264,12 +265,14 @@ public:
         if(draft_trial_&&draft_trial_->automatic)
             n=std::min(n,static_cast<unsigned>(DraftTrial::auto_ticks-draft_trial_->ticks));
         AudioFrame audio;
+        diagnostics::WorldTickMetrics world_metrics;
         for(unsigned i=0;i<n;++i){
             const auto controls=draft_trial_&&draft_trial_->automatic?draft_trial_->scripted_input():input;
             const bool measure=draft_trial_&&draft_trial_->automatic;
             const auto before_position=measure?vehicle_.body().pose().center:Vec3{};
             const auto before_velocity=measure?vehicle_.body().velocity():Vec3{};
             auto report=vehicle_.step(clock_.step_seconds(),controls,ground_);if(!report)return std::nullopt;
+            world_metrics.observe(report->world);
             if(measure)draft_trial_->observe_motion(before_position,vehicle_.body().pose().center,before_velocity,
                 vehicle_.body().velocity(),rotate(vehicle_.body().pose().rotation,{0,1,0}));
             if(draft_trial_)draft_trial_->observe(*report,clock_.step_seconds());
@@ -328,7 +331,7 @@ public:
             for(std::size_t i=0;i<corners.size();++i)render::append_link(batches,corners[i],corners[(i+1)%corners.size()],0.04,color);
             render::append_link(batches,p,p+Vec3{0,1.5,0},0.04,color);
         }
-        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(dropped,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics};
     }
 };
 }

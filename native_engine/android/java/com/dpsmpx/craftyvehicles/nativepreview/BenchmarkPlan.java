@@ -215,7 +215,9 @@ final class BenchmarkPlan {
             if(!ok){out.append(" status=not_comparable\n");continue;}
             out.append(" status=matched");
             for(String key:new String[]{"fps","low1","low01","p99_ms","cpu_ms","sim_ms","gpu_ms","tris_avg","draws_avg","upload_bytes_avg","reused_bytes_avg",
-                    "source_components_avg","box_lod_saved_avg","culled_components_avg","cylinder_lod_components_avg","merged_components_saved_avg","physics_hz"})
+                    "source_components_avg","box_lod_saved_avg","culled_components_avg","cylinder_lod_components_avg","merged_components_saved_avg","physics_hz",
+                    "world_tick_ms","world_integrate_ms","world_ccd_ms","world_contacts_ms","world_solve_ms","world_over_budget_pct",
+                    "world_sat_avg","world_sweep_avg","world_swept_builds_avg","world_index_builds_avg","world_index_refits_avg"})
                 metric(out,rows,key);
             double a=number(rows.get(0),"fps"),d=number(rows.get(3),"fps");
             out.append(" legacy_repeat_delta_pct=").append(fmt(100*(d-a)/a));

@@ -359,7 +359,7 @@ public:
         switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";case MatchMode::resource_duel:return "Resource duel";case MatchMode::race_sprint:return "Sprint race vs AI";case MatchMode::race_slalom:return "Slalom race vs AI";case MatchMode::race_mixed:return "Mixed-surface race vs AI";case MatchMode::race_circuit:return "Circuit race vs AI";default:return "Duel";}
     }
     void resume(){clock_.reset_phase();}
-    bool tick(DriverInput human){
+    bool tick(DriverInput human,diagnostics::WorldTickMetrics* metrics=nullptr){
         if(stats_.result!=MatchResult::running)return true;
         if(!std::isfinite(human.throttle)||!std::isfinite(human.steer)||std::abs(human.throttle)>1||std::abs(human.steer)>1)return false;
         // Freeze the initial scene during the shared three-second countdown.
@@ -412,6 +412,7 @@ public:
             }
         }
         auto r=arena_.step(input);if(!r)return false;
+        if(metrics)metrics->observe(r->world);
         ++stats_.ticks;
         report_=std::move(r->vehicles.at(1));report_->world=std::move(r->world);
         stats_.activations+=report_->pulse_activations;stats_.contacts+=report_->pulse_hits;stats_.damage_received+=report_->damage_events;
@@ -514,9 +515,10 @@ public:
         const auto n=stats_.result==MatchResult::running?clock_.advance(elapsed):0u;
         unsigned ran=0;
         AudioFrame audio;
+        diagnostics::WorldTickMetrics world_metrics;
         for(unsigned i=0;i<n&&stats_.result==MatchResult::running;++i){
             const auto prior=objective_done();
-            if(!tick(input))return std::nullopt;
+            if(!tick(input,&world_metrics))return std::nullopt;
             ++ran;
             if(objectives_)audio.objective(static_cast<unsigned>(prior),static_cast<unsigned>(objective_done()),false,false);
             if(report_)audio.observe(report_->motor_force,report_->speed,report_->pulse_activations>0,report_->damage_events>0);
@@ -600,7 +602,7 @@ public:
             render::append_pulse_effects(batches,v,alpha,pulse_budget);
         }
         if(guide_&&!racing())for(const auto& [a,b]:vehicle().pulse_guides(group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
-        return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};
+        return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics};
     }
 };
 }

@@ -89,6 +89,11 @@ public final class BenchmarkPlanTest {
         String driving=raw.replace("scene=editor","scene=stress_yard").replace("fps=100","fps=125").replace("fps=104","fps=121")
             .replace("gpu_ms=N/A","gpu_ms=N/A physics_hz=120 dropped=0 mode=play lan=0 low1=65 low01=40");
         String drivingSummary=BenchmarkPlan.modelSummary(driving);
+        String measured=driving.replace("gpu_ms=N/A","gpu_ms=N/A world_tick_ms=2 world_solve_ms=0.5 world_sat_avg=12");
+        String measuredSummary=BenchmarkPlan.modelSummary(measured);
+        check(measuredSummary.contains("world_tick_ms_legacy=2.000 world_tick_ms_detailed=2.000 world_tick_ms_delta_pct=0.000"));
+        check(measuredSummary.contains("world_solve_ms_legacy=0.500 world_solve_ms_detailed=0.500"));
+        check(drivingSummary.contains("world_tick_ms_legacy=N/A world_tick_ms_detailed=N/A"));
         check(drivingSummary.contains("legacy_fps120=met legacy_physics120=within_screen"));
         check(drivingSummary.contains("legacy_min_low1=65.000 legacy_min_low01=40.000"));
         check(drivingSummary.contains("detailed_fps120=below detailed_physics120=within_screen"));

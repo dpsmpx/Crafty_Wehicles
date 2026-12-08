@@ -16,7 +16,8 @@ int main(){
     for(int i=0;i<90;++i)check(bool(s->advance(16666667ns,{0.6,0,false})),"drive");
     check(s->vehicle().body().pose().center.z>z+0.5,"motion");
     f=s->advance(1s,{});check(f&&f->ticks==8&&f->dropped>=112,"bounded catch-up");
-    s->resume();f=s->advance(0ns,{});check(f&&f->ticks==0&&f->alpha==0,"resume phase");
+    check(f->world_metrics.count==8&&f->world_metrics.total>=f->world_metrics.maximum,"every actual world tick measured");
+    s->resume();f=s->advance(0ns,{});check(f&&f->ticks==0&&f->alpha==0&&f->world_metrics.count==0,"resume phase no stale tick metrics");
     check(!s->advance(1ms,{NAN,0,false}),"invalid control");
     {
         cv::render::Batches reuse;

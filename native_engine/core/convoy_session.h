@@ -371,7 +371,7 @@ public:
     bool test_recovery_place(PlayerId id,Vec3 at){return arena_.test_place(id,at);}
 #endif
     void resume(){clock_.reset_phase();}
-    bool tick(DriverInput human){
+    bool tick(DriverInput human,diagnostics::WorldTickMetrics* metrics=nullptr){
         if(!std::isfinite(human.throttle)||!std::isfinite(human.steer)||std::abs(human.throttle)>1||std::abs(human.steer)>1)return false;
         if(!vehicle().cab_operational()){
             std::map<PlayerId,bool> operational;
@@ -432,6 +432,7 @@ public:
             inputs.emplace(id,input);
         }
         auto r=arena_.step(inputs);if(!r)return false;
+        if(metrics)metrics->observe(r->world);
         ++ticks_;
         report_=std::move(r->vehicles.at(selected_));report_->world=std::move(r->world);
         // Use the physical custodian for attached goals. Release checks
@@ -614,9 +615,10 @@ public:
     std::optional<Frame> advance(std::chrono::nanoseconds elapsed,DriverInput input,bool record_scene=false,render::Batches* reuse=nullptr){
         const auto before=clock_.dropped_ticks();const auto n=clock_.advance(elapsed);
         AudioFrame audio;
+        diagnostics::WorldTickMetrics world_metrics;
         for(unsigned i=0;i<n;++i){
             const auto prior=mission_->result();const auto goals=mission_->completed();
-            if(!tick(input))return std::nullopt;
+            if(!tick(input,&world_metrics))return std::nullopt;
             if(report_)audio.observe(report_->motor_force,report_->speed,report_->pulse_activations>0,report_->damage_events>0);
             audio.objective(static_cast<unsigned>(goals),static_cast<unsigned>(mission_->completed()),prior==maps::Result::running&&mission_->result()!=maps::Result::running,mission_->result()==maps::Result::success);
         }
@@ -664,7 +666,7 @@ public:
             const std::array<Vec3,4> corners{p+Vec3{-r,0,-r},p+Vec3{r,0,-r},p+Vec3{r,0,r},p+Vec3{-r,0,r}};
             for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
         }
-        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt};
+        return Frame{n,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics};
     }
 };
 }

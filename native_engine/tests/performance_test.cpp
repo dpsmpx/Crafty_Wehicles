@@ -39,5 +39,18 @@ int main(){
     check(lan.str()==" physics_hz=N/A dropped=N/A mode=play lan=1","LAN tick rate unavailable");
     write_simulation_metrics(invalid,false,false,0,0,0);
     check(invalid.str().find("physics_hz=N/A")!=std::string::npos,"no division by zero");
+    struct Sample {
+        double total_ms=10,integrate_ms=1,ccd_ms=2,contacts_ms=3,solve_ms=4;
+        unsigned box_tests=12,sweep_tests=3,swept_index_builds=1,index_rebuilds=2,index_refits=4;
+    };
+    WorldTickMetrics first,second,combined;
+    first.observe(Sample{});Sample cheap;cheap.total_ms=5;cheap.solve_ms=1;cheap.box_tests=4;
+    second.observe(cheap);second.observe(cheap);
+    combined.merge(first);combined.merge(second);
+    check(combined.count==3&&combined.total==20&&combined.maximum==10&&combined.over_budget==1&&combined.sat==20,"tick weighted aggregation");
+    std::ostringstream sample_out,empty_out;
+    combined.write(sample_out);WorldTickMetrics{}.write(empty_out);
+    check(sample_out.str().find("world_tick_samples=3 world_tick_ms=6.66667 world_tick_max_ms=10")!=std::string::npos,"tick summary");
+    check(empty_out.str().find("world_tick_samples=0 world_tick_ms=N/A")!=std::string::npos,"no stale physics metrics");
     std::cout<<"performance checks passed\n";
 }
