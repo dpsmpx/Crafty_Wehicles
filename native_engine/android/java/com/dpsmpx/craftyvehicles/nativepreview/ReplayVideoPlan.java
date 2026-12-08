@@ -19,7 +19,7 @@ final class ReplayVideoPlan {
     }
     ReplayVideoPlan(int resolution,int rate,int quality,long start,long end,long duration,boolean audio,int format,int msaa,int brightness,
                     boolean fxaa,boolean material,boolean texture,boolean models,boolean coil){
-        if(format<AVC||format>WEBM||(format==WEBM&&audio)||(msaa!=0&&msaa!=2&&msaa!=4)||brightness<80||brightness>120||
+        if(format<AVC||format>WEBM||(msaa!=0&&msaa!=2&&msaa!=4)||brightness<80||brightness>120||
             resolution<0||resolution>=WIDTH.length||rate<0||rate>=FPS.length||quality<0||quality>=BITRATE.length||
             start<0||end<=start||end>duration||end-start>MAX_DURATION||duration>1800000000L)throw new IllegalArgumentException("Video range");
         width=WIDTH[resolution];height=HEIGHT[resolution];fps=FPS[rate];bitrate=BITRATE[quality];
@@ -28,6 +28,18 @@ final class ReplayVideoPlan {
         frames=(int)(((end-start)*fps+999999)/1000000);
     }
     String videoMime(){return format==HEVC?"video/hevc":format==WEBM?"video/x-vnd.on2.vp8":"video/avc";}
+    String audioMime(){return format==WEBM?"audio/opus":"audio/mp4a-latm";}
+    boolean opus(){return format==WEBM&&audio;}
+    boolean supportedApi(int api){return api>=24&&(format!=HEVC||api>=29)&&(!opus()||api>=29);}
+    // WebM quantizes timestamps to its timecode scale; allow at most
+    // two milliseconds per frame, not accumulating drift.
+    boolean videoTimestamp(int index,long actual){
+        return index>=0&&index<frames&&actual>=0&&Math.abs(actual-pts(index))<=2000;
+    }
+    boolean audioTimestampRange(long first,long last){
+        long duration=end-start;
+        return first>=0&&first<=100000&&last>=first&&last>=Math.max(0,duration-150000)&&last<=duration+150000;
+    }
     String documentMime(){return format==WEBM?"video/webm":"video/mp4";}
     String extension(){return format==WEBM?".webm":".mp4";}
     static long parseSeconds(String text){

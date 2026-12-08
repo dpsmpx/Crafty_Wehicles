@@ -276,3 +276,7 @@ Export same selected range with sound on/off; inspect MP4 AVC and AAC-LC tracks,
 
 ### CL-R05 — format and quality options
 Export same clip to MP4 AVC, MP4 HEVC (Android 10+, AAC on/off), WebM VP8 (silent), inspect container, extension, tracks, PTS and frame count. Confirm unsupported tuple refuses before picker, no automatic downgrade, verify graphics toggles and brightness, 2x/4x MSAA and FXAA against source render, failure if GPU cannot supply chosen quality. Verify original game settings unchanged. Test actual device HEVC B-frame control, VP8 surface codec, WebM mux and AAC remux; host CI is not evidence of runtime support. Camera paths and WebM audio remain open.
+
+
+### CL-R05 — WebM Opus and final-file checks
+On API 29+ export VP8/Opus and VP8 silent from same clip; inspect stereo Opus 48 kHz, nominal 96 kbps, expected video frame count and PTS. On API 24–28 verify silent VP8 stays available, audio unavailable explicitly. Test requested unavailable audio encoder before picker; verify AAC MP4 unaffected. Compare clips with exact and fractional frame durations, gap silence and trim boundaries. Final validation must reject mismatched tracks, dimensions, frame count or timestamps; check cancellation during validation and no provider copy before it passes. Physical codec and decoded playback acceptance remain open.

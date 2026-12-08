@@ -17,7 +17,10 @@ final class UiLanguage {
         RU.put("Export replay video","Экспорт реплея в видео");
         RU.put("Recorded camera, no HUD. Maximum clip: 120 seconds.","Исходная камера, без HUD. Максимальная длительность: 120 секунд.");
         RU.put("Video format","Формат видео");
-        RU.put("HEVC requires Android 10 or later. WebM is video only.","HEVC требует Android 10 или новее. WebM — только видео.");
+        RU.put("HEVC and WebM with Opus require Android 10 or later.","HEVC и WebM со звуком Opus требуют Android 10 или новее.");
+        RU.put("Include recorded sound (AAC / Opus)","Включить записанные звуки (AAC / Opus)");
+        RU.put("Include recorded sound (Opus)","Включить записанные звуки (Opus)");
+        RU.put("Selected audio codec unavailable. Disable sound or change format.","Аудиокодек недоступен. Отключите звук или смените формат.");
         RU.put("Export graphics — independent of game settings","Графика экспорта — независимо от настроек игры");
         RU.put("Detailed export models","Детализированные модели");
         RU.put("Export material detail","Детализация материалов");

@@ -2188,13 +2188,14 @@ public final class NativeActivity extends Activity {
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
         menuNote(body,"Recorded camera, no HUD. Maximum clip: 120 seconds.");
         Spinner container=videoChoice(body,"Video format",new String[]{"MP4 / H.264","MP4 / HEVC","WebM / VP8"},0);
-        CheckBox includeAudio=videoFlag(body,"Include recorded sound (AAC)",true);
-        menuNote(body,"HEVC requires Android 10 or later. WebM is video only.");
+        CheckBox includeAudio=videoFlag(body,"Include recorded sound (AAC / Opus)",true);
+        menuNote(body,"HEVC and WebM with Opus require Android 10 or later.");
         container.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
-                boolean webm=position==ReplayVideoPlan.WEBM;
-                if(webm)includeAudio.setChecked(false);
-                includeAudio.setEnabled(!webm);
+                boolean unsupported=position==ReplayVideoPlan.WEBM&&android.os.Build.VERSION.SDK_INT<29;
+                if(unsupported)includeAudio.setChecked(false);
+                includeAudio.setEnabled(!unsupported);
+                includeAudio.setText(tr(position==ReplayVideoPlan.WEBM?"Include recorded sound (Opus)":"Include recorded sound (AAC)"));
             }
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
@@ -2228,6 +2229,9 @@ public final class NativeActivity extends Activity {
             if(!libraryAllowed(false))return;
             if(ReplayVideoExporter.encoder(plan)==null){
                 Toast.makeText(this,tr("Selected video codec or settings are unavailable"),Toast.LENGTH_LONG).show();return;
+            }
+            if(plan.audio&&ReplayAudioExport.encoder(plan)==null){
+                Toast.makeText(this,tr("Selected audio codec unavailable. Disable sound or change format."),Toast.LENGTH_LONG).show();return;
             }
             videoPlan=plan;videoEntry=entry.id;libraryBusy=true;dialog.dismiss();
             android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)

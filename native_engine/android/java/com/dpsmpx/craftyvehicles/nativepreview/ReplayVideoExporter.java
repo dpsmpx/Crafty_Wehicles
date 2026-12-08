@@ -14,7 +14,7 @@ final class ReplayVideoExporter {
     private static native boolean render(long owner,int width,int height,long time,boolean coil,boolean material,boolean texture,boolean models,boolean fxaa,int brightness,int msaa);
     private static native void close(long owner);
     private static native long[] audioTrack(long owner,long start,long end);
-    private static int muxFormat(ReplayVideoPlan plan){
+    static int muxFormat(ReplayVideoPlan plan){
         return plan.format==ReplayVideoPlan.WEBM?MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM:MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4;
     }
     private static int profile(ReplayVideoPlan plan){
@@ -26,7 +26,7 @@ final class ReplayVideoExporter {
     static void release(){BUSY.set(false);}
     static String encoder(ReplayVideoPlan plan){
         // HEVC Main requires explicit no-B-frame control for strict PTS ordering.
-        if(plan.format==ReplayVideoPlan.HEVC&&android.os.Build.VERSION.SDK_INT<29)return null;
+        if(!plan.supportedApi(android.os.Build.VERSION.SDK_INT))return null;
         for(MediaCodecInfo info:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
             if(!info.isEncoder())continue;
             try{
@@ -108,17 +108,23 @@ final class ReplayVideoExporter {
     }
     static void encode(byte[] archive,ReplayVideoPlan plan,File file,AtomicBoolean cancel,Progress progress)throws IOException{
         if(file.getParentFile().getUsableSpace()<plan.reservedBytes())throw new IOException("Not enough video storage");
-        if(!plan.audio){encodeVideo(archive,plan,file,cancel,progress);return;}
+        if(!plan.supportedApi(android.os.Build.VERSION.SDK_INT)||encoder(plan)==null||
+            (plan.audio&&ReplayAudioExport.encoder(plan)==null))throw new IOException("Unsupported codec combination");
+        if(!plan.audio){
+            encodeVideo(archive,plan,file,cancel,(done,total)->progress.update(done*98/100,total));
+            ReplayVideoValidation.check(file,plan,cancel);progress.update(plan.frames,plan.frames);return;
+        }
         File silent=null,audio=null;
         try{
-            silent=File.createTempFile("cv-video-only-",".mp4",file.getParentFile());
-            audio=File.createTempFile("cv-audio-only-",".mp4",file.getParentFile());
+            silent=File.createTempFile("cv-video-only-",plan.extension(),file.getParentFile());
+            audio=File.createTempFile("cv-audio-only-",plan.extension(),file.getParentFile());
             long[] track=encodeVideo(archive,plan,silent,cancel,
                 (done,total)->progress.update(done*90/100,total));
             checkCancel(cancel);
             ReplayAudioExport.encode(track,plan,audio,cancel);
             progress.update(plan.frames*95/100,plan.frames);
-            ReplayAudioExport.combine(silent,audio,file,plan.videoMime(),cancel);
+            ReplayAudioExport.combine(silent,audio,file,plan,cancel);
+            ReplayVideoValidation.check(file,plan,cancel);
             progress.update(plan.frames,plan.frames);
         }finally{if(silent!=null)silent.delete();if(audio!=null)audio.delete();}
     }
