@@ -108,6 +108,7 @@ public:
                 render::scene_batches_into(batches_,sample_->scene,style,detailed);
                 presented_=sample_->camera;
             }
+            for(const auto& bar:sample_->details.targets)render::append_target_bar(batches_,bar);
             // Old frames have no viewer or cargo geometry; never infer either.
             if(has_terrain_){
                 if(sample_->roster)render::append_match_markers(batches_,ground_,*sample_->roster,sample_->viewer);
