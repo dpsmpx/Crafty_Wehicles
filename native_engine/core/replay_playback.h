@@ -112,6 +112,17 @@ public:
             if(has_terrain_){
                 if(sample_->roster)render::append_match_markers(batches_,ground_,*sample_->roster,sample_->viewer);
                 if(sample_->cargo_marker)render::append_cargo_marker(batches_,ground_,*sample_->cargo_marker);
+                if(sample_->convoy){
+                    const auto& d=*sample_->convoy;
+                    if(d.flags&(ConvoyDetail::route|ConvoyDetail::recovery))render::append_convoy_station(batches_,ground_);
+                    for(unsigned i=0;i<3;++i)if(d.casualties[i]){
+                        const auto p=*d.casualties[i];render::append_convoy_recovery(batches_,ground_,{p.x,0,p.z},d.state(i)==1);
+                    }
+                    for(unsigned i=0;i<3;++i)if(d.waypoints[i]){
+                        const auto p=*d.waypoints[i];render::append_convoy_waypoint(batches_,ground_,{p.x,1,p.z},i+1);
+                    }
+                    if(d.staging)render::append_convoy_staging(batches_,ground_);
+                }
                 if(sample_->local&&sample_->local->marker){
                     const auto& marker=*sample_->local->marker;render::append_cargo_marker(batches_,ground_,marker);
                     if(sample_->local->kind!=LocalKind::convoy){
