@@ -516,7 +516,10 @@ public:
         struct Proxy {BodyId id;Body* body;Compound shape;std::vector<Aabb> boxes;Vec3 velocity{};const BoxIndex* index{};};
         std::vector<Proxy> proxies;
         proxies.reserve(bodies_.size()+obstacles_.size());
-        for(auto& [id,b]:bodies_)proxies.push_back({id,&b,collider(b),{}});
+        for(auto& [id,b]:bodies_){
+            auto& proxy=proxies.emplace_back(Proxy{id,&b,{},{}});
+            collider_into(proxy.shape,b,b.pose(),&proxy.boxes);
+        }
         for(auto& [id,b]:obstacles_){
             const auto v=kinematic_velocity(id).value_or(Vec3{});
             b.center=b.center+v*dt;
@@ -563,17 +566,22 @@ public:
                 starts.reserve(proxies.size());swept.reserve(proxies.size());swept_boxes.reserve(proxies.size());
                 for(std::size_t k=0;k<proxies.size();++k){
                     const auto& p=proxies[k];
-                    starts.push_back(p.body?collider_at(*p.body,p.body->previous_pose()):p.shape);
-                    if(!p.body){
-                        auto& start=starts.back();
+                    auto& start=starts.emplace_back();
+                    auto& boxes=swept_boxes.emplace_back();
+                    if(p.body){
+                        collider_into(start,*p.body,p.body->previous_pose(),&boxes);
+                    }else{
+                        start=p.shape;
                         start.boxes.front().center=start.boxes.front().center-motion[k].delta;
                         start.bounds=bounds(start.boxes.front());
+                        boxes.push_back(start.bounds);
                     }
-                    auto& boxes=swept_boxes.emplace_back();boxes.reserve(p.shape.boxes.size());
+                    // Previous-pose per-shape bounds are consumed in place.
+                    // Dynamic current bounds were already computed above;
+                    // retain the original direct static CCD bounds path.
                     for(std::size_t u=0;u<p.shape.boxes.size();++u){
-                        const auto bb=motion[k].angular?angular_bounds({starts.back().boxes[u],motion[k].from,motion[k].to}):
-                            unite(bounds(starts.back().boxes[u]),bounds(p.shape.boxes[u]));
-                        boxes.push_back(bb);
+                        boxes[u]=motion[k].angular?angular_bounds({start.boxes[u],motion[k].from,motion[k].to}):
+                            unite(boxes[u],p.body?p.boxes[u]:bounds(p.shape.boxes[u]));
                     }
                     auto total=boxes.front();for(std::size_t u=1;u<boxes.size();++u)total=unite(total,boxes[u]);
                     swept.push_back(total);
@@ -700,7 +708,7 @@ public:
                         wake_member(p.id);stack_blocked.insert(p.id);
                         if(e.angular||e.wheel)p.body->clip_motion(hit.fraction);
                         else p.body->translate(delta*(hit.fraction-1));
-                        p.body->wake();p.shape=collider(*p.body);
+                        p.body->wake();collider_into(p.shape,*p.body,p.body->pose(),&p.boxes);
                         clipped.insert(p.id);touched.insert(p.id);disturbed.insert(p.id);
                     };
                     clip(*a,motion[e.a].delta);clip(*b,motion[e.b].delta);
@@ -710,7 +718,8 @@ public:
                     if(!b->body){
                         const auto remaining=b->velocity*(dt*(1-hit.fraction));
                         const auto shift=hit.normal*std::min(0.0,dot(remaining,hit.normal));
-                        a->body->translate(shift);a->shape=collider(*a->body);hit.point=hit.point+shift;
+                        a->body->translate(shift);
+                        collider_into(a->shape,*a->body,a->body->pose(),&a->boxes);hit.point=hit.point+shift;
                     }
                     // A wheel proxy must not suppress a genuine chassis
                     // overlap in the subsequent discrete pass. It supplies
@@ -731,7 +740,8 @@ public:
         }
         const BoxIndex reference_index;
         for(auto& p:proxies){
-            if(p.body){p.boxes.reserve(p.shape.boxes.size());for(const auto& b:p.shape.boxes)p.boxes.push_back(bounds(b));}
+            // Exact current bounds were filled alongside the compound,
+            // including any CCD correction before the discrete pass.
             p.index=&reference_index;
             if(shape_index_enabled_&&p.body&&p.boxes.size()>8){
                 auto& cached=shape_indices_[p.id];
@@ -776,10 +786,12 @@ public:
                 auto hit=intersect_narrow(a->shape.boxes[u],b->shape.boxes[v]);if(!hit)continue;
                 // Low-speed single-shape support contacts use clipped faces.
                 // Keep the existing impact/compound path and its tuning.
-                const auto va=a->body->point_velocity(hit->point);
-                const auto vb=b->body?b->body->point_velocity(hit->point):b->velocity;
-                const bool support=material_.restitution==0&&a->shape.boxes.size()==1&&b->shape.boxes.size()==1&&
-                    std::abs(dot(vb-va,hit->normal))<1&&std::abs(hit->normal.y)>0.7;
+                bool support=false;
+                if(material_.restitution==0&&a->shape.boxes.size()==1&&b->shape.boxes.size()==1&&std::abs(hit->normal.y)>0.7){
+                    const auto va=a->body->point_velocity(hit->point);
+                    const auto vb=b->body?b->body->point_velocity(hit->point):b->velocity;
+                    support=std::abs(dot(vb-va,hit->normal))<1;
+                }
                 if(support){
                     for(auto point:face_manifold(a->shape.boxes[u],b->shape.boxes[v],*hit))collect_contact(point);
                 }else collect_contact(*hit);

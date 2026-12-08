@@ -36,6 +36,34 @@ int main(){
         w.enable_ccd(false);return w;
     };
     auto accelerated=fixture(),baseline=fixture();baseline.enable_shape_index(false);baseline.enable_static_cache(false);
+    {
+        Compound reused;
+        std::vector<Aabb> cached_bounds;
+        const auto* compound_body=accelerated.body(1);
+        auto single=Body::box({3,2,1},{0.5,0.25,0.75},10);
+        check(bool(single),"single body bounds fixture");
+        const auto verify=[&](const Body& body,const Pose& pose){
+            collider_into(reused,body,pose,&cached_bounds);
+            check(reused.boxes.size()==body.local_cells().size()&&cached_bounds.size()==reused.boxes.size(),"cached bounds count");
+            auto total=bounds(reused.boxes.front());
+            for(std::size_t k=0;k<reused.boxes.size();++k){
+                const auto expected=bounds(reused.boxes[k]);
+                check(norm(cached_bounds[k].low-expected.low)==0&&norm(cached_bounds[k].high-expected.high)==0,"exact per-shape AABB");
+                total=unite(total,expected);
+            }
+            check(norm(total.low-reused.bounds.low)==0&&norm(total.high-reused.bounds.high)==0,"exact union AABB");
+            const auto reference_collider=collider_at(body,pose);
+            check(reference_collider.boxes.size()==reused.boxes.size()&&norm(reference_collider.bounds.low-total.low)==0&&
+                  norm(reference_collider.bounds.high-total.high)==0,"value API bounds parity");
+        };
+        verify(*compound_body,compound_body->pose());
+        const auto shape_capacity=reused.boxes.capacity(),bounds_capacity=cached_bounds.capacity();
+        for(unsigned pass=0;pass<4;++pass){
+            verify(*single,{{double(pass),4,-2},rotation_delta({0,1,0},0.25*pass)});
+            verify(*compound_body,{{double(pass),3,0},rotation_delta({0,0,1},0.2*pass)});
+            check(reused.boxes.capacity()==shape_capacity&&cached_bounds.capacity()==bounds_capacity,"CCD scratch capacity reused across topology");
+        }
+    }
     std::size_t n=0,m=0;
     const auto start=std::chrono::steady_clock::now();
     for(int i=0;i<8;++i){

@@ -302,9 +302,12 @@ struct Compound {
     std::vector<Box> boxes;
     Aabb bounds{};
 };
-inline Compound collider_at(const Body& body,const Pose& pose){
-    Compound result;
+// Build the compound and optionally retain the exact per-shape bounds
+// already computed for its union. Reuse caller-owned storage on CCD clips.
+inline void collider_into(Compound& result,const Body& body,const Pose& pose,std::vector<Aabb>* shape_bounds=nullptr){
+    result.boxes.clear();result.bounds={};
     result.boxes.reserve(body.local_cells().size());
+    if(shape_bounds){shape_bounds->clear();shape_bounds->reserve(body.local_cells().size());}
     const auto q=pose.rotation;
     const std::array<Vec3,3> axes{rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};
     for(std::size_t i=0;i<body.local_cells().size();++i){
@@ -314,8 +317,11 @@ inline Compound collider_at(const Body& body,const Pose& pose){
         const auto bb=bounds(b);
         result.bounds=result.boxes.empty()?bb:unite(result.bounds,bb);
         result.boxes.push_back(b);
+        if(shape_bounds)shape_bounds->push_back(bb);
     }
-    return result;
+}
+inline Compound collider_at(const Body& body,const Pose& pose){
+    Compound result;collider_into(result,body,pose);return result;
 }
 inline Compound collider(const Body& body){return collider_at(body,body.pose());}
 struct CollisionMaterial {double friction=0.6,restitution=0;};
