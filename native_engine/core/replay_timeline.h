@@ -23,12 +23,20 @@ inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000
 inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u, legacy_frame_limit=scene_frame_limit+512u, frame_limit=scene_frame_limit+1024u;
 inline constexpr std::size_t count_limit=36001;
 using net::Bytes;
+// Same IEEE CRC32 wire value as the original bitwise implementation.
+// Compile-time table avoids eight polynomial steps for every archive byte.
+inline constexpr auto crc32_table=[]{
+    std::array<std::uint32_t,256> table{};
+    for(std::uint32_t i=0;i<256;++i){
+        auto value=i;
+        for(unsigned bit=0;bit<8;++bit)value=(value>>1)^(0xedb88320u&(0u-(value&1u)));
+        table[i]=value;
+    }
+    return table;
+}();
 inline std::uint32_t crc32(std::span<const std::uint8_t> bytes){
     std::uint32_t crc=0xffffffffu;
-    for(auto byte:bytes){
-        crc^=byte;
-        for(unsigned n=0;n<8;++n)crc=(crc>>1)^(0xedb88320u&(0u-(crc&1u)));
-    }
+    for(auto byte:bytes)crc=(crc>>8)^crc32_table[(crc^byte)&255u];
     return ~crc;
 }
 inline bool valid_camera(const render::OrbitCamera& c){
