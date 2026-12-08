@@ -103,7 +103,16 @@ public:
     Append observe(std::uint64_t now,std::uint64_t tick,const render::Scene& scene,const render::OrbitCamera& camera,std::uint64_t audio){
         if(state_!=State::recording)return Append::ignored;
         if(now<last_seen_||(!entries_.empty()&&tick<entries_.back().tick)||(audio>>62)!=0){state_=State::invalid;return Append::stopped;}
-        last_seen_=now;audio_=(audio&~255ull)|((audio_|audio)&255ull);
+        last_seen_=now;
+        // Continuous levels follow the latest observation; one-shot spatial
+        // metadata follows the loudest pending event until the next sample.
+        constexpr std::uint64_t remote_mask=0x3fffull<<15,equipment_mask=0xfffull<<50;
+        const auto previous_audio=audio_;
+        audio_=(audio&~255ull)|((previous_audio|audio)&255ull);
+        if((previous_audio&play::AudioFrame::remote_pulse)&&(!(audio&play::AudioFrame::remote_pulse)||((previous_audio>>15)&127ull)>((audio>>15)&127ull)))
+            audio_=(audio_&~remote_mask)|(previous_audio&remote_mask);
+        if(((previous_audio>>50)&3ull)&&(!((audio>>50)&3ull)||((previous_audio>>52)&31ull)>((audio>>52)&31ull)))
+            audio_=(audio_&~equipment_mask)|(previous_audio&equipment_mask);
         const auto time=now-origin_;
         if(time>duration_limit_us){state_=State::limit;return Append::stopped;}
         if(!entries_.empty()&&time-entries_.back().time<interval_us)return Append::ignored;
