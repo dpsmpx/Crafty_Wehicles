@@ -1125,6 +1125,37 @@ int main(){
         auto target_frame=replay::encode_sample({0,0,0,camera,before,{},{},{},{},target_objective});
         check(target_frame&&replay::decode_sample(*target_frame)->local->score==300,"training score roundtrip");
     }
+    {
+        replay::LocalObjective convoy_objective{replay::LocalKind::convoy,cv::maps::Result::running,1,3,120,0,cv::maps::Medal::none,r::CargoMarker{4,-7,3}};
+        auto convoy_frame=replay::encode_sample({0,0,0,camera,before,{},{},{},{},convoy_objective});
+        check(convoy_frame&&replay::decode_sample(*convoy_frame)->local->kind==replay::LocalKind::convoy,"convoy objective roundtrip");
+        replay::AiMatch ai;ai.mode=8;ai.ticks=120;ai.friendly=1;ai.enemy=1;ai.gates=3;ai.progress=1;
+        replay::Sample ai_sample{0,0,0,camera,before,{},{},{},{},{},ai};
+        auto ai_frame=replay::encode_sample(ai_sample);check(ai_frame.has_value(),"CRF7 race encode");
+        auto ai_decoded=replay::decode_sample(*ai_frame);check(ai_decoded&&ai_decoded->ai&&ai_decoded->ai->progress==1&&ai_decoded->ai->gates==3,"CRF7 race roundtrip");
+        ai_sample.ai->progress=4;check(!replay::encode_sample(ai_sample),"reject impossible AI gate progress");
+        ai_sample.ai=ai;ai_sample.ai->finish=121;check(!replay::encode_sample(ai_sample),"reject future finish");
+        ai_sample.ai=ai;ai_sample.local=convoy_objective;check(!replay::encode_sample(ai_sample),"reject conflicting replay contexts");
+        auto ai_corrupt=*ai_frame;ai_corrupt.back()^=1;check(!replay::decode_sample(ai_corrupt),"AI CRC rejection");
+        replay::Timeline ai_timeline;ai_timeline.start(0);
+        check(ai_timeline.observe(0,0,before,camera,0,nullptr,nullptr,{},{},{},ai)==replay::Timeline::Append::stored,"AI race capture");
+        ai.result=3;ai.ticks=126;
+        check(ai_timeline.observe(50000,6,before,camera,0,nullptr,nullptr,{},{},{},ai)==replay::Timeline::Append::stored,"AI draw capture");
+        ai_timeline.stop();
+        Ground ai_ground;auto ai_terrain=replay::encode_ground(ai_ground);check(ai_terrain.has_value(),"AI terrain");
+        auto ai_archive=replay::pack_archive(ai_timeline,*ai_terrain);check(ai_archive.has_value(),"AI archive");
+        auto ai_restored=replay::Archive::decode(*ai_archive);check(ai_restored.has_value(),"AI archive roundtrip");
+        replay::Playback ai_player(std::move(*ai_restored));
+        r::Batches ai_plain;r::scene_batches_into(ai_plain,before,r::SpringStyle::simple,false);
+        const auto ai_count=ai_plain.boxes.size();
+        check(ai_player.select(49999,true,r::SpringStyle::simple)&&ai_player.context()->ai->result==0&&ai_player.batches().boxes.size()==ai_count+3&&
+              ai_player.batches().boxes[ai_count].color==std::array<float,3>{0.35f,0.4f,0.4f},"AI gates and no premature draw");
+        check(ai_player.select(50000,true,r::SpringStyle::simple)&&ai_player.context()->ai->result==3,"AI draw at recorded timestamp");
+        check(ai_player.select(0,true,r::SpringStyle::simple)&&ai_player.context()->ai->result==0,"reverse AI seek");
+        replay::AiMatch long_match;long_match.mode=5;long_match.ticks=72000;long_match.result=3;long_match.friendly=1;long_match.enemy=2;
+        check(replay::valid_ai(long_match),"ten minute free for all");
+        long_match.ticks=72001;check(!replay::valid_ai(long_match),"bounded match duration");
+    }
     replay::Timeline timeline;
     timeline.start(100000);
     check(timeline.observe(100000,0,before,camera,0)==replay::Timeline::Append::stored,"first snapshot");
