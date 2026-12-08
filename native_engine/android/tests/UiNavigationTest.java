@@ -22,7 +22,7 @@ public final class UiNavigationTest {
                 check(!UiLanguage.text(a.label,true).equals(a.label),"Russian label "+a.id);
             }
         }
-        check(ids.size()==63,"61 existing MAP actions and two new engineering contracts");
+        check(ids.size()==69,"63 existing actions and six expedition maps");
         // Independent legacy action signatures: retain every command and argument.
         String[] expected={
             "map_demo|SANDBOX|COMMAND|map_demo||-1",
@@ -81,6 +81,12 @@ public final class UiNavigationTest {
             "convoy_recovery|CONVOY|COMMAND|convoy_recovery||-1",
             "map_contract:combined_patrol|ENGINEERING|COMMAND|map_contract|combined_patrol|-1",
             "map_contract:combined_freight|ENGINEERING|COMMAND|map_contract|combined_freight|-1",
+            "map_contract:highland_basin|SANDBOX|COMMAND|map_contract|highland_basin|-1",
+            "map_contract:ridge_expedition|ENGINEERING|COMMAND|map_contract|ridge_expedition|-1",
+            "map_race_trial:dune_rally|RACE|COMMAND|map_race_trial|dune_rally|-1",
+            "map_contract:ravine_freight|ENGINEERING|COMMAND|map_contract|ravine_freight|-1",
+            "map_contract:quarry_range|COMBAT|COMMAND|map_contract|quarry_range|-1",
+            "map_contract:combined_outpost|ENGINEERING|COMMAND|map_contract|combined_outpost|-1",
             "match_patrol|COMBAT|COMMAND|match_patrol||-1",
             "match_freight|COMBAT|COMMAND|match_freight||-1",
             "convoy_maintenance|CONVOY|COMMAND|convoy_maintenance||-1",
@@ -103,6 +109,6 @@ public final class UiNavigationTest {
         check(CvPalette.contrast(CvPalette.BACKGROUND,CvPalette.ACCENT)>=4.5,"primary button contrast");
         check(CvPalette.contrast(CvPalette.BORDER,CvPalette.PANEL)>=3.0,"control border contrast");
         check(CvPalette.TOUCH_DP>=48,"touch target");
-        System.out.println("UI navigation, palette and 63 actions passed");
+        System.out.println("UI navigation, palette and 69 actions passed");
     }
 }
