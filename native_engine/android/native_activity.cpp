@@ -78,7 +78,7 @@ struct App {
         if(session.editing()||session.lan()||session.match()||session.convoy())return std::nullopt;
         replay::LocalObjective o;double elapsed=0;
         if(const auto& combined=session.combined();combined&&combined->total()){
-            o.kind=replay::LocalKind::combined;o.result=combined->result();o.completed=static_cast<std::uint32_t>(combined->completed());o.total=static_cast<std::uint32_t>(combined->total());elapsed=combined->elapsed();
+            o.kind=replay::LocalKind::combined;o.result=combined->result();o.completed=static_cast<std::uint32_t>(combined->completed());o.total=static_cast<std::uint32_t>(combined->total());elapsed=combined->elapsed();o.medal=combined->medal();
         }else if(const auto& training=session.training();training&&!training->targets().empty()){
             o.kind=replay::LocalKind::training;o.result=training->result()==play::TrainingResult::complete?maps::Result::success:training->result()==play::TrainingResult::timeout?maps::Result::timeout:training->result()==play::TrainingResult::failed?maps::Result::failed:maps::Result::running;
             o.completed=static_cast<std::uint32_t>(training->completed());o.total=static_cast<std::uint32_t>(training->targets().size());elapsed=training->elapsed();o.score=training->score();
