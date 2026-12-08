@@ -12,6 +12,19 @@ public final class ReplayJournalTest {
         for(int i=0;i<count;i++){put32(out,89);for(int k=0;k<89;k++)out.write(first+i);}
         return out.toByteArray();
     }
+    static void appendCrc(ByteArrayOutputStream out){
+        java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(out.toByteArray());
+        put32(out,(int)crc.getValue());
+    }
+    // Independent reference for the original CRP2 layout, not a native frame validator.
+    static byte[] referenceArchive(byte[] first,byte[] next)throws IOException{
+        ByteArrayOutputStream inner=new ByteArrayOutputStream();
+        put32(inner,0x31505243);put32(inner,3);
+        inner.write(first,24,first.length-24);inner.write(next,16,next.length-16);appendCrc(inner);
+        ByteArrayOutputStream outer=new ByteArrayOutputStream();
+        put32(outer,0x32505243);put32(outer,3);put32(outer,8);outer.write(first,16,8);
+        inner.writeTo(outer);appendCrc(outer);return outer.toByteArray();
+    }
     static void erase(File f){File[] files=f.listFiles();if(files!=null)for(File child:files)erase(child);f.delete();}
     public static void main(String[] args)throws Exception{
         File root=Files.createTempDirectory("cv-journal").toFile();
@@ -25,6 +38,16 @@ public final class ReplayJournalTest {
             byte[] assembled=ReplayJournal.assemble(run);
             check(ReplayStore.hasTerrain(assembled)&&ReplayStore.validArchive(assembled,3),"assembled envelope");
             check(assembled.length==28+8+3*93,"exact original frame lengths");
+            check(Arrays.equals(assembled,referenceArchive(chunk(0,2),chunk(2,1))),"exact legacy nested CRC and bytes");
+            byte[] conflict=chunk(0,2);conflict[24+4]^=1;
+            try{journal.append(writer,1,false,0,conflict);throw new AssertionError("conflicting retry");}catch(IOException expected){}
+            check(Arrays.equals(assembled,ReplayJournal.assemble(run)),"conflicting retry preserves archive");
+            File second=new File(run,"00002.seg");byte[] segment=Files.readAllBytes(second.toPath());
+            byte[] corrupt=segment.clone();corrupt[20]^=1;Files.write(second.toPath(),corrupt);
+            byte[] prefix=ReplayJournal.assemble(run);
+            check(prefix!=null&&ReplayStore.validArchive(prefix,2)&&prefix.length==28+8+2*93,"CRC failure preserves verified prefix");
+            Files.write(second.toPath(),segment);
+            check(Arrays.equals(assembled,ReplayJournal.assemble(run)),"restored segment returns byte-identical archive");
             Files.write(new File(run,"00003.seg").toPath(),new byte[]{1,2,3});
             journal.append(writer,1,false,4,chunk(4,1));
             check(Arrays.equals(assembled,ReplayJournal.assemble(run)),"stop at torn segment; no gap joining");
