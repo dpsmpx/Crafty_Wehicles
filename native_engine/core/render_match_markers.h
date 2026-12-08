@@ -14,13 +14,9 @@ inline void append_cargo_marker(Batches& batches,const physics::Ground& ground,c
     const std::array<Vec3,4> corners{point+Vec3{-radius,0,-radius},point+Vec3{radius,0,-radius},point+Vec3{radius,0,radius},point+Vec3{-radius,0,radius}};
     for(unsigned k=0;k<4;++k)append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
 }
-// Pure presentation shared by live LAN, replay preview and offline export.
-// An absent or unknown viewing player cannot imply any particular race progress.
-inline void append_match_markers(Batches& batches,const physics::Ground& ground,const net::Roster& roster,
-                                 std::optional<std::uint32_t> viewer=std::nullopt){
-    if(roster.competition==net::Competition::capture){
+inline void append_capture_markers(Batches& batches,const physics::Ground& ground,const net::CaptureState& capture){
         for(unsigned zone=0;zone<net::capture_x.size();++zone){
-            const auto mask=roster.capture.zone(zone);
+            const auto mask=capture.zone(zone);
             const Vec3 tint=mask==1?Vec3{0.25,0.55,1}:mask==2?Vec3{1,0.35,0.25}:mask==3?Vec3{1,0.8,0.2}:Vec3{0.5,0.8,0.5};
             constexpr unsigned segments=32;
             for(unsigned k=0;k<segments;++k){
@@ -30,7 +26,21 @@ inline void append_match_markers(Batches& batches,const physics::Ground& ground,
                 append_link(batches,from,to,0.08,tint);
             }
         }
-    }
+}
+inline void append_race_markers(Batches& batches,const physics::Ground& ground,net::Competition mode,std::optional<unsigned> progress){
+    if(!net::is_race(mode))return;
+        for(unsigned k=0;k<net::gate_count(mode);++k){
+            const auto gate=net::race_gate(mode,k);
+            const Vec3 point{gate.x,ground.sample({gate.x,0,gate.z}).height+0.07,gate.z};
+            const Vec3 tint=progress&&k<*progress?Vec3{0.35,0.4,0.4}:progress&&k==*progress?Vec3{0.25,0.85,0.35}:Vec3{0.8,0.65,0.25};
+            append_link(batches,point+Vec3{-gate.half_width,0,0},point+Vec3{gate.half_width,0,0},0.08,tint);
+        }
+}
+// Pure presentation shared by live LAN, replay preview and offline export.
+// An absent or unknown viewing player cannot imply any particular race progress.
+inline void append_match_markers(Batches& batches,const physics::Ground& ground,const net::Roster& roster,
+                                 std::optional<std::uint32_t> viewer=std::nullopt){
+    if(roster.competition==net::Competition::capture)append_capture_markers(batches,ground,roster.capture);
     if(net::is_race(roster.competition)){
         const auto mode=roster.competition;
         std::optional<unsigned> progress;
@@ -39,12 +49,7 @@ inline void append_match_markers(Batches& batches,const physics::Ground& ground,
             if(roster.phase==net::MatchPhase::waiting)progress=0;
             for(const auto& member:roster.members)if(member.id==*viewer)progress=member.checkpoints;
         }
-        for(unsigned k=0;k<net::gate_count(mode);++k){
-            const auto gate=net::race_gate(mode,k);
-            const Vec3 point{gate.x,ground.sample({gate.x,0,gate.z}).height+0.07,gate.z};
-            const Vec3 tint=progress&&k<*progress?Vec3{0.35,0.4,0.4}:progress&&k==*progress?Vec3{0.25,0.85,0.35}:Vec3{0.8,0.65,0.25};
-            append_link(batches,point+Vec3{-gate.half_width,0,0},point+Vec3{gate.half_width,0,0},0.08,tint);
-        }
+        append_race_markers(batches,ground,mode,progress);
     }
     if(roster.competition==net::Competition::service_duel){
         for(unsigned team=1;team<=2;++team){
