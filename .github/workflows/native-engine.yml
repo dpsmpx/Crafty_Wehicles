@@ -36,37 +36,10 @@ jobs:
           retention-days: 14
 
   windows-lan:
-    runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 45
+    runs-on: windows-2022
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Verify local Windows build tools
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          foreach ($tool in @('git', 'cmake', 'ctest', 'pwsh')) {
-            if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Required tool missing from runner PATH: $tool" }
-          }
-          $root = $env:VCPKG_INSTALLATION_ROOT
-          if (-not $root) { $root = $env:VCPKG_ROOT }
-          if (-not $root) {
-            $cmd = Get-Command vcpkg.exe -ErrorAction SilentlyContinue
-            if ($cmd) { $root = Split-Path -Parent $cmd.Source }
-          }
-          if (-not $root -or -not (Test-Path (Join-Path $root 'vcpkg.exe')) -or -not (Test-Path (Join-Path $root 'scripts/buildsystems/vcpkg.cmake'))) {
-            throw 'Set VCPKG_INSTALLATION_ROOT or VCPKG_ROOT to a bootstrapped vcpkg checkout before starting the runner.'
-          }
-          $root = (Resolve-Path $root).Path
-          "VCPKG_INSTALLATION_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          if (-not (Test-Path $vswhere)) { throw 'Visual Studio 2022 Build Tools with Desktop development with C++ required.' }
-          $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'Visual Studio 2022 x64 C++ toolchain not found.' }
-          cmake --version
-          ctest --version
-          Write-Host "Local Windows toolchain detected on $env:RUNNER_NAME."
       - name: Identify Windows dependency cache
         id: win-deps
         shell: pwsh
@@ -78,7 +51,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $cache | Out-Null
           "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" >> $env:GITHUB_ENV
           "path=$cache" >> $env:GITHUB_OUTPUT
-          "key=cv-vcpkg-dp-pc-v1-$env:RUNNER_OS-x64-windows-static-md-$revision" >> $env:GITHUB_OUTPUT
+          "key=cv-vcpkg-v1-$env:RUNNER_OS-x64-windows-static-md-$env:ImageVersion-$revision" >> $env:GITHUB_OUTPUT
       - name: Restore Windows OpenSSL binary cache
         id: win-cache
         uses: actions/cache/restore@v4
@@ -86,11 +59,9 @@ jobs:
           path: ${{ steps.win-deps.outputs.path }}
           key: ${{ steps.win-deps.outputs.key }}
           restore-keys: |
-            cv-vcpkg-dp-pc-v1-${{ runner.os }}-x64-windows-static-md-
+            cv-vcpkg-v1-${{ runner.os }}-x64-windows-static-md-
       - name: Install static OpenSSL for Windows
-        run: |
-          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install openssl:x64-windows-static-md
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: vcpkg install openssl:x64-windows-static-md
       - name: Save Windows OpenSSL binary cache
         if: steps.win-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
