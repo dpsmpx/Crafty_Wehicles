@@ -17,6 +17,8 @@ final class UiLanguage {
         RU.put("Share replay file","Поделиться файлом реплея");
         RU.put("Could not prepare replay share. Try again later.","Не удалось подготовить реплей для отправки. Повторите позже.");
         RU.put("Recover completed replays","Восстановить завершённые реплеи");
+        RU.put("Checkpoint samples","Снимков сохранено на диск");
+        RU.put("Replay checkpoint failed","Не удалось сохранить промежуточную запись реплея");
         RU.put("Recovered","Восстановлено");
         RU.put("Duplicates removed","Удалено дубликатов");
         RU.put("Temporary files retained","Оставлено временных файлов");

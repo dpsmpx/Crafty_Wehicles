@@ -122,6 +122,20 @@ public:
     std::uint64_t time_at(std::size_t i)const{return entries_.empty()?0:entries_[std::min(i,entries_.size()-1)].time;}
     std::optional<Sample> sample_at(std::size_t i)const{return i<entries_.size()?decode_sample(entries_[i].bytes):std::nullopt;}
     std::optional<Sample> at(std::uint64_t time)const{return sample_at(index_at(time));}
+    // Copy only newly captured complete frames, bounded independently
+    // of total recording size. The caller owns the returned bytes.
+    std::size_t append_checkpoint(Bytes& out,std::size_t first,std::size_t limit)const{
+        if(first>=entries_.size()||out.size()>limit)return 0;
+        std::size_t count=0;
+        for(std::size_t i=first;i<entries_.size();++i){
+            const auto& frame=entries_[i].bytes;
+            if(frame.size()+4>limit-out.size())break;
+            net::Writer length;length.u32(static_cast<std::uint32_t>(frame.size()));
+            const auto size=length.finish();out.insert(out.end(),size.begin(),size.end());
+            out.insert(out.end(),frame.begin(),frame.end());++count;
+        }
+        return count;
+    }
     std::optional<Bytes> finish()const{
         if(state_==State::recording||entries_.empty()||bytes_>limit_)return std::nullopt;
         net::Writer header;header.u32(archive_magic);header.u32(static_cast<std::uint32_t>(entries_.size()));

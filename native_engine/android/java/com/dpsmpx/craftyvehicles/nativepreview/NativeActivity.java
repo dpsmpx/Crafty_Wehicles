@@ -55,6 +55,7 @@ public final class NativeActivity extends Activity {
     private static native byte[] exportBlueprint(long handle);
     private static native byte[] exportRecoveryDraft(long handle,boolean maps);
     private static native byte[] exportReplay(long handle,long serial);
+    private static native byte[] checkpointReplay(long handle,long serial,int first);
     private static native String inspectReplayArchive(byte[] data);
     private static native boolean loadReplay(long handle,byte[] data,int count,long duration,long missed);
     private static native long stepReplay(long handle,long time,int direction);
@@ -703,6 +704,10 @@ public final class NativeActivity extends Activity {
     private volatile long replayRetryAfter;
     private volatile String replaySaveError="";
     private ReplayStore replayStore;
+    private ReplayJournal replayJournal;
+    private volatile long checkpointSerial,checkpointNextAt;
+    private volatile int checkpointFrames;
+    private volatile String checkpointError="";
     private static final int REPLAY_IMPORT=190,REPLAY_EXPORT=191;
     private int replayPicker;
     private String replayExportId;
@@ -2027,6 +2032,9 @@ public final class NativeActivity extends Activity {
         if(ack>0)editorCommand(owner,"replay_ack",Long.toString(ack));
         ReplayStatus status=ReplayStatus.parse(editorCommand(owner,"replay_status",""));
         if(status==null)return;replayStatus=status;
+        if(status.active()){
+            checkpointRecording(owner,status);return;
+        }
         if(!status.pending()||replaySaving.get()||android.os.SystemClock.elapsedRealtime()<replayRetryAfter)return;
         if(!replaySaving.compareAndSet(false,true))return;
         byte[] bytes=exportReplay(owner,status.serial);
@@ -2037,7 +2045,10 @@ public final class NativeActivity extends Activity {
             try{error=store.save(id,status,bytes,limit);}
             catch(RuntimeException ex){error="Could not save replay";}
             final String result=error;
-            if(result==null){replaySaveError="";replayAcknowledged.set(status.serial);}
+            if(result==null){
+                replayJournal.discard(id,status.serial,status.automatic);
+                replaySaveError="";checkpointError="";replayAcknowledged.set(status.serial);
+            }
             else{replaySaveError=result;replayRetryAfter=android.os.SystemClock.elapsedRealtime()+10000;}
             replaySaving.set(false);
             runOnUiThread(()->{
@@ -2045,11 +2056,35 @@ public final class NativeActivity extends Activity {
             });
         },"CV-Replay-save").start();
     }
+    private void checkpointRecording(long owner,ReplayStatus status){
+        if(replaySaving.get()||replayJournal==null)return;
+        if(checkpointSerial!=status.serial){
+            checkpointSerial=status.serial;checkpointFrames=0;checkpointNextAt=0;checkpointError="";
+        }
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(status.count<=checkpointFrames||now<checkpointNextAt)return;
+        if(!replaySaving.compareAndSet(false,true))return;
+        final int first=checkpointFrames;
+        final byte[] chunk=checkpointReplay(owner,status.serial,first);
+        if(chunk==null){checkpointError="Replay checkpoint failed";checkpointNextAt=now+10000;replaySaving.set(false);return;}
+        final ReplayJournal journal=replayJournal;final String id=careerSession;
+        new Thread(()->{
+            try{
+                checkpointFrames=journal.append(id,status.serial,status.automatic,first,chunk);
+                checkpointError="";
+                checkpointNextAt=android.os.SystemClock.elapsedRealtime()+(checkpointFrames<status.count?0:5000);
+            }catch(java.io.IOException|RuntimeException ex){
+                checkpointError="Replay checkpoint failed";checkpointNextAt=android.os.SystemClock.elapsedRealtime()+10000;
+            }finally{replaySaving.set(false);}
+        },"CV-Replay-checkpoint").start();
+    }
     private void replayMenu(){
         if(editing||paused||modePending||handle==0)return;
         ReplayStatus s=replayStatus;
         String message=s==null?tr("Waiting for game status"):s.active()?"REC "+ReplayStatus.clock(s.duration)+" · "+s.count+" "+tr("Scene samples"):s.pending()?tr("Replay awaiting save"):tr("Recording stopped");
         if(!replaySaveError.isEmpty())message+="\n"+tr(replaySaveError);
+        if(s!=null&&s.active())message+="\n"+tr("Checkpoint samples")+": "+checkpointFrames+" / "+s.count;
+        if(!checkpointError.isEmpty())message+="\n"+tr(checkpointError);
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(tr("Replay recording")).setMessage(message).setNegativeButton(tr("Close"),null);
         if(s!=null&&s.active())dialog.setPositiveButton(tr("Stop recording"),(d,w)->editCommand("replay_stop",""));
         else if(s!=null&&s.pending())dialog.setPositiveButton(tr("Retry save"),(d,w)->{replayRetryAfter=0;long owner=handle;view.queueEvent(()->{if(owner==handle)pollReplayOnGl(owner);});});
@@ -2098,6 +2133,8 @@ public final class NativeActivity extends Activity {
         libraryBusy=true;
         new Thread(()->{
             final ReplayStore.Recovery result=store.recoverCompleted(limit,bytes->ReplayStatus.parse(inspectReplayArchive(bytes)));
+            final ReplayStore.Recovery journals=replayJournal.recover(store,limit,bytes->ReplayStatus.parse(inspectReplayArchive(bytes)));
+            result.restored+=journals.restored;result.retained+=journals.retained;result.duplicates+=journals.duplicates;
             runOnUiThread(()->{
                 libraryBusy=false;
                 if(isDestroyed()||isFinishing())return;
@@ -5693,6 +5730,7 @@ public final class NativeActivity extends Activity {
         partPinned=prefs.getBoolean("construction_palette_pin",false);
         replayAuto=prefs.getBoolean("replayAuto",false);replayLimit=ReplayStore.limit(prefs.getInt("replayLimit",ReplayStore.DEFAULT_LIMIT));
         replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
+        replayJournal=new ReplayJournal(new File(getFilesDir(),"native-replay-journals"),careerSession);
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
         touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false),prefs.getInt("steerInset",0),prefs.getInt("pedalInset",0),prefs.getInt("steerRaise",0),prefs.getInt("pedalRaise",0));
         graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0),prefs.getBoolean("detailedModels",false));extended=prefs.getBoolean("extended",prerelease);showFps=prefs.getBoolean("showFps",prerelease);

@@ -256,3 +256,7 @@ From private garage replay library export a CRP2 and older CRP1 to local Documen
 
 ### CL-R07/08 — share and completed-file recovery
 From garage share a saved replay through Android chooser, read exact bytes with a receiving app, import on another device. Cancel chooser, remove original after staging, verify read-only URI grant (write and unrelated token access refused), four active copies limit, expired cache cleanup and OS cache removal. Simulate interruption after completed .part sync before rename; use Recover completed replays and verify full metadata/CRC, original ID, favorites untouched, no eviction when full, duplicate cleanup and truncated/conflicting temp retained. Active in-memory recordings are not recovered by this path. Physical acceptance pending.
+
+
+### CL-R08 — active replay checkpoints
+Start a local manual/automatic recording, inspect checkpoint samples in recording menu. Force-stop process after several checkpoints; reopen and use recovery. Verify contiguous prefix, terrain, original ID, correct recording flag, no career/draft change, no duplicate if normal archive exists, favorites protected at quota, torn/missing chunk stops recovery and invalid archive retained. Stop normally and verify journal cleanup. Compare FPS/120 Hz and frame time with recording disabled/enabled, long runs and low storage. Only committed segments recover; latest unsynced interval can be lost, current-process journals excluded. Physical acceptance pending.

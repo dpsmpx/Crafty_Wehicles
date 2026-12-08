@@ -54,6 +54,14 @@ final class ReplayStore {
     String save(String session,ReplayStatus status,byte[] bytes,int requestedLimit){
         return commit(session,status,bytes,requestedLimit,true);
     }
+    // A recovered prefix retains its original recording identity; never
+    // replace a completed archive or evict another recording.
+    boolean hasRecording(String id){
+        synchronized(ReplayStore.class){for(Entry e:scan())if(e.id.equals(id))return true;return false;}
+    }
+    String recoverValidated(String session,ReplayStatus status,byte[] bytes,int requestedLimit){
+        return commit(session,status,bytes,requestedLimit,false);
+    }
     // Metadata must come from the full native decoder, not a document
     // name or provider metadata. Imports never evict existing recordings.
     String importValidated(ReplayStatus status,byte[] bytes,int requestedLimit){

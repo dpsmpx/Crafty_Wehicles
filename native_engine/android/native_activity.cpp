@@ -895,6 +895,16 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
             linear==JNI_TRUE,material==JNI_TRUE,fxaa==JNI_TRUE,texture==JNI_TRUE,std::clamp(static_cast<int>(brightness),80,120),samples==2||samples==4?samples:0)?JNI_TRUE:JNI_FALSE;
     }catch(...){return JNI_FALSE;}
 }
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_checkpointReplay(JNIEnv* env,jclass,jlong handle,jlong serial,jint first){
+    auto* a=get(handle);if(!a||serial<=0||first<0)return nullptr;
+    try{
+        auto bytes=a->recording.checkpoint(static_cast<std::uint64_t>(serial),static_cast<std::size_t>(first));
+        if(!bytes)return nullptr;
+        auto out=env->NewByteArray(static_cast<jsize>(bytes->size()));
+        if(out)env->SetByteArrayRegion(out,0,static_cast<jsize>(bytes->size()),reinterpret_cast<const jbyte*>(bytes->data()));
+        return out;
+    }catch(...){return nullptr;}
+}
 extern "C" JNIEXPORT jbyteArray JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_exportReplay(JNIEnv* env,jclass,jlong handle,jlong serial){
     auto* a=get(handle);if(!a||serial<=0)return nullptr;
     try{

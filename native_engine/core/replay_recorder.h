@@ -25,6 +25,21 @@ public:
         if(!active())return;
         tick_+=ticks;timeline_.observe(now,tick_,scene,camera,audio);
     }
+    // CRJ1 is a private recovery chunk, not a public replay format.
+    // Header: magic, first frame index, frame count, terrain byte count.
+    // Only the first chunk carries terrain; existing CRF frame bytes follow.
+    std::optional<Bytes> checkpoint(std::uint64_t serial,std::size_t first)const{
+        if(serial!=serial_||(!active()&&!pending())||first>=timeline_.count()||ground_.empty())return std::nullopt;
+        constexpr std::size_t limit=1024u*1024u;
+        net::Writer header;header.u32(0x314a5243u);header.u32(static_cast<std::uint32_t>(first));
+        header.u32(0);header.u32(first==0?static_cast<std::uint32_t>(ground_.size()):0u);
+        auto out=header.finish();
+        if(first==0)out.insert(out.end(),ground_.begin(),ground_.end());
+        const auto count=timeline_.append_checkpoint(out,first,limit);
+        if(!count)return std::nullopt;
+        for(unsigned k=0;k<4;++k)out[8+k]=static_cast<std::uint8_t>(count>>(8*k));
+        return out;
+    }
     std::optional<Bytes> archive(std::uint64_t serial)const{
         return serial==serial_&&pending()?pack_archive(timeline_,ground_):std::nullopt;
     }
