@@ -63,6 +63,7 @@ inline Vec3 surface_color(Surface s){
         case Surface::gravel:return {0.52,0.48,0.4};
         case Surface::mud:return {0.38,0.24,0.13};
         case Surface::ice:return {0.62,0.78,0.86};
+        case Surface::sand:return {0.76,0.61,0.35};
         default:return {0.30,0.31,0.33};
     }
 }
