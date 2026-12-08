@@ -53,6 +53,8 @@ struct App {
     bool replay_auto=false;
     std::optional<std::uint64_t> lan_replay_tick;
     std::uint64_t lan_replay_terrain=0;
+    play::AudioPresentation lan_replay_audio;
+    std::optional<std::uint64_t> lan_replay_module_tick;
     static std::uint64_t replay_now(){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count());}
     void finish_automatic(){
         if(recording.active()&&recording.automatic()&&(results.captured(0)||results.captured(1)||results.captured(2)||results.captured(3)))recording.stop();
@@ -235,6 +237,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 if(!lan||!lan->replay_ready()||a->lan_replay_terrain!=lan->terrain_generation()||lan->snapshot_tick()<*a->lan_replay_tick||lan->snapshot_tick()-*a->lan_replay_tick>UINT32_MAX)a->recording.stop();
                 else{
                     const auto tick=lan->snapshot_tick();
+                    lan->replay_audio(a->lan_replay_audio,a->lan_replay_module_tick,frame->audio);
                     a->recording.observe(App::replay_now(),static_cast<unsigned>(tick-*a->lan_replay_tick),*frame->replay_scene,a->session.camera(),frame->audio.packed());
                     a->lan_replay_tick=tick;
                 }
@@ -809,7 +812,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             else if(!a->recording.start(App::replay_now(),false,a->session.ground()))result="Recording active or unsaved";
             else{
                 a->lan_replay_tick.reset();
-                if(lan){a->lan_replay_tick=lan->snapshot_tick();a->lan_replay_terrain=lan->terrain_generation();}
+                a->lan_replay_audio.reset();a->lan_replay_module_tick.reset();
+                if(lan){
+                    a->lan_replay_tick=lan->snapshot_tick();a->lan_replay_terrain=lan->terrain_generation();
+                    play::AudioFrame baseline;lan->replay_audio(a->lan_replay_audio,a->lan_replay_module_tick,baseline);
+                }
                 result=a->recording.status();
             }
         }
