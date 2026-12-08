@@ -38,7 +38,7 @@ struct PlatformMotion {Vec3 travel{};double period{};};
 inline bool valid_motion(const PlatformMotion& m){
     return finite(m.travel)&&std::isfinite(m.period)&&m.period>=2&&m.period<=120&&norm(m.travel)>=0.1&&norm(m.travel)<=30&&norm(m.travel)*std::acos(-1.0)/m.period<=2;
 }
-struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{},sleeping_groups{},group_sleeping{},group_wakes{},angular_ccd{},angular_probes{},angular_exhausted{},shape_aabb_checks{},swept_shape_checks{},static_cache_hits{},static_cache_misses{},index_rebuilds{},index_refits{};double integrate_ms{},ccd_ms{},contacts_ms{},solve_ms{},total_ms{};};
+struct WorldReport {std::size_t broad_pairs{},box_tests{},contacts{},broken_pins{},broken_actuators{},broken_ropes{},broken_springs{};double max_depth{},normal_impulse{};std::map<BodyId,StepReport> ground_reports;std::vector<Impact> impacts;std::size_t sleeping{},skipped_integrations{},sweep_tests{},ccd_contacts{},sweep_broad_checks{},static_sleeping{},solver_passes{},sleeping_groups{},group_sleeping{},group_wakes{},angular_ccd{},angular_probes{},angular_exhausted{},shape_aabb_checks{},swept_shape_checks{},static_cache_hits{},static_cache_misses{},index_rebuilds{},index_refits{},swept_index_builds{};double integrate_ms{},ccd_ms{},contacts_ms{},solve_ms{},total_ms{};};
 // Tick-local collision proxy: an already predicted wheel side hit against
 // a static, prescribed-motion or unlinked dynamic obstacle.
 // The wheel is rigidly carried for this CCD pass,
@@ -558,6 +558,7 @@ public:
                 std::vector<Compound> starts;std::vector<Aabb> swept;
                 std::vector<std::vector<Aabb>> swept_boxes;
                 std::vector<BoxIndex> swept_indices(proxies.size());
+                std::vector<bool> swept_index_ready(proxies.size(),false);
                 std::vector<std::size_t> shape_candidates;
                 starts.reserve(proxies.size());swept.reserve(proxies.size());swept_boxes.reserve(proxies.size());
                 for(std::size_t k=0;k<proxies.size();++k){
@@ -576,8 +577,16 @@ public:
                     }
                     auto total=boxes.front();for(std::size_t u=1;u<boxes.size();++u)total=unite(total,boxes[u]);
                     swept.push_back(total);
-                    if(shape_index_enabled_)swept_indices[k].reset(boxes);
                 }
+                // Most distant compounds never reach narrow-phase CCD.
+                // Build their swept BVH only on the first actual query.
+                const auto query_swept=[&](std::size_t a,std::size_t u,std::size_t b){
+                    if(shape_index_enabled_&&!swept_index_ready[b]&&swept_boxes[b].size()>8){
+                        swept_indices[b].reset(swept_boxes[b]);
+                        swept_index_ready[b]=true;++report.swept_index_builds;
+                    }
+                    swept_indices[b].query(swept_boxes[a][u],swept_boxes[b],shape_candidates,report.swept_shape_checks);
+                };
                 struct Event {std::size_t a,b;SweepHit hit;bool angular=false,wheel=false;};
                 std::vector<Event> events;
                 // Stable sweep-and-prune over swept bounds, rather than a
@@ -603,7 +612,7 @@ public:
                         std::optional<SweepHit> earliest;
                         for(std::size_t u=0;u<starts[a].boxes.size();++u){
                             if(report.angular_probes>=4096){++report.angular_exhausted;break;}
-                            swept_indices[b].query(swept_boxes[a][u],swept_boxes[b],shape_candidates,report.swept_shape_checks);
+                            query_swept(a,u,b);
                             for(auto v:shape_candidates){
                                 if(report.angular_probes>=4096){++report.angular_exhausted;break;}
                                 bool exhausted=false;
@@ -621,7 +630,7 @@ public:
                     if(!motion[a].linear||!motion[b].linear||norm(motion[b].delta-motion[a].delta)<=0.05)continue;
                     std::optional<SweepHit> earliest;
                     for(std::size_t u=0;u<starts[a].boxes.size();++u){
-                        swept_indices[b].query(swept_boxes[a][u],swept_boxes[b],shape_candidates,report.swept_shape_checks);
+                        query_swept(a,u,b);
                         for(auto v:shape_candidates){
                         const auto& aa=starts[a].boxes[u];const auto& bb=starts[b].boxes[v];
                         // End-overlap uses the normal discrete solver unless
@@ -733,6 +742,10 @@ public:
             }else if(p.body)shape_indices_.erase(p.id);
         }
         std::vector<std::size_t> shape_candidates;
+        // One bounded contact buffer reused across pairs; solver constraints
+        // own their geometry before the next pair clears this scratch.
+        std::vector<BoxContact> best;
+        best.reserve(8);
         std::sort(proxies.begin(),proxies.end(),[](const auto& a,const auto& b){return a.shape.bounds.low.x==b.shape.bounds.low.x?a.id<b.id:a.shape.bounds.low.x<b.shape.bounds.low.x;});
         for(std::size_t i=0;i<proxies.size();++i)for(std::size_t j=i+1;j<proxies.size();++j){
             auto& x=proxies[i];auto& y=proxies[j];
@@ -744,8 +757,18 @@ public:
             // Put dynamic A first; stable ID order for two dynamic bodies.
             auto* a=&x;auto* b=&y;
             if(!a->body||(b->body&&b->id<a->id))std::swap(a,b);
-            std::vector<BoxContact> best;
-            best.reserve(8);
+            best.clear();
+            const auto collect=[&](BoxContact point){
+                for(auto& h:best)if(norm(h.point-point.point)<0.02&&dot(h.normal,point.normal)>0.99){
+                    if(point.depth>h.depth)h=point;
+                    return;
+                }
+                if(best.size()<8)best.push_back(point);
+                else{
+                    auto shallow=std::min_element(best.begin(),best.end(),[](auto u,auto v){return u.depth<v.depth;});
+                    if(point.depth>shallow->depth)*shallow=point;
+                }
+            };
             for(std::size_t u=0;u<a->shape.boxes.size();++u){
                 b->index->query(a->boxes[u],b->boxes,shape_candidates,report.shape_aabb_checks);
                 for(auto v:shape_candidates){
@@ -757,20 +780,9 @@ public:
                 const auto vb=b->body?b->body->point_velocity(hit->point):b->velocity;
                 const bool support=material_.restitution==0&&a->shape.boxes.size()==1&&b->shape.boxes.size()==1&&
                     std::abs(dot(vb-va,hit->normal))<1&&std::abs(hit->normal.y)>0.7;
-                const auto manifold=support?face_manifold(a->shape.boxes[u],b->shape.boxes[v],*hit):std::vector<BoxContact>{*hit};
-                for(auto point:manifold){
-                    bool duplicate=false;
-                    for(auto& h:best)if(norm(h.point-point.point)<0.02&&dot(h.normal,point.normal)>0.99){
-                        if(point.depth>h.depth)h=point;
-                        duplicate=true;break;
-                    }
-                    if(duplicate)continue;
-                    if(best.size()<8)best.push_back(point);
-                    else{
-                        auto shallow=std::min_element(best.begin(),best.end(),[](auto u,auto v){return u.depth<v.depth;});
-                        if(point.depth>shallow->depth)*shallow=point;
-                    }
-                }
+                if(support){
+                    for(auto point:face_manifold(a->shape.boxes[u],b->shape.boxes[v],*hit))collect(point);
+                }else collect(*hit);
             }
             }
             const auto start=contacts_.size();

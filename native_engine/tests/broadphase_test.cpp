@@ -55,6 +55,33 @@ int main(){
     check(n<m/2,"compound broad phase savings");
     check(accelerated.remove_obstacle(100)&&accelerated.add_obstacle(100,{99,3,0},{1,1,1}),"replace obstacle");
     auto rr=accelerated.step(1.0/120,{});check(rr&&rr->static_cache_misses==1,"cache invalidation");
+    // Fast compound target plus many irrelevant compounds. A swept
+    // hierarchy is built only for the target that reaches a shape query.
+    auto ccd_fixture=[](){
+        World w;
+        auto projectile=Body::box({0,3,0},{0.2,0.2,0.2},10);
+        check(projectile&&projectile->reset({{0,3,0},{}},{240,0,0})&&w.add_body(1,std::move(*projectile)),"CCD projectile");
+        std::vector<MassBox> cells;
+        for(int z=-6;z<=6;++z){
+            MassBox s;s.center={0,0,double(z)};s.half={0.1,0.4,0.4};s.mass=5;cells.push_back(s);
+        }
+        for(unsigned id=2;id<=18;++id){
+            auto body=Body::compound(cells,{id==2?1.0:double(id)*20,3,0});
+            check(body&&w.add_body(id,std::move(*body)),"CCD compound");
+        }
+        return w;
+    };
+    auto swept_fast=ccd_fixture(),swept_reference=ccd_fixture();
+    swept_reference.enable_shape_index(false);
+    auto sx=swept_fast.step(1.0/120,{}),sy=swept_reference.step(1.0/120,{});
+    check(sx&&sy&&sx->ccd_contacts==1&&sx->ccd_contacts==sy->ccd_contacts&&sx->sweep_tests==sy->sweep_tests,"lazy CCD index contact parity");
+    check(sx->swept_index_builds==1&&sy->swept_index_builds==0,"only queried compound builds swept hierarchy");
+    check(sx->contacts==sy->contacts&&sx->box_tests==sy->box_tests,"discrete contact parity after CCD");
+    for(unsigned id=1;id<=18;++id){
+        const auto* p=swept_fast.body(id);const auto* q=swept_reference.body(id);
+        check(norm(p->pose().center-q->pose().center)<1e-10&&norm(p->velocity()-q->velocity())<1e-10&&
+              norm(p->angular_momentum()-q->angular_momentum())<1e-10,"lazy CCD simulation parity");
+    }
     World rotor;
     std::vector<MassBox> blades;
     for(double x:{-1.5,1.5}){
