@@ -130,6 +130,65 @@ final class BenchmarkPlan {
             .append(' ').append(metric).append("_detailed=").append(fmt(b))
             .append(' ').append(metric).append("_delta_pct=").append(fmt(a>0?100*(b-a)/a:Double.NaN));
     }
+    // Quantitative screening only: visual quality, latency, heat and real
+    // driving still need physical acceptance. Require every measured case,
+    // not the average of the two ABBA phases, to meet the target.
+    private static void targetScreen(StringBuilder out,java.util.List<java.util.Map<String,String>> rows,boolean driving){
+        for(int variant=0;variant<2;variant++){
+            double minFps=Double.POSITIVE_INFINITY,minLow1=Double.POSITIVE_INFINITY,minLow01=Double.POSITIVE_INFINITY;
+            double minHz=Double.POSITIVE_INFINITY,maxHz=0,dropped=0;
+            boolean lows=true,physics=true,physicsMiss=false;
+            for(int i=0;i<4;i++){
+                if((i==1||i==2)!=(variant==1))continue;
+                java.util.Map<String,String> row=rows.get(i);
+                minFps=Math.min(minFps,number(row,"fps"));
+                double low1=number(row,"low1"),low01=number(row,"low01");
+                if(!positive(low1)||!positive(low01))lows=false;
+                minLow1=Math.min(minLow1,low1);minLow01=Math.min(minLow01,low01);
+                if(driving){
+                    double hz=number(row,"physics_hz"),lost=number(row,"dropped");
+                    if(!positive(hz)||!Double.isFinite(lost)||lost!=Math.floor(lost)
+                        ||!"play".equals(row.get("mode"))||!"0".equals(row.get("lan")))physics=false;
+                    else{
+                        minHz=Math.min(minHz,hz);maxHz=Math.max(maxHz,hz);dropped+=lost;
+                        physicsMiss|=hz<119||hz>121||lost>0;
+                    }
+                }
+            }
+            String prefix=variant==0?"legacy":"detailed";
+            out.append(' ').append(prefix).append("_min_fps=").append(fmt(minFps))
+                .append(' ').append(prefix).append("_min_low1=").append(fmt(lows?minLow1:Double.NaN))
+                .append(' ').append(prefix).append("_min_low01=").append(fmt(lows?minLow01:Double.NaN))
+                .append(' ').append(prefix).append("_fps120=").append(minFps>=120?"met":"below")
+                .append(' ').append(prefix).append("_physics120=")
+                .append(!driving?"not_applicable":physicsMiss?"outside_screen":!physics?"unknown":"within_screen");
+            if(driving)out.append(' ').append(prefix).append("_min_physics_hz=").append(fmt(physics?minHz:Double.NaN))
+                .append(' ').append(prefix).append("_max_physics_hz=").append(fmt(physics?maxHz:Double.NaN))
+                .append(' ').append(prefix).append("_dropped_sum=").append(fmt(physics?dropped:Double.NaN));
+        }
+    }
+    private static java.util.Map<String,String> parseRow(String line){
+        String[] tokens=line.split(" +");
+        java.util.Map<String,String> row=new java.util.HashMap<>();
+        boolean duplicate=false;
+        for(String token:tokens){
+            int eq=token.indexOf('=');
+            if(eq>0&&row.put(token.substring(0,eq),token.substring(eq+1))!=null)duplicate=true;
+        }
+        if(duplicate)row.put("invalid","true");
+        return row;
+    }
+    private static boolean validSample(java.util.Map<String,String> row,int phase){
+        if(row==null||row.containsKey("invalid")||!Boolean.toString(phase==1||phase==2).equals(row.get("models"))
+            ||!positive(number(row,"fps"))||!positive(number(row,"frames"))||!positive(number(row,"ms"))
+            ||number(row,"fallback_frames")!=0)return false;
+        for(int k=0;k<MATCHED.length;k++){
+            String value=row.get(MATCHED[k]);
+            if(value==null||value.equals("N/A")||value.isEmpty()||(k<EXPECTED.length&&!EXPECTED[k].equals(value)))return false;
+        }
+        return "0".equals(row.get("actual_fxaa"))&&"1".equals(row.get("actual_texture"))
+            &&"0".equals(row.get("actual_msaa"))&&"100".equals(row.get("actual_brightness"));
+    }
     static String modelSummary(String report){
         java.util.Map<String,java.util.List<java.util.Map<String,String>>> groups=new java.util.LinkedHashMap<>();
         for(int scene:new int[]{EDITOR,STRESS,CONVOY})groups.put(sceneName(scene),new ArrayList<>());
@@ -137,18 +196,12 @@ final class BenchmarkPlan {
             if(!line.startsWith("RESULT models_high_"))continue;
             String[] tokens=line.split(" +");
             if(tokens.length<3)continue;
-            java.util.Map<String,String> row=new java.util.HashMap<>();
-            row.put("name",tokens[1]);
-            boolean duplicate=false;
-            for(int i=2;i<tokens.length;i++){
-                int eq=tokens[i].indexOf('=');
-                if(eq>0&&row.put(tokens[i].substring(0,eq),tokens[i].substring(eq+1))!=null)duplicate=true;
-            }
-            if(duplicate)row.put("invalid","true");
+            java.util.Map<String,String> row=parseRow(line);
+            if(row.put("name",tokens[1])!=null)row.put("invalid","true");
             java.util.List<java.util.Map<String,String>> group=groups.get(row.get("scene"));
             if(group!=null)group.add(row);
         }
-        StringBuilder out=new StringBuilder("MODEL_ABBA_SUMMARY v1 (equal-weight case means; delta_pct = detailed vs legacy; not a device acceptance verdict)\n");
+        StringBuilder out=new StringBuilder("MODEL_ABBA_SUMMARY v2 (equal-weight case means; delta_pct = detailed vs legacy; fps120 per-case mean screen; physics120 screen 119-121 Hz and zero dropped; not a device acceptance verdict)\n");
         for(java.util.Map.Entry<String,java.util.List<java.util.Map<String,String>>> entry:groups.entrySet()){
             java.util.List<java.util.Map<String,String>> rows=entry.getValue();
             out.append("MODEL_ABBA scene=").append(entry.getKey());
@@ -156,16 +209,8 @@ final class BenchmarkPlan {
             boolean ok=true;
             for(int i=0;i<4;i++){
                 java.util.Map<String,String> row=rows.get(i);
-                ok&=ABBA[i].equals(row.get("name"))&&Boolean.toString(i==1||i==2).equals(row.get("models"))
-                    &&!row.containsKey("invalid")&&positive(number(row,"fps"))&&positive(number(row,"frames"))
-                    &&positive(number(row,"ms"))&&number(row,"fallback_frames")==0;
-                for(int k=0;k<MATCHED.length;k++){
-                    String value=row.get(MATCHED[k]);
-                    ok&=value!=null&&!value.equals("N/A")&&value.equals(rows.get(0).get(MATCHED[k]));
-                    if(k<EXPECTED.length)ok&=EXPECTED[k].equals(value);
-                }
-                ok&="0".equals(row.get("actual_fxaa"))&&"1".equals(row.get("actual_texture"))
-                    &&"0".equals(row.get("actual_msaa"))&&"100".equals(row.get("actual_brightness"));
+                ok&=ABBA[i].equals(row.get("name"))&&validSample(row,i);
+                for(String key:MATCHED)ok&=java.util.Objects.equals(row.get(key),rows.get(0).get(key));
             }
             if(!ok){out.append(" status=not_comparable\n");continue;}
             out.append(" status=matched");
@@ -181,14 +226,16 @@ final class BenchmarkPlan {
             for(java.util.Map<String,String> row:rows){
                 String v=row.get("thermal_status");known&=v!=null&&!v.equals("N/A");same&=v!=null&&v.equals(thermal);
             }
-            out.append(" thermal_status=").append(!known?"unknown":same?"unchanged":"changed").append('\n');
+            out.append(" thermal_status=").append(!known?"unknown":same?"unchanged":"changed");
+            targetScreen(out,rows,!entry.getKey().equals("editor"));
+            out.append('\n');
         }
         return out.toString();
     }
     // Match the corresponding 30-second window in each ABBA phase.
     // Do not average percentiles into a claimed whole-phase percentile.
     static String sustainedSummary(String report){
-        StringBuilder out=new StringBuilder("SUSTAINED_ABBA_SUMMARY v1 (matched windows; not proof of thermal stability)\n");
+        StringBuilder out=new StringBuilder("SUSTAINED_ABBA_SUMMARY v2 (matched windows; per-case mean FPS and physics screen; not proof of thermal stability)\n");
         for(int window=1;window<=SUSTAINED_WINDOWS;window++){
             StringBuilder rows=new StringBuilder();
             for(String line:report.split("\\r?\\n")){
@@ -202,27 +249,26 @@ final class BenchmarkPlan {
         }
         // Per-phase drift compares the first and final window only,
         // never reports a missing/invalid sample as zero.
-        for(String name:ABBA){
-            java.util.Map<String,String> first=null,last=null;
-            int firstCount=0,lastCount=0;
+        for(int phase=0;phase<ABBA.length;phase++){
+            String name=ABBA[phase];
+            java.util.List<java.util.Map<String,String>> windows=new ArrayList<>();
+            boolean valid=true;
             for(String line:report.split("\\r?\\n")){
-                boolean f=line.startsWith("WINDOW 1 "+name+" "),l=line.startsWith("WINDOW "+SUSTAINED_WINDOWS+" "+name+" ");
-                if(!f&&!l)continue;
-                java.util.Map<String,String> row=new java.util.HashMap<>();
-                for(String token:line.split(" +")){
-                    int eq=token.indexOf('=');if(eq>0)row.put(token.substring(0,eq),token.substring(eq+1));
-                }
-                if(f){first=row;firstCount++;}else{last=row;lastCount++;}
+                if(!line.startsWith("WINDOW "))continue;
+                String[] tokens=line.split(" +",4);
+                if(tokens.length<3||!name.equals(tokens[2]))continue;
+                java.util.Map<String,String> row=parseRow(line);
+                valid&=Integer.toString(windows.size()+1).equals(tokens[1])&&"stress_yard".equals(row.get("scene"))&&validSample(row,phase);
+                windows.add(row);
             }
             out.append("SUSTAINED_DRIFT phase=").append(name);
-            if(firstCount!=1||lastCount!=1||number(first,"fallback_frames")!=0||number(last,"fallback_frames")!=0||
-               !positive(number(first,"fps"))||!positive(number(last,"fps"))){
+            if(windows.size()!=SUSTAINED_WINDOWS||!valid){
                 out.append(" status=incomplete_or_invalid\n");continue;
             }
+            java.util.Map<String,String> first=windows.get(0),last=windows.get(SUSTAINED_WINDOWS-1);
             boolean matched=true;
-            for(String key:MATCHED){
-                String v=first.get(key);matched&=v!=null&&!v.equals("N/A")&&v.equals(last.get(key));
-            }
+            for(java.util.Map<String,String> row:windows)
+                for(String key:MATCHED)matched&=java.util.Objects.equals(first.get(key),row.get(key));
             if(!matched){out.append(" status=not_comparable\n");continue;}
             double a=number(first,"fps"),b=number(last,"fps");
             out.append(" status=matched first_fps=").append(fmt(a)).append(" last_fps=").append(fmt(b))

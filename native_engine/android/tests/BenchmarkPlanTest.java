@@ -85,6 +85,21 @@ public final class BenchmarkPlanTest {
         check(longSummary.contains("phase=models_high_legacy_a status=matched first_fps=100.000 last_fps=90.000 fps_delta_pct=-10.000"));
         check(BenchmarkPlan.sustainedSummary("").contains("status=incomplete_or_invalid"));
         check(BenchmarkPlan.sustainedSummary(longRaw+longRaw).contains("status=incomplete_or_duplicate samples=8"));
+        check(summary.contains("legacy_min_fps=100.000")&&summary.contains("legacy_fps120=below")&&summary.contains("legacy_physics120=not_applicable"));
+        String driving=raw.replace("scene=editor","scene=stress_yard").replace("fps=100","fps=125").replace("fps=104","fps=121")
+            .replace("gpu_ms=N/A","gpu_ms=N/A physics_hz=120 dropped=0 mode=play lan=0 low1=65 low01=40");
+        String drivingSummary=BenchmarkPlan.modelSummary(driving);
+        check(drivingSummary.contains("legacy_fps120=met legacy_physics120=within_screen"));
+        check(drivingSummary.contains("legacy_min_low1=65.000 legacy_min_low01=40.000"));
+        check(drivingSummary.contains("detailed_fps120=below detailed_physics120=within_screen"));
+        check(BenchmarkPlan.modelSummary(driving.replaceFirst("dropped=0","dropped=1")).contains("legacy_physics120=outside_screen"));
+        check(BenchmarkPlan.modelSummary(driving.replaceFirst("physics_hz=120","physics_hz=118")).contains("legacy_physics120=outside_screen"));
+        check(BenchmarkPlan.modelSummary(driving.replaceFirst("physics_hz=120","physics_hz=N/A")).contains("legacy_physics120=unknown"));
+        check(BenchmarkPlan.modelSummary(driving.replaceFirst("mode=play","mode=edit")).contains("legacy_physics120=unknown"));
+        check(BenchmarkPlan.modelSummary(driving.replaceFirst("low1=65","low1=N/A")).contains("legacy_min_low1=N/A"));
+        check(BenchmarkPlan.sustainedSummary(longRaw.replaceFirst("WINDOW 3 models_high_legacy_a","WINDOW 2 models_high_legacy_a")).contains("phase=models_high_legacy_a status=incomplete_or_invalid"));
+        check(BenchmarkPlan.sustainedSummary(longRaw.replaceFirst("WINDOW 3 models_high_legacy_a ([^\\n]*)","WINDOW 3 models_high_legacy_a $1 fps=200")).contains("phase=models_high_legacy_a status=incomplete_or_invalid"));
+        check(BenchmarkPlan.sustainedSummary(longRaw.replaceFirst("WINDOW 3 models_high_legacy_a ([^\\n]*)render=2400x1080","WINDOW 3 models_high_legacy_a $1render=1920x1080")).contains("phase=models_high_legacy_a status=not_comparable"));
         System.out.println("benchmark plan checks passed");
     }
 }
