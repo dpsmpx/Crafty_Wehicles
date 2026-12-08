@@ -206,7 +206,7 @@ final class EditorUiState {
                 if(grid<0||grid>1||stage<0||stage>3||id<0||id>1000000||("none".equals(p[4])!=(id==0))||
                     id!=0&&stage!=0||"goal".equals(p[4])&&id>goals||id!=0&&!"goal".equals(p[4])&&id<1000||
                     stage==1&&!"bridge".equals(p[1])&&!transformTool(p[1])&&!linkTool(p[1])||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||
-                    objects<0||objects>128||bridges<0||bridges>8||goals<0||goals>64||material<0||material>4||
+                    objects<0||objects>128||bridges<0||bridges>8||goals<0||goals>64||material<0||material>5||
                     !HeightBrush.valid(0,radius,step,level))return null;
                 return new MapHud(p[1],p[4],grid!=0,stage,id,objects,bridges,goals,material,radius,x,y,z,step,level);
             }catch(NumberFormatException e){return null;}
