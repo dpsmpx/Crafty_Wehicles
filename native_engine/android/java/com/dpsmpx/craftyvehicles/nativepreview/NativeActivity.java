@@ -2489,11 +2489,24 @@ public final class NativeActivity extends Activity {
         });
     }
     private String replayContextText(long[] v){
-        if(v!=null&&v.length==8&&v[0]==-2&&v[1]>=0&&v[1]<=3&&v[2]>=0&&v[2]<=3&&v[7]>=0&&v[7]<=3){
-            String[] kinds={"Engineering objectives","Freight objectives","Training","Combined objectives"},results={"Running","Success","Timeout","Failed"},medals={"","Bronze","Silver","Gold"};
+        if(v!=null&&v.length==8&&v[0]==-2&&v[1]>=0&&v[1]<=4&&v[2]>=0&&v[2]<=3&&v[7]>=0&&v[7]<=3){
+            String[] kinds={"Engineering objectives","Freight objectives","Training","Combined objectives","Convoy"},results={"Running","Success","Timeout","Failed"},medals={"","Bronze","Silver","Gold"};
             String info=tr(kinds[(int)v[1]])+": "+v[3]+"/"+v[4]+" · "+tr(results[(int)v[2]])+" · "+ReplayStatus.clock(v[5]*1000000/120);
             if(v[1]==2)info+=" · "+tr("Score")+": "+v[6];
             if(v[7]>0)info+=" · "+tr("Medal")+": "+tr(medals[(int)v[7]]);
+            return info;
+        }
+        if(v!=null&&v.length==19&&v[0]==-3&&v[1]>=0&&v[1]<=11&&v[2]>=0&&v[2]<=3){
+            String[] modes={"Duel","Team match","Service duel","Combat patrol","Contested freight","Free for all","Zone capture 2 vs 2","Resource duel","Sprint race vs AI","Slalom race vs AI","Mixed-surface race vs AI","Circuit race vs AI"};
+            String[] outcomes={"Running","Victory","Defeat","Draw"};
+            String info=tr(modes[(int)v[1]])+" · "+tr(outcomes[(int)v[2]])+" · "+ReplayStatus.clock(v[3]*1000000/120);
+            info+="\n"+tr("Friendly vehicles")+": "+v[4]+" · "+tr("Opponents")+": "+v[5];
+            if(v[8]>0){info+="\n"+tr("Checkpoints")+": "+v[6]+"/"+v[8]+" : "+v[7]+"/"+v[8];
+                if(v[9]>0||v[10]>0)info+=" · "+(v[9]>0?ReplayStatus.clock(v[9]*1000000/120):"—")+" : "+(v[10]>0?ReplayStatus.clock(v[10]*1000000/120):"—");
+                if(v[11]>0)info+=" · "+tr("Countdown")+": "+(v[11]+119)/120;}
+            if(v[1]==6)info+="\n"+tr("Capture score")+": "+v[12]+" : "+v[13];
+            if(v[16]>0)info+="\n"+tr("Combined objectives")+": "+v[15]+"/"+v[16];
+            if(v[1]==2||v[1]==7)info+="\n"+tr("Credits")+": "+v[17]+" · "+tr("Service actions")+": "+v[18];
             return info;
         }
         if(v==null||v.length<13||v[11]<0||v[11]>4||v.length!=13+5*v[11])return "";
