@@ -4,6 +4,7 @@
 #include "engineering_presets.h"
 #include "bot_navigation.h"
 #include "net_protocol.h"
+#include "render_match_markers.h"
 namespace cv::play {
 using namespace cv::physics;
 enum class MatchMode {duel,teams,service_duel,patrol,freight,free_for_all,capture,resource_duel,race_sprint,race_slalom,race_mixed,race_circuit};
@@ -62,18 +63,6 @@ struct RaceBotRoute {
         return retry?Vec3{gate.x,1,gate.z-5}:race_bot_goal(mode,completed,center);
     }
 };
-struct CircuitGate {Vec3 center,forward;double half_width;};
-inline constexpr std::array<CircuitGate,4> circuit_gates{{
-    {{-17,1,0},{0,0,1},6},{{0,1,17},{1,0,0},6},
-    {{17,1,0},{0,0,-1},6},{{0,1,-17},{-1,0,0},6}
-}};
-inline constexpr unsigned circuit_laps=3;
-inline constexpr unsigned circuit_gate_count=static_cast<unsigned>(circuit_gates.size());
-inline constexpr unsigned circuit_total=circuit_gate_count*circuit_laps;
-inline constexpr unsigned circuit_completed_laps(unsigned progress){return std::min(progress,circuit_total)/circuit_gate_count;}
-static_assert(circuit_gate_count==4&&circuit_total==12);
-static_assert(circuit_completed_laps(0)==0&&circuit_completed_laps(3)==0&&circuit_completed_laps(4)==1);
-static_assert(circuit_completed_laps(11)==2&&circuit_completed_laps(12)==3&&circuit_completed_laps(100)==3);
 inline void circuit_observe(net::MatchMember& member,Vec3 before,Vec3 after,std::uint64_t tick){
     if(!member.alive||member.finish_tick||member.checkpoints>=circuit_total||!tick||tick>21600||!finite(before)||!finite(after))return;
     const auto& gate=circuit_gates[member.checkpoints%circuit_gates.size()];
@@ -545,57 +534,11 @@ public:
         // Existing callers without a reuse buffer retain value semantics.
         auto batches=reuse?std::move(*reuse):render::Batches{};
         render::scene_batches_into(batches,scene,spring_style,detailed_models);
-        if(objectives_)if(const auto* goal=objectives_->active_goal()){
-            const Vec3 p{goal->center.x,ground().sample(goal->center).height+0.07,goal->center.z};
-            const double r=goal->radius;
-            const std::array<Vec3,4> corners{p+Vec3{-r,0,-r},p+Vec3{r,0,-r},p+Vec3{r,0,r},p+Vec3{-r,0,r}};
-            for(unsigned k=0;k<4;++k)render::append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
-        }
-        if(circuit()){
-            for(unsigned k=0;k<circuit_gates.size();++k){
-                const auto& gate=circuit_gates[k];
-                const Vec3 point{gate.center.x,ground().sample(gate.center).height+0.07,gate.center.z};
-                const Vec3 lateral{gate.forward.z,0,-gate.forward.x};
-                const auto progress=racers_[0].checkpoints;
-                const bool active=progress<circuit_total&&k==progress%circuit_gates.size();
-                const Vec3 tint=active?Vec3{0.25,0.85,0.35}:Vec3{0.8,0.65,0.25};
-                render::append_link(batches,point-lateral*gate.half_width,point+lateral*gate.half_width,0.08,tint);
-                render::append_link(batches,point,point+gate.forward*2,0.06,tint);
-            }
-        }else if(racing()){
-            const auto competition=race_competition(mode_);
-            for(unsigned k=0;k<net::gate_count(competition);++k){
-                const auto gate=net::race_gate(competition,k);
-                const Vec3 point{gate.x,ground().sample({gate.x,0,gate.z}).height+0.07,gate.z};
-                const auto progress=racers_[0].checkpoints;
-                const Vec3 tint=k<progress?Vec3{0.35,0.4,0.4}:k==progress?Vec3{0.25,0.85,0.35}:Vec3{0.8,0.65,0.25};
-                render::append_link(batches,point+Vec3{-gate.half_width,0,0},point+Vec3{gate.half_width,0,0},0.08,tint);
-            }
-        }
-        if(service_enabled()){
-            const unsigned pads=resource_enabled()?2u:1u;
-            for(unsigned id=1;id<=pads;++id){
-            const auto station=resource_enabled()?resource_station(id):station_;
-            const Vec3 p{station.x,0.06,station.z};
-            constexpr unsigned sides=24;
-            for(unsigned k=0;k<sides;++k){
-                const double a=2*std::acos(-1.0)*k/sides,b=2*std::acos(-1.0)*(k+1)/sides;
-                render::append_link(batches,p+Vec3{4*std::cos(a),0,4*std::sin(a)},
-                    p+Vec3{4*std::cos(b),0,4*std::sin(b)},0.04,id==1?Vec3{0.2,0.9,0.4}:Vec3{1,0.45,0.2});
-            }
-            }
-        }
-        if(capture_enabled())for(unsigned zone=0;zone<net::capture_x.size();++zone){
-            const auto mask=capture_.zone(zone);
-            const Vec3 tint=mask==1?Vec3{0.25,0.55,1}:mask==2?Vec3{1,0.35,0.25}:mask==3?Vec3{1,0.8,0.2}:Vec3{0.5,0.8,0.5};
-            constexpr unsigned segments=32;
-            for(unsigned k=0;k<segments;++k){
-                const double a=6.283185307179586*double(k)/segments,b=6.283185307179586*double(k+1)/segments;
-                Vec3 from{net::capture_x[zone]+net::capture_radius*std::cos(a),0,net::capture_radius*std::sin(a)},to{net::capture_x[zone]+net::capture_radius*std::cos(b),0,net::capture_radius*std::sin(b)};
-                from.y=ground().sample(from).height+0.07;to.y=ground().sample(to).height+0.07;
-                render::append_link(batches,from,to,0.08,tint);
-            }
-        }
+        if(objectives_)if(const auto* goal=objectives_->active_goal())render::append_cargo_marker(batches,ground(),{goal->center.x,goal->center.z,goal->radius});
+        if(circuit())render::append_circuit_markers(batches,ground(),racers_[0].checkpoints);
+        else if(racing())render::append_race_markers(batches,ground(),race_competition(mode_),racers_[0].checkpoints);
+        if(service_enabled())render::append_offline_service_markers(batches,resource_enabled());
+        if(capture_enabled())render::append_capture_markers(batches,ground(),capture_);
         render::PulseEffectBudget pulse_budget;
         for(const auto& [id,v]:arena_.vehicles()){
             (void)id;
