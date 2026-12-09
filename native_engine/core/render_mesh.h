@@ -5,7 +5,37 @@ namespace cv::render {
 using UV=std::array<double,2>;
 // Stable shader mapping IDs. UVs are authored on unit primitives;
 // actual repeat density is derived from the instance half extents.
-enum class UvChart : unsigned {none,face_x,face_y,face_z,cylinder_side,cylinder_cap};
+enum class UvChart : unsigned {none,face_x,face_y,face_z,cylinder_side,cylinder_cap,
+    terrain_asphalt,terrain_grass,terrain_gravel,terrain_mud,terrain_ice,terrain_sand,terrain_water};
+// Keep the shader chart-to-layer mapping explicit and compile-time checked.
+static_assert(static_cast<unsigned>(Material::asphalt)-static_cast<unsigned>(UvChart::terrain_asphalt)==4);
+static_assert(static_cast<unsigned>(Material::water)-static_cast<unsigned>(UvChart::terrain_water)==4);
+inline UvChart terrain_chart(Surface s){
+    switch(s){
+        case Surface::asphalt:return UvChart::terrain_asphalt;
+        case Surface::grass:return UvChart::terrain_grass;
+        case Surface::gravel:return UvChart::terrain_gravel;
+        case Surface::mud:return UvChart::terrain_mud;
+        case Surface::ice:return UvChart::terrain_ice;
+        case Surface::sand:return UvChart::terrain_sand;
+    }
+    return UvChart::terrain_asphalt;
+}
+inline double terrain_repeat(UvChart chart){
+    switch(chart){
+        case UvChart::terrain_asphalt:return 2.0;
+        case UvChart::terrain_grass:return 1.5;
+        case UvChart::terrain_gravel:return 2.0;
+        case UvChart::terrain_mud:return 0.75;
+        case UvChart::terrain_ice:return 0.5;
+        case UvChart::terrain_sand:return 1.0;
+        case UvChart::terrain_water:return 0.25;
+        default:return 1.0;
+    }
+}
+inline UV terrain_uv(Vec3 p,UvChart chart){
+    const auto repeat=terrain_repeat(chart);return {p.x*repeat,p.z*repeat};
+}
 struct Vertex {Vec3 position,normal,color;UV uv{};UvChart chart=UvChart::none;};
 struct Mesh {
     std::vector<Vertex> vertices;std::vector<std::uint32_t> indices;
@@ -1029,12 +1059,17 @@ inline std::optional<Scene> gallery_scene(std::size_t index,unsigned orientation
     }
     return scene;
 }
+// Identical world-space UV phase across cell/chunk/LOD boundaries.
+inline void terrain_triangle(Mesh& m,Vec3 a,Vec3 b,Vec3 c,Vec3 color,UvChart chart){
+    triangle(m,a,b,c,color,terrain_uv(a,chart),terrain_uv(b,chart),terrain_uv(c,chart),chart);
+}
 // Terrain geometry uses the exact heightfield diagonal and per-cell material.
 inline void append_terrain_cell(Mesh& m,const Ground& g,double x,double z,double s){
     const auto point=[&](double px,double pz){return Vec3{px,g.sample({px,0,pz}).height,pz};};
     const auto a=point(x,z),b=point(x+s,z),c=point(x,z+s),d=point(x+s,z+s);
-    const auto color=surface_color(g.sample({x+s*0.5,0,z+s*0.5}).surface);
-    triangle(m,a,c,b,color);triangle(m,d,b,c,color);
+    const auto surface=g.sample({x+s*0.5,0,z+s*0.5}).surface;
+    const auto color=surface_color(surface);const auto chart=terrain_chart(surface);
+    terrain_triangle(m,a,c,b,color,chart);terrain_triangle(m,d,b,c,color,chart);
 }
 // All grid mesh variants use the exact same coordinate expression and
 // stored height at a vertex, even for non-binary spacing and large origins.
@@ -1075,7 +1110,7 @@ inline void append_water_triangle(Mesh& m,const WaterRegion& w,Vec3 a,Vec3 b,Vec
     };
     for(std::size_t i=1;i+1<count;++i){
         const auto first=m.vertices.size();
-        triangle(m,position(polygon[0]),position(polygon[i]),position(polygon[i+1]),color(polygon[0]));
+        terrain_triangle(m,position(polygon[0]),position(polygon[i]),position(polygon[i+1]),color(polygon[0]),UvChart::terrain_water);
         if(m.vertices.size()==first+3){m.vertices[first+1].color=color(polygon[i]);m.vertices[first+2].color=color(polygon[i+1]);}
     }
 }
@@ -1083,8 +1118,9 @@ inline void append_terrain_grid_cell(Mesh& m,const Ground& g,std::size_t x,std::
     const auto& f=*g.field;
     const auto a=terrain_grid_vertex(g,x,z),b=terrain_grid_vertex(g,x+1,z),
         c=terrain_grid_vertex(g,x,z+1),d=terrain_grid_vertex(g,x+1,z+1);
-    const auto color=surface_color(g.sample({f.x_origin()+(double(x)+0.5)*f.spacing(),0,f.z_origin()+(double(z)+0.5)*f.spacing()}).surface);
-    triangle(m,a,c,b,color);triangle(m,d,b,c,color);
+    const auto surface=g.sample({f.x_origin()+(double(x)+0.5)*f.spacing(),0,f.z_origin()+(double(z)+0.5)*f.spacing()}).surface;
+    const auto color=surface_color(surface);const auto chart=terrain_chart(surface);
+    terrain_triangle(m,a,c,b,color,chart);terrain_triangle(m,d,b,c,color,chart);
     for(const auto& w:g.water){
         if(b.x<=w.x_min||a.x>=w.x_max||c.z<=w.z_min||a.z>=w.z_max)continue;
         append_water_triangle(m,w,a,c,b);append_water_triangle(m,w,d,b,c);
@@ -1108,7 +1144,7 @@ struct TerrainChunk {
     Mesh mesh;TerrainBounds bounds;std::optional<Mesh> coarse{};double lod_error{};
     // Baked meshes remain a CPU reference, not uploaded by the instanced path.
     Mesh vegetation{},vegetation_far{};TerrainBounds vegetation_bounds{};
-    std::vector<PlantInstance> plants;
+    std::vector<PlantInstance> plants{};
 };
 inline constexpr std::size_t terrain_chunk_cells=16;
 inline constexpr std::size_t max_terrain_chunks=64;
@@ -1343,7 +1379,7 @@ inline bool append_coarse_terrain_patch(Mesh& m,const Ground& g,std::size_t x,st
     const auto center=p(n/2,n/2);
     for(std::size_t i=0;i<ring.size();++i)if(!normal_ok(center,ring[i],ring[(i+1)%ring.size()]))return false;
     const auto color=surface_color(surface);
-    for(std::size_t i=0;i<ring.size();++i)triangle(m,center,ring[i],ring[(i+1)%ring.size()],color);
+    for(std::size_t i=0;i<ring.size();++i)terrain_triangle(m,center,ring[i],ring[(i+1)%ring.size()],color,terrain_chart(surface));
     max_error=std::max(max_error,2*slab);
     return true;
 }

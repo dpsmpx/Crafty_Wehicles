@@ -4,7 +4,7 @@
 #include <cstdint>
 namespace cv::render {
 // Stable internal layer numbers; not part of blueprints or network data.
-enum class Material : unsigned {legacy,painted,metal,rubber,glass,grille,plastic,wood,cable,foliage,count};
+enum class Material : unsigned {legacy,painted,metal,rubber,glass,grille,plastic,wood,cable,foliage,asphalt,grass,gravel,mud,ice,sand,water,count};
 inline constexpr unsigned material_size=64;
 inline constexpr unsigned material_layers=static_cast<unsigned>(Material::count);
 inline constexpr std::size_t material_pixels=material_size*material_size;
@@ -41,6 +41,19 @@ inline MaterialPixels material_pixels_data(){
         // Existing layers, including the legacy RNG sequence, are unchanged.
         const unsigned leaf=(x+2*y)%16,vein=(2*x+64-y)%16;
         put(Material::foliage,leaf<3?74+n:vein<2?168+n:108+n+((x/8+y/8)%2)*20);
+        // Original seamless-period tiles. Wrapped coordinates keep the
+        // spatial pattern periodic; the fine deterministic grain is shared.
+        const unsigned cx=x%8,cy=y%8;
+        const unsigned pebble=(cx-4u)*(cx-4u)+(cy-4u)*(cy-4u);
+        const unsigned ripple=(y+(x<32?x:64-x)/8)%16;
+        const unsigned crack=(x+2*y)%32;
+        put(Material::asphalt,108+n+((x^y)%7==0?30:0));
+        put(Material::grass,82+n+((x+3*y)%8<3?55:15));
+        put(Material::gravel,pebble<10?146+n:pebble<16?108+n:65+n);
+        put(Material::mud,90+n/2+((x/8+y/8)%2)*28+(ripple<4?18:0));
+        put(Material::ice,crack==0||(2*x+64-y)%32==0?190+n/2:136+n/2);
+        put(Material::sand,110+n/2+(ripple<3?38:ripple<7?23:0));
+        put(Material::water,110+n/4+(ripple<2?36:ripple<6?18:0));
     }
     return out;
 }

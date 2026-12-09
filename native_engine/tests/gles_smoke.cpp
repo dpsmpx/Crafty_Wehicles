@@ -462,6 +462,30 @@ int main(int argc,char** argv){
         check(renderer.set_terrain(landscape),"recreate terrain chunks");
     }
     {
+        // Equal geometry and tint: only the terrain texture layer may differ.
+        r::OrbitCamera camera;camera.target={0,0,0};camera.pitch=0.9;camera.distance=8;
+        auto view=camera.matrix(1);check(bool(view),"terrain material camera");
+        r::Batches empty;
+        std::vector<unsigned char> plain_pixels,previous;
+        for(unsigned surface=0;surface<6;++surface){
+            Ground flat;flat.base=static_cast<Surface>(surface);
+            auto mesh=r::terrain_mesh(flat,10);check(bool(mesh),"terrain material mesh");
+            for(auto& vertex:mesh->vertices)vertex.color={0.65,0.65,0.65};
+            check(renderer.set_terrain(*mesh),"terrain material upload");
+            auto plain=renderer.render(empty,*view,width,height);
+            check(plain&&plain->terrain_triangles==2,"terrain lightweight material path");
+            std::vector<unsigned char> pixels(width*height*4);
+            glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            if(surface==0)plain_pixels=pixels;
+            else check(plain_pixels==pixels,"terrain chart ignored without textures");
+            auto textured=renderer.render(empty,*view,width,height,100,true,false,false,true);
+            check(textured&&textured->texture&&textured->draws==plain->draws,"terrain texture without extra draw");
+            glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            check(glGetError()==GL_NO_ERROR&&pixels!=plain_pixels&&(surface==0||pixels!=previous),"surface-specific terrain texture pixels");
+            previous=std::move(pixels);
+        }
+    }
+    {
         Ground flat_field;auto field=Heightfield::create(33,33,-16,-16,1,std::vector<double>(33*33),std::vector<Surface>(32*32,Surface::sand));
         check(bool(field),"LOD flat fixture");flat_field.field=std::make_shared<Heightfield>(*field);
         auto full=r::terrain_mesh(flat_field);check(bool(full),"LOD reference");

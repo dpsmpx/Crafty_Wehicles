@@ -77,6 +77,10 @@ void main(){
     partUV=vertexUV.xy;
     if(useBakedComponent){
         materialLayer=bakedComponent.w;
+    }else if(vertexUV.z>=6.0&&vertexUV.z<=12.0){
+        // Terrain chart IDs 6..12 map to material layers 10..16.
+        // Authored world-space UVs retain phase at any terrain LOD.
+        materialLayer=vertexUV.z+4.0;
     }else if(instanceMaterial>0.5){
         // Two repeats per metre, centered on the face so differently
         // sized components have the same texel density and phase.

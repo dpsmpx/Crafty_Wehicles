@@ -379,6 +379,12 @@ int main(){
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");
+    for(unsigned material=0;material<6;++material){
+        Ground flat;flat.base=static_cast<Surface>(material);
+        auto tile=r::terrain_mesh(flat,8);check(tile&&tile->vertices.size()==6,"flat material fixture");
+        for(const auto& vertex:tile->vertices)check(vertex.chart==r::terrain_chart(flat.base)&&
+            vertex.uv==r::terrain_uv(vertex.position,vertex.chart),"flat terrain material mapping");
+    }
     for(std::size_t i=0;i<mesh->vertices.size();i+=3){
         const auto& a=mesh->vertices[i];const auto& b=mesh->vertices[i+1];const auto& c=mesh->vertices[i+2];
         auto p=(a.position+b.position+c.position)/3;auto sample=g.sample(p);
@@ -412,6 +418,8 @@ int main(){
                 const auto p=(a.position+c.position+e.position)/3;
                 const auto ground_sample=terrain_ground.sample(p);
                 check(near(p.y,ground_sample.height)&&dot(a.normal,ground_sample.normal)>0.999&&norm(a.color-r::surface_color(ground_sample.surface))<1e-6,"chunk physics and material parity");
+                for(const auto* vertex:{&a,&b,&c})check(vertex->chart==r::terrain_chart(ground_sample.surface)&&
+                    vertex->uv==r::terrain_uv(vertex->position,vertex->chart),"terrain chart and UV phase");
                 const auto ix=static_cast<std::size_t>((p.x+34)/2),iz=static_cast<std::size_t>((p.z+16)/2);
                 check(ix<nx-1&&iz<nz-1,"triangle in expected cell");++coverage[iz*(nx-1)+ix];
             }
@@ -457,6 +465,8 @@ int main(){
                 const auto p=(a.position+b.position+c.position)/3;
                 auto sample=lod_ground.sample(p);
                 check(near(p.y,sample.height)&&dot(a.normal,sample.normal)>0.999,"planar coarse physics parity");
+                for(const auto* vertex:{&a,&b,&c})check(vertex->chart==r::terrain_chart(sample.surface)&&
+                    vertex->uv==r::terrain_uv(vertex->position,vertex->chart),"coarse UV parity");
             }
         }
         r::OrbitCamera camera;camera.target={0,0,0};camera.pitch=0.7;camera.distance=180;
