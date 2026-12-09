@@ -5,6 +5,54 @@ import java.util.*;
 // No key, invitation, raw JSON or credential field is representable here.
 // Discovery advertisements are unverified and never enter recent history.
 final class RoomDirectory {
+    // One worker and at most one pending scan per activity. Reopening the room
+    // browser cancels old work rather than creating an unbounded set of sockets.
+    static final class Scan {
+        interface Scanner {String run(java.util.concurrent.atomic.AtomicBoolean cancelled);}
+        private static final class Job {
+            final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+            final Scanner scanner;final java.util.function.Consumer<String> done;
+            Job(Scanner scanner,java.util.function.Consumer<String> done){this.scanner=scanner;this.done=done;}
+        }
+        private Job active,pending;
+        private Thread worker;
+        synchronized void cancel(){
+            if(active!=null)active.cancelled.set(true);
+            if(pending!=null)pending.cancelled.set(true);
+            pending=null;
+        }
+        synchronized void start(Scanner scanner,java.util.function.Consumer<String> done){
+            cancel();pending=new Job(scanner,done);
+            if(worker==null){worker=new Thread(this::run,"CV-LAN-discovery");worker.start();}
+        }
+        private void run(){
+            for(;;){
+                Job job;
+                synchronized(this){
+                    if(pending==null){worker=null;return;}
+                    job=pending;pending=null;active=job;
+                }
+                String result;
+                try{result=job.scanner.run(job.cancelled);}
+                catch(RuntimeException|LinkageError ex){result="ERROR: discovery failed";}
+                synchronized(this){
+                    active=null;
+                    // Delivery only posts a UI event; generation/owner checks on
+                    // the UI thread still guard against a later cancellation.
+                    if(!job.cancelled.get())job.done.accept(result);
+                }
+            }
+        }
+    }
+    enum Filter {
+        ALL,GAME,EDITOR;
+        boolean accepts(Endpoint e){return this==ALL||(this==EDITOR)==e.shared;}
+    }
+    static List<Found> filtered(List<Found> rooms,Filter filter){
+        ArrayList<Found> out=new ArrayList<>();
+        for(Found room:rooms)if(filter.accepts(room.endpoint))out.add(room);
+        return out;
+    }
     static final int LIMIT=32;
     static final class Endpoint {
         final String ip;final int port;final boolean shared,protectedRoom;
@@ -57,7 +105,7 @@ final class RoomDirectory {
         return String.join("\n",targets);
     }
     static String p2pOwnerAddress(String ip){
-        return validAddress(ip)&&!ip.startsWith("127.")?ip:null;
+        return validAddress(ip)&&!ip.startsWith("127.")&&!ip.startsWith("169.254.")?ip:null;
     }
     static boolean p2pPeerAddress(String address){
         return address!=null&&address.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")&&
@@ -72,6 +120,7 @@ final class RoomDirectory {
     static final class Found {
         final Endpoint endpoint;final int players,capacity;final String mode;
         Found(Endpoint endpoint,int players,int capacity,String mode){this.endpoint=endpoint;this.players=players;this.capacity=capacity;this.mode=mode;}
+        boolean full(){return players>=capacity;}
     }
     static List<Found> discovery(String raw){
         ArrayList<Found> out=new ArrayList<>();Set<String> seen=new HashSet<>();
@@ -89,6 +138,7 @@ final class RoomDirectory {
                 out.add(new Found(e,players,capacity,f[4]));
             }catch(NumberFormatException ignored){}
         }
+        Collections.sort(out,(a,b)->Boolean.compare(a.full(),b.full()));
         return out;
     }
     static final class Recent {
