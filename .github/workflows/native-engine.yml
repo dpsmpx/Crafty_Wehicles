@@ -1,7 +1,7 @@
 name: Native engine host CI
 on:
   push:
-    branches: ['main', 'feature/native-engine']
+    branches: ['main', 'feature/native-engine', 'release/native-preview-2026-12-09']
     paths:
       - 'native_engine/**'
       - '.github/workflows/native-engine.yml'
@@ -269,18 +269,18 @@ jobs:
           cp previous/signing-certificate.txt candidate/
           cp candidate-input/game/badging.txt candidate/game-badging.txt
           cp candidate-input/android-server/badging.txt candidate/server-badging.txt
-          cp docs/releases/v0.1.4-native-preview.5.md candidate/TESTING.md
+          cp docs/releases/v0.1.5-native-preview.6.md candidate/TESTING.md
           printf 'Source SHA: %s\nCI run: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > candidate/BUILD.txt
           (cd candidate && sha256sum * > SHA256SUMS.txt.tmp && mv SHA256SUMS.txt.tmp SHA256SUMS.txt && sha256sum --strict -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: CraftyVehicles-native-candidate-0.1.4
+          name: CraftyVehicles-native-candidate-0.1.5
           path: candidate/*
           if-no-files-found: error
           retention-days: 14
 
   publish-preview:
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[native-preview-release]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/native-preview-2026-12-09' && contains(github.event.head_commit.message, '[native-preview-release]')
     needs: [candidate-bundle]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -291,16 +291,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: CraftyVehicles-native-candidate-0.1.4
+          name: CraftyVehicles-native-candidate-0.1.5
           path: release-assets
       - name: Publish verified signed native preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v0.1.4-native-preview.5
+          tag=v0.1.5-native-preview.6
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite"; exit 0
           fi
           (cd release-assets && sha256sum --strict -c SHA256SUMS.txt)
-          gh release create "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Crafty Vehicles Native Preview 0.1.4 (5)" --notes-file docs/releases/v0.1.4-native-preview.5.md --prerelease --latest=false
+          gh release create "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Crafty Vehicles Native Preview 0.1.5 (6)" --notes-file docs/releases/v0.1.5-native-preview.6.md --prerelease --latest=false
