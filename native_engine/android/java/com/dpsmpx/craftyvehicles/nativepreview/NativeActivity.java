@@ -1233,6 +1233,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("MAP RULES1\n")){if(editing&&mapEditing)mapRulesDialog(message.substring("MAP RULES1\n".length()));return;}
         if(message.startsWith("MAP BRIDGES1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapBridgesDialog(message,0);return;}
         if(message.startsWith("MAP OBJECTS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapObjectsDialog(message,0);return;}
+        if(message.startsWith("MAP WATER1\n")){if(editing&&mapEditing&&!modePending&&!paused)waterRegionDialog(message.substring("MAP WATER1\n".length()));return;}
         if(message.startsWith("MAP REFINE1\n")){if(editing&&mapEditing&&!modePending&&!paused)terrainRefinementDialog(message.substring("MAP REFINE1\n".length()));return;}
         if(message.startsWith("MAP HEIGHT1\n")){if(editing&&mapEditing)heightBrush(message.substring("MAP HEIGHT1\n".length()));return;}
         if(message.startsWith("MAP BRUSH1\n")){if(editing&&mapEditing)surfaceBrush(message.substring("MAP BRUSH1\n".length()));return;}
@@ -4265,11 +4266,54 @@ public final class NativeActivity extends Activity {
         }
     }
     private void mapViewTools(){
-        editorChoices("Map camera and grid",new String[]{"Fit map","Top view","Focus spawn","Focus selection","Pan west","Pan east","Pan north","Pan south","Toggle terrain grid","Refine terrain grid"},
+        editorChoices("Map camera and grid",new String[]{"Fit map","Top view","Focus spawn","Focus selection","Pan west","Pan east","Pan north","Pan south","Toggle terrain grid","Refine terrain grid","Water regions"},
             new Runnable[]{()->editCommand("map_view","fit"),()->editCommand("map_view","top"),()->editCommand("map_view","spawn"),
                 ()->editCommand("map_view","selection"),()->editCommand("map_view","west"),()->editCommand("map_view","east"),
                 ()->editCommand("map_view","north"),()->editCommand("map_view","south"),()->editCommand("map_view","grid"),
-                ()->editCommand("map_refine_get","")},true);
+                ()->editCommand("map_refine_get",""),()->editCommand("map_water_get","")},true);
+    }
+    private void waterRegionDialog(String raw){
+        String[] rows=raw.split("\\n",-1);
+        if(rows.length<1||rows.length>5||!rows[0].matches("[0-9]{1,20}"))return;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        TextView help=new TextView(this);
+        help.setText(tr("Up to four regions. One line: minimum X, minimum Z, maximum X, maximum Z, water level (m), separated by spaces. Use decimal points. Empty text removes water. Preview only; water forces are not implemented yet."));
+        form.addView(help);
+        EditText regions=new EditText(this);regions.setSingleLine(false);
+        regions.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        regions.setMinLines(4);
+        regions.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2048)});
+        StringBuilder initial=new StringBuilder();
+        for(int i=1;i<rows.length;i++){
+            if(rows[i].split("\\t",-1).length!=5)return;
+            if(i>1)initial.append('\n');
+            initial.append(rows[i].replace('\t',' '));
+        }
+        regions.setText(initial.toString());form.addView(regions);
+        TextView note=new TextView(this);form.addView(note);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Water regions")).setView(form)
+            .setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
+            try{
+                org.json.JSONArray payload=new org.json.JSONArray().put(rows[0]);
+                String input=regions.getText().toString().trim();
+                if(!input.isEmpty())for(String row:input.split("\\n",-1)){
+                    String line=row.trim();if(line.isEmpty())continue;
+                    String[] values=line.split("\\s+");
+                    if(values.length!=5||payload.length()>=5)throw new NumberFormatException();
+                    org.json.JSONArray region=new org.json.JSONArray();
+                    for(String value:values){
+                        double n=Double.parseDouble(value);
+                        if(!Double.isFinite(n))throw new NumberFormatException();
+                        region.put(n);
+                    }
+                    payload.put(region);
+                }
+                dialog.dismiss();editCommand("map_water_checked",payload.toString());
+            }catch(NumberFormatException|org.json.JSONException ex){note.setText(tr("Invalid water regions"));}
+        });
     }
     private void terrainRefinementDialog(String raw){
         String[] parts=raw.split("\\t",-1);

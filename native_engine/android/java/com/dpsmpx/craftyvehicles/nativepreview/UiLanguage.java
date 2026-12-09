@@ -433,6 +433,11 @@ final class UiLanguage {
         RU.put("Map grid disabled","Сетка карты выключена");
         RU.put("Map camera updated","Камера карты обновлена");
         RU.put("Refine terrain grid","Увеличить детализацию сетки");
+        RU.put("Water regions","Водоёмы");
+        RU.put("Up to four regions. One line: minimum X, minimum Z, maximum X, maximum Z, water level (m), separated by spaces. Use decimal points. Empty text removes water. Preview only; water forces are not implemented yet.","До четырёх водоёмов. Одна строка: минимальные X и Z, максимальные X и Z, уровень воды (м), через пробел. Десятичный разделитель — точка. Пустое поле удаляет воду. Пока только визуализация, без физических сил воды.");
+        RU.put("Water regions saved","Водоёмы сохранены");
+        RU.put("Invalid water regions","Некорректные границы водоёмов");
+        RU.put("Map changed; reopen water settings","Карта изменилась; откройте настройки воды снова");
         RU.put("Keeps the existing terrain shape and objects. Enables finer sculpting and painting. Uses more memory; edited official maps become custom maps. Undo is available.","Сохраняет форму рельефа и объекты. Позволяет точнее изменять высоты и покрытия. Использует больше памяти; изменённые официальные карты становятся пользовательскими. Доступна отмена.");
         RU.put("Terrain refinement limit reached","Достигнут предел детализации рельефа");
         RU.put("Terrain refinement failed","Не удалось увеличить детализацию сетки");

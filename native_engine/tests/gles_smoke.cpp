@@ -491,6 +491,23 @@ int main(int argc,char** argv){
         check(back&&back->terrain_lod_saved==coarse->terrain_lod_saved&&back->uploaded_bytes==0,"deterministic LOD return");
         check(renderer.set_terrain(Ground{}),"release coarse and fine meshes on replacement");
     }
+    {
+        Ground wet;auto field=Heightfield::create(33,33,-16,-16,1,std::vector<double>(33*33,-2));
+        check(bool(field),"water render fixture");wet.field=std::make_shared<Heightfield>(*field);
+        r::OrbitCamera camera;camera.target={0,0,0};camera.pitch=1.35;camera.distance=8;
+        auto view=camera.matrix(1);check(bool(view),"water view");
+        r::Batches empty;
+        check(renderer.set_terrain(wet),"dry reference upload");
+        auto dry=renderer.render(empty,*view,width,height);check(bool(dry),"dry reference render");
+        wet.water={{-4,-4,4,4,0}};
+        check(renderer.set_terrain(wet),"water surface upload");
+        auto flooded=renderer.render(empty,*view,width,height);
+        check(flooded&&flooded->terrain_triangles>dry->terrain_triangles&&flooded->terrain_lod_chunks==0,"water geometry submitted");
+        std::array<unsigned char,4> center{};
+        glReadPixels(width/2,height/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,center.data());
+        check(glGetError()==GL_NO_ERROR&&center[2]>center[0]+30&&center[1]>center[0]+30,"visible water color");
+        check(renderer.set_terrain(Ground{}),"remove water geometry");
+    }
     timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
