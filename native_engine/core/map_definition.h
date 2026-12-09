@@ -105,6 +105,63 @@ inline std::optional<Terrain> refined_terrain(const Terrain& t){
         out.materials[z*(out.nx-1)+x]=t.materials[(z/2)*(t.nx-1)+x/2];
     return out;
 }
+// Rock formations are baked into the authoritative collision heightfield.
+// Keep a full cell of support outside the footprint and change height and
+// gravel material atomically. No decorative collider or new schema needed.
+inline double rock_radius(const Terrain& t,bool ridge){return t.spacing*(ridge?3.0:2.0);}
+inline bool sculpt_rock(Definition& d,Vec3 point,bool ridge,unsigned variant){
+    const auto g=ground(d);if(!g||!location(point)||variant>15)return false;
+    const auto& t=d.terrain;
+    if(t.materials.size()!=(t.nx-1)*(t.nz-1))return false;
+    const double fx=(point.x-t.x)/t.spacing,fz=(point.z-t.z)/t.spacing;
+    if(fx<0||fz<0||fx>t.nx-1||fz>t.nz-1)return false;
+    const double x=t.x+std::round(fx)*t.spacing,z=t.z+std::round(fz)*t.spacing;
+    const double rx=rock_radius(t,ridge),rz=t.spacing*(ridge?1.5:2.0);
+    const double extent=rx+1.5*t.spacing;
+    if(x-extent<t.x||z-extent<t.z||x+extent>t.x+(t.nx-1)*t.spacing||
+        z+extent>t.z+(t.nz-1)*t.spacing)return false;
+    const auto near=[&](Vec3 p,double margin){return std::hypot(x-p.x,z-p.z)<extent+margin;};
+    if(near(d.spawn,4))return false;
+    for(const auto& goal:d.goals)if(near(goal.center,goal.radius+2))return false;
+    for(const auto& o:d.objects)if(near(o.prop.center,norm(o.prop.half)+2+
+        (o.motion?norm(o.motion->travel):0)))return false;
+    for(const auto& b:d.bridges){
+        const auto v=b.end-b.start;const double length=v.x*v.x+v.z*v.z;
+        const double u=length>1e-12?std::clamp(((x-b.start.x)*v.x+(z-b.start.z)*v.z)/length,0.0,1.0):0.0;
+        if(near(b.start+v*u,b.width*0.5+2))return false;
+    }
+    for(const auto& l:d.links)if(near(l.pa,1)||near(l.pb,1))return false;
+    for(const auto& p:d.plants)if(near(plant_position(*g,p),2))return false;
+    for(const auto& w:d.water){
+        const double dx=x-std::clamp(x,w.x_min,w.x_max),dz=z-std::clamp(z,w.z_min,w.z_max);
+        if(std::hypot(dx,dz)<extent)return false;
+    }
+    Terrain next=t;std::vector<bool> raised(t.heights.size(),false);
+    const double angle=double(variant)*std::acos(-1.0)/8.0,c=std::cos(angle),s=std::sin(angle);
+    const double amplitude=std::clamp(t.spacing*(ridge?1.35:0.9)*(0.85+0.02*variant),0.8,8.0);
+    bool changed=false;
+    for(unsigned iz=0;iz<t.nz;++iz)for(unsigned ix=0;ix<t.nx;++ix){
+        const double dx=t.x+ix*t.spacing-x,dz=t.z+iz*t.spacing-z;
+        const double u=std::abs(c*dx+s*dz)/rx,v=std::abs(-s*dx+c*dz)/rz;
+        const double q=std::max({u,v,0.75*(u+v)});
+        if(q>=1)continue;
+        // A broad faceted summit and steep tapered flanks, with a second
+        // profile for elongated ridges. Round to stable millimetre samples.
+        const double profile=q<0.30?1.0-0.12*q/0.30:0.88*(1-q)/0.70;
+        const auto k=iz*t.nx+ix;
+        const double delta=std::round(amplitude*profile*1000)/1000;
+        if(delta<=0)continue;
+        const double h=next.heights[k]+delta;
+        if(!range(h,-20,20))return false;
+        next.heights[k]=h;raised[k]=true;changed=true;
+    }
+    if(!changed)return false;
+    for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
+        const auto k=iz*t.nx+ix;
+        if(raised[k]||raised[k+1]||raised[k+t.nx]||raised[k+t.nx+1])next.materials[iz*(t.nx-1)+ix]=Surface::gravel;
+    }
+    d.terrain=std::move(next);return true;
+}
 // Derive static trunks only after user objects and bridges reserve their
 // IDs. The same ordered allocator is used for validation, solo and LAN.
 template<class Add>

@@ -25,18 +25,24 @@ public final class EditorUiStateTest {
         check(locked!=null&&!locked.enabled(0)&&!locked.enabled(1)&&!locked.enabled(2)&&locked.enabled(3),"linked transform capabilities");
         try{locked.payload(0);throw new AssertionError("locked transform accepted");}catch(IllegalArgumentException expected){}
         check(MapTransform.parse("MAP TRANSFORM1\t42\t1000\t7")==null&&MapTransform.parse("MAP TRANSFORM1\t42\t999\t15")==null,"reject malformed transform snapshot");
-        check(MapTool.filter(0,"",x->x).size()==39,"complete map palette");
+        check(MapTool.filter(0,"",x->x).size()==41,"complete map palette");
         MapOperation op=MapOperation.parse("MAP OP1\tduplicate\t42\t1\t1100\t8\t2\t1\t0");
         check(op!=null&&op.bodies==8&&op.links==2&&op.payload(5,0,0).equals("[\"duplicate\",\"42\",1,1100,5.0,0.0,0.0]"),"copy operation");
         check(MapOperation.parse("MAP OP1\terase\t42\t2\t65\t0\t0\t0\t0")==null,"invalid goal operation");
         try{op.payload(0,0,0);throw new AssertionError("zero copy");}catch(IllegalArgumentException expected){}
         MapOperation erase=MapOperation.parse("MAP OP1\terase\t43\t0\t1000\t1\t1\t2\t0");
         check(erase!=null&&erase.payload(0,0,0).startsWith("[\"erase\",\"43\""),"erase confirmation");
-        check(MapTool.filter(1,"",x->x).size()==4&&MapTool.filter(3,"",x->x).size()==11,"palette categories");
+        check(MapTool.filter(1,"",x->x).size()==4&&MapTool.filter(3,"",x->x).size()==13,"palette categories");
         check(MapTool.filter(3,"plant tree",x->x).size()==1&&MapTool.filter(3,"plant tree",x->x).get(0).active("plant_tree"),"plant brush routing");
         check(MapTool.filter(3,"plant solid tree",x->x).size()==1&&MapTool.filter(3,"plant solid tree",x->x).get(0).active("plant_solid_tree"),"solid tree brush routing");
         MapHud tree=MapHud.parse("MAP HUD1\tplant_solid_tree\t0\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t0\t0\t0.5\t0");
         check(tree!=null&&tree.toolName().equals("Plant solid tree"),"solid tree HUD");
+        for(String tool:new String[]{"rock_outcrop","rock_ridge"}){
+            String name=tool.equals("rock_outcrop")?"Rock outcrop":"Rock ridge";
+            check(MapTool.filter(3,name,x->x).size()==1&&MapTool.filter(3,name,x->x).get(0).active(tool),"rock brush routing");
+            MapHud rock=MapHud.parse("MAP HUD1\t"+tool+"\t0\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t0\t0\t0.5\t0");
+            check(rock!=null&&rock.toolName().equals(name),"rock brush HUD");
+        }
         check(MapTool.filter(0,"контейнер",x->x.equals("Container")?"Контейнер":x).size()==1,"localized map search");
         check(MapTool.filter(0,"plank",x->x).get(0).active("plank"),"active tool marker");
         check(MapTool.filter(0,"surface brush",x->x).get(0).active("paint"),"active paint marker");

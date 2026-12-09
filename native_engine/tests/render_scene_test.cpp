@@ -418,7 +418,7 @@ int main(){
                 const auto p=(a.position+c.position+e.position)/3;
                 const auto ground_sample=terrain_ground.sample(p);
                 check(near(p.y,ground_sample.height)&&dot(a.normal,ground_sample.normal)>0.999&&norm(a.color-r::surface_color(ground_sample.surface))<1e-6,"chunk physics and material parity");
-                for(const auto* vertex:{&a,&b,&c})check(vertex->chart==r::terrain_chart(ground_sample.surface)&&
+                for(const auto* vertex:{&a,&c,&e})check(vertex->chart==r::terrain_chart(ground_sample.surface)&&
                     vertex->uv==r::terrain_uv(vertex->position,vertex->chart),"terrain chart and UV phase");
                 const auto ix=static_cast<std::size_t>((p.x+34)/2),iz=static_cast<std::size_t>((p.z+16)/2);
                 check(ix<nx-1&&iz<nz-1,"triangle in expected cell");++coverage[iz*(nx-1)+ix];

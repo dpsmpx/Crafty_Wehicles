@@ -1242,3 +1242,6 @@ Base 6a21a6c Native 48208768776, Godot 48208769022 and signed preview 4820955104
 
 ### W02f1 — terrain materials (CI pending)
 Base 43d8a94 Native 48210901114 Windows green, GCC/Clang compile red: default-initialize TerrainChunk::plants. Keep -Werror. Add seven procedural terrain/water texture layers with stable prior bytes, physics-surface-to-chart mapping and world-space UVs for flat/fine/coarse/water geometry. Existing texture toggle and draw count, no collision/map/replay changes. CPU mapping/LOD and GLES texture regressions. Rock obstacles, blended wet/dry transitions and real device measurement remain. CI pending.
+
+### W02f2a — terrain rock formations (CI pending)
+Base dab24e3 Native 48212412504 Android/Windows green; Linux regression source had undeclared b in triangle UV check, correct a/c/e. Add rock outcrop/ridge sculpt tools, bounded deterministic shapes, gravel surface, clearance and atomic undo. Separate 256 m Rock pass sandbox with refined 65x65 terrain, up to 14 formations and preserved main route; existing maps unchanged. Use authoritative heightfield for physics/render/replay/LAN, no schema changes. RU/EN and regression tests. Standalone movable boulders and surface blending/device performance remain open. CI pending.

@@ -1656,6 +1656,9 @@ final class UiLanguage {
         RU.put("Forest expedition","Лесная экспедиция");
         RU.put("Plant tree","Посадить дерево");
         RU.put("Plant solid tree","Посадить дерево с коллизией");
+        RU.put("Rock outcrop","Каменный выступ");
+        RU.put("Rock ridge","Скальная гряда");
+        RU.put("Rock pass","Скальный перевал");
         RU.put("Woodland trail","Лесная тропа с препятствиями");
         RU.put("Plant bush","Посадить кустарник");
         RU.put("Plant grass","Посадить траву");

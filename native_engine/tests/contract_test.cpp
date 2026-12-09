@@ -174,6 +174,29 @@ int main(){
         auto oversized=dense;oversized.terrain.nx=66;check(!valid(oversized),"map resolution cap");
     }
     {
+        auto rock=cv::engineering::contract("rock_pass"),base=cv::engineering::contract("highland_basin");
+        check(rock&&base&&valid(*rock)&&rock->terrain.nx==65&&rock->terrain.nz==65&&rock->terrain.spacing==4,"rock pass refined terrain");
+        auto prior=refined_terrain(base->terrain);check(bool(prior),"rock pass base refinement");
+        std::size_t raised=0;
+        for(std::size_t i=0;i<prior->heights.size();++i){
+            check(rock->terrain.heights[i]>=prior->heights[i],"rock pass only raises natural formations");
+            raised+=rock->terrain.heights[i]>prior->heights[i];
+        }
+        check(raised>=32&&rock->objects.empty(),"natural formations replace artificial blocks");
+        auto g=ground(*rock),original=ground(*base);check(g&&original,"rock pass collision terrain");
+        constexpr std::array<Vec3,6> route{{{0,0,-104},{0,0,-64},{-40,0,-16},{0,0,32},{48,0,64},{0,0,104}}};
+        for(std::size_t i=1;i<route.size();++i)for(unsigned step=0;step<=20;++step){
+            const auto p=route[i-1]+(route[i]-route[i-1])*(double(step)/20);
+            check(std::abs(g->sample(p).height-original->sample(p).height)<1e-8,"main route remains unchanged");
+        }
+        auto data=encode(*rock);Definition copy;
+        check(data&&decode(*data,copy)&&encode(copy)==data&&encode(*cv::engineering::contract("rock_pass"))==data,"rock pass canonical round trip");
+        auto replay=cv::replay::encode_ground(*g);check(bool(replay),"rock pass replay terrain");
+        auto restored=cv::replay::decode_ground(*replay);check(restored&&restored->field->materials()==g->field->materials(),"rock pass replay material parity");
+        check(cv::engineering::career_map_id(*rock).starts_with("rock_pass_")&&
+            wb->command("map_contract","rock_pass")=="Official contract selected; choose PLAY","rock pass menu identity");
+    }
+    {
         auto woodland=cv::engineering::contract("woodland_trail");
         check(woodland&&valid(*woodland),"woodland map");
         auto data=encode(*woodland);Definition copy;

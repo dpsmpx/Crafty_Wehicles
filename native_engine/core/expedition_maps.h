@@ -64,6 +64,43 @@ inline void populate_forest(maps::Definition& d){
     for(const auto& entry:candidates){if(d.plants.size()==max_plants)break;d.plants.push_back(entry.second);}
 }
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    if(key=="rock_pass"){
+        auto map=expedition_map("highland_basin");if(!map)return std::nullopt;
+        auto refined=maps::refined_terrain(map->terrain);if(!refined)return std::nullopt;
+        map->terrain=std::move(*refined);
+        // This is a separate sandbox, not an update to Highland basin.
+        // Replace its artificial cover with terrain-integrated rock formations.
+        map->objects.clear();
+        constexpr std::array<Vec3,6> route{{{0,0,-104},{0,0,-64},{-40,0,-16},{0,0,32},{48,0,64},{0,0,104}}};
+        const auto distance=[&](Vec3 p){
+            double best=1e9;
+            for(std::size_t i=1;i<route.size();++i){
+                const auto a=route[i-1],v=route[i]-a;
+                const double u=std::clamp(((p.x-a.x)*v.x+(p.z-a.z)*v.z)/(v.x*v.x+v.z*v.z),0.0,1.0);
+                best=std::min(best,std::hypot(p.x-a.x-u*v.x,p.z-a.z-u*v.z));
+            }
+            return best;
+        };
+        struct Candidate {std::uint32_t hash;Vec3 point;};
+        std::vector<Candidate> candidates;
+        for(int z=-104;z<=104;z+=24)for(int x=-104;x<=104;x+=24){
+            const auto hash=vegetation_hash(0xa6c31u+unsigned(x+104)*257u+unsigned(z+104));
+            candidates.push_back({hash,{double(x),0,double(z)}});
+        }
+        std::sort(candidates.begin(),candidates.end(),[](const auto& a,const auto& b){return a.hash<b.hash;});
+        std::vector<Vec3> placed;
+        for(const auto& candidate:candidates){
+            const auto p=candidate.point;
+            const bool ridge=(candidate.hash&1u)!=0;
+            const double extent=maps::rock_radius(map->terrain,ridge)+1.5*map->terrain.spacing;
+            if(distance(p)<extent+12||std::hypot(p.x-map->spawn.x,p.z-map->spawn.z)<extent+16)continue;
+            if(std::any_of(placed.begin(),placed.end(),[&](Vec3 q){return std::hypot(p.x-q.x,p.z-q.z)<32;}))continue;
+            if(maps::sculpt_rock(*map,p,ridge,(candidate.hash>>4)&15u))placed.push_back(p);
+            if(placed.size()==14)break;
+        }
+        if(placed.size()<8||!maps::valid(*map))return std::nullopt;
+        return map;
+    }
     if(key=="water_proving_ground"){
         auto d=water_proving_ground();
         return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;

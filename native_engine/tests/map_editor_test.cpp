@@ -58,6 +58,30 @@ int main(){
         check(garden.set_water({{-16,-16,-8,-8,1}})&&maps::compile_world(garden.design())->obstacles().empty(),"flood hides collision and foliage together");
         check(garden.undo()&&maps::compile_world(garden.design())->obstacles().size()==1,"restore dry tree collision");
     }
+    {
+        maps::Definition d;d.terrain.nx=d.terrain.nz=33;d.terrain.x=d.terrain.z=-32;d.terrain.spacing=2;
+        d.terrain.heights.assign(33*33,0);d.terrain.materials.assign(32*32,Surface::grass);
+        maps::Editor rocks;check(rocks.replace(d),"rock editor fixture");
+        auto before=rocks.save();
+        check(!rocks.rock({0,0,0},false)&&!rocks.rock({31,0,31},true)&&rocks.save()==before,"rock protects spawn and map edge");
+        check(rocks.rock({16,0,16},false),"outcrop brush");
+        auto outcrop=rocks.save();check(outcrop&&outcrop!=before&&maps::ground(rocks.design())->sample({16,0,16}).height>1,"real collision height");
+        check(maps::ground(rocks.design())->sample({16,0,16}).surface==Surface::gravel&&
+              maps::ground(rocks.design())->sample({0,0,0}).height==0,"rock material and unaffected spawn");
+        check(rocks.undo()&&rocks.save()==before&&rocks.redo()&&rocks.save()==outcrop,"atomic height/material undo and redo");
+        check(rocks.rock({-16,0,-16},true),"ridge brush");
+        auto ridge=rocks.save();check(ridge&&ridge!=outcrop&&maps::ground(rocks.design())->sample({-16,0,-16}).height>2,"ridge profile");
+        check(rocks.undo()&&rocks.save()==outcrop,"ridge undo");
+        auto protected_map=d;protected_map.water={{12,12,20,20,1}};
+        check(!maps::sculpt_rock(protected_map,{16,0,16},false,0)&&protected_map.terrain.heights==d.terrain.heights,"water protected atomically");
+        protected_map=d;protected_map.goals={{0,{16,0,16},2,2,100,0}};
+        check(!maps::sculpt_rock(protected_map,{16,0,16},false,0),"goal protected");
+        protected_map=d;protected_map.objects={{{1000,PropKind::crate,{16,0.5,16},{0.5,0.5,0.5},25,{}},false}};
+        check(!maps::sculpt_rock(protected_map,{16,0,16},false,0),"object protected");
+        auto first=d,second=d;
+        check(maps::sculpt_rock(first,{16,0,16},false,7)&&maps::sculpt_rock(second,{16,0,16},false,7)&&
+            maps::encode(first)==maps::encode(second),"deterministic rock shape");
+    }
     maps::Editor e;auto initial=e.save();check(bool(initial),"map editor");
     check(e.object(PropKind::barrel,{6,0,6},{0.5,0.7,0.5},35,false),"add barrel");
     auto added=e.design().objects.back().prop.id;

@@ -331,6 +331,15 @@ public:
     bool spawn(Vec3 p){
         auto d=map_;d.spawn=p+Vec3{0,1,0};return replace(std::move(d));
     }
+    bool rock(Vec3 p,bool ridge){
+        if(!location(p))return false;
+        auto d=map_;const auto& t=d.terrain;
+        const auto ix=static_cast<unsigned>(std::lround((p.x-t.x)/t.spacing)),
+                   iz=static_cast<unsigned>(std::lround((p.z-t.z)/t.spacing));
+        const auto variant=((ix*31u)^(iz*17u))&15u;
+        if(!sculpt_rock(d,p,ridge,variant)||!encode(d))return false;
+        return replace(std::move(d));
+    }
     bool height(Vec3 p,double amount,unsigned radius=0,bool level=false){
         if(!location(p)||radius>3||!(level?range(amount,-20,20):range(amount,-2,2)))return false;
         auto d=map_;auto& t=d.terrain;
