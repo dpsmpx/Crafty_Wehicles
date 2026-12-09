@@ -1102,9 +1102,13 @@ inline std::optional<Mesh> terrain_mesh(const Ground& g,double flat_half_extent=
     return m;
 }
 struct TerrainBounds {Vec3 lower{},upper{};};
+struct PlantInstance {PlantKind kind{};PackedInstance transform;};
+enum PlantMeshSlot : unsigned {trunk_near,trunk_reduced,canopy_near,canopy_reduced,bush_near,bush_reduced,grass_near,plant_mesh_count};
 struct TerrainChunk {
     Mesh mesh;TerrainBounds bounds;std::optional<Mesh> coarse{};double lod_error{};
+    // Baked meshes remain a CPU reference, not uploaded by the instanced path.
     Mesh vegetation{},vegetation_far{};TerrainBounds vegetation_bounds{};
+    std::vector<PlantInstance> plants;
 };
 inline constexpr std::size_t terrain_chunk_cells=16;
 inline constexpr std::size_t max_terrain_chunks=64;
@@ -1168,7 +1172,63 @@ inline void append_plant(Mesh& mesh,Vec3 p,const Plant& plant,bool reduced){
         }
     }
 }
-inline void attach_vegetation(TerrainChunk& chunk,const Ground& g,std::size_t x,std::size_t z,std::size_t ex,std::size_t ez){
+// Seven prototypes, independent of plant count and variant. Geometry
+// is generated in local metres for variant zero, then scaled/rotated by
+// the instance. Separate bark and foliage so the old colors remain exact.
+inline Mesh plant_prototype(PlantMeshSlot slot){
+    Mesh m;
+    const bool reduced=slot==trunk_reduced||slot==canopy_reduced||slot==bush_reduced;
+    if(slot==trunk_near||slot==trunk_reduced){
+        Mesh tree;append_plant(tree,{},{PlantKind::tree,0,0,0},reduced);
+        const std::size_t vertices=(reduced?8u:12u)*3u;
+        m.vertices.assign(tree.vertices.begin(),tree.vertices.begin()+vertices);
+        m.indices.assign(tree.indices.begin(),tree.indices.begin()+vertices);
+    }else if(slot==canopy_near||slot==canopy_reduced)append_plant(m,{},{PlantKind::solid_tree,0,0,0},reduced);
+    else if(slot==bush_near||slot==bush_reduced)append_plant(m,{},{PlantKind::bush,0,0,0},reduced);
+    else if(slot==grass_near)append_plant(m,{},{PlantKind::grass,0,0,0},false);
+    // Per-face local metre projection, dominant normal axis avoids
+    // collapsed UVs on vertical foliage; repeat via existing sampler.
+    for(auto& v:m.vertices){
+        const auto n=v.normal,p=v.position;
+        if(std::abs(n.y)>=std::max(std::abs(n.x),std::abs(n.z)))v.uv={p.x*2,p.z*2};
+        else if(std::abs(n.x)>=std::abs(n.z))v.uv={p.z*2,p.y*2};
+        else v.uv={p.x*2,p.y*2};
+    }
+    return m;
+}
+inline PlantInstance plant_instance(Vec3 p,const Plant& plant){
+    const double scale=plant_scale(plant)/plant_scale({PlantKind::tree,0,0,0});
+    const double phase=0.39*plant.variant,c=std::cos(phase),s=std::sin(phase);
+    Instance i;i.shape={p,{scale,scale,scale},{{{c,0,s},{0,1,0},{-s,0,c}}}};
+    i.color={(0.12+0.006*plant.variant)/0.12,(0.31+0.009*plant.variant)/0.31,(0.09+0.003*plant.variant)/0.09};
+    return {plant.kind,pack(i,Material::foliage)};
+}
+inline unsigned plant_triangles(PlantKind kind,bool reduced){
+    switch(kind){
+        case PlantKind::tree:return reduced?24:36;
+        case PlantKind::solid_tree:return reduced?16:24;
+        case PlantKind::bush:return reduced?8:12;
+        case PlantKind::grass:return reduced?0:10;
+    }
+    return 0;
+}
+inline void append_plant_instances(std::array<std::vector<PackedInstance>,plant_mesh_count>& batches,const PlantInstance& plant,bool reduced){
+    if(plant.kind==PlantKind::tree){
+        auto trunk=plant.transform;trunk.color={1,1,1};trunk.material=static_cast<float>(Material::wood);
+        batches[reduced?trunk_reduced:trunk_near].push_back(trunk);
+    }
+    if(plant.kind==PlantKind::tree||plant.kind==PlantKind::solid_tree)batches[reduced?canopy_reduced:canopy_near].push_back(plant.transform);
+    else if(plant.kind==PlantKind::bush)batches[reduced?bush_reduced:bush_near].push_back(plant.transform);
+    else if(plant.kind==PlantKind::grass&&!reduced)batches[grass_near].push_back(plant.transform);
+}
+inline TerrainBounds plant_bounds(Vec3 p,const Plant& plant){
+    const double s=plant_scale(plant);
+    const bool tree=plant.kind==PlantKind::tree||solid_tree(plant);
+    const double radius=(tree?1.48:plant.kind==PlantKind::bush?0.82:0.6)*s;
+    const double height=(tree?6.1:plant.kind==PlantKind::bush?1.25:0.5)*s;
+    return {p+Vec3{-radius,-0.15*s,-radius},p+Vec3{radius,height,radius}};
+}
+inline void attach_vegetation(TerrainChunk& chunk,const Ground& g,std::size_t x,std::size_t z,std::size_t ex,std::size_t ez,bool bake=true){
     if(!g.vegetation||!g.field)return;
     const auto nx=g.field->width()-1,nz=g.field->depth()-1;
     for(const auto& plant:g.vegetation->plants()){
@@ -1177,14 +1237,15 @@ inline void attach_vegetation(TerrainChunk& chunk,const Ground& g,std::size_t x,
         if(ix<x||ix>=ex||iz<z||iz>=ez)continue;
         const auto p=plant_position(g,plant);
         if(!plant_visible_on_ground(g,p))continue;
-        append_plant(chunk.vegetation,p,plant,false);append_plant(chunk.vegetation_far,p,plant,true);
-    }
-    chunk.vegetation_bounds=terrain_bounds(chunk.vegetation);
-    if(!chunk.vegetation_far.vertices.empty()){
-        const auto reduced=terrain_bounds(chunk.vegetation_far);
+        if(bake){append_plant(chunk.vegetation,p,plant,false);append_plant(chunk.vegetation_far,p,plant,true);}
+        const auto bounds=plant_bounds(p,plant);
         auto& b=chunk.vegetation_bounds;
-        b.lower={std::min(b.lower.x,reduced.lower.x),std::min(b.lower.y,reduced.lower.y),std::min(b.lower.z,reduced.lower.z)};
-        b.upper={std::max(b.upper.x,reduced.upper.x),std::max(b.upper.y,reduced.upper.y),std::max(b.upper.z,reduced.upper.z)};
+        if(chunk.plants.empty())b=bounds;
+        else{
+            b.lower={std::min(b.lower.x,bounds.lower.x),std::min(b.lower.y,bounds.lower.y),std::min(b.lower.z,bounds.lower.z)};
+            b.upper={std::max(b.upper.x,bounds.upper.x),std::max(b.upper.y,bounds.upper.y),std::max(b.upper.z,bounds.upper.z)};
+        }
+        chunk.plants.push_back(plant_instance(p,plant));
     }
 }
 inline bool vegetation_far_allowed(const TerrainBounds& b,const std::array<float,16>& vp){
@@ -1288,14 +1349,14 @@ inline bool append_coarse_terrain_patch(Mesh& m,const Ground& g,std::size_t x,st
 }
 // Fixed grid partitions have no shared triangles, no skirts and no change
 // to the physics diagonal. Partial edge chunks use the same vertex recipe.
-inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,double flat_half_extent=32){
+inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,double flat_half_extent=32,bool bake_vegetation=true){
     if(!g.valid()||!std::isfinite(flat_half_extent)||flat_half_extent<=0||flat_half_extent>10000)return std::nullopt;
     std::vector<TerrainChunk> chunks;
     if(!g.field||(g.field->width()<=terrain_chunk_cells+1&&g.field->depth()<=terrain_chunk_cells+1)){
         auto mesh=terrain_mesh(g,flat_half_extent);if(!mesh||mesh->vertices.empty())return std::nullopt;
         const auto bounds=terrain_bounds(*mesh);
         TerrainChunk chunk{std::move(*mesh),bounds};
-        if(g.field)attach_vegetation(chunk,g,0,0,g.field->width()-1,g.field->depth()-1);
+        if(g.field)attach_vegetation(chunk,g,0,0,g.field->width()-1,g.field->depth()-1,bake_vegetation);
         chunks.push_back(std::move(chunk));return chunks;
     }
     const auto& f=*g.field;
@@ -1313,7 +1374,7 @@ inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,d
         if(m.vertices.empty())return std::nullopt;
         const auto bounds=terrain_bounds(m);
         TerrainChunk chunk{std::move(m),bounds};
-        attach_vegetation(chunk,g,x,z,end_x,end_z);
+        attach_vegetation(chunk,g,x,z,end_x,end_z,bake_vegetation);
         // Generate a second mesh only if it saves at least 1/8 of the
         // full triangles. Partial patches and material edges stay fine.
         if(!g.water.empty()){chunks.push_back(std::move(chunk));continue;}

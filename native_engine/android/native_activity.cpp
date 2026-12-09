@@ -432,7 +432,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 <<" terrain_triangles="<<stats->terrain_triangles<<" terrain_culled_triangles="<<stats->terrain_culled_triangles
                 <<" terrain_lod_chunks="<<stats->terrain_lod_chunks<<" terrain_lod_saved="<<stats->terrain_lod_saved
                 <<" vegetation_chunks="<<stats->vegetation_chunks<<" vegetation_culled_chunks="<<stats->vegetation_culled_chunks
-                <<" vegetation_triangles="<<stats->vegetation_triangles<<" vegetation_lod_saved="<<stats->vegetation_lod_saved;
+                <<" vegetation_triangles="<<stats->vegetation_triangles<<" vegetation_lod_saved="<<stats->vegetation_lod_saved
+                <<" vegetation_draws="<<stats->vegetation_draws<<" vegetation_instances="<<stats->vegetation_instances
+                <<" vegetation_shared_vertices="<<stats->vegetation_shared_vertices;
             log(*a,line.str());a->reset_perf();
         }
         if(a->interval_ms<1000)return nullptr;
@@ -471,6 +473,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                <<" | mode "<<(a->session.editing()?"edit":"play")
                <<"\nTerrain chunks "<<(stats->terrain_chunks-stats->terrain_culled_chunks)<<"/"<<stats->terrain_chunks<<" | tris "<<stats->terrain_triangles<<" | LOD saved "<<stats->terrain_lod_saved
                <<"\nVegetation tris "<<stats->vegetation_triangles<<" | LOD saved "<<stats->vegetation_lod_saved
+               <<" | plants "<<stats->vegetation_instances<<" | draws "<<stats->vegetation_draws
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
         if(a->session.editing()){auto shared=a->session.shared_status();if(!shared.empty())gameplay<<"\nShared editor | "<<shared;}

@@ -529,6 +529,48 @@ int main(){
             }
         }
         check(occupied==3&&full==58&&far==32,"unique plant ownership and LOD triangle budget");
+        auto instances_only=r::terrain_chunks(g,32,false);
+        check(instances_only&&instances_only->size()==chunks->size(),"instance-only chunk layout");
+        std::array<std::vector<r::PackedInstance>,r::plant_mesh_count> batches;
+        std::size_t placed=0;
+        for(const auto& chunk:*instances_only){
+            check(chunk.vegetation.vertices.empty()&&chunk.vegetation_far.vertices.empty(),"no duplicated baked vegetation");
+            for(const auto& plant:chunk.plants){++placed;r::append_plant_instances(batches,plant,false);}
+        }
+        check(placed==3&&batches[r::trunk_near].size()==1&&batches[r::canopy_near].size()==1&&
+            batches[r::bush_near].size()==1&&batches[r::grass_near].size()==1,"instance grouping");
+        std::size_t shared=0;
+        for(unsigned slot=0;slot<r::plant_mesh_count;++slot){
+            auto proto=r::plant_prototype(static_cast<r::PlantMeshSlot>(slot));
+            check(!proto.vertices.empty()&&proto.vertices.size()==proto.indices.size(),"valid shared prototype");
+            shared+=proto.vertices.size();
+            for(const auto& vertex:proto.vertices)check(std::isfinite(vertex.uv[0])&&std::isfinite(vertex.uv[1]),"plant UV finite");
+        }
+        check(shared==270,"fixed seven-prototype vertex budget");
+        // Compare transformed positions and tinted colors against the
+        // old baked geometry for all variants and both detail levels.
+        for(unsigned kind=0;kind<4;++kind)for(unsigned variant=0;variant<16;++variant)for(bool reduced:{false,true}){
+            Plant plant{static_cast<PlantKind>(kind),0,0,variant};
+            const Vec3 origin{7,2,-3};
+            r::Mesh baked;r::append_plant(baked,origin,plant,reduced);
+            std::array<std::vector<r::PackedInstance>,r::plant_mesh_count> groups;
+            r::append_plant_instances(groups,r::plant_instance(origin,plant),reduced);
+            std::size_t cursor=0;
+            for(unsigned slot=0;slot<r::plant_mesh_count;++slot)for(const auto& instance:groups[slot]){
+                auto proto=r::plant_prototype(static_cast<r::PlantMeshSlot>(slot));
+                const auto& m=instance.model;
+                for(const auto& v:proto.vertices){
+                    check(cursor<baked.vertices.size(),"plant prototype cursor");
+                    const Vec3 actual{m[0]*v.position.x+m[4]*v.position.y+m[8]*v.position.z+m[12],
+                        m[1]*v.position.x+m[5]*v.position.y+m[9]*v.position.z+m[13],
+                        m[2]*v.position.x+m[6]*v.position.y+m[10]*v.position.z+m[14]};
+                    const Vec3 color{v.color.x*instance.color[0],v.color.y*instance.color[1],v.color.z*instance.color[2]};
+                    const auto& ref=baked.vertices[cursor++];
+                    check(norm(actual-ref.position)<2e-6&&norm(color-ref.color)<2e-6,"instanced plant geometry and tint parity");
+                }
+            }
+            check(cursor==baked.vertices.size()&&cursor/3==r::plant_triangles(plant.kind,reduced),"plant triangle parity");
+        }
         auto bytes=cv::replay::encode_ground(g);check(bool(bytes),"plant replay encoding");
         auto copy=cv::replay::decode_ground(*bytes);check(copy&&copy->vegetation&&copy->vegetation->plants()==plants,"plant replay roundtrip");
         bytes->pop_back();check(!cv::replay::decode_ground(*bytes),"truncated plants rejected");
@@ -693,7 +735,7 @@ int main(){
             }
         }
     }
-    check(supported==cv::domain::specs.size()&&supported==69&&used_materials.size()==r::material_layers-1,"full catalog model and material coverage");
+    check(supported==cv::domain::specs.size()&&supported==69&&used_materials.size()==static_cast<unsigned>(r::Material::foliage)-1&&!used_materials.contains(static_cast<unsigned>(r::Material::foliage)),"full vehicle catalog material coverage; foliage reserved for terrain");
     // Cache is catalog-bounded, paint independent and produces the same
     // geometry as the direct generator, including arbitrary body rotation.
     {

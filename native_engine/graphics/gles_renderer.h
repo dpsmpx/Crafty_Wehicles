@@ -20,6 +20,7 @@ struct DrawStats {
     std::size_t terrain_chunks{},terrain_culled_chunks{},terrain_triangles{},terrain_culled_triangles{};
     std::size_t terrain_lod_chunks{},terrain_lod_saved{};
     std::size_t vegetation_chunks{},vegetation_culled_chunks{},vegetation_triangles{},vegetation_lod_saved{};
+    std::size_t vegetation_draws{},vegetation_instances{},vegetation_shared_vertices{};
 };
 class GlesRenderer {
     struct GpuMesh {
@@ -52,9 +53,13 @@ class GlesRenderer {
     void release_target();
     GpuMesh boxes_,cylinders_,cylinders_low_,terrain_,standard_blocks_;
     struct GpuTerrainChunk {
-        GpuMesh mesh,coarse,vegetation,vegetation_far;
+        GpuMesh mesh,coarse;
         TerrainBounds bounds,vegetation_bounds;double lod_error{};
+        std::vector<PlantInstance> plants;
     };
+    std::array<GpuMesh,plant_mesh_count> plant_meshes_{};
+    std::array<std::vector<PackedInstance>,plant_mesh_count> plant_batches_{};
+    std::size_t plant_shared_vertices_{};
     unsigned vegetation_quality_=1; // 0 off, 1 automatic, 2 full
     std::vector<GpuTerrainChunk> terrain_chunks_;
     void release_terrain_chunks();

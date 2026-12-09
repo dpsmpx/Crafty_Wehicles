@@ -4,7 +4,7 @@
 #include <cstdint>
 namespace cv::render {
 // Stable internal layer numbers; not part of blueprints or network data.
-enum class Material : unsigned {legacy,painted,metal,rubber,glass,grille,plastic,wood,cable,count};
+enum class Material : unsigned {legacy,painted,metal,rubber,glass,grille,plastic,wood,cable,foliage,count};
 inline constexpr unsigned material_size=64;
 inline constexpr unsigned material_layers=static_cast<unsigned>(Material::count);
 inline constexpr std::size_t material_pixels=material_size*material_size;
@@ -37,6 +37,10 @@ inline MaterialPixels material_pixels_data(){
         put(Material::wood,grain<2?60+n:grain<5?108+n:156+n);
         const unsigned strand=(x+2*y)%16,cross=(x+64-2*(y%32))%16;
         put(Material::cable,strand<4||cross<4?164+n:65+n);
+        // Original periodic needle/leaf clusters with a fine vein pattern.
+        // Existing layers, including the legacy RNG sequence, are unchanged.
+        const unsigned leaf=(x+2*y)%16,vein=(2*x+64-y)%16;
+        put(Material::foliage,leaf<3?74+n:vein<2?168+n:108+n+((x/8+y/8)%2)*20);
     }
     return out;
 }

@@ -518,7 +518,8 @@ int main(int argc,char** argv){
         auto view=camera.matrix(1);check(bool(view),"plant view");
         r::Batches empty;
         auto shown=renderer.render(empty,*view,width,height);
-        check(shown&&shown->vegetation_chunks==1&&shown->vegetation_triangles==46,"near vegetation submitted");
+        check(shown&&shown->vegetation_chunks==1&&shown->vegetation_triangles==46&&
+            shown->vegetation_draws==3&&shown->vegetation_instances==2&&shown->vegetation_shared_vertices==270,"near vegetation submitted using shared meshes");
         auto reused=renderer.render(empty,*view,width,height);
         check(reused&&reused->uploaded_bytes==0,"vegetation resident reuse");
         renderer.set_vegetation_enabled(false);
@@ -527,13 +528,29 @@ int main(int argc,char** argv){
         renderer.set_vegetation_enabled(true);
         camera.distance=160;auto distant=camera.matrix(1);check(bool(distant),"far plant view");
         auto far=renderer.render(empty,*distant,width,height);
-        check(far&&far->vegetation_triangles==24&&far->vegetation_lod_saved==22,"far vegetation LOD");
+        check(far&&far->vegetation_triangles==24&&far->vegetation_lod_saved==22&&far->vegetation_draws==2&&far->vegetation_instances==1,"far vegetation LOD");
         renderer.set_vegetation_quality(2);
         auto full=renderer.render(empty,*distant,width,height);
         check(full&&full->vegetation_triangles==46&&full->vegetation_lod_saved==0,"full vegetation retains distant grass");
         renderer.set_vegetation_quality(99);
         auto automatic=renderer.render(empty,*distant,width,height);
         check(automatic&&automatic->vegetation_triangles==24,"invalid vegetation quality falls back to auto");
+        std::vector<Plant> many;
+        for(unsigned z=0;z<12;++z)for(unsigned x=0;x<12;++x)
+            many.push_back({PlantKind::tree,10000+x*3500,10000+z*3500,(x+z)%16});
+        auto forest=PlantSet::create(many);check(bool(forest),"dense vegetation fixture");
+        g.vegetation=std::make_shared<const PlantSet>(*forest);
+        check(renderer.set_terrain(g),"shared forest upload");
+        camera.distance=60;auto forest_view=camera.matrix(1);check(bool(forest_view),"forest view");
+        renderer.set_vegetation_quality(2);
+        auto dense=renderer.render(empty,*forest_view,width,height);
+        check(dense&&dense->vegetation_instances>100&&dense->vegetation_draws==2&&dense->vegetation_shared_vertices==270&&
+            dense->vegetation_triangles==dense->vegetation_instances*36,"forest batches across chunks");
+        auto stable=renderer.render(empty,*forest_view,width,height);
+        check(stable&&stable->uploaded_bytes==0,"stable forest instance reuse");
+        auto textured=renderer.render(empty,*forest_view,width,height,100,true,false,false,true);
+        check(textured&&textured->texture&&textured->vegetation_draws==2,"foliage textured path");
+        renderer.set_vegetation_quality(1);
         check(renderer.set_terrain(Ground{}),"release vegetation geometry");
         auto cleared=renderer.render(empty,*view,width,height);
         check(cleared&&cleared->vegetation_chunks==0,"vegetation removed on map switch");
