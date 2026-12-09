@@ -148,6 +148,31 @@ int main(){
             check(expedition_session->sandbox_command("sandbox_export")=="No temporary objects","sandbox tools accessible");
         }
     }
+    {
+        // Preserve the published recipe and its career identity. The optional
+        // refined version has its own custom fingerprint and exact old shape.
+        auto original=cv::engineering::expedition_map("dune_rally");
+        check(bool(original),"dense expedition source");
+        auto original_json=encode(*original);auto original_id=cv::engineering::career_map_id(*original);
+        auto refined=refined_terrain(original->terrain);check(refined&&refined->nx==65&&refined->nz==65&&refined->spacing==4,"256m high resolution terrain");
+        auto dense=*original;dense.terrain=std::move(*refined);
+        check(valid(dense)&&!can_refine_terrain(dense.terrain),"dense terrain valid and bounded");
+        auto dense_json=encode(dense);Definition restored_dense;
+        check(dense_json&&dense_json->size()<cv::json::max_bytes&&decode(*dense_json,restored_dense)&&encode(restored_dense)==dense_json,"dense map JSON exchange");
+        check(encode(*original)==original_json&&cv::engineering::career_map_id(*original)==original_id&&cv::engineering::career_map_id(dense).starts_with("custom_"),"original career identity preserved");
+        auto dense_ground=ground(dense);check(bool(dense_ground),"dense ground");
+        auto chunks=cv::render::terrain_chunks(*dense_ground);
+        check(chunks&&chunks->size()==16,"dense map chunk count");
+        auto terrain_data=cv::replay::encode_ground(*dense_ground);
+        check(terrain_data&&terrain_data->size()<cv::replay::ground_limit,"dense replay budget");
+        auto replay_ground=cv::replay::decode_ground(*terrain_data);
+        check(replay_ground&&replay_ground->field&&replay_ground->field->width()==65&&replay_ground->field->materials()==dense.terrain.materials,"dense replay terrain roundtrip");
+        auto rover=cv::engineering::preset("offroad");
+        check(bool(rover),"dense test vehicle");
+        auto session=cv::play::Session::from_map(dense,*rover);
+        check(session&&session->advance(std::chrono::nanoseconds(8333334),{}),"dense first physics tick");
+        auto oversized=dense;oversized.terrain.nx=66;check(!valid(oversized),"map resolution cap");
+    }
     auto mixed=cv::engineering::contract("mixed_surface");
     check(mixed&&mixed->goals.size()==5&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::mud)>0&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::ice)>0,"mixed surface objectives");
     auto parking=cv::engineering::contract("parking");

@@ -21,12 +21,16 @@ Sand is surface enum value 5 (new traction, drag and render color). Existing enu
 
 ## W02 — environment and terrain detail
 
-### W02a — lossless terrain partition and culling (CI pending)
+### W02a — lossless terrain partition and culling (CI passed)
 
 W01 passed native CI [48191518157](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/48191518157). Partition terrain into 16×16-cell GPU chunks (four for the 33×33 maps; at most 64 for the full Heightfield limit), with partial edge support and conservative world-space bounds. Keep the existing flat/small-mesh path; upload replacements transactionally, release on GL teardown and abandon on context loss. Cull only wholly invisible chunks with a float-rounding margin. Live game, editor, replay viewer and independent video export share the same ground upload. Diagnostic counters distinguish submitted and culled terrain chunks and triangles. CPU tests cover coverage, bounds, materials, normals, clipping and maximum density; GLES tests compare reference pixels, resident reuse and replacement. No physics, map/replay schema or protocol change. Actual mobile performance remains unmeasured; chunking may increase draw calls when the entire map is visible.
 
+### W02b — editable high-resolution terrain (CI pending)
+
+W02a passed native CI 48193954528, Godot CI 48193954626 and signed preview publication 48194796663. The map JSON admission and editor now allow up to 65×65 vertices, still within the existing 256 KiB/16384-node JSON and 96 KiB replay ground limits. Map Studio → Map camera and grid → Refine terrain grid previews the dimension/spacing change and applies a checked, undoable subdivision. It preserves the original diagonal, heights, surface materials, world extent, spawn, objects and goals; no bilinear smoothing. W01 recipes and their career IDs are unchanged. Refining an official map creates a custom fingerprint; old builds may reject dense map JSON. Existing LAN packet size limits remain in force; dense maps are not claimed to be accepted by every LAN configuration. Sand painting uses the same validated surface range as the native/UI palette. Tests cover rectangular nonplanar terrain, material parity, bounds, stale edits, undo/redo, 65×65 JSON/replay, chunks and the first physics tick. Finer sculpting is now possible; automatic terrain LOD is not yet implemented.
+
 ### Remaining W02 work
-- Terrain LOD / chunking, finer grid with bounded import/export and replay footprint.
+- Seam-safe terrain LOD and measured performance on denser maps.
 - Water bodies: explicit geometry, shoreline, visual surface and depth; distinct shallow/deep behavior. Hydrodynamics/buoyancy separate from rendering, no solid-water illusion.
 - Vegetation: original trees, bushes, grass and variation; deterministic placement and bounded density, no vegetation in route/spawn clear zones; separate cosmetic and collidable objects, instanced rendering/LOD and off option.
 - Rock formations and original terrain textures, sand detail, wet/dry transition.

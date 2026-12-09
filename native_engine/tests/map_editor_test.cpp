@@ -6,6 +6,31 @@ using namespace cv::physics;
 using namespace std::chrono_literals;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 int main(){
+    {
+        maps::Definition source;
+        auto& t=source.terrain;t.nx=3;t.nz=2;t.x=-4;t.z=-2;t.spacing=4;
+        t.heights={0,3,-2,7,-4,5};t.materials={Surface::sand,Surface::mud};
+        auto original_ground=maps::ground(source);check(bool(original_ground),"refine source ground");
+        auto refined=maps::refined_terrain(t);
+        check(refined&&refined->nx==5&&refined->nz==3&&refined->spacing==2&&refined->heights[6]==5,"diagonal midpoint, not bilinear");
+        auto next=source;next.terrain=*refined;
+        auto next_ground=maps::ground(next);check(bool(next_ground),"refined ground valid");
+        for(int z=0;z<=16;++z)for(int x=0;x<=32;++x){
+            const Vec3 p{-4+x*0.25,0,-2+z*0.25};
+            const auto before_sample=original_ground->sample(p),after_sample=next_ground->sample(p);
+            check(std::abs(before_sample.height-after_sample.height)<1e-8&&before_sample.surface==after_sample.surface,"refined height and material parity");
+        }
+        maps::Editor refine_editor;check(refine_editor.replace(source),"refinement fixture");
+        auto prior=refine_editor.save();check(refine_editor.refine_terrain(),"refinement transaction");
+        auto denser=refine_editor.save();
+        check(denser&&prior&&denser!=prior&&refine_editor.undo()&&refine_editor.save()==prior&&refine_editor.redo()&&refine_editor.save()==denser,"refinement undo and redo");
+        check(refine_editor.paint({-3,0,-1},Surface::grass)&&refine_editor.paint({-3,0,-1},Surface::sand),"sand brush round trip");
+        check(!refine_editor.paint({-3,0,-1},static_cast<Surface>(6)),"unknown surface rejected");
+        auto bad=t;bad.spacing=0.25;check(!maps::refined_terrain(bad),"minimum spacing guard");
+        bad=t;bad.heights.pop_back();check(!maps::refined_terrain(bad),"malformed terrain guard");
+        bad=t;bad.materials.clear();check(!maps::refined_terrain(bad),"missing materials guard");
+        bad=t;bad.nx=66;check(!maps::refined_terrain(bad),"dimension guard");
+    }
     maps::Editor e;auto initial=e.save();check(bool(initial),"map editor");
     check(e.object(PropKind::barrel,{6,0,6},{0.5,0.7,0.5},35,false),"add barrel");
     auto added=e.design().objects.back().prop.id;
@@ -150,6 +175,18 @@ int main(){
     check(w->command("map_edit")=="OK MAP"&&w->map_editing(),"map edit mode");
     check(w->map_hud()=="MAP HUD1\tselect\t0\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t0\t0\t0.5\t0","initial map HUD");
     check(w->command("map_selection_ui")=="Select a map element first","no selection properties");
+    {
+        const auto prior=w->command("map_export");
+        const auto revision=std::to_string(w->terrain_revision());
+        check(w->command("map_refine_get")=="MAP REFINE1\n"+revision+"\t9\t33\t2.000000","refinement snapshot");
+        check(w->command("map_refine_checked","0")=="Map changed; reopen terrain refinement"&&w->command("map_export")==prior,"stale refinement guard");
+        check(w->command("map_refine_checked",revision)=="Terrain grid refined","checked terrain refinement");
+        auto denser=w->command("map_export");maps::Definition dense_map;
+        check(maps::decode(denser.substr(9),dense_map)&&dense_map.terrain.nx==17&&dense_map.terrain.nz==65&&dense_map.terrain.spacing==1,"refined map export");
+        check(w->command("map_refine_get")=="Terrain refinement limit reached","refinement cap");
+        check(w->command("undo")=="OK"&&w->command("map_export")==prior,"restore original terrain");
+        check(w->command("redo")=="OK"&&w->command("map_export")==denser&&w->command("undo")=="OK","refinement history");
+    }
     check(w->ground().sample({0,0,22}).height==-2,"map terrain");
     auto frame=w->advance(0ns,{});check(frame&&frame->ticks==0&&!frame->batches.boxes.empty(),"map preview");
     check(w->command("map_export").starts_with("MAP JSON\n"),"map export");

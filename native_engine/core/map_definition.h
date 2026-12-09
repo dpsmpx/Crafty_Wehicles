@@ -4,6 +4,8 @@
 namespace cv::maps {
 using namespace cv::physics;
 // IDs 1000+ reserve the vehicle/fracture ID space. No executable scripts.
+// 65x65 remains within the existing JSON node/byte and replay terrain budgets.
+inline constexpr unsigned max_map_dimension=65;
 struct Terrain {
     unsigned nx=2,nz=2;
     double x=-16,z=-16,spacing=4;
@@ -66,10 +68,34 @@ inline std::string admission(const Definition& d,const frame::Design& design){
     return {};
 }
 inline std::optional<Ground> ground(const Definition& d){
-    if(d.terrain.nx>33||d.terrain.nz>33)return std::nullopt;
+    if(d.terrain.nx>max_map_dimension||d.terrain.nz>max_map_dimension)return std::nullopt;
     auto h=Heightfield::create(d.terrain.nx,d.terrain.nz,d.terrain.x,d.terrain.z,d.terrain.spacing,d.terrain.heights,d.terrain.materials);
     if(!h)return std::nullopt;
     Ground g;g.field=std::make_shared<const Heightfield>(std::move(*h));return g;
+}
+// Split each existing cell into four. The original (1,0)-(0,1) diagonal
+// passes through the new center vertex; bilinear interpolation would change
+// the collision surface. Keep old vertices and use the exact edge midpoints.
+inline bool can_refine_terrain(const Terrain& t){
+    return t.nx>=2&&t.nz>=2&&t.nx<=(max_map_dimension+1)/2&&t.nz<=(max_map_dimension+1)/2&&
+        range(t.spacing,0.5,10)&&t.heights.size()==t.nx*t.nz&&t.materials.size()==(t.nx-1)*(t.nz-1);
+}
+inline std::optional<Terrain> refined_terrain(const Terrain& t){
+    if(!can_refine_terrain(t)||!Heightfield::create(t.nx,t.nz,t.x,t.z,t.spacing,t.heights,t.materials))return std::nullopt;
+    Terrain out;out.nx=2*(t.nx-1)+1;out.nz=2*(t.nz-1)+1;
+    out.x=t.x;out.z=t.z;out.spacing=t.spacing*0.5;
+    out.heights.resize(out.nx*out.nz);out.materials.resize((out.nx-1)*(out.nz-1));
+    const auto h=[&](unsigned x,unsigned z){return t.heights[z*t.nx+x];};
+    for(unsigned z=0;z<out.nz;++z)for(unsigned x=0;x<out.nx;++x){
+        const auto ix=x/2,iz=z/2;double value=h(ix,iz);
+        if((x%2)&&(z%2))value=(h(ix+1,iz)+h(ix,iz+1))*0.5;
+        else if(x%2)value=(value+h(ix+1,iz))*0.5;
+        else if(z%2)value=(value+h(ix,iz+1))*0.5;
+        out.heights[z*out.nx+x]=value;
+    }
+    for(unsigned z=0;z+1<out.nz;++z)for(unsigned x=0;x+1<out.nx;++x)
+        out.materials[z*(out.nx-1)+x]=t.materials[(z/2)*(t.nx-1)+x/2];
+    return out;
 }
 inline std::optional<World> compile_world(const Definition& d){
     if(!location(d.spawn)||!ground(d)||!valid_rules(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||d.targets.size()>32||!range(d.time_limit,0,3600))return std::nullopt;

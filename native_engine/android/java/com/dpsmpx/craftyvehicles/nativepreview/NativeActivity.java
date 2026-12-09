@@ -1233,6 +1233,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("MAP RULES1\n")){if(editing&&mapEditing)mapRulesDialog(message.substring("MAP RULES1\n".length()));return;}
         if(message.startsWith("MAP BRIDGES1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapBridgesDialog(message,0);return;}
         if(message.startsWith("MAP OBJECTS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapObjectsDialog(message,0);return;}
+        if(message.startsWith("MAP REFINE1\n")){if(editing&&mapEditing&&!modePending&&!paused)terrainRefinementDialog(message.substring("MAP REFINE1\n".length()));return;}
         if(message.startsWith("MAP HEIGHT1\n")){if(editing&&mapEditing)heightBrush(message.substring("MAP HEIGHT1\n".length()));return;}
         if(message.startsWith("MAP BRUSH1\n")){if(editing&&mapEditing)surfaceBrush(message.substring("MAP BRUSH1\n".length()));return;}
         if(message.startsWith("LAN_ROOM1\n")){if(!editing&&!paused&&!modePending)showActiveGameRoom(message);return;}
@@ -4264,10 +4265,27 @@ public final class NativeActivity extends Activity {
         }
     }
     private void mapViewTools(){
-        editorChoices("Map camera and grid",new String[]{"Fit map","Top view","Focus spawn","Focus selection","Pan west","Pan east","Pan north","Pan south","Toggle terrain grid"},
+        editorChoices("Map camera and grid",new String[]{"Fit map","Top view","Focus spawn","Focus selection","Pan west","Pan east","Pan north","Pan south","Toggle terrain grid","Refine terrain grid"},
             new Runnable[]{()->editCommand("map_view","fit"),()->editCommand("map_view","top"),()->editCommand("map_view","spawn"),
                 ()->editCommand("map_view","selection"),()->editCommand("map_view","west"),()->editCommand("map_view","east"),
-                ()->editCommand("map_view","north"),()->editCommand("map_view","south"),()->editCommand("map_view","grid")},true);
+                ()->editCommand("map_view","north"),()->editCommand("map_view","south"),()->editCommand("map_view","grid"),
+                ()->editCommand("map_refine_get","")},true);
+    }
+    private void terrainRefinementDialog(String raw){
+        String[] parts=raw.split("\\t",-1);
+        if(parts.length!=4||!parts[0].matches("[0-9]{1,20}"))return;
+        try{
+            int nx=Integer.parseInt(parts[1]),nz=Integer.parseInt(parts[2]);
+            double spacing=Double.parseDouble(parts[3]);
+            if(nx<2||nx>33||nz<2||nz>33||!Double.isFinite(spacing)||spacing<0.5||spacing>10)return;
+            String summary=nx+" × "+nz+" → "+(2*nx-1)+" × "+(2*nz-1)+"\n"+
+                Double.toString(spacing)+" → "+Double.toString(spacing/2)+" m\n\n"+
+                tr("Keeps the existing terrain shape and objects. Enables finer sculpting and painting. Uses more memory; edited official maps become custom maps. Undo is available.");
+            new AlertDialog.Builder(this).setTitle(tr("Refine terrain grid")).setMessage(summary)
+                .setPositiveButton(tr("Apply"),(d,w)->{
+                    if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_refine_checked",parts[0]);
+                }).setNegativeButton(tr("Cancel"),null).show();
+        }catch(NumberFormatException ignored){}
     }
     private void mapTransformDialog(String raw){
         EditorUiState.MapTransform model=EditorUiState.MapTransform.parse(raw);

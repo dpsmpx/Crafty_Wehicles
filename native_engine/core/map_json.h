@@ -20,7 +20,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     Definition d;
     if(!spawn||spawn->size()!=3||!vec(*spawn,0,d.spawn)||!terrain||terrain->size()!=5||!heights||!materials||!objects||!bridges||!links||!goals||!limit||!number(*limit,d.time_limit))return false;
     auto& t=d.terrain;
-    if(!uint((*terrain)[0],2,33,t.nx)||!uint((*terrain)[1],2,33,t.nz)||!number((*terrain)[2],t.x)||!number((*terrain)[3],t.z)||!number((*terrain)[4],t.spacing))return false;
+    if(!uint((*terrain)[0],2,static_cast<int>(max_map_dimension),t.nx)||!uint((*terrain)[1],2,static_cast<int>(max_map_dimension),t.nz)||!number((*terrain)[2],t.x)||!number((*terrain)[3],t.z)||!number((*terrain)[4],t.spacing))return false;
     if(heights->size()!=t.nx*t.nz||materials->size()!=(t.nx-1)*(t.nz-1)||objects->size()>128||bridges->size()>8||links->size()>128||goals->size()>64)return false;
     t.heights.clear();t.materials.clear();
     for(const auto& h:*heights){double x;if(!number(h,x))return false;t.heights.push_back(x);}

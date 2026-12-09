@@ -1544,6 +1544,18 @@ public:
             }
             return "Map camera updated";
         }
+        if(action=="map_refine_get"||action=="map_refine_checked"){
+            if(!map_editing_)return "Open map editor first";
+            if(map_stage_point_)return "Confirm or cancel map placement first";
+            const auto& t=map_editor_.design().terrain;
+            if(action=="map_refine_checked"&&payload!=std::to_string(terrain_revision_))
+                return "Map changed; reopen terrain refinement";
+            if(!maps::can_refine_terrain(t))return "Terrain refinement limit reached";
+            if(action=="map_refine_get")return "MAP REFINE1\n"+std::to_string(terrain_revision_)+"\t"+
+                std::to_string(t.nx)+"\t"+std::to_string(t.nz)+"\t"+std::to_string(t.spacing);
+            if(!map_editor_.refine_terrain())return "Terrain refinement failed";
+            map_changed();return "Terrain grid refined";
+        }
         if(action=="map_height_get"){
             if(!map_editing_)return "Open map editor first";
             const unsigned mode=map_tool_=="lower"?1u:map_tool_=="level"?2u:0u;

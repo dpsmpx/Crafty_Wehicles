@@ -246,8 +246,15 @@ public:
         d.goals.insert(d.goals.begin()+static_cast<std::ptrdiff_t>(destination),goal);
         return replace(std::move(d));
     }
+    bool refine_terrain(){
+        auto terrain=refined_terrain(map_.terrain);if(!terrain)return false;
+        auto d=map_;d.terrain=std::move(*terrain);
+        // Reject before changing history if the larger document cannot be saved.
+        if(!encode(d))return false;
+        return replace(std::move(d));
+    }
     bool paint(Vec3 p,Surface surface,unsigned radius=0){
-        if(!location(p)||static_cast<unsigned>(surface)>4||radius>3)return false;
+        if(!location(p)||!valid_surface(surface)||radius>3)return false;
         auto d=map_;auto& t=d.terrain;
         const double fx=(p.x-t.x)/t.spacing,fz=(p.z-t.z)/t.spacing;
         if(fx<0||fz<0||fx>=double(t.nx-1)||fz>=double(t.nz-1))return false;

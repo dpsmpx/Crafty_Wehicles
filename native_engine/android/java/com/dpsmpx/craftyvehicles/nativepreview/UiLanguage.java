@@ -432,6 +432,12 @@ final class UiLanguage {
         RU.put("Map grid enabled","Сетка карты включена");
         RU.put("Map grid disabled","Сетка карты выключена");
         RU.put("Map camera updated","Камера карты обновлена");
+        RU.put("Refine terrain grid","Увеличить детализацию сетки");
+        RU.put("Keeps the existing terrain shape and objects. Enables finer sculpting and painting. Uses more memory; edited official maps become custom maps. Undo is available.","Сохраняет форму рельефа и объекты. Позволяет точнее изменять высоты и покрытия. Использует больше памяти; изменённые официальные карты становятся пользовательскими. Доступна отмена.");
+        RU.put("Terrain refinement limit reached","Достигнут предел детализации рельефа");
+        RU.put("Terrain refinement failed","Не удалось увеличить детализацию сетки");
+        RU.put("Terrain grid refined","Детализация сетки увеличена");
+        RU.put("Map changed; reopen terrain refinement","Карта изменилась; откройте увеличение детализации снова");
         RU.put("Select a map element first","Сначала выберите элемент карты");
         RU.put("Unknown map view action","Неизвестная команда камеры");
         RU.put("Level terrain","Выровнять рельеф");
