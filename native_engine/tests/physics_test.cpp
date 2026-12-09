@@ -17,6 +17,38 @@ int main(){
     check(!Tensor{1,1,-1,0,0,0}.inverse(),"invalid inertia");
     auto b=Body::create(cube(),{0,10,0});check(bool(b),"body");
     constexpr double dt=1.0/120;
+    {
+        Ground wet;auto field=Heightfield::create(3,3,-10,-10,10,std::vector<double>(9,-5));
+        check(bool(field),"water physics field");wet.field=std::make_shared<Heightfield>(*field);
+        wet.water={{-8,-8,8,8,0}};
+        auto floating=Body::box({0,0,0},{0.5,0.5,0.5},500);
+        check(bool(floating),"floating box");
+        auto immersion=floating->immersion(wet);
+        check(near(immersion.volume,1)&&near(immersion.displaced,0.5)&&near(immersion.fraction(),0.5),"half-submerged cube");
+        auto equilibrium=floating->step_ground(dt,{0,-9.81,0},wet);
+        check(equilibrium&&near(equilibrium->buoyancy_force,4905)&&near(equilibrium->submerged_fraction,0.5)&&near(floating->velocity().y,0),"Archimedes equilibrium");
+        check(floating->reset({{0,-1,0},{}},{4,0,0},{0,100,0}),"fully submerged moving box");
+        auto submerged=floating->step_ground(dt,{0,-9.81,0},wet);
+        check(submerged&&near(submerged->submerged_fraction,1)&&near(submerged->displaced_volume,1)&&
+            near(floating->velocity().x,4*std::exp(-water_linear_damping*dt))&&floating->velocity().y>0&&
+            near(floating->angular_momentum().y,100*std::exp(-water_angular_damping*dt)),"buoyancy and exponential damping");
+        auto dense=Body::box({0,-1,0},{0.5,0.5,0.5},2000);
+        auto heavy=dense->step_ground(dt,{0,-9.81,0},wet);
+        check(heavy&&near(heavy->buoyancy_force,9810)&&dense->velocity().y<0,"heavy body sinks");
+        auto light=Body::box({0,-1,0},{0.5,0.5,0.5},1);
+        auto capped=light->step_ground(dt,{0,-9.81,0},wet);
+        check(capped&&near(capped->buoyancy_force,3*9.81)&&near(light->velocity().y,2*9.81*dt),"light proxy acceleration cap");
+        auto dry=Body::box({9,2,0},{0.5,0.5,0.5},500);
+        auto dry_result=dry->step_ground(dt,{0,-9.81,0},wet);
+        check(dry_result&&dry_result->submerged_fraction==0&&near(dry->velocity().y,-9.81*dt),"outside water unchanged");
+        auto above=Body::box({0,2,0},{0.5,0.5,0.5},500);
+        check(above->immersion(wet).displaced==0,"above water unchanged");
+        auto cylinder=Body::cylinder({0,-2,0},0.5,0.5,500);
+        check(cylinder&&near(cylinder->immersion(wet).volume,3*std::sin(std::acos(-1.0)/12)),"prism displacement volume");
+        for(int i=0;i<600;++i)check(bool(floating->step_ground(dt,{0,-9.81,0},wet)),"water stability step");
+        check(finite(floating->pose().center)&&finite(floating->velocity())&&std::abs(floating->pose().center.y)<0.2,"floating equilibrium recovers");
+        check(!floating->step_ground(0,{0,-9.81,0},wet),"invalid water tick");
+    }
     for(int i=0;i<120;++i)check(bool(b->step(dt,{0,-9.81,0},std::nullopt)),"fall step");
     check(near(b->velocity().y,-9.81)&&near(b->pose().center.y,10-9.81*121/240),"semi implicit fall");
     check(b->reset({{0,10,0},{}}),"reset");

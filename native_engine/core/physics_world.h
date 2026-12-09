@@ -492,7 +492,9 @@ public:
             return std::binary_search(collision_exclusions.begin(),collision_exclusions.end(),
                 std::pair{std::min(first,second),std::max(first,second)});
         };
-        const bool can_sleep=sleep_enabled_&&ground&&std::abs(gravity.x)<1e-9&&std::abs(gravity.z)<1e-9&&gravity.y<-0.1;
+        // Conservative first water solver: no cached dry support/sleep on
+        // wet maps. Revalidation of individual wet islands comes later.
+        const bool can_sleep=sleep_enabled_&&ground&&ground->water.empty()&&std::abs(gravity.x)<1e-9&&std::abs(gravity.z)<1e-9&&gravity.y<-0.1;
         std::set<BodyId> grouped;
         const auto wake_stack=[&](const Stack& group){
             for(const auto& [id,parent]:group){

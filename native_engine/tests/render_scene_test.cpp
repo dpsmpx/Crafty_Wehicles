@@ -495,10 +495,10 @@ int main(){
             }
         }
         check(water_triangles>0&&near(area,64),"water footprint exact across chunks");
-        auto archive=replay::encode_ground(wet);check(bool(archive),"wet replay ground");
-        auto restored=replay::decode_ground(*archive);
+        auto archive=cv::replay::encode_ground(wet);check(bool(archive),"wet replay ground");
+        auto restored=cv::replay::decode_ground(*archive);
         check(restored&&restored->water==wet.water&&restored->water_at({0,0,0})->depth==2,"wet replay ground roundtrip");
-        archive->pop_back();check(!replay::decode_ground(*archive),"truncated water extension rejected");
+        archive->pop_back();check(!cv::replay::decode_ground(*archive),"truncated water extension rejected");
         Ground slope;slope.field=std::make_shared<Heightfield>(*Heightfield::create(2,2,0,0,2,{-1,1,-1,1}));
         slope.water={{0,0,2,2,0}};
         auto shoreline=r::terrain_mesh(slope);check(bool(shoreline),"sloped shoreline mesh");

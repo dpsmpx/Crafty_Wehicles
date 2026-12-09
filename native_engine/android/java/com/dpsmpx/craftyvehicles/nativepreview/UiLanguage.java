@@ -434,7 +434,7 @@ final class UiLanguage {
         RU.put("Map camera updated","Камера карты обновлена");
         RU.put("Refine terrain grid","Увеличить детализацию сетки");
         RU.put("Water regions","Водоёмы");
-        RU.put("Up to four regions. One line: minimum X, minimum Z, maximum X, maximum Z, water level (m), separated by spaces. Use decimal points. Empty text removes water. Preview only; water forces are not implemented yet.","До четырёх водоёмов. Одна строка: минимальные X и Z, максимальные X и Z, уровень воды (м), через пробел. Десятичный разделитель — точка. Пустое поле удаляет воду. Пока только визуализация, без физических сил воды.");
+        RU.put("Up to four regions. One line: minimum X, minimum Z, maximum X, maximum Z, water level (m), separated by spaces. Use decimal points. Empty text removes water. Water applies approximate buoyancy and drag to solid collision shapes.","До четырёх водоёмов. Одна строка: минимальные X и Z, максимальные X и Z, уровень воды (м), через пробел. Десятичный разделитель — точка. Пустое поле удаляет воду. Вода создаёт приближённую плавучесть и сопротивление коллизионных деталей.");
         RU.put("Water regions saved","Водоёмы сохранены");
         RU.put("Invalid water regions","Некорректные границы водоёмов");
         RU.put("Map changed; reopen water settings","Карта изменилась; откройте настройки воды снова");
@@ -1652,6 +1652,7 @@ final class UiLanguage {
         RU.put("Grass","Трава");
         RU.put("Sand","Песок");
         RU.put("Highland basin — free exploration","Высокогорная котловина — свободная игра");
+        RU.put("Water proving ground","Водный испытательный полигон");
         RU.put("Mountain ridge expedition","Экспедиция через горный хребет");
         RU.put("Dune rally — long course","Ралли по дюнам — длинная трасса");
         RU.put("Ravine freight expedition","Грузовая экспедиция через овраг");

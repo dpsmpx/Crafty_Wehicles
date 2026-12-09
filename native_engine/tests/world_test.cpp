@@ -18,6 +18,22 @@ int main(){
     auto distant=make_box({2,0,0},{0.5,0.5,0.5});check(distant&&!intersect(*a,*distant),"separation");
     check(!make_box({0,0,0},{0,1,1}),"degenerate box");
     constexpr double dt=1.0/120;
+    {
+        Ground wet;auto field=Heightfield::create(3,3,-10,-10,10,std::vector<double>(9,-5));
+        check(bool(field),"wet world field");wet.field=std::make_shared<Heightfield>(*field);
+        wet.water={{-8,-8,8,8,0}};
+        World pool;
+        auto floater=Body::box({-2,-1,0},{0.5,0.5,0.5},500);
+        auto sinker=Body::box({2,-1,0},{0.5,0.5,0.5},2000);
+        check(floater&&sinker&&pool.add_body(1,std::move(*floater))&&pool.add_body(2,std::move(*sinker)),"water world setup");
+        auto initial=pool.step(dt,{0,-9.81,0},&wet);
+        check(initial&&initial->ground_reports.at(1).submerged_fraction==1&&initial->ground_reports.at(2).buoyancy_force>0,"world water reports");
+        for(int i=0;i<600;++i){
+            auto tick=pool.step(dt,{0,-9.81,0},&wet);
+            check(tick&&tick->skipped_integrations==0,"wet world integration");
+        }
+        check(std::abs(pool.body(1)->pose().center.y)<0.2&&pool.body(2)->pose().center.y<-4&&pool.body(2)->pose().center.y>=-4.501,"float and sink to real bed");
+    }
     World wall;
     check(wall.add_body(1,cube({0,1,0},{4,0,0}))&&wall.add_obstacle(2,{2,1,0},{0.25,2,2}),"wall setup");
     bool touched=false;

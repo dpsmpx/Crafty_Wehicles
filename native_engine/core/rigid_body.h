@@ -26,7 +26,10 @@ struct MassBox {
     bool collision=true;
 };
 struct Plane {double height=0,friction=0.8,restitution=0;};
-struct StepReport {std::size_t contacts{};double normal_impulse{},max_penetration{};Vec3 impact_point{};double impact_speed{},impact_impulse{};};
+struct StepReport {std::size_t contacts{};double normal_impulse{},max_penetration{};Vec3 impact_point{};double impact_speed{},impact_impulse{};double submerged_fraction{},displaced_volume{},buoyancy_force{};};
+struct Immersion {double volume{},displaced{};double fraction()const{return volume>0?std::clamp(displaced/volume,0.0,1.0):0;}};
+inline constexpr double water_density=1000.0; // kg/m³; still freshwater
+inline constexpr double water_linear_damping=3.0,water_angular_damping=2.0; // s^-1 at full immersion
 // First solver slice: one dynamic compound body against an infinite horizontal
 // plane. All cube corners are cached once; wheels remain placeholder cells.
 class Body {
@@ -221,9 +224,59 @@ public:
         if(plane&&(!std::isfinite(plane->height)||!std::isfinite(plane->friction)||plane->friction<0||plane->friction>2||!std::isfinite(plane->restitution)||plane->restitution<0||plane->restitution>1))return std::nullopt;
         return integrate(dt,gravity,bool(plane),[&](Vec3){return GroundSample{plane->height,{0,1,0},Surface::asphalt};},[&](Surface){return plane->friction;},plane?plane->restitution:0);
     }
+    // Approximate solid displacement using eight sub-boxes per collision
+    // shape. Axis-aligned boxes on a flat bed are exact in the interior;
+    // tilted shapes and shore crossings use column samples, not fluid CFD.
+    // No implicit watertight hull or displacement from visual-only wheels.
+    Immersion immersion(const Ground& ground)const{
+        Immersion out;
+        if(ground.water.empty())return out;
+        constexpr std::array<Vec3,3> identity{{{1,0,0},{0,1,0},{0,0,1}}};
+        const double prism_factor=shape_==ShapeKind::prism24?3*std::sin(std::acos(-1.0)/12):1;
+        for(std::size_t i=0;i<cells_.size();++i){
+            const auto h=half_extents_[i];
+            const double volume=8*h.x*h.y*h.z*prism_factor;
+            out.volume+=volume;
+            const auto center=point_from_local(cells_[i]);
+            const auto& axes=local_axes_.empty()?identity:local_axes_[i];
+            const auto x=rotate(pose_.rotation,axes[0])*h.x,
+                       y=rotate(pose_.rotation,axes[1])*h.y,
+                       z=rotate(pose_.rotation,axes[2])*h.z;
+            const Vec3 extent{std::abs(x.x)+std::abs(y.x)+std::abs(z.x),
+                              std::abs(x.y)+std::abs(y.y)+std::abs(z.y),
+                              std::abs(x.z)+std::abs(y.z)+std::abs(z.z)};
+            bool candidate=false;
+            for(const auto& w:ground.water)if(center.x+extent.x>=w.x_min&&center.x-extent.x<=w.x_max&&
+                center.z+extent.z>=w.z_min&&center.z-extent.z<=w.z_max&&center.y-extent.y<w.level){candidate=true;break;}
+            if(!candidate||extent.y<=1e-12)continue;
+            for(int sx:{-1,1})for(int sy:{-1,1})for(int sz:{-1,1}){
+                const auto p=center+(x*sx+y*sy+z*sz)*0.5;
+                const auto w=ground.water_at(p);if(!w)continue;
+                const double bed=w->level-w->depth;
+                const double lo=std::max(p.y-extent.y*0.5,bed),hi=std::min(p.y+extent.y*0.5,w->level);
+                out.displaced+=volume/8*std::clamp((hi-lo)/extent.y,0.0,1.0);
+            }
+        }
+        return out;
+    }
     std::optional<StepReport> step_ground(double dt,Vec3 gravity,const Ground& ground){
-        if(!ground.valid())return std::nullopt;
-        return integrate(dt,gravity,true,[&](Vec3 p){return ground.sample(p);},[](Surface s){return std::min(0.8,surface_profile(s).grip*0.32);},0);
+        if(!ground.valid()||!std::isfinite(dt)||dt<=0||dt>1.0/30||!finite(gravity))return std::nullopt;
+        const auto wet=immersion(ground);
+        const double fraction=wet.fraction();
+        double buoyancy=0;
+        if(fraction>0){
+            const double mass=1/inverse_mass_,g=std::max(0.0,-gravity.y);
+            // Bound acceleration of light collision proxies to 3g. Apply
+            // at COM for this slice, avoiding fictitious hull righting torque.
+            buoyancy=std::min(water_density*wet.displaced,3*mass)*g;
+            const double drag=-std::expm1(-water_linear_damping*fraction*dt)/dt;
+            const double angular_drag=-std::expm1(-water_angular_damping*fraction*dt)/dt;
+            if(!add_force(Vec3{0,buoyancy,0}-velocity_*(mass*drag),pose_.center)||
+                !add_torque(angular_momentum_*(-angular_drag)))return std::nullopt;
+        }
+        auto report=integrate(dt,gravity,true,[&](Vec3 p){return ground.sample(p);},[](Surface s){return std::min(0.8,surface_profile(s).grip*0.32);},0);
+        if(report){report->submerged_fraction=fraction;report->displaced_volume=wet.displaced;report->buoyancy_force=buoyancy;}
+        return report;
     }
     // Continue the same accumulated ground constraints after body-body
     // impulses. Do not generate a second independent ground contact set.

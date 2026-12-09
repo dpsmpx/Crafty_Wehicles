@@ -173,6 +173,23 @@ int main(){
         check(session&&session->advance(std::chrono::nanoseconds(8333334),{}),"dense first physics tick");
         auto oversized=dense;oversized.terrain.nx=66;check(!valid(oversized),"map resolution cap");
     }
+    {
+        auto water=cv::engineering::contract("water_proving_ground");
+        check(water&&valid(*water)&&water->terrain.nx==65&&water->terrain.nz==65&&water->water.size()==2,"water proving ground");
+        auto g=ground(*water);check(bool(g),"water proving ground terrain");
+        auto ford=g->water_at({-44,0,8}),lake=g->water_at({48,0,24});
+        check(ford&&lake&&std::abs(ford->depth-0.6)<1e-9&&std::abs(lake->depth-5)<1e-9&&!g->water_at(water->spawn),"shallow ford, deep lake, dry spawn");
+        auto data=encode(*water);Definition copy;
+        check(data&&decode(*data,copy)&&encode(copy)==data&&encode(*cv::engineering::contract("water_proving_ground"))==data,"deterministic wet map exchange");
+        check(cv::engineering::career_map_id(*water).starts_with("water_proving_ground_"),"wet map career key");
+        auto rover=cv::engineering::preset("offroad");
+        auto play=cv::play::Session::from_map(*water,*rover);
+        check(play&&play->sandbox_enabled()&&play->advance(std::chrono::nanoseconds(8333334),{}),"water sandbox first tick");
+        check(wb->command("map_contract","water_proving_ground")=="Official contract selected; choose PLAY","water map selection");
+        auto archive=cv::replay::encode_ground(*g);check(bool(archive),"wet map replay terrain");
+        auto replay=cv::replay::decode_ground(*archive);
+        check(replay&&replay->water==g->water,"wet map replay parity");
+    }
     auto mixed=cv::engineering::contract("mixed_surface");
     check(mixed&&mixed->goals.size()==5&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::mud)>0&&std::count(mixed->terrain.materials.begin(),mixed->terrain.materials.end(),Surface::ice)>0,"mixed surface objectives");
     auto parking=cv::engineering::contract("parking");

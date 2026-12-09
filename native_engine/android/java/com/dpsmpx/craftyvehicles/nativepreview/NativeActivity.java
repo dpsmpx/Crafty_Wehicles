@@ -4277,7 +4277,7 @@ public final class NativeActivity extends Activity {
         if(rows.length<1||rows.length>5||!rows[0].matches("[0-9]{1,20}"))return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
         TextView help=new TextView(this);
-        help.setText(tr("Up to four regions. One line: minimum X, minimum Z, maximum X, maximum Z, water level (m), separated by spaces. Use decimal points. Empty text removes water. Preview only; water forces are not implemented yet."));
+        help.setText(tr("Up to four regions. One line: minimum X, minimum Z, maximum X, maximum Z, water level (m), separated by spaces. Use decimal points. Empty text removes water. Water applies approximate buoyancy and drag to solid collision shapes."));
         form.addView(help);
         EditText regions=new EditText(this);regions.setSingleLine(false);
         regions.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

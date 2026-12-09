@@ -5,7 +5,36 @@ namespace cv::engineering {
 using namespace cv::physics;
 // Original, deterministic layouts. The existing 33x33 map budget is retained;
 // 8 m spacing gives 256x256 m without increasing terrain triangle count.
+inline maps::Definition water_proving_ground(){
+    maps::Definition d;auto& t=d.terrain;t.nx=t.nz=65;t.x=t.z=-128;t.spacing=4;
+    t.heights.clear();t.materials.clear();
+    // Two original finite basins with gentle banks. Shallow western ford
+    // (0.6 m depth), deep eastern lake (5 m); dry central access corridor.
+    const auto smooth=[](double v){v=std::clamp(v,0.0,1.0);return v*v*(3-2*v);};
+    for(unsigned iz=0;iz<t.nz;++iz)for(unsigned ix=0;ix<t.nx;++ix){
+        const double x=t.x+t.spacing*ix,z=t.z+t.spacing*iz;
+        const auto shallow=smooth((1-std::hypot((x+44)/40,(z-8)/48))*3);
+        const auto deep=smooth((1-std::hypot((x-48)/52,(z-24)/60))*3);
+        const double rim=smooth((std::max(std::abs(x),std::abs(z))-112)/16);
+        t.heights.push_back(std::round((2-2.6*shallow-7*deep+3*rim)*100)/100);
+    }
+    for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
+        const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
+        const double a=std::hypot((x+44)/40,(z-8)/48),b=std::hypot((x-48)/52,(z-24)/60);
+        t.materials.push_back(a<1.1||b<1.1?Surface::sand:std::abs(x)<12?Surface::gravel:Surface::grass);
+    }
+    d.water={{-88,-44,0,60,0},{0,-40,104,88,0}};
+    d.spawn={0,3,-104};
+    // Dry staging props for testing the two material densities in water.
+    d.objects={{{1000,PropKind::crate,{-6,2.5,-92},{0.5,0.5,0.5},500,{}},false},
+               {{1001,PropKind::crate,{6,2.5,-92},{0.5,0.5,0.5},2000,{}},false}};
+    return d;
+}
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    if(key=="water_proving_ground"){
+        auto d=water_proving_ground();
+        return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
+    }
     const bool sandbox=key=="highland_basin",ridge=key=="ridge_expedition",rally=key=="dune_rally",
         freight=key=="ravine_freight",training=key=="quarry_range",combined=key=="combined_outpost";
     if(!sandbox&&!ridge&&!rally&&!freight&&!training&&!combined)return std::nullopt;

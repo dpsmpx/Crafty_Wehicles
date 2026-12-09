@@ -87,6 +87,7 @@ final class UiActionCatalog {
         new Action("map_contract:combined_patrol","Combined patrol exercise",Group.ENGINEERING,Kind.COMMAND,"map_contract","combined_patrol",-1),
         new Action("map_contract:combined_freight","Combined freight exercise",Group.ENGINEERING,Kind.COMMAND,"map_contract","combined_freight",-1),
         new Action("map_contract:highland_basin","Highland basin — free exploration",Group.SANDBOX,Kind.COMMAND,"map_contract","highland_basin",-1),
+        new Action("map_contract:water_proving_ground","Water proving ground",Group.SANDBOX,Kind.COMMAND,"map_contract","water_proving_ground",-1),
         new Action("map_contract:ridge_expedition","Mountain ridge expedition",Group.ENGINEERING,Kind.COMMAND,"map_contract","ridge_expedition",-1),
         new Action("map_race_trial:dune_rally","Dune rally — long course",Group.RACE,Kind.COMMAND,"map_race_trial","dune_rally",-1),
         new Action("map_contract:ravine_freight","Ravine freight expedition",Group.ENGINEERING,Kind.COMMAND,"map_contract","ravine_freight",-1),
