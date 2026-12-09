@@ -1036,15 +1036,27 @@ inline void append_terrain_cell(Mesh& m,const Ground& g,double x,double z,double
     const auto color=surface_color(g.sample({x+s*0.5,0,z+s*0.5}).surface);
     triangle(m,a,c,b,color);triangle(m,d,b,c,color);
 }
+// All grid mesh variants use the exact same coordinate expression and
+// stored height at a vertex, even for non-binary spacing and large origins.
+inline Vec3 terrain_grid_vertex(const Ground& g,std::size_t x,std::size_t z){
+    const auto& f=*g.field;
+    return {f.x_origin()+double(x)*f.spacing(),f.heights()[z*f.width()+x]+g.height,f.z_origin()+double(z)*f.spacing()};
+}
+inline void append_terrain_grid_cell(Mesh& m,const Ground& g,std::size_t x,std::size_t z){
+    const auto& f=*g.field;
+    const auto a=terrain_grid_vertex(g,x,z),b=terrain_grid_vertex(g,x+1,z),
+        c=terrain_grid_vertex(g,x,z+1),d=terrain_grid_vertex(g,x+1,z+1);
+    const auto color=surface_color(g.sample({f.x_origin()+(double(x)+0.5)*f.spacing(),0,f.z_origin()+(double(z)+0.5)*f.spacing()}).surface);
+    triangle(m,a,c,b,color);triangle(m,d,b,c,color);
+}
 // Flat maps use an explicit render extent; physics outside remains infinite.
 inline std::optional<Mesh> terrain_mesh(const Ground& g,double flat_half_extent=32){
     if(!g.valid()||!std::isfinite(flat_half_extent)||flat_half_extent<=0||flat_half_extent>10000)return std::nullopt;
     Mesh m;
     if(g.field){
         if(g.field->width()<2||g.field->depth()<2)return std::nullopt;
-        const double s=g.field->spacing();
         for(std::size_t z=0;z+1<g.field->depth();++z)for(std::size_t x=0;x+1<g.field->width();++x)
-            append_terrain_cell(m,g,g.field->x_origin()+double(x)*s,g.field->z_origin()+double(z)*s,s);
+            append_terrain_grid_cell(m,g,x,z);
     }else append_terrain_cell(m,g,-flat_half_extent,-flat_half_extent,2*flat_half_extent);
     return m;
 }
@@ -1114,11 +1126,11 @@ inline bool terrain_lod_allowed(const TerrainBounds& b,const std::array<float,16
 // their vertical difference anywhere is bounded by twice its half-width.
 inline bool append_coarse_terrain_patch(Mesh& m,const Ground& g,std::size_t x,std::size_t z,double& max_error){
     constexpr std::size_t n=4;
+    if(!g.field||!g.valid()||g.field->width()<=n||g.field->depth()<=n||
+        x>=g.field->width()-n||z>=g.field->depth()-n)return false;
     const auto& f=*g.field;
     const auto spacing=f.spacing();
-    const auto p=[&](std::size_t i,std::size_t j){
-        return Vec3{f.x_origin()+double(x+i)*spacing,f.heights()[(z+j)*f.width()+x+i]+g.height,f.z_origin()+double(z+j)*spacing};
-    };
+    const auto p=[&](std::size_t i,std::size_t j){return terrain_grid_vertex(g,x+i,z+j);};
     const auto material=[&](std::size_t i,std::size_t j){
         return g.sample({f.x_origin()+(double(x+i)+0.5)*spacing,0,f.z_origin()+(double(z+j)+0.5)*spacing}).surface;
     };
@@ -1168,13 +1180,12 @@ inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,d
     const auto count=((nx+terrain_chunk_cells-1)/terrain_chunk_cells)*((nz+terrain_chunk_cells-1)/terrain_chunk_cells);
     if(count>max_terrain_chunks)return std::nullopt;
     chunks.reserve(count);
-    const auto spacing=f.spacing();
     for(std::size_t z=0;z<nz;z+=terrain_chunk_cells)for(std::size_t x=0;x<nx;x+=terrain_chunk_cells){
         const auto end_x=std::min(nx,x+terrain_chunk_cells),end_z=std::min(nz,z+terrain_chunk_cells);
         Mesh m;const auto vertices=(end_x-x)*(end_z-z)*6;
         m.vertices.reserve(vertices);m.indices.reserve(vertices);
         for(std::size_t iz=z;iz<end_z;++iz)for(std::size_t ix=x;ix<end_x;++ix)
-            append_terrain_cell(m,g,f.x_origin()+double(ix)*spacing,f.z_origin()+double(iz)*spacing,spacing);
+            append_terrain_grid_cell(m,g,ix,iz);
         if(m.vertices.empty())return std::nullopt;
         const auto bounds=terrain_bounds(m);
         TerrainChunk chunk{std::move(m),bounds};
@@ -1185,7 +1196,7 @@ inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,d
             const auto ex=std::min(end_x,ix+4),ez=std::min(end_z,iz+4);
             if(ex-ix==4&&ez-iz==4&&append_coarse_terrain_patch(coarse,g,ix,iz,error))continue;
             for(std::size_t j=iz;j<ez;++j)for(std::size_t i=ix;i<ex;++i)
-                append_terrain_cell(coarse,g,f.x_origin()+double(i)*spacing,f.z_origin()+double(j)*spacing,spacing);
+                append_terrain_grid_cell(coarse,g,i,j);
         }
         if(coarse.indices.size()*8<=chunk.mesh.indices.size()*7){
             chunk.coarse=std::move(coarse);chunk.lod_error=error;

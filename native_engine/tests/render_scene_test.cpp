@@ -468,7 +468,8 @@ int main(){
         check(!r::terrain_lod_allowed(chunks->front().bounds,identity,128,128,0),"orthographic full detail");
         auto invalid=*far;invalid[0]=std::numeric_limits<float>::quiet_NaN();
         check(!r::terrain_lod_allowed(chunks->front().bounds,invalid,128,128,0),"invalid projection full detail");
-        Mesh patch;double error=0;
+        r::Mesh patch;double error=0;
+        check(!r::append_coarse_terrain_patch(patch,Ground{},0,0,error)&&!r::append_coarse_terrain_patch(patch,lod_ground,32,0,error),"invalid coarse patch rejected");
         heights[2*33+2]+=5;
         field=Heightfield::create(33,33,-16,-16,1,heights);
         check(bool(field),"sharp LOD fixture");lod_ground.field=std::make_shared<Heightfield>(*field);
