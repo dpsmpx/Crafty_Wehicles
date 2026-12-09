@@ -3,7 +3,7 @@
 #include <array>
 namespace cv::play {
 using namespace cv::physics;
-// Bounded 2D route planner for the built-in 64 m arenas. Static
+// Bounded 2D route planner for legacy and large arenas. Static
 // obstacle bounds are expanded by the vehicle's conservative footprint.
 // No collision response, position update, or network authority here.
 struct NavRect {double x0{},z0{},x1{},z1{};};
@@ -20,19 +20,43 @@ inline bool nav_clear(Vec3 a,Vec3 b,const std::vector<NavRect>& obstacles){
     }
     return true;
 }
-inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles){
-    if(!finite(from)||!finite(to)||std::abs(from.x)>30||std::abs(from.z)>30||
-       std::abs(to.x)>30||std::abs(to.z)>30)return std::nullopt;
+// Preserve the legacy 2 m grid and its tie order. Larger authored maps
+// use their own rectangle with a 2 m edge inset and at most 65 nodes
+// per axis. This is horizontal obstacle planning, not terrain traversal.
+struct NavArea {
+    double x0=-30,z0=-30,x1=30,z1=30;
+    bool valid()const{
+        return std::isfinite(x0)&&std::isfinite(z0)&&std::isfinite(x1)&&std::isfinite(z1)&&
+            x1>x0&&z1>z0&&x1-x0<=256&&z1-z0<=256;
+    }
+    bool contains(Vec3 p)const{
+        return finite(p)&&p.x>=x0&&p.x<=x1&&p.z>=z0&&p.z<=z1;
+    }
+};
+inline NavArea navigation_area(const Ground& ground){
+    if(!ground.field)return {};
+    const auto& f=*ground.field;
+    const double x=f.x_origin(),z=f.z_origin();
+    const double width=double(f.width()-1)*f.spacing(),depth=double(f.depth()-1)*f.spacing();
+    if(width<=64&&depth<=64)return {};
+    return {x+2,z+2,x+width-2,z+depth-2};
+}
+inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles,NavArea area={}){
+    if(!area.valid()||!area.contains(from)||!area.contains(to))return std::nullopt;
     if(nav_clear(from,to,obstacles))return to;
-    constexpr int side=31,count=side*side;
-    const auto point=[](int i){return Vec3{double(i%side*2-30),0,double(i/side*2-30)};};
-    std::array<int,count> parent,queue;
-    parent.fill(-1);
+    constexpr int max_side=65,max_count=max_side*max_side;
+    const int nx=std::min(max_side,1+static_cast<int>(std::ceil((area.x1-area.x0)/2)));
+    const int nz=std::min(max_side,1+static_cast<int>(std::ceil((area.z1-area.z0)/2)));
+    const int count=nx*nz;
+    const double dx=(area.x1-area.x0)/(nx-1),dz=(area.z1-area.z0)/(nz-1);
+    const auto point=[&](int i){return Vec3{area.x0+double(i%nx)*dx,0,area.z0+double(i/nx)*dz};};
+    std::array<int,max_count> parent,queue;
+    std::fill_n(parent.begin(),count,-1);
     // Find a reachable start cell near the actual continuous position.
     int start=-1;double distance=1e30;
     for(int i=0;i<count;++i){
         const auto p=point(i);const double d=std::hypot(p.x-from.x,p.z-from.z);
-        if(d<distance&&d<=3&&nav_clear(from,p,obstacles)){distance=d;start=i;}
+        if(d<distance&&d<=1.5*std::max(dx,dz)&&nav_clear(from,p,obstacles)){distance=d;start=i;}
     }
     if(start<0)return std::nullopt;
     int read=0,write=0,finish=-1;queue[write++]=start;parent[start]=start;
@@ -41,9 +65,9 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
         const int i=queue[read++];const auto p=point(i);
         if(nav_clear(p,to,obstacles)){finish=i;break;}
         for(const auto& s:steps){
-            const int x=i%side+s[0],z=i/side+s[1];
-            if(x<0||x>=side||z<0||z>=side)continue;
-            const int j=z*side+x;
+            const int x=i%nx+s[0],z=i/nx+s[1];
+            if(x<0||x>=nx||z<0||z>=nz)continue;
+            const int j=z*nx+x;
             if(parent[j]>=0||!nav_clear(p,point(j),obstacles))continue;
             parent[j]=i;queue[write++]=j;
         }
@@ -179,7 +203,7 @@ struct BotNavigation {
             (detour()&&std::hypot(waypoint->x-v.body().pose().center.x,waypoint->z-v.body().pose().center.z)<1.5)){
             destination=target;next_plan=tick+30;++plans;
             obstacles=navigation_obstacles(arena,v,ignore_target);
-            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles);
+            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(arena.ground()));
             if(!waypoint)++blocked;
         }
         return waypoint;

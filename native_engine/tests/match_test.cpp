@@ -102,6 +102,28 @@ int main(){
     check(detour&&nav_clear({0,0,-10},*detour,wall)&&std::abs(detour->x)>3,"wall detour");
     check(!navigation_waypoint({0,0,-10},{0,0,10},{{-30,-1,30,1}}),"no route through sealed barrier");
     check(!navigation_waypoint({0,0,0},{31,0,0},{}),"bounded arena");
+    // Large, shifted, rectangular grid; retain the legacy default above.
+    const NavArea large{-126,-126,126,126};
+    const Vec3 origin{0,0,-100},destination{0,0,100};
+    const std::vector<NavRect> wide_wall{{-40,-5,40,5}};
+    auto wide=navigation_waypoint(origin,destination,wide_wall,large);
+    check(wide&&large.contains(*wide)&&nav_clear(origin,*wide,wide_wall)&&std::abs(wide->x)>40,"large arena detour");
+    auto repeat=navigation_waypoint(origin,destination,wide_wall,large);
+    check(repeat&&wide&&repeat->x==wide->x&&repeat->z==wide->z,"large navigation deterministic");
+    check(!navigation_waypoint(origin,destination,{{-126,-5,126,5}},large),"large sealed barrier");
+    check(!navigation_waypoint(origin,{0,0,127},{},large),"large bounds enforced");
+    check(!navigation_waypoint(origin,destination,{},NavArea{0,0,300,300}),"oversize area refused");
+    check(!navigation_waypoint(origin,destination,{},NavArea{0,0,0,1}),"degenerate area refused");
+    Ground shifted;
+    auto field=Heightfield::create(33,17,100,-80,8,std::vector<double>(33*17));
+    check(bool(field),"shifted navigation fixture");
+    shifted.field=std::make_shared<Heightfield>(*field);
+    const auto area=navigation_area(shifted);
+    check(area.valid()&&area.x0==102&&area.x1==354&&area.z0==-78&&area.z1==46,"rectangular map bounds");
+    const auto offset=navigation_waypoint({110,0,-60},{340,0,30},{},area);
+    check(offset&&offset->x==340&&offset->z==30,"offset direct route");
+    const auto around=navigation_waypoint({120,0,-20},{340,0,-20},{{200,-35,220,-5}},area);
+    check(around&&area.contains(*around)&&nav_clear({120,0,-20},*around,{{200,-35,220,-5}}),"rectangular detour");
     auto direct=navigation_waypoint({0,0,0},{4,0,4},{});
     check(direct&&direct->x==4&&direct->z==4,"direct route");
     check(nav_escape_clear({2,0,0},{6,0,0},wall),"escape expanded obstacle");
