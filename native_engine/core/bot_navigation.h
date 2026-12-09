@@ -22,7 +22,7 @@ inline bool nav_clear(Vec3 a,Vec3 b,const std::vector<NavRect>& obstacles){
 }
 // Preserve the legacy 2 m grid and its tie order. Larger authored maps
 // use their own rectangle with a 2 m edge inset and at most 65 nodes
-// per axis. This is horizontal obstacle planning, not terrain traversal.
+// per axis. Terrain-aware checks are enabled only on large heightfields.
 struct NavArea {
     double x0=-30,z0=-30,x1=30,z1=30;
     bool valid()const{
@@ -41,9 +41,89 @@ inline NavArea navigation_area(const Ground& ground){
     if(width<=64&&depth<=64)return {};
     return {x+2,z+2,x+width-2,z+depth-2};
 }
-inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles,NavArea area={}){
+inline bool navigation_uses_terrain(const Ground& ground){
+    if(!ground.field)return false;
+    const auto& f=*ground.field;
+    return double(f.width()-1)*f.spacing()>64||double(f.depth()-1)*f.spacing()>64;
+}
+// Conservative default for ordinary wheeled bots, not a vehicle capability
+// model. Test each crossed planar triangle and finite water rectangle.
+inline constexpr double nav_min_normal_y=0.82,nav_max_water_depth=0.35;
+inline bool nav_terrain_clear(const Ground& ground,Vec3 a,Vec3 b){
+    if(!finite(a)||!finite(b)||!finite(b-a))return false;
+    if(!ground.field)return true;
+    const auto& f=*ground.field;
+    const auto delta=b-a;
+    const auto within=[&](Vec3 p){
+        return p.x>=f.x_origin()&&p.z>=f.z_origin()&&
+            p.x<=f.x_origin()+double(f.width()-1)*f.spacing()&&
+            p.z<=f.z_origin()+double(f.depth()-1)*f.spacing();
+    };
+    if(!within(a)||!within(b)||ground.water.size()>max_water_regions)return false;
+    const auto acceptable=[&](Vec3 p){
+        const auto water=ground.water_at(p);
+        return ground.sample(p).normal.y>=nav_min_normal_y&&(!water||water->depth<=nav_max_water_depth);
+    };
+    if(!acceptable(a)||!acceptable(b))return false;
+    std::array<double,2*Heightfield::max_dimension+4*max_water_regions+2> cuts;
+    std::size_t count=0;cuts[count++]=0;cuts[count++]=1;
+    const auto cut=[&](double start,double d,double value){
+        if(d==0)return;
+        const double t=(value-start)/d;
+        if(t>0&&t<1)cuts[count++]=t;
+    };
+    const auto grid=[&](double start,double d,double origin,std::size_t n){
+        if(d==0)return;
+        const double spacing=f.spacing();
+        const auto first=static_cast<std::size_t>(std::ceil(std::clamp((std::min(start,start+d)-origin)/spacing,0.0,double(n-1))));
+        const auto last=static_cast<std::size_t>(std::floor(std::clamp((std::max(start,start+d)-origin)/spacing,0.0,double(n-1))));
+        for(auto i=first;i<=last;++i)cut(start,d,origin+double(i)*spacing);
+    };
+    grid(a.x,delta.x,f.x_origin(),f.width());
+    grid(a.z,delta.z,f.z_origin(),f.depth());
+    for(const auto& w:ground.water){
+        cut(a.x,delta.x,w.x_min);cut(a.x,delta.x,w.x_max);
+        cut(a.z,delta.z,w.z_min);cut(a.z,delta.z,w.z_max);
+    }
+    std::sort(cuts.begin(),cuts.begin()+static_cast<std::ptrdiff_t>(count));
+    const auto point=[&](double t){return a+delta*t;};
+    const auto u=[&](Vec3 p){return (p.x-f.x_origin())/f.spacing();};
+    const auto v=[&](Vec3 p){return (p.z-f.z_origin())/f.spacing();};
+    const auto interval=[&](double lo,double hi){
+        if(hi<=lo)return true;
+        const auto mid=point((lo+hi)*0.5);
+        if(ground.sample(mid).normal.y<nav_min_normal_y)return false;
+        // Bed height is linear on this triangle, so its minimum over
+        // the water-clipped segment is at an endpoint.
+        for(const auto& w:ground.water){
+            if(mid.x<w.x_min||mid.x>w.x_max||mid.z<w.z_min||mid.z>w.z_max)continue;
+            const double bed=std::min(ground.sample(point(lo)).height,ground.sample(point(hi)).height);
+            if(w.level-bed>nav_max_water_depth)return false;
+        }
+        return true;
+    };
+    for(std::size_t i=1;i<count;++i){
+        const double lo=cuts[i-1],hi=cuts[i];
+        if(hi<=lo)continue;
+        const auto mid=point((lo+hi)*0.5);
+        const auto ix=std::min(std::floor(std::max(0.0,u(mid))),double(f.width()-2));
+        const auto iz=std::min(std::floor(std::max(0.0,v(mid))),double(f.depth()-2));
+        const auto diagonal=[&](double t){const auto p=point(t);return u(p)+v(p)-ix-iz-1;};
+        const double da=diagonal(lo),db=diagonal(hi);
+        if((da<0&&db>0)||(da>0&&db<0)){
+            const double split=lo+(hi-lo)*(-da/(db-da));
+            if(!interval(lo,split)||!interval(split,hi))return false;
+        }else if(!interval(lo,hi))return false;
+    }
+    return true;
+}
+inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles,NavArea area={},const Ground* terrain=nullptr){
     if(!area.valid()||!area.contains(from)||!area.contains(to))return std::nullopt;
-    if(nav_clear(from,to,obstacles))return to;
+    const auto clear=[&](Vec3 a,Vec3 b){
+        return nav_clear(a,b,obstacles)&&(!terrain||nav_terrain_clear(*terrain,a,b));
+    };
+    if(clear(from,to))return to;
+    if(terrain&&(!nav_terrain_clear(*terrain,from,from)||!nav_terrain_clear(*terrain,to,to)))return std::nullopt;
     constexpr int max_side=65,max_count=max_side*max_side;
     const int nx=std::min(max_side,1+static_cast<int>(std::ceil((area.x1-area.x0)/2)));
     const int nz=std::min(max_side,1+static_cast<int>(std::ceil((area.z1-area.z0)/2)));
@@ -56,19 +136,20 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
     int start=-1;double distance=1e30;
     for(int i=0;i<count;++i){
         const auto p=point(i);const double d=std::hypot(p.x-from.x,p.z-from.z);
-        if(d<distance&&d<=1.5*std::max(dx,dz)&&nav_clear(from,p,obstacles)){distance=d;start=i;}
+        if(d<distance&&d<=1.5*std::max(dx,dz)&&clear(from,p)){distance=d;start=i;}
     }
     if(start<0)return std::nullopt;
     int read=0,write=0,finish=-1;queue[write++]=start;parent[start]=start;
     constexpr std::array<std::array<int,2>,4> steps{{{{1,0}},{{0,1}},{{-1,0}},{{0,-1}}}};
     while(read<write){
         const int i=queue[read++];const auto p=point(i);
-        if(nav_clear(p,to,obstacles)){finish=i;break;}
+        // Avoid testing thousands of long terrain rays during BFS.
+        if((!terrain||std::hypot(p.x-to.x,p.z-to.z)<=3*std::max(dx,dz))&&clear(p,to)){finish=i;break;}
         for(const auto& s:steps){
             const int x=i%nx+s[0],z=i/nx+s[1];
             if(x<0||x>=nx||z<0||z>=nz)continue;
             const int j=z*nx+x;
-            if(parent[j]>=0||!nav_clear(p,point(j),obstacles))continue;
+            if(parent[j]>=0||!clear(p,point(j)))continue;
             parent[j]=i;queue[write++]=j;
         }
     }
@@ -76,7 +157,7 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
     // Farthest visible point on the discovered route, reducing grid turns.
     for(int i=finish;;i=parent[i]){
         const auto p=point(i);
-        if(nav_clear(from,p,obstacles)&&std::hypot(p.x-from.x,p.z-from.z)>0.5)return p;
+        if(clear(from,p)&&std::hypot(p.x-from.x,p.z-from.z)>0.5)return p;
         if(i==start)break;
     }
     return std::nullopt;
@@ -92,9 +173,10 @@ inline std::vector<NavRect> navigation_obstacles(const Arena& arena,const Vehicl
                 std::max(std::abs(b.low.z-center.z),std::abs(b.high.z-center.z)))+0.3);
         }
     std::vector<NavRect> out;
+    const bool terrain_aware=navigation_uses_terrain(arena.ground());
     for(const auto& [id,box]:arena.world().obstacles()){
         (void)id;const auto b=bounds(box);
-        if(b.high.y<0.25||b.low.y>center.y+2.5)continue;
+        if(!terrain_aware&&(b.high.y<0.25||b.low.y>center.y+2.5))continue;
         out.push_back({b.low.x-clearance,b.low.z-clearance,b.high.x+clearance,b.high.z+clearance});
     }
     // Dynamic bodies (including cargo and fragments) are sampled at the
@@ -108,7 +190,7 @@ inline std::vector<NavRect> navigation_obstacles(const Arena& arena,const Vehicl
         if(shape.boxes.empty())continue;
         auto b=bounds(shape.boxes.front());
         for(const auto& box:shape.boxes)b=unite(b,bounds(box));
-        if(b.high.y<0.25||b.low.y>center.y+2.5)continue;
+        if(!terrain_aware&&(b.high.y<0.25||b.low.y>center.y+2.5))continue;
         // Short lookahead expands the occupied rectangle along motion.
         const auto motion=body.velocity()*0.25;
         out.push_back({b.low.x-clearance+std::min(0.0,motion.x),b.low.z-clearance+std::min(0.0,motion.z),
@@ -203,7 +285,8 @@ struct BotNavigation {
             (detour()&&std::hypot(waypoint->x-v.body().pose().center.x,waypoint->z-v.body().pose().center.z)<1.5)){
             destination=target;next_plan=tick+30;++plans;
             obstacles=navigation_obstacles(arena,v,ignore_target);
-            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(arena.ground()));
+            const auto& ground=arena.ground();
+            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(ground),navigation_uses_terrain(ground)?&ground:nullptr);
             if(!waypoint)++blocked;
         }
         return waypoint;
@@ -213,7 +296,13 @@ struct BotNavigation {
         const bool need=v.cab_operational()&&std::hypot(target.x-center.x,target.z-center.z)>stop_radius;
         if(tick%10==0||!recovery.tracking){
             auto heading=rotate(v.body().pose().rotation,{0,0,1});heading.y=0;
-            rear_clear=norm(heading)>1e-6&&nav_escape_clear(center,center-heading*(4.0/norm(heading)),navigation_obstacles(arena,v));
+            rear_clear=false;
+            if(norm(heading)>1e-6){
+                const auto rear=center-heading*(4.0/norm(heading));
+                const auto& ground=arena.ground();
+                rear_clear=nav_escape_clear(center,rear,navigation_obstacles(arena,v))&&
+                    (!navigation_uses_terrain(ground)||(navigation_area(ground).contains(rear)&&nav_terrain_clear(ground,center,rear)));
+            }
         }
         const bool prior=reversing;
         reversing=recovery.update(tick,center,need,rear_clear);

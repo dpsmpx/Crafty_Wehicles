@@ -1254,3 +1254,6 @@ Base 2d076c0 Android green, Linux/Windows/Godot running when checked. Shared gri
 
 ### W02g1 — bounded navigation foundation (CI pending)
 Base c6a10cc Native 48216777739 and Godot 48216778024 green. Explicit rectangular navigation area from large heightfield bounds, 2 m inset, at most 4225 nodes, deterministic legacy grid preserved, invalid/oversized area rejection and regression tests. No new arena selection or slope/water routing yet; next terrain-aware traversal and validated balanced arena spawns/objectives. See WORLD_EXPANSION.md.
+
+### W02g2 — terrain-aware navigation (CI pending)
+Large heightfields only: exact grid/triangle/water interval traversal, provisional slope and immersion thresholds, bounded goal visibility probes, terrain-checked reverse recovery, conservative elevated obstacle handling and regression fixtures. Legacy behavior unchanged. No physics, format or protocol changes. W02g3: validated large offline arena layouts and spawn/objective integration.
