@@ -1269,8 +1269,16 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
     }
     return str(env,out);
 }
-extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_discoverLan(JNIEnv* env,jclass,jstring destinations){
-    // No activity handle, renderer access or shared simulation state.
+extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_NativeActivity_discoverLan(JNIEnv* env,jclass,jstring destinations,jobject cancel_token){
+    // Scan-owned cancellation token; no renderer or simulation state.
+    if(!cancel_token)return str(env,"ERROR: discovery token unavailable");
+    auto token_class=env->GetObjectClass(cancel_token);
+    if(!token_class)return nullptr;
+    auto get=env->GetMethodID(token_class,"get","()Z");
+    env->DeleteLocalRef(token_class);
+    if(!get)return nullptr;
+    const auto cancelled=[&]{return env->ExceptionCheck()||env->CallBooleanMethod(cancel_token,get)==JNI_TRUE||env->ExceptionCheck();};
+    const auto cancelled_result=[&]()->jstring{return env->ExceptionCheck()?nullptr:str(env,"CANCELLED");};
     try{
         cv::net::SocketRuntime runtime;if(!runtime.ready())return str(env,"ERROR: network unavailable");
         std::random_device random;const auto nonce=(std::uint64_t(random())<<32)^std::uint64_t(random());
@@ -1283,22 +1291,28 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             extra=data;env->ReleaseStringUTFChars(destinations,data);
         }
         const auto targets=net::discovery_destinations(extra);
+        bool sent=false;
         const auto query=[&]{
             for(const auto& ip:targets){
-                probe->query(ip);
-                probe->query(ip,net::editor_discovery_fallback_port);
+                if(cancelled())break;
+                if(probe->query(ip))sent=true;
+                if(probe->query(ip,net::editor_discovery_fallback_port))sent=true;
             }
         };
         const auto start=Clock::now();
+        if(cancelled())return cancelled_result();
         query();
-        bool repeated=false;
+        unsigned rounds=1;
         while(Clock::now()-start<std::chrono::milliseconds(750)){
+            if(cancelled())return cancelled_result();
             probe->poll();
-            if(!repeated&&Clock::now()-start>=std::chrono::milliseconds(250)){
-                repeated=true;query();
+            if(rounds<3&&Clock::now()-start>=std::chrono::milliseconds(250*rounds)){
+                ++rounds;query();
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+        if(cancelled())return cancelled_result();
+        if(!sent)return str(env,"ERROR: discovery send failed");
         probe->poll();std::string out;
         for(const auto& room:probe->rooms()){
             const auto& info=room.info;
