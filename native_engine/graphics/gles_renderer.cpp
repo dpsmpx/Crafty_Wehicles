@@ -262,6 +262,7 @@ void GlesRenderer::abandon(){
     base_program_=composite_=composite_vao_=material_texture_=0;base_vp_=-1;
     scene_sampler_=scene_texel_=fxaa_uniform_=brightness_uniform_=-1;
     composite_failed_=texture_failed_=false;boxes_={};cylinders_={};cylinders_low_={};terrain_={};standard_blocks_={};
+    terrain_chunks_.clear(); // old context owns the abandoned GL handles
     experimental_compound_=false;
     full_cylinders_={};small_cylinders_={};
     visible_boxes_={};visible_cylinders_={};lod_boxes_={};merged_blocks_={};visible_blocks_={};
@@ -422,8 +423,12 @@ bool GlesRenderer::present(int rw,int rh,int width,int height,bool linear,bool f
     glBindVertexArray(0);glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);glDepthMask(GL_TRUE);
     return gl_ok(error_,"composite presentation");
 }
+void GlesRenderer::release_terrain_chunks(){
+    for(auto& chunk:terrain_chunks_)destroy(chunk.mesh);
+    terrain_chunks_.clear();
+}
 void GlesRenderer::release(){
-    release_target();destroy(boxes_);destroy(cylinders_);destroy(cylinders_low_);destroy(terrain_);destroy(standard_blocks_);
+    release_target();destroy(boxes_);destroy(cylinders_);destroy(cylinders_low_);destroy(terrain_);release_terrain_chunks();destroy(standard_blocks_);
     for(auto& variant:variants_)if(variant.program)glDeleteProgram(variant.program);
     if(base_program_)glDeleteProgram(base_program_);
     if(composite_)glDeleteProgram(composite_);
@@ -540,7 +545,24 @@ bool GlesRenderer::initialize(){
 }
 bool GlesRenderer::set_terrain(const Mesh& mesh){
     if(!ready()){error_="renderer not initialized";return false;}
-    return upload(terrain_,mesh);
+    if(!upload(terrain_,mesh))return false;
+    release_terrain_chunks();return true;
+}
+bool GlesRenderer::set_terrain(const Ground& ground,double flat_half_extent){
+    if(!ready()){error_="renderer not initialized";return false;}
+    auto chunks=cv::render::terrain_chunks(ground,flat_half_extent);
+    if(!chunks||chunks->empty()){error_="invalid terrain";return false;}
+    if(chunks->size()==1)return set_terrain(chunks->front().mesh);
+    // Keep the previous terrain until every replacement chunk is uploaded.
+    std::vector<GpuTerrainChunk> staged;staged.reserve(chunks->size());
+    const auto discard=[&](){for(auto& chunk:staged)destroy(chunk.mesh);};
+    try{
+        for(const auto& chunk:*chunks){
+            staged.emplace_back();staged.back().bounds=chunk.bounds;
+            if(!upload(staged.back().mesh,chunk.mesh)){discard();return false;}
+        }
+    }catch(...){discard();throw;}
+    destroy(terrain_);release_terrain_chunks();terrain_chunks_.swap(staged);return true;
 }
 bool GlesRenderer::draw(GpuMesh& mesh,const std::vector<PackedInstance>& instances,DrawStats& stats){
     if(instances.empty())return true;
@@ -637,18 +659,31 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
     stats.scale_fallback=wants_scale&&!offscreen;stats.post_fallback=wants_post&&!(post&&offscreen);stats.texture=textured;stats.base_shader=base;stats.samples=multisampled?samples:0;stats.msaa_fallback=samples!=0&&!multisampled;bool ok=true;
     // The per-draw uniform selects the baked stream; generic attribute
     // values may become unspecified after drawing an enabled array.
-    if(terrain_.vao){
+    const auto planes=clip_planes(vp);
+    if(terrain_.vao||!terrain_chunks_.empty()){
         static const std::vector<PackedInstance> identity=[]{
             PackedInstance p;p.model={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
             p.normal={1,0,0,0,1,0,0,0,1};p.color={1,1,1};return std::vector<PackedInstance>{p};
         }();
-        ok=draw(terrain_,identity,stats);
+        if(terrain_.vao){
+            stats.terrain_chunks=1;stats.terrain_triangles=static_cast<std::size_t>(terrain_.count)/3;
+            ok=draw(terrain_,identity,stats);
+        }else{
+            stats.terrain_chunks=terrain_chunks_.size();
+            for(auto& chunk:terrain_chunks_){
+                const auto triangles=static_cast<std::size_t>(chunk.mesh.count)/3;
+                if(terrain_outside_frustum(chunk.bounds,planes)){
+                    ++stats.terrain_culled_chunks;stats.terrain_culled_triangles+=triangles;continue;
+                }
+                stats.terrain_triangles+=triangles;
+                if(!draw(chunk.mesh,identity,stats)){ok=false;break;}
+            }
+        }
     }
     if(ok){
         // Validate original limits before filtering or splitting.
         if(b.boxes.size()>32768||b.cylinders.size()>32768){error_="invalid instance batch";ok=false;}
         else{
-            const auto planes=clip_planes(vp);
             merged_blocks_.clear();
             const auto& selected=select_box_lod(b,vp,stats.render_width,stats.render_height,lod_boxes_,
                 experimental_compound_?&merged_blocks_:nullptr);

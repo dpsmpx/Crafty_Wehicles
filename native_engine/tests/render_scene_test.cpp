@@ -384,6 +384,54 @@ int main(){
         auto p=(a.position+b.position+c.position)/3;auto sample=g.sample(p);
         check(near(p.y,sample.height)&&dot(a.normal,sample.normal)>0.999,"terrain parity");
     }
+    {
+        Ground terrain_ground;terrain_ground.height=1.5;
+        constexpr std::size_t nx=35,nz=18;
+        std::vector<double> heights(nx*nz);
+        std::vector<Surface> materials((nx-1)*(nz-1));
+        for(std::size_t iz=0;iz<nz;++iz)for(std::size_t ix=0;ix<nx;++ix)
+            heights[iz*nx+ix]=std::sin(double(ix)*0.3)*std::cos(double(iz)*0.2)*5;
+        for(std::size_t k=0;k<materials.size();++k)materials[k]=static_cast<Surface>(k%6);
+        auto field=Heightfield::create(nx,nz,-34,-16,2,heights,materials);
+        check(bool(field),"rectangular terrain");
+        terrain_ground.field=std::make_shared<Heightfield>(*field);
+        auto chunks=r::terrain_chunks(terrain_ground);
+        check(chunks&&chunks->size()==6,"partial rectangular terrain chunks");
+        std::vector<unsigned> coverage(materials.size());
+        std::size_t indices=0;
+        for(const auto& chunk:*chunks){
+            check(chunk.mesh.vertices.size()<=16*16*6&&chunk.mesh.indices.size()==chunk.mesh.vertices.size(),"bounded chunk mesh");
+            indices+=chunk.mesh.indices.size();
+            for(const auto& vertex:chunk.mesh.vertices){
+                const auto p=vertex.position;
+                check(p.x>=chunk.bounds.lower.x&&p.x<=chunk.bounds.upper.x&&p.y>=chunk.bounds.lower.y&&p.y<=chunk.bounds.upper.y&&p.z>=chunk.bounds.lower.z&&p.z<=chunk.bounds.upper.z,"terrain bounds cover vertices");
+                check(near(p.y,terrain_ground.sample(p).height),"terrain shared edge height");
+            }
+            for(std::size_t k=0;k<chunk.mesh.vertices.size();k+=3){
+                const auto& a=chunk.mesh.vertices[k];const auto& c=chunk.mesh.vertices[k+1];const auto& e=chunk.mesh.vertices[k+2];
+                const auto p=(a.position+c.position+e.position)/3;
+                const auto ground_sample=terrain_ground.sample(p);
+                check(near(p.y,ground_sample.height)&&dot(a.normal,ground_sample.normal)>0.999&&norm(a.color-r::surface_color(ground_sample.surface))<1e-6,"chunk physics and material parity");
+                const auto ix=static_cast<std::size_t>((p.x+34)/2),iz=static_cast<std::size_t>((p.z+16)/2);
+                check(ix<nx-1&&iz<nz-1,"triangle in expected cell");++coverage[iz*(nx-1)+ix];
+            }
+        }
+        check(indices==materials.size()*6&&std::all_of(coverage.begin(),coverage.end(),[](auto n){return n==2;}),"all cells covered exactly twice");
+        const r::Matrix unit_clip{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        auto planes=r::clip_planes(unit_clip);
+        check(!r::terrain_outside_frustum({{-1,-1,-1},{1,1,1}},planes)&&!r::terrain_outside_frustum({{1,0,0},{2,1,1}},planes),"touching chunks retained");
+        check(r::terrain_outside_frustum({{2,0,0},{3,1,1}},planes)&&r::terrain_outside_frustum({{-1,-1,-4},{1,1,-2}},planes),"offscreen and near-clipped chunks rejected");
+        planes[0].v[0]=std::numeric_limits<double>::quiet_NaN();
+        check(!r::terrain_outside_frustum({{2,0,0},{3,1,1}},planes),"invalid clip retains terrain");
+        auto flat_chunks=r::terrain_chunks(Ground{});
+        check(flat_chunks&&flat_chunks->size()==1&&flat_chunks->front().mesh.indices.size()==6,"flat terrain fallback");
+        check(!r::terrain_chunks(Ground{},0),"invalid terrain extent rejected");
+        auto maximum=Heightfield::create(129,129,0,0,1,std::vector<double>(129*129));
+        check(bool(maximum),"maximum heightfield");
+        Ground max_ground;max_ground.field=std::make_shared<Heightfield>(*maximum);
+        auto max_chunks=r::terrain_chunks(max_ground);
+        check(max_chunks&&max_chunks->size()==r::max_terrain_chunks,"maximum chunk budget");
+    }
     auto b=Body::box({0,3,0},{1,1,1},10);
     check(b&&b->reset({{0,3,0},{}},{12,0,0})&&b->step(1.0/120,{},std::nullopt),"interpolation setup");
     check(near(r::interpolated(*b,0.5).center.x,0.05),"interpolated position");

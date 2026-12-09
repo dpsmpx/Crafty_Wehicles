@@ -17,6 +17,7 @@ struct DrawStats {
     bool msaa_fallback{},single_sample_depth{};
     // Scene component counters exclude the separate terrain draw.
     std::size_t source_components{},box_lod_saved{},culled_components{},cylinder_lod_components{},merged_components_saved{};
+    std::size_t terrain_chunks{},terrain_culled_chunks{},terrain_triangles{},terrain_culled_triangles{};
 };
 class GlesRenderer {
     struct GpuMesh {
@@ -48,6 +49,9 @@ class GlesRenderer {
     void release_target_depth();
     void release_target();
     GpuMesh boxes_,cylinders_,cylinders_low_,terrain_,standard_blocks_;
+    struct GpuTerrainChunk {GpuMesh mesh;TerrainBounds bounds;};
+    std::vector<GpuTerrainChunk> terrain_chunks_;
+    void release_terrain_chunks();
     std::vector<PackedInstance> full_cylinders_,small_cylinders_;
     std::vector<PackedInstance> visible_boxes_,visible_cylinders_,lod_boxes_,merged_blocks_,visible_blocks_;
     std::string error_;
@@ -64,6 +68,7 @@ public:
     bool ready()const{return base_program_!=0;}
     const std::string& error()const{return error_;}
     bool set_terrain(const Mesh&);
+    bool set_terrain(const Ground&,double flat_half_extent=32);
     // Native experiment only; the Android game never enables this path.
     // Promotion requires passing the unchanged visual acceptance gate.
     void set_experimental_compound(bool enabled){experimental_compound_=enabled;}

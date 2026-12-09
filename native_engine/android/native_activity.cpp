@@ -230,8 +230,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         // GLSurfaceView supplies a newly created current context. Old GL
         // handles no longer belong to it; never delete them in the new context.
         a->renderer.abandon();a->gallery_renderer.abandon();a->gallery_index=-1;a->gpu.abandon();a->reset_clock();a->cap=-1;a->swap=-1;a->last_scale=-1;a->last_render_width=a->last_render_height=0;
-        auto mesh=cv::render::terrain_mesh(a->playback?a->playback->ground():a->session.ground(),120);
-        if(!mesh||!a->renderer.initialize()||!a->renderer.set_terrain(*mesh))
+        if(!a->renderer.initialize()||!a->renderer.set_terrain(a->playback?a->playback->ground():a->session.ground(),120))
             return str(env,"ERROR: "+a->renderer.error());
         a->uploaded_terrain=a->playback?UINT64_MAX:a->session.terrain_revision();
         a->gpu.initialize();
@@ -267,8 +266,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             log(*a,"timing_epoch reason=pacing_reference display_hz="+(refresh>0?std::to_string(refresh):"N/A")+" target_hz="+std::to_string(target));
         }
         if(a->uploaded_terrain!=a->session.terrain_revision()){
-            auto mesh=cv::render::terrain_mesh(a->session.ground(),120);
-            if(!mesh||!a->renderer.set_terrain(*mesh))return str(env,"ERROR: terrain upload");
+            if(!a->renderer.set_terrain(a->session.ground(),120))return str(env,"ERROR: terrain upload");
             a->uploaded_terrain=a->session.terrain_revision();
             a->reset_clock();log(*a,"timing_epoch reason=terrain_upload");
         }
@@ -428,7 +426,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 <<" reused_bytes="<<stats->reused_bytes<<" upload_batches="<<stats->upload_batches<<" reused_batches="<<stats->reused_batches
                 <<" source_components="<<stats->source_components<<" box_lod_saved="<<stats->box_lod_saved
                 <<" culled_components="<<stats->culled_components<<" cylinder_lod_components="<<stats->cylinder_lod_components
-                <<" merged_components_saved="<<stats->merged_components_saved;
+                <<" merged_components_saved="<<stats->merged_components_saved
+                <<" terrain_chunks="<<stats->terrain_chunks<<" terrain_culled_chunks="<<stats->terrain_culled_chunks
+                <<" terrain_triangles="<<stats->terrain_triangles<<" terrain_culled_triangles="<<stats->terrain_culled_triangles;
             log(*a,line.str());a->reset_perf();
         }
         if(a->interval_ms<1000)return nullptr;
@@ -465,6 +465,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                <<" | stalls "<<s.stutters<<" | freezes "<<s.freezes<<" | dropped ticks "<<s.dropped_ticks
                <<"\nDraws "<<stats->draws<<" | tris "<<stats->triangles<<" | bodies "<<(a->session.lan()?std::string("N/A"):std::to_string(a->session.editing()?0:a->session.vehicle().world().body_count()))
                <<" | mode "<<(a->session.editing()?"edit":"play")
+               <<"\nTerrain chunks "<<(stats->terrain_chunks-stats->terrain_culled_chunks)<<"/"<<stats->terrain_chunks<<" | tris "<<stats->terrain_triangles
                <<" | spring "<<(coil==JNI_TRUE?"coil":"simple")<<" | cap "<<a->cap<<" | swap request "<<(a->swap_ok?"OK":"N/A");
         }
         if(a->session.editing()){auto shared=a->session.shared_status();if(!shared.empty())gameplay<<"\nShared editor | "<<shared;}
@@ -992,8 +993,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevi
         // CRP1 has an explicitly neutral terrain; CRP2 owns recorded terrain.
         // On exit the renderer reloads the untouched garage terrain.
         a->uploaded_terrain=UINT64_MAX;
-        auto mesh=render::terrain_mesh(archive->ground,120);
-        if(!mesh||!a->renderer.set_terrain(*mesh))return JNI_FALSE;
+        if(!a->renderer.set_terrain(archive->ground,120))return JNI_FALSE;
         a->playback.emplace(std::move(*archive));a->replay_frame_last={};
         return JNI_TRUE;
     }catch(...){a->playback.reset();return JNI_FALSE;}
@@ -1029,8 +1029,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_nativepreview_
         auto archive=replay::Archive::decode(data);if(!archive)return 0;
         auto video=std::make_unique<ReplayVideo>(std::move(*archive));
         try{
-            auto mesh=render::terrain_mesh(video->playback.ground(),120);
-            if(!mesh||!video->renderer.initialize()||!video->renderer.set_terrain(*mesh)){video->renderer.release();return 0;}
+            if(!video->renderer.initialize()||!video->renderer.set_terrain(video->playback.ground(),120)){video->renderer.release();return 0;}
         }catch(...){video->renderer.release();return 0;}
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(video.release()));
     }catch(...){return 0;}

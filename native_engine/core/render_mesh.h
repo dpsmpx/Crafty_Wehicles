@@ -1030,22 +1030,83 @@ inline std::optional<Scene> gallery_scene(std::size_t index,unsigned orientation
     return scene;
 }
 // Terrain geometry uses the exact heightfield diagonal and per-cell material.
+inline void append_terrain_cell(Mesh& m,const Ground& g,double x,double z,double s){
+    const auto point=[&](double px,double pz){return Vec3{px,g.sample({px,0,pz}).height,pz};};
+    const auto a=point(x,z),b=point(x+s,z),c=point(x,z+s),d=point(x+s,z+s);
+    const auto color=surface_color(g.sample({x+s*0.5,0,z+s*0.5}).surface);
+    triangle(m,a,c,b,color);triangle(m,d,b,c,color);
+}
 // Flat maps use an explicit render extent; physics outside remains infinite.
 inline std::optional<Mesh> terrain_mesh(const Ground& g,double flat_half_extent=32){
     if(!g.valid()||!std::isfinite(flat_half_extent)||flat_half_extent<=0||flat_half_extent>10000)return std::nullopt;
     Mesh m;
-    const auto point=[&](double x,double z){return Vec3{x,g.sample({x,0,z}).height,z};};
-    const auto cell=[&](double x,double z,double s){
-        auto a=point(x,z),b=point(x+s,z),c=point(x,z+s),d=point(x+s,z+s);
-        const auto color=surface_color(g.sample({x+s*0.5,0,z+s*0.5}).surface);
-        triangle(m,a,c,b,color);triangle(m,d,b,c,color);
-    };
     if(g.field){
         if(g.field->width()<2||g.field->depth()<2)return std::nullopt;
         const double s=g.field->spacing();
         for(std::size_t z=0;z+1<g.field->depth();++z)for(std::size_t x=0;x+1<g.field->width();++x)
-            cell(g.field->x_origin()+double(x)*s,g.field->z_origin()+double(z)*s,s);
-    }else cell(-flat_half_extent,-flat_half_extent,2*flat_half_extent);
+            append_terrain_cell(m,g,g.field->x_origin()+double(x)*s,g.field->z_origin()+double(z)*s,s);
+    }else append_terrain_cell(m,g,-flat_half_extent,-flat_half_extent,2*flat_half_extent);
     return m;
+}
+struct TerrainBounds {Vec3 lower{},upper{};};
+struct TerrainChunk {Mesh mesh;TerrainBounds bounds;};
+inline constexpr std::size_t terrain_chunk_cells=16;
+inline constexpr std::size_t max_terrain_chunks=64;
+inline TerrainBounds terrain_bounds(const Mesh& mesh){
+    if(mesh.vertices.empty())return {};
+    TerrainBounds b{mesh.vertices.front().position,mesh.vertices.front().position};
+    for(const auto& v:mesh.vertices){
+        const auto p=v.position;
+        b.lower={std::min(b.lower.x,p.x),std::min(b.lower.y,p.y),std::min(b.lower.z,p.z)};
+        b.upper={std::max(b.upper.x,p.x),std::max(b.upper.y,p.y),std::max(b.upper.z,p.z)};
+    }
+    return b;
+}
+// A conservative world-space AABB test. Keep intersecting chunks, including
+// near-plane and boundary cases; invalid view data never rejects terrain.
+inline bool terrain_outside_frustum(const TerrainBounds& b,const ClipPlanes& planes){
+    if(!finite(b.lower)||!finite(b.upper)||b.lower.x>b.upper.x||b.lower.y>b.upper.y||b.lower.z>b.upper.z)return false;
+    for(const auto& p:planes)for(auto x:p.v)if(!std::isfinite(x))return false;
+    for(const auto& p:planes){
+        const auto& v=p.v;
+        const double x=v[0]>=0?b.upper.x:b.lower.x;
+        const double y=v[1]>=0?b.upper.y:b.lower.y;
+        const double z=v[2]>=0?b.upper.z:b.lower.z;
+        const double support=v[0]*x+v[1]*y+v[2]*z+v[3];
+        const double magnitude=std::abs(v[0])*std::max(std::abs(b.lower.x),std::abs(b.upper.x))+
+            std::abs(v[1])*std::max(std::abs(b.lower.y),std::abs(b.upper.y))+
+            std::abs(v[2])*std::max(std::abs(b.lower.z),std::abs(b.upper.z))+std::abs(v[3]);
+        if(std::isfinite(support)&&std::isfinite(magnitude)&&support<-(1e-5+1e-5*magnitude))return true;
+    }
+    return false;
+}
+// Fixed grid partitions have no shared triangles, no skirts and no change
+// to the physics diagonal. Partial edge chunks use the same vertex recipe.
+inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,double flat_half_extent=32){
+    if(!g.valid()||!std::isfinite(flat_half_extent)||flat_half_extent<=0||flat_half_extent>10000)return std::nullopt;
+    std::vector<TerrainChunk> chunks;
+    if(!g.field||(g.field->width()<=terrain_chunk_cells+1&&g.field->depth()<=terrain_chunk_cells+1)){
+        auto mesh=terrain_mesh(g,flat_half_extent);if(!mesh||mesh->vertices.empty())return std::nullopt;
+        const auto bounds=terrain_bounds(*mesh);
+        chunks.push_back({std::move(*mesh),bounds});return chunks;
+    }
+    const auto& f=*g.field;
+    if(f.width()<2||f.depth()<2||f.width()>Heightfield::max_dimension||f.depth()>Heightfield::max_dimension)return std::nullopt;
+    const auto nx=f.width()-1,nz=f.depth()-1;
+    const auto count=((nx+terrain_chunk_cells-1)/terrain_chunk_cells)*((nz+terrain_chunk_cells-1)/terrain_chunk_cells);
+    if(count>max_terrain_chunks)return std::nullopt;
+    chunks.reserve(count);
+    const auto spacing=f.spacing();
+    for(std::size_t z=0;z<nz;z+=terrain_chunk_cells)for(std::size_t x=0;x<nx;x+=terrain_chunk_cells){
+        const auto end_x=std::min(nx,x+terrain_chunk_cells),end_z=std::min(nz,z+terrain_chunk_cells);
+        Mesh m;const auto vertices=(end_x-x)*(end_z-z)*6;
+        m.vertices.reserve(vertices);m.indices.reserve(vertices);
+        for(std::size_t iz=z;iz<end_z;++iz)for(std::size_t ix=x;ix<end_x;++ix)
+            append_terrain_cell(m,g,f.x_origin()+double(ix)*spacing,f.z_origin()+double(iz)*spacing,spacing);
+        if(m.vertices.empty())return std::nullopt;
+        const auto bounds=terrain_bounds(m);
+        chunks.push_back({std::move(m),bounds});
+    }
+    return chunks;
 }
 } // namespace cv::render

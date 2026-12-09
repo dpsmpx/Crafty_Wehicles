@@ -420,6 +420,47 @@ int main(int argc,char** argv){
     // requested acceptance gate remains strict and returns nonzero for
     // the rejected experiment; a green baseline never promotes it.
     if(require_compound_parity)check(compound_accepted,"compound visual parity");
+    {
+        // Real GLES comparison between the monolithic reference and the
+        // production chunked terrain; only invisible triangles may vanish.
+        Ground landscape;
+        std::vector<double> heights(33*33);
+        std::vector<Surface> materials(32*32);
+        for(std::size_t iz=0;iz<33;++iz)for(std::size_t ix=0;ix<33;++ix)
+            heights[iz*33+ix]=2*std::sin(double(ix)*0.25)*std::cos(double(iz)*0.3);
+        for(std::size_t k=0;k<materials.size();++k)materials[k]=static_cast<Surface>(k%6);
+        auto field=Heightfield::create(33,33,-64,-64,4,heights,materials);
+        check(bool(field),"large terrain fixture");
+        landscape.field=std::make_shared<Heightfield>(*field);
+        auto monolithic=r::terrain_mesh(landscape);check(bool(monolithic),"reference terrain");
+        r::OrbitCamera terrain_camera;terrain_camera.target={-44,0,-44};terrain_camera.distance=9;terrain_camera.pitch=0.65;
+        const auto terrain_view=terrain_camera.matrix(1);check(bool(terrain_view),"terrain camera");
+        r::Batches empty_scene;
+        for(bool detail:{false,true}){
+            check(renderer.set_terrain(*monolithic),"reference upload");
+            auto reference_stats=renderer.render(empty_scene,*terrain_view,width,height,100,true,detail,false,detail);
+            check(reference_stats&&reference_stats->terrain_triangles==2048,"reference triangle budget");
+            std::vector<unsigned char> expected_pixels(static_cast<std::size_t>(width*height*4));
+            glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,expected_pixels.data());
+            check(glGetError()==GL_NO_ERROR,"reference terrain pixels");
+            check(renderer.set_terrain(landscape),"chunked terrain upload");
+            auto chunk_stats=renderer.render(empty_scene,*terrain_view,width,height,100,true,detail,false,detail);
+            check(chunk_stats&&chunk_stats->terrain_chunks==4&&chunk_stats->terrain_culled_chunks>0&&chunk_stats->terrain_triangles>0&&
+                  chunk_stats->terrain_triangles+chunk_stats->terrain_culled_triangles==2048,"chunk culling triangle budget");
+            std::vector<unsigned char> actual_pixels(expected_pixels.size());
+            glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,actual_pixels.data());
+            check(glGetError()==GL_NO_ERROR&&actual_pixels==expected_pixels,"chunk pixel parity");
+            auto again=renderer.render(empty_scene,*terrain_view,width,height,100,true,detail,false,detail);
+            check(again&&again->uploaded_bytes==0,"chunk resident reuse");
+            check(!renderer.set_terrain(landscape,0),"invalid ground replacement");
+            auto retained=renderer.render(empty_scene,*terrain_view,width,height,100,true,detail,false,detail);
+            check(retained&&retained->terrain_chunks==4,"failed replacement retains chunks");
+        }
+        check(renderer.set_terrain(Ground{}),"replace chunks with flat ground");
+        auto flat_stats=renderer.render(empty_scene,*terrain_view,width,height);
+        check(flat_stats&&flat_stats->terrain_chunks==1&&flat_stats->terrain_triangles==2,"flat replacement releases chunks");
+        check(renderer.set_terrain(landscape),"recreate terrain chunks");
+    }
     timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
