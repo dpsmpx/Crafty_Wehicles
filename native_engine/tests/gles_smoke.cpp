@@ -461,6 +461,36 @@ int main(int argc,char** argv){
         check(flat_stats&&flat_stats->terrain_chunks==1&&flat_stats->terrain_triangles==2,"flat replacement releases chunks");
         check(renderer.set_terrain(landscape),"recreate terrain chunks");
     }
+    {
+        Ground flat_field;auto field=Heightfield::create(33,33,-16,-16,1,std::vector<double>(33*33),std::vector<Surface>(32*32,Surface::sand));
+        check(bool(field),"LOD flat fixture");flat_field.field=std::make_shared<Heightfield>(*field);
+        auto full=r::terrain_mesh(flat_field);check(bool(full),"LOD reference");
+        r::OrbitCamera camera;camera.target={0,0,0};camera.pitch=0.7;camera.distance=60;
+        auto distant=camera.matrix(1);check(bool(distant),"LOD distant matrix");
+        r::Batches empty;
+        check(renderer.set_terrain(*full),"LOD reference upload");
+        auto reference=renderer.render(empty,*distant,width,height);
+        check(reference&&reference->terrain_triangles==2048,"LOD full triangle count");
+        std::vector<unsigned char> expected(static_cast<std::size_t>(width*height*4)),actual(expected.size());
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,expected.data());
+        check(renderer.set_terrain(flat_field),"LOD chunk upload");
+        auto coarse=renderer.render(empty,*distant,width,height);
+        check(coarse&&coarse->terrain_lod_chunks>0&&coarse->terrain_lod_saved>0&&
+            coarse->terrain_triangles+coarse->terrain_lod_saved+coarse->terrain_culled_triangles==2048,"LOD saves triangles");
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,actual.data());
+        std::size_t changed=0;
+        for(std::size_t i=0;i<actual.size();i+=4)
+            if(std::abs(int(actual[i])-int(expected[i]))>2||std::abs(int(actual[i+1])-int(expected[i+1]))>2||std::abs(int(actual[i+2])-int(expected[i+2]))>2)++changed;
+        check(glGetError()==GL_NO_ERROR&&changed<=4,"planar LOD pixel parity");
+        auto again=renderer.render(empty,*distant,width,height);
+        check(again&&again->uploaded_bytes==0,"LOD resident reuse");
+        camera.distance=5;auto close=camera.matrix(1);check(bool(close),"LOD close matrix");
+        auto near=renderer.render(empty,*close,width,height);
+        check(near&&near->terrain_lod_chunks==0&&near->terrain_lod_saved==0&&near->terrain_triangles>0,"close camera restores detail");
+        auto back=renderer.render(empty,*distant,width,height);
+        check(back&&back->terrain_lod_saved==coarse->terrain_lod_saved&&back->uploaded_bytes==0,"deterministic LOD return");
+        check(renderer.set_terrain(Ground{}),"release coarse and fine meshes on replacement");
+    }
     timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);

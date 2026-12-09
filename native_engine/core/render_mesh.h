@@ -1049,7 +1049,7 @@ inline std::optional<Mesh> terrain_mesh(const Ground& g,double flat_half_extent=
     return m;
 }
 struct TerrainBounds {Vec3 lower{},upper{};};
-struct TerrainChunk {Mesh mesh;TerrainBounds bounds;};
+struct TerrainChunk {Mesh mesh;TerrainBounds bounds;std::optional<Mesh> coarse{};double lod_error{};};
 inline constexpr std::size_t terrain_chunk_cells=16;
 inline constexpr std::size_t max_terrain_chunks=64;
 inline TerrainBounds terrain_bounds(const Mesh& mesh){
@@ -1080,6 +1080,78 @@ inline bool terrain_outside_frustum(const TerrainBounds& b,const ClipPlanes& pla
     }
     return false;
 }
+// Conservative projected vertical displacement bound in pixels. The view
+// matrix is perspective with unit camera-forward row; orthographic or
+// invalid input stays full resolution. No per-frame geometry generation.
+inline bool terrain_lod_allowed(const TerrainBounds& b,const std::array<float,16>& vp,int width,int height,double error){
+    if(width<=0||height<=0||!std::isfinite(error)||error<0||error>0.4||
+       !finite(b.lower)||!finite(b.upper)||b.lower.x>b.upper.x||b.lower.y>b.upper.y||b.lower.z>b.upper.z)return false;
+    for(float v:vp)if(!std::isfinite(v))return false;
+    const Vec3 w_axis{vp[3],vp[7],vp[11]};
+    if(std::abs(norm(w_axis)-1)>1e-3)return false;
+    const auto center=(b.lower+b.upper)*0.5,half=(b.upper-b.lower)*0.5;
+    const auto interval=[&](unsigned row){
+        const Vec3 axis{vp[row],vp[4+row],vp[8+row]};
+        const double mid=dot(axis,center)+vp[12+row];
+        const double radius=std::abs(axis.x)*half.x+std::abs(axis.y)*half.y+std::abs(axis.z)*half.z;
+        return std::array<double,2>{mid-radius,mid+radius};
+    };
+    const auto w=interval(3);
+    const double dw=std::abs(double(vp[7]))*error;
+    // Keep an entire near chunk full; no transition or near-plane skirt.
+    if(!std::isfinite(w[0])||w[0]-dw<36)return false;
+    const auto pixels=[&](unsigned row,int size){
+        const auto v=interval(row);
+        const double max_ndc=std::max(std::abs(v[0]),std::abs(v[1]))/w[0];
+        return (std::abs(double(vp[4+row]))*error+max_ndc*dw)/(w[0]-dw)*size*0.5;
+    };
+    const auto px=pixels(0,width),py=pixels(1,height);
+    return std::isfinite(px)&&std::isfinite(py)&&std::hypot(px,py)<=1.0;
+}
+// A 4x4 patch retains all 16 perimeter vertices. Its fan uses the original
+// center sample and shares every boundary segment with full-resolution
+// neighbors. Coarse and fine surfaces lie within a common planar slab;
+// their vertical difference anywhere is bounded by twice its half-width.
+inline bool append_coarse_terrain_patch(Mesh& m,const Ground& g,std::size_t x,std::size_t z,double& max_error){
+    constexpr std::size_t n=4;
+    const auto& f=*g.field;
+    const auto spacing=f.spacing();
+    const auto p=[&](std::size_t i,std::size_t j){
+        return Vec3{f.x_origin()+double(x+i)*spacing,f.heights()[(z+j)*f.width()+x+i]+g.height,f.z_origin()+double(z+j)*spacing};
+    };
+    const auto material=[&](std::size_t i,std::size_t j){
+        return g.sample({f.x_origin()+(double(x+i)+0.5)*spacing,0,f.z_origin()+(double(z+j)+0.5)*spacing}).surface;
+    };
+    const auto surface=material(0,0);
+    for(std::size_t j=0;j<n;++j)for(std::size_t i=0;i<n;++i)if(material(i,j)!=surface)return false;
+    const auto origin=p(0,0);
+    const double dx=(p(n,0).y-origin.y)/(n*spacing),dz=(p(0,n).y-origin.y)/(n*spacing);
+    const Vec3 reference_normal=Vec3{-dx,1,-dz}/norm(Vec3{-dx,1,-dz});
+    double slab=0;
+    for(std::size_t j=0;j<=n;++j)for(std::size_t i=0;i<=n;++i){
+        const auto v=p(i,j);
+        slab=std::max(slab,std::abs(v.y-origin.y-dx*(v.x-origin.x)-dz*(v.z-origin.z)));
+    }
+    if(!std::isfinite(slab)||slab>0.2)return false;
+    // Bound lighting/normal change as well as silhouette error. Sharp
+    // crests and heavily sculpted patches keep their exact fine triangles.
+    const auto normal_ok=[&](Vec3 a,Vec3 b,Vec3 c){
+        const auto normal=cross(b-a,c-a);const auto length=norm(normal);
+        return length>1e-12&&dot(normal/length,reference_normal)>=0.995;
+    };
+    for(std::size_t j=0;j<n;++j)for(std::size_t i=0;i<n;++i)
+        if(!normal_ok(p(i,j),p(i,j+1),p(i+1,j))||!normal_ok(p(i+1,j+1),p(i+1,j),p(i,j+1)))return false;
+    std::array<Vec3,4*n> ring{};
+    for(std::size_t i=0;i<n;++i){
+        ring[i]=p(0,i);ring[n+i]=p(i,n);ring[2*n+i]=p(n,n-i);ring[3*n+i]=p(n-i,0);
+    }
+    const auto center=p(n/2,n/2);
+    for(std::size_t i=0;i<ring.size();++i)if(!normal_ok(center,ring[i],ring[(i+1)%ring.size()]))return false;
+    const auto color=surface_color(surface);
+    for(std::size_t i=0;i<ring.size();++i)triangle(m,center,ring[i],ring[(i+1)%ring.size()],color);
+    max_error=std::max(max_error,2*slab);
+    return true;
+}
 // Fixed grid partitions have no shared triangles, no skirts and no change
 // to the physics diagonal. Partial edge chunks use the same vertex recipe.
 inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,double flat_half_extent=32){
@@ -1105,7 +1177,20 @@ inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,d
             append_terrain_cell(m,g,f.x_origin()+double(ix)*spacing,f.z_origin()+double(iz)*spacing,spacing);
         if(m.vertices.empty())return std::nullopt;
         const auto bounds=terrain_bounds(m);
-        chunks.push_back({std::move(m),bounds});
+        TerrainChunk chunk{std::move(m),bounds};
+        // Generate a second mesh only if it saves at least 1/8 of the
+        // full triangles. Partial patches and material edges stay fine.
+        Mesh coarse;double error=0;
+        for(std::size_t iz=z;iz<end_z;iz+=4)for(std::size_t ix=x;ix<end_x;ix+=4){
+            const auto ex=std::min(end_x,ix+4),ez=std::min(end_z,iz+4);
+            if(ex-ix==4&&ez-iz==4&&append_coarse_terrain_patch(coarse,g,ix,iz,error))continue;
+            for(std::size_t j=iz;j<ez;++j)for(std::size_t i=ix;i<ex;++i)
+                append_terrain_cell(coarse,g,f.x_origin()+double(i)*spacing,f.z_origin()+double(j)*spacing,spacing);
+        }
+        if(coarse.indices.size()*8<=chunk.mesh.indices.size()*7){
+            chunk.coarse=std::move(coarse);chunk.lod_error=error;
+        }
+        chunks.push_back(std::move(chunk));
     }
     return chunks;
 }

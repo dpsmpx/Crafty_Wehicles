@@ -424,7 +424,7 @@ bool GlesRenderer::present(int rw,int rh,int width,int height,bool linear,bool f
     return gl_ok(error_,"composite presentation");
 }
 void GlesRenderer::release_terrain_chunks(){
-    for(auto& chunk:terrain_chunks_)destroy(chunk.mesh);
+    for(auto& chunk:terrain_chunks_){destroy(chunk.mesh);destroy(chunk.coarse);}
     terrain_chunks_.clear();
 }
 void GlesRenderer::release(){
@@ -555,11 +555,15 @@ bool GlesRenderer::set_terrain(const Ground& ground,double flat_half_extent){
     if(chunks->size()==1)return set_terrain(chunks->front().mesh);
     // Keep the previous terrain until every replacement chunk is uploaded.
     std::vector<GpuTerrainChunk> staged;staged.reserve(chunks->size());
-    const auto discard=[&](){for(auto& chunk:staged)destroy(chunk.mesh);};
+    const auto discard=[&](){for(auto& chunk:staged){destroy(chunk.mesh);destroy(chunk.coarse);}};
     try{
         for(const auto& chunk:*chunks){
             staged.emplace_back();staged.back().bounds=chunk.bounds;
             if(!upload(staged.back().mesh,chunk.mesh)){discard();return false;}
+            if(chunk.coarse){
+                if(!upload(staged.back().coarse,*chunk.coarse)){discard();return false;}
+                staged.back().lod_error=chunk.lod_error;
+            }
         }
     }catch(...){discard();throw;}
     destroy(terrain_);release_terrain_chunks();terrain_chunks_.swap(staged);return true;
@@ -675,8 +679,14 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
                 if(terrain_outside_frustum(chunk.bounds,planes)){
                     ++stats.terrain_culled_chunks;stats.terrain_culled_triangles+=triangles;continue;
                 }
-                stats.terrain_triangles+=triangles;
-                if(!draw(chunk.mesh,identity,stats)){ok=false;break;}
+                auto* selected=&chunk.mesh;
+                if(chunk.coarse.vao&&terrain_lod_allowed(chunk.bounds,vp,stats.render_width,stats.render_height,chunk.lod_error)){
+                    selected=&chunk.coarse;
+                    ++stats.terrain_lod_chunks;
+                    stats.terrain_lod_saved+=triangles-static_cast<std::size_t>(selected->count)/3;
+                }
+                stats.terrain_triangles+=static_cast<std::size_t>(selected->count)/3;
+                if(!draw(*selected,identity,stats)){ok=false;break;}
             }
         }
     }

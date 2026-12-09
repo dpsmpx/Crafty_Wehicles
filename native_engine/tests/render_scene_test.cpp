@@ -431,6 +431,52 @@ int main(){
         Ground max_ground;max_ground.field=std::make_shared<Heightfield>(*maximum);
         auto max_chunks=r::terrain_chunks(max_ground);
         check(max_chunks&&max_chunks->size()==r::max_terrain_chunks,"maximum chunk budget");
+        check(std::all_of(max_chunks->begin(),max_chunks->end(),[](const auto& c){
+            return c.coarse&&c.coarse->indices.size()*2==c.mesh.indices.size()&&c.lod_error==0;
+        }),"flat field halves terrain triangles");
+        check(std::none_of(chunks->begin(),chunks->end(),[](const auto& c){return c.coarse.has_value();}),"mixed materials retain fine triangles");
+    }
+    {
+        Ground lod_ground;std::vector<double> heights(33*33);
+        for(std::size_t z=0;z<33;++z)for(std::size_t x=0;x<33;++x)
+            heights[z*33+x]=0.1*double(x)-0.07*double(z);
+        auto field=Heightfield::create(33,33,-16,-16,1,heights);
+        check(bool(field),"LOD planar field");lod_ground.field=std::make_shared<Heightfield>(*field);
+        auto chunks=r::terrain_chunks(lod_ground);
+        check(chunks&&chunks->size()==4,"LOD chunk count");
+        for(const auto& chunk:*chunks){
+            check(chunk.coarse&&chunk.coarse->indices.size()*2==chunk.mesh.indices.size()&&chunk.lod_error<1e-9,"planar LOD exact reduction");
+            // Every border vertex exists on both sides of any full/coarse seam.
+            for(const auto& v:chunk.mesh.vertices){
+                const auto p=v.position;
+                if(p.x!=chunk.bounds.lower.x&&p.x!=chunk.bounds.upper.x&&p.z!=chunk.bounds.lower.z&&p.z!=chunk.bounds.upper.z)continue;
+                check(std::any_of(chunk.coarse->vertices.begin(),chunk.coarse->vertices.end(),[&](const auto& c){return norm(c.position-p)<1e-9;}),"LOD perimeter samples preserved");
+            }
+            for(std::size_t i=0;i<chunk.coarse->vertices.size();i+=3){
+                const auto& a=chunk.coarse->vertices[i];const auto& b=chunk.coarse->vertices[i+1];const auto& c=chunk.coarse->vertices[i+2];
+                const auto p=(a.position+b.position+c.position)/3;
+                auto sample=lod_ground.sample(p);
+                check(near(p.y,sample.height)&&dot(a.normal,sample.normal)>0.999,"planar coarse physics parity");
+            }
+        }
+        r::OrbitCamera camera;camera.target={0,0,0};camera.pitch=0.7;camera.distance=180;
+        auto far=camera.matrix(1);check(bool(far),"LOD far camera");
+        check(r::terrain_lod_allowed(chunks->front().bounds,*far,128,128,0.2),"far low projected error");
+        check(!r::terrain_lod_allowed(chunks->front().bounds,*far,8192,8192,0.4),"high resolution error guard");
+        camera.distance=5;auto close=camera.matrix(1);check(bool(close)&&!r::terrain_lod_allowed(chunks->front().bounds,*close,128,128,0),"near detail guard");
+        const r::Matrix identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        check(!r::terrain_lod_allowed(chunks->front().bounds,identity,128,128,0),"orthographic full detail");
+        auto invalid=*far;invalid[0]=std::numeric_limits<float>::quiet_NaN();
+        check(!r::terrain_lod_allowed(chunks->front().bounds,invalid,128,128,0),"invalid projection full detail");
+        Mesh patch;double error=0;
+        heights[2*33+2]+=5;
+        field=Heightfield::create(33,33,-16,-16,1,heights);
+        check(bool(field),"sharp LOD fixture");lod_ground.field=std::make_shared<Heightfield>(*field);
+        check(!r::append_coarse_terrain_patch(patch,lod_ground,0,0,error)&&patch.indices.empty(),"sharp peak retains full mesh");
+        heights[2*33+2]-=5;heights[2*33+2]+=0.02;
+        field=Heightfield::create(33,33,-16,-16,1,heights);
+        check(bool(field),"smooth LOD fixture");lod_ground.field=std::make_shared<Heightfield>(*field);
+        check(r::append_coarse_terrain_patch(patch,lod_ground,0,0,error)&&patch.indices.size()==48&&error>=0.02&&error<=0.041,"smooth patch bounded simplification");
     }
     auto b=Body::box({0,3,0},{1,1,1},10);
     check(b&&b->reset({{0,3,0},{}},{12,0,0})&&b->step(1.0/120,{},std::nullopt),"interpolation setup");

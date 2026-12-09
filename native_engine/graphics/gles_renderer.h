@@ -18,6 +18,7 @@ struct DrawStats {
     // Scene component counters exclude the separate terrain draw.
     std::size_t source_components{},box_lod_saved{},culled_components{},cylinder_lod_components{},merged_components_saved{};
     std::size_t terrain_chunks{},terrain_culled_chunks{},terrain_triangles{},terrain_culled_triangles{};
+    std::size_t terrain_lod_chunks{},terrain_lod_saved{};
 };
 class GlesRenderer {
     struct GpuMesh {
@@ -49,7 +50,7 @@ class GlesRenderer {
     void release_target_depth();
     void release_target();
     GpuMesh boxes_,cylinders_,cylinders_low_,terrain_,standard_blocks_;
-    struct GpuTerrainChunk {GpuMesh mesh;TerrainBounds bounds;};
+    struct GpuTerrainChunk {GpuMesh mesh,coarse;TerrainBounds bounds;double lod_error{};};
     std::vector<GpuTerrainChunk> terrain_chunks_;
     void release_terrain_chunks();
     std::vector<PackedInstance> full_cylinders_,small_cylinders_;
