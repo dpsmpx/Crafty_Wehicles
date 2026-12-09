@@ -13,6 +13,19 @@ int main(){
     invalid=map;invalid.goals[0].body=999999;check(!maps::valid(invalid),"missing goal body");
     invalid=map;invalid.bridges[0].segments=33;check(!maps::valid(invalid),"bridge cap");
     check(!maps::decode("{\"format\":\"cv-map\",\"version\":1}",decoded)&&maps::encode(decoded)==bytes,"atomic invalid import");
+    {
+        auto flooded=map;flooded.water={{-8,16,0,28,-1},{0,16,8,28,-0.5}};
+        auto wet_bytes=maps::encode(flooded);maps::Definition restored;
+        check(wet_bytes&&wet_bytes->find("\"version\":6")!=std::string::npos&&maps::decode(*wet_bytes,restored)&&restored.water==flooded.water&&maps::encode(restored)==wet_bytes,"water map canonical roundtrip");
+        auto g=maps::ground(restored);check(g&&g->water_at({-4,0,22})&&g->water_at({-4,0,22})->depth==1,"water map depth");
+        auto bad=flooded;bad.water[1].x_min=-1;check(!maps::valid(bad)&&!maps::encode(bad),"overlapping water map rejected");
+        auto bad_version=*wet_bytes;bad_version.replace(bad_version.find("\"version\":6"),11,"\"version\":5");
+        check(!maps::decode(bad_version,restored)&&maps::encode(restored)==wet_bytes,"legacy tag cannot hide water");
+        flooded.water.clear();check(maps::encode(flooded)==bytes,"dry map remains byte identical");
+        auto dry_rules=map;dry_rules.rules={};dry_rules.water={{-8,16,8,28,-1}};
+        auto optional_rules=maps::encode(dry_rules);
+        check(optional_rules&&maps::decode(*optional_rules,restored)&&!restored.rules.enabled(),"v6 without mission rules");
+    }
     auto demo=cv::play::Session::create();check(bool(demo),"demo");cv::frame::Design design;design.blocks=demo->vehicle().design();
     auto session=cv::play::Session::from_map(map,design);check(bool(session),"load official map");
     check(session->vehicle().world().body_count()==13,"vehicle plus props and deck");

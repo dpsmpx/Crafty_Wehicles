@@ -12,7 +12,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     json::Value root;if(!json::Parser(bytes).parse(root))return false;
     const auto* o=root.as<json::Value::Object>();if(!o)return false;
     const auto* tag=json::get(*o,"format");const auto* name=tag?tag->as<std::string>():nullptr;
-    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,5,version))return false;
+    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,6,version))return false;
     const auto array=[&](const char* key)->const json::Value::Array*{auto* v=json::get(*o,key);return v?v->as<json::Value::Array>():nullptr;};
     const auto* spawn=array("spawn");const auto* terrain=array("terrain");const auto* heights=array("heights");const auto* materials=array("materials");
     const auto* objects=array("objects");const auto* bridges=array("bridges");const auto* links=array("links");const auto* goals=array("goals");
@@ -61,17 +61,28 @@ inline bool decode(std::string_view bytes,Definition& target){
             d.targets.push_back(row);
         }
     }
-    if(version==5){const auto* rules=array("rules");if(!rules||!read_rules(*rules,0,d.rules)||!d.rules.enabled())return false;}
+    if(version>=5){const auto* rules=array("rules");if(!rules||!read_rules(*rules,0,d.rules)||(version==5&&!d.rules.enabled()))return false;}
+    if(version==6){
+        const auto* water=array("water");
+        if(!water||water->empty()||water->size()>max_water_regions)return false;
+        for(const auto& item:*water){
+            const auto* a=item.as<json::Value::Array>();WaterRegion w;
+            if(!a||a->size()!=5||!number((*a)[0],w.x_min)||!number((*a)[1],w.z_min)||
+                !number((*a)[2],w.x_max)||!number((*a)[3],w.z_max)||!number((*a)[4],w.level))return false;
+            d.water.push_back(w);
+        }
+    }else if(json::get(*o,"water"))return false;
     if(!valid(d))return false;
     target=std::move(d);return true;
 }
 inline std::optional<std::string> encode(const Definition& d){
     if(!valid(d)||d.terrain.materials.size()!=(d.terrain.nx-1)*(d.terrain.nz-1))return std::nullopt;
-    const bool rules=d.rules.enabled();
+    const bool wet=!d.water.empty();
+    const bool rules=wet||d.rules.enabled();
     const bool training=rules||!d.targets.empty();
     const bool moving=training||std::any_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.motion.has_value();});
     const bool extended=moving||std::any_of(d.goals.begin(),d.goals.end(),[](const auto& g){return g.condition!=CargoCondition::any;});
-    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(rules?5:training?4:moving?3:extended?2:1);
+    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(wet?6:rules?5:training?4:moving?3:extended?2:1);
     auto row=[&](std::initializer_list<double> values){
         out+='[';bool first=true;
         for(double n:values){if(!first)out+=',';first=false;domain::write_number(out,n);}out+=']';
@@ -99,6 +110,9 @@ inline std::optional<std::string> encode(const Definition& d){
         first=true;begin("targets");for(const auto& target:d.targets){next(first);row({double(target.body),target.health,double(target.points)});}out+=']';
     }
     if(rules){out+=",\"rules\":";const auto& r=d.rules;row({double(r.max_components),r.max_mass,r.min_block_integrity,r.gold_seconds,r.silver_seconds});}
+    if(wet){
+        first=true;begin("water");for(const auto& w:d.water){next(first);row({w.x_min,w.z_min,w.x_max,w.z_max,w.level});}out+=']';
+    }
     out+=",\"time_limit\":";domain::write_number(out,d.time_limit);out+='}';
     return out.size()<=json::max_bytes?std::optional<std::string>(std::move(out)):std::nullopt;
 }

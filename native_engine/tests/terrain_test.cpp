@@ -5,6 +5,22 @@ using namespace cv::physics;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 bool near(double a,double b,double e=1e-8){return std::abs(a-b)<e;}
 int main(){
+    {
+        Ground wet;wet.field=std::make_shared<Heightfield>(*Heightfield::create(3,3,0,0,2,{0,0,2,0,-2,2,0,0,2}));
+        wet.water={{0,0,4,4,1}};
+        check(wet.valid(),"bounded water");
+        auto deep=wet.water_at({2,20,2});
+        check(deep&&near(deep->level,1)&&near(deep->depth,3),"depth query independent of point height");
+        check(!wet.water_at({4,0,2})&&!wet.water_at({5,0,2}),"dry bank and outside map");
+        auto bottom=terrain_contact_fraction(wet,{2,3,2},{2,-3,2});
+        check(bottom&&near(*bottom,5.0/6),"water not a solid collider");
+        auto invalid=wet;invalid.water.push_back({1,1,2,2,0});check(!invalid.valid(),"overlap rejected");
+        invalid=wet;invalid.water[0].x_max=5;check(!invalid.valid(),"outside region rejected");
+        invalid=wet;invalid.water[0].level=NAN;check(!invalid.valid(),"nonfinite level rejected");
+        invalid=wet;invalid.field.reset();check(!invalid.valid(),"water requires heightfield");
+        invalid=wet;invalid.water={{0,0,2,4,0.5},{2,0,4,4,1}};
+        auto edge=invalid.water_at({2,0,2});check(invalid.valid()&&edge&&near(edge->level,1),"touching regions deterministic");
+    }
     check(valid_surface(Surface::sand)&&!valid_surface(static_cast<Surface>(6)),"sand material validation");
     check(surface_profile(Surface::sand).grip<surface_profile(Surface::gravel).grip&&surface_profile(Surface::sand).drag>surface_profile(Surface::gravel).drag,"sand traction and drag");
     auto field=Heightfield::create(2,2,0,0,1,{0,0,0,1},{Surface::gravel});

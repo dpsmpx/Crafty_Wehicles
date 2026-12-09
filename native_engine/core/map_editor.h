@@ -246,6 +246,12 @@ public:
         d.goals.insert(d.goals.begin()+static_cast<std::ptrdiff_t>(destination),goal);
         return replace(std::move(d));
     }
+    bool set_water(std::vector<WaterRegion> water){
+        if(water==map_.water)return false;
+        auto d=map_;d.water=std::move(water);
+        if(!encode(d))return false;
+        return replace(std::move(d));
+    }
     bool refine_terrain(){
         auto terrain=refined_terrain(map_.terrain);if(!terrain)return false;
         auto d=map_;d.terrain=std::move(*terrain);

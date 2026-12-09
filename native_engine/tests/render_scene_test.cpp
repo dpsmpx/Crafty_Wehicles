@@ -479,6 +479,38 @@ int main(){
         check(bool(field),"smooth LOD fixture");lod_ground.field=std::make_shared<Heightfield>(*field);
         check(r::append_coarse_terrain_patch(patch,lod_ground,0,0,error)&&patch.indices.size()==48&&error>=0.02&&error<=0.041,"smooth patch bounded simplification");
     }
+    {
+        Ground wet;wet.field=std::make_shared<Heightfield>(*Heightfield::create(33,33,-16,-16,1,std::vector<double>(33*33,-2)));
+        wet.water={{-3.5,-4.5,4.5,3.5,0}};
+        auto chunks=r::terrain_chunks(wet);check(chunks&&chunks->size()==4,"water chunks");
+        double area=0;std::size_t water_triangles=0;
+        for(const auto& chunk:*chunks){
+            check(!chunk.coarse,"water map retains exact shoreline geometry");
+            for(std::size_t i=0;i<chunk.mesh.vertices.size();i+=3){
+                const auto& a=chunk.mesh.vertices[i];const auto& b=chunk.mesh.vertices[i+1];const auto& c=chunk.mesh.vertices[i+2];
+                if(a.position.y!=0||b.position.y!=0||c.position.y!=0)continue;
+                ++water_triangles;area+=norm(cross(b.position-a.position,c.position-a.position))*0.5;
+                const auto p=(a.position+b.position+c.position)/3;
+                check(wet.water_at(p).has_value()&&a.normal.y>0.999,"water surface footprint and normal");
+            }
+        }
+        check(water_triangles>0&&near(area,64),"water footprint exact across chunks");
+        auto archive=replay::encode_ground(wet);check(bool(archive),"wet replay ground");
+        auto restored=replay::decode_ground(*archive);
+        check(restored&&restored->water==wet.water&&restored->water_at({0,0,0})->depth==2,"wet replay ground roundtrip");
+        archive->pop_back();check(!replay::decode_ground(*archive),"truncated water extension rejected");
+        Ground slope;slope.field=std::make_shared<Heightfield>(*Heightfield::create(2,2,0,0,2,{-1,1,-1,1}));
+        slope.water={{0,0,2,2,0}};
+        auto shoreline=r::terrain_mesh(slope);check(bool(shoreline),"sloped shoreline mesh");
+        double wet_area=0;
+        for(std::size_t i=6;i<shoreline->vertices.size();i+=3){
+            // Cell terrain is emitted first, followed by water geometry.
+            const auto a=shoreline->vertices[i].position,b=shoreline->vertices[i+1].position,c=shoreline->vertices[i+2].position;
+            check(a.y==0&&b.y==0&&c.y==0&&a.x<=1&&b.x<=1&&c.x<=1,"no water above dry bank");
+            wet_area+=norm(cross(b-a,c-a))*0.5;
+        }
+        check(near(wet_area,1.998),"shoreline clipped to original terrain");
+    }
     auto b=Body::box({0,3,0},{1,1,1},10);
     check(b&&b->reset({{0,3,0},{}},{12,0,0})&&b->step(1.0/120,{},std::nullopt),"interpolation setup");
     check(near(r::interpolated(*b,0.5).center.x,0.05),"interpolated position");

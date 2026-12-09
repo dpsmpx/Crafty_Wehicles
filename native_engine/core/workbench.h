@@ -1544,6 +1544,33 @@ public:
             }
             return "Map camera updated";
         }
+        if(action=="map_water_get"||action=="map_water_checked"){
+            if(!map_editing_)return "Open map editor first";
+            if(map_stage_point_)return "Confirm or cancel map placement first";
+            if(action=="map_water_get"){
+                std::string out="MAP WATER1\n"+std::to_string(terrain_revision_);
+                for(const auto& w:map_editor_.design().water){
+                    std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17);
+                    s<<"\n"<<w.x_min<<"\t"<<w.z_min<<"\t"<<w.x_max<<"\t"<<w.z_max<<"\t"<<w.level;out+=s.str();
+                }
+                return out;
+            }
+            json::Value value;if(!json::Parser(payload).parse(value))return "Invalid water regions";
+            const auto* rows=value.as<json::Value::Array>();
+            if(!rows||rows->empty()||rows->size()>max_water_regions+1)return "Invalid water regions";
+            const auto* revision=(*rows)[0].as<std::string>();
+            if(!revision||*revision!=std::to_string(terrain_revision_))return "Map changed; reopen water settings";
+            std::vector<WaterRegion> water;
+            for(std::size_t i=1;i<rows->size();++i){
+                const auto* a=(*rows)[i].as<json::Value::Array>();WaterRegion w;
+                if(!a||a->size()!=5||!maps::number((*a)[0],w.x_min)||!maps::number((*a)[1],w.z_min)||
+                    !maps::number((*a)[2],w.x_max)||!maps::number((*a)[3],w.z_max)||!maps::number((*a)[4],w.level))return "Invalid water regions";
+                water.push_back(w);
+            }
+            if(water==map_editor_.design().water)return "Water regions saved";
+            if(!map_editor_.set_water(std::move(water)))return "Invalid water regions";
+            map_changed();return "Water regions saved";
+        }
         if(action=="map_refine_get"||action=="map_refine_checked"){
             if(!map_editing_)return "Open map editor first";
             if(map_stage_point_)return "Confirm or cancel map placement first";

@@ -42,6 +42,7 @@ struct Definition {
     double time_limit=0;
     std::vector<Target> targets;
     Rules rules{};
+    std::vector<WaterRegion> water{};
 };
 inline bool location(Vec3 p){return finite(p)&&std::abs(p.x)<=1000&&std::abs(p.y)<=100&&std::abs(p.z)<=1000;}
 inline bool id(BodyId i){return i>=1000&&i<=1000000;}
@@ -71,7 +72,9 @@ inline std::optional<Ground> ground(const Definition& d){
     if(d.terrain.nx>max_map_dimension||d.terrain.nz>max_map_dimension)return std::nullopt;
     auto h=Heightfield::create(d.terrain.nx,d.terrain.nz,d.terrain.x,d.terrain.z,d.terrain.spacing,d.terrain.heights,d.terrain.materials);
     if(!h)return std::nullopt;
-    Ground g;g.field=std::make_shared<const Heightfield>(std::move(*h));return g;
+    Ground g;g.field=std::make_shared<const Heightfield>(std::move(*h));g.water=d.water;
+    if(!g.valid())return std::nullopt;
+    return g;
 }
 // Split each existing cell into four. The original (1,0)-(0,1) diagonal
 // passes through the new center vertex; bilinear interpolation would change

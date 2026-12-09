@@ -176,6 +176,20 @@ int main(){
     check(w->map_hud()=="MAP HUD1\tselect\t0\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t0\t0\t0.5\t0","initial map HUD");
     check(w->command("map_selection_ui")=="Select a map element first","no selection properties");
     {
+        auto before=w->command("map_export");
+        const auto rev=std::to_string(w->terrain_revision());
+        check(w->command("map_water_get")=="MAP WATER1\n"+rev,"empty water settings");
+        check(w->command("map_water_checked","[\"0\",[-8,16,8,28,-1]]")=="Map changed; reopen water settings","stale water settings rejected");
+        check(w->command("map_water_checked","[\""+rev+"\",[-8,16,0,28,-1]]")=="Water regions saved","water settings transaction");
+        auto after=w->command("map_export");
+        check(after!=before&&w->ground().water_at({-4,0,22}).has_value(),"water in editor preview");
+        auto current=std::to_string(w->terrain_revision());
+        check(w->command("map_water_checked","[\""+current+"\",[-8,16,0,28,-1]]")=="Water regions saved"&&std::to_string(w->terrain_revision())==current,"water no-op");
+        check(w->command("map_water_checked","[\""+current+"\",[-8,16,50,28,-1]]")=="Invalid water regions"&&w->command("map_export")==after,"invalid water rollback");
+        check(w->command("map_water_checked","[\""+current+"\"]")=="Water regions saved"&&w->command("map_export")==before,"remove all water");
+        check(w->command("undo")=="OK"&&w->command("map_export")==after&&w->command("undo")=="OK"&&w->command("map_export")==before,"water edit undo");
+    }
+    {
         const auto prior=w->command("map_export");
         const auto revision=std::to_string(w->terrain_revision());
         check(w->command("map_refine_get")=="MAP REFINE1\n"+revision+"\t9\t33\t2.000000","refinement snapshot");

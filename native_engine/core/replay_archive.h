@@ -3,6 +3,7 @@
 namespace cv::replay {
 inline constexpr std::uint32_t archive_v2_magic=0x32505243u; // CRP2
 inline constexpr std::size_t ground_limit=96u*1024u;
+inline constexpr std::uint32_t water_ground_magic=0x31525743u; // CWR1 optional extension
 // Immutable terrain only. No map rules, scripts, drafts, player names or secrets.
 inline std::optional<Bytes> encode_ground(const physics::Ground& g){
     if(!g.valid()||std::abs(g.height)>10000||(g.boundary&&std::abs(*g.boundary)>10000))return std::nullopt;
@@ -16,6 +17,23 @@ inline std::optional<Bytes> encode_ground(const physics::Ground& g){
         for(double h:f.heights())w.f32(h);
         w.u8(f.materials().empty()?0:1);
         for(auto m:f.materials())w.u8(static_cast<std::uint8_t>(m));
+    }
+    if(!g.water.empty()){
+        w.u32(water_ground_magic);w.u8(static_cast<std::uint8_t>(g.water.size()));
+        // Preserve water coordinates exactly: replay heightfields use f32
+        // origins, so normalize the region bounds to the recorded field.
+        const auto& f=*g.field;
+        const double x0=static_cast<float>(f.x_origin()),z0=static_cast<float>(f.z_origin()),s=static_cast<float>(f.spacing());
+        const double x1=x0+double(f.width()-1)*s,z1=z0+double(f.depth()-1)*s;
+        std::vector<physics::WaterRegion> recorded;
+        for(const auto& r:g.water){
+            physics::WaterRegion v{std::max(x0,r.x_min),std::max(z0,r.z_min),std::min(x1,r.x_max),std::min(z1,r.z_max),r.level};
+            recorded.push_back(v);
+            for(double d:{v.x_min,v.z_min,v.x_max,v.z_max,v.level})w.u64(std::bit_cast<std::uint64_t>(d));
+        }
+        // Check the rounded field and extension before accepting a recording.
+        auto rounded=physics::Heightfield::create(f.width(),f.depth(),x0,z0,s,f.heights(),f.materials());
+        if(!rounded||!physics::valid_water_regions(recorded,&*rounded))return std::nullopt;
     }
     auto data=w.finish();if(data.size()>ground_limit)return std::nullopt;return data;
 }
@@ -36,7 +54,13 @@ inline std::optional<physics::Ground> decode_ground(std::span<const std::uint8_t
         if(!f)return std::nullopt;
         g.field=std::make_shared<physics::Heightfield>(std::move(*f));
     }
-    if(!r.done())return std::nullopt;
+    if(!r.done()){
+        if(!r.good()||r.u32()!=water_ground_magic)return std::nullopt;
+        const auto count=r.u8();if(!count||count>physics::max_water_regions)return std::nullopt;
+        const auto f64=[&](){return std::bit_cast<double>(r.u64());};
+        for(unsigned i=0;i<count;++i)g.water.push_back({f64(),f64(),f64(),f64(),f64()});
+    }
+    if(!r.done()||!g.valid())return std::nullopt;
     return g;
 }
 inline std::optional<Bytes> pack_archive(const Timeline& timeline,std::span<const std::uint8_t> ground){

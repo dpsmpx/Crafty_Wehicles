@@ -1042,12 +1042,53 @@ inline Vec3 terrain_grid_vertex(const Ground& g,std::size_t x,std::size_t z){
     const auto& f=*g.field;
     return {f.x_origin()+double(x)*f.spacing(),f.heights()[z*f.width()+x]+g.height,f.z_origin()+double(z)*f.spacing()};
 }
+// Clip each original terrain triangle against the finite footprint and
+// the horizontal water plane. Intersections retain the terrain height
+// until projection, so the waterline follows the exact collision mesh.
+inline void append_water_triangle(Mesh& m,const WaterRegion& w,Vec3 a,Vec3 b,Vec3 c){
+    if(std::min({a.y,b.y,c.y})>=w.level-min_water_depth)return;
+    std::array<Vec3,8> polygon{a,b,c},next{};
+    std::size_t count=3;
+    const auto clip=[&](auto distance){
+        if(!count)return;
+        std::size_t n=0;
+        for(std::size_t i=0;i<count;++i){
+            auto p=polygon[i],q=polygon[(i+1)%count];
+            auto dp=distance(p),dq=distance(q);
+            if(dp>=0)next[n++]=p;
+            if((dp<0&&dq>0)||(dp>0&&dq<0)){
+                // Consistent arithmetic on a shared edge regardless of winding.
+                if(p.x>q.x||(p.x==q.x&&p.z>q.z)){std::swap(p,q);std::swap(dp,dq);}
+                next[n++]=p+(q-p)*(dp/(dp-dq));
+            }
+        }
+        polygon=next;count=n;
+    };
+    clip([&](Vec3 p){return p.x-w.x_min;});clip([&](Vec3 p){return w.x_max-p.x;});
+    clip([&](Vec3 p){return p.z-w.z_min;});clip([&](Vec3 p){return w.z_max-p.z;});
+    clip([&](Vec3 p){return w.level-min_water_depth-p.y;});
+    if(count<3)return;
+    const auto position=[&](Vec3 p){return Vec3{p.x,w.level,p.z};};
+    const auto color=[&](Vec3 p){
+        const double t=std::clamp((w.level-p.y)/3,0.0,1.0);
+        return Vec3{0.20,0.62,0.69}*(1-t)+Vec3{0.035,0.22,0.40}*t;
+    };
+    for(std::size_t i=1;i+1<count;++i){
+        const auto first=m.vertices.size();
+        triangle(m,position(polygon[0]),position(polygon[i]),position(polygon[i+1]),color(polygon[0]));
+        if(m.vertices.size()==first+3){m.vertices[first+1].color=color(polygon[i]);m.vertices[first+2].color=color(polygon[i+1]);}
+    }
+}
 inline void append_terrain_grid_cell(Mesh& m,const Ground& g,std::size_t x,std::size_t z){
     const auto& f=*g.field;
     const auto a=terrain_grid_vertex(g,x,z),b=terrain_grid_vertex(g,x+1,z),
         c=terrain_grid_vertex(g,x,z+1),d=terrain_grid_vertex(g,x+1,z+1);
     const auto color=surface_color(g.sample({f.x_origin()+(double(x)+0.5)*f.spacing(),0,f.z_origin()+(double(z)+0.5)*f.spacing()}).surface);
     triangle(m,a,c,b,color);triangle(m,d,b,c,color);
+    for(const auto& w:g.water){
+        if(b.x<=w.x_min||a.x>=w.x_max||c.z<=w.z_min||a.z>=w.z_max)continue;
+        append_water_triangle(m,w,a,c,b);append_water_triangle(m,w,d,b,c);
+    }
 }
 // Flat maps use an explicit render extent; physics outside remains infinite.
 inline std::optional<Mesh> terrain_mesh(const Ground& g,double flat_half_extent=32){
@@ -1126,6 +1167,7 @@ inline bool terrain_lod_allowed(const TerrainBounds& b,const std::array<float,16
 // their vertical difference anywhere is bounded by twice its half-width.
 inline bool append_coarse_terrain_patch(Mesh& m,const Ground& g,std::size_t x,std::size_t z,double& max_error){
     constexpr std::size_t n=4;
+    if(!g.water.empty())return false; // exact shoreline mesh; no water LOD yet
     if(!g.field||!g.valid()||g.field->width()<=n||g.field->depth()<=n||
         x>=g.field->width()-n||z>=g.field->depth()-n)return false;
     const auto& f=*g.field;
@@ -1191,6 +1233,7 @@ inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,d
         TerrainChunk chunk{std::move(m),bounds};
         // Generate a second mesh only if it saves at least 1/8 of the
         // full triangles. Partial patches and material edges stay fine.
+        if(!g.water.empty()){chunks.push_back(std::move(chunk));continue;}
         Mesh coarse;double error=0;
         for(std::size_t iz=z;iz<end_z;iz+=4)for(std::size_t ix=x;ix<end_x;ix+=4){
             const auto ex=std::min(end_x,ix+4),ez=std::min(end_z,iz+4);

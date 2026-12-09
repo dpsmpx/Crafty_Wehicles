@@ -62,17 +62,56 @@ public:
     const std::vector<double>& heights()const{return heights_;}
     const std::vector<Surface>& materials()const{return materials_;}
 };
+// Water is a separate finite medium, not a solid Surface or a collider.
+// Region rectangles are world coordinates and may touch, but not overlap.
+struct WaterRegion {
+    double x_min{},z_min{},x_max{},z_max{},level{};
+    bool operator==(const WaterRegion&)const=default;
+};
+inline constexpr std::size_t max_water_regions=4;
+inline constexpr double min_water_depth=0.001;
+struct WaterSample {double level{},depth{};};
+inline bool valid_water_regions(const std::vector<WaterRegion>& regions,const Heightfield* field){
+    if(regions.empty())return true;
+    if(!field||regions.size()>max_water_regions)return false;
+    const auto x0=field->x_origin(),z0=field->z_origin();
+    const auto x1=x0+double(field->width()-1)*field->spacing(),z1=z0+double(field->depth()-1)*field->spacing();
+    for(std::size_t i=0;i<regions.size();++i){
+        const auto& w=regions[i];
+        if(!std::isfinite(w.x_min)||!std::isfinite(w.z_min)||!std::isfinite(w.x_max)||!std::isfinite(w.z_max)||
+           !std::isfinite(w.level)||std::abs(w.level)>1000||w.x_max-w.x_min<0.25||w.z_max-w.z_min<0.25||
+           w.x_min<x0||w.z_min<z0||w.x_max>x1||w.z_max>z1)return false;
+        for(std::size_t j=0;j<i;++j){
+            const auto& b=regions[j];
+            if(w.x_min<b.x_max&&w.x_max>b.x_min&&w.z_min<b.z_max&&w.z_max>b.z_min)return false;
+        }
+    }
+    return true;
+}
 struct Ground {
     double height{};
     Surface base=Surface::asphalt;
     std::optional<double> boundary;
     Surface beyond=Surface::mud;
     std::shared_ptr<const Heightfield> field{};
+    std::vector<WaterRegion> water{};
     Surface at(Vec3 p)const{return boundary&&p.z>=*boundary?beyond:base;}
-    bool valid()const{return std::isfinite(height)&&(!boundary||std::isfinite(*boundary))&&valid_surface(base)&&valid_surface(beyond);}
+    bool valid()const{return std::isfinite(height)&&(!boundary||std::isfinite(*boundary))&&valid_surface(base)&&valid_surface(beyond)&&valid_water_regions(water,field.get());}
     GroundSample sample(Vec3 p)const{
         if(!field)return {height,{0,1,0},at(p)};
         auto s=field->sample(p.x,p.z,at(p));s.height+=height;return s;
+    }
+    std::optional<WaterSample> water_at(Vec3 p)const{
+        if(water.empty()||!finite(p)||!field)return std::nullopt;
+        // The highest level wins on shared rectangle edges only.
+        std::optional<WaterSample> out;
+        const double bed=sample(p).height;
+        for(const auto& w:water){
+            if(p.x<w.x_min||p.x>w.x_max||p.z<w.z_min||p.z>w.z_max)continue;
+            const double depth=w.level-bed;
+            if(depth>min_water_depth&&(!out||w.level>out->level))out=WaterSample{w.level,depth};
+        }
+        return out;
     }
 };
 // First intersection of a point segment with the piecewise planar terrain,
