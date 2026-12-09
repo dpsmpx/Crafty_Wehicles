@@ -246,6 +246,54 @@ public:
         d.goals.insert(d.goals.begin()+static_cast<std::ptrdiff_t>(destination),goal);
         return replace(std::move(d));
     }
+    bool set_plants(std::vector<Plant> plants){
+        if(plants==map_.plants)return false;
+        auto d=map_;d.plants=std::move(plants);
+        if(!encode(d))return false;
+        return replace(std::move(d));
+    }
+    bool plant_at(Vec3 p,PlantKind kind){
+        auto g=ground(map_);if(!g||!finite(p)||static_cast<unsigned>(kind)>2||map_.plants.size()>=max_plants)return false;
+        const auto& f=*g->field;
+        const double u=(p.x-f.x_origin())/(f.spacing()*double(f.width()-1)),
+                     v=(p.z-f.z_origin())/(f.spacing()*double(f.depth()-1));
+        if(u<0||u>1||v<0||v>1)return false;
+        Plant plant{kind,static_cast<unsigned>(std::lround(u*plant_coordinate_max)),
+            static_cast<unsigned>(std::lround(v*plant_coordinate_max)),0};
+        plant.variant=((plant.u*31u)^(plant.v*17u)^static_cast<unsigned>(kind)*7u)&15u;
+        const auto at=plant_position(*g,plant);
+        if(!plant_visible_on_ground(*g,at)||std::hypot(at.x-map_.spawn.x,at.z-map_.spawn.z)<4)return false;
+        for(const auto& goal:map_.goals)if(std::hypot(at.x-goal.center.x,at.z-goal.center.z)<goal.radius+2)return false;
+        for(const auto& o:map_.objects)
+            if(std::hypot(at.x-o.prop.center.x,at.z-o.prop.center.z)<norm(o.prop.half)+2+
+                (o.motion?norm(o.motion->travel):0))return false;
+        for(const auto& bridge:map_.bridges){
+            const auto delta=bridge.end-bridge.start;
+            const double length2=delta.x*delta.x+delta.z*delta.z;
+            if(length2<=1e-12)continue;
+            const double t=std::clamp(((at.x-bridge.start.x)*delta.x+(at.z-bridge.start.z)*delta.z)/length2,0.0,1.0);
+            if(std::hypot(at.x-bridge.start.x-t*delta.x,at.z-bridge.start.z-t*delta.z)<bridge.width*0.5+2)return false;
+        }
+        for(const auto& other:map_.plants){
+            const auto q=plant_position(*g,other);
+            if(std::hypot(at.x-q.x,at.z-q.z)<(kind==PlantKind::grass&&other.kind==PlantKind::grass?0.5:2.0))return false;
+        }
+        auto plants=map_.plants;plants.push_back(plant);return set_plants(std::move(plants));
+    }
+    bool erase_plant_at(Vec3 p){
+        auto g=ground(map_);if(!g||!finite(p))return false;
+        const auto& f=*g->field;
+        if(p.x<f.x_origin()||p.x>f.x_origin()+f.spacing()*double(f.width()-1)||
+            p.z<f.z_origin()||p.z>f.z_origin()+f.spacing()*double(f.depth()-1))return false;
+        auto plants=map_.plants;auto best=plants.end();double distance=2.5;
+        for(auto it=plants.begin();it!=plants.end();++it){
+            const auto q=plant_position(*g,*it);
+            const auto d=std::hypot(p.x-q.x,p.z-q.z);
+            if(d<distance){distance=d;best=it;}
+        }
+        if(best==plants.end())return false;
+        plants.erase(best);return set_plants(std::move(plants));
+    }
     bool set_water(std::vector<WaterRegion> water){
         if(water==map_.water)return false;
         auto d=map_;d.water=std::move(water);

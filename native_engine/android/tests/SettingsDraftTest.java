@@ -20,6 +20,10 @@ public final class SettingsDraftTest {
         d.showFps=false;check(!d.same(baseline)&&d.extended,"FPS overlay is independent of diagnostics");
         d.reset(SettingsDraft.Category.DIAGNOSTICS,true);check(d.same(baseline),"diagnostic category resets FPS preference");
         d.touch=d.touch.withPosition(false,70,30);check(!d.same(baseline),"positions mark draft dirty");d.reset(SettingsDraft.Category.TOUCH,true);check(d.same(baseline),"reset positions");
+        d.graphics=new GraphicsSettings(100,true,false,false,false,false,100,0,false,0);
+        check(!d.same(baseline),"vegetation mode marks draft dirty");
+        d.reset(SettingsDraft.Category.GRAPHICS,true);
+        check(d.same(baseline)&&d.graphics.vegetation==GraphicsSettings.VEGETATION_AUTO,"vegetation reset automatic");
         // Isolate the graphics change before changing another category.
         d.graphics=new GraphicsSettings(100,true,false,false,false,false,100,0,true);
         check(!d.same(baseline),"model mode marks graphics draft dirty");

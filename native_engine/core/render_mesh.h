@@ -1121,7 +1121,7 @@ inline TerrainBounds terrain_bounds(const Mesh& mesh){
 // Original low-poly plant geometry; no texture assets, alpha sorting,
 // colliders or per-frame CPU generation. Far meshes remove grass and
 // simplify conifers/bushes while retaining their approximate silhouettes.
-inline void append_plant(Mesh& mesh,Vec3 p,const Plant& plant,bool far){
+inline void append_plant(Mesh& mesh,Vec3 p,const Plant& plant,bool reduced){
     const double scale=0.8+0.04*plant.variant;
     const double phase=double(plant.variant)*0.39;
     const Vec3 bark{0.25,0.14,0.07};
@@ -1139,23 +1139,23 @@ inline void append_plant(Mesh& mesh,Vec3 p,const Plant& plant,bool far){
         }
     };
     if(plant.kind==PlantKind::tree){
-        const unsigned n=far?4:6;
+        const unsigned n=reduced?4:6;
         for(unsigned i=0;i<n;++i){
             const auto a=ring(i,n,-0.15,0.19),b=ring((i+1)%n,n,-0.15,0.19);
             const auto c=ring((i+1)%n,n,2.1,0.13),d=ring(i,n,2.1,0.13);
             quad(mesh,a,d,c,b,bark);
         }
         cone(n,1.35,5.3,1.48,green);
-        if(!far)cone(n,2.6,6.1,1.02,green*1.14);
+        if(!reduced)cone(n,2.6,6.1,1.02,green*1.14);
         else cone(n,3.3,6.1,0.68,green*1.14);
     }else if(plant.kind==PlantKind::bush){
-        const unsigned n=far?4:6;
+        const unsigned n=reduced?4:6;
         const auto top=p+Vec3{0,1.25*scale,0},bottom=p+Vec3{0,-0.15*scale,0};
         for(unsigned i=0;i<n;++i){
             const auto a=ring(i,n,0.48,0.82),b=ring((i+1)%n,n,0.48,0.82);
             triangle(mesh,a,top,b,green*1.18);triangle(mesh,bottom,a,b,green);
         }
-    }else if(!far){
+    }else if(!reduced){
         for(unsigned i=0;i<5;++i){
             const double a=phase+i*2.399963;
             const Vec3 d{std::cos(a),0,std::sin(a)},side{-d.z,0,d.x};
@@ -1179,10 +1179,10 @@ inline void attach_vegetation(TerrainChunk& chunk,const Ground& g,std::size_t x,
     }
     chunk.vegetation_bounds=terrain_bounds(chunk.vegetation);
     if(!chunk.vegetation_far.vertices.empty()){
-        const auto far=terrain_bounds(chunk.vegetation_far);
+        const auto reduced=terrain_bounds(chunk.vegetation_far);
         auto& b=chunk.vegetation_bounds;
-        b.lower={std::min(b.lower.x,far.lower.x),std::min(b.lower.y,far.lower.y),std::min(b.lower.z,far.lower.z)};
-        b.upper={std::max(b.upper.x,far.upper.x),std::max(b.upper.y,far.upper.y),std::max(b.upper.z,far.upper.z)};
+        b.lower={std::min(b.lower.x,reduced.lower.x),std::min(b.lower.y,reduced.lower.y),std::min(b.lower.z,reduced.lower.z)};
+        b.upper={std::max(b.upper.x,reduced.upper.x),std::max(b.upper.y,reduced.upper.y),std::max(b.upper.z,reduced.upper.z)};
     }
 }
 inline bool vegetation_far_allowed(const TerrainBounds& b,const std::array<float,16>& vp){

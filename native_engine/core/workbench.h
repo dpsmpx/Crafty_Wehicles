@@ -165,6 +165,10 @@ class Workbench {
         if(map_tool_=="paint")ok=map_editor_.paint(p,map_surface_,map_brush_);
         else if(map_tool_=="raise"||map_tool_=="lower")ok=map_editor_.height(p,map_tool_=="raise"?map_height_step_:-map_height_step_,map_height_radius_);
         else if(map_tool_=="level")ok=map_editor_.height(p,map_level_height_,map_height_radius_,true);
+        else if(map_tool_=="plant_tree")ok=map_editor_.plant_at(p,PlantKind::tree);
+        else if(map_tool_=="plant_bush")ok=map_editor_.plant_at(p,PlantKind::bush);
+        else if(map_tool_=="plant_grass")ok=map_editor_.plant_at(p,PlantKind::grass);
+        else if(map_tool_=="plant_erase")ok=map_editor_.erase_plant_at(p);
         else return "Choose a terrain brush first";
         if(ok)map_changed();
         return ok?"Map updated":"Map edit rejected (geometry or budget)";
@@ -1544,6 +1548,16 @@ public:
             }
             return "Map camera updated";
         }
+        if(action=="map_plants_get"||action=="map_plants_clear"){
+            if(!map_editing_)return "Open map editor first";
+            if(map_stage_point_)return "Confirm or cancel map placement first";
+            if(action=="map_plants_get")return "MAP PLANTS1\n"+std::to_string(terrain_revision_)+"\t"+
+                std::to_string(map_editor_.design().plants.size());
+            if(payload!=std::to_string(terrain_revision_))return "Map changed; reopen vegetation settings";
+            if(map_editor_.design().plants.empty())return "Vegetation cleared";
+            if(!map_editor_.set_plants({}))return "Map edit rejected (geometry or budget)";
+            map_changed();return "Vegetation cleared";
+        }
         if(action=="map_water_get"||action=="map_water_checked"){
             if(!map_editing_)return "Open map editor first";
             if(map_stage_point_)return "Confirm or cancel map placement first";
@@ -1677,7 +1691,7 @@ public:
             map_editor_=std::move(*map_stage_candidate_);map_changed();return "Map updated";
         }
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object"&&payload!="rotate_object"&&payload!="scale_object"&&payload!="copy_object")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object"&&payload!="rotate_object"&&payload!="scale_object"&&payload!="copy_object"&&payload!="plant_tree"&&payload!="plant_bush"&&payload!="plant_grass"&&payload!="plant_erase")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();clear_map_stage();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){

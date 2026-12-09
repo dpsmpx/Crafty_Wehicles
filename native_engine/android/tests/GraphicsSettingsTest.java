@@ -14,6 +14,10 @@ public final class GraphicsSettingsTest {
         check(!GraphicsSettings.defaults().material&&!GraphicsSettings.defaults().coil&&!GraphicsSettings.defaults().models);
         GraphicsSettings detailed=new GraphicsSettings(100,true,false,false,false,false,100,0,true);
         check(detailed.models&&detailed.matchingPreset()==GraphicsSettings.BASE);
+        check(detailed.vegetation==GraphicsSettings.VEGETATION_AUTO);
+        check(new GraphicsSettings(100,true,false,false,false,false,100,0,false,0).vegetation==GraphicsSettings.VEGETATION_OFF);
+        check(new GraphicsSettings(100,true,false,false,false,false,100,0,false,2).vegetation==GraphicsSettings.VEGETATION_FULL);
+        check(new GraphicsSettings(100,true,false,false,false,false,100,0,false,99).vegetation==GraphicsSettings.VEGETATION_AUTO);
         check(GraphicsSettings.preset(GraphicsSettings.MAXIMUM).fxaa&&GraphicsSettings.preset(GraphicsSettings.MAXIMUM).texture);
         check(!GraphicsSettings.preset(GraphicsSettings.HIGH).fxaa);
         check(GraphicsSettings.preset(GraphicsSettings.MAXIMUM).msaa==4);

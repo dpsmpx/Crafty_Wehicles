@@ -32,7 +32,8 @@ public final class EditorUiStateTest {
         try{op.payload(0,0,0);throw new AssertionError("zero copy");}catch(IllegalArgumentException expected){}
         MapOperation erase=MapOperation.parse("MAP OP1\terase\t43\t0\t1000\t1\t1\t2\t0");
         check(erase!=null&&erase.payload(0,0,0).startsWith("[\"erase\",\"43\""),"erase confirmation");
-        check(MapTool.filter(1,"",x->x).size()==4&&MapTool.filter(3,"",x->x).size()==6,"palette categories");
+        check(MapTool.filter(1,"",x->x).size()==4&&MapTool.filter(3,"",x->x).size()==10,"palette categories");
+        check(MapTool.filter(3,"plant tree",x->x).size()==1&&MapTool.filter(3,"plant tree",x->x).get(0).active("plant_tree"),"plant brush routing");
         check(MapTool.filter(0,"контейнер",x->x.equals("Container")?"Контейнер":x).size()==1,"localized map search");
         check(MapTool.filter(0,"plank",x->x).get(0).active("plank"),"active tool marker");
         check(MapTool.filter(0,"surface brush",x->x).get(0).active("paint"),"active paint marker");

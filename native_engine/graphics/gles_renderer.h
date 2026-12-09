@@ -55,7 +55,7 @@ class GlesRenderer {
         GpuMesh mesh,coarse,vegetation,vegetation_far;
         TerrainBounds bounds,vegetation_bounds;double lod_error{};
     };
-    bool vegetation_enabled_=true;
+    unsigned vegetation_quality_=1; // 0 off, 1 automatic, 2 full
     std::vector<GpuTerrainChunk> terrain_chunks_;
     void release_terrain_chunks();
     std::vector<PackedInstance> full_cylinders_,small_cylinders_;
@@ -75,7 +75,8 @@ public:
     const std::string& error()const{return error_;}
     bool set_terrain(const Mesh&);
     bool set_terrain(const Ground&,double flat_half_extent=32);
-    void set_vegetation_enabled(bool enabled){vegetation_enabled_=enabled;}
+    void set_vegetation_quality(unsigned quality){vegetation_quality_=quality<=2?quality:1;}
+    void set_vegetation_enabled(bool enabled){set_vegetation_quality(enabled?1:0);}
     // Native experiment only; the Android game never enables this path.
     // Promotion requires passing the unchanged visual acceptance gate.
     void set_experimental_compound(bool enabled){experimental_compound_=enabled;}

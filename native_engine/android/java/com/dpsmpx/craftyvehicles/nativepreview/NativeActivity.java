@@ -33,7 +33,7 @@ public final class NativeActivity extends Activity {
     private static native void suspendNetwork(long handle);
     private static native String surface(long handle);
     private static native String frame(long handle,int w,int h,float throttle,float steer,boolean brake,
-        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail,boolean fxaa,boolean textureDetail,int brightness,int msaa,boolean models,float inputAgeMs);
+        float yaw,float pitch,float zoom,boolean coil,boolean reset,boolean extended,int fpsCap,boolean vsync,float displayHz,int renderScale,boolean linearUpscale,boolean materialDetail,boolean fxaa,boolean textureDetail,int brightness,int msaa,boolean models,int vegetation,float inputAgeMs);
     private static native String exportJournal(long handle);
     private static native long benchmarkCreate(long live,int scene);
     private static native void benchmarkBegin(long handle);
@@ -61,7 +61,7 @@ public final class NativeActivity extends Activity {
     private static native long stepReplay(long handle,long time,int direction);
     private static native long replayAudio(long handle,long from,long time);
     private static native void closeReplay(long handle);
-    private static native boolean frameReplay(long handle,int w,int h,long time,boolean original,float yaw,float pitch,float zoom,float dx,float dz,boolean coil,int cap,int scale,boolean linear,boolean material,boolean fxaa,boolean texture,int brightness,int samples,boolean models,double[] camera);
+    private static native boolean frameReplay(long handle,int w,int h,long time,boolean original,float yaw,float pitch,float zoom,float dx,float dz,boolean coil,int cap,int scale,boolean linear,boolean material,boolean fxaa,boolean texture,int brightness,int samples,boolean models,int vegetation,double[] camera);
     private static native double[] replayCameraPose(long handle);
     private static native long[] replayContext(long handle);
     private static native boolean importBlueprint(long handle,byte[] data);
@@ -693,7 +693,7 @@ public final class NativeActivity extends Activity {
         float dt=Math.min(50,Math.max(0,now-benchmarkLast))/1000f;benchmarkLast=now;
         boolean drive=c.scene!=BenchmarkPlan.EDITOR;
         long script=BenchmarkPlan.scriptTime(elapsed,benchmarkSuite);
-        String result=frame(benchmarkHandle,width,height,drive?BenchmarkPlan.throttle(script):0,drive?BenchmarkPlan.steer(script):0,drive&&BenchmarkPlan.brake(script),drive?0:dt*0.25f,0,1,q.coil,false,c.details,c.cap,c.vsync,refresh,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models,-1);
+        String result=frame(benchmarkHandle,width,height,drive?BenchmarkPlan.throttle(script):0,drive?BenchmarkPlan.steer(script):0,drive&&BenchmarkPlan.brake(script),drive?0:dt*0.25f,0,1,q.coil,false,c.details,c.cap,c.vsync,refresh,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models,q.vegetation,-1);
         if(result!=null&&result.startsWith("ERROR:"))finishBenchmarkGl(result);
     }
     private volatile boolean extended=true,vsync;
@@ -1233,6 +1233,7 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("MAP RULES1\n")){if(editing&&mapEditing)mapRulesDialog(message.substring("MAP RULES1\n".length()));return;}
         if(message.startsWith("MAP BRIDGES1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapBridgesDialog(message,0);return;}
         if(message.startsWith("MAP OBJECTS1\n")){if(editing&&mapEditing&&!modePending&&!paused)mapObjectsDialog(message,0);return;}
+        if(message.startsWith("MAP PLANTS1\n")){if(editing&&mapEditing&&!modePending&&!paused)clearVegetationDialog(message.substring("MAP PLANTS1\n".length()));return;}
         if(message.startsWith("MAP WATER1\n")){if(editing&&mapEditing&&!modePending&&!paused)waterRegionDialog(message.substring("MAP WATER1\n".length()));return;}
         if(message.startsWith("MAP REFINE1\n")){if(editing&&mapEditing&&!modePending&&!paused)terrainRefinementDialog(message.substring("MAP REFINE1\n".length()));return;}
         if(message.startsWith("MAP HEIGHT1\n")){if(editing&&mapEditing)heightBrush(message.substring("MAP HEIGHT1\n".length()));return;}
@@ -2498,7 +2499,7 @@ public final class NativeActivity extends Activity {
         float dx,dz;synchronized(cameraLock){dx=replayPanX;dz=replayPanZ;replayPanX=replayPanZ=0;}
         long time=playbackClock.position(now);
         final double[] override=directorPreview?directorPath.at(time):null;
-        boolean ok=frameReplay(handle,width,height,time,replayOriginal,y,p,z,dx,dz,q.coil,fpsCap,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models,override);
+        boolean ok=frameReplay(handle,width,height,time,replayOriginal,y,p,z,dx,dz,q.coil,fpsCap,q.scale,q.linear,q.material,q.fxaa,q.texture,q.brightness,q.msaa,q.models,q.vegetation,override);
         if(ok)replayPresentedTime=time;
         if(now-lastReplayAudio>=50&&audioQueued.compareAndSet(false,true)){
             lastReplayAudio=now;
@@ -4266,11 +4267,23 @@ public final class NativeActivity extends Activity {
         }
     }
     private void mapViewTools(){
-        editorChoices("Map camera and grid",new String[]{"Fit map","Top view","Focus spawn","Focus selection","Pan west","Pan east","Pan north","Pan south","Toggle terrain grid","Refine terrain grid","Water regions"},
+        editorChoices("Map camera and grid",new String[]{"Fit map","Top view","Focus spawn","Focus selection","Pan west","Pan east","Pan north","Pan south","Toggle terrain grid","Refine terrain grid","Water regions","Clear vegetation"},
             new Runnable[]{()->editCommand("map_view","fit"),()->editCommand("map_view","top"),()->editCommand("map_view","spawn"),
                 ()->editCommand("map_view","selection"),()->editCommand("map_view","west"),()->editCommand("map_view","east"),
                 ()->editCommand("map_view","north"),()->editCommand("map_view","south"),()->editCommand("map_view","grid"),
-                ()->editCommand("map_refine_get",""),()->editCommand("map_water_get","")},true);
+                ()->editCommand("map_refine_get",""),()->editCommand("map_water_get",""),()->editCommand("map_plants_get","")},true);
+    }
+    private void clearVegetationDialog(String raw){
+        String[] parts=raw.split("\\t",-1);
+        if(parts.length!=2||!parts[0].matches("[0-9]{1,20}"))return;
+        try{
+            int count=Integer.parseInt(parts[1]);if(count<0||count>384)return;
+            new AlertDialog.Builder(this).setTitle(tr("Clear vegetation"))
+                .setMessage(tr("Remove all plant placements? Undo is available.")+" ("+count+")")
+                .setPositiveButton(tr("Apply"),(d,w)->{
+                    if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_plants_clear",parts[0]);
+                }).setNegativeButton(tr("Cancel"),null).show();
+        }catch(NumberFormatException ignored){}
     }
     private void waterRegionDialog(String raw){
         String[] rows=raw.split("\\n",-1);
@@ -5714,7 +5727,7 @@ public final class NativeActivity extends Activity {
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void saveSettings(){
-        prefs.edit() .putBoolean("replayAuto",replayAuto).putBoolean("replayLanAuto",replayLanAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("detailedModels",graphics.models).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putInt("steeringCurve",steeringCurve).putInt("throttleCurve",throttleCurve).putBoolean("invertSteering",invertSteering).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit() .putBoolean("replayAuto",replayAuto).putBoolean("replayLanAuto",replayLanAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("detailedModels",graphics.models).putInt("vegetationQuality",graphics.vegetation).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putInt("steeringCurve",steeringCurve).putInt("throttleCurve",throttleCurve).putBoolean("invertSteering",invertSteering).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
@@ -5741,6 +5754,11 @@ public final class NativeActivity extends Activity {
         CheckBox spring=new CheckBox(this);spring.setText(tr("Detailed coil springs"));spring.setChecked(current.coil);form.addView(spring);
         CheckBox fxaa=new CheckBox(this);fxaa.setText(tr("FXAA anti-aliasing"));fxaa.setChecked(current.fxaa);form.addView(fxaa);
         CheckBox texture=new CheckBox(this);texture.setText(tr("Surface texture"));texture.setChecked(current.texture);form.addView(texture);
+        TextView vegetationLabel=new TextView(this);vegetationLabel.setText(tr("Vegetation quality"));form.addView(vegetationLabel);
+        Spinner vegetation=new Spinner(this);vegetation.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+            tr(new String[]{"Vegetation off","Vegetation automatic","Vegetation full"})));
+        vegetation.setSelection(current.vegetation);form.addView(vegetation);
+        menuNote(form,"Map editor always shows vegetation. Video exports use automatic vegetation.");
         CheckBox models=settingsCheck(form,"Detailed part models (experimental)",current.models);
         menuNote(form,"Detailed models: local garage, driving, LAN and new replays. Old replays use legacy geometry.");
         TextView msaaLabel=new TextView(this);msaaLabel.setText(tr("Multisample anti-aliasing"));form.addView(msaaLabel);
@@ -5789,7 +5807,7 @@ public final class NativeActivity extends Activity {
         TextView help=new TextView(this);help.setText(tr("Graphics changes affect the 3D view only; physics and touch UI stay unchanged. Choose a preset and load it, or adjust settings manually."));form.addView(help);
         refresh.run();
         captureSettings=()->{
-            transaction.graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80,samples[msaa.getSelectedItemPosition()],models.isChecked());
+            transaction.graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80,samples[msaa.getSelectedItemPosition()],models.isChecked(),vegetation.getSelectedItemPosition());
             transaction.fpsCap=caps[limit.getSelectedItemPosition()];transaction.vsync=sync.isChecked();
         };
     }
@@ -6034,7 +6052,7 @@ public final class NativeActivity extends Activity {
         replayJournal=new ReplayJournal(new File(getFilesDir(),"native-replay-journals"),careerSession);
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
         touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false),prefs.getInt("steerInset",0),prefs.getInt("pedalInset",0),prefs.getInt("steerRaise",0),prefs.getInt("pedalRaise",0));
-        graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0),prefs.getBoolean("detailedModels",false));extended=prefs.getBoolean("extended",prerelease);showFps=prefs.getBoolean("showFps",prerelease);
+        graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0),prefs.getBoolean("detailedModels",false),prefs.getInt("vegetationQuality",GraphicsSettings.VEGETATION_AUTO));extended=prefs.getBoolean("extended",prerelease);showFps=prefs.getBoolean("showFps",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
         externalEnabled=prefs.getBoolean("externalEnabled",true);stickThrottle=prefs.getBoolean("stickThrottle",true);inputDeadzone=AudioSamples.clamp(prefs.getInt("inputDeadzone",15),0,40);
@@ -6103,7 +6121,7 @@ public final class NativeActivity extends Activity {
                 float scale=dt*cameraSensitivity/100f;
                 y-=input.cameraX*2.4f*scale;p+=input.cameraY*1.6f*scale;
                 GraphicsSettings quality=graphics;
-                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material,quality.fxaa,quality.texture,quality.brightness,quality.msaa,quality.models,inputAge);
+                String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material,quality.fxaa,quality.texture,quality.brightness,quality.msaa,quality.models,mapEditing?GraphicsSettings.VEGETATION_FULL:quality.vegetation,inputAge);
                 if(s!=null&&s.startsWith("ERROR:")){
                     ready=false;
                     runOnUiThread(()->{if(audio!=null)audio.accept(0);});

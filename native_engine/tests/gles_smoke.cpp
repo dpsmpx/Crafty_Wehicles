@@ -528,6 +528,12 @@ int main(int argc,char** argv){
         camera.distance=160;auto distant=camera.matrix(1);check(bool(distant),"far plant view");
         auto far=renderer.render(empty,*distant,width,height);
         check(far&&far->vegetation_triangles==24&&far->vegetation_lod_saved==22,"far vegetation LOD");
+        renderer.set_vegetation_quality(2);
+        auto full=renderer.render(empty,*distant,width,height);
+        check(full&&full->vegetation_triangles==46&&full->vegetation_lod_saved==0,"full vegetation retains distant grass");
+        renderer.set_vegetation_quality(99);
+        auto automatic=renderer.render(empty,*distant,width,height);
+        check(automatic&&automatic->vegetation_triangles==24,"invalid vegetation quality falls back to auto");
         check(renderer.set_terrain(Ground{}),"release vegetation geometry");
         auto cleared=renderer.render(empty,*view,width,height);
         check(cleared&&cleared->vegetation_chunks==0,"vegetation removed on map switch");

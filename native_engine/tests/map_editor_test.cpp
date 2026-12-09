@@ -31,6 +31,25 @@ int main(){
         bad=t;bad.materials.clear();check(!maps::refined_terrain(bad),"missing materials guard");
         bad=t;bad.nx=66;check(!maps::refined_terrain(bad),"dimension guard");
     }
+    {
+        maps::Definition d;d.terrain.nx=d.terrain.nz=33;d.terrain.x=d.terrain.z=-32;d.terrain.spacing=2;
+        d.terrain.heights.assign(33*33,0);d.terrain.materials.assign(32*32,Surface::grass);
+        maps::Editor garden;check(garden.replace(d),"plant editor fixture");
+        auto before=garden.save();
+        check(!garden.plant_at({0,0,0},PlantKind::tree),"protect spawn");
+        check(!garden.plant_at({50,0,0},PlantKind::tree),"reject outside terrain");
+        check(garden.plant_at({8,0,8},PlantKind::tree)&&garden.plant_at({12,0,8},PlantKind::bush)&&
+            garden.plant_at({16,0,8},PlantKind::grass),"plant all types");
+        auto planted=garden.save();check(planted&&planted!=before&&garden.design().plants.size()==3,"plant records");
+        check(!garden.plant_at({8,0,8},PlantKind::tree)&&!garden.erase_plant_at({-20,0,-20})&&garden.save()==planted,"no-op plant edits");
+        check(garden.erase_plant_at({8,0,8})&&garden.design().plants.size()==2&&garden.undo()&&garden.save()==planted,"erase undo");
+        check(garden.redo()&&garden.design().plants.size()==2&&garden.undo(),"erase redo");
+        auto coordinates=garden.design().plants;
+        check(garden.refine_terrain()&&garden.design().plants==coordinates,"refinement preserves plants");
+        check(garden.paint({24,0,24},Surface::sand)&&!garden.plant_at({24.25,0,24.25},PlantKind::tree),"reject unsuitable surface");
+        check(garden.set_water({{18,18,22,22,1}})&&!garden.plant_at({20,0,20},PlantKind::bush),"reject flooded ground");
+        check(garden.set_plants({})&&garden.design().plants.empty()&&garden.undo()&&garden.design().plants==coordinates,"clear plants undo");
+    }
     maps::Editor e;auto initial=e.save();check(bool(initial),"map editor");
     check(e.object(PropKind::barrel,{6,0,6},{0.5,0.7,0.5},35,false),"add barrel");
     auto added=e.design().objects.back().prop.id;
@@ -175,6 +194,14 @@ int main(){
     check(w->command("map_edit")=="OK MAP"&&w->map_editing(),"map edit mode");
     check(w->map_hud()=="MAP HUD1\tselect\t0\t0\tnone\t0\t0\t0\t0\t4\t1\t3\t0\t0\t0.5\t0","initial map HUD");
     check(w->command("map_selection_ui")=="Select a map element first","no selection properties");
+    {
+        const auto rev=std::to_string(w->terrain_revision());
+        check(w->command("map_plants_get")=="MAP PLANTS1\n"+rev+"\t0","empty vegetation settings");
+        check(w->command("map_plants_clear","0")=="Map changed; reopen vegetation settings","stale clear rejected");
+        check(w->command("map_plants_clear",rev)=="Vegetation cleared"&&std::to_string(w->terrain_revision())==rev,"empty clear is no-op");
+        check(w->command("map_tool","plant_tree")=="Map tool: plant_tree"&&w->map_hud().starts_with("MAP HUD1\tplant_tree\t"),"plant tool routing");
+        check(w->command("map_tool","select")=="Map tool: select","restore initial tool");
+    }
     {
         auto before=w->command("map_export");
         const auto rev=std::to_string(w->terrain_revision());

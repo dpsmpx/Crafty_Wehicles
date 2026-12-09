@@ -146,6 +146,7 @@ final class EditorUiState {
             tool(5,"Select","select"),tool(5,"Move object visually","move_object"),tool(5,"Rotate object visually","rotate_object"),tool(5,"Scale object visually","scale_object"),tool(5,"Copy object visually","copy_object"),tool(1,"Crate","crate"),tool(1,"Barrel","barrel"),tool(1,"Container","container"),tool(1,"Plank","plank"),
             tool(2,"Static platform","platform"),tool(2,"Moving lift","lift"),tool(2,"Moving shuttle","shuttle"),tool(2,"Suspended bridge (two taps)","bridge"),
             tool(3,"Raise terrain","raise"),tool(3,"Lower terrain","lower"),tool(3,"Level terrain","level"),
+            tool(3,"Plant tree","plant_tree"),tool(3,"Plant bush","plant_bush"),tool(3,"Plant grass","plant_grass"),tool(3,"Erase plant","plant_erase"),
             action(3,"Height brush settings","map_height_get"),action(3,"Surface brush","map_paint_get"),action(3,"Brush coordinates","brush_coordinates"),
             tool(4,"Training target","target"),tool(4,"Checkpoint","goal"),tool(4,"Vehicle spawn","spawn"),
             action(4,"Edit checkpoints","map_goals_get"),action(4,"Contract rules","map_rules_ui"),
@@ -163,8 +164,8 @@ final class EditorUiState {
         }
     }
     static final class MapHud {
-        private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level","link_create","link_spring","link_damper","link_pick","move_object","rotate_object","scale_object","copy_object"};
-        private static final String[] TOOL_NAMES={"Select","Crate","Container","Plank","Barrel","Static platform","Moving lift","Moving shuttle","Training target","Checkpoint","Vehicle spawn","Bridge","Surface brush","Raise terrain","Lower terrain","Level terrain","Place rope visually","Place spring visually","Place damper visually","Select map link","Move object visually","Rotate object visually","Scale object visually","Copy object visually"};
+        private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level","link_create","link_spring","link_damper","link_pick","move_object","rotate_object","scale_object","copy_object","plant_tree","plant_bush","plant_grass","plant_erase"};
+        private static final String[] TOOL_NAMES={"Select","Crate","Container","Plank","Barrel","Static platform","Moving lift","Moving shuttle","Training target","Checkpoint","Vehicle spawn","Bridge","Surface brush","Raise terrain","Lower terrain","Level terrain","Place rope visually","Place spring visually","Place damper visually","Select map link","Move object visually","Rotate object visually","Scale object visually","Copy object visually","Plant tree","Plant bush","Plant grass","Erase plant"};
         private static final String[] KINDS={"none","crate","container","plank","barrel","platform","target","moving","bridge","goal"};
         private static final String[] KIND_NAMES={"None","Crate","Container","Plank","Barrel","Platform","Training target","Moving platform","Bridge","Checkpoint"};
         final String tool,kind;final boolean grid;

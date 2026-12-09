@@ -3,7 +3,8 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 // Immutable snapshot. Brightness is personal, not part of a quality preset.
 final class GraphicsSettings {
     static final int ECONOMY=0,BALANCED=1,BASE=2,HIGH=3,MAXIMUM=4,CUSTOM=5;
-    final int scale,brightness,msaa;
+    static final int VEGETATION_OFF=0,VEGETATION_AUTO=1,VEGETATION_FULL=2;
+    final int scale,brightness,msaa,vegetation;
     final boolean linear,material,coil,fxaa,texture,models;
     GraphicsSettings(int scale,boolean linear,boolean material,boolean coil){
         this(scale,linear,material,coil,false,false,100);
@@ -15,7 +16,10 @@ final class GraphicsSettings {
         this(scale,linear,material,coil,fxaa,texture,brightness,msaa,false);
     }
     GraphicsSettings(int scale,boolean linear,boolean material,boolean coil,boolean fxaa,boolean texture,int brightness,int msaa,boolean models){
-        this.models=models;
+        this(scale,linear,material,coil,fxaa,texture,brightness,msaa,models,VEGETATION_AUTO);
+    }
+    GraphicsSettings(int scale,boolean linear,boolean material,boolean coil,boolean fxaa,boolean texture,int brightness,int msaa,boolean models,int vegetation){
+        this.models=models;this.vegetation=vegetation>=0&&vegetation<=2?vegetation:VEGETATION_AUTO;
         this.msaa=msaa==2||msaa==4?msaa:0;
         this.scale=Math.max(50,Math.min(100,scale));
         this.brightness=Math.max(80,Math.min(120,brightness));

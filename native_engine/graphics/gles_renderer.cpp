@@ -693,13 +693,13 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
             }
             // Canopies can remain visible when the corresponding ground
             // AABB is culled. Test their own full-detail union bounds.
-            if(ok&&vegetation_enabled_)for(auto& chunk:terrain_chunks_){
+            if(ok&&vegetation_quality_!=0)for(auto& chunk:terrain_chunks_){
                 if(!chunk.vegetation.vao)continue;
                 ++stats.vegetation_chunks;
                 if(terrain_outside_frustum(chunk.vegetation_bounds,planes)){++stats.vegetation_culled_chunks;continue;}
                 const auto full=static_cast<std::size_t>(chunk.vegetation.count)/3;
                 auto* selected=&chunk.vegetation;
-                if(vegetation_far_allowed(chunk.vegetation_bounds,vp)){
+                if(vegetation_quality_==1&&vegetation_far_allowed(chunk.vegetation_bounds,vp)){
                     selected=&chunk.vegetation_far;
                     stats.vegetation_lod_saved+=full-static_cast<std::size_t>(selected->count)/3;
                 }
