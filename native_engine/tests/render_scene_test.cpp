@@ -417,9 +417,15 @@ int main(){
                 const auto& a=chunk.mesh.vertices[k];const auto& c=chunk.mesh.vertices[k+1];const auto& e=chunk.mesh.vertices[k+2];
                 const auto p=(a.position+c.position+e.position)/3;
                 const auto ground_sample=terrain_ground.sample(p);
-                check(near(p.y,ground_sample.height)&&dot(a.normal,ground_sample.normal)>0.999&&norm(a.color-r::surface_color(ground_sample.surface))<1e-6,"chunk physics and material parity");
-                for(const auto* vertex:{&a,&c,&e})check(vertex->chart==r::terrain_chart(ground_sample.surface)&&
-                    vertex->uv==r::terrain_uv(vertex->position,vertex->chart),"terrain chart and UV phase");
+                check(near(p.y,ground_sample.height)&&dot(a.normal,ground_sample.normal)>0.999,"chunk physics parity");
+                for(const auto* vertex:{&a,&c,&e}){
+                    const auto vx=static_cast<std::size_t>(std::lround((vertex->position.x+34)/2));
+                    const auto vz=static_cast<std::size_t>(std::lround((vertex->position.z+16)/2));
+                    const auto style=r::terrain_grid_style(terrain_ground,vx,vz);
+                    check(vertex->chart==r::terrain_chart(ground_sample.surface)&&
+                        vertex->uv==r::terrain_uv(vertex->position,vertex->chart)&&norm(vertex->color-style.color)<1e-9&&
+                        vertex->texture_strength==style.texture_strength,"terrain chart, shared style and UV phase");
+                }
                 const auto ix=static_cast<std::size_t>((p.x+34)/2),iz=static_cast<std::size_t>((p.z+16)/2);
                 check(ix<nx-1&&iz<nz-1,"triangle in expected cell");++coverage[iz*(nx-1)+ix];
             }
@@ -488,6 +494,41 @@ int main(){
         field=Heightfield::create(33,33,-16,-16,1,heights);
         check(bool(field),"smooth LOD fixture");lod_ground.field=std::make_shared<Heightfield>(*field);
         check(r::append_coarse_terrain_patch(patch,lod_ground,0,0,error)&&patch.indices.size()==48&&error>=0.02&&error<=0.041,"smooth patch bounded simplification");
+    }
+    {
+        Ground blend;std::vector<Surface> materials(32*32,Surface::sand);
+        for(unsigned z=0;z<32;++z)for(unsigned x=0;x<16;++x)materials[z*32+x]=Surface::grass;
+        blend.field=std::make_shared<Heightfield>(*Heightfield::create(33,33,-16,-16,1,std::vector<double>(33*33),materials));
+        auto mesh=r::terrain_mesh(blend);auto chunks=r::terrain_chunks(blend);
+        check(mesh&&chunks&&mesh->indices.size()==32u*32u*6u,"transition geometry unchanged");
+        const auto edge=r::terrain_grid_style(blend,16,16);
+        const auto expected=(r::surface_color(Surface::grass)+r::surface_color(Surface::sand))/2;
+        check(norm(edge.color-expected)<1e-9&&edge.texture_strength==0,"shared transition vertex color and contrast");
+        check(r::terrain_grid_style(blend,15,16).texture_strength==1&&r::terrain_grid_style(blend,17,16).texture_strength==1,"interior textures retained");
+        for(const auto& chunk:*chunks)for(const auto& v:chunk.mesh.vertices)if(v.position.x==0)
+            check(norm(v.color-expected)<1e-9&&v.texture_strength==0,"cross-chunk edge exact parity");
+        r::Mesh rejected;double error=0;
+        check(!r::append_coarse_terrain_patch(rejected,blend,12,12,error)&&rejected.indices.empty(),"LOD preserves transition boundary");
+        check(r::append_coarse_terrain_patch(rejected,blend,4,4,error),"uniform distant patch still coarsens");
+        check(blend.sample({-0.01,0,0}).surface==Surface::grass&&blend.sample({0.01,0,0}).surface==Surface::sand,"physical surface remains discrete");
+    }
+    {
+        Ground shore;
+        std::vector<double> heights(17*17);
+        for(unsigned z=0;z<17;++z)for(unsigned x=0;x<17;++x)heights[z*17+x]=(double(x)-8)*0.25;
+        shore.field=std::make_shared<Heightfield>(*Heightfield::create(17,17,-8,-8,1,heights,std::vector<Surface>(16*16,Surface::sand)));
+        shore.water={{-8,-8,8,8,0}};
+        check(r::terrain_wetness(shore,{-2,-0.5,0})==1,"submerged sand full wetness");
+        const auto bank=r::terrain_wetness(shore,{0,0,0});
+        check(bank>0&&bank<1&&r::terrain_wetness(shore,{4,1,0})==0,"bounded bank fade");
+        const auto wet=r::terrain_grid_style(shore,6,8),dry=r::terrain_grid_style(shore,12,8);
+        check(norm(wet.color-r::surface_color(Surface::sand)*0.66)<1e-9&&norm(dry.color-r::surface_color(Surface::sand))<1e-9,"wet sand tint");
+        check(wet.texture_strength==1&&dry.texture_strength==1,"wetness independent of contrast");
+        auto empty=shore;empty.water[0].level=-10;
+        check(r::terrain_wetness(empty,{-2,-0.5,0})==0,"dry rectangle does not wet terrain");
+        auto finite_pool=shore;finite_pool.water={{-8,-8,-2,8,0}};
+        check(r::terrain_wetness(finite_pool,{-1,-0.25,0})>0&&r::terrain_wetness(finite_pool,{0,0,0})==0,"finite water edge fade");
+        check(shore.sample({-2,0,0}).surface==Surface::sand&&shore.water_at({-2,0,0})->depth==0.5,"wet rendering never changes physics");
     }
     {
         Ground wet;wet.field=std::make_shared<Heightfield>(*Heightfield::create(33,33,-16,-16,1,std::vector<double>(33*33,-2)));

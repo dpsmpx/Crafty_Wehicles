@@ -486,6 +486,28 @@ int main(int argc,char** argv){
         }
     }
     {
+        // With identical vertex tint and zero contrast, distinct terrain
+        // texture charts converge to the same image. No extra pass.
+        r::OrbitCamera camera;camera.target={0,0,0};camera.pitch=0.9;camera.distance=8;
+        auto view=camera.matrix(1);check(bool(view),"blend camera");
+        r::Batches empty;
+        std::vector<unsigned char> expected;
+        for(auto surface:{Surface::grass,Surface::sand}){
+            Ground flat;flat.base=surface;
+            auto mesh=r::terrain_mesh(flat,10);check(bool(mesh),"blend fixture");
+            for(auto& v:mesh->vertices){v.color={0.55,0.55,0.55};v.texture_strength=0;}
+            check(renderer.set_terrain(*mesh),"blend mesh upload");
+            auto stats=renderer.render(empty,*view,width,height,100,true,false,false,true);
+            check(stats&&stats->texture&&stats->terrain_triangles==2,"transition texture path");
+            std::vector<unsigned char> pixels(width*height*4);
+            glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            if(expected.empty())expected=pixels;
+            else check(glGetError()==GL_NO_ERROR&&pixels==expected,"zero contrast chart parity");
+            mesh->vertices.front().texture_strength=1.5f;
+            check(!renderer.set_terrain(*mesh),"invalid texture strength rejected");
+        }
+    }
+    {
         Ground flat_field;auto field=Heightfield::create(33,33,-16,-16,1,std::vector<double>(33*33),std::vector<Surface>(32*32,Surface::sand));
         check(bool(field),"LOD flat fixture");flat_field.field=std::make_shared<Heightfield>(*field);
         auto full=r::terrain_mesh(flat_field);check(bool(full),"LOD reference");

@@ -54,11 +54,12 @@ out highp vec3 materialPosition;
 #endif
 #if CV_TEXTURE
 layout(location=11) in float instanceMaterial;
-layout(location=12) in vec3 vertexUV; // UV and chart ID
+layout(location=12) in vec4 vertexUV; // UV, chart ID and texture contrast
 out highp vec2 partUV;
 out highp vec3 localPosition;
 out mediump vec3 localNormal;
 flat out mediump float materialLayer;
+out mediump float textureStrength;
 #endif
 out mediump vec3 color;
 void main(){
@@ -74,7 +75,7 @@ void main(){
 #endif
 #if CV_TEXTURE
     localPosition=position;localNormal=normal;materialLayer=instanceMaterial;
-    partUV=vertexUV.xy;
+    partUV=vertexUV.xy;textureStrength=vertexUV.w;
     if(useBakedComponent){
         materialLayer=bakedComponent.w;
     }else if(vertexUV.z>=6.0&&vertexUV.z<=12.0){
@@ -115,6 +116,7 @@ in highp vec2 partUV;
 in highp vec3 localPosition;
 in mediump vec3 localNormal;
 flat in mediump float materialLayer;
+in mediump float textureStrength;
 #endif
 in mediump vec3 color;
 out vec4 fragColor;
@@ -145,7 +147,7 @@ void main(){
         highp vec3 dx=dFdx(uv),dy=dFdy(uv);
         if(materialLayer>0.5){
             float grain=textureGrad(materialTexture,vec3(partUV,materialLayer),ux,uy).r;
-            surfaceColor*=0.72+0.56*grain;
+            surfaceColor*=mix(1.0,0.72+0.56*grain,textureStrength);
         }else{
         vec3 weights=abs(normalize(localNormal));
         weights/=max(weights.x+weights.y+weights.z,0.001);
@@ -155,7 +157,7 @@ void main(){
         if(weights.x>0.0)grain+=weights.x*textureGrad(materialTexture,vec3(uv.yz,materialLayer),dx.yz,dy.yz).r;
         if(weights.y>0.0)grain+=weights.y*textureGrad(materialTexture,vec3(uv.xz,materialLayer),dx.xz,dy.xz).r;
         if(weights.z>0.0)grain+=weights.z*textureGrad(materialTexture,vec3(uv.xy,materialLayer),dx.xy,dy.xy).r;
-        surfaceColor*=0.86+0.28*grain;
+        surfaceColor*=mix(1.0,0.86+0.28*grain,textureStrength);
         }
     }
 #endif
@@ -224,7 +226,7 @@ void main(){
     fragColor=vec4(c,1.0);
 }
 )GLSL";
-struct GpuVertex {float position[3],normal[3],color[3],uv[3];};
+struct GpuVertex {float position[3],normal[3],color[3],uv[4];};
 static_assert(std::is_standard_layout_v<PackedInstance>);
 std::string info(GLuint object,bool shader){
     GLint length=0;
@@ -459,12 +461,13 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     std::vector<GpuVertex> verts;verts.reserve(mesh.vertices.size());
     for(const auto& v:mesh.vertices){
         if(!finite(v.position)||!finite(v.normal)||!finite(v.color)||norm(v.position)>1e6||norm(v.normal)<1e-8||
-           !std::isfinite(v.uv[0])||!std::isfinite(v.uv[1])||std::abs(v.uv[0])>1e6||std::abs(v.uv[1])>1e6){
+           !std::isfinite(v.uv[0])||!std::isfinite(v.uv[1])||std::abs(v.uv[0])>1e6||std::abs(v.uv[1])>1e6||
+           !std::isfinite(v.texture_strength)||v.texture_strength<0||v.texture_strength>1){
             error_="invalid mesh vertex";return false;
         }
         verts.push_back({{float(v.position.x),float(v.position.y),float(v.position.z)},
                          {float(v.normal.x),float(v.normal.y),float(v.normal.z)},
-                         {float(v.color.x),float(v.color.y),float(v.color.z)},{float(v.uv[0]),float(v.uv[1]),static_cast<float>(v.chart)}});
+                         {float(v.color.x),float(v.color.y),float(v.color.z)},{float(v.uv[0]),float(v.uv[1]),static_cast<float>(v.chart),v.texture_strength}});
     }
     GpuMesh m;
     glGenVertexArrays(1,&m.vao);glBindVertexArray(m.vao);
@@ -473,7 +476,7 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     attrib(0,3,sizeof(GpuVertex),offsetof(GpuVertex,position));
     attrib(1,3,sizeof(GpuVertex),offsetof(GpuVertex,normal));
     attrib(2,3,sizeof(GpuVertex),offsetof(GpuVertex,color));
-    attrib(12,3,sizeof(GpuVertex),offsetof(GpuVertex,uv));
+    attrib(12,4,sizeof(GpuVertex),offsetof(GpuVertex,uv));
     if(!mesh.baked.empty()){
         glGenBuffers(1,&m.baked);glBindBuffer(GL_ARRAY_BUFFER,m.baked);
         glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(mesh.baked.size()*sizeof(mesh.baked.front())),mesh.baked.data(),GL_STATIC_DRAW);

@@ -36,7 +36,7 @@ inline double terrain_repeat(UvChart chart){
 inline UV terrain_uv(Vec3 p,UvChart chart){
     const auto repeat=terrain_repeat(chart);return {p.x*repeat,p.z*repeat};
 }
-struct Vertex {Vec3 position,normal,color;UV uv{};UvChart chart=UvChart::none;};
+struct Vertex {Vec3 position,normal,color;UV uv{};UvChart chart=UvChart::none;float texture_strength=1.0f;};
 struct Mesh {
     std::vector<Vertex> vertices;std::vector<std::uint32_t> indices;
     // Optional per-vertex component-local metres and material layer.
@@ -87,16 +87,16 @@ inline Mesh primitive(ShapeKind kind,unsigned cylinder_stride=1){
 // Merge identical GPU vertices, not positions alone: flat normals,
 // UV seams, charts and colors must stay distinct. The key uses exactly
 // the float attributes uploaded by GLES. Index order and triangles stay.
-inline std::array<float,12> gpu_vertex_key(const Vertex& v){
+inline std::array<float,13> gpu_vertex_key(const Vertex& v){
     return {float(v.position.x),float(v.position.y),float(v.position.z),
         float(v.normal.x),float(v.normal.y),float(v.normal.z),
         float(v.color.x),float(v.color.y),float(v.color.z),
-        float(v.uv[0]),float(v.uv[1]),float(v.chart)};
+        float(v.uv[0]),float(v.uv[1]),float(v.chart),v.texture_strength};
 }
 inline Mesh indexed_primitive(ShapeKind kind,unsigned cylinder_stride=1){
     const auto source=primitive(kind,cylinder_stride);
     Mesh result;result.indices.reserve(source.indices.size());
-    std::map<std::array<float,12>,std::uint32_t> seen;
+    std::map<std::array<float,13>,std::uint32_t> seen;
     for(const auto index:source.indices){
         const auto& v=source.vertices[index];
         const auto [it,inserted]=seen.emplace(gpu_vertex_key(v),static_cast<std::uint32_t>(result.vertices.size()));
@@ -1082,6 +1082,80 @@ inline Vec3 terrain_grid_vertex(const Ground& g,std::size_t x,std::size_t z){
     const auto& f=*g.field;
     return {f.x_origin()+double(x)*f.spacing(),f.heights()[z*f.width()+x]+g.height,f.z_origin()+double(z)*f.spacing()};
 }
+// Presentation-only wetness; physical water queries and Surface stay
+// authoritative. A region's dry rectangle is not itself a water source.
+// At most four water regions and 17 bounded probes per nearby region.
+inline constexpr double bank_wet_distance=1.5,bank_wet_height=0.75;
+inline double terrain_smooth(double t){t=std::clamp(t,0.0,1.0);return t*t*(3-2*t);}
+inline double terrain_wetness(const Ground& g,Vec3 p){
+    if(g.water.empty()||!g.field||!finite(p))return 0;
+    double wet=0;
+    for(const auto& w:g.water){
+        const double x=std::clamp(p.x,w.x_min,w.x_max),z=std::clamp(p.z,w.z_min,w.z_max);
+        const double horizontal=std::hypot(p.x-x,p.z-z),above=std::max(0.0,p.y-w.level);
+        if(horizontal>=bank_wet_distance||above>=bank_wet_height)continue;
+        double distance=bank_wet_distance;
+        const auto probe=[&](double px,double pz){
+            px=std::clamp(px,w.x_min,w.x_max);pz=std::clamp(pz,w.z_min,w.z_max);
+            const double d=std::hypot(p.x-px,p.z-pz);
+            if(d<distance&&g.sample({px,0,pz}).height<w.level-min_water_depth)distance=d;
+        };
+        probe(x,z);
+        if(distance>horizontal){
+            // Search toward the wet side, including diagonal directions.
+            // This is a bounded visual approximation, not shoreline physics.
+            constexpr std::array<std::array<double,2>,8> dirs{{{{1,0}},{{-1,0}},{{0,1}},{{0,-1}},{{0.7071067811865476,0.7071067811865476}},{{-0.7071067811865476,0.7071067811865476}},{{0.7071067811865476,-0.7071067811865476}},{{-0.7071067811865476,-0.7071067811865476}}}};
+            for(const auto& d:dirs){
+                probe(x+d[0]*bank_wet_distance*0.5,z+d[1]*bank_wet_distance*0.5);
+                probe(x+d[0]*bank_wet_distance*0.95,z+d[1]*bank_wet_distance*0.95);
+            }
+        }
+        wet=std::max(wet,(1-terrain_smooth(distance/bank_wet_distance))*(1-terrain_smooth(above/bank_wet_height)));
+    }
+    return wet;
+}
+inline double wet_darkening(Surface s){
+    switch(s){
+        case Surface::sand:return 0.34;
+        case Surface::gravel:return 0.27;
+        case Surface::mud:return 0.22;
+        case Surface::grass:return 0.13;
+        case Surface::asphalt:return 0.16;
+        case Surface::ice:return 0.06;
+    }
+    return 0;
+}
+struct TerrainVertexStyle {Vec3 color{};float texture_strength=1.0f;};
+// Average the incident cell colors at each shared grid vertex. The
+// result depends on the global grid, not the current chunk/triangle.
+// The chart still comes from the actual physical cell. Fade its texture
+// contrast to zero at a mixed vertex, so different tiles meet seamlessly.
+inline TerrainVertexStyle terrain_grid_style(const Ground& g,std::size_t x,std::size_t z){
+    const auto& f=*g.field;
+    const auto p=terrain_grid_vertex(g,x,z);
+    const double wet=terrain_wetness(g,p);
+    Vec3 sum{};unsigned count=0;unsigned mask=0;
+    for(std::size_t iz=z?z-1:0;iz<=z&&iz+1<f.depth();++iz)
+        for(std::size_t ix=x?x-1:0;ix<=x&&ix+1<f.width();++ix){
+            const auto s=f.materials().empty()?g.sample({f.x_origin()+(double(ix)+0.5)*f.spacing(),0,f.z_origin()+(double(iz)+0.5)*f.spacing()}).surface:
+                f.materials()[iz*(f.width()-1)+ix];
+            sum=sum+surface_color(s)*(1-wet*wet_darkening(s));
+            mask|=1u<<static_cast<unsigned>(s);++count;
+        }
+    if(!count)return {surface_color(g.sample(p).surface),1.0f};
+    return {sum/double(count),(mask&(mask-1u))?0.0f:1.0f};
+}
+inline void styled_terrain_triangle(Mesh& m,Vec3 a,Vec3 b,Vec3 c,
+    TerrainVertexStyle sa,TerrainVertexStyle sb,TerrainVertexStyle sc,UvChart chart){
+    const auto first=m.vertices.size();
+    terrain_triangle(m,a,b,c,sa.color,chart);
+    if(m.vertices.size()!=first+3)return;
+    const std::array<TerrainVertexStyle,3> styles{sa,sb,sc};
+    for(std::size_t i=0;i<styles.size();++i){
+        m.vertices[first+i].color=styles[i].color;
+        m.vertices[first+i].texture_strength=styles[i].texture_strength;
+    }
+}
 // Clip each original terrain triangle against the finite footprint and
 // the horizontal water plane. Intersections retain the terrain height
 // until projection, so the waterline follows the exact collision mesh.
@@ -1124,8 +1198,11 @@ inline void append_terrain_grid_cell(Mesh& m,const Ground& g,std::size_t x,std::
     const auto a=terrain_grid_vertex(g,x,z),b=terrain_grid_vertex(g,x+1,z),
         c=terrain_grid_vertex(g,x,z+1),d=terrain_grid_vertex(g,x+1,z+1);
     const auto surface=g.sample({f.x_origin()+(double(x)+0.5)*f.spacing(),0,f.z_origin()+(double(z)+0.5)*f.spacing()}).surface;
-    const auto color=surface_color(surface);const auto chart=terrain_chart(surface);
-    terrain_triangle(m,a,c,b,color,chart);terrain_triangle(m,d,b,c,color,chart);
+    const auto chart=terrain_chart(surface);
+    const auto sa=terrain_grid_style(g,x,z),sb=terrain_grid_style(g,x+1,z),
+        sc=terrain_grid_style(g,x,z+1),sd=terrain_grid_style(g,x+1,z+1);
+    styled_terrain_triangle(m,a,c,b,sa,sc,sb,chart);
+    styled_terrain_triangle(m,d,b,c,sd,sb,sc,chart);
     for(const auto& w:g.water){
         if(b.x<=w.x_min||a.x>=w.x_max||c.z<=w.z_min||a.z>=w.z_max)continue;
         append_water_triangle(m,w,a,c,b);append_water_triangle(m,w,d,b,c);
@@ -1360,6 +1437,10 @@ inline bool append_coarse_terrain_patch(Mesh& m,const Ground& g,std::size_t x,st
     };
     const auto surface=material(0,0);
     for(std::size_t j=0;j<n;++j)for(std::size_t i=0;i<n;++i)if(material(i,j)!=surface)return false;
+    // Keep fine triangles wherever a neighboring material contributes
+    // vertex color/texture fade. Uniform patches preserve the prior LOD.
+    for(std::size_t j=0;j<=n;++j)for(std::size_t i=0;i<=n;++i)
+        if(terrain_grid_style(g,x+i,z+j).texture_strength<1.0f)return false;
     const auto origin=p(0,0);
     const double dx=(p(n,0).y-origin.y)/(n*spacing),dz=(p(0,n).y-origin.y)/(n*spacing);
     const Vec3 reference_normal=Vec3{-dx,1,-dz}/norm(Vec3{-dx,1,-dz});
