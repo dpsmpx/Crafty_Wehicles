@@ -143,7 +143,7 @@ final class EditorUiState {
         static MapTool tool(int c,String label,String payload){return new MapTool(c,label,"map_tool",payload);}
         static MapTool action(int c,String label,String command){return new MapTool(c,label,command,"");}
         private static final List<MapTool> ALL=Arrays.asList(
-            tool(5,"Select","select"),tool(5,"Move object visually","move_object"),tool(5,"Rotate object visually","rotate_object"),tool(5,"Scale object visually","scale_object"),tool(5,"Copy object visually","copy_object"),tool(1,"Crate","crate"),tool(1,"Barrel","barrel"),tool(1,"Container","container"),tool(1,"Plank","plank"),
+            tool(5,"Select","select"),tool(5,"Move object visually","move_object"),tool(5,"Rotate object visually","rotate_object"),tool(5,"Scale object visually","scale_object"),tool(5,"Copy object visually","copy_object"),tool(1,"Crate","crate"),tool(1,"Barrel","barrel"),tool(1,"Boulder","boulder"),tool(1,"Fixed boulder","fixed_boulder"),tool(1,"Container","container"),tool(1,"Plank","plank"),
             tool(2,"Static platform","platform"),tool(2,"Moving lift","lift"),tool(2,"Moving shuttle","shuttle"),tool(2,"Suspended bridge (two taps)","bridge"),
             tool(3,"Raise terrain","raise"),tool(3,"Lower terrain","lower"),tool(3,"Level terrain","level"),
             tool(3,"Rock outcrop","rock_outcrop"),tool(3,"Rock ridge","rock_ridge"),
@@ -165,10 +165,10 @@ final class EditorUiState {
         }
     }
     static final class MapHud {
-        private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level","link_create","link_spring","link_damper","link_pick","move_object","rotate_object","scale_object","copy_object","plant_tree","plant_bush","plant_grass","plant_erase","plant_solid_tree","rock_outcrop","rock_ridge"};
-        private static final String[] TOOL_NAMES={"Select","Crate","Container","Plank","Barrel","Static platform","Moving lift","Moving shuttle","Training target","Checkpoint","Vehicle spawn","Bridge","Surface brush","Raise terrain","Lower terrain","Level terrain","Place rope visually","Place spring visually","Place damper visually","Select map link","Move object visually","Rotate object visually","Scale object visually","Copy object visually","Plant tree","Plant bush","Plant grass","Erase plant","Plant solid tree","Rock outcrop","Rock ridge"};
-        private static final String[] KINDS={"none","crate","container","plank","barrel","platform","target","moving","bridge","goal"};
-        private static final String[] KIND_NAMES={"None","Crate","Container","Plank","Barrel","Platform","Training target","Moving platform","Bridge","Checkpoint"};
+        private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level","link_create","link_spring","link_damper","link_pick","move_object","rotate_object","scale_object","copy_object","plant_tree","plant_bush","plant_grass","plant_erase","plant_solid_tree","rock_outcrop","rock_ridge","boulder","fixed_boulder"};
+        private static final String[] TOOL_NAMES={"Select","Crate","Container","Plank","Barrel","Static platform","Moving lift","Moving shuttle","Training target","Checkpoint","Vehicle spawn","Bridge","Surface brush","Raise terrain","Lower terrain","Level terrain","Place rope visually","Place spring visually","Place damper visually","Select map link","Move object visually","Rotate object visually","Scale object visually","Copy object visually","Plant tree","Plant bush","Plant grass","Erase plant","Plant solid tree","Rock outcrop","Rock ridge","Boulder","Fixed boulder"};
+        private static final String[] KINDS={"none","crate","container","plank","barrel","platform","target","moving","bridge","goal","boulder"};
+        private static final String[] KIND_NAMES={"None","Crate","Container","Plank","Barrel","Platform","Training target","Moving platform","Bridge","Checkpoint","Boulder"};
         final String tool,kind;final boolean grid;
         final int stage,id,objects,bridges,goals,material,radius;
         final double x,y,z,step,level;

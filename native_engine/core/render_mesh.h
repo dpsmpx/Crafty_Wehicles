@@ -1007,6 +1007,11 @@ inline void batches_into(Batches& result,const Scene& scene,std::size_t extra_bo
     result.boxes.reserve(boxes+extra_boxes);
     result.cylinders.reserve(scene.instances.size()-boxes+extra_cylinders);
     for(const auto& i:scene.instances){
+        if(i.visual_id==rock_visual&&i.shape.kind==ShapeKind::prism24){
+            // Exact collision silhouette, faceted prism and mineral texture
+            // in both graphics modes. No extra geometry batch.
+            result.cylinders.push_back(pack(i,Material::gravel));continue;
+        }
         if(detailed){
             const auto box_begin=result.boxes.size(),cylinder_begin=result.cylinders.size();
             if(detailed_frame_beam(result,i)||cached_detailed_part(result,i)){

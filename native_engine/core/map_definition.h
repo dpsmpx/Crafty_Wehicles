@@ -199,12 +199,15 @@ inline std::optional<World> compile_world(const Definition& d){
     World w;
     for(const auto& o:d.objects){
         const auto& p=o.prop;
-        if(!id(p.id)||!location(p.center)||!range(p.mass,0.1,100000)||static_cast<unsigned>(p.kind)>static_cast<unsigned>(PropKind::barrel))return std::nullopt;
+        if(!id(p.id)||!location(p.center)||!range(p.mass,0.1,100000)||static_cast<unsigned>(p.kind)>static_cast<unsigned>(PropKind::boulder))return std::nullopt;
         if(o.motion){
             if(o.fixed||p.kind!=PropKind::platform||!location(p.center+o.motion->travel)||!w.add_platform(p.id,p.center,p.half,p.rotation,*o.motion))return std::nullopt;
         }else if(o.fixed){
-            if(p.kind==PropKind::barrel){
-                if(std::abs(p.half.x-p.half.z)>1e-8||!w.add_static_cylinder(p.id,p.center,p.half.x,p.half.y,p.rotation))return std::nullopt;
+            if(round_prop(p.kind)){
+                if(std::abs(p.half.x-p.half.z)>1e-8)return std::nullopt;
+                const bool ok=p.kind==PropKind::boulder?w.add_static_rock(p.id,p.center,p.half.x,p.half.y,p.rotation):
+                    w.add_static_cylinder(p.id,p.center,p.half.x,p.half.y,p.rotation);
+                if(!ok)return std::nullopt;
             }else if(!w.add_obstacle(p.id,p.center,p.half,p.rotation))return std::nullopt;
         }else if(!add_prop(w,p))return std::nullopt;
     }
@@ -239,7 +242,7 @@ inline std::optional<Vehicle> instantiate(const Definition& d,const frame::Desig
     auto v=Vehicle::create_hybrid(design,d.spawn);if(!v)return std::nullopt;
     for(const auto& o:d.objects){
         const auto& p=o.prop;
-        bool ok=o.motion?v->add_platform(p,*o.motion):o.fixed?(p.kind==PropKind::barrel?v->add_static_cylinder(p.id,p.center,p.half.x,p.half.y,p.rotation):v->add_obstacle(p.id,p.center,p.half,p.rotation)):v->add_prop(p);
+        bool ok=o.motion?v->add_platform(p,*o.motion):o.fixed?(p.kind==PropKind::boulder?v->add_static_rock(p.id,p.center,p.half.x,p.half.y,p.rotation):p.kind==PropKind::barrel?v->add_static_cylinder(p.id,p.center,p.half.x,p.half.y,p.rotation):v->add_obstacle(p.id,p.center,p.half,p.rotation)):v->add_prop(p);
         if(!ok)return std::nullopt;
     }
     for(const auto& b:d.bridges)if(!v->add_bridge(b))return std::nullopt;

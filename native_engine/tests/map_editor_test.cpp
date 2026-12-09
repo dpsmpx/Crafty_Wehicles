@@ -82,6 +82,19 @@ int main(){
         check(maps::sculpt_rock(first,{16,0,16},false,7)&&maps::sculpt_rock(second,{16,0,16},false,7)&&
             maps::encode(first)==maps::encode(second),"deterministic rock shape");
     }
+    {
+        maps::Definition d;d.terrain.nx=d.terrain.nz=33;d.terrain.x=d.terrain.z=-32;d.terrain.spacing=2;
+        d.terrain.heights.assign(33*33,0);d.terrain.materials.assign(32*32,Surface::gravel);
+        maps::Editor stones;check(stones.replace(d),"boulder editor fixture");
+        auto before=stones.save();
+        check(stones.object(PropKind::boulder,{8,0,8},{0.6,0.45,0.6},2400,false),"place loose rock");
+        check(stones.object(PropKind::boulder,{-8,0,-8},{1.5,0.9,1.5},15000,true),"place fixed rock");
+        auto scene=maps::preview(stones.design());check(scene.picks.size()==2&&scene.scene.instances.size()==2,"boulder picks");
+        for(const auto& i:scene.scene.instances)check(i.visual_id==cv::render::rock_visual,"stone preview marker");
+        auto saved=stones.save();
+        check(!stones.object(PropKind::boulder,{12,0,8},{0.5,0.4,0.6},2400,false)&&stones.save()==saved,"reject unequal radii atomically");
+        check(stones.undo()&&stones.undo()&&stones.save()==before&&stones.redo()&&stones.redo()&&stones.save()==saved,"boulder undo redo");
+    }
     maps::Editor e;auto initial=e.save();check(bool(initial),"map editor");
     check(e.object(PropKind::barrel,{6,0,6},{0.5,0.7,0.5},35,false),"add barrel");
     auto added=e.design().objects.back().prop.id;

@@ -112,6 +112,10 @@ public final class EditorInspectorTest {
         edited[0]=4;check(!obj.valid(edited),"linked position refusal");
         check(SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42\n1000\t0\t0\tNaN\t2\t3\t0.5\t0.5\t0.5\t25\t0\t0\t0\t0\t0\t0")==null,"reject malformed object");
         check(SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42").items.isEmpty(),"empty object list");
+        SelectionInspector.MapObjects rocks=SelectionInspector.MapObjects.parse("MAP OBJECTS1\n42\n1000\t5\t0\t1\t2\t3\t0.6\t0.45\t0.6\t2400\t0\t0\t0\t0\t0\t0");
+        check(rocks!=null&&rocks.items.get(0).kind==5,"boulder inspector");
+        double[] rock=rocks.items.get(0).values.clone();rock[5]=0.7;
+        check(!rocks.items.get(0).valid(rock),"boulder round radius validation");
         SelectionInspector.MapBridges bridge=SelectionInspector.MapBridges.parse("MAP BRIDGES1\n42\n1100\t1\t0\t0.14\t14\t0\t0.14\t30\t8\t6\t0.25\t180\t1000000\t2\t1.03\t1000000");
         check(bridge!=null&&bridge.items.size()==1,"bridge snapshot");
         SelectionInspector.MapBridges.Item bi=bridge.items.get(0);

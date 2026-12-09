@@ -142,7 +142,7 @@ final class SelectionInspector {
     }
     static final class MapObjects {
         static final int FIXED=1,MOVING=2,TARGET=4,LINKED=8,SELECTED=16;
-        static final String[] NAMES={"Crate","Container","Plank","Platform","Barrel"};
+        static final String[] NAMES={"Crate","Container","Plank","Platform","Barrel","Boulder"};
         static final class Item {
             final int id,kind,flags;final double[] values;
             Item(int id,int kind,int flags,double[] values){this.id=id;this.kind=kind;this.flags=flags;this.values=values;}
@@ -160,7 +160,7 @@ final class SelectionInspector {
                     if(i>=3&&i<=5&&v[i]!=values[i]&&(v[i]<0.05||v[i]>20))return false;
                 }
                 if(Math.abs(v[0])>1000||Math.abs(v[1])>100||Math.abs(v[2])>1000||v[6]<0.1||v[6]>100000)return false;
-                if(kind==4&&Math.abs(v[3]-v[5])>1e-8)return false;
+                if((kind==4||kind==5)&&Math.abs(v[3]-v[5])>1e-8)return false;
                 if(has(MOVING)){
                     double distance=Math.hypot(Math.hypot(v[7],v[8]),v[9]);
                     if(v[10]<2||v[10]>120||distance<0.1||distance>30||distance*Math.PI/v[10]>2||
@@ -180,7 +180,7 @@ final class SelectionInspector {
                 for(int i=2;i<lines.length;i++){
                     String[] row=lines[i].split("\\t",-1);if(row.length!=16)return null;
                     int id=Integer.parseInt(row[0]),kind=Integer.parseInt(row[1]),flags=Integer.parseInt(row[2]);
-                    if(id<1000||id>1000000||!ids.add(id)||kind<0||kind>4||flags<0||flags>31)return null;
+                    if(id<1000||id>1000000||!ids.add(id)||kind<0||kind>5||flags<0||flags>31)return null;
                     double[] v=new double[13];for(int j=0;j<v.length;j++){v[j]=Double.parseDouble(row[j+3]);if(!Double.isFinite(v[j]))return null;}
                     Item item=new Item(id,kind,flags,v);
                     if(v[3]<=0||v[4]<=0||v[5]<=0||!item.valid(v)||

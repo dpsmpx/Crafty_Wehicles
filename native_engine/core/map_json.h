@@ -12,7 +12,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     json::Value root;if(!json::Parser(bytes).parse(root))return false;
     const auto* o=root.as<json::Value::Object>();if(!o)return false;
     const auto* tag=json::get(*o,"format");const auto* name=tag?tag->as<std::string>():nullptr;
-    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,8,version))return false;
+    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,9,version))return false;
     const auto array=[&](const char* key)->const json::Value::Array*{auto* v=json::get(*o,key);return v?v->as<json::Value::Array>():nullptr;};
     const auto* spawn=array("spawn");const auto* terrain=array("terrain");const auto* heights=array("heights");const auto* materials=array("materials");
     const auto* objects=array("objects");const auto* bridges=array("bridges");const auto* links=array("links");const auto* goals=array("goals");
@@ -27,7 +27,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     for(const auto& m:*materials){unsigned x;if(!uint(m,0,static_cast<int>(Surface::sand),x))return false;t.materials.push_back(static_cast<Surface>(x));}
     for(const auto& item:*objects){
         auto* a=item.as<json::Value::Array>();Object row;unsigned kind=0,fixed=0;auto& p=row.prop;
-        if(!a||a->size()!=(version>=3?18u:14u)||!uint((*a)[0],1000,1000000,p.id)||!uint((*a)[1],0,4,kind)||!uint((*a)[2],0,1,fixed)||!vec(*a,3,p.center)||!vec(*a,6,p.half)||!number((*a)[9],p.mass)||!number((*a)[10],p.rotation.w)||!number((*a)[11],p.rotation.x)||!number((*a)[12],p.rotation.y)||!number((*a)[13],p.rotation.z))return false;
+        if(!a||a->size()!=(version>=3?18u:14u)||!uint((*a)[0],1000,1000000,p.id)||!uint((*a)[1],0,version>=9?5:4,kind)||!uint((*a)[2],0,1,fixed)||!vec(*a,3,p.center)||!vec(*a,6,p.half)||!number((*a)[9],p.mass)||!number((*a)[10],p.rotation.w)||!number((*a)[11],p.rotation.x)||!number((*a)[12],p.rotation.y)||!number((*a)[13],p.rotation.z))return false;
         p.kind=static_cast<PropKind>(kind);row.fixed=fixed!=0;
         if(version>=3){
             PlatformMotion motion;if(!vec(*a,14,motion.travel)||!number((*a)[17],motion.period))return false;
@@ -72,17 +72,18 @@ inline bool decode(std::string_view bytes,Definition& target){
             d.water.push_back(w);
         }
     }else if(json::get(*o,"water"))return false;
-    if(version>=7){
+    if(version==7||version==8||(version==9&&json::get(*o,"plants"))){
         const auto* plants=array("plants");
         if(!plants||plants->empty()||plants->size()>max_plants)return false;
         for(const auto& item:*plants){
             const auto* a=item.as<json::Value::Array>();Plant p;unsigned kind=0;
-            if(!a||a->size()!=4||!uint((*a)[0],0,version==8?3:2,kind)||!uint((*a)[1],0,plant_coordinate_max,p.u)||
+            if(!a||a->size()!=4||!uint((*a)[0],0,version>=8?3:2,kind)||!uint((*a)[1],0,plant_coordinate_max,p.u)||
                 !uint((*a)[2],0,plant_coordinate_max,p.v)||!uint((*a)[3],0,15,p.variant))return false;
             p.kind=static_cast<PlantKind>(kind);d.plants.push_back(p);
         }
         if(version==8&&std::none_of(d.plants.begin(),d.plants.end(),solid_tree))return false;
     }else if(json::get(*o,"plants"))return false;
+    if(version==9&&std::none_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.prop.kind==PropKind::boulder;}))return false;
     if(!valid(d))return false;
     target=std::move(d);return true;
 }
@@ -90,11 +91,12 @@ inline std::optional<std::string> encode(const Definition& d){
     if(!valid(d)||d.terrain.materials.size()!=(d.terrain.nx-1)*(d.terrain.nz-1))return std::nullopt;
     const bool wet=!d.water.empty(),planted=!d.plants.empty();
     const bool physical=std::any_of(d.plants.begin(),d.plants.end(),solid_tree);
-    const bool rules=wet||planted||d.rules.enabled();
+    const bool rocky=std::any_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.prop.kind==PropKind::boulder;});
+    const bool rules=wet||planted||rocky||d.rules.enabled();
     const bool training=rules||!d.targets.empty();
     const bool moving=training||std::any_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.motion.has_value();});
     const bool extended=moving||std::any_of(d.goals.begin(),d.goals.end(),[](const auto& g){return g.condition!=CargoCondition::any;});
-    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(physical?8:planted?7:wet?6:rules?5:training?4:moving?3:extended?2:1);
+    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(rocky?9:physical?8:planted?7:wet?6:rules?5:training?4:moving?3:extended?2:1);
     auto row=[&](std::initializer_list<double> values){
         out+='[';bool first=true;
         for(double n:values){if(!first)out+=',';first=false;domain::write_number(out,n);}out+=']';

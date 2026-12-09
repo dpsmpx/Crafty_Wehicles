@@ -19,7 +19,8 @@ inline Preview preview(const Definition& d){
         if(std::any_of(d.targets.begin(),d.targets.end(),[&](const auto& t){return t.body==id;}))color={0.9,0.7,0.15};
         const auto bridge=bridge_ids.find(id);
         const Selection s=bridge==bridge_ids.end()?Selection{Element::object,id}:Selection{Element::bridge,bridge->second};
-        p.scene.instances.push_back({{render::Kind::prop,id,0},id,box,color});p.picks.emplace_back(s,box);
+        const bool rock=world->rock_object(id);
+        p.scene.instances.push_back({{render::Kind::prop,id,0},id,box,rock?render::rock_color:color,rock?render::rock_visual:std::string_view{}});p.picks.emplace_back(s,box);
     };
     for(const auto& [id,b]:world->bodies()){
         if(!world->moving_platform(id))p.link_bodies.insert(id);

@@ -138,6 +138,12 @@ inline bool valid_electrical(const render::Instance& i){
 inline bool valid_visual(const render::Instance& i){
     if(!std::isfinite(i.visual_health)||i.visual_health<0||i.visual_health>1||i.visual_id.size()>32||!valid_electrical(i)||!valid_motion(i))return false;
     if(i.visual_id.empty())return !i.grip_closed&&(!has_visual(i)||i.key.kind==render::Kind::beam);
+    if(i.visual_id==render::rock_visual){
+        if((i.key.kind!=render::Kind::prop&&i.key.kind!=render::Kind::obstacle)||
+           i.key.piece!=0||i.shape.kind!=physics::ShapeKind::prism24||i.grip_closed||i.visual_health!=1||has_state(i))return false;
+        for(const auto& axis:i.visual_axes)if(!physics::finite(axis)||std::abs(physics::norm(axis)-1)>0.001)return false;
+        return physics::norm(physics::operator-(physics::cross(i.visual_axes[0],i.visual_axes[1]),i.visual_axes[2]))<0.002;
+    }
     const auto* spec=domain::find_spec(i.visual_id);
     if(!spec||(i.key.kind!=render::Kind::part&&i.key.kind!=render::Kind::wheel)||
        (i.key.kind==render::Kind::wheel&&!spec->has(domain::Flag::wheel))||
@@ -180,8 +186,12 @@ inline bool decode_visual(std::span<const std::uint8_t> bytes,render::Scene& sce
         if(size){
             std::string id;id.reserve(size);
             for(unsigned k=0;k<size;++k)id.push_back(static_cast<char>(r.u8()));
-            const auto* spec=domain::find_spec(id);if(!spec||!r.good())return false;
-            i.visual_id=spec->id; // canonical static catalog lifetime
+            if(!r.good())return false;
+            if(id==render::rock_visual)i.visual_id=render::rock_visual;
+            else{
+                const auto* spec=domain::find_spec(id);if(!spec)return false;
+                i.visual_id=spec->id; // canonical static catalog lifetime
+            }
             for(auto& axis:i.visual_axes)axis=r.vec();
         }
         i.visual_health=r.f32();const auto grip=r.u8();i.grip_closed=grip==1;

@@ -291,7 +291,7 @@ class Workbench {
         map_stage_candidate_=std::move(candidate);return "Map placement ready; confirm to apply";
     }
     bool map_place_tool()const{
-        return map_tool_=="crate"||map_tool_=="container"||map_tool_=="plank"||map_tool_=="barrel"||
+        return map_tool_=="crate"||map_tool_=="container"||map_tool_=="plank"||map_tool_=="barrel"||map_tool_=="boulder"||map_tool_=="fixed_boulder"||
             map_tool_=="platform"||map_tool_=="lift"||map_tool_=="shuttle"||map_tool_=="target"||
             map_tool_=="goal"||map_tool_=="spawn"||map_tool_=="bridge";
     }
@@ -307,6 +307,8 @@ class Workbench {
         else if(map_tool_=="container")ok=candidate.object(PropKind::container,p,{1,0.75,1.5},100,false);
         else if(map_tool_=="plank")ok=candidate.object(PropKind::plank,p,{0.25,0.1,2},20,false);
         else if(map_tool_=="barrel")ok=candidate.object(PropKind::barrel,p,{0.5,0.7,0.5},35,false);
+        else if(map_tool_=="boulder")ok=candidate.object(PropKind::boulder,p,{0.6,0.45,0.6},2400,false);
+        else if(map_tool_=="fixed_boulder")ok=candidate.object(PropKind::boulder,p,{1.5,0.9,1.5},15000,true);
         else if(map_tool_=="platform")ok=candidate.object(PropKind::platform,p,{2,0.25,2},100,true);
         else if(map_tool_=="lift")ok=candidate.moving_platform(p,{{0,2,0},10});
         else if(map_tool_=="shuttle")ok=candidate.moving_platform(p,{{0,0,8},20});
@@ -808,7 +810,7 @@ public:
             if(s.kind==maps::Element::object){
                 auto o=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& v){return v.prop.id==s.id;});
                 if(o!=d.objects.end()){
-                    constexpr const char* names[]={"crate","container","plank","platform","barrel"};
+                    constexpr const char* names[]={"crate","container","plank","platform","barrel","boulder"};
                     kind=maps::object_target(d,s.id)?"target":o->motion?"moving":names[static_cast<unsigned>(o->prop.kind)];
                     id=s.id;point=o->prop.center;
                 }
@@ -1693,7 +1695,7 @@ public:
             map_editor_=std::move(*map_stage_candidate_);map_changed();return "Map updated";
         }
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object"&&payload!="rotate_object"&&payload!="scale_object"&&payload!="copy_object"&&payload!="plant_tree"&&payload!="plant_solid_tree"&&payload!="plant_bush"&&payload!="plant_grass"&&payload!="plant_erase"&&payload!="rock_outcrop"&&payload!="rock_ridge")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="boulder"&&payload!="fixed_boulder"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object"&&payload!="rotate_object"&&payload!="scale_object"&&payload!="copy_object"&&payload!="plant_tree"&&payload!="plant_solid_tree"&&payload!="plant_bush"&&payload!="plant_grass"&&payload!="plant_erase"&&payload!="rock_outcrop"&&payload!="rock_ridge")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();clear_map_stage();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){

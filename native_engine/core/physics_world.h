@@ -50,6 +50,7 @@ class World {
     std::map<BodyId,Body> bodies_;
     std::map<BodyId,Box> obstacles_;
     std::set<BodyId> tree_obstacles_;
+    std::set<BodyId> rock_objects_;
     std::map<BodyId,Aabb> static_bounds_;
     struct CachedIndex {BoxIndex index;unsigned age{};};
     std::map<BodyId,CachedIndex> shape_indices_;
@@ -215,7 +216,10 @@ public:
         ropes_.reserve(ropes_.size()+source.ropes_.size());springs_.reserve(springs_.size()+source.springs_.size());
         contacts_.clear();source.contacts_.clear();
         while(!source.bodies_.empty()){
-            auto n=source.bodies_.extract(source.bodies_.begin());n.key()=m.ids.at(n.key());bodies_.insert(std::move(n));
+            auto n=source.bodies_.extract(source.bodies_.begin());
+            const auto old=n.key();n.key()=m.ids.at(old);
+            if(source.rock_objects_.erase(old))rock_objects_.insert(n.key());
+            bodies_.insert(std::move(n));
         }
         append(pins_,source.pins_);append(actuators_,source.actuators_);append(ropes_,source.ropes_);append(springs_,source.springs_);
         return m;
@@ -234,7 +238,7 @@ public:
             });
             if(affected)it=stack_quiet_.erase(it);else ++it;
         }
-        for(auto id:ids){bodies_.erase(id);shape_indices_.erase(id);}
+        for(auto id:ids){bodies_.erase(id);shape_indices_.erase(id);rock_objects_.erase(id);}
         return true;
     }
     bool add_body(BodyId id,Body body){
@@ -260,6 +264,17 @@ public:
         tree_obstacles_.insert(id);return true;
     }
     bool tree_obstacle(BodyId id)const{return tree_obstacles_.contains(id);}
+    bool mark_rock(BodyId id){
+        auto b=bodies_.find(id);auto o=obstacles_.find(id);
+        if((b==bodies_.end()||b->second.shape_kind()!=ShapeKind::prism24||
+            b->second.local_cells().size()!=1)&&(o==obstacles_.end()||o->second.kind!=ShapeKind::prism24||tree_obstacle(id)))return false;
+        rock_objects_.insert(id);return true;
+    }
+    bool rock_object(BodyId id)const{return rock_objects_.contains(id);}
+    bool add_static_rock(BodyId id,Vec3 center,double radius,double half_height,Quat orientation={}){
+        if(!add_static_cylinder(id,center,radius,half_height,orientation))return false;
+        return mark_rock(id);
+    }
     // Prescribed, bounded translation; no dynamic reaction or rotation.
     bool add_kinematic_box(BodyId id,Vec3 center,Vec3 half,Vec3 velocity,Quat orientation={}){
         if(!finite(velocity)||norm(velocity)>3||!add_obstacle(id,center,half,orientation))return false;
@@ -291,7 +306,7 @@ public:
     }
     bool remove_obstacle(BodyId id){
         if(!obstacles_.erase(id))return false;
-        tree_obstacles_.erase(id);
+        tree_obstacles_.erase(id);rock_objects_.erase(id);
         static_bounds_.erase(id);kinematic_velocity_.erase(id);paths_.erase(id);contacts_.clear();
         for(auto& [key,b]:bodies_){(void)key;b.wake();}
         return true;

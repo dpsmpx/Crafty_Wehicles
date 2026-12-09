@@ -174,6 +174,30 @@ int main(){
         auto oversized=dense;oversized.terrain.nx=66;check(!valid(oversized),"map resolution cap");
     }
     {
+        auto yard=cv::engineering::expedition_map("boulder_yard");
+        check(yard&&valid(*yard)&&yard->objects.size()==12,"boulder yard fixture");
+        auto data=encode(*yard);Definition copy;
+        check(data&&data->find("\"version\":9")!=std::string::npos&&decode(*data,copy)&&encode(copy)==data,"v9 boulder map round trip");
+        auto old=*data;old.replace(old.find("\"version\":9"),11,"\"version\":8");
+        check(!decode(old,copy),"legacy schema rejects boulder");
+        auto world=compile_world(*yard);check(world&&world->body_count()==6&&world->obstacles().size()==6,"dynamic and fixed boulder budgets");
+        for(const auto& object:yard->objects)check(world->rock_object(object.prop.id),"authoritative rock marker");
+        auto rover=cv::engineering::preset("offroad");
+        auto solo=instantiate(*yard,*rover);check(bool(solo),"boulder solo world");
+        auto scene=cv::render::capture(*solo);
+        std::size_t count=0;for(const auto& i:scene.instances)if(i.visual_id==cv::render::rock_visual){
+            ++count;check(i.shape.kind==ShapeKind::prism24&&cv::net::valid_visual(i),"valid rock snapshot marker");
+        }
+        check(count==12,"all rock visuals captured");
+        auto batches=cv::render::batches(scene);
+        check(std::count_if(batches.cylinders.begin(),batches.cylinders.end(),[](const auto& p){return p.material==static_cast<float>(cv::render::Material::gravel);})==12,"stone material batches");
+        auto visuals=cv::net::encode_visual(scene);check(bool(visuals),"rock visual encoding");
+        auto restored=scene;for(auto& i:restored.instances)i.visual_id={};
+        check(cv::net::decode_visual(*visuals,restored),"rock visual roundtrip");
+        check(std::count_if(restored.instances.begin(),restored.instances.end(),[](const auto& i){return i.visual_id==cv::render::rock_visual;})==12,"rock identity retained");
+        check(cv::engineering::career_map_id(*yard).starts_with("boulder_yard_"),"boulder map identity");
+    }
+    {
         auto rock=cv::engineering::contract("rock_pass"),base=cv::engineering::contract("highland_basin");
         check(rock&&base&&valid(*rock)&&rock->terrain.nx==65&&rock->terrain.nz==65&&rock->terrain.spacing==4,"rock pass refined terrain");
         auto prior=refined_terrain(base->terrain);check(bool(prior),"rock pass base refinement");

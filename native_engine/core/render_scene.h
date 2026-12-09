@@ -22,6 +22,8 @@ struct Instance {
     // Rotating parts and electrical parts share a single wire byte.
     double motion_level=-1.0;
 };
+inline constexpr std::string_view rock_visual="map_boulder";
+inline constexpr Vec3 rock_color{0.51,0.49,0.45};
 inline bool rotating_model(std::string_view id){return id=="turret"||id=="servo"||id=="servo_heavy";}
 inline double angle_level(double angle){
     const auto pi=std::acos(-1.0);
@@ -207,10 +209,10 @@ inline void capture_environment(Scene& scene,const World& world,const Poses& pos
         for(std::size_t i=0;i<b.local_cells().size();++i){
             auto a=body_axes;
             if(!b.local_axes().empty())for(std::size_t k=0;k<3;++k)a[k]=rotate(pose.rotation,b.local_axes()[i][k]);
-            scene.instances.push_back({{Kind::prop,id,static_cast<std::uint32_t>(i)},id,{at_local(pose,b.local_cells()[i]),b.local_half_extents()[i],a,b.shape_kind()},{0.6,0.42,0.24}});
+            scene.instances.push_back({{Kind::prop,id,static_cast<std::uint32_t>(i)},id,{at_local(pose,b.local_cells()[i]),b.local_half_extents()[i],a,b.shape_kind()},world.rock_object(id)?rock_color:Vec3{0.6,0.42,0.24},world.rock_object(id)?rock_visual:std::string_view{}});
         }
     }
-    for(const auto& [id,box]:world.obstacles())scene.instances.push_back({{Kind::obstacle,id,0},0,box,world.tree_obstacle(id)?Vec3{0.25,0.14,0.07}:world.moving_platform(id)?Vec3{0.25,0.55,0.8}:Vec3{0.48,0.49,0.51}});
+    for(const auto& [id,box]:world.obstacles())scene.instances.push_back({{Kind::obstacle,id,0},0,box,world.rock_object(id)?rock_color:world.tree_obstacle(id)?Vec3{0.25,0.14,0.07}:world.moving_platform(id)?Vec3{0.25,0.55,0.8}:Vec3{0.48,0.49,0.51},world.rock_object(id)?rock_visual:std::string_view{}});
     // Resolve each endpoint once; a zero second ID for rope/spring
     // is the original world-space anchor, not a missing body.
     const auto append_segment=[&](auto& out,const auto& joint){

@@ -22,7 +22,7 @@ public final class UiNavigationTest {
                 check(!UiLanguage.text(a.label,true).equals(a.label),"Russian label "+a.id);
             }
         }
-        check(ids.size()==73,"63 existing actions and ten expedition maps");
+        check(ids.size()==74,"63 existing actions and eleven expedition maps");
         // Independent legacy action signatures: retain every command and argument.
         String[] expected={
             "map_demo|SANDBOX|COMMAND|map_demo||-1",
@@ -86,6 +86,7 @@ public final class UiNavigationTest {
             "map_contract:forest_expedition|SANDBOX|COMMAND|map_contract|forest_expedition|-1",
             "map_contract:woodland_trail|SANDBOX|COMMAND|map_contract|woodland_trail|-1",
             "map_contract:rock_pass|SANDBOX|COMMAND|map_contract|rock_pass|-1",
+            "map_contract:boulder_yard|SANDBOX|COMMAND|map_contract|boulder_yard|-1",
             "map_contract:ridge_expedition|ENGINEERING|COMMAND|map_contract|ridge_expedition|-1",
             "map_race_trial:dune_rally|RACE|COMMAND|map_race_trial|dune_rally|-1",
             "map_contract:ravine_freight|ENGINEERING|COMMAND|map_contract|ravine_freight|-1",

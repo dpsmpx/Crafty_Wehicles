@@ -1189,6 +1189,9 @@ final class UiLanguage {
         RU.put("Maps and exchange","Карты и обмен");
         RU.put("Crate","Ящик");
         RU.put("Barrel","Бочка");
+        RU.put("Boulder","Валун");
+        RU.put("Fixed boulder","Неподвижный валун");
+        RU.put("Boulder yard","Полигон валунов");
         RU.put("Static platform","Неподвижная платформа");
         RU.put("Suspended bridge (two taps)","Подвесной мост (два касания)");
         RU.put("Checkpoint","Контрольная точка");

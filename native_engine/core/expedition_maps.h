@@ -64,6 +64,23 @@ inline void populate_forest(maps::Definition& d){
     for(const auto& entry:candidates){if(d.plants.size()==max_plants)break;d.plants.push_back(entry.second);}
 }
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    if(key=="boulder_yard"){
+        maps::Definition d;auto& t=d.terrain;t.nx=t.nz=33;t.x=t.z=-32;t.spacing=2;
+        t.heights.assign(33*33,0);t.materials.assign(32*32,Surface::gravel);
+        d.spawn={0,1,-24};
+        BodyId id=1000;
+        for(int z:{-8,4,16})for(int x:{-9,9}){
+            const double radius=1.2+0.15*(z+8)/12;
+            const double h=0.65+0.1*(z+8)/12;
+            d.objects.push_back({{id++,PropKind::boulder,{double(x),h,double(z)},{radius,h,radius},12000,{}},true});
+        }
+        for(int z:{-12,0,12})for(int x:{-3,3}){
+            const double radius=0.5+0.1*(z+12)/12;
+            const double h=0.4+0.05*(z+12)/12;
+            d.objects.push_back({{id++,PropKind::boulder,{double(x),h,double(z)},{radius,h,radius},1800+100.0*(z+12),{}},false});
+        }
+        return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
+    }
     if(key=="rock_pass"){
         auto map=expedition_map("highland_basin");if(!map)return std::nullopt;
         auto refined=maps::refined_terrain(map->terrain);if(!refined)return std::nullopt;

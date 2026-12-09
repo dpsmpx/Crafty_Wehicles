@@ -1,7 +1,8 @@
 #pragma once
 #include "physics_world.h"
 namespace cv::physics {
-enum class PropKind {crate,container,plank,platform,barrel};
+enum class PropKind {crate,container,plank,platform,barrel,boulder};
+inline bool round_prop(PropKind kind){return kind==PropKind::barrel||kind==PropKind::boulder;}
 struct PropDesc {
     BodyId id{};
     PropKind kind=PropKind::crate;
@@ -19,10 +20,11 @@ struct BridgeDesc {
 // Rigid deck sections with central pins and optional two tension-only
 // side cable chains anchored above both ends. Cables are massless constraints.
 inline bool add_prop(World& world,const PropDesc& p){
-    if(static_cast<unsigned>(p.kind)>static_cast<unsigned>(PropKind::barrel)||!world.id_available(p.id))return false;
-    if(p.kind==PropKind::barrel&&std::abs(p.half.x-p.half.z)>1e-8)return false;
-    auto b=p.kind==PropKind::barrel?Body::cylinder(p.center,p.half.x,p.half.y,p.mass,p.rotation):Body::box(p.center,p.half,p.mass,p.rotation);
-    return b&&world.add_body(p.id,std::move(*b));
+    if(static_cast<unsigned>(p.kind)>static_cast<unsigned>(PropKind::boulder)||!world.id_available(p.id))return false;
+    if(round_prop(p.kind)&&std::abs(p.half.x-p.half.z)>1e-8)return false;
+    auto b=round_prop(p.kind)?Body::cylinder(p.center,p.half.x,p.half.y,p.mass,p.rotation):Body::box(p.center,p.half,p.mass,p.rotation);
+    if(!b||!world.add_body(p.id,std::move(*b)))return false;
+    return p.kind!=PropKind::boulder||world.mark_rock(p.id);
 }
 inline std::optional<std::vector<BodyId>> add_bridge(World& world,const BridgeDesc& d){
     if(d.segments<2||d.segments>32||!d.first_id||d.first_id>UINT32_MAX-d.segments||world.body_count()+d.segments>64||world.pins().size()+d.segments+1>128||!finite(d.start)||!finite(d.end)||!std::isfinite(d.width)||d.width<0.2||d.width>10||!std::isfinite(d.thickness)||d.thickness<0.1||d.thickness>2||!std::isfinite(d.break_impulse)||d.break_impulse<=0)return std::nullopt;

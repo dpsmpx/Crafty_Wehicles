@@ -1245,3 +1245,6 @@ Base 43d8a94 Native 48210901114 Windows green, GCC/Clang compile red: default-in
 
 ### W02f2a — terrain rock formations (CI pending)
 Base dab24e3 Native 48212412504 Android/Windows green; Linux regression source had undeclared b in triangle UV check, correct a/c/e. Add rock outcrop/ridge sculpt tools, bounded deterministic shapes, gravel surface, clearance and atomic undo. Separate 256 m Rock pass sandbox with refined 65x65 terrain, up to 14 formations and preserved main route; existing maps unchanged. Use authoritative heightfield for physics/render/replay/LAN, no schema changes. RU/EN and regression tests. Standalone movable boulders and surface blending/device performance remain open. CI pending.
+
+### W02f2b — discrete physical boulders (CI pending)
+Base 69bc334 Native 48214206094 three platform jobs passed; artifact upload in progress. Godot and signed preview passed. Map v9 boulder kind, fixed/dynamic prism24 collider, stone tint/gravel material and explicit validated visual ID in existing codec. World metadata tracks body removals/remap; editor staged tools, inspector and undo; Boulder yard 6 fixed + 6 dynamic. Legacy formats preserved for old maps, new content requires new reader; base snapshot fallback loses texture tag only. Irregular convex rock hulls, destruction, surface transitions and physical device measurements remain. CI pending.
