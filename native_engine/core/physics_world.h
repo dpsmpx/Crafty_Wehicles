@@ -49,6 +49,7 @@ struct WheelSideSweep {BodyId owner{},obstacle{};Box initial;};
 class World {
     std::map<BodyId,Body> bodies_;
     std::map<BodyId,Box> obstacles_;
+    std::set<BodyId> tree_obstacles_;
     std::map<BodyId,Aabb> static_bounds_;
     struct CachedIndex {BoxIndex index;unsigned age{};};
     std::map<BodyId,CachedIndex> shape_indices_;
@@ -254,6 +255,11 @@ public:
         static_bounds_.erase(id);
         for(auto& [key,b]:bodies_){(void)key;b.wake();}return true;
     }
+    bool add_tree_obstacle(BodyId id,Vec3 center,double radius,double half_height){
+        if(!add_static_cylinder(id,center,radius,half_height))return false;
+        tree_obstacles_.insert(id);return true;
+    }
+    bool tree_obstacle(BodyId id)const{return tree_obstacles_.contains(id);}
     // Prescribed, bounded translation; no dynamic reaction or rotation.
     bool add_kinematic_box(BodyId id,Vec3 center,Vec3 half,Vec3 velocity,Quat orientation={}){
         if(!finite(velocity)||norm(velocity)>3||!add_obstacle(id,center,half,orientation))return false;
@@ -285,6 +291,7 @@ public:
     }
     bool remove_obstacle(BodyId id){
         if(!obstacles_.erase(id))return false;
+        tree_obstacles_.erase(id);
         static_bounds_.erase(id);kinematic_velocity_.erase(id);paths_.erase(id);contacts_.clear();
         for(auto& [key,b]:bodies_){(void)key;b.wake();}
         return true;

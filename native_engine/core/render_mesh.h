@@ -1122,7 +1122,7 @@ inline TerrainBounds terrain_bounds(const Mesh& mesh){
 // colliders or per-frame CPU generation. Far meshes remove grass and
 // simplify conifers/bushes while retaining their approximate silhouettes.
 inline void append_plant(Mesh& mesh,Vec3 p,const Plant& plant,bool reduced){
-    const double scale=0.8+0.04*plant.variant;
+    const double scale=plant_scale(plant);
     const double phase=double(plant.variant)*0.39;
     const Vec3 bark{0.25,0.14,0.07};
     const Vec3 green{0.12+0.006*plant.variant,0.31+0.009*plant.variant,0.09+0.003*plant.variant};
@@ -1138,9 +1138,11 @@ inline void append_plant(Mesh& mesh,Vec3 p,const Plant& plant,bool reduced){
             triangle(mesh,bottom,a,b,color*0.76);
         }
     };
-    if(plant.kind==PlantKind::tree){
+    if(plant.kind==PlantKind::tree||solid_tree(plant)){
         const unsigned n=reduced?4:6;
-        for(unsigned i=0;i<n;++i){
+        // Physical trunks are already rendered in authoritative scene
+        // snapshots, even when decorative vegetation is disabled.
+        if(!solid_tree(plant))for(unsigned i=0;i<n;++i){
             const auto a=ring(i,n,-0.15,0.19),b=ring((i+1)%n,n,-0.15,0.19);
             const auto c=ring((i+1)%n,n,2.1,0.13),d=ring(i,n,2.1,0.13);
             quad(mesh,a,d,c,b,bark);

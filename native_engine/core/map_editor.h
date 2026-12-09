@@ -26,7 +26,10 @@ inline Preview preview(const Definition& d){
         for(const auto& box:collider(b).boxes)
             append(id,box,world->moving_platform(id)?Vec3{0.25,0.55,0.8}:bridge_ids.contains(id)?Vec3{0.56,0.42,0.25}:Vec3{0.7,0.5,0.25});
     }
-    for(const auto& [id,b]:world->obstacles())append(id,b,world->moving_platform(id)?Vec3{0.25,0.55,0.8}:Vec3{0.48,0.51,0.55});
+    for(const auto& [id,b]:world->obstacles()){
+        if(world->tree_obstacle(id))p.scene.instances.push_back({{render::Kind::obstacle,id,0},0,b,{0.25,0.14,0.07}});
+        else append(id,b,world->moving_platform(id)?Vec3{0.25,0.55,0.8}:Vec3{0.48,0.51,0.55});
+    }
     for(const auto& r:world->ropes()){
         const auto pa=world->body(r.a)->point_from_local(r.local_a);
         const auto pb=r.b?world->body(r.b)->point_from_local(r.local_b):r.local_b;
@@ -253,7 +256,7 @@ public:
         return replace(std::move(d));
     }
     bool plant_at(Vec3 p,PlantKind kind){
-        auto g=ground(map_);if(!g||!finite(p)||static_cast<unsigned>(kind)>2||map_.plants.size()>=max_plants)return false;
+        auto g=ground(map_);if(!g||!finite(p)||static_cast<unsigned>(kind)>3||map_.plants.size()>=max_plants)return false;
         const auto& f=*g->field;
         const double u=(p.x-f.x_origin())/(f.spacing()*double(f.width()-1)),
                      v=(p.z-f.z_origin())/(f.spacing()*double(f.depth()-1));

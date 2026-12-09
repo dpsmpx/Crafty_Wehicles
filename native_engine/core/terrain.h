@@ -88,22 +88,26 @@ inline bool valid_water_regions(const std::vector<WaterRegion>& regions,const He
     }
     return true;
 }
-// Immutable, visual-only placements in normalized terrain coordinates.
+// Immutable plant placements in normalized terrain coordinates.
 // Quantization keeps map/replay records exact and independent of refinement.
-enum class PlantKind : unsigned {tree,bush,grass};
+enum class PlantKind : unsigned {tree,bush,grass,solid_tree};
 struct Plant {
     PlantKind kind{};unsigned u{},v{},variant{};
     bool operator==(const Plant&)const=default;
 };
-inline constexpr unsigned plant_coordinate_max=65535,max_plants=384;
+inline constexpr unsigned plant_coordinate_max=65535,max_plants=384,max_solid_trees=48;
+inline double plant_scale(const Plant& p){return 0.8+0.04*p.variant;}
+inline bool solid_tree(const Plant& p){return p.kind==PlantKind::solid_tree;}
 class PlantSet {
     std::vector<Plant> plants_;
 public:
     static std::optional<PlantSet> create(std::vector<Plant> plants){
         if(plants.empty()||plants.size()>max_plants)return std::nullopt;
         std::vector<std::pair<unsigned,unsigned>> positions;positions.reserve(plants.size());
+        unsigned solid_count=0;
         for(const auto& p:plants){
-            if(static_cast<unsigned>(p.kind)>2||p.u>plant_coordinate_max||p.v>plant_coordinate_max||p.variant>15)return std::nullopt;
+            if(solid_tree(p)&&++solid_count>max_solid_trees)return std::nullopt;
+            if(static_cast<unsigned>(p.kind)>3||p.u>plant_coordinate_max||p.v>plant_coordinate_max||p.variant>15)return std::nullopt;
             positions.emplace_back(p.u,p.v);
         }
         std::sort(positions.begin(),positions.end());

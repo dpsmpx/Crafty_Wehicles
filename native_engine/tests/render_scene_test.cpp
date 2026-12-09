@@ -538,8 +538,15 @@ int main(){
         copy=cv::replay::decode_ground(*wet);check(copy&&copy->water==g.water&&copy->vegetation&&copy->vegetation->plants()==plants,"combined extensions");
         auto duplicate=plants;duplicate.push_back(plants.front());check(!PlantSet::create(duplicate),"duplicate plant rejected");
         auto invalid=plants;invalid.front().u=65536;check(!PlantSet::create(invalid),"invalid plant coordinate rejected");
-        invalid=plants;invalid.front().kind=static_cast<PlantKind>(3);check(!PlantSet::create(invalid),"invalid plant kind rejected");
+        invalid=plants;invalid.front().kind=static_cast<PlantKind>(4);check(!PlantSet::create(invalid),"invalid plant kind rejected");
         check(!PlantSet::create(std::vector<Plant>(max_plants+1)),"plant budget rejected");
+        std::vector<Plant> excessive;
+        for(unsigned i=0;i<=max_solid_trees;++i)excessive.push_back({PlantKind::solid_tree,i,0,0});
+        check(!PlantSet::create(excessive),"solid tree budget rejected");
+        r::Mesh canopy,decorative;
+        r::append_plant(canopy,{0,0,0},{PlantKind::solid_tree,0,0,0},false);
+        r::append_plant(decorative,{0,0,0},{PlantKind::tree,0,0,0},false);
+        check(canopy.indices.size()/3==24&&decorative.indices.size()/3==36,"physical canopy does not duplicate trunk");
     }
     auto b=Body::box({0,3,0},{1,1,1},10);
     check(b&&b->reset({{0,3,0},{}},{12,0,0})&&b->step(1.0/120,{},std::nullopt),"interpolation setup");

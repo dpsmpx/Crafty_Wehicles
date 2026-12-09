@@ -827,6 +827,7 @@ public:
     const World& world()const{return *world_;}
     bool add_obstacle(BodyId id,Vec3 center,Vec3 half,Quat orientation={}){return world_->add_obstacle(id,center,half,orientation);}
     bool add_static_cylinder(BodyId id,Vec3 center,double radius,double half_height,Quat orientation={}){return world_->add_static_cylinder(id,center,radius,half_height,orientation);}
+    bool add_tree_obstacle(BodyId id,Vec3 center,double radius,double half_height){return world_->add_tree_obstacle(id,center,radius,half_height);}
     bool add_prop(const PropDesc& desc){
         if(!cv::physics::add_prop(*world_,desc))return false;
         props_.push_back(desc.id);if(desc.kind!=PropKind::platform)towable_.insert(desc.id);return true;

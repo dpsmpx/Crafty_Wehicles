@@ -210,7 +210,7 @@ inline void capture_environment(Scene& scene,const World& world,const Poses& pos
             scene.instances.push_back({{Kind::prop,id,static_cast<std::uint32_t>(i)},id,{at_local(pose,b.local_cells()[i]),b.local_half_extents()[i],a,b.shape_kind()},{0.6,0.42,0.24}});
         }
     }
-    for(const auto& [id,box]:world.obstacles())scene.instances.push_back({{Kind::obstacle,id,0},0,box,world.moving_platform(id)?Vec3{0.25,0.55,0.8}:Vec3{0.48,0.49,0.51}});
+    for(const auto& [id,box]:world.obstacles())scene.instances.push_back({{Kind::obstacle,id,0},0,box,world.tree_obstacle(id)?Vec3{0.25,0.14,0.07}:world.moving_platform(id)?Vec3{0.25,0.55,0.8}:Vec3{0.48,0.49,0.51}});
     // Resolve each endpoint once; a zero second ID for rope/spring
     // is the original world-space anchor, not a missing body.
     const auto append_segment=[&](auto& out,const auto& joint){

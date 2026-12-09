@@ -174,6 +174,35 @@ int main(){
         auto oversized=dense;oversized.terrain.nx=66;check(!valid(oversized),"map resolution cap");
     }
     {
+        auto woodland=cv::engineering::contract("woodland_trail");
+        check(woodland&&valid(*woodland),"woodland map");
+        auto data=encode(*woodland);Definition copy;
+        check(data&&data->find("\"version\":8")!=std::string::npos&&decode(*data,copy)&&encode(copy)==data,"physical tree canonical v8");
+        auto old=*data;old.replace(old.find("\"version\":8"),11,"\"version\":7");
+        check(!decode(old,copy),"legacy map cannot hide solid tree kind");
+        const auto count=std::count_if(woodland->plants.begin(),woodland->plants.end(),cv::physics::solid_tree);
+        check(count>0&&count<=cv::physics::max_solid_trees,"bounded physical trees");
+        auto world=compile_world(*woodland);check(bool(world),"woodland authoritative world");
+        std::size_t trunks=0;
+        for(const auto& [id,shape]:world->obstacles())if(world->tree_obstacle(id)){
+            ++trunks;check(shape.kind==ShapeKind::prism24,"cylindrical tree collision");
+        }
+        check(trunks==static_cast<std::size_t>(count),"all woodland trunks instantiated");
+        auto rover=cv::engineering::preset("offroad");
+        auto solo=instantiate(*woodland,*rover);
+        check(solo&&solo->world().obstacles().size()==world->obstacles().size(),"solo and LAN trunk parity");
+        auto scene=cv::render::capture(*solo);
+        std::size_t visible=0;for(const auto& i:scene.instances)if(solo->world().tree_obstacle(i.key.id)&&i.key.kind==cv::render::Kind::obstacle){
+            ++visible;check(i.color.x==0.25&&i.color.y==0.14,"always visible bark trunk");
+        }
+        check(visible==trunks,"scene snapshot contains all trunks");
+        auto g=ground(*woodland);auto archive=cv::replay::encode_ground(*g);check(bool(archive),"woodland replay");
+        auto replay=cv::replay::decode_ground(*archive);
+        check(replay&&replay->vegetation&&replay->vegetation->plants()==woodland->plants,"physical tree replay records");
+        check(cv::engineering::career_map_id(*woodland).starts_with("woodland_trail_")&&
+            wb->command("map_contract","woodland_trail")=="Official contract selected; choose PLAY","woodland menu identity");
+    }
+    {
         auto forest=cv::engineering::contract("forest_expedition"),bare=cv::engineering::contract("highland_basin");
         check(forest&&bare&&valid(*forest)&&!forest->plants.empty()&&forest->plants.size()<=cv::physics::max_plants&&bare->plants.empty(),"forest map budget");
         check(forest->terrain.heights==bare->terrain.heights&&forest->terrain.materials==bare->terrain.materials,"forest preserves terrain");

@@ -34,6 +34,16 @@ int main(){
         }
         check(std::abs(pool.body(1)->pose().center.y)<0.2&&pool.body(2)->pose().center.y<-4&&pool.body(2)->pose().center.y>=-4.501,"float and sink to real bed");
     }
+    {
+        World woodland;
+        auto trunk=woodland.add_tree_obstacle(800000,{2,1,0},0.25,1);
+        check(trunk&&woodland.tree_obstacle(800000)&&woodland.add_body(1,cube({0,1,0},{4,0,0})),"physical trunk fixture");
+        bool collision=false;
+        for(int i=0;i<180;++i){auto tick=woodland.step(dt,{});check(bool(tick),"tree collision step");collision|=tick->contacts>0;}
+        check(collision&&woodland.body(1)->pose().center.x<1.4,"physical trunk stops moving body");
+        check(woodland.remove_obstacle(800000)&&!woodland.tree_obstacle(800000),"clear trunk metadata");
+        check(woodland.add_static_cylinder(800000,{2,1,0},0.25,1)&&!woodland.tree_obstacle(800000),"ordinary cylinder not marked as tree");
+    }
     World wall;
     check(wall.add_body(1,cube({0,1,0},{4,0,0}))&&wall.add_obstacle(2,{2,1,0},{0.25,2,2}),"wall setup");
     bool touched=false;

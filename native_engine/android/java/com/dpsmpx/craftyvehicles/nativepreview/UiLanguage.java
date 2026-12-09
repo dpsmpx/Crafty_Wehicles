@@ -1655,6 +1655,8 @@ final class UiLanguage {
         RU.put("Water proving ground","Водный испытательный полигон");
         RU.put("Forest expedition","Лесная экспедиция");
         RU.put("Plant tree","Посадить дерево");
+        RU.put("Plant solid tree","Посадить дерево с коллизией");
+        RU.put("Woodland trail","Лесная тропа с препятствиями");
         RU.put("Plant bush","Посадить кустарник");
         RU.put("Plant grass","Посадить траву");
         RU.put("Erase plant","Удалить растение");

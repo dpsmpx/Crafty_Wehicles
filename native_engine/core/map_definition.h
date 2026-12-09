@@ -105,6 +105,38 @@ inline std::optional<Terrain> refined_terrain(const Terrain& t){
         out.materials[z*(out.nx-1)+x]=t.materials[(z/2)*(t.nx-1)+x/2];
     return out;
 }
+// Derive static trunks only after user objects and bridges reserve their
+// IDs. The same ordered allocator is used for validation, solo and LAN.
+template<class Add>
+inline bool add_map_tree_obstacles(const Definition& d,const World& world,Add add){
+    if(std::none_of(d.plants.begin(),d.plants.end(),solid_tree))return true;
+    auto g=ground(d);if(!g)return false;
+    BodyId next=800000;
+    for(const auto& plant:d.plants)if(solid_tree(plant)){
+        const auto p=plant_position(*g,plant);
+        // Keep placement records on unsuitable terrain, but disable both
+        // collider and foliage until the ground is suitable again.
+        if(!plant_visible_on_ground(*g,p))continue;
+        if(std::hypot(p.x-d.spawn.x,p.z-d.spawn.z)<4)return false;
+        for(const auto& goal:d.goals)if(std::hypot(p.x-goal.center.x,p.z-goal.center.z)<goal.radius+2)return false;
+        for(const auto& o:d.objects)if(std::hypot(p.x-o.prop.center.x,p.z-o.prop.center.z)<norm(o.prop.half)+2+
+            (o.motion?norm(o.motion->travel):0))return false;
+        for(const auto& bridge:d.bridges){
+            const auto v=bridge.end-bridge.start;
+            const double length=v.x*v.x+v.z*v.z;
+            if(length<=1e-12)continue;
+            const double t=std::clamp(((p.x-bridge.start.x)*v.x+(p.z-bridge.start.z)*v.z)/length,0.0,1.0);
+            if(std::hypot(p.x-bridge.start.x-t*v.x,p.z-bridge.start.z-t*v.z)<bridge.width*0.5+2)return false;
+        }
+        const double s=plant_scale(plant),radius=0.19*s,half=1.125*s;
+        // Reject intersecting trunks even for externally authored maps.
+        for(const auto& [id,shape]:world.obstacles())if(world.tree_obstacle(id)&&
+            std::hypot(p.x-shape.center.x,p.z-shape.center.z)<radius+shape.half.x+0.05)return false;
+        while(next<801024&&!world.id_available(next))++next;
+        if(next>=801024||!add(next++,p+Vec3{0,0.975*s,0},radius,half))return false;
+    }
+    return true;
+}
 inline std::optional<World> compile_world(const Definition& d){
     if(!location(d.spawn)||!ground(d)||!valid_rules(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||d.targets.size()>32||!range(d.time_limit,0,3600))return std::nullopt;
     World w;
@@ -122,6 +154,7 @@ inline std::optional<World> compile_world(const Definition& d){
     for(const auto& b:d.bridges){
         if(!id(b.first_id)||b.segments>32||b.first_id+b.segments>1000001||!location(b.start)||!location(b.end)||!add_bridge(w,b))return std::nullopt;
     }
+    if(!add_map_tree_obstacles(d,w,[&](BodyId id,Vec3 p,double r,double h){return w.add_tree_obstacle(id,p,r,h);}))return std::nullopt;
     if(w.body_count()>48)return std::nullopt; // reserve room for construction and fragments
     for(const auto& l:d.links){
         frame::Flex f;f.kind=l.kind;f.rest=l.rest;f.stiffness=l.stiffness;f.damping=l.damping;f.max_force=l.max_force;f.break_force=l.break_force;
@@ -153,6 +186,7 @@ inline std::optional<Vehicle> instantiate(const Definition& d,const frame::Desig
         if(!ok)return std::nullopt;
     }
     for(const auto& b:d.bridges)if(!v->add_bridge(b))return std::nullopt;
+    if(!add_map_tree_obstacles(d,v->world(),[&](BodyId id,Vec3 p,double r,double h){return v->add_tree_obstacle(id,p,r,h);}))return std::nullopt;
     for(const auto& l:d.links){
         auto j=l.kind==frame::FlexKind::rope?v->add_force_rope(l.a,l.b,l.pa,l.pb,l.rest,l.max_force,l.break_force):v->add_spring(l.a,l.b,l.pa,l.pb,l.rest,l.stiffness,l.damping,l.max_force,l.break_force);
         if(!j)return std::nullopt;

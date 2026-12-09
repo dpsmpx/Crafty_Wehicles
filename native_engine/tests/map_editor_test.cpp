@@ -49,6 +49,14 @@ int main(){
         check(garden.paint({24,0,24},Surface::sand)&&!garden.plant_at({24.25,0,24.25},PlantKind::tree),"reject unsuitable surface");
         check(garden.set_water({{18,18,22,22,1}})&&!garden.plant_at({20,0,20},PlantKind::bush),"reject flooded ground");
         check(garden.set_plants({})&&garden.design().plants.empty()&&garden.undo()&&garden.design().plants==coordinates,"clear plants undo");
+        check(garden.plant_at({-12,0,-12},PlantKind::solid_tree),"plant physical tree");
+        auto physical=maps::compile_world(garden.design());check(bool(physical),"compile physical garden");
+        check(physical->obstacles().size()==1&&physical->tree_obstacle(physical->obstacles().begin()->first),"physical tree derived collider");
+        auto preview=maps::preview(garden.design());check(preview.picks.empty()&&preview.scene.instances.size()==1,"derived trunk not an editable cargo object");
+        check(garden.erase_plant_at({-12,0,-12})&&maps::compile_world(garden.design())->obstacles().empty(),"erase removes physical trunk");
+        check(garden.undo()&&maps::compile_world(garden.design())->obstacles().size()==1,"undo restores physical trunk");
+        check(garden.set_water({{-16,-16,-8,-8,1}})&&maps::compile_world(garden.design())->obstacles().empty(),"flood hides collision and foliage together");
+        check(garden.undo()&&maps::compile_world(garden.design())->obstacles().size()==1,"restore dry tree collision");
     }
     maps::Editor e;auto initial=e.save();check(bool(initial),"map editor");
     check(e.object(PropKind::barrel,{6,0,6},{0.5,0.7,0.5},35,false),"add barrel");

@@ -68,7 +68,8 @@ inline std::optional<maps::Definition> expedition_map(std::string_view key){
         auto d=water_proving_ground();
         return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
     }
-    const bool forest=key=="forest_expedition";
+    const bool woodland=key=="woodland_trail";
+    const bool forest=key=="forest_expedition"||woodland;
     const bool sandbox=key=="highland_basin"||forest,ridge=key=="ridge_expedition",rally=key=="dune_rally",
         freight=key=="ravine_freight",training=key=="quarry_range",combined=key=="combined_outpost";
     if(!sandbox&&!ridge&&!rally&&!freight&&!training&&!combined)return std::nullopt;
@@ -154,6 +155,12 @@ inline std::optional<maps::Definition> expedition_map(std::string_view key){
         if(training)d.time_limit=600;
     }
     if(forest)populate_forest(d);
+    if(woodland){
+        unsigned solid=0;
+        for(auto& plant:d.plants)if(plant.kind==PlantKind::tree&&solid<max_solid_trees){
+            plant.kind=PlantKind::solid_tree;++solid;
+        }
+    }
     if(!maps::valid(d))return std::nullopt;
     return d;
 }
