@@ -1185,7 +1185,7 @@ inline void attach_vegetation(TerrainChunk& chunk,const Ground& g,std::size_t x,
         b.upper={std::max(b.upper.x,far.upper.x),std::max(b.upper.y,far.upper.y),std::max(b.upper.z,far.upper.z)};
     }
 }
-inline bool vegetation_far_allowed(const TerrainBounds& b,const Matrix& vp){
+inline bool vegetation_far_allowed(const TerrainBounds& b,const std::array<float,16>& vp){
     for(auto v:vp)if(!std::isfinite(v))return false;
     const Vec3 w{vp[3],vp[7],vp[11]};
     if(std::abs(norm(w)-1)>1e-3)return false;
