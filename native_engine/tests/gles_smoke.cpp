@@ -508,6 +508,30 @@ int main(int argc,char** argv){
         check(glGetError()==GL_NO_ERROR&&center[2]>center[0]+30&&center[1]>center[0]+30,"visible water color");
         check(renderer.set_terrain(Ground{}),"remove water geometry");
     }
+    {
+        Ground g;auto field=Heightfield::create(33,33,-16,-16,1,std::vector<double>(33*33),std::vector<Surface>(32*32,Surface::grass));
+        check(bool(field),"plant GLES field");g.field=std::make_shared<Heightfield>(*field);
+        auto set=PlantSet::create({{PlantKind::tree,32768,32768,0},{PlantKind::grass,33000,33000,0}});
+        check(bool(set),"plant GLES set");g.vegetation=std::make_shared<const PlantSet>(*set);
+        check(renderer.set_terrain(g),"plant GPU upload");
+        r::OrbitCamera camera;camera.target={0,2,0};camera.pitch=0.4;camera.distance=12;
+        auto view=camera.matrix(1);check(bool(view),"plant view");
+        r::Batches empty;
+        auto shown=renderer.render(empty,*view,width,height);
+        check(shown&&shown->vegetation_chunks==1&&shown->vegetation_triangles==46,"near vegetation submitted");
+        auto reused=renderer.render(empty,*view,width,height);
+        check(reused&&reused->uploaded_bytes==0,"vegetation resident reuse");
+        renderer.set_vegetation_enabled(false);
+        auto hidden=renderer.render(empty,*view,width,height);
+        check(hidden&&hidden->vegetation_triangles==0&&hidden->terrain_triangles==shown->terrain_triangles,"vegetation off retains terrain");
+        renderer.set_vegetation_enabled(true);
+        camera.distance=160;auto distant=camera.matrix(1);check(bool(distant),"far plant view");
+        auto far=renderer.render(empty,*distant,width,height);
+        check(far&&far->vegetation_triangles==24&&far->vegetation_lod_saved==22,"far vegetation LOD");
+        check(renderer.set_terrain(Ground{}),"release vegetation geometry");
+        auto cleared=renderer.render(empty,*view,width,height);
+        check(cleared&&cleared->vegetation_chunks==0,"vegetation removed on map switch");
+    }
     timer.release();
     renderer.release();
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);

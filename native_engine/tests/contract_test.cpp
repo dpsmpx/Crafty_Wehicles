@@ -174,6 +174,33 @@ int main(){
         auto oversized=dense;oversized.terrain.nx=66;check(!valid(oversized),"map resolution cap");
     }
     {
+        auto forest=cv::engineering::contract("forest_expedition"),bare=cv::engineering::contract("highland_basin");
+        check(forest&&bare&&valid(*forest)&&!forest->plants.empty()&&forest->plants.size()<=cv::physics::max_plants&&bare->plants.empty(),"forest map budget");
+        check(forest->terrain.heights==bare->terrain.heights&&forest->terrain.materials==bare->terrain.materials,"forest preserves terrain");
+        auto g=ground(*forest);check(g&&g->vegetation&&g->vegetation->plants()==forest->plants,"forest ground records");
+        std::array<unsigned,3> kinds{};
+        for(const auto& plant:forest->plants){
+            ++kinds[static_cast<unsigned>(plant.kind)];
+            const auto p=cv::physics::plant_position(*g,plant);
+            check(cv::physics::plant_visible_on_ground(*g,p)&&std::hypot(p.x-forest->spawn.x,p.z-forest->spawn.z)>=25,"forest clear spawn and slope");
+        }
+        check(kinds[0]>0&&kinds[1]>0&&kinds[2]>0,"all vegetation types");
+        auto data=encode(*forest);Definition copy;
+        check(data&&data->find("\"version\":7")!=std::string::npos&&decode(*data,copy)&&encode(copy)==data&&
+            encode(*cv::engineering::contract("forest_expedition"))==data,"canonical deterministic forest");
+        auto invalid=*forest;invalid.plants.push_back(invalid.plants.front());check(!valid(invalid),"duplicate plant coordinate rejected");
+        invalid=*forest;invalid.plants.front().variant=16;check(!valid(invalid),"invalid plant variation rejected");
+        auto dry=*forest;dry.plants.clear();check(encode(dry)==encode(*bare),"legacy forest-free map bytes unchanged");
+        auto archive=cv::replay::encode_ground(*g);check(bool(archive),"forest replay terrain");
+        auto replay=cv::replay::decode_ground(*archive);check(replay&&replay->vegetation&&replay->vegetation->plants()==forest->plants,"forest replay parity");
+        auto rover=cv::engineering::preset("offroad");
+        auto play=cv::play::Session::from_map(*forest,*rover),control=cv::play::Session::from_map(*bare,*rover);
+        check(play&&control&&play->sandbox_enabled()&&play->vehicle().world().body_count()==control->vehicle().world().body_count(),"cosmetic vegetation has no bodies");
+        check(play->advance(std::chrono::nanoseconds(8333334),{})&&control->advance(std::chrono::nanoseconds(8333334),{}),"forest physics first tick");
+        check(cv::engineering::career_map_id(*forest).starts_with("forest_expedition_")&&
+            wb->command("map_contract","forest_expedition")=="Official contract selected; choose PLAY","forest menu and identity");
+    }
+    {
         auto water=cv::engineering::contract("water_proving_ground");
         check(water&&valid(*water)&&water->terrain.nx==65&&water->terrain.nz==65&&water->water.size()==2,"water proving ground");
         auto g=ground(*water);check(bool(g),"water proving ground terrain");

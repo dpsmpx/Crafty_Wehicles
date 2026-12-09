@@ -30,12 +30,46 @@ inline maps::Definition water_proving_ground(){
                {{1001,PropKind::crate,{6,2.5,-92},{0.5,0.5,0.5},2000,{}},false}};
     return d;
 }
+// Stable integer mixing: independent of standard-library RNG implementation.
+inline std::uint32_t vegetation_hash(std::uint32_t x){
+    x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;
+}
+inline void populate_forest(maps::Definition& d){
+    const auto g=maps::ground(d);if(!g)return;
+    constexpr std::array<Vec3,6> route{{{0,0,-104},{0,0,-64},{-40,0,-16},{0,0,32},{48,0,64},{0,0,104}}};
+    const auto route_distance=[&](Vec3 p){
+        double dist=1e9;
+        for(std::size_t i=1;i<route.size();++i){
+            const auto a=route[i-1],v=route[i]-a;
+            const auto u=std::clamp(((p.x-a.x)*v.x+(p.z-a.z)*v.z)/(v.x*v.x+v.z*v.z),0.0,1.0);
+            dist=std::min(dist,std::hypot(p.x-a.x-u*v.x,p.z-a.z-u*v.z));
+        }
+        return dist;
+    };
+    std::vector<std::pair<std::uint32_t,Plant>> candidates;
+    for(unsigned iz=0;iz<32;++iz)for(unsigned ix=0;ix<32;++ix){
+        const auto hash=vegetation_hash(0xc7a91u+iz*32+ix);
+        const unsigned type=hash%10;
+        Plant p{type<4?PlantKind::tree:type<7?PlantKind::bush:PlantKind::grass,
+                ix*2048+512+((hash>>8)&1023u),iz*2048+512+((hash>>18)&1023u),(hash>>4)&15u};
+        const auto at=plant_position(*g,p);
+        if(!plant_visible_on_ground(*g,at)||route_distance(at)<16||
+            std::hypot(at.x-d.spawn.x,at.z-d.spawn.z)<25)continue;
+        bool clear=true;
+        for(const auto& o:d.objects)if(std::hypot(at.x-o.prop.center.x,at.z-o.prop.center.z)<8+std::hypot(o.prop.half.x,o.prop.half.z)){clear=false;break;}
+        if(clear)candidates.emplace_back(hash,p);
+    }
+    std::sort(candidates.begin(),candidates.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+    d.plants.clear();
+    for(const auto& entry:candidates){if(d.plants.size()==max_plants)break;d.plants.push_back(entry.second);}
+}
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
     if(key=="water_proving_ground"){
         auto d=water_proving_ground();
         return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
     }
-    const bool sandbox=key=="highland_basin",ridge=key=="ridge_expedition",rally=key=="dune_rally",
+    const bool forest=key=="forest_expedition";
+    const bool sandbox=key=="highland_basin"||forest,ridge=key=="ridge_expedition",rally=key=="dune_rally",
         freight=key=="ravine_freight",training=key=="quarry_range",combined=key=="combined_outpost";
     if(!sandbox&&!ridge&&!rally&&!freight&&!training&&!combined)return std::nullopt;
     maps::Definition d;auto& t=d.terrain;t.nx=t.nz=33;t.x=t.z=-128;t.spacing=8;
@@ -119,6 +153,7 @@ inline std::optional<maps::Definition> expedition_map(std::string_view key){
         }
         if(training)d.time_limit=600;
     }
+    if(forest)populate_forest(d);
     if(!maps::valid(d))return std::nullopt;
     return d;
 }

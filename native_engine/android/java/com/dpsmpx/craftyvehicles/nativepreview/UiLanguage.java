@@ -1653,6 +1653,7 @@ final class UiLanguage {
         RU.put("Sand","Песок");
         RU.put("Highland basin — free exploration","Высокогорная котловина — свободная игра");
         RU.put("Water proving ground","Водный испытательный полигон");
+        RU.put("Forest expedition","Лесная экспедиция");
         RU.put("Mountain ridge expedition","Экспедиция через горный хребет");
         RU.put("Dune rally — long course","Ралли по дюнам — длинная трасса");
         RU.put("Ravine freight expedition","Грузовая экспедиция через овраг");

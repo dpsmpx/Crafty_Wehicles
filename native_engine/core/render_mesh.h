@@ -1102,7 +1102,10 @@ inline std::optional<Mesh> terrain_mesh(const Ground& g,double flat_half_extent=
     return m;
 }
 struct TerrainBounds {Vec3 lower{},upper{};};
-struct TerrainChunk {Mesh mesh;TerrainBounds bounds;std::optional<Mesh> coarse{};double lod_error{};};
+struct TerrainChunk {
+    Mesh mesh;TerrainBounds bounds;std::optional<Mesh> coarse{};double lod_error{};
+    Mesh vegetation{},vegetation_far{};TerrainBounds vegetation_bounds{};
+};
 inline constexpr std::size_t terrain_chunk_cells=16;
 inline constexpr std::size_t max_terrain_chunks=64;
 inline TerrainBounds terrain_bounds(const Mesh& mesh){
@@ -1114,6 +1117,81 @@ inline TerrainBounds terrain_bounds(const Mesh& mesh){
         b.upper={std::max(b.upper.x,p.x),std::max(b.upper.y,p.y),std::max(b.upper.z,p.z)};
     }
     return b;
+}
+// Original low-poly plant geometry; no texture assets, alpha sorting,
+// colliders or per-frame CPU generation. Far meshes remove grass and
+// simplify conifers/bushes while retaining their approximate silhouettes.
+inline void append_plant(Mesh& mesh,Vec3 p,const Plant& plant,bool far){
+    const double scale=0.8+0.04*plant.variant;
+    const double phase=double(plant.variant)*0.39;
+    const Vec3 bark{0.25,0.14,0.07};
+    const Vec3 green{0.12+0.006*plant.variant,0.31+0.009*plant.variant,0.09+0.003*plant.variant};
+    const auto ring=[&](unsigned i,unsigned n,double y,double radius){
+        const double a=phase+2*std::acos(-1.0)*i/n;
+        return p+Vec3{std::cos(a)*radius*scale,y*scale,std::sin(a)*radius*scale};
+    };
+    const auto cone=[&](unsigned n,double lo,double hi,double radius,Vec3 color){
+        const auto tip=p+Vec3{0,hi*scale,0},bottom=p+Vec3{0,lo*scale,0};
+        for(unsigned i=0;i<n;++i){
+            const auto a=ring(i,n,lo,radius),b=ring((i+1)%n,n,lo,radius);
+            triangle(mesh,a,tip,b,color);
+            triangle(mesh,bottom,a,b,color*0.76);
+        }
+    };
+    if(plant.kind==PlantKind::tree){
+        const unsigned n=far?4:6;
+        for(unsigned i=0;i<n;++i){
+            const auto a=ring(i,n,-0.15,0.19),b=ring((i+1)%n,n,-0.15,0.19);
+            const auto c=ring((i+1)%n,n,2.1,0.13),d=ring(i,n,2.1,0.13);
+            quad(mesh,a,d,c,b,bark);
+        }
+        cone(n,1.35,5.3,1.48,green);
+        if(!far)cone(n,2.6,6.1,1.02,green*1.14);
+        else cone(n,3.3,6.1,0.68,green*1.14);
+    }else if(plant.kind==PlantKind::bush){
+        const unsigned n=far?4:6;
+        const auto top=p+Vec3{0,1.25*scale,0},bottom=p+Vec3{0,-0.15*scale,0};
+        for(unsigned i=0;i<n;++i){
+            const auto a=ring(i,n,0.48,0.82),b=ring((i+1)%n,n,0.48,0.82);
+            triangle(mesh,a,top,b,green*1.18);triangle(mesh,bottom,a,b,green);
+        }
+    }else if(!far){
+        for(unsigned i=0;i<5;++i){
+            const double a=phase+i*2.399963;
+            const Vec3 d{std::cos(a),0,std::sin(a)},side{-d.z,0,d.x};
+            const auto root=p+d*(0.12*scale);
+            const auto l=root-side*(0.09*scale),r=root+side*(0.09*scale);
+            const auto tip=root+d*(0.32*scale)+Vec3{0,(0.32+0.045*i)*scale,0};
+            triangle(mesh,l,tip,r,green*1.45);triangle(mesh,r,tip,l,green*1.45);
+        }
+    }
+}
+inline void attach_vegetation(TerrainChunk& chunk,const Ground& g,std::size_t x,std::size_t z,std::size_t ex,std::size_t ez){
+    if(!g.vegetation||!g.field)return;
+    const auto nx=g.field->width()-1,nz=g.field->depth()-1;
+    for(const auto& plant:g.vegetation->plants()){
+        const auto ix=std::min(nx-1,std::size_t(plant.u)*nx/plant_coordinate_max);
+        const auto iz=std::min(nz-1,std::size_t(plant.v)*nz/plant_coordinate_max);
+        if(ix<x||ix>=ex||iz<z||iz>=ez)continue;
+        const auto p=plant_position(g,plant);
+        if(!plant_visible_on_ground(g,p))continue;
+        append_plant(chunk.vegetation,p,plant,false);append_plant(chunk.vegetation_far,p,plant,true);
+    }
+    chunk.vegetation_bounds=terrain_bounds(chunk.vegetation);
+    if(!chunk.vegetation_far.vertices.empty()){
+        const auto far=terrain_bounds(chunk.vegetation_far);
+        auto& b=chunk.vegetation_bounds;
+        b.lower={std::min(b.lower.x,far.lower.x),std::min(b.lower.y,far.lower.y),std::min(b.lower.z,far.lower.z)};
+        b.upper={std::max(b.upper.x,far.upper.x),std::max(b.upper.y,far.upper.y),std::max(b.upper.z,far.upper.z)};
+    }
+}
+inline bool vegetation_far_allowed(const TerrainBounds& b,const Matrix& vp){
+    for(auto v:vp)if(!std::isfinite(v))return false;
+    const Vec3 w{vp[3],vp[7],vp[11]};
+    if(std::abs(norm(w)-1)>1e-3)return false;
+    const double min_depth=w.x*(w.x>=0?b.lower.x:b.upper.x)+w.y*(w.y>=0?b.lower.y:b.upper.y)+
+        w.z*(w.z>=0?b.lower.z:b.upper.z)+vp[15];
+    return std::isfinite(min_depth)&&min_depth>=100;
 }
 // A conservative world-space AABB test. Keep intersecting chunks, including
 // near-plane and boundary cases; invalid view data never rejects terrain.
@@ -1214,7 +1292,9 @@ inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,d
     if(!g.field||(g.field->width()<=terrain_chunk_cells+1&&g.field->depth()<=terrain_chunk_cells+1)){
         auto mesh=terrain_mesh(g,flat_half_extent);if(!mesh||mesh->vertices.empty())return std::nullopt;
         const auto bounds=terrain_bounds(*mesh);
-        chunks.push_back({std::move(*mesh),bounds});return chunks;
+        TerrainChunk chunk{std::move(*mesh),bounds};
+        if(g.field)attach_vegetation(chunk,g,0,0,g.field->width()-1,g.field->depth()-1);
+        chunks.push_back(std::move(chunk));return chunks;
     }
     const auto& f=*g.field;
     if(f.width()<2||f.depth()<2||f.width()>Heightfield::max_dimension||f.depth()>Heightfield::max_dimension)return std::nullopt;
@@ -1231,6 +1311,7 @@ inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,d
         if(m.vertices.empty())return std::nullopt;
         const auto bounds=terrain_bounds(m);
         TerrainChunk chunk{std::move(m),bounds};
+        attach_vegetation(chunk,g,x,z,end_x,end_z);
         // Generate a second mesh only if it saves at least 1/8 of the
         // full triangles. Partial patches and material edges stay fine.
         if(!g.water.empty()){chunks.push_back(std::move(chunk));continue;}

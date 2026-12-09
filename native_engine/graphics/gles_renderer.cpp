@@ -424,7 +424,7 @@ bool GlesRenderer::present(int rw,int rh,int width,int height,bool linear,bool f
     return gl_ok(error_,"composite presentation");
 }
 void GlesRenderer::release_terrain_chunks(){
-    for(auto& chunk:terrain_chunks_){destroy(chunk.mesh);destroy(chunk.coarse);}
+    for(auto& chunk:terrain_chunks_){destroy(chunk.mesh);destroy(chunk.coarse);destroy(chunk.vegetation);destroy(chunk.vegetation_far);}
     terrain_chunks_.clear();
 }
 void GlesRenderer::release(){
@@ -552,10 +552,10 @@ bool GlesRenderer::set_terrain(const Ground& ground,double flat_half_extent){
     if(!ready()){error_="renderer not initialized";return false;}
     auto chunks=cv::render::terrain_chunks(ground,flat_half_extent);
     if(!chunks||chunks->empty()){error_="invalid terrain";return false;}
-    if(chunks->size()==1)return set_terrain(chunks->front().mesh);
+    if(chunks->size()==1&&chunks->front().vegetation.vertices.empty())return set_terrain(chunks->front().mesh);
     // Keep the previous terrain until every replacement chunk is uploaded.
     std::vector<GpuTerrainChunk> staged;staged.reserve(chunks->size());
-    const auto discard=[&](){for(auto& chunk:staged){destroy(chunk.mesh);destroy(chunk.coarse);}};
+    const auto discard=[&](){for(auto& chunk:staged){destroy(chunk.mesh);destroy(chunk.coarse);destroy(chunk.vegetation);destroy(chunk.vegetation_far);}};
     try{
         for(const auto& chunk:*chunks){
             staged.emplace_back();staged.back().bounds=chunk.bounds;
@@ -564,6 +564,9 @@ bool GlesRenderer::set_terrain(const Ground& ground,double flat_half_extent){
                 if(!upload(staged.back().coarse,*chunk.coarse)){discard();return false;}
                 staged.back().lod_error=chunk.lod_error;
             }
+            staged.back().vegetation_bounds=chunk.vegetation_bounds;
+            if(!chunk.vegetation.vertices.empty()&&!upload(staged.back().vegetation,chunk.vegetation)){discard();return false;}
+            if(!chunk.vegetation_far.vertices.empty()&&!upload(staged.back().vegetation_far,chunk.vegetation_far)){discard();return false;}
         }
     }catch(...){discard();throw;}
     destroy(terrain_);release_terrain_chunks();terrain_chunks_.swap(staged);return true;
@@ -686,6 +689,22 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
                     stats.terrain_lod_saved+=triangles-static_cast<std::size_t>(selected->count)/3;
                 }
                 stats.terrain_triangles+=static_cast<std::size_t>(selected->count)/3;
+                if(!draw(*selected,identity,stats)){ok=false;break;}
+            }
+            // Canopies can remain visible when the corresponding ground
+            // AABB is culled. Test their own full-detail union bounds.
+            if(ok&&vegetation_enabled_)for(auto& chunk:terrain_chunks_){
+                if(!chunk.vegetation.vao)continue;
+                ++stats.vegetation_chunks;
+                if(terrain_outside_frustum(chunk.vegetation_bounds,planes)){++stats.vegetation_culled_chunks;continue;}
+                const auto full=static_cast<std::size_t>(chunk.vegetation.count)/3;
+                auto* selected=&chunk.vegetation;
+                if(vegetation_far_allowed(chunk.vegetation_bounds,vp)){
+                    selected=&chunk.vegetation_far;
+                    stats.vegetation_lod_saved+=full-static_cast<std::size_t>(selected->count)/3;
+                }
+                if(!selected->vao)continue;
+                stats.vegetation_triangles+=static_cast<std::size_t>(selected->count)/3;
                 if(!draw(*selected,identity,stats)){ok=false;break;}
             }
         }

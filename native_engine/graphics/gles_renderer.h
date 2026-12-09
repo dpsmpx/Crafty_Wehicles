@@ -19,6 +19,7 @@ struct DrawStats {
     std::size_t source_components{},box_lod_saved{},culled_components{},cylinder_lod_components{},merged_components_saved{};
     std::size_t terrain_chunks{},terrain_culled_chunks{},terrain_triangles{},terrain_culled_triangles{};
     std::size_t terrain_lod_chunks{},terrain_lod_saved{};
+    std::size_t vegetation_chunks{},vegetation_culled_chunks{},vegetation_triangles{},vegetation_lod_saved{};
 };
 class GlesRenderer {
     struct GpuMesh {
@@ -50,7 +51,11 @@ class GlesRenderer {
     void release_target_depth();
     void release_target();
     GpuMesh boxes_,cylinders_,cylinders_low_,terrain_,standard_blocks_;
-    struct GpuTerrainChunk {GpuMesh mesh,coarse;TerrainBounds bounds;double lod_error{};};
+    struct GpuTerrainChunk {
+        GpuMesh mesh,coarse,vegetation,vegetation_far;
+        TerrainBounds bounds,vegetation_bounds;double lod_error{};
+    };
+    bool vegetation_enabled_=true;
     std::vector<GpuTerrainChunk> terrain_chunks_;
     void release_terrain_chunks();
     std::vector<PackedInstance> full_cylinders_,small_cylinders_;
@@ -70,6 +75,7 @@ public:
     const std::string& error()const{return error_;}
     bool set_terrain(const Mesh&);
     bool set_terrain(const Ground&,double flat_half_extent=32);
+    void set_vegetation_enabled(bool enabled){vegetation_enabled_=enabled;}
     // Native experiment only; the Android game never enables this path.
     // Promotion requires passing the unchanged visual acceptance gate.
     void set_experimental_compound(bool enabled){experimental_compound_=enabled;}

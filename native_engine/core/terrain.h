@@ -88,6 +88,30 @@ inline bool valid_water_regions(const std::vector<WaterRegion>& regions,const He
     }
     return true;
 }
+// Immutable, visual-only placements in normalized terrain coordinates.
+// Quantization keeps map/replay records exact and independent of refinement.
+enum class PlantKind : unsigned {tree,bush,grass};
+struct Plant {
+    PlantKind kind{};unsigned u{},v{},variant{};
+    bool operator==(const Plant&)const=default;
+};
+inline constexpr unsigned plant_coordinate_max=65535,max_plants=384;
+class PlantSet {
+    std::vector<Plant> plants_;
+public:
+    static std::optional<PlantSet> create(std::vector<Plant> plants){
+        if(plants.empty()||plants.size()>max_plants)return std::nullopt;
+        std::vector<std::pair<unsigned,unsigned>> positions;positions.reserve(plants.size());
+        for(const auto& p:plants){
+            if(static_cast<unsigned>(p.kind)>2||p.u>plant_coordinate_max||p.v>plant_coordinate_max||p.variant>15)return std::nullopt;
+            positions.emplace_back(p.u,p.v);
+        }
+        std::sort(positions.begin(),positions.end());
+        if(std::adjacent_find(positions.begin(),positions.end())!=positions.end())return std::nullopt;
+        PlantSet out;out.plants_=std::move(plants);return out;
+    }
+    const std::vector<Plant>& plants()const{return plants_;}
+};
 struct Ground {
     double height{};
     Surface base=Surface::asphalt;
@@ -95,8 +119,9 @@ struct Ground {
     Surface beyond=Surface::mud;
     std::shared_ptr<const Heightfield> field{};
     std::vector<WaterRegion> water{};
+    std::shared_ptr<const PlantSet> vegetation{};
     Surface at(Vec3 p)const{return boundary&&p.z>=*boundary?beyond:base;}
-    bool valid()const{return std::isfinite(height)&&(!boundary||std::isfinite(*boundary))&&valid_surface(base)&&valid_surface(beyond)&&valid_water_regions(water,field.get());}
+    bool valid()const{return std::isfinite(height)&&(!boundary||std::isfinite(*boundary))&&valid_surface(base)&&valid_surface(beyond)&&valid_water_regions(water,field.get())&&(!vegetation||field);}
     GroundSample sample(Vec3 p)const{
         if(!field)return {height,{0,1,0},at(p)};
         auto s=field->sample(p.x,p.z,at(p));s.height+=height;return s;
@@ -114,6 +139,19 @@ struct Ground {
         return out;
     }
 };
+inline Vec3 plant_position(const Ground& g,const Plant& p){
+    if(!g.field)return {};
+    const auto& f=*g.field;
+    Vec3 at{f.x_origin()+f.spacing()*double(f.width()-1)*p.u/plant_coordinate_max,0,
+            f.z_origin()+f.spacing()*double(f.depth()-1)*p.v/plant_coordinate_max};
+    at.y=g.sample(at).height;return at;
+}
+// Sculpting or flooding does not delete the authored placement, but hides
+// its cosmetic mesh if the current terrain no longer supports it.
+inline bool plant_visible_on_ground(const Ground& g,Vec3 p){
+    const auto s=g.sample(p);
+    return s.surface==Surface::grass&&s.normal.y>=0.86&&!g.water_at(p);
+}
 // First intersection of a point segment with the piecewise planar terrain,
 // including the continuously extended edges. Returns a fraction in [0,1];
 // an initially embedded point is a hit at zero. No heap allocation or

@@ -4,6 +4,7 @@ namespace cv::replay {
 inline constexpr std::uint32_t archive_v2_magic=0x32505243u; // CRP2
 inline constexpr std::size_t ground_limit=96u*1024u;
 inline constexpr std::uint32_t water_ground_magic=0x31525743u; // CWR1 optional extension
+inline constexpr std::uint32_t plant_ground_magic=0x31505643u; // CVP1 optional extension
 // Immutable terrain only. No map rules, scripts, drafts, player names or secrets.
 inline std::optional<Bytes> encode_ground(const physics::Ground& g){
     if(!g.valid()||std::abs(g.height)>10000||(g.boundary&&std::abs(*g.boundary)>10000))return std::nullopt;
@@ -35,6 +36,14 @@ inline std::optional<Bytes> encode_ground(const physics::Ground& g){
         auto rounded=physics::Heightfield::create(f.width(),f.depth(),x0,z0,s,f.heights(),f.materials());
         if(!rounded||!physics::valid_water_regions(recorded,&*rounded))return std::nullopt;
     }
+    if(g.vegetation){
+        const auto& plants=g.vegetation->plants();
+        if(plants.empty()||plants.size()>physics::max_plants)return std::nullopt;
+        w.u32(plant_ground_magic);w.u32(static_cast<std::uint32_t>(plants.size()));
+        for(const auto& p:plants){
+            w.u8(static_cast<std::uint8_t>(p.kind));w.u32(p.u|(p.v<<16));w.u8(static_cast<std::uint8_t>(p.variant));
+        }
+    }
     auto data=w.finish();if(data.size()>ground_limit)return std::nullopt;return data;
 }
 inline std::optional<physics::Ground> decode_ground(std::span<const std::uint8_t> bytes){
@@ -54,11 +63,27 @@ inline std::optional<physics::Ground> decode_ground(std::span<const std::uint8_t
         if(!f)return std::nullopt;
         g.field=std::make_shared<physics::Heightfield>(std::move(*f));
     }
+    // Canonical extension order: optional water, then optional vegetation.
     if(!r.done()){
-        if(!r.good()||r.u32()!=water_ground_magic)return std::nullopt;
-        const auto count=r.u8();if(!count||count>physics::max_water_regions)return std::nullopt;
-        const auto f64=[&](){return std::bit_cast<double>(r.u64());};
-        for(unsigned i=0;i<count;++i)g.water.push_back({f64(),f64(),f64(),f64(),f64()});
+        auto magic=r.u32();
+        if(magic==water_ground_magic){
+            const auto count=r.u8();if(!count||count>physics::max_water_regions)return std::nullopt;
+            const auto f64=[&](){return std::bit_cast<double>(r.u64());};
+            for(unsigned i=0;i<count;++i)g.water.push_back({f64(),f64(),f64(),f64(),f64()});
+            if(r.done())return g.valid()?std::optional<physics::Ground>(std::move(g)):std::nullopt;
+            magic=r.u32();
+        }
+        if(magic==plant_ground_magic){
+            const auto count=r.u32();if(!count||count>physics::max_plants)return std::nullopt;
+            std::vector<physics::Plant> plants;plants.reserve(count);
+            for(unsigned i=0;i<count;++i){
+                const auto kind=static_cast<physics::PlantKind>(r.u8());
+                const auto uv=r.u32();const auto variant=r.u8();
+                plants.push_back({kind,uv&65535u,uv>>16,variant});
+            }
+            auto set=physics::PlantSet::create(std::move(plants));if(!set)return std::nullopt;
+            g.vegetation=std::make_shared<const physics::PlantSet>(std::move(*set));
+        }else return std::nullopt;
     }
     if(!r.done()||!g.valid())return std::nullopt;
     return g;

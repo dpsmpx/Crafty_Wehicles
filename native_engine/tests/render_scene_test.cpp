@@ -511,6 +511,36 @@ int main(){
         }
         check(near(wet_area,1.998),"shoreline clipped to original terrain");
     }
+    {
+        Ground g;auto field=Heightfield::create(33,33,-16,-16,1,std::vector<double>(33*33,-2),std::vector<Surface>(32*32,Surface::grass));
+        check(bool(field),"vegetation field");g.field=std::make_shared<Heightfield>(*field);
+        const std::vector<Plant> plants{{PlantKind::tree,16384,16384,3},{PlantKind::bush,49152,16384,6},{PlantKind::grass,49152,49152,8}};
+        auto set=PlantSet::create(plants);check(bool(set),"vegetation set");
+        g.vegetation=std::make_shared<const PlantSet>(*set);
+        auto chunks=r::terrain_chunks(g);check(chunks&&chunks->size()==4,"plant chunk count");
+        std::size_t full=0,far=0,occupied=0;
+        for(const auto& chunk:*chunks){
+            full+=chunk.vegetation.indices.size()/3;far+=chunk.vegetation_far.indices.size()/3;
+            if(!chunk.vegetation.vertices.empty())++occupied;
+            for(const auto& v:chunk.vegetation.vertices){
+                const auto p=v.position;
+                check(finite(p)&&finite(v.normal)&&p.x>=chunk.vegetation_bounds.lower.x&&p.x<=chunk.vegetation_bounds.upper.x&&
+                    p.y>=chunk.vegetation_bounds.lower.y&&p.y<=chunk.vegetation_bounds.upper.y&&p.z>=chunk.vegetation_bounds.lower.z&&p.z<=chunk.vegetation_bounds.upper.z,"vegetation bounds");
+            }
+        }
+        check(occupied==3&&full==58&&far==32,"unique plant ownership and LOD triangle budget");
+        auto bytes=cv::replay::encode_ground(g);check(bool(bytes),"plant replay encoding");
+        auto copy=cv::replay::decode_ground(*bytes);check(copy&&copy->vegetation&&copy->vegetation->plants()==plants,"plant replay roundtrip");
+        bytes->pop_back();check(!cv::replay::decode_ground(*bytes),"truncated plants rejected");
+        g.water={{-16,-16,0,0,0}};
+        chunks=r::terrain_chunks(g);check(chunks&&chunks->front().vegetation.indices.empty(),"submerged plant suppressed");
+        auto wet=cv::replay::encode_ground(g);check(bool(wet),"combined water plant replay");
+        copy=cv::replay::decode_ground(*wet);check(copy&&copy->water==g.water&&copy->vegetation&&copy->vegetation->plants()==plants,"combined extensions");
+        auto duplicate=plants;duplicate.push_back(plants.front());check(!PlantSet::create(duplicate),"duplicate plant rejected");
+        auto invalid=plants;invalid.front().u=65536;check(!PlantSet::create(invalid),"invalid plant coordinate rejected");
+        invalid=plants;invalid.front().kind=static_cast<PlantKind>(3);check(!PlantSet::create(invalid),"invalid plant kind rejected");
+        check(!PlantSet::create(std::vector<Plant>(max_plants+1)),"plant budget rejected");
+    }
     auto b=Body::box({0,3,0},{1,1,1},10);
     check(b&&b->reset({{0,3,0},{}},{12,0,0})&&b->step(1.0/120,{},std::nullopt),"interpolation setup");
     check(near(r::interpolated(*b,0.5).center.x,0.05),"interpolated position");
