@@ -11,7 +11,7 @@ final class CareerMapIndex {
     static boolean raceId(String id){
         if(!validId(id))return false;
         String label=id.substring(0,id.length()-17);
-        return label.equals("race_sprint")||label.equals("race_slalom")||label.equals("race_endurance")||label.equals("race_dune_rally");
+        return label.equals("race_sprint")||label.equals("race_slalom")||label.equals("race_endurance")||label.equals("race_dune_rally")||label.equals("race_desert_circuit");
     }
     static boolean convoyId(String id){
         if(!validId(id))return false;

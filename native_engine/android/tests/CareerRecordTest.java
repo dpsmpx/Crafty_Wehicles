@@ -56,6 +56,9 @@ public final class CareerRecordTest {
         String combined="combined_patrol_0123456789abcdef";
         String dune="race_dune_rally_0123456789abcdef",outpost="combined_outpost_0123456789abcdef";
         check(CareerMapIndex.raceId(dune));
+        String desert="race_desert_circuit_0123456789abcdef";
+        check(CareerMapIndex.raceId(desert)&&CareerMapIndex.validEntry("RACING:"+desert)&&!CareerMapIndex.validEntry("ENGINEERING:"+desert));
+        check(CareerRecord.parse("RACING\tSUCCESS\t120\t3\t12\t12\t0\t"+desert)!=null);
         check(CareerMapIndex.officialCombinedId(outpost));
         check(CareerMapIndex.validEntry("RACING:"+dune)&&!CareerMapIndex.validEntry("ENGINEERING:"+dune));
         check(CareerMapIndex.validEntry("COMBINED:"+outpost)&&!CareerMapIndex.validEntry("TRAINING:"+outpost));

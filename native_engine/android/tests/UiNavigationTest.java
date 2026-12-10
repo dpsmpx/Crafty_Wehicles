@@ -22,7 +22,7 @@ public final class UiNavigationTest {
                 check(!UiLanguage.text(a.label,true).equals(a.label),"Russian label "+a.id);
             }
         }
-        check(ids.size()==81,"existing actions, expedition maps and three highland matches");
+        check(ids.size()==83,"existing actions, expedition maps and three highland matches");
         // Independent legacy action signatures: retain every command and argument.
         String[] expected={
             "map_demo|SANDBOX|COMMAND|map_demo||-1",
@@ -90,11 +90,13 @@ public final class UiNavigationTest {
             "map_contract:woodland_trail|SANDBOX|COMMAND|map_contract|woodland_trail|-1",
             "map_contract:rock_pass|SANDBOX|COMMAND|map_contract|rock_pass|-1",
             "map_contract:boulder_yard|SANDBOX|COMMAND|map_contract|boulder_yard|-1",
+            "map_contract:desert_basin|SANDBOX|COMMAND|map_contract|desert_basin|-1",
             "map_contract:alpine_pass|SANDBOX|COMMAND|map_contract|alpine_pass|-1",
             "map_contract:alpine_ascent|ENGINEERING|COMMAND|map_contract|alpine_ascent|-1",
             "map_contract:river_valley|SANDBOX|COMMAND|map_contract|river_valley|-1",
             "map_contract:river_valley_freight|ENGINEERING|COMMAND|map_contract|river_valley_freight|-1",
             "map_contract:ridge_expedition|ENGINEERING|COMMAND|map_contract|ridge_expedition|-1",
+            "map_race_trial:desert_circuit|RACE|COMMAND|map_race_trial|desert_circuit|-1",
             "map_race_trial:dune_rally|RACE|COMMAND|map_race_trial|dune_rally|-1",
             "map_contract:ravine_freight|ENGINEERING|COMMAND|map_contract|ravine_freight|-1",
             "map_contract:quarry_range|COMBAT|COMMAND|map_contract|quarry_range|-1",
@@ -121,6 +123,6 @@ public final class UiNavigationTest {
         check(CvPalette.contrast(CvPalette.BACKGROUND,CvPalette.ACCENT)>=4.5,"primary button contrast");
         check(CvPalette.contrast(CvPalette.BORDER,CvPalette.PANEL)>=3.0,"control border contrast");
         check(CvPalette.TOUCH_DP>=48,"touch target");
-        System.out.println("UI navigation, palette and 81 actions passed");
+        System.out.println("UI navigation, palette and 83 actions passed");
     }
 }

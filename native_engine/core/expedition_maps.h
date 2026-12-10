@@ -168,7 +168,58 @@ inline std::optional<maps::Definition> alpine_pass(bool ascent){
     }
     return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
 }
+// Original desert basin with a long closed gravel course among sand dunes.
+// 65x65 cells over 384m preserve the existing heightfield and mesh budgets.
+inline constexpr std::array<Vec3,13> desert_course{{
+    {-120,0,-120},{-120,0,-40},{-120,0,40},{-96,0,120},
+    {-48,0,144},{48,0,144},{96,0,120},{120,0,40},
+    {120,0,-40},{96,0,-120},{48,0,-144},{-48,0,-144},{-120,0,-120}}};
+inline double desert_course_distance(double x,double z){
+    double best=1e9;
+    for(std::size_t i=1;i<desert_course.size();++i){
+        const auto a=desert_course[i-1],v=desert_course[i]-a;
+        const double u=std::clamp(((x-a.x)*v.x+(z-a.z)*v.z)/(v.x*v.x+v.z*v.z),0.0,1.0);
+        best=std::min(best,std::hypot(x-a.x-u*v.x,z-a.z-u*v.z));
+    }
+    return best;
+}
+inline std::optional<maps::Definition> desert_basin(bool race){
+    maps::Definition d;auto& t=d.terrain;t.nx=t.nz=65;t.x=t.z=-192;t.spacing=6;
+    t.heights.clear();t.materials.clear();
+    const auto smooth=[](double v){v=std::clamp(v,0.0,1.0);return v*v*(3-2*v);};
+    for(unsigned iz=0;iz<t.nz;++iz)for(unsigned ix=0;ix<t.nx;++ix){
+        const double x=t.x+t.spacing*ix,z=t.z+t.spacing*iz;
+        const double dist=desert_course_distance(x,z);
+        const double lane=smooth((dist-14)/24);
+        const double dunes=8*std::pow(std::sin((x+0.38*z)/22),2)+5*std::pow(std::sin((z-0.21*x)/35),2);
+        const double undulation=1.2*std::sin(z/48)+0.8*std::cos(x/53);
+        const double rim=3*smooth((std::max(std::abs(x),std::abs(z))-168)/24);
+        t.heights.push_back(std::round((undulation+lane*dunes+rim)*100)/100);
+    }
+    for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
+        const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
+        const double dist=desert_course_distance(x,z);
+        t.materials.push_back(dist<18?Surface::gravel:Surface::sand);
+    }
+    const auto g=maps::ground(d);if(!g)return std::nullopt;
+    const auto at=[&](double x,double z,double lift){return Vec3{x,g->sample({x,0,z}).height+lift,z};};
+    d.spawn=at(desert_course.front().x,desert_course.front().z,1);
+    BodyId id=1000;
+    for(int x:{-60,0,60})for(int z:{-72,0,72}){
+        const double r=1.5+0.5*(x==0),h=1.2+0.3*(z==0);
+        d.objects.push_back({{id++,PropKind::boulder,at(double(x),double(z),h),{r,h,r},14000,{}},true});
+    }
+    if(race){
+        for(std::size_t i=1;i<desert_course.size();++i){
+            const auto p=desert_course[i];
+            d.goals.push_back({0,at(p.x,p.z,1),9,4,100,0});
+        }
+        d.time_limit=480;d.rules={0,0,0,120,240};
+    }
+    return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
+}
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    if(key=="desert_basin"||key=="desert_circuit")return desert_basin(key=="desert_circuit");
     if(key=="alpine_pass"||key=="alpine_ascent")return alpine_pass(key=="alpine_ascent");
     if(key=="river_valley"||key=="river_valley_freight")return river_valley(key=="river_valley_freight");
     if(key=="boulder_yard"){

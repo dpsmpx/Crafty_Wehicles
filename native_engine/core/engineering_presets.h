@@ -82,7 +82,7 @@ inline maps::Definition pulse_yard(){
 // Offline checkpoint time trials use the same physical mission evaluator.
 // They are not network gate races and do not grant any multiplayer rewards.
 inline std::optional<maps::Definition> race_trial(std::string_view key){
-    if(key=="dune_rally")return expedition_map(key);
+    if(key=="dune_rally"||key=="desert_circuit")return expedition_map(key);
     maps::Definition d;
     auto& t=d.terrain;t.nx=25;t.nz=33;t.x=-24;t.z=-16;t.spacing=2;
     t.heights.assign(t.nx*t.nz,0);t.materials.assign((t.nx-1)*(t.nz-1),Surface::asphalt);
@@ -151,7 +151,7 @@ inline std::optional<maps::Definition> career_challenge(std::string_view key){
 // Standalone contracts remain editable and use the same validated schema
 // and authoritative mission evaluator as user-authored maps.
 inline std::optional<maps::Definition> contract(std::string_view key){
-    if(key=="alpine_pass"||key=="alpine_ascent"||key=="river_valley"||key=="river_valley_freight"||key=="boulder_yard"||key=="rock_pass"||key=="woodland_trail"||key=="forest_expedition"||key=="water_proving_ground"||key=="highland_basin"||key=="ridge_expedition"||key=="ravine_freight"||key=="quarry_range"||key=="combined_outpost")return expedition_map(key);
+    if(key=="desert_basin"||key=="alpine_pass"||key=="alpine_ascent"||key=="river_valley"||key=="river_valley_freight"||key=="boulder_yard"||key=="rock_pass"||key=="woodland_trail"||key=="forest_expedition"||key=="water_proving_ground"||key=="highland_basin"||key=="ridge_expedition"||key=="ravine_freight"||key=="quarry_range"||key=="combined_outpost")return expedition_map(key);
     maps::Definition d;
     auto& t=d.terrain;t.nx=25;t.nz=33;t.x=-24;t.z=-16;t.spacing=2;
     t.heights.assign(t.nx*t.nz,0);t.materials.assign((t.nx-1)*(t.nz-1),Surface::asphalt);
@@ -302,13 +302,13 @@ inline std::string career_map_id(const maps::Definition& map){
     else if(same(yard(true)))key="crane";
     else if(same(pulse_yard()))key="pulse";
     else {
-        for(const auto name:{"mixed_surface","parking","ridge_crossing","switchback_yard","two_cargo","hill_haul","recovery","bridge_freight","high_transfer","combined_patrol","combined_freight","boulder_yard","rock_pass","woodland_trail","forest_expedition","water_proving_ground","highland_basin","ridge_expedition","ravine_freight","quarry_range","combined_outpost","river_valley","river_valley_freight","alpine_pass","alpine_ascent"}){
+        for(const auto name:{"mixed_surface","parking","ridge_crossing","switchback_yard","two_cargo","hill_haul","recovery","bridge_freight","high_transfer","combined_patrol","combined_freight","boulder_yard","rock_pass","woodland_trail","forest_expedition","water_proving_ground","highland_basin","ridge_expedition","ravine_freight","quarry_range","combined_outpost","river_valley","river_valley_freight","alpine_pass","alpine_ascent","desert_basin"}){
             auto d=contract(name);if(d&&same(*d)){key=name;break;}
         }
         if(key=="custom")for(const auto name:{"engineering","freight","training","engineering_precision","freight_precision","training_precision"}){
             auto d=career_challenge(name);if(d&&same(*d)){key=std::string("challenge_")+name;break;}
         }
-        if(key=="custom")for(const auto name:{"sprint","slalom","endurance","dune_rally"}){
+        if(key=="custom")for(const auto name:{"sprint","slalom","endurance","dune_rally","desert_circuit"}){
             auto d=race_trial(name);if(d&&same(*d)){key=std::string("race_")+name;break;}
         }
     }

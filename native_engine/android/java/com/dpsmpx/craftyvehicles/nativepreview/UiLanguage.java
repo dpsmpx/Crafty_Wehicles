@@ -1680,6 +1680,8 @@ final class UiLanguage {
         RU.put("Vegetation automatic","Автоматическая детализация");
         RU.put("Vegetation full","Полная детализация растительности");
         RU.put("Map editor always shows vegetation. Video exports use automatic vegetation.","Редактор карты всегда показывает растительность. Видеоэкспорт использует автоматическую детализацию.");
+        RU.put("Desert basin — free exploration","Пустынная котловина — свободная игра");
+        RU.put("Desert circuit — long course","Пустынное кольцо — длинная трасса");
         RU.put("Alpine pass — free exploration","Альпийский перевал — свободная игра");
         RU.put("Alpine ascent challenge","Испытание горным подъёмом");
         RU.put("River valley — free exploration","Речная долина — свободная игра");

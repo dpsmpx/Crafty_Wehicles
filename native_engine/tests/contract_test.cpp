@@ -179,6 +179,49 @@ int main(){
         check(decoded&&decoded->field&&decoded->field->materials()==alpine->terrain.materials&&
             decoded->vegetation&&decoded->vegetation->plants()==alpine->plants,"alpine replay parity");
     }
+    for(const std::string_view key:{"desert_basin","desert_circuit"}){
+        const bool race=key=="desert_circuit";
+        auto desert=race?cv::engineering::race_trial(key):cv::engineering::contract(key);
+        check(desert&&valid(*desert)&&desert->terrain.nx==65&&desert->terrain.nz==65&&desert->terrain.spacing==6,"desert 384m geometry");
+        auto dg=ground(*desert);check(bool(dg),"desert ground");
+        const auto extremes=std::minmax_element(desert->terrain.heights.begin(),desert->terrain.heights.end());
+        check(*extremes.second-*extremes.first>10&&desert->objects.size()==9&&desert->water.empty(),"desert relief and fixed rocks");
+        check(dg->sample({0,0,0}).surface==Surface::sand&&dg->sample(desert->spawn).surface==Surface::gravel,"sand and course traction");
+        double length=0;
+        const auto& route=cv::engineering::desert_course;
+        for(std::size_t i=1;i<route.size();++i){
+            const auto delta=route[i]-route[i-1];const double segment=norm(delta);length+=segment;
+            const auto steps=static_cast<unsigned>(std::ceil(segment/6));
+            Vec3 previous=route[i-1];
+            for(unsigned j=1;j<=steps;++j){
+                const auto point=route[i-1]+delta*(double(j)/steps);
+                check(dg->sample(point).surface==Surface::gravel&&cv::play::nav_terrain_clear(*dg,previous,point),"continuous desert course");
+                for(const auto& rock:desert->objects)
+                    check(std::hypot(point.x-rock.prop.center.x,point.z-rock.prop.center.z)>12,"clear course rocks");
+                previous=point;
+            }
+        }
+        check(length>900&&norm(route.front()-route.back())<1e-8,"closed long desert course");
+        if(race){
+            check(desert->goals.size()==12&&desert->time_limit==480&&desert->rules.enabled(),"desert race rules");
+            for(std::size_t i=0;i<desert->goals.size();++i){
+                const auto& goal=desert->goals[i];
+                check(goal.body==0&&goal.center.x==route[i+1].x&&goal.center.z==route[i+1].z&&
+                    std::abs(goal.center.y-dg->sample(goal.center).height-1)<0.001,"desert ordered checkpoints");
+            }
+        }else check(desert->goals.empty()&&desert->time_limit==0,"desert exploration rules");
+        auto json=encode(*desert);Definition copy;
+        check(json&&decode(*json,copy)&&encode(copy)==json&&encode(*cv::engineering::expedition_map(key))==json,"canonical deterministic desert");
+        auto rover=cv::engineering::preset("offroad");
+        check(rover&&instantiate(*desert,*rover),"desert vehicle admission");
+        auto session=cv::play::Session::from_map(*desert,*rover);
+        check(session&&session->sandbox_enabled()==!race&&session->advance(std::chrono::nanoseconds(8333334),{}),"desert first tick and mode");
+        check(cv::engineering::career_map_id(*desert).starts_with((race?"race_":"")+std::string(key)+"_")&&
+            wb->command(race?"map_race_trial":"map_contract",key)==(race?"Time trial selected; choose PLAY":"Official contract selected; choose PLAY"),"desert selection and career identity");
+        auto bytes=cv::replay::encode_ground(*dg);check(bool(bytes),"desert replay budget");
+        auto decoded=cv::replay::decode_ground(*bytes);
+        check(decoded&&decoded->field&&decoded->field->spacing()==6&&decoded->field->materials()==desert->terrain.materials,"desert replay scale and surface parity");
+    }
     // Large maps go through the same public map/editor/session paths as
     // existing contracts, rather than a second world format.
     for(const std::string_view key:{"highland_basin","ridge_expedition","dune_rally","ravine_freight","quarry_range","combined_outpost"}){
