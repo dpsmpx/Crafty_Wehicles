@@ -193,6 +193,38 @@ int main(){
     auto teams=MatchSession::create(*d,MatchMode::teams);check(teams&&teams->arena().vehicles().size()==4&&teams->arena().allies(1,3)&&!teams->arena().allies(1,2),"team setup");
     auto f=teams->advance(std::chrono::nanoseconds(8333334),{});check(f&&f->ticks==1&&!f->batches.boxes.empty(),"arena rendering");
     for(const auto& [id,nav]:teams->navigation())check(nav.opponent&&nav.opponent!=id&&!teams->arena().allies(id,nav.opponent),"team bots pursue opposing cars");
+    const auto highland_map=highland_battlefield();
+    check(cv::maps::valid(highland_map)&&highland_map.terrain.nx==65&&highland_map.terrain.nz==65&&
+        highland_map.terrain.spacing==4&&highland_map.objects.size()==24,"highland map and cover");
+    const auto highland_ground=cv::maps::ground(highland_map);
+    check(highland_ground&&highland_ground->water.size()==2&&highland_ground->water_at({84,0,0})&&
+        !highland_ground->water_at({0,0,0}),"highland water and central corridor");
+    for(unsigned z=0;z<65;++z)for(unsigned x=0;x<65;++x)
+        check(highland_map.terrain.heights[z*65+x]==highland_map.terrain.heights[(64-z)*65+64-x],"rotational height parity");
+    for(unsigned z=0;z<64;++z)for(unsigned x=0;x<64;++x)
+        check(highland_map.terrain.materials[z*64+x]==highland_map.terrain.materials[(63-z)*64+63-x],"rotational material parity");
+    for(auto p:highland_starts)check(highland_spawn_clear(*highland_ground,p),"dry level spawn pad");
+    check(nav_terrain_clear(*highland_ground,{0,0,-64},{0,0,64})&&
+        nav_terrain_clear(*highland_ground,{28,0,-64},{28,0,64})&&
+        nav_terrain_clear(*highland_ground,{-28,0,-64},{-28,0,64}),"three dry routes");
+    check(!MatchSession::create(*d,MatchMode::capture,180,true),"unsupported large objectives refused");
+    for(auto mode:{MatchMode::duel,MatchMode::teams}){
+        auto large_match=MatchSession::create(*d,mode,1,true);
+        check(large_match&&large_match->highland()&&large_match->arena().vehicles().size()==(mode==MatchMode::teams?4u:2u),"large match setup");
+        check(large_match->stats().friendly_alive==(mode==MatchMode::teams?2u:1u)&&
+            large_match->stats().enemy_alive==large_match->stats().friendly_alive,"large match roster");
+        for(const auto& [id,v]:large_match->arena().vehicles()){
+            const auto p=v.body().pose().center;
+            const auto expected=highland_starts[id-1];
+            check(std::hypot(p.x-expected.x,p.z-expected.z)<2,"large spawn position");
+        }
+        auto frame=large_match->advance(std::chrono::nanoseconds(8333334),{0,0,true},true);
+        check(frame&&frame->ticks==1&&frame->replay_scene.has_value(),"large match scene");
+        for(const auto& [id,nav]:large_match->navigation())
+            check(nav.plans>0&&nav.waypoint&&nav.opponent&&!large_match->arena().allies(id,nav.opponent),"large bot route");
+        for(unsigned i=1;i<120;++i)check(large_match->tick({0,0,true}),"large match physics");
+        check(large_match->stats().ticks==120&&large_match->stats().result!=MatchResult::running,"large match deadline");
+    }
     auto zone_fixture=Arena::create();
     check(zone_fixture&&zone_fixture->spawn(1,*d,{0,1,-4})&&zone_fixture->spawn(2,*d,{0,1,4})&&zone_fixture->spawn(3,*d,{-20,1,0})&&zone_fixture->spawn(4,*d,{20,1,0}),"physical zone occupancy fixture");
     check(zone_fixture->set_team(1,1)&&zone_fixture->set_team(2,2)&&zone_fixture->set_team(3,1)&&zone_fixture->set_team(4,2),"capture teams");
@@ -230,6 +262,8 @@ int main(){
         check(wb->command("match_free",invalid)=="Invalid match duration"&&wb->editing()&&!wb->match(),"invalid duration preserves editor");
     check(wb->command("match_free","60")=="OK PLAY"&&wb->match()->free_for_all()&&wb->match()->remaining()==60,"configured free match command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_free")=="OK PLAY"&&wb->match()->remaining()==180,"default free match duration");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_highland_duel")=="OK PLAY"&&wb->match()->highland(),"large duel menu command");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_highland_teams")=="OK PLAY"&&wb->match()->highland()&&wb->match()->arena().vehicles().size()==4,"large teams menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_capture")=="OK PLAY"&&wb->match()->capture_enabled()&&wb->match()->remaining()==180,"capture menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_resource")=="OK PLAY"&&wb->match()->resource_enabled(),"resource menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_sprint")=="OK PLAY"&&wb->match()->racing()&&wb->match()->race_gates()==3,"sprint menu command");

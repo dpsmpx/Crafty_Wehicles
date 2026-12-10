@@ -123,6 +123,53 @@ inline maps::Definition match_yard(){
                {{1003,PropKind::platform,{0,1,32},{31,1,0.5},100,{}},true}};
     return d;
 }
+// Original rotationally symmetric large arena. Dry central and flank
+// corridors remain open; the two side basins are optional obstacles.
+inline constexpr std::array<Vec3,4> highland_starts{{{-16,1,-64},{16,1,64},{16,1,-64},{-16,1,64}}};
+inline maps::Definition highland_battlefield(){
+    maps::Definition d;auto& t=d.terrain;t.nx=t.nz=65;t.x=t.z=-128;t.spacing=4;
+    t.heights.clear();t.materials.clear();
+    const auto height=[](double x,double z){
+        const double ax=std::abs(x),az=std::abs(z);
+        const double hill=std::max(0.0,1-std::hypot((ax-48)/20,(az-36)/24));
+        const double basin=std::max(0.0,1-std::hypot((ax-84)/24,z/32));
+        const double rim=std::max(0.0,(std::max(ax,az)-112)/4);
+        return std::round((5*hill-4*basin+rim)*100)/100;
+    };
+    for(unsigned z=0;z<t.nz;++z)for(unsigned x=0;x<t.nx;++x)
+        t.heights.push_back(height(t.x+t.spacing*x,t.z+t.spacing*z));
+    for(unsigned z=0;z+1<t.nz;++z)for(unsigned x=0;x+1<t.nx;++x){
+        const double ax=std::abs(t.x+t.spacing*(x+0.5)),az=std::abs(t.z+t.spacing*(z+0.5));
+        t.materials.push_back(ax<8?Surface::asphalt:std::abs(ax-28)<8?Surface::gravel:
+            (ax>60&&ax<108&&az<32)?Surface::sand:Surface::grass);
+    }
+    d.spawn=highland_starts[0];
+    d.water={{-108,-32,-60,32,-1},{60,-32,108,32,-1}};
+    BodyId id=1000;
+    for(int sign:{-1,1}){
+        const double edge=124.0*sign;
+        // Segmented walls sit on the raised rim; no long giant collider.
+        for(int p:{-93,-31,31,93}){
+            d.objects.push_back({{id++,PropKind::platform,{edge,5,double(p)},{0.5,2,31},100,{}},true});
+            d.objects.push_back({{id++,PropKind::platform,{double(p),5,edge},{31,2,0.5},100,{}},true});
+        }
+    }
+    for(int sx:{-1,1})for(int sz:{-1,1}){
+        d.objects.push_back({{id++,PropKind::platform,{12.0*sx,1.5,16.0*sz},{4,1.5,2},100,{}},true});
+        d.objects.push_back({{id++,PropKind::boulder,{40.0*sx,1.2,12.0*sz},{2,1.2,2},12000,{}},true});
+    }
+    return d;
+}
+inline bool highland_spawn_clear(const Ground& g,Vec3 p){
+    const auto area=navigation_area(g);
+    // Check a conservative flat, dry staging pad before real body admission.
+    for(int x:{-6,0,6})for(int z:{-6,0,6}){
+        const auto q=p+Vec3{double(x),0,double(z)};
+        const auto s=g.sample(q);
+        if(!area.contains(q)||std::abs(s.height-(p.y-1))>0.1||s.normal.y<0.98||g.water_at(q))return false;
+    }
+    return true;
+}
 inline maps::Definition circuit_race_yard(){
     auto d=match_yard();
     d.objects.push_back({{1100,PropKind::platform,{0,1,0},{8,1,8},100,{}},true});
@@ -253,6 +300,7 @@ class MatchSession {
     unsigned group_=1;
     static constexpr Vec3 station_{0,1,-12};
     bool guide_=true;
+    bool highland_=false;
     std::uint64_t limit_ticks_=120*180;
     explicit MatchSession(Arena arena,MatchMode mode):arena_(std::move(arena)),mode_(mode){}
     unsigned team(PlayerId id)const{return mode_==MatchMode::free_for_all?id:(id==1||id==3?1u:2u);}
@@ -283,19 +331,23 @@ public:
     render::OrbitCamera camera;
     render::SpringStyle spring_style=render::SpringStyle::simple;
     bool detailed_models=false;
-    static std::optional<MatchSession> create(const frame::Design& player,MatchMode mode,unsigned seconds=180){
-        if(seconds<1||seconds>600||(race_match(mode)&&seconds>180))return std::nullopt;
-        auto map=combined_match(mode)?combat_course(mode,seconds):mode==MatchMode::resource_duel?resource_yard():mode==MatchMode::race_mixed?mixed_race_yard():mode==MatchMode::race_circuit?circuit_race_yard():match_yard();
+    static std::optional<MatchSession> create(const frame::Design& player,MatchMode mode,unsigned seconds=180,bool highland=false){
+        if(seconds<1||seconds>600||(race_match(mode)&&seconds>180)||(highland&&mode!=MatchMode::duel&&mode!=MatchMode::teams))return std::nullopt;
+        auto map=highland?highland_battlefield():combined_match(mode)?combat_course(mode,seconds):mode==MatchMode::resource_duel?resource_yard():mode==MatchMode::race_mixed?mixed_race_yard():mode==MatchMode::race_circuit?circuit_race_yard():match_yard();
         if(combined_match(mode)&&(!maps::valid(map)||!maps::admission(map,player).empty()))return std::nullopt;
         auto arena=Arena::create(map);
         auto bot=engineering::preset(race_match(mode)?"rover":"pulse_rover");
-        const auto start=mode==MatchMode::race_circuit?Vec3{-20,1,-20}:race_match(mode)?Vec3{-5,1,-24}:Vec3{0,1,-12};
-        const auto rival=mode==MatchMode::race_circuit?Vec3{-12,1,-20}:race_match(mode)?Vec3{5,1,-24}:Vec3{0,1,12};
+        if(highland){
+            if(!arena)return std::nullopt;
+            for(const auto& p:highland_starts)if(!highland_spawn_clear(arena->ground(),p))return std::nullopt;
+        }
+        const auto start=highland?highland_starts[0]:mode==MatchMode::race_circuit?Vec3{-20,1,-20}:race_match(mode)?Vec3{-5,1,-24}:Vec3{0,1,-12};
+        const auto rival=highland?highland_starts[1]:mode==MatchMode::race_circuit?Vec3{-12,1,-20}:race_match(mode)?Vec3{5,1,-24}:Vec3{0,1,12};
         if(!arena||!bot||!arena->spawn(1,player,start)||!arena->spawn(2,*bot,rival))return std::nullopt;
         if(combined_match(mode)&&!arena->spawn(4,*bot,{14,1,8}))return std::nullopt;
-        if((mode==MatchMode::teams||mode==MatchMode::capture)&&(!arena->spawn(3,*bot,{-12,1,-8})||!arena->spawn(4,*bot,{12,1,8})))return std::nullopt;
+        if((mode==MatchMode::teams||mode==MatchMode::capture)&&(!arena->spawn(3,*bot,highland?highland_starts[2]:Vec3{-12,1,-8})||!arena->spawn(4,*bot,highland?highland_starts[3]:Vec3{12,1,8})))return std::nullopt;
         if(mode==MatchMode::free_for_all&&(!arena->spawn(3,*bot,{-12,1,0})||!arena->spawn(4,*bot,{12,1,0})))return std::nullopt;
-        MatchSession m(std::move(*arena),mode);
+        MatchSession m(std::move(*arena),mode);m.highland_=highland;
         for(const auto& [id,v]:m.arena_.vehicles()){(void)v;if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;}
         m.limit_ticks_=std::uint64_t(seconds)*120;m.count_alive();
         if(race_match(mode)){
@@ -314,6 +366,7 @@ public:
     const std::optional<VehicleReport>& report()const{return report_;}
     const MatchStats& stats()const{return stats_;}
     MatchMode mode()const{return mode_;}
+    bool highland()const{return highland_;}
     const auto& navigation()const{return navigation_;}
     const std::optional<maps::Mission>& objectives()const{return objectives_;}
     std::size_t objective_done()const{return objectives_?objectives_->completed()+initial_enemies_-stats_.enemy_alive:0;}
@@ -345,6 +398,7 @@ public:
     bool capture_enabled()const{return mode_==MatchMode::capture;}
     const net::CaptureState& capture_state()const{return capture_;}
     const char* mode_name()const{
+        if(highland_)return mode_==MatchMode::teams?"Highland battle 2 vs 2":"Highland duel";
         switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";case MatchMode::resource_duel:return "Resource duel";case MatchMode::race_sprint:return "Sprint race vs AI";case MatchMode::race_slalom:return "Slalom race vs AI";case MatchMode::race_mixed:return "Mixed-surface race vs AI";case MatchMode::race_circuit:return "Circuit race vs AI";default:return "Duel";}
     }
     void resume(){clock_.reset_phase();}

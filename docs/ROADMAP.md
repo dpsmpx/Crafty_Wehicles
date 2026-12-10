@@ -1252,8 +1252,11 @@ Base 69bc334 Native 48214206094 three platform jobs passed; artifact upload in p
 ### W02f3 — terrain transitions and wet banks (CI passed)
 Base 2d076c0 Android green, Linux/Windows/Godot running when checked. Shared grid corner color/texture fade, global chunk seams, preserve mixed-edge fine LOD, unchanged collision and triangle budget. Bounded actual-water proximity and surface-specific wet tint (sand strongest). Extend existing UV attribute by one contrast float, validation and dedup parity. CPU/GLES regression coverage. Vertex approximation, not full splat-map blending; no change to physical traction or water. Next W02g larger AI/LAN arenas with balanced spawns and objectives; physical-device acceptance remains open.
 
-### W02g1 — bounded navigation foundation (CI pending)
+### W02g1 — bounded navigation foundation (CI passed)
 Base c6a10cc Native 48216777739 and Godot 48216778024 green. Explicit rectangular navigation area from large heightfield bounds, 2 m inset, at most 4225 nodes, deterministic legacy grid preserved, invalid/oversized area rejection and regression tests. No new arena selection or slope/water routing yet; next terrain-aware traversal and validated balanced arena spawns/objectives. See WORLD_EXPANSION.md.
 
-### W02g2 — terrain-aware navigation (CI pending)
+### W02g2 — terrain-aware navigation (CI passed)
 Large heightfields only: exact grid/triangle/water interval traversal, provisional slope and immersion thresholds, bounded goal visibility probes, terrain-checked reverse recovery, conservative elevated obstacle handling and regression fixtures. Legacy behavior unchanged. No physics, format or protocol changes. W02g3: validated large offline arena layouts and spawn/objective integration.
+
+### W02g3 — Highland battlefield offline modes (CI pending)
+Base 37a773e: Native 48323979394 and 48325330078 passed all required jobs. Separate 256 m symmetric arena with 65×65 terrain, hills, two side basins, dry lanes, fixed cover, rim walls and four checked pads. Offline duel/2v2 actions, RU/EN, existing match rules and AI; regression fixtures. Spawn heading remains legacy, full balance and physical acceptance open. Next large capture objectives and LAN integration; no wire or physics change.
