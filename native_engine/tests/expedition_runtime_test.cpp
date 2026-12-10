@@ -192,15 +192,19 @@ void route_diagnostics(const Case& c,const Session& session,const RouteDriver& d
     const auto& p=vehicle.body().pose().center;
     const auto& velocity=vehicle.body().velocity();
     const auto forward=rotate(vehicle.body().pose().rotation,{0,0,1});
-    unsigned grounded=0;
-    double load=0;
-    for(const auto& w:vehicle.wheels())if(w.contact){++grounded;load+=w.load;}
+    unsigned grounded=0,sides=0;
+    double load=0,side_load=0;
+    for(const auto& w:vehicle.wheels()){
+        if(w.contact){++grounded;load+=w.load;}
+        if(w.side_contact){++sides;side_load+=w.side_load;}
+    }
     const auto terrain=session.ground().sample(p);
     std::cout<<"EXPEDITION_DIAG map="<<c.key<<" ticks="<<ticks<<" x="<<p.x<<" y="<<p.y<<" z="<<p.z
              <<" vx="<<velocity.x<<" vy="<<velocity.y<<" vz="<<velocity.z<<" fx="<<forward.x<<" fz="<<forward.z
              <<" throttle="<<input.throttle<<" steer="<<input.steer<<" brake="<<input.brake
              <<" heat="<<vehicle.thermal().maximum()<<" cooling_frames="<<driver.cooling_frames
-             <<" grounded="<<grounded<<" wheel_load="<<load<<" surface="<<static_cast<unsigned>(terrain.surface)
+             <<" grounded="<<grounded<<" wheel_load="<<load<<" side_contacts="<<sides<<" side_load="<<side_load
+             <<" surface="<<static_cast<unsigned>(terrain.surface)
              <<" grade_y="<<terrain.normal.y<<" motor_force="<<(session.report()?session.report()->motor_force:0)
              <<" checkpoints="<<session.mission()->completed()<<std::endl;
 }
@@ -213,7 +217,7 @@ void route_sections(const Case& c,const Definition& map,const cv::frame::Design&
     require(session.has_value(),c,"route section admission");
     const auto start=session->vehicle().body().pose().center;
     double peak_y=start.y;
-    unsigned ticks=0,deck_frames=0;
+    unsigned ticks=0,deck_frames=0,central_deck_frames=0;
     bool complete=false;
     RouteDriver driver;
     // A genuine bridge crossing, the entire gentle quarry ascent, and the
@@ -236,22 +240,38 @@ void route_sections(const Case& c,const Definition& map,const cv::frame::Design&
         if(frame%300==0||frame==5399)route_diagnostics(c,*session,driver,ticks,input);
         if(bridge){
             const auto& deck=map.bridges.front();
+            bool on_deck=false,on_center=false;
             for(const auto& wheel:session->vehicle().wheels())
                 if(wheel.contact&&wheel.support_body>=deck.first_id&&wheel.support_body<deck.first_id+deck.segments){
-                    ++deck_frames;break;
+                    on_deck=true;
+                    const auto segment=wheel.support_body-deck.first_id;
+                    if(segment>=deck.segments/4&&segment<deck.segments*3/4)on_center=true;
                 }
+            if(on_deck)++deck_frames;
+            if(on_center)++central_deck_frames;
+            if(frame%300==0||frame==5399){
+                for(unsigned segment:{0u,deck.segments/2,deck.segments-1}){
+                    const auto* body=session->vehicle().world().body(deck.first_id+segment);
+                    require(body&&finite_pose(body->pose()),c,"finite bridge section");
+                    const auto center=body->pose().center;
+                    const auto axis=rotate(body->pose().rotation,{0,0,1});
+                    std::cout<<"EXPEDITION_DECK map="<<c.key<<" ticks="<<ticks<<" segment="<<segment
+                        <<" y="<<center.y<<" z="<<center.z<<" pitch_y="<<axis.y<<std::endl;
+                }
+            }
             require(std::abs(at.x-start.x)<5,c,"bridge approach alignment");
         }else if(alpine)require(std::abs(at.x-cv::engineering::alpine_lane_x(at.z))<18,c,"alpine road corridor");
         else require(std::abs(at.x-start.x)<10,c,"straight road corridor");
         if(at.z>=finish-2&&norm(session->vehicle().body().velocity())<0.5){complete=true;break;}
     }
     std::cout<<"EXPEDITION_SECTION map="<<c.key<<" ticks="<<ticks<<" z="<<session->vehicle().body().pose().center.z
-             <<" peak_rise="<<peak_y-start.y<<" deck_frames="<<deck_frames<<" checkpoints="<<session->mission()->completed()<<std::endl;
+             <<" peak_rise="<<peak_y-start.y<<" deck_frames="<<deck_frames<<" central_deck_frames="<<central_deck_frames
+             <<" checkpoints="<<session->mission()->completed()<<std::endl;
     require(complete,c,"route section reached and stopped");
     if(alpine)require(session->mission()->completed()>=5&&peak_y-start.y>10,c,"alpine climb and five checkpoints");
     if(desert)require(session->mission()->completed()>=2,c,"desert opening checkpoints");
     if(quarry)require(peak_y-start.y>10,c,"quarry terrace ascent");
-    if(bridge)require(deck_frames>0&&session->mission()->completed()>=2,c,"physical bridge support and crossing");
+    if(bridge)require(deck_frames>0&&central_deck_frames>0&&session->mission()->completed()>=2,c,"physical bridge center support and crossing");
 }
 void freight_leg(const Case& c,const Definition& map,const cv::frame::Design& design){
     if(std::string_view(c.key)!="quarry_haul")return;

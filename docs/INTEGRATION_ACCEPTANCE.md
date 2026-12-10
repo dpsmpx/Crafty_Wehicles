@@ -55,3 +55,7 @@ Verified e0340ade7a2e2ab8c668a799c91e798256946426: native 48640390835 passed all
 ## W03o recovery
 
 Native 48645573546 on be40ce8 failed both host load suites at alpine_ascent, with matching 21,600 tick results; Android passed and candidate skipped. Main stays at W03n e0340ad. New test driver and independent CTest map cases pending. No thresholds relaxed, no release or Android physical acceptance claim.
+
+## W03o recovery 2
+
+Native 48649721315 (77c70cf): 14/15 host load cases, all functional tests and Android passed. Crossing trial only failed; candidate skipped. Both hosts reached z=-9.219 on bridge approach. Graded banks fix nominal deck lip; stronger center support assertion and deck telemetry pending CI. Main remains W03n e0340ad. No physical device acceptance claim.

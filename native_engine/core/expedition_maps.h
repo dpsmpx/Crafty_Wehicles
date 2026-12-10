@@ -267,7 +267,16 @@ inline std::optional<maps::Definition> crossing_basin(bool trial){
         const double hills=5*smooth((std::abs(x)-64)/32)*smooth((std::abs(z)-24)/32)*
             std::pow(std::sin(x/24+z/31),2);
         const double rim=3*smooth((std::max(std::abs(x),std::abs(z))-112)/16);
-        t.heights.push_back(std::round((hills-(0.25+1.75*ford)*channel+rim)*100)/100);
+        // The deck starts at z=+/-8 with a 0.265 m nominal top.
+        // Match both dry approaches to that top, with a small allowance
+        // for movement at the pin. A square exposed deck edge stops the
+        // finite-width tire's side collision before it can gain support.
+        // Confine the graded banks to the bridge lane, not the ford or
+        // the channel interior (z=0 retains its original depth).
+        const double az=std::abs(z);
+        const double approach=az>=8?0.30*(1-smooth((az-8)/12))*
+            (1-smooth((std::abs(x+40)-4)/8)):0;
+        t.heights.push_back(std::round((hills-(0.25+1.75*ford)*channel+rim+approach)*100)/100);
     }
     for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
         const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
