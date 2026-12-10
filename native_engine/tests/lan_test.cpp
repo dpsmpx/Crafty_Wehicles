@@ -599,7 +599,6 @@ static void highland_lan_test(const cv::frame::Design& draft){
 }
 static int regression_test(){
     std::cerr<<"LAN regression start\n";
-    staged_join_test();
     FrameWriter writer;FrameReader reader;Bytes a{1,2,3},b{4,5};
     check(writer.push(a)&&writer.push(b),"frame queue");
     while(writer.pending()){
@@ -687,7 +686,6 @@ static int regression_test(){
     check(pacing.interval()==6&&!pacing.throttled(),"recover 20Hz");
     SocketRuntime sockets;check(sockets.ready(),"socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"draft");
-    highland_lan_test(*draft);
     cv::maps::Definition map;
     auto server=LanHost::create(map,42,"127.0.0.1",0,false,8,false,Competition::none,60);check(server&&server->port(),"loopback listener");
     auto client=LanClient::connect("127.0.0.1",*server->port(),*draft);
@@ -1558,6 +1556,15 @@ static int editor_checkpoint_test(){
     return 0;
 }
 int main(int argc,char** argv){
+    // Separate stack-heavy integration scenarios from the broad regression.
+    if(argc==2&&std::string_view(argv[1])=="--staged-join"){
+        std::cerr<<"LAN staged join start\n";staged_join_test();return 0;
+    }
+    if(argc==2&&std::string_view(argv[1])=="--highland"){
+        SocketRuntime sockets;check(sockets.ready(),"Highland socket runtime");
+        const auto draft=cv::engineering::preset("rover");check(bool(draft),"Highland draft");
+        std::cerr<<"LAN Highland start\n";highland_lan_test(*draft);return 0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--coop-logistics")return coop_logistics_test();
     if(argc==2&&std::string_view(argv[1])=="--sandbox-dedicated")return dedicated_sandbox_test();
     if(argc==2&&std::string_view(argv[1])=="--sandbox-host")return sandbox_host_test();

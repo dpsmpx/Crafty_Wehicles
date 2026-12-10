@@ -1,6 +1,7 @@
 #pragma once
 #include "arena.h"
 #include <array>
+#include <vector>
 namespace cv::play {
 using namespace cv::physics;
 // Bounded 2D route planner for legacy and large arenas. Static
@@ -132,21 +133,34 @@ class NavTerrainCache {
     double height_{};
     NavArea area_;
     int nx_{},nz_{};
-    std::array<std::uint8_t,4*nav_max_count> edges_{};
+    // Keep Workbench/MatchSession small even when embedded in stack fixtures.
+    // Allocate only for a terrain-aware grid search, not an idle/direct route.
+    std::vector<std::uint8_t> edges_;
 public:
+    std::size_t edge_slots()const{return edges_.size();}
     void prepare(const Ground& ground,NavArea area,int nx,int nz){
-        if(field_==ground.field&&water_==ground.water&&height_==ground.height&&nx_==nx&&nz_==nz&&
+        if(!area.valid()||nx<2||nx>nav_max_side||nz<2||nz>nav_max_side){
+            edges_.clear();nx_=nz_=0;return;
+        }
+        const auto slots=std::size_t(nx)*std::size_t(nz)*4;
+        if(edges_.size()==slots&&field_==ground.field&&water_==ground.water&&height_==ground.height&&nx_==nx&&nz_==nz&&
             area_.x0==area.x0&&area_.z0==area.z0&&area_.x1==area.x1&&area_.z1==area.z1)return;
         field_=ground.field;water_=ground.water;height_=ground.height;area_=area;nx_=nx;nz_=nz;
-        edges_.fill(0);
+        edges_.assign(slots,0);
     }
     bool clear(const Ground& ground,int node,unsigned direction,Vec3 from,Vec3 to,NavSearchStats* stats){
+        // A missing/unprepared or moved-from cache is never a route oracle.
+        if(node<0||node>=nx_*nz_||direction>=4||edges_.size()!=std::size_t(nx_)*std::size_t(nz_)*4){
+            if(stats)++stats->terrain_checks;
+            return nav_terrain_clear(ground,from,to);
+        }
         auto& state=edges_[static_cast<std::size_t>(node)*4+direction];
         if(state){if(stats)++stats->terrain_cache_hits;return state==1;}
         if(stats)++stats->terrain_checks;
         const bool pass=nav_terrain_clear(ground,from,to);state=pass?1:2;return pass;
     }
 };
+static_assert(sizeof(NavTerrainCache)<=256,"navigation cache must not embed its grid storage on the stack");
 inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles,NavArea area={},const Ground* terrain=nullptr,NavSearchStats* stats=nullptr,NavTerrainCache* cache=nullptr){
     if(stats)*stats={};
     if(!area.valid()||!area.contains(from)||!area.contains(to))return std::nullopt;

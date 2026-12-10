@@ -22,6 +22,34 @@ double percentile(std::vector<double> sorted,double fraction){
     const auto index=static_cast<std::size_t>(std::ceil(fraction*double(sorted.size())))-1;
     return sorted[index];
 }
+void cache_lifecycle(){
+    auto ground=cv::maps::ground(highland_battlefield());
+    require(bool(ground),"cache lifecycle ground");
+    NavTerrainCache cache;NavSearchStats stats;
+    require(cache.edge_slots()==0,"idle cache allocates no grid");
+    const auto area=navigation_area(*ground);
+    const Vec3 from{0,0,-64},goal{0,0,64};
+    require(bool(navigation_waypoint(from,goal,{},area,&*ground,&stats,&cache))&&cache.edge_slots()==0,"direct path leaves cache unallocated");
+    const NavArea small{-4,-4,4,4};const Vec3 a{-4,0,-4},b{4,0,-4};
+    cache.prepare(*ground,small,2,2);
+    require(cache.edge_slots()==16,"cache allocates only actual grid");
+    const bool expected=nav_terrain_clear(*ground,a,b);
+    stats={};require(cache.clear(*ground,0,0,a,b,&stats)==expected&&stats.terrain_checks==1,"cold edge exact");
+    stats={};require(cache.clear(*ground,0,0,a,b,&stats)==expected&&stats.terrain_cache_hits==1,"warm edge exact");
+    ground->height+=1;cache.prepare(*ground,small,2,2);stats={};
+    require(cache.clear(*ground,0,0,a,b,&stats)==nav_terrain_clear(*ground,a,b)&&stats.terrain_cache_hits==0&&stats.terrain_checks==1,"ground height invalidates edge");
+    ground->field=std::make_shared<Heightfield>(*ground->field);cache.prepare(*ground,small,2,2);stats={};
+    require(cache.clear(*ground,0,0,a,b,&stats)==nav_terrain_clear(*ground,a,b)&&stats.terrain_checks==1,"new field identity invalidates edge");
+    NavTerrainCache moved=std::move(cache);
+    stats={};require(moved.clear(*ground,0,0,a,b,&stats)==nav_terrain_clear(*ground,a,b)&&stats.terrain_cache_hits==1,"move preserves valid edge");
+    cache.prepare(*ground,small,2,2);require(cache.edge_slots()==16,"moved-from cache can prepare again");
+    cache.prepare(*ground,area,65,65);require(cache.edge_slots()==16900,"maximum cache grid allocation");
+    cache.prepare(*ground,area,66,65);require(cache.edge_slots()==0,"oversized grid rejected");
+    stats={};require(cache.clear(*ground,0,0,a,b,&stats)==nav_terrain_clear(*ground,a,b)&&stats.terrain_checks==1,"unprepared cache falls back to exact test");
+    cache.prepare(*ground,small,2,2);stats={};
+    require(cache.clear(*ground,-1,0,a,b,&stats)==nav_terrain_clear(*ground,a,b)&&stats.terrain_checks==1,"invalid edge index falls back to exact test");
+    std::cout<<"HIGHLAND_LOAD cache_object_bytes="<<sizeof(NavTerrainCache)<<" max_edge_slots=16900\\n";
+}
 void route_baseline(){
     auto ground=cv::maps::ground(highland_battlefield());
     require(bool(ground),"Highland load ground");
@@ -102,6 +130,7 @@ void match_baseline(const cv::frame::Design& design,MatchMode mode,const char* n
 }
 int main(){
     std::cout<<std::fixed<<std::setprecision(3);
+    cache_lifecycle();
     route_baseline();
     const auto design=cv::engineering::preset("pulse_rover");
     require(bool(design),"Highland load design");
