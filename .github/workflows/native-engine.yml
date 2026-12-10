@@ -10,6 +10,7 @@ permissions:
   contents: read
 concurrency:
   # Preserve checks for each development checkpoint even when a later commit lands.
+  # W02g: validate the entire development branch without publishing a preview.
   group: native-engine-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 jobs:
