@@ -6,11 +6,11 @@ Source baseline: W03f 96b3af8877956a3559836d594af71408a27e0266, native CI 485872
 
 All 13 CL-R08 development branches and dev/world-expansion-01 are ancestors of W03f. Main is an ancestor (22 commits behind before integration). Two divergent branches were reviewed: feature/native-engine (PR #2, 3 unique commits) and release/native-preview-2026-12-09 (11 unique commits). The latter already integrated the PR's missing runtime behavior and tests against the newer base and passed native CI 48291325107. Preserve the current V22 protocol, Highland modes, private-subnet filtering, existing Android Wi-Fi Direct and Bluetooth invitation implementation; do not restore obsolete V20 code or duplicate WifiDirectPanel/WifiDirectLink classes. Carry over the remaining cancellation token, bounded latest-only worker, 3 probe rounds, filters, stable available-first ordering, link-local owner rejection, Java regressions including Highland capacity, package versions (game 0.1.5/6, server 0.1.2/3), and historic preview-6 notes. Preserve release branch and PR heads as merge parents. Do not publish or overwrite preview 6. The candidate uses separate integration acceptance notes; legacy publication marker is restricted to the historical release branch. Godot CI additionally runs on integration changes in the active development branch. No release request modified.
 
-## Automated acceptance
+## Automated acceptance (current, author decision 2026-12-10)
 
-- Native hosted Linux functional and load suite, Windows LAN functional and load suite, Android native + JVM regressions, signed game/server package identity and checksums, candidate bundle.
-- Godot headless functional/import/bridge regression and Android build, using the existing workflow.
-- Match both runs to the integration head SHA; verify actual job conclusions and candidate artifacts. Neither successful builds nor host tests prove physical Android playability.
+- Native hosted Linux functional and load suite, Windows LAN functional and load suite, Android native + JVM regressions, signed game/server package identity and checksums, candidate bundle: four required jobs.
+- Match native run to the integration head SHA; verify actual job conclusions and candidate artifacts. Historical Godot checks are manual only, not a promotion or release gate. Historical CI records below are retained unchanged.
+- Verify the game against its own requirements; neither successful builds nor host tests prove physical Android playability.
 
 ## Device acceptance (not executed)
 
@@ -39,3 +39,7 @@ Verified head 8df2f1da495ec76e8ca847fd137aef2803df18dd: native 48612658400 and G
 ## W03k acceptance
 
 Verified 5a8498e58fad1f0ad8b9cc2e8b4622d9d0c2bb07: native 48622939087, Godot 48622939136, all six mandatory jobs passed. Linux 77 tests, Windows 31 tests; map load baseline recorded in W03l plan. Candidate 16444327050 (23,688,075 bytes), publication skipped. Main advanced to exact checked head; W03l pending CI. Device checks remain open.
+
+## W03l acceptance and W03m policy
+
+Native c4b28b8726aded05a67971a7db4c39ed5314bb75 passed 48631847570 (four jobs; Linux 77, Windows 31); signed candidate 16450346432, 23,705,370 bytes. Main advanced to the verified SHA. Author decision supersedes legacy comparisons; from W03m only Native CI gates development. W03m native runtime checks pending. Physical acceptance remains open.
