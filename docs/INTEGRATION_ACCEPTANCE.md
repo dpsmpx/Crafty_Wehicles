@@ -1,0 +1,20 @@
+# Integration acceptance — 2026-12-10
+
+Source baseline: W03f 96b3af8877956a3559836d594af71408a27e0266, native CI 48587265231 passed host, Windows LAN, Android and signed candidate bundle. Main c6a10ccdf2c42ffc30634d2acbd0ce8594c5bafc, native CI 48216777739 and Godot CI 48216778024 passed. This candidate is not a new public release.
+
+## Integrated branches
+
+All 13 CL-R08 development branches and dev/world-expansion-01 are ancestors of W03f. Main is an ancestor (22 commits behind before integration). Two divergent branches were reviewed: feature/native-engine (PR #2, 3 unique commits) and release/native-preview-2026-12-09 (11 unique commits). The latter already integrated the PR's missing runtime behavior and tests against the newer base and passed native CI 48291325107. Preserve the current V22 protocol, Highland modes, private-subnet filtering, existing Android Wi-Fi Direct and Bluetooth invitation implementation; do not restore obsolete V20 code or duplicate WifiDirectPanel/WifiDirectLink classes. Carry over the remaining cancellation token, bounded latest-only worker, 3 probe rounds, filters, stable available-first ordering, link-local owner rejection, Java regressions including Highland capacity, package versions (game 0.1.5/6, server 0.1.2/3), and historic preview-6 notes. Preserve release branch and PR heads as merge parents. Do not publish or overwrite preview 6. The candidate uses separate integration acceptance notes; legacy publication marker is restricted to the historical release branch. Godot CI additionally runs on integration changes in the active development branch. No release request modified.
+
+## Automated acceptance
+
+- Native hosted Linux functional and load suite, Windows LAN functional and load suite, Android native + JVM regressions, signed game/server package identity and checksums, candidate bundle.
+- Godot headless functional/import/bridge regression and Android build, using the existing workflow.
+- Match both runs to the integration head SHA; verify actual job conclusions and candidate artifacts. Neither successful builds nor host tests prove physical Android playability.
+
+## Device acceptance (not executed)
+
+- Install the signed candidate over preview 6 only after backing up user data. Check package identity, update/install behavior, both app variants and matching current protocol; historical preview compatibility is not required. No deletion of existing user files.
+- Exercise all new W01–W03 maps, complete actual bridge/ford, ascent, freight, desert circuit and forest training/patrol routes. Check physics 120 Hz, frame pacing, terrain LOD, vegetation, water, collision and replay/export on physical devices.
+- Two devices: Wi-Fi/hotspot/direct-IP/optional Wi-Fi Direct and Bluetooth invitation transfer, game and shared-editor rooms, custom ports, cancellation/reopen/pause, full and available room ordering, game/editor/all filters, Highland capture 2x2, no stale callbacks or persisted credentials. TLS admission remains explicit. Check multiple interfaces/VPN, permission denial and network isolation.
+- Editor, save/load, import/export, career, replay and video export regressions; RU/EN and controller/touch. Record physical test outcomes separately before declaring readiness.

@@ -34,7 +34,7 @@ unset KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS
 actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$work/verify.txt" | tr '[:upper:]' '[:lower:]')"
 [[ "$expected" == "$actual" && "$(grep -c 'certificate SHA-256 digest:' "$work/verify.txt")" == 1 ]]
 "$sdk/aapt" dump badging "$out/CraftyVehicles-native-preview.apk" > "$out/badging.txt"
-grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.nativepreview' versionCode='5' versionName='0\.1\.4'" "$out/badging.txt"
+grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.nativepreview' versionCode='6' versionName='0\.1\.5'" "$out/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$out/badging.txt"
 if grep -q "^application-debuggable" "$out/badging.txt"; then echo "::error::Preview must not be debuggable"; exit 1; fi
 unzip -p "$out/CraftyVehicles-native-preview.apk" assets/build-info.txt | cmp - "$work/assets/build-info.txt"

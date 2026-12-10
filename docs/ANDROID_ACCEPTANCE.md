@@ -288,3 +288,6 @@ Open replay, pause/seek, switch free camera and set distinct views; use Director
 
 ### CL-R05/06 — persistent director trajectories
 Capture keys, wait for save confirmation, close/reopen viewer, switch to another replay, restart Activity/process, select video export without opening viewer. Verify same poses, favorite/unfavorite retains path, clear and individual deletion persist, ordinary eviction and explicit delete remove sidecar, import/share CRP does not carry local path. Corrupt sidecar or simulate storage failure; archive stays playable, warning is displayed, previous committed path retained on failed replacement. Check background during save and no stale UI after exit. Real device and filesystem interruption acceptance pending.
+
+### Integrated LAN cancellation and filters
+On two devices test close/reopen, cancel during scan, switch to manual IP, rapid repeat and pause/resume. Verify no stale results, one active worker with at most one latest pending job, bounded three-round discovery, available-first ordering, shared/game/all filters, empty-filter state and full room advisory. Include Highland capture 2x2 capacity validation, shared editor fallback port, credential-free history and link-local P2P owner rejection. Physical acceptance pending.

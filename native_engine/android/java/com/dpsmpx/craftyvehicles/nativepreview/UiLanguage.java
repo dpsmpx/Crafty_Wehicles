@@ -1042,6 +1042,11 @@ final class UiLanguage {
         RU.put("Host LAN driving session","Создать поездку LAN");
         RU.put("Join LAN session","Войти в комнату LAN");
         RU.put("Find LAN rooms","Поиск комнат LAN");
+        RU.put("No rooms match the filter","Нет комнат, соответствующих фильтру");
+        RU.put("Shared editor rooms","Комнаты редактора");
+        RU.put("Game rooms","Игровые комнаты");
+        RU.put("All rooms","Все комнаты");
+        RU.put("Cancel search","Отменить поиск");
         RU.put("Searching local IPv4 network…","Поиск в локальной сети IPv4…");
         RU.put("LAN rooms","Комнаты LAN");
         RU.put("Direct IP","Прямой IP");

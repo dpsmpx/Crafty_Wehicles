@@ -47,7 +47,7 @@ public final class NativeActivity extends Activity {
     private static native int[] galleryCapture(long handle,int index,int side,boolean texture,int orientation,int health,int state);
     private static native String orientationCatalog();
     private EditorUiState.Orientations orientationTable;
-    private static native String discoverLan(String broadcastTargets);
+    private static native String discoverLan(String broadcastTargets,java.util.concurrent.atomic.AtomicBoolean cancelled);
     private static native String editorCommand(long handle,String command,String payload);
     private static native String editorTap(long handle,float x,float y,float aspect);
     private static native int editorUiState(long handle);
@@ -274,7 +274,8 @@ public final class NativeActivity extends Activity {
     private final java.util.ArrayList<Button> driveButtons=new java.util.ArrayList<>();
     private boolean paused=true;
     private boolean discovering;
-    private static final java.util.concurrent.atomic.AtomicBoolean discoveryWorker=new java.util.concurrent.atomic.AtomicBoolean();
+    private static final RoomDirectory.Scan roomScan=new RoomDirectory.Scan();
+    private RoomDirectory.Filter roomFilter=RoomDirectory.Filter.ALL;
     private int discoveryGeneration;
     private AlertDialog roomBrowser;
     private AlertDialog activeRoomPanel;
@@ -3628,8 +3629,9 @@ public final class NativeActivity extends Activity {
     private void saveRoomDirectory(RoomDirectory directory){
         getSharedPreferences("native_room_directory",MODE_PRIVATE).edit().putString("endpoints",directory.encode()).apply();
     }
+    private void cancelRoomScan(){roomScan.cancel();++discoveryGeneration;discovering=false;}
     private void closeRoomBrowser(){
-        ++discoveryGeneration;discovering=false;
+        cancelRoomScan();
         if(roomBrowser!=null){AlertDialog old=roomBrowser;roomBrowser=null;old.dismiss();}
         discoveredRooms=java.util.Collections.emptyList();roomScanDone=false;roomScanStatus="";
     }
@@ -3697,14 +3699,14 @@ public final class NativeActivity extends Activity {
     private void findLanRooms(){showRoomBrowser(true);}
     private void showRoomBrowser(boolean scan){
         if(paused||modePending||isFinishing()||isDestroyed())return;
-        closeRoomBrowser();clearInput();
+        closeRoomBrowser();clearInput();roomFilter=RoomDirectory.Filter.ALL;
         LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setPadding(dp(8),dp(6),dp(8),dp(6));
         shell.setBackgroundColor(CvPalette.BACKGROUND);
         ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(body);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Join room")).setView(shell).setNegativeButton(tr("Close"),null).create();
         roomBrowser=dialog;
-        dialog.setOnDismissListener(d->{if(roomBrowser==dialog){roomBrowser=null;++discoveryGeneration;discovering=false;discoveredRooms=java.util.Collections.emptyList();}});
+        dialog.setOnDismissListener(d->{if(roomBrowser==dialog){roomBrowser=null;cancelRoomScan();discoveredRooms=java.util.Collections.emptyList();}});
         renderRoomBrowser(body,dialog);dialog.show();
         if(dialog.getWindow()!=null){
             int available=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
@@ -3721,11 +3723,19 @@ public final class NativeActivity extends Activity {
         menuAction(body,"Wi-Fi Direct (experimental)",()->openWifiDirect(),false);
         menuRow(body,"Direct game IP",()->{closeRoomBrowser();directRoomDialog(false,"",27851,false);},
             "Direct shared editor IP",()->{closeRoomBrowser();directRoomDialog(true,"",27853,false);});
-        menuAction(body,discovering?"Searching local IPv4 network…":"Find LAN rooms",()->scanRoomBrowser(body,owner),false);
+        if(discovering){
+            menuNote(body,"Searching local IPv4 network…");
+            menuAction(body,"Cancel search",()->{cancelRoomScan();roomScanDone=false;renderRoomBrowser(body,owner);},false);
+        }else menuAction(body,"Find LAN rooms",()->scanRoomBrowser(body,owner),false);
+        menuRow(body,"All rooms",()->{roomFilter=RoomDirectory.Filter.ALL;renderRoomBrowser(body,owner);},
+            "Game rooms",()->{roomFilter=RoomDirectory.Filter.GAME;renderRoomBrowser(body,owner);});
+        menuAction(body,"Shared editor rooms",()->{roomFilter=RoomDirectory.Filter.EDITOR;renderRoomBrowser(body,owner);},false);
         if(roomScanDone){
             menuNote(body,"Discovered LAN rooms (unverified)");
             if(discoveredRooms.isEmpty())menuNote(body,roomScanStatus.isEmpty()?"No rooms found. Check local network or use direct IP.":roomScanStatus);
-            for(RoomDirectory.Found room:discoveredRooms){
+            java.util.List<RoomDirectory.Found> visible=RoomDirectory.filtered(discoveredRooms,roomFilter);
+            if(!discoveredRooms.isEmpty()&&visible.isEmpty())menuNote(body,"No rooms match the filter");
+            for(RoomDirectory.Found room:visible){
                 RoomDirectory.Endpoint e=room.endpoint;
                 menuNote(body,e.display()+" · "+tr(room.mode)+" · "+room.players+"/"+room.capacity+
                     (room.players==room.capacity?" · "+tr("Room reports full"):""));
@@ -3763,18 +3773,9 @@ public final class NativeActivity extends Activity {
     }
     private void scanRoomBrowser(LinearLayout body,AlertDialog owner){
         if(roomBrowser!=owner||paused||discovering||modePending)return;
-        if(!discoveryWorker.compareAndSet(false,true)){
-            roomScanDone=true;roomScanStatus="Previous LAN scan is finishing. Search again.";
-            renderRoomBrowser(body,owner);return;
-        }
         discovering=true;roomScanDone=false;roomScanStatus="";discoveredRooms=java.util.Collections.emptyList();
         final int generation=++discoveryGeneration;renderRoomBrowser(body,owner);
-        new Thread(()->{
-            String raw;
-            try{raw=discoverLan(RoomDirectory.broadcastTargets());}
-            catch(RuntimeException|LinkageError ex){raw="ERROR: discovery failed";}
-            finally{discoveryWorker.set(false);}
-            final String result=raw;
+        roomScan.start(token->discoverLan(RoomDirectory.broadcastTargets(),token),result->{
             java.util.List<RoomDirectory.Found> rows=RoomDirectory.discovery(result);
             runOnUiThread(()->{
                 if(generation!=discoveryGeneration||roomBrowser!=owner||paused||isFinishing()||isDestroyed())return;
@@ -3782,7 +3783,7 @@ public final class NativeActivity extends Activity {
                 if(result!=null&&result.startsWith("ERROR:"))roomScanStatus="LAN discovery unavailable";
                 renderRoomBrowser(body,owner);
             });
-        },"CV-LAN-discovery").start();
+        });
     }
     private void directRoomDialog(boolean shared,String initialAddress,int initialPort,boolean codeRequired){
         if(paused||modePending||isFinishing()||isDestroyed())return;
