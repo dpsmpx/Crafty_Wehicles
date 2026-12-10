@@ -272,25 +272,31 @@ int main(){
         check(basin->bridges.size()==1&&basin->bridges.front().segments==8&&basin->bridges.front().width==6,"physical bridge layout");
         const auto& bridge=basin->bridges.front();
         check(bridge.start.x==-40&&bridge.end.x==-40&&bridge.end.z-bridge.start.z==16,"bridge spans channel");
-        // Both approaches must be at deck height, not expose the original
-        // 26.5 cm step to finite-radius tire side contacts.
         const double top=bridge.start.y+bridge.thickness*0.5;
-        for(double sign:{-1.0,1.0}){
-            for(double x:{-44.0,-40.0,-36.0}){
-                const double lip=g->sample({x,0,sign*8}).height;
-                check(lip>=top&&lip-top<=0.05,"flush bridge approach");
-                double previous=g->sample({x,0,sign*20}).height;
-                for(int z=19;z>=8;--z){
-                    const double h=g->sample({x,0,sign*z}).height;
-                    check(h>=previous-1e-8&&h-previous<=0.05,"gentle graded approach");
-                    previous=h;
-                }
+        const double underside=bridge.start.y-bridge.thickness*0.5;
+        // Real approach slabs, no terrain penetrating the deck underside.
+        check(basin->objects.size()==14,"eight rocks, two approaches, four piers");
+        auto physical=compile_world(*basin);check(bool(physical),"bridge physical structure");
+        for(unsigned i=0;i<2;++i){
+            const double sign=i?1.0:-1.0;
+            const auto& slab=physical->obstacles().at(1150+i);
+            const auto inner=ray_box(slab,{-40,2,sign*8.15},{0,-1,0},4);
+            const auto outer=ray_box(slab,{-40,2,sign*15.95},{0,-1,0},4);
+            check(inner&&outer&&std::abs(inner->point.y-top)<0.02&&
+                outer->point.y<=0.01&&inner->normal.y>0.998,"slab grade and flush deck entry");
+            for(double x:{-42.0,-40.0,-38.0}){
+                check(g->sample({x,0,sign*8}).height<underside&&
+                    std::abs(g->sample({x,0,sign*16}).height)<1e-8,"clear deck and road terrain");
             }
-            check(std::abs(g->sample({40,0,sign*8}).height)<1e-8&&
-                std::abs(g->sample({-40,0,sign*24}).height)<1e-8,"ford and distant road unchanged");
         }
+        for(unsigned i=0;i<4;++i){
+            const auto& pier=physical->obstacles().at(1152+i);
+            check(std::abs(pier.center.y+pier.half.y-(underside-0.025))<1e-8&&
+                pier.half.x>=2.8&&pier.half.z>=0.8,"real pier bearing and clearance");
+        }
+        check(physical->body_count()==8&&physical->pins().size()==9&&physical->ropes().size()==18,
+            "all movable deck sections, pins and cables retained");
         check(g->sample({40,0,0}).surface==Surface::gravel&&g->sample({0,0,0}).surface==Surface::sand,"ford and bank materials");
-        check(basin->objects.size()==8,"crossing obstacle budget");
         if(trial)check(basin->goals.size()==7&&basin->goals[1].center.x==-40&&
             basin->goals[4].center.x==40&&basin->goals.back().dwell==1&&basin->rules.enabled(),"ordered crossing objectives");
         else check(basin->goals.empty()&&basin->time_limit==0,"crossing exploration");

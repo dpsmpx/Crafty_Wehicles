@@ -59,3 +59,7 @@ Native 48645573546 on be40ce8 failed both host load suites at alpine_ascent, wit
 ## W03o recovery 2
 
 Native 48649721315 (77c70cf): 14/15 host load cases, all functional tests and Android passed. Crossing trial only failed; candidate skipped. Both hosts reached z=-9.219 on bridge approach. Graded banks fix nominal deck lip; stronger center support assertion and deck telemetry pending CI. Main remains W03n e0340ad. No physical device acceptance claim.
+
+## W03o recovery 3
+
+Native 48652755096 on e18280c failed only crossing_trial on both hosts (lateral corridor after second checkpoint); all functional tests, Android and 14/15 load cases passed. Main retained. Replace intersecting earth lip with standard fixed inclined approach slabs and four physical pier bearings under dynamic sections. Ray geometry, initial clearance, joint count, intact constraints and full continuous crossing are mandatory; new CI pending.

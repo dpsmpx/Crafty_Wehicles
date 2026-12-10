@@ -259,7 +259,12 @@ void route_sections(const Case& c,const Definition& map,const cv::frame::Design&
                         <<" y="<<center.y<<" z="<<center.z<<" pitch_y="<<axis.y<<std::endl;
                 }
             }
+            if(std::abs(at.x-start.x)>=5)route_diagnostics(c,*session,driver,ticks,input);
             require(std::abs(at.x-start.x)<5,c,"bridge approach alignment");
+            const auto& world=session->vehicle().world();
+            require(std::none_of(world.pins().begin(),world.pins().end(),[](const auto& pin){return pin.broken;})&&
+                std::none_of(world.ropes().begin(),world.ropes().end(),[](const auto& rope){return rope.broken;}),
+                c,"bridge constraints intact during normal passage");
         }else if(alpine)require(std::abs(at.x-cv::engineering::alpine_lane_x(at.z))<18,c,"alpine road corridor");
         else require(std::abs(at.x-start.x)<10,c,"straight road corridor");
         if(at.z>=finish-2&&norm(session->vehicle().body().velocity())<0.5){complete=true;break;}

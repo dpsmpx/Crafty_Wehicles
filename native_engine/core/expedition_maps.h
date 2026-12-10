@@ -267,16 +267,9 @@ inline std::optional<maps::Definition> crossing_basin(bool trial){
         const double hills=5*smooth((std::abs(x)-64)/32)*smooth((std::abs(z)-24)/32)*
             std::pow(std::sin(x/24+z/31),2);
         const double rim=3*smooth((std::max(std::abs(x),std::abs(z))-112)/16);
-        // The deck starts at z=+/-8 with a 0.265 m nominal top.
-        // Match both dry approaches to that top, with a small allowance
-        // for movement at the pin. A square exposed deck edge stops the
-        // finite-width tire's side collision before it can gain support.
-        // Confine the graded banks to the bridge lane, not the ford or
-        // the channel interior (z=0 retains its original depth).
-        const double az=std::abs(z);
-        const double approach=az>=8?0.30*(1-smooth((az-8)/12))*
-            (1-smooth((std::abs(x+40)-4)/8)):0;
-        t.heights.push_back(std::round((hills-(0.25+1.75*ford)*channel+rim+approach)*100)/100);
+        // Leave the dry banks and channel free of deck intersections.
+        // The load-bearing bridge approaches are explicit map objects.
+        t.heights.push_back(std::round((hills-(0.25+1.75*ford)*channel+rim)*100)/100);
     }
     for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
         const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
@@ -288,9 +281,33 @@ inline std::optional<maps::Definition> crossing_basin(bool trial){
     const auto g=maps::ground(d);if(!g)return std::nullopt;
     const auto at=[&](double x,double z,double lift){return Vec3{x,g->sample({x,0,z}).height+lift,z};};
     d.spawn=at(-40,-80,1);
-    BridgeDesc b;b.first_id=1100;b.start={-40,0.14,-8};b.end={-40,0.14,8};
+    BridgeDesc b;b.first_id=1100;b.start={-40,0.25,-8};b.end={-40,0.25,8};
     b.segments=8;b.width=6;b.segment_mass=180;b.cable_height=2;b.cable_slack=1.03;
     d.bridges.push_back(b);
+    // Inclined solid approach slabs meet the nominal deck top without
+    // occupying the volume swept by the moving deck. The outer edge
+    // is buried slightly in the dry road, so there is no entry lip.
+    const double deck_top=b.start.y+b.thickness*0.5;
+    const double ramp_low=-0.025,ramp_high=deck_top+0.005;
+    const double rise=ramp_high-ramp_low,run=8.0,half_thick=0.25;
+    const double angle=std::atan2(rise,run);
+    BodyId structure=1150;
+    for(double sign:{-1.0,1.0}){
+        const auto rotation=rotation_delta({1,0,0},sign*angle);
+        const Vec3 top_mid{-40,(ramp_high+ramp_low)*0.5,sign*12.06};
+        const auto center=top_mid-rotate(rotation,{0,half_thick,0});
+        d.objects.push_back({{structure++,PropKind::platform,center,
+            {3.0,half_thick,std::hypot(run,rise)*0.5},10000,rotation},true});
+    }
+    // Real fixed piers under alternating deck seams bear vertical load,
+    // limiting sag/roll without fixing the dynamic spans or their pins.
+    // 2.5 cm nominal clearance keeps the initial deck non-penetrating.
+    const double bearing=b.start.y-b.thickness*0.5-0.025;
+    for(double z:{-6.0,-2.0,2.0,6.0}){
+        const double bottom=g->sample({-40,0,z}).height-0.20;
+        d.objects.push_back({{structure++,PropKind::platform,{-40,(bearing+bottom)*0.5,z},
+            {2.85,(bearing-bottom)*0.5,0.9},10000,{}},true});
+    }
     BodyId id=1000;
     for(int x:{-88,88})for(int z:{-72,-40,40,72}){
         d.objects.push_back({{id++,PropKind::boulder,at(double(x),double(z),1.0),{1.6,1,1.6},16000,{}},true});
