@@ -47,3 +47,7 @@ Native c4b28b8726aded05a67971a7db4c39ed5314bb75 passed 48631847570 (four jobs; L
 ## W03m acceptance
 
 Verified 98ecb7bff9798291bcca3f0ef9e3691ec89fa5c0, native 48634714486 passed all four mandatory jobs, 78 Linux and 32 Windows tests. All 13 expedition variants passed initial native simulation and frame cadence checks. Candidate 16449489989 (23,705,570 bytes); publication skipped. Main advanced to the checked SHA. W03n rule and continuous route tests pending; physical Android checks remain open.
+
+## W03n acceptance
+
+Verified e0340ade7a2e2ab8c668a799c91e798256946426: native 48640390835 passed all four mandatory jobs, 78 Linux and 32 Windows tests; candidate 16453313512, 23,683,602 bytes. Both host logs report river 2556 ticks, forest route 3364 ticks, six checkpoint-rule fixtures totaling 40 goals. Main advanced to the checked SHA. W03o new route sections and staged tow pending CI; no claim of full continuous missions or Android acceptance.

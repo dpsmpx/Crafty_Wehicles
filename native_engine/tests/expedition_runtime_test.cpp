@@ -132,7 +132,7 @@ void drive_route(const Case& c,const Definition& map){
     auto session=Session::from_map(map,*design);
     require(session.has_value(),c,"continuous drive admission");
     const double finish=river?40:88;
-    bool wet=false;
+    bool wet=false,stopped=false;
     unsigned ticks=0;
     // Real driver input only: no repositioning, injected mission progress
     // or synthetic hit events. Forest checks the route component, not combat.
@@ -147,13 +147,113 @@ void drive_route(const Case& c,const Definition& map){
         const auto at=session->vehicle().body().pose().center;
         require(finite(at)&&std::abs(at.x)<10,c,"continuous route corridor");
         wet=wet||session->ground().water_at(at).has_value();
-        if(river&&at.z>=finish-2&&std::abs(session->vehicle().body().velocity().z)<0.5)break;
+        if(river&&at.z>=finish-2&&norm(session->vehicle().body().velocity())<0.5){stopped=true;break;}
         if(forest&&session->mission()->result()==Result::success)break;
     }
-    if(river)require(wet&&session->vehicle().body().pose().center.z>=finish-2,c,"continuous ford traversal");
+    if(river)require(wet&&stopped&&session->vehicle().body().pose().center.z>=finish-2,c,"continuous ford traversal and stop");
     if(forest)require(session->mission()->result()==Result::success&&session->mission()->completed()==map.goals.size()&&
         session->combined()&&session->combined()->result()==Result::running&&!session->combined()->career_record(),c,"continuous patrol route without fake combat credit");
     std::cout<<"EXPEDITION_DRIVE map="<<c.key<<" ticks="<<ticks<<" z="<<session->vehicle().body().pose().center.z<<'\n';
+}
+// Test-only closed-loop driver; does not change player assistance or AI.
+// Forward direction is +Z, positive yaw turns toward +X.
+DriverInput steer_to(const Vehicle& vehicle,Vec3 target,double desired_speed,bool stop=false){
+    const auto& body=vehicle.body();
+    const auto delta=target-body.pose().center;
+    const auto forward=rotate(body.pose().rotation,{0,0,1});
+    const double yaw=std::atan2(forward.x*delta.z-forward.z*delta.x,
+                               forward.x*delta.x+forward.z*delta.z);
+    const double error=-yaw;
+    const double speed=norm(body.velocity());
+    const double steering=std::clamp(error*1.35,-0.8,0.8);
+    const double cap=desired_speed*std::clamp(1.0-std::abs(error)*0.45,0.35,1.0);
+    const bool brake=stop||speed>cap+0.8;
+    const double throttle=brake?0:std::clamp((cap-speed)*0.3,0.12,0.65);
+    return {throttle,steering,brake};
+}
+void route_sections(const Case& c,const Definition& map,const cv::frame::Design& design){
+    const std::string_view key=c.key;
+    const bool alpine=key=="alpine_ascent",desert=key=="desert_circuit",
+        quarry=key=="quarry_terraces",bridge=key=="crossing_trial";
+    if(!alpine&&!desert&&!quarry&&!bridge)return;
+    auto session=Session::from_map(map,design);
+    require(session.has_value(),c,"route section admission");
+    const auto start=session->vehicle().body().pose().center;
+    double peak_y=start.y;
+    unsigned ticks=0,deck_frames=0;
+    bool complete=false;
+    // A genuine bridge crossing, the entire gentle quarry ascent, and the
+    // opening sections of alpine/desert missions. Keep longer multi-turn
+    // routes for a separate controller/physical acceptance pass.
+    for(unsigned frame=0;frame<5400;++frame){
+        const auto& vehicle=session->vehicle();
+        const auto p=vehicle.body().pose().center;
+        const double lookahead=std::min(p.z+12.0,alpine?56.0:quarry?64.0:desert?44.0:36.0);
+        const Vec3 target{alpine?cv::engineering::alpine_lane_x(lookahead):start.x,0,lookahead};
+        const double finish=alpine?56.0:quarry?64.0:desert?44.0:36.0;
+        const bool stop=p.z>=finish-2;
+        const auto input=steer_to(vehicle,target,bridge?3.0:alpine?4.0:5.0,stop);
+        auto next=session->advance(std::chrono::nanoseconds(33333334),input);
+        require(next&&next->ticks==4&&next->dropped==0&&session->vehicle().cab_operational(),c,"route section physics");
+        ticks+=next->ticks;
+        const auto at=session->vehicle().body().pose().center;
+        require(finite(at)&&finite(session->vehicle().body().velocity()),c,"route section finite state");
+        peak_y=std::max(peak_y,at.y);
+        if(bridge){
+            const auto& deck=map.bridges.front();
+            for(const auto& wheel:session->vehicle().wheels())
+                if(wheel.contact&&wheel.support_body>=deck.first_id&&wheel.support_body<deck.first_id+deck.segments){
+                    ++deck_frames;break;
+                }
+            require(std::abs(at.x-start.x)<5,c,"bridge approach alignment");
+        }else if(alpine)require(std::abs(at.x-cv::engineering::alpine_lane_x(at.z))<18,c,"alpine road corridor");
+        else require(std::abs(at.x-start.x)<10,c,"straight road corridor");
+        if(at.z>=finish-2&&norm(session->vehicle().body().velocity())<0.5){complete=true;break;}
+    }
+    std::cout<<"EXPEDITION_SECTION map="<<c.key<<" ticks="<<ticks<<" z="<<session->vehicle().body().pose().center.z
+             <<" peak_rise="<<peak_y-start.y<<" deck_frames="<<deck_frames<<" checkpoints="<<session->mission()->completed()<<std::endl;
+    require(complete,c,"route section reached and stopped");
+    if(alpine)require(session->mission()->completed()>=5&&peak_y-start.y>10,c,"alpine climb and five checkpoints");
+    if(desert)require(session->mission()->completed()>=2,c,"desert opening checkpoints");
+    if(quarry)require(peak_y-start.y>10,c,"quarry terrace ascent");
+    if(bridge)require(deck_frames>0&&session->mission()->completed()>=2,c,"physical bridge support and crossing");
+}
+void freight_leg(const Case& c,const Definition& map,const cv::frame::Design& design){
+    if(std::string_view(c.key)!="quarry_haul")return;
+    // Pickup staging fixture on the real terrain: start ahead of the actual
+    // crate so the rear winch can attach. This is not the original-spawn run.
+    auto staged=map;
+    const auto& pickup=map.goals.front();
+    staged.spawn={pickup.center.x,pickup.center.y+0.5,pickup.center.z+5};
+    auto session=Session::from_map(staged,design);
+    require(session.has_value(),c,"freight staging admission");
+    require(session->winch_command("winch_attach")=="Cargo attached",c,"real pickup command");
+    unsigned ticks=0;
+    const double finish=pickup.center.z+25;
+    bool complete=false;
+    double farthest=pickup.center.z;
+    for(unsigned frame=0;frame<3600;++frame){
+        const auto& v=session->vehicle();
+        const auto* cargo=v.world().body(pickup.body);
+        require(cargo&&v.cargo_attached(pickup.body)&&v.cab_operational(),c,"cargo retained while towing");
+        const auto p=v.body().pose().center;
+        const auto next=session->advance(std::chrono::nanoseconds(33333334),
+            steer_to(v,{staged.spawn.x,0,finish},2.5,p.z>=finish-1));
+        require(next&&next->ticks==4&&next->dropped==0,c,"tow physics");
+        ticks+=next->ticks;
+        cargo=session->vehicle().world().body(pickup.body);
+        require(cargo&&finite(cargo->pose().center)&&finite(cargo->velocity()),c,"finite cargo");
+        farthest=std::max(farthest,cargo->pose().center.z);
+        if(session->vehicle().body().pose().center.z>=finish-1&&
+            norm(session->vehicle().body().velocity())<0.5&&norm(cargo->velocity())<0.5){
+            complete=true;break;
+        }
+    }
+    std::cout<<"EXPEDITION_TOW map="<<c.key<<" ticks="<<ticks<<" cargo_distance="<<farthest-pickup.center.z
+             <<" checkpoints="<<session->mission()->completed()<<std::endl;
+    require(complete&&farthest-pickup.center.z>12&&session->mission()->completed()==1,c,"physical tow and no premature delivery");
+    require(session->winch_command("winch_release")=="Cargo released"&&session->vehicle().cargo_free(pickup.body),c,"physical dropoff command");
+    require(!session->mission()->career_record(),c,"partial transport not credited");
 }
 void run(const Case& c){
     const auto map=std::string_view(c.key)=="desert_circuit"?cv::engineering::race_trial(c.key):cv::engineering::contract(c.key);
@@ -175,6 +275,8 @@ void run(const Case& c){
     goal_rules(c,*map,*design);
     target_rules(c,*map);
     drive_route(c,*map);
+    route_sections(c,*map,*design);
+    freight_leg(c,*map,*design);
     const auto begin=std::chrono::steady_clock::now();
     step(*a,c,1);step(*b,c,2);
     const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
