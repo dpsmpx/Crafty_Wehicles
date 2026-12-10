@@ -7,6 +7,8 @@
 #include <string_view>
 #include <variant>
 #include <vector>
+#include <cstdint>
+#include <optional>
 namespace cv::json {
 struct Value {
     using Array=std::vector<Value>;
@@ -15,9 +17,13 @@ struct Value {
     template<class T> const T* as() const { return std::get_if<T>(&data); }
 };
 inline constexpr std::size_t max_bytes=256*1024;
+struct NumberWork {std::size_t exact_integers{},stream_numbers{},stream_creations{};};
 class Parser {
     std::string_view text_;
     std::size_t i_=0,nodes_=0;
+    NumberWork* work_{};
+    // Lazily allocate one classic-locale stream per parser, not per token.
+    std::optional<std::istringstream> numeric_stream_;
     void space(){while(i_<text_.size()&&(text_[i_]==' '||text_[i_]=='\n'||text_[i_]=='\r'||text_[i_]=='\t'))++i_;}
     bool take(char c){space();if(i_<text_.size()&&text_[i_]==c){++i_;return true;}return false;}
     bool literal(std::string_view s){if(text_.substr(i_,s.size())!=s)return false;i_+=s.size();return true;}
@@ -81,20 +87,43 @@ class Parser {
     bool digit()const{return i_<text_.size()&&text_[i_]>='0'&&text_[i_]<='9';}
     bool number(double& n){
         const auto start=i_;
-        if(i_<text_.size()&&text_[i_]=='-')++i_;
+        const bool negative=i_<text_.size()&&text_[i_]=='-';
+        if(negative)++i_;
+        const auto digits_start=i_;
         if(!digit())return false;
         if(text_[i_]=='0')++i_;else while(digit())++i_;
+        const auto digits_end=i_;
         if(i_<text_.size()&&text_[i_]=='.'){++i_;if(!digit())return false;while(digit())++i_;}
         if(i_<text_.size()&&(text_[i_]=='e'||text_[i_]=='E')){
             ++i_;if(i_<text_.size()&&(text_[i_]=='+'||text_[i_]=='-'))++i_;
             if(!digit())return false;
             while(digit())++i_;
         }
-        // The lexer already enforces JSON grammar. Classic locale stream
-        // conversion is available on Android NDK 27 as well as host C++20.
+        // All integers through 2^53 convert exactly to double, including
+        // signed zero. At most 16 digits fit safely in the accumulator.
+        if(i_==digits_end&&digits_end-digits_start<=16){
+            std::uint64_t magnitude=0;
+            for(auto j=digits_start;j<digits_end;++j)
+                magnitude=magnitude*10+static_cast<unsigned>(text_[j]-'0');
+            if(magnitude<=9007199254740992ULL){
+                const double exact=static_cast<double>(magnitude);
+                n=negative?-exact:exact;
+                if(work_)++work_->exact_integers;
+                return true;
+            }
+        }
+        // Keep the original classic-locale conversion and range checks for
+        // fractional, exponent and nonexact integer tokens on every platform.
         const auto token=text_.substr(start,i_-start);
-        std::istringstream input{std::string(token)};
-        input.imbue(std::locale::classic());
+        if(!numeric_stream_){
+            numeric_stream_.emplace();
+            numeric_stream_->imbue(std::locale::classic());
+            if(work_)++work_->stream_creations;
+        }
+        auto& input=*numeric_stream_;
+        input.clear();
+        input.str(std::string(token));
+        if(work_)++work_->stream_numbers;
         input>>std::noskipws>>n;
         if(!input||!input.eof()||!std::isfinite(n))return false;
         // Match the old out-of-range behavior for nonzero underflow.
@@ -136,7 +165,7 @@ class Parser {
         }
     }
 public:
-    explicit Parser(std::string_view text):text_(text){}
+    explicit Parser(std::string_view text,NumberWork* work=nullptr):text_(text),work_(work){}
     bool parse(Value& out){
         if(text_.size()>max_bytes)return false;
         Value v;if(!value(v,0))return false;

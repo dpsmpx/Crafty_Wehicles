@@ -35,3 +35,7 @@ Verified head 3d9f4b0dffb6f4c45cf96fefa56aa8ff4117ea79 passed all six mandatory 
 ## W03j acceptance
 
 Verified head 8df2f1da495ec76e8ca847fd137aef2803df18dd: native 48612658400 and Godot 48612658394 passed six mandatory jobs; candidate 16437144296 (23,676,742 bytes) available, publication skipped. Main advanced to this exact verified head. W03k cumulative CI and physical acceptance remain open.
+
+## W03k acceptance
+
+Verified 5a8498e58fad1f0ad8b9cc2e8b4622d9d0c2bb07: native 48622939087, Godot 48622939136, all six mandatory jobs passed. Linux 77 tests, Windows 31 tests; map load baseline recorded in W03l plan. Candidate 16444327050 (23,688,075 bytes), publication skipped. Main advanced to exact checked head; W03l pending CI. Device checks remain open.

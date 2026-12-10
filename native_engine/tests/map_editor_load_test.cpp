@@ -34,7 +34,8 @@ void run(std::string_view name){
     Editor editor;require(editor.replace(*recipe),"initial map");
     const auto canonical=encode(*recipe);
     require(canonical.has_value(),"canonical map fixture");
-    Samples encode_cold,save_warm,preview_cold,preview_warm,stage_copy,brush_noop,brush_edit,import_time,undo_redo;
+    Samples encode_cold,save_warm,preview_cold,preview_warm,stage_copy,brush_noop,brush_edit,import_time,undo_redo,parse_time;
+    cv::json::NumberWork number_work;
     PreviewCache cache;
     const auto& t=recipe->terrain;
     const Vec3 point{t.x+t.spacing*0.25,0,t.z+t.spacing*0.25};
@@ -68,6 +69,13 @@ void run(std::string_view name){
         begin=Clock::now();
         const bool undone=stage.undo(),redone=stage.redo();undo_redo.add(begin);
         require(undone&&redone&&stage.design().terrain.materials.front()==other,"history round trip");
+        cv::json::Value parsed;
+        cv::json::NumberWork current_work;
+        begin=Clock::now();
+        const bool parsed_ok=cv::json::Parser(*canonical,&current_work).parse(parsed);parse_time.add(begin);
+        require(parsed_ok&&parsed.as<cv::json::Value::Object>()&&current_work.exact_integers>0&&current_work.stream_creations<=1,"bounded numeric parse");
+        if(iteration==0)number_work=current_work;
+        else require(current_work.exact_integers==number_work.exact_integers&&current_work.stream_numbers==number_work.stream_numbers&&current_work.stream_creations==number_work.stream_creations,"deterministic parser work");
         Editor imported;
         begin=Clock::now();
         const bool accepted=imported.import(*canonical);import_time.add(begin);
@@ -82,6 +90,9 @@ void run(std::string_view name){
     preview_cold.report(name,"direct_preview");preview_warm.report(name,"cached_preview_including_first");
     stage_copy.report(name,"stage_copy");brush_noop.report(name,"noop_brush");
     brush_edit.report(name,"changed_brush");import_time.report(name,"import");undo_redo.report(name,"undo_redo");
+    parse_time.report(name,"json_parse");
+    std::cout<<"MAP_EDITOR_LOAD map="<<name<<" exact_integers="<<number_work.exact_integers
+             <<" stream_numbers="<<number_work.stream_numbers<<" stream_creations="<<number_work.stream_creations<<'\n';
 }
 }
 int main(){
