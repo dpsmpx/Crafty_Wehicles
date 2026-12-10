@@ -90,6 +90,8 @@ public final class UiNavigationTest {
             "map_contract:woodland_trail|SANDBOX|COMMAND|map_contract|woodland_trail|-1",
             "map_contract:rock_pass|SANDBOX|COMMAND|map_contract|rock_pass|-1",
             "map_contract:boulder_yard|SANDBOX|COMMAND|map_contract|boulder_yard|-1",
+            "map_contract:quarry_terraces|SANDBOX|COMMAND|map_contract|quarry_terraces|-1",
+            "map_contract:quarry_haul|ENGINEERING|COMMAND|map_contract|quarry_haul|-1",
             "map_contract:desert_basin|SANDBOX|COMMAND|map_contract|desert_basin|-1",
             "map_contract:alpine_pass|SANDBOX|COMMAND|map_contract|alpine_pass|-1",
             "map_contract:alpine_ascent|ENGINEERING|COMMAND|map_contract|alpine_ascent|-1",

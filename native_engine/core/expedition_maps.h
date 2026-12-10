@@ -218,7 +218,45 @@ inline std::optional<maps::Definition> desert_basin(bool race){
     }
     return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
 }
+// Terraced quarry: gentle western haul road and steeper eastern alternative.
+inline std::optional<maps::Definition> quarry_terraces(bool haul){
+    maps::Definition d;auto& t=d.terrain;t.nx=t.nz=65;t.x=t.z=-128;t.spacing=4;
+    t.heights.clear();t.materials.clear();
+    const auto smooth=[](double v){v=std::clamp(v,0.0,1.0);return v*v*(3-2*v);};
+    for(unsigned iz=0;iz<t.nz;++iz)for(unsigned ix=0;ix<t.nx;++ix){
+        const double x=t.x+t.spacing*ix,z=t.z+t.spacing*iz;
+        const double west=12*smooth((z+48)/96),east=12*smooth((z+12)/24);
+        const double mix=smooth((x+24)/48);
+        const double rim=3*smooth((std::max(std::abs(x),std::abs(z))-112)/16);
+        t.heights.push_back(std::round((west*(1-mix)+east*mix+rim)*100)/100);
+    }
+    for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
+        const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
+        t.materials.push_back(std::abs(z)>72?Surface::asphalt:
+            std::abs(x+48)<16||std::abs(x-48)<12?Surface::gravel:
+            z< -16&&x>0?Surface::mud:Surface::sand);
+    }
+    const auto g=maps::ground(d);if(!g)return std::nullopt;
+    const auto at=[&](double x,double z,double lift){return Vec3{x,g->sample({x,0,z}).height+lift,z};};
+    d.spawn=at(-48,-104,1);
+    BodyId id=1000;
+    for(int x:{-96,0,96})for(int z:{-56,0,56}){
+        d.objects.push_back({{id++,PropKind::boulder,at(double(x),double(z),1.2),{2,1.2,2},18000,{}},true});
+    }
+    if(haul){
+        constexpr BodyId cargo=1200;
+        const auto pickup=at(-48,-84,0.5),delivery=at(-48,96,0.5);
+        d.objects.push_back({{cargo,PropKind::crate,pickup,{0.5,0.5,0.5},35,{}},false});
+        d.goals={{cargo,pickup,4,3,2,0.1,maps::CargoCondition::attached},
+                 {cargo,delivery,7,3,2,0.25,maps::CargoCondition::attached},
+                 {cargo,delivery,7,3,0.5,1,maps::CargoCondition::released},
+                 {0,at(-28,96,1),6,4,1,1}};
+        d.time_limit=900;d.rules={0,0,0,240,480};
+    }
+    return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
+}
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    if(key=="quarry_terraces"||key=="quarry_haul")return quarry_terraces(key=="quarry_haul");
     if(key=="desert_basin"||key=="desert_circuit")return desert_basin(key=="desert_circuit");
     if(key=="alpine_pass"||key=="alpine_ascent")return alpine_pass(key=="alpine_ascent");
     if(key=="river_valley"||key=="river_valley_freight")return river_valley(key=="river_valley_freight");

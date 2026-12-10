@@ -222,6 +222,40 @@ int main(){
         auto decoded=cv::replay::decode_ground(*bytes);
         check(decoded&&decoded->field&&decoded->field->spacing()==6&&decoded->field->materials()==desert->terrain.materials,"desert replay scale and surface parity");
     }
+    for(const std::string_view key:{"quarry_terraces","quarry_haul"}){
+        const bool haul=key=="quarry_haul";
+        auto quarry=cv::engineering::contract(key);
+        check(quarry&&valid(*quarry)&&quarry->terrain.nx==65&&quarry->terrain.nz==65&&quarry->terrain.spacing==4,"quarry terrain budget");
+        auto qg=ground(*quarry);check(bool(qg),"quarry ground");
+        check(std::abs(qg->sample({-48,0,96}).height-qg->sample(quarry->spawn).height-12)<0.001,"quarry terrace elevation");
+        const auto west=qg->sample({-48,0,2}),east=qg->sample({48,0,2});
+        check(west.normal.y>east.normal.y&&west.normal.y>0.97,"distinct gentle and steep approaches");
+        check(qg->sample({-48,0,-84}).surface==Surface::asphalt&&west.surface==Surface::gravel&&qg->sample({72,0,-40}).surface==Surface::mud,"quarry physical materials");
+        for(int z=-100;z<=100;z+=4){
+            const Vec3 point{-48,0,double(z)},previous{-48,0,double(z-4)};
+            check(cv::play::nav_terrain_clear(*qg,previous,point),"continuous west haul road");
+            for(const auto& object:quarry->objects)if(object.fixed)
+                check(std::hypot(point.x-object.prop.center.x,point.z-object.prop.center.z)>12,"haul road obstacle clearance");
+        }
+        check(quarry->water.empty()&&quarry->plants.empty(),"dry industrial quarry");
+        if(haul){
+            check(quarry->objects.size()==10&&quarry->goals.size()==4&&quarry->time_limit==900&&quarry->rules.enabled(),"quarry freight rules");
+            check(quarry->goals[0].condition==CargoCondition::attached&&quarry->goals[1].condition==CargoCondition::attached&&
+                quarry->goals[2].condition==CargoCondition::released&&quarry->goals[3].body==0,"quarry attach transport unload park");
+        }else check(quarry->objects.size()==9&&quarry->goals.empty()&&quarry->time_limit==0,"quarry exploration");
+        auto json=encode(*quarry);Definition copy;
+        check(json&&decode(*json,copy)&&encode(copy)==json&&encode(*cv::engineering::expedition_map(key))==json,"quarry deterministic exchange");
+        auto vehicle=cv::engineering::preset(haul?"tow":"offroad");
+        check(vehicle&&instantiate(*quarry,*vehicle),"quarry vehicle admission");
+        auto session=cv::play::Session::from_map(*quarry,*vehicle);
+        check(session&&session->sandbox_enabled()==!haul&&session->advance(std::chrono::nanoseconds(8333334),{}),"quarry first tick and mode");
+        check(cv::engineering::career_map_id(*quarry).starts_with(std::string(key)+"_")&&
+            wb->command("map_contract",key)=="Official contract selected; choose PLAY","quarry selection and record identity");
+        auto bytes=cv::replay::encode_ground(*qg);check(bool(bytes),"quarry replay budget");
+        auto decoded=cv::replay::decode_ground(*bytes);
+        check(decoded&&decoded->field&&decoded->field->materials()==quarry->terrain.materials&&
+            std::abs(decoded->sample({-48,0,96}).height-12)<0.001,"quarry replay terrain parity");
+    }
     // Large maps go through the same public map/editor/session paths as
     // existing contracts, rather than a second world format.
     for(const std::string_view key:{"highland_basin","ridge_expedition","dune_rally","ravine_freight","quarry_range","combined_outpost"}){
