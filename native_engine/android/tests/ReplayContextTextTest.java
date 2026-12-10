@@ -19,6 +19,10 @@ public final class ReplayContextTextTest {
         long[] lan={4,2,1,120,0,0,0,0,0,0,-1,1,1,1,1,1,2,0};
         text=ReplayContextText.format(lan,false);
         check(text.contains("Recording player")&&text.contains("2/3"),"LAN viewer perspective");
+        long[] highland={7,2,1,120,8,7,39,0,0,0,-1,0,0};
+        text=ReplayContextText.format(highland,false);
+        check(text.contains("Highland capture 2x2")&&text.contains("Capture score")&&text.contains("8 : 7")&&text.contains("Contested"),"explicit large capture replay HUD");
+        check(ReplayContextText.format(highland,true).contains("Захват зон в нагорье 2×2"),"localized large capture replay HUD");
         check(ReplayContextText.format(new long[]{-2,2},false).isEmpty(),"malformed context");
     }
 }

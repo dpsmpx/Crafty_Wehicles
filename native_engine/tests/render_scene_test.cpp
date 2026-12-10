@@ -2,6 +2,7 @@
 #include "replay_timeline.h"
 #include "replay_recorder.h"
 #include "replay_playback.h"
+#include "highland_arena.h"
 #include <cstdlib>
 #include <iostream>
 using namespace cv::physics;
@@ -1302,6 +1303,21 @@ int main(){
         auto scene_only=replay::Timeline::decode(*marker_timeline.finish());check(scene_only.has_value(),"scene-only context");
         replay::Playback no_ground_player(std::move(*scene_only));
         check(no_ground_player.select(0,true,r::SpringStyle::simple)&&no_ground_player.batches().boxes.size()==plain_count,"no invented terrain marker heights");
+        auto large_ground=cv::maps::ground(cv::play::highland_battlefield());check(bool(large_ground),"large capture replay ground");
+        marker_roster.competition=cv::net::Competition::highland_capture;
+        r::Batches large_markers;r::append_match_markers(large_markers,*large_ground,marker_roster);
+        check(large_markers.boxes.size()==96&&large_markers.boxes[0].model[12]>8.8f&&large_markers.boxes[32].model[12]<-18.9f,"explicit Highland capture ring geometry");
+        replay::Timeline large_timeline;large_timeline.start(0);
+        check(large_timeline.observe(0,0,before,camera,0,&marker_roster)==replay::Timeline::Append::stored,"record explicit capture layout");
+        large_timeline.stop();
+        auto large_bytes=replay::encode_ground(*large_ground);check(bool(large_bytes),"large capture archive ground");
+        auto large_archive=replay::pack_archive(large_timeline,*large_bytes);check(bool(large_archive),"large capture archive");
+        auto large_restored=replay::Archive::decode(*large_archive);check(bool(large_restored),"large capture archive decode");
+        auto large_sample=large_restored->timeline.sample_at(0);
+        check(large_sample&&large_sample->roster&&large_sample->roster->competition==cv::net::Competition::highland_capture,"archived layout identity");
+        replay::Playback large_player(std::move(*large_restored));
+        check(large_player.select(0,true,r::SpringStyle::simple)&&large_player.batches().boxes.size()==plain_count+96&&
+            large_player.batches().boxes[plain_count].model==large_markers.boxes[0].model,"large replay and live ring parity");
         marker_roster.competition=cv::net::Competition::race;marker_roster.members[0].checkpoints=1;
         r::Batches race_neutral,race_live;r::append_match_markers(race_neutral,marker_ground,marker_roster);
         r::append_match_markers(race_live,marker_ground,marker_roster,1u);

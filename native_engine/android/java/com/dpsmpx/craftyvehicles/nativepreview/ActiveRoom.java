@@ -24,7 +24,7 @@ final class ActiveRoom {
         boolean canKick(Player p){return admin()&&p.id!=local;}
         boolean canVote(){return connected&&competition>0&&(phase==1||phase>=3);}
         boolean voted(){for(Player p:players)if(p.id==local)return p.ready;return false;}
-        String mode(){return cooperative?"Cargo co-op":new String[]{"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"}[competition];}
+        String mode(){return cooperative?"Cargo co-op":new String[]{"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race","Highland capture 2x2"}[competition];}
         String phaseLabel(){return new String[]{"Waiting for game status","Waiting","Running","Team 1 wins","Team 2 wins","Draw"}[phase];}
         static Game parse(String text){
             if(text==null||text.length()>4096||!text.startsWith("LAN_ROOM1\n"))return null;
@@ -32,7 +32,7 @@ final class ActiveRoom {
             String[] h=lines[1].split("\t",-1);if(h.length!=11&&h.length!=13)return null;
             try{
                 boolean host=bit(h[0]),connected=bit(h[1]),coop=bit(h[10]);
-                int local=number(h[2],0,1000000),lock=number(h[3],-1,1),capacity=number(h[5],0,8),competition=number(h[6],0,6),phase=number(h[7],0,5),round=number(h[8],0,Integer.MAX_VALUE),countdown=number(h[9],0,360);
+                int local=number(h[2],0,1000000),lock=number(h[3],-1,1),capacity=number(h[5],0,8),competition=number(h[6],0,7),phase=number(h[7],0,5),round=number(h[8],0,Integer.MAX_VALUE),countdown=number(h[9],0,360);
                 if((!host||!connected)&&lock!=-1||!h[4].matches("reconnecting|disconnected|resynchronizing|connected|connecting")||connected&&local==0)return null;
                 boolean guestBuild=h.length==13&&bit(h[11]);int buildStatus=h.length==13?number(h[12],0,3):0;
                 if((!connected||coop||competition!=0)&&(guestBuild||buildStatus!=0))return null;

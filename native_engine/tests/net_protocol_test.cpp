@@ -352,6 +352,12 @@ int main(){
     n::Roster capture{55,120,4,false,{1,2,3,4},{},n::Competition::capture,n::MatchPhase::running,60,{{1,1,0,0,true},{2,2,0,0,true},{3,1,0,0,true},{4,2,0,0,true}},1};
     capture.capture=control;
     auto capture_wire=n::encode(capture);check(capture_wire&&n::decode_roster(*capture_wire)->capture==control,"capture score roundtrip");
+    auto highland=capture;highland.competition=n::Competition::highland_capture;
+    auto highland_wire=n::encode(highland);
+    check(highland_wire&&highland_wire->size()==capture_wire->size()&&n::decode_roster(*highland_wire)->competition==n::Competition::highland_capture&&n::decode_roster(*highland_wire)->capture==control,"explicit large capture identity and unchanged payload width");
+    check(n::match_capacity(n::Competition::highland_capture)==4&&!n::advances(capture,highland),"no layout changes in existing session");
+    auto highland_invalid=highland;highland_invalid.capacity=2;check(!n::encode(highland_invalid),"large capture requires four slots");
+    highland_invalid=highland;highland_invalid.competition=static_cast<n::Competition>(8);check(!n::encode(highland_invalid),"unknown competition rejected");
     auto next_capture=capture;next_capture.tick++;next_capture.elapsed++;next_capture.capture.step(2);
     check(n::advances(capture,next_capture),"legal score increment");
     next_capture.capture.first+=3;check(!n::advances(capture,next_capture),"reject impossible score jump");

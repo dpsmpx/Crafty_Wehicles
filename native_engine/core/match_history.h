@@ -5,10 +5,11 @@ inline constexpr std::size_t history_limit=16;
 inline bool valid_history(std::uint64_t epoch,const std::vector<Roster>& records){
     if(!epoch||records.size()>history_limit)return false;
     std::uint32_t round=0;std::uint64_t tick=0;
+    std::optional<Competition> competition;
     for(const auto& record:records){
         if(!valid(record)||record.epoch!=epoch||record.phase<MatchPhase::first_wins||
-           record.round<=round||(round&&record.round-round!=1)||record.tick<=tick||!record.players.empty()||!record.detached.empty()||!record.ready.empty())return false;
-        round=record.round;tick=record.tick;
+           (competition&&record.competition!=*competition)||record.round<=round||(round&&record.round-round!=1)||record.tick<=tick||!record.players.empty()||!record.detached.empty()||!record.ready.empty())return false;
+        round=record.round;tick=record.tick;competition=record.competition;
     }
     return true;
 }
@@ -65,7 +66,7 @@ inline std::string history_json(const Roster& r){
             ",\"repairs\":"+std::to_string(m.repairs)+",\"credits\":"+std::to_string(m.credits)+(is_race(r.competition)?",\"checkpoints\":"+std::to_string(m.checkpoints)+",\"finish_tick\":"+std::to_string(m.finish_tick):std::string{})+"}";
     }
     out+="]";
-    if(r.competition==Competition::capture)out+=",\"capture_first\":"+std::to_string(r.capture.first)+",\"capture_second\":"+std::to_string(r.capture.second)+",\"capture_zones\":"+std::to_string(r.capture.occupancy);
+    if(is_capture(r.competition))out+=",\"capture_first\":"+std::to_string(r.capture.first)+",\"capture_second\":"+std::to_string(r.capture.second)+",\"capture_zones\":"+std::to_string(r.capture.occupancy);
     return out+"}";
 }
 }

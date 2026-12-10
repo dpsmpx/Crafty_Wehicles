@@ -17,6 +17,8 @@ public final class RoomDirectoryTest {
         check(found.size()==1&&found.get(0).endpoint.protectedRoom&&found.get(0).players==2,"discovery validation");
         List<RoomDirectory.Found> shared=RoomDirectory.discovery("192.168.1.1\t27851\t1\t5\tShared editor\t1\n192.168.1.1\t27851\t2\t8\tsandbox\t0\n192.168.1.2\t27851\t0\t5\tShared editor\t0\n192.168.1.3\t27851\t2\t8\tShared editor\t0\n");
         check(shared.size()==2&&shared.get(0).endpoint.shared&&shared.get(0).endpoint.protectedRoom&&!shared.get(1).endpoint.shared,"shared discovery routes and occupancy");
+        List<RoomDirectory.Found> highland=RoomDirectory.discovery("192.168.1.1\t27851\t2\t4\tHighland capture 2x2\t0\n192.168.1.2\t27851\t2\t2\tHighland capture 2x2\t0\n");
+        check(highland.size()==1&&highland.get(0).mode.equals("Highland capture 2x2"),"large capture discovery and capacity");
         RoomDirectory d=RoomDirectory.parse("");
         RoomDirectory.Endpoint g=RoomDirectory.Endpoint.create("192.168.1.1",27851,false,true),e=RoomDirectory.Endpoint.create("192.168.1.1",27851,true,false);
         d.record(g,10);d.toggle(g.id());d.record(e,20);d.record(g,30);

@@ -483,9 +483,10 @@ static void highland_lan_test(const cv::frame::Design& draft){
     check(json&&json->size()<=max_snapshot-16,"highland welcome byte budget");
     auto changed=map;changed.spawn.x+=1;
     check(!LanHost::create(changed,210,"127.0.0.1",0,false,2,false,Competition::duel,0,"",true),"reject nonofficial highland map");
-    check(!LanHost::create(map,210,"127.0.0.1",0,false,4,false,Competition::capture,0,"",true),"defer large capture until layout identity");
+    check(!LanHost::create(map,210,"127.0.0.1",0,false,4,false,Competition::capture,0,"",true),"large capture requires explicit mode");
+    check(!LanHost::create(cv::play::match_yard(),210,"127.0.0.1",0,false,4,false,Competition::highland_capture,0),"large capture requires official terrain");
     check(!LanHost::create(map,210,"127.0.0.1",0,false,2,true,Competition::duel,0,"",true),"reject custom spawn policy");
-    for(auto mode:{Competition::duel,Competition::teams}){
+    for(auto mode:{Competition::duel,Competition::teams,Competition::highland_capture}){
         auto room=LanHost::create(map,210,"127.0.0.1",0,false,match_capacity(mode),false,mode,0,"",true);
         check(room&&room->highland()&&room->port()&&room->match_phase()==MatchPhase::waiting,"highland competitive listener");
         const auto recorded=cv::replay::encode_ground(room->host().arena().ground());
@@ -516,7 +517,7 @@ static void highland_lan_test(const cv::frame::Design& draft){
         }
         check(room->match_phase()==MatchPhase::running&&ready.size()==match_capacity(mode),"highland ready gate");
         const auto roster=clients.front().roster();
-        check(roster&&roster->phase==MatchPhase::running&&roster->members.size()==match_capacity(mode),"highland roster");
+        check(roster&&roster->phase==MatchPhase::running&&roster->competition==mode&&roster->members.size()==match_capacity(mode),"highland roster");
         std::set<PlayerId> survivors;
         for(unsigned slot=0;slot<roster->members.size();++slot){
             const auto& member=roster->members[slot];const auto* v=room->host().arena().vehicle(member.id);
@@ -525,6 +526,26 @@ static void highland_lan_test(const cv::frame::Design& draft){
             check(std::hypot(pos.x-start.x,pos.z-start.z)<3,"highland spawn position");
             check(rotate(v->body().pose().rotation,{0,0,1}).z*(slot%2?-1:1)>0.9,"highland spawn heading");
             if(slot%2==0)survivors.insert(member.id);
+        }
+        if(mode==Competition::highland_capture){
+            const auto discovery=discovery_reply(DiscoveryInfo{321,room->epoch(),*room->port(),4,4,false,mode,false});
+            check(discovery&&decode_discovery(*discovery,true)&&decode_discovery(*discovery,true)->competition==mode,"highland capture discovery");
+            const auto& g=room->host().arena().ground();
+            check(cv::play::inside_offline_zone(g,{-35,1,0},1,true)&&!inside_capture({-35,1,0},1),"expanded zone does not use legacy radius");
+            const std::array<Vec3,4> positions{{{-35,1,0},{35,1,0},{0,1,-4},{0,1,4}}};
+            for(unsigned slot=0;slot<positions.size();++slot)
+                check(room->test_place(roster->members[slot].id,positions[slot]),"highland capture placement");
+            for(auto& peer:clients)check(peer.poll(),"highland capture poll");
+            check(room->tick(),"highland capture physical tick");
+            const auto score=room->capture_state();
+            check(score.zone(0)==3&&score.zone(1)==1&&score.zone(2)==2&&score.first>0&&score.second>0,"contested center and exclusive flanks");
+            for(unsigned i=0;i<60;++i){
+                for(auto& peer:clients)check(peer.poll(),"highland capture score poll");
+                check(room->tick(),"highland capture score pump");
+                if(std::all_of(clients.begin(),clients.end(),[&](const auto& peer){return peer.roster()&&peer.roster()->capture.first>=score.first&&peer.roster()->capture.second>=score.second;}))break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            for(const auto& peer:clients)check(peer.roster()&&peer.roster()->capture.first>=score.first&&peer.roster()->capture.second>=score.second,"replicated highland capture scores");
         }
         for(unsigned slot=1;slot<roster->members.size();slot+=2)check(room->kick(roster->members[slot].id),"highland remove enemy");
         const auto surviving=[&](const auto& peer){return peer.greeting()&&survivors.contains(peer.greeting()->player);};
@@ -544,7 +565,8 @@ static void highland_lan_test(const cv::frame::Design& draft){
             for(auto& peer:clients)if(surviving(peer))check(peer.poll(),"highland rematch poll");
             check(room->tick(),"highland rematch pump");std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        check(room->round()==2&&room->match_phase()==MatchPhase::waiting&&room->history().size()==1,"highland rematch preserves history");
+        check(room->round()==2&&room->match_phase()==MatchPhase::waiting&&room->history().size()==1&&room->history().front().competition==mode,"highland rematch preserves history and layout identity");
+        check(room->capture_state()==CaptureState{},"highland rematch resets control score");
         for(unsigned slot=0;slot<roster->members.size();slot+=2){
             const auto* v=room->host().arena().vehicle(roster->members[slot].id);
             check(v&&std::hypot(v->body().pose().center.x-cv::play::highland_starts[slot].x,v->body().pose().center.z-cv::play::highland_starts[slot].z)<3,"highland rematch spawn");

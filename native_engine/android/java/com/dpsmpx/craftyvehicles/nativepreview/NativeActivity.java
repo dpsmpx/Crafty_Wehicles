@@ -3563,7 +3563,7 @@ public final class NativeActivity extends Activity {
         TextView label=new TextView(this);label.setText(tr("TCP port (1024–65535)"));form.addView(label);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
         EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText((competition==2||competition==5)?"4":match?"2":"8");capacity.setEnabled(!match);
-        final boolean highlandAvailable=!cooperative&&(competition==1||competition==2);
+        final boolean highlandAvailable=!cooperative&&(competition==1||competition==2||competition==5);
         CheckBox selectedMap=new CheckBox(this);selectedMap.setText(tr(highlandAvailable?"Highland battlefield (256 × 256 m)":"Use selected / imported map"));selectedMap.setEnabled(!match||highlandAvailable);
         final Spinner cargoRoute=new Spinner(this);
         if(cooperative){

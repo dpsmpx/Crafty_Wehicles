@@ -330,7 +330,7 @@ public:
             if(client_.history().empty())out+="No completed rounds yet";
             for(auto it=client_.history().rbegin();it!=client_.history().rend();++it){
                 out+="\nRound "+std::to_string(it->round)+" | "+net::competition_name(it->competition)+" | "+net::match_outcome(it->phase)+" | "+std::to_string(it->elapsed/120)+" s";
-                if(it->competition==net::Competition::capture)out+="\n  Control ticks "+std::to_string(it->capture.first)+" : "+std::to_string(it->capture.second);
+                if(net::is_capture(it->competition))out+="\n  Control ticks "+std::to_string(it->capture.first)+" : "+std::to_string(it->capture.second);
                 if(net::is_race(it->competition)){for(const auto& m:it->members)out+="\n  #"+std::to_string(m.id)+" | checkpoints "+std::to_string(m.checkpoints)+"/"+std::to_string(net::gate_count(it->competition))+" | finish ticks "+std::to_string(m.finish_tick);continue;}
                 for(const auto& m:it->members)out+="\n  Team "+std::to_string(m.team)+" #"+std::to_string(m.id)+" | hits "+std::to_string(m.hits)+" | activations "+std::to_string(m.activations)+" | damage "+std::to_string(m.damage_events)+" | repairs "+std::to_string(m.repairs)+" | credits "+std::to_string(m.credits);
             }
@@ -343,7 +343,7 @@ public:
             out+=r.phase==net::MatchPhase::first_wins?"Team 1 wins":r.phase==net::MatchPhase::second_wins?"Team 2 wins":r.phase==net::MatchPhase::draw?"Draw":r.phase==net::MatchPhase::running?"Running":"Waiting";
             if(r.countdown)out+=" | Start in "+std::to_string((r.countdown+119)/120)+" s";
             out+=" | "+std::to_string(r.elapsed/120)+" s\n";
-            if(r.competition==net::Competition::capture)out+="\nControl ticks "+std::to_string(r.capture.first)+" : "+std::to_string(r.capture.second)+" / "+std::to_string(net::capture_target);
+            if(net::is_capture(r.competition))out+="\nControl ticks "+std::to_string(r.capture.first)+" : "+std::to_string(r.capture.second)+" / "+std::to_string(net::capture_target);
             if(net::is_race(r.competition)){for(const auto& m:r.members)out+="\n#"+std::to_string(m.id)+" | checkpoints "+std::to_string(m.checkpoints)+"/"+std::to_string(net::gate_count(r.competition))+" | finish ticks "+std::to_string(m.finish_tick);return out;}
             auto sorted=r.members;
             std::sort(sorted.begin(),sorted.end(),[](const auto& x,const auto& y){

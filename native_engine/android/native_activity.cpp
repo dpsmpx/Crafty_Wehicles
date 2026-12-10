@@ -574,7 +574,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                         default:break;
                     }
                     if(roster.phase>=net::MatchPhase::first_wins)priority<<" | rematch votes "<<roster.ready.size();
-                    if(roster.competition==net::Competition::capture){
+                    if(net::is_capture(roster.competition)){
                         priority<<"\nControl "<<double(roster.capture.first)/120<<" : "<<double(roster.capture.second)/120<<" / 30 zone-s";
                         for(unsigned zone=0;zone<net::capture_x.size();++zone)priority<<" | "<<net::capture_zone_name(zone)<<": "<<net::capture_occupancy_name(roster.capture.zone(zone));
                     }

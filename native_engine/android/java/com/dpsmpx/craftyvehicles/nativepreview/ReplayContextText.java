@@ -47,11 +47,11 @@ final class ReplayContextText {
         }
         if(v==null||v.length<13||v[11]<0||v[11]>4||v.length!=13+5*v[11])return "";
         StringBuilder text=new StringBuilder();
-        if(v[0]>0&&v[0]<=6&&v[1]>=0&&v[1]<=5){
-            String[] modes={"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"};
+        if(v[0]>0&&v[0]<=7&&v[1]>=0&&v[1]<=5){
+            String[] modes={"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race","Highland capture 2x2"};
             String[] phases={"Waiting","Waiting","Running","Team 1 wins","Team 2 wins","Draw"};
             text.append(tr.apply(modes[(int)v[0]])).append(" · ").append(tr.apply("Round")).append(' ').append(v[2]).append(" · ").append(tr.apply(phases[(int)v[1]])).append(" · ").append(ReplayStatus.clock(v[3]*1000000/120));
-            if(v[0]==5){text.append("\n").append(tr.apply("Capture score")).append(": ").append(v[4]).append(" : ").append(v[5]);
+            if(v[0]==5||v[0]==7){text.append("\n").append(tr.apply("Capture score")).append(": ").append(v[4]).append(" : ").append(v[5]);
                 String[] zones={"Center","West","East"},ownership={"Empty","Team 1","Team 2","Contested"};
                 for(int k=0;k<3;k++)text.append(" · ").append(tr.apply(zones[k])).append(": ").append(tr.apply(ownership[(int)(v[6]>>(2*k)&3)]));
             }

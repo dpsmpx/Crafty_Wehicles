@@ -8,6 +8,7 @@
 #include "map_json.h"
 #include "frame_json.h"
 #include "highland_arena.h"
+#include "capture_layout.h"
 #include <random>
 namespace cv::net {
 inline std::optional<Bytes> hello(const frame::Design& d){
@@ -209,8 +210,9 @@ class LanHost {
     }
 public:
     static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false,unsigned capacity=8,bool map_spawns=false,Competition competition=Competition::none,std::uint64_t grace=3600,std::string_view code={},bool highland=false){
-        if(!valid_room_code(code)||!epoch||capacity<1||capacity>8||grace>3600||static_cast<unsigned>(competition)>6||(competition!=Competition::none&&(cooperative||capacity!=match_capacity(competition)||map_spawns)))return std::nullopt;
-        if(highland&&(cooperative||map_spawns||(competition!=Competition::duel&&competition!=Competition::teams)))return std::nullopt;
+        if(!valid_room_code(code)||!epoch||capacity<1||capacity>8||grace>3600||static_cast<unsigned>(competition)>7||(competition!=Competition::none&&(cooperative||capacity!=match_capacity(competition)||map_spawns)))return std::nullopt;
+        if(highland&&(cooperative||map_spawns||(competition!=Competition::duel&&competition!=Competition::teams&&competition!=Competition::highland_capture)))return std::nullopt;
+        if(competition==Competition::highland_capture&&!highland)return std::nullopt;
         auto cargo=cooperative?CoopCargo::create(map):std::nullopt;
         if(cooperative&&(!cargo||(cargo->relay()&&capacity<2)))return std::nullopt;
         auto json=maps::encode(map);
@@ -544,13 +546,13 @@ public:
                 }else m.alive=false;
                 if(m.alive){
                     if(m.team==1)++first;else ++second;
-                    if(competition_==Competition::capture&&attached)
+                    if(is_capture(competition_)&&attached)
                         if(const auto* v=host_.arena().vehicle(m.id))for(unsigned zone=0;zone<capture_x.size();++zone)
-                            if(inside_capture(v->body().pose().center,zone))capture_mask|=1u<<(2*zone+m.team-1);
+                            if(play::inside_offline_zone(host_.arena().ground(),v->body().pose().center,zone,competition_==Competition::highland_capture))capture_mask|=1u<<(2*zone+m.team-1);
                 }
             }
-            if(competition_==Competition::capture)capture_.step(capture_mask);
-            const auto outcome=competition_==Competition::capture?capture_outcome(capture_,first,second,match_elapsed_):is_race(competition_)?race_outcome(members_[0],members_[1],match_elapsed_):
+            if(is_capture(competition_))capture_.step(capture_mask);
+            const auto outcome=is_capture(competition_)?capture_outcome(capture_,first,second,match_elapsed_):is_race(competition_)?race_outcome(members_[0],members_[1],match_elapsed_):
                 (!first||!second||match_elapsed_>=21600?first==second?MatchPhase::draw:first>second?MatchPhase::first_wins:MatchPhase::second_wins:MatchPhase::running);
             if(outcome!=MatchPhase::running){
                 phase_=outcome;host_.active(false);if(!record_result())return false;
@@ -617,6 +619,16 @@ public:
 class LanClient {
     FramedSocket socket_;
     std::optional<Welcome> welcome_;
+    std::optional<bool> official_highland_;
+    bool layout_matches(Competition mode){
+        if(mode!=Competition::highland_capture)return true;
+        if(!official_highland_){
+            const auto official=maps::encode(play::highland_battlefield());
+            const auto actual=maps::encode(welcome_->map);
+            official_highland_=official&&actual&&*official==*actual;
+        }
+        return *official_highland_;
+    }
     std::optional<std::pair<std::uint64_t,ResumeToken>> expected_resume_;
     std::optional<Replica> replica_;
     std::optional<Receipt> receipt_,build_receipt_;
@@ -644,9 +656,9 @@ class LanClient {
         auto roster=decode_roster(bundle->roster);
         auto cargo=bundle->cargo.empty()?std::nullopt:decode_cargo_progress(bundle->cargo);
         if(!modules||modules->epoch!=bundle->epoch||modules->tick!=bundle->tick||
-           !roster||roster->epoch!=bundle->epoch||roster->tick!=bundle->tick||
+           !roster||roster->epoch!=bundle->epoch||roster->tick!=bundle->tick||!layout_matches(roster->competition)||
            !std::binary_search(roster->players.begin(),roster->players.end(),welcome_->player)||roster->sounds.size()!=roster->players.size()||
-           (roster_&&!advances(*roster_,*roster))||
+           (roster_&&!advances(*roster_,*roster))||(!history_.empty()&&history_.back().competition!=roster->competition)||
            roster->cooperative!=cargo.has_value()||(!bundle->cargo.empty()&&!cargo))return false;
         if(cargo&&(cargo->epoch!=bundle->epoch||cargo->tick!=bundle->tick||cargo->total!=welcome_->map.goals.size()||
            (cargo_&&(cargo->completed<cargo_->completed||cargo->elapsed_ticks<cargo_->elapsed_ticks||
@@ -749,7 +761,7 @@ public:
                 replica_.emplace(w->epoch);welcome_=std::move(*w);
             }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::match_history)){
                 auto records=decode_history(welcome_->epoch,*p);
-                if(!records||!history_advances(history_,*records)){close();return false;}
+                if(!records||!history_advances(history_,*records)||std::any_of(records->begin(),records->end(),[&](const auto& record){return !layout_matches(record.competition)||(roster_&&record.competition!=roster_->competition); })){close();return false;}
                 history_=std::move(*records);
             }else if(p->size()>4&&(*p)[4]==static_cast<std::uint8_t>(Kind::pong)){
                 auto echo=decode_echo(Kind::pong,*p);

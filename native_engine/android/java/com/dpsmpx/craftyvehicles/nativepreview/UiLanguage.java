@@ -1065,6 +1065,8 @@ final class UiLanguage {
         RU.put("Team match 2 vs 2","Командный матч 2 на 2");
         RU.put("Highland battlefield (256 × 256 m)","Нагорье — поле боя (256 × 256 м)");
         RU.put("Highland LAN supports duel and teams only","Сетевая карта «Нагорье» доступна только в дуэли и командном бою");
+        RU.put("Highland LAN supports duel, teams and capture only","Сетевая карта «Нагорье» доступна в дуэли, командном бою и захвате зон");
+        RU.put("Highland capture 2x2","Захват зон в нагорье 2×2");
         RU.put("Highland duel","Дуэль в нагорье");RU.put("Highland battle 2 vs 2","Битва в нагорье 2 на 2");RU.put("Highland capture 2 vs 2","Захват зон в нагорье 2 на 2");
         RU.put("Free for all","Каждый за себя");
         RU.put("Zone capture 2 vs 2","Захват зон 2 на 2");

@@ -1269,3 +1269,6 @@ Native 48469842933 passed, 48481768160 and 48481910180 were running at inspectio
 
 ### W02g5a — Highland LAN duel and teams (CI pending)
 Base 1eaeba8 Native 48483279591 green. Shared offline/online arena recipe and spawn direction, explicit official-map host selection, validated pads and Welcome size, same authoritative map and rematch slots, localized Android checkbox for duel/teams. Loopback and archive terrain parity regression. No new packet layout; capture layout identity, dedicated hosting, device and load measurements remain open.
+
+### W02g5b — Highland LAN capture (CI pending)
+Base 7b09d17 Native 48489227289 green. Explicit competition ID 7, official map validation, shared terrain-relative capture geometry, authoritative score, discovery, history, live and replay markers and localized Android UI. Old modes retain byte layouts; old clients/readers cannot consume the new mode. Added regression tests. Dedicated hosting, physical multiplayer/load acceptance and offline replay identity migration remain open.

@@ -356,11 +356,12 @@ inline std::optional<CargoProgress> decode_cargo_progress(std::span<const std::u
     CargoProgress p{*epoch,r.u64(),r.u64(),r.u64(),r.u32(),r.u32(),static_cast<maps::Result>(r.u8())};
     return r.done()&&valid(p)?std::optional<CargoProgress>(p):std::nullopt;
 }
-enum class Competition:std::uint8_t {none,duel,teams,service_duel,race,capture,slalom};
+enum class Competition:std::uint8_t {none,duel,teams,service_duel,race,capture,slalom,highland_capture};
 enum class MatchPhase:std::uint8_t {none,waiting,running,first_wins,second_wins,draw};
-inline unsigned match_capacity(Competition mode){return (mode==Competition::teams||mode==Competition::capture)?4u:mode==Competition::none?0u:2u;}
+inline bool is_capture(Competition mode){return mode==Competition::capture||mode==Competition::highland_capture;}
+inline unsigned match_capacity(Competition mode){return (mode==Competition::teams||is_capture(mode))?4u:mode==Competition::none?0u:2u;}
 inline const char* competition_name(Competition mode){
-    switch(mode){case Competition::duel:return "duel";case Competition::teams:return "teams 2x2";case Competition::service_duel:return "service duel";case Competition::race:return "sprint race";case Competition::capture:return "capture 2x2";case Competition::slalom:return "slalom race";default:return "sandbox";}
+    switch(mode){case Competition::duel:return "duel";case Competition::teams:return "teams 2x2";case Competition::service_duel:return "service duel";case Competition::race:return "sprint race";case Competition::capture:return "capture 2x2";case Competition::highland_capture:return "Highland capture 2x2";case Competition::slalom:return "slalom race";default:return "sandbox";}
 }
 struct MatchMember {
     PlayerId id{};unsigned team{},credits{},repairs{};bool alive{};
@@ -455,10 +456,10 @@ struct Roster {
 };
 inline bool valid(const Roster& r){
     if(!r.epoch||r.capacity<1||r.capacity>8||r.players.size()>r.capacity||r.detached.size()>r.players.size()||
-       static_cast<unsigned>(r.competition)>6||static_cast<unsigned>(r.phase)>5||r.elapsed>r.tick||r.elapsed>21600)return false;
+       static_cast<unsigned>(r.competition)>7||static_cast<unsigned>(r.phase)>5||r.elapsed>r.tick||r.elapsed>21600)return false;
     if(r.countdown&&(!is_race(r.competition)||r.phase!=MatchPhase::waiting||r.countdown>race_countdown_ticks||
         r.players.size()!=r.capacity||r.ready!=r.players||!r.detached.empty()))return false;
-    if(r.competition==Competition::capture){
+    if(is_capture(r.competition)){
         if(r.capture.first>capture_target||r.capture.second>capture_target||r.capture.occupancy>capture_mask_limit||
            r.capture.first>2*r.elapsed||r.capture.second>2*r.elapsed||
            std::uint64_t(r.capture.first)+r.capture.second>capture_x.size()*r.elapsed||
@@ -490,7 +491,7 @@ inline bool valid(const Roster& r){
         if(m.alive){if(m.team==1)++alive1;else ++alive2;}
     }
     for(auto id:r.players)if(!ids.contains(id))return false;
-    if(r.competition==Competition::capture)return r.phase==capture_outcome(r.capture,alive1,alive2,r.elapsed);
+    if(is_capture(r.competition))return r.phase==capture_outcome(r.capture,alive1,alive2,r.elapsed);
     if(is_race(r.competition))return r.phase==race_outcome(r.members[0],r.members[1],r.elapsed);
     if(r.phase==MatchPhase::running)return alive1&&alive2&&r.elapsed<21600;
     if(r.phase==MatchPhase::first_wins)return alive1>alive2;
@@ -508,7 +509,7 @@ inline std::optional<Bytes> encode(const Roster& r){
     for(auto id:r.ready)w.u32(id);
     for(const auto& m:r.members){w.u32(m.id);w.u8(static_cast<std::uint8_t>(m.team));w.u8(static_cast<std::uint8_t>(m.credits));w.u8(static_cast<std::uint8_t>(m.repairs));w.u8(m.alive?1:0);w.u32(m.activations);w.u32(m.hits);w.u32(m.damage_events);if(is_race(r.competition)){w.u8(static_cast<std::uint8_t>(m.checkpoints));w.u32(m.finish_tick);}}
     if(is_race(r.competition))w.u32(r.countdown);
-    if(r.competition==Competition::capture){w.u32(r.capture.first);w.u32(r.capture.second);w.u8(static_cast<std::uint8_t>(r.capture.occupancy));}
+    if(is_capture(r.competition)){w.u32(r.capture.first);w.u32(r.capture.second);w.u8(static_cast<std::uint8_t>(r.capture.occupancy));}
     if(!r.sounds.empty()){
         w.u8(static_cast<std::uint8_t>(r.sounds.size()));
         for(const auto& s:r.sounds){w.u32(s.id);w.u32(s.pulse);w.u32(s.impact);w.u32(s.coupling);w.u32(s.mechanism);}
@@ -520,7 +521,7 @@ inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
     Reader r(data);auto epoch=r.header(Kind::roster);if(!epoch)return std::nullopt;
     Roster out;out.epoch=*epoch;out.tick=r.u64();out.capacity=r.u8();const auto mode=r.u8(),count=r.u8(),detached=r.u8();
     out.competition=static_cast<Competition>(r.u8());out.phase=static_cast<MatchPhase>(r.u8());out.elapsed=r.u64();const auto members=r.u8();out.round=r.u32();const auto ready=r.u8();
-    const auto base=41+std::size_t(count+detached+ready)*4+std::size_t(members)*(is_race(out.competition)?25u:20u)+(out.competition==Competition::capture?9u:0u)+(is_race(out.competition)?4u:0u);
+    const auto base=41+std::size_t(count+detached+ready)*4+std::size_t(members)*(is_race(out.competition)?25u:20u)+(is_capture(out.competition)?9u:0u)+(is_race(out.competition)?4u:0u);
     if(mode>1||count>8||detached>count||ready>count||members>4||(data.size()!=base&&(!count||data.size()!=base+1+std::size_t(count)*20)))return std::nullopt;
     out.cooperative=mode!=0;
     for(unsigned i=0;i<count;++i)out.players.push_back(r.u32());
@@ -531,7 +532,7 @@ inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
         m.alive=alive!=0;m.activations=r.u32();m.hits=r.u32();m.damage_events=r.u32();if(is_race(out.competition)){m.checkpoints=r.u8();m.finish_tick=r.u32();}out.members.push_back(m);
     }
     if(is_race(out.competition))out.countdown=r.u32();
-    if(out.competition==Competition::capture){out.capture.first=r.u32();out.capture.second=r.u32();out.capture.occupancy=r.u8();}
+    if(is_capture(out.competition)){out.capture.first=r.u32();out.capture.second=r.u32();out.capture.occupancy=r.u8();}
     if(data.size()!=base){
         if(r.u8()!=count)return std::nullopt;
         for(unsigned i=0;i<count;++i)out.sounds.push_back({r.u32(),r.u32(),r.u32(),r.u32(),r.u32()});
@@ -546,7 +547,7 @@ inline bool advances(const Roster& before,const Roster& after){
         const auto old=std::find_if(before.sounds.begin(),before.sounds.end(),[&](const auto& a){return a.id==s.id;});
         if(old!=before.sounds.end()&&(s.pulse<old->pulse||s.impact<old->impact||s.coupling<old->coupling||s.mechanism<old->mechanism))return false;
     }
-    if(before.competition==Competition::capture){
+    if(is_capture(before.competition)){
         if(after.capture.first<before.capture.first||after.capture.second<before.capture.second||
            after.capture.first-before.capture.first>2*(after.elapsed-before.elapsed)||
            after.capture.second-before.capture.second>2*(after.elapsed-before.elapsed)||

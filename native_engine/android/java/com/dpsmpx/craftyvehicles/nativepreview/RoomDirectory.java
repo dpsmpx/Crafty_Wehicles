@@ -79,13 +79,13 @@ final class RoomDirectory {
         for(String line:raw.split("\n",-1)){
             if(out.size()>=64)break;
             String[] f=line.split("\t",-1);
-            if(f.length!=6||!f[4].matches("sandbox|co-op|duel|teams 2x2|service duel|sprint race|capture 2x2|slalom race|Shared editor")||(!f[5].equals("0")&&!f[5].equals("1")))continue;
+            if(f.length!=6||!f[4].matches("sandbox|co-op|duel|teams 2x2|service duel|sprint race|capture 2x2|slalom race|Highland capture 2x2|Shared editor")||(!f[5].equals("0")&&!f[5].equals("1")))continue;
             try{
                 int port=Integer.parseInt(f[1]),players=Integer.parseInt(f[2]),capacity=Integer.parseInt(f[3]);
                 boolean shared=f[4].equals("Shared editor");
                 Endpoint e=Endpoint.create(f[0],port,shared,f[5].equals("1"));
                 if(e==null||capacity<1||capacity>8||players<0||players>capacity||
-                    (shared&&(capacity!=5||players<1))||!seen.add(e.id()))continue;
+                    (shared&&(capacity!=5||players<1))||(f[4].equals("Highland capture 2x2")&&capacity!=4)||!seen.add(e.id()))continue;
                 out.add(new Found(e,players,capacity,f[4]));
             }catch(NumberFormatException ignored){}
         }

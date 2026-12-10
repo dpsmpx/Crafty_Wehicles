@@ -1226,9 +1226,9 @@ public:
                    !domain::integer(&(*row)[3],0,1,discover))return "Invalid room settings";
                 const auto* code=(*row)[4].as<std::string>();if(!code||!net::valid_room_code(*code))return "Invalid room code";
                 const bool cooperative=action=="lan_host_coop";
-                const auto competition=action=="lan_host_duel"?net::Competition::duel:action=="lan_host_teams"?net::Competition::teams:action=="lan_host_service"?net::Competition::service_duel:action=="lan_host_race"?net::Competition::race:action=="lan_host_capture"?net::Competition::capture:action=="lan_host_slalom"?net::Competition::slalom:net::Competition::none;
                 const bool highland=selected==5;
-                if(highland&&(cooperative||(competition!=net::Competition::duel&&competition!=net::Competition::teams)))return "Highland LAN supports duel and teams only";
+                const auto competition=action=="lan_host_duel"?net::Competition::duel:action=="lan_host_teams"?net::Competition::teams:action=="lan_host_service"?net::Competition::service_duel:action=="lan_host_race"?net::Competition::race:action=="lan_host_capture"?(highland?net::Competition::highland_capture:net::Competition::capture):action=="lan_host_slalom"?net::Competition::slalom:net::Competition::none;
+                if(highland&&(cooperative||(competition!=net::Competition::duel&&competition!=net::Competition::teams&&competition!=net::Competition::highland_capture)))return "Highland LAN supports duel, teams and capture only";
                 if(competition!=net::Competition::none&&(static_cast<unsigned>(capacity)!=net::match_capacity(competition)||(selected&&!highland)))return "Match requires configured team size and built-in arena";
                 if(selected>1&&!cooperative&&!highland)return "Invalid room settings";
                 if(selected==1&&!map_enabled_)return "Select or import a map first";

@@ -1,27 +1,8 @@
 #pragma once
-#include "net_protocol.h"
+#include "capture_layout.h"
 #include "render_links.h"
 #include "circuit_layout.h"
 
-namespace cv::play {
-// Only Highland currently supports expanded offline capture. Archived
-// ground dimensions identify that built-in layout; LAN remains legacy.
-inline bool highland_capture_layout(const physics::Ground& g){
-    return g.field&&g.field->width()==65&&g.field->depth()==65&&
-        g.field->spacing()==4&&g.field->x_origin()==-128&&g.field->z_origin()==-128;
-}
-inline constexpr std::array<double,3> highland_capture_x{{0,-28,28}};
-inline double offline_zone_x(unsigned zone,bool highland){
-    return highland?highland_capture_x[zone]:net::capture_x[zone];
-}
-inline double offline_zone_radius(bool highland){return highland?9.0:net::capture_radius;}
-inline bool inside_offline_zone(const physics::Ground& g,physics::Vec3 p,unsigned zone,bool highland){
-    if(zone>=net::capture_x.size()||!physics::finite(p))return false;
-    if(!highland)return net::inside_capture(p,zone);
-    return std::abs(p.y-g.sample(p).height-1)<=3&&
-        std::hypot(p.x-offline_zone_x(zone,true),p.z)<=offline_zone_radius(true);
-}
-}
 namespace cv::render {
 struct CargoMarker {double x{},z{},radius{};};
 inline bool valid_cargo_marker(const CargoMarker& marker){
@@ -87,7 +68,7 @@ inline void append_offline_service_markers(Batches& batches,bool resource){
 // An absent or unknown viewing player cannot imply any particular race progress.
 inline void append_match_markers(Batches& batches,const physics::Ground& ground,const net::Roster& roster,
                                  std::optional<std::uint32_t> viewer=std::nullopt){
-    if(roster.competition==net::Competition::capture)append_capture_markers(batches,ground,roster.capture);
+    if(net::is_capture(roster.competition))append_capture_markers(batches,ground,roster.capture,roster.competition==net::Competition::highland_capture);
     if(net::is_race(roster.competition)){
         const auto mode=roster.competition;
         std::optional<unsigned> progress;
