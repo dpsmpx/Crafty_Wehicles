@@ -23,7 +23,9 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri libssl-dev
       - run: cmake -S native_engine -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCV_ENABLE_GLES=ON
       - run: cmake --build build/native
-      - run: ctest --test-dir build/native --output-on-failure
+      - run: ctest --test-dir build/native -LE load --output-on-failure
+      - name: Highland load baseline
+        run: ctest --test-dir build/native -L load --verbose --output-on-failure
       - name: Collect Linux server distribution notices
         run: |
           mkdir -p build/linux-server-dist
@@ -70,8 +72,10 @@ jobs:
           path: ${{ steps.win-deps.outputs.path }}
           key: ${{ steps.win-deps.outputs.key }}
       - run: cmake -S native_engine -B build/native-windows -G "Visual Studio 17 2022" -A x64 -DCV_ENABLE_GLES=OFF -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
-      - run: cmake --build build/native-windows --config Release --target cv_lan_server cv_lan_test cv_net_protocol_test cv_audio_frame_test cv_audio_presentation_test
+      - run: cmake --build build/native-windows --config Release --target cv_lan_server cv_lan_test cv_net_protocol_test cv_audio_frame_test cv_audio_presentation_test cv_highland_load_test
       - run: ctest --test-dir build/native-windows -C Release -R "cv_lan|cv_net_protocol|cv_audio" --output-on-failure
+      - name: Highland load baseline
+        run: ctest --test-dir build/native-windows -C Release -L load --verbose --output-on-failure
       - name: Collect Windows server distribution notices
         shell: pwsh
         run: |

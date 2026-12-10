@@ -1602,7 +1602,7 @@ int main(){
         replay::LocalObjective mixed_local{replay::LocalKind::training,cv::maps::Result::running,0,2,120,0,cv::maps::Medal::none,{}};
         check(mixed_recorder.observe(300000,6,before,camera,0,nullptr,nullptr,{},{},mixed_local)==replay::Timeline::Append::stored,"mixed CRF6");
         replay::AiMatch mixed_ai;mixed_ai.mode=8;mixed_ai.gates=3;mixed_ai.ticks=120;mixed_ai.friendly=1;mixed_ai.enemy=1;
-        check(mixed_recorder.observe(350000,6,before,camera,0,nullptr,nullptr,{},{},{},mixed_ai)==replay::Timeline::Append::stored,"mixed CRF7");
+        check(mixed_recorder.observe(350000,6,before,camera,0,nullptr,nullptr,{},{},{},mixed_ai)==replay::Timeline::Append::stored,"mixed CRFA");
         replay::LocalObjective mixed_convoy{replay::LocalKind::convoy,cv::maps::Result::running,0,3,120,0,cv::maps::Medal::none,{}};
         replay::ConvoyDetail mixed_detail;mixed_detail.selected=1;mixed_detail.flags=replay::ConvoyDetail::route;
         check(mixed_recorder.observe(400000,6,before,camera,0,nullptr,nullptr,{},{},mixed_convoy,{},mixed_detail)==replay::Timeline::Append::stored,"mixed CRF8");
@@ -1615,11 +1615,14 @@ int main(){
         check(mixed_header.u32()==0x314a5243u&&mixed_header.u32()==0&&mixed_header.u32()==9,"all versions in checkpoint");
         const auto mixed_terrain_size=mixed_header.u32();
         std::size_t mixed_offset=16+mixed_terrain_size;
-        for(unsigned version=1;version<=9;++version){
+        constexpr std::array<std::uint32_t,9> mixed_formats{{replay::frame_magic,replay::frame_visual_magic,replay::frame_state_magic,
+            replay::frame_context_magic,replay::frame_perspective_magic,replay::frame_local_magic,replay::frame_ai_layout_magic,
+            replay::frame_convoy_magic,replay::frame_detail_magic}};
+        for(unsigned version=1;version<=mixed_formats.size();++version){
             cv::net::Reader frame_length(std::span<const std::uint8_t>(*mixed_chunk).subspan(mixed_offset,4));
             const auto mixed_length=frame_length.u32();mixed_offset+=4;
             const auto mixed_data=std::span<const std::uint8_t>(*mixed_chunk).subspan(mixed_offset,mixed_length);
-            check(cv::net::Reader(mixed_data).u32()==0x30465243u+(version<<24)&&replay::decode_sample(mixed_data).has_value(),"checkpoint version and decode");
+            check(cv::net::Reader(mixed_data).u32()==mixed_formats[version-1]&&replay::decode_sample(mixed_data).has_value(),"checkpoint version and decode");
             if(version==9){
                 const auto resign_mixed=[](replay::Bytes& bytes){
                     cv::net::Writer checksum;checksum.u32(replay::crc32(std::span<const std::uint8_t>(bytes).first(bytes.size()-4)));

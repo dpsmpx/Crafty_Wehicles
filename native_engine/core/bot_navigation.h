@@ -291,6 +291,17 @@ inline BotPulseChoice bot_pulse_choice(const Arena& arena,PlayerId id){
     choice.fire&=~choice.reload;
     return choice;
 }
+// Lifetime work counters describe actual searches, never simulated FPS.
+struct NavWorkTotals {
+    std::uint64_t searches{},segments{},terrain{},starts{},visited{},queued{};
+    unsigned max_segments{},max_visited{},max_queued{};
+    void observe(const NavSearchStats& s){
+        ++searches;segments+=s.segment_checks;terrain+=s.terrain_checks;starts+=s.start_candidates;
+        visited+=s.visited_nodes;queued+=s.queued_nodes;
+        max_segments=std::max(max_segments,s.segment_checks);max_visited=std::max(max_visited,s.visited_nodes);
+        max_queued=std::max(max_queued,s.queued_nodes);
+    }
+};
 struct BotNavigation {
     std::optional<Vec3> waypoint;
     Vec3 destination{};
@@ -301,6 +312,7 @@ struct BotNavigation {
         opponent=id;waypoint.reset();next_plan=0;recovery=BotRecovery{};reversing=rear_clear=false;
     }
     unsigned plans{},blocked{};
+    NavWorkTotals work;
     BotRecovery recovery;
     bool reversing{},rear_clear{};
     std::vector<NavRect> obstacles;
@@ -311,7 +323,9 @@ struct BotNavigation {
             destination=target;next_plan=tick+30;++plans;
             obstacles=navigation_obstacles(arena,v,ignore_target);
             const auto& ground=arena.ground();
-            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(ground),navigation_uses_terrain(ground)?&ground:nullptr);
+            NavSearchStats search;
+            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(ground),navigation_uses_terrain(ground)?&ground:nullptr,&search);
+            work.observe(search);
             if(!waypoint)++blocked;
         }
         return waypoint;
