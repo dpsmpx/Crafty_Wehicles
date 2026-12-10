@@ -22,3 +22,8 @@ All 13 CL-R08 development branches and dev/world-expansion-01 are ancestors of W
 ## Automated integration result
 
 Integration head 3e84793259b8fb4e3cd2fa2d1212990c50dbb939 passed all six mandatory jobs: native 48592316607 and Godot 48592316717. Candidate bundle artifact 16428940713 (23,590,673 bytes) is present and not expired at inspection; publication skipped. Device acceptance remains unexecuted.
+
+
+## Branch convergence, 2026-12-10
+
+W03g c5bf176 passed native 48596935902 and Godot 48596935845 (six mandatory jobs); `main` fast-forwarded to this verified commit, including both historical divergent branches. PR #2 is merged. W03h staging was excluded by hard-coded push branch filters; both workflows now include `dev/**`. Keep main as the canonical checked source, use only one active staging branch per integration, compare ancestry before promotion, and preserve historical refs without force-push or deletion. W03h/W03i cumulative acceptance pending. Historical release publication guard remains unchanged.

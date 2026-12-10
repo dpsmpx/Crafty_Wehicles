@@ -158,8 +158,8 @@ public:
     bool import(std::string_view bytes){Definition d;return decode(bytes,d)&&replace(std::move(d));}
     std::optional<std::string> save()const{return encode(*map_);}
     bool object(PropKind kind,Vec3 point,Vec3 half,double mass,bool fixed){
-        Definition d=*map_;
         if(!location(point))return false;
+        Definition d=*map_;
         auto g=ground(d);if(!g)return false;
         point.x=std::round(point.x*2)*0.5;point.z=std::round(point.z*2)*0.5;
         point.y=g->sample(point).height+half.y;
@@ -249,8 +249,8 @@ public:
     // One atomic undo item for editing and reordering a goal. Indices
     // are zero based here; the UI presents one-based positions.
     bool configure_goal(std::size_t index,std::size_t destination,const Goal& goal){
+        if(index>=map_->goals.size()||destination>=map_->goals.size())return false;
         auto d=*map_;
-        if(index>=d.goals.size()||destination>=d.goals.size())return false;
         d.goals.erase(d.goals.begin()+static_cast<std::ptrdiff_t>(index));
         d.goals.insert(d.goals.begin()+static_cast<std::ptrdiff_t>(destination),goal);
         return replace(std::move(d));
@@ -294,14 +294,16 @@ public:
         const auto& f=*g->field;
         if(p.x<f.x_origin()||p.x>f.x_origin()+f.spacing()*double(f.width()-1)||
             p.z<f.z_origin()||p.z>f.z_origin()+f.spacing()*double(f.depth()-1))return false;
-        auto plants=map_->plants;auto best=plants.end();double distance=2.5;
-        for(auto it=plants.begin();it!=plants.end();++it){
+        const auto& original=map_->plants;auto best=original.end();double distance=2.5;
+        for(auto it=original.begin();it!=original.end();++it){
             const auto q=plant_position(*g,*it);
             const auto d=std::hypot(p.x-q.x,p.z-q.z);
             if(d<distance){distance=d;best=it;}
         }
-        if(best==plants.end())return false;
-        plants.erase(best);return set_plants(std::move(plants));
+        if(best==original.end())return false;
+        const auto index=best-original.begin();
+        auto plants=original;
+        plants.erase(plants.begin()+index);return set_plants(std::move(plants));
     }
     bool set_water(std::vector<WaterRegion> water){
         if(water==map_->water)return false;
@@ -318,18 +320,21 @@ public:
     }
     bool paint(Vec3 p,Surface surface,unsigned radius=0){
         if(!location(p)||!valid_surface(surface)||radius>3)return false;
-        auto d=*map_;auto& t=d.terrain;
+        const auto& t=map_->terrain;
         const double fx=(p.x-t.x)/t.spacing,fz=(p.z-t.z)/t.spacing;
         if(fx<0||fz<0||fx>=double(t.nx-1)||fz>=double(t.nz-1))return false;
         const auto cx=static_cast<int>(std::floor(fx)),cz=static_cast<int>(std::floor(fz));
         const int r=static_cast<int>(radius);
-        bool changed=false;
+        std::optional<Definition> candidate;
         for(int z=std::max(0,cz-r);z<=std::min(static_cast<int>(t.nz)-2,cz+r);++z)
             for(int x=std::max(0,cx-r);x<=std::min(static_cast<int>(t.nx)-2,cx+r);++x){
-                auto& cell=t.materials[static_cast<std::size_t>(z)*(t.nx-1)+static_cast<std::size_t>(x)];
-                if(cell!=surface){cell=surface;changed=true;}
+                const auto index=static_cast<std::size_t>(z)*(t.nx-1)+static_cast<std::size_t>(x);
+                if(t.materials[index]!=surface){
+                    if(!candidate)candidate.emplace(*map_);
+                    candidate->terrain.materials[index]=surface;
+                }
             }
-        return changed&&replace(std::move(d));
+        return candidate&&replace(std::move(*candidate));
     }
     bool rules(Rules rules,double limit){
         auto d=*map_;d.rules=rules;d.time_limit=limit;return replace(std::move(d));
@@ -348,17 +353,21 @@ public:
     }
     bool height(Vec3 p,double amount,unsigned radius=0,bool level=false){
         if(!location(p)||radius>3||!(level?range(amount,-20,20):range(amount,-2,2)))return false;
-        auto d=*map_;auto& t=d.terrain;
+        const auto& t=map_->terrain;
         const auto x=std::lround((p.x-t.x)/t.spacing),z=std::lround((p.z-t.z)/t.spacing);
         if(x<0||z<0||x>=long(t.nx)||z>=long(t.nz))return false;
-        const long r=radius;bool changed=false;
+        const long r=radius;std::optional<Definition> candidate;
         for(long j=std::max(0L,z-r);j<=std::min(long(t.nz)-1,z+r);++j)
             for(long i=std::max(0L,x-r);i<=std::min(long(t.nx)-1,x+r);++i){
-                auto& h=t.heights[static_cast<std::size_t>(j)*t.nx+static_cast<std::size_t>(i)];
+                const auto index=static_cast<std::size_t>(j)*t.nx+static_cast<std::size_t>(i);
+                const auto h=t.heights[index];
                 const double next=level?amount:std::clamp(h+amount,-20.0,20.0);
-                if(next!=h){h=next;changed=true;}
+                if(next!=h){
+                    if(!candidate)candidate.emplace(*map_);
+                    candidate->terrain.heights[index]=next;
+                }
             }
-        return changed&&replace(std::move(d));
+        return candidate&&replace(std::move(*candidate));
     }
     // Duplicate the element itself, never its external references. A goal copy
     // deliberately keeps its original cargo binding and is appended to the route.
@@ -386,18 +395,18 @@ public:
     // Index zero appends; otherwise one-based index from a revision-checked
     // snapshot. Native map compilation remains the final authority.
     std::optional<bool> configure_link(std::size_t index,const Link& link){
+        if(index>map_->links.size())return std::nullopt;
+        if(index&&link_values(map_->links[index-1])==link_values(link))return false;
         auto d=*map_;
-        if(index>d.links.size())return std::nullopt;
         if(index){
-            if(link_values(d.links[index-1])==link_values(link))return false;
             d.links[index-1]=link;
         }else d.links.push_back(link);
         if(!replace(std::move(d)))return std::nullopt;
         return true;
     }
     bool erase_link(std::size_t index){
+        if(!index||index>map_->links.size())return false;
         auto d=*map_;
-        if(!index||index>d.links.size())return false;
         d.links.erase(d.links.begin()+static_cast<std::ptrdiff_t>(index-1));
         return replace(std::move(d));
     }

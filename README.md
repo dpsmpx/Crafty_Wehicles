@@ -7,7 +7,7 @@
 ## Скачать и следить за разработкой
 
 - [Предварительные релизы](https://github.com/dpsmpx/Crafty_Wehicles/releases) — опубликованные сборки; на 2 декабря 2026 последняя опубликованная native preview: [v0.1.3-native-preview.4](https://github.com/dpsmpx/Crafty_Wehicles/releases/tag/v0.1.3-native-preview.4).
-- [Рабочая ветка feature/native-engine](https://github.com/dpsmpx/Crafty_Wehicles/tree/feature/native-engine) — более свежие исходники, не обязательно опубликованные APK.
+- [Основная ветка main](https://github.com/dpsmpx/Crafty_Wehicles/tree/main) — интегрированная база разработки. Незавершённые изменения проверяются в `dev/*`, затем продвигаются в `main` после CI. Не начинайте новую ветку от исторической `feature/native-engine`.
 - [CI нативного движка](https://github.com/dpsmpx/Crafty_Wehicles/actions/workflows/native-engine.yml) — Linux, Windows LAN, Android и упаковка кандидатов.
 - [ROADMAP](docs/ROADMAP.md) · [Техническое задание](docs/SPECIFICATION.md) · [Архитектура](docs/ARCHITECTURE.md) · [Нативный движок](native_engine/README.md) · [Приёмка Android](docs/ANDROID_ACCEPTANCE.md).
 

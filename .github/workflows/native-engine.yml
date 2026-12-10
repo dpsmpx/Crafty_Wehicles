@@ -1,7 +1,7 @@
 name: Native engine host CI
 on:
   push:
-    branches: ['main', 'feature/native-engine', 'dev/w02g-large-navigation', 'release/native-preview-2026-12-09']
+    branches: ['main', 'feature/native-engine', 'dev/**', 'release/native-preview-2026-12-09']
     paths:
       - 'native_engine/**'
       - '.github/workflows/native-engine.yml'

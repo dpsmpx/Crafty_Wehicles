@@ -2,7 +2,7 @@ name: Godot CI
 
 on:
   push:
-    branches: [main, 'dev/w02g-large-navigation']
+    branches: [main, 'dev/**']
     # The independent native workflow covers these source-only changes.
     # Shared release/config/bridge files and all PRs still run Godot CI.
     paths-ignore:

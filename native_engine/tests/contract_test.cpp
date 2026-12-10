@@ -593,6 +593,24 @@ int main(){
         check(original_bytes.has_value(),"history original bytes");
         Editor staged=history;
         check(&staged.design()==original,"staging shares immutable current map");
+        {
+            Editor brush=history;
+            const auto& t=brush.design().terrain;
+            const Vec3 point{t.x+t.spacing*0.25,0,t.z+t.spacing*0.25};
+            const auto surface=t.materials.front();
+            const auto height=t.heights.front();
+            const auto other=surface==Surface::gravel?Surface::sand:Surface::gravel;
+            check(!brush.paint(point,surface)&&!brush.height(point,height,0,true)&&
+                !brush.configure_goal(brush.design().goals.size(),0,Goal{})&&
+                !brush.configure_link(brush.design().links.size()+1,Link{}).has_value()&&
+                !brush.erase_link(0)&&&brush.design()==original&&brush.save()==original_bytes,
+                "no-op brush and invalid indices preserve snapshot");
+            check(brush.paint(point,other)&&brush.design().terrain.materials.front()==other&&
+                brush.undo()&&&brush.design()==original&&brush.redo(),"lazy paint retains undo redo");
+            const auto* painted=&brush.design();
+            check(brush.height(point,height+0.125,0,true)&&brush.design().terrain.heights.front()==height+0.125&&
+                brush.undo()&&&brush.design()==painted&&brush.redo(),"lazy height retains undo redo");
+        }
         auto invalid=*map;invalid.terrain.nx=66;
         check(!staged.replace(std::move(invalid))&&&staged.design()==original&&
             staged.save()==original_bytes,"failed staged replacement is atomic");
