@@ -65,8 +65,11 @@ void run(const Case& c){
     const auto ground_bytes=cv::replay::encode_ground(a->ground());
     require(ground_bytes.has_value(),c,"replay ground encode");
     const auto restored=cv::replay::decode_ground(*ground_bytes);
-    require(restored&&restored->field&&restored->field->heights()==map->terrain.heights&&
+    require(restored&&restored->field&&restored->field->heights().size()==map->terrain.heights.size()&&
         restored->field->materials()==map->terrain.materials&&restored->water==map->water,c,"replay terrain and water");
+    // Replay height samples are explicitly binary32, not the map's binary64.
+    for(std::size_t i=0;i<map->terrain.heights.size();++i)
+        require(restored->field->heights()[i]==static_cast<double>(static_cast<float>(map->terrain.heights[i])),c,"replay height wire precision");
     require(map->plants.empty()? !restored->vegetation:restored->vegetation&&restored->vegetation->plants()==map->plants,c,"replay vegetation");
     const auto begin=std::chrono::steady_clock::now();
     step(*a,c,1);step(*b,c,2);
