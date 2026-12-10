@@ -1680,6 +1680,9 @@ final class UiLanguage {
         RU.put("Vegetation automatic","Автоматическая детализация");
         RU.put("Vegetation full","Полная детализация растительности");
         RU.put("Map editor always shows vegetation. Video exports use automatic vegetation.","Редактор карты всегда показывает растительность. Видеоэкспорт использует автоматическую детализацию.");
+        RU.put("Forest course — free exploration","Лесной полигон — свободная игра");
+        RU.put("Forest target range","Лесной огневой полигон");
+        RU.put("Forest patrol — combined mission","Лесной патруль — комбинированная миссия");
         RU.put("Crossing basin — free exploration","Долина переправ — свободная игра");
         RU.put("Bridge and ford expedition","Экспедиция через мост и брод");
         RU.put("Quarry terraces — free exploration","Террасы карьера — свободная игра");

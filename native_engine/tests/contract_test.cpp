@@ -285,6 +285,64 @@ int main(){
         check(decoded&&decoded->field&&decoded->water==g->water&&
             decoded->field->materials()==basin->terrain.materials,"crossing replay ground parity");
     }
+    {
+        const auto reference=cv::engineering::contract("forest_course");
+        check(reference&&valid(*reference),"forest course reference");
+        std::set<std::string> identities;
+        for(const std::string_view key:{"forest_course","forest_range","forest_patrol"}){
+            const bool sandbox=key=="forest_course",patrol=key=="forest_patrol";
+            auto forest=cv::engineering::contract(key);
+            check(forest&&valid(*forest)&&forest->terrain.nx==65&&forest->terrain.nz==65&&
+                forest->terrain.spacing==4,"forest course terrain budget");
+            check(forest->terrain.heights==reference->terrain.heights&&
+                forest->terrain.materials==reference->terrain.materials&&forest->plants==reference->plants,
+                "forest variants share environment");
+            check(forest->objects.size()==14&&forest->water.empty()&&!forest->plants.empty()&&
+                forest->plants.size()<=max_plants,"forest cover and vegetation budget");
+            auto g=ground(*forest);check(bool(g),"forest course ground");
+            for(int x:{-48,0,48})for(int z=-100;z<=100;z+=4){
+                const Vec3 point{double(x),0,double(z)},previous{double(x),0,double(z-4)};
+                check(g->sample(point).surface==Surface::gravel&&
+                    cv::play::nav_terrain_clear(*g,previous,point),"forest drive corridors");
+                for(const auto& o:forest->objects)
+                    check(std::hypot(point.x-o.prop.center.x,point.z-o.prop.center.z)>8,"clear drive corridors");
+            }
+            check(g->sample({96,0,-48}).surface==Surface::mud,"forest off-road mud");
+            for(const auto& p:forest->plants){
+                const auto pos=plant_position(*g,p);
+                check(std::abs(pos.x)>=64&&plant_visible_on_ground(*g,pos),"vegetation outside range");
+            }
+            check(forest->targets.size()==(sandbox?0u:8u)&&forest->goals.size()==(patrol?5u:0u)&&
+                forest->time_limit==(sandbox?0:600),"forest mode objectives");
+            unsigned points=0;
+            for(const auto& target:forest->targets){
+                const auto found=std::find_if(forest->objects.begin(),forest->objects.end(),
+                    [&](const auto& o){return o.prop.id==target.body;});
+                check(found!=forest->objects.end()&&found->fixed&&found->prop.kind==PropKind::barrel&&
+                    std::abs(found->prop.center.x)==12,"actual accessible fixed target");
+                check(target.health==50||target.health==75,"target health tiers");
+                points+=target.points;
+            }
+            check(points==(sandbox?0u:1000u),"forest score budget");
+            if(patrol)check(forest->goals.back().dwell==1&&forest->rules.enabled(),"patrol finish and medals");
+            auto json=encode(*forest);Definition copy;
+            check(json&&decode(*json,copy)&&encode(copy)==json&&
+                encode(*cv::engineering::expedition_map(key))==json,"forest deterministic exchange");
+            auto rover=cv::engineering::preset(sandbox?"offroad":"pulse_rover");
+            check(rover&&instantiate(*forest,*rover),"forest vehicle admission");
+            auto session=cv::play::Session::from_map(*forest,*rover);
+            check(session&&session->sandbox_enabled()==sandbox&&session->training().has_value()==!sandbox&&
+                session->combined().has_value()==patrol&&session->advance(std::chrono::nanoseconds(8333334),{}),
+                "forest mode and first tick");
+            const auto id=cv::engineering::career_map_id(*forest);
+            check(id.starts_with(std::string(key)+"_")&&identities.insert(id).second&&
+                wb->command("map_contract",key)=="Official contract selected; choose PLAY","forest menu and identity");
+            auto bytes=cv::replay::encode_ground(*g);check(bool(bytes),"forest course replay budget");
+            auto decoded=cv::replay::decode_ground(*bytes);
+            check(decoded&&decoded->field&&decoded->field->materials()==forest->terrain.materials&&
+                decoded->vegetation&&decoded->vegetation->plants()==forest->plants,"forest course replay parity");
+        }
+    }
     // Large maps go through the same public map/editor/session paths as
     // existing contracts, rather than a second world format.
     for(const std::string_view key:{"highland_basin","ridge_expedition","dune_rally","ravine_freight","quarry_range","combined_outpost"}){

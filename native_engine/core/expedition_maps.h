@@ -298,7 +298,73 @@ inline std::optional<maps::Definition> crossing_basin(bool trial){
     }
     return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
 }
+// Forest course: shared terrain and props, distinct sandbox/training/combined
+// objectives. Clear central range lane and two alternative outer routes.
+enum class ForestCourseMode {sandbox,training,patrol};
+inline std::optional<maps::Definition> forest_course(ForestCourseMode mode){
+    maps::Definition d;auto& t=d.terrain;t.nx=t.nz=65;t.x=t.z=-128;t.spacing=4;
+    t.heights.clear();t.materials.clear();
+    const auto smooth=[](double v){v=std::clamp(v,0.0,1.0);return v*v*(3-2*v);};
+    const auto road_distance=[](double x,double z){
+        return std::min({std::abs(x),std::abs(std::abs(x)-48),std::abs(std::abs(z)-88)});
+    };
+    for(unsigned iz=0;iz<t.nz;++iz)for(unsigned ix=0;ix<t.nx;++ix){
+        const double x=t.x+t.spacing*ix,z=t.z+t.spacing*iz;
+        const double hill=smooth((road_distance(x,z)-12)/16)*
+            (2+5*std::pow(std::sin(x/24+z/29),2));
+        const double rim=3*smooth((std::max(std::abs(x),std::abs(z))-112)/16);
+        t.heights.push_back(std::round((hill+rim)*100)/100);
+    }
+    for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
+        const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
+        const double dist=road_distance(x,z);
+        t.materials.push_back(dist<10?Surface::gravel:
+            std::abs(x)>80&&z< -32?Surface::mud:Surface::grass);
+    }
+    const auto g=maps::ground(d);if(!g)return std::nullopt;
+    const auto at=[&](double x,double z,double lift){return Vec3{x,g->sample({x,0,z}).height+lift,z};};
+    d.spawn=at(0,-104,1);
+    BodyId cover=1000,target=1300;
+    for(int x:{-28,28})for(int z:{-48,0,48}){
+        d.objects.push_back({{cover++,PropKind::boulder,at(double(x),double(z),1.2),{2,1.2,2},18000,{}},true});
+    }
+    for(int z:{-64,-24,24,64})for(int x:{-12,12}){
+        const double health=z<0?50.0:75.0;
+        d.objects.push_back({{target,PropKind::barrel,at(double(x),double(z),0.9),{0.8,0.9,0.8},40,{}},true});
+        if(mode!=ForestCourseMode::sandbox)d.targets.push_back({target,health,z<0?100u:150u});
+        ++target;
+    }
+    if(mode!=ForestCourseMode::sandbox)d.time_limit=600;
+    if(mode==ForestCourseMode::patrol){
+        d.goals={{0,at(0,-64,1),6,4,100,0},
+                 {0,at(0,-24,1),6,4,100,0},
+                 {0,at(0,24,1),6,4,100,0},
+                 {0,at(0,64,1),6,4,100,0},
+                 {0,at(0,88,1),6,4,2,1}};
+        d.rules={0,0,0,180,360};
+    }
+    // Trees and bushes outside the range and the alternate drive corridors.
+    // Use the same deterministic plant recipe for all three variants.
+    for(unsigned iz=0;iz<20;++iz)for(unsigned ix=0;ix<20;++ix){
+        const auto hash=vegetation_hash(0xf03e1u+iz*20+ix);
+        const unsigned kind=hash%5;
+        Plant p{kind<2?PlantKind::tree:kind<4?PlantKind::bush:PlantKind::grass,
+            ix*3276+512+((hash>>8)&2047u),iz*3276+512+((hash>>19)&2047u),(hash>>4)&15u};
+        const auto pos=plant_position(*g,p);
+        if(std::abs(pos.x)<64||road_distance(pos.x,pos.z)<16||
+            !plant_visible_on_ground(*g,pos))continue;
+        if(std::any_of(d.objects.begin(),d.objects.end(),[&](const auto& o){
+            return std::hypot(pos.x-o.prop.center.x,pos.z-o.prop.center.z)<8;
+        }))continue;
+        if(d.plants.size()==max_plants)break;
+        d.plants.push_back(p);
+    }
+    return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
+}
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    if(key=="forest_course")return forest_course(ForestCourseMode::sandbox);
+    if(key=="forest_range")return forest_course(ForestCourseMode::training);
+    if(key=="forest_patrol")return forest_course(ForestCourseMode::patrol);
     if(key=="crossing_basin"||key=="crossing_trial")return crossing_basin(key=="crossing_trial");
     if(key=="quarry_terraces"||key=="quarry_haul")return quarry_terraces(key=="quarry_haul");
     if(key=="desert_basin"||key=="desert_circuit")return desert_basin(key=="desert_circuit");
