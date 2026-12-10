@@ -146,6 +146,7 @@ class Workbench {
     std::string shared_submitted_;
     std::chrono::steady_clock::time_point shared_due_{};
     maps::Editor map_editor_;
+    std::optional<std::string> map_identity_cache_;
     bool map_enabled_=false,map_editing_=false;
     std::string last_draft_trial_;
     std::optional<Design> last_draft_trial_design_;
@@ -531,6 +532,7 @@ class Workbench {
         return fault_text(f);
     }
     void map_changed(){
+        map_identity_cache_.reset();
         auto g=maps::ground(map_editor_.design());if(g)map_ground_=std::move(*g);
         map_selected_.reset();clear_map_stage();invalidate();++terrain_revision_;
     }
@@ -1729,7 +1731,8 @@ public:
                 auto next=play::Session::from_map(map_editor_.design(),editor_.design());
                 if(!next)return "Map/vehicle invalid or body budget exceeded";
                 session_=std::move(*next);
-                career_map_=engineering::career_map_id(map_editor_.design());
+                if(!map_identity_cache_)map_identity_cache_=engineering::career_map_id(map_editor_.design());
+                career_map_=*map_identity_cache_;
             }else{
                 const std::string_view reason=design_admission(editor_.design());
                 if(reason!="OK")return std::string(reason);

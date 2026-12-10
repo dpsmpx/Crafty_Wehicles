@@ -2,6 +2,9 @@
 #include "map_json.h"
 #include "expedition_maps.h"
 #include <cstdint>
+#include <array>
+#include <iterator>
+#include <mutex>
 namespace cv::engineering {
 using namespace cv::physics;
 // Built-in recipes use the same validated catalog and blueprint as user cars.
@@ -291,33 +294,126 @@ inline std::optional<maps::Definition> contract(std::string_view key){
     if(!maps::valid(d))return std::nullopt;
     return d;
 }
-// Non-security local record identity: canonical validated map bytes plus a
-// stable label for exact built-in courses. Modified maps get a custom ID.
-inline std::string career_map_id(const maps::Definition& map){
-    const auto bytes=maps::encode(map);if(!bytes)return {};
-    std::string key="custom";
-    const auto same=[&](const maps::Definition& candidate){return maps::encode(candidate)==bytes;};
-    if(same(maps::proving_ground()))key="bridge";
-    else if(same(yard(false)))key="delivery";
-    else if(same(yard(true)))key="crane";
-    else if(same(pulse_yard()))key="pulse";
-    else {
-        for(const auto name:{"mixed_surface","parking","ridge_crossing","switchback_yard","two_cargo","hill_haul","recovery","bridge_freight","high_transfer","combined_patrol","combined_freight","boulder_yard","rock_pass","woodland_trail","forest_expedition","water_proving_ground","highland_basin","ridge_expedition","ravine_freight","quarry_range","combined_outpost","river_valley","river_valley_freight","alpine_pass","alpine_ascent","desert_basin","quarry_terraces","quarry_haul","crossing_basin","crossing_trial","forest_course","forest_range","forest_patrol"}){
-            auto d=contract(name);if(d&&same(*d)){key=name;break;}
-        }
-        if(key=="custom")for(const auto name:{"engineering","freight","training","engineering_precision","freight_precision","training_precision"}){
-            auto d=career_challenge(name);if(d&&same(*d)){key=std::string("challenge_")+name;break;}
-        }
-        if(key=="custom")for(const auto name:{"sprint","slalom","endurance","dune_rally","desert_circuit"}){
-            auto d=race_trial(name);if(d&&same(*d)){key=std::string("race_")+name;break;}
-        }
+// Non-security local record identity. Preserve original precedence and
+// canonical bytes; dimensions are an exact integer prefilter, never a proof
+// of identity. The bounded index retains only size/hash per immutable recipe.
+enum class CareerRecipeKind {bridge,delivery,crane,pulse,contract,challenge,race};
+struct CareerRecipe {std::string_view key;CareerRecipeKind kind;unsigned nx,nz;};
+inline constexpr CareerRecipe career_recipes[]{
+    {"bridge",CareerRecipeKind::bridge,9,33},
+    {"delivery",CareerRecipeKind::delivery,17,25},
+    {"crane",CareerRecipeKind::crane,17,25},
+    {"pulse",CareerRecipeKind::pulse,17,25},
+    {"mixed_surface",CareerRecipeKind::contract,25,33},
+    {"parking",CareerRecipeKind::contract,25,33},
+    {"ridge_crossing",CareerRecipeKind::contract,25,33},
+    {"switchback_yard",CareerRecipeKind::contract,25,33},
+    {"two_cargo",CareerRecipeKind::contract,25,33},
+    {"hill_haul",CareerRecipeKind::contract,25,33},
+    {"recovery",CareerRecipeKind::contract,25,33},
+    {"bridge_freight",CareerRecipeKind::contract,17,33},
+    {"high_transfer",CareerRecipeKind::contract,25,33},
+    {"combined_patrol",CareerRecipeKind::contract,17,25},
+    {"combined_freight",CareerRecipeKind::contract,17,25},
+    {"boulder_yard",CareerRecipeKind::contract,33,33},
+    {"rock_pass",CareerRecipeKind::contract,65,65},
+    {"woodland_trail",CareerRecipeKind::contract,33,33},
+    {"forest_expedition",CareerRecipeKind::contract,33,33},
+    {"water_proving_ground",CareerRecipeKind::contract,65,65},
+    {"highland_basin",CareerRecipeKind::contract,33,33},
+    {"ridge_expedition",CareerRecipeKind::contract,33,33},
+    {"ravine_freight",CareerRecipeKind::contract,33,33},
+    {"quarry_range",CareerRecipeKind::contract,33,33},
+    {"combined_outpost",CareerRecipeKind::contract,33,33},
+    {"river_valley",CareerRecipeKind::contract,65,65},
+    {"river_valley_freight",CareerRecipeKind::contract,65,65},
+    {"alpine_pass",CareerRecipeKind::contract,65,65},
+    {"alpine_ascent",CareerRecipeKind::contract,65,65},
+    {"desert_basin",CareerRecipeKind::contract,65,65},
+    {"quarry_terraces",CareerRecipeKind::contract,65,65},
+    {"quarry_haul",CareerRecipeKind::contract,65,65},
+    {"crossing_basin",CareerRecipeKind::contract,65,65},
+    {"crossing_trial",CareerRecipeKind::contract,65,65},
+    {"forest_course",CareerRecipeKind::contract,65,65},
+    {"forest_range",CareerRecipeKind::contract,65,65},
+    {"forest_patrol",CareerRecipeKind::contract,65,65},
+    {"engineering",CareerRecipeKind::challenge,9,33},
+    {"freight",CareerRecipeKind::challenge,17,25},
+    {"training",CareerRecipeKind::challenge,17,25},
+    {"engineering_precision",CareerRecipeKind::challenge,25,33},
+    {"freight_precision",CareerRecipeKind::challenge,17,25},
+    {"training_precision",CareerRecipeKind::challenge,17,25},
+    {"sprint",CareerRecipeKind::race,25,33},
+    {"slalom",CareerRecipeKind::race,25,33},
+    {"endurance",CareerRecipeKind::race,25,33},
+    {"dune_rally",CareerRecipeKind::race,33,33},
+    {"desert_circuit",CareerRecipeKind::race,65,65},
+};
+inline std::optional<maps::Definition> career_recipe_map(const CareerRecipe& r){
+    switch(r.kind){
+        case CareerRecipeKind::bridge:return maps::proving_ground();
+        case CareerRecipeKind::delivery:return yard(false);
+        case CareerRecipeKind::crane:return yard(true);
+        case CareerRecipeKind::pulse:return pulse_yard();
+        case CareerRecipeKind::contract:return contract(r.key);
+        case CareerRecipeKind::challenge:return career_challenge(r.key);
+        case CareerRecipeKind::race:return race_trial(r.key);
     }
+    return std::nullopt;
+}
+inline std::string career_recipe_label(const CareerRecipe& r){
+    return (r.kind==CareerRecipeKind::challenge?"challenge_":r.kind==CareerRecipeKind::race?"race_":"")+std::string(r.key);
+}
+inline std::uint64_t career_hash(std::string_view bytes){
     std::uint64_t hash=14695981039346656037ull;
-    for(unsigned char c:*bytes){hash^=c;hash*=1099511628211ull;}
+    for(unsigned char c:bytes){hash^=c;hash*=1099511628211ull;}
+    return hash;
+}
+inline std::string career_identity(std::string_view key,std::uint64_t hash){
     const char* hex="0123456789abcdef";
     std::string suffix(16,'0');
     for(std::size_t i=16;i>0;--i){suffix[i-1]=hex[hash&15u];hash>>=4;}
-    return key+"_"+suffix;
+    return std::string(key)+"_"+suffix;
+}
+struct CareerLookupWork {std::size_t index_builds{},exact_compares{},recipe_builds{};};
+struct CareerFingerprint {
+    std::once_flag ready;
+    std::size_t size{};
+    std::uint64_t hash{};
+    bool valid{};
+};
+inline std::string career_map_id(const maps::Definition& map,CareerLookupWork* work=nullptr){
+    if(work)*work={};
+    const auto bytes=maps::encode(map);if(!bytes)return {};
+    const auto hash=career_hash(*bytes);
+    static std::array<CareerFingerprint,std::size(career_recipes)> index{};
+    for(std::size_t i=0;i<std::size(career_recipes);++i){
+        const auto& recipe=career_recipes[i];
+        if(recipe.nx!=map.terrain.nx||recipe.nz!=map.terrain.nz)continue;
+        auto& entry=index[i];
+        // Reuse temporary canonical bytes if this call initializes the slot.
+        // On a warm hit regenerate just the candidate for exact comparison.
+        std::optional<std::string> candidate_bytes;
+        const auto generate=[&]{
+            if(work)++work->recipe_builds;
+            if(auto candidate=career_recipe_map(recipe))candidate_bytes=maps::encode(*candidate);
+        };
+        std::call_once(entry.ready,[&]{
+            if(work)++work->index_builds;
+            generate();
+            if(candidate_bytes){
+                entry.size=candidate_bytes->size();
+                entry.hash=career_hash(*candidate_bytes);
+                entry.valid=true;
+            }
+        });
+        if(!entry.valid||entry.size!=bytes->size()||entry.hash!=hash)continue;
+        if(!candidate_bytes)generate();
+        if(work)++work->exact_compares;
+        // A hash collision can never give a custom map an official label.
+        if(candidate_bytes&&*candidate_bytes==*bytes)return career_identity(career_recipe_label(recipe),hash);
+    }
+    return career_identity("custom",hash);
 }
 struct Lesson {
     std::string_view key,preset_key;

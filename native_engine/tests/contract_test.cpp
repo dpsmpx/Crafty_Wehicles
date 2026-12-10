@@ -546,6 +546,44 @@ int main(){
     check(cv::engineering::career_map_id(modified).starts_with("custom_"),"modified challenge gets custom identity");
     auto multi=cv::engineering::contract("two_cargo");
     check(multi&&multi->goals.size()==6&&multi->goals[2].body!=multi->goals[5].body&&multi->goals[2].condition==CargoCondition::released&&multi->goals[5].condition==CargoCondition::released,"two independent cargo deliveries");
+    {
+        using namespace cv::engineering;
+        // Independent legacy oracle: no dimension or fingerprint filtering.
+        const auto legacy=[](const Definition& map){
+            const auto bytes=encode(map);if(!bytes)return std::string{};
+            std::string label="custom";
+            for(const auto& recipe:career_recipes){
+                const auto candidate=career_recipe_map(recipe);
+                if(candidate&&encode(*candidate)==bytes){label=career_recipe_label(recipe);break;}
+            }
+            return career_identity(label,career_hash(*bytes));
+        };
+        Definition unknown;
+        CareerLookupWork work;
+        check(career_map_id(unknown,&work)==legacy(unknown)&&work.recipe_builds==0&&
+            work.index_builds==0&&work.exact_compares==0,"unmatched grid skips catalogue");
+        auto invalid=unknown;invalid.terrain.nx=66;
+        check(career_map_id(invalid,&work).empty()&&work.recipe_builds==0,"invalid map skips index");
+        std::set<std::string> labels;
+        for(const auto& recipe:career_recipes){
+            check(labels.insert(career_recipe_label(recipe)).second,"unique career recipe label");
+            const auto map=career_recipe_map(recipe);
+            check(map&&map->terrain.nx==recipe.nx&&map->terrain.nz==recipe.nz,"career grid descriptor parity");
+            const auto expected=legacy(*map);
+            check(career_map_id(*map,&work)==expected,"indexed career identity legacy parity");
+            check(career_map_id(*map,&work)==expected&&work.index_builds==0&&
+                work.recipe_builds==1&&work.exact_compares==1,"warm official lookup generates one candidate");
+            auto bytes=encode(*map);Definition copy;
+            check(bytes&&decode(*bytes,copy)&&career_map_id(copy)==expected,"import identity parity");
+        }
+        auto edited=contract("forest_patrol");
+        check(bool(edited),"edited identity fixture");
+        edited->goals.back().radius+=0.125;
+        check(career_map_id(*edited,&work)==legacy(*edited)&&
+            career_map_id(*edited,&work).starts_with("custom_")&&work.index_builds==0&&
+            work.recipe_builds==0&&work.exact_compares==0,"warm custom lookup avoids recipe generation");
+        std::cout<<"career catalogue "<<std::size(career_recipes)<<" entries; warm official 1 recipe, custom 0\\n";
+    }
     const auto selected_map=wb->command("map_export");
     check(wb->command("map_contract","invalid")=="Invalid official contract"&&wb->command("map_export")==selected_map,"invalid contract preserves map");
     std::cout<<"contract schema, admission, integrity, medals and editor checks passed\n";

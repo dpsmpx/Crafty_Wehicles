@@ -18,3 +18,7 @@ All 13 CL-R08 development branches and dev/world-expansion-01 are ancestors of W
 - Exercise all new W01–W03 maps, complete actual bridge/ford, ascent, freight, desert circuit and forest training/patrol routes. Check physics 120 Hz, frame pacing, terrain LOD, vegetation, water, collision and replay/export on physical devices.
 - Two devices: Wi-Fi/hotspot/direct-IP/optional Wi-Fi Direct and Bluetooth invitation transfer, game and shared-editor rooms, custom ports, cancellation/reopen/pause, full and available room ordering, game/editor/all filters, Highland capture 2x2, no stale callbacks or persisted credentials. TLS admission remains explicit. Check multiple interfaces/VPN, permission denial and network isolation.
 - Editor, save/load, import/export, career, replay and video export regressions; RU/EN and controller/touch. Record physical test outcomes separately before declaring readiness.
+
+## Automated integration result
+
+Integration head 3e84793259b8fb4e3cd2fa2d1212990c50dbb939 passed all six mandatory jobs: native 48592316607 and Godot 48592316717. Candidate bundle artifact 16428940713 (23,590,673 bytes) is present and not expired at inspection; publication skipped. Device acceptance remains unexecuted.

@@ -97,6 +97,11 @@ inline std::optional<std::string> encode(const Definition& d){
     const bool moving=training||std::any_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.motion.has_value();});
     const bool extended=moving||std::any_of(d.goals.begin(),d.goals.end(),[](const auto& g){return g.condition!=CargoCondition::any;});
     std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(rocky?9:physical?8:planted?7:wet?6:rules?5:training?4:moving?3:extended?2:1);
+    // The validated schema bounds each collection. Reserve a modest
+    // estimate; actual canonical bytes and final size limit are unchanged.
+    out.reserve(std::min<std::size_t>(json::max_bytes,256+d.terrain.heights.size()*8+
+        d.terrain.materials.size()*2+d.objects.size()*160+d.bridges.size()*160+
+        d.links.size()*144+d.goals.size()*96+d.targets.size()*32+d.plants.size()*24+d.water.size()*64));
     auto row=[&](std::initializer_list<double> values){
         out+='[';bool first=true;
         for(double n:values){if(!first)out+=',';first=false;domain::write_number(out,n);}out+=']';
