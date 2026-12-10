@@ -63,7 +63,60 @@ inline void populate_forest(maps::Definition& d){
     d.plants.clear();
     for(const auto& entry:candidates){if(d.plants.size()==max_plants)break;d.plants.push_back(entry.second);}
 }
+// Original river valley: a shallow gravel ford in the central lane,
+// deeper side channels, sandy banks, wooded slopes and a dry staging pad.
+inline std::optional<maps::Definition> river_valley(bool freight){
+    maps::Definition d;auto& t=d.terrain;t.nx=t.nz=65;t.x=t.z=-128;t.spacing=4;
+    t.heights.clear();t.materials.clear();
+    const auto smooth=[](double v){v=std::clamp(v,0.0,1.0);return v*v*(3-2*v);};
+    for(unsigned iz=0;iz<t.nz;++iz)for(unsigned ix=0;ix<t.nx;++ix){
+        const double x=t.x+t.spacing*ix,z=t.z+t.spacing*iz;
+        const double side=smooth((std::abs(x)-12)/24);
+        const double bank=smooth((std::abs(z)-4)/12);
+        const double hill=side*bank*(2+5*std::pow(std::sin(x/26+z/42),2));
+        const double bed=-0.25-2.75*side;
+        const double rim=3*smooth((std::max(std::abs(x),std::abs(z))-112)/16);
+        t.heights.push_back(std::round((bed*(1-bank)+(0.75+hill)*bank+rim)*100)/100);
+    }
+    for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
+        const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
+        t.materials.push_back(std::abs(x)<12?Surface::gravel:std::abs(z)<16?Surface::sand:
+            std::abs(z)<24?Surface::mud:Surface::grass);
+    }
+    d.water={{-112,-12,112,12,0}};
+    const auto g=maps::ground(d);if(!g)return std::nullopt;
+    const auto at=[&](double x,double z,double lift){return Vec3{x,g->sample({x,0,z}).height+lift,z};};
+    d.spawn=at(0,-100,1);
+    BodyId id=1000;
+    for(int x:{-44,44})for(int z:{-72,-40,40,72}){
+        d.objects.push_back({{id++,PropKind::boulder,at(double(x),double(z),0.9),{1.5,0.9,1.5},10000,{}},true});
+    }
+    if(freight){
+        constexpr BodyId cargo=1200;
+        d.objects.push_back({{cargo,PropKind::crate,at(0,-84,0.5),{0.5,0.5,0.5},25,{}},false});
+        d.goals.push_back({cargo,at(0,-84,0.5),4,3,2,0.1,maps::CargoCondition::attached});
+        for(int z:{-36,36,80})d.goals.push_back({cargo,at(0,double(z),0.5),7,4,8,0.1,maps::CargoCondition::attached});
+        d.goals.push_back({cargo,at(0,100,0.5),7,3,0.5,1,maps::CargoCondition::released});
+        d.time_limit=900;d.rules={0,0,0,240,480};
+    }
+    // A deterministic, bounded placement grid; no plants on the ford,
+    // cargo route, water or near the fixed rocks.
+    for(unsigned iz=0;iz<16;++iz)for(unsigned ix=0;ix<16;++ix){
+        const auto hash=vegetation_hash(0x71a1u+iz*16+ix);
+        const unsigned kind=hash%5;
+        Plant p{kind<2?PlantKind::tree:kind<4?PlantKind::bush:PlantKind::grass,
+            ix*4096+1024+((hash>>8)&2047u),iz*4096+1024+((hash>>19)&2047u),(hash>>4)&15u};
+        const auto pos=plant_position(*g,p);
+        if(std::abs(pos.x)<20||std::abs(pos.z)<24||!plant_visible_on_ground(*g,pos))continue;
+        if(std::any_of(d.objects.begin(),d.objects.end(),[&](const auto& o){
+            return std::hypot(pos.x-o.prop.center.x,pos.z-o.prop.center.z)<6;
+        }))continue;
+        d.plants.push_back(p);
+    }
+    return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
+}
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    if(key=="river_valley"||key=="river_valley_freight")return river_valley(key=="river_valley_freight");
     if(key=="boulder_yard"){
         maps::Definition d;auto& t=d.terrain;t.nx=t.nz=33;t.x=t.z=-32;t.spacing=2;
         t.heights.assign(33*33,0);t.materials.assign(32*32,Surface::gravel);

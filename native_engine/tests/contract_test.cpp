@@ -107,6 +107,36 @@ int main(){
         check(vehicle&&instantiate(*map,*vehicle),"official contract vehicle admission");
         check(wb->command("map_contract",key)=="Official contract selected; choose PLAY","contract selection");
     }
+    for(const std::string_view key:{"river_valley","river_valley_freight"}){
+        const bool freight=key=="river_valley_freight";
+        auto valley=cv::engineering::contract(key);
+        check(valley&&valid(*valley)&&valley->terrain.nx==65&&valley->terrain.nz==65&&valley->terrain.spacing==4,"river valley geometry");
+        auto river_ground=ground(*valley);check(bool(river_ground),"river valley ground");
+        const auto ford=river_ground->water_at({0,0,0}),channel=river_ground->water_at({64,0,0});
+        check(ford&&std::abs(ford->depth-0.25)<1e-8&&channel&&std::abs(channel->depth-3)<1e-8,"ford and deep channel");
+        check(!river_ground->water_at(valley->spawn)&&river_ground->sample({0,0,-36}).normal.y>0.98,"dry staging and approach");
+        check(river_ground->sample({0,0,0}).surface==Surface::gravel&&river_ground->sample({64,0,0}).surface==Surface::sand&&
+            river_ground->sample({64,0,20}).surface==Surface::mud,"distinct physical surfaces");
+        check(valley->plants.size()>40&&valley->plants.size()<=cv::physics::max_plants,"bounded valley vegetation");
+        for(const auto& plant:valley->plants){
+            const auto pos=cv::physics::plant_position(*river_ground,plant);
+            check(std::abs(pos.x)>=20&&std::abs(pos.z)>=24&&cv::physics::plant_visible_on_ground(*river_ground,pos),"vegetation off freight route and water");
+        }
+        auto json=encode(*valley);Definition copy;
+        check(json&&decode(*json,copy)&&encode(copy)==json&&encode(*cv::engineering::contract(key))==json,"deterministic valley map exchange");
+        auto rover=cv::engineering::preset(freight?"tow":"offroad");
+        check(rover&&instantiate(*valley,*rover),"river valley admission");
+        auto session=cv::play::Session::from_map(*valley,*rover);
+        check(session&&session->sandbox_enabled()==!freight&&session->advance(std::chrono::nanoseconds(8333334),{}),"river valley first tick and mode");
+        if(freight)check(valley->goals.size()==5&&valley->goals.front().condition==CargoCondition::attached&&
+            valley->goals.back().condition==CargoCondition::released,"valley freight sequence");
+        else check(valley->goals.empty()&&valley->time_limit==0,"valley free exploration");
+        check(cv::engineering::career_map_id(*valley).starts_with(std::string(key)+"_")&&
+            wb->command("map_contract",key)=="Official contract selected; choose PLAY","river valley menu and identity");
+        auto bytes=cv::replay::encode_ground(*river_ground);check(bool(bytes),"valley replay budget");
+        auto decoded=cv::replay::decode_ground(*bytes);
+        check(decoded&&decoded->water==valley->water&&decoded->vegetation&&decoded->vegetation->plants()==valley->plants,"valley replay water and vegetation parity");
+    }
     // Large maps go through the same public map/editor/session paths as
     // existing contracts, rather than a second world format.
     for(const std::string_view key:{"highland_basin","ridge_expedition","dune_rally","ravine_freight","quarry_range","combined_outpost"}){

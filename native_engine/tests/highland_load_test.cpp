@@ -48,7 +48,7 @@ void cache_lifecycle(){
     stats={};require(cache.clear(*ground,0,0,a,b,&stats)==nav_terrain_clear(*ground,a,b)&&stats.terrain_checks==1,"unprepared cache falls back to exact test");
     cache.prepare(*ground,small,2,2);stats={};
     require(cache.clear(*ground,-1,0,a,b,&stats)==nav_terrain_clear(*ground,a,b)&&stats.terrain_checks==1,"invalid edge index falls back to exact test");
-    std::cout<<"HIGHLAND_LOAD cache_object_bytes="<<sizeof(NavTerrainCache)<<" max_edge_slots=16900\\n";
+    std::cout<<"HIGHLAND_LOAD cache_object_bytes="<<sizeof(NavTerrainCache)<<" max_edge_slots=16900\n";
 }
 void route_baseline(){
     auto ground=cv::maps::ground(highland_battlefield());

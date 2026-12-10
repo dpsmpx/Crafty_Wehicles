@@ -21,6 +21,9 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Highland battlefield (256 × 256 m)",false).equals("Highland battlefield (256 × 256 m)"));
         check(UiLanguage.text("Highland LAN supports duel and teams only",true).equals("Сетевая карта «Нагорье» доступна только в дуэли и командном бою"));
         check(UiLanguage.text("Free for all",true).equals("Каждый за себя"));
+        check(UiLanguage.text("River valley — free exploration",true).equals("Речная долина — свободная игра"));
+        check(UiLanguage.text("River valley freight",true).equals("Грузоперевозка через речную долину"));
+        check(UiLanguage.text("River valley freight",false).equals("River valley freight"));
         check(UiLanguage.text("Zone capture 2 vs 2",true).equals("Захват зон 2 на 2"));
         check(UiLanguage.text("Sprint race vs AI",true).equals("Спринт против ИИ"));
         check(UiLanguage.text("AI race records",true).equals("Рекорды гонок против ИИ"));
