@@ -1260,3 +1260,6 @@ Large heightfields only: exact grid/triangle/water interval traversal, provision
 
 ### W02g3 — Highland battlefield offline modes (CI pending)
 Base 37a773e: Native 48323979394 and 48325330078 passed all required jobs. Separate 256 m symmetric arena with 65×65 terrain, hills, two side basins, dry lanes, fixed cover, rim walls and four checked pads. Offline duel/2v2 actions, RU/EN, existing match rules and AI; regression fixtures. Spawn heading remains legacy, full balance and physical acceptance open. Next large capture objectives and LAN integration; no wire or physics change.
+
+### W02g4a — Highland capture and objective assignment (CI pending)
+W02g3 checkpoint revalidation: Native 48481768160 queued at inspection. Three 9 m capture zones, existing scoring, center/flank AI assignments and surviving-bot fallback, shared live/replay marker layout, RU/EN menu and regression coverage. Legacy offline and LAN unchanged; geometry-based layout identity restricted to current built-in offline map. W02g4b: spawn headings, performance and balance; W02g5 LAN integration remains open.

@@ -22,7 +22,7 @@ public final class UiNavigationTest {
                 check(!UiLanguage.text(a.label,true).equals(a.label),"Russian label "+a.id);
             }
         }
-        check(ids.size()==76,"existing actions, expedition maps and two highland matches");
+        check(ids.size()==77,"existing actions, expedition maps and three highland matches");
         // Independent legacy action signatures: retain every command and argument.
         String[] expected={
             "map_demo|SANDBOX|COMMAND|map_demo||-1",
@@ -43,6 +43,7 @@ public final class UiNavigationTest {
             "match_teams|COMBAT|COMMAND|match_teams||-1",
             "match_highland_duel|COMBAT|COMMAND|match_highland_duel||-1",
             "match_highland_teams|COMBAT|COMMAND|match_highland_teams||-1",
+            "match_highland_capture|COMBAT|COMMAND|match_highland_capture||-1",
             "match_free|COMBAT|COMMAND|match_free||-1",
             "match_capture|COMBAT|COMMAND|match_capture||-1",
             "match_service_duel|COMBAT|COMMAND|match_service_duel||-1",
@@ -116,6 +117,6 @@ public final class UiNavigationTest {
         check(CvPalette.contrast(CvPalette.BACKGROUND,CvPalette.ACCENT)>=4.5,"primary button contrast");
         check(CvPalette.contrast(CvPalette.BORDER,CvPalette.PANEL)>=3.0,"control border contrast");
         check(CvPalette.TOUCH_DP>=48,"touch target");
-        System.out.println("UI navigation, palette and 76 actions passed");
+        System.out.println("UI navigation, palette and 77 actions passed");
     }
 }

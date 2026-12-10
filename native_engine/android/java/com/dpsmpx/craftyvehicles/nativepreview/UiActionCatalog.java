@@ -48,6 +48,7 @@ final class UiActionCatalog {
         new Action("match_teams","Team match 2 vs 2",Group.COMBAT,Kind.COMMAND,"match_teams","",-1),
         new Action("match_highland_duel","Highland duel",Group.COMBAT,Kind.COMMAND,"match_highland_duel","",-1),
         new Action("match_highland_teams","Highland battle 2 vs 2",Group.COMBAT,Kind.COMMAND,"match_highland_teams","",-1),
+        new Action("match_highland_capture","Highland capture 2 vs 2",Group.COMBAT,Kind.COMMAND,"match_highland_capture","",-1),
         new Action("match_free","Free for all",Group.COMBAT,Kind.COMMAND,"match_free","",-1),
         new Action("match_capture","Zone capture 2 vs 2",Group.COMBAT,Kind.COMMAND,"match_capture","",-1),
         new Action("match_service_duel","Service duel",Group.COMBAT,Kind.COMMAND,"match_service_duel","",-1),

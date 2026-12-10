@@ -3,6 +3,25 @@
 #include "render_links.h"
 #include "circuit_layout.h"
 
+namespace cv::play {
+// Only Highland currently supports expanded offline capture. Archived
+// ground dimensions identify that built-in layout; LAN remains legacy.
+inline bool highland_capture_layout(const physics::Ground& g){
+    return g.field&&g.field->width()==65&&g.field->depth()==65&&
+        g.field->spacing()==4&&g.field->x_origin()==-128&&g.field->z_origin()==-128;
+}
+inline constexpr std::array<double,3> highland_capture_x{{0,-28,28}};
+inline double offline_zone_x(unsigned zone,bool highland){
+    return highland?highland_capture_x[zone]:net::capture_x[zone];
+}
+inline double offline_zone_radius(bool highland){return highland?9.0:net::capture_radius;}
+inline bool inside_offline_zone(const physics::Ground& g,physics::Vec3 p,unsigned zone,bool highland){
+    if(zone>=net::capture_x.size()||!physics::finite(p))return false;
+    if(!highland)return net::inside_capture(p,zone);
+    return std::abs(p.y-g.sample(p).height-1)<=3&&
+        std::hypot(p.x-offline_zone_x(zone,true),p.z)<=offline_zone_radius(true);
+}
+}
 namespace cv::render {
 struct CargoMarker {double x{},z{},radius{};};
 inline bool valid_cargo_marker(const CargoMarker& marker){
@@ -15,14 +34,15 @@ inline void append_cargo_marker(Batches& batches,const physics::Ground& ground,c
     const std::array<Vec3,4> corners{point+Vec3{-radius,0,-radius},point+Vec3{radius,0,-radius},point+Vec3{radius,0,radius},point+Vec3{-radius,0,radius}};
     for(unsigned k=0;k<4;++k)append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
 }
-inline void append_capture_markers(Batches& batches,const physics::Ground& ground,const net::CaptureState& capture){
+inline void append_capture_markers(Batches& batches,const physics::Ground& ground,const net::CaptureState& capture,bool highland=false){
         for(unsigned zone=0;zone<net::capture_x.size();++zone){
             const auto mask=capture.zone(zone);
             const Vec3 tint=mask==1?Vec3{0.25,0.55,1}:mask==2?Vec3{1,0.35,0.25}:mask==3?Vec3{1,0.8,0.2}:Vec3{0.5,0.8,0.5};
             constexpr unsigned segments=32;
             for(unsigned k=0;k<segments;++k){
                 const double a=6.283185307179586*double(k)/segments,b=6.283185307179586*double(k+1)/segments;
-                Vec3 from{net::capture_x[zone]+net::capture_radius*std::cos(a),0,net::capture_radius*std::sin(a)},to{net::capture_x[zone]+net::capture_radius*std::cos(b),0,net::capture_radius*std::sin(b)};
+                const double x=play::offline_zone_x(zone,highland),radius=play::offline_zone_radius(highland);
+                Vec3 from{x+radius*std::cos(a),0,radius*std::sin(a)},to{x+radius*std::cos(b),0,radius*std::sin(b)};
                 from.y=ground.sample(from).height+0.07;to.y=ground.sample(to).height+0.07;
                 append_link(batches,from,to,0.08,tint);
             }

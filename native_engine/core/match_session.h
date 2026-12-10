@@ -92,12 +92,12 @@ inline double race_speed_limit(Surface surface,double steer){
     const double base=surface==Surface::ice?4:surface==Surface::mud?5:surface==Surface::gravel?7:surface==Surface::grass?6:9;
     return base*(1-0.45*std::clamp(std::abs(steer),0.0,1.0));
 }
-inline unsigned offline_capture_mask(const Arena& arena){
+inline unsigned offline_capture_mask(const Arena& arena,bool highland=false){
     unsigned mask=0;
     for(const auto& [id,v]:arena.vehicles())if(v.cab_operational()){
         const unsigned side=id==1||arena.allies(1,id)?0u:1u;
         for(unsigned zone=0;zone<net::capture_x.size();++zone)
-            if(net::inside_capture(v.body().pose().center,zone))mask|=1u<<(2*zone+side);
+            if(inside_offline_zone(arena.ground(),v.body().pose().center,zone,highland))mask|=1u<<(2*zone+side);
     }
     return mask;
 }
@@ -109,9 +109,33 @@ inline MatchResult offline_capture_result(const net::CaptureState& score,unsigne
         default:return MatchResult::running;
     }
 }
-inline Vec3 capture_bot_goal(PlayerId id){
-    const unsigned zone=id==3?1u:id==4?2u:0u;
-    return {net::capture_x[zone],1,0};
+inline Vec3 capture_bot_goal(PlayerId id,bool highland=false){
+    // Southern ally takes east, northern flank bot takes west, other
+    // opponent contests the center. Human chooses their own objective.
+    const unsigned zone=highland?(id==3?2u:id==4?1u:0u):(id==3?1u:id==4?2u:0u);
+    return {offline_zone_x(zone,highland),1,0};
+}
+inline Vec3 highland_capture_goal(const Arena& arena,PlayerId id){
+    const auto* v=arena.vehicle(id);
+    const auto preferred=capture_bot_goal(id,true);
+    if(!v)return preferred;
+    const PlayerId partner=id==2?4:id==4?2:1;
+    const auto* ally=arena.vehicle(partner);
+    if(ally&&ally->cab_operational())return preferred;
+    const auto center=v->body().pose().center;
+    // Do not repeatedly abandon a held zone when the partner is lost.
+    for(unsigned zone=0;zone<net::capture_x.size();++zone)
+        if(inside_offline_zone(arena.ground(),center,zone,true))return {offline_zone_x(zone,true),1,0};
+    const auto mask=offline_capture_mask(arena,true);
+    const unsigned own=id==3?1u:2u;
+    double best=std::numeric_limits<double>::infinity();Vec3 goal=preferred;
+    for(unsigned zone=0;zone<net::capture_x.size();++zone){
+        if(((mask>>(2*zone))&3u)==own)continue;
+        const Vec3 p{offline_zone_x(zone,true),1,0};
+        const double distance=std::hypot(center.x-p.x,center.z-p.z);
+        if(distance<best){best=distance;goal=p;}
+    }
+    return goal;
 }
 inline maps::Definition match_yard(){
     maps::Definition d;d.terrain.nx=d.terrain.nz=33;d.terrain.x=d.terrain.z=-32;d.terrain.spacing=2;
@@ -332,7 +356,7 @@ public:
     render::SpringStyle spring_style=render::SpringStyle::simple;
     bool detailed_models=false;
     static std::optional<MatchSession> create(const frame::Design& player,MatchMode mode,unsigned seconds=180,bool highland=false){
-        if(seconds<1||seconds>600||(race_match(mode)&&seconds>180)||(highland&&mode!=MatchMode::duel&&mode!=MatchMode::teams))return std::nullopt;
+        if(seconds<1||seconds>600||(race_match(mode)&&seconds>180)||(highland&&mode!=MatchMode::duel&&mode!=MatchMode::teams&&mode!=MatchMode::capture))return std::nullopt;
         auto map=highland?highland_battlefield():combined_match(mode)?combat_course(mode,seconds):mode==MatchMode::resource_duel?resource_yard():mode==MatchMode::race_mixed?mixed_race_yard():mode==MatchMode::race_circuit?circuit_race_yard():match_yard();
         if(combined_match(mode)&&(!maps::valid(map)||!maps::admission(map,player).empty()))return std::nullopt;
         auto arena=Arena::create(map);
@@ -398,7 +422,7 @@ public:
     bool capture_enabled()const{return mode_==MatchMode::capture;}
     const net::CaptureState& capture_state()const{return capture_;}
     const char* mode_name()const{
-        if(highland_)return mode_==MatchMode::teams?"Highland battle 2 vs 2":"Highland duel";
+        if(highland_)return mode_==MatchMode::capture?"Highland capture 2 vs 2":mode_==MatchMode::teams?"Highland battle 2 vs 2":"Highland duel";
         switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";case MatchMode::resource_duel:return "Resource duel";case MatchMode::race_sprint:return "Sprint race vs AI";case MatchMode::race_slalom:return "Slalom race vs AI";case MatchMode::race_mixed:return "Mixed-surface race vs AI";case MatchMode::race_circuit:return "Circuit race vs AI";default:return "Duel";}
     }
     void resume(){clock_.reset_phase();}
@@ -433,7 +457,7 @@ public:
             nav.set_opponent(bot_opponent(arena_,id,nav.opponent));
             const auto* opponent=arena_.vehicle(nav.opponent);
             if(!v.cab_operational()||!opponent){input.emplace(id,DriverInput{0,0,true});continue;}
-            auto goal=capture_enabled()?capture_bot_goal(id):opponent->body().pose().center;
+            auto goal=capture_enabled()?(highland_?highland_capture_goal(arena_,id):capture_bot_goal(id)):opponent->body().pose().center;
             bool objective=capture_enabled();
             if(resource_enabled()&&v.repairable_damage()>=10){
                 if(supply_.balance(id)){goal=resource_station(id);objective=true;}
@@ -481,7 +505,7 @@ public:
             }
             stats_.result=offline_race_result(racers_[0],racers_[1],stats_.ticks,limit_ticks_);
         }else if(capture_enabled()){
-            capture_.step(offline_capture_mask(arena_));
+            capture_.step(offline_capture_mask(arena_,highland_));
             stats_.result=offline_capture_result(capture_,stats_.friendly_alive,stats_.enemy_alive,stats_.ticks,limit_ticks_);
         }else if(free_for_all())stats_.result=free_match_result(vehicle().cab_operational(),stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         else stats_.result=match_result(stats_.friendly_alive,stats_.enemy_alive,stats_.ticks>=limit_ticks_);
@@ -592,7 +616,7 @@ public:
         if(circuit())render::append_circuit_markers(batches,ground(),racers_[0].checkpoints);
         else if(racing())render::append_race_markers(batches,ground(),race_competition(mode_),racers_[0].checkpoints);
         if(service_enabled())render::append_offline_service_markers(batches,resource_enabled());
-        if(capture_enabled())render::append_capture_markers(batches,ground(),capture_);
+        if(capture_enabled())render::append_capture_markers(batches,ground(),capture_,highland_);
         render::PulseEffectBudget pulse_budget;
         for(const auto& [id,v]:arena_.vehicles()){
             (void)id;

@@ -207,7 +207,32 @@ int main(){
     check(nav_terrain_clear(*highland_ground,{0,0,-64},{0,0,64})&&
         nav_terrain_clear(*highland_ground,{28,0,-64},{28,0,64})&&
         nav_terrain_clear(*highland_ground,{-28,0,-64},{-28,0,64}),"three dry routes");
-    check(!MatchSession::create(*d,MatchMode::capture,180,true),"unsupported large objectives refused");
+    check(!MatchSession::create(*d,MatchMode::resource_duel,180,true),"unsupported large service objectives refused");
+    check(highland_capture_layout(*highland_ground)&&!highland_capture_layout(Ground{}),"replay layout detection");
+    check(inside_offline_zone(*highland_ground,{28,1,9},2,true)&&
+        !inside_offline_zone(*highland_ground,{28,1,9.01},2,true)&&
+        !inside_offline_zone(*highland_ground,{28,5,0},2,true),"large capture boundary and height");
+    check(capture_bot_goal(2,true).x==0&&capture_bot_goal(3,true).x==28&&capture_bot_goal(4,true).x==-28,"distinct large objectives");
+    auto large_zone_fixture=Arena::create(highland_map);
+    check(large_zone_fixture&&large_zone_fixture->spawn(1,*d,{0,1,-4})&&large_zone_fixture->spawn(2,*d,{0,1,4})&&
+        large_zone_fixture->spawn(3,*d,{28,1,0})&&large_zone_fixture->spawn(4,*d,{-28,1,0}),"large capture occupancy fixture");
+    check(large_zone_fixture->set_team(1,1)&&large_zone_fixture->set_team(2,2)&&large_zone_fixture->set_team(3,1)&&large_zone_fixture->set_team(4,2),"large capture teams");
+    cv::net::CaptureState large_score;
+    large_score.step(offline_capture_mask(*large_zone_fixture,true));
+    check(large_score.zone(0)==3&&large_score.zone(1)==2&&large_score.zone(2)==1&&large_score.first==1&&large_score.second==1,"large contested and exclusive scoring");
+    check(large_zone_fixture->disable_recovery_cab(2),"large disabled occupant");
+    large_score.step(offline_capture_mask(*large_zone_fixture,true));
+    check(large_score.zone(0)==1&&large_score.first==3&&large_score.second==2,"large disabled car excluded");
+    check(highland_capture_goal(*large_zone_fixture,4).x==-28,"surviving bot retains held zone");
+    cv::render::Batches large_markers;
+    cv::render::append_capture_markers(large_markers,*highland_ground,large_score,true);
+    check(large_markers.boxes.size()==96,"three large terrain-following zone rings");
+    auto large_capture=MatchSession::create(*d,MatchMode::capture,1,true);
+    check(large_capture&&large_capture->highland()&&large_capture->capture_enabled(),"large capture session");
+    auto large_capture_frame=large_capture->advance(std::chrono::nanoseconds(8333334),{0,0,true},true);
+    check(large_capture_frame&&large_capture_frame->ticks==1&&large_capture_frame->batches.boxes.size()>=96,"large capture render");
+    for(unsigned i=1;i<120;++i)check(large_capture->tick({0,0,true}),"large capture physics");
+    check(large_capture->stats().ticks==120&&large_capture->stats().result!=MatchResult::running,"large capture deadline");
     for(auto mode:{MatchMode::duel,MatchMode::teams}){
         auto large_match=MatchSession::create(*d,mode,1,true);
         check(large_match&&large_match->highland()&&large_match->arena().vehicles().size()==(mode==MatchMode::teams?4u:2u),"large match setup");
@@ -264,6 +289,7 @@ int main(){
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_free")=="OK PLAY"&&wb->match()->remaining()==180,"default free match duration");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_highland_duel")=="OK PLAY"&&wb->match()->highland(),"large duel menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_highland_teams")=="OK PLAY"&&wb->match()->highland()&&wb->match()->arena().vehicles().size()==4,"large teams menu command");
+    check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_highland_capture")=="OK PLAY"&&wb->match()->highland()&&wb->match()->capture_enabled(),"large capture menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_capture")=="OK PLAY"&&wb->match()->capture_enabled()&&wb->match()->remaining()==180,"capture menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_resource")=="OK PLAY"&&wb->match()->resource_enabled(),"resource menu command");
     check(wb->command("edit")=="OK EDIT"&&!wb->match()&&wb->command("match_race_sprint")=="OK PLAY"&&wb->match()->racing()&&wb->match()->race_gates()==3,"sprint menu command");

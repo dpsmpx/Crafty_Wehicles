@@ -1253,7 +1253,7 @@ public:
             auto c=play::ConvoySession::create(editor_.design(),action=="convoy_route",action=="convoy_supply",action=="convoy_recovery",action=="convoy_maintenance",action=="convoy_workshop"||action=="convoy_funded_workshop",action=="convoy_funded_repair"||action=="convoy_funded_workshop",action=="convoy_relay");if(!c)return "Convoy spawn invalid or body budget exceeded";
             convoy_=std::move(*c);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
-        if(action=="match_highland_duel"||action=="match_highland_teams"||action=="match_duel"||action=="match_teams"||action=="match_service_duel"||action=="match_patrol"||action=="match_freight"||action=="match_free"||action=="match_capture"||action=="match_resource"||action=="match_race_sprint"||action=="match_race_slalom"||action=="match_race_mixed"||action=="match_race_circuit"){
+        if(action=="match_highland_capture"||action=="match_highland_duel"||action=="match_highland_teams"||action=="match_duel"||action=="match_teams"||action=="match_service_duel"||action=="match_patrol"||action=="match_freight"||action=="match_free"||action=="match_capture"||action=="match_resource"||action=="match_race_sprint"||action=="match_race_slalom"||action=="match_race_mixed"||action=="match_race_circuit"){
             if(map_editing_)return "Return to vehicle editor first";
             unsigned seconds=180;
             if(action=="match_free"&&!payload.empty()){
@@ -1261,7 +1261,7 @@ public:
                 if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,600,duration))return "Invalid match duration";
                 seconds=static_cast<unsigned>(duration);
             }
-            auto m=play::MatchSession::create(editor_.design(),(action=="match_duel"||action=="match_highland_duel")?play::MatchMode::duel:(action=="match_teams"||action=="match_highland_teams")?play::MatchMode::teams:action=="match_patrol"?play::MatchMode::patrol:action=="match_freight"?play::MatchMode::freight:action=="match_free"?play::MatchMode::free_for_all:action=="match_capture"?play::MatchMode::capture:action=="match_resource"?play::MatchMode::resource_duel:action=="match_race_sprint"?play::MatchMode::race_sprint:action=="match_race_slalom"?play::MatchMode::race_slalom:action=="match_race_mixed"?play::MatchMode::race_mixed:action=="match_race_circuit"?play::MatchMode::race_circuit:play::MatchMode::service_duel,seconds,action=="match_highland_duel"||action=="match_highland_teams");
+            auto m=play::MatchSession::create(editor_.design(),(action=="match_duel"||action=="match_highland_duel")?play::MatchMode::duel:(action=="match_teams"||action=="match_highland_teams")?play::MatchMode::teams:action=="match_patrol"?play::MatchMode::patrol:action=="match_freight"?play::MatchMode::freight:action=="match_free"?play::MatchMode::free_for_all:(action=="match_capture"||action=="match_highland_capture")?play::MatchMode::capture:action=="match_resource"?play::MatchMode::resource_duel:action=="match_race_sprint"?play::MatchMode::race_sprint:action=="match_race_slalom"?play::MatchMode::race_slalom:action=="match_race_mixed"?play::MatchMode::race_mixed:action=="match_race_circuit"?play::MatchMode::race_circuit:play::MatchMode::service_duel,seconds,action=="match_highland_duel"||action=="match_highland_teams"||action=="match_highland_capture");
             if(!m)return "Match spawn invalid; check design and body budget";
             match_=std::move(*m);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
