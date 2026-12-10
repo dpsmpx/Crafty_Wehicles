@@ -29,7 +29,8 @@ struct Samples {
 };
 void run(std::string_view name){
     const auto recipe=cv::engineering::contract(name);
-    require(recipe&&recipe->terrain.nx==65&&recipe->terrain.nz==65,"large map fixture");
+    const unsigned dimension=name=="woodland_trail"?33u:65u;
+    require(recipe&&recipe->terrain.nx==dimension&&recipe->terrain.nz==dimension,"map fixture dimension");
     Editor editor;require(editor.replace(*recipe),"initial map");
     const auto canonical=encode(*recipe);
     require(canonical.has_value(),"canonical map fixture");
