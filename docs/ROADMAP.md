@@ -1272,3 +1272,8 @@ Base 1eaeba8 Native 48483279591 green. Shared offline/online arena recipe and sp
 
 ### W02g5b — Highland LAN capture (CI pending)
 Base 7b09d17 Native 48489227289 green. Explicit competition ID 7, official map validation, shared terrain-relative capture geometry, authoritative score, discovery, history, live and replay markers and localized Android UI. Old modes retain byte layouts; old clients/readers cannot consume the new mode. Added regression tests. Dedicated hosting, physical multiplayer/load acceptance and offline replay identity migration remain open.
+
+
+### W02g6 — Highland dedicated hosting (CI pending)
+
+Base 51afa429: Native CI 48493059392 passed host, Windows LAN, Android and candidate bundle. Extend the existing headless room and desktop CLI with explicit Highland selection for duel, teams and capture; capture uses competition ID 7. CLI `--highland` is order independent and rejects sandbox, co-op, race, service duel and custom maps. Android server adds three localized modes (8–10), preserving legacy indices and fixed capacities; JNI and core independently validate selection. Use the same official map and mirrored spawn recipe as listen hosting, with Highland identity and capture scores in local diagnostics. Add TLS map delivery and mode rejection regressions, six CLI smoke/rejection cases and Java mode/capacity/localization tests. No new protocol or map format, no change to legacy defaults or published releases. Physical multiplayer, server endurance and offline replay identity migration remain open. Integrated CI pending.

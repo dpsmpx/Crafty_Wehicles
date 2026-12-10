@@ -17,8 +17,15 @@ public final class RoomConfigTest {
         boolean invalidSlalom=false;
         try{new RoomConfig(27851,8,30,7,true,true,true);}catch(IllegalArgumentException e){invalidSlalom=true;}
         check(invalidSlalom);
+        for(int mode=8;mode<=10;mode++){
+            RoomConfig highland=new RoomConfig(27851,1,30,mode,true,true,false);
+            check(highland.mode==mode&&highland.capacity==(mode==8?2:4)&&highland.discover);
+            boolean invalidHighland=false;
+            try{new RoomConfig(27851,8,30,mode,true,true,true);}catch(IllegalArgumentException e){invalidHighland=true;}
+            check(invalidHighland);
+        }
         boolean unknownMode=false;
-        try{new RoomConfig(27851,8,30,8,true,true,false);}catch(IllegalArgumentException e){unknownMode=true;}
+        try{new RoomConfig(27851,8,30,11,true,true,false);}catch(IllegalArgumentException e){unknownMode=true;}
         check(unknownMode);
         check(new RoomConfig(1024,1,0,1,true,true,true).custom);
         int rejected=0;

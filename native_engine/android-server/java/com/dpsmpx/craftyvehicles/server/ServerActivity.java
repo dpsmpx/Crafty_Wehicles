@@ -27,7 +27,7 @@ public final class ServerActivity extends Activity {
     private Button importMap,clearMap;
     private TextView mapStatus;
     private boolean observedImport;
-    private static final String[] MODES={"Sandbox","Cargo co-op","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race"};
+    private static final String[] MODES={"Sandbox","Cargo co-op","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race","Highland duel","Highland teams 2x2","Highland capture 2x2"};
     private final java.util.Map<TextView,String> labels=new java.util.LinkedHashMap<>();
     private String mapMessage="No imported map",mapError=null;
     private void label(TextView view,String key){labels.put(view,key);view.setText(ServerLanguage.text(key));}

@@ -33,12 +33,12 @@ std::optional<cv::maps::Definition> load_map(const std::string& path){
 int main(int argc,char** argv){
     std::string bind="127.0.0.1",map_path,history_path,admin_path;
     std::uint64_t port=27851,limit=0,capacity=8,grace=30;
-    bool cooperative=false,discover=false;
+    bool cooperative=false,discover=false,highland=false;
     auto competition=cv::net::Competition::none;
     for(int i=1;i<argc;++i){
         std::string_view option=argv[i];
         if(option=="--help"){
-            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel | --race | --capture | --slalom] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
+            std::cout<<"Crafty Vehicles LAN server\nUsage: cv_lan_server [--bind IPv4] [--port 0..65535] [--map file.json] [--coop | --duel | --teams | --service-duel | --race | --capture | --slalom] [--highland (duel/teams/capture only)] [--discover] [--players 1..8] [--grace-seconds 0..30] [--history file.jsonl] [--admin-file path] [--ticks count]\n"
                 <<"Admin file: epoch serial build-allow ID / build-deny ID (0 = all), build-clear; sandbox only.\n"
                 <<"History: up to four 1 MiB append-only segments (base, .1, .2, .3); archive offline when full. No automatic deletion.\n"
                 <<"Default bind is loopback. Explicit LAN bind is for trusted peers only; TLS 1.3; open rooms lack authentication, set CV_ROOM_CODE to a random 64-hex key.\n";
@@ -49,6 +49,7 @@ int main(int argc,char** argv){
             if(competition!=cv::net::Competition::none){std::cerr<<"Choose one match mode\n";return 2;}
             competition=option=="--duel"?cv::net::Competition::duel:option=="--teams"?cv::net::Competition::teams:option=="--race"?cv::net::Competition::race:option=="--capture"?cv::net::Competition::capture:option=="--slalom"?cv::net::Competition::slalom:cv::net::Competition::service_duel;continue;
         }
+        if(option=="--highland"){highland=true;continue;}
         if(option=="--discover"){discover=true;continue;}
         if(i+1>=argc){std::cerr<<"Missing option argument\n";return 2;}
         const std::string_view value=argv[++i];
@@ -67,8 +68,14 @@ int main(int argc,char** argv){
             if(!number(value,limit)||limit==0||limit>72000000){std::cerr<<"Invalid tick limit\n";return 2;}
         }else{std::cerr<<"Unknown option\n";return 2;}
     }
+    if(highland){
+        if(cooperative||!map_path.empty()||(competition!=cv::net::Competition::duel&&competition!=cv::net::Competition::teams&&competition!=cv::net::Competition::capture)){
+            std::cerr<<"Highland requires built-in duel, teams or capture\n";return 2;
+        }
+        if(competition==cv::net::Competition::capture)competition=cv::net::Competition::highland_capture;
+    }
     if(competition!=cv::net::Competition::none){if(cooperative||!map_path.empty()){std::cerr<<"Match requires built-in arena and no co-op\n";return 2;}capacity=cv::net::match_capacity(competition);}
-    auto map=map_path.empty()?std::optional<cv::maps::Definition>(cooperative?cv::play::convoy_yard():cv::play::match_yard()):load_map(map_path);
+    auto map=map_path.empty()?std::optional<cv::maps::Definition>(highland?cv::play::highland_battlefield():cooperative?cv::play::convoy_yard():cv::play::match_yard()):load_map(map_path);
     if(!map){std::cerr<<"Invalid map\n";return 2;}
     cv::net::MatchJournal journal;
     if(!history_path.empty()){
@@ -93,12 +100,12 @@ int main(int argc,char** argv){
     if(!cv::net::valid_room_code(room_code)){std::cerr<<"Invalid CV_ROOM_CODE (64 hex characters)\n";return 2;}
     cv::net::SocketRuntime runtime;if(!runtime.ready()){std::cerr<<"Socket runtime unavailable\n";return 1;}
     std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
-    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),competition,grace*120,room_code);
+    auto server=cv::net::LanHost::create(*map,epoch?epoch:1,bind,static_cast<std::uint16_t>(port),cooperative,static_cast<unsigned>(capacity),!map_path.empty(),competition,grace*120,room_code,highland);
     if(!server||!server->port()){std::cerr<<"Could not open LAN listener or invalid cooperative cargo contract\n";return 1;}
     server->enable_dedicated_build_admin();
     if(discover&&!server->enable_discovery(bind))std::cerr<<"UDP discovery unavailable; direct TCP connection remains available\n";
     std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
-    std::cout<<"Listening on "<<bind<<":"<<*server->port()<<" | 120 Hz | epoch "<<server->epoch()<<" | trusted LAN only | discovery "<<(server->discovery_endpoint()?"on":"off")<<std::endl;
+    std::cout<<"Listening on "<<bind<<":"<<*server->port()<<(highland?" | Highland battlefield":"")<<" | 120 Hz | epoch "<<server->epoch()<<" | trusted LAN only | discovery "<<(server->discovery_endpoint()?"on":"off")<<std::endl;
     cv::core::FixedStep clock;
     auto last=std::chrono::steady_clock::now();
     std::uint64_t reported=0,over_budget_ticks=0;
@@ -141,7 +148,7 @@ int main(int argc,char** argv){
             std::cout<<" | TLS wire TX/RX "<<server->wire_tx()<<"/"<<server->wire_rx()<<" B | code "<<server->code_required()<<" | refused "<<server->refused_joins()<<" | socket rejects "<<server->refused_sockets()<<" | reserved "<<server->reserved()<<" | locked "<<server->admission_locked()<<" | history "<<server->history().size();
             if(competition!=cv::net::Competition::none)std::cout<<" | "<<cv::net::competition_name(competition)<<" phase "<<static_cast<unsigned>(server->match_phase())<<" | elapsed "<<server->match_elapsed();
             if(cv::net::is_race(competition))for(const auto& member:server->match_members())std::cout<<" | #"<<member.id<<" gates "<<member.checkpoints<<"/"<<cv::net::gate_count(competition)<<" finish "<<member.finish_tick;
-            if(competition==cv::net::Competition::capture){const auto& score=server->capture_state();std::cout<<" | control "<<score.first<<":"<<score.second<<" / "<<cv::net::capture_target<<" | occupancy "<<score.occupancy;}
+            if(cv::net::is_capture(competition)){const auto& score=server->capture_state();std::cout<<" | control "<<score.first<<":"<<score.second<<" / "<<cv::net::capture_target<<" | occupancy "<<score.occupancy;}
             if(server->cargo())std::cout<<" | cargo "<<server->cargo()->completed()<<"/"<<server->cargo()->total()<<" | result "<<static_cast<unsigned>(server->cargo()->result());
             std::cout<<" | journal "<<journal.bytes()<<" B | segments "<<journal.segment_count()<<"\n"<<server->diagnostic_text()<<std::endl;
         }

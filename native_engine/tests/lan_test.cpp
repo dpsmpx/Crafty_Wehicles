@@ -486,7 +486,28 @@ static void highland_lan_test(const cv::frame::Design& draft){
     check(!LanHost::create(map,210,"127.0.0.1",0,false,4,false,Competition::capture,0,"",true),"large capture requires explicit mode");
     check(!LanHost::create(cv::play::match_yard(),210,"127.0.0.1",0,false,4,false,Competition::highland_capture,0),"large capture requires official terrain");
     check(!LanHost::create(map,210,"127.0.0.1",0,false,2,true,Competition::duel,0,"",true),"reject custom spawn policy");
+    DedicatedConfig config;config.port=0;config.capacity=1;config.grace_seconds=0;config.highland=true;
+    for(auto invalid:{Competition::none,Competition::race,Competition::capture,Competition::slalom,Competition::service_duel}){
+        config.competition=invalid;check(!DedicatedRoom::create(config,211),"dedicated Highland rejects unsupported mode");
+    }
+    config.competition=Competition::highland_capture;config.highland=false;
+    check(!DedicatedRoom::create(config,211),"dedicated Highland capture requires explicit arena");
+    config.highland=true;config.cooperative=true;
+    check(!DedicatedRoom::create(config,211),"dedicated Highland rejects cargo");config.cooperative=false;
+    check(!DedicatedRoom::create(config,211,"",*json),"dedicated Highland rejects imported map");
     for(auto mode:{Competition::duel,Competition::teams,Competition::highland_capture}){
+        config.competition=mode;
+        auto dedicated=DedicatedRoom::create(config,211);
+        check(dedicated&&dedicated->host().highland()&&dedicated->host().capacity()==match_capacity(mode),"dedicated Highland mode and fixed capacity");
+        check(dedicated->status().find("Map Highland battlefield")!=std::string::npos,"dedicated Highland status");
+        if(is_capture(mode))check(dedicated->status().find("Control ticks")!=std::string::npos,"dedicated Highland capture status");
+        auto peer=LanClient::connect("127.0.0.1",*dedicated->host().port(),draft);
+        check(bool(peer),"dedicated Highland TLS peer");
+        for(int i=0;i<200&&!peer->greeting();++i){
+            check(peer->poll()&&dedicated->advance(std::chrono::nanoseconds(8333334)),"dedicated Highland pump");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(peer->greeting()&&cv::maps::encode(peer->greeting()->map)==json,"dedicated Highland authoritative map");
         auto room=LanHost::create(map,210,"127.0.0.1",0,false,match_capacity(mode),false,mode,0,"",true);
         check(room&&room->highland()&&room->port()&&room->match_phase()==MatchPhase::waiting,"highland competitive listener");
         const auto recorded=cv::replay::encode_ground(room->host().arena().ground());

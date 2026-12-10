@@ -72,6 +72,9 @@ final class ServerLanguage {
         RU.put("Sprint race","Спринт");
         RU.put("Capture 2x2","Захват зон 2×2");
         RU.put("Slalom race","Слалом");
+        RU.put("Highland duel","Горная дуэль");
+        RU.put("Highland teams 2x2","Горный бой 2×2");
+        RU.put("Highland capture 2x2","Горный захват зон 2×2");
         RU.put("TCP port (1024–65535)","Порт TCP (1024–65535)");
         RU.put("Player limit (1–8; match modes use fixed capacity)","Лимит игроков (1–8; в матчах фиксированный)");
         RU.put("Reconnect grace seconds (0–30)","Резерв места при переподключении (0–30 с)");

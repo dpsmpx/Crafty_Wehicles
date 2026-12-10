@@ -22,13 +22,16 @@ std::optional<std::string> map_data(JNIEnv* env,jbyteArray map){
 extern "C" JNIEXPORT jlong JNICALL Java_com_dpsmpx_craftyvehicles_server_ServerService_nativeStart(
     JNIEnv* env,jclass,jint port,jint capacity,jint grace,jint mode,jboolean lan,jboolean discover,jstring journal,jbyteArray map,jstring code){
     try{
-        if(port<1024||port>65535||capacity<1||capacity>8||grace<0||grace>30||mode<0||mode>7||!journal)return 0;
+        if(port<1024||port>65535||capacity<1||capacity>8||grace<0||grace>30||mode<0||mode>10||!journal)return 0;
         cv::net::DedicatedConfig config;
         config.port=static_cast<std::uint16_t>(port);config.capacity=static_cast<unsigned>(capacity);
         config.grace_seconds=static_cast<unsigned>(grace);config.lan=lan!=0;config.discover=discover!=0;
         config.cooperative=mode==1;config.code=string(env,code);
         if(env->ExceptionCheck()||!cv::net::valid_room_code(config.code))return 0;
-        if(mode>=2)config.competition=static_cast<cv::net::Competition>(mode-1);
+        if(mode>=8){
+            config.highland=true;
+            config.competition=mode==8?cv::net::Competition::duel:mode==9?cv::net::Competition::teams:cv::net::Competition::highland_capture;
+        }else if(mode>=2)config.competition=static_cast<cv::net::Competition>(mode-1);
         auto path=string(env,journal);if(path.empty()||env->ExceptionCheck())return 0;
         std::random_device random;const auto epoch=(std::uint64_t(random())<<32)^std::uint64_t(random());
         auto bytes=map_data(env,map);if(!bytes||env->ExceptionCheck())return 0;

@@ -11,7 +11,7 @@ namespace cv::net {
 struct DedicatedConfig {
     std::uint16_t port=27851;
     unsigned capacity=8,grace_seconds=30;
-    bool lan{},discover{},cooperative{};
+    bool lan{},discover{},cooperative{},highland{};
     Competition competition=Competition::none;
     std::string code;
 };
@@ -43,18 +43,20 @@ class DedicatedRoom {
 public:
     static std::unique_ptr<DedicatedRoom> create(DedicatedConfig config,std::uint64_t epoch,const std::string& journal_path={},std::string_view map_bytes={}){
         if(!epoch||config.capacity<1||config.capacity>8||config.grace_seconds>30||
-           static_cast<unsigned>(config.competition)>6||
+           static_cast<unsigned>(config.competition)>7||
+           (config.highland&&(config.competition!=Competition::duel&&config.competition!=Competition::teams&&config.competition!=Competition::highland_capture))||
+           (config.competition==Competition::highland_capture&&!config.highland)||
            (config.cooperative&&config.competition!=Competition::none)||
            (config.discover&&!config.lan)||(!map_bytes.empty()&&config.competition!=Competition::none))return {};
         if(config.competition!=Competition::none)config.capacity=match_capacity(config.competition);
         auto room=std::unique_ptr<DedicatedRoom>(new DedicatedRoom());
         if(!room->runtime_.ready())return {};
-        auto map=map_bytes.empty()?std::optional<maps::Definition>(config.cooperative?play::convoy_yard():play::match_yard()):dedicated_map(map_bytes,config.cooperative);
+        auto map=map_bytes.empty()?std::optional<maps::Definition>(config.highland?play::highland_battlefield():config.cooperative?play::convoy_yard():play::match_yard()):dedicated_map(map_bytes,config.cooperative);
         if(!map)return {};
         room->custom_map_=!map_bytes.empty();
         const std::string_view bind=config.lan?"0.0.0.0":"127.0.0.1";
         room->host_=LanHost::create(*map,epoch,bind,config.port,config.cooperative,config.capacity,room->custom_map_,config.competition,
-                                   std::uint64_t(config.grace_seconds)*120,config.code);
+                                   std::uint64_t(config.grace_seconds)*120,config.code,config.highland);
         if(!room->host_)return {};
         room->host_->enable_dedicated_build_admin();
         if(!journal_path.empty()){
@@ -111,7 +113,7 @@ public:
     std::string status()const{
         std::ostringstream out;
         out<<std::fixed<<std::setprecision(2);
-        out<<"Map "<<(custom_map_?"imported":"built-in")<<" | TCP port "<<host_->port().value_or(0)<<" | epoch "<<host_->epoch()<<"\n"
+        out<<"Map "<<(custom_map_?"imported":host_->highland()?"Highland battlefield":"built-in")<<" | TCP port "<<host_->port().value_or(0)<<" | epoch "<<host_->epoch()<<"\n"
            <<"Simulation 120 Hz | tick "<<host_->host().tick()<<" | dropped "<<clock_.dropped_ticks()<<"\n"
            <<"Actual "<<actual_hz_<<" Hz | tick mean "<<mean_ms_<<" ms | max "<<max_ms_<<" ms | worker load "<<load_percent_<<"%\n"
            <<"Last window dropped "<<last_window_dropped_<<" | gaps >100 ms "<<long_gaps_<<" | measured ticks "<<measured_ticks_<<"\n"
@@ -128,7 +130,7 @@ public:
            <<"Keyframes "<<host_->keyframes()<<" | deltas "<<host_->deltas()<<" | TX peak "<<host_->peak_pending()<<" B\nPlayers:";
         for(const auto& [id,v]:host_->host().arena().vehicles()){(void)v;out<<" #"<<id;}
         if(is_race(host_->competition()))for(const auto& member:host_->match_members())out<<"\nRacer #"<<member.id<<" | gates "<<member.checkpoints<<"/"<<gate_count(host_->competition())<<" | finish ticks "<<member.finish_tick;
-        if(host_->competition()==Competition::capture){const auto& score=host_->capture_state();out<<"\nControl ticks "<<score.first<<" : "<<score.second<<" / "<<capture_target<<" | occupancy "<<score.occupancy;for(unsigned zone=0;zone<capture_x.size();++zone)out<<" | "<<capture_zone_name(zone)<<": "<<capture_occupancy_name(score.zone(zone));}
+        if(is_capture(host_->competition())){const auto& score=host_->capture_state();out<<"\nControl ticks "<<score.first<<" : "<<score.second<<" / "<<capture_target<<" | occupancy "<<score.occupancy;for(unsigned zone=0;zone<capture_x.size();++zone)out<<" | "<<capture_zone_name(zone)<<": "<<capture_occupancy_name(score.zone(zone));}
         if(host_->cargo())out<<"\nCargo "<<host_->cargo()->completed()<<"/"<<host_->cargo()->total();
         out<<"\nJournal "<<(journal_.enabled()?"enabled":"off")<<" | "<<journal_.bytes()<<" B | segments "<<journal_.segment_count()<<"/"<<MatchJournal::segments;
         if(journal_.failed())out<<" | WRITE FAILED / FULL";
