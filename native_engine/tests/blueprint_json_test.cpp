@@ -1,6 +1,9 @@
 #include "blueprint_json.h"
 #include <cstdlib>
 #include <iostream>
+#include <array>
+#include <bit>
+#include <cstdint>
 using namespace cv::domain;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 struct CommaDecimal : std::numpunct<char> {
@@ -17,6 +20,25 @@ int main(){
         check(!cv::json::Parser(invalid).parse(number),"invalid numeric token");
     check(cv::json::Parser("-0.0").parse(number)&&std::signbit(*number.as<double>()),"negative zero");
     check(cv::json::Parser("4.9406564584124654e-324").parse(number)&&*number.as<double>()==std::numeric_limits<double>::denorm_min(),"subnormal");
+    // Byte-for-byte oracle for the original number writer, including
+    // the non-C global locale and signed zero. No floating formatter swap.
+    const auto same_number=[](double n){
+        std::ostringstream oracle;oracle.imbue(std::locale::classic());
+        oracle<<std::setprecision(std::numeric_limits<double>::max_digits10)<<n;
+        std::string actual="prefix:";write_number(actual,n);
+        check(actual=="prefix:"+oracle.str(),"canonical numeric bytes");
+    };
+    for(double n:{0.0,-0.0,1.0,-1.0,15.0,65535.0,100000000.0,9007199254740991.0,
+        9007199254740992.0,-9007199254740992.0,9007199254740994.0,1e16,1e17,1e-5,
+        1e-4,-1.2345678901234567,std::numeric_limits<double>::denorm_min(),
+        std::numeric_limits<double>::min(),std::numeric_limits<double>::max()})same_number(n);
+    for(int i=-65536;i<=65536;i+=31)same_number(double(i));
+    std::uint64_t state=0x9e3779b97f4a7c15ull;
+    for(unsigned i=0;i<4096;++i){
+        state^=state<<13;state^=state>>7;state^=state<<17;
+        const double n=std::bit_cast<double>(state);
+        if(std::isfinite(n))same_number(n);
+    }
     std::locale::global(previous);
     Blueprint b;
     const auto valid=R"({"schema":8,"parts":[{"id":7,"kind":"cab","yaw":0,"cell":[0,0,0],"paint":2,"transmission":{"mode":"manual","profile":"crawl"},"logic":{"a":2,"threshold":0.25}},{"id":8,"kind":"wheel_drive","yaw":2,"cell":[1,0,0],"wheel_config":{"drive":75,"steering":-100}},{"id":9,"kind":"turret","yaw":0,"cell":[0,1,0],"weapon_config":{"group":4,"powered":true}},{"id":10,"kind":"servo_heavy","yaw":0,"cell":[0,0,1],"actuator_config":{"bipolar":true,"range":50}}],"next_id":20})";

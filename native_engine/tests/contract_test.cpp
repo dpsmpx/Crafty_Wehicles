@@ -584,6 +584,38 @@ int main(){
             work.recipe_builds==0&&work.exact_compares==0,"warm custom lookup avoids recipe generation");
         std::cout<<"career catalogue "<<std::size(career_recipes)<<" entries; warm official 1 recipe, custom 0\\n";
     }
+    {
+        Editor history;
+        auto map=cv::engineering::contract("forest_course");
+        check(map&&history.replace(*map),"large history fixture");
+        const auto* original=&history.design();
+        const auto original_bytes=history.save();
+        check(original_bytes.has_value(),"history original bytes");
+        Editor staged=history;
+        check(&staged.design()==original,"staging shares immutable current map");
+        auto invalid=*map;invalid.terrain.nx=66;
+        check(!staged.replace(std::move(invalid))&&&staged.design()==original&&
+            staged.save()==original_bytes,"failed staged replacement is atomic");
+        check(staged.spawn({0,0,-100})&&&staged.design()!=original&&
+            &history.design()==original&&history.save()==original_bytes,"staged mutation isolates source");
+        const auto* edited=&staged.design();
+        check(staged.undo()&&&staged.design()==original&&staged.redo()&&
+            &staged.design()==edited,"undo redo share original snapshots");
+        check(history.can_undo()&&!history.can_redo(),"source history unaffected");
+        history=std::move(staged);
+        check(&history.design()==edited&&history.undo()&&&history.design()==original,"staged commit retains history");
+        check(history.spawn({0,0,-96})&&!history.can_redo(),"new edit invalidates redo");
+        for(unsigned i=0;i<30;++i)
+            check(history.spawn({0,0,-96.0+double(i)}),"bounded large history edit");
+        Editor fork=history;
+        const auto* latest=&history.design();
+        for(unsigned i=0;i<24;++i)check(fork.undo(),"24 undo snapshots retained");
+        check(!fork.undo()&&!fork.can_undo()&&&history.design()==latest,"undo cap and fork isolation");
+        for(unsigned i=0;i<24;++i)check(fork.redo(),"24 redo snapshots retained");
+        check(!fork.redo()&&&fork.design()==latest,"redo restores exact shared snapshot");
+        check(history.undo()&&&history.design()!=latest&&&fork.design()==latest,"fork survives source undo");
+        std::cout<<"large map history: 24 shared undo/redo snapshots, isolated staged edits\n";
+    }
     const auto selected_map=wb->command("map_export");
     check(wb->command("map_contract","invalid")=="Invalid official contract"&&wb->command("map_export")==selected_map,"invalid contract preserves map");
     std::cout<<"contract schema, admission, integrity, medals and editor checks passed\n";

@@ -3,6 +3,7 @@
 #include "render_links.h"
 #include <deque>
 #include <array>
+#include <memory>
 namespace cv::maps {
 enum class Element {object,bridge,goal};
 struct Selection {Element kind;BodyId id;auto operator<=>(const Selection&)const=default;};
@@ -131,29 +132,33 @@ inline LinkValues link_values(const Link& l){
         l.pb.x,l.pb.y,l.pb.z,l.rest,l.stiffness,l.damping,l.max_force,l.break_force};
 }
 class Editor {
-    Definition map_=proving_ground();
-    std::deque<Definition> undo_,redo_;
+    // Staging copies an editor, but snapshots are immutable and may be
+    // shared by both editors. Only a new candidate owns mutable map data.
+    using Snapshot=std::shared_ptr<const Definition>;
+    Snapshot map_=std::make_shared<const Definition>(proving_ground());
+    std::deque<Snapshot> undo_,redo_;
     BodyId next_=1000;
     void observe(){
-        for(const auto& o:map_.objects)next_=std::max(next_,o.prop.id+1);
-        for(const auto& b:map_.bridges)next_=std::max(next_,b.first_id+b.segments);
+        for(const auto& o:map_->objects)next_=std::max(next_,o.prop.id+1);
+        for(const auto& b:map_->bridges)next_=std::max(next_,b.first_id+b.segments);
     }
-    static void push(std::deque<Definition>& q,const Definition& d){if(q.size()==24)q.pop_front();q.push_back(d);}
+    static void push(std::deque<Snapshot>& q,const Snapshot& d){q.push_back(d);if(q.size()>24)q.pop_front();}
 public:
     Editor(){observe();}
-    const Definition& design()const{return map_;}
+    const Definition& design()const{return *map_;}
     bool replace(Definition d){
         if(!valid(d))return false;
-        push(undo_,map_);redo_.clear();map_=std::move(d);observe();return true;
+        auto snapshot=std::make_shared<const Definition>(std::move(d));
+        push(undo_,map_);redo_.clear();map_=std::move(snapshot);observe();return true;
     }
     bool can_undo()const{return !undo_.empty();}
     bool can_redo()const{return !redo_.empty();}
     bool undo(){if(undo_.empty())return false;push(redo_,map_);map_=std::move(undo_.back());undo_.pop_back();return true;}
     bool redo(){if(redo_.empty())return false;push(undo_,map_);map_=std::move(redo_.back());redo_.pop_back();return true;}
     bool import(std::string_view bytes){Definition d;return decode(bytes,d)&&replace(std::move(d));}
-    std::optional<std::string> save()const{return encode(map_);}
+    std::optional<std::string> save()const{return encode(*map_);}
     bool object(PropKind kind,Vec3 point,Vec3 half,double mass,bool fixed){
-        Definition d=map_;
+        Definition d=*map_;
         if(!location(point))return false;
         auto g=ground(d);if(!g)return false;
         point.x=std::round(point.x*2)*0.5;point.z=std::round(point.z*2)*0.5;
@@ -163,7 +168,7 @@ public:
     }
     // nullopt = refused, false = unchanged, true = one committed undo item.
     std::optional<bool> configure_object(BodyId id,const ObjectValues& v,Vec3 degrees={}){
-        auto d=map_;
+        auto d=*map_;
         auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==id;});
         if(it==d.objects.end()||!std::all_of(v.begin(),v.end(),[](double n){return std::isfinite(n);}))return std::nullopt;
         const auto old=object_values(d,*it);
@@ -198,7 +203,7 @@ public:
     }
     bool target(Vec3 point){
         if(!location(point))return false;
-        auto d=map_;auto g=ground(d);if(!g)return false;
+        auto d=*map_;auto g=ground(d);if(!g)return false;
         point.x=std::round(point.x*2)*0.5;point.z=std::round(point.z*2)*0.5;
         point.y=g->sample(point).height+1.5;
         d.objects.push_back({{next_,PropKind::crate,point,{0.7,1.5,0.7},30,{}},true});
@@ -207,14 +212,14 @@ public:
     }
     bool moving_platform(Vec3 point,PlatformMotion motion){
         if(!location(point)||!valid_motion(motion))return false;
-        auto d=map_;auto g=ground(d);if(!g)return false;
+        auto d=*map_;auto g=ground(d);if(!g)return false;
         point.x=std::round(point.x*2)*0.5;point.z=std::round(point.z*2)*0.5;
         point.y=g->sample(point).height+0.25;
         d.objects.push_back({{next_,PropKind::platform,point,{3,0.25,3},100,{}},false,motion});
         return replace(std::move(d));
     }
     std::optional<bool> configure_bridge(BodyId id,const BridgeValues& v){
-        auto d=map_;
+        auto d=*map_;
         auto it=std::find_if(d.bridges.begin(),d.bridges.end(),[&](const auto& b){return b.first_id==id;});
         if(it==d.bridges.end()||!std::all_of(v.begin(),v.end(),[](double n){return std::isfinite(n);}))return std::nullopt;
         const auto old=bridge_values(*it);
@@ -236,28 +241,28 @@ public:
         if(span<2||span>40)return false;
         BridgeDesc row;row.first_id=next_;row.start=a+Vec3{0,0.14,0};row.end={b.x,row.start.y,b.z};
         row.segments=static_cast<unsigned>(std::clamp(std::ceil(span/2),2.0,20.0));row.width=6;row.segment_mass=180;row.cable_height=2;
-        auto d=map_;d.bridges.push_back(row);return replace(std::move(d));
+        auto d=*map_;d.bridges.push_back(row);return replace(std::move(d));
     }
     bool goal(Vec3 p,BodyId body=0,double radius=3,double speed=100,double dwell=0){
-        auto d=map_;d.goals.push_back({body,p,radius,3,speed,dwell});return replace(std::move(d));
+        auto d=*map_;d.goals.push_back({body,p,radius,3,speed,dwell});return replace(std::move(d));
     }
     // One atomic undo item for editing and reordering a goal. Indices
     // are zero based here; the UI presents one-based positions.
     bool configure_goal(std::size_t index,std::size_t destination,const Goal& goal){
-        auto d=map_;
+        auto d=*map_;
         if(index>=d.goals.size()||destination>=d.goals.size())return false;
         d.goals.erase(d.goals.begin()+static_cast<std::ptrdiff_t>(index));
         d.goals.insert(d.goals.begin()+static_cast<std::ptrdiff_t>(destination),goal);
         return replace(std::move(d));
     }
     bool set_plants(std::vector<Plant> plants){
-        if(plants==map_.plants)return false;
-        auto d=map_;d.plants=std::move(plants);
+        if(plants==map_->plants)return false;
+        auto d=*map_;d.plants=std::move(plants);
         if(!encode(d))return false;
         return replace(std::move(d));
     }
     bool plant_at(Vec3 p,PlantKind kind){
-        auto g=ground(map_);if(!g||!finite(p)||static_cast<unsigned>(kind)>3||map_.plants.size()>=max_plants)return false;
+        auto g=ground(*map_);if(!g||!finite(p)||static_cast<unsigned>(kind)>3||map_->plants.size()>=max_plants)return false;
         const auto& f=*g->field;
         const double u=(p.x-f.x_origin())/(f.spacing()*double(f.width()-1)),
                      v=(p.z-f.z_origin())/(f.spacing()*double(f.depth()-1));
@@ -266,30 +271,30 @@ public:
             static_cast<unsigned>(std::lround(v*plant_coordinate_max)),0};
         plant.variant=((plant.u*31u)^(plant.v*17u)^static_cast<unsigned>(kind)*7u)&15u;
         const auto at=plant_position(*g,plant);
-        if(!plant_visible_on_ground(*g,at)||std::hypot(at.x-map_.spawn.x,at.z-map_.spawn.z)<4)return false;
-        for(const auto& goal:map_.goals)if(std::hypot(at.x-goal.center.x,at.z-goal.center.z)<goal.radius+2)return false;
-        for(const auto& o:map_.objects)
+        if(!plant_visible_on_ground(*g,at)||std::hypot(at.x-map_->spawn.x,at.z-map_->spawn.z)<4)return false;
+        for(const auto& goal:map_->goals)if(std::hypot(at.x-goal.center.x,at.z-goal.center.z)<goal.radius+2)return false;
+        for(const auto& o:map_->objects)
             if(std::hypot(at.x-o.prop.center.x,at.z-o.prop.center.z)<norm(o.prop.half)+2+
                 (o.motion?norm(o.motion->travel):0))return false;
-        for(const auto& bridge:map_.bridges){
+        for(const auto& bridge:map_->bridges){
             const auto delta=bridge.end-bridge.start;
             const double length2=delta.x*delta.x+delta.z*delta.z;
             if(length2<=1e-12)continue;
             const double t=std::clamp(((at.x-bridge.start.x)*delta.x+(at.z-bridge.start.z)*delta.z)/length2,0.0,1.0);
             if(std::hypot(at.x-bridge.start.x-t*delta.x,at.z-bridge.start.z-t*delta.z)<bridge.width*0.5+2)return false;
         }
-        for(const auto& other:map_.plants){
+        for(const auto& other:map_->plants){
             const auto q=plant_position(*g,other);
             if(std::hypot(at.x-q.x,at.z-q.z)<(kind==PlantKind::grass&&other.kind==PlantKind::grass?0.5:2.0))return false;
         }
-        auto plants=map_.plants;plants.push_back(plant);return set_plants(std::move(plants));
+        auto plants=map_->plants;plants.push_back(plant);return set_plants(std::move(plants));
     }
     bool erase_plant_at(Vec3 p){
-        auto g=ground(map_);if(!g||!finite(p))return false;
+        auto g=ground(*map_);if(!g||!finite(p))return false;
         const auto& f=*g->field;
         if(p.x<f.x_origin()||p.x>f.x_origin()+f.spacing()*double(f.width()-1)||
             p.z<f.z_origin()||p.z>f.z_origin()+f.spacing()*double(f.depth()-1))return false;
-        auto plants=map_.plants;auto best=plants.end();double distance=2.5;
+        auto plants=map_->plants;auto best=plants.end();double distance=2.5;
         for(auto it=plants.begin();it!=plants.end();++it){
             const auto q=plant_position(*g,*it);
             const auto d=std::hypot(p.x-q.x,p.z-q.z);
@@ -299,21 +304,21 @@ public:
         plants.erase(best);return set_plants(std::move(plants));
     }
     bool set_water(std::vector<WaterRegion> water){
-        if(water==map_.water)return false;
-        auto d=map_;d.water=std::move(water);
+        if(water==map_->water)return false;
+        auto d=*map_;d.water=std::move(water);
         if(!encode(d))return false;
         return replace(std::move(d));
     }
     bool refine_terrain(){
-        auto terrain=refined_terrain(map_.terrain);if(!terrain)return false;
-        auto d=map_;d.terrain=std::move(*terrain);
+        auto terrain=refined_terrain(map_->terrain);if(!terrain)return false;
+        auto d=*map_;d.terrain=std::move(*terrain);
         // Reject before changing history if the larger document cannot be saved.
         if(!encode(d))return false;
         return replace(std::move(d));
     }
     bool paint(Vec3 p,Surface surface,unsigned radius=0){
         if(!location(p)||!valid_surface(surface)||radius>3)return false;
-        auto d=map_;auto& t=d.terrain;
+        auto d=*map_;auto& t=d.terrain;
         const double fx=(p.x-t.x)/t.spacing,fz=(p.z-t.z)/t.spacing;
         if(fx<0||fz<0||fx>=double(t.nx-1)||fz>=double(t.nz-1))return false;
         const auto cx=static_cast<int>(std::floor(fx)),cz=static_cast<int>(std::floor(fz));
@@ -327,14 +332,14 @@ public:
         return changed&&replace(std::move(d));
     }
     bool rules(Rules rules,double limit){
-        auto d=map_;d.rules=rules;d.time_limit=limit;return replace(std::move(d));
+        auto d=*map_;d.rules=rules;d.time_limit=limit;return replace(std::move(d));
     }
     bool spawn(Vec3 p){
-        auto d=map_;d.spawn=p+Vec3{0,1,0};return replace(std::move(d));
+        auto d=*map_;d.spawn=p+Vec3{0,1,0};return replace(std::move(d));
     }
     bool rock(Vec3 p,bool ridge){
         if(!location(p))return false;
-        auto d=map_;const auto& t=d.terrain;
+        auto d=*map_;const auto& t=d.terrain;
         const auto ix=static_cast<unsigned>(std::lround((p.x-t.x)/t.spacing)),
                    iz=static_cast<unsigned>(std::lround((p.z-t.z)/t.spacing));
         const auto variant=((ix*31u)^(iz*17u))&15u;
@@ -343,7 +348,7 @@ public:
     }
     bool height(Vec3 p,double amount,unsigned radius=0,bool level=false){
         if(!location(p)||radius>3||!(level?range(amount,-20,20):range(amount,-2,2)))return false;
-        auto d=map_;auto& t=d.terrain;
+        auto d=*map_;auto& t=d.terrain;
         const auto x=std::lround((p.x-t.x)/t.spacing),z=std::lround((p.z-t.z)/t.spacing);
         if(x<0||z<0||x>=long(t.nx)||z>=long(t.nz))return false;
         const long r=radius;bool changed=false;
@@ -359,7 +364,7 @@ public:
     // deliberately keeps its original cargo binding and is appended to the route.
     std::optional<Selection> duplicate(Selection s,Vec3 offset){
         if(!finite(offset)||std::abs(offset.x)>1000||std::abs(offset.y)>100||std::abs(offset.z)>1000||norm(offset)<1e-8)return std::nullopt;
-        auto d=map_;Selection result{s.kind,next_};
+        auto d=*map_;Selection result{s.kind,next_};
         if(s.kind==Element::object){
             auto it=std::find_if(d.objects.begin(),d.objects.end(),[&](const auto& o){return o.prop.id==s.id;});
             if(it==d.objects.end())return std::nullopt;
@@ -381,7 +386,7 @@ public:
     // Index zero appends; otherwise one-based index from a revision-checked
     // snapshot. Native map compilation remains the final authority.
     std::optional<bool> configure_link(std::size_t index,const Link& link){
-        auto d=map_;
+        auto d=*map_;
         if(index>d.links.size())return std::nullopt;
         if(index){
             if(link_values(d.links[index-1])==link_values(link))return false;
@@ -391,13 +396,13 @@ public:
         return true;
     }
     bool erase_link(std::size_t index){
-        auto d=map_;
+        auto d=*map_;
         if(!index||index>d.links.size())return false;
         d.links.erase(d.links.begin()+static_cast<std::ptrdiff_t>(index-1));
         return replace(std::move(d));
     }
     bool erase(Selection s){
-        auto d=map_;std::set<BodyId> removed;
+        auto d=*map_;std::set<BodyId> removed;
         if(s.kind==Element::object){
             if(!std::erase_if(d.objects,[&](const auto& o){return o.prop.id==s.id;}))return false;
             removed.insert(s.id);

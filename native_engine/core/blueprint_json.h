@@ -3,6 +3,8 @@
 #include "bounded_json.h"
 #include <limits>
 #include <iomanip>
+#include <charconv>
+#include <cstdint>
 namespace cv::domain {
 inline bool integer(const json::Value* v,int low,int high,int& out){
     if(!v)return false;
@@ -61,6 +63,16 @@ inline bool decode_json(std::string_view bytes,Blueprint& target){
     return json::Parser(bytes).parse(root)&&decode_value(root,target);
 }
 inline void write_number(std::string& out,double n){
+    // All exact integers in this range have at most 16 decimal digits:
+    // classic defaultfloat/max_digits10 never uses scientific notation here.
+    // Avoid a stream/locale allocation for material IDs, coordinates, etc.
+    constexpr double limit=9007199254740992.0;
+    if(n>=-limit&&n<=limit&&std::trunc(n)==n){
+        if(n==0&&std::signbit(n)){out+="-0";return;}
+        char buffer[32];
+        const auto result=std::to_chars(buffer,buffer+sizeof(buffer),static_cast<std::int64_t>(n));
+        if(result.ec==std::errc{}){out.append(buffer,result.ptr);return;}
+    }
     std::ostringstream stream;
     stream.imbue(std::locale::classic());
     stream<<std::setprecision(std::numeric_limits<double>::max_digits10)<<n;
