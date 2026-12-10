@@ -31,3 +31,7 @@ W03g c5bf176 passed native 48596935902 and Godot 48596935845 (six mandatory jobs
 ## W03h/W03i acceptance
 
 Verified head 3d9f4b0dffb6f4c45cf96fefa56aa8ff4117ea79 passed all six mandatory jobs (native 48606495852, Godot 48606495979); candidate 16434547061 (23,651,827 bytes) present, publication skipped. Main fast-forwarded to this SHA; subsequent W03j staged changes await CI. Physical acceptance remains open.
+
+## W03j acceptance
+
+Verified head 8df2f1da495ec76e8ca847fd137aef2803df18dd: native 48612658400 and Godot 48612658394 passed six mandatory jobs; candidate 16437144296 (23,676,742 bytes) available, publication skipped. Main advanced to this exact verified head. W03k cumulative CI and physical acceptance remain open.

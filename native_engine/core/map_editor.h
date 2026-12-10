@@ -149,26 +149,44 @@ class Editor {
     Snapshot map_=std::make_shared<const Definition>(proving_ground());
     std::deque<Snapshot> undo_,redo_;
     BodyId next_=1000;
+    // One cached canonical result, including a failed size/format check.
+    // Editor copies share already produced bytes, never mutable map data.
+    mutable std::shared_ptr<const std::optional<std::string>> saved_;
+    mutable std::size_t save_builds_{};
     void observe(){
         for(const auto& o:map_->objects)next_=std::max(next_,o.prop.id+1);
         for(const auto& b:map_->bridges)next_=std::max(next_,b.first_id+b.segments);
     }
     static void push(std::deque<Snapshot>& q,const Snapshot& d){q.push_back(d);if(q.size()>24)q.pop_front();}
+    // Only call after valid(), decode(), or encode() has validated this candidate.
+    bool commit_validated(Definition d,std::shared_ptr<const std::optional<std::string>> bytes={}){
+        auto snapshot=std::make_shared<const Definition>(std::move(d));
+        push(undo_,map_);redo_.clear();map_=std::move(snapshot);saved_=std::move(bytes);observe();return true;
+    }
+    bool replace_encodable(Definition d){
+        auto bytes=encode(d);if(!bytes)return false;
+        auto cached=std::make_shared<const std::optional<std::string>>(std::move(bytes));
+        return commit_validated(std::move(d),std::move(cached));
+    }
 public:
     Editor(){observe();}
     const Definition& design()const{return *map_;}
     std::shared_ptr<const Definition> snapshot()const{return map_;}
     bool replace(Definition d){
         if(!valid(d))return false;
-        auto snapshot=std::make_shared<const Definition>(std::move(d));
-        push(undo_,map_);redo_.clear();map_=std::move(snapshot);observe();return true;
+        return commit_validated(std::move(d));
     }
     bool can_undo()const{return !undo_.empty();}
     bool can_redo()const{return !redo_.empty();}
-    bool undo(){if(undo_.empty())return false;push(redo_,map_);map_=std::move(undo_.back());undo_.pop_back();return true;}
-    bool redo(){if(redo_.empty())return false;push(undo_,map_);map_=std::move(redo_.back());redo_.pop_back();return true;}
-    bool import(std::string_view bytes){Definition d;return decode(bytes,d)&&replace(std::move(d));}
-    std::optional<std::string> save()const{return encode(*map_);}
+    bool undo(){if(undo_.empty())return false;push(redo_,map_);map_=std::move(undo_.back());undo_.pop_back();saved_.reset();return true;}
+    bool redo(){if(redo_.empty())return false;push(undo_,map_);map_=std::move(redo_.back());redo_.pop_back();saved_.reset();return true;}
+    bool import(std::string_view bytes){Definition d;return decode(bytes,d)&&commit_validated(std::move(d));}
+    std::optional<std::string> save()const{
+        if(!saved_){saved_=std::make_shared<const std::optional<std::string>>(encode(*map_));++save_builds_;}
+        return *saved_;
+    }
+    // Count lazy serializations, excluding candidates encoded before commit.
+    std::size_t save_builds()const{return save_builds_;}
     bool object(PropKind kind,Vec3 point,Vec3 half,double mass,bool fixed){
         if(!location(point))return false;
         Definition d=*map_;
@@ -270,8 +288,7 @@ public:
     bool set_plants(std::vector<Plant> plants){
         if(plants==map_->plants)return false;
         auto d=*map_;d.plants=std::move(plants);
-        if(!encode(d))return false;
-        return replace(std::move(d));
+        return replace_encodable(std::move(d));
     }
     bool plant_at(Vec3 p,PlantKind kind){
         auto g=ground(*map_);if(!g||!finite(p)||static_cast<unsigned>(kind)>3||map_->plants.size()>=max_plants)return false;
@@ -320,15 +337,13 @@ public:
     bool set_water(std::vector<WaterRegion> water){
         if(water==map_->water)return false;
         auto d=*map_;d.water=std::move(water);
-        if(!encode(d))return false;
-        return replace(std::move(d));
+        return replace_encodable(std::move(d));
     }
     bool refine_terrain(){
         auto terrain=refined_terrain(map_->terrain);if(!terrain)return false;
         auto d=*map_;d.terrain=std::move(*terrain);
         // Reject before changing history if the larger document cannot be saved.
-        if(!encode(d))return false;
-        return replace(std::move(d));
+        return replace_encodable(std::move(d));
     }
     bool paint(Vec3 p,Surface surface,unsigned radius=0){
         if(!location(p)||!valid_surface(surface)||radius>3)return false;
@@ -360,8 +375,8 @@ public:
         const auto ix=static_cast<unsigned>(std::lround((p.x-t.x)/t.spacing)),
                    iz=static_cast<unsigned>(std::lround((p.z-t.z)/t.spacing));
         const auto variant=((ix*31u)^(iz*17u))&15u;
-        if(!sculpt_rock(d,p,ridge,variant)||!encode(d))return false;
-        return replace(std::move(d));
+        if(!sculpt_rock(d,p,ridge,variant))return false;
+        return replace_encodable(std::move(d));
     }
     bool height(Vec3 p,double amount,unsigned radius=0,bool level=false){
         if(!location(p)||radius>3||!(level?range(amount,-20,20):range(amount,-2,2)))return false;

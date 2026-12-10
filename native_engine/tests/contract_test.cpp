@@ -622,6 +622,25 @@ int main(){
         const auto* original=&history.design();
         const auto original_bytes=history.save();
         check(original_bytes.has_value(),"history original bytes");
+        {
+            Editor cached=history;
+            const auto builds=cached.save_builds();
+            for(int i=0;i<8;++i)check(cached.save()==original_bytes,"canonical repeated export");
+            check(cached.save_builds()==builds,"staged editor shares warm export cache");
+            check(!cached.import("invalid")&&cached.save()==original_bytes&&cached.save_builds()==builds,"failed import keeps export cache");
+            check(cached.spawn({0,0,-100})&&cached.save()==encode(cached.design())&&cached.save_builds()==builds+1,"mutation invalidates export cache");
+            const auto changed_bytes=cached.save();
+            check(changed_bytes!=original_bytes&&cached.undo()&&cached.save()==original_bytes&&cached.save_builds()==builds+2,"undo refreshes canonical bytes");
+            check(cached.redo()&&cached.save()==changed_bytes&&cached.save_builds()==builds+3,"redo refreshes canonical bytes");
+            check(cached.import(*original_bytes)&&cached.save()==original_bytes&&cached.save_builds()==builds+4,"import retains canonical encoding");
+            const auto before_clear=cached.save_builds();
+            check(cached.set_plants({})&&cached.save()==encode(cached.design())&&cached.save_builds()==before_clear,"encoded vegetation commit seeds cache");
+            check(history.save()==original_bytes,"fork does not mutate source export");
+            Definition no_materials;no_materials.terrain.materials.clear();
+            check(cached.replace(no_materials)&&!cached.save(),"valid but nonencodable map refused by export");
+            const auto failed_builds=cached.save_builds();
+            check(!cached.save()&&cached.save_builds()==failed_builds,"negative cache avoids repeated invalid export");
+        }
         Editor staged=history;
         check(&staged.design()==original,"staging shares immutable current map");
         {
