@@ -367,9 +367,9 @@ public:
         }
         const auto start=highland?highland_starts[0]:mode==MatchMode::race_circuit?Vec3{-20,1,-20}:race_match(mode)?Vec3{-5,1,-24}:Vec3{0,1,-12};
         const auto rival=highland?highland_starts[1]:mode==MatchMode::race_circuit?Vec3{-12,1,-20}:race_match(mode)?Vec3{5,1,-24}:Vec3{0,1,12};
-        if(!arena||!bot||!arena->spawn(1,player,start)||!arena->spawn(2,*bot,rival))return std::nullopt;
+        if(!arena||!bot||!arena->spawn(1,player,start)||!arena->spawn(2,*bot,rival,highland))return std::nullopt;
         if(combined_match(mode)&&!arena->spawn(4,*bot,{14,1,8}))return std::nullopt;
-        if((mode==MatchMode::teams||mode==MatchMode::capture)&&(!arena->spawn(3,*bot,highland?highland_starts[2]:Vec3{-12,1,-8})||!arena->spawn(4,*bot,highland?highland_starts[3]:Vec3{12,1,8})))return std::nullopt;
+        if((mode==MatchMode::teams||mode==MatchMode::capture)&&(!arena->spawn(3,*bot,highland?highland_starts[2]:Vec3{-12,1,-8})||!arena->spawn(4,*bot,highland?highland_starts[3]:Vec3{12,1,8},highland)))return std::nullopt;
         if(mode==MatchMode::free_for_all&&(!arena->spawn(3,*bot,{-12,1,0})||!arena->spawn(4,*bot,{12,1,0})))return std::nullopt;
         MatchSession m(std::move(*arena),mode);m.highland_=highland;
         for(const auto& [id,v]:m.arena_.vehicles()){(void)v;if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;}

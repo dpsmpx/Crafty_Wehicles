@@ -561,18 +561,18 @@ public:
     Vehicle& operator=(Vehicle&&)=default;
     Vehicle(const Vehicle&)=delete;
     Vehicle& operator=(const Vehicle&)=delete;
-    static std::optional<Vehicle> create(const domain::Blueprint& input,Vec3 origin={0,1,0}){
-        return create_impl(input,origin,nullptr);
+    static std::optional<Vehicle> create(const domain::Blueprint& input,Vec3 origin={0,1,0},bool reverse_heading=false){
+        return create_impl(input,origin,nullptr,reverse_heading);
     }
-    static std::optional<Vehicle> create_hybrid(const frame::Design& input,Vec3 origin={0,1,0}){
+    static std::optional<Vehicle> create_hybrid(const frame::Design& input,Vec3 origin={0,1,0},bool reverse_heading=false){
         frame::Design d;
         if(frame::replace(d,input)!=frame::Fault::none)return std::nullopt;
         // Pure block designs continue to use full legacy articulation.
-        if(d.beams.empty()&&d.nodes.empty())return create(d.blocks,origin);
-        return create_impl(d.blocks,origin,&d);
+        if(d.beams.empty()&&d.nodes.empty())return create(d.blocks,origin,reverse_heading);
+        return create_impl(d.blocks,origin,&d,reverse_heading);
     }
 private:
-    static std::optional<Vehicle> create_impl(const domain::Blueprint& input,Vec3 origin,const frame::Design* hybrid){
+    static std::optional<Vehicle> create_impl(const domain::Blueprint& input,Vec3 origin,const frame::Design* hybrid,bool reverse_heading){
         domain::Blueprint b;
         if(domain::replace(b,input)!=domain::Fault::none)return std::nullopt;
         domain::Plan plan;
@@ -588,18 +588,25 @@ private:
             auto& g=plan.clusters.front();g.properties.mass=assembly.mass;g.wheels=assembly.wheels;
             for(const auto& p:b.parts){g.parts.push_back(p.id);plan.owner.emplace(p.id,0);}
         }else if(domain::plan(b,plan)!=domain::Fault::none)return std::nullopt;
+        // A half-turn about the design origin, before joints are created.
+        // Exact quaternion avoids tiny trigonometric errors in mirrored spawns.
+        const Quat heading=reverse_heading?Quat{0,0,1,0}:Quat{};
+        const auto direction=[&](Vec3 p){return reverse_heading?rotate(heading,p):p;};
+        const auto world_point=[&](Vec3 p){return origin+direction(p);};
         World world;
         for(std::size_t i=0;i<plan.clusters.size();++i){
             auto body=flexible?Body::compound(multi.shapes[i],origin):(hybrid?Body::compound(assembly.shapes,origin):Body::create(plan.clusters[i],origin,true));
-            if(!body||!world.add_body(static_cast<BodyId>(i+1),std::move(*body)))return std::nullopt;
+            if(!body)return std::nullopt;
+            if(reverse_heading&&!body->reset({world_point(body->pose().center-origin),heading}))return std::nullopt;
+            if(!world.add_body(static_cast<BodyId>(i+1),std::move(*body)))return std::nullopt;
         }
         std::vector<FlexPorts> flexible_ports;
         if(flexible){
             frame::Index ix;if(frame::inspect(*hybrid,ix)!=frame::Fault::none)return std::nullopt;
             for(const auto& f:hybrid->flex){
                 const auto a=static_cast<BodyId>(multi.nodes.at(f.a)+1),other=static_cast<BodyId>(multi.nodes.at(f.b)+1);
-                const auto pa=origin+frame::position(hybrid->nodes[ix.nodes.at(f.a)].quarter);
-                const auto pb=origin+frame::position(hybrid->nodes[ix.nodes.at(f.b)].quarter);
+                const auto pa=world_point(frame::position(hybrid->nodes[ix.nodes.at(f.a)].quarter));
+                const auto pb=world_point(frame::position(hybrid->nodes[ix.nodes.at(f.b)].quarter));
                 auto joint=f.kind==frame::FlexKind::rope?
                     world.force_rope(a,other,pa,pb,f.rest,f.max_force,f.break_force):
                     world.spring(a,other,pa,pb,f.rest,f.stiffness,f.damping,f.max_force,f.break_force);
@@ -611,7 +618,7 @@ private:
         std::vector<LinkPorts> ports;
         for(const auto& link:plan.links){
             const auto a=static_cast<BodyId>(link.a+1),d=static_cast<BodyId>(link.b+1);
-            if(link.type==domain::Edge::hitch){const auto index=world.pins().size();if(!world.pin(a,d,origin+link.pivot))return std::nullopt;ports.push_back({false,index,link.part_a,link.part_b});continue;}
+            if(link.type==domain::Edge::hitch){const auto index=world.pins().size();if(!world.pin(a,d,world_point(link.pivot)))return std::nullopt;ports.push_back({false,index,link.part_a,link.part_b});continue;}
             const auto p=std::find_if(b.parts.begin(),b.parts.end(),[&](const auto& part){return part.id==link.part_a;});
             if(p==b.parts.end())return std::nullopt;
             const auto& spec=*domain::find_spec(p->kind);
@@ -621,7 +628,7 @@ private:
             const auto cell=hinge?link.basis.y:link.basis.z;
             const Vec3 axis{double(cell.x),double(cell.y),double(cell.z)};
             const bool bipolar=hinge&&runtime::boolean(p->settings,"actuator_config","bipolar",false);
-            auto joint=world.actuator(a,d,hinge?JointKind::hinge:JointKind::slider,origin+link.pivot,axis,bipolar?-limit:0,limit,spec.actuator_speed*factor("speed",100),spec.actuator_force*factor("force",100)*(hinge?1200:3500));
+            auto joint=world.actuator(a,d,hinge?JointKind::hinge:JointKind::slider,world_point(link.pivot),direction(axis),bipolar?-limit:0,limit,spec.actuator_speed*factor("speed",100),spec.actuator_force*factor("force",100)*(hinge?1200:3500));
             if(!joint)return std::nullopt;
             ports.push_back({true,*joint,link.part_a,link.part_b});
             mechanisms.push_back({p->id,*joint,static_cast<unsigned>(runtime::number(p->settings,"logic","a",0)),limit,spec.draw,limit*factor("initial",0)});

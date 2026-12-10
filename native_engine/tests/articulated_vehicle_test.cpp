@@ -38,6 +38,21 @@ int main(){
     auto b=design(true),original=b;
     auto v=Vehicle::create(b);
     check(v&&v->world().body_count()==2&&v->world().pins().size()==1&&v->wheels().size()==10,"trailer world setup");
+    const Vec3 origin{10,1,20};
+    auto forward=Vehicle::create(b,origin),reverse=Vehicle::create(b,origin,true);
+    check(forward&&reverse&&reverse->world().body_count()==2,"mirrored articulated spawn");
+    const auto mirror=[&](Vec3 p){const auto d=p-origin;return origin+Vec3{-d.x,d.y,-d.z};};
+    for(const auto& [id,body]:forward->world().bodies()){
+        const auto* other=reverse->world().body(id);
+        check(other&&norm(other->pose().center-mirror(body.pose().center))<1e-9,"mirrored component center");
+        check(norm(other->world_point({1,0,2})-mirror(body.world_point({1,0,2})))<1e-9,"mirrored blueprint point");
+        check(norm(other->previous_pose().center-other->pose().center)<1e-9,"initial interpolation center");
+    }
+    const auto& reversed_pin=reverse->world().pins().front();
+    check(norm(reverse->world().body(reversed_pin.a)->point_from_local(reversed_pin.local_a)-reverse->world().body(reversed_pin.b)->point_from_local(reversed_pin.local_b))<1e-9,"mirrored hitch anchors");
+    for(std::size_t i=0;i<forward->wheels().size();++i)
+        check(norm(reverse->wheels()[i].center-mirror(forward->wheels()[i].center))<1e-9,"mirrored wheel center");
+    check(bool(reverse->step(dt)),"mirrored articulated physics tick");
     auto r=run(*v,360);
     check(r.grounded>=8&&finite(v->body().pose().center),"trailer settle");
     const auto pin=v->world().pins()[0];

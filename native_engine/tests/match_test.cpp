@@ -124,6 +124,10 @@ int main(){
     check(offset&&offset->x==340&&offset->z==30,"offset direct route");
     const auto around=navigation_waypoint({120,0,-20},{340,0,-20},{{200,-35,220,-5}},area);
     check(around&&area.contains(*around)&&nav_clear({120,0,-20},*around,{{200,-35,220,-5}}),"rectangular detour");
+    const auto offset_terrain=navigation_waypoint({120,0,-20},{340,0,-20},{{200,-35,220,-5}},area,&shifted);
+    check(offset_terrain&&area.contains(*offset_terrain)&&nav_clear({120,0,-20},*offset_terrain,{{200,-35,220,-5}})&&nav_terrain_clear(shifted,{120,0,-20},*offset_terrain),"terrain-aware rectangular detour");
+    const auto offset_repeat=navigation_waypoint({120,0,-20},{340,0,-20},{{200,-35,220,-5}},area,&shifted);
+    check(offset_repeat&&offset_repeat->x==offset_terrain->x&&offset_repeat->z==offset_terrain->z,"terrain-aware local start deterministic");
     // Terrain segment checks cover narrow water and exact triangle crossings.
     Ground lake;
     auto lake_field=Heightfield::create(33,33,-128,-128,8,std::vector<double>(33*33));
@@ -191,8 +195,14 @@ int main(){
     check(duel->stats().ticks==120&&duel->stats().result!=MatchResult::running&&duel->remaining()==0&&duel->stats().activations==1,"timeout and statistics");
     check(duel->tick({1,1,false})&&duel->stats().ticks==120,"terminal frozen");
     auto teams=MatchSession::create(*d,MatchMode::teams);check(teams&&teams->arena().vehicles().size()==4&&teams->arena().allies(1,3)&&!teams->arena().allies(1,2),"team setup");
+    for(const auto& [id,v]:teams->arena().vehicles()){
+        (void)id;check(rotate(v.body().pose().rotation,{0,0,1}).z>0.999,"legacy team spawn unchanged");
+    }
     auto f=teams->advance(std::chrono::nanoseconds(8333334),{});check(f&&f->ticks==1&&!f->batches.boxes.empty(),"arena rendering");
     for(const auto& [id,nav]:teams->navigation())check(nav.opponent&&nav.opponent!=id&&!teams->arena().allies(id,nav.opponent),"team bots pursue opposing cars");
+    const NavRect touching{1,1,2,2};
+    check(nav_intersects({0,0,0},{1,0,1},touching)&&!nav_intersects({0,0,0},{0.99,0,1},touching),"inclusive obstacle clipping");
+    check(nav_escape_clear({1.75,0,1.5},{3,0,1.5},{touching})&&!nav_escape_clear({0,0,0},{3,0,3},{touching}),"escape versus new obstacle");
     const auto highland_map=highland_battlefield();
     check(cv::maps::valid(highland_map)&&highland_map.terrain.nx==65&&highland_map.terrain.nz==65&&
         highland_map.terrain.spacing==4&&highland_map.objects.size()==24,"highland map and cover");
@@ -229,6 +239,11 @@ int main(){
     check(large_markers.boxes.size()==96,"three large terrain-following zone rings");
     auto large_capture=MatchSession::create(*d,MatchMode::capture,1,true);
     check(large_capture&&large_capture->highland()&&large_capture->capture_enabled(),"large capture session");
+    for(const auto& [id,v]:large_capture->arena().vehicles())
+        check(rotate(v.body().pose().rotation,{0,0,1}).z*(id%2?1.0:-1.0)>0.999,"capture facing parity");
+    const auto* north=large_capture->arena().vehicle(2);
+    const auto* south=large_capture->arena().vehicle(1);
+    check(north&&south&&norm(north->body().pose().center-Vec3{-south->body().pose().center.x,south->body().pose().center.y,-south->body().pose().center.z})<1e-8,"mirrored starter centers");
     auto large_capture_frame=large_capture->advance(std::chrono::nanoseconds(8333334),{0,0,true},true);
     check(large_capture_frame&&large_capture_frame->ticks==1&&large_capture_frame->batches.boxes.size()>=96,"large capture render");
     for(unsigned i=1;i<120;++i)check(large_capture->tick({0,0,true}),"large capture physics");
@@ -242,6 +257,9 @@ int main(){
             const auto p=v.body().pose().center;
             const auto expected=highland_starts[id-1];
             check(std::hypot(p.x-expected.x,p.z-expected.z)<2,"large spawn position");
+            const auto forward=rotate(v.body().pose().rotation,{0,0,1});
+            check(std::abs(forward.z-(id%2?1.0:-1.0))<1e-9&&std::abs(forward.x)<1e-9,"large spawn faces opposing side");
+            check(norm(v.body().previous_pose().center-p)<1e-9&&rotation_distance(v.body().previous_pose().rotation,v.body().pose().rotation)<1e-9,"spawn interpolation parity");
         }
         auto frame=large_match->advance(std::chrono::nanoseconds(8333334),{0,0,true},true);
         check(frame&&frame->ticks==1&&frame->replay_scene.has_value(),"large match scene");

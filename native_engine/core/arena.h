@@ -31,9 +31,9 @@ public:
         for(const auto& o:map.objects)if(!o.fixed&&o.prop.kind!=PropKind::platform)arena.towable_.insert(o.prop.id);
         return arena;
     }
-    bool spawn(PlayerId player,const frame::Design& d,Vec3 origin){
+    bool spawn(PlayerId player,const frame::Design& d,Vec3 origin,bool reverse_heading=false){
         if(!player||vehicles_.contains(player)||vehicles_.size()>=8||!maps::location(origin))return false;
-        auto v=Vehicle::create_hybrid(d,origin);
+        auto v=Vehicle::create_hybrid(d,origin,reverse_heading);
         if(!v||!v->join_world(world_))return false;
         v->towable_=towable_;vehicles_.emplace(player,std::move(*v));return true;
     }

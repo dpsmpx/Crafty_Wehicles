@@ -7,17 +7,18 @@ using namespace cv::physics;
 // obstacle bounds are expanded by the vehicle's conservative footprint.
 // No collision response, position update, or network authority here.
 struct NavRect {double x0{},z0{},x1{},z1{};};
+inline bool nav_intersects(Vec3 a,Vec3 b,const NavRect& r){
+    double lo=0,hi=1;
+    const auto clip=[&](double p,double q,double mn,double mx){
+        if(std::abs(q-p)<1e-9)return p>=mn&&p<=mx;
+        double u=(mn-p)/(q-p),v=(mx-p)/(q-p);
+        if(u>v)std::swap(u,v);
+        lo=std::max(lo,u);hi=std::min(hi,v);return lo<=hi;
+    };
+    return clip(a.x,b.x,r.x0,r.x1)&&clip(a.z,b.z,r.z0,r.z1);
+}
 inline bool nav_clear(Vec3 a,Vec3 b,const std::vector<NavRect>& obstacles){
-    for(const auto& r:obstacles){
-        double lo=0,hi=1;
-        const auto clip=[&](double p,double q,double mn,double mx){
-            if(std::abs(q-p)<1e-9)return p>=mn&&p<=mx;
-            double u=(mn-p)/(q-p),v=(mx-p)/(q-p);
-            if(u>v)std::swap(u,v);
-            lo=std::max(lo,u);hi=std::min(hi,v);return lo<=hi;
-        };
-        if(clip(a.x,b.x,r.x0,r.x1)&&clip(a.z,b.z,r.z0,r.z1))return false;
-    }
+    for(const auto& r:obstacles)if(nav_intersects(a,b,r))return false;
     return true;
 }
 // Preserve the legacy 2 m grid and its tie order. Larger authored maps
@@ -134,9 +135,21 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
     std::fill_n(parent.begin(),count,-1);
     // Find a reachable start cell near the actual continuous position.
     int start=-1;double distance=1e30;
-    for(int i=0;i<count;++i){
-        const auto p=point(i);const double d=std::hypot(p.x-from.x,p.z-from.z);
-        if(d<distance&&d<=1.5*std::max(dx,dz)&&clear(from,p)){distance=d;start=i;}
+    const double radius=1.5*std::max(dx,dz);
+    // Only the local index rectangle can contain an admissible start.
+    // A one-cell cushion retains boundary candidates despite rounding.
+    // Iterate in original row-major order to preserve exact tie breaking.
+    const auto low=[&](double p,double origin,double step,int size){
+        return static_cast<int>(std::clamp(std::floor((p-origin-radius)/step)-1,0.0,double(size-1)));
+    };
+    const auto high=[&](double p,double origin,double step,int size){
+        return static_cast<int>(std::clamp(std::ceil((p-origin+radius)/step)+1,0.0,double(size-1)));
+    };
+    const int x0=terrain?low(from.x,area.x0,dx,nx):0,x1=terrain?high(from.x,area.x0,dx,nx):nx-1;
+    const int z0=terrain?low(from.z,area.z0,dz,nz):0,z1=terrain?high(from.z,area.z0,dz,nz):nz-1;
+    for(int z=z0;z<=z1;++z)for(int x=x0;x<=x1;++x){
+        const int i=z*nx+x;const auto p=point(i);const double d=std::hypot(p.x-from.x,p.z-from.z);
+        if(d<distance&&d<=radius&&clear(from,p)){distance=d;start=i;}
     }
     if(start<0)return std::nullopt;
     int read=0,write=0,finish=-1;queue[write++]=start;parent[start]=start;
@@ -207,7 +220,7 @@ inline bool nav_escape_clear(Vec3 from,Vec3 to,const std::vector<NavRect>& obsta
             const Vec3 center{(r.x0+r.x1)*0.5,0,(r.z0+r.z1)*0.5};
             const Vec3 a{from.x-center.x,0,from.z-center.z},d{to.x-from.x,0,to.z-from.z};
             if(dot(a,d)<=0||nav_inside(to,r))return false;
-        }else if(!nav_clear(from,to,{r}))return false;
+        }else if(nav_intersects(from,to,r))return false;
     }
     return true;
 }

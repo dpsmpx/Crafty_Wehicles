@@ -1263,3 +1263,6 @@ Base 37a773e: Native 48323979394 and 48325330078 passed all required jobs. Separ
 
 ### W02g4a — Highland capture and objective assignment (CI pending)
 W02g3 checkpoint revalidation: Native 48481768160 queued at inspection. Three 9 m capture zones, existing scoring, center/flank AI assignments and surviving-bot fallback, shared live/replay marker layout, RU/EN menu and regression coverage. Legacy offline and LAN unchanged; geometry-based layout identity restricted to current built-in offline map. W02g4b: spawn headings, performance and balance; W02g5 LAN integration remains open.
+
+### W02g4b — mirrored starts and navigation hot-path reduction (CI pending)
+Native 48469842933 passed, 48481768160 and 48481910180 were running at inspection. Exact half-turn spawn option for northern Highland opponents across offline duel, teams and capture. Transform all component centers and joint construction coordinates, preserve default callers and interpolation, test articulation and flexible links. Bound terrain-aware nearest start lookup and avoid temporary obstacle vectors in recovery, preserving clearance and tie semantics. No protocol, map/replay format or physics rate change. Physical balance and performance measurements still pending; LAN integration next.

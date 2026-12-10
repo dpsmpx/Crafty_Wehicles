@@ -26,6 +26,17 @@ int main(){
         auto bytes=fr::encode_json(d);fr::Design loaded;check(bytes&&fr::decode_json(*bytes,loaded),"saved links");
         auto v=Vehicle::create_hybrid(loaded);
         check(v&&v->world().body_count()==2&&v->wheels().size()==6,"vehicle runtime");
+        const Vec3 origin{12,1,-9};
+        auto normal=Vehicle::create_hybrid(loaded,origin),reversed=Vehicle::create_hybrid(loaded,origin,true);
+        check(normal&&reversed&&reversed->world().body_count()==2,"mirrored flexible spawn");
+        const auto mirror=[&](Vec3 p){const auto d=p-origin;return origin+Vec3{-d.x,d.y,-d.z};};
+        const auto compare=[&](const auto& a,const auto& b){
+            check(norm(reversed->world().body(b.a)->point_from_local(b.local_a)-mirror(normal->world().body(a.a)->point_from_local(a.local_a)))<1e-9,"mirrored flexible anchor A");
+            check(norm(reversed->world().body(b.b)->point_from_local(b.local_b)-mirror(normal->world().body(a.b)->point_from_local(a.local_b)))<1e-9,"mirrored flexible anchor B");
+        };
+        if(kind==fr::FlexKind::rope)compare(normal->world().ropes().front(),reversed->world().ropes().front());
+        else compare(normal->world().springs().front(),reversed->world().springs().front());
+        check(bool(reversed->step(1.0/120)),"mirrored flexible physics tick");
         const auto cargo=d.blocks.parts.back().id;
         check(v->part_owner(cargo)&&*v->part_owner(cargo)!=v->root_id(),"separate cargo");
         check(v->world().ropes().size()==(kind==fr::FlexKind::rope?1u:0u),"rope count");

@@ -213,6 +213,13 @@ int main(){
         if(p.id==sensor)p.settings["logic"]={{"a",1.0},{"out",2.0}};
     }
     auto v=Vehicle::create(b);check(v&&v->world().actuators().size()==1,"vehicle piston");
+    auto mirrored=Vehicle::create(b,{0,1,0},true);
+    check(mirrored&&mirrored->world().actuators().size()==1,"mirrored vehicle piston");
+    const auto& original_joint=v->world().actuators().front();
+    const auto& mirrored_joint=mirrored->world().actuators().front();
+    check(norm(original_joint.local_a-mirrored_joint.local_a)<1e-9&&norm(original_joint.local_b-mirrored_joint.local_b)<1e-9,"mirrored actuator local anchors");
+    check(norm(original_joint.axis_a-mirrored_joint.axis_a)<1e-9&&rotation_distance(original_joint.rest,mirrored_joint.rest)<1e-9,"mirrored actuator local axis and rest");
+    check(bool(mirrored->step(dt))&&!mirrored->world().actuators().front().broken,"mirrored actuator tick");
     v->logic().set_enabled(false);check(v->set_actuator_target(piston,0.65),"manual target");
     for(int i=0;i<360;++i)check(bool(v->step(dt)),"vehicle step");
     auto pos=v->actuator_position(piston);
