@@ -1,12 +1,7 @@
 #pragma once
 #include "net_protocol.h"
 namespace cv::play {
-// Only Highland currently supports expanded offline capture. Archived
-// ground dimensions identify that built-in layout in legacy offline recordings. LAN uses an explicit competition ID.
-inline bool highland_capture_layout(const physics::Ground& g){
-    return g.field&&g.field->width()==65&&g.field->depth()==65&&
-        g.field->spacing()==4&&g.field->x_origin()==-128&&g.field->z_origin()==-128;
-}
+// The selected arena, not its terrain dimensions, determines capture geometry.
 inline constexpr std::array<double,3> highland_capture_x{{0,-28,28}};
 inline double offline_zone_x(unsigned zone,bool highland){
     return highland?highland_capture_x[zone]:net::capture_x[zone];

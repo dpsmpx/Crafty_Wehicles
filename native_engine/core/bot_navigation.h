@@ -8,6 +8,8 @@ using namespace cv::physics;
 // No collision response, position update, or network authority here.
 struct NavRect {double x0{},z0{},x1{},z1{};};
 inline bool nav_intersects(Vec3 a,Vec3 b,const NavRect& r){
+    // Reject disjoint bounding boxes before the divisions in the slab test.
+    if(std::max(a.x,b.x)<r.x0||std::min(a.x,b.x)>r.x1||std::max(a.z,b.z)<r.z0||std::min(a.z,b.z)>r.z1)return false;
     double lo=0,hi=1;
     const auto clip=[&](double p,double q,double mn,double mx){
         if(std::abs(q-p)<1e-9)return p>=mn&&p<=mx;
@@ -118,10 +120,18 @@ inline bool nav_terrain_clear(const Ground& ground,Vec3 a,Vec3 b){
     }
     return true;
 }
-inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles,NavArea area={},const Ground* terrain=nullptr){
+struct NavSearchStats {
+    unsigned segment_checks{},terrain_checks{},start_candidates{},visited_nodes{},queued_nodes{};
+};
+inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles,NavArea area={},const Ground* terrain=nullptr,NavSearchStats* stats=nullptr){
+    if(stats)*stats={};
     if(!area.valid()||!area.contains(from)||!area.contains(to))return std::nullopt;
     const auto clear=[&](Vec3 a,Vec3 b){
-        return nav_clear(a,b,obstacles)&&(!terrain||nav_terrain_clear(*terrain,a,b));
+        if(stats)++stats->segment_checks;
+        if(!nav_clear(a,b,obstacles))return false;
+        if(!terrain)return true;
+        if(stats)++stats->terrain_checks;
+        return nav_terrain_clear(*terrain,a,b);
     };
     if(clear(from,to))return to;
     if(terrain&&(!nav_terrain_clear(*terrain,from,from)||!nav_terrain_clear(*terrain,to,to)))return std::nullopt;
@@ -145,16 +155,18 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
     const auto high=[&](double p,double origin,double step,int size){
         return static_cast<int>(std::clamp(std::ceil((p-origin+radius)/step)+1,0.0,double(size-1)));
     };
-    const int x0=terrain?low(from.x,area.x0,dx,nx):0,x1=terrain?high(from.x,area.x0,dx,nx):nx-1;
-    const int z0=terrain?low(from.z,area.z0,dz,nz):0,z1=terrain?high(from.z,area.z0,dz,nz):nz-1;
+    const int x0=low(from.x,area.x0,dx,nx),x1=high(from.x,area.x0,dx,nx);
+    const int z0=low(from.z,area.z0,dz,nz),z1=high(from.z,area.z0,dz,nz);
     for(int z=z0;z<=z1;++z)for(int x=x0;x<=x1;++x){
+        if(stats)++stats->start_candidates;
         const int i=z*nx+x;const auto p=point(i);const double d=std::hypot(p.x-from.x,p.z-from.z);
         if(d<distance&&d<=radius&&clear(from,p)){distance=d;start=i;}
     }
     if(start<0)return std::nullopt;
-    int read=0,write=0,finish=-1;queue[write++]=start;parent[start]=start;
+    int read=0,write=0,finish=-1;queue[write++]=start;parent[start]=start;if(stats)stats->queued_nodes=1;
     constexpr std::array<std::array<int,2>,4> steps{{{{1,0}},{{0,1}},{{-1,0}},{{0,-1}}}};
     while(read<write){
+        if(stats)++stats->visited_nodes;
         const int i=queue[read++];const auto p=point(i);
         // Avoid testing thousands of long terrain rays during BFS.
         if((!terrain||std::hypot(p.x-to.x,p.z-to.z)<=3*std::max(dx,dz))&&clear(p,to)){finish=i;break;}
@@ -163,7 +175,7 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
             if(x<0||x>=nx||z<0||z>=nz)continue;
             const int j=z*nx+x;
             if(parent[j]>=0||!clear(p,point(j)))continue;
-            parent[j]=i;queue[write++]=j;
+            parent[j]=i;queue[write++]=j;if(stats)++stats->queued_nodes;
         }
     }
     if(finish<0)return std::nullopt;

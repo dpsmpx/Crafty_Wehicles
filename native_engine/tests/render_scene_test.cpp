@@ -1319,12 +1319,12 @@ int main(){
         check(large_player.select(0,true,r::SpringStyle::simple)&&large_player.batches().boxes.size()==plain_count+96&&
             large_player.batches().boxes[plain_count].model==large_markers.boxes[0].model,"large replay and live ring parity");
         // Identical terrain dimensions must not override explicit offline layout.
-        for(const auto layout:{replay::ai_layout_legacy,replay::ai_layout_standard,replay::ai_layout_highland}){
+        for(const auto layout:{replay::ai_layout_standard,replay::ai_layout_highland}){
             replay::AiMatch offline_ai;offline_ai.mode=6;offline_ai.layout=layout;offline_ai.occupancy=2;
             replay::Sample offline_sample{0,0,0,camera,before,{},{},{},{},{},offline_ai};
             auto offline_frame=replay::encode_sample(offline_sample);check(bool(offline_frame),"offline capture layout frame");
             cv::net::Reader layout_magic(std::span<const std::uint8_t>(*offline_frame).first(4));
-            check(layout_magic.u32()==(layout==replay::ai_layout_legacy?replay::frame_ai_magic:replay::frame_ai_layout_magic),"canonical offline layout envelope");
+            check(layout_magic.u32()==replay::frame_ai_layout_magic,"canonical offline layout envelope");
             auto offline_decoded=replay::decode_sample(*offline_frame);
             check(offline_decoded&&offline_decoded->ai&&offline_decoded->ai->layout==layout,"offline layout roundtrip");
             auto broken=*offline_frame;broken.back()^=1;check(!replay::decode_sample(broken),"offline layout checksum");
@@ -1333,11 +1333,13 @@ int main(){
             offline_timeline.stop();auto offline_archive=replay::pack_archive(offline_timeline,*large_bytes);check(bool(offline_archive),"offline layout archive");
             auto offline_restored=replay::Archive::decode(*offline_archive);check(bool(offline_restored),"offline layout archive decode");
             replay::Playback offline_player(std::move(*offline_restored));
-            r::Batches expected_markers;r::append_capture_markers(expected_markers,*large_ground,cv::net::CaptureState{0,0,2},layout!=replay::ai_layout_standard);
+            r::Batches expected_markers;r::append_capture_markers(expected_markers,*large_ground,cv::net::CaptureState{0,0,2},layout==replay::ai_layout_highland);
             check(offline_player.select(0,true,r::SpringStyle::simple)&&offline_player.batches().boxes.size()==plain_count+96&&
-                offline_player.batches().boxes[plain_count].model==expected_markers.boxes[0].model,"offline explicit layout overrides legacy terrain heuristic");
+                offline_player.batches().boxes[plain_count].model==expected_markers.boxes[0].model,"offline explicit layout selects geometry independently of terrain dimensions");
         }
-        replay::AiMatch invalid_layout;invalid_layout.mode=6;invalid_layout.layout=3;
+        replay::AiMatch invalid_layout;invalid_layout.mode=6;invalid_layout.layout=0;
+        check(!replay::valid_ai(invalid_layout),"missing offline layout rejected");
+        invalid_layout.layout=3;
         check(!replay::valid_ai(invalid_layout),"unknown offline layout rejected");
         invalid_layout.layout=replay::ai_layout_highland;invalid_layout.mode=8;invalid_layout.gates=3;
         check(!replay::valid_ai(invalid_layout),"race cannot claim Highland layout");
@@ -1428,11 +1430,16 @@ int main(){
         check(convoy_frame&&replay::decode_sample(*convoy_frame)->local->kind==replay::LocalKind::convoy,"convoy objective roundtrip");
         replay::AiMatch ai;ai.mode=8;ai.ticks=120;ai.friendly=1;ai.enemy=1;ai.gates=3;ai.progress=1;
         replay::Sample ai_sample{0,0,0,camera,before,{},{},{},{},{},ai};
-        auto ai_frame=replay::encode_sample(ai_sample);check(ai_frame.has_value(),"CRF7 race encode");
-        auto ai_decoded=replay::decode_sample(*ai_frame);check(ai_decoded&&ai_decoded->ai&&ai_decoded->ai->progress==1&&ai_decoded->ai->gates==3,"CRF7 race roundtrip");
+        auto ai_frame=replay::encode_sample(ai_sample);check(ai_frame.has_value(),"CRFA race encode");
+        auto ai_decoded=replay::decode_sample(*ai_frame);check(ai_decoded&&ai_decoded->ai&&ai_decoded->ai->progress==1&&ai_decoded->ai->gates==3,"CRFA race roundtrip");
         ai_sample.ai->progress=4;check(!replay::encode_sample(ai_sample),"reject impossible AI gate progress");
         ai_sample.ai=ai;ai_sample.ai->finish=121;check(!replay::encode_sample(ai_sample),"reject future finish");
         ai_sample.ai=ai;ai_sample.local=convoy_objective;check(!replay::encode_sample(ai_sample),"reject conflicting replay contexts");
+        check(ai_decoded->ai->layout==replay::ai_layout_standard,"standard layout required for race");
+        auto obsolete=*ai_frame;obsolete.erase(obsolete.begin()+96,obsolete.begin()+100);obsolete[3]=0x37;
+        const auto old_crc=replay::crc32(std::span<const std::uint8_t>(obsolete).first(obsolete.size()-4));
+        for(unsigned byte=0;byte<4;++byte)obsolete[obsolete.size()-4+byte]=static_cast<std::uint8_t>(old_crc>>(8*byte));
+        check(!replay::decode_sample(obsolete),"obsolete CRF7 rejected even with valid checksum");
         auto ai_corrupt=*ai_frame;ai_corrupt.back()^=1;check(!replay::decode_sample(ai_corrupt),"AI CRC rejection");
         replay::Timeline ai_timeline;ai_timeline.start(0);
         check(ai_timeline.observe(0,0,before,camera,0,nullptr,nullptr,{},{},{},ai)==replay::Timeline::Append::stored,"AI race capture");

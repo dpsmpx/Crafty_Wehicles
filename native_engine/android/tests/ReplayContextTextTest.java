@@ -10,9 +10,10 @@ public final class ReplayContextTextTest {
         check(ReplayContextText.format(training,true).contains("Тренировка"),"frozen Russian locale");
         long[] mission={-2,1,1,3,3,360,0,3};
         check(ReplayContextText.format(mission,false).contains("Gold"),"mission medal");
-        long[] ai={-3,11,3,1200,1,1,5,4,12,0,0,0,0,0,0,0,0,0,0};
+        long[] ai={-3,11,3,1200,1,1,5,4,12,0,0,0,0,0,0,0,0,0,0,1};
         text=ReplayContextText.format(ai,false);
         check(text.contains("Draw")&&text.contains("Laps")&&text.contains("1/3 : 1/3"),"circuit draw and lap counts");
+        check(ReplayContextText.format(java.util.Arrays.copyOf(ai,19),false).isEmpty(),"reject obsolete offline HUD payload");
         long[] offline=new long[20];offline[0]=-3;offline[1]=6;offline[19]=2;
         check(ReplayContextText.format(offline,false).contains("Highland capture 2 vs 2"),"explicit offline Highland capture");
         check(ReplayContextText.format(offline,true).contains("Захват зон в нагорье 2 на 2"),"offline Highland translation");

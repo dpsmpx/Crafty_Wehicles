@@ -98,6 +98,9 @@ int main(){
     const std::vector<NavRect> wall{{-3,-1,3,1}};
     check(nav_clear({-10,0,-10},{-10,0,10},wall),"clear segment");
     check(!nav_clear({0,0,-10},{0,0,10},wall),"blocked segment");
+    check(nav_intersects({-3,0,-4},{-3,0,4},wall[0]),"inclusive obstacle boundary");
+    check(!nav_intersects({-3.001,0,-4},{-3.001,0,4},wall[0]),"disjoint obstacle bounds");
+    check(!nav_intersects({-4,0,0.5},{0,0,4.5},wall[0]),"bounding box overlap is not segment intersection");
     const auto detour=navigation_waypoint({0,0,-10},{0,0,10},wall);
     check(detour&&nav_clear({0,0,-10},*detour,wall)&&std::abs(detour->x)>3,"wall detour");
     check(!navigation_waypoint({0,0,-10},{0,0,10},{{-30,-1,30,1}}),"no route through sealed barrier");
@@ -106,10 +109,15 @@ int main(){
     const NavArea large{-126,-126,126,126};
     const Vec3 origin{0,0,-100},destination{0,0,100};
     const std::vector<NavRect> wide_wall{{-40,-5,40,5}};
-    auto wide=navigation_waypoint(origin,destination,wide_wall,large);
+    NavSearchStats wide_stats;
+    auto wide=navigation_waypoint(origin,destination,wide_wall,large,nullptr,&wide_stats);
     check(wide&&large.contains(*wide)&&nav_clear(origin,*wide,wide_wall)&&std::abs(wide->x)>40,"large arena detour");
     auto repeat=navigation_waypoint(origin,destination,wide_wall,large);
     check(repeat&&wide&&repeat->x==wide->x&&repeat->z==wide->z,"large navigation deterministic");
+    check(wide_stats.start_candidates<=81&&wide_stats.visited_nodes<=4225&&wide_stats.queued_nodes<=4225&&wide_stats.terrain_checks==0,"bounded large search work");
+    NavSearchStats sealed_stats;
+    check(!navigation_waypoint(origin,destination,{{-126,-5,126,5}},large,nullptr,&sealed_stats)&&sealed_stats.visited_nodes>0&&sealed_stats.visited_nodes==sealed_stats.queued_nodes&&sealed_stats.queued_nodes<=4225,"sealed search terminates within grid budget");
+    check(navigation_waypoint(origin,destination,{},large,nullptr,&sealed_stats)&&sealed_stats.segment_checks==1&&sealed_stats.visited_nodes==0&&sealed_stats.queued_nodes==0,"direct path avoids search and resets counters");
     check(!navigation_waypoint(origin,destination,{{-126,-5,126,5}},large),"large sealed barrier");
     check(!navigation_waypoint(origin,{0,0,127},{},large),"large bounds enforced");
     check(!navigation_waypoint(origin,destination,{},NavArea{0,0,300,300}),"oversize area refused");
@@ -124,7 +132,9 @@ int main(){
     check(offset&&offset->x==340&&offset->z==30,"offset direct route");
     const auto around=navigation_waypoint({120,0,-20},{340,0,-20},{{200,-35,220,-5}},area);
     check(around&&area.contains(*around)&&nav_clear({120,0,-20},*around,{{200,-35,220,-5}}),"rectangular detour");
-    const auto offset_terrain=navigation_waypoint({120,0,-20},{340,0,-20},{{200,-35,220,-5}},area,&shifted);
+    NavSearchStats terrain_stats;
+    const auto offset_terrain=navigation_waypoint({120,0,-20},{340,0,-20},{{200,-35,220,-5}},area,&shifted,&terrain_stats);
+    check(terrain_stats.terrain_checks>0&&terrain_stats.terrain_checks<=terrain_stats.segment_checks&&terrain_stats.visited_nodes<=4225,"terrain route work bounded");
     check(offset_terrain&&area.contains(*offset_terrain)&&nav_clear({120,0,-20},*offset_terrain,{{200,-35,220,-5}})&&nav_terrain_clear(shifted,{120,0,-20},*offset_terrain),"terrain-aware rectangular detour");
     const auto offset_repeat=navigation_waypoint({120,0,-20},{340,0,-20},{{200,-35,220,-5}},area,&shifted);
     check(offset_repeat&&offset_repeat->x==offset_terrain->x&&offset_repeat->z==offset_terrain->z,"terrain-aware local start deterministic");
@@ -218,7 +228,6 @@ int main(){
         nav_terrain_clear(*highland_ground,{28,0,-64},{28,0,64})&&
         nav_terrain_clear(*highland_ground,{-28,0,-64},{-28,0,64}),"three dry routes");
     check(!MatchSession::create(*d,MatchMode::resource_duel,180,true),"unsupported large service objectives refused");
-    check(highland_capture_layout(*highland_ground)&&!highland_capture_layout(Ground{}),"replay layout detection");
     check(inside_offline_zone(*highland_ground,{28,1,9},2,true)&&
         !inside_offline_zone(*highland_ground,{28,1,9.01},2,true)&&
         !inside_offline_zone(*highland_ground,{28,5,0},2,true),"large capture boundary and height");

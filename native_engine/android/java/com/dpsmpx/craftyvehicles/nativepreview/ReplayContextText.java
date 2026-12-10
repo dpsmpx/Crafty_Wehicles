@@ -27,11 +27,11 @@ final class ReplayContextText {
             }
             return info;
         }
-        if(v!=null&&(v.length==19||v.length==20)&&v[0]==-3&&v[1]>=0&&v[1]<=11&&v[2]>=0&&v[2]<=3){
+        if(v!=null&&v.length==20&&v[0]==-3&&v[1]>=0&&v[1]<=11&&v[2]>=0&&v[2]<=3){
             String[] modes={"Duel","Team match","Service duel","Combat patrol","Contested freight","Free for all","Zone capture 2 vs 2","Resource duel","Sprint race vs AI","Slalom race vs AI","Mixed-surface race vs AI","Circuit race vs AI"};
             String[] outcomes={"Running","Victory","Defeat","Draw"};
-            long layout=v.length==20?v[19]:0;
-            if(v.length==20&&(layout<1||layout>2||(v[1]!=0&&v[1]!=1&&v[1]!=6)))return "";
+            long layout=v[19];
+            if(layout<1||layout>2||(layout==2&&v[1]!=0&&v[1]!=1&&v[1]!=6))return "";
             String modeName=layout==2?(v[1]==0?"Highland duel":v[1]==1?"Highland battle 2 vs 2":"Highland capture 2 vs 2"):modes[(int)v[1]];
             String info=tr.apply(modeName)+" · "+tr.apply(outcomes[(int)v[2]])+" · "+ReplayStatus.clock(v[3]*1000000/120);
             info+="\n"+tr.apply("Friendly vehicles")+": "+v[4]+" · "+tr.apply("Opponents")+": "+v[5];
