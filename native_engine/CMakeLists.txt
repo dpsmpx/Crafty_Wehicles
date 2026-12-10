@@ -417,8 +417,13 @@ if(BUILD_TESTING)
   else()
     target_compile_options(cv_expedition_runtime_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
   endif()
-  add_test(NAME cv_expedition_runtime COMMAND cv_expedition_runtime_test)
-  set_tests_properties(cv_expedition_runtime PROPERTIES LABELS load TIMEOUT 90)
+  # Independent cases prevent an early failed route hiding later results.
+  foreach(map IN ITEMS river_valley river_valley_freight alpine_pass alpine_ascent
+      desert_basin desert_circuit quarry_terraces quarry_haul crossing_basin crossing_trial
+      forest_course forest_range forest_patrol)
+    add_test(NAME cv_expedition_runtime_${map} COMMAND cv_expedition_runtime_test ${map})
+    set_tests_properties(cv_expedition_runtime_${map} PROPERTIES LABELS load TIMEOUT 90)
+  endforeach()
   add_executable(cv_contract_test tests/contract_test.cpp)
   target_link_libraries(cv_contract_test PRIVATE cv_core)
   if(MSVC)

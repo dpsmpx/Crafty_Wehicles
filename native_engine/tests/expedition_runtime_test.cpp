@@ -157,19 +157,52 @@ void drive_route(const Case& c,const Definition& map){
 }
 // Test-only closed-loop driver; does not change player assistance or AI.
 // Forward direction is +Z, positive yaw turns toward +X.
-DriverInput steer_to(const Vehicle& vehicle,Vec3 target,double desired_speed,bool stop=false){
-    const auto& body=vehicle.body();
-    const auto delta=target-body.pose().center;
-    const auto forward=rotate(body.pose().rotation,{0,0,1});
-    const double yaw=std::atan2(forward.x*delta.z-forward.z*delta.x,
-                               forward.x*delta.x+forward.z*delta.z);
-    const double error=-yaw;
-    const double speed=norm(body.velocity());
-    const double steering=std::clamp(error*1.35,-0.8,0.8);
-    const double cap=desired_speed*std::clamp(1.0-std::abs(error)*0.45,0.35,1.0);
-    const bool brake=stop||speed>cap+0.8;
-    const double throttle=brake?0:std::clamp((cap-speed)*0.3,0.12,0.65);
-    return {throttle,steering,brake};
+struct RouteDriver {
+    double integral=0;
+    bool cooling=false,stopping=false;
+    unsigned cooling_frames=0;
+    DriverInput input(const Vehicle& vehicle,Vec3 target,double desired_speed,bool stop=false){
+        const auto& body=vehicle.body();
+        const auto delta=target-body.pose().center;
+        const auto forward=rotate(body.pose().rotation,{0,0,1});
+        const double error=std::atan2(forward.z*delta.x-forward.x*delta.z,
+                                      forward.x*delta.x+forward.z*delta.z);
+        const double speed=dot(body.velocity(),forward);
+        const double steering=std::clamp(error*1.35,-0.8,0.8);
+        const double cap=desired_speed*std::clamp(1.0-std::abs(error)*0.45,0.35,1.0);
+        stopping=stopping||stop;
+        if(stopping){integral=0;return {0,0,true};}
+        // Respect existing thermal shutdown: brake on a hot motor and
+        // resume after cooling, rather than holding throttle against derating.
+        const auto heat=vehicle.thermal().maximum();
+        if(heat>=0.95)cooling=true;
+        if(heat<=0.55)cooling=false;
+        if(cooling){++cooling_frames;integral=0;return {0,0,true};}
+        if(speed>cap+0.8){integral=0;return {0,steering,true};}
+        // Integrate persistent speed error for climbing/towing, with a
+        // bounded accumulator and full legal throttle instead of a 65% cap.
+        const double e=cap-speed;
+        integral=std::clamp(integral+e/30.0,-0.5,2.0);
+        const double throttle=std::clamp(0.18+0.40*e+0.30*integral,0.0,1.0);
+        return {throttle,steering,false};
+    }
+};
+void route_diagnostics(const Case& c,const Session& session,const RouteDriver& driver,unsigned ticks,DriverInput input){
+    const auto& vehicle=session.vehicle();
+    const auto& p=vehicle.body().pose().center;
+    const auto& velocity=vehicle.body().velocity();
+    const auto forward=rotate(vehicle.body().pose().rotation,{0,0,1});
+    unsigned grounded=0;
+    double load=0;
+    for(const auto& w:vehicle.wheels())if(w.contact){++grounded;load+=w.load;}
+    const auto terrain=session.ground().sample(p);
+    std::cout<<"EXPEDITION_DIAG map="<<c.key<<" ticks="<<ticks<<" x="<<p.x<<" y="<<p.y<<" z="<<p.z
+             <<" vx="<<velocity.x<<" vy="<<velocity.y<<" vz="<<velocity.z<<" fx="<<forward.x<<" fz="<<forward.z
+             <<" throttle="<<input.throttle<<" steer="<<input.steer<<" brake="<<input.brake
+             <<" heat="<<vehicle.thermal().maximum()<<" cooling_frames="<<driver.cooling_frames
+             <<" grounded="<<grounded<<" wheel_load="<<load<<" surface="<<static_cast<unsigned>(terrain.surface)
+             <<" grade_y="<<terrain.normal.y<<" motor_force="<<(session.report()?session.report()->motor_force:0)
+             <<" checkpoints="<<session.mission()->completed()<<std::endl;
 }
 void route_sections(const Case& c,const Definition& map,const cv::frame::Design& design){
     const std::string_view key=c.key;
@@ -182,23 +215,25 @@ void route_sections(const Case& c,const Definition& map,const cv::frame::Design&
     double peak_y=start.y;
     unsigned ticks=0,deck_frames=0;
     bool complete=false;
+    RouteDriver driver;
     // A genuine bridge crossing, the entire gentle quarry ascent, and the
     // opening sections of alpine/desert missions. Keep longer multi-turn
     // routes for a separate controller/physical acceptance pass.
     for(unsigned frame=0;frame<5400;++frame){
         const auto& vehicle=session->vehicle();
         const auto p=vehicle.body().pose().center;
-        const double lookahead=std::min(p.z+12.0,alpine?56.0:quarry?64.0:desert?44.0:36.0);
+        const double lookahead=p.z+(alpine?8.0:12.0);
         const Vec3 target{alpine?cv::engineering::alpine_lane_x(lookahead):start.x,0,lookahead};
         const double finish=alpine?56.0:quarry?64.0:desert?44.0:36.0;
         const bool stop=p.z>=finish-2;
-        const auto input=steer_to(vehicle,target,bridge?3.0:alpine?4.0:5.0,stop);
+        const auto input=driver.input(vehicle,target,bridge?3.0:alpine?4.0:5.0,stop);
         auto next=session->advance(std::chrono::nanoseconds(33333334),input);
         require(next&&next->ticks==4&&next->dropped==0&&session->vehicle().cab_operational(),c,"route section physics");
         ticks+=next->ticks;
         const auto at=session->vehicle().body().pose().center;
         require(finite(at)&&finite(session->vehicle().body().velocity()),c,"route section finite state");
         peak_y=std::max(peak_y,at.y);
+        if(frame%300==0||frame==5399)route_diagnostics(c,*session,driver,ticks,input);
         if(bridge){
             const auto& deck=map.bridges.front();
             for(const auto& wheel:session->vehicle().wheels())
@@ -229,6 +264,14 @@ void freight_leg(const Case& c,const Definition& map,const cv::frame::Design& de
     require(session.has_value(),c,"freight staging admission");
     require(session->winch_command("winch_attach")=="Cargo attached",c,"real pickup command");
     unsigned ticks=0;
+    RouteDriver driver;
+    // Let the attached cargo settle and fulfill the pickup dwell before towing.
+    for(unsigned frame=0;frame<15;++frame){
+        const auto next=session->advance(std::chrono::nanoseconds(33333334),{0,0,true});
+        require(next&&next->ticks==4&&next->dropped==0&&session->vehicle().cargo_attached(pickup.body),c,"pickup dwell physics");
+        ticks+=next->ticks;
+    }
+    require(session->mission()->completed()==1,c,"pickup dwell completed before transport");
     const double finish=pickup.center.z+25;
     bool complete=false;
     double farthest=pickup.center.z;
@@ -237,13 +280,14 @@ void freight_leg(const Case& c,const Definition& map,const cv::frame::Design& de
         const auto* cargo=v.world().body(pickup.body);
         require(cargo&&v.cargo_attached(pickup.body)&&v.cab_operational(),c,"cargo retained while towing");
         const auto p=v.body().pose().center;
-        const auto next=session->advance(std::chrono::nanoseconds(33333334),
-            steer_to(v,{staged.spawn.x,0,finish},2.5,p.z>=finish-1));
+        const auto input=driver.input(v,{staged.spawn.x,0,finish+8},2.5,p.z>=finish-1);
+        const auto next=session->advance(std::chrono::nanoseconds(33333334),input);
         require(next&&next->ticks==4&&next->dropped==0,c,"tow physics");
         ticks+=next->ticks;
         cargo=session->vehicle().world().body(pickup.body);
         require(cargo&&finite(cargo->pose().center)&&finite(cargo->velocity()),c,"finite cargo");
         farthest=std::max(farthest,cargo->pose().center.z);
+        if(frame%300==0||frame==3599)route_diagnostics(c,*session,driver,ticks,input);
         if(session->vehicle().body().pose().center.z>=finish-1&&
             norm(session->vehicle().body().velocity())<0.5&&norm(cargo->velocity())<0.5){
             complete=true;break;
@@ -294,7 +338,9 @@ void run(const Case& c){
              <<" elapsed_ms="<<ms<<'\n';
 }
 }
-int main(){
+int main(int argc,char** argv){
     std::cout<<std::fixed<<std::setprecision(3);
-    for(const auto& c:cases)run(c);
+    if(argc==1){for(const auto& c:cases)run(c);return 0;}
+    if(argc==2)for(const auto& c:cases)if(std::string_view(argv[1])==c.key){run(c);return 0;}
+    std::cerr<<"unknown expedition case\n";return 1;
 }

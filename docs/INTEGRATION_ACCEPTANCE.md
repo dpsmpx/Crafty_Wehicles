@@ -51,3 +51,7 @@ Verified 98ecb7bff9798291bcca3f0ef9e3691ec89fa5c0, native 48634714486 passed all
 ## W03n acceptance
 
 Verified e0340ade7a2e2ab8c668a799c91e798256946426: native 48640390835 passed all four mandatory jobs, 78 Linux and 32 Windows tests; candidate 16453313512, 23,683,602 bytes. Both host logs report river 2556 ticks, forest route 3364 ticks, six checkpoint-rule fixtures totaling 40 goals. Main advanced to the checked SHA. W03o new route sections and staged tow pending CI; no claim of full continuous missions or Android acceptance.
+
+## W03o recovery
+
+Native 48645573546 on be40ce8 failed both host load suites at alpine_ascent, with matching 21,600 tick results; Android passed and candidate skipped. Main stays at W03n e0340ad. New test driver and independent CTest map cases pending. No thresholds relaxed, no release or Android physical acceptance claim.
