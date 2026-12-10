@@ -273,6 +273,7 @@ class MatchSession {
     unsigned restocked_{};
     std::optional<maps::Mission> objectives_;
     std::map<PlayerId,BotNavigation> navigation_;
+    NavTerrainCache terrain_navigation_cache_;
     unsigned initial_enemies_{};
     std::size_t recorded_done_{};
     unsigned group_=1;
@@ -398,7 +399,7 @@ public:
                 const auto goal=circuit()?circuit_route_.goal(racers_[id-1].checkpoints,center):race_route_.goal(race_competition(mode_),racers_[id-1].checkpoints,center);
                 // Bounded obstacle recovery and ordinary steering, with a
                 // surface-dependent speed target; no privileged progress.
-                const auto next=nav.update(arena_,v,goal,stats_.ticks);
+                const auto next=nav.update(arena_,v,goal,stats_.ticks,0,&terrain_navigation_cache_);
                 if(nav.recover(arena_,v,goal,stats_.ticks,0.5))input.emplace(id,DriverInput{-0.3,0,false});
                 else if(next){
                     auto drive=bot_drive(v,*next,0.5);
@@ -418,7 +419,7 @@ public:
                 else for(unsigned slot=0;slot<MatchSupply::positions.size();++slot)
                     if(supply_.available(slot)&&MatchSupply::owner(slot)==id){goal=MatchSupply::positions[slot];objective=true;break;}
             }
-            const auto next=nav.update(arena_,v,goal,stats_.ticks,objective?0:nav.opponent);
+            const auto next=nav.update(arena_,v,goal,stats_.ticks,objective?0:nav.opponent,&terrain_navigation_cache_);
             if(nav.recover(arena_,v,goal,stats_.ticks,objective?2.5:6.0))input.emplace(id,DriverInput{-0.35,0,false});
             else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):objective?bot_drive(v,*next,2.5):pursuit_drive(v,*next)):DriverInput{0,0,true});
             // Stagger bounded, read-only scene previews. The real runtime

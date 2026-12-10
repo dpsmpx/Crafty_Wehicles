@@ -138,6 +138,20 @@ int main(){
     check(offset_terrain&&area.contains(*offset_terrain)&&nav_clear({120,0,-20},*offset_terrain,{{200,-35,220,-5}})&&nav_terrain_clear(shifted,{120,0,-20},*offset_terrain),"terrain-aware rectangular detour");
     const auto offset_repeat=navigation_waypoint({120,0,-20},{340,0,-20},{{200,-35,220,-5}},area,&shifted);
     check(offset_repeat&&offset_repeat->x==offset_terrain->x&&offset_repeat->z==offset_terrain->z,"terrain-aware local start deterministic");
+    NavTerrainCache offset_cache;
+    NavSearchStats cold_cache,warm_cache;
+    const std::vector<NavRect> offset_wall{{200,-35,220,-5}};
+    const auto cold_route=navigation_waypoint({120,0,-20},{340,0,-20},offset_wall,area,&shifted,&cold_cache,&offset_cache);
+    const auto warm_route=navigation_waypoint({120,0,-20},{340,0,-20},offset_wall,area,&shifted,&warm_cache,&offset_cache);
+    check(cold_route&&warm_route&&cold_route->x==offset_terrain->x&&cold_route->z==offset_terrain->z&&warm_route->x==cold_route->x&&warm_route->z==cold_route->z,"cache preserves rectangular path");
+    check(cold_cache.terrain_cache_hits==0&&warm_cache.terrain_cache_hits>0&&warm_cache.terrain_checks<warm_cache.segment_checks&&
+          cold_cache.terrain_checks==warm_cache.terrain_checks+warm_cache.terrain_cache_hits&&cold_cache.visited_nodes==warm_cache.visited_nodes,"cache work parity");
+    const std::vector<NavRect> changed_wall{{102,-35,354,-5}};
+    check(!navigation_waypoint({120,0,-60},{340,0,20},changed_wall,area,&shifted,nullptr,&offset_cache),"warm terrain cache cannot bypass new obstacles");
+    NavArea alternate=area;alternate.x1-=4;
+    NavSearchStats alternate_stats;
+    navigation_waypoint({120,0,-20},{340,0,-20},offset_wall,alternate,&shifted,&alternate_stats,&offset_cache);
+    check(alternate_stats.terrain_cache_hits==0,"changed grid invalidates cache");
     // Terrain segment checks cover narrow water and exact triangle crossings.
     Ground lake;
     auto lake_field=Heightfield::create(33,33,-128,-128,8,std::vector<double>(33*33));
@@ -149,6 +163,17 @@ int main(){
     check(nav_terrain_clear(lake,{12,0,-12},{12,0,12}),"dry path beside water");
     const auto lake_route=navigation_waypoint({0,0,-12},{0,0,12},{},navigation_area(lake),&lake);
     check(lake_route&&nav_terrain_clear(lake,{0,0,-12},*lake_route)&&std::abs(lake_route->x)>8,"water detour");
+    NavTerrainCache lake_cache;NavSearchStats lake_cold,lake_warm;
+    const auto cached_lake=navigation_waypoint({0,0,-12},{0,0,12},{},navigation_area(lake),&lake,&lake_cold,&lake_cache);
+    const auto warm_lake=navigation_waypoint({0,0,-12},{0,0,12},{},navigation_area(lake),&lake,&lake_warm,&lake_cache);
+    check(cached_lake&&warm_lake&&cached_lake->x==lake_route->x&&cached_lake->z==lake_route->z&&warm_lake->x==cached_lake->x&&warm_lake->z==cached_lake->z&&lake_warm.terrain_cache_hits>0,"water detour cache parity");
+    lake.water={{-128,-1,128,1,1}};
+    NavSearchStats changed_water;
+    check(!navigation_waypoint({0,0,-12},{0,0,12},{},navigation_area(lake),&lake,&changed_water,&lake_cache)&&changed_water.terrain_cache_hits==0,"water change invalidates passability");
+    lake.height=2;
+    const auto dry_after_height=navigation_waypoint({0,0,-12},{0,0,12},{},navigation_area(lake),&lake,nullptr,&lake_cache);
+    check(dry_after_height&&dry_after_height->z==12,"off-grid direct ray checks changed height");
+    lake.height=0;lake.water={{-8,-0.1,8,0.15,1}};
     lake.water.front().level=0.2;
     check(nav_terrain_clear(lake,{0,0,-12},{0,0,12}),"shallow ford allowed");
     lake.water.front().level=-1;

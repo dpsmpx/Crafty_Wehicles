@@ -33,6 +33,8 @@ void route_baseline(){
     require(first&&nav_clear(from,*first,wall)&&nav_terrain_clear(*ground,from,*first),"Highland detour fixture");
     require(initial.terrain_checks>0&&initial.visited_nodes>0&&initial.visited_nodes<=4225,"Highland route budget");
     std::vector<double> times;
+    NavTerrainCache route_cache;std::vector<double> cached_times;
+    std::uint64_t exact_checks=0,cache_hits=0;
     for(unsigned iteration=0;iteration<24;++iteration){
         NavSearchStats stats;
         const auto begin=Clock::now();
@@ -42,7 +44,17 @@ void route_baseline(){
         require(stats.segment_checks==initial.segment_checks&&stats.terrain_checks==initial.terrain_checks&&
                 stats.start_candidates==initial.start_candidates&&stats.visited_nodes==initial.visited_nodes&&
                 stats.queued_nodes==initial.queued_nodes,"repeatable Highland work");
+        NavSearchStats cached_stats;const auto cached_begin=Clock::now();
+        const auto cached=navigation_waypoint(from,goal,wall,area,&*ground,&cached_stats,&route_cache);
+        cached_times.push_back(elapsed_ms(cached_begin));
+        require(cached&&cached->x==first->x&&cached->z==first->z&&cached_stats.visited_nodes==initial.visited_nodes&&
+                cached_stats.queued_nodes==initial.queued_nodes&&cached_stats.segment_checks==initial.segment_checks&&
+                cached_stats.terrain_checks+cached_stats.terrain_cache_hits==initial.terrain_checks,"cached Highland parity");
+        exact_checks+=cached_stats.terrain_checks;cache_hits+=cached_stats.terrain_cache_hits;
     }
+    require(cache_hits>exact_checks,"warm Highland cache avoids most exact checks");
+    std::cout<<"HIGHLAND_LOAD cached_route p50_ms="<<percentile(cached_times,0.5)<<" p95_ms="<<percentile(cached_times,0.95)
+             <<" exact_checks="<<exact_checks<<" cache_hits="<<cache_hits<<'\n';
     NavSearchStats sealed;
     require(!navigation_waypoint(from,goal,{{-126,-4,126,4}},area,&*ground,&sealed)&&
             sealed.visited_nodes==sealed.queued_nodes&&sealed.queued_nodes<=4225,"sealed terrain search terminates");
@@ -69,22 +81,22 @@ void match_baseline(const cv::frame::Design& design,MatchMode mode,const char* n
         }
     }
     require(!times.empty()&&physics.count==times.size()&&session->stats().result!=MatchResult::running,"Highland load completed");
-    std::uint64_t plans=0,blocked=0,segments=0,terrain=0,visited=0;
+    std::uint64_t plans=0,blocked=0,segments=0,terrain=0,visited=0,hits=0;
     unsigned peak_nodes=0;
     for(const auto& [id,nav]:session->navigation()){
         (void)id;
         require(nav.work.searches==nav.plans&&nav.blocked<=nav.plans,"actual bot search accounting");
         require(nav.work.max_visited<=4225&&nav.work.max_queued<=4225&&nav.work.max_segments<=6*4225+100,"per-search work bound");
         plans+=nav.plans;blocked+=nav.blocked;segments+=nav.work.segments;
-        terrain+=nav.work.terrain;visited+=nav.work.visited;
+        terrain+=nav.work.terrain;visited+=nav.work.visited;hits+=nav.work.terrain_cache_hits;
         peak_nodes=std::max(peak_nodes,nav.work.max_visited);
     }
-    require(plans>0&&segments>=plans&&terrain>0,"Highland actual bot navigation observed");
+    require(plans>0&&segments>=plans&&terrain>0&&hits>0&&terrain+hits<=segments,"Highland actual bot navigation observed");
     std::cout<<"HIGHLAND_LOAD match="<<name<<" ticks="<<times.size()<<" p50_ms="<<percentile(times,0.5)
              <<" p95_ms="<<percentile(times,0.95)<<" p99_ms="<<percentile(times,0.99)
              <<" max_ms="<<*std::max_element(times.begin(),times.end())<<" over_8_33ms="<<over_budget
              <<" plans="<<plans<<" blocked="<<blocked<<" segments="<<segments<<" terrain_checks="<<terrain
-             <<" visited="<<visited<<" peak_nodes="<<peak_nodes;
+             <<" visited="<<visited<<" peak_nodes="<<peak_nodes<<" terrain_cache_hits="<<hits;
     physics.write(std::cout);std::cout<<'\n';
 }
 }

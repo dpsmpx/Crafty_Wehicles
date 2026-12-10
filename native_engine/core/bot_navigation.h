@@ -120,10 +120,34 @@ inline bool nav_terrain_clear(const Ground& ground,Vec3 a,Vec3 b){
     }
     return true;
 }
+inline constexpr int nav_max_side=65,nav_max_count=nav_max_side*nav_max_side;
 struct NavSearchStats {
-    unsigned segment_checks{},terrain_checks{},start_candidates{},visited_nodes{},queued_nodes{};
+    unsigned segment_checks{},terrain_checks{},start_candidates{},visited_nodes{},queued_nodes{},terrain_cache_hits{};
 };
-inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles,NavArea area={},const Ground* terrain=nullptr,NavSearchStats* stats=nullptr){
+// Session-local lazy cache. Only directed grid edges have stable endpoints.
+// Obstacle rectangles, off-grid rays and moving targets are never cached.
+class NavTerrainCache {
+    std::shared_ptr<const Heightfield> field_;
+    std::vector<WaterRegion> water_;
+    double height_{};
+    NavArea area_;
+    int nx_{},nz_{};
+    std::array<std::uint8_t,4*nav_max_count> edges_{};
+public:
+    void prepare(const Ground& ground,NavArea area,int nx,int nz){
+        if(field_==ground.field&&water_==ground.water&&height_==ground.height&&nx_==nx&&nz_==nz&&
+            area_.x0==area.x0&&area_.z0==area.z0&&area_.x1==area.x1&&area_.z1==area.z1)return;
+        field_=ground.field;water_=ground.water;height_=ground.height;area_=area;nx_=nx;nz_=nz;
+        edges_.fill(0);
+    }
+    bool clear(const Ground& ground,int node,unsigned direction,Vec3 from,Vec3 to,NavSearchStats* stats){
+        auto& state=edges_[static_cast<std::size_t>(node)*4+direction];
+        if(state){if(stats)++stats->terrain_cache_hits;return state==1;}
+        if(stats)++stats->terrain_checks;
+        const bool pass=nav_terrain_clear(ground,from,to);state=pass?1:2;return pass;
+    }
+};
+inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles,NavArea area={},const Ground* terrain=nullptr,NavSearchStats* stats=nullptr,NavTerrainCache* cache=nullptr){
     if(stats)*stats={};
     if(!area.valid()||!area.contains(from)||!area.contains(to))return std::nullopt;
     const auto clear=[&](Vec3 a,Vec3 b){
@@ -135,13 +159,13 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
     };
     if(clear(from,to))return to;
     if(terrain&&(!nav_terrain_clear(*terrain,from,from)||!nav_terrain_clear(*terrain,to,to)))return std::nullopt;
-    constexpr int max_side=65,max_count=max_side*max_side;
-    const int nx=std::min(max_side,1+static_cast<int>(std::ceil((area.x1-area.x0)/2)));
-    const int nz=std::min(max_side,1+static_cast<int>(std::ceil((area.z1-area.z0)/2)));
+    const int nx=std::min(nav_max_side,1+static_cast<int>(std::ceil((area.x1-area.x0)/2)));
+    const int nz=std::min(nav_max_side,1+static_cast<int>(std::ceil((area.z1-area.z0)/2)));
+    if(terrain&&cache)cache->prepare(*terrain,area,nx,nz);
     const int count=nx*nz;
     const double dx=(area.x1-area.x0)/(nx-1),dz=(area.z1-area.z0)/(nz-1);
     const auto point=[&](int i){return Vec3{area.x0+double(i%nx)*dx,0,area.z0+double(i/nx)*dz};};
-    std::array<int,max_count> parent,queue;
+    std::array<int,nav_max_count> parent,queue;
     std::fill_n(parent.begin(),count,-1);
     // Find a reachable start cell near the actual continuous position.
     int start=-1;double distance=1e30;
@@ -170,11 +194,17 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
         const int i=queue[read++];const auto p=point(i);
         // Avoid testing thousands of long terrain rays during BFS.
         if((!terrain||std::hypot(p.x-to.x,p.z-to.z)<=3*std::max(dx,dz))&&clear(p,to)){finish=i;break;}
-        for(const auto& s:steps){
+        for(unsigned direction=0;direction<steps.size();++direction){
+            const auto& s=steps[direction];
             const int x=i%nx+s[0],z=i/nx+s[1];
             if(x<0||x>=nx||z<0||z>=nz)continue;
             const int j=z*nx+x;
-            if(parent[j]>=0||!clear(p,point(j)))continue;
+            if(parent[j]>=0)continue;
+            const auto q=point(j);
+            if(terrain&&cache){
+                if(stats)++stats->segment_checks;
+                if(!nav_clear(p,q,obstacles)||!cache->clear(*terrain,i,direction,p,q,stats))continue;
+            }else if(!clear(p,q))continue;
             parent[j]=i;queue[write++]=j;if(stats)++stats->queued_nodes;
         }
     }
@@ -293,11 +323,11 @@ inline BotPulseChoice bot_pulse_choice(const Arena& arena,PlayerId id){
 }
 // Lifetime work counters describe actual searches, never simulated FPS.
 struct NavWorkTotals {
-    std::uint64_t searches{},segments{},terrain{},starts{},visited{},queued{};
+    std::uint64_t searches{},segments{},terrain{},starts{},visited{},queued{},terrain_cache_hits{};
     unsigned max_segments{},max_visited{},max_queued{};
     void observe(const NavSearchStats& s){
         ++searches;segments+=s.segment_checks;terrain+=s.terrain_checks;starts+=s.start_candidates;
-        visited+=s.visited_nodes;queued+=s.queued_nodes;
+        visited+=s.visited_nodes;queued+=s.queued_nodes;terrain_cache_hits+=s.terrain_cache_hits;
         max_segments=std::max(max_segments,s.segment_checks);max_visited=std::max(max_visited,s.visited_nodes);
         max_queued=std::max(max_queued,s.queued_nodes);
     }
@@ -317,14 +347,14 @@ struct BotNavigation {
     bool reversing{},rear_clear{};
     std::vector<NavRect> obstacles;
     bool detour()const{return waypoint&&std::hypot(waypoint->x-destination.x,waypoint->z-destination.z)>0.1;}
-    std::optional<Vec3> update(const Arena& arena,const Vehicle& v,Vec3 target,std::uint64_t tick,PlayerId ignore_target=0){
+    std::optional<Vec3> update(const Arena& arena,const Vehicle& v,Vec3 target,std::uint64_t tick,PlayerId ignore_target=0,NavTerrainCache* cache=nullptr){
         if(tick>=next_plan||std::hypot(target.x-destination.x,target.z-destination.z)>3||
             (detour()&&std::hypot(waypoint->x-v.body().pose().center.x,waypoint->z-v.body().pose().center.z)<1.5)){
             destination=target;next_plan=tick+30;++plans;
             obstacles=navigation_obstacles(arena,v,ignore_target);
             const auto& ground=arena.ground();
             NavSearchStats search;
-            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(ground),navigation_uses_terrain(ground)?&ground:nullptr,&search);
+            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(ground),navigation_uses_terrain(ground)?&ground:nullptr,&search,cache);
             work.observe(search);
             if(!waypoint)++blocked;
         }
