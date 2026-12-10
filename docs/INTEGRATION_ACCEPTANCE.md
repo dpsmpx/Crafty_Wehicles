@@ -43,3 +43,7 @@ Verified 5a8498e58fad1f0ad8b9cc2e8b4622d9d0c2bb07: native 48622939087, Godot 486
 ## W03l acceptance and W03m policy
 
 Native c4b28b8726aded05a67971a7db4c39ed5314bb75 passed 48631847570 (four jobs; Linux 77, Windows 31); signed candidate 16450346432, 23,705,370 bytes. Main advanced to the verified SHA. Author decision supersedes legacy comparisons; from W03m only Native CI gates development. W03m native runtime checks pending. Physical acceptance remains open.
+
+## W03m acceptance
+
+Verified 98ecb7bff9798291bcca3f0ef9e3691ec89fa5c0, native 48634714486 passed all four mandatory jobs, 78 Linux and 32 Windows tests. All 13 expedition variants passed initial native simulation and frame cadence checks. Candidate 16449489989 (23,705,570 bytes); publication skipped. Main advanced to the checked SHA. W03n rule and continuous route tests pending; physical Android checks remain open.

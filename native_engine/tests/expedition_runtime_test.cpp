@@ -54,6 +54,107 @@ void step(Session& session,const Case& c,unsigned ticks_per_frame){
     }
     require(total==120&&session.report().has_value(),c,"one simulated second");
 }
+// Rules are exercised on each official checkpoint with a real vehicle and
+// real winch constraints, but independent placements are intentional test
+// fixtures. Only drive_route below measures continuous driving.
+void goal_rules(const Case& c,const Definition& map,const cv::frame::Design& design){
+    if(map.goals.empty())return;
+    Mission mission(map);
+    constexpr double dt=1.0/120;
+    for(std::size_t index=0;index<map.goals.size();++index){
+        const auto& g=map.goals[index];
+        auto vehicle=Vehicle::create_hybrid(design,g.body?g.center+Vec3{0,0.5,5}:g.center);
+        require(vehicle.has_value(),c,"checkpoint vehicle fixture");
+        if(g.body){
+            const auto object=std::find_if(map.objects.begin(),map.objects.end(),[&](const auto& o){return o.prop.id==g.body;});
+            require(object!=map.objects.end(),c,"cargo checkpoint body");
+            auto prop=object->prop;prop.center=g.center;
+            require(vehicle->add_prop(prop),c,"cargo fixture");
+            const auto winch=vehicle->first_winch();
+            require(winch.has_value(),c,"cargo fixture winch");
+            if(g.condition==CargoCondition::attached){
+                mission.tick(*vehicle,dt);
+                require(mission.completed()==index&&mission.hold()==0,c,"unattached cargo cannot progress");
+            }
+            if(g.condition!=CargoCondition::any){
+                require(vehicle->winch_attach(*winch,g.body)&&vehicle->cargo_attached(g.body)&&!vehicle->cargo_free(g.body),c,"physical cargo attachment");
+                if(g.condition==CargoCondition::released){
+                    mission.tick(*vehicle,dt);
+                    require(mission.completed()==index&&mission.hold()==0,c,"attached cargo cannot be delivered");
+                    require(vehicle->winch_release(*winch)&&vehicle->cargo_free(g.body),c,"physical cargo release");
+                }
+            }
+        }
+        const auto status=mission.goal_status(*vehicle);
+        require(status&&status->inside&&status->condition&&status->speed<=g.max_speed,c,"checkpoint eligibility");
+        mission.tick(*vehicle,dt,false);
+        require(mission.completed()==index&&mission.hold()==0,c,"progress guard");
+        const auto needed=std::max(1u,static_cast<unsigned>(std::ceil(g.dwell*120-1e-9)));
+        for(unsigned tick=1;tick<needed;++tick){
+            mission.tick(*vehicle,dt);
+            require(mission.completed()==index,c,"no early dwell completion");
+        }
+        mission.tick(*vehicle,dt);
+        require(mission.completed()==index+1,c,"ordered checkpoint completion");
+    }
+    require(mission.result()==Result::success&&mission.medal()==Medal::gold&&mission.career_record().has_value(),c,"checkpoint rule completion");
+    const auto receipt=mission.career_record();
+    auto last=Vehicle::create_hybrid(design,map.spawn);
+    require(last.has_value()&&mission.tick(*last,dt)==Result::success&&mission.career_record()==receipt,c,"terminal result frozen");
+    std::cout<<"EXPEDITION_RULES map="<<c.key<<" goals="<<mission.total()<<" seconds="<<mission.elapsed()<<'\n';
+}
+void target_rules(const Case& c,const Definition& map){
+    if(map.targets.empty())return;
+    cv::play::Training training(map);
+    constexpr double dt=1.0/120;
+    unsigned score=0;
+    for(const auto& target:map.targets){
+        const PulseTrace hit{{},{},target.body,true,target.health/2,0.12};
+        const PulseTrace miss{{},{},target.body,false,target.health,0.12};
+        training.tick(dt,true,{miss,hit});
+        require(training.targets().at(target.body).health==target.health/2&&training.score()==score,c,"partial target damage");
+        training.tick(dt,true,{hit,hit});
+        score+=target.points;
+        require(training.targets().at(target.body).health==0&&training.score()==score,c,"score once per target");
+    }
+    require(training.result()==cv::play::TrainingResult::complete&&training.completed()==map.targets.size()&&
+        score==1000&&training.hits()==2*map.targets.size()&&training.attempts()==4*map.targets.size()&&training.career_record(),c,"all target scoring rules");
+    const auto record=training.career_record();
+    training.tick(dt,true,{});
+    require(training.career_record()==record,c,"terminal training receipt frozen");
+}
+void drive_route(const Case& c,const Definition& map){
+    const bool river=std::string_view(c.key)=="river_valley";
+    const bool forest=std::string_view(c.key)=="forest_patrol";
+    if(!river&&!forest)return;
+    const auto design=cv::engineering::preset("offroad");
+    require(design.has_value(),c,"continuous drive preset");
+    auto session=Session::from_map(map,*design);
+    require(session.has_value(),c,"continuous drive admission");
+    const double finish=river?40:88;
+    bool wet=false;
+    unsigned ticks=0;
+    // Real driver input only: no repositioning, injected mission progress
+    // or synthetic hit events. Forest checks the route component, not combat.
+    for(unsigned frame=0;frame<5400;++frame){
+        const auto p=session->vehicle().body().pose().center;
+        const double velocity=session->vehicle().body().velocity().z;
+        const bool brake=p.z>=finish-2;
+        const double throttle=brake?0:std::clamp((finish+0.5-p.z)*0.45-velocity*0.25,0.0,0.65);
+        const auto next=session->advance(std::chrono::nanoseconds(33333334),{throttle,0,brake});
+        require(next&&next->ticks==4&&next->dropped==0&&session->vehicle().cab_operational(),c,"continuous drive physics");
+        ticks+=next->ticks;
+        const auto at=session->vehicle().body().pose().center;
+        require(finite(at)&&std::abs(at.x)<10,c,"continuous route corridor");
+        wet=wet||session->ground().water_at(at).has_value();
+        if(river&&at.z>=finish-2&&std::abs(session->vehicle().body().velocity().z)<0.5)break;
+        if(forest&&session->mission()->result()==Result::success)break;
+    }
+    if(river)require(wet&&session->vehicle().body().pose().center.z>=finish-2,c,"continuous ford traversal");
+    if(forest)require(session->mission()->result()==Result::success&&session->mission()->completed()==map.goals.size()&&
+        session->combined()&&session->combined()->result()==Result::running&&!session->combined()->career_record(),c,"continuous patrol route without fake combat credit");
+    std::cout<<"EXPEDITION_DRIVE map="<<c.key<<" ticks="<<ticks<<" z="<<session->vehicle().body().pose().center.z<<'\n';
+}
 void run(const Case& c){
     const auto map=std::string_view(c.key)=="desert_circuit"?cv::engineering::race_trial(c.key):cv::engineering::contract(c.key);
     const auto design=cv::engineering::preset(c.preset);
@@ -71,6 +172,9 @@ void run(const Case& c){
     for(std::size_t i=0;i<map->terrain.heights.size();++i)
         require(restored->field->heights()[i]==static_cast<double>(static_cast<float>(map->terrain.heights[i])),c,"replay height wire precision");
     require(map->plants.empty()? !restored->vegetation:restored->vegetation&&restored->vegetation->plants()==map->plants,c,"replay vegetation");
+    goal_rules(c,*map,*design);
+    target_rules(c,*map);
+    drive_route(c,*map);
     const auto begin=std::chrono::steady_clock::now();
     step(*a,c,1);step(*b,c,2);
     const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();

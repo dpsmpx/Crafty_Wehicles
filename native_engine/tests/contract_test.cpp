@@ -20,6 +20,11 @@ int main(){
     auto v=instantiate(m,*d);check(bool(v)&&v->block_integrity()==1,"initial integrity");
     Mission mission(m);check(!mission.career_record(),"running mission not recordable");
     const auto status=mission.goal_status(*v);check(status&&status->inside&&status->condition&&status->speed==0,"mission goal diagnostics");
+    for(double dt:{0.0,-0.01,0.04,std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()})
+        check(mission.tick(*v,dt)==Result::running&&mission.completed()==0&&mission.elapsed()==0,"invalid objective step is inert");
+    auto deadline=m;deadline.time_limit=1.0/120;
+    Mission exact_deadline(deadline);
+    check(exact_deadline.tick(*v,1.0/120)==Result::timeout&&exact_deadline.completed()==0,"deadline beats simultaneous checkpoint");
     check(mission.tick(*v,1.0/120)==Result::success&&mission.medal()==Medal::gold,"gold medal");
     check(mission.career_record()==std::optional<std::string>("ENGINEERING\tSUCCESS\t1\t3\t1\t1\t0"),"terminal engineering career record");
     auto freight_map=m;freight_map.goals.front().body=123;Mission freight(freight_map);

@@ -23,10 +23,10 @@ public:
     TrainingResult result()const{return result_;}
     double accuracy()const{return attempts_?double(hits_)/double(attempts_):0;}
     void tick(double dt,bool operational,const std::vector<PulseTrace>& events){
-        if(result_!=TrainingResult::running||targets_.empty()||!std::isfinite(dt)||dt<=0||dt>1.0/30)return;
+        if(result_!=TrainingResult::running||targets_.empty()||!maps::objective_step(dt))return;
         elapsed_+=dt;
         if(!operational){result_=TrainingResult::failed;return;}
-        if(limit_>0&&elapsed_>limit_){result_=TrainingResult::timeout;return;}
+        if(maps::objective_deadline(elapsed_,limit_)){result_=TrainingResult::timeout;return;}
         for(const auto& p:events){
             ++attempts_;
             auto it=targets_.find(p.target);
@@ -77,13 +77,13 @@ public:
         }
     }
     void tick(double dt,bool operational,double integrity,const maps::Mission& mission,const Training& training){
-        if(result_!=maps::Result::running||!std::isfinite(dt)||dt<=0||dt>1.0/30)return;
+        if(result_!=maps::Result::running||!maps::objective_step(dt))return;
         elapsed_+=dt;
         if(!operational||!std::isfinite(integrity)||integrity+1e-9<rules_.min_block_integrity||
            mission.result()==maps::Result::failed||training.result()==TrainingResult::failed){
             result_=maps::Result::failed;return;
         }
-        if((limit_>0&&elapsed_>=limit_)||mission.result()==maps::Result::timeout||training.result()==TrainingResult::timeout){
+        if(maps::objective_deadline(elapsed_,limit_)||mission.result()==maps::Result::timeout||training.result()==TrainingResult::timeout){
             result_=maps::Result::timeout;return;
         }
         done_=mission.completed()+training.completed();

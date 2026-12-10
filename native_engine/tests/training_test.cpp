@@ -23,6 +23,21 @@ int main(){
     check(t.completed()==1&&t.score()==100&&t.hits()==2&&t.result()==cv::play::TrainingResult::complete,"no duplicate points");
     t.tick(1.0/120,true,{hit});check(t.score()==100&&t.attempts()==4,"terminal state");
     check(t.career_record()==std::optional<std::string>("TRAINING\tSUCCESS\t2\t0\t1\t1\t100"),"training career record");
+    {
+        auto exact=one;exact.time_limit=1.0/120;
+        cv::play::Training boundary(exact);
+        for(double dt:{0.0,-0.01,0.04,std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()})
+            boundary.tick(dt,true,{hit});
+        check(boundary.elapsed()==0&&boundary.attempts()==0,"invalid training steps inert");
+        boundary.tick(1.0/120,true,{hit,hit});
+        check(boundary.result()==cv::play::TrainingResult::timeout&&boundary.attempts()==0&&boundary.score()==0,"exact deadline beats simultaneous hit");
+        auto accumulation=one;accumulation.time_limit=1;
+        cv::play::Training clock(accumulation);
+        for(int i=0;i<119;++i)clock.tick(1.0/120,true,{});
+        check(clock.result()==cv::play::TrainingResult::running,"clock before deadline");
+        clock.tick(1.0/120,true,{hit});
+        check(clock.result()==cv::play::TrainingResult::timeout&&clock.attempts()==0,"120 ticks exact deadline");
+    }
     one.time_limit=0.01;cv::play::Training timed(one);
     timed.tick(1.0/120,true,{});timed.tick(1.0/120,true,{hit});
     check(timed.result()==cv::play::TrainingResult::timeout&&timed.hits()==0,"timeout");

@@ -319,6 +319,10 @@ inline Definition stress_yard(){
 }
 enum class Result {running,success,timeout,failed};
 enum class Medal {none,bronze,silver,gold};
+// All objective clocks receive positive simulation steps. The small absolute
+// tolerance absorbs binary64 accumulation at the exact declared deadline.
+inline bool objective_step(double dt){return std::isfinite(dt)&&dt>0&&dt<=1.0/30;}
+inline bool objective_deadline(double elapsed,double limit){return limit>0&&elapsed+1e-9>=limit;}
 class Mission {
     std::vector<Goal> goals_;
     double limit_{},elapsed_{},hold_{};
@@ -358,9 +362,9 @@ public:
         return GoalStatus{distance,height,speed,condition,distance<=g->radius&&height<=g->vertical};
     }
     Result tick(const Vehicle& v,double dt,bool progress_allowed=true){
-        if(result_!=Result::running||!range(dt,0,1.0/30))return result_;
+        if(result_!=Result::running||!objective_step(dt))return result_;
         elapsed_+=dt;
-        if(limit_>0&&elapsed_>=limit_){result_=Result::timeout;return result_;}
+        if(objective_deadline(elapsed_,limit_)){result_=Result::timeout;return result_;}
         if(next_==goals_.size())return result_; // sandbox without objectives
         integrity_=v.block_integrity();
         if(!v.cab_operational()||integrity_+1e-9<rules_.min_block_integrity){result_=Result::failed;return result_;}
