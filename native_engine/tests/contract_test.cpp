@@ -137,6 +137,48 @@ int main(){
         auto decoded=cv::replay::decode_ground(*bytes);
         check(decoded&&decoded->water==valley->water&&decoded->vegetation&&decoded->vegetation->plants()==valley->plants,"valley replay water and vegetation parity");
     }
+    for(const std::string_view key:{"alpine_pass","alpine_ascent"}){
+        const bool ascent=key=="alpine_ascent";
+        auto alpine=cv::engineering::contract(key);
+        check(alpine&&valid(*alpine)&&alpine->terrain.nx==65&&alpine->terrain.nz==65&&alpine->terrain.spacing==4,"alpine geometry");
+        auto alpine_ground=ground(*alpine);check(bool(alpine_ground),"alpine ground");
+        const auto extremes=std::minmax_element(alpine->terrain.heights.begin(),alpine->terrain.heights.end());
+        check(*extremes.second-*extremes.first>30&&alpine_ground->sample({0,0,104}).height-alpine_ground->sample(alpine->spawn).height>=15.9,"alpine relief and ascent");
+        check(alpine_ground->sample({100,0,80}).surface==Surface::ice&&alpine_ground->sample({0,0,-104}).surface==Surface::gravel,"alpine traction contrast");
+        check(alpine->objects.size()==8&&alpine->water.empty()&&!alpine->plants.empty(),"alpine environment budget");
+        Vec3 prior{0,0,-104};
+        for(int z=-100;z<=104;z+=4){
+            const Vec3 point{cv::engineering::alpine_lane_x(double(z)),0,double(z)};
+            check(alpine_ground->sample(point).surface==Surface::gravel&&
+                cv::play::nav_terrain_clear(*alpine_ground,prior,point),"continuous navigable alpine lane");
+            for(int offset:{-4,4}){
+                const auto edge=point+Vec3{double(offset),0,0};
+                check(alpine_ground->sample(edge).normal.y>=cv::play::nav_min_normal_y,"alpine lane shoulder");
+            }
+            prior=point;
+        }
+        for(const auto& plant:alpine->plants){
+            const auto pos=cv::physics::plant_position(*alpine_ground,plant);
+            check(pos.z<=48&&std::abs(pos.x-cv::engineering::alpine_lane_x(pos.z))>=22&&
+                cv::physics::plant_visible_on_ground(*alpine_ground,pos),"alpine treeline clearance");
+        }
+        auto json=encode(*alpine);Definition copy;
+        check(json&&decode(*json,copy)&&encode(copy)==json&&encode(*cv::engineering::contract(key))==json,"canonical deterministic alpine map");
+        auto rover=cv::engineering::preset("offroad");
+        check(rover&&instantiate(*alpine,*rover),"alpine vehicle admission");
+        auto session=cv::play::Session::from_map(*alpine,*rover);
+        check(session&&session->sandbox_enabled()==!ascent&&session->advance(std::chrono::nanoseconds(8333334),{}),"alpine mode and first tick");
+        if(ascent){
+            check(alpine->goals.size()==7&&alpine->goals.back().max_speed==2&&alpine->goals.back().dwell==1&&alpine->rules.enabled(),"ascent controlled finish and medals");
+            for(const auto& goal:alpine->goals)check(goal.body==0&&std::abs(goal.center.y-alpine_ground->sample(goal.center).height-1)<0.001,"ascent terrain-following checkpoints");
+        }else check(alpine->goals.empty()&&alpine->time_limit==0,"alpine exploration");
+        check(cv::engineering::career_map_id(*alpine).starts_with(std::string(key)+"_")&&
+            wb->command("map_contract",key)=="Official contract selected; choose PLAY","alpine menu and identity");
+        auto bytes=cv::replay::encode_ground(*alpine_ground);check(bool(bytes),"alpine replay budget");
+        auto decoded=cv::replay::decode_ground(*bytes);
+        check(decoded&&decoded->field&&decoded->field->materials()==alpine->terrain.materials&&
+            decoded->vegetation&&decoded->vegetation->plants()==alpine->plants,"alpine replay parity");
+    }
     // Large maps go through the same public map/editor/session paths as
     // existing contracts, rather than a second world format.
     for(const std::string_view key:{"highland_basin","ridge_expedition","dune_rally","ravine_freight","quarry_range","combined_outpost"}){

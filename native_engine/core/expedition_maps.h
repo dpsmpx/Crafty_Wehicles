@@ -115,7 +115,61 @@ inline std::optional<maps::Definition> river_valley(bool freight){
     }
     return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
 }
+// Original alpine landscape with a continuous climbing serpentine.
+// The main lane remains gravel; optional flanks are steeper and icy.
+inline double alpine_lane_x(double z){
+    return 32*std::sin((z+104)*3.14159265358979323846/104);
+}
+inline std::optional<maps::Definition> alpine_pass(bool ascent){
+    maps::Definition d;auto& t=d.terrain;t.nx=t.nz=65;t.x=t.z=-128;t.spacing=4;
+    t.heights.clear();t.materials.clear();
+    const auto smooth=[](double v){v=std::clamp(v,0.0,1.0);return v*v*(3-2*v);};
+    for(unsigned iz=0;iz<t.nz;++iz)for(unsigned ix=0;ix<t.nx;++ix){
+        const double x=t.x+t.spacing*ix,z=t.z+t.spacing*iz;
+        const double dist=std::abs(x-alpine_lane_x(z));
+        const double climb=16*smooth((z+88)/176);
+        const double flank=smooth((dist-14)/32)*(12+8*std::pow(std::sin(x/31+z/29),2));
+        const double rim=3*smooth((std::max(std::abs(x),std::abs(z))-112)/16);
+        t.heights.push_back(std::round((climb+flank+rim)*100)/100);
+    }
+    for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
+        const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
+        const double dist=std::abs(x-alpine_lane_x(z));
+        t.materials.push_back(dist<18?Surface::gravel:z>56&&dist>30?Surface::ice:
+            dist>42?Surface::gravel:Surface::grass);
+    }
+    const auto g=maps::ground(d);if(!g)return std::nullopt;
+    const auto at=[&](double x,double z,double lift){return Vec3{x,g->sample({x,0,z}).height+lift,z};};
+    d.spawn=at(0,-104,1);
+    BodyId id=1000;
+    for(int x:{-80,80})for(int z:{-64,-16,32,80}){
+        d.objects.push_back({{id++,PropKind::boulder,at(double(x),double(z),1.2),{2,1.2,2},18000,{}},true});
+    }
+    if(ascent){
+        for(int z:{-72,-40,-8,24,56,88,104}){
+            const bool finish=z==104;
+            d.goals.push_back({0,at(alpine_lane_x(double(z)),double(z),1),6,4,finish?2.0:100.0,finish?1.0:0.0});
+        }
+        d.time_limit=720;d.rules={0,0,0,180,360};
+    }
+    // Sparse treeline below the ice fields, on safe grassy slopes.
+    for(unsigned iz=0;iz<20;++iz)for(unsigned ix=0;ix<20;++ix){
+        const auto hash=vegetation_hash(0xa17e3u+iz*20+ix);
+        Plant p{hash%3==0?PlantKind::tree:hash%3==1?PlantKind::bush:PlantKind::grass,
+            ix*3276+512+((hash>>8)&2047u),iz*3276+512+((hash>>19)&2047u),(hash>>4)&15u};
+        const auto pos=plant_position(*g,p);
+        if(pos.z>48||std::abs(pos.x-alpine_lane_x(pos.z))<22||!plant_visible_on_ground(*g,pos))continue;
+        if(std::hypot(pos.x-d.spawn.x,pos.z-d.spawn.z)<24)continue;
+        if(std::any_of(d.objects.begin(),d.objects.end(),[&](const auto& o){
+            return std::hypot(pos.x-o.prop.center.x,pos.z-o.prop.center.z)<8;
+        }))continue;
+        if(d.plants.size()==max_plants)break;
+        d.plants.push_back(p);
+    }
+    return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
+}
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    if(key=="alpine_pass"||key=="alpine_ascent")return alpine_pass(key=="alpine_ascent");
     if(key=="river_valley"||key=="river_valley_freight")return river_valley(key=="river_valley_freight");
     if(key=="boulder_yard"){
         maps::Definition d;auto& t=d.terrain;t.nx=t.nz=33;t.x=t.z=-32;t.spacing=2;
