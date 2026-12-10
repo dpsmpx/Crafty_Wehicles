@@ -22,6 +22,9 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Highland LAN supports duel and teams only",true).equals("Сетевая карта «Нагорье» доступна только в дуэли и командном бою"));
         check(UiLanguage.text("Free for all",true).equals("Каждый за себя"));
         check(UiLanguage.text("Alpine pass — free exploration",true).equals("Альпийский перевал — свободная игра"));
+        check(UiLanguage.text("Crossing basin — free exploration",true).equals("Долина переправ — свободная игра"));
+        check(UiLanguage.text("Bridge and ford expedition",true).equals("Экспедиция через мост и брод"));
+        check(UiLanguage.text("Bridge and ford expedition",false).equals("Bridge and ford expedition"));
         check(UiLanguage.text("Quarry terraces — free exploration",true).equals("Террасы карьера — свободная игра"));
         check(UiLanguage.text("Quarry uphill freight",true).equals("Подъём груза из карьера"));
         check(UiLanguage.text("Quarry uphill freight",false).equals("Quarry uphill freight"));

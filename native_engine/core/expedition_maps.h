@@ -255,7 +255,51 @@ inline std::optional<maps::Definition> quarry_terraces(bool haul){
     }
     return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
 }
+// Crossing basin: physical cable bridge and separate shallow ford.
+inline std::optional<maps::Definition> crossing_basin(bool trial){
+    maps::Definition d;auto& t=d.terrain;t.nx=t.nz=65;t.x=t.z=-128;t.spacing=4;
+    t.heights.clear();t.materials.clear();
+    const auto smooth=[](double v){v=std::clamp(v,0.0,1.0);return v*v*(3-2*v);};
+    for(unsigned iz=0;iz<t.nz;++iz)for(unsigned ix=0;ix<t.nx;++ix){
+        const double x=t.x+t.spacing*ix,z=t.z+t.spacing*iz;
+        const double channel=std::max(0.0,1-std::abs(z)/8);
+        const double ford=smooth((std::abs(x-40)-8)/16);
+        const double hills=5*smooth((std::abs(x)-64)/32)*smooth((std::abs(z)-24)/32)*
+            std::pow(std::sin(x/24+z/31),2);
+        const double rim=3*smooth((std::max(std::abs(x),std::abs(z))-112)/16);
+        t.heights.push_back(std::round((hills-(0.25+1.75*ford)*channel+rim)*100)/100);
+    }
+    for(unsigned iz=0;iz+1<t.nz;++iz)for(unsigned ix=0;ix+1<t.nx;++ix){
+        const double x=t.x+t.spacing*(ix+0.5),z=t.z+t.spacing*(iz+0.5);
+        const bool road=std::abs(x+40)<12||std::abs(x-40)<12||
+            (std::abs(std::abs(z)-48)<12&&std::abs(x)<56);
+        t.materials.push_back(road?Surface::gravel:std::abs(z)<16?Surface::sand:Surface::grass);
+    }
+    d.water={{-104,-8,104,8,-0.05}};
+    const auto g=maps::ground(d);if(!g)return std::nullopt;
+    const auto at=[&](double x,double z,double lift){return Vec3{x,g->sample({x,0,z}).height+lift,z};};
+    d.spawn=at(-40,-80,1);
+    BridgeDesc b;b.first_id=1100;b.start={-40,0.14,-8};b.end={-40,0.14,8};
+    b.segments=8;b.width=6;b.segment_mass=180;b.cable_height=2;b.cable_slack=1.03;
+    d.bridges.push_back(b);
+    BodyId id=1000;
+    for(int x:{-88,88})for(int z:{-72,-40,40,72}){
+        d.objects.push_back({{id++,PropKind::boulder,at(double(x),double(z),1.0),{1.6,1,1.6},16000,{}},true});
+    }
+    if(trial){
+        d.goals={{0,at(-40,-24,1),6,4,100,0},
+                 {0,{-40,1,0},4,4,100,0},
+                 {0,at(-40,48,1),6,4,100,0},
+                 {0,at(40,48,1),6,4,100,0},
+                 {0,at(40,0,1),5,4,100,0},
+                 {0,at(40,-48,1),6,4,100,0},
+                 {0,at(-40,-48,1),6,4,2,1}};
+        d.time_limit=720;d.rules={0,0,0,180,360};
+    }
+    return maps::valid(d)?std::optional<maps::Definition>(std::move(d)):std::nullopt;
+}
 inline std::optional<maps::Definition> expedition_map(std::string_view key){
+    if(key=="crossing_basin"||key=="crossing_trial")return crossing_basin(key=="crossing_trial");
     if(key=="quarry_terraces"||key=="quarry_haul")return quarry_terraces(key=="quarry_haul");
     if(key=="desert_basin"||key=="desert_circuit")return desert_basin(key=="desert_circuit");
     if(key=="alpine_pass"||key=="alpine_ascent")return alpine_pass(key=="alpine_ascent");

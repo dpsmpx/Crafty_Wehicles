@@ -95,6 +95,8 @@ final class UiActionCatalog {
         new Action("map_contract:woodland_trail","Woodland trail",Group.SANDBOX,Kind.COMMAND,"map_contract","woodland_trail",-1),
         new Action("map_contract:rock_pass","Rock pass",Group.SANDBOX,Kind.COMMAND,"map_contract","rock_pass",-1),
         new Action("map_contract:boulder_yard","Boulder yard",Group.SANDBOX,Kind.COMMAND,"map_contract","boulder_yard",-1),
+        new Action("map_contract:crossing_basin","Crossing basin — free exploration",Group.SANDBOX,Kind.COMMAND,"map_contract","crossing_basin",-1),
+        new Action("map_contract:crossing_trial","Bridge and ford expedition",Group.ENGINEERING,Kind.COMMAND,"map_contract","crossing_trial",-1),
         new Action("map_contract:quarry_terraces","Quarry terraces — free exploration",Group.SANDBOX,Kind.COMMAND,"map_contract","quarry_terraces",-1),
         new Action("map_contract:quarry_haul","Quarry uphill freight",Group.ENGINEERING,Kind.COMMAND,"map_contract","quarry_haul",-1),
         new Action("map_contract:desert_basin","Desert basin — free exploration",Group.SANDBOX,Kind.COMMAND,"map_contract","desert_basin",-1),

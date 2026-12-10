@@ -2617,6 +2617,8 @@ public final class NativeActivity extends Activity {
             case "race_slalom":label="Slalom time trial";break;
             case "race_endurance":label="Mixed-surface endurance trial";break;
             case "highland_basin":label="Highland basin — free exploration";break;
+            case "crossing_basin":label="Crossing basin — free exploration";break;
+            case "crossing_trial":label="Bridge and ford expedition";break;
             case "quarry_terraces":label="Quarry terraces — free exploration";break;
             case "quarry_haul":label="Quarry uphill freight";break;
             case "desert_basin":label="Desert basin — free exploration";break;

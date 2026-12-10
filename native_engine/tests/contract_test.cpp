@@ -256,6 +256,35 @@ int main(){
         check(decoded&&decoded->field&&decoded->field->materials()==quarry->terrain.materials&&
             std::abs(decoded->sample({-48,0,96}).height-12)<0.001,"quarry replay terrain parity");
     }
+    for(const std::string_view key:{"crossing_basin","crossing_trial"}){
+        const bool trial=key=="crossing_trial";
+        auto basin=cv::engineering::contract(key);
+        check(basin&&valid(*basin)&&basin->terrain.nx==65&&basin->terrain.nz==65&&basin->terrain.spacing==4,"crossing terrain budget");
+        auto g=ground(*basin);check(bool(g),"crossing ground");
+        const auto channel=g->water_at({-40,0,0}),ford=g->water_at({40,0,0});
+        check(channel&&ford&&std::abs(channel->depth-1.95)<0.001&&std::abs(ford->depth-0.2)<0.001,"deep channel and shallow ford");
+        check(!g->water_at(basin->spawn)&&!g->water_at({-40,0,-8})&&!g->water_at({-40,0,8}),"dry spawn and bridge approaches");
+        check(basin->bridges.size()==1&&basin->bridges.front().segments==8&&basin->bridges.front().width==6,"physical bridge layout");
+        const auto& bridge=basin->bridges.front();
+        check(bridge.start.x==-40&&bridge.end.x==-40&&bridge.end.z-bridge.start.z==16,"bridge spans channel");
+        check(g->sample({40,0,0}).surface==Surface::gravel&&g->sample({0,0,0}).surface==Surface::sand,"ford and bank materials");
+        check(basin->objects.size()==8,"crossing obstacle budget");
+        if(trial)check(basin->goals.size()==7&&basin->goals[1].center.x==-40&&
+            basin->goals[4].center.x==40&&basin->goals.back().dwell==1&&basin->rules.enabled(),"ordered crossing objectives");
+        else check(basin->goals.empty()&&basin->time_limit==0,"crossing exploration");
+        auto json=encode(*basin);Definition copy;
+        check(json&&decode(*json,copy)&&encode(copy)==json&&encode(*cv::engineering::expedition_map(key))==json,"crossing deterministic exchange");
+        auto rover=cv::engineering::preset("offroad");
+        check(rover&&instantiate(*basin,*rover),"crossing bridge vehicle admission");
+        auto session=cv::play::Session::from_map(*basin,*rover);
+        check(session&&session->sandbox_enabled()==!trial&&session->advance(std::chrono::nanoseconds(8333334),{}),"crossing first tick and mode");
+        check(cv::engineering::career_map_id(*basin).starts_with(std::string(key)+"_")&&
+            wb->command("map_contract",key)=="Official contract selected; choose PLAY","crossing record and menu identity");
+        auto bytes=cv::replay::encode_ground(*g);check(bool(bytes),"crossing replay budget");
+        auto decoded=cv::replay::decode_ground(*bytes);
+        check(decoded&&decoded->field&&decoded->water==g->water&&
+            decoded->field->materials()==basin->terrain.materials,"crossing replay ground parity");
+    }
     // Large maps go through the same public map/editor/session paths as
     // existing contracts, rather than a second world format.
     for(const std::string_view key:{"highland_basin","ridge_expedition","dune_rally","ravine_freight","quarry_range","combined_outpost"}){
