@@ -1318,6 +1318,30 @@ int main(){
         replay::Playback large_player(std::move(*large_restored));
         check(large_player.select(0,true,r::SpringStyle::simple)&&large_player.batches().boxes.size()==plain_count+96&&
             large_player.batches().boxes[plain_count].model==large_markers.boxes[0].model,"large replay and live ring parity");
+        // Identical terrain dimensions must not override explicit offline layout.
+        for(const auto layout:{replay::ai_layout_legacy,replay::ai_layout_standard,replay::ai_layout_highland}){
+            replay::AiMatch offline_ai;offline_ai.mode=6;offline_ai.layout=layout;offline_ai.occupancy=2;
+            replay::Sample offline_sample{0,0,0,camera,before,{},{},{},{},{},offline_ai};
+            auto offline_frame=replay::encode_sample(offline_sample);check(bool(offline_frame),"offline capture layout frame");
+            cv::net::Reader layout_magic(std::span<const std::uint8_t>(*offline_frame).first(4));
+            check(layout_magic.u32()==(layout==replay::ai_layout_legacy?replay::frame_ai_magic:replay::frame_ai_layout_magic),"canonical offline layout envelope");
+            auto offline_decoded=replay::decode_sample(*offline_frame);
+            check(offline_decoded&&offline_decoded->ai&&offline_decoded->ai->layout==layout,"offline layout roundtrip");
+            auto broken=*offline_frame;broken.back()^=1;check(!replay::decode_sample(broken),"offline layout checksum");
+            replay::Timeline offline_timeline;offline_timeline.start(0);
+            check(offline_timeline.observe(0,0,before,camera,0,nullptr,nullptr,{},{},{},offline_ai)==replay::Timeline::Append::stored,"offline layout record");
+            offline_timeline.stop();auto offline_archive=replay::pack_archive(offline_timeline,*large_bytes);check(bool(offline_archive),"offline layout archive");
+            auto offline_restored=replay::Archive::decode(*offline_archive);check(bool(offline_restored),"offline layout archive decode");
+            replay::Playback offline_player(std::move(*offline_restored));
+            r::Batches expected_markers;r::append_capture_markers(expected_markers,*large_ground,cv::net::CaptureState{0,0,2},layout!=replay::ai_layout_standard);
+            check(offline_player.select(0,true,r::SpringStyle::simple)&&offline_player.batches().boxes.size()==plain_count+96&&
+                offline_player.batches().boxes[plain_count].model==expected_markers.boxes[0].model,"offline explicit layout overrides legacy terrain heuristic");
+        }
+        replay::AiMatch invalid_layout;invalid_layout.mode=6;invalid_layout.layout=3;
+        check(!replay::valid_ai(invalid_layout),"unknown offline layout rejected");
+        invalid_layout.layout=replay::ai_layout_highland;invalid_layout.mode=8;invalid_layout.gates=3;
+        check(!replay::valid_ai(invalid_layout),"race cannot claim Highland layout");
+        for(unsigned mode:{0u,1u}){invalid_layout.mode=mode;invalid_layout.gates=0;check(replay::valid_ai(invalid_layout),"Highland duel and teams layout valid");}
         marker_roster.competition=cv::net::Competition::race;marker_roster.members[0].checkpoints=1;
         r::Batches race_neutral,race_live;r::append_match_markers(race_neutral,marker_ground,marker_roster);
         r::append_match_markers(race_live,marker_ground,marker_roster,1u);

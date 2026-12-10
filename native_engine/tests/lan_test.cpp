@@ -496,6 +496,7 @@ static void highland_lan_test(const cv::frame::Design& draft){
     check(!DedicatedRoom::create(config,211),"dedicated Highland rejects cargo");config.cooperative=false;
     check(!DedicatedRoom::create(config,211,"",*json),"dedicated Highland rejects imported map");
     for(auto mode:{Competition::duel,Competition::teams,Competition::highland_capture}){
+        {
         config.competition=mode;
         auto dedicated=DedicatedRoom::create(config,211);
         check(dedicated&&dedicated->host().highland()&&dedicated->host().capacity()==match_capacity(mode),"dedicated Highland mode and fixed capacity");
@@ -508,6 +509,7 @@ static void highland_lan_test(const cv::frame::Design& draft){
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         check(peer->greeting()&&cv::maps::encode(peer->greeting()->map)==json,"dedicated Highland authoritative map");
+        } // release the dedicated peer and room before testing the listen host
         auto room=LanHost::create(map,210,"127.0.0.1",0,false,match_capacity(mode),false,mode,0,"",true);
         check(room&&room->highland()&&room->port()&&room->match_phase()==MatchPhase::waiting,"highland competitive listener");
         const auto recorded=cv::replay::encode_ground(room->host().arena().ground());

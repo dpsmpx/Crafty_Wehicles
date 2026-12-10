@@ -135,7 +135,7 @@ public:
                 if(sample_->ai){
                     const auto& ai=*sample_->ai;
                     if(ai.marker)render::append_cargo_marker(batches_,ground_,*ai.marker);
-                    if(ai.mode==6)render::append_capture_markers(batches_,ground_,net::CaptureState{ai.first_score,ai.second_score,ai.occupancy},play::highland_capture_layout(ground_));
+                    if(ai.mode==6)render::append_capture_markers(batches_,ground_,net::CaptureState{ai.first_score,ai.second_score,ai.occupancy},(ai.layout==ai_layout_highland||(ai.layout==ai_layout_legacy&&play::highland_capture_layout(ground_))));
                     if(ai.mode>=8&&ai.mode<=10)render::append_race_markers(batches_,ground_,ai.mode==8?net::Competition::race:net::Competition::slalom,ai.progress);
                     if(ai.mode==11)render::append_circuit_markers(batches_,ground_,ai.progress);
                     if(ai.mode==2||ai.mode==7)render::append_offline_service_markers(batches_,ai.mode==7);

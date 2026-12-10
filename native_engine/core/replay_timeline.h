@@ -18,6 +18,7 @@ inline constexpr std::uint32_t frame_local_magic=0x36465243u; // CRF6
 inline constexpr std::uint32_t frame_ai_magic=0x37465243u; // CRF7
 inline constexpr std::uint32_t frame_convoy_magic=0x38465243u; // CRF8
 inline constexpr std::uint32_t frame_detail_magic=0x39465243u; // CRF9
+inline constexpr std::uint32_t frame_ai_layout_magic=0x41465243u; // CRFA: explicit offline arena layout
 inline constexpr std::uint32_t archive_magic=0x31505243u; // CRP1
 inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000000;
 inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u, legacy_frame_limit=scene_frame_limit+512u, frame_limit=scene_frame_limit+1024u;
@@ -59,12 +60,16 @@ inline bool valid_local(const LocalObjective& o){
         (!o.marker||(o.kind!=LocalKind::training&&o.result==maps::Result::running&&o.completed<o.total&&render::valid_cargo_marker(*o.marker)));
 }
 // MatchMode and MatchResult ordinals are fixed here independently of LAN.
+inline constexpr std::uint32_t ai_layout_legacy=0,ai_layout_standard=1,ai_layout_highland=2;
+inline bool ai_layout_mode(std::uint32_t mode){return mode==0||mode==1||mode==6;}
 struct AiMatch {
     std::uint32_t mode{},result{},ticks{},friendly{},enemy{},progress{},opponent_progress{},gates{},finish{},opponent_finish{},countdown{};
     std::uint32_t first_score{},second_score{},occupancy{},done{},total{},credits{},services{};
     std::optional<render::CargoMarker> marker{};
+    std::uint32_t layout{}; // zero denotes a legacy CRF7 recording
 };
 inline bool valid_ai(const AiMatch& a){
+    if(a.layout>ai_layout_highland||(a.layout!=ai_layout_legacy&&!ai_layout_mode(a.mode)))return false;
     if(a.mode>11||a.result>3||a.ticks>72000||a.friendly>4||a.enemy>4||a.credits>10000||a.services>1000000||a.countdown>360)return false;
     const unsigned gates=a.mode==8?3u:a.mode==9||a.mode==10?5u:a.mode==11?12u:0u;
     if((gates&&a.ticks>21600)||a.gates!=gates||a.progress>gates||a.opponent_progress>gates||a.finish>a.ticks||a.opponent_finish>a.ticks)return false;
@@ -200,9 +205,10 @@ inline std::optional<Bytes> encode_base_sample(const Sample& sample){
     if(!valid_perspective(sample)||(sample.convoy&&(!sample.local||!valid_convoy(*sample.convoy,*sample.local))))return std::nullopt;
     if(sample.ai){
         if(sample.local||sample.roster||sample.cargo||sample.viewer||sample.cargo_marker||!valid_ai(*sample.ai))return std::nullopt;
-        const auto& a=*sample.ai;net::Writer w;w.u32(frame_ai_magic);w.u32(static_cast<std::uint32_t>(base->size()));
+        const auto& a=*sample.ai;net::Writer w;w.u32(a.layout==ai_layout_legacy?frame_ai_magic:frame_ai_layout_magic);w.u32(static_cast<std::uint32_t>(base->size()));
         for(const auto value:{a.mode,a.result,a.ticks,a.friendly,a.enemy,a.progress,a.opponent_progress,a.gates,a.finish,a.opponent_finish,a.countdown,a.first_score,a.second_score,a.occupancy,a.done,a.total,a.credits,a.services})w.u32(value);
         w.u32(a.marker?1u:0u);const auto m=a.marker.value_or(render::CargoMarker{});w.f32(m.x);w.f32(m.z);w.f32(m.radius);
+        if(a.layout!=ai_layout_legacy)w.u32(a.layout);
         auto out=w.finish();out.insert(out.end(),base->begin(),base->end());if(out.size()+4>frame_limit)return std::nullopt;
         net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
     }
@@ -240,12 +246,13 @@ inline std::optional<Bytes> encode_base_sample(const Sample& sample){
 inline std::optional<Sample> decode_base_sample(std::span<const std::uint8_t> bytes){
     if(bytes.size()<4||bytes.size()>frame_limit)return std::nullopt;
     net::Reader magic(bytes.first(4));const auto kind=magic.u32();
-    if(kind==frame_ai_magic){
-        constexpr std::size_t ai_header=96;
+    if(kind==frame_ai_magic||kind==frame_ai_layout_magic){
+        const std::size_t ai_header=kind==frame_ai_layout_magic?100u:96u;
         if(bytes.size()<ai_header+4)return std::nullopt;
         net::Reader h(bytes.first(ai_header));h.u32();const auto size=h.u32();AiMatch a;
         for(auto* value:{&a.mode,&a.result,&a.ticks,&a.friendly,&a.enemy,&a.progress,&a.opponent_progress,&a.gates,&a.finish,&a.opponent_finish,&a.countdown,&a.first_score,&a.second_score,&a.occupancy,&a.done,&a.total,&a.credits,&a.services})*value=h.u32();
         const auto present=h.u32();const render::CargoMarker m{h.f32(),h.f32(),h.f32()};
+        if(kind==frame_ai_layout_magic){a.layout=h.u32();if(a.layout==ai_layout_legacy)return std::nullopt;}
         if(!h.done()||present>1||(!present&&(m.x!=0||m.z!=0||m.radius!=0))||size>scene_frame_limit||ai_header+4ull+size!=bytes.size())return std::nullopt;
         if(present)a.marker=m;
         if(!valid_ai(a))return std::nullopt;

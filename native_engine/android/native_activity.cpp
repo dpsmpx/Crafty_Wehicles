@@ -100,6 +100,7 @@ struct App {
         replay::AiMatch a;
         a.mode=static_cast<std::uint32_t>(m.mode());a.result=static_cast<std::uint32_t>(stats.result);a.ticks=static_cast<std::uint32_t>(stats.ticks);
         a.friendly=stats.friendly_alive;a.enemy=stats.enemy_alive;a.credits=stats.credits;a.services=stats.service_actions;
+        if(replay::ai_layout_mode(a.mode))a.layout=m.highland()?replay::ai_layout_highland:replay::ai_layout_standard;
         if(m.racing()){
             a.gates=m.race_gates();a.progress=m.racers()[0].checkpoints;a.opponent_progress=m.racers()[1].checkpoints;
             a.finish=m.racers()[0].finish_tick;a.opponent_finish=m.racers()[1].finish_tick;a.countdown=m.countdown();
@@ -1116,7 +1117,7 @@ static jlongArray replay_context_values(JNIEnv* env,const replay::Sample* sample
             values.push_back(static_cast<jlong>(std::ceil(std::max(0.0,condition.maintenance_damage-1e-8))));
             values.push_back(condition.overhaul_price);
         }
-        if(sample->ai){const auto& m=*sample->ai;values={-3,m.mode,m.result,m.ticks,m.friendly,m.enemy,m.progress,m.opponent_progress,m.gates,m.finish,m.opponent_finish,m.countdown,m.first_score,m.second_score,m.occupancy,m.done,m.total,m.credits,m.services};}
+        if(sample->ai){const auto& m=*sample->ai;values={-3,m.mode,m.result,m.ticks,m.friendly,m.enemy,m.progress,m.opponent_progress,m.gates,m.finish,m.opponent_finish,m.countdown,m.first_score,m.second_score,m.occupancy,m.done,m.total,m.credits,m.services};if(m.layout!=replay::ai_layout_legacy)values.push_back(m.layout);}
         auto out=env->NewLongArray(static_cast<jsize>(values.size()));if(out)env->SetLongArrayRegion(out,0,static_cast<jsize>(values.size()),values.data());return out;
     }catch(...){return nullptr;}
 }

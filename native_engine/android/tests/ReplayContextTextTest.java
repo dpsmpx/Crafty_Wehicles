@@ -13,6 +13,15 @@ public final class ReplayContextTextTest {
         long[] ai={-3,11,3,1200,1,1,5,4,12,0,0,0,0,0,0,0,0,0,0};
         text=ReplayContextText.format(ai,false);
         check(text.contains("Draw")&&text.contains("Laps")&&text.contains("1/3 : 1/3"),"circuit draw and lap counts");
+        long[] offline=new long[20];offline[0]=-3;offline[1]=6;offline[19]=2;
+        check(ReplayContextText.format(offline,false).contains("Highland capture 2 vs 2"),"explicit offline Highland capture");
+        check(ReplayContextText.format(offline,true).contains("Захват зон в нагорье 2 на 2"),"offline Highland translation");
+        offline[1]=0;check(ReplayContextText.format(offline,false).contains("Highland duel"),"Highland duel replay");
+        offline[1]=1;check(ReplayContextText.format(offline,false).contains("Highland battle 2 vs 2"),"Highland teams replay");
+        offline[19]=1;check(ReplayContextText.format(offline,false).contains("Team match")&&!ReplayContextText.format(offline,false).contains("Highland"),"explicit standard replay");
+        offline[19]=0;check(ReplayContextText.format(offline,false).isEmpty(),"reject explicit legacy layout");
+        offline[19]=3;check(ReplayContextText.format(offline,false).isEmpty(),"reject unknown layout");
+        offline[19]=2;offline[1]=11;check(ReplayContextText.format(offline,false).isEmpty(),"reject incompatible layout");
         long[] convoy=new long[32];convoy[0]=-2;convoy[1]=4;convoy[4]=3;convoy[8]=16;convoy[9]=1;convoy[17]=3|(11<<4)|(13<<8);convoy[18+3]=1;convoy[22]=8;convoy[23]=-9;convoy[27]=100;convoy[28]=50;convoy[29]=75;convoy[30]=25;
         text=ReplayContextText.format(convoy,false);
         check(text.contains("Vehicle 1 *")&&text.contains("50%")&&text.contains("(8, -9)")&&text.contains("Repairable damage"),"detailed convoy");
