@@ -23,6 +23,10 @@ inline bool decode(std::string_view bytes,Definition& target){
     if(!uint((*terrain)[0],2,static_cast<int>(max_map_dimension),t.nx)||!uint((*terrain)[1],2,static_cast<int>(max_map_dimension),t.nz)||!number((*terrain)[2],t.x)||!number((*terrain)[3],t.z)||!number((*terrain)[4],t.spacing))return false;
     if(heights->size()!=t.nx*t.nz||materials->size()!=(t.nx-1)*(t.nz-1)||objects->size()>128||bridges->size()>8||links->size()>128||goals->size()>64)return false;
     t.heights.clear();t.materials.clear();
+    // Reserve only bounded lengths after their count checks.
+    t.heights.reserve(heights->size());t.materials.reserve(materials->size());
+    d.objects.reserve(objects->size());d.bridges.reserve(bridges->size());
+    d.links.reserve(links->size());d.goals.reserve(goals->size());
     for(const auto& h:*heights){double x;if(!number(h,x))return false;t.heights.push_back(x);}
     for(const auto& m:*materials){unsigned x;if(!uint(m,0,static_cast<int>(Surface::sand),x))return false;t.materials.push_back(static_cast<Surface>(x));}
     for(const auto& item:*objects){
@@ -55,6 +59,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     if(version>=4){
         const auto* targets=array("targets");
         if(!targets||(version==4&&targets->empty())||targets->size()>32)return false;
+        d.targets.reserve(targets->size());
         for(const auto& item:*targets){
             const auto* a=item.as<json::Value::Array>();Target row;
             if(!a||a->size()!=3||!uint((*a)[0],1000,1000000,row.body)||!number((*a)[1],row.health)||!uint((*a)[2],1,10000,row.points))return false;
@@ -65,6 +70,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     if(version==6||(version>=7&&json::get(*o,"water"))){
         const auto* water=array("water");
         if(!water||water->empty()||water->size()>max_water_regions)return false;
+        d.water.reserve(water->size());
         for(const auto& item:*water){
             const auto* a=item.as<json::Value::Array>();WaterRegion w;
             if(!a||a->size()!=5||!number((*a)[0],w.x_min)||!number((*a)[1],w.z_min)||
@@ -75,6 +81,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     if(version==7||version==8||(version==9&&json::get(*o,"plants"))){
         const auto* plants=array("plants");
         if(!plants||plants->empty()||plants->size()>max_plants)return false;
+        d.plants.reserve(plants->size());
         for(const auto& item:*plants){
             const auto* a=item.as<json::Value::Array>();Plant p;unsigned kind=0;
             if(!a||a->size()!=4||!uint((*a)[0],0,version>=8?3:2,kind)||!uint((*a)[1],0,plant_coordinate_max,p.u)||

@@ -182,7 +182,7 @@ class Workbench {
     }
     std::optional<maps::Selection> map_selected_;
     std::optional<Vec3> bridge_start_;
-    maps::Preview map_preview_;
+    maps::PreviewCache map_preview_,map_stage_preview_;
     std::optional<Vec3> map_stage_point_;
     std::optional<maps::Editor> map_stage_candidate_;
     bool bridge_waiting_second_=false;
@@ -191,7 +191,7 @@ class Workbench {
     bool link_waiting_second_=false;
     std::optional<maps::LinkEndpoint> move_start_;
     bool move_waiting_destination_=false;
-    void clear_map_stage(){map_stage_point_.reset();map_stage_candidate_.reset();bridge_start_.reset();bridge_waiting_second_=false;
+    void clear_map_stage(){map_stage_point_.reset();map_stage_candidate_.reset();map_stage_preview_.clear();bridge_start_.reset();bridge_waiting_second_=false;
         link_start_.reset();map_link_selected_.reset();link_waiting_second_=false;
         move_start_.reset();move_waiting_destination_=false;}
     bool map_link_tool()const{return map_tool_=="link_create"||map_tool_=="link_spring"||map_tool_=="link_damper";}
@@ -570,22 +570,26 @@ class Workbench {
     }
     void rebuild(){
         if(map_editing_){
-            map_preview_=maps::preview(map_editor_.design());
-            auto& scene=map_preview_.scene;
-            if(map_selected_)for(std::size_t i=0;i<scene.instances.size()&&i<map_preview_.picks.size();++i)
-                if(map_preview_.picks[i].first==*map_selected_)scene.instances[i].color={1,0.65,0.12};
+            const auto& base=map_preview_.get(map_editor_);
             if(map_stage_candidate_){
-                auto staged=maps::preview(map_stage_candidate_->design());
-                // Existing map elements remain in their normal colours. New
-                // object, goal or bridge sections get a distinct preview tint.
-                for(std::size_t i=0;i<staged.picks.size()&&i<staged.scene.instances.size();++i){
-                    const auto selection=staged.picks[i].first;
-                    if((move_start_&&map_tool_!="copy_object"&&selection==maps::Selection{maps::Element::object,move_start_->id})||
-                       std::none_of(map_preview_.picks.begin(),map_preview_.picks.end(),[&](const auto& old){return old.first==selection;}))
-                        staged.scene.instances[i].color={0.12,0.95,0.28};
-                }
-                render::scene_batches_into(cache_,staged.scene,spring_style);
-            }else render::scene_batches_into(cache_,scene,spring_style);
+                const auto& staged=map_stage_preview_.get(*map_stage_candidate_);
+                auto scene=staged.scene;
+                std::set<maps::Selection> existing;
+                for(const auto& pick:base.picks)existing.insert(pick.first);
+                // Keep cached geometry pristine; tint only the displayed copy.
+                maps::tint_picks(scene,staged,[&](maps::Selection selection){
+                    return (move_start_&&map_tool_!="copy_object"&&selection==maps::Selection{maps::Element::object,move_start_->id})||
+                           !existing.contains(selection);
+                },{0.12,0.95,0.28});
+                render::scene_batches_into(cache_,scene,spring_style);
+            }else{
+                map_stage_preview_.clear();
+                if(map_selected_){
+                    auto scene=base.scene;
+                    maps::tint_picks(scene,base,[&](maps::Selection selection){return selection==*map_selected_;},{1,0.65,0.12});
+                    render::scene_batches_into(cache_,scene,spring_style);
+                }else render::scene_batches_into(cache_,base.scene,spring_style);
+            }
             if(map_grid_){
                 const auto& t=map_editor_.design().terrain;
                 const auto node=[&](unsigned x,unsigned z){return Vec3{t.x+x*t.spacing,t.heights[z*t.nx+x]+0.035,t.z+z*t.spacing};};
@@ -1536,8 +1540,9 @@ public:
             else if(payload=="selection"){
                 if(!map_selected_)return "Select a map element first";
                 if(dirty_)rebuild();
-                auto it=std::find_if(map_preview_.picks.begin(),map_preview_.picks.end(),[&](const auto& v){return v.first==*map_selected_;});
-                if(it==map_preview_.picks.end())return "Select a map element first";
+                const auto& picks=map_preview_.get(map_editor_).picks;
+                auto it=std::find_if(picks.begin(),picks.end(),[&](const auto& v){return v.first==*map_selected_;});
+                if(it==picks.end())return "Select a map element first";
                 if(map_selected_->kind==maps::Element::bridge){
                     auto b=std::find_if(d.bridges.begin(),d.bridges.end(),[&](const auto& row){return row.first_id==map_selected_->id;});
                     if(b==d.bridges.end())return "Select a map element first";
@@ -2230,14 +2235,14 @@ public:
                 return "MAP LINK SELECTED1\n"+std::to_string(*map_link_selected_)+"\n"+command("map_links_ui");
             }
             if(map_link_tool()){
-                if(auto endpoint=maps::pick_link_endpoint(map_preview_,ray->origin,ray->direction))
+                if(auto endpoint=maps::pick_link_endpoint(map_preview_.get(map_editor_),ray->origin,ray->direction))
                     return stage_map_link(*endpoint);
                 if(!link_start_)return "Tap a dynamic map body first";
             }
             if(map_transform_tool()&&!move_start_)
-                return start_map_move(maps::pick(map_preview_,ray->origin,ray->direction));
+                return start_map_move(maps::pick(map_preview_.get(map_editor_),ray->origin,ray->direction));
             if(map_tool_=="select"){
-                map_selected_=maps::pick(map_preview_,ray->origin,ray->direction);invalidate();
+                map_selected_=maps::pick(map_preview_.get(map_editor_),ray->origin,ray->direction);invalidate();
                 return map_selected_?"Selected map element #"+std::to_string(map_selected_->id):"No selection";
             }
             const auto gap=[&](double t){const auto p=ray->origin+ray->direction*t;return p.y-map_ground_.sample(p).height;};

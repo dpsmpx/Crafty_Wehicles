@@ -27,3 +27,7 @@ Integration head 3e84793259b8fb4e3cd2fa2d1212990c50dbb939 passed all six mandato
 ## Branch convergence, 2026-12-10
 
 W03g c5bf176 passed native 48596935902 and Godot 48596935845 (six mandatory jobs); `main` fast-forwarded to this verified commit, including both historical divergent branches. PR #2 is merged. W03h staging was excluded by hard-coded push branch filters; both workflows now include `dev/**`. Keep main as the canonical checked source, use only one active staging branch per integration, compare ancestry before promotion, and preserve historical refs without force-push or deletion. W03h/W03i cumulative acceptance pending. Historical release publication guard remains unchanged.
+
+## W03h/W03i acceptance
+
+Verified head 3d9f4b0dffb6f4c45cf96fefa56aa8ff4117ea79 passed all six mandatory jobs (native 48606495852, Godot 48606495979); candidate 16434547061 (23,651,827 bytes) present, publication skipped. Main fast-forwarded to this SHA; subsequent W03j staged changes await CI. Physical acceptance remains open.

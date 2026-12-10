@@ -164,16 +164,15 @@ inline bool sculpt_rock(Definition& d,Vec3 point,bool ridge,unsigned variant){
 }
 // Derive static trunks only after user objects and bridges reserve their
 // IDs. The same ordered allocator is used for validation, solo and LAN.
+namespace detail {
 template<class Add>
-inline bool add_map_tree_obstacles(const Definition& d,const World& world,Add add){
-    if(std::none_of(d.plants.begin(),d.plants.end(),solid_tree))return true;
-    auto g=ground(d);if(!g)return false;
+inline bool add_map_tree_obstacles_with_ground(const Definition& d,const Ground& g,const World& world,Add add){
     BodyId next=800000;
     for(const auto& plant:d.plants)if(solid_tree(plant)){
-        const auto p=plant_position(*g,plant);
+        const auto p=plant_position(g,plant);
         // Keep placement records on unsuitable terrain, but disable both
         // collider and foliage until the ground is suitable again.
-        if(!plant_visible_on_ground(*g,p))continue;
+        if(!plant_visible_on_ground(g,p))continue;
         if(std::hypot(p.x-d.spawn.x,p.z-d.spawn.z)<4)return false;
         for(const auto& goal:d.goals)if(std::hypot(p.x-goal.center.x,p.z-goal.center.z)<goal.radius+2)return false;
         for(const auto& o:d.objects)if(std::hypot(p.x-o.prop.center.x,p.z-o.prop.center.z)<norm(o.prop.half)+2+
@@ -194,8 +193,8 @@ inline bool add_map_tree_obstacles(const Definition& d,const World& world,Add ad
     }
     return true;
 }
-inline std::optional<World> compile_world(const Definition& d){
-    if(!location(d.spawn)||!ground(d)||!valid_rules(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||d.targets.size()>32||!range(d.time_limit,0,3600))return std::nullopt;
+inline std::optional<World> compile_world_with_ground(const Definition& d,const Ground& terrain_ground){
+    if(!location(d.spawn)||!valid_rules(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||d.targets.size()>32||!range(d.time_limit,0,3600))return std::nullopt;
     World w;
     for(const auto& o:d.objects){
         const auto& p=o.prop;
@@ -214,7 +213,7 @@ inline std::optional<World> compile_world(const Definition& d){
     for(const auto& b:d.bridges){
         if(!id(b.first_id)||b.segments>32||b.first_id+b.segments>1000001||!location(b.start)||!location(b.end)||!add_bridge(w,b))return std::nullopt;
     }
-    if(!add_map_tree_obstacles(d,w,[&](BodyId id,Vec3 p,double r,double h){return w.add_tree_obstacle(id,p,r,h);}))return std::nullopt;
+    if(!add_map_tree_obstacles_with_ground(d,terrain_ground,w,[&](BodyId id,Vec3 p,double r,double h){return w.add_tree_obstacle(id,p,r,h);}))return std::nullopt;
     if(w.body_count()>48)return std::nullopt; // reserve room for construction and fragments
     for(const auto& l:d.links){
         frame::Flex f;f.kind=l.kind;f.rest=l.rest;f.stiffness=l.stiffness;f.damping=l.damping;f.max_force=l.max_force;f.break_force=l.break_force;
@@ -235,10 +234,23 @@ inline std::optional<World> compile_world(const Definition& d){
     }
     return w;
 }
+} // namespace detail
+// Existing public callers still validate their own ground.
+template<class Add>
+inline bool add_map_tree_obstacles(const Definition& d,const World& world,Add add){
+    if(std::none_of(d.plants.begin(),d.plants.end(),solid_tree))return true;
+    const auto g=ground(d);if(!g)return false;
+    return detail::add_map_tree_obstacles_with_ground(d,*g,world,add);
+}
+inline std::optional<World> compile_world(const Definition& d){
+    const auto g=ground(d);if(!g)return std::nullopt;
+    return detail::compile_world_with_ground(d,*g);
+}
 inline bool valid(const Definition& d){return compile_world(d).has_value();}
 // Construct a disposable candidate. Failure never mutates the active session.
 inline std::optional<Vehicle> instantiate(const Definition& d,const frame::Design& design){
-    if(!valid(d)||!admission(d,design).empty())return std::nullopt;
+    const auto g=ground(d);
+    if(!g||!detail::compile_world_with_ground(d,*g)||!admission(d,design).empty())return std::nullopt;
     auto v=Vehicle::create_hybrid(design,d.spawn);if(!v)return std::nullopt;
     for(const auto& o:d.objects){
         const auto& p=o.prop;
@@ -246,7 +258,7 @@ inline std::optional<Vehicle> instantiate(const Definition& d,const frame::Desig
         if(!ok)return std::nullopt;
     }
     for(const auto& b:d.bridges)if(!v->add_bridge(b))return std::nullopt;
-    if(!add_map_tree_obstacles(d,v->world(),[&](BodyId id,Vec3 p,double r,double h){return v->add_tree_obstacle(id,p,r,h);}))return std::nullopt;
+    if(!detail::add_map_tree_obstacles_with_ground(d,*g,v->world(),[&](BodyId id,Vec3 p,double r,double h){return v->add_tree_obstacle(id,p,r,h);}))return std::nullopt;
     for(const auto& l:d.links){
         auto j=l.kind==frame::FlexKind::rope?v->add_force_rope(l.a,l.b,l.pa,l.pb,l.rest,l.max_force,l.break_force):v->add_spring(l.a,l.b,l.pa,l.pb,l.rest,l.stiffness,l.damping,l.max_force,l.break_force);
         if(!j)return std::nullopt;

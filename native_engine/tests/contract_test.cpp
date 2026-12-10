@@ -471,6 +471,37 @@ int main(){
             ++trunks;check(shape.kind==ShapeKind::prism24,"cylindrical tree collision");
         }
         check(trunks==static_cast<std::size_t>(count),"all woodland trunks instantiated");
+        {
+            auto test_map=*woodland;
+            if(test_map.goals.empty())test_map.goals.push_back({0,test_map.spawn,0.1,1,100,0});
+            Editor preview_editor;check(preview_editor.replace(test_map),"tree preview fixture");
+            PreviewCache preview_cache;
+            const auto& base=preview_cache.get(preview_editor);
+            check(base.pick_instances.size()==base.picks.size()&&base.scene.instances.size()>base.picks.size(),"explicit pick instance mapping");
+            auto colored=base.scene;
+            tint_picks(colored,base,[](Selection s){return s.kind==Element::goal;},{1,0.65,0.12});
+            std::size_t goals=0;
+            for(std::size_t i=0;i<base.picks.size();++i){
+                const auto index=base.pick_instances[i];
+                check(index<colored.instances.size(),"valid pick instance index");
+                if(base.picks[i].first.kind==Element::goal){
+                    ++goals;check(colored.instances[index].color.x==1&&base.scene.instances[index].color.x==0.2,"goal tint without modifying cache");
+                }
+            }
+            check(goals==test_map.goals.size(),"all goal markers tinted");
+            for(const auto& item:colored.instances)if(world->tree_obstacle(item.key.id))
+                check(item.color.x==0.25&&item.color.y==0.14,"physical trunk never receives goal tint");
+            Editor staged_preview=preview_editor;
+            for(int i=0;i<20;++i){preview_cache.get(preview_editor);preview_cache.get(staged_preview);}
+            check(preview_cache.builds()==1,"40 unchanged preview reads use one compilation");
+            check(!staged_preview.paint({0,0,0},Surface::grass,4)&&preview_cache.get(staged_preview).picks.size()==base.picks.size()&&preview_cache.builds()==1,"refused edit retains cache");
+            auto changed_preview=test_map;changed_preview.time_limit=changed_preview.time_limit==0?100:changed_preview.time_limit+1;
+            check(staged_preview.replace(std::move(changed_preview)),"preview changed snapshot");
+            preview_cache.get(staged_preview);check(preview_cache.builds()==2,"changed snapshot rebuilds preview");
+            check(staged_preview.undo(),"preview undo");preview_cache.get(staged_preview);check(preview_cache.builds()==3,"undo refreshes preview");
+            check(staged_preview.redo(),"preview redo");preview_cache.get(staged_preview);check(preview_cache.builds()==4,"redo refreshes preview");
+            preview_cache.clear();preview_cache.get(preview_editor);check(preview_cache.builds()==5,"explicit preview cache reset");
+        }
         auto rover=cv::engineering::preset("offroad");
         auto solo=instantiate(*woodland,*rover);
         check(solo&&solo->world().obstacles().size()==world->obstacles().size(),"solo and LAN trunk parity");

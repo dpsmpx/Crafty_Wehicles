@@ -10,6 +10,8 @@ struct Selection {Element kind;BodyId id;auto operator<=>(const Selection&)const
 struct Preview {
     render::Scene scene;std::vector<std::pair<Selection,Box>> picks;
     std::set<BodyId> link_bodies;
+    // Unpickable trunks may appear between pickable instances.
+    std::vector<std::size_t> pick_instances;
 };
 struct LinkEndpoint {BodyId id{};Vec3 point{};};
 inline Preview preview(const Definition& d){
@@ -21,6 +23,7 @@ inline Preview preview(const Definition& d){
         const auto bridge=bridge_ids.find(id);
         const Selection s=bridge==bridge_ids.end()?Selection{Element::object,id}:Selection{Element::bridge,bridge->second};
         const bool rock=world->rock_object(id);
+        p.pick_instances.push_back(p.scene.instances.size());
         p.scene.instances.push_back({{render::Kind::prop,id,0},id,box,rock?render::rock_color:color,rock?render::rock_visual:std::string_view{}});p.picks.emplace_back(s,box);
     };
     for(const auto& [id,b]:world->bodies()){
@@ -45,10 +48,18 @@ inline Preview preview(const Definition& d){
     for(std::size_t i=0;i<d.goals.size();++i){
         const auto& g=d.goals[i];const auto id=static_cast<BodyId>(i+1);
         Box b{g.center+Vec3{0,0.08,0},{g.radius,0.05,g.radius}};
+        p.pick_instances.push_back(p.scene.instances.size());
         p.scene.instances.push_back({{render::Kind::obstacle,id,0},0,b,{0.2,0.65,0.3}});
         p.picks.emplace_back(Selection{Element::goal,id},b);
     }
     return p;
+}
+template<class Predicate>
+inline void tint_picks(render::Scene& scene,const Preview& p,Predicate matches,Vec3 color){
+    for(std::size_t i=0;i<p.picks.size()&&i<p.pick_instances.size();++i){
+        const auto instance=p.pick_instances[i];
+        if(instance<scene.instances.size()&&matches(p.picks[i].first))scene.instances[instance].color=color;
+    }
 }
 inline std::optional<Selection> pick(const Preview& p,Vec3 origin,Vec3 direction){
     std::optional<Selection> result;double nearest=200;
@@ -146,6 +157,7 @@ class Editor {
 public:
     Editor(){observe();}
     const Definition& design()const{return *map_;}
+    std::shared_ptr<const Definition> snapshot()const{return map_;}
     bool replace(Definition d){
         if(!valid(d))return false;
         auto snapshot=std::make_shared<const Definition>(std::move(d));
@@ -430,5 +442,23 @@ public:
         if(d.goals.empty())d.rules={};
         return replace(std::move(d));
     }
+};
+
+// One-entry cache keyed by immutable map identity. Weak ownership avoids
+// retaining discarded history snapshots and pointer-reuse aliasing.
+class PreviewCache {
+    std::weak_ptr<const Definition> source_;
+    Preview value_;
+    std::size_t builds_{};
+public:
+    const Preview& get(const Editor& editor){
+        const auto source=editor.snapshot();
+        if(source_.lock()!=source){
+            value_=preview(*source);source_=source;++builds_;
+        }
+        return value_;
+    }
+    void clear(){source_.reset();value_={};}
+    std::size_t builds()const{return builds_;}
 };
 }
