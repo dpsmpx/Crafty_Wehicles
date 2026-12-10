@@ -5,6 +5,7 @@
 #include "dedicated_room.h"
 #include "shared_editor.h"
 #include "workbench.h"
+#include "replay_archive.h"
 #include <thread>
 #include <iostream>
 #include <cstdlib>
@@ -476,6 +477,81 @@ static int coop_logistics_test(){
     check(peer->receipt()->sequence>released&&!peer->receipt()->accepted&&room->host().arena().vehicle(id)->cargo_free(1000),"terminal pickup refused without disconnect");
     return 0;
 }
+static void highland_lan_test(const cv::frame::Design& draft){
+    const auto map=cv::play::highland_battlefield();
+    const auto json=cv::maps::encode(map);
+    check(json&&json->size()<=max_snapshot-16,"highland welcome byte budget");
+    auto changed=map;changed.spawn.x+=1;
+    check(!LanHost::create(changed,210,"127.0.0.1",0,false,2,false,Competition::duel,0,"",true),"reject nonofficial highland map");
+    check(!LanHost::create(map,210,"127.0.0.1",0,false,4,false,Competition::capture,0,"",true),"defer large capture until layout identity");
+    check(!LanHost::create(map,210,"127.0.0.1",0,false,2,true,Competition::duel,0,"",true),"reject custom spawn policy");
+    for(auto mode:{Competition::duel,Competition::teams}){
+        auto room=LanHost::create(map,210,"127.0.0.1",0,false,match_capacity(mode),false,mode,0,"",true);
+        check(room&&room->highland()&&room->port()&&room->match_phase()==MatchPhase::waiting,"highland competitive listener");
+        const auto recorded=cv::replay::encode_ground(room->host().arena().ground());
+        check(recorded&&recorded->size()<=cv::replay::ground_limit,"highland archive terrain budget");
+        auto decoded=cv::replay::decode_ground(*recorded);
+        check(decoded&&decoded->field&&decoded->field->width()==65&&decoded->water.size()==2,"highland archive terrain decode");
+        std::vector<LanClient> clients;
+        for(unsigned i=0;i<match_capacity(mode);++i){
+            auto peer=LanClient::connect("127.0.0.1",*room->port(),draft);
+            check(bool(peer),"highland peer connect");clients.push_back(std::move(*peer));
+        }
+        std::set<PlayerId> ready;
+        for(unsigned i=0;i<600;++i){
+            for(auto& peer:clients){
+                check(peer.poll(),"highland peer poll");
+                if(peer.greeting()&&peer.roster()&&ready.insert(peer.greeting()->player).second){
+                    check(cv::maps::encode(peer.greeting()->map)==json,"authoritative highland map bytes");
+                    auto ground=cv::maps::ground(peer.greeting()->map);
+                    check(ground&&cv::replay::encode_ground(*ground)==recorded,"client replay ground parity");
+                    check(peer.vote(true),"highland ready");
+                }
+            }
+            check(room->tick(),"highland room pump");
+            if(room->match_phase()==MatchPhase::running&&std::all_of(clients.begin(),clients.end(),[](const auto& peer){
+                return peer.roster()&&peer.roster()->phase==MatchPhase::running&&peer.replica()&&peer.replica()->current();
+            }))break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(room->match_phase()==MatchPhase::running&&ready.size()==match_capacity(mode),"highland ready gate");
+        const auto roster=clients.front().roster();
+        check(roster&&roster->phase==MatchPhase::running&&roster->members.size()==match_capacity(mode),"highland roster");
+        std::set<PlayerId> survivors;
+        for(unsigned slot=0;slot<roster->members.size();++slot){
+            const auto& member=roster->members[slot];const auto* v=room->host().arena().vehicle(member.id);
+            check(v&&member.team==slot%2+1,"highland slot team");
+            const auto pos=v->body().pose().center,start=cv::play::highland_starts[slot];
+            check(std::hypot(pos.x-start.x,pos.z-start.z)<3,"highland spawn position");
+            check(rotate(v->body().pose().rotation,{0,0,1}).z*(slot%2?-1:1)>0.9,"highland spawn heading");
+            if(slot%2==0)survivors.insert(member.id);
+        }
+        for(unsigned slot=1;slot<roster->members.size();slot+=2)check(room->kick(roster->members[slot].id),"highland remove enemy");
+        const auto surviving=[&](const auto& peer){return peer.greeting()&&survivors.contains(peer.greeting()->player);};
+        for(unsigned i=0;i<200;++i){
+            for(auto& peer:clients)if(surviving(peer))check(peer.poll(),"highland result poll");
+            check(room->tick(),"highland result pump");
+            if(room->match_phase()==MatchPhase::first_wins)break;
+        }
+        check(room->match_phase()==MatchPhase::first_wins&&room->history().size()==1,"highland authoritative result");
+        for(unsigned i=0;i<200;++i){
+            for(auto& peer:clients)if(surviving(peer))check(peer.poll(),"highland final roster");
+            if(std::all_of(clients.begin(),clients.end(),[&](const auto& peer){return !surviving(peer)||(peer.roster()&&peer.roster()->phase==MatchPhase::first_wins);}))break;
+            check(room->tick(),"highland final pump");std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        for(auto& peer:clients)if(surviving(peer))check(peer.roster()&&peer.roster()->phase==MatchPhase::first_wins&&peer.vote(true),"highland rematch vote");
+        for(unsigned i=0;i<200&&room->round()!=2;++i){
+            for(auto& peer:clients)if(surviving(peer))check(peer.poll(),"highland rematch poll");
+            check(room->tick(),"highland rematch pump");std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(room->round()==2&&room->match_phase()==MatchPhase::waiting&&room->history().size()==1,"highland rematch preserves history");
+        for(unsigned slot=0;slot<roster->members.size();slot+=2){
+            const auto* v=room->host().arena().vehicle(roster->members[slot].id);
+            check(v&&std::hypot(v->body().pose().center.x-cv::play::highland_starts[slot].x,v->body().pose().center.z-cv::play::highland_starts[slot].z)<3,"highland rematch spawn");
+        }
+        for(auto& peer:clients)peer.close();
+    }
+}
 static int regression_test(){
     std::cerr<<"LAN regression start\n";
     staged_join_test();
@@ -566,6 +642,7 @@ static int regression_test(){
     check(pacing.interval()==6&&!pacing.throttled(),"recover 20Hz");
     SocketRuntime sockets;check(sockets.ready(),"socket runtime");
     auto draft=cv::engineering::preset("rover");check(bool(draft),"draft");
+    highland_lan_test(*draft);
     cv::maps::Definition map;
     auto server=LanHost::create(map,42,"127.0.0.1",0,false,8,false,Competition::none,60);check(server&&server->port(),"loopback listener");
     auto client=LanClient::connect("127.0.0.1",*server->port(),*draft);

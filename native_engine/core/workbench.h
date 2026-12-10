@@ -1222,13 +1222,15 @@ public:
                 int capacity=8,selected=0,discover=0;
                 const auto* row=value.as<json::Value::Array>();
                 if(!row||row->size()!=5||!domain::integer(&(*row)[0],1024,65535,port)||
-                   !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,4,selected)||
+                   !domain::integer(&(*row)[1],1,8,capacity)||!domain::integer(&(*row)[2],0,5,selected)||
                    !domain::integer(&(*row)[3],0,1,discover))return "Invalid room settings";
                 const auto* code=(*row)[4].as<std::string>();if(!code||!net::valid_room_code(*code))return "Invalid room code";
                 const bool cooperative=action=="lan_host_coop";
                 const auto competition=action=="lan_host_duel"?net::Competition::duel:action=="lan_host_teams"?net::Competition::teams:action=="lan_host_service"?net::Competition::service_duel:action=="lan_host_race"?net::Competition::race:action=="lan_host_capture"?net::Competition::capture:action=="lan_host_slalom"?net::Competition::slalom:net::Competition::none;
-                if(competition!=net::Competition::none&&(static_cast<unsigned>(capacity)!=net::match_capacity(competition)||selected))return "Match requires configured team size and built-in arena";
-                if(selected>1&&!cooperative)return "Invalid room settings";
+                const bool highland=selected==5;
+                if(highland&&(cooperative||(competition!=net::Competition::duel&&competition!=net::Competition::teams)))return "Highland LAN supports duel and teams only";
+                if(competition!=net::Competition::none&&(static_cast<unsigned>(capacity)!=net::match_capacity(competition)||(selected&&!highland)))return "Match requires configured team size and built-in arena";
+                if(selected>1&&!cooperative&&!highland)return "Invalid room settings";
                 if(selected==1&&!map_enabled_)return "Select or import a map first";
                 std::optional<maps::Definition> builtin;
                 if(selected==2)builtin=play::convoy_route();
@@ -1243,7 +1245,7 @@ public:
                         if(contract->relay()&&capacity<2)return "Cargo relay requires at least two player slots";
                     }
                 }
-                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map,discover!=0,competition,*code);
+                candidate=play::LanPlay::host(editor_.design(),static_cast<std::uint16_t>(port),"0.0.0.0",cooperative,static_cast<unsigned>(capacity),map,discover!=0,competition,*code,highland);
             }
             if(!candidate)return "LAN start failed: check draft, address, port and network";
             lan_=std::move(*candidate);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";

@@ -7,6 +7,7 @@
 #include "match_history.h"
 #include "map_json.h"
 #include "frame_json.h"
+#include "highland_arena.h"
 #include <random>
 namespace cv::net {
 inline std::optional<Bytes> hello(const frame::Design& d){
@@ -89,7 +90,7 @@ class LanHost {
     std::optional<CoopCargo> cargo_;
     std::uint64_t cargo_stage_tick_{};
     unsigned capacity_=8;
-    bool map_spawns_{};
+    bool map_spawns_{},highland_{};
     std::uint64_t grace_ticks_=3600,match_elapsed_{};
     MatchPhase phase_=MatchPhase::none;
     Competition competition_=Competition::none;
@@ -118,14 +119,15 @@ class LanHost {
     std::uint64_t retired_replaced_{},slow_disconnects_{};
     std::size_t peak_pending_{};
     std::uint64_t keyframes_{},deltas_{},full_frames_{},state_bytes_{},full_equivalent_bytes_{},resyncs_{};
-    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns,Competition competition,std::uint64_t grace)
-        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns),grace_ticks_(grace),phase_(competition!=Competition::none?MatchPhase::waiting:MatchPhase::none),competition_(competition),round_(competition==Competition::none?0u:1u){host_.set_competition(competition);}
-    Vec3 match_spawn(unsigned slot)const{if(is_race(competition_))return {slot==0?-8.0:8.0,1,-22};return {capacity_==4?(slot<2?-10.0:10.0):0.0,1,slot%2==0?-12.0:12.0};}
+    LanHost(TcpSocket listener,Host host,std::uint64_t epoch,std::string json,maps::Definition map,std::optional<CoopCargo> cargo,unsigned capacity,bool map_spawns,Competition competition,std::uint64_t grace,bool highland)
+        :listener_(std::move(listener)),host_(std::move(host)),epoch_(epoch),map_json_(std::move(json)),map_(std::move(map)),cargo_(std::move(cargo)),capacity_(capacity),map_spawns_(map_spawns),highland_(highland),grace_ticks_(grace),phase_(competition!=Competition::none?MatchPhase::waiting:MatchPhase::none),competition_(competition),round_(competition==Competition::none?0u:1u){host_.set_competition(competition);}
+    Vec3 match_spawn(unsigned slot)const{if(highland_)return play::highland_starts.at(slot);if(is_race(competition_))return {slot==0?-8.0:8.0,1,-22};return {capacity_==4?(slot<2?-10.0:10.0):0.0,1,slot%2==0?-12.0:12.0};}
+    bool reverse_spawn(unsigned slot)const{return highland_&&play::highland_reverse_heading(slot);}
     bool new_round(){
         if(round_==UINT32_MAX)return false;
         auto fresh=Arena::create(map_);if(!fresh)return false;
         for(const auto& c:connections_)if(c.id){
-            auto it=designs_.find(c.id);if(it==designs_.end()||!fresh->spawn(c.id,it->second,match_spawn(c.slot)))return false;
+            auto it=designs_.find(c.id);if(it==designs_.end()||!fresh->spawn(c.id,it->second,match_spawn(c.slot),reverse_spawn(c.slot)))return false;
         }
         if(!host_.reset_world(std::move(*fresh)))return false;
         ++round_;phase_=MatchPhase::waiting;match_elapsed_=0;members_.clear();capture_={};countdown_=0;
@@ -197,7 +199,7 @@ class LanHost {
                    origin.z>terrain.z+(terrain.nz-1)*terrain.spacing)continue;
                 origin.y+=host_.arena().ground().sample(origin).height-host_.arena().ground().sample(map_.spawn).height;
             }
-            if(!host_.join(next_id_,*design,origin))continue;
+            if(!host_.join(next_id_,*design,origin,reverse_spawn(slot)))continue;
             c.id=next_id_++;c.slot=slot;c.last=host_.tick();c.token=token;++admitted_;
             if(phase_!=MatchPhase::none){designs_.emplace(c.id,std::move(*design));if(!host_.team(c.id,slot%2+1))return false;}
             auto packet=welcome(epoch_,host_.tick(),c.id,map_json_,c.token);
@@ -206,13 +208,21 @@ class LanHost {
         return false;
     }
 public:
-    static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false,unsigned capacity=8,bool map_spawns=false,Competition competition=Competition::none,std::uint64_t grace=3600,std::string_view code={}){
+    static std::optional<LanHost> create(const maps::Definition& map,std::uint64_t epoch,std::string_view bind="127.0.0.1",std::uint16_t port=0,bool cooperative=false,unsigned capacity=8,bool map_spawns=false,Competition competition=Competition::none,std::uint64_t grace=3600,std::string_view code={},bool highland=false){
         if(!valid_room_code(code)||!epoch||capacity<1||capacity>8||grace>3600||static_cast<unsigned>(competition)>6||(competition!=Competition::none&&(cooperative||capacity!=match_capacity(competition)||map_spawns)))return std::nullopt;
+        if(highland&&(cooperative||map_spawns||(competition!=Competition::duel&&competition!=Competition::teams)))return std::nullopt;
         auto cargo=cooperative?CoopCargo::create(map):std::nullopt;
         if(cooperative&&(!cargo||(cargo->relay()&&capacity<2)))return std::nullopt;
-        auto json=maps::encode(map);auto arena=Arena::create(map);auto socket=TcpSocket::listen(bind,port);
-        if(!json||!arena||!socket)return std::nullopt;
-        LanHost room(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo),capacity,map_spawns,competition,grace);
+        auto json=maps::encode(map);
+        if(!json||json->size()>max_snapshot-16)return std::nullopt;
+        if(highland){
+            const auto official=maps::encode(play::highland_battlefield());
+            if(!official||*official!=*json)return std::nullopt;
+        }
+        auto arena=Arena::create(map);if(!arena)return std::nullopt;
+        if(highland)for(const auto& start:play::highland_starts)if(!play::highland_spawn_clear(arena->ground(),start))return std::nullopt;
+        auto socket=TcpSocket::listen(bind,port);if(!socket)return std::nullopt;
+        LanHost room(std::move(*socket),Host(std::move(*arena),epoch),epoch,std::move(*json),map,std::move(cargo),capacity,map_spawns,competition,grace,highland);
         room.tls_=TlsContext::create(true,code);if(!room.tls_)return std::nullopt;
         return room;
     }
@@ -383,6 +393,7 @@ public:
     std::optional<std::uint16_t> port()const{return listener_.port();}
     std::size_t connections()const{return connections_.size();}
     unsigned capacity()const{return capacity_;}
+    bool highland()const{return highland_;}
     std::size_t reserved()const{return detached_.size();}
     // Local administration only. Do not expose resume tokens or transport identity.
     bool player_reserved(PlayerId id)const{

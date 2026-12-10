@@ -17,6 +17,9 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Game sound",false).equals("Game sound"));
         check(UiLanguage.text(null,true)==null);
         check(UiLanguage.text("Garage",true).equals("Гараж"));
+        check(UiLanguage.text("Highland battlefield (256 × 256 m)",true).equals("Нагорье — поле боя (256 × 256 м)"));
+        check(UiLanguage.text("Highland battlefield (256 × 256 m)",false).equals("Highland battlefield (256 × 256 m)"));
+        check(UiLanguage.text("Highland LAN supports duel and teams only",true).equals("Сетевая карта «Нагорье» доступна только в дуэли и командном бою"));
         check(UiLanguage.text("Free for all",true).equals("Каждый за себя"));
         check(UiLanguage.text("Zone capture 2 vs 2",true).equals("Захват зон 2 на 2"));
         check(UiLanguage.text("Sprint race vs AI",true).equals("Спринт против ИИ"));

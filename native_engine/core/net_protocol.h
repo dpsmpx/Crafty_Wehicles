@@ -647,8 +647,8 @@ public:
     bool test_place(PlayerId id,Vec3 center,Vec3 velocity={}){return arena_.test_place(id,center,velocity);}
 #endif
     std::uint64_t tick()const{return tick_;}
-    bool join(PlayerId peer,const frame::Design& d,Vec3 spawn){
-        if(!epoch_||peers_.contains(peer)||!arena_.spawn(peer,d,spawn))return false;
+    bool join(PlayerId peer,const frame::Design& d,Vec3 spawn,bool reverse_heading=false){
+        if(!epoch_||peers_.contains(peer)||!arena_.spawn(peer,d,spawn,reverse_heading))return false;
         Peer state{};if(competition_==Competition::service_duel)state.service.credits=100;
         sample_equipment(state,*arena_.vehicle(peer));peers_.emplace(peer,std::move(state));return true;
     }

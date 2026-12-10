@@ -1266,3 +1266,6 @@ W02g3 checkpoint revalidation: Native 48481768160 queued at inspection. Three 9 
 
 ### W02g4b — mirrored starts and navigation hot-path reduction (CI pending)
 Native 48469842933 passed, 48481768160 and 48481910180 were running at inspection. Exact half-turn spawn option for northern Highland opponents across offline duel, teams and capture. Transform all component centers and joint construction coordinates, preserve default callers and interpolation, test articulation and flexible links. Bound terrain-aware nearest start lookup and avoid temporary obstacle vectors in recovery, preserving clearance and tie semantics. No protocol, map/replay format or physics rate change. Physical balance and performance measurements still pending; LAN integration next.
+
+### W02g5a — Highland LAN duel and teams (CI pending)
+Base 1eaeba8 Native 48483279591 green. Shared offline/online arena recipe and spawn direction, explicit official-map host selection, validated pads and Welcome size, same authoritative map and rematch slots, localized Android checkbox for duel/teams. Loopback and archive terrain parity regression. No new packet layout; capture layout identity, dedicated hosting, device and load measurements remain open.

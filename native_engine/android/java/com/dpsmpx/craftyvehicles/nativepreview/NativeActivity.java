@@ -3563,7 +3563,8 @@ public final class NativeActivity extends Activity {
         TextView label=new TextView(this);label.setText(tr("TCP port (1024–65535)"));form.addView(label);
         EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
         EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText((competition==2||competition==5)?"4":match?"2":"8");capacity.setEnabled(!match);
-        CheckBox selectedMap=new CheckBox(this);selectedMap.setText(tr("Use selected / imported map"));selectedMap.setEnabled(!match);
+        final boolean highlandAvailable=!cooperative&&(competition==1||competition==2);
+        CheckBox selectedMap=new CheckBox(this);selectedMap.setText(tr(highlandAvailable?"Highland battlefield (256 × 256 m)":"Use selected / imported map"));selectedMap.setEnabled(!match||highlandAvailable);
         final Spinner cargoRoute=new Spinner(this);
         if(cooperative){
             cargoRoute.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
@@ -3602,7 +3603,7 @@ public final class NativeActivity extends Activity {
                 String access=code.getText().toString();
                 if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")){editorMessage("Invalid room code");return;}
                 clearInput();modePending=true;
-                int mapChoice=cooperative?new int[]{0,2,3,4,1}[cargoRoute.getSelectedItemPosition()]:selectedMap.isChecked()?1:0;
+                int mapChoice=cooperative?new int[]{0,2,3,4,1}[cargoRoute.getSelectedItemPosition()]:selectedMap.isChecked()?(highlandAvailable?5:1):0;
                 if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":competition==4?"lan_host_race":competition==5?"lan_host_capture":competition==6?"lan_host_slalom":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(mapChoice).put(advertise.isChecked()?1:0).put(access).toString());
                 else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).put(access).toString());
             }catch(NumberFormatException e){editorMessage("Invalid room settings");}
