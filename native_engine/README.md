@@ -510,3 +510,8 @@ W03b CI 48546010971 passed Linux, Windows, Android and candidate bundle. Add ori
 ### W03d — quarry terraces and uphill freight (CI pending)
 
 W03c CI 48553562793 passed Linux, Windows, Android and candidate bundle. Add original 256x256m quarry with 65x65 grid, 12m elevation difference, broad gentle western gravel climb and steeper eastern alternative, asphalt staging terraces, mud/sand traction and nine fixed rocks. Separate exploration and four-stage cargo contract (attach, carry, unload, park), 900s limit and medal times. Reuse existing terrain, physics, career, mission, editor and replay implementations; expose RU/EN menu and record labels. Add deterministic exchange, geometric slope contrast, route clearance, vehicle admission, first tick, goal semantics, identity and replay regression checks. Full cargo delivery, steep-route traversal, visual acceptance and physical Android performance remain unverified. No new schema, compatibility layer or tick-rate change. Integrated CI pending.
+
+
+### W03d1 — exact Android action registry regression (CI pending)
+
+W03d run 48565873020 passed Linux host and Windows LAN; Android Activity build step failed in UiNavigationTest because the fixed expected count remained 83 after adding two quarry entries. The independent action signature fixture and actual catalog both contain 85 unique actions with matching group, kind, command, payload and host mode. Remove the redundant hard-coded count; verify exact set equality against the independent signature fixture, explicitly reject duplicate fixture IDs and missing actions, and print the measured count. No production behavior change or weakened coverage. Candidate packaging was skipped. Resume W03e only after cumulative CI succeeds.

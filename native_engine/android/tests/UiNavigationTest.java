@@ -22,8 +22,7 @@ public final class UiNavigationTest {
                 check(!UiLanguage.text(a.label,true).equals(a.label),"Russian label "+a.id);
             }
         }
-        check(ids.size()==83,"existing actions, expedition maps and three highland matches");
-        // Independent legacy action signatures: retain every command and argument.
+        // Independent expected action signatures: retain every command and argument.
         String[] expected={
             "map_demo|SANDBOX|COMMAND|map_demo||-1",
             "map_proving|SANDBOX|COMMAND|map_proving||-1",
@@ -111,11 +110,15 @@ public final class UiNavigationTest {
             "convoy_funded_workshop|CONVOY|COMMAND|convoy_funded_workshop||-1",
             "convoy_relay|CONVOY|COMMAND|convoy_relay||-1",
         };
+        Set<String> expectedIds=new HashSet<>();
         for(String row:expected){
             String[] f=row.split("\\|",-1);
+            check(expectedIds.add(f[0]),"duplicate expected action "+f[0]);
+            check(ids.contains(f[0]),"missing action "+f[0]);
             UiActionCatalog.Action a=UiActionCatalog.byId(f[0]);
-            check(a.group.name().equals(f[1])&&a.kind.name().equals(f[2])&&a.command.equals(f[3])&&a.payload.equals(f[4])&&a.hostMode==Integer.parseInt(f[5]),"legacy signature "+a.id);
+            check(a.group.name().equals(f[1])&&a.kind.name().equals(f[2])&&a.command.equals(f[3])&&a.payload.equals(f[4])&&a.hostMode==Integer.parseInt(f[5]),"action signature "+a.id);
         }
+        check(ids.equals(expectedIds),"exact action registry membership");
         check(UiActionCatalog.byId("map_edit").available(false)&&!UiActionCatalog.byId("map_edit").available(true),"map edit visibility");
         check(UiActionCatalog.byId("map_exit").available(true)&&!UiActionCatalog.byId("map_exit").available(false),"map exit visibility");
         check(UiActionCatalog.byId("convoy_start").startsRun()&&UiActionCatalog.byId("match_duel").startsRun()&&UiActionCatalog.byId("match_free").startsRun()&&UiActionCatalog.byId("match_capture").startsRun(),"run actions");
@@ -125,6 +128,6 @@ public final class UiNavigationTest {
         check(CvPalette.contrast(CvPalette.BACKGROUND,CvPalette.ACCENT)>=4.5,"primary button contrast");
         check(CvPalette.contrast(CvPalette.BORDER,CvPalette.PANEL)>=3.0,"control border contrast");
         check(CvPalette.TOUCH_DP>=48,"touch target");
-        System.out.println("UI navigation, palette and 83 actions passed");
+        System.out.println("UI navigation, palette and "+ids.size()+" actions passed");
     }
 }
