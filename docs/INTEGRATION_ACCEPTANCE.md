@@ -63,3 +63,7 @@ Native 48649721315 (77c70cf): 14/15 host load cases, all functional tests and An
 ## W03o recovery 3
 
 Native 48652755096 on e18280c failed only crossing_trial on both hosts (lateral corridor after second checkpoint); all functional tests, Android and 14/15 load cases passed. Main retained. Replace intersecting earth lip with standard fixed inclined approach slabs and four physical pier bearings under dynamic sections. Ray geometry, initial clearance, joint count, intact constraints and full continuous crossing are mandatory; new CI pending.
+
+## W03o acceptance
+
+Verified bee41ba394f53c0e8dc30ee2439fa2d78fcecc48, native 48660503573 all four mandatory jobs, 90 Linux/44 Windows tests. Bridge section 4564 ticks, 175 deck support frames, 97 central support frames on both hosts, connections intact. Candidate 16463775529 (23,708,718 bytes); main advanced. W03p full route and live-fire fixtures awaiting CI, not verified yet.

@@ -324,6 +324,126 @@ void freight_leg(const Case& c,const Definition& map,const cv::frame::Design& de
     require(session->winch_command("winch_release")=="Cargo released"&&session->vehicle().cargo_free(pickup.body),c,"physical dropoff command");
     require(!session->mission()->career_record(),c,"partial transport not credited");
 }
+// Full objectives are separate CTest cases so a failed longer run never
+// hides the verified section baselines. All start at the official spawn.
+void full_route(const Case& c,const Definition& map,const cv::frame::Design& design){
+    const std::string_view key=c.key;
+    const bool alpine=key=="alpine_ascent",desert=key=="desert_circuit",crossing=key=="crossing_trial";
+    require(alpine||desert||crossing,c,"full route type");
+    auto session=Session::from_map(map,design);
+    require(session.has_value(),c,"full route admission");
+    RouteDriver driver;
+    unsigned ticks=0,deck_frames=0,central_frames=0;
+    bool ford=false;
+    const auto budget=static_cast<unsigned>(map.time_limit*30);
+    std::size_t previous=0;
+    for(unsigned frame=0;frame<budget&&session->mission()->result()==Result::running;++frame){
+        const auto& v=session->vehicle();
+        const auto p=v.body().pose().center;
+        const auto* goal=session->mission()->active_goal();
+        require(goal&&goal->body==0,c,"ordered full route objective");
+        const auto index=session->mission()->completed();
+        const bool last=index+1==map.goals.size();
+        const double distance=std::hypot(p.x-goal->center.x,p.z-goal->center.z);
+        Vec3 target=goal->center;
+        bool stop=false;
+        double speed=desert?5.0:crossing?3.0:4.0;
+        if(alpine){
+            const double lookahead=p.z+8;
+            target={cv::engineering::alpine_lane_x(lookahead),0,lookahead};
+            stop=last&&p.z>=goal->center.z-2&&distance<goal->radius-0.5;
+        }else if(crossing&&last){
+            // Brake inside the final dwell circle, not at a fixed world Z.
+            stop=distance<goal->radius-2;
+            speed=std::min(speed,std::max(1.0,distance*0.4));
+        }
+        // On the first straight bridge leg keep the original centerline
+        // controller, including across the dynamic deck, until turning east.
+        if(crossing&&index<=2)target={-40,0,p.z+12};
+        const auto input=driver.input(v,target,speed,stop);
+        auto next=session->advance(std::chrono::nanoseconds(33333334),input);
+        require(next&&next->ticks==4&&next->dropped==0&&session->vehicle().cab_operational(),c,"full route fixed simulation");
+        ticks+=next->ticks;
+        const auto at=session->vehicle().body().pose().center;
+        require(finite(at)&&finite(session->vehicle().body().velocity()),c,"finite full route");
+        if(alpine)require(std::abs(at.x-cv::engineering::alpine_lane_x(at.z))<18,c,"full alpine corridor");
+        if(desert)require(cv::engineering::desert_course_distance(at.x,at.z)<18,c,"full desert corridor");
+        if(crossing){
+            const auto& deck=map.bridges.front();
+            bool support=false,central=false;
+            for(const auto& wheel:session->vehicle().wheels())if(wheel.contact&&
+                wheel.support_body>=deck.first_id&&wheel.support_body<deck.first_id+deck.segments){
+                support=true;
+                const auto n=wheel.support_body-deck.first_id;
+                central=central||(n>=deck.segments/4&&n<deck.segments*3/4);
+            }
+            if(support)++deck_frames;
+            if(central)++central_frames;
+            if(std::abs(at.x-40)<8&&session->ground().water_at(at))ford=true;
+            const auto& world=session->vehicle().world();
+            require(std::none_of(world.pins().begin(),world.pins().end(),[](const auto& pin){return pin.broken;})&&
+                std::none_of(world.ropes().begin(),world.ropes().end(),[](const auto& rope){return rope.broken;}),c,"full crossing intact constraints");
+        }
+        const auto completed=session->mission()->completed();
+        require(completed>=previous&&completed<=previous+1,c,"sequential physical checkpoint progress");
+        if(completed!=previous||frame%600==0||frame+1==budget)route_diagnostics(c,*session,driver,ticks,input);
+        previous=completed;
+    }
+    const auto& mission=*session->mission();
+    std::cout<<"EXPEDITION_FULL map="<<c.key<<" ticks="<<ticks<<" checkpoints="<<mission.completed()
+        <<" medal="<<mission.medal_name()<<" deck_frames="<<deck_frames<<" central_frames="<<central_frames<<" ford="<<ford<<std::endl;
+    require(mission.result()==Result::success&&mission.completed()==map.goals.size()&&
+        mission.career_record()&&mission.medal()!=Medal::none,c,"complete physical mission and career receipt");
+    if(alpine||crossing)require(norm(session->vehicle().body().velocity())<=map.goals.back().max_speed,c,"finish speed");
+    if(crossing)require(deck_frames>0&&central_frames>0&&ford,c,"bridge and ford both traversed");
+    const auto receipt=mission.career_record();
+    auto next=session->advance(std::chrono::nanoseconds(33333334),{0,0,true});
+    require(next&&next->ticks==4&&session->mission()->career_record()==receipt,c,"full route terminal receipt frozen");
+}
+// Real shots on the original forest geometry, with independent firing
+// positions, not a claim of continuous patrol or full-range completion.
+// A front low-mounted pulse is a legitimate player-built blueprint.
+void forest_live_fire(const Case& c,const Definition& map){
+    auto design=cv::engineering::preset("offroad");
+    require(design.has_value(),c,"live fire blueprint");
+    require(cv::domain::add_part(design->blocks,"pulse",{0,0,2},0)==cv::domain::Fault::none,c,"low pulse mounting");
+    unsigned destroyed=0,shots=0;
+    for(const auto& target:map.targets){
+        const auto object=std::find_if(map.objects.begin(),map.objects.end(),[&](const auto& o){return o.prop.id==target.body;});
+        require(object!=map.objects.end(),c,"live target geometry");
+        auto staged=map;
+        const auto center=object->prop.center;
+        auto ground=cv::maps::ground(staged);
+        require(ground.has_value(),c,"live fire terrain");
+        staged.spawn={center.x,ground->sample({center.x,0,center.z-8}).height+1,center.z-8};
+        auto session=Session::from_map(staged,*design);
+        require(session&&session->training(),c,"live fire staging admission");
+        for(unsigned frame=0;frame<30;++frame){
+            auto next=session->advance(std::chrono::nanoseconds(33333334),{0,0,true});
+            require(next&&next->ticks==4,c,"settle firing position");
+        }
+        require(session->weapon_command("weapon_select","1")=="Pulse group 1",c,"live fire group");
+        for(unsigned tick=0;tick<3600&&session->training()->targets().at(target.body).health>0;++tick){
+            const auto previews=session->vehicle().ready_pulse_previews(session->ground());
+            const bool clear=std::any_of(previews.begin(),previews.end(),[&](const auto& p){
+                return p.first==1&&p.second.blocked&&p.second.target==target.body;
+            });
+            if(clear)require(session->weapon_command("weapon_selected","")=="Pulse requested",c,"real pulse request");
+            else if(tick%120==0)session->weapon_command("weapon_reload_selected","");
+            auto next=session->advance(std::chrono::nanoseconds(8333334),{0,0,true});
+            require(next&&next->ticks==1&&next->dropped==0&&session->vehicle().cab_operational(),c,"live shot simulation");
+        }
+        const auto& training=*session->training();
+        std::cout<<"EXPEDITION_LIVE_FIRE target="<<target.body<<" hits="<<training.hits()
+            <<" attempts="<<training.attempts()<<" health="<<training.targets().at(target.body).health
+            <<" score="<<training.score()<<std::endl;
+        require(training.targets().at(target.body).health==0&&training.completed()==1&&training.score()==target.points&&
+            training.hits()>0&&training.attempts()>=training.hits()&&!training.career_record(),c,"real shot target and no premature completion");
+        ++destroyed;shots+=static_cast<unsigned>(training.attempts());
+    }
+    require(destroyed==map.targets.size()&&destroyed==8,c,"eight real firing fixtures");
+    std::cout<<"EXPEDITION_LIVE_FIRE_TOTAL targets="<<destroyed<<" shots="<<shots<<std::endl;
+}
 void run(const Case& c){
     const auto map=std::string_view(c.key)=="desert_circuit"?cv::engineering::race_trial(c.key):cv::engineering::contract(c.key);
     const auto design=cv::engineering::preset(c.preset);
@@ -367,5 +487,17 @@ int main(int argc,char** argv){
     std::cout<<std::fixed<<std::setprecision(3);
     if(argc==1){for(const auto& c:cases)run(c);return 0;}
     if(argc==2)for(const auto& c:cases)if(std::string_view(argv[1])==c.key){run(c);return 0;}
+    if(argc==3){
+        const std::string_view mode=argv[1],key=argv[2];
+        for(const auto& c:cases)if(key==c.key){
+            const auto map=key=="desert_circuit"?cv::engineering::race_trial(key):cv::engineering::contract(key);
+            const auto design=cv::engineering::preset(c.preset);
+            require(map&&design,c,"extended case admission");
+            if(mode=="full"&&(key=="alpine_ascent"||key=="desert_circuit"||key=="crossing_trial")){
+                full_route(c,*map,*design);return 0;
+            }
+            if(mode=="live_fire"&&key=="forest_range"){forest_live_fire(c,*map);return 0;}
+        }
+    }
     std::cerr<<"unknown expedition case\n";return 1;
 }
