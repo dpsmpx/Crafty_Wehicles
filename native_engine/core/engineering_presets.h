@@ -427,6 +427,27 @@ inline std::string career_map_id(const maps::Definition& map,CareerLookupWork* w
     }
     return career_identity("custom",hash);
 }
+// Advisory recommendations only for exact official expedition identities.
+// Custom maps (including modified official maps) never inherit this advice.
+struct ExpeditionAdvice {std::string_view preset,hint;};
+inline ExpeditionAdvice expedition_advice(std::string_view identity){
+    const auto suffix=identity.rfind('_');
+    if(suffix==std::string_view::npos||identity.size()-suffix-1!=16)return {};
+    const auto key=identity.substr(0,suffix);
+    if(key=="river_valley_freight"||key=="quarry_haul")
+        return {"tow","Attach the rear winch at the loading bay; stop before unloading."};
+    if(key=="forest_range"||key=="forest_patrol")
+        return {"patrol_rover","Use the separate left and right pulse groups; stop beside targets."};
+    if(key=="crossing_trial"||key=="crossing_basin")
+        return {"offroad","Use the graded bridge approaches and the shallow marked ford."};
+    if(key=="alpine_ascent"||key=="alpine_pass")
+        return {"offroad","Follow the gravel serpentine; allow the motor to cool on long climbs."};
+    if(key=="race_desert_circuit"||key=="desert_basin")
+        return {"offroad","Follow the gravel circuit and brake before tight turns."};
+    if(key=="river_valley"||key=="quarry_terraces"||key=="forest_course")
+        return {"offroad","Explore the clear driving corridors and vary speed with terrain."};
+    return {};
+}
 struct Lesson {
     std::string_view key,preset_key;
     maps::Definition map;

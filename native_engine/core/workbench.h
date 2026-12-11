@@ -1306,10 +1306,15 @@ public:
         if(action=="map_briefing"){
             if(!map_enabled_)return "Select or import a map first";
             const auto& d=map_editor_.design();const auto& r=d.rules;
+            // Reuse the canonical map identity used by career receipts.
+            // map_changed invalidates it on edits and imports.
+            if(!map_identity_cache_)map_identity_cache_=engineering::career_map_id(d);
+            const auto advice=engineering::expedition_advice(*map_identity_cache_);
             std::string out="MAP BRIEFING\n"+std::to_string(d.time_limit)+"\t"+std::to_string(r.max_components)+"\t"+
                 std::to_string(r.max_mass)+"\t"+std::to_string(r.min_block_integrity)+"\t"+
                 std::to_string(r.gold_seconds)+"\t"+std::to_string(r.silver_seconds)+"\t"+
-                std::to_string(d.goals.size())+"\t"+std::to_string(d.targets.size());
+                std::to_string(d.goals.size())+"\t"+std::to_string(d.targets.size())+"\t"+
+                std::string(advice.preset)+"\t"+std::string(advice.hint);
             for(const auto& g:d.goals)out+="\n"+std::to_string(g.body)+"\t"+std::to_string(g.center.x)+"\t"+
                 std::to_string(g.center.y)+"\t"+std::to_string(g.center.z)+"\t"+std::to_string(g.radius)+"\t"+
                 std::to_string(g.vertical)+"\t"+std::to_string(g.max_speed)+"\t"+std::to_string(g.dwell)+"\t"+

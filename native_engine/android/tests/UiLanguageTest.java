@@ -17,6 +17,17 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Game sound",false).equals("Game sound"));
         check(UiLanguage.text(null,true)==null);
         check(UiLanguage.text("Garage",true).equals("Гараж"));
+        check(UiLanguage.text("Recommended vehicle",true).equals("Рекомендуемая машина"));
+        check(UiLanguage.text("Preview recommended vehicle",true).equals("Предпросмотр машины"));
+        check(UiLanguage.text("Patrol rover",true).equals("Патрульный вездеход"));
+        check(UiLanguage.text("Recommended vehicle",false).equals("Recommended vehicle"));
+        for(String hint:new String[]{"Attach the rear winch at the loading bay; stop before unloading.",
+            "Use the separate left and right pulse groups; stop beside targets.",
+            "Use the graded bridge approaches and the shallow marked ford.",
+            "Follow the gravel serpentine; allow the motor to cool on long climbs.",
+            "Follow the gravel circuit and brake before tight turns.",
+            "Explore the clear driving corridors and vary speed with terrain."})
+            check(!UiLanguage.text(hint,true).equals(hint)&&UiLanguage.text(hint,false).equals(hint));
         check(UiLanguage.text("Highland battlefield (256 × 256 m)",true).equals("Нагорье — поле боя (256 × 256 м)"));
         check(UiLanguage.text("Highland battlefield (256 × 256 m)",false).equals("Highland battlefield (256 × 256 m)"));
         check(UiLanguage.text("Highland LAN supports duel and teams only",true).equals("Сетевая карта «Нагорье» доступна только в дуэли и командном бою"));

@@ -370,6 +370,33 @@ int main(){
         auto invalid=*map;invalid.goals[0].body=999999;
         check(!cv::maps::valid(invalid),"invalid goal body rejected");
     }
+    {
+        auto fixture=e::Workbench::create();check(bool(fixture),"expedition briefing fixture");
+        check(fixture->command("edit")=="OK EDIT","expedition briefing editor");
+        const auto draft=fixture->design();const auto before=fixture->save();
+        for(const auto& recipe:cv::engineering::career_recipes){
+            const auto identity=cv::engineering::career_identity(cv::engineering::career_recipe_label(recipe),123);
+            const auto advice=cv::engineering::expedition_advice(identity);
+            if(advice.preset.empty())continue;
+            const auto map=cv::engineering::career_recipe_map(recipe);
+            const auto vehicle=cv::engineering::preset(advice.preset);
+            check(map&&vehicle&&cv::maps::admission(*map,*vehicle).empty()&&!advice.hint.empty(),"recommended valid vehicle");
+            const auto command=recipe.kind==cv::engineering::CareerRecipeKind::race?"map_race_trial":"map_contract";
+            const auto selected=fixture->command(command,recipe.key);
+            check(selected=="Official contract selected; choose PLAY"||selected=="Time trial selected; choose PLAY","recommendation map selection");
+            const auto briefing=fixture->command("map_briefing");
+            check(briefing.starts_with("MAP BRIEFING\n")&&briefing.find("\t"+std::string(advice.preset)+"\t"+std::string(advice.hint)+"\n")!=std::string::npos,"official advice in briefing");
+            check(fixture->command("map_briefing")==briefing&&fixture->design()==draft&&fixture->save()==before,"briefing and advice read only");
+            check(fixture->command("preset_inspect",advice.preset).starts_with("TEMPLATE STATS\n")&&fixture->design()==draft,"recommended preview read only");
+        }
+        auto map=cv::engineering::contract("forest_patrol");check(bool(map),"custom advice fixture");
+        map->spawn.x+=1;
+        const auto bytes=cv::maps::encode(*map);
+        check(bytes&&fixture->command("map_import",*bytes)=="Map imported","modified map import");
+        const auto custom=fixture->command("map_briefing");
+        check(custom.find("\tpatrol_rover\t")==std::string::npos&&custom.find("targets.")==std::string::npos,"modified map does not inherit advice");
+        check(fixture->command("map_demo")=="OK EDIT"&&fixture->command("map_briefing")=="Select or import a map first","advice cleared with map");
+    }
     check(w->command("map_demo")=="OK EDIT"&&w->command("map_briefing")=="Select or import a map first","no stale briefing");
     std::cout<<"workbench checks passed\n";
 }

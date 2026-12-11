@@ -1625,6 +1625,15 @@ final class UiLanguage {
         RU.put("Bridge freight contract","Груз через мост");
         RU.put("Elevated cargo transfer","Перегрузка на высоте");
         RU.put("Mission briefing","Условия задания");
+        RU.put("Recommended vehicle","Рекомендуемая машина");
+        RU.put("Preview recommended vehicle","Предпросмотр машины");
+        RU.put("Your own vehicle is still allowed.","Можно использовать и собственную машину.");
+        RU.put("Attach the rear winch at the loading bay; stop before unloading.","Закрепите груз задней лебёдкой на погрузочной площадке; остановитесь перед разгрузкой.");
+        RU.put("Use the separate left and right pulse groups; stop beside targets.","Используйте отдельные левую и правую группы импульсных модулей; останавливайтесь рядом с целями.");
+        RU.put("Use the graded bridge approaches and the shallow marked ford.","Используйте плавные въезды на мост и мелководный брод.");
+        RU.put("Follow the gravel serpentine; allow the motor to cool on long climbs.","Следуйте по гравийному серпантину; давайте мотору остыть на длинных подъёмах.");
+        RU.put("Follow the gravel circuit and brake before tight turns.","Следуйте по гравийной трассе и тормозите перед крутыми поворотами.");
+        RU.put("Explore the clear driving corridors and vary speed with terrain.","Исследуйте свободные проезды и выбирайте скорость с учётом рельефа.");
         RU.put("Time limit","Лимит времени");
         RU.put("Component limit","Лимит компонентов");
         RU.put("Mass limit","Лимит массы");

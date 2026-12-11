@@ -3822,7 +3822,9 @@ public final class NativeActivity extends Activity {
     private void mapBriefing(String raw){
         String[] rows=raw.split("\\n",-1);
         String[] h=rows[0].split("\\t",-1);
-        if(h.length!=8)return;
+        if(h.length!=8&&h.length!=10)return;
+        final String suggested=h.length==10?h[8]:"";
+        final int suggestedIndex=java.util.Arrays.asList(TEMPLATE_IDS).indexOf(suggested);
         try{
             int goals=Integer.parseInt(h[6]),targets=Integer.parseInt(h[7]);
             if(goals<0||goals>64||targets<0||targets>32||rows.length!=goals+2)return;
@@ -3834,6 +3836,11 @@ public final class NativeActivity extends Activity {
                 .append("\n").append(tr("Zero means no limit or no timed medal."))
                 .append("\n").append(tr("Design contract limits")).append(": ").append(tr(rows[rows.length-1]))
                 .append("\n").append(tr("Training targets")).append(": ").append(targets);
+            if(suggestedIndex>=0){
+                details.append("\n\n").append(tr("Recommended vehicle")).append(": ").append(tr(TEMPLATE_NAMES[suggestedIndex]));
+                if(!h[9].isEmpty())details.append("\n").append(tr(h[9]));
+                details.append("\n").append(tr("Your own vehicle is still allowed."));
+            }
             for(int i=0;i<goals;i++){
                 String[] g=rows[i+1].split("\\t",-1);if(g.length!=9)return;
                 long body=Long.parseLong(g[0]);int condition=Integer.parseInt(g[8]);if(body<0||condition<0||condition>2)return;
@@ -3849,7 +3856,11 @@ public final class NativeActivity extends Activity {
             if(!mapEditing&&admitted)dialog.setPositiveButton(tr("Start run"),(d,w)->{
                 if(editing&&!mapEditing&&!paused&&!modePending&&!menuVisible())switchMode();
             });
-            else if(!mapEditing)dialog.setNeutralButton(tr("Check vehicle"),null);
+            if(!mapEditing&&suggestedIndex>=0)
+                dialog.setNeutralButton(tr("Preview recommended vehicle"),(d,w)->{
+                    if(editing&&!mapEditing&&!paused&&!modePending&&libraryAllowed(false))editCommand("preset_inspect",suggested);
+                });
+            else if(!mapEditing&&!admitted)dialog.setNeutralButton(tr("Check vehicle"),null);
             dialog.show();
         }catch(NumberFormatException ignored){}
     }

@@ -75,3 +75,7 @@ Verified 5e768e1, native 48719985157 all four mandatory jobs, 94 Linux/48 Window
 ## W03q acceptance
 
 Verified 0df6d47, native 48722606300, four mandatory jobs, 96 Linux/50 Windows tests. River freight gold 7436 ticks, quarry gold 27644 ticks, real cargo release, river 162 wet frames; candidate 16491196512. Main advanced. W03r playable patrol template and continuous combat/route acceptance pending CI. No release or physical device claim.
+
+## W03r acceptance
+
+Verified 35cd352, native 48728653287, four jobs, 97 Linux/51 Windows tests. Full forest patrol 8596 ticks, 8 targets, 5 goals, 20/20 hits, 1000 score; candidate 16493243764. Main advanced. W03s recommended vehicle briefing and guarded preview pending CI. No release/device acceptance claim.
