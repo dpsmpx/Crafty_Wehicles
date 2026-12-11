@@ -5299,10 +5299,10 @@ public final class NativeActivity extends Activity {
             else if(action==5&&maps)recoveryMenu(true);
         }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
     }
-    private static final String[] TEMPLATE_NAMES={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Compact four-wheel car","Off-road rover","Cooled electric rover","Eight-wheel heavy hauler"};
-    private static final String[] TEMPLATE_IDS={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler"};
+    private static final String[] TEMPLATE_NAMES={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Compact four-wheel car","Off-road rover","Cooled electric rover","Eight-wheel heavy hauler","Patrol rover"};
+    private static final String[] TEMPLATE_IDS={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler","patrol_rover"};
     private static final String[] TEMPLATE_CATEGORIES={"All templates","Road and off-road","Freight and recovery","Combat and armor","Power and electricity"};
-    private static final int[] TEMPLATE_GROUPS={1,2,2,2,3,3,3,1,1,4,2};
+    private static final int[] TEMPLATE_GROUPS={1,2,2,2,3,3,3,1,1,4,2,3};
     private int templateCategory;
     private String templateSearch="";
     private String localizedDesignReport(String raw){

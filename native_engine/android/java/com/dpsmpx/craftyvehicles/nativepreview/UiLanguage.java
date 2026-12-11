@@ -789,6 +789,7 @@ final class UiLanguage {
         RU.put("Off-road rover","Вездеход на внедорожных колёсах");
         RU.put("Cooled electric rover","Электромобиль с охлаждением");
         RU.put("Eight-wheel heavy hauler","Тяжёлый восьмиколёсный тягач");
+        RU.put("Patrol rover","Патрульный вездеход");
         RU.put("All templates","Все шаблоны");
         RU.put("Road and off-road","Дорога и бездорожье");
         RU.put("Freight and recovery","Грузы и эвакуация");

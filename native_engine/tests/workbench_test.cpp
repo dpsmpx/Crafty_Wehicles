@@ -226,7 +226,7 @@ int main(){
         check(same.find("Powered radiators: 0.00 -> 0.00 (0.00)")!=std::string::npos,"zero radiator count comparison");
         check(w->command("design_compare","invalid")=="Invalid blueprint"&&w->command("design_compare",std::string(256*1024+1,' '))=="Invalid blueprint","invalid comparison rejected");
         check(w->design()==before&&w->editor_ui_state()==ui&&w->save()==reference,"comparison read only");
-        for(const auto key:{"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler"}){
+        for(const auto key:{"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler","patrol_rover"}){
             const auto preview=w->command("preset_inspect",key);
             check(preview.starts_with(std::string("TEMPLATE STATS\n")+key+"\nAdmission: OK\n")&&preview.find("Mass: ")!=std::string::npos,"validated template preview");
         }

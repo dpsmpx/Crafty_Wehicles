@@ -9,7 +9,7 @@ namespace cv::engineering {
 using namespace cv::physics;
 // Built-in recipes use the same validated catalog and blueprint as user cars.
 inline std::optional<frame::Design> preset(std::string_view key){
-    if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane"&&key!="pulse_rover"&&key!="orb_rover"&&key!="armed_tow"&&key!="compact"&&key!="offroad"&&key!="electric"&&key!="heavy_hauler")return std::nullopt;
+    if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane"&&key!="pulse_rover"&&key!="orb_rover"&&key!="armed_tow"&&key!="compact"&&key!="offroad"&&key!="electric"&&key!="heavy_hauler"&&key!="patrol_rover")return std::nullopt;
     frame::Design d;auto& b=d.blocks;
     const auto add=[&](const char* kind,domain::Cell at,unsigned yaw=0){
         return domain::add_part(b,kind,at,yaw)==domain::Fault::none;
@@ -18,7 +18,7 @@ inline std::optional<frame::Design> preset(std::string_view key){
     for(int x=-1;x<=1;++x)for(int z=rear;z<=1;++z)if(!add("block",{x,0,z}))return std::nullopt;
     const char* motor=key=="compact"?"motor_light":key=="electric"?"electric_motor":key=="rover"?"motor":"motor_heavy";
     if(!add("cab",{0,1,0})||!add(motor,{0,1,1}))return std::nullopt;
-    const bool offroad=key=="offroad"||key=="heavy_hauler";
+    const bool offroad=key=="offroad"||key=="heavy_hauler"||key=="patrol_rover";
     for(int x:{-2,2}){
         for(int z=rear;z<1;++z)if(!add(offroad?"wheel_offroad_drive":"wheel_drive",{x,0,z}))return std::nullopt;
         if(!add(offroad?"wheel_offroad_steer":"wheel_steer",{x,0,1}))return std::nullopt;
@@ -39,6 +39,18 @@ inline std::optional<frame::Design> preset(std::string_view key){
     if(key=="pulse_rover"||key=="orb_rover"||key=="armed_tow"){
         if(!add(key=="orb_rover"?"heavy_pulse":"pulse",{0,2,1})||!add("turret",{-1,1,0})||!add("armor",{1,1,0}))return std::nullopt;
         for(auto& p:b.parts)if(p.kind=="turret")p.settings["weapon_config"]={{"group",2.0},{"powered",false}};
+    }
+    if(key=="patrol_rover"){
+        // Independent left/right arcade pulse groups, low front mounting
+        // leaves both side firing lanes clear of chassis and wheel modules.
+        for(int side:{-1,1}){
+            const auto basis=std::find_if(domain::bases.begin(),domain::bases.end(),[&](auto b){
+                return b.z.x==side&&b.z.y==0&&b.z.z==0&&b.y.y==1;
+            });
+            if(basis==domain::bases.end()||!add("pulse",{side,0,2},
+                static_cast<unsigned>(basis-domain::bases.begin())))return std::nullopt;
+            b.parts.back().settings["weapon_config"]={{"group",side<0?1.0:2.0},{"powered",false}};
+        }
     }
     if(key=="crane"){
         const auto orientation=[](domain::Cell axis){

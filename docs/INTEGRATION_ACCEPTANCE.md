@@ -71,3 +71,7 @@ Verified bee41ba394f53c0e8dc30ee2439fa2d78fcecc48, native 48660503573 all four m
 ## W03p acceptance
 
 Verified 5e768e1, native 48719985157 all four mandatory jobs, 94 Linux/48 Windows tests. Full alpine and crossing gold, desert bronze, independent actual forest shots 20/20; candidate 16489952921, 23,708,849 bytes. Main advanced. W03q official loading bays and full freight pending CI. No release/device acceptance claim.
+
+## W03q acceptance
+
+Verified 0df6d47, native 48722606300, four mandatory jobs, 96 Linux/50 Windows tests. River freight gold 7436 ticks, quarry gold 27644 ticks, real cargo release, river 162 wet frames; candidate 16491196512. Main advanced. W03r playable patrol template and continuous combat/route acceptance pending CI. No release or physical device claim.

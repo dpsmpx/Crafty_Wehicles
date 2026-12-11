@@ -509,6 +509,96 @@ void full_freight(const Case& c,const Definition& map,const cv::frame::Design& d
     auto next=session->advance(std::chrono::nanoseconds(33333334),{0,0,true});
     require(next&&next->ticks==4&&session->mission()->career_record()==receipt,c,"freight receipt frozen");
 }
+// Official player-selectable patrol blueprint, original spawn, one session.
+void full_patrol(const Case& c,const Definition& map){
+    const auto design=cv::engineering::preset("patrol_rover");
+    require(design.has_value(),c,"patrol template");
+    auto session=Session::from_map(map,*design);
+    require(session&&session->combined()&&session->training(),c,"patrol session admission");
+    const auto states=session->vehicle().weapon_states();
+    require(states.size()==2&&states[0].group==1&&states[1].group==2&&
+        states[0].available&&states[1].available,c,"independent lateral groups");
+    const auto budget=static_cast<unsigned>(map.time_limit*30);
+    unsigned ticks=0;
+    RouteDriver driver;
+    std::size_t row=0;
+    const auto rows=map.targets.size()/2;
+    require(rows==4&&map.goals.size()==5,c,"patrol row layout");
+    // Use real guide geometry to compute the longitudinal error at the
+    // target plane even when the pulse is cooling or out of charges.
+    // The test driver moves the vehicle; it never changes weapon angles
+    // or inserts target damage.
+    for(unsigned frame=0;frame<budget&&session->combined()->result()==Result::running;++frame){
+        const auto& v=session->vehicle();
+        const auto p=v.body().pose().center;
+        DriverInput input{0,0,true};
+        if(row<rows){
+            const auto& left=map.targets[row*2];const auto& right=map.targets[row*2+1];
+            const auto& targets=session->training()->targets();
+            if(targets.at(left.body).health==0&&targets.at(right.body).health==0){
+                ++row;driver=RouteDriver{};continue;
+            }
+            const auto& active=targets.at(left.body).health>0?left:right;
+            const unsigned group=active.body==left.body?1:2;
+            const auto object=std::find_if(map.objects.begin(),map.objects.end(),[&](const auto& o){return o.prop.id==active.body;});
+            require(object!=map.objects.end(),c,"patrol target geometry");
+            const auto guides=v.pulse_guides(group);
+            require(guides.size()==1,c,"patrol module intact");
+            const auto direction=(guides.front().second-guides.front().first)/1.4;
+            require(std::abs(direction.x)>0.75,c,"lateral module alignment");
+            const auto origin=guides.front().first-direction*0.6;
+            const auto center=object->prop.center;
+            const double along=(center.x-origin.x)/direction.x;
+            const double error=center.z-(origin.z+direction.z*along);
+            const auto previews=v.ready_pulse_previews(session->ground());
+            const bool clear=std::any_of(previews.begin(),previews.end(),[&](const auto& hit){
+                return hit.first==group&&hit.second.blocked&&hit.second.target==active.body;
+            });
+            const auto speed=norm(v.body().velocity());
+            if(clear&&speed<0.25){
+                require(session->weapon_command("weapon_group",std::to_string(group))=="Pulse requested",c,"patrol real shot request");
+            }else if(std::abs(error)<0.12||clear){
+                // Stop within the actual ray window and wait for cooldown.
+            }else if(error<0){
+                input={-std::clamp((-error)*0.12,0.07,0.20),0,speed>0.7};
+                driver.integral=0;
+            }else{
+                const auto cap=std::clamp(error*0.45,0.15,4.0);
+                input=driver.input(v,{0,0,p.z+12},cap);
+                if(error<1.5){
+                    // Near a narrow firing window use a low-gain approach
+                    // without an accumulated high-speed integral.
+                    driver.integral=0;
+                    input.throttle=std::clamp(error*0.16,0.05,0.23);
+                    input.brake=speed>std::max(0.25,error*0.4);
+                    if(input.brake)input.throttle=0;
+                }
+            }
+            if(frame%30==0)for(const auto& w:v.weapon_states())if(w.available&&w.loaded==0&&w.reserve>0)
+                session->weapon_command("weapon_reload",std::to_string(w.part));
+            if(frame%300==0)std::cout<<"EXPEDITION_AIM ticks="<<ticks<<" group="<<group<<" target="<<active.body
+                <<" error="<<error<<" clear="<<clear<<" ray_y="<<origin.y+direction.y*along<<" target_y="<<center.y<<std::endl;
+        }else input=driver.input(v,{0,0,p.z+12},4.0,p.z>=map.goals.back().center.z-2);
+        auto next=session->advance(std::chrono::nanoseconds(33333334),input);
+        require(next&&next->ticks==4&&next->dropped==0&&session->vehicle().cab_operational(),c,"patrol fixed simulation");
+        ticks+=next->ticks;
+        const auto at=session->vehicle().body().pose().center;
+        require(finite(at)&&finite(session->vehicle().body().velocity())&&std::abs(at.x)<10,c,"patrol corridor");
+        if(frame%300==0||frame+1==budget)std::cout<<"EXPEDITION_PATROL ticks="<<ticks<<" row="<<row
+            <<" x="<<at.x<<" z="<<at.z<<" hits="<<session->training()->hits()
+            <<" attempts="<<session->training()->attempts()<<" targets="<<session->training()->completed()
+            <<" goals="<<session->mission()->completed()<<std::endl;
+    }
+    const auto& combined=*session->combined();const auto& training=*session->training();
+    std::cout<<"EXPEDITION_FULL_PATROL ticks="<<ticks<<" targets="<<training.completed()<<" score="<<training.score()
+        <<" attempts="<<training.attempts()<<" hits="<<training.hits()<<" goals="<<session->mission()->completed()<<std::endl;
+    require(combined.result()==Result::success&&combined.career_record()&&training.completed()==map.targets.size()&&
+        training.score()==1000&&session->mission()->completed()==map.goals.size(),c,"full route and actual combat");
+    require(norm(session->vehicle().body().velocity())<=map.goals.back().max_speed,c,"patrol finish speed");
+    const auto receipt=combined.career_record();
+    auto next=session->advance(std::chrono::nanoseconds(33333334),{0,0,true});
+    require(next&&next->ticks==4&&session->combined()->career_record()==receipt,c,"patrol receipt frozen");
+}
 void run(const Case& c){
     const auto map=std::string_view(c.key)=="desert_circuit"?cv::engineering::race_trial(c.key):cv::engineering::contract(c.key);
     const auto design=cv::engineering::preset(c.preset);
@@ -563,6 +653,7 @@ int main(int argc,char** argv){
             }
             if(mode=="live_fire"&&key=="forest_range"){forest_live_fire(c,*map);return 0;}
             if(mode=="freight"&&(key=="river_valley_freight"||key=="quarry_haul")){full_freight(c,*map,*design);return 0;}
+            if(mode=="patrol"&&key=="forest_patrol"){full_patrol(c,*map);return 0;}
         }
     }
     std::cerr<<"unknown expedition case\n";return 1;
