@@ -93,6 +93,8 @@ inline std::optional<maps::Definition> river_valley(bool freight){
     }
     if(freight){
         constexpr BodyId cargo=1200;
+        // Face the haul road with the crate behind the rear winch.
+        d.spawn=at(0,-79,1);
         d.objects.push_back({{cargo,PropKind::crate,at(0,-84,0.5),{0.5,0.5,0.5},25,{}},false});
         d.goals.push_back({cargo,at(0,-84,0.5),4,3,2,0.1,maps::CargoCondition::attached});
         for(int z:{-36,36,80})d.goals.push_back({cargo,at(0,double(z),0.5),7,4,8,0.1,maps::CargoCondition::attached});
@@ -246,6 +248,7 @@ inline std::optional<maps::Definition> quarry_terraces(bool haul){
     if(haul){
         constexpr BodyId cargo=1200;
         const auto pickup=at(-48,-84,0.5),delivery=at(-48,96,0.5);
+        d.spawn=at(-48,-79,1);
         d.objects.push_back({{cargo,PropKind::crate,pickup,{0.5,0.5,0.5},35,{}},false});
         d.goals={{cargo,pickup,4,3,2,0.1,maps::CargoCondition::attached},
                  {cargo,delivery,7,3,2,0.25,maps::CargoCondition::attached},

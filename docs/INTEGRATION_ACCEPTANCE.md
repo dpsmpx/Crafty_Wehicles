@@ -67,3 +67,7 @@ Native 48652755096 on e18280c failed only crossing_trial on both hosts (lateral 
 ## W03o acceptance
 
 Verified bee41ba394f53c0e8dc30ee2439fa2d78fcecc48, native 48660503573 all four mandatory jobs, 90 Linux/44 Windows tests. Bridge section 4564 ticks, 175 deck support frames, 97 central support frames on both hosts, connections intact. Candidate 16463775529 (23,708,718 bytes); main advanced. W03p full route and live-fire fixtures awaiting CI, not verified yet.
+
+## W03p acceptance
+
+Verified 5e768e1, native 48719985157 all four mandatory jobs, 94 Linux/48 Windows tests. Full alpine and crossing gold, desert bronze, independent actual forest shots 20/20; candidate 16489952921, 23,708,849 bytes. Main advanced. W03q official loading bays and full freight pending CI. No release/device acceptance claim.

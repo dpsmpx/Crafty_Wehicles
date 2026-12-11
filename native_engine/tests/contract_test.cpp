@@ -133,8 +133,12 @@ int main(){
         check(rover&&instantiate(*valley,*rover),"river valley admission");
         auto session=cv::play::Session::from_map(*valley,*rover);
         check(session&&session->sandbox_enabled()==!freight&&session->advance(std::chrono::nanoseconds(8333334),{}),"river valley first tick and mode");
-        if(freight)check(valley->goals.size()==5&&valley->goals.front().condition==CargoCondition::attached&&
-            valley->goals.back().condition==CargoCondition::released,"valley freight sequence");
+        if(freight){
+            check(valley->goals.size()==5&&valley->goals.front().condition==CargoCondition::attached&&
+                valley->goals.back().condition==CargoCondition::released,"valley freight sequence");
+            check(valley->spawn.x==valley->goals.front().center.x&&valley->spawn.z==valley->goals.front().center.z+5,"valley loading bay");
+            check(session->winch_command("winch_attach")=="Cargo attached"&&session->vehicle().cargo_attached(valley->goals.front().body),"valley reachable pickup at spawn");
+        }
         else check(valley->goals.empty()&&valley->time_limit==0,"valley free exploration");
         check(cv::engineering::career_map_id(*valley).starts_with(std::string(key)+"_")&&
             wb->command("map_contract",key)=="Official contract selected; choose PLAY","river valley menu and identity");
@@ -254,6 +258,10 @@ int main(){
         check(vehicle&&instantiate(*quarry,*vehicle),"quarry vehicle admission");
         auto session=cv::play::Session::from_map(*quarry,*vehicle);
         check(session&&session->sandbox_enabled()==!haul&&session->advance(std::chrono::nanoseconds(8333334),{}),"quarry first tick and mode");
+        if(haul){
+            check(quarry->spawn.x==quarry->goals.front().center.x&&quarry->spawn.z==quarry->goals.front().center.z+5,"quarry loading bay");
+            check(session->winch_command("winch_attach")=="Cargo attached"&&session->vehicle().cargo_attached(quarry->goals.front().body),"quarry reachable pickup at spawn");
+        }
         check(cv::engineering::career_map_id(*quarry).starts_with(std::string(key)+"_")&&
             wb->command("map_contract",key)=="Official contract selected; choose PLAY","quarry selection and record identity");
         auto bytes=cv::replay::encode_ground(*qg);check(bool(bytes),"quarry replay budget");

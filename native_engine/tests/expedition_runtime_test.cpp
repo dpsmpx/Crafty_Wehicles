@@ -444,6 +444,71 @@ void forest_live_fire(const Case& c,const Definition& map){
     require(destroyed==map.targets.size()&&destroyed==8,c,"eight real firing fixtures");
     std::cout<<"EXPEDITION_LIVE_FIRE_TOTAL targets="<<destroyed<<" shots="<<shots<<std::endl;
 }
+// Full delivery from actual official spawn, using real commands only.
+void full_freight(const Case& c,const Definition& map,const cv::frame::Design& design){
+    const bool river=std::string_view(c.key)=="river_valley_freight";
+    auto session=Session::from_map(map,design);
+    require(session&&session->mission()&&session->mission()->freight(),c,"full freight admission");
+    const auto id=map.goals.front().body;
+    const auto lane=map.spawn.x;
+    require(session->winch_command("winch_attach")=="Cargo attached",c,"official pickup");
+    RouteDriver driver,parking;
+    unsigned ticks=0,wet_frames=0;
+    bool released=false;
+    std::size_t previous=0;
+    const auto budget=static_cast<unsigned>(map.time_limit*30);
+    for(unsigned frame=0;frame<budget&&session->mission()->result()==Result::running;++frame){
+        const auto& v=session->vehicle();
+        const auto* cargo=v.world().body(id);
+        const auto* goal=session->mission()->active_goal();
+        require(cargo&&goal&&v.cab_operational(),c,"freight bodies");
+        const auto cp=cargo->pose().center,p=v.body().pose().center;
+        const auto index=session->mission()->completed();
+        if(!released)require(v.cargo_attached(id),c,"cargo retained until delivery");
+        DriverInput input{0,0,true};
+        if(index==0){
+            // Wait for real pickup dwell.
+        }else if(!goal->body){
+            require(released&&v.cargo_free(id),c,"park only after unload");
+            const auto distance=std::hypot(p.x-goal->center.x,p.z-goal->center.z);
+            input=parking.input(v,goal->center,std::clamp(distance*0.4,0.7,2.5),distance<goal->radius-2);
+        }else{
+            const bool destination=goal->condition==CargoCondition::released||(!river&&index==1);
+            const double remaining=goal->center.z-cp.z;
+            const double distance=std::hypot(cp.x-goal->center.x,remaining);
+            const bool stop=destination&&remaining<=1.5&&distance<goal->radius-1;
+            if(!released)input=driver.input(v,{lane,0,p.z+12},destination?std::clamp(remaining*0.25,1.0,3.2):3.2,stop);
+            if(goal->condition==CargoCondition::released&&stop&&!released&&
+                norm(cargo->velocity())<0.4&&norm(v.body().velocity())<0.4){
+                require(session->winch_command("winch_release")=="Cargo released",c,"real unload");
+                released=true;input={0,0,true};
+            }
+        }
+        auto next=session->advance(std::chrono::nanoseconds(33333334),input);
+        require(next&&next->ticks==4&&next->dropped==0,c,"freight fixed simulation");
+        ticks+=next->ticks;
+        cargo=session->vehicle().world().body(id);
+        require(cargo&&finite(cargo->pose().center)&&finite(cargo->velocity()),c,"finite cargo");
+        if(!released){
+            require(std::abs(cargo->pose().center.x-lane)<10&&std::abs(session->vehicle().body().pose().center.x-lane)<10,c,"haul corridor");
+            if(session->ground().water_at(cargo->pose().center))++wet_frames;
+        }else require(session->vehicle().cargo_free(id),c,"cargo stays released");
+        const auto completed=session->mission()->completed();
+        require(completed>=previous&&completed<=previous+1,c,"ordered freight progress");
+        if(completed!=previous||frame%600==0||frame+1==budget){
+            route_diagnostics(c,*session,driver,ticks,input);
+            std::cout<<"EXPEDITION_CARGO map="<<c.key<<" ticks="<<ticks<<" x="<<cargo->pose().center.x<<" z="<<cargo->pose().center.z<<" speed="<<norm(cargo->velocity())<<" released="<<released<<std::endl;
+        }
+        previous=completed;
+    }
+    const auto& mission=*session->mission();
+    std::cout<<"EXPEDITION_FULL_FREIGHT map="<<c.key<<" ticks="<<ticks<<" checkpoints="<<mission.completed()<<" released="<<released<<" wet_frames="<<wet_frames<<" medal="<<mission.medal_name()<<std::endl;
+    require(mission.result()==Result::success&&mission.completed()==map.goals.size()&&released&&session->vehicle().cargo_free(id)&&mission.career_record()&&mission.medal()!=Medal::none,c,"complete physical delivery");
+    if(river)require(wet_frames>0,c,"cargo crossed water");
+    const auto receipt=mission.career_record();
+    auto next=session->advance(std::chrono::nanoseconds(33333334),{0,0,true});
+    require(next&&next->ticks==4&&session->mission()->career_record()==receipt,c,"freight receipt frozen");
+}
 void run(const Case& c){
     const auto map=std::string_view(c.key)=="desert_circuit"?cv::engineering::race_trial(c.key):cv::engineering::contract(c.key);
     const auto design=cv::engineering::preset(c.preset);
@@ -497,6 +562,7 @@ int main(int argc,char** argv){
                 full_route(c,*map,*design);return 0;
             }
             if(mode=="live_fire"&&key=="forest_range"){forest_live_fire(c,*map);return 0;}
+            if(mode=="freight"&&(key=="river_valley_freight"||key=="quarry_haul")){full_freight(c,*map,*design);return 0;}
         }
     }
     std::cerr<<"unknown expedition case\n";return 1;
