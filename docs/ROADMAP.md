@@ -22,3 +22,5 @@
 UX-S04: adopt Galdhold-style individually draggable contextual controls; keep central scene free by default, reduce artificial inset, expand parts catalog. [UI acceptance](UI_REDESIGN.md). Pending CI; no release.
 
 UX-S05: per-button size and contextual input stability, edge fitting, glyphs and regression tests. UX-S03/S04 integrated after green CI. Pending new CI and real device acceptance; next: structured information zones, dense control fallback and editor toolbar.
+
+UX-S06: direct overflow rail, compact header/editor hint, temporary expanded catalog and regression coverage. S05 integrated. Pending CI and device tests; movable info panels and very dense equipment remain open.

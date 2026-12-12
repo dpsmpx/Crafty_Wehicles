@@ -15,6 +15,11 @@ final class HudMetrics {
         return width>=Math.max(1,wideThreshold)?(int)((long)width*55/100):width;
     }
     // Reserve half the safe height for the scene whenever the fixed chrome fits.
+    static int headerWidth(int visibleActions){return 140+Math.max(0,visibleActions)*52;}
+    static int partWidth(int safeWidth,int safeHeight,int dp420,int dp150,int maxWidth,boolean expanded){
+        if(safeWidth<dp420||safeHeight<dp150)return 0;
+        return expanded?safeWidth:Math.min(maxWidth,(int)((long)safeWidth*2/3));
+    }
     static int reportBudget(int safeHeight,int fixedChrome,int gap){
         long height=Math.max(0,safeHeight);
         return (int)Math.max(0,height-height/2-Math.max(0,fixedChrome)-Math.max(0,gap));

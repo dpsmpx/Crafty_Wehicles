@@ -92,6 +92,11 @@ public final class NativeActivity extends Activity {
     private Button layoutButton,layoutMinus,layoutPlus;
     private String selectedControl;
     private int controlOverflow;
+    private HorizontalScrollView overflowRail;
+    private LinearLayout overflowActions;
+    private final java.util.List<Button> overflowSources=new java.util.ArrayList<>();
+    private boolean partExpanded;
+    private Button partExpandButton;
     private int layoutBaseSide;
     private EquipmentPanelModel liveEquipment;
     private String liveEquipmentWire="";
@@ -986,26 +991,44 @@ public final class NativeActivity extends Activity {
         lastTouchWidth=width;lastTouchRaise=height;
         FrameLayout.LayoutParams host=(FrameLayout.LayoutParams)drivingHud.getLayoutParams();
         if(host.topMargin!=top||host.height!=height){host.topMargin=top;host.height=height;drivingHud.setLayoutParams(host);}
-        int minimum=dp(48),gap=dp(3);
+        int minimum=dp(48),gap=dp(3),railHeight=dp(52);
         int preferred=Math.max(minimum,Math.min(dp(84),touchLayout.preferredWidth(dp(56))));
-        int base=ControlPlacement.baseSide(width,height,preferred,minimum,gap,Math.min(controlButtons.size(),8));
-        layoutBaseSide=base;
-        java.util.ArrayList<ControlPlacement.Box> occupied=new java.util.ArrayList<>();
-        int index=0;controlOverflow=0;
+        java.util.ArrayList<ControlPlacement.Position> savedPositions=new java.util.ArrayList<>();
+        for(String id:controlButtons.keySet())savedPositions.add(savedControl(id));
+        ControlPlacement.Plan plan=ControlPlacement.plan(savedPositions,width,height,preferred,minimum,dp(120),gap,railHeight,touchLayout.mirrored);
+        layoutBaseSide=plan.base;controlOverflow=plan.overflow;
+        FrameLayout.LayoutParams area=(FrameLayout.LayoutParams)driveRow.getLayoutParams();
+        if(area.height!=plan.height){area.height=plan.height;driveRow.setLayoutParams(area);}
+        java.util.ArrayList<Button> missing=new java.util.ArrayList<>();
+        int index=0;
         for(java.util.Map.Entry<String,Button> entry:controlButtons.entrySet()){
             Button b=entry.getValue();
-            ControlPlacement.Position saved=savedControl(entry.getKey());
-            int side=saved==null?base:saved.side(base,minimum,dp(120));
-            int slot=index++;
-            ControlPlacement.Box box=ControlPlacement.place(ControlPlacement.slots(width,height,side,gap,touchLayout.mirrored),occupied,slot,saved,width,height,side,touchLayout.mirrored);
-            if(box==null&&side>minimum){side=minimum;box=ControlPlacement.place(ControlPlacement.slots(width,height,side,gap,touchLayout.mirrored),occupied,slot,saved,width,height,side,touchLayout.mirrored);}
-            if(box==null){b.setVisibility(View.GONE);controlOverflow++;continue;}
-            occupied.add(box);b.setVisibility(View.VISIBLE);
-            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(side,side,Gravity.TOP|Gravity.LEFT);lp.leftMargin=box.x;lp.topMargin=box.y;b.setLayoutParams(lp);
+            ControlPlacement.Box box=plan.boxes.get(index++);
+            if(box==null){b.setVisibility(View.GONE);if(!entry.getKey().startsWith("drive:"))missing.add(b);continue;}
+            int side=box.side;b.setVisibility(View.VISIBLE);
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)b.getLayoutParams();
+            if(lp.width!=side||lp.height!=side||lp.leftMargin!=box.x||lp.topMargin!=box.y||lp.gravity!=(Gravity.TOP|Gravity.LEFT)){
+                lp=new FrameLayout.LayoutParams(side,side,Gravity.TOP|Gravity.LEFT);lp.leftMargin=box.x;lp.topMargin=box.y;b.setLayoutParams(lp);
+            }
             b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(dp(2),0,dp(2),0);
             CvUiStyle.button(b,side/2,dp(1),touchLayout.alpha(),layoutEditing&&entry.getKey().equals(selectedControl),"BRAKE".equals(b.getTag()));
         }
+        renderOverflow(plan.rail?missing:java.util.Collections.emptyList());
         updateLayoutSizeButtons();
+    }
+    private void renderOverflow(java.util.List<Button> missing){
+        if(overflowRail==null)return;
+        overflowRail.setVisibility(missing.isEmpty()?View.GONE:View.VISIBLE);
+        if(overflowSources.equals(missing))return;
+        overflowSources.clear();overflowSources.addAll(missing);overflowActions.removeAllViews();
+        for(Button original:missing){
+            HudIconButton copy=new HudIconButton(this);((HudIconButton)original).copyPresentation(copy);
+            copy.setMinimumWidth(dp(48));copy.setMinWidth(0);copy.setMinimumHeight(dp(48));copy.setTextSize(11);copy.setMaxLines(2);copy.setPadding(dp(2),0,dp(2),0);
+            CvUiStyle.button(copy,dp(24),dp(1),touchLayout.alpha(),false,false);
+            copy.setOnClickListener(v->{if(!layoutEditing&&equipmentContext(runUiGeneration)&&controlButtons.containsValue(original))original.performClick();});
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(64),dp(48));lp.setMargins(dp(2),dp(2),dp(2),dp(2));overflowActions.addView(copy,lp);
+        }
+        overflowRail.setContentDescription(tr("Additional direct controls")+" · "+missing.size());
     }
     private int dragPointer=-1,dragX,dragY;
     private float dragStartX,dragStartY;
@@ -1071,7 +1094,7 @@ public final class NativeActivity extends Activity {
         if(editing||paused||modePending||menuVisible())return;
         if(layoutEditing){finishControlLayout(true);return;}
         clearInput();layoutEditing=true;layoutReset=false;controlDraft.clear();selectedControl=null;
-        layoutMinus.setVisibility(View.VISIBLE);layoutPlus.setVisibility(View.VISIBLE);updateLayoutSizeButtons();
+        layoutMinus.setVisibility(View.VISIBLE);layoutPlus.setVisibility(View.VISIBLE);updateLayoutSizeButtons();hud.requestLayout();
         applyButtonLabel(layoutButton,"Apply control layout");
         Toast.makeText(this,tr("Drag or select a button, use minus or plus to resize. Apply saves; Back cancels."),Toast.LENGTH_LONG).show();
     }
@@ -1086,7 +1109,7 @@ public final class NativeActivity extends Activity {
             change.apply();
         }
         layoutEditing=false;layoutReset=false;controlDraft.clear();selectedControl=null;clearInput();
-        layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);
+        layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);hud.requestLayout();
         applyButtonLabel(layoutButton,"Edit control layout");refreshQuickActions(true);
     }
     private void settingsTouch(LinearLayout form,SettingsDraft transaction){
@@ -4685,14 +4708,14 @@ public final class NativeActivity extends Activity {
     }
     private void closePartBrowser(){
         if(partDock!=null&&hud!=null)hud.removeView(partDock);
-        partDock=null;partSearchField=null;
+        partDock=null;partSearchField=null;partExpandButton=null;partExpanded=false;
         AlertDialog filters=partFilterDialog;partFilterDialog=null;if(filters!=null)filters.dismiss();
         AlertDialog old=partDialog;partDialog=null;if(old!=null)old.dismiss();
     }
     private int partWidth(){
         int w=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
         int h=SelectionInspector.dockHeight(hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom(),hudTop.getMeasuredHeight(),editorPanel.getMeasuredHeight(),dp(2));
-        return h>=dp(150)&&w>=dp(420)?Math.min(dp(720),w*2/3):0;
+        return HudMetrics.partWidth(w,h,dp(420),dp(150),dp(720),partExpanded);
     }
     private void layoutPartBrowser(){
         if(partDock==null)return;
@@ -4725,10 +4748,15 @@ public final class NativeActivity extends Activity {
         final Button filterButton=menuButton("Filters",()->{},false);
         filterButton.setTextSize(12);filterButton.setMinHeight(dp(48));filterButton.setMinimumHeight(dp(48));filterButton.setPadding(dp(4),dp(2),dp(4),dp(2));
         searchRow.addView(filterButton,new LinearLayout.LayoutParams(-2,-2));
-        if(docked){Button close=menuButton("Close",()->closePartBrowser(),false);close.setTextSize(12);close.setMinimumHeight(dp(48));searchRow.addView(close,new LinearLayout.LayoutParams(-2,-2));}
+        if(docked){
+            partExpandButton=compactHudButton("Expand parts catalog",()->{
+                partExpanded=!partExpanded;applyButtonLabel(partExpandButton,partExpanded?"Collapse parts catalog":"Expand parts catalog");layoutPartBrowser();
+            },false);searchRow.addView(partExpandButton,compactHudParams("Expand parts catalog"));
+            Button close=compactHudButton("Close parts catalog",()->closePartBrowser(),false);searchRow.addView(close,compactHudParams("Close parts catalog"));
+        }
         form.addView(searchRow,new LinearLayout.LayoutParams(-1,-2));
         TextView hint=new TextView(this);hint.setTextColor(CvPalette.MUTED);hint.setTextSize(11);hint.setSingleLine(true);hint.setEllipsize(android.text.TextUtils.TruncateAt.END);form.addView(hint);
-        GridView list=new GridView(this);list.setNumColumns(GridView.AUTO_FIT);list.setColumnWidth(dp(172));list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);list.setHorizontalSpacing(dp(2));list.setVerticalSpacing(dp(2));form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        GridView list=new GridView(this);list.setNumColumns(GridView.AUTO_FIT);list.setColumnWidth(dp(148));list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);list.setHorizontalSpacing(dp(2));list.setVerticalSpacing(dp(2));form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         final java.util.ArrayList<PartCatalog.Part> visible=new java.util.ArrayList<>();
         final Runnable[] refresh=new Runnable[1];
         java.util.function.Consumer<PartCatalog.Part> choose=p->{
@@ -4737,7 +4765,7 @@ public final class NativeActivity extends Activity {
             prefs.edit().putString("construction_recent",android.text.TextUtils.join(",",recent)).apply();
             search.clearFocus();form.requestFocus();
             ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(search.getWindowToken(),0);
-            if(!docked||!partPinned)closePartBrowser();else refresh[0].run();
+            if(!docked||!partPinned||partExpanded)closePartBrowser();else refresh[0].run();
             editCommand("part",p.id);
         };
         android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
@@ -4755,7 +4783,8 @@ public final class NativeActivity extends Activity {
                     star=new Button(NativeActivity.this);star.setTextSize(23);star.setMinWidth(0);star.setMinimumWidth(dp(48));star.setMinimumHeight(dp(48));
                     row.addView(star,new LinearLayout.LayoutParams(dp(48),-2));row.setTag(new View[]{details,star});
                 }else{row=(LinearLayout)convert;View[] views=(View[])row.getTag();details=(TextView)views[0];star=(Button)views[1];}
-                details.setText(tr(part.name)+"\n"+tr(part.category)+" · "+part.dimensions+" · "+new java.text.DecimalFormat("0.##").format(part.mass)+" kg");
+                details.setText(tr(part.name)+"\n"+part.dimensions+" · "+new java.text.DecimalFormat("0.##").format(part.mass)+" kg");
+                details.setContentDescription(tr(part.name)+" · "+tr(part.category)+" · "+part.dimensions+" · "+part.mass+" kg");
                 details.setOnClickListener(v->choose.accept(part));
                 boolean favorite=favorites.contains(part.id);star.setText(favorite?"★":"☆");star.setContentDescription(tr(favorite?"Remove from favorites":"Add to favorites")+" — "+tr(part.name));
                 CvUiStyle.button(star,dp(8),dp(1),255,favorite,false);
@@ -4772,7 +4801,7 @@ public final class NativeActivity extends Activity {
             int active=SelectionInspector.filterCount(partCategory,partSort,partFavoritesOnly);
             filterButton.setText(tr("Filters")+(active>0?" ("+active+")":""));
             visible.clear();visible.addAll(parts.filter(partCategory,partSearch,favorites,recent,this::tr,partFavoritesOnly,partSort));adapter.notifyDataSetChanged();
-            hint.setText(visible.isEmpty()?tr("No matching parts"):tr("Choose a part to place; use the star for favorites")+" ("+visible.size()+"/"+parts.parts.size()+")");
+            hint.setText(visible.isEmpty()?tr("No matching parts"):tr(PartCatalog.CATEGORIES[Math.max(0,Math.min(partCategory,PartCatalog.CATEGORIES.length-1))])+" · "+visible.size()+"/"+parts.parts.size());
         };
         search.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -6385,8 +6414,7 @@ public final class NativeActivity extends Activity {
         for(Button action:new Button[]{hudAction("Menu",()->openMainMenu()),modeButton,hudAction("Camera",()->cameraControls()),hudAction("Details",()->showHudDetails()),layoutButton,layoutMinus,layoutPlus})
             options.addView(action,compactHudParams((String)action.getTag()));
         HorizontalScrollView headerActions=compactHudScroll(options);
-        final int headerActionsWidth=7*(dp(HudGlyph.TARGET_DP)+2*dp(HudGlyph.GAP_DP));
-        header.addView(headerActions,new LinearLayout.LayoutParams(headerActionsWidth,-2));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        header.addView(headerActions,new LinearLayout.LayoutParams(-2,-2));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
         refreshHudChrome();
         metricStrip=new GameMetricStrip(this);top.addView(metricStrip,new LinearLayout.LayoutParams(-2,-2));
         // Bound gameplay detail height; compact metrics are a separate strip.
@@ -6394,13 +6422,18 @@ public final class NativeActivity extends Activity {
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drivingHud=new FrameLayout(this);drivingHud.setMotionEventSplittingEnabled(true);
         driveRow=new FrameLayout(this);driveRow.setMotionEventSplittingEnabled(true);
-        drivingHud.addView(driveRow,new FrameLayout.LayoutParams(-1,-1));
+        drivingHud.addView(driveRow,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
+        overflowActions=new LinearLayout(this);overflowActions.setMotionEventSplittingEnabled(true);
+        overflowRail=compactHudScroll(overflowActions);overflowRail.setHorizontalScrollBarEnabled(true);overflowRail.setVisibility(View.GONE);
+        drivingHud.addView(overflowRail,new FrameLayout.LayoutParams(-1,dp(52),Gravity.BOTTOM));
         hud.addView(drivingHud,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
         addDriveControl("LEFT",ControlState.LEFT);addDriveControl("RIGHT",ControlState.RIGHT);
         addDriveControl("REV",ControlState.REVERSE);addDriveControl("BRAKE",ControlState.BRAKE);addDriveControl("DRIVE",ControlState.DRIVE);
         refreshQuickActions(true);
         editorPanel=new LinearLayout(this);editorPanel.setOrientation(LinearLayout.VERTICAL);
         editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xd920313e);editorHint.setTextSize(13);
+        editorHint.setMaxLines(1);editorHint.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        editorHint.setOnClickListener(v->{if(editing&&!paused&&!modePending)new AlertDialog.Builder(this).setMessage(editorHint.getText()).setPositiveButton(tr("Close"),null).show();});
         editorHint.setText(tr("Select or choose a tool"));editorPanel.addView(editorHint,new LinearLayout.LayoutParams(-2,-2));
         mapStatus=new TextView(this);mapStatus.setTextSize(12);mapStatus.setMaxLines(2);mapStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mapStatus.setPadding(dp(6),dp(2),dp(6),dp(2));mapStatus.setBackgroundColor(0xe0223441);mapStatus.setVisibility(View.GONE);
@@ -6420,19 +6453,22 @@ public final class NativeActivity extends Activity {
         View.OnLayoutChangeListener dockBudget=(v,l,t,r,b,ol,ot,or,ob)->{layoutInspector();layoutPartBrowser();};
         hudTop.addOnLayoutChangeListener(dockBudget);editorPanel.addOnLayoutChangeListener(dockBudget);
         hudTop.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitTouchButtons());
-        hud.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            int safeWidth=r-l-hud.getPaddingLeft()-hud.getPaddingRight();
-            boolean stacked=safeWidth<dp(520);
+        Runnable arrangeHud=()->{
+            int safeWidth=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
+            int actionCount=0;for(int i=0;i<options.getChildCount();i++)if(options.getChildAt(i).getVisibility()!=View.GONE)actionCount++;
+            boolean stacked=safeWidth<dp(HudMetrics.headerWidth(actionCount));
             int orientation=stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL;
             if(header.getOrientation()!=orientation){
                 header.setOrientation(orientation);
                 headerLabel.setLayoutParams(stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
-                headerActions.setLayoutParams(new LinearLayout.LayoutParams(stacked?-1:headerActionsWidth,-2));
+                headerActions.setLayoutParams(new LinearLayout.LayoutParams(stacked?-1:-2,-2));
             }
             fitTouchButtons();
             fitStatus.run();
             layoutInspector();layoutPartBrowser();
-        });
+        };
+        hud.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->arrangeHud.run());
+        options.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->arrangeHud.run());
         mainMenu=new FrameLayout(this);mainMenu.setBackgroundColor(CvPalette.BACKGROUND);mainMenu.setClickable(true);mainMenu.setFocusableInTouchMode(true);mainMenu.setPadding(dp(20),dp(20),dp(20),dp(20));
         root.addView(mainMenu,new FrameLayout.LayoutParams(-1,-1));hud.setVisibility(View.INVISIBLE);buildMainMenu();mainMenu.requestFocus();
         benchmarkOverlay=new LinearLayout(this);benchmarkOverlay.setOrientation(LinearLayout.HORIZONTAL);benchmarkOverlay.setBackgroundColor(0xd920313e);

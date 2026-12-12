@@ -18,3 +18,5 @@ UX-S03: база 0caeb96, [CI 48949501626](https://github.com/dpsmpx/Crafty_Wehi
 UX-S04 follows UX-S03 on its dev branch; previous CI 48996164061 was running at start. New layout and catalog need Android compile, geometry and equipment tests, then actual-device validation. No release.
 
 UX-S03/S04 green (48996164061, 48997073865), main fast-forwarded to 551e0c7. UX-S05 in development, no release.
+
+UX-S05 CI green; main fast-forwarded to 76fa291. UX-S06 submitted as development candidate, no release.

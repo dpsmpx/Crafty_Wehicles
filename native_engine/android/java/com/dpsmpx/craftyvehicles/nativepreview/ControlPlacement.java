@@ -58,6 +58,41 @@ final class ControlPlacement {
         for(int side=max;side>=min;side--)if(slots(w,h,side,gap,false).size()>=primaryCount)return side;
         return min;
     }
+    static final class Plan {
+        final List<Box> boxes;final int height,base,overflow;
+        final boolean rail;
+        Plan(List<Box> boxes,int height,int base,boolean rail){
+            this.boxes=boxes;this.height=height;this.base=base;this.rail=rail;
+            int missing=0;for(Box b:boxes)if(b==null)missing++;overflow=missing;
+        }
+        boolean primaryFits(int count){for(int i=0;i<Math.min(count,boxes.size());i++)if(boxes.get(i)==null)return false;return true;}
+    }
+    private static Plan planAt(List<Position> positions,int w,int h,int preferred,int min,int max,int gap,boolean mirror,boolean rail){
+        int base=baseSide(w,h,preferred,min,gap,Math.min(positions.size(),8));
+        ArrayList<Box> used=new ArrayList<>(),boxes=new ArrayList<>();
+        Map<Integer,List<Box>> candidates=new HashMap<>();
+        for(int i=0;i<positions.size();i++){
+            Position saved=positions.get(i);int side=saved==null?base:saved.side(base,min,max);
+            List<Box> slots=candidates.get(side);
+            if(slots==null){slots=slots(w,h,side,gap,mirror);candidates.put(side,slots);}
+            Box b=place(slots,used,i,saved,w,h,side,mirror);
+            if(b==null&&side>min){
+                slots=candidates.get(min);
+                if(slots==null){slots=slots(w,h,min,gap,mirror);candidates.put(min,slots);}
+                b=place(slots,used,i,saved,w,h,min,mirror);
+            }
+            boxes.add(b);if(b!=null)used.add(b);
+        }
+        return new Plan(boxes,h,base,rail);
+    }
+    static Plan plan(List<Position> positions,int w,int h,int preferred,int min,int max,int gap,int railHeight,boolean mirror){
+        Plan full=planAt(positions,w,h,preferred,min,max,gap,mirror,false);
+        // Keep the five hold controls out of the scrollable rail. Never give up
+        // a pedal to make space for the optional direct-action overflow.
+        if(full.overflow==0||railHeight<=0||h-railHeight<min)return full;
+        Plan withRail=planAt(positions,w,h-railHeight,preferred,min,max,gap,mirror,true);
+        return withRail.primaryFits(5)?withRail:full;
+    }
     static Box place(List<Box> slots,List<Box> used,int index,Position saved,int w,int h,int side,boolean mirror){
         if(saved!=null&&w>=side&&h>=side){Box b=saved.box(w,h,side,mirror);if(free(b,used))return b;}
         if(index<slots.size()&&free(slots.get(index),used))return slots.get(index);

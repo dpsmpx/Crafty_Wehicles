@@ -9,16 +9,21 @@ import android.widget.Button;
 // listeners), rather than a decorative ImageView. Style owns state colors.
 final class HudIconButton extends Button {
     private HudGlyph glyph;
+    private String labelKey="",translatedLabel="";
     private String badge="";
     void setBadge(String value){badge=value==null?"":value;invalidate();}
     private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
     HudIconButton(Context context){super(context);}
     boolean label(String key,String translated){
-        glyph=HudGlyph.forKey(key);
+        labelKey=key;translatedLabel=translated;glyph=HudGlyph.forKey(key);
         setTag(key);setText(glyph==null?translated:"");
         setContentDescription(translated);
         if(Build.VERSION.SDK_INT>=26)setTooltipText(translated);
         invalidate();return glyph!=null;
+    }
+    void copyPresentation(HudIconButton target){
+        target.label(labelKey,translatedLabel);target.setBadge(badge);target.setContentDescription(getContentDescription());
+        if(Build.VERSION.SDK_INT>=26)target.setTooltipText(getContentDescription());
     }
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);

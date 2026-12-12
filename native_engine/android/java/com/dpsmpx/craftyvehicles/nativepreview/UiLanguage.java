@@ -297,6 +297,8 @@ final class UiLanguage {
         RU.put("Edit control layout in the game to move individual buttons.","Для перемещения отдельных кнопок откройте редактор раскладки в игре.");
         RU.put("Decrease selected control size","Уменьшить выбранную кнопку");RU.put("Increase selected control size","Увеличить выбранную кнопку");
         RU.put("Control overlaps another button","Кнопки пересекаются");
+        RU.put("Additional direct controls","Дополнительные кнопки управления");
+        RU.put("Expand parts catalog","Развернуть каталог деталей");RU.put("Collapse parts catalog","Свернуть каталог деталей");RU.put("Close parts catalog","Закрыть каталог деталей");
         RU.put("Drag or select a button, use minus or plus to resize. Apply saves; Back cancels.","Переместите или выберите кнопку, измените размер кнопками − и +. Галочка сохраняет, Назад отменяет.");
         RU.put("Show live report","Показать игровой отчёт");
         RU.put("Hide live report","Скрыть игровой отчёт");

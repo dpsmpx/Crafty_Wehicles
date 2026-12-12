@@ -20,6 +20,10 @@ public final class HudStateTest {
         check(HudMetrics.parse("0\t0\t0\t1\t4\t3\t1\t0\t100\t1\t0\t10")==null,"invalid progress");
         check(HudMetrics.progress(1.7)==1000&&HudMetrics.progress(-0.2)==0,"safe bars");
         check(HudMetrics.MIN_TILE_DP<124,"compact minimum metric width");
+        check(HudMetrics.headerWidth(5)==400&&HudMetrics.headerWidth(7)==504,"header uses visible button count");
+        check(HudMetrics.partWidth(900,200,420,150,720,false)==600,"docked catalog");
+        check(HudMetrics.partWidth(900,200,420,150,720,true)==900,"transient expanded catalog");
+        check(HudMetrics.partWidth(900,149,420,150,720,true)==0,"dialog fallback on short display");
         check(HudMetrics.reportWidth(599,600)==599,"narrow report width unchanged");
         check(HudMetrics.reportWidth(600,600)==330&&HudMetrics.reportWidth(800,600)==440,"wide report dock");
         check(HudMetrics.reportWidth(2400,1800)==1320,"density scaled threshold");

@@ -5,6 +5,9 @@ import java.util.*;
 // Original 24-unit monoline symbols, shared by live HUD and preview.
 // Each stroke is a polyline; no external assets, font or emoji dependency.
 enum HudGlyph {
+    EXPAND(new int[]{3,9,3,3,9,3},new int[]{15,3,21,3,21,9},new int[]{21,15,21,21,15,21},new int[]{9,21,3,21,3,15}),
+    COLLAPSE(new int[]{3,3,9,9,9,3},new int[]{21,3,15,9,21,9},new int[]{21,21,15,15,15,21},new int[]{3,21,9,15,3,15}),
+    CLOSE(new int[]{5,5,19,19},new int[]{19,5,5,19}),
     MINUS(new int[]{5,12,19,12}),
     PLUS(new int[]{5,12,19,12},new int[]{12,5,12,19}),
     RELOAD(new int[]{19,8,19,3,14,3},new int[]{19,3,21,11,18,18,12,21,5,17,3,11,6,5,12,3}),
@@ -48,6 +51,9 @@ enum HudGlyph {
     HudGlyph(int[]... strokes){this.strokes=strokes;}
     static HudGlyph forKey(String key){
         switch(key){
+            case "Expand parts catalog":return EXPAND;
+            case "Collapse parts catalog":return COLLAPSE;
+            case "Close parts catalog":return CLOSE;
             case "Decrease selected control size":return MINUS;
             case "Increase selected control size":return PLUS;
             case "Reload selected group":return RELOAD;

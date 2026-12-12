@@ -18,6 +18,7 @@ public final class HudGlyphTest {
         check(HudGlyph.stackHeader(320)&&!HudGlyph.stackHeader(640)&&!HudGlyph.stackHeader(360));
         check(HudGlyph.forKey("DRIVE")!=HudGlyph.forKey("REV")&&HudGlyph.forKey("LEFT")!=HudGlyph.forKey("RIGHT"));
         for(String key:new String[]{"Decrease selected control size","Increase selected control size","Reload selected group","Gear +","Gear -","Attach nearest cargo","Reel in 1 m","Pay out 1 m","Stop","Release cargo","Group 1"})check(HudGlyph.forKey(key)!=null);
+        for(String key:new String[]{"Expand parts catalog","Collapse parts catalog","Close parts catalog"})check(HudGlyph.forKey(key)!=null);
         System.out.println("HUD glyph mapping and geometry passed");
     }
 }

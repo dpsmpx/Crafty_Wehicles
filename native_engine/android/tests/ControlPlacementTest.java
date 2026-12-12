@@ -26,6 +26,15 @@ public final class ControlPlacementTest {
         List<ControlPlacement.Box> slots=ControlPlacement.slots(800,250,56,3,false),used=new ArrayList<>();
         used.add(slots.get(0));check(!ControlPlacement.place(slots,used,0,new ControlPlacement.Position(0,10000),800,250,56,false).overlaps(used.get(0)),"fallback on collision");
         check(ControlPlacement.slots(20,20,56,3,false).isEmpty(),"tiny surface");
+        for(boolean mirror:new boolean[]{false,true}){
+            List<ControlPlacement.Position> many=new ArrayList<>(Collections.nCopies(64,null));
+            ControlPlacement.Plan plan=ControlPlacement.plan(many,640,220,56,48,120,3,52,mirror);
+            check(plan.rail&&plan.height==168&&plan.overflow>0&&plan.primaryFits(5),"dense layout keeps driving and reserves rail");
+            ArrayList<ControlPlacement.Box> placed=new ArrayList<>();for(ControlPlacement.Box b:plan.boxes)if(b!=null){check(b.y+b.side<=plan.height&&ControlPlacement.free(b,placed),"rail disjoint");placed.add(b);}
+            ControlPlacement.Plan sparse=ControlPlacement.plan(many.subList(0,5),640,220,56,48,120,3,52,mirror);
+            check(!sparse.rail&&sparse.overflow==0,"no rail for normal vehicle");
+            check(!ControlPlacement.plan(many,640,80,56,48,120,3,52,mirror).rail,"do not displace pedals on tiny display");
+        }
         System.out.println("Control placement passed");
     }
 }
