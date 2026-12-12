@@ -79,3 +79,8 @@ Verified 0df6d47, native 48722606300, four mandatory jobs, 96 Linux/50 Windows t
 ## W03r acceptance
 
 Verified 35cd352, native 48728653287, four jobs, 97 Linux/51 Windows tests. Full forest patrol 8596 ticks, 8 targets, 5 goals, 20/20 hits, 1000 score; candidate 16493243764. Main advanced. W03s recommended vehicle briefing and guarded preview pending CI. No release/device acceptance claim.
+
+
+### Stable release 0.1.6 — user-authorized acceptance build
+
+Freeze content at W03s (a5d9812; native CI 48932071156 successful, candidate 16598209845). Bump game version 0.1.6/code 7, server 0.1.3/code 4; retain package IDs and existing signing-certificate guard. Stable publication on explicit main push [release-v0.1.6] only, after all mandatory CI jobs, checksum/provenance and version checks, verify published release is neither draft nor prerelease and includes both APKs. No overwrite. Manual physical-device and LAN acceptance pending; content expansion paused. See docs/releases/v0.1.6.md.
