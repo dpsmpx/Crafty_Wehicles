@@ -3,6 +3,7 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 import java.io.*;
 import java.util.*;
 import java.util.zip.CRC32;
+import java.util.zip.CheckedOutputStream;
 
 // Versioned private collection. The payload is the original native JSON,
 // not a new blueprint/map schema. A damaged collection is never reset.
@@ -40,6 +41,7 @@ final class NamedLibrary {
         return n;
     }
     List<Entry> entries(){return entries;}
+    boolean matchesKind(boolean expectedMaps){return maps==expectedMaps;}
     Entry find(int id){for(Entry e:entries)if(e.id==id)return e;return null;}
     boolean migrated(int slot){checkSlot(slot);return (migrated&(1<<slot))!=0;}
     private void checkSlot(int slot){if(slot<0||slot>3)throw new IllegalArgumentException("Invalid legacy slot");}
@@ -47,10 +49,15 @@ final class NamedLibrary {
     private static void requirePayload(byte[] bytes){if(bytes==null||bytes.length==0||bytes.length>MAX_PAYLOAD)throw new IllegalArgumentException("Invalid payload size");}
     private NamedLibrary checked(int mask,int next,List<Entry> rows){
         if(rows.size()>MAX_ENTRIES||next<=0||next>100000001)throw new IllegalArgumentException("Library limit");
+        if(encodedSizeUpperBound(rows)>MAX_BYTES)throw new IllegalArgumentException("Library storage limit");
+        return new NamedLibrary(maps,mask,next,rows);
+    }
+    // Modified UTF-8 needs at most three bytes per UTF-16 code unit.
+    // Keep the existing conservative storage limit for admission.
+    private static long encodedSizeUpperBound(List<Entry> rows){
         long size=17+4;
         for(Entry e:rows)size+=4+2+3L*e.name.length()+1+8+4+e.size();
-        if(size>MAX_BYTES)throw new IllegalArgumentException("Library storage limit");
-        return new NamedLibrary(maps,mask,next,rows);
+        return size;
     }
     NamedLibrary add(String name,byte[] bytes,long now){
         requirePayload(bytes);name=requireName(name);
@@ -299,15 +306,21 @@ final class NamedLibrary {
         return clean+(maps?".cvmap.json":".cvvehicle.json");
     }
     byte[] encode()throws IOException{
-        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-        DataOutputStream out=new DataOutputStream(bytes);
+        long capacity=encodedSizeUpperBound(entries);
+        if(capacity>MAX_BYTES)throw new IOException("Library storage limit");
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream((int)capacity);
+        CRC32 crc=new CRC32();
+        DataOutputStream out=new DataOutputStream(new CheckedOutputStream(bytes,crc));
         out.writeInt(MAGIC);out.writeBoolean(maps);out.writeInt(migrated);out.writeInt(nextId);out.writeInt(entries.size());
         for(Entry e:entries){
             out.writeInt(e.id);out.writeUTF(e.name);out.writeBoolean(e.favorite);out.writeLong(e.modified);
             out.writeInt(e.size());out.write(e.payload);
         }
-        out.flush();byte[] body=bytes.toByteArray();CRC32 crc=new CRC32();crc.update(body);
-        out.writeInt((int)crc.getValue());out.flush();
+        out.flush();
+        // Footer is outside the checked stream. Avoid a second full-size
+        // temporary array solely to compute the checksum.
+        DataOutputStream footer=new DataOutputStream(bytes);
+        footer.writeInt((int)crc.getValue());footer.flush();
         if(bytes.size()>MAX_BYTES)throw new IOException("Library storage limit");
         return bytes.toByteArray();
     }
@@ -331,8 +344,29 @@ final class NamedLibrary {
         catch(IllegalArgumentException ex){throw new IOException("Library limit",ex);}
     }
     static byte[] readBounded(InputStream in,int max)throws IOException{
-        ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] block=new byte[4096];int n;
-        while((n=in.read(block))!=-1){if(n==0)continue;if(n>max-out.size())throw new IOException("File too large");out.write(block,0,n);}
+        if(in==null||max<0||max>MAX_BYTES)throw new IOException("Invalid read limit");
+        ByteArrayOutputStream out=new ByteArrayOutputStream(Math.min(max,4096));
+        byte[] block=new byte[4096];
+        while(true){
+            // Read no more than one byte past the budget to detect overflow.
+            int remaining=max-out.size();
+            int requested=Math.min(block.length,remaining+1);
+            int n=in.read(block,0,requested);
+            if(n==-1)break;
+            if(n< -1||n>requested)throw new IOException("Invalid read length");
+            if(n==0){
+                // Defensive fallback for non-conforming document providers.
+                // A zero-length bulk read must not cause an infinite loop.
+                int value=in.read();
+                if(value==-1)break;
+                if(value<0||value>255)throw new IOException("Invalid read byte");
+                if(remaining==0)throw new IOException("File too large");
+                out.write(value);
+            }else{
+                if(n>remaining)throw new IOException("File too large");
+                out.write(block,0,n);
+            }
+        }
         return out.toByteArray();
     }
 }

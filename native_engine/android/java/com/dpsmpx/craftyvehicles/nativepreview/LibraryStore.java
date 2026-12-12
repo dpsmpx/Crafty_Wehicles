@@ -22,6 +22,8 @@ final class LibraryStore {
         try(FileInputStream in=file.openRead()){return NamedLibrary.decode(NamedLibrary.readBounded(in,NamedLibrary.MAX_BYTES),maps);}
     }
     void write(NamedLibrary library)throws IOException{
+        // Reject accidental map/vehicle cross-writes before opening AtomicFile.
+        if(library==null||!library.matchesKind(maps))throw new IOException("Library kind");
         byte[] bytes=library.encode();FileOutputStream stream=null;
         try{stream=file.startWrite();stream.write(bytes);file.finishWrite(stream);}
         catch(IOException|RuntimeException ex){if(stream!=null)file.failWrite(stream);throw ex;}

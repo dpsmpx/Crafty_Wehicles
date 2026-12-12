@@ -8,7 +8,66 @@ public final class NamedLibraryTest {
     private static void rejects(byte[] bytes,boolean maps)throws Exception{
         try{NamedLibrary.decode(bytes,maps);throw new AssertionError("accepted corrupt library");}catch(IOException expected){}
     }
+    private static void readRejects(InputStream in,int max)throws Exception{
+        try{NamedLibrary.readBounded(in,max);throw new AssertionError("accepted invalid bounded read");}
+        catch(IOException expected){}
+    }
+    // Independent old-format writer for byte-for-byte regression, including
+    // Unicode modified UTF, header, payloads and checksum byte order.
+    private static byte[] legacyEncoding(NamedLibrary data,boolean maps,int mask,int next)throws Exception{
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        DataOutputStream out=new DataOutputStream(bytes);
+        out.writeInt(0x43564c31);out.writeBoolean(maps);out.writeInt(mask);out.writeInt(next);out.writeInt(data.entries().size());
+        for(NamedLibrary.Entry e:data.entries()){
+            out.writeInt(e.id);out.writeUTF(e.name);out.writeBoolean(e.favorite);out.writeLong(e.modified);
+            out.writeInt(e.size());out.write(e.bytes());
+        }
+        out.flush();java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(bytes.toByteArray());
+        out.writeInt((int)crc.getValue());out.flush();return bytes.toByteArray();
+    }
+    private static void storageRegression()throws Exception{
+        NamedLibrary empty=new NamedLibrary(false);
+        check(Arrays.equals(empty.encode(),legacyEncoding(empty,false,0,1)),"empty format unchanged");
+        NamedLibrary maps=new NamedLibrary(true).migrate(2,"Карта 🚙",new byte[]{1,2,3},4).favorite(1,5);
+        check(Arrays.equals(maps.encode(),legacyEncoding(maps,true,4,2)),"unicode map format unchanged");
+        check(maps.matchesKind(true)&&!maps.matchesKind(false)&&empty.matchesKind(false),"store kind identity");
+        NamedLibrary large=empty;
+        byte[] payload=new byte[NamedLibrary.MAX_PAYLOAD];
+        for(int i=0;i<31;i++){payload[0]=(byte)i;large=large.add("Vehicle "+i,payload,i);}
+        byte[] encoded=large.encode();
+        check(Arrays.equals(encoded,legacyEncoding(large,false,0,32)),"large library byte exact encoding");
+        check(Arrays.equals(encoded,NamedLibrary.decode(encoded,false).encode()),"large round trip");
+        check(Arrays.equals(encoded,NamedLibrary.readBounded(new ByteArrayInputStream(encoded),NamedLibrary.MAX_BYTES)),"large bounded read");
+        check(NamedLibrary.readBounded(new ByteArrayInputStream(new byte[0]),0).length==0,"zero budget empty");
+        check(Arrays.equals(NamedLibrary.readBounded(new ByteArrayInputStream(new byte[]{1,2,3}),3),new byte[]{1,2,3}),"exact budget");
+        readRejects(new ByteArrayInputStream(new byte[]{1}),0);
+        readRejects(new ByteArrayInputStream(new byte[0]),-1);
+        readRejects(new ByteArrayInputStream(new byte[0]),Integer.MAX_VALUE);
+        readRejects(null,1);
+        InputStream zeroBulk=new ByteArrayInputStream(new byte[]{7,8,9}){
+            @Override public synchronized int read(byte[] b,int off,int len){return 0;}
+        };
+        check(Arrays.equals(NamedLibrary.readBounded(zeroBulk,3),new byte[]{7,8,9}),"zero bulk read progresses");
+        readRejects(new ByteArrayInputStream(new byte[]{7,8}){
+            @Override public synchronized int read(byte[] b,int off,int len){return 0;}
+        },1);
+        final int[] requested={0};
+        readRejects(new InputStream(){
+            @Override public int read(){return 42;}
+            @Override public int read(byte[] b,int off,int len){requested[0]=len;Arrays.fill(b,off,off+len,(byte)42);return len;}
+        },5);
+        check(requested[0]==6,"overflow consumes only one extra byte");
+        readRejects(new InputStream(){
+            @Override public int read(){return -1;}
+            @Override public int read(byte[] b,int off,int len){return len+1;}
+        },5);
+        readRejects(new InputStream(){
+            @Override public int read(){return -1;}
+            @Override public int read(byte[] b,int off,int len)throws IOException{throw new IOException("provider failure");}
+        },5);
+    }
     public static void main(String[] args)throws Exception{
+        storageRegression();
         byte[] payload={1,2,3},other={4,5};
         NamedLibrary data=new NamedLibrary(false);
         data=data.migrate(0,"Старая машина",payload,1);
