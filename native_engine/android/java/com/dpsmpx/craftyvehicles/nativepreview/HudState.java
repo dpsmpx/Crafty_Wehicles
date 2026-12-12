@@ -80,6 +80,16 @@ final class HudState {
         return rows;
     }
     private static void add(List<Action> list,String label,String command){list.add(new Action(label,command,""));}
+    static List<Action> direct(int flags){
+        ArrayList<Action> rows=new ArrayList<>();
+        if(!has(flags,DRIVING)||has(flags,AUTO_TRIAL))return rows;
+        for(Action a:actions(flags))if(a.command.equals("weapon_reload_selected")||a.command.equals("weapon_select")||a.command.equals("weapon_guide")||a.command.equals("match_service"))rows.add(a);
+        if(has(flags,FLEET)){
+            rows.add(new Action("Custom vehicle","convoy_select","1"));rows.add(new Action("Tow truck","convoy_select","2"));rows.add(new Action("Support vehicle","convoy_select","3"));
+            add(rows,"Follow selected","convoy_follow");add(rows,"Hold other vehicles","convoy_hold");
+        }
+        return rows;
+    }
     static List<Action> actions(int flags){
         List<Action> rows=new ArrayList<>();
         if(!has(flags,DRIVING))return rows;

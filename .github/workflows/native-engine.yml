@@ -137,6 +137,8 @@ jobs:
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.InputHudTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/HudGlyph.java native_engine/android/tests/HudGlyphTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.HudGlyphTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ControlPlacement.java native_engine/android/tests/ControlPlacementTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.ControlPlacementTest
           javac --release 8 -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerRecord.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerProgress.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerMapIndex.java native_engine/android/tests/CareerRecordTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.CareerRecordTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/CareerBranch.java native_engine/android/tests/CareerBranchTest.java

@@ -9,6 +9,8 @@ import android.widget.Button;
 // listeners), rather than a decorative ImageView. Style owns state colors.
 final class HudIconButton extends Button {
     private HudGlyph glyph;
+    private String badge="";
+    void setBadge(String value){badge=value==null?"":value;invalidate();}
     private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
     HudIconButton(Context context){super(context);}
     boolean label(String key,String translated){
@@ -20,10 +22,13 @@ final class HudIconButton extends Button {
     }
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);
-        if(glyph==null)return;
         float density=getResources().getDisplayMetrics().density;
         float side=Math.min(24*density,Math.min(getWidth(),getHeight())-4*density);
-        if(side>0)drawGlyph(canvas,ink,glyph,getWidth()*0.5f,getHeight()*0.5f,side,getCurrentTextColor());
+        if(glyph!=null&&side>0)drawGlyph(canvas,ink,glyph,getWidth()*0.5f,getHeight()*0.5f-(badge.isEmpty()?0:4*density),side,getCurrentTextColor());
+        if(!badge.isEmpty()){
+            ink.setColor(getCurrentTextColor());ink.setTextSize(9*density);ink.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(badge,getWidth()*0.5f,getHeight()-4*density,ink);
+        }
     }
     static void drawGlyph(Canvas canvas,Paint paint,HudGlyph glyph,float x,float y,float side,int color){
         canvas.save();canvas.translate(x-side/2,y-side/2);canvas.scale(side/24,side/24);

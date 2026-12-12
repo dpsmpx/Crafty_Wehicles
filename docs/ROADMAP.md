@@ -18,3 +18,5 @@
 
 ## UX-S03
 Приоритет автора 12 декабря: не расширять контент, освободить сцену. Реализован первый срез компактного HUD, см. [интерфейс](UI_REDESIGN.md). CI ожидается. Далее физическая проверка перекрытий и размещение контекстных кнопок, затем редактор и экраны меню. Не публиковать новый релиз без разрешения.
+
+UX-S04: adopt Galdhold-style individually draggable contextual controls; keep central scene free by default, reduce artificial inset, expand parts catalog. [UI acceptance](UI_REDESIGN.md). Pending CI; no release.

@@ -70,5 +70,16 @@ final class EquipmentPanelModel {
         if((caps&WHEELS)!=0){rows.add(new Action("Wheel diagnostics","wheel_diagnostics",""));rows.add(new Action("Individual wheels","wheel_details",""));}
         return rows;
     }
+    List<Action> primaryActions(){
+        ArrayList<Action> rows=new ArrayList<>();
+        if((caps&GEARS)!=0){rows.add(new Action("Gear +","shift_up",""));rows.add(new Action("Gear -","shift_down",""));}
+        // Round-robin across modules gives each installed type an early slot.
+        for(int pass=0;pass<5;pass++)for(Module m:modules){
+            List<Action> actions=m.actions();if(pass>=actions.size())continue;
+            Action a=actions.get(pass);if(a.command.equals("weapon_fire")||a.command.equals("weapon_reload"))continue;
+            rows.add(a);
+        }
+        return rows;
+    }
     String payload(Action action){return context+"\t"+action.command+"\t"+action.id;}
 }

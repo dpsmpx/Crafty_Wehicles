@@ -38,6 +38,9 @@ public final class HudStateTest {
         check(HudState.parse("HUD3\nFPS NaN\n0\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid FPS");
         check(HudState.parse("HUD3\nFPS 1.0\n2\n-1\t-1\t-1\t0\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nHUD_GAME\nHUD_DIAG")==null,"invalid mode");
         check(HudState.quick(0).isEmpty(),"editor");
+        check(HudState.direct(0).isEmpty()&&HudState.direct(HudState.DRIVING|HudState.AUTO_TRIAL).isEmpty(),"direct controls disabled outside normal play");
+        check(HudState.direct(HudState.DRIVING|HudState.PULSE).size()==5,"weapon groups and reload available directly");
+        check(HudState.direct(HudState.DRIVING|HudState.FLEET).size()==5,"convoy primary actions direct");
         check(HudState.modeAction(true,true).equals("Vehicle editor")&&HudState.modeAction(true,false).equals("Start run")&&HudState.modeAction(false,false).equals("Garage"),"mode-aware navigation");
         check(HudState.workspace(true,true,0).equals("Map studio")&&HudState.workspace(false,false,HudState.DRIVING|HudState.LAN).equals("LAN session"),"workspace labels");
         check(HudState.header("Garage","FPS 120",false,"0:05").equals("Garage · REC 0:05"),"recording remains visible without FPS");

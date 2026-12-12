@@ -6,6 +6,7 @@ public final class EquipmentResultTest {
     public static void main(String[] args){
         EquipmentPanelModel all=EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t7\n1\twinch\n2\tgripper\n3\tservo\n4\tpiston\n5\tpulse\n6\tpulse turret\n");
         check(all!=null&&all.modules.size()==6&&all.auxiliary().size()==5,"all local equipment");
+        check(all.primaryActions().size()==20,"direct equipment controls exclude duplicate selected-group fire/reload and diagnostics");
         check(all.group(EquipmentPanelModel.Group.CARGO).size()==2&&all.group(EquipmentPanelModel.Group.MECHANISMS).size()==2&&all.group(EquipmentPanelModel.Group.ARMAMENT).size()==2,"grouping");
         Set<String> actions=new HashSet<>();int count=0;
         for(EquipmentPanelModel.Module m:all.modules)for(EquipmentPanelModel.Action a:m.actions()){

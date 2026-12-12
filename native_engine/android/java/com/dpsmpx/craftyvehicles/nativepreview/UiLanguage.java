@@ -292,6 +292,9 @@ final class UiLanguage {
         RU.put("Waiting for game status","Ожидание состояния игры");
         RU.put("Game information","Игровая информация");
         RU.put("Details","Подробности");
+        RU.put("Edit control layout","Переместить кнопки");RU.put("Apply control layout","Сохранить раскладку");
+        RU.put("Drag buttons; tap Apply to save, Back to cancel. Hold Apply to reset.","Перетаскивайте кнопки. Галочка — сохранить, Назад — отменить. Удержание галочки — сброс.");
+        RU.put("Edit control layout in the game to move individual buttons.","Для перемещения отдельных кнопок откройте редактор раскладки в игре.");
         RU.put("Show live report","Показать игровой отчёт");
         RU.put("Hide live report","Скрыть игровой отчёт");
         RU.put("Selection changed","Выделение изменилось");

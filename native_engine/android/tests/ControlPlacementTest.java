@@ -1,0 +1,26 @@
+package com.dpsmpx.craftyvehicles.nativepreview;
+import java.util.*;
+public final class ControlPlacementTest {
+    static void check(boolean b,String label){if(!b)throw new AssertionError(label);}
+    public static void main(String[] args){
+        for(int[] size:new int[][]{{800,250},{640,200},{1091,330},{480,180}})for(boolean mirror:new boolean[]{false,true}){
+            List<ControlPlacement.Box> slots=ControlPlacement.slots(size[0],size[1],56,3,mirror);
+            check(slots.size()>=5,"primary controls fit");
+            for(int i=0;i<slots.size();i++){ControlPlacement.Box a=slots.get(i);
+                check(a.x>=0&&a.y>=0&&a.x+a.side<=size[0]&&a.y+a.side<=size[1],"safe bounds");
+                for(int j=0;j<i;j++)check(!a.overlaps(slots.get(j)),"disjoint defaults");
+            }
+            check(mirror?slots.get(0).x>slots.get(4).x:slots.get(0).x<slots.get(4).x,"mirrored banks");
+        }
+        ControlPlacement.Position p=ControlPlacement.Position.from(200,100,800,250,56,false);
+        ControlPlacement.Box box=p.box(800,250,56,false);
+        check(Math.abs(box.x-200)<=1&&Math.abs(box.y-100)<=1,"normalized roundtrip");
+        check(Math.abs(p.box(800,250,56,true).x+box.x-744)<=1,"mirror custom");
+        check(ControlPlacement.Position.parse(p.encode()).encode().equals(p.encode()),"persistence");
+        check(ControlPlacement.Position.parse("-1:500")==null&&ControlPlacement.Position.parse("x:1")==null,"reject malformed");
+        List<ControlPlacement.Box> slots=ControlPlacement.slots(800,250,56,3,false),used=new ArrayList<>();
+        used.add(slots.get(0));check(!ControlPlacement.place(slots,used,0,new ControlPlacement.Position(0,10000),800,250,56,false).overlaps(used.get(0)),"fallback on collision");
+        check(ControlPlacement.slots(20,20,56,3,false).isEmpty(),"tiny surface");
+        System.out.println("Control placement passed");
+    }
+}
