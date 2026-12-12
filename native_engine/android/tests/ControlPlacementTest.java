@@ -35,6 +35,16 @@ public final class ControlPlacementTest {
             check(!sparse.rail&&sparse.overflow==0,"no rail for normal vehicle");
             check(!ControlPlacement.plan(many,640,80,56,48,120,3,52,mirror).rail,"do not displace pedals on tiny display");
         }
+        for(int[] screen:new int[][]{{640,150},{800,240},{1091,240},{480,100},{320,100}})for(boolean mirrored:new boolean[]{false,true}){
+            List<ControlPlacement.Position> tools=new ArrayList<>(Collections.nCopies(14,null));
+            ControlPlacement.Plan plan=ControlPlacement.editorPlan(tools,screen[0],screen[1],52,48,78,3,mirrored);
+            List<ControlPlacement.Box> usedTools=new ArrayList<>();
+            for(ControlPlacement.Box tool:plan.boxes)if(tool!=null){
+                check(tool.x>=0&&tool.y>=0&&tool.x+tool.side<=screen[0]&&tool.y+tool.side<=screen[1],"editor safe bounds");
+                check(ControlPlacement.free(tool,usedTools),"editor tool collision");usedTools.add(tool);
+            }
+            check(plan.boxes.size()==14&&usedTools.size()+plan.overflow==14&&!plan.rail,"all editor tools accounted for");
+        }
         System.out.println("Control placement passed");
     }
 }

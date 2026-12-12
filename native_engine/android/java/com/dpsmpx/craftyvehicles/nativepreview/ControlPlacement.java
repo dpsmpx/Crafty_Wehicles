@@ -93,6 +93,10 @@ final class ControlPlacement {
         Plan withRail=planAt(positions,w,h-railHeight,preferred,min,max,gap,mirror,true);
         return withRail.primaryFits(5)?withRail:full;
     }
+    static Plan editorPlan(List<Position> positions,int w,int h,int preferred,int min,int max,int gap,boolean mirror){
+        // Missing tools remain in the editor toolbar, so no additional rail is reserved.
+        return planAt(positions,w,h,preferred,min,max,gap,mirror,false);
+    }
     static Box place(List<Box> slots,List<Box> used,int index,Position saved,int w,int h,int side,boolean mirror){
         if(saved!=null&&w>=side&&h>=side){Box b=saved.box(w,h,side,mirror);if(free(b,used))return b;}
         if(index<slots.size()&&free(slots.get(index),used))return slots.get(index);
