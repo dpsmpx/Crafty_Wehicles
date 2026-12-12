@@ -15,6 +15,12 @@ final class HudMetrics {
         return width>=Math.max(1,wideThreshold)?(int)((long)width*55/100):width;
     }
     // Reserve half the safe height for the scene whenever the fixed chrome fits.
+    static int anchor(int value){return Math.max(0,Math.min(100,value));}
+    static int dockOffset(int width,int childWidth,int anchor){return (int)((long)Math.max(0,width-Math.max(0,childWidth))*anchor(anchor)/100);}
+    static int dockAnchor(int width,int childWidth,int x,int previous){
+        int room=Math.max(0,width-Math.max(0,childWidth));if(room==0)return anchor(previous);
+        return anchor((int)Math.round(100.0*x/room));
+    }
     static int headerWidth(int visibleActions){return 140+Math.max(0,visibleActions)*52;}
     static int partWidth(int safeWidth,int safeHeight,int dp420,int dp150,int maxWidth,boolean expanded){
         if(safeWidth<dp420||safeHeight<dp150)return 0;

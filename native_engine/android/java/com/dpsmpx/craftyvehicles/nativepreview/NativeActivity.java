@@ -105,6 +105,8 @@ public final class NativeActivity extends Activity {
     private AlertDialog equipmentPanel;
     private volatile long runUiGeneration;
     private GameMetricStrip metricStrip;
+    private HudDockRow metricsDock,reportDock;
+    private int metricsAnchor,reportAnchor=100,originalMetricsAnchor,originalReportAnchor;
     private int renderedGameFlags=-1;
     private FrameLayout mainMenu;
     private LinearLayout editorToolbar;
@@ -1090,13 +1092,19 @@ public final class NativeActivity extends Activity {
             if(proposed.overlaps(new ControlPlacement.Box(q.leftMargin,q.topMargin,other.getWidth()))){Toast.makeText(this,tr("Control overlaps another button"),Toast.LENGTH_SHORT).show();return;}}
         controlDraft.put(selectedControl,ControlPlacement.Position.from(x,y,w,h,side,touchLayout.mirrored).withScale(next));applyTouchLayout();
     }
+    private void applyPanelAnchors(){
+        if(metricsDock!=null)metricsDock.setAnchor(metricsAnchor);
+        if(reportDock!=null)reportDock.setAnchor(reportAnchor);
+    }
     private void toggleControlLayout(){
         if(editing||paused||modePending||menuVisible())return;
         if(layoutEditing){finishControlLayout(true);return;}
         clearInput();layoutEditing=true;layoutReset=false;controlDraft.clear();selectedControl=null;
+        originalMetricsAnchor=metricsAnchor;originalReportAnchor=reportAnchor;
+        metricsDock.setEditing(true);reportDock.setEditing(true);
         layoutMinus.setVisibility(View.VISIBLE);layoutPlus.setVisibility(View.VISIBLE);updateLayoutSizeButtons();hud.requestLayout();
         applyButtonLabel(layoutButton,"Apply control layout");
-        Toast.makeText(this,tr("Drag or select a button, use minus or plus to resize. Apply saves; Back cancels."),Toast.LENGTH_LONG).show();
+        Toast.makeText(this,tr("Drag buttons or slide the information panels sideways. Select a button to resize. Apply saves; Back cancels."),Toast.LENGTH_LONG).show();
     }
     private void finishControlLayout(boolean save){
         if(!layoutEditing)return;
@@ -1106,8 +1114,9 @@ public final class NativeActivity extends Activity {
             SharedPreferences.Editor change=prefs.edit();
             if(layoutReset)for(String key:prefs.getAll().keySet())if(key.startsWith("hud_control:"))change.remove(key);
             for(java.util.Map.Entry<String,ControlPlacement.Position> entry:controlDraft.entrySet())change.putString("hud_control:"+entry.getKey(),entry.getValue().encode());
-            change.apply();
-        }
+            change.putInt("hud_metrics_anchor",metricsAnchor).putInt("hud_report_anchor",reportAnchor).apply();
+        }else{metricsAnchor=originalMetricsAnchor;reportAnchor=originalReportAnchor;}
+        metricsDock.setEditing(false);reportDock.setEditing(false);applyPanelAnchors();
         layoutEditing=false;layoutReset=false;controlDraft.clear();selectedControl=null;clearInput();
         layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);hud.requestLayout();
         applyButtonLabel(layoutButton,"Edit control layout");refreshQuickActions(true);
@@ -4151,6 +4160,14 @@ public final class NativeActivity extends Activity {
             switch(action){
                 case PARTS:key="Parts";run=()->partBrowser();break;
                 case TOOLS:key="Tools";run=()->vehicleTools();break;
+                case SELECT:key="Select";run=()->editCommand("select","");break;
+                case NODE:key="Node / face port";run=()->editCommand("node","");break;
+                case CONNECTION:key="New connection";run=()->connectionProfile(null);break;
+                case PLACEMENT:key="Placement settings";run=()->editCommand("placement_ui","");break;
+                case ROTATE:key="Rotate placement";run=()->editCommand("rotate","");break;
+                case GRID:key="Toggle construction grid";run=()->editCommand("grid","");break;
+                case LAYER_UP:key="Construction layer up";run=()->editCommand("layer_up","");break;
+                case LAYER_DOWN:key="Construction layer down";run=()->editCommand("layer_down","");break;
                 case SELECTION:key=EditorUiState.has(bits,EditorUiState.SELECTION)?"Properties":"Selection";run=()->selectionPanel();break;
                 case WORKSPACE:key="Workspace";run=()->workspaceMenu();break;
                 case MAP_TOOLS:key="Map tools";run=()->mapToolMenu();break;
@@ -6251,6 +6268,7 @@ public final class NativeActivity extends Activity {
         // distribution channel, not the Java or CMake debug flag.
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
         partPinned=prefs.getBoolean("construction_palette_pin",false);
+        metricsAnchor=HudMetrics.anchor(prefs.getInt("hud_metrics_anchor",0));reportAnchor=HudMetrics.anchor(prefs.getInt("hud_report_anchor",100));
         replayAuto=prefs.getBoolean("replayAuto",false);replayLanAuto=prefs.getBoolean("replayLanAuto",false);replayLimit=ReplayStore.limit(prefs.getInt("replayLimit",ReplayStore.DEFAULT_LIMIT));
         replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
         replayJournal=new ReplayJournal(new File(getFilesDir(),"native-replay-journals"),careerSession);
@@ -6407,7 +6425,7 @@ public final class NativeActivity extends Activity {
         modeButton=hudAction("Garage",()->switchMode());
         layoutButton=compactHudButton("Edit control layout",()->{},false);
         layoutButton.setOnClickListener(v->toggleControlLayout());
-        layoutButton.setOnLongClickListener(v->{if(!layoutEditing)return false;layoutReset=true;controlDraft.clear();selectedControl=null;applyTouchLayout();return true;});
+        layoutButton.setOnLongClickListener(v->{if(!layoutEditing)return false;layoutReset=true;controlDraft.clear();selectedControl=null;metricsAnchor=0;reportAnchor=100;applyPanelAnchors();applyTouchLayout();return true;});
         layoutMinus=compactHudButton("Decrease selected control size",()->{},false);layoutPlus=compactHudButton("Increase selected control size",()->{},false);
         layoutMinus.setOnClickListener(v->resizeSelectedControl(-10));layoutPlus.setOnClickListener(v->resizeSelectedControl(10));
         layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);
@@ -6416,9 +6434,12 @@ public final class NativeActivity extends Activity {
         HorizontalScrollView headerActions=compactHudScroll(options);
         header.addView(headerActions,new LinearLayout.LayoutParams(-2,-2));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
         refreshHudChrome();
-        metricStrip=new GameMetricStrip(this);top.addView(metricStrip,new LinearLayout.LayoutParams(-2,-2));
-        // Bound gameplay detail height; compact metrics are a separate strip.
-        top.addView(detailsScroll,new LinearLayout.LayoutParams(-2,-2));
+        metricStrip=new GameMetricStrip(this);
+        metricsDock=new HudDockRow(this,metricStrip,value->metricsAnchor=value);
+        reportDock=new HudDockRow(this,detailsScroll,value->reportAnchor=value);
+        applyPanelAnchors();top.addView(metricsDock,new LinearLayout.LayoutParams(-1,-2));
+        // Each panel has its own horizontal anchor and reserved row; they cannot overlap.
+        top.addView(reportDock,new LinearLayout.LayoutParams(-1,-2));
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drivingHud=new FrameLayout(this);drivingHud.setMotionEventSplittingEnabled(true);
         driveRow=new FrameLayout(this);driveRow.setMotionEventSplittingEnabled(true);

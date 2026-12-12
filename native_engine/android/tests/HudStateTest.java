@@ -21,6 +21,9 @@ public final class HudStateTest {
         check(HudMetrics.progress(1.7)==1000&&HudMetrics.progress(-0.2)==0,"safe bars");
         check(HudMetrics.MIN_TILE_DP<124,"compact minimum metric width");
         check(HudMetrics.headerWidth(5)==400&&HudMetrics.headerWidth(7)==504,"header uses visible button count");
+        check(HudMetrics.dockOffset(800,200,0)==0&&HudMetrics.dockOffset(800,200,100)==600&&HudMetrics.dockOffset(800,200,50)==300,"left center right docks");
+        check(HudMetrics.dockAnchor(800,200,300,0)==50&&HudMetrics.dockAnchor(800,800,400,73)==73,"drag roundtrip and full width preservation");
+        check(HudMetrics.dockOffset(200,800,100)==0&&HudMetrics.dockAnchor(800,200,900,0)==100&&HudMetrics.anchor(-7)==0,"dock clamp");
         check(HudMetrics.partWidth(900,200,420,150,720,false)==600,"docked catalog");
         check(HudMetrics.partWidth(900,200,420,150,720,true)==900,"transient expanded catalog");
         check(HudMetrics.partWidth(900,149,420,150,720,true)==0,"dialog fallback on short display");

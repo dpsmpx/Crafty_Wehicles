@@ -20,3 +20,5 @@ UX-S04 follows UX-S03 on its dev branch; previous CI 48996164061 was running at 
 UX-S03/S04 green (48996164061, 48997073865), main fast-forwarded to 551e0c7. UX-S05 in development, no release.
 
 UX-S05 CI green; main fast-forwarded to 76fa291. UX-S06 submitted as development candidate, no release.
+
+UX-S07 extends UX-S06; S05 main CI 49004372505 green, S06 Android job green at iteration start; host/Windows still running at that point. No release.

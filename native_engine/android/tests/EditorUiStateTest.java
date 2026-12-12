@@ -4,7 +4,11 @@ public final class EditorUiStateTest {
     private static void check(boolean ok,String name){if(!ok)throw new AssertionError(name);}
     public static void main(String[] args){
         check(toolbar(0).isEmpty(),"no driving editor controls");
-        check(toolbar(EDIT).size()==6&&toolbar(EDIT).contains(Action.PARTS),"six private actions");
+        check(toolbar(EDIT).size()==14&&toolbar(EDIT).contains(Action.PARTS),"expanded vehicle toolbar");
+        for(Action a:new Action[]{Action.SELECT,Action.NODE,Action.CONNECTION,Action.PLACEMENT,Action.GRID,Action.LAYER_UP,Action.LAYER_DOWN})check(enabled(EDIT,a)&&!enabled(EDIT|MAP,a),"direct vehicle tool");
+        check(!enabled(EDIT,Action.ERASE)&&enabled(EDIT|SELECTION,Action.ERASE),"vehicle selection deletion guard");
+        check(enabled(EDIT|PREVIEW,Action.ROTATE)&&!enabled(EDIT|PREVIEW|GROUP_PREVIEW,Action.ROTATE)&&!enabled(EDIT|MAP|PREVIEW,Action.ROTATE),"rotation only placement preview");
+        check(!enabled(EDIT|PREVIEW|GROUP_PREVIEW,Action.NODE)&&!enabled(EDIT|PREVIEW|GROUP_PREVIEW,Action.GRID),"group transaction keeps tools blocked");
         check(!enabled(EDIT,Action.UNDO)&&enabled(EDIT|UNDO,Action.UNDO),"history enable");
         check(toolbar(EDIT|MAP).size()==5&&!toolbar(EDIT|MAP).contains(Action.PARTS),"map only");
         check(!enabled(EDIT|MAP,Action.ERASE)&&enabled(EDIT|MAP|SELECTION,Action.ERASE),"map selection");

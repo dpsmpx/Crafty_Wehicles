@@ -5,6 +5,12 @@ import java.util.*;
 // Original 24-unit monoline symbols, shared by live HUD and preview.
 // Each stroke is a polyline; no external assets, font or emoji dependency.
 enum HudGlyph {
+    NODE(new int[]{3,12,8,12},new int[]{16,12,21,12},new int[]{8,8,16,8,16,16,8,16,8,8}),
+    LINK(new int[]{4,5,9,5,9,10,4,10,4,5},new int[]{15,14,20,14,20,19,15,19,15,14},new int[]{9,10,15,14}),
+    ROTATE(new int[]{4,9,4,3,10,3},new int[]{4,3,15,3,21,9,21,15,15,21,9,21,3,15}),
+    GRID(new int[]{4,4,20,4,20,20,4,20,4,4},new int[]{4,12,20,12},new int[]{12,4,12,20}),
+    LAYER_UP(new int[]{3,16,12,21,21,16},new int[]{12,15,12,3,7,8},new int[]{12,3,17,8}),
+    LAYER_DOWN(new int[]{3,8,12,3,21,8},new int[]{12,9,12,21,7,16},new int[]{12,21,17,16}),
     EXPAND(new int[]{3,9,3,3,9,3},new int[]{15,3,21,3,21,9},new int[]{21,15,21,21,15,21},new int[]{9,21,3,21,3,15}),
     COLLAPSE(new int[]{3,3,9,9,9,3},new int[]{21,3,15,9,21,9},new int[]{21,21,15,15,15,21},new int[]{3,21,9,15,3,15}),
     CLOSE(new int[]{5,5,19,19},new int[]{19,5,5,19}),
@@ -51,6 +57,14 @@ enum HudGlyph {
     HudGlyph(int[]... strokes){this.strokes=strokes;}
     static HudGlyph forKey(String key){
         switch(key){
+            case "Select":return SELECTION;
+            case "Node / face port":return NODE;
+            case "New connection":return LINK;
+            case "Placement settings":return PROPERTIES;
+            case "Rotate placement":return ROTATE;
+            case "Toggle construction grid":return GRID;
+            case "Construction layer up":return LAYER_UP;
+            case "Construction layer down":return LAYER_DOWN;
             case "Expand parts catalog":return EXPAND;
             case "Collapse parts catalog":return COLLAPSE;
             case "Close parts catalog":return CLOSE;

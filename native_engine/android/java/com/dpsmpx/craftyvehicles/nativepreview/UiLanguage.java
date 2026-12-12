@@ -298,6 +298,8 @@ final class UiLanguage {
         RU.put("Decrease selected control size","Уменьшить выбранную кнопку");RU.put("Increase selected control size","Увеличить выбранную кнопку");
         RU.put("Control overlaps another button","Кнопки пересекаются");
         RU.put("Additional direct controls","Дополнительные кнопки управления");
+        RU.put("Drag buttons or slide the information panels sideways. Select a button to resize. Apply saves; Back cancels.","Перемещайте кнопки и информационные панели по горизонтали. Выберите кнопку для изменения размера. Галочка сохраняет, Назад отменяет.");
+        RU.put("Toggle construction grid","Переключить сетку");RU.put("Construction layer up","Слой выше");RU.put("Construction layer down","Слой ниже");
         RU.put("Expand parts catalog","Развернуть каталог деталей");RU.put("Collapse parts catalog","Свернуть каталог деталей");RU.put("Close parts catalog","Закрыть каталог деталей");
         RU.put("Drag or select a button, use minus or plus to resize. Apply saves; Back cancels.","Переместите или выберите кнопку, измените размер кнопками − и +. Галочка сохраняет, Назад отменяет.");
         RU.put("Show live report","Показать игровой отчёт");
