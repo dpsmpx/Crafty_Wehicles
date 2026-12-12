@@ -87,6 +87,7 @@ public final class NativeActivity extends Activity {
     private LinearLayout drive,pedals,editorPanel,drivingHud,quickActions;
     private FrameLayout driveRow;
     private HudState currentHud;
+    private boolean liveReportHidden; // opt-in for this session; errors and editor reports remain visible
     private AlertDialog equipmentPanel;
     private long runUiGeneration;
     private GameMetricStrip metricStrip;
@@ -788,7 +789,7 @@ public final class NativeActivity extends Activity {
                 currentHud=parsed;renderGameHud(parsed);refreshQuickActions(false);
             }else{
                 currentHud=null;if(metricStrip!=null)metricStrip.clear();latestFps="FPS --";refreshHudChrome();status.setText(tr(s));
-                detailsScroll.setCompact(false);detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
+                detailsScroll.setCompact(false);detailsScroll.setDocked(false);detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
             }
             }finally{hudQueued.set(false);if(pendingHud.get()!=null)scheduleHud();}
         });
@@ -814,9 +815,10 @@ public final class NativeActivity extends Activity {
         latestFps=state.fps;refreshHudChrome();
         if(metricStrip!=null)metricStrip.render(editing?null:state.metrics,this::tr);
         detailsScroll.setCompact(!editing);
+        detailsScroll.setDocked(true);
         String game=UiLanguage.hud(state.gameplay(),russian);
         if(!game.contentEquals(status.getText()))status.setText(game);
-        int visibility=game.isEmpty()?View.GONE:View.VISIBLE;
+        int visibility=game.isEmpty()||(!editing&&liveReportHidden)?View.GONE:View.VISIBLE;
         if(detailsScroll.getVisibility()!=visibility)detailsScroll.setVisibility(visibility);
     }
     private void showHudDetails(){
@@ -827,7 +829,7 @@ public final class NativeActivity extends Activity {
             String report=status.getText().toString();
             new AlertDialog.Builder(this).setMessage(report.isEmpty()?tr("Waiting for game status"):report).setPositiveButton(tr("OK"),null).show();return;
         }
-        new AlertDialog.Builder(this).setTitle(tr("Details"))
+        AlertDialog.Builder detailMenu=new AlertDialog.Builder(this).setTitle(tr("Details"))
             .setItems(tr(new String[]{"Game information","Diagnostics"}),(d,i)->{
                 if(paused||isDestroyed())return;
                 String value=i==0?snapshot.gameplay():snapshot.diagnostics;
@@ -840,7 +842,12 @@ public final class NativeActivity extends Activity {
                     .setPositiveButton(tr("Close"),null).setNeutralButton(tr("Copy"),(x,w)->{
                         getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Crafty Vehicles HUD",report));
                     }).show();
-            }).setNegativeButton(tr("Cancel"),null).show();
+            }).setNegativeButton(tr("Cancel"),null);
+        if(!editing)detailMenu.setNeutralButton(tr(liveReportHidden?"Show live report":"Hide live report"),(d,w)->{
+            if(editing||paused||modePending||isDestroyed()||currentHud==null)return;
+            liveReportHidden=!liveReportHidden;renderGameHud(currentHud);hud.requestLayout();
+        });
+        detailMenu.show();
     }
     private void refreshQuickActions(boolean force){
         if(quickActions==null)return;
@@ -6217,7 +6224,9 @@ public final class NativeActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,insets)->{applyInsets(insets);if(mainMenu!=null)mainMenu.setPadding(hud.getPaddingLeft(),hud.getPaddingTop(),hud.getPaddingRight(),hud.getPaddingBottom());fitTouchButtons();return insets;});
         LinearLayout top=new LinearLayout(this);hudTop=top;top.setOrientation(LinearLayout.VERTICAL);top.setMotionEventSplittingEnabled(true);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setMotionEventSplittingEnabled(true);
-        header.addView(fps,new LinearLayout.LayoutParams(0,-2,1));
+        FrameLayout headerLabel=new FrameLayout(this);
+        headerLabel.addView(fps,new FrameLayout.LayoutParams(-2,-2,Gravity.START|Gravity.CENTER_VERTICAL));
+        header.addView(headerLabel,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout options=new LinearLayout(this);options.setMotionEventSplittingEnabled(true);
         modeButton=hudAction("Garage",()->switchMode());
         for(Button action:new Button[]{hudAction("Menu",()->openMainMenu()),modeButton,hudAction("Camera",()->cameraControls()),hudAction("Details",()->showHudDetails())})
@@ -6226,9 +6235,9 @@ public final class NativeActivity extends Activity {
         final int headerActionsWidth=4*(dp(HudGlyph.TARGET_DP)+2*dp(HudGlyph.GAP_DP));
         header.addView(headerActions,new LinearLayout.LayoutParams(headerActionsWidth,-2));top.addView(header,new LinearLayout.LayoutParams(-1,-2));
         refreshHudChrome();
-        metricStrip=new GameMetricStrip(this);top.addView(metricStrip,new LinearLayout.LayoutParams(-1,-2));
+        metricStrip=new GameMetricStrip(this);top.addView(metricStrip,new LinearLayout.LayoutParams(-2,-2));
         // Bound gameplay detail height; compact metrics are a separate strip.
-        top.addView(detailsScroll,new LinearLayout.LayoutParams(-1,-2));
+        top.addView(detailsScroll,new LinearLayout.LayoutParams(-2,-2));
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drivingHud=new LinearLayout(this);drivingHud.setOrientation(LinearLayout.VERTICAL);drivingHud.setMotionEventSplittingEnabled(true);
         quickActions=new LinearLayout(this);quickActions.setMotionEventSplittingEnabled(true);
@@ -6243,17 +6252,18 @@ public final class NativeActivity extends Activity {
         hud.addView(drivingHud,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));applyTouchLayout();
         editorPanel=new LinearLayout(this);editorPanel.setOrientation(LinearLayout.VERTICAL);
         editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xd920313e);editorHint.setTextSize(13);
-        editorHint.setText(tr("Select or choose a tool"));editorPanel.addView(editorHint,new LinearLayout.LayoutParams(-1,-2));
+        editorHint.setText(tr("Select or choose a tool"));editorPanel.addView(editorHint,new LinearLayout.LayoutParams(-2,-2));
         mapStatus=new TextView(this);mapStatus.setTextSize(12);mapStatus.setMaxLines(2);mapStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mapStatus.setPadding(dp(6),dp(2),dp(6),dp(2));mapStatus.setBackgroundColor(0xe0223441);mapStatus.setVisibility(View.GONE);
-        editorPanel.addView(mapStatus,new LinearLayout.LayoutParams(-1,-2));
+        editorPanel.addView(mapStatus,new LinearLayout.LayoutParams(-2,-2));
         editorToolbar=new LinearLayout(this);editorToolbar.setOrientation(LinearLayout.HORIZONTAL);editorToolbar.setGravity(Gravity.CENTER_VERTICAL);
         editorPanel.addView(compactHudScroll(editorToolbar),new LinearLayout.LayoutParams(-2,-2));refreshEditorToolbar(true);
         editorPanel.setVisibility(View.GONE);
         hud.addView(editorPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         Runnable fitStatus=()->{
-            int available=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom()-header.getMeasuredHeight()-(metricStrip.getVisibility()==View.VISIBLE?metricStrip.getMeasuredHeight():0)-(editing?editorPanel.getMeasuredHeight():drivingHud.getMeasuredHeight())-dp(8);
-            detailsScroll.setAvailableHeight(available);
+            int safeHeight=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
+            int chrome=header.getMeasuredHeight()+(metricStrip.getVisibility()==View.VISIBLE?metricStrip.getMeasuredHeight():0)+(editing?editorPanel.getMeasuredHeight():drivingHud.getMeasuredHeight());
+            detailsScroll.setAvailableHeight(HudMetrics.reportBudget(safeHeight,chrome,dp(8)));
         };
         View.OnLayoutChangeListener statusBudget=(v,l,t,r,b,ol,ot,or,ob)->fitStatus.run();
         header.addOnLayoutChangeListener(statusBudget);metricStrip.addOnLayoutChangeListener(statusBudget);
@@ -6266,7 +6276,7 @@ public final class NativeActivity extends Activity {
             int orientation=stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL;
             if(header.getOrientation()!=orientation){
                 header.setOrientation(orientation);
-                fps.setLayoutParams(stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
+                headerLabel.setLayoutParams(stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
                 headerActions.setLayoutParams(new LinearLayout.LayoutParams(stacked?-1:headerActionsWidth,-2));
             }
             fitTouchButtons();

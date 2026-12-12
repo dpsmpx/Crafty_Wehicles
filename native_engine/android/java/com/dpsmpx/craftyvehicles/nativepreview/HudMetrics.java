@@ -9,6 +9,16 @@ final class HudMetrics {
         long preferred=compact?(long)Math.max(0,lineHeight)*COMPACT_STATUS_LINES+Math.max(0,padding):Math.max(0,normalLimit);
         return (int)Math.min(Math.max(0,available),preferred);
     }
+    // Wide screens dock prose at the left. Narrow screens retain the whole width.
+    static int reportWidth(int safeWidth,int wideThreshold){
+        int width=Math.max(0,safeWidth);
+        return width>=Math.max(1,wideThreshold)?(int)((long)width*55/100):width;
+    }
+    // Reserve half the safe height for the scene whenever the fixed chrome fits.
+    static int reportBudget(int safeHeight,int fixedChrome,int gap){
+        long height=Math.max(0,safeHeight);
+        return (int)Math.max(0,height-height/2-Math.max(0,fixedChrome)-Math.max(0,gap));
+    }
     final double speed,heat,integrity,seconds;
     final int overheated,objective,done,total,timer,group,loaded,reserve;
     private HudMetrics(double speed,double heat,int overheated,int objective,int done,int total,int timer,double seconds,double integrity,int group,int loaded,int reserve){

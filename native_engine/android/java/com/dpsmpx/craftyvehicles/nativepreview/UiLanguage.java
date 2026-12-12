@@ -292,6 +292,8 @@ final class UiLanguage {
         RU.put("Waiting for game status","Ожидание состояния игры");
         RU.put("Game information","Игровая информация");
         RU.put("Details","Подробности");
+        RU.put("Show live report","Показать игровой отчёт");
+        RU.put("Hide live report","Скрыть игровой отчёт");
         RU.put("Selection changed","Выделение изменилось");
         RU.put("Choose a part to place; use the star for favorites","Выберите деталь для установки; звезда добавляет в избранное");
         RU.put("No matching parts","Детали не найдены");

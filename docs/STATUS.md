@@ -12,3 +12,5 @@
 
 Последний подтверждённый релиз: 0.1.6, CI 48935264413, 5/5, 12 файлов. Последний интеграционный CI S02: 97/97 Linux и 51/51 Windows, Android и кандидат успешны. Подготовка 0.1.7 включает S01/S02, актуализацию документации и повторную проверку без нового контента. Не выдавать CI за приёмку на телефоне. См. [интеграцию](INTEGRATION_ACCEPTANCE.md), [план](ROADMAP.md).
 [Полная предыдущая редакция и история этапов](https://github.com/dpsmpx/Crafty_Wehicles/blob/bf5cf5e5eff86b3583bc9adaa6d4abebb25cc3de/docs/STATUS.md) (зафиксированный снимок, не текущие инструкции).
+
+UX-S03: база 0caeb96, [CI 48949501626](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/48949501626) 5/5, [0.1.7 опубликован](https://github.com/dpsmpx/Crafty_Wehicles/releases/tag/v0.1.7), 12 файлов. Новые изменения интерфейса в dev-ветке: CI и физическая приёмка ещё не подтверждены.

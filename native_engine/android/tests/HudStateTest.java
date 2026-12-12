@@ -20,6 +20,15 @@ public final class HudStateTest {
         check(HudMetrics.parse("0\t0\t0\t1\t4\t3\t1\t0\t100\t1\t0\t10")==null,"invalid progress");
         check(HudMetrics.progress(1.7)==1000&&HudMetrics.progress(-0.2)==0,"safe bars");
         check(HudMetrics.MIN_TILE_DP<124,"compact minimum metric width");
+        check(HudMetrics.reportWidth(599,600)==599,"narrow report width unchanged");
+        check(HudMetrics.reportWidth(600,600)==330&&HudMetrics.reportWidth(800,600)==440,"wide report dock");
+        check(HudMetrics.reportWidth(2400,1800)==1320,"density scaled threshold");
+        check(HudMetrics.reportWidth(-1,600)==0,"invalid width");
+        check(HudMetrics.reportBudget(360,120,8)==52,"reserve half of safe height");
+        check(HudMetrics.reportBudget(240,130,8)==0,"fixed controls take precedence");
+        check(HudMetrics.reportBudget(361,120,8)==53,"odd pixel budget");
+        check(HudMetrics.reportBudget(-1,0,8)==0,"empty safe height");
+        check(HudMetrics.reportBudget(360,-1,-1)==180,"clamp malformed chrome");
         check(HudMetrics.detailHeight(300,84,14,4,true)==32,"two normal text lines");
         check(HudMetrics.detailHeight(300,84,28,8,true)==64,"large font keeps two lines");
         check(HudMetrics.detailHeight(20,84,28,8,true)==20,"safe area cap");
