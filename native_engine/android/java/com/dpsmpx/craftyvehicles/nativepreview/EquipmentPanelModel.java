@@ -74,8 +74,9 @@ final class EquipmentPanelModel {
         ArrayList<Action> rows=new ArrayList<>();
         if((caps&GEARS)!=0){rows.add(new Action("Gear +","shift_up",""));rows.add(new Action("Gear -","shift_down",""));}
         // Round-robin across modules gives each installed type an early slot.
-        for(int pass=0;pass<5;pass++)for(Module m:modules){
-            List<Action> actions=m.actions();if(pass>=actions.size())continue;
+        ArrayList<List<Action>> cached=new ArrayList<>();for(Module m:modules)cached.add(m.actions());
+        for(int pass=0;pass<5;pass++)for(List<Action> actions:cached){
+            if(pass>=actions.size())continue;
             Action a=actions.get(pass);if(a.command.equals("weapon_fire")||a.command.equals("weapon_reload"))continue;
             rows.add(a);
         }

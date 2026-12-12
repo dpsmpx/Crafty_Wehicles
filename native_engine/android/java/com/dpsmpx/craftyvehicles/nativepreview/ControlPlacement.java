@@ -11,19 +11,23 @@ final class ControlPlacement {
         boolean overlaps(Box b){return x<b.x+b.side&&x+side>b.x&&y<b.y+b.side&&y+side>b.y;}
     }
     static final class Position {
-        final int x,y;
-        Position(int x,int y){this.x=clamp(x,0,10000);this.y=clamp(y,0,10000);}
+        static final int DEFAULT_SCALE=100;
+        final int x,y,scale;
+        Position(int x,int y){this(x,y,DEFAULT_SCALE);}
+        Position(int x,int y,int scale){this.x=clamp(x,0,10000);this.y=clamp(y,0,10000);this.scale=clamp(scale,75,150);}
+        Position withScale(int value){return new Position(x,y,value);}
+        int side(int base,int min,int max){return clamp(Math.round(base*scale/100f),min,max);}
         static Position from(int x,int y,int w,int h,int side,boolean mirror){
             int dx=Math.max(1,w-side),dy=Math.max(1,h-side);
             int px=clamp((int)((long)x*10000/dx),0,10000);
             return new Position(mirror?10000-px:px,(int)((long)y*10000/dy));
         }
         static Position parse(String s){
-            if(s==null||s.length()>15)return null;
-            String[] p=s.split(":",-1);if(p.length!=2)return null;
-            try{int x=Integer.parseInt(p[0]),y=Integer.parseInt(p[1]);return x<0||x>10000||y<0||y>10000?null:new Position(x,y);}catch(NumberFormatException e){return null;}
+            if(s==null||s.length()>24)return null;
+            String[] p=s.split(":",-1);if(p.length!=2&&p.length!=3)return null;
+            try{int x=Integer.parseInt(p[0]),y=Integer.parseInt(p[1]),scale=p.length==3?Integer.parseInt(p[2]):DEFAULT_SCALE;return x<0||x>10000||y<0||y>10000||scale<75||scale>150?null:new Position(x,y,scale);}catch(NumberFormatException e){return null;}
         }
-        String encode(){return x+":"+y;}
+        String encode(){return x+":"+y+":"+scale;}
         Box box(int w,int h,int side,boolean mirror){
             return new Box((int)((long)Math.max(0,w-side)*(mirror?10000-x:x)/10000),(int)((long)Math.max(0,h-side)*y/10000),side);
         }
@@ -38,6 +42,8 @@ final class ControlPlacement {
         for(int c:new int[]{0,1,cols-3,cols-2,cols-1})add(out,seen,c,0,cols,rows,w,h,side,pitch,mirror);
         for(int row=1;row<rows;row++)for(int c:new int[]{cols-1,0,cols-2,1,cols-3})add(out,seen,c,row,cols,rows,w,h,side,pitch,mirror);
         for(int c=0;c<cols;c++)add(out,seen,c,0,cols,rows,w,h,side,pitch,mirror);
+        // Last resort: the top edge of the control region, never the interior.
+        for(int c=0;c<cols;c++)add(out,seen,c,rows-1,cols,rows,w,h,side,pitch,mirror);
         return out;
     }
     private static void add(List<Box> out,Set<String> seen,int c,int row,int cols,int rows,int w,int h,int side,int pitch,boolean mirror){
@@ -47,6 +53,11 @@ final class ControlPlacement {
         out.add(new Box(mirror?w-side-x:x,y,side));
     }
     static boolean free(Box b,List<Box> used){for(Box other:used)if(b.overlaps(other))return false;return true;}
+    static int baseSide(int w,int h,int preferred,int min,int gap,int primaryCount){
+        int max=Math.max(min,preferred);
+        for(int side=max;side>=min;side--)if(slots(w,h,side,gap,false).size()>=primaryCount)return side;
+        return min;
+    }
     static Box place(List<Box> slots,List<Box> used,int index,Position saved,int w,int h,int side,boolean mirror){
         if(saved!=null&&w>=side&&h>=side){Box b=saved.box(w,h,side,mirror);if(free(b,used))return b;}
         if(index<slots.size()&&free(slots.get(index),used))return slots.get(index);

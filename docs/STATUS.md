@@ -16,3 +16,5 @@
 UX-S03: база 0caeb96, [CI 48949501626](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/48949501626) 5/5, [0.1.7 опубликован](https://github.com/dpsmpx/Crafty_Wehicles/releases/tag/v0.1.7), 12 файлов. Новые изменения интерфейса в dev-ветке: CI и физическая приёмка ещё не подтверждены.
 
 UX-S04 follows UX-S03 on its dev branch; previous CI 48996164061 was running at start. New layout and catalog need Android compile, geometry and equipment tests, then actual-device validation. No release.
+
+UX-S03/S04 green (48996164061, 48997073865), main fast-forwarded to 551e0c7. UX-S05 in development, no release.

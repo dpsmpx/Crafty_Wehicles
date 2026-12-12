@@ -17,6 +17,11 @@ public final class ControlPlacementTest {
         check(Math.abs(box.x-200)<=1&&Math.abs(box.y-100)<=1,"normalized roundtrip");
         check(Math.abs(p.box(800,250,56,true).x+box.x-744)<=1,"mirror custom");
         check(ControlPlacement.Position.parse(p.encode()).encode().equals(p.encode()),"persistence");
+        check(ControlPlacement.Position.parse("100:200").scale==100,"legacy position");
+        check(ControlPlacement.Position.parse("100:200:130").scale==130,"individual size persistence");
+        check(p.withScale(125).side(56,48,120)==70&&p.withScale(75).side(56,48,120)==48,"scale and touch target");
+        check(ControlPlacement.Position.parse("100:200:151")==null,"reject invalid scale");
+        check(ControlPlacement.baseSide(300,120,84,48,3,5)<84,"fit before hiding primary controls");
         check(ControlPlacement.Position.parse("-1:500")==null&&ControlPlacement.Position.parse("x:1")==null,"reject malformed");
         List<ControlPlacement.Box> slots=ControlPlacement.slots(800,250,56,3,false),used=new ArrayList<>();
         used.add(slots.get(0));check(!ControlPlacement.place(slots,used,0,new ControlPlacement.Position(0,10000),800,250,56,false).overlaps(used.get(0)),"fallback on collision");

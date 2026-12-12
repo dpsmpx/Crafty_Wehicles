@@ -5,6 +5,17 @@ import java.util.*;
 // Original 24-unit monoline symbols, shared by live HUD and preview.
 // Each stroke is a polyline; no external assets, font or emoji dependency.
 enum HudGlyph {
+    MINUS(new int[]{5,12,19,12}),
+    PLUS(new int[]{5,12,19,12},new int[]{12,5,12,19}),
+    RELOAD(new int[]{19,8,19,3,14,3},new int[]{19,3,21,11,18,18,12,21,5,17,3,11,6,5,12,3}),
+    HOOK(new int[]{12,2,12,12,17,12,17,17,12,21,7,17,7,14}),
+    WINCH_IN(new int[]{3,12,10,12,6,8},new int[]{10,12,6,16},new int[]{21,12,14,12,18,8},new int[]{14,12,18,16}),
+    WINCH_OUT(new int[]{10,12,3,12,7,8},new int[]{3,12,7,16},new int[]{14,12,21,12,17,8},new int[]{21,12,17,16}),
+    STOP(new int[]{5,5,19,5,19,19,5,19,5,5}),
+    RELEASE(new int[]{12,2,12,8},new int[]{12,12,17,12,17,17,12,21,7,17,7,14}),
+    GROUP(new int[]{3,3,10,3,10,10,3,10,3,3},new int[]{14,3,21,3,21,10,14,10,14,3},new int[]{3,14,10,14,10,21,3,21,3,14},new int[]{14,14,21,14,21,21,14,21,14,14}),
+    GEAR_UP(new int[]{4,16,12,8,20,16},new int[]{4,8,12,2,20,8}),
+    GEAR_DOWN(new int[]{4,8,12,16,20,8},new int[]{4,16,12,22,20,16}),
     LAYOUT(new int[]{12,2,12,22},new int[]{2,12,22,12},new int[]{9,5,12,2,15,5},new int[]{9,19,12,22,15,19},new int[]{5,9,2,12,5,15},new int[]{19,9,22,12,19,15}),
     APPLY(new int[]{4,12,9,17,20,6}),
     MENU(new int[]{4,6,20,6},new int[]{4,12,20,12},new int[]{4,18,20,18}),
@@ -37,6 +48,17 @@ enum HudGlyph {
     HudGlyph(int[]... strokes){this.strokes=strokes;}
     static HudGlyph forKey(String key){
         switch(key){
+            case "Decrease selected control size":return MINUS;
+            case "Increase selected control size":return PLUS;
+            case "Reload selected group":return RELOAD;
+            case "Group 1":case "Group 2":case "Group 3":case "Group 4":return GROUP;
+            case "Gear +":return GEAR_UP;
+            case "Gear -":return GEAR_DOWN;
+            case "Attach nearest cargo":return HOOK;
+            case "Reel in 1 m":return WINCH_IN;
+            case "Pay out 1 m":return WINCH_OUT;
+            case "Stop":return STOP;
+            case "Release cargo":return RELEASE;
             case "Edit control layout":return LAYOUT;
             case "Apply control layout":return APPLY;
             case "Menu":return MENU;

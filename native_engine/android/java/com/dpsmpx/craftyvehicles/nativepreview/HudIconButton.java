@@ -26,7 +26,7 @@ final class HudIconButton extends Button {
         float side=Math.min(24*density,Math.min(getWidth(),getHeight())-4*density);
         if(glyph!=null&&side>0)drawGlyph(canvas,ink,glyph,getWidth()*0.5f,getHeight()*0.5f-(badge.isEmpty()?0:4*density),side,getCurrentTextColor());
         if(!badge.isEmpty()){
-            ink.setColor(getCurrentTextColor());ink.setTextSize(9*density);ink.setTextAlign(Paint.Align.CENTER);
+            ink.setStyle(Paint.Style.FILL);ink.setColor(getCurrentTextColor());ink.setTextSize(9*density);ink.setTextAlign(Paint.Align.CENTER);
             canvas.drawText(badge,getWidth()*0.5f,getHeight()-4*density,ink);
         }
     }
