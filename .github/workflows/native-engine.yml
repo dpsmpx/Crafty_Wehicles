@@ -260,7 +260,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p previous candidate
-          gh release download v0.1.3-native-preview.4 --repo "$GITHUB_REPOSITORY" --pattern signing-certificate.txt --dir previous
+          gh release download v0.1.6 --repo "$GITHUB_REPOSITORY" --pattern signing-certificate.txt --dir previous
           cmp previous/signing-certificate.txt candidate-input/game/signing-certificate.txt
           cmp previous/signing-certificate.txt candidate-input/android-server/signing-certificate.txt
           (cd candidate-input/game && sha256sum --strict -c SHA256SUMS.txt)
@@ -274,12 +274,12 @@ jobs:
           cp previous/signing-certificate.txt candidate/
           cp candidate-input/game/badging.txt candidate/game-badging.txt
           cp candidate-input/android-server/badging.txt candidate/server-badging.txt
-          cp docs/releases/v0.1.6.md candidate/TESTING.md
+          cp docs/releases/v0.1.7.md candidate/TESTING.md
           printf 'Source SHA: %s\nCI run: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > candidate/BUILD.txt
           (cd candidate && sha256sum * > SHA256SUMS.txt.tmp && mv SHA256SUMS.txt.tmp SHA256SUMS.txt && sha256sum --strict -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: CraftyVehicles-native-candidate-0.1.6
+          name: CraftyVehicles-native-candidate-0.1.7
           path: candidate/*
           if-no-files-found: error
           retention-days: 14
@@ -287,7 +287,7 @@ jobs:
   publish-stable:
     # Explicit, version-specific release request on main only.
     # A normal development push or a manual dispatch cannot publish.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v0.1.6]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v0.1.7]')
     needs: [candidate-bundle]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -298,23 +298,23 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: CraftyVehicles-native-candidate-0.1.6
+          name: CraftyVehicles-native-candidate-0.1.7
           path: release-assets
       - name: Publish stable signed build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v0.1.6
+          tag=v0.1.7
           (cd release-assets && sha256sum --strict -c SHA256SUMS.txt)
           grep -Fx "Source SHA: $GITHUB_SHA" release-assets/BUILD.txt
           grep -Fx "CI run: $GITHUB_RUN_ID" release-assets/BUILD.txt
-          grep -E "versionCode='7' versionName='0\\.1\\.6'" release-assets/game-badging.txt
-          grep -E "versionCode='4' versionName='0\\.1\\.3'" release-assets/server-badging.txt
+          grep -E "versionCode='8' versionName='0\\.1\\.7'" release-assets/game-badging.txt
+          grep -E "versionCode='5' versionName='0\\.1\\.4'" release-assets/server-badging.txt
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Release already exists; refusing to overwrite"; exit 1
           fi
-          gh release create "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Crafty Vehicles 0.1.6" --notes-file docs/releases/v0.1.6.md --latest
+          gh release create "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Crafty Vehicles 0.1.7" --notes-file docs/releases/v0.1.7.md --latest
           # Never treat uploading an Actions artifact as publishing a release.
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets,url --jq .
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets --jq '(.tagName == "v0.1.6" and (.isDraft | not) and (.isPrerelease | not) and (([.assets[].name] | index("CraftyVehicles-native-preview.apk")) != null) and (([.assets[].name] | index("CraftyVehicles-native-server.apk")) != null) and (([.assets[].name] | index("SHA256SUMS.txt")) != null))' | grep -Fx true
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets --jq '(.tagName == "v0.1.7" and (.isDraft | not) and (.isPrerelease | not) and (([.assets[].name] | index("CraftyVehicles-native-preview.apk")) != null) and (([.assets[].name] | index("CraftyVehicles-native-server.apk")) != null) and (([.assets[].name] | index("SHA256SUMS.txt")) != null))' | grep -Fx true

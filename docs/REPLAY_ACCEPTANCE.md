@@ -1,4 +1,8 @@
-# CL-R08 — Replay acceptance
+# Replay acceptance — 0.1.7
+
+Актуализация: 12 декабря 2026. Интегрированная база S02 (`bf5cf5e`), CI [48946176857](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/48946176857) — 4/4. Релиз 0.1.6 опубликован, 0.1.7 готовится; факт публикации определяется GitHub Releases и заданием publish-stable. Native — единственная активная реализация. Физическая приёмка Android/LAN не завершена.
+
+Сценарии R01–R12 сохранены, актуальны для текущего Native APK; старые форматы проверять только при наличии соответствующего архива.
 
 Automated CI is necessary but does not prove Android playback, EGL composition,
 hardware encoder output, device performance, or crash recovery after a real

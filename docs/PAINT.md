@@ -1,2 +1,5 @@
-# Part paint — alpha.1 build 14
-Previous CI 46443005345 passed, including signed build 13. Implements the ROADMAP construction paint feature: factory color plus eight palette colors, selected part and mirrored anchor, group copy/paste, history, shared authoritative operations, runtime and client replica batches, debris and wheel hubs. Blueprint schema 4 accepts schema 1–3 local files. Protocol 11 prevents old peers silently dropping colors. No physics changes. Tests added for migration, invalid palette, history, shared revision and rendering. CI pending. Actual device rendering and physical acceptance remain open. No official release.
+# Покраска деталей
+Актуализация: 12 декабря 2026. Интегрированная база S02 (`bf5cf5e`), CI [48946176857](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/48946176857) — 4/4. Релиз 0.1.6 опубликован, 0.1.7 готовится; факт публикации определяется GitHub Releases и заданием publish-stable. Native — единственная активная реализация. Физическая приёмка Android/LAN не завершена.
+
+Палитра 0–8 (0 — заводской цвет, восемь дополнительных), part_settings.h; сохраняется в проверяемом blueprint JSON. Выбор детали, зеркальные операции, копирование и undo/redo; покраска не меняет физику. Проверять чертёж после сохранения/импорта, визуальные модели, LAN и реплеи. Устаревшие номера схем и протокола не считать текущими.
+[Полная предыдущая редакция и история этапов](https://github.com/dpsmpx/Crafty_Wehicles/blob/bf5cf5e5eff86b3583bc9adaa6d4abebb25cc3de/docs/PAINT.md) (зафиксированный снимок, не текущие инструкции).
