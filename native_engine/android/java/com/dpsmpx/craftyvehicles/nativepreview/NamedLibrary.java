@@ -343,6 +343,31 @@ final class NamedLibrary {
         try{return new NamedLibrary(maps,mask,next,rows).checked(mask,next,rows);}
         catch(IllegalArgumentException ex){throw new IOException("Library limit",ex);}
     }
+    // Compare persisted data without allocating a second library-sized buffer.
+    static boolean matchesStream(InputStream in,byte[] expected)throws IOException{
+        if(in==null||expected==null||expected.length>MAX_BYTES)throw new IOException("Invalid verification input");
+        byte[] block=new byte[4096];
+        int offset=0;
+        while(offset<expected.length){
+            int requested=Math.min(block.length,expected.length-offset);
+            int n=in.read(block,0,requested);
+            if(n==-1)return false;
+            if(n< -1||n>requested)throw new IOException("Invalid read length");
+            if(n==0){
+                int value=in.read();
+                if(value==-1)return false;
+                if(value<0||value>255)throw new IOException("Invalid read byte");
+                if(value!=(expected[offset]&255))return false;
+                ++offset;
+            }else{
+                for(int i=0;i<n;i++)if(block[i]!=expected[offset+i])return false;
+                offset+=n;
+            }
+        }
+        int tail=in.read();
+        if(tail< -1||tail>255)throw new IOException("Invalid read byte");
+        return tail==-1;
+    }
     static byte[] readBounded(InputStream in,int max)throws IOException{
         if(in==null||max<0||max>MAX_BYTES)throw new IOException("Invalid read limit");
         ByteArrayOutputStream out=new ByteArrayOutputStream(Math.min(max,4096));

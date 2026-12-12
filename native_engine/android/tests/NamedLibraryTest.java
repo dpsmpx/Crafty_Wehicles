@@ -25,7 +25,32 @@ public final class NamedLibraryTest {
         out.flush();java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(bytes.toByteArray());
         out.writeInt((int)crc.getValue());out.flush();return bytes.toByteArray();
     }
+    private static void verificationRegression()throws Exception{
+        byte[] expected=new byte[8193];
+        for(int i=0;i<expected.length;i++)expected[i]=(byte)i;
+        check(NamedLibrary.matchesStream(new ByteArrayInputStream(expected),expected),"stream exact");
+        check(NamedLibrary.matchesStream(new ByteArrayInputStream(new byte[0]),new byte[0]),"stream empty");
+        check(!NamedLibrary.matchesStream(new ByteArrayInputStream(new byte[]{1}),new byte[0]),"stream unexpected tail");
+        check(!NamedLibrary.matchesStream(new ByteArrayInputStream(Arrays.copyOf(expected,8192)),expected),"stream truncated");
+        check(!NamedLibrary.matchesStream(new ByteArrayInputStream(Arrays.copyOf(expected,8194)),expected),"stream trailing byte");
+        byte[] changed=expected.clone();changed[4096]^=1;
+        check(!NamedLibrary.matchesStream(new ByteArrayInputStream(changed),expected),"stream mismatch across blocks");
+        check(NamedLibrary.matchesStream(new ByteArrayInputStream(expected){
+            @Override public synchronized int read(byte[] b,int off,int len){return super.read(b,off,Math.min(3,len));}
+        },expected),"stream short reads");
+        check(NamedLibrary.matchesStream(new ByteArrayInputStream(expected){
+            @Override public synchronized int read(byte[] b,int off,int len){return 0;}
+        },expected),"stream zero bulk fallback");
+        try{NamedLibrary.matchesStream(null,expected);throw new AssertionError("null stream");}catch(IOException ok){}
+        try{NamedLibrary.matchesStream(new ByteArrayInputStream(expected){
+            @Override public synchronized int read(byte[] b,int off,int len){return len+1;}
+        },expected);throw new AssertionError("invalid count");}catch(IOException ok){}
+        try{NamedLibrary.matchesStream(new InputStream(){
+            @Override public int read()throws IOException{throw new IOException("read failure");}
+        },expected);throw new AssertionError("provider failure");}catch(IOException ok){}
+    }
     private static void storageRegression()throws Exception{
+        verificationRegression();
         NamedLibrary empty=new NamedLibrary(false);
         check(Arrays.equals(empty.encode(),legacyEncoding(empty,false,0,1)),"empty format unchanged");
         NamedLibrary maps=new NamedLibrary(true).migrate(2,"Карта 🚙",new byte[]{1,2,3},4).favorite(1,5);

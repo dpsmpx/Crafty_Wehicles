@@ -30,7 +30,7 @@ final class LibraryStore {
         // AtomicFile.finishWrite may log rather than throw on some OS releases.
         // Verify persisted bytes before reporting the operation as successful.
         try(FileInputStream in=file.openRead()){
-            if(!java.util.Arrays.equals(bytes,NamedLibrary.readBounded(in,NamedLibrary.MAX_BYTES)))throw new IOException("Library write verification");
+            if(!NamedLibrary.matchesStream(in,bytes))throw new IOException("Library write verification");
         }
     }
     static AtomicFile legacy(File directory,boolean maps,int slot){
