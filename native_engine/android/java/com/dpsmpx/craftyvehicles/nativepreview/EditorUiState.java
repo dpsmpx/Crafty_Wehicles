@@ -7,18 +7,47 @@ import java.util.List;
 // Presentation capabilities only. The native workbench is authoritative.
 final class EditorUiState {
     static final int EDIT=1,MAP=2,PREVIEW=4,VALID=8,SELECTION=16,BEAM=32,PART=64,UNDO=128,REDO=256,GROUP=512,PRECISE=1024,MAP_OBJECT=2048,GROUP_PREVIEW=4096,ERASE_PREVIEW=8192;
-    enum Action {PARTS,TOOLS,SELECTION,WORKSPACE,MAP_TOOLS,MAP_STUDIO,MAP_PROPERTIES,MAP_TRANSFORM,MAP_COORDINATES,ERASE,UNDO,REDO,CONFIRM,CANCEL,SELECT,NODE,CONNECTION,PLACEMENT,ROTATE,GRID,LAYER_UP,LAYER_DOWN}
+    enum Action {PARTS,TOOLS,SELECTION,WORKSPACE,MAP_TOOLS,MAP_STUDIO,MAP_PROPERTIES,MAP_TRANSFORM,MAP_COORDINATES,ERASE,UNDO,REDO,CONFIRM,CANCEL,SELECT,NODE,CONNECTION,PLACEMENT,ROTATE,GRID,LAYER_UP,LAYER_DOWN,MAP_SELECT,MAP_RAISE,MAP_LOWER,MAP_LEVEL,MAP_SURFACE,MAP_GRID,MAP_FIT,MAP_SPAWN,MAP_CHECKPOINT}
     static List<Action> toolbar(int state){
         if(!has(state,EDIT))return Collections.emptyList();
         if(has(state,MAP)){
             if(has(state,PREVIEW))return Arrays.asList(Action.CONFIRM,Action.CANCEL,Action.MAP_COORDINATES,Action.MAP_TOOLS,Action.MAP_STUDIO);
-            if(has(state,SELECTION)&&has(state,MAP_OBJECT))return Arrays.asList(Action.MAP_TOOLS,Action.MAP_PROPERTIES,Action.MAP_TRANSFORM,Action.ERASE,Action.MAP_STUDIO,Action.UNDO,Action.REDO);
-            if(has(state,SELECTION))return Arrays.asList(Action.MAP_TOOLS,Action.MAP_PROPERTIES,Action.ERASE,Action.MAP_STUDIO,Action.UNDO,Action.REDO);
-            return Arrays.asList(Action.MAP_TOOLS,Action.MAP_STUDIO,Action.ERASE,Action.UNDO,Action.REDO);
+            java.util.ArrayList<Action> rows=new java.util.ArrayList<>(Arrays.asList(Action.MAP_TOOLS,Action.MAP_SELECT));
+            if(has(state,SELECTION)){rows.add(Action.MAP_PROPERTIES);if(has(state,MAP_OBJECT))rows.add(Action.MAP_TRANSFORM);}
+            rows.addAll(Arrays.asList(Action.ERASE,Action.UNDO,Action.REDO,Action.MAP_RAISE,Action.MAP_LOWER,Action.MAP_LEVEL,Action.MAP_SURFACE,Action.MAP_GRID,Action.MAP_FIT,Action.MAP_SPAWN,Action.MAP_CHECKPOINT,Action.MAP_STUDIO));
+            return rows;
         }
         if(has(state,PREVIEW)&&has(state,GROUP_PREVIEW))return Arrays.asList(Action.CONFIRM,Action.CANCEL);
         if(has(state,PREVIEW))return Arrays.asList(Action.CONFIRM,Action.CANCEL,Action.ROTATE,Action.PLACEMENT,Action.GRID,Action.LAYER_UP,Action.LAYER_DOWN,Action.TOOLS,Action.UNDO,Action.REDO);
         return Arrays.asList(Action.PARTS,Action.SELECT,Action.NODE,Action.CONNECTION,Action.SELECTION,Action.PLACEMENT,Action.ERASE,Action.UNDO,Action.REDO,Action.GRID,Action.LAYER_UP,Action.LAYER_DOWN,Action.WORKSPACE,Action.TOOLS);
+    }
+    // Persist stable action names, not localized labels or transient positions.
+    static List<Action> parseOrder(String value){
+        java.util.ArrayList<Action> out=new java.util.ArrayList<>();
+        if(value==null||value.length()>4096)return out;
+        for(String token:value.split(","))try{Action a=Action.valueOf(token);if(movable(a)&&!out.contains(a))out.add(a);}catch(IllegalArgumentException ignored){}
+        return out;
+    }
+    static boolean movable(Action a){return a!=Action.CONFIRM&&a!=Action.CANCEL;}
+    static String encodeOrder(List<Action> order){
+        StringBuilder out=new StringBuilder();for(Action a:order)if(movable(a)){if(out.length()>0)out.append(',');out.append(a.name());}return out.toString();
+    }
+    static List<Action> orderedToolbar(int bits,List<Action> order){
+        List<Action> active=toolbar(bits);
+        java.util.ArrayList<Action> result=new java.util.ArrayList<>();
+        for(Action a:active)if(!movable(a))result.add(a);
+        for(Action a:order)if(movable(a)&&active.contains(a)&&!result.contains(a))result.add(a);
+        for(Action a:active)if(!result.contains(a))result.add(a);
+        return result;
+    }
+    static List<Action> moveTool(int bits,List<Action> order,Action selected,int step){
+        java.util.ArrayList<Action> active=new java.util.ArrayList<>(orderedToolbar(bits,order));active.removeIf(a->!movable(a));
+        int from=active.indexOf(selected),to=from+Integer.signum(step);
+        if(from<0||to<0||to>=active.size()||from==to)return new java.util.ArrayList<>(order);
+        java.util.Collections.swap(active,from,to);
+        java.util.ArrayList<Action> result=new java.util.ArrayList<>(active);
+        for(Action a:order)if(movable(a)&&!result.contains(a))result.add(a);
+        return result;
     }
     static boolean has(int state,int flag){return (state&flag)!=0;}
     // Native table order is authoritative, not Java's enumeration order.

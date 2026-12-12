@@ -26,3 +26,5 @@ UX-S05: per-button size and contextual input stability, edge fitting, glyphs and
 UX-S06: direct overflow rail, compact header/editor hint, temporary expanded catalog and regression coverage. S05 integrated. Pending CI and device tests; movable info panels and very dense equipment remain open.
 
 UX-S07: independent safe information anchors and direct vehicle construction toolbar, tests and RU/EN. Based on UX-S06 candidate; physical device checks still pending.
+
+UX-S08: preserve parallel S07, independent editor toolbar order and direct map tools. CI pending; next: real-device geometry tests, arbitrary editor control positions and dense equipment coverage.

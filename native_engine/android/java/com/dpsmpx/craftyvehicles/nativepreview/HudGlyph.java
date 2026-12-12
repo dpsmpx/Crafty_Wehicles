@@ -5,6 +5,10 @@ import java.util.*;
 // Original 24-unit monoline symbols, shared by live HUD and preview.
 // Each stroke is a polyline; no external assets, font or emoji dependency.
 enum HudGlyph {
+    TERRAIN_LEVEL(new int[]{3,12,21,12},new int[]{3,17,8,17,12,15,16,17,21,17}),
+    BRUSH(new int[]{4,16,15,5,20,10,9,21,4,16},new int[]{3,21,8,21}),
+    SPAWN(new int[]{4,20,4,4,18,4,18,12,4,12},new int[]{8,20,18,20,18,16}),
+    CHECKPOINT(new int[]{5,21,5,3,19,3,16,8,19,13,5,13}),
     NODE(new int[]{3,12,8,12},new int[]{16,12,21,12},new int[]{8,8,16,8,16,16,8,16,8,8}),
     LINK(new int[]{4,5,9,5,9,10,4,10,4,5},new int[]{15,14,20,14,20,19,15,19,15,14},new int[]{9,10,15,14}),
     ROTATE(new int[]{4,9,4,3,10,3},new int[]{4,3,15,3,21,9,21,15,15,21,9,21,3,15}),
@@ -57,6 +61,16 @@ enum HudGlyph {
     HudGlyph(int[]... strokes){this.strokes=strokes;}
     static HudGlyph forKey(String key){
         switch(key){
+            case "Move tool left":return LEFT;
+            case "Move tool right":return RIGHT;
+            case "Raise terrain":return LAYER_UP;
+            case "Lower terrain":return LAYER_DOWN;
+            case "Level terrain":return TERRAIN_LEVEL;
+            case "Surface brush":return BRUSH;
+            case "Toggle terrain grid":return GRID;
+            case "Fit map":return EXPAND;
+            case "Vehicle spawn":return SPAWN;
+            case "Checkpoint":return CHECKPOINT;
             case "Select":return SELECTION;
             case "Node / face port":return NODE;
             case "New connection":return LINK;

@@ -10,7 +10,15 @@ public final class EditorUiStateTest {
         check(enabled(EDIT|PREVIEW,Action.ROTATE)&&!enabled(EDIT|PREVIEW|GROUP_PREVIEW,Action.ROTATE)&&!enabled(EDIT|MAP|PREVIEW,Action.ROTATE),"rotation only placement preview");
         check(!enabled(EDIT|PREVIEW|GROUP_PREVIEW,Action.NODE)&&!enabled(EDIT|PREVIEW|GROUP_PREVIEW,Action.GRID),"group transaction keeps tools blocked");
         check(!enabled(EDIT,Action.UNDO)&&enabled(EDIT|UNDO,Action.UNDO),"history enable");
-        check(toolbar(EDIT|MAP).size()==5&&!toolbar(EDIT|MAP).contains(Action.PARTS),"map only");
+        check(toolbar(EDIT|MAP).size()==14&&!toolbar(EDIT|MAP).contains(Action.PARTS),"expanded map only");
+        for(Action tool:new Action[]{Action.MAP_SELECT,Action.MAP_RAISE,Action.MAP_LOWER,Action.MAP_LEVEL,Action.MAP_SURFACE,Action.MAP_GRID,Action.MAP_FIT,Action.MAP_SPAWN,Action.MAP_CHECKPOINT})check(enabled(EDIT|MAP,tool)&&!enabled(EDIT,tool)&&!enabled(EDIT|MAP|PREVIEW,tool),"map context guard");
+        java.util.List<Action> order=parseOrder("GRID,PARTS,GRID,INVALID,CONFIRM");
+        check(order.size()==2&&encodeOrder(order).equals("GRID,PARTS"),"sanitize persisted tool order");
+        check(orderedToolbar(EDIT,order).get(0)==Action.GRID,"custom toolbar order");
+        check(orderedToolbar(EDIT|PREVIEW,order).get(0)==Action.CONFIRM&&orderedToolbar(EDIT|PREVIEW,order).get(1)==Action.CANCEL,"confirmation priority");
+        java.util.List<Action> moved=moveTool(EDIT,order,Action.GRID,1);
+        check(orderedToolbar(EDIT,moved).get(0)==Action.PARTS&&orderedToolbar(EDIT,moved).get(1)==Action.GRID,"move selected tool");
+        check(moveTool(EDIT,order,Action.GRID,-1).equals(order),"do not move beyond edge");
         check(!enabled(EDIT|MAP,Action.ERASE)&&enabled(EDIT|MAP|SELECTION,Action.ERASE),"map selection");
         check(toolbar(EDIT|PREVIEW).contains(Action.CANCEL)&&!enabled(EDIT|PREVIEW,Action.CONFIRM),"invalid preview");
         check(enabled(EDIT|PREVIEW|VALID,Action.CONFIRM)&&!toolbar(EDIT).contains(Action.CONFIRM),"valid preview only");

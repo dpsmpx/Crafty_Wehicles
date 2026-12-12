@@ -293,6 +293,8 @@ final class UiLanguage {
         RU.put("Game information","Игровая информация");
         RU.put("Details","Подробности");
         RU.put("Edit control layout","Переместить кнопки");RU.put("Apply control layout","Сохранить раскладку");
+        RU.put("Move tool left","Переместить инструмент влево");RU.put("Move tool right","Переместить инструмент вправо");
+        RU.put("Select a tool and move it left or right. Apply saves; Back cancels. Hold Apply to reset.","Выберите инструмент и переместите его влево или вправо. Галочка сохраняет, Назад отменяет. Удержание галочки — сброс.");
         RU.put("Drag buttons; tap Apply to save, Back to cancel. Hold Apply to reset.","Перетаскивайте кнопки. Галочка — сохранить, Назад — отменить. Удержание галочки — сброс.");
         RU.put("Edit control layout in the game to move individual buttons.","Для перемещения отдельных кнопок откройте редактор раскладки в игре.");
         RU.put("Decrease selected control size","Уменьшить выбранную кнопку");RU.put("Increase selected control size","Увеличить выбранную кнопку");

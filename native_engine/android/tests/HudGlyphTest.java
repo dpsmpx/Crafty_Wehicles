@@ -20,6 +20,7 @@ public final class HudGlyphTest {
         for(String key:new String[]{"Decrease selected control size","Increase selected control size","Reload selected group","Gear +","Gear -","Attach nearest cargo","Reel in 1 m","Pay out 1 m","Stop","Release cargo","Group 1"})check(HudGlyph.forKey(key)!=null);
         for(String key:new String[]{"Expand parts catalog","Collapse parts catalog","Close parts catalog"})check(HudGlyph.forKey(key)!=null);
         for(String key:new String[]{"Select","Node / face port","New connection","Placement settings","Rotate placement","Toggle construction grid","Construction layer up","Construction layer down"})check(HudGlyph.forKey(key)!=null);
+        for(String key:new String[]{"Move tool left","Move tool right","Raise terrain","Lower terrain","Level terrain","Surface brush","Toggle terrain grid","Fit map","Vehicle spawn","Checkpoint"})check(HudGlyph.forKey(key)!=null);
         System.out.println("HUD glyph mapping and geometry passed");
     }
 }

@@ -110,6 +110,9 @@ public final class NativeActivity extends Activity {
     private int renderedGameFlags=-1;
     private FrameLayout mainMenu;
     private LinearLayout editorToolbar;
+    private HorizontalScrollView editorToolScroll;
+    private EditorUiState.Action selectedEditorTool;
+    private java.util.List<EditorUiState.Action> vehicleToolOrder=new java.util.ArrayList<>(),mapToolOrder=new java.util.ArrayList<>(),editorToolDraft=new java.util.ArrayList<>();
     private TextView mapStatus;
     private EditorUiState.MapHud mapStatusModel;
     private String lastMapHudOnGl=""; // GL thread only
@@ -1069,6 +1072,11 @@ public final class NativeActivity extends Activity {
     }
     private void updateLayoutSizeButtons(){
         if(layoutMinus==null||layoutPlus==null)return;
+        if(editing&&layoutEditing){
+            java.util.ArrayList<EditorUiState.Action> active=new java.util.ArrayList<>(EditorUiState.orderedToolbar(renderedEditorBits,editorToolDraft));active.removeIf(a->!EditorUiState.movable(a));
+            int selected=active.indexOf(selectedEditorTool);
+            layoutMinus.setEnabled(selected>0);layoutPlus.setEnabled(selected>=0&&selected<active.size()-1);return;
+        }
         boolean enabled=layoutEditing&&selectedControl!=null;
         layoutMinus.setEnabled(enabled);layoutPlus.setEnabled(enabled);
         if(enabled){ControlPlacement.Position p=savedControl(selectedControl);int scale=p==null?100:p.scale;
@@ -1078,7 +1086,12 @@ public final class NativeActivity extends Activity {
         }
     }
     private void resizeSelectedControl(int delta){
-        if(!layoutEditing||selectedControl==null||dragButton!=null)return;
+        if(!layoutEditing)return;
+        if(editing){
+            if(selectedEditorTool!=null){editorToolDraft=EditorUiState.moveTool(renderedEditorBits,editorToolDraft,selectedEditorTool,delta);refreshEditorToolbar(true);}
+            return;
+        }
+        if(selectedControl==null||dragButton!=null)return;
         Button b=controlButtons.get(selectedControl);if(b==null||b.getVisibility()!=View.VISIBLE)return;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)b.getLayoutParams();
         ControlPlacement.Position previous=savedControl(selectedControl);
@@ -1097,20 +1110,27 @@ public final class NativeActivity extends Activity {
         if(reportDock!=null)reportDock.setAnchor(reportAnchor);
     }
     private void toggleControlLayout(){
-        if(editing||paused||modePending||menuVisible())return;
+        if(paused||modePending||menuVisible())return;
         if(layoutEditing){finishControlLayout(true);return;}
         clearInput();layoutEditing=true;layoutReset=false;controlDraft.clear();selectedControl=null;
         originalMetricsAnchor=metricsAnchor;originalReportAnchor=reportAnchor;
-        metricsDock.setEditing(true);reportDock.setEditing(true);
+        if(editing){
+            closePartBrowser();closeInspector();selectedEditorTool=null;
+            editorToolDraft=new java.util.ArrayList<>(mapEditing?mapToolOrder:vehicleToolOrder);
+            applyButtonLabel(layoutMinus,"Move tool left");applyButtonLabel(layoutPlus,"Move tool right");refreshEditorToolbar(true);
+        }else{metricsDock.setEditing(true);reportDock.setEditing(true);}
         layoutMinus.setVisibility(View.VISIBLE);layoutPlus.setVisibility(View.VISIBLE);updateLayoutSizeButtons();hud.requestLayout();
         applyButtonLabel(layoutButton,"Apply control layout");
-        Toast.makeText(this,tr("Drag buttons or slide the information panels sideways. Select a button to resize. Apply saves; Back cancels."),Toast.LENGTH_LONG).show();
+        Toast.makeText(this,tr(editing?"Select a tool and move it left or right. Apply saves; Back cancels. Hold Apply to reset.":"Drag buttons or slide the information panels sideways. Select a button to resize. Apply saves; Back cancels."),Toast.LENGTH_LONG).show();
     }
     private void finishControlLayout(boolean save){
         if(!layoutEditing)return;
         if(dragButton!=null){dragButton.setTranslationX(0);dragButton.setTranslationY(0);dragButton.setPressed(false);dragButton=null;}
         dragPointer=-1;
-        if(save){
+        if(save&&editing){
+            if(mapEditing)mapToolOrder=new java.util.ArrayList<>(editorToolDraft);else vehicleToolOrder=new java.util.ArrayList<>(editorToolDraft);
+            prefs.edit().putString(mapEditing?"hud_map_tools":"hud_vehicle_tools",EditorUiState.encodeOrder(editorToolDraft)).apply();
+        }else if(save){
             SharedPreferences.Editor change=prefs.edit();
             if(layoutReset)for(String key:prefs.getAll().keySet())if(key.startsWith("hud_control:"))change.remove(key);
             for(java.util.Map.Entry<String,ControlPlacement.Position> entry:controlDraft.entrySet())change.putString("hud_control:"+entry.getKey(),entry.getValue().encode());
@@ -1119,7 +1139,9 @@ public final class NativeActivity extends Activity {
         metricsDock.setEditing(false);reportDock.setEditing(false);applyPanelAnchors();
         layoutEditing=false;layoutReset=false;controlDraft.clear();selectedControl=null;clearInput();
         layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);hud.requestLayout();
-        applyButtonLabel(layoutButton,"Edit control layout");refreshQuickActions(true);
+        applyButtonLabel(layoutButton,"Edit control layout");
+        applyButtonLabel(layoutMinus,"Decrease selected control size");applyButtonLabel(layoutPlus,"Increase selected control size");
+        selectedEditorTool=null;editorToolDraft.clear();refreshEditorToolbar(true);refreshQuickActions(true);
     }
     private void settingsTouch(LinearLayout form,SettingsDraft transaction){
         TouchLayout[] draft={transaction.touch};
@@ -1491,7 +1513,7 @@ public final class NativeActivity extends Activity {
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             latestFps="FPS --";refreshHudChrome();
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
-            layoutButton.setVisibility(editing?View.GONE:View.VISIBLE);
+            layoutButton.setVisibility(View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
             mapStatusModel=null;renderMapStatus();
             refreshEditorToolbar(false);
@@ -4155,7 +4177,8 @@ public final class NativeActivity extends Activity {
         if(!force&&renderedEditorBits==bits)return;
         renderedEditorBits=bits;
         editorToolbar.removeAllViews();
-        for(EditorUiState.Action action:EditorUiState.toolbar(bits)){
+        java.util.List<EditorUiState.Action> order=layoutEditing?editorToolDraft:mapEditing?mapToolOrder:vehicleToolOrder;
+        for(EditorUiState.Action action:EditorUiState.orderedToolbar(bits,order)){
             String key;Runnable run;
             switch(action){
                 case PARTS:key="Parts";run=()->partBrowser();break;
@@ -4171,6 +4194,15 @@ public final class NativeActivity extends Activity {
                 case SELECTION:key=EditorUiState.has(bits,EditorUiState.SELECTION)?"Properties":"Selection";run=()->selectionPanel();break;
                 case WORKSPACE:key="Workspace";run=()->workspaceMenu();break;
                 case MAP_TOOLS:key="Map tools";run=()->mapToolMenu();break;
+                case MAP_SELECT:key="Select";run=()->editCommand("map_tool","select");break;
+                case MAP_RAISE:key="Raise terrain";run=()->editCommand("map_tool","raise");break;
+                case MAP_LOWER:key="Lower terrain";run=()->editCommand("map_tool","lower");break;
+                case MAP_LEVEL:key="Level terrain";run=()->editCommand("map_tool","level");break;
+                case MAP_SURFACE:key="Surface brush";run=()->editCommand("map_paint_get","");break;
+                case MAP_GRID:key="Toggle terrain grid";run=()->editCommand("map_view","grid");break;
+                case MAP_FIT:key="Fit map";run=()->editCommand("map_view","fit");break;
+                case MAP_SPAWN:key="Vehicle spawn";run=()->editCommand("map_tool","spawn");break;
+                case MAP_CHECKPOINT:key="Checkpoint";run=()->editCommand("map_tool","goal");break;
                 case MAP_STUDIO:key="Map studio";run=()->openMapStudio();break;
                 case MAP_PROPERTIES:key="Properties";run=()->editCommand("map_selection_ui","");break;
                 case MAP_TRANSFORM:key="Transform";run=()->editCommand("map_transform_ui","");break;
@@ -4182,9 +4214,14 @@ public final class NativeActivity extends Activity {
                 default:key=EditorUiState.has(bits,EditorUiState.ERASE_PREVIEW)?"Cancel deletion":EditorUiState.has(bits,EditorUiState.GROUP_PREVIEW)?"Cancel transform":"Cancel placement";run=()->editCommand("placement_cancel","");break;
             }
             Button b=compactHudButton(key,()->{if(editing&&!paused&&!modePending&&EditorUiState.enabled(editorStateBits,action))run.run();},action==EditorUiState.Action.CONFIRM);
-            b.setEnabled(EditorUiState.enabled(bits,action));
+            if(layoutEditing&&editing){
+                b.setEnabled(EditorUiState.movable(action));
+                b.setOnClickListener(v->{if(layoutEditing&&editing){selectedEditorTool=action;refreshEditorToolbar(true);}});
+                if(action==selectedEditorTool){CvUiStyle.button(b,dp(9),dp(1),255,true,false);b.post(()->{if(layoutEditing&&editorToolScroll!=null&&b.getParent()==editorToolbar)editorToolScroll.smoothScrollTo(Math.max(0,b.getLeft()-dp(48)),0);});}
+            }else b.setEnabled(EditorUiState.enabled(bits,action));
             editorToolbar.addView(b,compactHudParams(key));
         }
+        if(layoutEditing&&editing)updateLayoutSizeButtons();
         hud.requestLayout();
     }
     private void editorChoices(String title,String[] names,Runnable[] actions,boolean map){
@@ -6269,6 +6306,7 @@ public final class NativeActivity extends Activity {
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
         partPinned=prefs.getBoolean("construction_palette_pin",false);
         metricsAnchor=HudMetrics.anchor(prefs.getInt("hud_metrics_anchor",0));reportAnchor=HudMetrics.anchor(prefs.getInt("hud_report_anchor",100));
+        vehicleToolOrder=EditorUiState.parseOrder(prefs.getString("hud_vehicle_tools",""));mapToolOrder=EditorUiState.parseOrder(prefs.getString("hud_map_tools",""));
         replayAuto=prefs.getBoolean("replayAuto",false);replayLanAuto=prefs.getBoolean("replayLanAuto",false);replayLimit=ReplayStore.limit(prefs.getInt("replayLimit",ReplayStore.DEFAULT_LIMIT));
         replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
         replayJournal=new ReplayJournal(new File(getFilesDir(),"native-replay-journals"),careerSession);
@@ -6425,7 +6463,7 @@ public final class NativeActivity extends Activity {
         modeButton=hudAction("Garage",()->switchMode());
         layoutButton=compactHudButton("Edit control layout",()->{},false);
         layoutButton.setOnClickListener(v->toggleControlLayout());
-        layoutButton.setOnLongClickListener(v->{if(!layoutEditing)return false;layoutReset=true;controlDraft.clear();selectedControl=null;metricsAnchor=0;reportAnchor=100;applyPanelAnchors();applyTouchLayout();return true;});
+        layoutButton.setOnLongClickListener(v->{if(!layoutEditing)return false;if(editing){editorToolDraft.clear();selectedEditorTool=null;refreshEditorToolbar(true);return true;}layoutReset=true;controlDraft.clear();selectedControl=null;metricsAnchor=0;reportAnchor=100;applyPanelAnchors();applyTouchLayout();return true;});
         layoutMinus=compactHudButton("Decrease selected control size",()->{},false);layoutPlus=compactHudButton("Increase selected control size",()->{},false);
         layoutMinus.setOnClickListener(v->resizeSelectedControl(-10));layoutPlus.setOnClickListener(v->resizeSelectedControl(10));
         layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);
@@ -6460,7 +6498,8 @@ public final class NativeActivity extends Activity {
         mapStatus.setPadding(dp(6),dp(2),dp(6),dp(2));mapStatus.setBackgroundColor(0xe0223441);mapStatus.setVisibility(View.GONE);
         editorPanel.addView(mapStatus,new LinearLayout.LayoutParams(-2,-2));
         editorToolbar=new LinearLayout(this);editorToolbar.setOrientation(LinearLayout.HORIZONTAL);editorToolbar.setGravity(Gravity.CENTER_VERTICAL);
-        editorPanel.addView(compactHudScroll(editorToolbar),new LinearLayout.LayoutParams(-2,-2));refreshEditorToolbar(true);
+        editorToolScroll=compactHudScroll(editorToolbar);editorToolScroll.setHorizontalScrollBarEnabled(true);
+        editorPanel.addView(editorToolScroll,new LinearLayout.LayoutParams(-2,-2));refreshEditorToolbar(true);
         editorPanel.setVisibility(View.GONE);
         hud.addView(editorPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         Runnable fitStatus=()->{
