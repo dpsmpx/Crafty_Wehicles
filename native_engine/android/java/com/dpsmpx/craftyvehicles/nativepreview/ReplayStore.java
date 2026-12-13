@@ -11,6 +11,10 @@ final class ReplayStore {
     static final int DEFAULT_LIMIT=50,MAX_LIMIT=200,MAX_ARCHIVE=32*1024*1024;
     static final long TOTAL_LIMIT=512L*1024*1024;
     private static final Pattern NAME=Pattern.compile("([rf])_([0-9a-f]{32}_[1-9][0-9]{0,18})_([0-9]{1,10})_([0-9]{1,5})_([0-9]{1,5})_([am])\\.crp");
+    private static final Pattern CAMERA_ID=Pattern.compile("[0-9a-f]{32}_[1-9][0-9]{0,18}");
+    private static final Pattern CAMERA_NAME=Pattern.compile("[0-9a-f]{32}_[1-9][0-9]{0,18}\\.cvc(?:\\.part)?");
+    private static final Pattern SHARE_TOKEN=Pattern.compile("[0-9a-f]{32}");
+    private static final Pattern SHARE_NAME=Pattern.compile("[0-9a-f]{32}\\.crp(?:\\.part)?");
     final File directory;
     ReplayStore(File directory){this.directory=directory;}
     static int limit(int requested){return Math.max(1,Math.min(MAX_LIMIT,requested));}
@@ -22,29 +26,36 @@ final class ReplayStore {
         }
         boolean valid(){return duration<=1800000000L&&count>=1&&count<=36001&&missed<=36000&&bytes>=12&&bytes<=MAX_ARCHIVE;}
     }
-    private List<Entry> scan(){
-        ArrayList<Entry> list=new ArrayList<>();File[] files=directory.listFiles();if(files==null)return list;
+    private List<Entry> scan(){return scan(directory.listFiles(),null);}
+    // Keep identical ordering (including stable ties) for duplicate IDs, but
+    // avoid constructing unrelated metadata for single-record operations.
+    private List<Entry> scanId(String id){
+        return id==null?Collections.emptyList():scan(directory.listFiles(),id);
+    }
+    private List<Entry> scan(File[] files,String onlyId){
+        ArrayList<Entry> list=new ArrayList<>();if(files==null)return list;
         for(File f:files){
             Matcher m=NAME.matcher(f.getName());
-            if(f.isFile()&&m.matches()){Entry e=new Entry(f,m);if(e.valid())list.add(e);}
+            if(m.matches()&&(onlyId==null||onlyId.equals(m.group(2)))&&f.isFile()){Entry e=new Entry(f,m);if(e.valid())list.add(e);}
         }
         list.sort((a,b)->{int time=Long.compare(b.modified,a.modified);return time!=0?time:b.id.compareTo(a.id);});return list;
     }
     synchronized List<Entry> entries(){synchronized(ReplayStore.class){
-        List<Entry> rows=scan();cleanupCameraOrphans(rows);return rows;
+        File[] files=directory.listFiles();
+        List<Entry> rows=scan(files,null);cleanupCameraOrphans(rows,files);return rows;
     }}
-    private static boolean cameraId(String id){return id!=null&&id.matches("[0-9a-f]{32}_[1-9][0-9]{0,18}");}
+    private static boolean cameraId(String id){return id!=null&&CAMERA_ID.matcher(id).matches();}
     private File cameraFile(String id){return new File(directory,id+".cvc");}
     private void removeCamera(String id){
         if(!cameraId(id))return;
         cameraFile(id).delete();new File(directory,id+".cvc.part").delete();
     }
-    private void cleanupCameraOrphans(List<Entry> rows){
+    private void cleanupCameraOrphans(List<Entry> rows,File[] files){
+        if(files==null)return;
         Set<String> live=new HashSet<>();for(Entry e:rows)live.add(e.id);
-        File[] files=directory.listFiles();if(files==null)return;
         for(File f:files){
             String name=f.getName();
-            if(!f.isFile()||!name.matches("[0-9a-f]{32}_[1-9][0-9]{0,18}\\.cvc(?:\\.part)?"))continue;
+            if(!CAMERA_NAME.matcher(name).matches()||!f.isFile())continue;
             String id=name.substring(0,name.indexOf('.'));
             if(!live.contains(id))f.delete();
         }
@@ -52,7 +63,7 @@ final class ReplayStore {
     ReplayCameraPath readCamera(String id)throws IOException{
         synchronized(ReplayStore.class){
             if(!cameraId(id))throw new IOException("Camera ID");
-            for(Entry e:scan())if(e.id.equals(id)){
+            for(Entry e:scanId(id)){
                 File file=cameraFile(id);
                 if(!file.exists())return ReplayCameraPath.EMPTY;
                 long length=file.length();if(length<32||length>ReplayCameraFile.MAX_BYTES)throw new IOException("Camera size");
@@ -68,7 +79,7 @@ final class ReplayStore {
     boolean saveCamera(String id,ReplayCameraPath path){
         synchronized(ReplayStore.class){
             if(!cameraId(id)||path==null)return false;
-            for(Entry e:scan())if(e.id.equals(id)){
+            for(Entry e:scanId(id)){
                 File target=cameraFile(id),temp=new File(directory,id+".cvc.part");
                 if(path.size()==0){
                     if(temp.exists()&&!temp.delete())return false;
@@ -112,7 +123,7 @@ final class ReplayStore {
     // A recovered prefix retains its original recording identity; never
     // replace a completed archive or evict another recording.
     boolean hasRecording(String id){
-        synchronized(ReplayStore.class){for(Entry e:scan())if(e.id.equals(id))return true;return false;}
+        synchronized(ReplayStore.class){for(Entry e:scanId(id))return true;return false;}
     }
     String recoverValidated(String session,ReplayStatus status,byte[] bytes,int requestedLimit){
         return commit(session,status,bytes,requestedLimit,false);
@@ -124,7 +135,7 @@ final class ReplayStore {
     }
     private String commit(String session,ReplayStatus status,byte[] bytes,int requestedLimit,boolean evict){
         synchronized(ReplayStore.class){
-            if(session==null||!session.matches("[0-9a-f]{32}")||status==null||!status.pending()||bytes==null||bytes.length!=status.bytes||!validArchive(bytes,status.count))return "Invalid replay archive";
+            if(session==null||!SHARE_TOKEN.matcher(session).matches()||status==null||!status.pending()||bytes==null||bytes.length!=status.bytes||!validArchive(bytes,status.count))return "Invalid replay archive";
             String id=session+"_"+status.serial;
             String name="r_"+id+"_"+status.duration+"_"+status.count+"_"+status.missed+"_"+(status.automatic?"a":"m")+".crp";
             if(!directory.isDirectory()&&!directory.mkdirs())return "Replay directory unavailable";
@@ -169,7 +180,7 @@ final class ReplayStore {
     // Copy under the same lock as deletion/eviction. Playback/export owns bytes.
     byte[] read(String id){
         synchronized(ReplayStore.class){
-            for(Entry entry:scan())if(entry.id.equals(id)){
+            for(Entry entry:scanId(id)){
                 try(InputStream in=new BufferedInputStream(new FileInputStream(entry.file))){
                     byte[] data=new byte[(int)entry.bytes];int offset=0;
                     while(offset<data.length){int n=in.read(data,offset,data.length-offset);if(n<=0)return null;offset+=n;}
@@ -230,7 +241,7 @@ final class ReplayStore {
     }
     static final long SHARE_TTL=24L*60*60*1000;
     static final int SHARE_LIMIT=4;
-    private static boolean shareToken(String token){return token!=null&&token.matches("[0-9a-f]{32}");}
+    private static boolean shareToken(String token){return token!=null&&SHARE_TOKEN.matcher(token).matches();}
     static File sharedFile(File dir,String token,long now){
         synchronized(ReplayStore.class){
             if(!shareToken(token))return null;
@@ -248,7 +259,7 @@ final class ReplayStore {
             int count=0;long used=0;
             for(File f:files){
                 String name=f.getName();
-                if(!f.isFile()||!name.matches("[0-9a-f]{32}\\.crp(?:\\.part)?"))continue;
+                if(!SHARE_NAME.matcher(name).matches()||!f.isFile())continue;
                 long age=now-f.lastModified();
                 if((age<0||age>=SHARE_TTL||name.endsWith(".part"))&&f.delete())continue;
                 count++;used+=f.length();
@@ -267,7 +278,7 @@ final class ReplayStore {
     }
     boolean favorite(String id,boolean value){
         synchronized(ReplayStore.class){
-            for(Entry e:scan())if(e.id.equals(id)){
+            for(Entry e:scanId(id)){
                 if(e.favorite==value)return true;
                 File next=new File(directory,(value?"f":"r")+e.file.getName().substring(1));
                 return !next.exists()&&e.file.renameTo(next);
@@ -276,7 +287,7 @@ final class ReplayStore {
         }
     }
     boolean remove(String id){
-        synchronized(ReplayStore.class){for(Entry e:scan())if(e.id.equals(id)){
+        synchronized(ReplayStore.class){for(Entry e:scanId(id)){
             if(!e.file.delete())return false;
             removeCamera(id);return true;
         }return false;}

@@ -56,6 +56,25 @@ public final class ReplayStoreTest {
             List<ReplayStore.Entry> imported=store.entries();
             check(imported.stream().anyMatch(x->!x.id.startsWith(uuid)&&Arrays.equals(store.read(x.id),bytes)),"import bytes preserved");
             check(imported.stream().anyMatch(x->x.favorite&&x.id.equals(uuid+"_1")),"import protects favorites");
+            ReplayLibraryModel model=new ReplayLibraryModel(imported,Locale.US,TimeZone.getTimeZone("UTC"));
+            check(model.count==3&&model.totalBytes==72,"presentation count and total");
+            check(model.group(true).size()==1&&model.group(true).get(0).id.equals(uuid+"_1"),"favorite group");
+            ArrayList<ReplayStore.Entry> ordinary=new ArrayList<>();
+            for(ReplayStore.Entry entry:imported)if(!entry.favorite)ordinary.add(entry);
+            check(model.group(false).equals(ordinary),"stable recent order");
+            java.text.SimpleDateFormat expectedDate=new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US);
+            expectedDate.setTimeZone(TimeZone.getTimeZone("UTC"));
+            ReplayStore.Entry row=ordinary.get(0);
+            check(model.metadata(row).equals(expectedDate.format(new Date(row.modified))+" · 0:00 · 24 B"),"metadata parity");
+            check(ReplayLibraryModel.size(1023).equals("1023 B")&&ReplayLibraryModel.size(1024).equals("1.0 KiB")&&
+                ReplayLibraryModel.size(1048576).equals("1.0 MiB"),"size unit boundaries");
+            imported.clear();
+            check(model.count==3&&model.group(false).size()==2,"snapshot isolated from caller");
+            boolean immutable=false;try{model.group(true).clear();}catch(UnsupportedOperationException ex){immutable=true;}
+            check(immutable,"immutable group");
+            ReplayLibraryModel empty=new ReplayLibraryModel(Collections.emptyList(),Locale.US,TimeZone.getTimeZone("UTC"));
+            check(empty.count==0&&empty.totalBytes==0&&empty.group(true).isEmpty()&&empty.group(false).isEmpty(),"empty presentation");
+            check(store.read(null)==null&&!store.hasRecording(null)&&!store.favorite(null,true)&&!store.remove(null),"null ID rejected");
             check(Arrays.equals(ReplayStore.readDocument(new ByteArrayInputStream(bytes)),bytes),"document bytes");
             InputStream oversize=new InputStream(){
                 int remaining=ReplayStore.MAX_ARCHIVE+1;
@@ -94,6 +113,8 @@ public final class ReplayStoreTest {
             check(store.save(uuid,c,bytes,4)==null&&store.readCamera(uuid+"_3").size()==0,"new archive has no orphan path");
             File orphan=new File(dir,uuid+"_99.cvc");Files.write(orphan.toPath(),original);store.entries();
             check(!orphan.exists(),"orphan cleanup");
+            File orphanPart=new File(dir,uuid+"_99.cvc.part");Files.write(orphanPart.toPath(),original);store.entries();
+            check(!orphanPart.exists()&&sidecar.exists(),"orphan part cleanup preserves live camera");
             bytes[10]^=1;check(store.importValidated(a,bytes,4)!=null&&store.entries().size()==4,"damaged import without eviction");
             check(store.save(uuid,b,bytes,1)!=null&&store.entries().size()==4,"reject damaged archive without eviction");
         }finally{for(File file:dir.listFiles())file.delete();dir.delete();}

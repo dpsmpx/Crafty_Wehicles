@@ -84,3 +84,5 @@ CV-OPT-07 CI 49118349868 Android success, host/Windows still running at OPT-08 c
 CV-OPT-07 CI 49118349868 success. CV-OPT-08 CI 49118943984 Windows compilation failed (PlantSelection::near SDK macro), Linux/Android passed. CV-OPT-09 renames enum, modularizes HUD delivery/translation and adds JVM tests; CI pending. No release.
 
 CV-OPT-09 CI 49120788547 success, OPT-08 Windows issue resolved. CV-OPT-10 dialog-scoped search indices and library presentation model, immutable metadata payload sharing, JVM regressions. CI pending. No release.
+
+CV-OPT-10 CI 49122176912 success (four required jobs). CV-OPT-11 extracts replay library presentation and narrows file metadata scans, with JVM regressions. CI pending. Main unchanged; no release.

@@ -2341,26 +2341,21 @@ public final class NativeActivity extends Activity {
         else dialog.setPositiveButton(tr("Start fragment recording"),(d,w)->editCommand("replay_start",""));
         dialog.show();
     }
-    private String replaySize(long bytes){
-        if(bytes<1024)return bytes+" B";
-        return String.format(java.util.Locale.ROOT,"%.1f %s",bytes>=1048576?bytes/1048576.0:bytes/1024.0,bytes>=1048576?"MiB":"KiB");
-    }
     private void showReplayLibrary(){
         if(paused||isDestroyed()||replayStore==null)return;
-        java.util.List<ReplayStore.Entry> rows=replayStore.entries();
+        ReplayLibraryModel model=new ReplayLibraryModel(replayStore.entries(),java.util.Locale.getDefault(),java.util.TimeZone.getDefault());
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
-        menuNote(body,tr("Replay library")+" · "+rows.size()+" · "+replaySize(ReplayStore.total(rows)));
+        menuNote(body,tr("Replay library")+" · "+model.count+" · "+ReplayLibraryModel.size(model.totalBytes));
         menuNote(body,"Recorded scenes, terrain, synthesized sound and available objective state. Older recordings may lack terrain or objectives.");
-        if(rows.isEmpty())menuNote(body,"No saved replays");
+        if(model.count==0)menuNote(body,"No saved replays");
         AlertDialog[] holder={null};
         menuRow(body,"Import replay file",()->{holder[0].dismiss();chooseReplayDocument(null);},
             "Recover completed replays",()->{holder[0].dismiss();recoverReplayFiles();});
         for(boolean favorite:new boolean[]{true,false}){
-            boolean heading=false;
-            for(ReplayStore.Entry e:rows){
-                if(e.favorite!=favorite)continue;
-                if(!heading){menuNote(body,favorite?"Favorites":"Recent replays");heading=true;}
-                menuNote(body,new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(e.modified))+" · "+ReplayStatus.clock(e.duration)+" · "+replaySize(e.bytes));
+            java.util.List<ReplayStore.Entry> group=model.group(favorite);
+            if(!group.isEmpty())menuNote(body,favorite?"Favorites":"Recent replays");
+            for(ReplayStore.Entry e:group){
+                menuNote(body,model.metadata(e));
                 menuNote(body,tr(e.automatic?"Automatic run":"Manual fragment")+" · "+e.count+" "+tr("Scene samples")+" · "+tr("Missed sample intervals")+": "+e.missed);
                 menuRow(body,"Watch replay",()->{holder[0].dismiss();openReplayViewer(e);},
                     "Export replay file",()->{holder[0].dismiss();chooseReplayDocument(e.id);});
