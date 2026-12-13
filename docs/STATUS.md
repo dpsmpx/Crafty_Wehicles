@@ -48,3 +48,5 @@ CV-SUS-02D: S02C run 49079132554 Android green, host 74/75 (legacy CRF1 fixture)
 S02D green (49080171152). S02E implements a 3-cell paired axle crossmember, optional synchronized suspension settings for both hubs and atomic editor/physics regressions. CI pending. No release.
 
 S02E CI 49081369521: Linux 74/75, gallery fixture count mismatch; Windows and Android passed. S02F fixes gallery bounds, filters invalid fracture attachment faces, refreshes surviving mount geometry in block/hybrid fracture and adds paired axle destruction and loaded graded-ramp tests. New CI pending; no merge or release.
+
+S02F CI 49083692830: Linux 74/75 (remaining stale hard-coded material catalog count), Windows and Android green. S03A removes redundant fixed count, adds geometry-only clearance and angle diagnostics, design comparison, reverse loaded ramp and asymmetric ballast regressions. CI pending.

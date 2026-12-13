@@ -23,6 +23,26 @@ int main(){
         wheels.front().rest+=0.1;check(!en::static_axles(wheels,{},600),"unequal contact height rejected");
         wheels.front().rest-=0.1;wheels.front().owner=2;check(!en::static_axles(wheels,{},600),"multiple bodies rejected");
     }
+    {
+        std::vector<WheelState> wheels;
+        for(double z:{-1.,1.})for(double x:{-2.,2.}){
+            WheelState w;w.owner=1;w.mount={x,0,z};w.rest=0.6;w.travel=0.24;wheels.push_back(w);
+        }
+        const std::vector<Aabb> solids{{{-1.5,-0.5,-1.5},{1.5,1.5,1.5}}};
+        const auto c=en::clearance_envelope(wheels,solids);
+        check(c&&std::abs(c->rest-0.59)<1e-9&&std::abs(c->compressed-0.35)<1e-9&&std::abs(c->extended-0.83)<1e-9,"clearance physical tire radius and stroke");
+        check(c->approach>49&&c->approach<51&&std::abs(c->approach-c->departure)<1e-9,"symmetric approach/departure");
+        auto raised=wheels;for(auto& w:raised)w.rest+=0.2;
+        const auto high=en::clearance_envelope(raised,solids);
+        check(high&&std::abs(high->rest-c->rest-0.2)<1e-9&&high->approach>c->approach,"lift increases envelope");
+        raised.front().rest+=0.1;check(!en::clearance_envelope(raised,solids),"unequal nominal planes rejected");
+        raised=wheels;raised.front().owner=2;check(!en::clearance_envelope(raised,solids),"articulated envelope rejected");
+        check(!en::clearance_envelope(wheels,{}),"empty solid envelope rejected");
+        auto rover=en::preset("rover");check(bool(rover),"clearance report fixture");
+        auto s=en::inspect(*rover);
+        check(s&&s->clearance&&std::abs(s->clearance->rest-0.59)<1e-9,"rover nominal clearance");
+        check(cv::editor::design_report(*rover).find("Nominal clearance (m):")!=std::string::npos,"clearance report exposed");
+    }
     for(auto key:{"rover","tow","carrier","crane"}){
         auto d=en::preset(key);check(bool(d),key);
         auto s=en::inspect(*d);check(s&&s->playable&&s->mass>0&&s->wheels==6&&s->driven==4&&s->steering==2,"diagnostics");

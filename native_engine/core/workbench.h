@@ -97,6 +97,14 @@ inline std::string design_report(const Design& design){
             report+="\nStatic axle estimate: "+std::string(s->axle_estimate?"Level plane, linear springs, all wheels loaded":"Unavailable for this geometry");
             if(s->axle_estimate)for(const auto& row:*s->axle_estimate)
                 report+="\nAxle Z (m) / load (kg equivalent): "+std::to_string(row.z)+" / "+std::to_string(row.kg);
+            if(s->clearance){
+                const auto& c=*s->clearance;
+                report+="\nNominal clearance (m): "+std::to_string(c.rest)+
+                    "\nConservative compression clearance (m): "+std::to_string(c.compressed)+
+                    "\nCommon extension clearance (m): "+std::to_string(c.extended)+
+                    "\nNominal approach / departure (deg): "+std::to_string(c.approach)+" / "+std::to_string(c.departure);
+            }else report+="\nNominal clearance (m): N/A";
+            report+="\nClearance note: Geometry only; excludes sag and tire deformation";
             if(s->playable){
                 report+="\nHeat-generating modules: "+std::to_string(s->heat_modules)+
                     "\nPowered radiators: "+std::to_string(s->radiators)+
@@ -129,6 +137,13 @@ inline std::string compare_designs(const Design& saved,const Design& current){
     row("Beam cost",a->beam_cost,b->beam_cost);
     if(a->support_valid&&b->support_valid)row("Static support margin (m)",a->support_margin,b->support_margin);
     else report+="\nStatic support margin (m): N/A";
+    if(a->clearance&&b->clearance){
+        row("Nominal clearance (m)",a->clearance->rest,b->clearance->rest);
+        row("Conservative compression clearance (m)",a->clearance->compressed,b->clearance->compressed);
+        row("Common extension clearance (m)",a->clearance->extended,b->clearance->extended);
+        row("Nominal approach (deg)",a->clearance->approach,b->clearance->approach);
+        row("Nominal departure (deg)",a->clearance->departure,b->clearance->departure);
+    }else report+="\nNominal clearance (m): N/A";
     if(a->playable&&b->playable){
         row("Powered radiators",static_cast<double>(a->radiators),static_cast<double>(b->radiators));
         row("Heat modules without same-body radiator",static_cast<double>(a->heat_without_radiator),static_cast<double>(b->heat_without_radiator));

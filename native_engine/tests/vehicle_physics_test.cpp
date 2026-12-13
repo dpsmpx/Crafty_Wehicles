@@ -531,12 +531,12 @@ int main(){
     }
     // Ballast is real catalog mass, not an external force or a pose reset.
     // Cross three graded ramps with paired axles and unchanged collision.
-    for(double height:{0.10,0.20,0.30}){
+    for(double height:{0.10,0.20,0.30})for(bool reverse:{false,true}){
         auto draft=car();
         std::erase_if(draft.parts,[](const auto& p){return p.kind=="block"&&p.anchor.x!=0;});
         for(auto& p:draft.parts)if(p.kind=="block"&&p.anchor.x==0)p.kind="paired_axle";
         check(cv::domain::add_part(draft,"reinforced_block",{0,1,-1})==Fault::none,"loaded axle ballast");
-        auto loaded=Vehicle::create(draft);check(bool(loaded),"loaded axle vehicle");
+        auto loaded=Vehicle::create(draft,{0,1,reverse?14.0:0.0});check(bool(loaded),"loaded axle vehicle");
         Ground ground;ground.base=Surface::gravel;
         std::vector<double> heights(17*33);
         for(unsigned z=0;z<33;++z){
@@ -549,14 +549,26 @@ int main(){
         auto settled=run(*loaded,480,{},ground);check(settled.grounded==6,"loaded axle flat settlement");
         double peak=loaded->body().pose().center.y;unsigned ticks=0;
         const double start_y=peak;
-        while(loaded->body().pose().center.z<12&&ticks<2400){
-            const auto report=loaded->step(dt,{0.6,0,false},ground);
+        const auto finished=[&](){return reverse?loaded->body().pose().center.z<=2:loaded->body().pose().center.z>=12;};
+        while(!finished()&&ticks<2400){
+            const auto report=loaded->step(dt,{reverse?-0.6:0.6,0,false},ground);
             check(bool(report)&&loaded->cab_operational()&&loaded->wheels().size()==6,"loaded ramp vehicle intact");
             check(rotate(loaded->body().pose().rotation,{0,1,0}).y>0.5,"loaded ramp stays upright");
             peak=std::max(peak,loaded->body().pose().center.y);++ticks;
         }
-        check(loaded->body().pose().center.z>=12&&peak-start_y>height*0.5,"loaded ramp traversal");
-        std::cout<<"PAIRED_RAMP height="<<height<<" ticks="<<ticks<<" peak_lift="<<peak-start_y<<'\n';
+        check(finished()&&peak-start_y>height*0.5,"loaded ramp traversal");
+        std::cout<<"PAIRED_RAMP height="<<height<<" reverse="<<reverse<<" ticks="<<ticks<<" peak_lift="<<peak-start_y<<'\n';
+    }
+    {
+        auto draft=car();
+        std::erase_if(draft.parts,[](const auto& p){return p.kind=="block"&&p.anchor.x!=0;});
+        for(auto& p:draft.parts)if(p.kind=="block"&&p.anchor.x==0)p.kind="paired_axle";
+        check(cv::domain::add_part(draft,"reinforced_block",{-1,1,0})==Fault::none,"asymmetric ballast");
+        auto loaded=Vehicle::create(draft);check(bool(loaded),"asymmetric vehicle");
+        check(run(*loaded,600).grounded==6,"asymmetric load settled");
+        double left=0,right=0;for(const auto& w:loaded->wheels())(w.mount.x<0?left:right)+=w.load;
+        check(left>right&&std::isfinite(left+right),"ballast shifts measured wheel loading");
+        check(rotate(loaded->body().pose().rotation,{0,1,0}).y>0.95,"asymmetric vehicle stable");
     }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);

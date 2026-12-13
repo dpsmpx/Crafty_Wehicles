@@ -821,6 +821,14 @@ final class UiLanguage {
         RU.put("Confirm or cancel placement first","Сначала подтвердите или отмените размещение");
         RU.put("Diagram above vehicle: yellow cross = projected center of mass; cyan outline = support; red outline = center outside support; side bars = estimated axle load (1 m = total mass). Hidden during edit previews.","Схема над машиной: жёлтый крест — проекция центра масс; голубой контур — опора; красный контур — центр масс вне опоры; боковые полосы — оценка нагрузки по осям (1 м = масса машины). Схема скрывается во время предпросмотра изменений.");
         RU.put("Static axle estimate","Статическая оценка нагрузки по осям");
+        RU.put("Nominal clearance (m)","Номинальный клиренс (м)");
+        RU.put("Conservative compression clearance (m)","Клиренс при максимальном сжатии (м)");
+        RU.put("Common extension clearance (m)","Клиренс при общем отбое (м)");
+        RU.put("Nominal approach / departure (deg)","Номинальные углы въезда / съезда (°)");
+        RU.put("Nominal approach (deg)","Номинальный угол въезда (°)");
+        RU.put("Nominal departure (deg)","Номинальный угол съезда (°)");
+        RU.put("Clearance note","Примечание о клиренсе");
+        RU.put("Geometry only; excludes sag and tire deformation","Только геометрия, без просадки подвески и деформации шин");
         RU.put("Level plane, linear springs, all wheels loaded","Ровная плоскость, линейные пружины, все колёса нагружены");
         RU.put("Unavailable for this geometry","Недоступна для данной геометрии");
         RU.put("Axle Z (m) / load (kg equivalent)","Ось Z (м) / нагрузка (экв. кг)");

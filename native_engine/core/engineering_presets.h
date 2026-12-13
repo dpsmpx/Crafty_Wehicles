@@ -538,6 +538,40 @@ inline std::optional<std::vector<StaticAxle>> static_axles(const std::vector<Whe
     std::vector<StaticAxle> out;for(const auto& [key,row]:grouped){(void)key;out.push_back(row);}
     return out;
 }
+// Geometry-only envelope on a horizontal plane, not a road-performance
+// prediction. Wheel centers are projected vertically in design space.
+// Restrict to a rigid vehicle with coplanar nominal tire contacts.
+struct ClearanceEnvelope {
+    double rest{},compressed{},extended{},approach{},departure{};
+};
+inline std::optional<ClearanceEnvelope> clearance_envelope(const std::vector<WheelState>& wheels,
+                                                          const std::vector<Aabb>& solids){
+    if(wheels.size()<2||solids.empty())return std::nullopt;
+    const auto& first=wheels.front();
+    const double plane=first.mount.y-first.rest-first.radius;
+    double front=first.mount.z,rear=front,bump=0,droop=1e30;
+    for(const auto& w:wheels){
+        if(w.owner!=first.owner||!finite(w.mount)||!std::isfinite(w.rest)||!std::isfinite(w.radius)||
+           !std::isfinite(w.travel)||w.radius<=0||w.travel<0||w.rest<w.travel||
+           std::abs(w.mount.y-w.rest-w.radius-plane)>1e-6)return std::nullopt;
+        front=std::max(front,w.mount.z);rear=std::min(rear,w.mount.z);
+        bump=std::max(bump,w.travel);droop=std::min(droop,w.travel);
+    }
+    if(front-rear<1e-6)return std::nullopt;
+    ClearanceEnvelope out{1e30,0,0,90,90};
+    const double degrees=180/std::acos(-1.0);
+    for(const auto& box:solids){
+        if(!finite(box.low)||!finite(box.high)||box.low.x>box.high.x||box.low.y>box.high.y||box.low.z>box.high.z)return std::nullopt;
+        const double h=box.low.y-plane;
+        out.rest=std::min(out.rest,h);
+        // Ground intercept uses the axle projection, not the tire tangent;
+        // AABB corners are conservative for rotated beams.
+        if(box.high.z>front)out.approach=std::min(out.approach,std::atan2(std::max(0.0,h),box.high.z-front)*degrees);
+        if(box.low.z<rear)out.departure=std::min(out.departure,std::atan2(std::max(0.0,h),rear-box.low.z)*degrees);
+    }
+    out.compressed=out.rest-bump;out.extended=out.rest+droop;
+    return out;
+}
 struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};
     double mass{},motor_power{},storage{},generation{},beam_cost{};
@@ -546,6 +580,7 @@ struct Diagnostics {
     double support_margin{},track{},wheelbase{};
     std::vector<std::pair<double,double>> support_hull;
     std::optional<std::vector<StaticAxle>> axle_estimate;
+    std::optional<ClearanceEnvelope> clearance;
     std::size_t heat_modules{},radiators{},heat_without_radiator{};
     double radiator_draw{};
 };
@@ -554,6 +589,7 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
     Diagnostics s;s.parts=d.blocks.parts.size();s.beams=d.beams.size();s.nodes=d.nodes.size();s.links=d.flex.size();
     bool first=true;
     std::vector<std::pair<double,double>> wheels;
+    std::vector<Aabb> solids;
     const auto add=[&](Vec3 center,Vec3 half,double mass){
         s.center=s.center+center*mass;s.mass+=mass;
         const auto lo=center-half,hi=center+half;
@@ -565,7 +601,11 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
     };
     for(const auto& p:d.blocks.parts){
         const auto& spec=*domain::find_spec(p.kind);auto cells=domain::footprint(spec,p.anchor,p.yaw);
-        for(auto c:cells)add({double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5},spec.mass/double(cells.size()));
+        for(auto c:cells){
+            const Vec3 point{double(c.x),double(c.y),double(c.z)},half{0.5,0.5,0.5};
+            add(point,half,spec.mass/double(cells.size()));
+            if(!spec.has(domain::Flag::wheel))solids.push_back({point-half,point+half});
+        }
         if(spec.has(domain::Flag::wheel))wheels.emplace_back(p.anchor.x,p.anchor.z);
         s.wheels+=spec.has(domain::Flag::wheel);s.driven+=spec.has(domain::Flag::drive);s.steering+=spec.has(domain::Flag::steer);
         s.motor_power+=spec.power;s.storage+=spec.capacity;s.generation+=spec.generation;
@@ -573,6 +613,7 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
     for(const auto& b:ix.geometry){
         auto aabb=bounds(Box{b.shape.center,b.shape.half,b.shape.axes});
         add(b.shape.center,(aabb.high-aabb.low)*0.5,b.shape.mass);s.beam_cost+=b.cost;
+        solids.push_back(aabb);
     }
     if(s.mass>0)s.center=s.center/s.mass;
     if(!wheels.empty()){
@@ -596,7 +637,10 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
     }
     if(auto v=Vehicle::create_hybrid(d)){
         s.playable=true;s.groups=v->owned_bodies().size();s.mechanisms=v->mechanism_states().size()+v->winch_ids().size()+v->gripper_ids().size();
-        if(s.groups==1)s.axle_estimate=static_axles(v->wheels(),s.center,s.mass);
+        if(s.groups==1){
+            s.axle_estimate=static_axles(v->wheels(),s.center,s.mass);
+            s.clearance=clearance_envelope(v->wheels(),solids);
+        }
         std::set<BodyId> radiator_groups;
         for(const auto& part:d.blocks.parts)if(part.kind=="radiator"){
             ++s.radiators;s.radiator_draw+=domain::find_spec(part.kind)->draw;

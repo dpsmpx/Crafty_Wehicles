@@ -793,7 +793,7 @@ int main(){
             }
         }
     }
-    check(supported==cv::domain::specs.size()&&supported==71&&used_materials.size()==static_cast<unsigned>(r::Material::foliage)-1&&!used_materials.contains(static_cast<unsigned>(r::Material::foliage)),"full vehicle catalog material coverage; foliage reserved for terrain");
+    check(supported==cv::domain::specs.size()&&used_materials.size()==static_cast<unsigned>(r::Material::foliage)-1&&!used_materials.contains(static_cast<unsigned>(r::Material::foliage)),"full vehicle catalog material coverage; foliage reserved for terrain");
     // Cache is catalog-bounded, paint independent and produces the same
     // geometry as the direct generator, including arbitrary body rotation.
     {
