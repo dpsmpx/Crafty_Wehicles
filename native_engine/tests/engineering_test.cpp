@@ -64,6 +64,29 @@ int main(){
         check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*draft,"new preset roundtrip");
         for(int i=0;i<120;++i)check(bool(runtime->step(1.0/120,{0.4,0,false})),"new preset drive tick");
     }
+    // A conservative offroad factory setting must still provide real lift,
+    // while leaving higher custom settings available to player-built vehicles.
+    {
+        auto stock=en::preset("offroad");check(bool(stock),"offroad lift fixture");
+        auto low=*stock,high=*stock;
+        for(auto& p:low.blocks.parts)if(cv::domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=0.0;
+        for(auto& p:high.blocks.parts)if(cv::domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=40.0;
+        auto a=Vehicle::create_hybrid(low),b=Vehicle::create_hybrid(*stock),c=Vehicle::create_hybrid(high);
+        check(a&&b&&c&&a->wheels().size()==6&&b->wheels().size()==6&&c->wheels().size()==6,"offroad height variants admitted");
+        for(std::size_t i=0;i<b->wheels().size();++i){
+            const auto& base=a->wheels()[i];const auto& tuned=b->wheels()[i];const auto& custom=c->wheels()[i];
+            check(std::abs(tuned.rest-base.rest-0.20)<1e-9&&std::abs(custom.rest-base.rest-0.40)<1e-9,"factory and custom physical drop");
+            check(base.radius==tuned.radius&&tuned.radius==custom.radius&&base.travel==tuned.travel&&tuned.travel==custom.travel,"unchanged tire radius and suspension stroke");
+            check(base.spring==tuned.spring&&tuned.spring==custom.spring&&base.damping==tuned.damping&&tuned.damping==custom.damping,"height independent of spring and damping");
+            check(base.attached&&tuned.attached&&custom.attached,"all variants retain support attachment");
+        }
+        for(int i=0;i<480;++i){
+            check(bool(a->step(1.0/120))&&bool(b->step(1.0/120)),"offroad height settle tick");
+        }
+        const auto lift=b->body().world_point({0,0,0}).y-a->body().world_point({0,0,0}).y;
+        check(lift>0.15&&lift<0.25,"factory offroad measured flat-ground clearance");
+        for(const auto& w:b->wheels())check(w.contact,"factory offroad settled wheel support");
+    }
     check(!en::preset("unknown"),"unknown preset");
     check(en::inspect(cv::frame::Design{}).has_value()&&!en::inspect(cv::frame::Design{})->playable,"incomplete diagnostics");
     for(bool lift:{false,true}){

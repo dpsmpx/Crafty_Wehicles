@@ -40,3 +40,5 @@ UX-S13 green (49072162916), main advanced to 44ffdd3. User confirmed comfortable
 S01 host 73/75; Android passed; Windows failed C4456. S02A fixes the three observed causes, pending CI. Main remains green at 44ffdd3. No release.
 
 CV-SUS-02B adds first standalone mounts on top of S02A. Tests and integration pending. No release.
+
+CV-SUS-02C: Windows run 49078319107 failed 2/22 load tests (full alpine ascent and desert circuit), while Windows LAN/network/audio 29/29 and Android passed. Candidate moderate +20 cm offroad factory drop, clearance regression and orientation telemetry; full CI pending. Main unchanged. No release.

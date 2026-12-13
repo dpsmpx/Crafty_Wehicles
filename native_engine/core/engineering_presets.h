@@ -23,9 +23,13 @@ inline std::optional<frame::Design> preset(std::string_view key){
         for(int z=rear;z<1;++z)if(!add(offroad?"wheel_offroad_drive":"wheel_drive",{x,0,z}))return std::nullopt;
         if(!add(offroad?"wheel_offroad_steer":"wheel_steer",{x,0,1}))return std::nullopt;
     }
-    // Raise the chassis without changing tire size. Cargo/crane presets
-    // use a more conservative drop to preserve attachment reach.
-    for(auto& p:b.parts)if(domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=offroad?40.0:(key=="crane"||key=="carrier"||key=="tow"||key=="armed_tow"?15.0:30.0);
+    // Extra hub drop raises the center of gravity relative to tire contact.
+    // The +40 cm offroad recipe lost all wheel support in two full-route
+    // baselines. Use a moderate factory setting; custom builds keep 0–60 cm.
+    // Cargo/crane presets retain the smaller drop for attachment reach.
+    const bool cargo=key=="crane"||key=="carrier"||key=="tow"||key=="armed_tow";
+    const double ride_height=cargo?15.0:offroad?20.0:30.0;
+    for(auto& p:b.parts)if(domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=ride_height;
     if(key=="electric"){
         // Direct electric face adjacency, not conduction through the chassis.
         if(!add("battery_large",{-1,1,1})||!add("generator_heavy",{1,1,1})||

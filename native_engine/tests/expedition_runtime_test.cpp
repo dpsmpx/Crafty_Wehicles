@@ -192,6 +192,7 @@ void route_diagnostics(const Case& c,const Session& session,const RouteDriver& d
     const auto& p=vehicle.body().pose().center;
     const auto& velocity=vehicle.body().velocity();
     const auto forward=rotate(vehicle.body().pose().rotation,{0,0,1});
+    const auto up=rotate(vehicle.body().pose().rotation,{0,1,0});
     unsigned grounded=0,sides=0;
     double load=0,side_load=0;
     for(const auto& w:vehicle.wheels()){
@@ -200,7 +201,7 @@ void route_diagnostics(const Case& c,const Session& session,const RouteDriver& d
     }
     const auto terrain=session.ground().sample(p);
     std::cout<<"EXPEDITION_DIAG map="<<c.key<<" ticks="<<ticks<<" x="<<p.x<<" y="<<p.y<<" z="<<p.z
-             <<" vx="<<velocity.x<<" vy="<<velocity.y<<" vz="<<velocity.z<<" fx="<<forward.x<<" fz="<<forward.z
+             <<" vx="<<velocity.x<<" vy="<<velocity.y<<" vz="<<velocity.z<<" fx="<<forward.x<<" fz="<<forward.z<<" up_y="<<up.y<<" forward_y="<<forward.y
              <<" throttle="<<input.throttle<<" steer="<<input.steer<<" brake="<<input.brake
              <<" heat="<<vehicle.thermal().maximum()<<" cooling_frames="<<driver.cooling_frames
              <<" grounded="<<grounded<<" wheel_load="<<load<<" side_contacts="<<sides<<" side_load="<<side_load
