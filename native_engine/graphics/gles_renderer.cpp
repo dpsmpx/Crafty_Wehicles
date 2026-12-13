@@ -258,6 +258,12 @@ void attrib(GLuint id,GLint size,GLsizei stride,std::size_t offset,GLuint diviso
     glVertexAttribDivisor(id,divisor);
 }
 }
+// Scoped to a single upload transaction: reuse conversion buffers across
+// chunks, then free them instead of retaining large CPU mesh copies.
+struct GlesRenderer::MeshUploadScratch {
+    std::vector<GpuVertex> vertices;
+    std::vector<std::uint16_t> indices;
+};
 void GlesRenderer::destroy(GpuMesh& m){
     if(m.vao)glDeleteVertexArrays(1,&m.vao);
     GLuint buffers[]={m.vertices,m.indices,m.instances,m.baked};
@@ -270,6 +276,7 @@ void GlesRenderer::abandon(){
     composite_failed_=texture_failed_=false;boxes_={};cylinders_={};cylinders_low_={};terrain_={};standard_blocks_={};
     terrain_chunks_.clear(); // old context owns the abandoned GL handles
     plant_meshes_={};plant_batches_={};plant_shared_vertices_=0;
+    plant_selection_={};next_plant_selection_={};
     experimental_compound_=false;
     full_cylinders_={};small_cylinders_={};
     visible_boxes_={};visible_cylinders_={};lod_boxes_={};merged_blocks_={};visible_blocks_={};
@@ -435,6 +442,7 @@ void GlesRenderer::release_terrain_chunks(){
     terrain_chunks_.clear();
     for(auto& mesh:plant_meshes_)destroy(mesh);
     for(auto& batch:plant_batches_)batch.clear();
+    plant_selection_.clear();next_plant_selection_.clear();
     plant_shared_vertices_=0;
 }
 void GlesRenderer::release(){
@@ -447,6 +455,9 @@ void GlesRenderer::release(){
     abandon();
 }
 bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
+    MeshUploadScratch scratch;return upload(target,mesh,scratch);
+}
+bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh,MeshUploadScratch& scratch){
     if(mesh.vertices.empty()||mesh.indices.empty()||mesh.vertices.size()>500000||mesh.indices.size()>1500000||mesh.indices.size()%3){
         error_="invalid mesh size";return false;
     }
@@ -458,7 +469,7 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
             if(v[3]<1||v[3]>=material_layers||std::floor(v[3])!=v[3]){error_="invalid baked material";return false;}
         }
     }
-    std::vector<GpuVertex> verts;verts.reserve(mesh.vertices.size());
+    auto& verts=scratch.vertices;verts.clear();verts.reserve(mesh.vertices.size());
     for(const auto& v:mesh.vertices){
         if(!finite(v.position)||!finite(v.normal)||!finite(v.color)||norm(v.position)>1e6||norm(v.normal)<1e-8||
            !std::isfinite(v.uv[0])||!std::isfinite(v.uv[1])||std::abs(v.uv[0])>1e6||std::abs(v.uv[1])>1e6||
@@ -485,7 +496,7 @@ bool GlesRenderer::upload(GpuMesh& target,const Mesh& mesh){
     glGenBuffers(1,&m.indices);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,m.indices);
     if(mesh.vertices.size()<=65536){
         // Same indices, narrower representation for small meshes.
-        std::vector<std::uint16_t> compact;compact.reserve(mesh.indices.size());
+        auto& compact=scratch.indices;compact.clear();compact.reserve(mesh.indices.size());
         for(auto index:mesh.indices)compact.push_back(static_cast<std::uint16_t>(index));
         m.index_type=GL_UNSIGNED_SHORT;
         glBufferData(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLsizeiptr>(compact.size()*sizeof(std::uint16_t)),compact.data(),GL_STATIC_DRAW);
@@ -548,7 +559,8 @@ bool GlesRenderer::initialize(){
     if(bfs)glDeleteShader(bfs);
     if(!base_ok){if(base_program_)error_=info(base_program_,false);release();return false;}
     base_vp_=glGetUniformLocation(base_program_,"viewProjection");
-    if(base_vp_<0||!upload(boxes_,indexed_primitive(ShapeKind::box))||!upload(cylinders_,indexed_primitive(ShapeKind::prism24))||!upload(cylinders_low_,indexed_primitive(ShapeKind::prism24,2))){
+    MeshUploadScratch scratch;
+    if(base_vp_<0||!upload(boxes_,indexed_primitive(ShapeKind::box),scratch)||!upload(cylinders_,indexed_primitive(ShapeKind::prism24),scratch)||!upload(cylinders_low_,indexed_primitive(ShapeKind::prism24,2),scratch)){
         if(error_.empty())error_="renderer initialization failed";
         release();return false;
     }
@@ -568,26 +580,28 @@ bool GlesRenderer::set_terrain(const Ground& ground,double flat_half_extent){
     std::vector<GpuTerrainChunk> staged;staged.reserve(chunks->size());
     std::array<GpuMesh,plant_mesh_count> staged_plants{};
     std::size_t shared_vertices=0;
+    MeshUploadScratch scratch;
     const auto discard=[&](){
         for(auto& chunk:staged){destroy(chunk.mesh);destroy(chunk.coarse);}
         for(auto& mesh:staged_plants)destroy(mesh);
     };
     try{
-        for(const auto& chunk:*chunks){
+        for(auto& chunk:*chunks){
             staged.emplace_back();staged.back().bounds=chunk.bounds;
-            if(!upload(staged.back().mesh,chunk.mesh)){discard();return false;}
+            if(!upload(staged.back().mesh,chunk.mesh,scratch)){discard();return false;}
             if(chunk.coarse){
-                if(!upload(staged.back().coarse,*chunk.coarse)){discard();return false;}
+                if(!upload(staged.back().coarse,*chunk.coarse,scratch)){discard();return false;}
                 staged.back().lod_error=chunk.lod_error;
             }
             staged.back().vegetation_bounds=chunk.vegetation_bounds;
-            staged.back().plants=chunk.plants;
+            staged.back().plant_counts=plant_batch_counts(chunk.plants);
+            staged.back().plants=std::move(chunk.plants);
         }
         if(std::any_of(staged.begin(),staged.end(),[](const auto& c){return !c.plants.empty();})){
             // One prototype per type/LOD, not per chunk or plant.
             for(unsigned slot=0;slot<plant_mesh_count;++slot){
                 auto mesh=plant_prototype(static_cast<PlantMeshSlot>(slot));shared_vertices+=mesh.vertices.size();
-                if(!upload(staged_plants[slot],mesh)){discard();return false;}
+                if(!upload(staged_plants[slot],mesh,scratch)){discard();return false;}
             }
         }
     }catch(...){discard();throw;}
@@ -718,19 +732,36 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
             // AABB is culled. Test their own full-detail union bounds.
             stats.vegetation_shared_vertices=plant_shared_vertices_;
             if(ok&&vegetation_quality_!=0){
-                for(auto& batch:plant_batches_)batch.clear();
-                for(const auto& chunk:terrain_chunks_){
+                next_plant_selection_.assign(terrain_chunks_.size(),PlantSelection::hidden);
+                for(std::size_t k=0;k<terrain_chunks_.size();++k){
+                    const auto& chunk=terrain_chunks_[k];
                     if(chunk.plants.empty())continue;
                     ++stats.vegetation_chunks;
                     if(terrain_outside_frustum(chunk.vegetation_bounds,planes)){++stats.vegetation_culled_chunks;continue;}
                     const bool reduced=vegetation_quality_==1&&vegetation_far_allowed(chunk.vegetation_bounds,vp);
-                    for(const auto& plant:chunk.plants){
-                        const auto triangles=plant_triangles(plant.kind,reduced);
-                        stats.vegetation_lod_saved+=plant_triangles(plant.kind,false)-triangles;
-                        if(!triangles)continue;
-                        ++stats.vegetation_instances;stats.vegetation_triangles+=triangles;
-                        append_plant_instances(plant_batches_,plant,reduced);
+                    next_plant_selection_[k]=reduced?PlantSelection::reduced:PlantSelection::near;
+                    const auto& counts=chunk.plant_counts;
+                    const auto triangles=reduced?counts.reduced_triangles:counts.full_triangles;
+                    stats.vegetation_lod_saved+=counts.full_triangles-triangles;
+                    stats.vegetation_instances+=reduced?counts.reduced_records:counts.full_records;
+                    stats.vegetation_triangles+=triangles;
+                }
+                // Camera movement within the same chunk visibility and LOD
+                // partition does not change any static instance transform.
+                if(next_plant_selection_!=plant_selection_){
+                    for(auto& batch:plant_batches_)batch.clear();
+                    for(std::size_t k=0;k<terrain_chunks_.size();++k){
+                        const auto selected=next_plant_selection_[k];
+                        if(selected==PlantSelection::hidden)continue;
+                        const bool reduced=selected==PlantSelection::reduced;
+                        for(const auto& plant:terrain_chunks_[k].plants){
+                            if(!plant_triangles(plant.kind,reduced))continue;
+                            append_plant_instances(plant_batches_,plant,reduced);
+                            ++stats.vegetation_packed_records;
+                        }
                     }
+                    plant_selection_.swap(next_plant_selection_);
+                    ++stats.vegetation_batch_rebuilds;
                 }
                 // Stable chunk/record order allows the existing sparse
                 // upload planner to reuse unchanged visible instance data.

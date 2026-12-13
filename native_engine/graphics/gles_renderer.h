@@ -21,6 +21,7 @@ struct DrawStats {
     std::size_t terrain_lod_chunks{},terrain_lod_saved{};
     std::size_t vegetation_chunks{},vegetation_culled_chunks{},vegetation_triangles{},vegetation_lod_saved{};
     std::size_t vegetation_draws{},vegetation_instances{},vegetation_shared_vertices{};
+    std::size_t vegetation_batch_rebuilds{},vegetation_packed_records{};
 };
 class GlesRenderer {
     struct GpuMesh {
@@ -56,17 +57,22 @@ class GlesRenderer {
         GpuMesh mesh,coarse;
         TerrainBounds bounds,vegetation_bounds;double lod_error{};
         std::vector<PlantInstance> plants;
+        PlantBatchCounts plant_counts;
     };
     std::array<GpuMesh,plant_mesh_count> plant_meshes_{};
     std::array<std::vector<PackedInstance>,plant_mesh_count> plant_batches_{};
     std::size_t plant_shared_vertices_{};
+    // Visibility/LOD selection is per terrain generation and GL owner.
+    std::vector<PlantSelection> plant_selection_,next_plant_selection_;
     unsigned vegetation_quality_=1; // 0 off, 1 automatic, 2 full
     std::vector<GpuTerrainChunk> terrain_chunks_;
     void release_terrain_chunks();
     std::vector<PackedInstance> full_cylinders_,small_cylinders_;
     std::vector<PackedInstance> visible_boxes_,visible_cylinders_,lod_boxes_,merged_blocks_,visible_blocks_;
     std::string error_;
+    struct MeshUploadScratch;
     bool upload(GpuMesh&,const Mesh&);
+    bool upload(GpuMesh&,const Mesh&,MeshUploadScratch&);
     bool draw(GpuMesh&,const std::vector<PackedInstance>&,DrawStats&);
     static void destroy(GpuMesh&);
 public:

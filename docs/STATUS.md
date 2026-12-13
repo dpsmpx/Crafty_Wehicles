@@ -78,3 +78,5 @@ CV-OPT-03 CI 49109649090 success. CV-OPT-04: world types/joints/topology/step, n
 CV-OPT-04 CI 49111235905 success. CV-OPT-05 lightweight protocol headers, direct includes, separated server repair account and standalone regression. CI pending. No release.
 
 CV-OPT-06 CI 49116223032 success. CV-OPT-07 reusable world/vehicle/contact/CCD/arena value buffers with regression tests; CI pending. No release.
+
+CV-OPT-07 CI 49118349868 Android success, host/Windows still running at OPT-08 creation. CV-OPT-08 renderer CPU vegetation selection cache and transaction-local upload scratch, regression counters/tests; CI pending. No release.

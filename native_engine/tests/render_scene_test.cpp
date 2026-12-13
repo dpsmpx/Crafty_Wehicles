@@ -11,6 +11,12 @@ void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1
 bool near(double a,double b,double e=1e-6){return std::abs(a-b)<e;}
 int main(){
     {
+        std::vector<r::PlantInstance> plants{{PlantKind::tree,{}},{PlantKind::solid_tree,{}},{PlantKind::bush,{}},{PlantKind::grass,{}}};
+        const auto counts=r::plant_batch_counts(plants);
+        check(counts.full_triangles==82&&counts.reduced_triangles==48&&counts.full_records==4&&counts.reduced_records==3,"plant chunk aggregate parity");
+        check(r::plant_batch_counts({}).full_records==0,"empty plant aggregate");
+    }
+    {
         const auto center=[](const r::PackedInstance& p){return Vec3{p.model[12],p.model[13],p.model[14]};};
         const auto length=[](const r::PackedInstance& p){return norm(Vec3{p.model[8],p.model[9],p.model[10]});};
         PulseTrace trace{{0,2,0},{0,2,4},1000,true,25,0.12};

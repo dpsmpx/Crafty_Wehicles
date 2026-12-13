@@ -267,6 +267,21 @@ inline unsigned plant_triangles(PlantKind kind,bool reduced){
     }
     return 0;
 }
+// Immutable per-chunk counters. Exact same primitive counts as submission.
+enum class PlantSelection : std::uint8_t { hidden,near,reduced };
+struct PlantBatchCounts {
+    std::size_t full_triangles{},reduced_triangles{},full_records{},reduced_records{};
+};
+inline PlantBatchCounts plant_batch_counts(const std::vector<PlantInstance>& plants){
+    PlantBatchCounts counts;
+    for(const auto& plant:plants){
+        const auto full=plant_triangles(plant.kind,false),reduced=plant_triangles(plant.kind,true);
+        counts.full_triangles+=full;counts.reduced_triangles+=reduced;
+        if(full)++counts.full_records;
+        if(reduced)++counts.reduced_records;
+    }
+    return counts;
+}
 inline void append_plant_instances(std::array<std::vector<PackedInstance>,plant_mesh_count>& batches,const PlantInstance& plant,bool reduced){
     if(plant.kind==PlantKind::tree){
         auto trunk=plant.transform;trunk.color={1,1,1};trunk.material=static_cast<float>(Material::wood);

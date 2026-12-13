@@ -565,16 +565,22 @@ int main(int argc,char** argv){
         r::Batches empty;
         auto shown=renderer.render(empty,*view,width,height);
         check(shown&&shown->vegetation_chunks==1&&shown->vegetation_triangles==46&&
-            shown->vegetation_draws==3&&shown->vegetation_instances==2&&shown->vegetation_shared_vertices==270,"near vegetation submitted using shared meshes");
+            shown->vegetation_draws==3&&shown->vegetation_instances==2&&shown->vegetation_shared_vertices==270&&
+            shown->vegetation_batch_rebuilds==1&&shown->vegetation_packed_records==2,"near vegetation submitted using shared meshes");
         auto reused=renderer.render(empty,*view,width,height);
-        check(reused&&reused->uploaded_bytes==0,"vegetation resident reuse");
+        check(reused&&reused->uploaded_bytes==0&&reused->vegetation_batch_rebuilds==0&&reused->vegetation_packed_records==0,"vegetation CPU and GPU resident reuse");
+        camera.distance=12.01;auto nearby=camera.matrix(1);check(bool(nearby),"slight camera move");
+        auto camera_reused=renderer.render(empty,*nearby,width,height);
+        check(camera_reused&&camera_reused->vegetation_instances==shown->vegetation_instances&&camera_reused->vegetation_batch_rebuilds==0,"same selection after camera move");
         renderer.set_vegetation_enabled(false);
         auto hidden=renderer.render(empty,*view,width,height);
         check(hidden&&hidden->vegetation_triangles==0&&hidden->terrain_triangles==shown->terrain_triangles,"vegetation off retains terrain");
         renderer.set_vegetation_enabled(true);
+        auto restored=renderer.render(empty,*view,width,height);
+        check(restored&&restored->vegetation_batch_rebuilds==0&&restored->vegetation_triangles==shown->vegetation_triangles,"vegetation re-enable retains CPU batch");
         camera.distance=160;auto distant=camera.matrix(1);check(bool(distant),"far plant view");
         auto far=renderer.render(empty,*distant,width,height);
-        check(far&&far->vegetation_triangles==24&&far->vegetation_lod_saved==22&&far->vegetation_draws==2&&far->vegetation_instances==1,"far vegetation LOD");
+        check(far&&far->vegetation_triangles==24&&far->vegetation_lod_saved==22&&far->vegetation_draws==2&&far->vegetation_instances==1&&far->vegetation_batch_rebuilds==1&&far->vegetation_packed_records==1,"far vegetation LOD");
         renderer.set_vegetation_quality(2);
         auto full=renderer.render(empty,*distant,width,height);
         check(full&&full->vegetation_triangles==46&&full->vegetation_lod_saved==0,"full vegetation retains distant grass");
@@ -593,7 +599,7 @@ int main(int argc,char** argv){
         check(dense&&dense->vegetation_instances>100&&dense->vegetation_draws==2&&dense->vegetation_shared_vertices==270&&
             dense->vegetation_triangles==dense->vegetation_instances*36,"forest batches across chunks");
         auto stable=renderer.render(empty,*forest_view,width,height);
-        check(stable&&stable->uploaded_bytes==0,"stable forest instance reuse");
+        check(stable&&stable->uploaded_bytes==0&&stable->vegetation_batch_rebuilds==0&&stable->vegetation_packed_records==0,"stable forest CPU and GPU instance reuse");
         auto textured=renderer.render(empty,*forest_view,width,height,100,true,false,false,true);
         check(textured&&textured->texture&&textured->vegetation_draws==2,"foliage textured path");
         renderer.set_vegetation_quality(1);
