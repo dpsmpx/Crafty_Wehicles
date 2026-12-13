@@ -91,19 +91,23 @@ inline bool wheel_neighbor_allowed(const Blueprint& b,const Index& i,const Part&
     for(auto d:vehicle::axes)if(auto support=wheel_face_support(b,i,p,d);support&&support->id==neighbor)return true;
     return false;
 }
-inline std::optional<Cell> wheel_support_direction(const Blueprint& b,const Index& i,const Part& p){
+template<class Eligible>
+inline std::optional<Cell> wheel_support_direction_if(const Blueprint& b,const Index& i,const Part& p,Eligible eligible){
     const int inward=p.anchor.x<0?1:-1;
     const std::array<Cell,6> dirs{{{inward,0,0},{-inward,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}}};
-    for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&find_spec(support->kind)->has(Flag::wheel_mount))return d;
-    for(auto d:dirs)if(wheel_face_support(b,i,p,d))return d;
+    for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&eligible(*support)&&find_spec(support->kind)->has(Flag::wheel_mount))return d;
+    for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&eligible(*support))return d;
     return std::nullopt;
+}
+inline std::optional<Cell> wheel_support_direction(const Blueprint& b,const Index& i,const Part& p){
+    return wheel_support_direction_if(b,i,p,[](const Part&){return true;});
+}
+inline double mount_drop(const Part& support){
+    return (support.kind=="axle_mount"||support.kind=="paired_axle")?0.15:support.kind=="suspension_mount"?0.30:0.0;
 }
 inline SuspensionGeometry mounted_suspension_geometry(const Blueprint& b,const Index& i,const Part& p){
     auto result=suspension_geometry(*find_spec(p.kind),p.settings);
-    if(auto dir=wheel_support_direction(b,i,p)){
-        const auto* support=wheel_face_support(b,i,p,*dir);
-        result.rest+=(support->kind=="axle_mount"||support->kind=="paired_axle")?0.15:support->kind=="suspension_mount"?0.30:0.0;
-    }
+    if(auto dir=wheel_support_direction(b,i,p))result.rest+=mount_drop(*wheel_face_support(b,i,p,*dir));
     return result;
 }
 // Identify the opposite wheel on the same explicit crossmember.

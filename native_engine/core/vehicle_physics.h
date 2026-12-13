@@ -415,6 +415,29 @@ class Vehicle {
         }
         return visited;
     }
+    // Resolve the surviving mounting face in the same design-space frame.
+    // The original blueprint is immutable; destroyed/broken faces and
+    // faces on other fragments must not retain an artificial hub offset.
+    void refresh_wheel_mount(WheelState& w,const domain::Index& ix,
+                             const std::map<PartId,BodyId>& owners,const Damage& damage,const Body& previous)const{
+        const auto& p=design_.parts[ix.rows.at(w.id)];
+        const auto dir=domain::wheel_support_direction_if(design_,ix,p,[&](const domain::Part& support){
+            auto owner=owners.find(support.id);
+            return owner!=owners.end()&&owner->second==w.owner&&!damage.destroyed().contains(support.id)&&
+                !damage.broken().contains(bond(w.id,support.id));
+        });
+        auto geometry=domain::suspension_geometry(*domain::find_spec(p.kind),p.settings);
+        w.attached=dir.has_value();
+        w.attachment=w.mount;
+        if(dir){
+            geometry.rest+=domain::mount_drop(*domain::wheel_face_support(design_,ix,p,*dir));
+            w.attachment=w.mount+Vec3{double(dir->x),double(dir->y),double(dir->z)}*0.5;
+        }
+        w.rest=geometry.rest;w.travel=geometry.travel;
+        w.suspension_length=std::clamp(w.suspension_length,w.rest-w.travel,w.rest+w.travel);
+        w.previous_length=w.suspension_length;
+        w.center=previous.world_point(w.mount)-rotate(previous.pose().rotation,{0,1,0})*w.suspension_length;
+    }
     bool apply_hybrid_fracture(BodyId old,Damage next_damage,runtime::Energy next_energy,frame::FrameDamage next_frame){
         if(!hybrid_||!world_->body(old)||!clusters_.contains(old))return false;
         std::vector<frame::Id> beams;
@@ -440,6 +463,7 @@ class Vehicle {
             clusters.emplace(id,std::move(f.cluster));
             pieces.emplace_back(id,std::move(f.body));
         }
+        domain::Index wheel_index;if(domain::index(design_,wheel_index)!=domain::Fault::none)return false;
         auto wheels=wheels_;
         std::erase_if(wheels,[&](const auto& w){
             const auto& g=clusters.at(owners.at(w.id));
@@ -447,6 +471,7 @@ class Vehicle {
         });
         for(auto& w:wheels)if(w.owner==old){
             w.owner=owners.at(w.id);
+            refresh_wheel_mount(w,wheel_index,owners,next_damage,*world_->body(old));
             const auto& g=clusters.at(w.owner);
             const double share=g.properties.mass/double(g.wheels.size());
             const double ratio=share/w.mass_share;
@@ -515,6 +540,7 @@ class Vehicle {
             const bool broken=!next_energy.alive(ports.a)||!next_energy.alive(ports.b)||next_damage.broken().contains(bond(ports.a,ports.b));
             links.push_back({ports.actuator,ports.index,owners.at(ports.a),owners.at(ports.b),broken});
         }
+        domain::Index wheel_index;if(domain::index(design_,wheel_index)!=domain::Fault::none)return false;
         auto wheels=wheels_;
         std::erase_if(wheels,[&](const auto& w){
             const auto& g=clusters.at(owners.at(w.id));
@@ -523,6 +549,7 @@ class Vehicle {
         for(auto& w:wheels){
             if(w.owner!=old)continue;
             w.owner=owners.at(w.id);
+            refresh_wheel_mount(w,wheel_index,owners,next_damage,*world_->body(old));
             const auto& g=clusters.at(w.owner);
             const double share=g.properties.mass/double(g.wheels.size());
             const double ratio=share/w.mass_share;

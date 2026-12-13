@@ -65,7 +65,7 @@ inline std::optional<std::vector<Fragment>> fracture(
         if(!destroyed.contains(id)&&domain::is_wheel(get(id))){
             for(auto n:index.neighbors.at(id)){
                 auto i=owners.find(n);
-                if(i!=owners.end()&&!broken.contains(bond(id,n)))candidates.insert(i->second);
+                if(i!=owners.end()&&!broken.contains(bond(id,n))&&domain::wheel_neighbor_allowed(design,index,get(id),n))candidates.insert(i->second);
             }
         }
         if(candidates.size()==1)groups[*candidates.begin()].push_back(id);

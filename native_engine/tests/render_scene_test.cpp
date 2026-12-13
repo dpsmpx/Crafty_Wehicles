@@ -292,7 +292,7 @@ int main(){
     }
     // Full gallery orientation/state coverage, including hybrid fixtures.
     {
-        check(r::gallery_count==77&&!r::gallery_models(77,0,1,-1,true),"gallery hybrid bounds");
+        check(r::gallery_hybrid.size()==6&&r::gallery_count==cv::domain::specs.size()+6&&!r::gallery_models(r::gallery_count,0,1,-1,true),"gallery hybrid bounds");
         check(!r::gallery_models(0,24,1,-1,true)&&!r::gallery_models(0,0,-0.1,-1,true),"gallery invalid parameters");
         for(std::size_t k=0;k<r::gallery_count;++k){
             check(r::gallery_extent(k)>0,"gallery extent");
@@ -309,7 +309,7 @@ int main(){
                 check(legacy&&legacy->boxes.size()+legacy->cylinders.size()>0,"gallery legacy orientation");
             }
         }
-        check(r::gallery_extent(77)==0,"gallery extent invalid index");
+        check(r::gallery_extent(r::gallery_count)==0,"gallery extent invalid index");
         for(std::size_t k=0;k<cv::domain::specs.size();++k)if(cv::domain::specs[k].id=="switch"||cv::domain::specs[k].id=="gripper"||cv::domain::specs[k].id=="lamp"){
             auto off=r::gallery_models(k,0,1,0,true),on=r::gallery_models(k,0,1,1,true);
             check(off&&on&&(off->boxes!=on->boxes||off->cylinders!=on->cylinders),"gallery functional state visible");

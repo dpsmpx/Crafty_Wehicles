@@ -508,6 +508,56 @@ int main(){
         for(auto& p:rotated.parts)if(p.kind=="paired_axle"&&p.anchor.z==0)p.yaw=1;
         check(!Vehicle::create(rotated),"reject rotated crossmember with original wheels");
     }
+    // Destroy the shared support: one wheel has a real alternate face,
+    // the other has none. Neither may keep the destroyed crossmember drop.
+    {
+        auto draft=car();
+        std::erase_if(draft.parts,[](const auto& p){return p.kind=="block"&&p.anchor.z==-1&&p.anchor.x!=0;});
+        for(auto& p:draft.parts)if(p.kind=="block"&&p.anchor.z==-1&&p.anchor.x==0)p.kind="paired_axle";
+        check(cv::domain::add_part(draft,"block",{2,0,-2})==Fault::none&&
+              cv::domain::add_part(draft,"block",{1,0,-2})==Fault::none,"alternate wheel support");
+        cv::domain::Index ix;check(cv::domain::index(draft,ix)==Fault::none,"fracture fixture index");
+        const auto axle=ix.occupancy.at({0,0,-1}),left=ix.occupancy.at({-2,0,-1}),right=ix.occupancy.at({2,0,-1});
+        auto fractured=Vehicle::create(draft);check(bool(fractured),"paired fracture vehicle");
+        check(fractured->hit_part(axle,10000),"destroy paired crossmember");
+        check(fractured->damage().destroyed().contains(axle)&&fractured->wheels().size()==5,"unsupported wheel becomes debris");
+        check(std::none_of(fractured->wheels().begin(),fractured->wheels().end(),[&](const auto& w){return w.id==left;}),"no phantom left suspension");
+        auto remaining=std::find_if(fractured->wheels().begin(),fractured->wheels().end(),[&](const auto& w){return w.id==right;});
+        check(remaining!=fractured->wheels().end()&&remaining->attached&&std::abs(remaining->rest-0.30)<1e-9,"fallback support removes destroyed mount drop");
+        check(norm(remaining->attachment-remaining->mount-Vec3{0,0,-0.5})<1e-9,"fallback uses surviving face");
+        check(fractured->part_owner(left)!=fractured->part_owner(right),"debris independent of surviving wheel");
+        check(fractured->design()==draft,"fracture preserves source blueprint");
+        run(*fractured,120);
+    }
+    // Ballast is real catalog mass, not an external force or a pose reset.
+    // Cross three graded ramps with paired axles and unchanged collision.
+    for(double height:{0.10,0.20,0.30}){
+        auto draft=car();
+        std::erase_if(draft.parts,[](const auto& p){return p.kind=="block"&&p.anchor.x!=0;});
+        for(auto& p:draft.parts)if(p.kind=="block"&&p.anchor.x==0)p.kind="paired_axle";
+        check(cv::domain::add_part(draft,"reinforced_block",{0,1,-1})==Fault::none,"loaded axle ballast");
+        auto loaded=Vehicle::create(draft);check(bool(loaded),"loaded axle vehicle");
+        Ground ground;ground.base=Surface::gravel;
+        std::vector<double> heights(17*33);
+        for(unsigned z=0;z<33;++z){
+            const double world_z=double(z)-16;
+            const double rise=std::clamp((world_z-3)/2,0.0,1.0),fall=std::clamp((11-world_z)/2,0.0,1.0);
+            for(unsigned x=0;x<17;++x)heights[z*17+x]=height*std::min(rise,fall);
+        }
+        auto field=Heightfield::create(17,33,-8,-16,1,heights,std::vector<Surface>(16*32,Surface::gravel));
+        check(bool(field),"loaded ramp heightfield");ground.field=std::make_shared<Heightfield>(*field);
+        auto settled=run(*loaded,480,{},ground);check(settled.grounded==6,"loaded axle flat settlement");
+        double peak=loaded->body().pose().center.y;unsigned ticks=0;
+        const double start_y=peak;
+        while(loaded->body().pose().center.z<12&&ticks<2400){
+            const auto report=loaded->step(dt,{0.6,0,false},ground);
+            check(bool(report)&&loaded->cab_operational()&&loaded->wheels().size()==6,"loaded ramp vehicle intact");
+            check(rotate(loaded->body().pose().rotation,{0,1,0}).y>0.5,"loaded ramp stays upright");
+            peak=std::max(peak,loaded->body().pose().center.y);++ticks;
+        }
+        check(loaded->body().pose().center.z>=12&&peak-start_y>height*0.5,"loaded ramp traversal");
+        std::cout<<"PAIRED_RAMP height="<<height<<" ticks="<<ticks<<" peak_lift="<<peak-start_y<<'\n';
+    }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);
     check(r.grounded==6&&norm(v->body().velocity())<0.15,"suspension equilibrium");

@@ -42,7 +42,7 @@ inline std::optional<std::vector<Piece>> split(
     for(auto id:parts)if(alive(id)&&domain::is_wheel(get(id))){
         std::set<Key> candidates;
         for(auto other:index.blocks.neighbors.at(id))
-            if(parts.contains(other)&&alive(other)&&!domain::is_wheel(get(other))&&!damage.broken().contains(physics::bond(id,other)))candidates.insert({part,other});
+            if(parts.contains(other)&&alive(other)&&!damage.broken().contains(physics::bond(id,other))&&domain::wheel_neighbor_allowed(design.blocks,index.blocks,get(id),other))candidates.insert({part,other});
         for(const auto& n:design.nodes)
             if(n.port&&n.port->part==id&&!broken.nodes.contains(n.id)){
                 auto i=graph.find({node,n.id});
