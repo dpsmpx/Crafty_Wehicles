@@ -2054,6 +2054,7 @@ final class UiLanguage {
         RU.put("tuning_weapon_config","Настройка вооружения");
         RU.put("tuning_spring","Жёсткость (%)");
         RU.put("tuning_travel","Ход подвески (%)");
+        RU.put("tuning_ride_height","Дополнительная высота подвески (см)");
         RU.put("tuning_damping","Демпфирование (%)");
         RU.put("tuning_grip","Сцепление (%)");
         RU.put("tuning_steering","Руление (%)");
@@ -2080,7 +2081,7 @@ final class UiLanguage {
         RU.put("differential","Дифференциальное");
         RU.put("force","Силовая");
         RU.put("rotational","Вращательная");
-        RU.put("tuning_note_wheel_config","100% — базовое значение; отрицательное руление меняет направление.");
+        RU.put("tuning_note_wheel_config","Высота подвески добавляет дорожный просвет без увеличения колёс. 100% — базовое значение других параметров; отрицательное руление меняет направление.");
         RU.put("tuning_note_transmission","Прямой привод использует дорожный профиль.");
         RU.put("tuning_note_actuator_config","Двухполярный режим доступен только для сервопривода.");
         RU.put("tuning_note_weapon_config","Группа определяет совместное управление оружием.");
@@ -2090,6 +2091,7 @@ final class UiLanguage {
         TUNING_EN.put("tuning_weapon_config","Weapon tuning");
         TUNING_EN.put("tuning_spring","Spring stiffness (%)");
         TUNING_EN.put("tuning_travel","Suspension travel (%)");
+        TUNING_EN.put("tuning_ride_height","Additional ride height (cm)");
         TUNING_EN.put("tuning_damping","Damping (%)");
         TUNING_EN.put("tuning_grip","Grip (%)");
         TUNING_EN.put("tuning_steering","Steering (%)");
@@ -2106,7 +2108,7 @@ final class UiLanguage {
         TUNING_EN.put("tuning_profile","Gear profile");
         TUNING_EN.put("tuning_steering_mode","Steering model");
         TUNING_EN.put("tuning_tire_model","Tire model");
-        TUNING_EN.put("tuning_note_wheel_config","100% is the base value; negative steering reverses the direction.");
+        TUNING_EN.put("tuning_note_wheel_config","Ride height adds clearance without enlarging tires. 100% is the base value for the other settings; negative steering reverses the direction.");
         TUNING_EN.put("tuning_note_transmission","Direct drive uses the road profile.");
         TUNING_EN.put("tuning_note_actuator_config","Bipolar mode is available only for servos.");
         TUNING_EN.put("tuning_note_weapon_config","The group controls which weapons operate together.");

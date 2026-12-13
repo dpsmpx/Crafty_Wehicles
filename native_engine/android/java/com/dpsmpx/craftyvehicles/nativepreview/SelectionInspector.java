@@ -379,6 +379,7 @@ final class SelectionInspector {
         switch(kind){
             case "wheel_config":
                 switch(key){
+                    case "ride_height":return new int[]{0,60};
                     case "spring":return new int[]{60,150};case "travel":return new int[]{75,125};
                     case "damping":return new int[]{70,150};case "grip":return new int[]{80,120};
                     case "steering":return new int[]{-100,150};case "drive":return new int[]{0,100};case "brake":return new int[]{0,150};

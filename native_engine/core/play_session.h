@@ -36,6 +36,7 @@ inline std::optional<Vehicle> demo_vehicle(){
     if(!add("cab",{0,1,0})||!add("motor",{0,1,1}))return std::nullopt;
     for(int x:{-2,2})
         if(!add("wheel_drive",{x,0,-1})||!add("wheel_drive",{x,0,0})||!add("wheel_steer",{x,0,1}))return std::nullopt;
+    for(auto& p:b.parts)if(domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=30.0;
     auto v=Vehicle::create(b);if(!v)return std::nullopt;
     if(!add_demo_props(*v))return std::nullopt;
     return v;

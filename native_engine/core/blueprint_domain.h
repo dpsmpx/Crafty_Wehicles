@@ -72,6 +72,16 @@ inline bool erase_part(Blueprint& b,std::uint32_t id) {
 }
 enum class Edge { rigid, wheel, hitch, servo, piston };
 inline bool is_wheel(const Part& p){return find_spec(p.kind)->has(Flag::wheel);}
+// Prefer a real lateral chassis face, then a vertical or longitudinal face.
+// A wheel-only neighbor never counts as a mechanical attachment.
+inline std::optional<Cell> wheel_support_direction(const Blueprint& b,const Index& i,const Part& p){
+    const int inward=p.anchor.x<0?1:-1;
+    for(Cell d:std::array<Cell,6>{{{inward,0,0},{-inward,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}}}){
+        auto at=i.occupancy.find(vehicle::add(p.anchor,d));
+        if(at!=i.occupancy.end()&&at->second!=p.id&&!is_wheel(b.parts[i.rows.at(at->second)]))return d;
+    }
+    return std::nullopt;
+}
 inline bool actuator_base(const Part& p){return !find_spec(p.kind)->actuator.empty();}
 inline Edge edge(const Part& a,const Part& b) {
     if(is_wheel(a)||is_wheel(b)) return Edge::wheel;

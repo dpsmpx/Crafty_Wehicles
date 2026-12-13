@@ -217,6 +217,7 @@ public:
             domain::Config cfg;
             if(kind=="wheel_config"&&spec->has(domain::Flag::wheel)){
                 for(const char* key:{"spring","travel","damping","grip","steering","drive","brake"})cfg[key]=100.0;
+                cfg["ride_height"]=0.0;
             }else if(kind=="transmission"&&p.kind=="cab")cfg={{"mode",std::string("direct")},{"profile",std::string("road")},{"steering_mode",std::string("axle")},{"tire_model",std::string("force")}};
             else if(kind=="weapon_config"&&spec->has(domain::Flag::weapon))cfg={{"group",1.0},{"powered",false}};
             else if(kind=="actuator_config"&&!spec->actuator.empty())cfg={{"range",100.0},{"speed",100.0},{"force",100.0},{"initial",0.0},{"bipolar",false}};
@@ -332,6 +333,16 @@ inline render::Scene preview(const Design& design){
     frame::Index index;if(frame::inspect(design,index)!=Fault::none)return result;
     for(const auto& p:design.blocks.parts){
         const auto& spec=*domain::find_spec(p.kind);
+        if(spec.has(domain::Flag::wheel)){
+            const Vec3 mount{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)};
+            const auto g=domain::suspension_geometry(spec,p.settings);
+            const auto center=mount-Vec3{0,g.rest,0};
+            const auto a=render::part_visual_axes(p.yaw);
+            result.instances.push_back({{render::Kind::wheel,p.id,0},0,{center,{domain::wheel_radius,tire_half_width,domain::wheel_radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color(spec.color,p.settings),spec.id,a});
+            if(auto direction=domain::wheel_support_direction(design.blocks,index.blocks,p))
+                result.wheel_mounts.push_back({mount+Vec3{double(direction->x),double(direction->y),double(direction->z)}*0.5,mount,center});
+            continue;
+        }
         std::uint32_t piece=0;
         for(auto c:domain::footprint(spec,p.anchor,p.yaw))
             result.instances.push_back({{render::Kind::part,p.id,piece++},0,{{double(c.x),double(c.y),double(c.z)},{0.5,0.5,0.5}},domain::paint_color(spec.color,p.settings),spec.id,render::part_visual_axes(p.yaw)});

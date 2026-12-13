@@ -46,8 +46,17 @@ inline bool normalize_settings(std::string_view kind,Settings& settings) {
             if(!fields(cfg,{{"value",0,8,0}}))return false;
             defaults={{"value",0.0}};
         }else if(name=="wheel_config"){
+            // Additional static hub drop, in centimetres. Keep zero omitted
+            // so existing non-default wheel settings retain canonical JSON.
+            double ride=0;
+            if(auto it=cfg.find("ride_height");it!=cfg.end()){
+                const auto* n=std::get_if<double>(&it->second);
+                if(!n||!std::isfinite(*n)||std::floor(*n)!=*n||*n<0||*n>60)return false;
+                ride=*n;cfg.erase(it);
+            }
             if(!s->has(Flag::wheel)||!fields(cfg,{{"spring",60,150,100},{"travel",75,125,100},{"damping",70,150,100},{"grip",80,120,100},{"steering",-100,150,100},{"drive",0,100,100},{"brake",0,150,100}}))return false;
             for(const auto& [key,v]:cfg){(void)v;defaults.emplace(key,100.0);}
+            if(ride!=0)cfg.emplace("ride_height",ride);
         }else if(name=="logic"){
             if(s->logic.empty()&&s->actuator.empty()&&kind!="lamp"&&kind!="switch"&&kind!="gripper"&&kind!="winch"&&kind!="cab")return false;
             double threshold=0.5;
@@ -99,5 +108,20 @@ inline bool normalize_settings(std::string_view kind,Settings& settings) {
         if(cfg!=defaults)out.emplace(name,std::move(cfg));
     }
     settings=std::move(out);return true;
+}
+// Shared by the simulation and construction preview; wheel radius does
+// not depend on ride height or the off-road profile.
+inline constexpr double wheel_radius=0.49;
+struct SuspensionGeometry {double rest,travel;};
+inline SuspensionGeometry suspension_geometry(const Spec& spec,const Settings& settings){
+    const auto number=[&](const char* key,double fallback){
+        auto cfg=settings.find("wheel_config");if(cfg==settings.end())return fallback;
+        auto field=cfg->second.find(key);if(field==cfg->second.end())return fallback;
+        auto value=std::get_if<double>(&field->second);return value&&std::isfinite(*value)?*value:fallback;
+    };
+    const bool off=spec.has(Flag::offroad);
+    const double factor=std::clamp(number("travel",100),75.0,125.0)/100;
+    return {(off?0.38:0.30)*factor+std::clamp(number("ride_height",0),0.0,60.0)/100,
+            (off?0.34:0.24)*factor};
 }
 } // namespace cv::domain

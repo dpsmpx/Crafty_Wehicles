@@ -38,3 +38,6 @@ UX-S11: interaction and geometry regression fixes, extreme short-viewport action
 UX-S12: fix S11 Android test compilation; complete equipment paging with bounded widgets, context handling and max-inventory regression tests. Next: acceptance and signed candidate verification. CI pending.
 
 UX-S13: integrate green S12, cross-page layout editing and direct page chooser, stable page identity and signed candidate reference. Next: physical acceptance and resolve observed issues. CI pending.
+
+## CV-SUS — suspension and axle system
+HUD accepted by user in play. Shift development to [suspension roadmap](SUSPENSION_ROADMAP.md). CV-SUS-01 implements adjustable hub drop and physical/editor mount geometry; CV-SUS-02 standalone axle/hub parts and paired tuning; CV-SUS-03 advanced optional suspension and obstacle acceptance. No content unrelated to running gear. CI pending.

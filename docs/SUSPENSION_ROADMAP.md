@@ -1,0 +1,21 @@
+# Suspension / running gear roadmap (CV-SUS-01)
+
+User acceptance: the HUD from UX-S12 was tested successfully on a real device. Remaining reported issue: stock vehicles scrape chassis on bridge entrances; wheels placed under the body look detached. Do not enlarge tires to hide the issue.
+
+## Reference study
+- Trailmakers: separate steering hinge and suspension spring, simple functional blocks. https://trailmakers.wiki.gg/wiki/Mechanical_Blocks
+- Scrap Mechanic: sport/off-road spring presets and adjustable stiffness; avoid requiring players to build a multi-joint mechanism for every ordinary wheel. https://scrapmechanic.fandom.com/wiki/Sport_Suspension ; https://scrapmechanic.fandom.com/wiki/Off-Road_Suspension
+- Rover Builder: beams, springs and wheels are independently assembled; useful for optional advanced construction. https://store.steampowered.com/app/683770/Rover_Builder/
+- Scraps: modular chassis and tunable suspension, with mass/handling tradeoffs. https://steamcommunity.com/app/350150/allnews/
+
+## Architecture decision
+Reuse existing wheel contact, spring/damper, bump-stop, traction and axle load telemetry. A wheel is still a leaf of its owning rigid cluster, not a rigid structural bridge. Do not create a full rigid body + joint stack per wheel on mobile. Separate static hub drop from compression/rebound travel; keep wheel radius 0.49 m. New extra ride-height setting 0–60 cm, existing stiffness/damping/travel controls retained. New demo and road recipes use +30 cm, off-road +40 cm, cargo/crane +15 cm to preserve reach. Older drafts keep their default until edited. This is a real physics parameter, not only a rendering offset.
+
+CV-SUS-01: shared physical/editor rest geometry; actual adjacent non-wheel mounting face, interpolated bracket/shaft/sleeve from face to hub, low and detailed render paths; editor picking at actual preview wheel; validate settings, serialization and stable flat-ground clearance. No separate axle parts yet; visual mounts are local presentation metadata, not collider geometry or network/replay format changes.
+
+CV-SUS-02: add a simple standalone axle/mount catalog family (fixed drop bracket, independent suspension, paired axle); explicit ports for wheel hubs and chassis, axle orientation, prevent unsupported/wheel-to-wheel attachment, mass/strength/clearance geometry; no requirement to assemble multiple arms. Offer quick pair/both axle configuration and preserve custom construction; optional steerable/driven hub roles reuse existing drivetrain. Validate collisions through whole travel, support-side selection and fracture topology. Extend snapshot/replay capture to preserve visual mounts or derive them from authoritative data.
+
+CV-SUS-03: optional advanced arm/beam/spring assembly using existing frame links where practical; guided setup, compression limits, load-based spring and damping recommendations, clearance/approach/departure diagnostics, unobstructed wheel sweep, visual preview under load. Keep advanced parts optional.
+
+## Acceptance gate
+No wheel-radius increase, no disabling body collision, no artificial upward impulses. Compare stock and raised cars on same terrain; flat settle and measured clearance, then bridge approaches in both directions, 10–30 cm step/ramp (within tire geometry/traction), crest/breakover, loaded cargo, suspension travel, left/right turns and braking, asymmetric wheel height, wheel attachment on lowered chassis, editor pick/save/reopen, LAN/replay visual parity, Android performance and real-device screenshots. Distinguish geometric feasibility from actual driving. CI alone is not device acceptance. No release without approval.

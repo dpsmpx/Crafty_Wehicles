@@ -23,6 +23,9 @@ inline std::optional<frame::Design> preset(std::string_view key){
         for(int z=rear;z<1;++z)if(!add(offroad?"wheel_offroad_drive":"wheel_drive",{x,0,z}))return std::nullopt;
         if(!add(offroad?"wheel_offroad_steer":"wheel_steer",{x,0,1}))return std::nullopt;
     }
+    // Raise the chassis without changing tire size. Cargo/crane presets
+    // use a more conservative drop to preserve attachment reach.
+    for(auto& p:b.parts)if(domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=offroad?40.0:(key=="crane"||key=="carrier"||key=="tow"||key=="armed_tow"?15.0:30.0);
     if(key=="electric"){
         // Direct electric face adjacency, not conduction through the chassis.
         if(!add("battery_large",{-1,1,1})||!add("generator_heavy",{1,1,1})||
@@ -63,6 +66,8 @@ inline std::optional<frame::Design> preset(std::string_view key){
            !add("battery_large",{-1,1,-1})||!add("winch",{1,1,-1},2)||
            !add("armor",{1,1,0}))return std::nullopt;
     }
+    // Canonicalize settings after building the whole recipe.
+    domain::Blueprint canonical;if(domain::replace(canonical,b)!=domain::Fault::none)return std::nullopt;b=std::move(canonical);
     // Fail closed on any future catalog/attachment rule change.
     if(!Vehicle::create_hybrid(d))return std::nullopt;
     return d;

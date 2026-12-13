@@ -33,12 +33,16 @@ inline double model_angle(double level){
     return std::isfinite(level)&&level>=0?(2*std::clamp(level,0.0,1.0)-1)*std::acos(-1.0):0.0;
 }
 struct Segment {Vec3 a,b;};
+// Actual chassis face, suspension tower and interpolated rotating hub.
+// Local presentation data; never creates a second rigid body or collider.
+struct WheelMountVisual {Vec3 attachment,mount,hub;};
 struct Scene {
     std::vector<Instance> instances;
     std::vector<Segment> ropes;
     std::vector<Segment> springs;
     // Local-only render metadata. Archive/network formats remain unchanged.
     std::vector<Segment> actuator_rods;
+    std::vector<WheelMountVisual> wheel_mounts;
 };
 inline double alpha_value(double a){return std::isfinite(a)?std::clamp(a,0.0,1.0):1.0;}
 inline Quat interpolate(Quat a,Quat b,double t){
@@ -160,7 +164,9 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const Poses& poses,dou
             const double spin=w.previous_rotation+std::remainder(w.rotation-w.previous_rotation,2*std::acos(-1.0))*t;
             const auto orientation=pose.rotation*rotation_delta({0,1,0},steer)*rotation_delta({1,0,0},spin);
             const auto a=axes(orientation);
-            auto center=at_design(*body,pose,w.mount)-rotate(pose.rotation,{0,1,0})*length;
+            const auto mount=at_design(*body,pose,w.mount);
+            auto center=mount-rotate(pose.rotation,{0,1,0})*length;
+            if(w.attached)scene.wheel_mounts.push_back({at_design(*body,pose,w.attachment),mount,center});
             scene.instances.push_back({{Kind::wheel,p.id,0,player},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings),spec.id,a,false,v.damage().health(p.id)});
             continue;
         }
@@ -234,7 +240,7 @@ inline void sort_scene(Scene& scene){
     std::sort(scene.instances.begin(),scene.instances.end(),[](const auto& a,const auto& b){return a.key<b.key;});
 }
 inline void clear_scene(Scene& scene){
-    scene.instances.clear();scene.ropes.clear();scene.springs.clear();scene.actuator_rods.clear();
+    scene.instances.clear();scene.ropes.clear();scene.springs.clear();scene.actuator_rods.clear();scene.wheel_mounts.clear();
 }
 inline void capture_into(Scene& scene,const Vehicle& v,double alpha=1,CaptureScratch* reuse=nullptr){
     clear_scene(scene);const auto t=alpha_value(alpha);

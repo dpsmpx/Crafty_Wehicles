@@ -62,7 +62,10 @@ int main(){
     auto wheel=std::find_if(rover->blocks.parts.begin(),rover->blocks.parts.end(),[](const auto& p){return p.kind=="wheel_drive";})->id;
     auto cab=std::find_if(rover->blocks.parts.begin(),rover->blocks.parts.end(),[](const auto& p){return p.kind=="cab";})->id;
     auto config=ed.tuning(wheel,"wheel_config");check(config.has_value(),"defaults");
-    (*config)["spring"]=150.0;check(ed.set_tuning(wheel,"wheel_config",*config)==f::Fault::none,"spring");
+    (*config)["ride_height"]=45.0;
+    (*config)["spring"]=150.0;check(ed.set_tuning(wheel,"wheel_config",*config)==f::Fault::none,"spring and ride height");
+    check(std::get<double>(ed.tuning(wheel,"wheel_config")->at("ride_height"))==45.0,"ride height persists");
+    {auto invalid=*config;invalid["ride_height"]=61.0;check(ed.set_tuning(wheel,"wheel_config",invalid)!=f::Fault::none,"reject excessive height");}
     const auto good=ed.design();(*config)["spring"]=151.0;
     check(ed.set_tuning(wheel,"wheel_config",*config)!=f::Fault::none&&ed.design()==good,"invalid tuning rollback");
     auto trans=ed.tuning(cab,"transmission");check(bool(trans),"gear defaults");

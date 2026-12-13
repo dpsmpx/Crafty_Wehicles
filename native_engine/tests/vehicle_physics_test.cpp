@@ -464,6 +464,22 @@ int main(){
         check(separated,"side contact clears after leaving obstacle");
         for(const auto& w:sidecar->wheels())check(w.side_penetration==0&&w.side_load==0,"cleared side telemetry");
     }
+    {
+        auto stock=car(),raised=stock;
+        for(auto& p:raised.parts)if(cv::domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=30.0;
+        auto a=Vehicle::create(stock),b=Vehicle::create(raised);
+        check(a&&b,"ride height fixtures");
+        for(std::size_t i=0;i<a->wheels().size();++i){
+            const auto& base=a->wheels()[i];const auto& high=b->wheels()[i];
+            check(base.radius==high.radius&&base.travel==high.travel&&base.spring==high.spring&&base.damping==high.damping,"height independent of tire size and suspension tuning");
+            check(std::abs(high.rest-base.rest-0.30)<1e-9&&high.attached&&std::abs(norm(high.mount-high.attachment)-0.5)<1e-9,"physical mount and hub offset");
+            check(std::abs(high.center.y-b->body().world_point(high.mount).y+high.rest)<1e-9,"initial hub pose");
+        }
+        auto ar=run(*a,480),br=run(*b,480);
+        check(ar.grounded==6&&br.grounded==6,"raised and stock settled");
+        const auto lift=b->body().world_point({0,0,0}).y-a->body().world_point({0,0,0}).y;
+        check(lift>0.25&&lift<0.35,"measured clearance gain on flat ground");
+    }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);
     check(r.grounded==6&&norm(v->body().velocity())<0.15,"suspension equilibrium");

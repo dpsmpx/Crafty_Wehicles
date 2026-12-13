@@ -680,7 +680,8 @@ class Workbench {
                 render::append_editor_node(connection_models,center,normal,color);
             }else scene.instances.push_back({{render::Kind::prop,n.id,0},0,{center,{0.10,0.10,0.10}},color});
         }
-        render::batches_into(cache_,scene,0,detailed_models);
+        for(auto& wheel:scene.wheel_mounts){wheel.attachment=wheel.attachment+lift_;wheel.mount=wheel.mount+lift_;wheel.hub=wheel.hub+lift_;}
+        render::scene_batches_into(cache_,scene,spring_style,detailed_models);
         cache_.boxes.insert(cache_.boxes.end(),connection_models.boxes.begin(),connection_models.boxes.end());
         cache_.cylinders.insert(cache_.cylinders.end(),connection_models.cylinders.begin(),connection_models.cylinders.end());
         if(grid_){

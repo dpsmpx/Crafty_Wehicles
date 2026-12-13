@@ -140,8 +140,9 @@ struct WheelState {
     runtime::Id id{};
     BodyId owner{},support_body{};
     double mass_share{};
-    Vec3 mount{},center{};
-    double radius=0.49,rest{},travel{},spring{},damping{},max_force{},grip{},steer_factor{},drive{},brake{};
+    Vec3 mount{},center{},attachment{};
+    bool attached{};
+    double radius=domain::wheel_radius,rest{},travel{},spring{},damping{},max_force{},grip{},steer_factor{},drive{},brake{};
     bool offroad{},steering{},driven{},contact{};
     double angle{},compression{},load{},longitudinal{},lateral{},rotation{};
     double drive_request{}; // signed force before combined tire friction limit
@@ -647,6 +648,7 @@ private:
             for(const auto& beam:hybrid->beams)v.beam_owners_.emplace(beam.id,flexible?static_cast<BodyId>(multi.beams.at(beam.id)+1):v.root_);
         }
         v.design_=b;v.heat_=runtime::Heat::create(b);v.damage_=std::move(*damage);v.link_ports_=std::move(ports);
+        domain::Index wheel_index;if(domain::index(b,wheel_index)!=domain::Fault::none)return std::nullopt;
         for(std::size_t i=0;i<plan.clusters.size();++i)v.clusters_.emplace(static_cast<BodyId>(i+1),plan.clusters[i]);
         for(const auto& [id,group]:plan.owner){v.owners_.emplace(id,static_cast<BodyId>(group+1));v.energy_.set_group(id,group+1);}
         for(const auto& p:b.parts){
@@ -694,8 +696,12 @@ private:
             w.id=p.id;w.owner=owner;w.mass_share=share;w.mount={double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)};
             w.inertia=std::max(0.1,0.5*s.mass*w.radius*w.radius);
             w.offroad=s.has(domain::Flag::offroad);w.driven=s.has(domain::Flag::drive);w.steering=s.has(domain::Flag::steer);
-            w.rest=(w.offroad?0.38:0.30)*factor("travel");
-            w.travel=(w.offroad?0.34:0.24)*factor("travel");
+            const auto geometry=domain::suspension_geometry(s,p.settings);
+            w.rest=geometry.rest;w.travel=geometry.travel;
+            if(auto direction=domain::wheel_support_direction(b,wheel_index,p)){
+                w.attachment=w.mount+Vec3{double(direction->x),double(direction->y),double(direction->z)}*0.5;
+                w.attached=true;
+            }
             w.suspension_length=w.previous_length=w.rest;
             // Native spring uses N/m and a share of chassis mass. Legacy
             // stiffness is dimensionless in its backend, so retune explicitly.
@@ -704,7 +710,8 @@ private:
             w.max_force=w.offroad?9000:8000;
             w.grip=factor("grip");w.steer_factor=factor("steering");
             w.drive=factor("drive");w.brake=factor("brake");
-            w.center=v.world_->body(owner)->world_point(w.mount);
+            const auto* chassis=v.world_->body(owner);
+            w.center=chassis->world_point(w.mount)-rotate(chassis->pose().rotation,{0,1,0})*w.rest;
             v.wheels_.push_back(w);
         }
         return v;

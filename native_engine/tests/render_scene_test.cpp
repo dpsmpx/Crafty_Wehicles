@@ -654,6 +654,9 @@ int main(){
     check(v->add_prop({80,PropKind::barrel,{4,1,4},{0.5,0.7,0.5},20,{}})&&v->add_obstacle(90,{8,1,8},{1,1,1}),"props");
     check(bool(v->add_rope(v->root_id(),80,v->body().pose().center,{4,1,4},8)),"rope");
     auto scene=r::capture(*v);auto batches=r::batches(scene);
+    check(scene.wheel_mounts.size()==v->wheels().size(),"one attached visual suspension per wheel");
+    for(const auto& mount:scene.wheel_mounts)check(near(norm(mount.attachment-mount.mount),0.5)&&norm(mount.hub-mount.mount)>0,"actual face to hub geometry");
+    {auto low=r::scene_batches(scene,r::SpringStyle::simple,false);check(low.boxes.size()>=batches.boxes.size()+scene.wheel_mounts.size()*3,"mounts visible in low detail");}
     {
         for(const auto& spec:cv::domain::specs)for(unsigned yaw=0;yaw<cv::domain::bases.size();++yaw){
             const cv::vehicle::Cell anchor{1,2,3};

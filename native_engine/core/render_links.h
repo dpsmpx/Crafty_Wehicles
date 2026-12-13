@@ -184,15 +184,28 @@ inline const std::array<CoilSample,coil_steps+1>& coil_samples(){
     }();
     return samples;
 }
+inline void append_wheel_mount(Batches& out,const WheelMountVisual& wheel,bool detailed){
+    const auto link=[&](Vec3 a,Vec3 b,double radius,Vec3 color){
+        if(detailed)append_round_link(out,a,b,radius,color,Material::metal);
+        else append_link(out,a,b,radius,color);
+    };
+    // A visible half-axle/support bracket plus telescopic strut. The
+    // thicker sleeve and inner shaft follow compression, not tire spin.
+    link(wheel.attachment,wheel.mount,0.105,{0.38,0.42,0.46});
+    link(wheel.mount,wheel.hub,0.052,{0.65,0.68,0.71});
+    link(wheel.mount,wheel.mount+(wheel.hub-wheel.mount)*0.58,0.095,{0.32,0.36,0.40});
+}
 inline void scene_batches_into(Batches& out,const Scene& scene,SpringStyle style=SpringStyle::simple,bool detailed=false){
     // Mechanical ends and ropes are cylinders in Detailed mode, while
     // only coil segments remain boxes. Reserve the actual primitive types.
     const auto springs=scene.springs.size();
     const auto ropes=scene.ropes.size();
     const bool coil=style==SpringStyle::coil;
-    const auto extra_boxes=detailed?(coil?springs*coil_steps:0):ropes+springs*(coil?coil_steps+2:3);
-    const auto extra_cylinders=detailed?ropes+scene.actuator_rods.size()+springs*(coil?2:3):0;
+    const auto wheel_links=scene.wheel_mounts.size()*3;
+    const auto extra_boxes=detailed?(coil?springs*coil_steps:0):ropes+springs*(coil?coil_steps+2:3)+wheel_links;
+    const auto extra_cylinders=detailed?ropes+scene.actuator_rods.size()+springs*(coil?2:3)+wheel_links:0;
     batches_into(out,scene,extra_boxes,detailed,extra_cylinders);
+    for(const auto& wheel:scene.wheel_mounts)append_wheel_mount(out,wheel,detailed);
     for(const auto& r:scene.ropes){
         if(detailed)append_round_link(out,r.a,r.b,0.025,{0.35,0.28,0.16},Material::cable);
         else append_link(out,r.a,r.b,0.025,{0.35,0.28,0.16});
