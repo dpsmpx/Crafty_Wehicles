@@ -93,6 +93,25 @@ int main(){
         check(s&&s->suspension.size()==6&&*rover==before,"read-only advisory coverage");
         check(cv::editor::design_report(*rover).find("Spring / damping suggestion (%)")!=std::string::npos,"advice report exposed");
     }
+    {
+        auto d=en::preset("sprung_bogie");check(bool(d),"sprung bogie recipe");
+        const auto s=en::inspect(*d);
+        check(s&&s->playable&&s->groups==2&&s->wheels==6&&s->links==6,"sprung bogie diagnostics");
+        check(!s->clearance&&!s->axle_estimate&&s->suspension.empty(),"no single-body estimate for compliant bogie");
+        check(s->flex_geometry_rows.size()==6,"all flexible links reported");
+        for(const auto& f:s->flex_geometry_rows){
+            if(f.kind==cv::frame::FlexKind::spring)check(std::abs(f.spring_force)<1e-8&&!f.rupture_risk,"unloaded spring geometry");
+            else check(std::abs(f.extension+0.25)<1e-8&&!f.rope_taut,"droop restraint slack");
+        }
+        auto f=d->flex.front();f.rest=1;f.stiffness=1000;f.max_force=200;f.break_force=300;
+        const auto stretched=en::flex_geometry(f,{0,0,0},{2,0,0}),compressed=en::flex_geometry(f,{0,0,0},{0.5,0,0});
+        check(stretched&&stretched->spring_force==1000&&stretched->force_limited&&stretched->rupture_risk,"tension warning");
+        check(compressed&&compressed->spring_force==-500&&compressed->rupture_risk,"compression warning");
+        check(!en::flex_geometry(f,{0,0,0},{0,0,0}),"invalid link distance");
+        check(cv::editor::design_report(*d).find("Nominal spring force (N):")!=std::string::npos,"flex geometry report");
+        auto bytes=cv::frame::encode_json(*d);cv::frame::Design copy;
+        check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*d,"bogie canonical roundtrip");
+    }
     for(auto key:{"rover","tow","carrier","crane"}){
         auto d=en::preset(key);check(bool(d),key);
         auto s=en::inspect(*d);check(s&&s->playable&&s->mass>0&&s->wheels==6&&s->driven==4&&s->steering==2,"diagnostics");

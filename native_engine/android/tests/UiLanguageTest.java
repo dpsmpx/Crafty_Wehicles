@@ -20,6 +20,8 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Recommended vehicle",true).equals("Рекомендуемая машина"));
         check(UiLanguage.text("Preview recommended vehicle",true).equals("Предпросмотр машины"));
         check(UiLanguage.text("Patrol rover",true).equals("Патрульный вездеход"));
+        check(UiLanguage.text("Experimental sprung bogie",true).equals("Экспериментальная подрессоренная тележка"));
+        check(UiLanguage.text("Experimental sprung bogie",false).equals("Experimental sprung bogie"));
         check(UiLanguage.text("Recommended vehicle",false).equals("Recommended vehicle"));
         for(String hint:new String[]{"Attach the rear winch at the loading bay; stop before unloading.",
             "Use the separate left and right pulse groups; stop beside targets.",

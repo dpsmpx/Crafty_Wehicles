@@ -85,5 +85,31 @@ int main(){
     auto good=fr::encode_json(fixture(fr::FlexKind::spring));
     check(wb&&good&&wb->command("edit")=="OK EDIT"&&wb->load(*good)&&wb->command("play")=="OK PLAY","editor test drive with links");
     check(wb->vehicle().world().body_count()==6,"test map with two construction bodies");
+    // A real optional rear module: validate ownership, link anchors,
+    // rendering, settlement and low-speed drive. No new solver constants
+    // or tire collisions. Do not equate this with a guided suspension.
+    {
+        auto d=cv::engineering::preset("sprung_bogie");check(bool(d),"bogie fixture");
+        auto v=Vehicle::create_hybrid(*d);check(bool(v)&&v->owned_bodies().size()==2,"bogie bodies");
+        check(v->world().springs().size()==4&&v->world().ropes().size()==2,"bogie physical restraints");
+        unsigned main_wheels=0,bogie_wheels=0;
+        for(const auto& w:v->wheels()){
+            check(w.attached&&w.radius==dm::wheel_radius,"bogie hub geometry");
+            if(w.owner==v->root_id())++main_wheels;else ++bogie_wheels;
+        }
+        check(main_wheels==4&&bogie_wheels==2,"bogie independent axle ownership");
+        const auto scene=cv::render::capture(*v);
+        check(scene.springs.size()==4&&scene.ropes.size()==2&&scene.wheel_mounts.size()==6,"bogie visible joints and hubs");
+        constexpr double dt=1.0/120;
+        for(int i=0;i<360;++i)check(bool(v->step(dt)),"bogie settle tick");
+        const auto start=v->body().pose().center;
+        for(int i=0;i<240;++i)check(bool(v->step(dt,{0.25,0,false})),"bogie drive tick");
+        for(const auto& spring:v->world().springs())check(!spring.broken&&std::isfinite(spring.force),"bogie intact spring");
+        for(const auto& rope:v->world().ropes())check(!rope.broken,"bogie intact restraint");
+        for(auto id:v->owned_bodies())check(finite(v->world().body(id)->pose().center),"bogie finite body");
+        std::cout<<"SPRUNG_BOGIE distance="<<v->body().pose().center.z-start.z<<" wheels="<<v->wheels().size()<<std::endl;
+        check(v->cab_operational()&&v->wheels().size()==6&&v->body().pose().center.z>start.z+0.05,"bogie low speed drive");
+        check(*v->hybrid_design()==*d,"bogie immutable blueprint");
+    }
     std::cout<<"flex runtime checks passed\n";
 }

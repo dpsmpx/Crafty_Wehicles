@@ -62,3 +62,5 @@ S03C CI 49092382859: Linux 74/75, Android/Windows passed. Four 10/20 cm vertical
 S03D CI 49094495360 fully green (Linux 75+22 tests, Windows, Android and candidate). S03E fixes LAN/replay wheel mount interpolation parity across topology/metadata transitions, adds reverse dynamic bridge acceptance; pending CI. No release.
 
 S03E CI 49095876332 green. S03F conservative steering envelope and explicit uncertain classification, CI pending. No release.
+
+S03F CI 49097480710 success. S04A optional sprung bogie template with real existing flexible restraints, link geometry/preload report, editor/Android and runtime regressions. CI pending. No release.

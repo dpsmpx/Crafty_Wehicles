@@ -808,6 +808,15 @@ final class UiLanguage {
         RU.put("Cooled electric rover","Электромобиль с охлаждением");
         RU.put("Eight-wheel heavy hauler","Тяжёлый восьмиколёсный тягач");
         RU.put("Patrol rover","Патрульный вездеход");
+        RU.put("Experimental sprung bogie","Экспериментальная подрессоренная тележка");
+        RU.put("Flexible link note","Примечание о гибких связях");
+        RU.put("Design geometry; not live force","Геометрия проекта; не измеренная сила");
+        RU.put("Link / length / rest (m)","Связь / длина / свободная длина (м)");
+        RU.put("Nominal spring force (N)","Номинальная сила пружины (Н)");
+        RU.put("Flexible link warning","Предупреждение о гибкой связи");
+        RU.put("Rope at or beyond rest length","Трос на пределе или длиннее свободной длины");
+        RU.put("Nominal spring force reaches cap","Номинальная сила пружины достигает ограничения");
+        RU.put("Nominal spring force reaches break threshold","Номинальная сила пружины достигает порога разрыва");
         RU.put("All templates","Все шаблоны");
         RU.put("Road and off-road","Дорога и бездорожье");
         RU.put("Freight and recovery","Грузы и эвакуация");

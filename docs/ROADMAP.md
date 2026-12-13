@@ -52,3 +52,5 @@ CV-SUS-02A/B: fix S01 CI and add keyed LAN/replay mount visuals plus two standal
 CV-SUS-03D: steering stroke sampling and vertical step capability measurement; strict 30 cm test uses a real traction-oriented build, stock limitation explicitly retained. CI pending. Store adaptation remains deferred.
 
 CV-SUS-03E: green S03D, topology-aware visual mount interpolation and real reverse bridge acceptance; pending CI. Next optional advanced suspension linkage and physical-device validation. Main project only.
+
+CV-SUS-04A: optional experimental sprung rear module using existing flexible frame links. Next: physical validation, guided travel and linkages, no change to ordinary vehicles. CI pending. Store adaptation deferred.

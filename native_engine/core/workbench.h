@@ -134,6 +134,17 @@ inline std::string design_report(const Design& design){
                 if(w.bottomed)report+="\nSuspension warning: Linear estimate exceeds compression travel";
                 if(w.force_limited)report+="\nSuspension warning: Estimated load reaches force limit";
             }
+            if(!s->flex_geometry_rows.empty()){
+                report+="\nFlexible link note: Design geometry; not live force";
+                for(const auto& f:s->flex_geometry_rows){
+                    report+="\nLink / length / rest (m): #"+std::to_string(f.id)+" / "+std::to_string(f.length)+" / "+std::to_string(f.rest);
+                    if(f.kind==frame::FlexKind::spring)
+                        report+="\nNominal spring force (N): "+std::to_string(f.spring_force);
+                    if(f.rope_taut)report+="\nFlexible link warning: Rope at or beyond rest length";
+                    if(f.force_limited)report+="\nFlexible link warning: Nominal spring force reaches cap";
+                    if(f.rupture_risk)report+="\nFlexible link warning: Nominal spring force reaches break threshold";
+                }
+            }
             if(s->playable){
                 report+="\nHeat-generating modules: "+std::to_string(s->heat_modules)+
                     "\nPowered radiators: "+std::to_string(s->radiators)+

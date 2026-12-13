@@ -9,6 +9,47 @@ namespace cv::engineering {
 using namespace cv::physics;
 // Built-in recipes use the same validated catalog and blueprint as user cars.
 inline std::optional<frame::Design> preset(std::string_view key){
+    if(key=="sprung_bogie"){
+        // Optional compliant rear module; ordinary cars retain their
+        // original wheel suspension. Four diagonal links and two tensile
+        // travel restraints connect two real mass-bearing rigid groups.
+        // This is a compliant experimental bogie, not a guided live axle.
+        auto draft=preset("compact");if(!draft)return std::nullopt;
+        auto& d=*draft;auto& b=d.blocks;
+        const auto add=[&](const char* kind,domain::Cell at){return domain::add_part(b,kind,at)==domain::Fault::none;};
+        if(!add("block",{-1,1,0})||!add("block",{1,1,0}))return std::nullopt;
+        const auto axle=b.next_id;
+        if(!add("paired_axle",{0,0,-3})||!add("motor",{0,1,-3}))return std::nullopt;
+        for(int x:{-2,2}){
+            if(!add("wheel_drive",{x,0,-3}))return std::nullopt;
+            b.parts.back().settings["wheel_config"]["ride_height"]=15.0;
+        }
+        // Face anchors on the rear of the main chassis and front of the
+        // crossmember; actual quarter-grid coordinates and port cells.
+        for(int x:{-1,1}){
+            auto p=std::find_if(b.parts.begin(),b.parts.end(),[&](const auto& part){return part.anchor==domain::Cell{x,1,0};});
+            if(p==b.parts.end())return std::nullopt;
+            const auto id=static_cast<frame::Id>(d.nodes.size()+1);
+            d.nodes.push_back({id,{x*4,4,-2},frame::Port{p->id,{x,1,0},{0,0,-1}}});
+            d.nodes.push_back({id+1,{x*4,0,-10},frame::Port{axle,{x,0,-3},{0,0,1}}});
+        }
+        for(frame::Id from:{1u,3u})for(frame::Id to:{2u,4u}){
+            const auto length=norm(frame::position(d.nodes[from-1].quarter)-frame::position(d.nodes[to-1].quarter));
+            frame::Flex link;
+            link.id=static_cast<frame::Id>(d.flex.size()+1);link.a=from;link.b=to;
+            link.kind=frame::FlexKind::spring;link.rest=length;
+            link.stiffness=1800;link.damping=180;link.max_force=3500;link.break_force=9000;
+            d.flex.push_back(link);
+            if(to==from+1){
+                link.id=static_cast<frame::Id>(d.flex.size()+1);link.kind=frame::FlexKind::rope;
+                link.rest=length+0.25;link.stiffness=link.damping=0;
+                d.flex.push_back(link);
+            }
+        }
+        frame::Design canonical;
+        if(frame::replace(canonical,std::move(d))!=frame::Fault::none||!Vehicle::create_hybrid(canonical))return std::nullopt;
+        return canonical;
+    }
     if(key!="rover"&&key!="tow"&&key!="carrier"&&key!="crane"&&key!="pulse_rover"&&key!="orb_rover"&&key!="armed_tow"&&key!="compact"&&key!="offroad"&&key!="electric"&&key!="heavy_hauler"&&key!="patrol_rover")return std::nullopt;
     frame::Design d;auto& b=d.blocks;
     const auto add=[&](const char* kind,domain::Cell at,unsigned yaw=0){
@@ -668,6 +709,25 @@ inline std::optional<bool> steering_envelope_clear(const WheelState& w,const std
     for(const auto& solid:solids)if(overlaps(bounds(envelope),bounds(solid))&&intersect_narrow(envelope,solid))return false;
     return true;
 }
+// Unloaded design-space axial force; rope restraint and damper forces
+// require motion/constraint state and cannot be inferred as static loads.
+struct FlexGeometry {
+    frame::Id id{};
+    frame::FlexKind kind=frame::FlexKind::spring;
+    double length{},rest{},extension{},spring_force{};
+    bool force_limited{},rupture_risk{},rope_taut{};
+};
+inline std::optional<FlexGeometry> flex_geometry(const frame::Flex& f,Vec3 a,Vec3 b){
+    if(!frame::valid_flex(f)||!finite(a)||!finite(b))return std::nullopt;
+    const auto length=norm(b-a);
+    if(!std::isfinite(length)||length<1e-8)return std::nullopt;
+    const double extension=length-f.rest;
+    const double force=f.kind==frame::FlexKind::spring?f.stiffness*extension:0;
+    if(!std::isfinite(force))return std::nullopt;
+    return FlexGeometry{f.id,f.kind,length,f.rest,extension,force,
+        std::abs(force)>=f.max_force,std::abs(force)>=f.break_force,
+        f.kind==frame::FlexKind::rope&&extension>=0};
+}
 struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};
     double mass{},motor_power{},storage{},generation{},beam_cost{};
@@ -678,6 +738,7 @@ struct Diagnostics {
     std::optional<std::vector<StaticAxle>> axle_estimate;
     std::optional<ClearanceEnvelope> clearance;
     std::vector<SuspensionAdvice> suspension;
+    std::vector<FlexGeometry> flex_geometry_rows;
     std::optional<std::vector<PartId>> blocked_wheel_strokes,blocked_steering_strokes,uncertified_steering_strokes;
     std::size_t heat_modules{},radiators{},heat_without_radiator{};
     double radiator_draw{};
@@ -717,6 +778,11 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
         add(b.shape.center,(aabb.high-aabb.low)*0.5,b.shape.mass);s.beam_cost+=b.cost;
         solids.push_back(aabb);
         stroke_solids.push_back({b.shape.center,b.shape.half,b.shape.axes});
+    }
+    for(const auto& f:d.flex){
+        const auto row=flex_geometry(f,frame::position(d.nodes[ix.nodes.at(f.a)].quarter),
+                                      frame::position(d.nodes[ix.nodes.at(f.b)].quarter));
+        if(row)s.flex_geometry_rows.push_back(*row);
     }
     if(s.mass>0)s.center=s.center/s.mass;
     if(!wheels.empty()){
