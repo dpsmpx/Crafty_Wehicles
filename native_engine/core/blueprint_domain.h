@@ -37,15 +37,24 @@ inline Fault index(const Blueprint& b,Index& out) {
         if (p.yaw>=bases.size()) return Fault::orientation;
         if (!vehicle::inside(p.anchor)) return Fault::bounds;
         i.neighbors.try_emplace(p.id);
-        for(auto q:footprint(*s,p.anchor,p.yaw)) {
-            if (!vehicle::inside(q)) return Fault::bounds;
-            if (!i.occupancy.emplace(q,p.id).second) return Fault::overlap;
-        }
+        Fault footprint_error=Fault::none;
+        for_each_footprint(*s,p.anchor,p.yaw,[&](Cell q){
+            if(footprint_error!=Fault::none)return;
+            if(!vehicle::inside(q)){footprint_error=Fault::bounds;return;}
+            if(!i.occupancy.emplace(q,p.id).second)footprint_error=Fault::overlap;
+        });
+        if(footprint_error!=Fault::none)return footprint_error;
     }
     if (b.next_id<=max_id || b.next_id>100000001) return Fault::sequence;
-    for(const auto& [q,id]:i.occupancy) for(auto d:vehicle::axes) {
+    // Each face is visited once, with symmetric adjacency. The sets
+    // retain the same stable ID ordering as the six-direction scan.
+    constexpr std::array<Cell,3> positive{{{1,0,0},{0,1,0},{0,0,1}}};
+    for(const auto& [q,id]:i.occupancy) for(auto d:positive) {
         auto n=i.occupancy.find(vehicle::add(q,d));
-        if (n!=i.occupancy.end() && n->second!=id) i.neighbors.at(id).insert(n->second);
+        if(n!=i.occupancy.end()&&n->second!=id){
+            i.neighbors.at(id).insert(n->second);
+            i.neighbors.at(n->second).insert(id);
+        }
     }
     out=std::move(i);
     return Fault::none;
@@ -182,10 +191,16 @@ inline Fault plan(const Blueprint& b,Plan& out) {
     for(const auto& [id,row]:i.rows) {
         (void)row;
         if(!is_wheel(get(id)))continue;
-        std::set<std::size_t> candidates;
-        for(auto q:i.neighbors.at(id))if(wheel_neighbor_allowed(b,i,get(id),q))candidates.insert(p.owner.at(q));
-        if(candidates.size()!=1)return Fault::wheel_attachment;
-        const auto n=*candidates.begin();
+        std::optional<std::size_t> candidate;
+        // A wheel may touch multiple parts of one rigid cluster, but not
+        // multiple clusters. Only the single owner value is needed.
+        for(auto q:i.neighbors.at(id))if(wheel_neighbor_allowed(b,i,get(id),q)){
+            const auto owner=p.owner.at(q);
+            if(candidate&&*candidate!=owner)return Fault::wheel_attachment;
+            candidate=owner;
+        }
+        if(!candidate)return Fault::wheel_attachment;
+        const auto n=*candidate;
         p.owner.emplace(id,n);
         p.clusters[n].parts.push_back(id);
         p.clusters[n].wheels.push_back(id);
@@ -221,20 +236,22 @@ inline Fault plan(const Blueprint& b,Plan& out) {
     for(std::size_t n=0;n<p.clusters.size();++n) {
         auto& g=p.clusters[n];
         std::sort(g.parts.begin(),g.parts.end());
+        std::size_t shape_count=0;
+        for(auto id:g.parts)shape_count+=footprint_count(*find_spec(get(id).kind));
+        g.shapes.reserve(shape_count);
         for(auto id:g.parts) {
             const auto& part=get(id);
             const auto& s=*find_spec(part.kind);
             g.power+=s.power;
             if(s.has(Flag::drive))++g.driven;
-            const auto cells=footprint(s,part.anchor,part.yaw);
-            const double mass=s.mass/static_cast<double>(cells.size());
-            for(auto q:cells) {
+            const double mass=s.mass/static_cast<double>(footprint_count(s));
+            for_each_footprint(s,part.anchor,part.yaw,[&](Cell q){
                 g.shapes.push_back({id,q,mass});
                 g.properties.mass+=mass;
                 g.properties.center.x+=mass*q.x;
                 g.properties.center.y+=mass*q.y;
                 g.properties.center.z+=mass*q.z;
-            }
+            });
         }
         auto& m=g.properties;
         m.center.x/=m.mass; m.center.y/=m.mass; m.center.z/=m.mass;

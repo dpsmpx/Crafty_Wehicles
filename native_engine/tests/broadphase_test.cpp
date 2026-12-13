@@ -23,7 +23,18 @@ int main(){
         index.query(q,boxes,a,fast);reference.query(q,boxes,b,slow);
         check(a==b,"refit candidate parity");
     }
+    // Enclosing queries retain original stable IDs while skipping leaf tests.
+    const Aabb all{{-1,-1,-1},{129,1,1}};
+    std::size_t contained_checks=0,reference_checks=0;
+    index.query(all,boxes,a,contained_checks);reference.query(all,boxes,b,reference_checks);
+    check(a==b&&a.size()==128&&contained_checks==1,"contained subtree parity");
+    const Aabb partial{{20,-1,-1},{100,1,1}};
+    index.query(partial,boxes,a,contained_checks);reference.query(partial,boxes,b,reference_checks);
+    check(a==b,"mixed contained and partial subtrees");
     boxes.pop_back();check(!index.refit(boxes),"refit topology size guard");
+    index.query(all,boxes,a,contained_checks);reference.query(all,boxes,b,reference_checks);
+    check(a==b&&a.size()==127,"size mismatch falls back safely");
+    boxes.clear();index.query(all,boxes,a,contained_checks);check(a.empty(),"empty mismatch clears output");
     auto fixture=[](){
         World w;
         std::vector<MassBox> cells;

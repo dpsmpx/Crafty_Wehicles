@@ -262,9 +262,10 @@ class BoxIndex {
         const auto id=nodes_.size();nodes_.push_back({bb,begin,end,0,0});
         if(end-begin>4){
             const auto span=bb.high-bb.low;
+            const unsigned axis=span.x>=span.y&&span.x>=span.z?0u:span.y>=span.z?1u:2u;
             const auto key=[&](std::size_t i){
                 const auto& b=boxes[i];
-                return span.x>=span.y&&span.x>=span.z?b.low.x+b.high.x:span.y>=span.z?b.low.y+b.high.y:b.low.z+b.high.z;
+                return axis==0?b.low.x+b.high.x:axis==1?b.low.y+b.high.y:b.low.z+b.high.z;
             };
             const auto mid=begin+(end-begin)/2;
             std::nth_element(order_.begin()+static_cast<std::ptrdiff_t>(begin),order_.begin()+static_cast<std::ptrdiff_t>(mid),order_.begin()+static_cast<std::ptrdiff_t>(end),
@@ -286,6 +287,14 @@ class BoxIndex {
     void visit(std::size_t id,const Aabb& query,const std::vector<Aabb>& boxes,std::vector<std::size_t>& out,std::size_t& checks)const{
         const auto& n=nodes_[id];++checks;
         if(!overlaps(query,n.bounds))return;
+        // A fully contained subtree needs no individual overlap tests.
+        // Query still sorts original IDs, preserving solver order.
+        if(query.low.x<=n.bounds.low.x&&query.low.y<=n.bounds.low.y&&query.low.z<=n.bounds.low.z&&
+           query.high.x>=n.bounds.high.x&&query.high.y>=n.bounds.high.y&&query.high.z>=n.bounds.high.z){
+            out.insert(out.end(),order_.begin()+static_cast<std::ptrdiff_t>(n.begin),
+                       order_.begin()+static_cast<std::ptrdiff_t>(n.end));
+            return;
+        }
         if(n.end-n.begin<=4){
             for(auto i=n.begin;i<n.end;++i){++checks;if(overlaps(query,boxes[order_[i]]))out.push_back(order_[i]);}
         }else{visit(n.left,query,boxes,out,checks);visit(n.right,query,boxes,out,checks);}
@@ -306,7 +315,7 @@ public:
     }
     void query(const Aabb& a,const std::vector<Aabb>& boxes,std::vector<std::size_t>& out,std::size_t& checks)const{
         out.clear();
-        if(nodes_.empty()){
+        if(nodes_.empty()||boxes.size()!=order_.size()){
             for(std::size_t i=0;i<boxes.size();++i){++checks;if(overlaps(a,boxes[i]))out.push_back(i);}
         }else{visit(0,a,boxes,out,checks);std::sort(out.begin(),out.end());}
     }

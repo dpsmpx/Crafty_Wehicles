@@ -94,3 +94,5 @@ CV-OPT-12 CI 49130369257 success (4/4). CV-OPT-13 reduces library serialization/
 CV-OPT-13 CI 49133695676 success (4/4). CV-OPT-14 optimizes native packet allocation and delta serialization, bounded visual ID lookup and codec regressions. CI pending, main unchanged, no release.
 
 CV-OPT-14 CI 49138562666 success (4/4). CV-OPT-15 optimizes TCP/TLS receive copies and replaceable transport queue allocations, with framing regressions. CI pending, main unchanged, no release.
+
+CV-OPT-15 CI 49140347772 success (4/4). CV-OPT-16 optimizes blueprint footprint/adjacency and BVH query, adds parity tests. CI pending, main unchanged, no release.

@@ -146,8 +146,15 @@ inline void for_each_footprint(const Spec& s,Cell anchor,unsigned yaw,Emit&& emi
         for(int y=0;y<s.size.y;++y)for(int z=0;z<s.size.z;++z)
             emit(vehicle::add(anchor,vehicle::transform(bases[yaw],{x,y,z})));
 }
+// For the positive catalog dimensions, matches the centered X loop
+// even for an even width. Used only after anchor/orientation validation.
+inline constexpr std::size_t footprint_count(const Spec& s){
+    return std::size_t(2*(s.size.x/2)+1)*std::size_t(s.size.y)*std::size_t(s.size.z);
+}
 inline std::vector<Cell> footprint(const Spec& s, Cell anchor, unsigned yaw) {
     std::vector<Cell> out;
+    if(yaw>=bases.size()||!vehicle::inside(anchor))return out;
+    if(s.size.x>0&&s.size.y>0&&s.size.z>0)out.reserve(footprint_count(s));
     for_each_footprint(s,anchor,yaw,[&](Cell cell){out.push_back(cell);});
     return out;
 }

@@ -28,8 +28,9 @@ inline Cell snap(Vec3 v,double scale=1){
 // clicked face, rather than snapping its anchor into adjacent geometry.
 inline Cell face_anchor(const domain::Spec& spec,Cell face,Cell normal,unsigned orientation){
     int nearest=0;
-    for(const auto& offset:domain::footprint(spec,{},orientation))
+    domain::for_each_footprint(spec,{},orientation,[&](Cell offset){
         nearest=std::min(nearest,vehicle::dot(offset,normal));
+    });
     const int distance=1-nearest;
     return vehicle::add(face,{normal.x*distance,normal.y*distance,normal.z*distance});
 }

@@ -10,7 +10,43 @@ Blueprint car(){
     for(int z=-1;z<=1;++z) for(int x:{-1,1}) add(b,z==1?"wheel_steer":"wheel_drive",{x,1,z});
     return b;
 }
+static void footprint_and_index_regression(){
+    for(const auto& spec:specs)for(unsigned yaw=0;yaw<bases.size();++yaw){
+        std::vector<Cell> expected;
+        for(int x=-(spec.size.x/2);x<=spec.size.x/2;++x)
+            for(int y=0;y<spec.size.y;++y)for(int z=0;z<spec.size.z;++z)
+                expected.push_back(cv::vehicle::add({0,8,0},cv::vehicle::transform(bases[yaw],{x,y,z})));
+        check(footprint_count(spec)==expected.size()&&footprint(spec,{0,8,0},yaw)==expected,"footprint parity all rotations");
+    }
+    auto b=car();
+    add(b,"platform",{0,2,0});
+    Index idx;check(index(b,idx)==Fault::none,"index fixture");
+    std::map<std::uint32_t,std::set<std::uint32_t>> reference;
+    for(const auto& part:b.parts)reference.try_emplace(part.id);
+    for(const auto& [pos,id]:idx.occupancy)for(auto direction:cv::vehicle::axes){
+        auto it=idx.occupancy.find(cv::vehicle::add(pos,direction));
+        if(it!=idx.occupancy.end()&&it->second!=id)reference.at(id).insert(it->second);
+    }
+    check(idx.neighbors==reference,"symmetric adjacency exact parity");
+    auto reversed=b;std::reverse(reversed.parts.begin(),reversed.parts.end());
+    Index other;check(index(reversed,other)==Fault::none&&other.neighbors==reference&&other.occupancy==idx.occupancy,"unordered input parity");
+    auto bad=b;bad.parts.back().anchor={16,0,16};bad.parts.back().yaw=0;
+    check(index(bad,idx)==Fault::bounds&&idx.neighbors==reference,"invalid footprint preserves index");
+    auto ready=car();Plan plan_out;check(plan(ready,plan_out)==Fault::none,"plan fixture");
+    const auto& cluster=plan_out.clusters.front();std::size_t k=0;
+    for(auto id:cluster.parts){
+        const auto& part=*std::find_if(ready.parts.begin(),ready.parts.end(),[&](const auto& p){return p.id==id;});
+        const auto& spec=*find_spec(part.kind);
+        auto cells=footprint(spec,part.anchor,part.yaw);
+        for(auto cell:cells){
+            check(k<cluster.shapes.size()&&cluster.shapes[k].part==id&&cluster.shapes[k].cell==cell&&
+                  cluster.shapes[k].mass==spec.mass/double(cells.size()),"shape order and mass parity");++k;
+        }
+    }
+    check(k==cluster.shapes.size(),"shape count parity");
+}
 int main(){
+    footprint_and_index_regression();
     check(specs.size()==72,"catalog count");
     std::set<std::string_view> ids;
     for(const auto& s:specs)check(ids.insert(s.id).second&&s.mass>0&&s.durability>0&&s.size.x%2==1,"catalog invariants");
