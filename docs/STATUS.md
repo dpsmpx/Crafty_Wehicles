@@ -26,3 +26,5 @@ UX-S07 extends UX-S06; S05 main CI 49004372505 green, S06 Android job green at i
 UX-S08 development builds on S07; S06 Android/Windows passed at inspection, remaining jobs pending. No release.
 
 UX-S09 built on 6a1e7f7; S07/S08 Android CI passed at inspection, remaining jobs ongoing. No release.
+
+UX-S08/S09 all required jobs green, main advanced to b9f9c68. UX-S10 submitted for CI; no release.

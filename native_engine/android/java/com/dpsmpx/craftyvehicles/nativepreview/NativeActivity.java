@@ -121,7 +121,8 @@ public final class NativeActivity extends Activity {
     private TextView mapStatus;
     private EditorUiState.MapHud mapStatusModel;
     private String lastMapHudOnGl=""; // GL thread only
-    private LinearLayout hudTop;
+    private LinearLayout hudTop,hudBottomInfo;
+    private boolean metricsBottom,reportBottom,originalMetricsBottom,originalReportBottom;
     private View inspectorDock;
     private String partSearch="";
     private int partCategory,partSort;
@@ -138,7 +139,7 @@ public final class NativeActivity extends Activity {
     private SettingsDraft settingsDraft;
     private SettingsDraft.Category settingsCategory=SettingsDraft.Category.OVERVIEW;
     private Runnable captureSettings=()->{};
-    private int lastTouchWidth=-1,lastTouchRaise=-1;
+    private int lastTouchWidth=-1,lastTouchRaise=-1,lastTouchTop=-1;
     private boolean menuVisible(){return mainMenu!=null&&mainMenu.getVisibility()==View.VISIBLE;}
     private volatile boolean editing,modePending,mapEditing;
     private final String careerSession=java.util.UUID.randomUUID().toString().replace("-","");
@@ -983,7 +984,7 @@ public final class NativeActivity extends Activity {
         Button b=new Button(this);labelButton(b,text);b.setTextSize(12);b.setMinWidth(dp(44));b.setMinimumWidth(dp(44));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setPadding(dp(7),dp(4),dp(7),dp(4));CvUiStyle.button(b,dp(6),dp(1),230,false,false);b.setOnClickListener(v->action.run());return b;
     }
     private void applyTouchLayout(){
-        lastTouchWidth=-1;lastTouchRaise=-1;fitTouchButtons();
+        lastTouchWidth=-1;lastTouchRaise=-1;lastTouchTop=-1;fitTouchButtons();
     }
     private ControlPlacement.Position savedControl(String id){
         if(layoutEditing&&controlDraft.containsKey(id))return controlDraft.get(id);
@@ -995,10 +996,13 @@ public final class NativeActivity extends Activity {
         int width=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
         int safeHeight=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
         int top=Math.max(0,hudTop.getMeasuredHeight());
-        int height=safeHeight-top;
-        if(width<=0||height<=0)return;
-        if(width==lastTouchWidth&&height==lastTouchRaise)return;
-        lastTouchWidth=width;lastTouchRaise=height;
+        int bottom=editing||hudBottomInfo==null?0:hudBottomInfo.getMeasuredHeight();
+        int height=HudMetrics.controlHeight(safeHeight,top,bottom);
+        if(width<=0)return;
+        if(width==lastTouchWidth&&height==lastTouchRaise&&top==lastTouchTop)return;
+        lastTouchWidth=width;lastTouchRaise=height;lastTouchTop=top;
+        if(height<=0){clearInput();drivingHud.setVisibility(View.GONE);return;}
+        drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
         FrameLayout.LayoutParams host=(FrameLayout.LayoutParams)drivingHud.getLayoutParams();
         if(host.topMargin!=top||host.height!=height){host.topMargin=top;host.height=height;drivingHud.setLayoutParams(host);}
         int minimum=dp(48),gap=dp(3),railHeight=dp(52);
@@ -1119,12 +1123,26 @@ public final class NativeActivity extends Activity {
     private void applyPanelAnchors(){
         if(metricsDock!=null)metricsDock.setAnchor(metricsAnchor);
         if(reportDock!=null)reportDock.setAnchor(reportAnchor);
+        if(hudBottomInfo==null||hudTop==null||metricsDock==null||reportDock==null)return;
+        boolean m=!editing&&metricsBottom, r=!editing&&reportBottom;
+        moveInfoDock(metricsDock,m?hudBottomInfo:hudTop,true);
+        moveInfoDock(reportDock,r?hudBottomInfo:hudTop,false);
+        hudBottomInfo.setVisibility(m||r?View.VISIBLE:View.GONE);
+        metricsDock.setDock(m,value->{if(layoutEditing&&!editing){metricsBottom=value;applyPanelAnchors();applyTouchLayout();}});
+        reportDock.setDock(r,value->{if(layoutEditing&&!editing){reportBottom=value;applyPanelAnchors();applyTouchLayout();}});
+        hud.requestLayout();
+    }
+    private void moveInfoDock(HudDockRow row,LinearLayout target,boolean first){
+        if(row.getParent()==target)return;
+        if(row.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)row.getParent()).removeView(row);
+        int index=first?(target==hudTop?1:0):target.getChildCount();
+        target.addView(row,Math.min(index,target.getChildCount()),new LinearLayout.LayoutParams(-1,-2));
     }
     private void toggleControlLayout(){
         if(paused||modePending||menuVisible())return;
         if(layoutEditing){finishControlLayout(true);return;}
         clearInput();layoutEditing=true;layoutReset=false;controlDraft.clear();selectedControl=null;
-        originalMetricsAnchor=metricsAnchor;originalReportAnchor=reportAnchor;
+        originalMetricsAnchor=metricsAnchor;originalReportAnchor=reportAnchor;originalMetricsBottom=metricsBottom;originalReportBottom=reportBottom;
         if(editing){
             closePartBrowser();closeInspector();selectedEditorTool=null;
             editorToolDraft=new java.util.ArrayList<>(mapEditing?mapToolOrder:vehicleToolOrder);
@@ -1132,7 +1150,7 @@ public final class NativeActivity extends Activity {
         }else{metricsDock.setEditing(true);reportDock.setEditing(true);}
         layoutMinus.setVisibility(View.VISIBLE);layoutPlus.setVisibility(View.VISIBLE);updateLayoutSizeButtons();hud.requestLayout();
         applyButtonLabel(layoutButton,"Apply control layout");
-        Toast.makeText(this,tr(editing?"Drag floating tools or select a toolbar tool to reorder. Apply saves; Back cancels. Hold Apply to reset.":"Drag buttons or slide the information panels sideways. Select a button to resize. Apply saves; Back cancels."),Toast.LENGTH_LONG).show();
+        Toast.makeText(this,tr(editing?"Drag floating tools or select a toolbar tool to reorder. Apply saves; Back cancels. Hold Apply to reset.":"Drag buttons or information panels. Drag a panel up or down to switch edge. Apply saves; Back cancels."),Toast.LENGTH_LONG).show();
     }
     private void finishControlLayout(boolean save){
         if(!layoutEditing)return;
@@ -1148,8 +1166,9 @@ public final class NativeActivity extends Activity {
             SharedPreferences.Editor change=prefs.edit();
             if(layoutReset)for(String key:prefs.getAll().keySet())if(key.startsWith("hud_control:")&&!key.startsWith("hud_control:editor:"))change.remove(key);
             for(java.util.Map.Entry<String,ControlPlacement.Position> entry:controlDraft.entrySet())change.putString("hud_control:"+entry.getKey(),entry.getValue().encode());
-            change.putInt("hud_metrics_anchor",metricsAnchor).putInt("hud_report_anchor",reportAnchor).apply();
-        }else{metricsAnchor=originalMetricsAnchor;reportAnchor=originalReportAnchor;}
+            change.putInt("hud_metrics_anchor",metricsAnchor).putInt("hud_report_anchor",reportAnchor)
+                .putBoolean("hud_metrics_bottom",metricsBottom).putBoolean("hud_report_bottom",reportBottom).apply();
+        }else{metricsAnchor=originalMetricsAnchor;reportAnchor=originalReportAnchor;metricsBottom=originalMetricsBottom;reportBottom=originalReportBottom;}
         metricsDock.setEditing(false);reportDock.setEditing(false);applyPanelAnchors();
         layoutEditing=false;layoutReset=false;controlDraft.clear();selectedControl=null;clearInput();
         layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);hud.requestLayout();
@@ -1526,7 +1545,7 @@ public final class NativeActivity extends Activity {
             closePartBrowser();closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             latestFps="FPS --";refreshHudChrome();
-            drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
+            drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);applyPanelAnchors();applyTouchLayout();
             layoutButton.setVisibility(View.VISIBLE);
             editorPanel.setVisibility(editing?View.VISIBLE:View.GONE);
             mapStatusModel=null;renderMapStatus();
@@ -6360,6 +6379,7 @@ public final class NativeActivity extends Activity {
         prefs=getSharedPreferences("native_settings",MODE_PRIVATE);
         partPinned=prefs.getBoolean("construction_palette_pin",false);
         metricsAnchor=HudMetrics.anchor(prefs.getInt("hud_metrics_anchor",0));reportAnchor=HudMetrics.anchor(prefs.getInt("hud_report_anchor",100));
+        metricsBottom=prefs.getBoolean("hud_metrics_bottom",false);reportBottom=prefs.getBoolean("hud_report_bottom",false);
         vehicleToolOrder=EditorUiState.parseOrder(prefs.getString("hud_vehicle_tools",""));mapToolOrder=EditorUiState.parseOrder(prefs.getString("hud_map_tools",""));
         replayAuto=prefs.getBoolean("replayAuto",false);replayLanAuto=prefs.getBoolean("replayLanAuto",false);replayLimit=ReplayStore.limit(prefs.getInt("replayLimit",ReplayStore.DEFAULT_LIMIT));
         replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
@@ -6517,7 +6537,7 @@ public final class NativeActivity extends Activity {
         modeButton=hudAction("Garage",()->switchMode());
         layoutButton=compactHudButton("Edit control layout",()->{},false);
         layoutButton.setOnClickListener(v->toggleControlLayout());
-        layoutButton.setOnLongClickListener(v->{if(!layoutEditing)return false;if(editing){layoutReset=true;controlDraft.clear();editorToolDraft.clear();selectedEditorTool=null;selectedControl=null;refreshEditorToolbar(true);return true;}layoutReset=true;controlDraft.clear();selectedControl=null;metricsAnchor=0;reportAnchor=100;applyPanelAnchors();applyTouchLayout();return true;});
+        layoutButton.setOnLongClickListener(v->{if(!layoutEditing)return false;if(editing){layoutReset=true;controlDraft.clear();editorToolDraft.clear();selectedEditorTool=null;selectedControl=null;refreshEditorToolbar(true);return true;}layoutReset=true;controlDraft.clear();selectedControl=null;metricsAnchor=0;reportAnchor=100;metricsBottom=false;reportBottom=false;applyPanelAnchors();applyTouchLayout();return true;});
         layoutMinus=compactHudButton("Decrease selected control size",()->{},false);layoutPlus=compactHudButton("Increase selected control size",()->{},false);
         layoutMinus.setOnClickListener(v->resizeSelectedControl(-10));layoutPlus.setOnClickListener(v->resizeSelectedControl(10));
         layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);
@@ -6529,8 +6549,7 @@ public final class NativeActivity extends Activity {
         metricStrip=new GameMetricStrip(this);
         metricsDock=new HudDockRow(this,metricStrip,value->metricsAnchor=value);
         reportDock=new HudDockRow(this,detailsScroll,value->reportAnchor=value);
-        applyPanelAnchors();top.addView(metricsDock,new LinearLayout.LayoutParams(-1,-2));
-        // Each panel has its own horizontal anchor and reserved row; they cannot overlap.
+        top.addView(metricsDock,new LinearLayout.LayoutParams(-1,-2));
         top.addView(reportDock,new LinearLayout.LayoutParams(-1,-2));
         hud.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         drivingHud=new FrameLayout(this);drivingHud.setMotionEventSplittingEnabled(true);
@@ -6540,6 +6559,8 @@ public final class NativeActivity extends Activity {
         overflowRail=compactHudScroll(overflowActions);overflowRail.setHorizontalScrollBarEnabled(true);overflowRail.setVisibility(View.GONE);
         drivingHud.addView(overflowRail,new FrameLayout.LayoutParams(-1,dp(52),Gravity.BOTTOM));
         hud.addView(drivingHud,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
+        hudBottomInfo=new LinearLayout(this);hudBottomInfo.setOrientation(LinearLayout.VERTICAL);
+        hud.addView(hudBottomInfo,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));applyPanelAnchors();
         addDriveControl("LEFT",ControlState.LEFT);addDriveControl("RIGHT",ControlState.RIGHT);
         addDriveControl("REV",ControlState.REVERSE);addDriveControl("BRAKE",ControlState.BRAKE);addDriveControl("DRIVE",ControlState.DRIVE);
         refreshQuickActions(true);
@@ -6569,6 +6590,7 @@ public final class NativeActivity extends Activity {
         View.OnLayoutChangeListener dockBudget=(v,l,t,r,b,ol,ot,or,ob)->{layoutInspector();layoutPartBrowser();fitEditorControls();};
         hudTop.addOnLayoutChangeListener(dockBudget);editorPanel.addOnLayoutChangeListener(dockBudget);
         hudTop.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitTouchButtons());
+        hudBottomInfo.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitTouchButtons());
         Runnable arrangeHud=()->{
             int safeWidth=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
             int actionCount=0;for(int i=0;i<options.getChildCount();i++)if(options.getChildAt(i).getVisibility()!=View.GONE)actionCount++;

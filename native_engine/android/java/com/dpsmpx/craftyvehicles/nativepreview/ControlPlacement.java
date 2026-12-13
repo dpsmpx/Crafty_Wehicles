@@ -87,6 +87,13 @@ final class ControlPlacement {
     }
     static Plan plan(List<Position> positions,int w,int h,int preferred,int min,int max,int gap,int railHeight,boolean mirror){
         Plan full=planAt(positions,w,h,preferred,min,max,gap,mirror,false);
+        // Do not let an oversized saved pedal displace another hold control.
+        if(!full.primaryFits(5)){
+            ArrayList<Position> safe=new ArrayList<>(positions);
+            for(int i=0;i<Math.min(5,safe.size());i++)safe.set(i,null);
+            Plan recovery=planAt(safe,w,h,min,min,max,gap,mirror,false);
+            if(recovery.primaryFits(5)){positions=safe;preferred=min;full=recovery;}
+        }
         // Keep the five hold controls out of the scrollable rail. Never give up
         // a pedal to make space for the optional direct-action overflow.
         if(full.overflow==0||railHeight<=0||h-railHeight<min)return full;

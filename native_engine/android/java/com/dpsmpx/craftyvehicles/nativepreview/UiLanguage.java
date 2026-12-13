@@ -293,6 +293,7 @@ final class UiLanguage {
         RU.put("Game information","Игровая информация");
         RU.put("Details","Подробности");
         RU.put("Edit control layout","Переместить кнопки");RU.put("Apply control layout","Сохранить раскладку");
+        RU.put("Drag buttons or information panels. Drag a panel up or down to switch edge. Apply saves; Back cancels.","Перемещайте кнопки и панели. Потяните панель вверх или вниз для смены края. Галочка сохраняет, Назад отменяет.");
         RU.put("Move tool left","Переместить инструмент влево");RU.put("Move tool right","Переместить инструмент вправо");
         RU.put("Drag floating tools or select a toolbar tool to reorder. Apply saves; Back cancels. Hold Apply to reset.","Перетащите отдельные инструменты или измените порядок кнопок панели. Галочка сохраняет, Назад отменяет. Удержание галочки — сброс.");
         RU.put("Select a tool and move it left or right. Apply saves; Back cancels. Hold Apply to reset.","Выберите инструмент и переместите его влево или вправо. Галочка сохраняет, Назад отменяет. Удержание галочки — сброс.");

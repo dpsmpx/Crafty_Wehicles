@@ -45,6 +45,8 @@ public final class ControlPlacementTest {
             }
             check(plan.boxes.size()==14&&usedTools.size()+plan.overflow==14&&!plan.rail,"all editor tools accounted for");
         }
+        List<ControlPlacement.Position> oversized=new ArrayList<>(Collections.nCopies(5,new ControlPlacement.Position(5000,10000,150)));
+        check(ControlPlacement.plan(oversized,260,55,84,48,120,3,52,false).primaryFits(5),"recover five pedals after oversized custom layout");
         System.out.println("Control placement passed");
     }
 }

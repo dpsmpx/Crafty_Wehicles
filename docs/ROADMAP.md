@@ -30,3 +30,5 @@ UX-S07: independent safe information anchors and direct vehicle construction too
 UX-S08: preserve parallel S07, independent editor toolbar order and direct map tools. CI pending; next: real-device geometry tests, arbitrary editor control positions and dense equipment coverage.
 
 UX-S09: independent floating editor tools, collision checks and fallback toolbar. Next: device acceptance and information panel vertical positions. Pending CI.
+
+UX-S10: independent top/bottom info docks, transaction persistence, geometry and pedal recovery; pending CI and device acceptance.

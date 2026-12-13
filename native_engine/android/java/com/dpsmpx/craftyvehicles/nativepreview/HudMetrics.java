@@ -21,6 +21,11 @@ final class HudMetrics {
         int room=Math.max(0,width-Math.max(0,childWidth));if(room==0)return anchor(previous);
         return anchor((int)Math.round(100.0*x/room));
     }
+    static boolean bottomDock(boolean previous,int verticalDelta,int threshold){
+        int limit=Math.max(1,threshold);
+        return verticalDelta>=limit||verticalDelta> -limit&&previous;
+    }
+    static int controlHeight(int safeHeight,int top,int bottom){return (int)Math.max(0,(long)Math.max(0,safeHeight)-Math.max(0,top)-Math.max(0,bottom));}
     static int headerWidth(int visibleActions){return 140+Math.max(0,visibleActions)*52;}
     static int partWidth(int safeWidth,int safeHeight,int dp420,int dp150,int maxWidth,boolean expanded){
         if(safeWidth<dp420||safeHeight<dp150)return 0;
