@@ -102,9 +102,25 @@ inline SuspensionGeometry mounted_suspension_geometry(const Blueprint& b,const I
     auto result=suspension_geometry(*find_spec(p.kind),p.settings);
     if(auto dir=wheel_support_direction(b,i,p)){
         const auto* support=wheel_face_support(b,i,p,*dir);
-        result.rest+=support->kind=="axle_mount"?0.15:support->kind=="suspension_mount"?0.30:0.0;
+        result.rest+=(support->kind=="axle_mount"||support->kind=="paired_axle")?0.15:support->kind=="suspension_mount"?0.30:0.0;
     }
     return result;
+}
+// Identify the opposite wheel on the same explicit crossmember.
+inline std::optional<std::uint32_t> paired_wheel(const Blueprint& b,const Index& i,const Part& p){
+    if(!is_wheel(p))return std::nullopt;
+    const auto dir=wheel_support_direction(b,i,p);
+    if(!dir)return std::nullopt;
+    const auto* support=wheel_face_support(b,i,p,*dir);
+    if(!support||support->kind!="paired_axle")return std::nullopt;
+    const Cell other{2*support->anchor.x-p.anchor.x,p.anchor.y,p.anchor.z};
+    const auto at=i.occupancy.find(other);
+    if(at==i.occupancy.end()||at->second==p.id)return std::nullopt;
+    const auto& candidate=b.parts[i.rows.at(at->second)];
+    if(!is_wheel(candidate))return std::nullopt;
+    const auto opposite=wheel_support_direction(b,i,candidate);
+    if(!opposite||wheel_face_support(b,i,candidate,*opposite)!=support)return std::nullopt;
+    return candidate.id;
 }
 inline bool actuator_base(const Part& p){return !find_spec(p.kind)->actuator.empty();}
 inline Edge edge(const Part& a,const Part& b) {

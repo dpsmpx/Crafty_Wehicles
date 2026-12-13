@@ -2055,9 +2055,11 @@ public final class NativeActivity extends Activity {
     private void tuningDialog(String message){
         if(!inspectorContext())return;
         String[] rows=message.substring("TUNING\n".length()).split("\n",-1);
-        String[] header=rows[0].split("\t",-1);if(header.length!=2||rows.length<2||rows.length>12)return;
-        final int id;
-        try{id=Integer.parseInt(header[0]);if(id<1||id>100000000)return;}catch(NumberFormatException ex){return;}
+        String[] header=rows[0].split("\t",-1);if((header.length!=2&&header.length!=3)||rows.length<2||rows.length>12)return;
+        final int id,partner;
+        try{id=Integer.parseInt(header[0]);partner=header.length==3?Integer.parseInt(header[2]):0;
+            if(id<1||id>100000000||partner<0||partner>100000000||partner==id||(header.length==3&&(partner==0||!"wheel_config".equals(header[1]))))return;
+        }catch(NumberFormatException ex){return;}
         final String kind=header[1];
         ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));scroll.addView(form);
         java.util.ArrayList<String> keys=new java.util.ArrayList<>();
@@ -2083,6 +2085,8 @@ public final class NativeActivity extends Activity {
                 }
             }catch(org.json.JSONException ex){editorMessage("Invalid tuning");return;}
         }
+        final CheckBox pair=new CheckBox(this);
+        if(partner!=0){pair.setText(tr("Apply suspension settings to axle pair")+" #"+partner);form.addView(pair);}
         TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr("tuning_note_"+kind));form.addView(note);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("tuning_"+kind)+" #"+id).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
         dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -2100,7 +2104,7 @@ public final class NativeActivity extends Activity {
                     }
                     obj.put(key,value);
                 }
-                dialog.dismiss();editCommand("tune_set_checked","["+id+","+org.json.JSONObject.quote(kind)+","+original.toString()+","+obj.toString()+"]");
+                dialog.dismiss();editCommand("tune_set_checked","["+id+","+org.json.JSONObject.quote(kind)+","+original.toString()+","+obj.toString()+(partner!=0&&pair.isChecked()?","+partner:"")+"]");
             }catch(org.json.JSONException|NumberFormatException ex){note.setText(tr("Invalid tuning"));}
         });
     }

@@ -237,6 +237,27 @@ public:
         }
         return Fault::reference;
     }
+    std::optional<Id> axle_partner(Id id)const{
+        domain::Index ix;if(domain::index(design_.blocks,ix)!=domain::Fault::none)return std::nullopt;
+        auto at=ix.rows.find(id);if(at==ix.rows.end())return std::nullopt;
+        return domain::paired_wheel(design_.blocks,ix,design_.blocks.parts[at->second]);
+    }
+    Fault set_axle_tuning(Id id,Id partner,domain::Config cfg){
+        if(axle_partner(id)!=partner)return Fault::reference;
+        auto other=tuning(partner,"wheel_config");
+        if(!other)return Fault::reference;
+        // Synchronize suspension, not individual drive/steering/grip/brake.
+        for(const char* key:{"spring","travel","damping","ride_height"}){
+            auto field=cfg.find(key);if(field==cfg.end())return Fault::blocks;
+            (*other)[key]=field->second;
+        }
+        auto d=design_;
+        for(auto& p:d.blocks.parts)if(p.id==id||p.id==partner){
+            p.settings["wheel_config"]=p.id==id?cfg:*other;
+            if(!domain::normalize_settings(p.kind,p.settings))return Fault::blocks;
+        }
+        return commit(std::move(d));
+    }
     std::optional<domain::Config> logic_config(Id id)const{
         for(const auto& p:design_.blocks.parts)if(p.id==id){
             auto settings=p.settings;

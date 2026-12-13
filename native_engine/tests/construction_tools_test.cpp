@@ -68,6 +68,28 @@ int main(){
     {auto invalid=*config;invalid["ride_height"]=61.0;check(ed.set_tuning(wheel,"wheel_config",invalid)!=f::Fault::none,"reject excessive height");}
     const auto good=ed.design();(*config)["spring"]=151.0;
     check(ed.set_tuning(wheel,"wheel_config",*config)!=f::Fault::none&&ed.design()==good,"invalid tuning rollback");
+    {
+        auto draft=*rover;
+        std::erase_if(draft.blocks.parts,[](const auto& p){return p.kind=="block"&&p.anchor.z==-1&&p.anchor.x!=0;});
+        for(auto& p:draft.blocks.parts)if(p.kind=="block"&&p.anchor.z==-1&&p.anchor.x==0)p.kind="paired_axle";
+        e::Editor pair;check(pair.set_design(draft)==f::Fault::none&&pair.test_drive(),"paired axle fixture");
+        d::Index ix;check(d::index(pair.design().blocks,ix)==d::Fault::none,"paired axle index");
+        const auto left=ix.occupancy.at({-2,0,-1}),right=ix.occupancy.at({2,0,-1}),unrelated=ix.occupancy.at({2,0,0});
+        check(pair.axle_partner(left)==right&&pair.axle_partner(right)==left&&!pair.axle_partner(unrelated),"only same crossmember pairs");
+        auto right_cfg=*pair.tuning(right,"wheel_config");right_cfg["drive"]=65.0;right_cfg["steering"]=-50.0;
+        check(pair.set_tuning(right,"wheel_config",right_cfg)==f::Fault::none,"independent partner roles");
+        auto cfg=*pair.tuning(left,"wheel_config");cfg["ride_height"]=25.0;cfg["spring"]=120.0;cfg["travel"]=110.0;cfg["damping"]=130.0;
+        const auto previous=pair.design();
+        check(pair.set_axle_tuning(left,unrelated,cfg)!=f::Fault::none&&pair.design()==previous,"reject wrong axle partner");
+        auto invalid=cfg;invalid["ride_height"]=61.0;
+        check(pair.set_axle_tuning(left,right,invalid)!=f::Fault::none&&pair.design()==previous,"atomic invalid pair rollback");
+        check(pair.set_axle_tuning(left,right,cfg)==f::Fault::none,"apply pair");
+        const auto changed=pair.design();const auto after=*pair.tuning(right,"wheel_config");
+        for(const auto* key:{"spring","travel","damping","ride_height"})check(after.at(key)==cfg.at(key),"paired suspension value");
+        check(after.at("drive")==right_cfg.at("drive")&&after.at("steering")==right_cfg.at("steering"),"preserve partner roles");
+        check(pair.undo()&&pair.design()==previous&&pair.redo()&&pair.design()==changed,"single undo and redo for axle pair");
+        auto saved=pair.save();e::Editor copy;check(saved&&copy.load(*saved)&&copy.design()==changed&&copy.axle_partner(left)==right,"paired settings serialization");
+    }
     auto trans=ed.tuning(cab,"transmission");check(bool(trans),"gear defaults");
     (*trans)["mode"]=std::string("manual");(*trans)["profile"]=std::string("crawl");
     check(ed.set_tuning(cab,"transmission",*trans)==f::Fault::none,"transmission");

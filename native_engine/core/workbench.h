@@ -2044,6 +2044,7 @@ public:
             if(!config)return "No tuning for selected part";
             if(action=="tune_get"){
                 std::string out="TUNING\n"+std::to_string(id)+"\t"+kind;
+                if(kind=="wheel_config")if(auto partner=editor_.axle_partner(id))out+="\t"+std::to_string(*partner);
                 for(const auto& [key,value]:*config){
                     out+="\n"+key+"\t";
                     if(const auto* n=std::get_if<double>(&value))out+=std::to_string(*n);
@@ -2055,7 +2056,10 @@ public:
             json::Value val;if(!json::Parser(payload).parse(val))return "Invalid tuning";
             const auto* row=val.as<json::Value::Array>();int target=0;
             const bool checked=action=="tune_set_checked";
-            if(!row||row->size()!=(checked?4u:2u)||!domain::integer(&(*row)[0],1,100000000,target)||static_cast<Id>(target)!=id||!group_.empty())return "Selection changed";
+            const bool pair=checked&&row&&row->size()==5;
+            if(!row||row->size()!=(pair?5u:checked?4u:2u)||!domain::integer(&(*row)[0],1,100000000,target)||static_cast<Id>(target)!=id||!group_.empty())return "Selection changed";
+            int partner=0;
+            if(pair&&(kind!="wheel_config"||!domain::integer(&(*row)[4],1,100000000,partner)||editor_.axle_partner(id)!=static_cast<Id>(partner)))return "Selection changed";
             if(checked){
                 const auto* type=(*row)[1].as<std::string>();const auto* old=(*row)[2].as<json::Value::Object>();
                 if(!type||*type!=kind||!old||old->size()!=config->size())return "Selection changed";
@@ -2074,6 +2078,7 @@ public:
                 else if(std::holds_alternative<bool>(prior)){const auto* b=it->second.as<bool>();if(!b)return "Expected boolean";cfg[key]=*b;}
                 else{const auto* s=it->second.as<std::string>();if(!s)return "Expected text";cfg[key]=*s;}
             }
+            if(pair)return apply(editor_.set_axle_tuning(id,static_cast<Id>(partner),std::move(cfg)));
             if(cfg==*config)return "OK";
             return apply(editor_.set_tuning(id,kind,std::move(cfg)));
         }

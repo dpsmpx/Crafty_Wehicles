@@ -357,8 +357,8 @@ inline bool structural_geometry(Emit& emit,const Instance& i,const domain::Spec&
     const bool standard=id=="block",light=id=="light_block",reinforced=id=="reinforced_block";
     const bool armor=id=="armor"||id=="armor_long";
     const bool rail=id=="beam_2"||id=="beam_3"||id=="beam_5"||id=="crossbeam_3"||id=="pillar";
-    const bool platform=id=="platform";
-    if(!standard&&!light&&!reinforced&&!armor&&!rail&&!platform)return false;
+    const bool platform=id=="platform",paired=id=="paired_axle";
+    if(!standard&&!light&&!reinforced&&!armor&&!rail&&!platform&&!paired)return false;
     if(i.key.kind!=Kind::part)return false;
     if(i.key.piece!=0)return true;
     const auto& a=i.visual_axes;
@@ -368,7 +368,14 @@ inline bool structural_geometry(Emit& emit,const Instance& i,const domain::Spec&
     const auto box=[&](Vec3 p,Vec3 h,Vec3 color,Material material=Material::painted){
         emit(Box{center+a[0]*p.x+a[1]*p.y+a[2]*p.z,h,a},color,material);
     };
-    if(standard){
+    if(paired){
+        box({},{1.35,0.22,0.24},i.color,Material::metal);
+        box({},{0.35,0.40,0.40},dark,Material::metal);
+        for(double sign:{-1.0,1.0}){
+            box({sign*1.40,0,0},{0.10,0.40,0.40},metal,Material::metal);
+            box({sign*0.85,0.27,0},{0.23,0.05,0.28},i.color);
+        }
+    }else if(standard){
         box({},{0.44,0.44,0.44},i.color);
         for(double sign:{-1.0,1.0}){
             box({sign*0.47,0,0},{0.03,0.35,0.35},i.color*0.80,Material::metal);

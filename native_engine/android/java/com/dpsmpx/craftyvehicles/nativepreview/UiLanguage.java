@@ -1331,6 +1331,8 @@ final class UiLanguage {
         RU.put("Crossbeam 3","Поперечина 3");
         RU.put("Drop axle mount","Кронштейн опущенной оси");
         RU.put("Independent suspension mount","Крепление независимой подвески");
+        RU.put("Paired axle crossmember","Поперечина парной оси");
+        RU.put("Apply suspension settings to axle pair","Применить настройки подвески к обоим колёсам оси");
         RU.put("Light motor","Лёгкий двигатель");
         RU.put("Heavy motor","Тяжёлый двигатель");
         RU.put("Off-road drive wheel","Ведущее внедорожное колесо");

@@ -492,6 +492,22 @@ int main(){
         for(auto& part:rotated.parts)if(part.kind=="axle_mount"||part.kind=="suspension_mount")part.yaw=1;
         check(!Vehicle::create(rotated),"reject unsupported mount orientation");
     }
+    {
+        auto design_with_axle=car();
+        std::erase_if(design_with_axle.parts,[](const auto& p){return p.kind=="block"&&p.anchor.x!=0;});
+        for(auto& p:design_with_axle.parts)if(p.kind=="block"&&p.anchor.x==0)p.kind="paired_axle";
+        auto axle_vehicle=Vehicle::create(design_with_axle);
+        check(bool(axle_vehicle)&&axle_vehicle->wheels().size()==6,"paired crossmembers physically admitted");
+        for(const auto& wheel:axle_vehicle->wheels()){
+            check(wheel.attached&&std::abs(wheel.rest-0.45)<1e-9,"paired crossmember physical drop");
+            check(wheel.radius==cv::domain::wheel_radius,"paired axle retains tire radius");
+        }
+        auto settled=run(*axle_vehicle,480);
+        check(settled.grounded==6&&norm(axle_vehicle->body().velocity())<0.2,"paired axle heights settle");
+        auto rotated=design_with_axle;
+        for(auto& p:rotated.parts)if(p.kind=="paired_axle"&&p.anchor.z==0)p.yaw=1;
+        check(!Vehicle::create(rotated),"reject rotated crossmember with original wheels");
+    }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);
     check(r.grounded==6&&norm(v->body().velocity())<0.15,"suspension equilibrium");
