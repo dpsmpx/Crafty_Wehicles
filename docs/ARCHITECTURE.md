@@ -22,3 +22,5 @@
 Workbench command routing: `workbench_commands_active.h`, `sessions.h`, `maps.h`, `launch.h`, `construction.h` (all prefixed workbench_commands_); original ordered dispatch with optional unhandled result. Android: VehicleTemplates, AndroidInputRules, ReportText, ModelComparisonImage; Activity owns lifecycle/JNI and thread coordination.
 
 Vehicle: `vehicle_physics.h` is the public class/facade; `vehicle_tire_forces.h`, `vehicle_telemetry.h`, `vehicle_factory.h`, `vehicle_fracture_runtime.h`, `vehicle_step.h`. Render: `render_mesh.h` facade over primitives, instances/LOD, part models and terrain mesh. JNI: `native_activity.cpp` includes ordered `native_*.inc` fragments in one TU; state and thread ownership unchanged.
+
+PhysicsWorld: `physics_world.h` public World class, `world_types.h`, `world_joint_solver.h`, `world_topology.h`, `world_step.h`. Network: `net_protocol.h` facade over wire/snapshot/visual/equipment/competition/roster/host/replica; `lan_session.h` facade over handshake/host/client. Keep protocol and TLS compatibility; inline definitions maintain header-only behavior.

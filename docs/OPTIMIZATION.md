@@ -37,3 +37,8 @@ OPT-02 CI 49108144771 success. Mechanical split: vehicle tire forces/telemetry, 
 
 ### Baseline CI measurements (OPT-02, run 49108144771)
 Linux host job 742 s, native build 676 s, non-load CTest 24 s; Windows job 421 s, selected build 208 s, selected CTest 131 s; Android job 147 s; candidate 19 s. GitHub artifact ZIP sizes (not raw APK): game 11,837,553 B, Android server 7,250,034 B, Linux server 2,732,217 B, Windows server 2,438,007 B, candidate 24,104,658 B. Hosted runner timings are noisy; no causal speedup claim. Measure comparable next run; physical device RAM/FPS/energy still pending.
+
+## CV-OPT-04
+OPT-03 CI 49109649090 success (host, Windows, Android, candidate). Linux build 522 s vs 676 s; Windows selected build 127 s vs 208 s; Android job 131 s vs 147 s. Non-load Linux tests 16 s vs 24 s; Windows selected tests 131 s vs 131 s. Artifact ZIP sizes: CraftyVehicles-LAN-server-linux-x64: 2732279 B; CraftyVehicles-LAN-server-windows-x64: 2438013 B; CraftyVehicles-native-candidate-0.1.7: 24104665 B; CraftyVehicles-native-preview-arm64: 11837437 B; CraftyVehicles-Android-server-arm64: 7250094 B. These are single hosted CI runs, not controlled benchmark or raw APK sizes.
+
+Split World data, joint solvers, fragment remapping and step implementation into inline modules without changing numerical expressions or execution order. Split wire codec, snapshot/visual extensions, equipment, competition, roster, authoritative host and replica. Split LAN handshake, host and client. Keep compatibility facades and original public APIs, network bytes, TLS and limits. Module dependency chain is intentionally conservative; later narrow includes only with standalone header checks and measured build improvements. No new dependency or release. CI pending.
