@@ -578,7 +578,7 @@ inline std::optional<SuspensionAdvice> suspension_advice(const WheelState& w,dou
 // prediction. Wheel centers are projected vertically in design space.
 // Restrict to a rigid vehicle with coplanar nominal tire contacts.
 struct ClearanceEnvelope {
-    double rest{},compressed{},extended{},approach{},departure{};
+    double rest{},compressed{},extended{},approach{},departure{},breakover{};
 };
 inline std::optional<ClearanceEnvelope> clearance_envelope(const std::vector<WheelState>& wheels,
                                                           const std::vector<Aabb>& solids){
@@ -586,15 +586,18 @@ inline std::optional<ClearanceEnvelope> clearance_envelope(const std::vector<Whe
     const auto& first=wheels.front();
     const double plane=first.mount.y-first.rest-first.radius;
     double front=first.mount.z,rear=front,bump=0,droop=1e30;
+    std::vector<double> axles;axles.reserve(wheels.size());
     for(const auto& w:wheels){
         if(w.owner!=first.owner||!finite(w.mount)||!std::isfinite(w.rest)||!std::isfinite(w.radius)||
            !std::isfinite(w.travel)||w.radius<=0||w.travel<0||w.rest<w.travel||
            std::abs(w.mount.y-w.rest-w.radius-plane)>1e-6)return std::nullopt;
         front=std::max(front,w.mount.z);rear=std::min(rear,w.mount.z);
         bump=std::max(bump,w.travel);droop=std::min(droop,w.travel);
+        axles.push_back(w.mount.z);
     }
     if(front-rear<1e-6)return std::nullopt;
-    ClearanceEnvelope out{1e30,0,0,90,90};
+    std::sort(axles.begin(),axles.end());axles.erase(std::unique(axles.begin(),axles.end()),axles.end());
+    ClearanceEnvelope out{1e30,0,0,90,90,180};
     const double degrees=180/std::acos(-1.0);
     for(const auto& box:solids){
         if(!finite(box.low)||!finite(box.high)||box.low.x>box.high.x||box.low.y>box.high.y||box.low.z>box.high.z)return std::nullopt;
@@ -604,9 +607,38 @@ inline std::optional<ClearanceEnvelope> clearance_envelope(const std::vector<Whe
         // AABB corners are conservative for rotated beams.
         if(box.high.z>front)out.approach=std::min(out.approach,std::atan2(std::max(0.0,h),box.high.z-front)*degrees);
         if(box.low.z<rear)out.departure=std::min(out.departure,std::atan2(std::max(0.0,h),rear-box.low.z)*degrees);
+        // Symmetric triangular crest between consecutive axle projections.
+        // For each solid interval use the point nearest the gap midpoint;
+        // it has the largest possible crest height for a given slope.
+        for(std::size_t k=1;k<axles.size();++k){
+            const double lo=std::max(box.low.z,axles[k-1]),hi=std::min(box.high.z,axles[k]);
+            if(hi<=lo)continue;
+            const double z=std::clamp((axles[k-1]+axles[k])*0.5,lo,hi);
+            const double run=std::min(z-axles[k-1],axles[k]-z);
+            if(run>1e-6)out.breakover=std::min(out.breakover,2*std::atan2(std::max(0.0,h),run)*degrees);
+        }
     }
     out.compressed=out.rest-bump;out.extended=out.rest+droop;
     return out;
+}
+// Neutral-steering tire prism translated from full bump to full droop.
+// Uses the same tire shape and convex sweep as runtime contact. No extra
+// rigid bodies, no per-tick cost. Solid geometry is in design space.
+// Report only interference (including a hit during the stroke), not
+// mechanical linkage clearance or an all-steering-angle guarantee.
+inline std::optional<bool> wheel_stroke_blocked(const WheelState& w,const std::vector<Box>& solids){
+    if(!finite(w.mount)||!std::isfinite(w.rest)||!std::isfinite(w.travel)||w.travel<0||w.rest<w.travel)return std::nullopt;
+    auto first=tire_shape(w.mount-Vec3{0,w.rest-w.travel,0},{0,1,0},{0,0,1},w.radius);
+    if(!first)return std::nullopt;
+    const Vec3 delta{0,-2*w.travel,0};
+    auto last=*first;last.center=last.center+delta;
+    const auto area=unite(bounds(*first),bounds(last));
+    for(const auto& solid:solids){
+        if(!overlaps(area,bounds(solid)))continue;
+        if(intersect_narrow(*first,solid)||intersect_narrow(last,solid))return true;
+        if(w.travel>0&&sweep(*first,solid,delta,{}))return true;
+    }
+    return false;
 }
 struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};
@@ -618,6 +650,7 @@ struct Diagnostics {
     std::optional<std::vector<StaticAxle>> axle_estimate;
     std::optional<ClearanceEnvelope> clearance;
     std::vector<SuspensionAdvice> suspension;
+    std::optional<std::vector<PartId>> blocked_wheel_strokes;
     std::size_t heat_modules{},radiators{},heat_without_radiator{};
     double radiator_draw{};
 };
@@ -627,6 +660,7 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
     bool first=true;
     std::vector<std::pair<double,double>> wheels;
     std::vector<Aabb> solids;
+    std::vector<Box> stroke_solids;
     const auto add=[&](Vec3 center,Vec3 half,double mass){
         s.center=s.center+center*mass;s.mass+=mass;
         const auto lo=center-half,hi=center+half;
@@ -641,7 +675,10 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
         for(auto c:cells){
             const Vec3 point{double(c.x),double(c.y),double(c.z)},half{0.5,0.5,0.5};
             add(point,half,spec.mass/double(cells.size()));
-            if(!spec.has(domain::Flag::wheel))solids.push_back({point-half,point+half});
+            if(!spec.has(domain::Flag::wheel)){
+                solids.push_back({point-half,point+half});
+                stroke_solids.push_back({point,half});
+            }
         }
         if(spec.has(domain::Flag::wheel))wheels.emplace_back(p.anchor.x,p.anchor.z);
         s.wheels+=spec.has(domain::Flag::wheel);s.driven+=spec.has(domain::Flag::drive);s.steering+=spec.has(domain::Flag::steer);
@@ -651,6 +688,7 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
         auto aabb=bounds(Box{b.shape.center,b.shape.half,b.shape.axes});
         add(b.shape.center,(aabb.high-aabb.low)*0.5,b.shape.mass);s.beam_cost+=b.cost;
         solids.push_back(aabb);
+        stroke_solids.push_back({b.shape.center,b.shape.half,b.shape.axes});
     }
     if(s.mass>0)s.center=s.center/s.mass;
     if(!wheels.empty()){
@@ -677,6 +715,12 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
         if(s.groups==1){
             s.axle_estimate=static_axles(v->wheels(),s.center,s.mass);
             s.clearance=clearance_envelope(v->wheels(),solids);
+            s.blocked_wheel_strokes.emplace();
+            for(const auto& w:v->wheels()){
+                const auto blocked=wheel_stroke_blocked(w,stroke_solids);
+                if(!blocked){s.blocked_wheel_strokes.reset();break;}
+                if(*blocked)s.blocked_wheel_strokes->push_back(w.id);
+            }
             if(auto loads=static_wheels(v->wheels(),s.center,s.mass)){
                 for(std::size_t i=0;i<loads->size();++i){
                     auto advice=suspension_advice(v->wheels()[i],(*loads)[i].kg);

@@ -559,6 +559,32 @@ int main(){
         check(finished()&&peak-start_y>height*0.5,"loaded ramp traversal");
         std::cout<<"PAIRED_RAMP height="<<height<<" reverse="<<reverse<<" ticks="<<ticks<<" peak_lift="<<peak-start_y<<'\n';
     }
+    // A real vertical-faced deck, not a heightfield ramp. Keep all body
+    // and tire collisions and damage active. Exercise both directions.
+    for(double height:{0.10,0.20,0.30})for(bool reverse:{false,true}){
+        auto draft=car();
+        std::erase_if(draft.parts,[](const auto& p){return p.kind=="block"&&p.anchor.x!=0;});
+        for(auto& p:draft.parts)if(p.kind=="block"&&p.anchor.x==0)p.kind="paired_axle";
+        check(cv::domain::add_part(draft,"reinforced_block",{0,1,-1})==Fault::none,"step ballast");
+        auto v=Vehicle::create(draft,{0,1,reverse?14.0:0.0});check(bool(v),"step vehicle");
+        check(v->add_obstacle(90,{0,height*0.5,7},{4,height*0.5,2}),"solid vertical deck");
+        Ground ground;ground.base=Surface::gravel;
+        check(run(*v,480,{},ground).grounded==6,"step approach settled");
+        const auto start=v->body().pose().center.y;
+        double peak=start;unsigned ticks=0,deck_ticks=0;
+        const auto finished=[&](){return reverse?v->body().pose().center.z<3:v->body().pose().center.z>11;};
+        while(!finished()&&ticks<2400){
+            auto report=v->step(dt,{reverse?-0.6:0.6,0,false},ground);
+            check(report&&v->cab_operational()&&v->wheels().size()==6,"vertical deck vehicle intact");
+            check(rotate(v->body().pose().rotation,{0,1,0}).y>0.5,"vertical deck upright");
+            peak=std::max(peak,v->body().pose().center.y);
+            if(v->body().pose().center.z>6&&v->body().pose().center.z<8&&report->grounded==6)++deck_ticks;
+            ++ticks;
+        }
+        std::cout<<"PAIRED_STEP height="<<height<<" reverse="<<reverse<<" ticks="<<ticks<<" z="<<v->body().pose().center.z
+                 <<" lift="<<peak-start<<" deck_ticks="<<deck_ticks<<std::endl;
+        check(finished()&&peak-start>height*0.5&&deck_ticks>0,"loaded vertical step traversal");
+    }
     // A force sample at one solver tick is not a static load measurement.
     // Integrate a full second and require mirrored load response, total
     // support, all contacts and upright attitude throughout the window.
@@ -583,6 +609,25 @@ int main(){
                  <<" speed="<<peak_speed<<" spin="<<peak_spin<<" com_x="<<loaded->body().pose().center.x<<std::endl;
         check(std::isfinite(left+right)&&std::abs(left+right-weight)<weight*0.05,"asymmetric averaged weight support");
         check(side*(right-left)>0,"ballast shifts measured wheel loading");
+    }
+    // Compare measured average compression with the actual linear force
+    // estimate on flat ground, away from bump stops and impact contacts.
+    {
+        auto draft=car();
+        for(auto& p:draft.parts)if(cv::domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=30.0;
+        auto v=Vehicle::create(draft);check(bool(v),"sag vehicle");
+        run(*v,600);
+        double sag=0,expected=0;
+        for(unsigned tick=0;tick<120;++tick){
+            auto report=v->step(dt);check(report&&report->grounded==6,"sag all wheels supported");
+            for(const auto& w:v->wheels()){
+                check(w.bump_penetration<1e-8&&w.suspension_length>=w.rest-w.travel&&w.suspension_length<=w.rest+w.travel,"sag within stroke");
+                sag+=w.compression;expected+=w.load/w.spring;
+            }
+        }
+        const double count=120*6;
+        std::cout<<"SUSPENSION_SAG measured="<<sag/count<<" linear="<<expected/count<<std::endl;
+        check(sag/count>0&&std::abs(sag-expected)/count<0.015,"measured average sag matches linear estimate");
     }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);

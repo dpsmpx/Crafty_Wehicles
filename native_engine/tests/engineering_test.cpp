@@ -32,9 +32,13 @@ int main(){
         const auto c=en::clearance_envelope(wheels,solids);
         check(c&&std::abs(c->rest-0.59)<1e-9&&std::abs(c->compressed-0.35)<1e-9&&std::abs(c->extended-0.83)<1e-9,"clearance physical tire radius and stroke");
         check(c->approach>49&&c->approach<51&&std::abs(c->approach-c->departure)<1e-9,"symmetric approach/departure");
+        check(c->breakover>60&&c->breakover<62,"two axle symmetric crest");
+        auto middle=wheels;auto middle_wheel=wheels.front();middle_wheel.mount.z=0;middle.push_back(middle_wheel);
+        auto shorter=en::clearance_envelope(middle,solids);
+        check(shorter&&shorter->breakover>c->breakover,"intermediate axle reduces crest span");
         auto raised=wheels;for(auto& w:raised)w.rest+=0.2;
         const auto high=en::clearance_envelope(raised,solids);
-        check(high&&std::abs(high->rest-c->rest-0.2)<1e-9&&high->approach>c->approach,"lift increases envelope");
+        check(high&&std::abs(high->rest-c->rest-0.2)<1e-9&&high->approach>c->approach&&high->breakover>c->breakover,"lift increases envelope");
         raised.front().rest+=0.1;check(!en::clearance_envelope(raised,solids),"unequal nominal planes rejected");
         raised=wheels;raised.front().owner=2;check(!en::clearance_envelope(raised,solids),"articulated envelope rejected");
         check(!en::clearance_envelope(wheels,{}),"empty solid envelope rejected");
@@ -42,6 +46,14 @@ int main(){
         auto s=en::inspect(*rover);
         check(s&&s->clearance&&std::abs(s->clearance->rest-0.59)<1e-9,"rover nominal clearance");
         check(cv::editor::design_report(*rover).find("Nominal clearance (m):")!=std::string::npos,"clearance report exposed");
+        check(s->blocked_wheel_strokes&&s->blocked_wheel_strokes->empty(),"rover clear neutral wheel strokes");
+        check(cv::editor::design_report(*rover).find("Blocked wheel strokes: 0")!=std::string::npos,"stroke report exposed");
+        auto wheel=wheels.front();
+        const std::vector<Box> clear{{{0,0,0},{0.5,0.5,0.5}}};
+        const std::vector<Box> blocked{{wheel.mount-Vec3{0,0.6,0},{0.12,0.1,0.1}}};
+        const auto free=en::wheel_stroke_blocked(wheel,clear),hit=en::wheel_stroke_blocked(wheel,blocked);
+        check(free&&!*free&&hit&&*hit,"full stroke geometry detects interference");
+        wheel.travel=-1;check(!en::wheel_stroke_blocked(wheel,blocked),"invalid stroke rejected");
     }
     {
         std::vector<WheelState> wheels;

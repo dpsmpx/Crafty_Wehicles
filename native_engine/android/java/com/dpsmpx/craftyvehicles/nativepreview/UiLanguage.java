@@ -827,6 +827,10 @@ final class UiLanguage {
         RU.put("Nominal approach / departure (deg)","Номинальные углы въезда / съезда (°)");
         RU.put("Nominal approach (deg)","Номинальный угол въезда (°)");
         RU.put("Nominal departure (deg)","Номинальный угол съезда (°)");
+        RU.put("Nominal symmetric crest (deg)","Номинальный угол симметричного перегиба (°)");
+        RU.put("Blocked wheel strokes","Колёса с препятствием на ходе подвески");
+        RU.put("Stroke note","Примечание о ходе подвески");
+        RU.put("Neutral steering; geometry only","Прямое положение руля; только геометрия");
         RU.put("Clearance note","Примечание о клиренсе");
         RU.put("Suspension guidance","Рекомендации по подвеске");
         RU.put("Linear estimate; recompute after tuning","Линейная оценка; пересчитайте после настройки");

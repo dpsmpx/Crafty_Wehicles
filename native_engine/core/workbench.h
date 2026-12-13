@@ -102,9 +102,17 @@ inline std::string design_report(const Design& design){
                 report+="\nNominal clearance (m): "+std::to_string(c.rest)+
                     "\nConservative compression clearance (m): "+std::to_string(c.compressed)+
                     "\nCommon extension clearance (m): "+std::to_string(c.extended)+
-                    "\nNominal approach / departure (deg): "+std::to_string(c.approach)+" / "+std::to_string(c.departure);
+                    "\nNominal approach / departure (deg): "+std::to_string(c.approach)+" / "+std::to_string(c.departure)+
+                    "\nNominal symmetric crest (deg): "+std::to_string(c.breakover);
             }else report+="\nNominal clearance (m): N/A";
             report+="\nClearance note: Geometry only; excludes sag and tire deformation";
+            report+="\nBlocked wheel strokes: ";
+            if(!s->blocked_wheel_strokes)report+="N/A";
+            else{
+                report+=std::to_string(s->blocked_wheel_strokes->size());
+                for(auto id:*s->blocked_wheel_strokes)report+=" #"+std::to_string(id);
+            }
+            report+="\nStroke note: Neutral steering; geometry only";
             report+="\nSuspension guidance: "+std::string(s->suspension.empty()?"Unavailable for this geometry":"Linear estimate; recompute after tuning");
             for(const auto& w:s->suspension){
                 report+="\nWheel / load (kg) / sag (cm): #"+std::to_string(w.id)+" / "+std::to_string(w.kg)+" / "+std::to_string(w.sag*100);
@@ -152,7 +160,11 @@ inline std::string compare_designs(const Design& saved,const Design& current){
         row("Common extension clearance (m)",a->clearance->extended,b->clearance->extended);
         row("Nominal approach (deg)",a->clearance->approach,b->clearance->approach);
         row("Nominal departure (deg)",a->clearance->departure,b->clearance->departure);
+        row("Nominal symmetric crest (deg)",a->clearance->breakover,b->clearance->breakover);
     }else report+="\nNominal clearance (m): N/A";
+    if(a->blocked_wheel_strokes&&b->blocked_wheel_strokes)
+        row("Blocked wheel strokes",static_cast<double>(a->blocked_wheel_strokes->size()),static_cast<double>(b->blocked_wheel_strokes->size()));
+    else report+="\nBlocked wheel strokes: N/A";
     if(a->playable&&b->playable){
         row("Powered radiators",static_cast<double>(a->radiators),static_cast<double>(b->radiators));
         row("Heat modules without same-body radiator",static_cast<double>(a->heat_without_radiator),static_cast<double>(b->heat_without_radiator));
