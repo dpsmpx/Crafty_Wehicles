@@ -1,6 +1,7 @@
 package com.dpsmpx.craftyvehicles.nativepreview;
 
 import java.util.*;
+import java.util.regex.Pattern;
 
 // No key, invitation, raw JSON or credential field is representable here.
 // Discovery advertisements are unverified and never enter recent history.
@@ -54,23 +55,42 @@ final class RoomDirectory {
         return out;
     }
     static final int LIMIT=32;
+    private static final Pattern PEER_ADDRESS=Pattern.compile("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}");
+    private static final Pattern PEER_CONTROL=Pattern.compile("[\\p{Cntrl}\\p{Cf}]");
+    private static final Pattern MODE=Pattern.compile("sandbox|co-op|duel|teams 2x2|service duel|sprint race|capture 2x2|slalom race|Highland capture 2x2|Shared editor");
     static final class Endpoint {
         final String ip;final int port;final boolean shared,protectedRoom;
-        Endpoint(String ip,int port,boolean shared,boolean protectedRoom){this.ip=ip;this.port=port;this.shared=shared;this.protectedRoom=protectedRoom;}
+        private final String id,display;
+        Endpoint(String ip,int port,boolean shared,boolean protectedRoom){
+            this.ip=ip;this.port=port;this.shared=shared;this.protectedRoom=protectedRoom;
+            display=ip+":"+port;id=(shared?"E":"G")+":"+display;
+        }
         static Endpoint create(String ip,int port,boolean shared,boolean protectedRoom){
             return validAddress(ip)&&port>=1024&&port<=65535?new Endpoint(ip,port,shared,protectedRoom):null;
         }
-        String id(){return (shared?"E":"G")+":"+ip+":"+port;}
-        String display(){return ip+":"+port;}
+        String id(){return id;}
+        String display(){return display;}
     }
-    static boolean validAddress(String ip){
-        if(ip==null||ip.length()<7||ip.length()>15)return false;
-        String[] parts=ip.split("\\.",-1);if(parts.length!=4)return false;
-        for(int i=0;i<4;i++){
-            String p=parts[i];if(!p.matches("0|[1-9][0-9]{0,2}"))return false;
-            int value=Integer.parseInt(p);if(value>255||(i==0&&(value==0||value>=224)))return false;
+    static boolean validAddress(String ip){return ipv4(ip)>=0;}
+    // Canonical ASCII dotted decimal, identical to the previous strict
+    // regex rules. A negative sentinel cannot overlap a valid IPv4 value.
+    private static long ipv4(String ip){
+        if(ip==null||ip.length()<7||ip.length()>15)return -1;
+        long result=0;
+        int offset=0;
+        for(int part=0;part<4;part++){
+            int begin=offset,value=0;
+            while(offset<ip.length()&&ip.charAt(offset)!='.'){
+                char c=ip.charAt(offset);
+                if(c<'0'||c>'9'||offset-begin>=3||(offset>begin&&ip.charAt(begin)=='0'))return -1;
+                value=value*10+c-'0';offset++;
+            }
+            if(offset==begin||value>255||(part==0&&(value==0||value>=224)))return -1;
+            result=(result<<8)|value;
+            if(part<3){if(offset==ip.length())return -1;offset++;}
+            else if(offset!=ip.length())return -1;
         }
-        return true;
+        return result;
     }
     private static boolean privateAddress(long n){
         return (n&0xff000000L)==0x0a000000L||(n&0xfff00000L)==0xac100000L||
@@ -79,9 +99,9 @@ final class RoomDirectory {
     // Compute directed broadcast from an actual local interface and prefix.
     // /31 and /32 are point-to-point/host routes, not broadcast networks.
     static String subnetBroadcast(String address,int prefix){
-        if(!validAddress(address)||prefix<8||prefix>30)return null;
-        long ip=0;
-        for(String octet:address.split("\\."))ip=(ip<<8)|Integer.parseInt(octet);
+        if(prefix<8||prefix>30)return null;
+        long ip=ipv4(address);
+        if(ip<0)return null;
         long mask=(0xffffffffL<<(32-prefix))&0xffffffffL;
         long network=ip&mask,broadcast=network|(~mask&0xffffffffL);
         if(!privateAddress(ip)||!privateAddress(network)||!privateAddress(broadcast)||
@@ -108,13 +128,13 @@ final class RoomDirectory {
         return validAddress(ip)&&!ip.startsWith("127.")&&!ip.startsWith("169.254.")?ip:null;
     }
     static boolean p2pPeerAddress(String address){
-        return address!=null&&address.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")&&
+        return address!=null&&PEER_ADDRESS.matcher(address).matches()&&
             !address.equals("00:00:00:00:00:00")&&!address.equalsIgnoreCase("ff:ff:ff:ff:ff:ff")&&
             (Integer.parseInt(address.substring(0,2),16)&1)==0;
     }
     static String p2pPeerLabel(String name){
         if(name==null)return "";
-        String clean=name.replaceAll("[\\p{Cntrl}\\p{Cf}]","").trim();
+        String clean=PEER_CONTROL.matcher(name).replaceAll("").trim();
         return clean.length()<=64?clean:clean.substring(0,64);
     }
     static final class Found {
@@ -125,10 +145,12 @@ final class RoomDirectory {
     static List<Found> discovery(String raw){
         ArrayList<Found> out=new ArrayList<>();Set<String> seen=new HashSet<>();
         if(raw==null||raw.length()>32768)return out;
-        for(String line:raw.split("\n",-1)){
-            if(out.size()>=64)break;
-            String[] f=line.split("\t",-1);
-            if(f.length!=6||!f[4].matches("sandbox|co-op|duel|teams 2x2|service duel|sprint race|capture 2x2|slalom race|Highland capture 2x2|Shared editor")||(!f[5].equals("0")&&!f[5].equals("1")))continue;
+        for(int offset=0;offset<raw.length()&&out.size()<64;){
+            int end=raw.indexOf('\n',offset);
+            if(end<0)end=raw.length();
+            String[] f=raw.substring(offset,end).split("\t",7);
+            offset=end+1;
+            if(f.length!=6||!MODE.matcher(f[4]).matches()||(!f[5].equals("0")&&!f[5].equals("1")))continue;
             try{
                 int port=Integer.parseInt(f[1]),players=Integer.parseInt(f[2]),capacity=Integer.parseInt(f[3]);
                 boolean shared=f[4].equals("Shared editor");
@@ -145,13 +167,26 @@ final class RoomDirectory {
         final Endpoint endpoint;final long lastSuccess;final boolean favorite;
         Recent(Endpoint endpoint,long lastSuccess,boolean favorite){this.endpoint=endpoint;this.lastSuccess=lastSuccess;this.favorite=favorite;}
     }
+    // A render-local grouping snapshot; persistence always rereads latest history.
+    static final class HistoryGroups {
+        final List<Recent> favorites,recent;
+        HistoryGroups(List<Recent> source){
+            ArrayList<Recent> stars=new ArrayList<>(),others=new ArrayList<>();
+            for(Recent item:source)(item.favorite?stars:others).add(item);
+            favorites=Collections.unmodifiableList(stars);recent=Collections.unmodifiableList(others);
+        }
+        List<Recent> group(boolean favorite){return favorite?favorites:recent;}
+        boolean isEmpty(){return favorites.isEmpty()&&recent.isEmpty();}
+    }
     final ArrayList<Recent> entries=new ArrayList<>();
     static RoomDirectory parse(String raw){
         RoomDirectory d=new RoomDirectory();Set<String> seen=new HashSet<>();
         if(raw==null||raw.length()>8192)return d;
-        for(String line:raw.split("\n",-1)){
-            if(d.entries.size()>=LIMIT)break;
-            String[] p=line.split("\t",-1);
+        for(int offset=0;offset<raw.length()&&d.entries.size()<LIMIT;){
+            int end=raw.indexOf('\n',offset);
+            if(end<0)end=raw.length();
+            String[] p=raw.substring(offset,end).split("\t",7);
+            offset=end+1;
             if(p.length!=6||(!p[0].equals("G")&&!p[0].equals("E"))||(!p[3].equals("0")&&!p[3].equals("1"))||(!p[5].equals("0")&&!p[5].equals("1")))continue;
             try{
                 Endpoint e=Endpoint.create(p[1],Integer.parseInt(p[2]),p[0].equals("E"),p[3].equals("1"));

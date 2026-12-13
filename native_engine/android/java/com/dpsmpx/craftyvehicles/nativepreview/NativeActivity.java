@@ -3972,14 +3972,13 @@ public final class NativeActivity extends Activity {
                 },false);
             }
         }
-        RoomDirectory directory=readRoomDirectory();
+        RoomDirectory.HistoryGroups history=new RoomDirectory.HistoryGroups(readRoomDirectory().entries);
         menuNote(body,"Saved endpoints — last successful connection, not current availability");
-        if(directory.entries.isEmpty())menuNote(body,"No successful connections recorded");
+        if(history.isEmpty())menuNote(body,"No successful connections recorded");
         for(boolean favorite:new boolean[]{true,false}){
-            boolean heading=false;
-            for(RoomDirectory.Recent item:directory.entries){
-                if(item.favorite!=favorite)continue;
-                if(!heading){menuNote(body,favorite?"Favorites":"Recent connections");heading=true;}
+            java.util.List<RoomDirectory.Recent> group=history.group(favorite);
+            if(!group.isEmpty())menuNote(body,favorite?"Favorites":"Recent connections");
+            for(RoomDirectory.Recent item:group){
                 RoomDirectory.Endpoint e=item.endpoint;
                 menuNote(body,e.display()+" · "+tr(e.shared?"Shared vehicle editor":"LAN driving session"));
                 menuNote(body,tr(e.protectedRoom?"Last connection was private":"Last connection was open"));
@@ -3994,7 +3993,7 @@ public final class NativeActivity extends Activity {
                 },false);row.addView(remove,new LinearLayout.LayoutParams(0,-2,1));body.addView(row);
             }
         }
-        if(!directory.entries.isEmpty())menuAction(body,"Clear non-favorite history",()->new AlertDialog.Builder(this)
+        if(!history.isEmpty())menuAction(body,"Clear non-favorite history",()->new AlertDialog.Builder(this)
             .setMessage(tr("Clear recent connections while keeping favorites?")).setPositiveButton(tr("Clear"),(d,w)->{
                 RoomDirectory latest=readRoomDirectory();latest.clearRecent();saveRoomDirectory(latest);renderRoomBrowser(body,owner);
             }).setNegativeButton(tr("Cancel"),null).show(),false);

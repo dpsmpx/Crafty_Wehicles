@@ -22,6 +22,16 @@ public final class ActiveRoomTest {
         ActiveRoom.Shared conflict=ActiveRoom.Shared.parse("SHARED_UI1\n2\t1\t0\t1\t0\t4\t3\t0\t0\nGuest");
         check(conflict!=null&&!conflict.host()&&!conflict.publish()&&conflict.pullLatest(),"pull required");
         check(ActiveRoom.Shared.parse("SHARED_UI1\n2\t1\t0\t0\t0\t4\t4\t2\t0\nGuest")==null,"no fabricated guest count");
+        check(host.mode().equals("Teams 2x2")&&host.phaseLabel().equals("Waiting")&&guest.phaseLabel().equals("Running"),"stable mode and phase labels");
+        String prefix="LAN_ROOM1\n1\t1\t1\t0\tconnected\t4\t2\t1\t1\t0\t0";
+        check(ActiveRoom.Game.parse(prefix+"\n1\t0\t1\t1\t0\textra\n")==null,"reject excess player fields");
+        check(ActiveRoom.Game.parse(prefix+"\t0\t0\textra\n")==null,"reject excess header fields");
+        check(ActiveRoom.Game.parse(prefix+"\n\n\n\n\n\n\n\n\n\n\n\n")==null,"reject excess lines");
+        String sharedPrefix="SHARED_UI1\n1\t1\t0\t0\t1\t";
+        check(ActiveRoom.Shared.parse(sharedPrefix+"18446744073709551615\t3\t2\t0\nHost")!=null,"maximum unsigned revision");
+        check(ActiveRoom.Shared.parse(sharedPrefix+"18446744073709551616\t3\t2\t0\nHost")==null,"unsigned revision overflow");
+        check(ActiveRoom.Shared.parse(sharedPrefix+"03\t3\t2\t0\nHost")==null,"noncanonical revision");
+        check(ActiveRoom.Shared.parse(sharedPrefix+"3\t3\t2\t0\textra\nHost")==null,"reject excess shared fields");
         System.out.println("Active room roles, roster and shared workspace states passed");
     }
 }

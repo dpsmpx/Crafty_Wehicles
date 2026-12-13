@@ -1,9 +1,14 @@
 package com.dpsmpx.craftyvehicles.nativepreview;
 
 import java.util.*;
+import java.util.regex.Pattern;
 
 // A local, typed view of existing authoritative room state, not a wire message.
 final class ActiveRoom {
+    private static final String[] MODES={"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race","Highland capture 2x2"};
+    private static final String[] PHASES={"Waiting for game status","Waiting","Running","Team 1 wins","Team 2 wins","Draw"};
+    private static final Pattern STATUS=Pattern.compile("reconnecting|disconnected|resynchronizing|connected|connecting");
+    private static final Pattern REVISION=Pattern.compile("0|[1-9][0-9]{0,19}");
     static boolean bit(String x){if(!"0".equals(x)&&!"1".equals(x))throw new IllegalArgumentException("bit");return x.equals("1");}
     static int number(String x,int min,int max){int n=Integer.parseInt(x);if(n<min||n>max)throw new IllegalArgumentException("range");return n;}
     static final class Player {
@@ -24,22 +29,22 @@ final class ActiveRoom {
         boolean canKick(Player p){return admin()&&p.id!=local;}
         boolean canVote(){return connected&&competition>0&&(phase==1||phase>=3);}
         boolean voted(){for(Player p:players)if(p.id==local)return p.ready;return false;}
-        String mode(){return cooperative?"Cargo co-op":new String[]{"Sandbox","Duel","Teams 2x2","Service duel","Sprint race","Capture 2x2","Slalom race","Highland capture 2x2"}[competition];}
-        String phaseLabel(){return new String[]{"Waiting for game status","Waiting","Running","Team 1 wins","Team 2 wins","Draw"}[phase];}
+        String mode(){return cooperative?"Cargo co-op":MODES[competition];}
+        String phaseLabel(){return PHASES[phase];}
         static Game parse(String text){
             if(text==null||text.length()>4096||!text.startsWith("LAN_ROOM1\n"))return null;
-            String[] lines=text.split("\n",-1);if(lines.length<3||lines.length>11)return null;
-            String[] h=lines[1].split("\t",-1);if(h.length!=11&&h.length!=13)return null;
+            String[] lines=text.split("\n",12);if(lines.length<3||lines.length>11)return null;
+            String[] h=lines[1].split("\t",14);if(h.length!=11&&h.length!=13)return null;
             try{
                 boolean host=bit(h[0]),connected=bit(h[1]),coop=bit(h[10]);
                 int local=number(h[2],0,1000000),lock=number(h[3],-1,1),capacity=number(h[5],0,8),competition=number(h[6],0,7),phase=number(h[7],0,5),round=number(h[8],0,Integer.MAX_VALUE),countdown=number(h[9],0,360);
-                if((!host||!connected)&&lock!=-1||!h[4].matches("reconnecting|disconnected|resynchronizing|connected|connecting")||connected&&local==0)return null;
+                if((!host||!connected)&&lock!=-1||!STATUS.matcher(h[4]).matches()||connected&&local==0)return null;
                 boolean guestBuild=h.length==13&&bit(h[11]);int buildStatus=h.length==13?number(h[12],0,3):0;
                 if((!connected||coop||competition!=0)&&(guestBuild||buildStatus!=0))return null;
                 ArrayList<Player> players=new ArrayList<>();Set<Integer> ids=new HashSet<>();
                 for(int i=2;i<lines.length;i++){
                     if(i==lines.length-1&&lines[i].isEmpty())continue;
-                    String[] row=lines[i].split("\t",-1);if(row.length!=4&&row.length!=5)return null;
+                    String[] row=lines[i].split("\t",6);if(row.length!=4&&row.length!=5)return null;
                     int id=number(row[0],1,1000000);if(!ids.add(id)||players.size()>=capacity)return null;
                     boolean canBuild=row.length==5&&bit(row[4]);
                     if(canBuild&&(!host||!connected||id==local||coop||competition!=0))return null;
@@ -62,11 +67,11 @@ final class ActiveRoom {
         static Shared parse(String text){
             if(text==null||text.length()>4096||!text.startsWith("SHARED_UI1\n"))return null;
             String[] lines=text.split("\n",3);if(lines.length!=3)return null;
-            String[] h=lines[1].split("\t",-1);if(h.length!=9)return null;
+            String[] h=lines[1].split("\t",10);if(h.length!=9)return null;
             try{
                 int role=number(h[0],0,2),participants=number(h[7],0,5);
                 boolean ready=bit(h[1]),pending=bit(h[2]),pull=bit(h[3]),automatic=bit(h[4]),reconnecting=bit(h[8]);
-                if(!h[5].matches("0|[1-9][0-9]{0,19}")||!h[6].matches("0|[1-9][0-9]{0,19}"))return null;
+                if(!REVISION.matcher(h[5]).matches()||!REVISION.matcher(h[6]).matches())return null;
                 Long.parseUnsignedLong(h[5]);Long.parseUnsignedLong(h[6]);
                 if(role==0&&(ready||pending||pull||automatic||reconnecting||participants!=0||!h[5].equals("0")||!h[6].equals("0")))return null;
                 if(role!=1&&participants!=0)return null;

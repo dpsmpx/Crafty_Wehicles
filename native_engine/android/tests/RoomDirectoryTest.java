@@ -36,7 +36,30 @@ public final class RoomDirectoryTest {
         await(recovered,"worker restarts");check("recovered".equals(result.get()),"scan recovery");
         scan.cancel();
     }
+    // Independent copy of the previous canonical address rules.
+    static boolean referenceAddress(String ip){
+        if(ip==null||ip.length()<7||ip.length()>15)return false;
+        String[] parts=ip.split("\\.",-1);if(parts.length!=4)return false;
+        for(int i=0;i<4;i++){
+            String p=parts[i];if(!p.matches("0|[1-9][0-9]{0,2}"))return false;
+            int value=Integer.parseInt(p);if(value>255||(i==0&&(value==0||value>=224)))return false;
+        }
+        return true;
+    }
+    static void addressParity(){
+        Random random=new Random(122026);
+        for(int i=0;i<10000;i++){
+            String ip=random.nextInt(300)+"."+random.nextInt(300)+"."+random.nextInt(300)+"."+random.nextInt(300);
+            check(RoomDirectory.validAddress(ip)==referenceAddress(ip),"numeric address parity "+ip);
+            int position=random.nextInt(ip.length()+1);
+            String altered=ip.substring(0,position)+"0. +\u0661".charAt(random.nextInt(5))+ip.substring(position);
+            check(RoomDirectory.validAddress(altered)==referenceAddress(altered),"mutated address parity "+altered);
+        }
+        for(String ip:new String[]{null,"1.2.3.4.","1.2.3.","1.2..4","1.2.3.4.5","223.255.255.255","224.0.0.0","1.2.3.00","1.2.3.\u0661"})
+            check(RoomDirectory.validAddress(ip)==referenceAddress(ip),"boundary parity "+ip);
+    }
     public static void main(String[] args){
+        addressParity();
         check(RoomDirectory.validAddress("192.168.1.1")&&RoomDirectory.validAddress("127.0.0.1"),"explicit local IPv4");
         check(!RoomDirectory.validAddress("0.0.0.0")&&!RoomDirectory.validAddress("01.2.3.4")&&!RoomDirectory.validAddress("224.0.0.1")&&!RoomDirectory.validAddress("host.local"),"strict endpoint");
         check("192.168.43.255".equals(RoomDirectory.subnetBroadcast("192.168.43.18",24)),"hotspot broadcast");
@@ -71,7 +94,17 @@ public final class RoomDirectoryTest {
         String encoded=d.encode();check(!encoded.contains("CVLAN1")&&!encoded.contains("CVEDIT1"),"metadata only");
         RoomDirectory parsed=RoomDirectory.parse(encoded);
         check(parsed.encode().equals(encoded),"roundtrip");
+        RoomDirectory.HistoryGroups groups=new RoomDirectory.HistoryGroups(parsed.entries);
+        check(groups.group(true).size()==1&&groups.group(false).size()==1&&groups.group(true).get(0).endpoint.id().equals(g.id()),"group order");
+        check(g.id().equals("G:192.168.1.1:27851")&&e.id().equals("E:192.168.1.1:27851")&&e.display().equals("192.168.1.1:27851"),"stable endpoint identity");
+        boolean immutable=false;try{groups.group(true).clear();}catch(UnsupportedOperationException ex){immutable=true;}
+        check(immutable,"immutable group");
+        check(RoomDirectory.discovery("192.168.1.1\t27851\t1\t8\tsandbox\t0\textra").isEmpty(),"extra discovery field");
+        check(RoomDirectory.discovery("\n192.168.1.1\t27851\t1\t8\tsandbox\t0").size()==1,"last unterminated line");
+        check(RoomDirectory.parse(encoded.trim()).encode().equals(encoded),"unterminated history line");
+        check(RoomDirectory.discovery(String.join("",Collections.nCopies(32769,"x"))).isEmpty(),"oversized discovery");
         parsed.clearRecent();check(parsed.entries.size()==1&&parsed.entries.get(0).favorite,"protect favorite");
+        check(groups.group(false).size()==1&&!groups.isEmpty(),"snapshot retains original membership");
         for(int i=0;i<40;i++)parsed.record(RoomDirectory.Endpoint.create("10.0.0."+i,27851,false,false),100+i);
         check(parsed.entries.size()==RoomDirectory.LIMIT&&parsed.entries.get(0).favorite,"bounded history");
         parsed.remove(g.id());check(parsed.entries.size()==RoomDirectory.LIMIT-1,"remove");

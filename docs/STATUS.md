@@ -86,3 +86,5 @@ CV-OPT-07 CI 49118349868 success. CV-OPT-08 CI 49118943984 Windows compilation f
 CV-OPT-09 CI 49120788547 success, OPT-08 Windows issue resolved. CV-OPT-10 dialog-scoped search indices and library presentation model, immutable metadata payload sharing, JVM regressions. CI pending. No release.
 
 CV-OPT-10 CI 49122176912 success (four required jobs). CV-OPT-11 extracts replay library presentation and narrows file metadata scans, with JVM regressions. CI pending. Main unchanged; no release.
+
+CV-OPT-11 CI 49125021933 success (4/4). CV-OPT-12 optimizes LAN directory and authoritative room presentation/parsing, regression tests added. CI pending; main unchanged; no release.
