@@ -241,15 +241,52 @@ inline void sort_scene(Scene& scene){
     std::sort(scene.instances.begin(),scene.instances.end(),[](const auto& a,const auto& b){return a.key<b.key;});
     std::sort(scene.wheel_mounts.begin(),scene.wheel_mounts.end(),[](const auto& a,const auto& b){return a.key<b.key;});
 }
+// Match the exact geometry decision used by both snapshot consumers.
+// For wheels a change of visual model is also a discrete topology change.
+inline bool blendable_instance(const Instance& base,const Instance& other,bool require_visual=false){
+    return base.key==other.key&&base.owner==other.owner&&
+        (!(require_visual||base.key.kind==Kind::wheel)||base.visual_id==other.visual_id)&&
+        base.shape.kind==other.shape.kind&&norm(base.shape.half-other.shape.half)<=0.001&&
+        norm(base.shape.center-other.shape.center)<=5;
+}
+// Interpolate direction and length independently: lerping endpoints
+// directly shrinks the rigid bracket when the chassis rotates. A nearly
+// opposite direction has no unique path, so keep a discrete direction.
+inline Vec3 blend_mount_offset(Vec3 a,Vec3 b,double t){
+    const double na=norm(a),nb=norm(b);
+    if(na<1e-8||nb<1e-8)return a+(b-a)*t;
+    const auto direction=a/na*(1-t)+b/nb*t;
+    const double n=norm(direction);
+    const auto unit=n>1e-6?direction/n:(t<0.5?a/na:b/nb);
+    return unit*(na+(nb-na)*t);
+}
+// Call before changing instance centers. Walk sorted sequences without
+// a lookup allocation; preserve the base frame's discrete attachment
+// presence and owner (earlier for replay, newest for LAN).
 inline void blend_wheel_mounts(Scene& out,const Scene& other,double weight){
     const auto t=alpha_value(weight);
+    if(t<=0)return;
     auto next=other.wheel_mounts.begin();
+    auto hub=out.instances.begin();
+    auto other_hub=other.instances.begin();
     for(auto& wheel:out.wheel_mounts){
+        while(hub!=out.instances.end()&&hub->key<wheel.key)++hub;
+        while(other_hub!=other.instances.end()&&other_hub->key<wheel.key)++other_hub;
+        if(hub==out.instances.end()||other_hub==other.instances.end()||hub->key!=wheel.key||
+           other_hub->key!=wheel.key||!blendable_instance(*hub,*other_hub))continue;
+        const auto center=hub->shape.center+(other_hub->shape.center-hub->shape.center)*t;
         while(next!=other.wheel_mounts.end()&&next->key<wheel.key)++next;
-        if(next==other.wheel_mounts.end()||next->key!=wheel.key||norm(wheel.hub-next->hub)>5)continue;
-        wheel.attachment=wheel.attachment+(next->attachment-wheel.attachment)*t;
-        wheel.mount=wheel.mount+(next->mount-wheel.mount)*t;
-        wheel.hub=wheel.hub+(next->hub-wheel.hub)*t;
+        if(next==other.wheel_mounts.end()||next->key!=wheel.key){
+            // A legacy/base packet has no mount metadata. Keep the known
+            // bracket shape rigidly attached to the blended hub.
+            const auto delta=center-wheel.hub;
+            wheel.attachment=wheel.attachment+delta;wheel.mount=wheel.mount+delta;
+        }else{
+            const auto shaft=blend_mount_offset(wheel.mount-wheel.hub,next->mount-next->hub,t);
+            const auto bracket=blend_mount_offset(wheel.attachment-wheel.mount,next->attachment-next->mount,t);
+            wheel.mount=center+shaft;wheel.attachment=wheel.mount+bracket;
+        }
+        wheel.hub=center;
     }
 }
 inline void clear_scene(Scene& scene){

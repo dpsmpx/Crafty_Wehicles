@@ -50,3 +50,5 @@ CV-SUS-02A/B: fix S01 CI and add keyed LAN/replay mount visuals plus two standal
 [SUS-03B CI 49087294772](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49087294772) полностью зелёный. CV-SUS-03C: геометрия перегиба, проверка полного хода колеса, испытания вертикальных ступеней и фактической просадки; CI pending. После завершения текущего блока вернуться к остальным требованиям полного проекта, не сокращая их ради магазина.
 
 CV-SUS-03D: steering stroke sampling and vertical step capability measurement; strict 30 cm test uses a real traction-oriented build, stock limitation explicitly retained. CI pending. Store adaptation remains deferred.
+
+CV-SUS-03E: green S03D, topology-aware visual mount interpolation and real reverse bridge acceptance; pending CI. Next optional advanced suspension linkage and physical-device validation. Main project only.

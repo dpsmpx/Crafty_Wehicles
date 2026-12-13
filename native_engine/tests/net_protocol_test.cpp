@@ -45,6 +45,30 @@ int main(){
     }
     check(norm(visual_middle.instances.front().visual_axes[0]-rotate(rotation_delta({0,1,0},0.3),previous_axes[0]))<1e-5&&
           visual_middle.instances.front().visual_health==0.5,"visual orientation interpolates, health newest");
+    // Visual mounts follow exactly the same owner/shape/position decision
+    // as their rigid hub, including newest topology and legacy frames.
+    {
+        check(!visual->scene.wheel_mounts.empty(),"LAN mount fixture");
+        auto changed=*visual;changed.tick+=6;
+        const auto key=changed.scene.wheel_mounts.front().key;
+        const Vec3 delta{0.25,0.1,0.4};
+        for(auto& i:changed.scene.instances)if(i.key==key){i.shape.center=i.shape.center+delta;i.owner+=1000;}
+        auto& m=changed.scene.wheel_mounts.front();m.hub=m.hub+delta;m.mount=m.mount+delta;m.attachment=m.attachment+delta;
+        const auto bytes=n::encode_visual_snapshot(changed);
+        n::Replica split_replica(55);
+        check(bytes&&split_replica.receive(*visual_wire)&&split_replica.receive(*bytes),"LAN changed owner frames");
+        const auto mid=split_replica.scene(0.5);
+        check(n::valid_wheel_mounts(mid)&&norm(mid.wheel_mounts.front().hub-m.hub)<1e-5,"LAN owner change snaps newest hub and bracket");
+        auto legacy=*visual;legacy.scene.wheel_mounts.clear();
+        const auto base_wire=n::encode_visual_snapshot(legacy);
+        for(auto& i:changed.scene.instances)if(i.key==key)i.owner-=1000;
+        const auto detail_wire=n::encode_visual_snapshot(changed);
+        n::Replica gap(55);
+        check(base_wire&&detail_wire&&gap.receive(*base_wire)&&gap.receive(*detail_wire),"LAN legacy then detailed");
+        const auto gap_mid=gap.scene(0.5);
+        check(n::valid_wheel_mounts(gap_mid)&&norm(gap_mid.wheel_mounts.front().hub-m.hub+delta*0.5)<1e-5,"LAN metadata gap preserves attachment");
+        check(n::valid_wheel_mounts(gap.scene(0))&&n::valid_wheel_mounts(gap.scene(1)),"LAN endpoints valid");
+    }
     n::Baseline visual_base{visual->tick,n::snapshot_digest(*visual_wire),*visual_wire};
     auto visual_delta=n::make_delta(visual_base,*visual_next_wire);
     check(visual_delta&&n::apply_delta(&visual_base,*visual_delta).bytes==*visual_next_wire,"visual delta exact reconstruction");

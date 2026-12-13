@@ -15,14 +15,12 @@ inline void blend_replay_scene(render::Scene& out,const render::Scene& before,co
     const auto t=render::alpha_value(alpha);
     if(t<=0)return;
     if(t>=1){out=after;return;}
+    render::blend_wheel_mounts(out,after,t);
     auto next=after.instances.begin();
     for(auto& instance:out.instances){
         while(next!=after.instances.end()&&next->key<instance.key)++next;
-        if(next==after.instances.end()||next->key!=instance.key||next->owner!=instance.owner||
-           next->visual_id!=instance.visual_id)continue;
+        if(next==after.instances.end()||!render::blendable_instance(instance,*next,true))continue;
         const auto& shape=next->shape;
-        if(shape.kind!=instance.shape.kind||norm(shape.half-instance.shape.half)>0.001||
-           norm(shape.center-instance.shape.center)>5)continue;
         instance.shape.center=instance.shape.center+(shape.center-instance.shape.center)*t;
         instance.shape.axes=render::axes(render::interpolate(net::axes_rotation(instance.shape.axes),net::axes_rotation(shape.axes),t));
         if(!instance.visual_id.empty()){
@@ -34,7 +32,6 @@ inline void blend_replay_scene(render::Scene& out,const render::Scene& before,co
             }
         }
     }
-    render::blend_wheel_mounts(out,after,t);
     // Link segments have no stable IDs in CRP1/2. Keep their recorded
     // endpoints rather than inventing correspondence after a link breaks.
 }

@@ -871,13 +871,13 @@ public:
         // Decoders sort snapshots by stable Key. Walk both sorted
         // sequences once, without allocating a per-frame lookup tree.
         // Topology and damage still use the newest snapshot.
+        render::blend_wheel_mounts(out,previous_->scene,1-t);
         const auto& old=previous_->scene.instances;
         auto p=old.begin();
         for(auto& i:out.instances){
             while(p!=old.end()&&p->key<i.key)++p;
-            if(p==old.end()||p->key!=i.key||p->owner!=i.owner)continue;
+            if(p==old.end()||!render::blendable_instance(i,*p))continue;
             const auto& prior=p->shape;
-            if(prior.kind!=i.shape.kind||norm(prior.half-i.shape.half)>0.001||norm(prior.center-i.shape.center)>5)continue;
             i.shape.center=prior.center+(i.shape.center-prior.center)*t;
             i.shape.axes=render::axes(render::interpolate(axes_rotation(prior.axes),axes_rotation(i.shape.axes),t));
             if(!i.visual_id.empty()&&i.visual_id==p->visual_id){
@@ -890,7 +890,6 @@ public:
                 }
             }
         }
-        render::blend_wheel_mounts(out,previous_->scene,1-t);
     }
     render::Scene scene(double alpha=1,unsigned blend_gap=12)const{
         render::Scene out;scene_into(out,alpha,blend_gap);return out;

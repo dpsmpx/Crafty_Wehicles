@@ -58,3 +58,5 @@ S03B CI [49087294772](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/490
 Owner decision 13.12.2026: complete the full main roadmap first; no RuStore restrictions or parallel store edition during main development. Research deferred. S03B all four CI jobs green, S03C adds crest and neutral full-stroke diagnostics plus vertical deck and sag acceptance tests. CI pending; no release.
 
 S03C CI 49092382859: Linux 74/75, Android/Windows passed. Four 10/20 cm vertical traversals passed; 30 cm stock forward stalled; later tests not reached. S03D adds sampled steering clearance and logged stock/tuned 30 cm capability comparison with strict crawler gate. CI pending. No release.
+
+S03D CI 49094495360 fully green (Linux 75+22 tests, Windows, Android and candidate). S03E fixes LAN/replay wheel mount interpolation parity across topology/metadata transitions, adds reverse dynamic bridge acceptance; pending CI. No release.

@@ -279,6 +279,43 @@ void route_sections(const Case& c,const Definition& map,const cv::frame::Design&
     if(quarry)require(peak_y-start.y>10,c,"quarry terrace ascent");
     if(bridge)require(deck_frames>0&&central_deck_frames>0&&session->mission()->completed()>=2,c,"physical bridge center support and crossing");
 }
+// Staged straight bridge crossing from the opposite bank, in reverse
+// gear. The full official-spawn forward mission remains unchanged.
+void reverse_bridge(const Case& c,const Definition& map,const cv::frame::Design& design){
+    if(std::string_view(c.key)!="crossing_trial")return;
+    auto staged=map;staged.spawn={-40,1,24};
+    auto session=Session::from_map(staged,design);
+    require(bool(session),c,"reverse bridge admission");
+    const auto& deck=staged.bridges.front();
+    unsigned frames=0,deck_frames=0,central_frames=0;
+    bool complete=false;
+    for(;frames<5400;++frames){
+        const auto& v=session->vehicle();const auto p=v.body().pose().center;
+        const double speed=-v.body().velocity().z;
+        const bool stop=p.z<=-24;
+        const double demand=std::clamp((3.0-speed)*0.35+0.15,0.0,1.0);
+        const DriverInput input{stop?0:-demand,0,stop||speed>3.5};
+        auto next=session->advance(std::chrono::nanoseconds(33333334),input);
+        require(next&&next->ticks==4&&next->dropped==0&&session->vehicle().cab_operational(),c,"reverse bridge fixed simulation");
+        const auto& current=session->vehicle();const auto at=current.body().pose().center;
+        require(finite(at)&&finite(current.body().velocity())&&std::abs(at.x+40)<5,c,"reverse bridge corridor");
+        require(rotate(current.body().pose().rotation,{0,1,0}).y>0.5,c,"reverse bridge upright");
+        bool support=false,central=false;
+        for(const auto& w:current.wheels())if(w.contact&&w.support_body>=deck.first_id&&w.support_body<deck.first_id+deck.segments){
+            support=true;const auto segment=w.support_body-deck.first_id;
+            central=central||(segment>=deck.segments/4&&segment<deck.segments*3/4);
+        }
+        if(support)++deck_frames;
+        if(central)++central_frames;
+        const auto& world=current.world();
+        require(std::none_of(world.pins().begin(),world.pins().end(),[](const auto& pin){return pin.broken;})&&
+            std::none_of(world.ropes().begin(),world.ropes().end(),[](const auto& rope){return rope.broken;}),c,"reverse bridge intact constraints");
+        if(at.z<=-24&&norm(current.body().velocity())<0.5){complete=true;break;}
+    }
+    std::cout<<"EXPEDITION_REVERSE_BRIDGE frames="<<frames<<" z="<<session->vehicle().body().pose().center.z
+             <<" deck_frames="<<deck_frames<<" central_frames="<<central_frames<<std::endl;
+    require(complete&&deck_frames>0&&central_frames>0,c,"reverse bridge actual deck traversal and stop");
+}
 void freight_leg(const Case& c,const Definition& map,const cv::frame::Design& design){
     if(std::string_view(c.key)!="quarry_haul")return;
     // Pickup staging fixture on the real terrain: start ahead of the actual
@@ -621,6 +658,7 @@ void run(const Case& c){
     target_rules(c,*map);
     drive_route(c,*map);
     route_sections(c,*map,*design);
+    reverse_bridge(c,*map,*design);
     freight_leg(c,*map,*design);
     const auto begin=std::chrono::steady_clock::now();
     step(*a,c,1);step(*b,c,2);

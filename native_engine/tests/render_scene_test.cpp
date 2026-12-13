@@ -1185,6 +1185,29 @@ int main(){
         check(cv::net::valid_wheel_mounts(blended),"interpolated mount remains attached to interpolated hub");
         for(std::size_t k=0;k<scene.wheel_mounts.size();++k)
             check(norm(blended.wheel_mounts[k].hub-scene.wheel_mounts[k].hub-delta*0.5)<1e-8,"interpolated replay hub");
+        // Ownership changes must snap both hub and bracket, not just
+        // the rigid instance. Keep the earlier topology in replay.
+        const auto key=scene.wheel_mounts.front().key;
+        auto fractured=shifted;
+        for(auto& i:fractured.instances)if(i.key==key)++i.owner;
+        replay::blend_replay_scene(blended,scene,fractured,0.5);
+        check(cv::net::valid_wheel_mounts(blended)&&norm(blended.wheel_mounts.front().hub-scene.wheel_mounts.front().hub)<1e-9,"replay fracture mount stays on earlier owner");
+        auto legacy=shifted;legacy.wheel_mounts.clear();
+        replay::blend_replay_scene(blended,scene,legacy,0.5);
+        check(cv::net::valid_wheel_mounts(blended)&&norm(blended.wheel_mounts.front().hub-scene.wheel_mounts.front().hub-delta*0.5)<1e-8,"replay legacy metadata gap remains attached");
+        auto turned=scene;
+        auto& mount=turned.wheel_mounts.front();
+        const auto rotation=rotation_delta({0,0,1},std::acos(-1.0)*0.5);
+        mount.mount=mount.hub+rotate(rotation,mount.mount-mount.hub);
+        mount.attachment=mount.mount+rotate(rotation,scene.wheel_mounts.front().attachment-scene.wheel_mounts.front().mount);
+        for(auto& i:turned.instances)if(i.key==key)for(auto& axis:i.shape.axes)axis=rotate(rotation,axis);
+        replay::blend_replay_scene(blended,scene,turned,0.5);
+        check(cv::net::valid_wheel_mounts(blended)&&near(norm(blended.wheel_mounts.front().attachment-blended.wheel_mounts.front().mount),0.5),"rotation preserves bracket length");
+        check(near(norm(blended.wheel_mounts.front().mount-blended.wheel_mounts.front().hub),norm(scene.wheel_mounts.front().mount-scene.wheel_mounts.front().hub)),"rotation preserves shaft length");
+        auto incompatible=shifted;
+        for(auto& i:incompatible.instances)if(i.key==key)i.shape.half.x+=0.1;
+        replay::blend_replay_scene(blended,scene,incompatible,0.5);
+        check(cv::net::valid_wheel_mounts(blended)&&norm(blended.wheel_mounts.front().hub-scene.wheel_mounts.front().hub)<1e-9,"shape discontinuity snaps mount with hub");
         auto malformed=scene;
         malformed.wheel_mounts.push_back(malformed.wheel_mounts.front());
         check(!replay::encode_sample({50000,6,0,camera,malformed}),"duplicate mount rejected in replay");
