@@ -31,3 +31,9 @@
 
 ## CV-OPT-02
 CV-OPT-01 CI 49106024552 success (all four required jobs). Workbench dispatcher now delegates to five ordered inline command modules; guards and original return values retained. Android extracts template catalog/filter, input rules, report formatting and model comparison bitmap writer, preserving JNI names, Activity lifecycle and GL/worker boundaries. Adds JVM model regression. No new dependency or protocol. Source split alone does not establish runtime acceleration; next isolate remaining Activity controllers and profile compile/runtime. CI pending.
+
+## CV-OPT-03
+OPT-02 CI 49108144771 success. Mechanical split: vehicle tire forces/telemetry, factory, fracture and step definitions; render primitives, instances/LOD, models and terrain; JNI state, lifecycle, frame, gallery/benchmark, audio, editor, replay, storage and discovery. Compatibility facades and original inline semantics retained. JNI remains one translation unit to avoid duplicated engine parsing and internal-linkage changes; source ordering is byte-identical across extracted fragments. No physics, format, ABI, dependency or thresholds intentionally changed.
+
+### Baseline CI measurements (OPT-02, run 49108144771)
+Linux host job 742 s, native build 676 s, non-load CTest 24 s; Windows job 421 s, selected build 208 s, selected CTest 131 s; Android job 147 s; candidate 19 s. GitHub artifact ZIP sizes (not raw APK): game 11,837,553 B, Android server 7,250,034 B, Linux server 2,732,217 B, Windows server 2,438,007 B, candidate 24,104,658 B. Hosted runner timings are noisy; no causal speedup claim. Measure comparable next run; physical device RAM/FPS/energy still pending.

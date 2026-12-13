@@ -20,3 +20,5 @@
 `engineering_presets.h` — фасад; рецепты машин, карты, карьера и инженерная диагностика разделены на `engineering_vehicle_presets.h`, `engineering_map_presets.h`, `engineering_career.h`, `engineering_diagnostics.h`. `editor_geometry.h` отвечает за проекцию и привязку, `editor_report.h` — за отчёты. `UiLanguageBase1–4` — последовательные части исходного словаря, `UiLanguage` сохраняет API и порядок перекрытий. [План оптимизации](OPTIMIZATION.md).
 
 Workbench command routing: `workbench_commands_active.h`, `sessions.h`, `maps.h`, `launch.h`, `construction.h` (all prefixed workbench_commands_); original ordered dispatch with optional unhandled result. Android: VehicleTemplates, AndroidInputRules, ReportText, ModelComparisonImage; Activity owns lifecycle/JNI and thread coordination.
+
+Vehicle: `vehicle_physics.h` is the public class/facade; `vehicle_tire_forces.h`, `vehicle_telemetry.h`, `vehicle_factory.h`, `vehicle_fracture_runtime.h`, `vehicle_step.h`. Render: `render_mesh.h` facade over primitives, instances/LOD, part models and terrain mesh. JNI: `native_activity.cpp` includes ordered `native_*.inc` fragments in one TU; state and thread ownership unchanged.
