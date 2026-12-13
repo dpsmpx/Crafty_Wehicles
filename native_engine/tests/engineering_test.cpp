@@ -43,6 +43,25 @@ int main(){
         check(s&&s->clearance&&std::abs(s->clearance->rest-0.59)<1e-9,"rover nominal clearance");
         check(cv::editor::design_report(*rover).find("Nominal clearance (m):")!=std::string::npos,"clearance report exposed");
     }
+    {
+        std::vector<WheelState> wheels;
+        for(double z:{-1.,1.})for(double x:{-2.,2.}){
+            WheelState w;w.owner=1;w.mount={x,0,z};w.mass_share=100;w.spring=12000;w.travel=0.24;w.rest=0.6;w.max_force=8000;wheels.push_back(w);
+        }
+        auto loads=en::static_wheels(wheels,{-0.4,0,0},400);
+        check(loads&&loads->size()==4,"per-wheel load solution");
+        double total=0,moment=0;for(std::size_t i=0;i<wheels.size();++i){total+=(*loads)[i].kg;moment+=(*loads)[i].kg*wheels[i].mount.x;}
+        check(std::abs(total-400)<1e-8&&std::abs(moment+160)<1e-8&&(*loads)[0].kg>(*loads)[1].kg,"per-wheel mass and moment conservation");
+        const auto advice=en::suspension_advice(wheels[0],100);
+        check(advice&&std::abs(advice->sag-0.08175)<1e-9&&advice->spring_percent==114&&advice->damping_percent==100&&!advice->limited,"balanced spring advice");
+        const auto heavy=en::suspension_advice(wheels[0],1000);
+        check(heavy&&heavy->spring_percent==150&&heavy->damping_percent==150&&heavy->limited&&heavy->bottomed&&heavy->force_limited,"overload warnings and bounded advice");
+        check(!en::suspension_advice(wheels[0],0)&&!en::suspension_advice(wheels[0],NAN),"invalid advisory load");
+        auto rover=en::preset("rover");check(bool(rover),"advice report fixture");
+        const auto before=*rover;const auto s=en::inspect(*rover);
+        check(s&&s->suspension.size()==6&&*rover==before,"read-only advisory coverage");
+        check(cv::editor::design_report(*rover).find("Spring / damping suggestion (%)")!=std::string::npos,"advice report exposed");
+    }
     for(auto key:{"rover","tow","carrier","crane"}){
         auto d=en::preset(key);check(bool(d),key);
         auto s=en::inspect(*d);check(s&&s->playable&&s->mass>0&&s->wheels==6&&s->driven==4&&s->steering==2,"diagnostics");

@@ -507,8 +507,11 @@ inline std::optional<Lesson> lesson(std::string_view key){
 // small chassis tilt, all wheels loaded, rigid single body. Balance vertical
 // force and both horizontal moments. Reject lifted wheels rather than clamp
 // negative reactions and silently violate equilibrium.
+struct StaticWheel {double kg{};};
 struct StaticAxle {double z{},kg{};std::size_t wheels{};};
-inline std::optional<std::vector<StaticAxle>> static_axles(const std::vector<WheelState>& wheels,Vec3 center,double mass){
+// Preserve input order for per-wheel guidance and reuse the exact same
+// equilibrium solution in the axle totals.
+inline std::optional<std::vector<StaticWheel>> static_wheels(const std::vector<WheelState>& wheels,Vec3 center,double mass){
     if(wheels.size()<3||!finite(center)||!std::isfinite(mass)||mass<=0)return std::nullopt;
     const auto& first=wheels.front();
     const double height=first.mount.y-first.rest-first.radius;
@@ -529,14 +532,47 @@ inline std::optional<std::vector<StaticAxle>> static_axles(const std::vector<Whe
     if(!std::isfinite(det)||det<=1e-10)return std::nullopt;
     const double cx=center.x-x,cz=center.z-z;
     const double ax=(zz*cx-xz*cz)/det,az=(xx*cz-xz*cx)/det;
-    std::map<double,StaticAxle> grouped;
+    std::vector<StaticWheel> out;out.reserve(wheels.size());
     for(const auto& w:wheels){
         const double fraction=(w.spring/sum)*(1+ax*(w.mount.x-x)+az*(w.mount.z-z));
         if(!std::isfinite(fraction)||fraction < -1e-10)return std::nullopt;
-        auto& row=grouped[w.mount.z];row.z=w.mount.z;row.kg+=mass*std::max(0.0,fraction);++row.wheels;
+        out.push_back({mass*std::max(0.0,fraction)});
+    }
+    return out;
+}
+inline std::optional<std::vector<StaticAxle>> static_axles(const std::vector<WheelState>& wheels,Vec3 center,double mass){
+    const auto loads=static_wheels(wheels,center,mass);if(!loads)return std::nullopt;
+    std::map<double,StaticAxle> grouped;
+    for(std::size_t i=0;i<wheels.size();++i){
+        auto& row=grouped[wheels[i].mount.z];row.z=wheels[i].mount.z;row.kg+=(*loads)[i].kg;++row.wheels;
     }
     std::vector<StaticAxle> out;for(const auto& [key,row]:grouped){(void)key;out.push_back(row);}
     return out;
+}
+struct SuspensionAdvice {
+    PartId id{};
+    double kg{},sag{},travel{},spring_percent{},damping_percent{},target_sag{};
+    bool limited{},bottomed{},force_limited{};
+};
+// First-pass advisory only. Existing load distribution is held fixed;
+// changing stiffness redistributes loads, so recompute after edits.
+// Target sag is 30% of compression travel, damping ratio matches the
+// existing road/offroad default. No automatic changes to a blueprint.
+inline std::optional<SuspensionAdvice> suspension_advice(const WheelState& w,double kg){
+    if(!std::isfinite(kg)||kg<=0||!std::isfinite(w.mass_share)||w.mass_share<=0||
+       !std::isfinite(w.spring)||w.spring<=0||!std::isfinite(w.travel)||w.travel<=0||
+       !std::isfinite(w.max_force)||w.max_force<=0)return std::nullopt;
+    const double base=w.mass_share*(w.offroad?92.0:120.0);
+    const double force=kg*9.81,target=w.travel*0.30;
+    const double desired_spring=100*force/(target*base);
+    const double spring=std::round(std::clamp(desired_spring,60.0,150.0));
+    // c = 2*zeta*sqrt(k*m); runtime uses equal nominal mass share.
+    // Ratio to that runtime baseline equals sqrt(actual / nominal mass).
+    const double desired_damping=100*std::sqrt(kg/w.mass_share);
+    const double damping=std::round(std::clamp(desired_damping,70.0,150.0));
+    return SuspensionAdvice{w.id,kg,force/w.spring,w.travel,spring,damping,force/(base*spring/100),
+        desired_spring<60||desired_spring>150||desired_damping<70||desired_damping>150,
+        force/w.spring>=w.travel,force>=w.max_force};
 }
 // Geometry-only envelope on a horizontal plane, not a road-performance
 // prediction. Wheel centers are projected vertically in design space.
@@ -581,6 +617,7 @@ struct Diagnostics {
     std::vector<std::pair<double,double>> support_hull;
     std::optional<std::vector<StaticAxle>> axle_estimate;
     std::optional<ClearanceEnvelope> clearance;
+    std::vector<SuspensionAdvice> suspension;
     std::size_t heat_modules{},radiators{},heat_without_radiator{};
     double radiator_draw{};
 };
@@ -640,6 +677,13 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
         if(s.groups==1){
             s.axle_estimate=static_axles(v->wheels(),s.center,s.mass);
             s.clearance=clearance_envelope(v->wheels(),solids);
+            if(auto loads=static_wheels(v->wheels(),s.center,s.mass)){
+                for(std::size_t i=0;i<loads->size();++i){
+                    auto advice=suspension_advice(v->wheels()[i],(*loads)[i].kg);
+                    if(!advice){s.suspension.clear();break;}
+                    s.suspension.push_back(*advice);
+                }
+            }
         }
         std::set<BodyId> radiator_groups;
         for(const auto& part:d.blocks.parts)if(part.kind=="radiator"){

@@ -828,6 +828,15 @@ final class UiLanguage {
         RU.put("Nominal approach (deg)","Номинальный угол въезда (°)");
         RU.put("Nominal departure (deg)","Номинальный угол съезда (°)");
         RU.put("Clearance note","Примечание о клиренсе");
+        RU.put("Suspension guidance","Рекомендации по подвеске");
+        RU.put("Linear estimate; recompute after tuning","Линейная оценка; пересчитайте после настройки");
+        RU.put("Wheel / load (kg) / sag (cm)","Колесо / нагрузка (кг) / просадка (см)");
+        RU.put("Spring / damping suggestion (%)","Рекомендация жёсткости / демпфирования (%)");
+        RU.put("Estimated tuned sag / travel (cm)","Оценка просадки после настройки / ход (см)");
+        RU.put("Suspension warning","Предупреждение о подвеске");
+        RU.put("Suggested setting reaches allowed limits","Рекомендация достигает пределов настройки");
+        RU.put("Linear estimate exceeds compression travel","Линейная оценка превышает ход сжатия");
+        RU.put("Estimated load reaches force limit","Расчётная нагрузка достигает предела усилия");
         RU.put("Geometry only; excludes sag and tire deformation","Только геометрия, без просадки подвески и деформации шин");
         RU.put("Level plane, linear springs, all wheels loaded","Ровная плоскость, линейные пружины, все колёса нагружены");
         RU.put("Unavailable for this geometry","Недоступна для данной геометрии");

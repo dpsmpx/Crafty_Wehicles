@@ -105,6 +105,15 @@ inline std::string design_report(const Design& design){
                     "\nNominal approach / departure (deg): "+std::to_string(c.approach)+" / "+std::to_string(c.departure);
             }else report+="\nNominal clearance (m): N/A";
             report+="\nClearance note: Geometry only; excludes sag and tire deformation";
+            report+="\nSuspension guidance: "+std::string(s->suspension.empty()?"Unavailable for this geometry":"Linear estimate; recompute after tuning");
+            for(const auto& w:s->suspension){
+                report+="\nWheel / load (kg) / sag (cm): #"+std::to_string(w.id)+" / "+std::to_string(w.kg)+" / "+std::to_string(w.sag*100);
+                report+="\nSpring / damping suggestion (%): "+std::to_string(static_cast<int>(w.spring_percent))+" / "+std::to_string(static_cast<int>(w.damping_percent));
+                report+="\nEstimated tuned sag / travel (cm): "+std::to_string(w.target_sag*100)+" / "+std::to_string(w.travel*100);
+                if(w.limited)report+="\nSuspension warning: Suggested setting reaches allowed limits";
+                if(w.bottomed)report+="\nSuspension warning: Linear estimate exceeds compression travel";
+                if(w.force_limited)report+="\nSuspension warning: Estimated load reaches force limit";
+            }
             if(s->playable){
                 report+="\nHeat-generating modules: "+std::to_string(s->heat_modules)+
                     "\nPowered radiators: "+std::to_string(s->radiators)+

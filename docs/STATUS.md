@@ -50,3 +50,5 @@ S02D green (49080171152). S02E implements a 3-cell paired axle crossmember, opti
 S02E CI 49081369521: Linux 74/75, gallery fixture count mismatch; Windows and Android passed. S02F fixes gallery bounds, filters invalid fracture attachment faces, refreshes surviving mount geometry in block/hybrid fracture and adds paired axle destruction and loaded graded-ramp tests. New CI pending; no merge or release.
 
 S02F CI 49083692830: Linux 74/75 (remaining stale hard-coded material catalog count), Windows and Android green. S03A removes redundant fixed count, adds geometry-only clearance and angle diagnostics, design comparison, reverse loaded ramp and asymmetric ballast regressions. CI pending.
+
+S03A CI 49085337947 Linux 74/75 (asymmetric instantaneous wheel-load assertion), Android/Windows green; six loaded ramps passed both directions. S03B adds mirrored averaged load measurement and diagnostic logging, static per-wheel load/sag and bounded advisory spring/damping estimates in editor. CI pending.

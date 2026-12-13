@@ -559,16 +559,30 @@ int main(){
         check(finished()&&peak-start_y>height*0.5,"loaded ramp traversal");
         std::cout<<"PAIRED_RAMP height="<<height<<" reverse="<<reverse<<" ticks="<<ticks<<" peak_lift="<<peak-start_y<<'\n';
     }
-    {
+    // A force sample at one solver tick is not a static load measurement.
+    // Integrate a full second and require mirrored load response, total
+    // support, all contacts and upright attitude throughout the window.
+    for(int side:{-1,1}){
         auto draft=car();
         std::erase_if(draft.parts,[](const auto& p){return p.kind=="block"&&p.anchor.x!=0;});
         for(auto& p:draft.parts)if(p.kind=="block"&&p.anchor.x==0)p.kind="paired_axle";
-        check(cv::domain::add_part(draft,"reinforced_block",{-1,1,0})==Fault::none,"asymmetric ballast");
+        check(cv::domain::add_part(draft,"reinforced_block",{side,1,0})==Fault::none,"asymmetric ballast");
         auto loaded=Vehicle::create(draft);check(bool(loaded),"asymmetric vehicle");
         check(run(*loaded,600).grounded==6,"asymmetric load settled");
-        double left=0,right=0;for(const auto& w:loaded->wheels())(w.mount.x<0?left:right)+=w.load;
-        check(left>right&&std::isfinite(left+right),"ballast shifts measured wheel loading");
-        check(rotate(loaded->body().pose().rotation,{0,1,0}).y>0.95,"asymmetric vehicle stable");
+        double left=0,right=0,peak_speed=0,peak_spin=0;
+        for(unsigned tick=0;tick<120;++tick){
+            const auto report=loaded->step(dt);
+            check(report&&report->grounded==6,"continuous asymmetric wheel support");
+            check(rotate(loaded->body().pose().rotation,{0,1,0}).y>0.95,"asymmetric vehicle stable");
+            for(const auto& w:loaded->wheels())(w.mount.x<0?left:right)+=w.load/120;
+            peak_speed=std::max(peak_speed,norm(loaded->body().velocity()));
+            peak_spin=std::max(peak_spin,norm(loaded->body().angular_velocity()));
+        }
+        const double weight=9.81/loaded->body().inverse_mass();
+        std::cout<<"PAIRED_ASYM side="<<side<<" left="<<left<<" right="<<right<<" weight="<<weight
+                 <<" speed="<<peak_speed<<" spin="<<peak_spin<<" com_x="<<loaded->body().pose().center.x<<std::endl;
+        check(std::isfinite(left+right)&&std::abs(left+right-weight)<weight*0.05,"asymmetric averaged weight support");
+        check(side*(right-left)>0,"ballast shifts measured wheel loading");
     }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);
