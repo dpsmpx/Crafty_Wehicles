@@ -37,6 +37,13 @@ struct DriveCommand{double throttle{};bool brake{};};
 using SensorFrame=std::map<Id,double>;
 class Logic {
     std::vector<LogicNode> nodes_;
+    // Immutable indices after creation; safe across value copies.
+    std::vector<std::size_t> relays_,cabs_;
+    const LogicNode* node(Id id)const{
+        const auto it=std::lower_bound(nodes_.begin(),nodes_.end(),id,
+            [](const LogicNode& n,Id key){return n.id<key;});
+        return it!=nodes_.end()&&it->id==id?&*it:nullptr;
+    }
     std::array<double,17> channels_{},manual_{};
     bool enabled_=true,drive_enabled_=false;
 public:
@@ -53,6 +60,8 @@ public:
             n.threshold=number(part.settings,"logic","threshold",0.5);
             n.actuator_range=n.spec->actuator_range*number(part.settings,"actuator_config","range",100)/100;
             n.bipolar=boolean(part.settings,"actuator_config","bipolar",false);
+            if(n.spec->id=="switch")r.relays_.push_back(r.nodes_.size());
+            if(n.spec->id=="cab")r.cabs_.push_back(r.nodes_.size());
             r.nodes_.push_back(n);
         }
         return r;
@@ -74,8 +83,9 @@ public:
     // Relay contacts are evaluated before Energy::begin, using old channels.
     bool apply_relays(Energy& e)const{
         if(e.in_tick())return false;
-        for(const auto& n:nodes_)if(n.spec->id=="switch"&&e.alive(n.id)){
-            if(!e.set_relay(n.id,enabled_&&n.a>0?std::optional<bool>(read(n.a)>=0.5):std::nullopt))return false;
+        for(auto i:relays_){
+            const auto& n=nodes_[i];
+            if(e.alive(n.id)&&!e.set_relay(n.id,enabled_&&n.a>0?std::optional<bool>(read(n.a)>=0.5):std::nullopt))return false;
         }
         return true;
     }
@@ -110,18 +120,19 @@ public:
     }
     std::optional<double> actuator_target(Id id,const Energy& e)const{
         if(!enabled_||!e.alive(id))return std::nullopt;
-        for(const auto& n:nodes_)if(n.id==id&&!n.spec->actuator.empty()&&n.a>0)
-            return n.actuator_range*(n.bipolar?2*read(n.a)-1:read(n.a));
+        if(const auto* n=node(id);n&&!n->spec->actuator.empty()&&n->a>0)
+            return n->actuator_range*(n->bipolar?2*read(n->a)-1:read(n->a));
         return std::nullopt;
     }
     bool lamp_enabled(Id id)const{
         if(!enabled_)return true;
-        for(const auto& n:nodes_)if(n.id==id&&n.spec->id=="lamp")return n.a==0||read(n.a)>=0.5;
+        if(const auto* n=node(id);n&&n->spec->id=="lamp")return n->a==0||read(n->a)>=0.5;
         return true;
     }
     DriveCommand drive_command(double throttle,bool brake,const Energy& e)const{
         throttle=std::isfinite(throttle)?std::clamp(throttle,-1.0,1.0):0;
-        if(enabled_)for(const auto& n:nodes_)if(n.spec->id=="cab"&&e.alive(n.id)){
+        if(enabled_)for(auto i:cabs_){
+            const auto& n=nodes_[i];if(!e.alive(n.id))continue;
             if(n.b>0&&read(n.b)>=0.5)brake=true;
             if(drive_enabled_&&n.a>0&&std::abs(throttle)<0.01&&!brake)throttle=read(n.a);
         }

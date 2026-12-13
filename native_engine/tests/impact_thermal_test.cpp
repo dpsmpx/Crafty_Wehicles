@@ -17,8 +17,17 @@ int main(){
         cooled.begin();cooled.load(motor->id,1);check(cooled.tick(dt,{{motor->id,0.12}}),"cooling");
     }
     check(h.factor(motor->id)==0&&h.overheated()==1&&cooled.factor(motor->id)==1,"thermal cutoff and powered cooling");
+    const auto verify_summary=[](const Heat& heat){
+        double max=0;std::size_t count=0;
+        for(const auto& [id,state]:heat.modules()){(void)id;max=std::max(max,state.temperature);if(state.shutdown)++count;}
+        return max==heat.maximum()&&count==heat.overheated();
+    };
+    check(verify_summary(h)&&verify_summary(cooled),"thermal summary parity");
+    const auto before_invalid=h.maximum();
+    check(!h.tick(dt,{{motor->id,2}})&&h.maximum()==before_invalid&&verify_summary(h),"invalid cooling preserves state and summary");
+    auto copy=h;copy.begin();check(copy.tick(dt)&&verify_summary(copy)&&h.maximum()==before_invalid,"thermal copy independent");
     for(int i=0;i<6000;++i){h.begin();check(h.tick(dt),"cool");}
-    check(h.factor(motor->id)==1&&h.overheated()==0,"hysteresis recovery");
+    check(h.factor(motor->id)==1&&h.overheated()==0&&verify_summary(h),"hysteresis recovery");
     World world;
     auto b=Body::box({0,0,0},{0.5,0.5,0.5},20);
     check(b&&b->reset(b->pose(),{8,0,0})&&world.add_body(1,std::move(*b)),"impact body");

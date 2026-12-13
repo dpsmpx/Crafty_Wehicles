@@ -72,8 +72,8 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         update_weapons(dt,connected,cab_alive);
         std::map<PartId,double> cooling_by_module;
         for(const auto& [id,state]:heat_.modules()){
-            (void)state;auto group=owners_.at(id);
-            if(cooling.contains(group))cooling_by_module.emplace(id,std::min(1.0,cooling.at(group)));
+            (void)state;const auto group=owners_.at(id);
+            if(const auto it=cooling.find(group);it!=cooling.end())cooling_by_module.emplace(id,std::min(1.0,it->second));
         }
         if(!heat_.tick(dt,cooling_by_module))return std::nullopt;
         const double target=std::clamp(input.steer,-1.0,1.0)*0.48;

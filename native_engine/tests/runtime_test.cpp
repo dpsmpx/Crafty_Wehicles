@@ -31,8 +31,14 @@ int main(){
     check(e.circuit_count()==1&&near(e.charge(bat),120),"initial circuit");
     check(e.begin(1)&&near(e.consume(motor,20),1)&&near(e.consume(lamp,2),1)&&e.end(),"generation before storage");
     check(near(e.charge(bat),110)&&near(e.requested(),22)&&near(e.delivered(),22),"conservation");
+    check(e.powered(motor)==1&&e.powered(lamp)==1&&e.powered(999)==0&&near(e.circuit_storage_ratio(motor),110.0/120),"node telemetry and cached capacity");
+    auto copy=e;
+    check(copy.begin(0.5)&&copy.powered(motor)==0&&copy.consume(motor,0)==1&&copy.powered(motor)==0&&copy.end(),"tick resets copied telemetry");
+    check(e.powered(motor)==1&&near(e.charge(bat),110),"copy independent");
+    check(!copy.spend_stored(motor,1000)&&near(copy.charge(bat),116),"atomic failed withdrawal");
     check(e.set_switches_enabled(false)&&e.begin(1)&&near(e.consume(motor,20),0)&&e.end(),"open switch");
     check(near(e.charge(bat),120),"surplus recharge");
+    check(e.powered(motor)==0&&e.circuit_storage_ratio(motor)==0&&e.circuit_storage_ratio(bat)==1,"split updates membership and capacity");
     check(e.set_switches_enabled(true)&&e.spend_stored(motor,120)&&!e.spend_stored(motor,1),"atomic withdrawal");
     check(e.begin(1)&&near(e.consume(motor,20),0.6)&&e.end(),"generation limited");
     check(e.set_health(gen,0.5)&&e.begin(1)&&near(e.consume(motor,20),0.3)&&e.end(),"damaged generator");
@@ -63,6 +69,8 @@ int main(){
     step();check(l.read(3)==0,"not propagation");
     for(int n=0;n<125;++n)step();
     check(l.read(2)==1&&l.read(4)==1,"timer and chain");
+    auto logic_copy=l;
+    check(logic_copy.read(4)==1&&logic_copy.apply_relays(power)&&logic_copy.lamp_enabled(999)&&!logic_copy.actuator_target(999,power),"copied logic indices and missing lookup");
     check(l.drive_command(0,false,power).throttle==0,"automatic drive opt in");
     l.set_drive_enabled(true);
     check(l.drive_command(0,false,power).throttle==1&&l.drive_command(-0.4,false,power).throttle==-0.4,"manual priority");

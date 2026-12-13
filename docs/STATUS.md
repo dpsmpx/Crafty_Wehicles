@@ -100,3 +100,5 @@ CV-OPT-15 CI 49140347772 success (4/4). CV-OPT-16 optimizes blueprint footprint/
 CV-OPT-16 CI 49142016326 success (4/4). CV-OPT-17 optimizes terrain sampling and mesh style reuse, adds parity checks. CI pending, main unchanged, no release.
 
 CV-OPT-17 CI 49143188791 success. CV-OPT-18 reduces repeated wheel geometry, terrain, drive lookup and compound allocation work; parity tests added. CI pending, main unchanged, no release.
+
+CV-OPT-18 CI 49144286501 success (4/4). CV-OPT-19 optimizes energy topology/telemetry, logic lookup and thermal summaries; tests added. CI pending, main unchanged, no release.

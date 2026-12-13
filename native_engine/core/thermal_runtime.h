@@ -6,6 +6,8 @@ namespace cv::runtime {
 struct HeatState {double temperature{},load{},rate{};bool shutdown=false;};
 class Heat {
     std::map<Id,HeatState> modules_;
+    double maximum_{};
+    std::size_t overheated_{};
 public:
     static Heat create(const Blueprint& b){
         Heat h;
@@ -35,15 +37,21 @@ public:
     bool tick(double dt,const std::map<Id,double>& cooling={}){
         if(!std::isfinite(dt)||dt<=0||dt>1.0/30)return false;
         for(const auto& [id,value]:cooling)if(!modules_.contains(id)||!std::isfinite(value)||value<0||value>1)return false;
+        maximum_=0;overheated_=0;
+        auto next=cooling.begin();
         for(auto& [id,m]:modules_){
-            const double extra=cooling.contains(id)?cooling.at(id):0;
+            // Both maps are ordered; validation above guarantees subset.
+            double extra=0;
+            if(next!=cooling.end()&&next->first==id){extra=next->second;++next;}
             m.temperature=std::clamp(m.temperature+(m.rate*m.load-(0.025+extra)*m.temperature)*dt,0.0,1.5);
             if(m.temperature>=1)m.shutdown=true;
             else if(m.temperature<=0.55)m.shutdown=false;
+            maximum_=std::max(maximum_,m.temperature);
+            if(m.shutdown)++overheated_;
         }
         return true;
     }
-    double maximum()const{double out=0;for(const auto& [id,m]:modules_){(void)id;out=std::max(out,m.temperature);}return out;}
-    std::size_t overheated()const{return static_cast<std::size_t>(std::count_if(modules_.begin(),modules_.end(),[](const auto& p){return p.second.shutdown;}));}
+    double maximum()const{return maximum_;}
+    std::size_t overheated()const{return overheated_;}
 };
 }
