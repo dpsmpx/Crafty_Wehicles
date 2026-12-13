@@ -54,10 +54,11 @@ final class HudDockRow extends FrameLayout {
             case MotionEvent.ACTION_CANCEL:
                 if(pointer!=-1){setAnchor(original);moved.accept(anchor);}pointer=-1;return true;
             case MotionEvent.ACTION_POINTER_UP:
-                if(event.getPointerId(event.getActionIndex())==pointer)pointer=-1;return true;
+                if(event.getPointerId(event.getActionIndex())!=pointer)return true;
+                // The tracked finger ended; commit exactly as on ACTION_UP.
             case MotionEvent.ACTION_UP:
-                if(pointer==event.getPointerId(0)){
-                    boolean next=HudMetrics.bottomDock(bottom,Math.round(event.getRawY()-startY),Math.round(40*getResources().getDisplayMetrics().density));
+                if(pointer==event.getPointerId(event.getActionIndex())){
+                    boolean next=HudMetrics.bottomDock(bottom,Math.round(event.getY(event.getActionIndex())-event.getY(0)+event.getRawY()-startY),Math.round(40*getResources().getDisplayMetrics().density));
                     pointer=-1;
                     if(next!=bottom&&dockMoved!=null){bottom=next;post(()->{if(editing&&dockMoved!=null)dockMoved.accept(next);});}
                 }else pointer=-1;

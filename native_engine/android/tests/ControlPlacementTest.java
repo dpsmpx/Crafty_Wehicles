@@ -47,6 +47,25 @@ public final class ControlPlacementTest {
         }
         List<ControlPlacement.Position> oversized=new ArrayList<>(Collections.nCopies(5,new ControlPlacement.Position(5000,10000,150)));
         check(ControlPlacement.plan(oversized,260,55,84,48,120,3,52,false).primaryFits(5),"recover five pedals after oversized custom layout");
+        // No systematic one-pixel drift after repeated layout saves.
+        for(int[] screen:new int[][]{{320,100},{640,220},{1091,330},{2400,1080}})for(boolean mirror:new boolean[]{false,true}){
+            int w=screen[0],h=screen[1],side=48;
+            for(int x=0;x<=w-side;x+=7)for(int y=0;y<=h-side;y+=13){
+                ControlPlacement.Box first=ControlPlacement.Position.from(x,y,w,h,side,mirror).box(w,h,side,mirror);
+                check(first.x==x&&first.y==y,"exact normalized round trip");
+            }
+        }
+        // Fixed seed for reproducibility; no device-performance claim.
+        Random rng=new Random(11011);
+        for(int n=0;n<200;n++){
+            int w=320+rng.nextInt(1100),h=80+rng.nextInt(450);
+            ArrayList<ControlPlacement.Position> custom=new ArrayList<>();
+            for(int i=0;i<5+rng.nextInt(64);i++)custom.add(rng.nextBoolean()?null:new ControlPlacement.Position(rng.nextInt(10001),rng.nextInt(10001),75+rng.nextInt(76)));
+            ControlPlacement.Plan plan=ControlPlacement.plan(custom,w,h,56,48,120,3,52,rng.nextBoolean());
+            ArrayList<ControlPlacement.Box> used=new ArrayList<>();
+            for(ControlPlacement.Box b:plan.boxes)if(b!=null){check(b.side>=48&&b.x>=0&&b.y>=0&&b.x+b.side<=w&&b.y+b.side<=plan.height,"random safe bounds");check(ControlPlacement.free(b,used),"random disjoint controls");used.add(b);}
+            check(used.size()+plan.overflow==custom.size(),"no unaccounted controls");
+        }
         System.out.println("Control placement passed");
     }
 }

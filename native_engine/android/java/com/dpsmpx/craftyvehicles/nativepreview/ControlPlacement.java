@@ -19,8 +19,8 @@ final class ControlPlacement {
         int side(int base,int min,int max){return clamp(Math.round(base*scale/100f),min,max);}
         static Position from(int x,int y,int w,int h,int side,boolean mirror){
             int dx=Math.max(1,w-side),dy=Math.max(1,h-side);
-            int px=clamp((int)((long)x*10000/dx),0,10000);
-            return new Position(mirror?10000-px:px,(int)((long)y*10000/dy));
+            int px=clamp((int)Math.round(10000.0*x/dx),0,10000);
+            return new Position(mirror?10000-px:px,(int)Math.round(10000.0*y/dy));
         }
         static Position parse(String s){
             if(s==null||s.length()>24)return null;
@@ -29,7 +29,7 @@ final class ControlPlacement {
         }
         String encode(){return x+":"+y+":"+scale;}
         Box box(int w,int h,int side,boolean mirror){
-            return new Box((int)((long)Math.max(0,w-side)*(mirror?10000-x:x)/10000),(int)((long)Math.max(0,h-side)*y/10000),side);
+            return new Box((int)Math.round((long)Math.max(0,w-side)*(mirror?10000-x:x)/10000.0),(int)Math.round((long)Math.max(0,h-side)*y/10000.0),side);
         }
     }
     static List<Box> slots(int w,int h,int side,int gap,boolean mirror){

@@ -32,3 +32,5 @@ UX-S08: preserve parallel S07, independent editor toolbar order and direct map t
 UX-S09: independent floating editor tools, collision checks and fallback toolbar. Next: device acceptance and information panel vertical positions. Pending CI.
 
 UX-S10: independent top/bottom info docks, transaction persistence, geometry and pedal recovery; pending CI and device acceptance.
+
+UX-S11: interaction and geometry regression fixes, extreme short-viewport action fallback, device acceptance checklist. Next: finish dense equipment direct access and device acceptance; CI pending.

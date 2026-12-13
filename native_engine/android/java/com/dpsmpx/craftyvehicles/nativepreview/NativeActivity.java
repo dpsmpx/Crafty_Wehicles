@@ -298,6 +298,8 @@ public final class NativeActivity extends Activity {
         return super.dispatchGenericMotionEvent(event);
     }
     private final java.util.ArrayList<Button> driveButtons=new java.util.ArrayList<>();
+    private final java.util.Map<Button,Integer> driveBits=new java.util.HashMap<>();
+    private final java.util.ArrayList<Button> hiddenDirectActions=new java.util.ArrayList<>();
     private volatile boolean paused=true;
     private boolean discovering;
     private static final RoomDirectory.Scan roomScan=new RoomDirectory.Scan();
@@ -854,9 +856,12 @@ public final class NativeActivity extends Activity {
             String report=status.getText().toString();
             new AlertDialog.Builder(this).setMessage(report.isEmpty()?tr("Waiting for game status"):report).setPositiveButton(tr("OK"),null).show();return;
         }
+        boolean overflowAvailable=!editing&&!hiddenDirectActions.isEmpty();
+        String[] detailItems=overflowAvailable?new String[]{"Game information","Diagnostics","Additional direct controls"}:new String[]{"Game information","Diagnostics"};
         AlertDialog.Builder detailMenu=new AlertDialog.Builder(this).setTitle(tr("Details"))
-            .setItems(tr(new String[]{"Game information","Diagnostics"}),(d,i)->{
+            .setItems(tr(detailItems),(d,i)->{
                 if(paused||isDestroyed())return;
+                if(i==2){showHiddenDirectActions();return;}
                 String value=i==0?snapshot.gameplay():snapshot.diagnostics;
                 if(value.isEmpty())value=tr(i==0?"No game information":"Enable extended diagnostics in Settings for more metrics");
                 String report=UiLanguage.hud(value,russian);
@@ -873,6 +878,16 @@ public final class NativeActivity extends Activity {
             liveReportHidden=!liveReportHidden;renderGameHud(currentHud);hud.requestLayout();
         });
         detailMenu.show();
+    }
+    private void showHiddenDirectActions(){
+        if(!equipmentContext(runUiGeneration)||hiddenDirectActions.isEmpty())return;
+        final long generation=runUiGeneration;
+        java.util.ArrayList<Button> available=new java.util.ArrayList<>(hiddenDirectActions);
+        String[] names=new String[available.size()];for(int i=0;i<names.length;i++)names[i]=available.get(i).getContentDescription().toString();
+        new AlertDialog.Builder(this).setTitle(tr("Additional direct controls")).setItems(names,(d,i)->{
+            if(!equipmentContext(generation)||layoutEditing||i<0||i>=available.size())return;
+            Button source=available.get(i);if(controlButtons.containsValue(source))source.performClick();
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void refreshQuickActions(boolean force){
         if(driveRow==null||layoutEditing)return;
@@ -923,7 +938,8 @@ public final class NativeActivity extends Activity {
         button.setBadge(detail);
         button.setContentDescription(tr(label)+(detail.isEmpty()?"":" #"+detail));
         if(Build.VERSION.SDK_INT>=26)button.setTooltipText(button.getContentDescription());
-        button.setOnClickListener(v->{if(!layoutEditing&&equipmentContext(runUiGeneration))action.run();});
+        final long generation=runUiGeneration;
+        button.setOnClickListener(v->{if(!layoutEditing&&equipmentContext(generation)&&controlButtons.get(id)==button)action.run();});
         button.setOnTouchListener((v,e)->layoutEditing&&dragControl(id,button,e));
         controlButtons.put(id,button);driveRow.addView(button);
     }
@@ -942,7 +958,7 @@ public final class NativeActivity extends Activity {
     }
     private Button hold(String text,int bit){
         Button b=new HudIconButton(this);labelButton(b,text);b.setMinWidth(dp(56));b.setMinimumHeight(dp(48));
-        driveButtons.add(b);
+        driveButtons.add(b);driveBits.put(b,bit);
         CvUiStyle.button(b,dp(8),dp(1),touchLayout.alpha(),false,bit==ControlState.BRAKE);
         b.setOnTouchListener((v,e)->{
             if(layoutEditing)return dragControl("drive:"+text,b,e);
@@ -996,12 +1012,17 @@ public final class NativeActivity extends Activity {
         int width=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
         int safeHeight=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
         int top=Math.max(0,hudTop.getMeasuredHeight());
-        int bottom=editing||hudBottomInfo==null?0:hudBottomInfo.getMeasuredHeight();
+        int bottom=editing||hudBottomInfo==null||hudBottomInfo.getVisibility()!=View.VISIBLE?0:hudBottomInfo.getMeasuredHeight();
         int height=HudMetrics.controlHeight(safeHeight,top,bottom);
         if(width<=0)return;
         if(width==lastTouchWidth&&height==lastTouchRaise&&top==lastTouchTop)return;
         lastTouchWidth=width;lastTouchRaise=height;lastTouchTop=top;
-        if(height<=0){clearInput();drivingHud.setVisibility(View.GONE);return;}
+        hiddenDirectActions.clear();
+        if(height<=0){
+            clearInput();drivingHud.setVisibility(View.GONE);renderOverflow(java.util.Collections.emptyList());
+            for(Button b:controlButtons.values())if(!driveBits.containsKey(b))hiddenDirectActions.add(b);
+            return;
+        }
         drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
         FrameLayout.LayoutParams host=(FrameLayout.LayoutParams)drivingHud.getLayoutParams();
         if(host.topMargin!=top||host.height!=height){host.topMargin=top;host.height=height;drivingHud.setLayoutParams(host);}
@@ -1018,7 +1039,10 @@ public final class NativeActivity extends Activity {
         for(java.util.Map.Entry<String,Button> entry:controlButtons.entrySet()){
             Button b=entry.getValue();
             ControlPlacement.Box box=plan.boxes.get(index++);
-            if(box==null){b.setVisibility(View.GONE);if(!entry.getKey().startsWith("drive:"))missing.add(b);continue;}
+            if(box==null){
+                Integer bit=driveBits.get(b);if(bit!=null){controls.cancel(bit);b.setPressed(false);}else missing.add(b);
+                b.setVisibility(View.GONE);continue;
+            }
             int side=box.side;b.setVisibility(View.VISIBLE);
             FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)b.getLayoutParams();
             if(lp.width!=side||lp.height!=side||lp.leftMargin!=box.x||lp.topMargin!=box.y||lp.gravity!=(Gravity.TOP|Gravity.LEFT)){
@@ -1027,6 +1051,7 @@ public final class NativeActivity extends Activity {
             b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(dp(2),0,dp(2),0);
             CvUiStyle.button(b,side/2,dp(1),touchLayout.alpha(),layoutEditing&&entry.getKey().equals(selectedControl),"BRAKE".equals(b.getTag()));
         }
+        if(!plan.rail)hiddenDirectActions.addAll(missing);
         renderOverflow(plan.rail?missing:java.util.Collections.emptyList());
         updateLayoutSizeButtons();
     }
@@ -1066,10 +1091,12 @@ public final class NativeActivity extends Activity {
             int y=ControlPlacement.clamp(dragY+Math.round(e.getRawY()-dragStartY),0,Math.max(0,controlSurface().getHeight()-b.getHeight()));
             b.setTranslationX(x-dragX);b.setTranslationY(y-dragY);return true;
         }
+        if(action==MotionEvent.ACTION_POINTER_UP&&e.getPointerId(e.getActionIndex())!=dragPointer)return true;
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_UP){
             int x=dragX+Math.round(b.getTranslationX()),y=dragY+Math.round(b.getTranslationY());
+            int endedPointer=dragPointer;
             b.setTranslationX(0);b.setTranslationY(0);b.setPressed(false);dragButton=null;dragPointer=-1;
-            if(action==MotionEvent.ACTION_UP){
+            if(action!=MotionEvent.ACTION_CANCEL&&e.getPointerId(e.getActionIndex())==endedPointer){
                 ControlPlacement.Box target=new ControlPlacement.Box(x,y,b.getWidth());
                 boolean free=true;
                 for(Button other:activeControlButtons().values())if(other!=b&&other.getVisibility()==View.VISIBLE){
@@ -1092,7 +1119,8 @@ public final class NativeActivity extends Activity {
             int selected=active.indexOf(selectedEditorTool);
             layoutMinus.setEnabled(selected>0);layoutPlus.setEnabled(selected>=0&&selected<active.size()-1);return;
         }
-        boolean enabled=layoutEditing&&selectedControl!=null;
+        Button selected=selectedControl==null?null:activeControlButtons().get(selectedControl);
+        boolean enabled=layoutEditing&&selected!=null&&selected.getVisibility()==View.VISIBLE;
         layoutMinus.setEnabled(enabled);layoutPlus.setEnabled(enabled);
         if(enabled){ControlPlacement.Position p=savedControl(selectedControl);int scale=p==null?100:p.scale;
             layoutMinus.setEnabled(scale>75);layoutPlus.setEnabled(scale<150);
@@ -1112,7 +1140,7 @@ public final class NativeActivity extends Activity {
         ControlPlacement.Position previous=savedControl(selectedControl);
         int scale=previous==null?100:previous.scale;
         int next=ControlPlacement.clamp(scale+delta,75,150);
-        int side=ControlPlacement.clamp(Math.round((editing?editorBaseSide:layoutBaseSide)*next/100f),dp(48),dp(120));
+        int side=ControlPlacement.clamp(Math.round((editing?editorBaseSide:layoutBaseSide)*next/100f),dp(48),dp(editing?78:120));
         int w=controlSurface().getWidth(),h=controlSurface().getHeight();if(side>w||side>h)return;
         int x=ControlPlacement.clamp(lp.leftMargin+(b.getWidth()-side)/2,0,w-side),y=ControlPlacement.clamp(lp.topMargin+(b.getHeight()-side)/2,0,h-side);
         ControlPlacement.Box proposed=new ControlPlacement.Box(x,y,side);
@@ -4277,7 +4305,7 @@ public final class NativeActivity extends Activity {
         boolean active=editing&&partDock==null&&inspectorDock==null&&partDialog==null&&w>=dp(320)&&h>=dp(100);
         editorFloatActive=active;
         editorFloating.setVisibility(active?View.VISIBLE:View.GONE);
-        if(!active){for(Button b:editorRailButtons.values())b.setVisibility(View.VISIBLE);return;}
+        if(!active){for(Button b:editorRailButtons.values())b.setVisibility(View.VISIBLE);if(editing&&layoutEditing){selectedControl=null;updateLayoutSizeButtons();}return;}
         FrameLayout.LayoutParams host=(FrameLayout.LayoutParams)editorFloating.getLayoutParams();
         if(host.height!=h||host.topMargin!=top){host.height=h;host.topMargin=top;editorFloating.setLayoutParams(host);}
         java.util.ArrayList<ControlPlacement.Position> positions=new java.util.ArrayList<>();
