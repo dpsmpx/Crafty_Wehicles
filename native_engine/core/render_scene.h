@@ -35,7 +35,7 @@ inline double model_angle(double level){
 struct Segment {Vec3 a,b;};
 // Actual chassis face, suspension tower and interpolated rotating hub.
 // Local presentation data; never creates a second rigid body or collider.
-struct WheelMountVisual {Vec3 attachment,mount,hub;};
+struct WheelMountVisual {Vec3 attachment,mount,hub;Key key{Kind::wheel,0,0,0};};
 struct Scene {
     std::vector<Instance> instances;
     std::vector<Segment> ropes;
@@ -166,7 +166,7 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const Poses& poses,dou
             const auto a=axes(orientation);
             const auto mount=at_design(*body,pose,w.mount);
             auto center=mount-rotate(pose.rotation,{0,1,0})*length;
-            if(w.attached)scene.wheel_mounts.push_back({at_design(*body,pose,w.attachment),mount,center});
+            if(w.attached)scene.wheel_mounts.push_back({at_design(*body,pose,w.attachment),mount,center,{Kind::wheel,p.id,0,player}});
             scene.instances.push_back({{Kind::wheel,p.id,0,player},*id,{center,{w.radius,tire_half_width,w.radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color({0.12,0.13,0.15},p.settings),spec.id,a,false,v.damage().health(p.id)});
             continue;
         }
@@ -238,6 +238,18 @@ inline void capture_environment(Scene& scene,const World& world,const Poses& pos
 }
 inline void sort_scene(Scene& scene){
     std::sort(scene.instances.begin(),scene.instances.end(),[](const auto& a,const auto& b){return a.key<b.key;});
+    std::sort(scene.wheel_mounts.begin(),scene.wheel_mounts.end(),[](const auto& a,const auto& b){return a.key<b.key;});
+}
+inline void blend_wheel_mounts(Scene& out,const Scene& other,double weight){
+    const auto t=alpha_value(weight);
+    auto next=other.wheel_mounts.begin();
+    for(auto& wheel:out.wheel_mounts){
+        while(next!=other.wheel_mounts.end()&&next->key<wheel.key)++next;
+        if(next==other.wheel_mounts.end()||next->key!=wheel.key||norm(wheel.hub-next->hub)>5)continue;
+        wheel.attachment=wheel.attachment+(next->attachment-wheel.attachment)*t;
+        wheel.mount=wheel.mount+(next->mount-wheel.mount)*t;
+        wheel.hub=wheel.hub+(next->hub-wheel.hub)*t;
+    }
 }
 inline void clear_scene(Scene& scene){
     scene.instances.clear();scene.ropes.clear();scene.springs.clear();scene.actuator_rods.clear();scene.wheel_mounts.clear();

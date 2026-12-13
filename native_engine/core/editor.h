@@ -340,7 +340,7 @@ inline render::Scene preview(const Design& design){
             const auto a=render::part_visual_axes(p.yaw);
             result.instances.push_back({{render::Kind::wheel,p.id,0},0,{center,{domain::wheel_radius,tire_half_width,domain::wheel_radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color(spec.color,p.settings),spec.id,a});
             if(auto direction=domain::wheel_support_direction(design.blocks,index.blocks,p))
-                result.wheel_mounts.push_back({mount+Vec3{double(direction->x),double(direction->y),double(direction->z)}*0.5,mount,center});
+                result.wheel_mounts.push_back({mount+Vec3{double(direction->x),double(direction->y),double(direction->z)}*0.5,mount,center,{render::Kind::wheel,p.id,0,0}});
             continue;
         }
         std::uint32_t piece=0;

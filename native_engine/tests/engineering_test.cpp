@@ -27,7 +27,7 @@ int main(){
         auto d=en::preset(key);check(bool(d),key);
         auto s=en::inspect(*d);check(s&&s->playable&&s->mass>0&&s->wheels==6&&s->driven==4&&s->steering==2,"diagnostics");
         auto v=Vehicle::create_hybrid(*d);check(bool(v),"preset runtime");
-        for(const auto& w:v->wheels())check(w.radius==cv::domain::wheel_radius&&w.rest>=0.45&&w.attached,"preset raised and mechanically attached");
+        for(const auto& w:v->wheels())check(w.radius==cv::domain::wheel_radius&&w.rest>=0.45-1e-9&&w.attached,"preset raised and mechanically attached");
         double mass=0;for(auto id:v->owned_bodies())mass+=1/v->world().body(id)->inverse_mass();
         check(std::abs(s->mass-mass)<1e-6,"mass parity");
         auto bytes=cv::frame::encode_json(*d);cv::frame::Design copy;

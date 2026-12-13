@@ -156,8 +156,24 @@ inline bool valid_visual(const render::Instance& i){
         if(!physics::finite(axis)||std::abs(physics::norm(axis)-1)>0.001)return false;
     return physics::norm(physics::operator-(physics::cross(i.visual_axes[0],i.visual_axes[1]),i.visual_axes[2]))<0.002;
 }
+inline constexpr std::uint32_t wheel_mount_extension=0x31534d57u; // WMS1
+inline bool valid_wheel_mounts(const render::Scene& scene){
+    if(scene.wheel_mounts.empty())return true;
+    if(scene.wheel_mounts.size()>scene.instances.size()||scene.wheel_mounts.size()>2048)return false;
+    std::map<render::Key,Vec3> hubs;
+    for(const auto& instance:scene.instances)if(instance.key.kind==render::Kind::wheel)hubs.emplace(instance.key,instance.shape.center);
+    std::set<render::Key> seen;
+    for(const auto& wheel:scene.wheel_mounts){
+        auto it=hubs.find(wheel.key);
+        if(it==hubs.end()||!seen.insert(wheel.key).second||
+           !bounded(wheel.attachment,10000)||!bounded(wheel.mount,10000)||!bounded(wheel.hub,10000)||
+           std::abs(norm(wheel.attachment-wheel.mount)-0.5)>0.005||
+           norm(wheel.hub-wheel.mount)>1.81||norm(wheel.hub-it->second)>0.005)return false;
+    }
+    return true;
+}
 inline std::optional<Bytes> encode_visual(const render::Scene& scene,bool electrical=false){
-    if(scene.instances.size()>2048||scene.actuator_rods.size()>256)return std::nullopt;
+    if(scene.instances.size()>2048||scene.actuator_rods.size()>256||!valid_wheel_mounts(scene))return std::nullopt;
     net::Writer w;w.u32(static_cast<std::uint32_t>(scene.instances.size()));
     for(const auto& i:scene.instances){
         if(!valid_visual(i)||(!electrical&&has_state(i)))return std::nullopt;
@@ -175,6 +191,13 @@ inline std::optional<Bytes> encode_visual(const render::Scene& scene,bool electr
     for(const auto& rod:scene.actuator_rods){
         if(!net::bounded(rod.a,10000)||!net::bounded(rod.b,10000))return std::nullopt;
         w.vec(rod.a);w.vec(rod.b);
+    }
+    if(!scene.wheel_mounts.empty()){
+        w.u32(wheel_mount_extension);w.u32(static_cast<std::uint32_t>(scene.wheel_mounts.size()));
+        for(const auto& mount:scene.wheel_mounts){
+            w.u32(mount.key.id);w.u32(mount.key.player);
+            w.vec(mount.attachment);w.vec(mount.mount);w.vec(mount.hub);
+        }
     }
     return w.finish();
 }
@@ -207,6 +230,20 @@ inline bool decode_visual(std::span<const std::uint8_t> bytes,render::Scene& sce
         render::Segment rod{r.vec(),r.vec()};
         if(!r.good()||!net::bounded(rod.a,10000)||!net::bounded(rod.b,10000))return false;
         scene.actuator_rods.push_back(rod);
+    }
+    scene.wheel_mounts.clear();
+    if(!r.done()){
+        if(r.u32()!=wheel_mount_extension)return false;
+        const auto count=r.u32();if(!r.good()||count==0||count>2048||count>scene.instances.size())return false;
+        scene.wheel_mounts.reserve(count);
+        for(unsigned k=0;k<count;++k){
+            const auto id=r.u32(),player=r.u32();
+            render::WheelMountVisual mount{r.vec(),r.vec(),r.vec(),{render::Kind::wheel,id,0,player}};
+            if(!r.good())return false;
+            scene.wheel_mounts.push_back(mount);
+        }
+        if(!valid_wheel_mounts(scene))return false;
+        std::sort(scene.wheel_mounts.begin(),scene.wheel_mounts.end(),[](const auto& x,const auto& y){return x.key<y.key;});
     }
     return r.done();
 }
@@ -853,6 +890,7 @@ public:
                 }
             }
         }
+        render::blend_wheel_mounts(out,previous_->scene,1-t);
     }
     render::Scene scene(double alpha=1,unsigned blend_gap=12)const{
         render::Scene out;scene_into(out,alpha,blend_gap);return out;

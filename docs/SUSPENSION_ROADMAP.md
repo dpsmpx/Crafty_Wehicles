@@ -19,3 +19,6 @@ CV-SUS-03: optional advanced arm/beam/spring assembly using existing frame links
 
 ## Acceptance gate
 No wheel-radius increase, no disabling body collision, no artificial upward impulses. Compare stock and raised cars on same terrain; flat settle and measured clearance, then bridge approaches in both directions, 10–30 cm step/ramp (within tire geometry/traction), crest/breakover, loaded cargo, suspension travel, left/right turns and braking, asymmetric wheel height, wheel attachment on lowered chassis, editor pick/save/reopen, LAN/replay visual parity, Android performance and real-device screenshots. Distinguish geometric feasibility from actual driving. CI alone is not device acceptance. No release without approval.
+
+## CV-SUS-02A (CI pending)
+Fix S01 MSVC shadow warning, floating-point comparison at nominal +15 cm, and missing replay mount geometry. WMS1 optional visual suffix stores bounded wheel mount endpoints and stable wheel/player IDs; decoder validates correspondence to actual hub, duplicates and range. LAN/replay blend matching endpoints and old visual archives without the suffix remain readable. Old clients cannot decode the new suffix. Separate axle components and obstacle tests remain next.

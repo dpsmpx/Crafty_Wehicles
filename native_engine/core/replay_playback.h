@@ -34,6 +34,7 @@ inline void blend_replay_scene(render::Scene& out,const render::Scene& before,co
             }
         }
     }
+    render::blend_wheel_mounts(out,after,t);
     // Link segments have no stable IDs in CRP1/2. Keep their recorded
     // endpoints rather than inventing correspondence after a link breaks.
 }

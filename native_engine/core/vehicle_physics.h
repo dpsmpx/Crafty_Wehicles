@@ -698,8 +698,8 @@ private:
             w.offroad=s.has(domain::Flag::offroad);w.driven=s.has(domain::Flag::drive);w.steering=s.has(domain::Flag::steer);
             const auto geometry=domain::suspension_geometry(s,p.settings);
             w.rest=geometry.rest;w.travel=geometry.travel;
-            if(auto direction=domain::wheel_support_direction(b,wheel_index,p)){
-                w.attachment=w.mount+Vec3{double(direction->x),double(direction->y),double(direction->z)}*0.5;
+            if(auto support_direction=domain::wheel_support_direction(b,wheel_index,p)){
+                w.attachment=w.mount+Vec3{double(support_direction->x),double(support_direction->y),double(support_direction->z)}*0.5;
                 w.attached=true;
             }
             w.suspension_length=w.previous_length=w.rest;
