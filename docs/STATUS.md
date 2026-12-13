@@ -66,3 +66,5 @@ S03E CI 49095876332 green. S03F conservative steering envelope and explicit unce
 S03F CI 49097480710 success. S04A optional sprung bogie template with real existing flexible restraints, link geometry/preload report, editor/Android and runtime regressions. CI pending. No release.
 
 S04A 49098819564 failed the bogie motion gate, Linux 74/75; Android/Windows green. S04B separates attachment points, preserves original travel threshold and logs wheel forces, body orientation and contacts. CI pending.
+
+CV-SUS-04B CI 49101815962 success; experimental bogie motion gate passed. Suspension development paused by owner. CV-OPT-01: preserve behavior, split engineering/editor/localization modules and simplify CMake test registration; CI pending. See root TODO.md and docs/OPTIMIZATION.md.

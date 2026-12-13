@@ -1,5 +1,5 @@
 # Crafty Vehicles — Native engine
-Актуализация: 12 декабря 2026. Интегрированная база S02 (`bf5cf5e`), CI [48946176857](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/48946176857) — 4/4. Релиз 0.1.6 опубликован, 0.1.7 готовится; факт публикации определяется GitHub Releases и заданием publish-stable. Native — единственная активная реализация. Физическая приёмка Android/LAN не завершена.
+Состояние интеграции — [STATUS.md](../docs/STATUS.md), задачи — [TODO.md](../TODO.md).
 
 ## Host build
 Requirements: CMake ≥3.20, C++20 compiler, OpenSSL ≥3.0, Ninja optional; EGL/GLES development libraries for renderer tests.
@@ -17,3 +17,5 @@ Build cv_lan_server; `cv_lan_server --help` for current CLI. Options include bin
 ## Structure and validation
 [Architecture](../docs/ARCHITECTURE.md), [integration evidence](../docs/INTEGRATION_ACCEPTANCE.md), [device acceptance](../docs/ANDROID_ACCEPTANCE.md), [roadmap](../docs/ROADMAP.md). Native only; historical Godot checks manual and not a release gate. Host 97 tests, Windows 51 as of S02; Android compiles JNI/GLES and runs JVM checks. Release publication needs all four CI jobs, verified candidate and explicit versioned main push. 
 [Полная предыдущая редакция и история этапов](https://github.com/dpsmpx/Crafty_Wehicles/blob/bf5cf5e5eff86b3583bc9adaa6d4abebb25cc3de/native_engine/README.md) (зафиксированный снимок, не текущие инструкции).
+
+[Модульность и зависимости](../docs/OPTIMIZATION.md).

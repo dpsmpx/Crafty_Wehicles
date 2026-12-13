@@ -56,3 +56,6 @@ CV-SUS-03E: green S03D, topology-aware visual mount interpolation and real rever
 CV-SUS-04A: optional experimental sprung rear module using existing flexible frame links. Next: physical validation, guided travel and linkages, no change to ordinary vehicles. CI pending. Store adaptation deferred.
 
 CV-SUS-04B: fix collinear compliant axle attachment geometry and diagnose low-speed motion failure; preserve six-wheel acceptance. Store adaptation deferred. CI pending.
+
+## CV-OPT — приоритет владельца (13.12.2026)
+Подвеска SUS-04B зелёная, продолжение отложено в [TODO.md](../TODO.md). Оптимизация, модульность и аудит зависимостей без потери функциональности. [OPTIMIZATION.md](OPTIMIZATION.md). RuStore по-прежнему отложен.

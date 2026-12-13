@@ -1,9 +1,9 @@
 # Архитектура Native
-Актуализация: 12 декабря 2026. Интегрированная база S02 (`bf5cf5e`), CI [48946176857](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/48946176857) — 4/4. Релиз 0.1.6 опубликован, 0.1.7 готовится; факт публикации определяется GitHub Releases и заданием publish-stable. Native — единственная активная реализация. Физическая приёмка Android/LAN не завершена.
+Текущий статус сборок и интеграции — [STATUS.md](STATUS.md). Приоритеты — [TODO.md](../TODO.md).
 
 | Слой | Исходники и ответственность |
 |---|---|
-| Модель | native_engine/core/blueprint_domain.h, legacy_catalog.h, frame_domain.h, part_settings.h — стабильные ID, 69 блоков, 24 ориентации, проверяемые конструкции |
+| Модель | native_engine/core/blueprint_domain.h, legacy_catalog.h, frame_domain.h, part_settings.h — стабильные ID, каталог деталей, 24 ориентации, проверяемые конструкции |
 | Обмен | blueprint_json.h (schema 1–8, запись 8), frame_json.h (cv-hybrid 1–2), map_json.h (cv-map 1–9), bounded_json.h; валидация до замены |
 | Физика | fixed_step.h, physics_world.h, rigid_body.h, vehicle_physics.h, actuator_joint.h, fracture.h; 120 Гц |
 | Подсистемы | energy_runtime.h, thermal_runtime.h, logic_runtime.h, transmission.h, combat_pulse.h |
@@ -15,3 +15,6 @@
 
 Сборка CMake C++20, OpenSSL 3, GLES3 для графического клиента. Сохранения: ограниченные JSON-пакеты в CRC-защищённой библиотеке, AtomicFile; 64 записи, до 256 КиБ на запись, до 8 МиБ библиотека. S01/S02 не меняют формат. Результаты симуляции не подменяют чертёж. Сетевой хост авторитетен; не использовать WAN как поддерживаемый режим без отдельной приёмки. Не переносить исторические требования Godot/ENet/Jolt на текущий движок.
 [Полная предыдущая редакция и история этапов](https://github.com/dpsmpx/Crafty_Wehicles/blob/bf5cf5e5eff86b3583bc9adaa6d4abebb25cc3de/docs/ARCHITECTURE.md) (зафиксированный снимок, не текущие инструкции).
+
+## Модульность
+`engineering_presets.h` — фасад; рецепты машин, карты, карьера и инженерная диагностика разделены на `engineering_vehicle_presets.h`, `engineering_map_presets.h`, `engineering_career.h`, `engineering_diagnostics.h`. `editor_geometry.h` отвечает за проекцию и привязку, `editor_report.h` — за отчёты. `UiLanguageBase1–4` — последовательные части исходного словаря, `UiLanguage` сохраняет API и порядок перекрытий. [План оптимизации](OPTIMIZATION.md).
