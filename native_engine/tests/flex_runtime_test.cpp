@@ -91,7 +91,7 @@ int main(){
     {
         auto d=cv::engineering::preset("sprung_bogie");check(bool(d),"bogie fixture");
         auto v=Vehicle::create_hybrid(*d);check(bool(v)&&v->owned_bodies().size()==2,"bogie bodies");
-        check(v->world().springs().size()==4&&v->world().ropes().size()==2,"bogie physical restraints");
+        check(v->world().springs().size()==8&&v->world().ropes().size()==2,"bogie physical restraints");
         unsigned main_wheels=0,bogie_wheels=0;
         for(const auto& w:v->wheels()){
             check(w.attached&&w.radius==dm::wheel_radius,"bogie hub geometry");
@@ -99,16 +99,45 @@ int main(){
         }
         check(main_wheels==4&&bogie_wheels==2,"bogie independent axle ownership");
         const auto scene=cv::render::capture(*v);
-        check(scene.springs.size()==4&&scene.ropes.size()==2&&scene.wheel_mounts.size()==6,"bogie visible joints and hubs");
+        check(scene.springs.size()==8&&scene.ropes.size()==2&&scene.wheel_mounts.size()==6,"bogie visible joints and hubs");
         constexpr double dt=1.0/120;
-        for(int i=0;i<360;++i)check(bool(v->step(dt)),"bogie settle tick");
+        const auto log_state=[&](const char* stage,const VehicleReport& report){
+            std::cout<<"BOGIE_STATE stage="<<stage<<" grounded="<<report.grounded<<" motor="<<report.motor_force
+                     <<" speed="<<report.speed<<" contacts="<<report.world.contacts<<std::endl;
+            for(auto id:v->owned_bodies()){
+                const auto* body=v->world().body(id);const auto pose=body->pose();
+                const auto ground=report.world.ground_reports.find(id);
+                std::cout<<"BOGIE_BODY id="<<id<<" y="<<pose.center.y<<" z="<<pose.center.z
+                         <<" up_y="<<rotate(pose.rotation,{0,1,0}).y<<" forward_y="<<rotate(pose.rotation,{0,0,1}).y
+                         <<" ground_contacts="<<(ground==report.world.ground_reports.end()?0:ground->second.contacts)<<std::endl;
+            }
+            for(const auto& w:v->wheels())std::cout<<"BOGIE_WHEEL id="<<w.id<<" owner="<<w.owner<<" contact="<<w.contact
+                <<" load="<<w.load<<" request="<<w.drive_request<<" traction="<<w.longitudinal
+                <<" length="<<w.suspension_length<<" compression="<<w.compression<<std::endl;
+            for(const auto& spring:v->world().springs())std::cout<<"BOGIE_SPRING force="<<spring.force
+                <<" broken="<<spring.broken<<std::endl;
+        };
+        VehicleReport report;
+        for(int i=0;i<360;++i){
+            auto next=v->step(dt);check(bool(next),"bogie settle tick");report=*next;
+        }
+        log_state("settled",report);
         const auto start=v->body().pose().center;
-        for(int i=0;i<240;++i)check(bool(v->step(dt,{0.25,0,false})),"bogie drive tick");
+        for(int i=0;i<240;++i){
+            auto next=v->step(dt,{0.25,0,false});check(bool(next),"bogie drive tick");report=*next;
+            if(i==119)log_state("drive-mid",report);
+        }
+        log_state("drive-end",report);
         for(const auto& spring:v->world().springs())check(!spring.broken&&std::isfinite(spring.force),"bogie intact spring");
         for(const auto& rope:v->world().ropes())check(!rope.broken,"bogie intact restraint");
         for(auto id:v->owned_bodies())check(finite(v->world().body(id)->pose().center),"bogie finite body");
         std::cout<<"SPRUNG_BOGIE distance="<<v->body().pose().center.z-start.z<<" wheels="<<v->wheels().size()<<std::endl;
         check(v->cab_operational()&&v->wheels().size()==6&&v->body().pose().center.z>start.z+0.05,"bogie low speed drive");
+        check(report.motor_force>1000&&report.grounded>=4,"bogie powered and supported");
+        for(auto id:v->owned_bodies()){
+            check(rotate(v->world().body(id)->pose().rotation,{0,1,0}).y>0.8,"bogie upright");
+            check(std::any_of(v->wheels().begin(),v->wheels().end(),[&](const auto& w){return w.owner==id&&w.contact&&w.load>0;}),"each bogie group has tire support");
+        }
         check(*v->hybrid_design()==*d,"bogie immutable blueprint");
     }
     std::cout<<"flex runtime checks passed\n";

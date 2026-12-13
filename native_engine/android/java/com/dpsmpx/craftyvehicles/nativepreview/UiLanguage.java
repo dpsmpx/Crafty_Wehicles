@@ -810,6 +810,8 @@ final class UiLanguage {
         RU.put("Patrol rover","Патрульный вездеход");
         RU.put("Experimental sprung bogie","Экспериментальная подрессоренная тележка");
         RU.put("Flexible link note","Примечание о гибких связях");
+        RU.put("Wheel groups with collinear link anchors","Колёсные группы с точками крепления на одной линии");
+        RU.put("Check pitch and roll leverage","Проверьте плечи сил относительно тангажа и крена");
         RU.put("Design geometry; not live force","Геометрия проекта; не измеренная сила");
         RU.put("Link / length / rest (m)","Связь / длина / свободная длина (м)");
         RU.put("Nominal spring force (N)","Номинальная сила пружины (Н)");

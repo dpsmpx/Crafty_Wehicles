@@ -136,6 +136,10 @@ inline std::string design_report(const Design& design){
             }
             if(!s->flex_geometry_rows.empty()){
                 report+="\nFlexible link note: Design geometry; not live force";
+                if(s->narrow_flex_groups){
+                    report+="\nWheel groups with collinear link anchors: "+std::to_string(*s->narrow_flex_groups);
+                    if(*s->narrow_flex_groups>0)report+="\nFlexible link warning: Check pitch and roll leverage";
+                }
                 for(const auto& f:s->flex_geometry_rows){
                     report+="\nLink / length / rest (m): #"+std::to_string(f.id)+" / "+std::to_string(f.length)+" / "+std::to_string(f.rest);
                     if(f.kind==frame::FlexKind::spring)

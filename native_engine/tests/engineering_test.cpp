@@ -96,9 +96,15 @@ int main(){
     {
         auto d=en::preset("sprung_bogie");check(bool(d),"sprung bogie recipe");
         const auto s=en::inspect(*d);
-        check(s&&s->playable&&s->groups==2&&s->wheels==6&&s->links==6,"sprung bogie diagnostics");
+        check(s&&s->playable&&s->groups==2&&s->wheels==6&&s->links==10,"sprung bogie diagnostics");
         check(!s->clearance&&!s->axle_estimate&&s->suspension.empty(),"no single-body estimate for compliant bogie");
-        check(s->flex_geometry_rows.size()==6,"all flexible links reported");
+        check(s->flex_geometry_rows.size()==10,"all flexible links reported");
+        check(s->narrow_flex_groups&&*s->narrow_flex_groups==0,"both axle groups have non-collinear anchors");
+        check(!en::spread_flex_anchors({{0,0,0},{1,0,0},{2,0,0},{1,0,0}}),"collinear repeated anchors");
+        check(en::spread_flex_anchors({{0,0,0},{1,0,0},{0,1,0}}),"spread anchors");
+        auto narrow=*d;narrow.flex.resize(6);narrow.nodes.resize(4);
+        const auto old=en::inspect(narrow);
+        check(old&&old->narrow_flex_groups&&*old->narrow_flex_groups==2,"original collinear geometry identified");
         for(const auto& f:s->flex_geometry_rows){
             if(f.kind==cv::frame::FlexKind::spring)check(std::abs(f.spring_force)<1e-8&&!f.rupture_risk,"unloaded spring geometry");
             else check(std::abs(f.extension+0.25)<1e-8&&!f.rope_taut,"droop restraint slack");
@@ -109,6 +115,7 @@ int main(){
         check(compressed&&compressed->spring_force==-500&&compressed->rupture_risk,"compression warning");
         check(!en::flex_geometry(f,{0,0,0},{0,0,0}),"invalid link distance");
         check(cv::editor::design_report(*d).find("Nominal spring force (N):")!=std::string::npos,"flex geometry report");
+        check(cv::editor::design_report(*d).find("Wheel groups with collinear link anchors: 0")!=std::string::npos,"anchor geometry report");
         auto bytes=cv::frame::encode_json(*d);cv::frame::Design copy;
         check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*d,"bogie canonical roundtrip");
     }
