@@ -8,8 +8,8 @@
 #include "frame_multi.h"
 #include "thermal_runtime.h"
 #include "combat_pulse.h"
+#include "driver_input.h"
 namespace cv::physics {
-struct DriverInput {double throttle{},steer{};bool brake{};};
 // Progressive bump stop supplements the existing linear spring only
 // below its mechanical minimum travel. Keep the same bounded load budget.
 inline double suspension_bump(double length,double rest,double travel){

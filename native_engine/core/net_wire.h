@@ -1,8 +1,14 @@
 #pragma once
-#include "arena_scene.h"
+#include "physics_math.h"
+#include "driver_input.h"
 #include <bit>
 #include <span>
-#include "coop_cargo.h"
+#include <cstdint>
+#include <cstddef>
+#include <vector>
+#include <optional>
+#include <utility>
+#include <cmath>
 namespace cv::net {
 using namespace cv::physics;
 // Versioned little-endian wire format; the transport authenticates the

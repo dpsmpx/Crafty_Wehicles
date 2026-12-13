@@ -1,5 +1,10 @@
 #pragma once
-#include "net_equipment.h"
+#include "physics_math.h"
+#include "player_id.h"
+#include <array>
+#include <cstdint>
+#include <algorithm>
+#include <cmath>
 namespace cv::net {
 enum class Competition:std::uint8_t {none,duel,teams,service_duel,race,capture,slalom,highland_capture};
 enum class MatchPhase:std::uint8_t {none,waiting,running,first_wins,second_wins,draw};

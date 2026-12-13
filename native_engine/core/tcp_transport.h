@@ -1,5 +1,6 @@
 #pragma once
 #include "stream_frames.h"
+#include "net_protocol.h" // Compatibility until all transport callers use direct includes.
 #include <string>
 #ifdef _WIN32
 #ifndef NOMINMAX

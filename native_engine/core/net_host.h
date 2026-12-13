@@ -1,5 +1,10 @@
 #pragma once
 #include "net_roster.h"
+#include "net_service.h"
+#include "net_equipment.h"
+#include "net_visual.h"
+#include "arena_scene.h"
+#include "coop_cargo.h"
 namespace cv::net {
 class Host {
     Arena arena_;

@@ -1,5 +1,7 @@
 #pragma once
-#include "net_protocol.h"
+#include "net_roster.h"
+#include <array>
+#include <algorithm>
 #include <map>
 namespace cv::net {
 // Fixed 16-byte changed blocks against an independently retained full

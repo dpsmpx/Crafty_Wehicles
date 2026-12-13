@@ -1,5 +1,7 @@
 #pragma once
-#include "net_protocol.h"
+#include "net_wire.h"
+#include <algorithm>
+#include <array>
 #include <deque>
 namespace cv::net {
 inline constexpr std::size_t max_frame=max_snapshot+32;

@@ -1,8 +1,8 @@
 #pragma once
 #include "map_definition.h"
+#include "player_id.h"
 #include "sandbox_placement.h"
 namespace cv::physics {
-using PlayerId=std::uint32_t;
 struct ArenaReport {WorldReport world;std::map<PlayerId,VehicleReport> vehicles;std::uint64_t tick{};};
 // One authoritative world and one fixed tick per all participants.
 // Vehicles retain their original blueprints, independent controls and energy.

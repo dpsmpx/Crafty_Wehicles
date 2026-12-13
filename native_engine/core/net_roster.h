@@ -1,5 +1,7 @@
 #pragma once
 #include "net_competition.h"
+#include "net_wire.h"
+#include <set>
 namespace cv::net {
 // Cumulative authoritative presentation counters, separate from match scores.
 struct SoundEvents {
@@ -149,15 +151,6 @@ inline std::optional<LobbyVote> decode_vote(std::span<const std::uint8_t> data){
     v.rematch=rematch!=0;v.ready=ready!=0;return v;
 }
 inline Vec3 service_station(unsigned team){return {0,1,team==1?-12.0:12.0};}
-struct ServiceAccount {
-    unsigned credits{},repairs{};
-    bool repair(Arena& arena,PlayerId peer,unsigned team){
-        if(!credits||team<1||team>2)return false;
-        const double restored=arena.service(peer,service_station(team),std::min(25.0,double(credits)));
-        if(restored<=0)return false;
-        credits-=std::min(credits,static_cast<unsigned>(std::ceil(restored)));++repairs;return true;
-    }
-};
 struct Echo {std::uint64_t epoch{},serial{};};
 inline std::optional<Bytes> encode_echo(Kind kind,Echo e){
     if((kind!=Kind::ping&&kind!=Kind::pong)||!e.epoch||!e.serial)return std::nullopt;

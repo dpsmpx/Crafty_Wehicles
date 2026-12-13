@@ -1,5 +1,7 @@
 #pragma once
 #include "net_wire.h"
+#include "arena_scene.h"
+#include "coop_cargo.h"
 namespace cv::net {
 struct Snapshot {
     std::uint64_t epoch{},tick{};

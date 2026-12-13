@@ -1,5 +1,6 @@
 #pragma once
-#include "net_protocol.h"
+#include "net_roster.h"
+#include <string>
 namespace cv::net {
 inline constexpr std::size_t history_limit=16;
 inline bool valid_history(std::uint64_t epoch,const std::vector<Roster>& records){
