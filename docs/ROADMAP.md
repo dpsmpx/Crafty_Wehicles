@@ -34,3 +34,5 @@ UX-S09: independent floating editor tools, collision checks and fallback toolbar
 UX-S10: independent top/bottom info docks, transaction persistence, geometry and pedal recovery; pending CI and device acceptance.
 
 UX-S11: interaction and geometry regression fixes, extreme short-viewport action fallback, device acceptance checklist. Next: finish dense equipment direct access and device acceptance; CI pending.
+
+UX-S12: fix S11 Android test compilation; complete equipment paging with bounded widgets, context handling and max-inventory regression tests. Next: acceptance and signed candidate verification. CI pending.

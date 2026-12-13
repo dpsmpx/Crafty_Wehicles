@@ -62,9 +62,9 @@ public final class ControlPlacementTest {
             ArrayList<ControlPlacement.Position> custom=new ArrayList<>();
             for(int i=0;i<5+rng.nextInt(64);i++)custom.add(rng.nextBoolean()?null:new ControlPlacement.Position(rng.nextInt(10001),rng.nextInt(10001),75+rng.nextInt(76)));
             ControlPlacement.Plan plan=ControlPlacement.plan(custom,w,h,56,48,120,3,52,rng.nextBoolean());
-            ArrayList<ControlPlacement.Box> used=new ArrayList<>();
-            for(ControlPlacement.Box b:plan.boxes)if(b!=null){check(b.side>=48&&b.x>=0&&b.y>=0&&b.x+b.side<=w&&b.y+b.side<=plan.height,"random safe bounds");check(ControlPlacement.free(b,used),"random disjoint controls");used.add(b);}
-            check(used.size()+plan.overflow==custom.size(),"no unaccounted controls");
+            ArrayList<ControlPlacement.Box> randomUsed=new ArrayList<>();
+            for(ControlPlacement.Box b:plan.boxes)if(b!=null){check(b.side>=48&&b.x>=0&&b.y>=0&&b.x+b.side<=w&&b.y+b.side<=plan.height,"random safe bounds");check(ControlPlacement.free(b,randomUsed),"random disjoint controls");randomUsed.add(b);}
+            check(randomUsed.size()+plan.overflow==custom.size(),"no unaccounted controls");
         }
         System.out.println("Control placement passed");
     }

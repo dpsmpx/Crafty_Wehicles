@@ -7,6 +7,27 @@ public final class EquipmentResultTest {
         EquipmentPanelModel all=EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t7\n1\twinch\n2\tgripper\n3\tservo\n4\tpiston\n5\tpulse\n6\tpulse turret\n");
         check(all!=null&&all.modules.size()==6&&all.auxiliary().size()==5,"all local equipment");
         check(all.primaryActions().size()==20,"direct equipment controls exclude duplicate selected-group fire/reload and diagnostics");
+        check(all.pageCount()==1&&all.directPage(0).size()==20,"ordinary vehicles have no pagination");
+        check(all.clampPage(-2)==0&&all.stepPage(0,1)==0,"single page safe");
+        StringBuilder denseWire=new StringBuilder("EQUIPMENT_UI1\nlocal\t2\n");
+        for(int i=1;i<=512;i++)denseWire.append(i).append("\twinch\n");
+        EquipmentPanelModel dense=EquipmentPanelModel.parse(denseWire.toString());
+        check(dense!=null&&dense.pageCount()>1,"maximum equipment inventory paged");
+        Set<String> covered=new HashSet<>();
+        for(int page=0;page<dense.pageCount();page++){
+            List<EquipmentPanelModel.Action> items=dense.directPage(page);
+            check(items.size()<=EquipmentPanelModel.DIRECT_PAGE_LIMIT,"bounded views");
+            check(items.get(0).command.equals("shift_up")&&items.get(1).command.equals("shift_down"),"gears on every page");
+            Map<String,Integer> moduleCounts=new HashMap<>();
+            for(EquipmentPanelModel.Action action:items)if(!action.id.isEmpty()){
+                check(covered.add(action.command+":"+action.id),"no duplicate module action across pages");
+                moduleCounts.merge(action.id,1,Integer::sum);
+            }
+            for(int moduleCount:moduleCounts.values())check(moduleCount==5,"whole winch on one page");
+        }
+        check(covered.size()==512*5,"no lost actions at maximum inventory");
+        check(dense.stepPage(0,-1)==dense.pageCount()-1&&dense.stepPage(dense.pageCount()-1,1)==0,"cyclic page controls");
+        check(dense.clampPage(Integer.MAX_VALUE)==dense.pageCount()-1,"page clamps on inventory reduction");
         check(all.group(EquipmentPanelModel.Group.CARGO).size()==2&&all.group(EquipmentPanelModel.Group.MECHANISMS).size()==2&&all.group(EquipmentPanelModel.Group.ARMAMENT).size()==2,"grouping");
         Set<String> actions=new HashSet<>();int count=0;
         for(EquipmentPanelModel.Module m:all.modules)for(EquipmentPanelModel.Action a:m.actions()){

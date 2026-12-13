@@ -30,3 +30,5 @@ UX-S09 built on 6a1e7f7; S07/S08 Android CI passed at inspection, remaining jobs
 UX-S08/S09 all required jobs green, main advanced to b9f9c68. UX-S10 submitted for CI; no release.
 
 UX-S10 green (49067942473), main advanced to d6215b3. UX-S11 regression audit pending CI; no physical acceptance or release.
+
+S11 Android CI failed due to duplicate local test variable; main S10 remains green. S12 retains S11, corrects the test, adds equipment paging and awaits CI. No release.

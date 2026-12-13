@@ -5,6 +5,7 @@ import java.util.*;
 // A bounded, typed view of the current native equipment list.
 final class EquipmentPanelModel {
     static final int LOGIC=1,GEARS=2,WHEELS=4;
+    static final int DIRECT_PAGE_LIMIT=32;
     enum Group {CARGO,MECHANISMS,ARMAMENT,VEHICLE}
     enum Kind {
         WINCH("winch","Winch",Group.CARGO),GRIPPER("gripper","Gripper",Group.CARGO),
@@ -82,5 +83,30 @@ final class EquipmentPanelModel {
         }
         return rows;
     }
+    private List<List<Action>> directPages;
+    private List<List<Action>> buildDirectPages(){
+        List<Action> primary=primaryActions();
+        if(primary.size()<=DIRECT_PAGE_LIMIT)return Collections.singletonList(Collections.unmodifiableList(primary));
+        ArrayList<Action> fixed=new ArrayList<>();
+        if((caps&GEARS)!=0){fixed.add(new Action("Gear +","shift_up",""));fixed.add(new Action("Gear -","shift_down",""));}
+        ArrayList<List<Action>> pages=new ArrayList<>();ArrayList<Action> page=new ArrayList<>(fixed);
+        Set<String> seen=new HashSet<>();
+        // Keep all actions of one module together. Global selected-group fire/reload
+        // remain in the game HUD, so do not allocate duplicates here.
+        for(Module module:modules){
+            ArrayList<Action> group=new ArrayList<>();
+            for(Action action:module.actions())if(!action.command.equals("weapon_fire")&&!action.command.equals("weapon_reload")&&seen.add(action.command+":"+action.id))group.add(action);
+            if(group.isEmpty())continue;
+            if(page.size()+group.size()>DIRECT_PAGE_LIMIT){pages.add(Collections.unmodifiableList(page));page=new ArrayList<>(fixed);}
+            page.addAll(group);
+        }
+        if(page.size()>fixed.size()||pages.isEmpty())pages.add(Collections.unmodifiableList(page));
+        return Collections.unmodifiableList(pages);
+    }
+    private List<List<Action>> directPages(){if(directPages==null)directPages=buildDirectPages();return directPages;}
+    int pageCount(){return directPages().size();}
+    int clampPage(int page){return Math.max(0,Math.min(pageCount()-1,page));}
+    int stepPage(int page,int direction){int count=pageCount();return Math.floorMod(clampPage(page)+Integer.signum(direction),count);}
+    List<Action> directPage(int page){return directPages().get(clampPage(page));}
     String payload(Action action){return context+"\t"+action.command+"\t"+action.id;}
 }

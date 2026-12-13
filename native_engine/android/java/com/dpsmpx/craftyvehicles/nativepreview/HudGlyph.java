@@ -5,6 +5,8 @@ import java.util.*;
 // Original 24-unit monoline symbols, shared by live HUD and preview.
 // Each stroke is a polyline; no external assets, font or emoji dependency.
 enum HudGlyph {
+    GRIP(new int[]{3,5,8,5,8,12,11,15},new int[]{21,5,16,5,16,12,13,15},new int[]{9,20,15,20}),
+    CENTER_AIM(new int[]{3,12,8,12},new int[]{16,12,21,12},new int[]{12,3,12,8},new int[]{12,16,12,21},new int[]{10,10,14,10,14,14,10,14,10,10}),
     TERRAIN_LEVEL(new int[]{3,12,21,12},new int[]{3,17,8,17,12,15,16,17,21,17}),
     BRUSH(new int[]{4,16,15,5,20,10,9,21,4,16},new int[]{3,21,8,21}),
     SPAWN(new int[]{4,20,4,4,18,4,18,12,4,12},new int[]{8,20,18,20,18,16}),
@@ -61,6 +63,14 @@ enum HudGlyph {
     HudGlyph(int[]... strokes){this.strokes=strokes;}
     static HudGlyph forKey(String key){
         switch(key){
+            case "Previous equipment page":case "Aim left":return LEFT;
+            case "Next equipment page":case "Aim right":return RIGHT;
+            case "Center aim":return CENTER_AIM;
+            case "Close on cargo":return GRIP;
+            case "Minimum":return MINUS;
+            case "Middle":return TERRAIN_LEVEL;
+            case "Maximum":return PLUS;
+            case "Hold position":return STOP;
             case "Move tool left":return LEFT;
             case "Move tool right":return RIGHT;
             case "Raise terrain":return LAYER_UP;

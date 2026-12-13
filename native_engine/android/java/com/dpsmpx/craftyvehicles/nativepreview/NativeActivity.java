@@ -99,6 +99,7 @@ public final class NativeActivity extends Activity {
     private Button partExpandButton;
     private int layoutBaseSide;
     private EquipmentPanelModel liveEquipment;
+    private int equipmentPage;
     private String liveEquipmentWire="";
     private HudState currentHud;
     private boolean liveReportHidden; // opt-in for this session; errors and editor reports remain visible
@@ -918,9 +919,13 @@ public final class NativeActivity extends Activity {
             addControl("menu:actions","Game actions","",()->gameActionsMenu());
             if(liveEquipment!=null&&!HudState.has(flags,HudState.AUTO_TRIAL)){
                 EquipmentPanelModel model=liveEquipment;
-                int added=0;
-                for(EquipmentPanelModel.Action action:model.primaryActions()){
-                    if(added++>=64)break; // bounded widget allocation; full equipment list remains available
+                equipmentPage=model.clampPage(equipmentPage);
+                if(model.pageCount()>1){
+                    String page=(equipmentPage+1)+"/"+model.pageCount();
+                    addControl("equipment_page:previous","Previous equipment page",page,()->changeEquipmentPage(model,-1));
+                    addControl("equipment_page:next","Next equipment page",page,()->changeEquipmentPage(model,1));
+                }
+                for(EquipmentPanelModel.Action action:model.directPage(equipmentPage)){
                     String key="equipment:"+model.context+":"+action.command+":"+action.id;
                     addControl(key,action.label,action.id,()->{
                         if(liveEquipment!=model)return;
@@ -931,12 +936,16 @@ public final class NativeActivity extends Activity {
         }
         applyTouchLayout();
     }
+    private void changeEquipmentPage(EquipmentPanelModel model,int direction){
+        if(layoutEditing||liveEquipment!=model||!equipmentContext(runUiGeneration))return;
+        equipmentPage=model.stepPage(equipmentPage,direction);refreshQuickActions(true);
+    }
     private void addControl(String id,String label,String detail,Runnable action){
         HudIconButton button=new HudIconButton(this);
         button.label(label,tr(label));button.setTag(null);
         if(HudGlyph.forKey(label)==null){button.setText(tr(label));button.setMaxLines(2);button.setTextSize(10);}
         button.setBadge(detail);
-        button.setContentDescription(tr(label)+(detail.isEmpty()?"":" #"+detail));
+        button.setContentDescription(tr(label)+(detail.isEmpty()?"":id.startsWith("equipment_page:")?" · "+detail:" #"+detail));
         if(Build.VERSION.SDK_INT>=26)button.setTooltipText(button.getContentDescription());
         final long generation=runUiGeneration;
         button.setOnClickListener(v->{if(!layoutEditing&&equipmentContext(generation)&&controlButtons.get(id)==button)action.run();});
@@ -948,7 +957,9 @@ public final class NativeActivity extends Activity {
     }
     private void acceptEquipment(String wire,long generation){
         if(!equipmentContext(generation)||wire.equals(liveEquipmentWire))return;
+        EquipmentPanelModel previous=liveEquipment;
         liveEquipmentWire=wire;liveEquipment=EquipmentPanelModel.parse(wire);
+        equipmentPage=liveEquipment==null||previous==null||!previous.context.equals(liveEquipment.context)?0:liveEquipment.clampPage(equipmentPage);
         refreshQuickActions(true);
     }
     private void clearInput(){
@@ -1568,7 +1579,7 @@ public final class NativeActivity extends Activity {
             editorHint.setText(tr("JSON copied"));return;
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
-            finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";
+            finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";equipmentPage=0;
             ++runUiGeneration;closeBluetoothInvitation();closeInvitationQr();closeEquipmentPanel();closeActiveRoomPanel();
             closePartBrowser();closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
@@ -6708,7 +6719,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
-        finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";
+        finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";equipmentPage=0;
         if(videoCancel!=null)videoCancel.set(true);
         closeBluetoothInvitation();closeWifiDirect();closeInvitationQr();
         cancelReplacement();
