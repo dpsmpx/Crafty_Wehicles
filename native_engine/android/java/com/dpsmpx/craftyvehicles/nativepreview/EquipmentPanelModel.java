@@ -76,10 +76,11 @@ final class EquipmentPanelModel {
         if((caps&GEARS)!=0){rows.add(new Action("Gear +","shift_up",""));rows.add(new Action("Gear -","shift_down",""));}
         // Round-robin across modules gives each installed type an early slot.
         ArrayList<List<Action>> cached=new ArrayList<>();for(Module m:modules)cached.add(m.actions());
+        Set<String> seen=new HashSet<>();
         for(int pass=0;pass<5;pass++)for(List<Action> actions:cached){
             if(pass>=actions.size())continue;
             Action a=actions.get(pass);if(a.command.equals("weapon_fire")||a.command.equals("weapon_reload"))continue;
-            rows.add(a);
+            if(seen.add(a.command+":"+a.id))rows.add(a);
         }
         return rows;
     }
@@ -93,7 +94,9 @@ final class EquipmentPanelModel {
         Set<String> seen=new HashSet<>();
         // Keep all actions of one module together. Global selected-group fire/reload
         // remain in the game HUD, so do not allocate duplicates here.
-        for(Module module:modules){
+        ArrayList<Module> stableModules=new ArrayList<>(modules);
+        stableModules.sort(Comparator.comparingInt((Module m)->m.id).thenComparing(m->m.kind.name()));
+        for(Module module:stableModules){
             ArrayList<Action> group=new ArrayList<>();
             for(Action action:module.actions())if(!action.command.equals("weapon_fire")&&!action.command.equals("weapon_reload")&&seen.add(action.command+":"+action.id))group.add(action);
             if(group.isEmpty())continue;
@@ -108,5 +111,19 @@ final class EquipmentPanelModel {
     int clampPage(int page){return Math.max(0,Math.min(pageCount()-1,page));}
     int stepPage(int page,int direction){int count=pageCount();return Math.floorMod(clampPage(page)+Integer.signum(direction),count);}
     List<Action> directPage(int page){return directPages().get(clampPage(page));}
+    String pageModules(int page){
+        LinkedHashSet<String> ids=new LinkedHashSet<>();
+        for(Action a:directPage(page))if(!a.id.isEmpty())ids.add(a.id);
+        return String.join(", #",ids);
+    }
+    int pageForAction(String command,String id,int fallback){
+        for(int i=0;i<pageCount();i++)for(Action a:directPage(i))if(a.command.equals(command)&&a.id.equals(id))return i;
+        return clampPage(fallback);
+    }
+    int preservePage(EquipmentPanelModel previous,int page){
+        if(previous==null||!context.equals(previous.context))return 0;
+        for(Action action:previous.directPage(page))if(!action.id.isEmpty())return pageForAction(action.command,action.id,page);
+        return clampPage(page);
+    }
     String payload(Action action){return context+"\t"+action.command+"\t"+action.id;}
 }

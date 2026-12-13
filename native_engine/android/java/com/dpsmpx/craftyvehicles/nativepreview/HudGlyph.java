@@ -63,6 +63,7 @@ enum HudGlyph {
     HudGlyph(int[]... strokes){this.strokes=strokes;}
     static HudGlyph forKey(String key){
         switch(key){
+            case "Equipment pages":return GROUP;
             case "Previous equipment page":case "Aim left":return LEFT;
             case "Next equipment page":case "Aim right":return RIGHT;
             case "Center aim":return CENTER_AIM;

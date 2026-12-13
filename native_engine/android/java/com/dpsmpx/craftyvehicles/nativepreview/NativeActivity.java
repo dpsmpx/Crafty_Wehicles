@@ -89,7 +89,7 @@ public final class NativeActivity extends Activity {
     private final java.util.LinkedHashMap<String,Button> controlButtons=new java.util.LinkedHashMap<>();
     private final java.util.Map<String,ControlPlacement.Position> controlDraft=new java.util.HashMap<>();
     private boolean layoutEditing,layoutReset;
-    private Button layoutButton,layoutMinus,layoutPlus;
+    private Button layoutButton,layoutMinus,layoutPlus,layoutPageButton;
     private String selectedControl;
     private int controlOverflow;
     private HorizontalScrollView overflowRail;
@@ -890,8 +890,10 @@ public final class NativeActivity extends Activity {
             Button source=available.get(i);if(controlButtons.containsValue(source))source.performClick();
         }).setNegativeButton(tr("Cancel"),null).show();
     }
-    private void refreshQuickActions(boolean force){
-        if(driveRow==null||layoutEditing)return;
+    private void refreshQuickActions(boolean force){refreshQuickActions(force,false);}
+    private void refreshQuickActions(boolean force,boolean editingPageChange){
+        if(driveRow==null||layoutEditing&&!editingPageChange)return;
+        if(editingPageChange&&(!layoutEditing||editing||dragButton!=null))return;
         int flags=editing?0:currentHud==null?HudState.DRIVING:currentHud.flags;
         if(!force&&flags==renderedGameFlags)return;
         renderedGameFlags=flags;
@@ -924,6 +926,7 @@ public final class NativeActivity extends Activity {
                     String page=(equipmentPage+1)+"/"+model.pageCount();
                     addControl("equipment_page:previous","Previous equipment page",page,()->changeEquipmentPage(model,-1));
                     addControl("equipment_page:next","Next equipment page",page,()->changeEquipmentPage(model,1));
+                    for(String id:new String[]{"equipment_page:previous","equipment_page:next"})controlButtons.get(id).setOnLongClickListener(b->{if(layoutEditing)return false;showEquipmentPages();return true;});
                 }
                 for(EquipmentPanelModel.Action action:model.directPage(equipmentPage)){
                     String key="equipment:"+model.context+":"+action.command+":"+action.id;
@@ -934,11 +937,32 @@ public final class NativeActivity extends Activity {
                 }
             }
         }
-        applyTouchLayout();
+        applyTouchLayout();updateLayoutPageButton();
     }
     private void changeEquipmentPage(EquipmentPanelModel model,int direction){
         if(layoutEditing||liveEquipment!=model||!equipmentContext(runUiGeneration))return;
-        equipmentPage=model.stepPage(equipmentPage,direction);refreshQuickActions(true);
+        selectEquipmentPage(model,model.stepPage(equipmentPage,direction));
+    }
+    private void selectEquipmentPage(EquipmentPanelModel model,int page){
+        if(liveEquipment!=model||!equipmentContext(runUiGeneration)||dragButton!=null)return;
+        int next=model.clampPage(page);if(next==equipmentPage)return;
+        equipmentPage=next;selectedControl=null;refreshQuickActions(true,layoutEditing);
+    }
+    private void updateLayoutPageButton(){
+        if(layoutPageButton==null)return;
+        boolean visible=layoutEditing&&!editing&&liveEquipment!=null&&liveEquipment.pageCount()>1;
+        layoutPageButton.setVisibility(visible?View.VISIBLE:View.GONE);
+        if(visible){String page=(equipmentPage+1)+"/"+liveEquipment.pageCount();((HudIconButton)layoutPageButton).setBadge(page);layoutPageButton.setContentDescription(tr("Equipment pages")+" · "+page);}
+    }
+    private void showEquipmentPages(){
+        if(editing||paused||modePending||dragButton!=null||liveEquipment==null||liveEquipment.pageCount()<2)return;
+        final EquipmentPanelModel model=liveEquipment;final long generation=runUiGeneration;
+        String[] pages=new String[model.pageCount()];
+        for(int i=0;i<pages.length;i++){String ids=model.pageModules(i);pages[i]=(i+1)+"/"+pages.length+(ids.isEmpty()?"":" · #"+ids);}
+        if(!layoutEditing)clearInput();
+        new AlertDialog.Builder(this).setTitle(tr("Equipment pages")).setSingleChoiceItems(pages,equipmentPage,(d,i)->{
+            d.dismiss();if(equipmentContext(generation)&&liveEquipment==model)selectEquipmentPage(model,i);
+        }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void addControl(String id,String label,String detail,Runnable action){
         HudIconButton button=new HudIconButton(this);
@@ -959,8 +983,9 @@ public final class NativeActivity extends Activity {
         if(!equipmentContext(generation)||wire.equals(liveEquipmentWire))return;
         EquipmentPanelModel previous=liveEquipment;
         liveEquipmentWire=wire;liveEquipment=EquipmentPanelModel.parse(wire);
-        equipmentPage=liveEquipment==null||previous==null||!previous.context.equals(liveEquipment.context)?0:liveEquipment.clampPage(equipmentPage);
-        refreshQuickActions(true);
+        equipmentPage=liveEquipment==null?0:liveEquipment.preservePage(previous,equipmentPage);
+        if(layoutEditing&&!editing&&dragButton==null)refreshQuickActions(true,true);else refreshQuickActions(true);
+        updateLayoutPageButton();
     }
     private void clearInput(){
         controls.clear();for(Button b:driveButtons)b.setPressed(false);
@@ -1076,6 +1101,7 @@ public final class NativeActivity extends Activity {
             copy.setMinimumWidth(dp(48));copy.setMinWidth(0);copy.setMinimumHeight(dp(48));copy.setTextSize(11);copy.setMaxLines(2);copy.setPadding(dp(2),0,dp(2),0);
             CvUiStyle.button(copy,dp(24),dp(1),touchLayout.alpha(),false,false);
             copy.setOnClickListener(v->{if(!layoutEditing&&equipmentContext(runUiGeneration)&&controlButtons.containsValue(original))original.performClick();});
+            if(original.isLongClickable())copy.setOnLongClickListener(v->!layoutEditing&&controlButtons.containsValue(original)&&original.performLongClick());
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(64),dp(48));lp.setMargins(dp(2),dp(2),dp(2),dp(2));overflowActions.addView(copy,lp);
         }
         overflowRail.setContentDescription(tr("Additional direct controls")+" · "+missing.size());
@@ -1120,6 +1146,7 @@ public final class NativeActivity extends Activity {
                 else Toast.makeText(this,tr("Control overlaps another button"),Toast.LENGTH_SHORT).show();
             }
             if(editing&&editorStateBits!=renderedEditorBits)refreshEditorToolbar(false);
+            else if(!editing&&layoutEditing&&liveEquipment!=null)updateLayoutPageButton();
         }
         return true;
     }
@@ -1187,7 +1214,7 @@ public final class NativeActivity extends Activity {
             editorToolDraft=new java.util.ArrayList<>(mapEditing?mapToolOrder:vehicleToolOrder);
             applyButtonLabel(layoutMinus,"Move tool left");applyButtonLabel(layoutPlus,"Move tool right");refreshEditorToolbar(true);
         }else{metricsDock.setEditing(true);reportDock.setEditing(true);}
-        layoutMinus.setVisibility(View.VISIBLE);layoutPlus.setVisibility(View.VISIBLE);updateLayoutSizeButtons();hud.requestLayout();
+        layoutMinus.setVisibility(View.VISIBLE);layoutPlus.setVisibility(View.VISIBLE);updateLayoutSizeButtons();updateLayoutPageButton();hud.requestLayout();
         applyButtonLabel(layoutButton,"Apply control layout");
         Toast.makeText(this,tr(editing?"Drag floating tools or select a toolbar tool to reorder. Apply saves; Back cancels. Hold Apply to reset.":"Drag buttons or information panels. Drag a panel up or down to switch edge. Apply saves; Back cancels."),Toast.LENGTH_LONG).show();
     }
@@ -1210,7 +1237,7 @@ public final class NativeActivity extends Activity {
         }else{metricsAnchor=originalMetricsAnchor;reportAnchor=originalReportAnchor;metricsBottom=originalMetricsBottom;reportBottom=originalReportBottom;}
         metricsDock.setEditing(false);reportDock.setEditing(false);applyPanelAnchors();
         layoutEditing=false;layoutReset=false;controlDraft.clear();selectedControl=null;clearInput();
-        layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);hud.requestLayout();
+        layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);updateLayoutPageButton();hud.requestLayout();
         applyButtonLabel(layoutButton,"Edit control layout");
         applyButtonLabel(layoutMinus,"Decrease selected control size");applyButtonLabel(layoutPlus,"Increase selected control size");
         selectedEditorTool=null;editorToolDraft.clear();refreshEditorToolbar(true);refreshQuickActions(true);
@@ -6580,7 +6607,8 @@ public final class NativeActivity extends Activity {
         layoutMinus=compactHudButton("Decrease selected control size",()->{},false);layoutPlus=compactHudButton("Increase selected control size",()->{},false);
         layoutMinus.setOnClickListener(v->resizeSelectedControl(-10));layoutPlus.setOnClickListener(v->resizeSelectedControl(10));
         layoutMinus.setVisibility(View.GONE);layoutPlus.setVisibility(View.GONE);
-        for(Button action:new Button[]{hudAction("Menu",()->openMainMenu()),modeButton,hudAction("Camera",()->cameraControls()),hudAction("Details",()->showHudDetails()),layoutButton,layoutMinus,layoutPlus})
+        layoutPageButton=compactHudButton("Equipment pages",()->{},false);layoutPageButton.setOnClickListener(v->showEquipmentPages());layoutPageButton.setVisibility(View.GONE);
+        for(Button action:new Button[]{hudAction("Menu",()->openMainMenu()),modeButton,hudAction("Camera",()->cameraControls()),hudAction("Details",()->showHudDetails()),layoutButton,layoutMinus,layoutPlus,layoutPageButton})
             options.addView(action,compactHudParams((String)action.getTag()));
         HorizontalScrollView headerActions=compactHudScroll(options);
         header.addView(headerActions,new LinearLayout.LayoutParams(-2,-2));top.addView(header,new LinearLayout.LayoutParams(-1,-2));

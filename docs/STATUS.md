@@ -32,3 +32,5 @@ UX-S08/S09 all required jobs green, main advanced to b9f9c68. UX-S10 submitted f
 UX-S10 green (49067942473), main advanced to d6215b3. UX-S11 regression audit pending CI; no physical acceptance or release.
 
 S11 Android CI failed due to duplicate local test variable; main S10 remains green. S12 retains S11, corrects the test, adds equipment paging and awaits CI. No release.
+
+S12 fully green (49070111280), main advanced to fa16547. Signed candidate artifact 16657014857 verified present and non-expired; not a new release. S13 pending CI. Device acceptance outstanding.
