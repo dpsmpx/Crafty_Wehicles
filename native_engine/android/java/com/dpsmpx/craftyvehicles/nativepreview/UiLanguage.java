@@ -833,6 +833,8 @@ final class UiLanguage {
         RU.put("Neutral steering; geometry only","Прямое положение руля; только геометрия");
         RU.put("Blocked steering strokes","Поворотные колёса с ограниченным ходом");
         RU.put("Nine steering samples; geometry only","Девять положений руля; только геометрия");
+        RU.put("Uncertified steering strokes","Колёса с неподтверждённым свободным ходом");
+        RU.put("Clear envelope or nine samples; uncertain is not clear","Свободный габарит или девять проб; неопределённость не означает свободный ход");
         RU.put("Clearance note","Примечание о клиренсе");
         RU.put("Suspension guidance","Рекомендации по подвеске");
         RU.put("Linear estimate; recompute after tuning","Линейная оценка; пересчитайте после настройки");

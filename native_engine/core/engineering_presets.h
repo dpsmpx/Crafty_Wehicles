@@ -654,6 +654,20 @@ inline std::optional<bool> sampled_steering_stroke_blocked(const WheelState& w,c
     }
     return false;
 }
+// A conservative enclosing box for every steering angle and stroke.
+// A clear box certifies clearance; overlap alone is inconclusive.
+// No change to the actual tire or collision model.
+inline std::optional<bool> steering_envelope_clear(const WheelState& w,const std::vector<Box>& solids,double limit){
+    if(!finite(w.mount)||!std::isfinite(w.radius)||w.radius<=0||w.radius>2||
+       !std::isfinite(w.rest)||!std::isfinite(w.travel)||w.travel<0||w.rest<w.travel||
+       !std::isfinite(limit)||limit<0||limit>0.72+1e-9)return std::nullopt;
+    const double width=tire_half_width;
+    const double x=width+w.radius*std::sin(limit);
+    const double z=std::hypot(w.radius,width);
+    const Box envelope{w.mount-Vec3{0,w.rest,0},{x,w.radius+w.travel,z}};
+    for(const auto& solid:solids)if(overlaps(bounds(envelope),bounds(solid))&&intersect_narrow(envelope,solid))return false;
+    return true;
+}
 struct Diagnostics {
     std::size_t parts{},beams{},nodes{},links{},wheels{},driven{},steering{},groups{},mechanisms{};
     double mass{},motor_power{},storage{},generation{},beam_cost{};
@@ -664,7 +678,7 @@ struct Diagnostics {
     std::optional<std::vector<StaticAxle>> axle_estimate;
     std::optional<ClearanceEnvelope> clearance;
     std::vector<SuspensionAdvice> suspension;
-    std::optional<std::vector<PartId>> blocked_wheel_strokes,blocked_steering_strokes;
+    std::optional<std::vector<PartId>> blocked_wheel_strokes,blocked_steering_strokes,uncertified_steering_strokes;
     std::size_t heat_modules{},radiators{},heat_without_radiator{};
     double radiator_draw{};
 };
@@ -729,16 +743,19 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
         if(s.groups==1){
             s.axle_estimate=static_axles(v->wheels(),s.center,s.mass);
             s.clearance=clearance_envelope(v->wheels(),solids);
-            s.blocked_wheel_strokes.emplace();s.blocked_steering_strokes.emplace();
+            s.blocked_wheel_strokes.emplace();s.blocked_steering_strokes.emplace();s.uncertified_steering_strokes.emplace();
             for(const auto& w:v->wheels()){
                 const auto blocked=wheel_stroke_blocked(w,stroke_solids);
-                if(!blocked){s.blocked_wheel_strokes.reset();s.blocked_steering_strokes.reset();break;}
+                if(!blocked){s.blocked_wheel_strokes.reset();s.blocked_steering_strokes.reset();s.uncertified_steering_strokes.reset();break;}
                 if(*blocked)s.blocked_wheel_strokes->push_back(w.id);
                 const auto limit=v->wheel_steering_limit(w);
                 if(limit>0&&s.blocked_steering_strokes){
+                    const auto envelope=steering_envelope_clear(w,stroke_solids,limit);
+                    if(envelope&&*envelope)continue;
                     const auto turning=sampled_steering_stroke_blocked(w,stroke_solids,limit);
-                    if(!turning)s.blocked_steering_strokes.reset();
+                    if(!turning){s.blocked_steering_strokes.reset();s.uncertified_steering_strokes.reset();}
                     else if(*turning)s.blocked_steering_strokes->push_back(w.id);
+                    else if(s.uncertified_steering_strokes)s.uncertified_steering_strokes->push_back(w.id);
                 }
             }
             if(auto loads=static_wheels(v->wheels(),s.center,s.mass)){

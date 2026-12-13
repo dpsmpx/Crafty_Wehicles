@@ -60,3 +60,5 @@ Owner decision 13.12.2026: complete the full main roadmap first; no RuStore rest
 S03C CI 49092382859: Linux 74/75, Android/Windows passed. Four 10/20 cm vertical traversals passed; 30 cm stock forward stalled; later tests not reached. S03D adds sampled steering clearance and logged stock/tuned 30 cm capability comparison with strict crawler gate. CI pending. No release.
 
 S03D CI 49094495360 fully green (Linux 75+22 tests, Windows, Android and candidate). S03E fixes LAN/replay wheel mount interpolation parity across topology/metadata transitions, adds reverse dynamic bridge acceptance; pending CI. No release.
+
+S03E CI 49095876332 green. S03F conservative steering envelope and explicit uncertain classification, CI pending. No release.

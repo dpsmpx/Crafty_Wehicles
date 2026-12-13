@@ -118,7 +118,13 @@ inline std::string design_report(const Design& design){
                 report+=std::to_string(s->blocked_steering_strokes->size());
                 for(auto id:*s->blocked_steering_strokes)report+=" #"+std::to_string(id);
             }
-            report+="\nStroke note: Nine steering samples; geometry only";
+            report+="\nUncertified steering strokes: ";
+            if(!s->uncertified_steering_strokes)report+="N/A";
+            else{
+                report+=std::to_string(s->uncertified_steering_strokes->size());
+                for(auto id:*s->uncertified_steering_strokes)report+=" #"+std::to_string(id);
+            }
+            report+="\nStroke note: Clear envelope or nine samples; uncertain is not clear";
             report+="\nSuspension guidance: "+std::string(s->suspension.empty()?"Unavailable for this geometry":"Linear estimate; recompute after tuning");
             for(const auto& w:s->suspension){
                 report+="\nWheel / load (kg) / sag (cm): #"+std::to_string(w.id)+" / "+std::to_string(w.kg)+" / "+std::to_string(w.sag*100);
@@ -174,6 +180,9 @@ inline std::string compare_designs(const Design& saved,const Design& current){
     if(a->blocked_steering_strokes&&b->blocked_steering_strokes)
         row("Blocked steering strokes",static_cast<double>(a->blocked_steering_strokes->size()),static_cast<double>(b->blocked_steering_strokes->size()));
     else report+="\nBlocked steering strokes: N/A";
+    if(a->uncertified_steering_strokes&&b->uncertified_steering_strokes)
+        row("Uncertified steering strokes",static_cast<double>(a->uncertified_steering_strokes->size()),static_cast<double>(b->uncertified_steering_strokes->size()));
+    else report+="\nUncertified steering strokes: N/A";
     if(a->playable&&b->playable){
         row("Powered radiators",static_cast<double>(a->radiators),static_cast<double>(b->radiators));
         row("Heat modules without same-body radiator",static_cast<double>(a->heat_without_radiator),static_cast<double>(b->heat_without_radiator));

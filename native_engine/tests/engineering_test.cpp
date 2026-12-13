@@ -59,6 +59,12 @@ int main(){
         check(neutral&&!*neutral&&left_right&&*left_right,"steering lock reveals obstruction absent at neutral");
         const auto clear_turn=en::sampled_steering_stroke_blocked(wheel,clear,0.72);
         check(clear_turn&&!*clear_turn,"clear sampled steering");
+        const auto certified=en::steering_envelope_clear(wheel,clear,0.72);
+        const auto obstructed=en::steering_envelope_clear(wheel,turning,0.72);
+        check(certified&&*certified&&obstructed&&!*obstructed,"conservative steering envelope");
+        check(!en::steering_envelope_clear(wheel,clear,NAN),"invalid envelope angle");
+        check(s->uncertified_steering_strokes.has_value(),"uncertified report available");
+        check(cv::editor::design_report(*rover).find("Uncertified steering strokes:")!=std::string::npos,"uncertified report exposed");
         check(!en::sampled_steering_stroke_blocked(wheel,clear,-0.1),"invalid steering range rejected");
         check(s->blocked_steering_strokes.has_value(),"steering report available");
         check(cv::editor::design_report(*rover).find("Blocked steering strokes:")!=std::string::npos,"steering report exposed");
