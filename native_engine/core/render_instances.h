@@ -1,5 +1,6 @@
 #pragma once
 #include "render_primitives.h"
+#include "render_scene_values.h"
 namespace cv::render {
 struct PackedInstance {
     // Column-major affine matrix, normal inverse-scale matrix supplied

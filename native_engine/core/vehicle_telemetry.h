@@ -1,5 +1,8 @@
 #pragma once
 #include "vehicle_tire_forces.h"
+#include "energy_runtime.h"
+#include "combat_pulse.h"
+#include "physics_ids.h"
 namespace cv::physics {
 struct WheelState {
     runtime::Id id{};

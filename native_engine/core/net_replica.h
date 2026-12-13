@@ -1,6 +1,7 @@
 #pragma once
 #include "net_visual.h"
 #include "player_id.h"
+#include "physics_ids.h"
 namespace cv::net {
 // No client-supplied pose, damage or outcome fields exist. The client
 // receives visual replicas; authoritative simulation stays on the host.

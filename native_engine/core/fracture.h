@@ -1,7 +1,7 @@
 #pragma once
 #include "rigid_body.h"
+#include "physics_ids.h"
 namespace cv::physics {
-using PartId=std::uint32_t;
 using Bond=std::pair<PartId,PartId>;
 inline Bond bond(PartId a,PartId b){return std::minmax(a,b);}
 struct Fragment {

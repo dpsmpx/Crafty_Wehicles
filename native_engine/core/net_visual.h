@@ -51,15 +51,32 @@ inline constexpr std::uint32_t wheel_mount_extension=0x31534d57u; // WMS1
 inline bool valid_wheel_mounts(const render::Scene& scene){
     if(scene.wheel_mounts.empty())return true;
     if(scene.wheel_mounts.size()>scene.instances.size()||scene.wheel_mounts.size()>2048)return false;
+    const auto valid_mount=[](const render::WheelMountVisual& wheel,Vec3 hub){
+        return bounded(wheel.attachment,10000)&&bounded(wheel.mount,10000)&&bounded(wheel.hub,10000)&&
+            std::abs(norm(wheel.attachment-wheel.mount)-0.5)<=0.005&&
+            norm(wheel.hub-wheel.mount)<=1.81&&norm(wheel.hub-hub)<=0.005;
+    };
+    const auto by_key=[](const auto& a,const auto& b){return a.key<b.key;};
+    if(std::is_sorted(scene.instances.begin(),scene.instances.end(),by_key)&&
+       std::is_sorted(scene.wheel_mounts.begin(),scene.wheel_mounts.end(),by_key)){
+        // Linear merge, no tree allocations for canonical scenes.
+        auto hub=scene.instances.begin();
+        const render::Key* previous=nullptr;
+        for(const auto& wheel:scene.wheel_mounts){
+            if(previous&&*previous==wheel.key)return false;
+            previous=&wheel.key;
+            while(hub!=scene.instances.end()&&hub->key<wheel.key)++hub;
+            if(hub==scene.instances.end()||hub->key!=wheel.key||hub->key.kind!=render::Kind::wheel||
+               !valid_mount(wheel,hub->shape.center))return false;
+        }
+        return true;
+    }
     std::map<render::Key,Vec3> hubs;
     for(const auto& instance:scene.instances)if(instance.key.kind==render::Kind::wheel)hubs.emplace(instance.key,instance.shape.center);
     std::set<render::Key> seen;
     for(const auto& wheel:scene.wheel_mounts){
         auto it=hubs.find(wheel.key);
-        if(it==hubs.end()||!seen.insert(wheel.key).second||
-           !bounded(wheel.attachment,10000)||!bounded(wheel.mount,10000)||!bounded(wheel.hub,10000)||
-           std::abs(norm(wheel.attachment-wheel.mount)-0.5)>0.005||
-           norm(wheel.hub-wheel.mount)>1.81||norm(wheel.hub-it->second)>0.005)return false;
+        if(it==hubs.end()||!seen.insert(wheel.key).second||!valid_mount(wheel,it->second))return false;
     }
     return true;
 }
@@ -148,7 +165,8 @@ inline std::optional<Bytes> encode_visual_snapshot(Snapshot s){
     auto visual=encode_visual(s.scene,electrical);if(!visual)return std::nullopt;
     constexpr std::size_t publication_limit=max_snapshot-16*1024;
     if(17+base->size()+visual->size()>publication_limit)return base;
-    Writer w;w.header(electrical?Kind::snapshot_visual_state:Kind::snapshot_visual,s.epoch);w.u32(static_cast<std::uint32_t>(base->size()));
+    Writer w;w.reserve(17+base->size()+visual->size());
+    w.header(electrical?Kind::snapshot_visual_state:Kind::snapshot_visual,s.epoch);w.u32(static_cast<std::uint32_t>(base->size()));
     auto out=w.finish();out.insert(out.end(),base->begin(),base->end());out.insert(out.end(),visual->begin(),visual->end());
     return out;
 }

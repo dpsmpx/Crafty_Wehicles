@@ -20,6 +20,7 @@ using Bytes=std::vector<std::uint8_t>;
 class Writer {
     Bytes out_;
 public:
+    void reserve(std::size_t count){out_.reserve(count);}
     void u8(std::uint8_t x){out_.push_back(x);}
     void u32(std::uint32_t x){for(unsigned i=0;i<4;++i)u8(static_cast<std::uint8_t>(x>>(8*i)));}
     void u64(std::uint64_t x){for(unsigned i=0;i<8;++i)u8(static_cast<std::uint8_t>(x>>(8*i)));}

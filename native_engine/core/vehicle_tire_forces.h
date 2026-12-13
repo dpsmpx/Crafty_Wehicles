@@ -1,13 +1,5 @@
 #pragma once
-#include "scene_wheel_contact.h"
-#include "map_objects.h"
-#include "logic_runtime.h"
-#include "transmission.h"
-#include "fracture.h"
-#include "frame_fracture.h"
-#include "frame_multi.h"
-#include "thermal_runtime.h"
-#include "combat_pulse.h"
+#include "rigid_body.h"
 #include "driver_input.h"
 namespace cv::physics {
 // Progressive bump stop supplements the existing linear spring only

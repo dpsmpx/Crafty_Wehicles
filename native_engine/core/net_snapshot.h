@@ -1,7 +1,7 @@
 #pragma once
 #include "net_wire.h"
-#include "arena_scene.h"
-#include "coop_cargo.h"
+#include "render_scene_values.h"
+#include <set>
 namespace cv::net {
 struct Snapshot {
     std::uint64_t epoch{},tick{};
@@ -18,15 +18,31 @@ inline bool valid(const render::Instance& i){
 }
 inline bool valid(const Snapshot& s){
     if(!s.epoch||s.scene.instances.size()>2048||s.scene.ropes.size()>256||s.scene.springs.size()>256)return false;
-    std::set<render::Key> keys;
-    for(const auto& i:s.scene.instances)if(!valid(i)||!keys.insert(i.key).second)return false;
+    // Captured/decoded scenes normally arrive sorted. Validate each
+    // entry regardless of order; only allocate the duplicate index on
+    // the legacy unsorted path. Adjacent duplicates always fail.
+    bool sorted=true;
+    const render::Key* previous=nullptr;
+    for(const auto& i:s.scene.instances){
+        if(!valid(i))return false;
+        if(previous){
+            if(*previous==i.key)return false;
+            if(i.key<*previous)sorted=false;
+        }
+        previous=&i.key;
+    }
+    if(!sorted){
+        std::set<render::Key> keys;
+        for(const auto& i:s.scene.instances)if(!keys.insert(i.key).second)return false;
+    }
     for(const auto* links:{&s.scene.ropes,&s.scene.springs})
         for(const auto& l:*links)if(!bounded(l.a,10000)||!bounded(l.b,10000))return false;
     return true;
 }
 inline std::optional<Bytes> encode(const Snapshot& s){
     if(!valid(s))return std::nullopt;
-    Writer w;w.header(Kind::snapshot,s.epoch);w.u64(s.tick);
+    Writer w;w.reserve(33+s.scene.instances.size()*90+(s.scene.ropes.size()+s.scene.springs.size())*24);
+    w.header(Kind::snapshot,s.epoch);w.u64(s.tick);
     w.u32(static_cast<std::uint32_t>(s.scene.instances.size()));
     w.u32(static_cast<std::uint32_t>(s.scene.ropes.size()));w.u32(static_cast<std::uint32_t>(s.scene.springs.size()));
     for(const auto& i:s.scene.instances){

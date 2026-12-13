@@ -1,9 +1,9 @@
 #pragma once
 #include "collision.h"
+#include "physics_ids.h"
 #include "actuator_joint.h"
 #include <chrono>
 namespace cv::physics {
-using BodyId=std::uint32_t;
 struct Pin {
     BodyId a{},b{};
     Vec3 local_a{},local_b{};

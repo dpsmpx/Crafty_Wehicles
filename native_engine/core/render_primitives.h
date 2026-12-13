@@ -1,7 +1,9 @@
 #pragma once
-#include "render_scene.h"
+#include "convex_shape.h"
+#include "terrain.h"
 #include "material_texture.h"
 namespace cv::render {
+using namespace cv::physics;
 using UV=std::array<double,2>;
 // Stable shader mapping IDs. UVs are authored on unit primitives;
 // actual repeat density is derived from the instance half extents.

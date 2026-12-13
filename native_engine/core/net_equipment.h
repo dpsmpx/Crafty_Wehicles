@@ -1,5 +1,7 @@
 #pragma once
 #include "net_visual.h"
+#include "map_definition.h"
+#include "physics_ids.h"
 namespace cv::net {
 enum class EquipmentAction:std::uint8_t {
     attach,release,reel_in,reel_out,reel_stop,grip_close,grip_open,mechanism_min,mechanism_mid,mechanism_max,mechanism_hold,shift_up,shift_down,pulse_fire,pulse_reload,service
