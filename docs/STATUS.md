@@ -52,3 +52,5 @@ S02E CI 49081369521: Linux 74/75, gallery fixture count mismatch; Windows and An
 S02F CI 49083692830: Linux 74/75 (remaining stale hard-coded material catalog count), Windows and Android green. S03A removes redundant fixed count, adds geometry-only clearance and angle diagnostics, design comparison, reverse loaded ramp and asymmetric ballast regressions. CI pending.
 
 S03A CI 49085337947 Linux 74/75 (asymmetric instantaneous wheel-load assertion), Android/Windows green; six loaded ramps passed both directions. S03B adds mirrored averaged load measurement and diagnostic logging, static per-wheel load/sag and bounded advisory spring/damping estimates in editor. CI pending.
+
+S03B CI [49087294772](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49087294772) success; main 44ffdd3, открытых PR нет. Последний опубликованный выпуск на 13.12.2026 — v0.1.7. [CV-STORE: аудит готовности, RuStore, монетизация и другие площадки](STORE_RELEASE_PLAN.md). Документация, не релиз и не подтверждение модерации.

@@ -43,3 +43,6 @@ UX-S13: integrate green S12, cross-page layout editing and direct page chooser, 
 HUD accepted by user in play. Shift development to [suspension roadmap](SUSPENSION_ROADMAP.md). CV-SUS-01 implements adjustable hub drop and physical/editor mount geometry; CV-SUS-02 standalone axle/hub parts and paired tuning; CV-SUS-03 advanced optional suspension and obstacle acceptance. No content unrelated to running gear. CI pending.
 
 CV-SUS-02A/B: fix S01 CI and add keyed LAN/replay mount visuals plus two standalone hub mount parts with lateral ports. Next: paired axle tuning, crossmember and bridge tests. CI pending.
+
+## CV-STORE — подготовка публикации (13.12.2026)
+[SUS-03B CI 49087294772](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49087294772) полностью зелёный. До публичного выпуска: интеграция, фактическая приёмка подвески/Android/LAN, магазинный профиль и соблюдение правил. [Исследование RuStore, монетизации и других площадок](STORE_RELEASE_PLAN.md) — обязательный релизный чек-лист; не создавать платную карточку, не включать SDK и не публиковать без решения автора. Приоритет P0 из исследования не заменяет подробную дорожную карту подвески.
