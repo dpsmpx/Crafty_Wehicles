@@ -153,19 +153,24 @@ inline Vec3 tire_contact_point(const Box& tire,const Box& obstacle,Vec3 normal){
 // Tick-local geometry snapshot for the private-world wheel prepass.
 // Construct after topology updates, before accumulating wheel forces.
 // Preserve obstacle ID order and the caller's prop order (even duplicates).
-// No cached body pointers, velocities or state survive the prepass.
+// No cached body pointers or velocities; values are rebuilt before use.
 struct TireObstacleCache {
     struct StaticShape {BodyId id;Box box;Aabb area;};
     struct DynamicShape {BodyId id;Compound shape;std::vector<Aabb> areas;};
     std::vector<StaticShape> obstacles;
     std::vector<DynamicShape> dynamic;
-    TireObstacleCache(const World& world,const std::vector<BodyId>& props){
-        obstacles.reserve(world.obstacles().size());dynamic.reserve(props.size());
+    TireObstacleCache()=default;
+    TireObstacleCache(const World& world,const std::vector<BodyId>& props){rebuild(world,props);}
+    void rebuild(const World& world,const std::vector<BodyId>& props){
+        obstacles.clear();obstacles.reserve(world.obstacles().size());
         for(const auto& [id,box]:world.obstacles())obstacles.push_back({id,box,bounds(box)});
+        dynamic.resize(props.size());
+        std::size_t used=0;
         for(auto id:props)if(const auto* body=world.body(id)){
-            auto& row=dynamic.emplace_back(DynamicShape{id,{},{}});
+            auto& row=dynamic[used++];row.id=id;
             collider_into(row.shape,*body,body->pose(),&row.areas);
         }
+        dynamic.resize(used);
     }
 };
 template<class Visit>

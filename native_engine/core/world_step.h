@@ -34,7 +34,7 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         // The collision passes precede constraint solving, and do not
         // change joint topology. Build exact unordered pair exclusions
         // once per tick rather than scanning every pin and actuator per pair.
-        std::vector<std::pair<BodyId,BodyId>> collision_exclusions;
+        auto& collision_exclusions=scratch_.exclusions;collision_exclusions.clear();
         collision_exclusions.reserve(pins_.size()+actuators_.size());
         const auto collect_exclusions=[&](const auto& links){
             for(const auto& link:links)if(!link.broken&&link.b)
@@ -103,7 +103,8 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         const auto integrated=Clock::now();
         report.integrate_ms=ms(started,integrated);
         contacts_.clear();
-        std::vector<std::pair<std::size_t,Impact>> candidates;
+        auto& candidates=scratch_.candidates;candidates.clear();
+        auto& shape_candidates=scratch_.shape_candidates;shape_candidates.clear();
         std::set<std::pair<BodyId,BodyId>> swept_pairs;
         if(ccd_enabled_){
             struct Motion {Vec3 delta{};bool linear=true,angular=false;Pose from{},to{};};
@@ -127,23 +128,23 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                 // Sweep broad phase uses the union of endpoint bounds.
                 // Fixed-orientation tests are limited to significant relative
                 // displacement. One earliest event per body per tick.
-                std::vector<Compound> starts;std::vector<Aabb> swept;
-                std::vector<std::vector<Aabb>> swept_boxes;
+                auto& starts=scratch_.starts;starts.resize(proxies.size());
+                auto& swept=scratch_.swept;swept.clear();
+                auto& swept_boxes=scratch_.swept_boxes;swept_boxes.resize(proxies.size());
                 std::vector<BoxIndex> swept_indices(proxies.size());
                 std::vector<bool> swept_index_ready(proxies.size(),false);
-                std::vector<std::size_t> shape_candidates;
-                starts.reserve(proxies.size());swept.reserve(proxies.size());swept_boxes.reserve(proxies.size());
+                swept.reserve(proxies.size());
                 for(std::size_t k=0;k<proxies.size();++k){
                     const auto& p=proxies[k];
-                    auto& start=starts.emplace_back();
-                    auto& boxes=swept_boxes.emplace_back();
+                    auto& start=starts[k];
+                    auto& boxes=swept_boxes[k];
                     if(p.body){
                         collider_into(start,*p.body,p.body->previous_pose(),&boxes);
                     }else{
                         start=p.shape;
                         start.boxes.front().center=start.boxes.front().center-motion[k].delta;
                         start.bounds=bounds(start.boxes.front());
-                        boxes.push_back(start.bounds);
+                        boxes.assign(1,start.bounds);
                     }
                     // Previous-pose per-shape bounds are consumed in place.
                     // Dynamic current bounds were already computed above;
@@ -168,7 +169,7 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                 std::vector<Event> events;
                 // Stable sweep-and-prune over swept bounds, rather than a
                 // quadratic scan of all static and dynamic proxies.
-                std::vector<std::size_t> order;
+                auto& order=scratch_.order;order.clear();
                 order.reserve(proxies.size());for(std::size_t k=0;k<proxies.size();++k)order.push_back(k);
                 std::sort(order.begin(),order.end(),[&](auto a,auto b){
                     return swept[a].low.x==swept[b].low.x?proxies[a].id<proxies[b].id:swept[a].low.x<swept[b].low.x;
@@ -320,11 +321,9 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                 p.index=&cached.index;
             }else if(p.body)shape_indices_.erase(p.id);
         }
-        std::vector<std::size_t> shape_candidates;
-        // One bounded contact buffer reused across pairs; solver constraints
-        // own their geometry before the next pair clears this scratch.
-        std::vector<BoxContact> best;
-        best.reserve(8);
+        // One bounded contact buffer reused across ticks and pairs.
+        // Solver constraints own their geometry before scratch is reused.
+        auto& best=scratch_.best;best.clear();best.reserve(8);
         std::sort(proxies.begin(),proxies.end(),[](const auto& a,const auto& b){return a.shape.bounds.low.x==b.shape.bounds.low.x?a.id<b.id:a.shape.bounds.low.x<b.shape.bounds.low.x;});
         for(std::size_t i=0;i<proxies.size();++i)for(std::size_t j=i+1;j<proxies.size();++j){
             auto& x=proxies[i];auto& y=proxies[j];
@@ -362,7 +361,7 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                     support=std::abs(dot(vb-va,hit->normal))<1;
                 }
                 if(support){
-                    for(auto point:face_manifold(a->shape.boxes[u],b->shape.boxes[v],*hit))collect_contact(point);
+                    for(auto point:face_manifold_into(scratch_.manifold,a->shape.boxes[u],b->shape.boxes[v],*hit))collect_contact(point);
                 }else collect_contact(*hit);
             }
             }
@@ -409,7 +408,7 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         // vertical stack contacts; otherwise the upper load pushes a base
         // downward after its ground velocity has already been resolved.
         if(!ground||!linked.empty())stack_ground.clear();
-        std::vector<BodyId> grounded_stack;
+        auto& grounded_stack=scratch_.grounded_stack;grounded_stack.clear();
         for(auto id:stack_ground)if(report.ground_reports.at(id).contacts>0)grounded_stack.push_back(id);
         // Resolve body addresses once, after collision correction.
         // No body or joint container is mutated structurally during solve.
@@ -445,6 +444,7 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         }
         report.solve_ms=ms(contacts_end,Clock::now());
         for(auto& [index,event]:candidates){event.impulse=contacts_[index].accumulated;impact(event);}
+        report.impacts.reserve(strongest.size());
         for(const auto& [key,event]:strongest){(void)key;report.impacts.push_back(event);}
         std::sort(report.impacts.begin(),report.impacts.end(),[](const auto& a,const auto& b){return a.severity()>b.severity();});
         if(report.impacts.size()>64)report.impacts.resize(64);

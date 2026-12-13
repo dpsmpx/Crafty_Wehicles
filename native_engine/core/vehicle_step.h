@@ -78,7 +78,7 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         steer_+=std::clamp(target-steer_,-3.3*dt,3.3*dt);
         VehicleReport report;
         report.motor_force=available;report.requested_energy=energy_.requested();report.delivered_energy=energy_.delivered();report.gear=gear.gear;
-        auto supports=props_;
+        auto& supports=scratch_.supports;supports.assign(props_.begin(),props_.end());
         if(shared_)for(const auto& [id,body]:world_->bodies()){
             (void)body;if(!clusters_.contains(id))supports.push_back(id);
         }
@@ -106,18 +106,18 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         // zero-load contacts as a conservative bound. Shared worlds still
         // use the previous per-vehicle bound until a global contact pass exists.
         const bool cache_contacts=transmission_.rotational()&&!shared_&&(!supports.empty()||!world_->obstacles().empty());
-        std::vector<std::optional<SceneWheelHit>> cached_contacts;
-        std::vector<std::optional<TireSideHit>> cached_sides;
+        auto& cached_contacts=scratch_.contacts;cached_contacts.clear();
+        auto& cached_sides=scratch_.sides;cached_sides.clear();
         std::map<BodyId,std::size_t> support_counts,side_counts;
         // Per-vehicle cap across all wheel/obstacle angular SAT probes.
         std::size_t tire_angular_budget=512;
         if(cache_contacts){
             // All geometry queries happen before any wheel force is applied.
             // Avoid building a snapshot for zero/one live wheel.
-            std::optional<TireObstacleCache> geometry_cache;
-            if(std::count_if(wheels_.begin(),wheels_.end(),[&](const auto& wheel){return energy_.alive(wheel.id);})>1)
-                geometry_cache.emplace(*world_,supports);
-            const auto* geometry=geometry_cache?&*geometry_cache:nullptr;
+            const TireObstacleCache* geometry=nullptr;
+            if(std::count_if(wheels_.begin(),wheels_.end(),[&](const auto& wheel){return energy_.alive(wheel.id);})>1){
+                scratch_.geometry.rebuild(*world_,supports);geometry=&scratch_.geometry;
+            }
             cached_contacts.resize(wheels_.size());
             cached_sides.resize(wheels_.size());
             for(std::size_t k=0;k<wheels_.size();++k){

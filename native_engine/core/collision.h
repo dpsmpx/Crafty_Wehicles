@@ -114,8 +114,14 @@ inline std::optional<BoxContact> intersect(const Box& a,const Box& b){
 // Clip the incident box face against the four side planes of the reference
 // face. Keep SAT's normal and use midpoint contacts at the actual overlap.
 // Edge-axis contacts and non-box shapes retain the representative fallback.
-inline std::vector<BoxContact> face_manifold(const Box& a,const Box& b,const BoxContact& hit){
-    if(a.kind!=ShapeKind::box||b.kind!=ShapeKind::box)return {hit};
+struct FaceManifoldScratch {
+    std::vector<Vec3> polygon,next;
+    std::vector<BoxContact> contacts;
+};
+// Rebuild all values on every call; retained storage is not a contact cache.
+inline const std::vector<BoxContact>& face_manifold_into(FaceManifoldScratch& scratch,const Box& a,const Box& b,const BoxContact& hit){
+    auto& result=scratch.contacts;result.clear();
+    if(a.kind!=ShapeKind::box||b.kind!=ShapeKind::box){result.push_back(hit);return result;}
     const auto face_axis=[](const Box& s,Vec3 n){
         std::size_t best=0;
         for(std::size_t i=1;i<3;++i)
@@ -124,7 +130,7 @@ inline std::vector<BoxContact> face_manifold(const Box& a,const Box& b,const Box
     };
     const auto ai=face_axis(a,hit.normal),bi=face_axis(b,hit.normal);
     const double ad=std::abs(dot(a.axes[ai],hit.normal)),bd=std::abs(dot(b.axes[bi],hit.normal));
-    if(std::max(ad,bd)<1-1e-8)return {hit};
+    if(std::max(ad,bd)<1-1e-8){result.push_back(hit);return result;}
     const bool reference_a=ad>=bd;
     const auto& ref=reference_a?a:b;
     const auto& inc=reference_a?b:a;
@@ -134,10 +140,12 @@ inline std::vector<BoxContact> face_manifold(const Box& a,const Box& b,const Box
     const auto rc=ref.center+ref.axes[ri]*(dot(ref.axes[ri],n)>0?rh[ri]:-rh[ri]);
     const auto ic=inc.center+inc.axes[ii]*(dot(inc.axes[ii],n)>0?-ih[ii]:ih[ii]);
     const auto iu=inc.axes[(ii+1)%3]*ih[(ii+1)%3],iv=inc.axes[(ii+2)%3]*ih[(ii+2)%3];
-    std::vector<Vec3> polygon{ic-iu-iv,ic+iu-iv,ic+iu+iv,ic-iu+iv};
+    auto& polygon=scratch.polygon;
+    auto& next=scratch.next;
+    polygon.assign({ic-iu-iv,ic+iu-iv,ic+iu+iv,ic-iu+iv});
     const auto clip=[&](Vec3 axis,double limit){
         if(polygon.empty())return;
-        std::vector<Vec3> next;
+        next.clear();
         next.reserve(8);
         auto prev=polygon.back();
         double dp=dot(prev-rc,axis)-limit;
@@ -147,7 +155,7 @@ inline std::vector<BoxContact> face_manifold(const Box& a,const Box& b,const Box
             if(dc<=0)next.push_back(point);
             prev=point;dp=dc;
         }
-        polygon=std::move(next);
+        polygon.swap(next);
     };
     for(std::size_t i=0;i<3;++i)if(i!=ri){
         clip(ref.axes[i],rh[i]);
@@ -156,7 +164,6 @@ inline std::vector<BoxContact> face_manifold(const Box& a,const Box& b,const Box
     // Clip also against the contact plane, so tilted incident faces can
     // contribute their penetrating region rather than only original corners.
     clip(n,0);
-    std::vector<BoxContact> result;
     result.reserve(8);
     for(auto p:polygon){
         const double depth=std::max(0.0,-dot(p-rc,n));
@@ -166,8 +173,14 @@ inline std::vector<BoxContact> face_manifold(const Box& a,const Box& b,const Box
         for(const auto& old:result)if(norm(old.point-point)<1e-7){duplicate=true;break;}
         if(!duplicate&&result.size()<8)result.push_back({hit.normal,point,std::min(depth,hit.depth)});
     }
-    if(result.empty())return {hit};
+    if(result.empty())result.push_back(hit);
     return result;
+}
+// Value-returning compatibility API for callers without scratch.
+inline std::vector<BoxContact> face_manifold(const Box& a,const Box& b,const BoxContact& hit){
+    FaceManifoldScratch scratch;
+    face_manifold_into(scratch,a,b,hit);
+    return std::move(scratch.contacts);
 }
 struct SweepHit {double fraction;Vec3 normal,point;};
 // Continuous SAT for translation of fixed-orientation convex shapes.

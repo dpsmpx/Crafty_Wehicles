@@ -369,6 +369,22 @@ int main(){
             check(std::abs(w.longitudinal-f.longitudinal)<1e-8&&std::abs(w.lateral-f.lateral)<1e-8,"actual support contact count controls both tire axes");
         }
     }
+    // Scratch rebuild retains storage but never stale IDs or geometry.
+    {
+        World world;
+        auto body=Body::box({0,1,0},{0.5,0.5,0.5},20);
+        check(body&&world.add_body(7,std::move(*body))&&world.add_obstacle(9,{3,1,0},{1,1,1}),"scratch geometry fixture");
+        TireObstacleCache cache(world,{7,7,999});
+        check(cache.dynamic.size()==2&&cache.obstacles.size()==1,"cache preserves valid duplicate prop order");
+        const auto capacity=cache.dynamic.front().shape.boxes.capacity();
+        check(world.body(7)->reset({{2,1,0},{}},{}),"move scratch support");
+        cache.rebuild(world,{7});
+        check(cache.dynamic.size()==1&&cache.dynamic.front().id==7&&cache.dynamic.front().shape.boxes.capacity()==capacity,"reuse compound storage");
+        check(std::abs(cache.dynamic.front().shape.boxes.front().center.x-2)<1e-12,"rebuild moved geometry");
+        check(world.remove_bodies({7})&&world.remove_obstacle(9),"remove scratch support");
+        cache.rebuild(world,{7});
+        check(cache.dynamic.empty()&&cache.obstacles.empty(),"no stale geometry after removal");
+    }
     // A real dynamic curb at the same pose as the established static
     // side-contact fixture. Predict forces from the pre-step geometry.
     for(double mass:{5.0,100.0}){

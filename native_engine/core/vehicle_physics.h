@@ -9,6 +9,7 @@
 #include "thermal_runtime.h"
 #include "combat_pulse.h"
 #include "vehicle_telemetry.h"
+#include "vehicle_step_scratch.h"
 namespace cv::physics {
 class Arena;
 class Vehicle {
@@ -236,6 +237,7 @@ class Vehicle {
     runtime::Logic logic_;
     Transmission transmission_;
     std::vector<WheelState> wheels_;
+    VehicleStepScratch scratch_;
     struct Motor {runtime::Id id;double force,draw;bool electric;};
     std::vector<Motor> motors_;
     std::vector<runtime::Id> lamps_;
@@ -710,7 +712,7 @@ private:
 public:
     std::optional<VehicleReport> step(double dt,DriverInput input={},const Ground& ground={}){
         if(shared_)return std::nullopt; // shared worlds are stepped only by Arena
-        std::vector<WheelSideSweep> wheel_sweeps;
+        auto& wheel_sweeps=scratch_.wheel_sweeps;wheel_sweeps.clear();
         auto report=prepare_step(dt,input,ground,&wheel_sweeps);if(!report)return std::nullopt;
         auto result=world_->step(dt,{0,-9.81,0},&ground,wheel_sweeps);if(!result)return std::nullopt;
         finish_step(*report,*result);

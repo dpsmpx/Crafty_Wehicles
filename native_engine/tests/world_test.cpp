@@ -13,6 +13,20 @@ int main(){
     auto a=make_box({0,0,0},{0.5,0.5,0.5}),b=make_box({0.8,0,0},{0.5,0.5,0.5});
     check(a&&b,"boxes");
     auto hit=intersect(*a,*b);check(hit&&near(hit->depth,0.2)&&near(hit->normal.x,1),"SAT face");
+    FaceManifoldScratch manifold_scratch;
+    const auto& face=face_manifold_into(manifold_scratch,*a,*b,*hit);
+    check(face.size()==4,"four face contacts");
+    const auto capacity=face.capacity();
+    const auto expected=face;
+    for(int k=0;k<20;++k){
+        const auto& repeated=face_manifold_into(manifold_scratch,*a,*b,*hit);
+        check(repeated.size()==expected.size()&&repeated.capacity()==capacity,"manifold storage reused");
+        for(std::size_t i=0;i<repeated.size();++i)
+            check(norm(repeated[i].point-expected[i].point)<1e-12&&near(repeated[i].depth,expected[i].depth),"manifold order and depth");
+    }
+    auto cylinder=make_cylinder({0.8,0,0},0.5,0.5);
+    check(cylinder&&face_manifold_into(manifold_scratch,*a,*cylinder,*hit).size()==1,"fallback clears old manifold");
+    check(face_manifold_into(manifold_scratch,*a,*b,*hit).size()==4,"manifold rebuild after fallback");
     auto rotated=make_box({1.1,0,0},{0.5,0.5,0.5},rotation_delta({0,1,0},std::acos(-1.0)/4));
     check(rotated&&intersect(*a,*rotated),"rotated intersection");
     auto distant=make_box({2,0,0},{0.5,0.5,0.5});check(distant&&!intersect(*a,*distant),"separation");

@@ -1,5 +1,6 @@
 #pragma once
 #include "world_types.h"
+#include "world_step_scratch.h"
 namespace cv::physics {
 // Reference world with stable numeric IDs, sweep-and-prune on body AABBs,
 // compound-cell SAT, bounded per-pair contacts and a bilateral point joint.
@@ -19,6 +20,7 @@ class World {
     std::vector<Rope> ropes_;
     std::vector<Spring> springs_;
     std::vector<ContactConstraint> contacts_;
+    WorldStepScratch scratch_;
     CollisionMaterial material_{};
     bool sleep_enabled_=true,ccd_enabled_=true,angular_ccd_enabled_=true,shape_index_enabled_=true,static_cache_enabled_=true;
     using Stack=std::map<BodyId,BodyId>; // child -> support; 0 = ground/static

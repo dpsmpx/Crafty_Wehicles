@@ -15,6 +15,7 @@ class Arena {
     std::uint64_t tick_{};
     BodyId sandbox_next_=900000;
     std::vector<play::SandboxObject> sandbox_objects_;
+    std::vector<std::pair<PlayerId,PulseTrace>> shot_scratch_;
     PlayerId sandbox_operator_{};
     std::size_t sandbox_base_bridges_{},sandbox_base_objects_{};
     Arena(World w,Ground g):world_(std::make_shared<World>(std::move(w))),ground_(std::move(g)){}
@@ -329,11 +330,11 @@ public:
         for(auto& [id,v]:vehicles_)v.finish_step(out.vehicles.at(id),*report);
         // Resolve every player's pulse against the same post-step scene
         // before any pulse damage changes topology.
-        std::vector<std::pair<PlayerId,PulseTrace>> shots;
+        auto& shots=shot_scratch_;shots.clear();
         for(auto& [id,v]:vehicles_){
             auto batch=v.collect_pulses(ground_,dt);out.vehicles.at(id).pulses=batch.size();out.vehicles.at(id).pulse_activations=v.activations_;
-            out.vehicles.at(id).pulse_events=batch;
-            for(auto& shot:batch)shots.emplace_back(id,shot);
+            for(const auto& shot:batch)shots.emplace_back(id,shot);
+            out.vehicles.at(id).pulse_events=std::move(batch);
         }
         for(const auto& [id,shot]:shots){
             auto& source=vehicles_.at(id);

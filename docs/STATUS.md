@@ -76,3 +76,5 @@ CV-OPT-02 CI 49108144771 success. CV-OPT-03 split vehicle physics and render mes
 CV-OPT-03 CI 49109649090 success. CV-OPT-04: world types/joints/topology/step, network wire/snapshot/visual/equipment/competition/roster/host/replica, LAN handshake/host/client. Baseline comparison recorded, no causal performance claim. CI pending. No release.
 
 CV-OPT-04 CI 49111235905 success. CV-OPT-05 lightweight protocol headers, direct includes, separated server repair account and standalone regression. CI pending. No release.
+
+CV-OPT-06 CI 49116223032 success. CV-OPT-07 reusable world/vehicle/contact/CCD/arena value buffers with regression tests; CI pending. No release.
