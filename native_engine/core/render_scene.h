@@ -40,7 +40,8 @@ struct Scene {
     std::vector<Instance> instances;
     std::vector<Segment> ropes;
     std::vector<Segment> springs;
-    // Local-only render metadata. Archive/network formats remain unchanged.
+    // Presentation metadata; visual replay and LAN envelopes carry it.
+    // Base snapshots intentionally omit it.
     std::vector<Segment> actuator_rods;
     std::vector<WheelMountVisual> wheel_mounts;
 };

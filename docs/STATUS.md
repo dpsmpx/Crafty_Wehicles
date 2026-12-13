@@ -42,3 +42,5 @@ S01 host 73/75; Android passed; Windows failed C4456. S02A fixes the three obser
 CV-SUS-02B adds first standalone mounts on top of S02A. Tests and integration pending. No release.
 
 CV-SUS-02C: Windows run 49078319107 failed 2/22 load tests (full alpine ascent and desert circuit), while Windows LAN/network/audio 29/29 and Android passed. Candidate moderate +20 cm offroad factory drop, clearance regression and orientation telemetry; full CI pending. Main unchanged. No release.
+
+CV-SUS-02D: S02C run 49079132554 Android green, host 74/75 (legacy CRF1 fixture), Windows network/audio 29/29 and load 21/22. Alpine ascent and crossing completed with gold; desert remained nose-down (forward_y=-1, up_y≈0). Preserve +20 cm factory lift, swap standard offroad motor with central chassis block for lower/central mass without changing occupied cells, total mass or power. Added real gravel brake and static mass-distribution tests; corrected old replay fixture, mount roundtrip/interpolation validation and WMS1 frame budget. CI pending. No merge/release.

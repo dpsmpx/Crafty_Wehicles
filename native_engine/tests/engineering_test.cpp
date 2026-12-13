@@ -68,6 +68,18 @@ int main(){
     // while leaving higher custom settings available to player-built vehicles.
     {
         auto stock=en::preset("offroad");check(bool(stock),"offroad lift fixture");
+        // Compare with the previous layout, not a different mass or tire set.
+        auto old_layout=*stock;
+        for(auto& p:old_layout.blocks.parts){
+            if(p.kind=="motor_heavy")p.kind="block";
+            else if(p.kind=="block"&&p.anchor.x==0&&p.anchor.y==1&&p.anchor.z==1)p.kind="motor_heavy";
+        }
+        const auto current=en::inspect(*stock),prior=en::inspect(old_layout);
+        check(current&&prior&&current->playable&&prior->playable,"both offroad layouts valid");
+        check(current->mass==prior->mass&&current->motor_power==prior->motor_power&&current->parts==prior->parts,"preserve mass power and part count");
+        check(current->wheelbase==prior->wheelbase&&current->track==prior->track,"preserve wheel geometry");
+        check(current->center.y<prior->center.y-0.1&&std::abs(current->center.z)<std::abs(prior->center.z),"lower and central motor mass");
+        check(current->support_valid&&prior->support_valid&&current->support_margin>prior->support_margin,"improved static support margin");
         auto low=*stock,high=*stock;
         for(auto& p:low.blocks.parts)if(cv::domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=0.0;
         for(auto& p:high.blocks.parts)if(cv::domain::is_wheel(p))p.settings["wheel_config"]["ride_height"]=40.0;
@@ -86,6 +98,21 @@ int main(){
         const auto lift=b->body().world_point({0,0,0}).y-a->body().world_point({0,0,0}).y;
         check(lift>0.15&&lift<0.25,"factory offroad measured flat-ground clearance");
         for(const auto& w:b->wheels())check(w.contact,"factory offroad settled wheel support");
+        // Accelerate and brake through real tire forces on gravel; no pose
+        // resets, artificial stabilization or disabling collision.
+        Ground gravel;gravel.base=Surface::gravel;
+        unsigned ticks=0;
+        while(norm(b->body().velocity())<5.0&&ticks<1800){
+            check(bool(b->step(1.0/120,{1,0,false},gravel)),"offroad acceleration tick");
+            ++ticks;
+        }
+        check(norm(b->body().velocity())>=5.0,"reach route cruising speed before braking");
+        for(int i=0;i<240;++i){
+            check(bool(b->step(1.0/120,{0,0,true},gravel)),"offroad emergency brake tick");
+            check(rotate(b->body().pose().rotation,{0,1,0}).y>0.5,"no nose-over under emergency braking");
+        }
+        check(norm(b->body().velocity())<0.5,"emergency braking stops");
+        for(const auto& w:b->wheels())check(w.contact,"wheel support after braking");
     }
     check(!en::preset("unknown"),"unknown preset");
     check(en::inspect(cv::frame::Design{}).has_value()&&!en::inspect(cv::frame::Design{})->playable,"incomplete diagnostics");

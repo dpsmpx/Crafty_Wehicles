@@ -1165,10 +1165,32 @@ int main(){
     auto old_scene=scene;
     for(auto& i:old_scene.instances){i.visual_id={};i.visual_health=1;i.grip_closed=false;}
     old_scene.actuator_rods.clear();
+    old_scene.wheel_mounts.clear(); // CRF1 predates both visual link extensions.
     auto old_frame=replay::encode_sample({50000,6,0,camera,old_scene});
     check(old_frame&&cv::net::Reader(*old_frame).u32()==replay::frame_magic,"legacy CRF1 frame");
     auto old_decoded=replay::decode_sample(*old_frame);
-    check(old_decoded&&r::batches(old_decoded->scene,0,true).boxes==r::batches(old_decoded->scene).boxes,"legacy replay fallback for parts");
+    check(old_decoded&&old_decoded->scene.wheel_mounts.empty()&&r::batches(old_decoded->scene,0,true).boxes==r::batches(old_decoded->scene).boxes,"legacy replay fallback for parts");
+    check(!scene.wheel_mounts.empty()&&decoded->scene.wheel_mounts.size()==scene.wheel_mounts.size(),"modern replay preserves suspension links");
+    for(std::size_t k=0;k<scene.wheel_mounts.size();++k){
+        const auto& a=scene.wheel_mounts[k];const auto& b=decoded->scene.wheel_mounts[k];
+        check(a.key==b.key&&norm(a.attachment-b.attachment)<1e-5&&norm(a.mount-b.mount)<1e-5&&norm(a.hub-b.hub)<1e-5,"replay suspension endpoint parity");
+    }
+    {
+        auto shifted=scene;
+        const Vec3 delta{0.25,0.1,0.4};
+        for(auto& i:shifted.instances)i.shape.center=i.shape.center+delta;
+        for(auto& w:shifted.wheel_mounts){w.attachment=w.attachment+delta;w.mount=w.mount+delta;w.hub=w.hub+delta;}
+        r::Scene blended;
+        replay::blend_replay_scene(blended,scene,shifted,0.5);
+        check(cv::net::valid_wheel_mounts(blended),"interpolated mount remains attached to interpolated hub");
+        for(std::size_t k=0;k<scene.wheel_mounts.size();++k)
+            check(norm(blended.wheel_mounts[k].hub-scene.wheel_mounts[k].hub-delta*0.5)<1e-8,"interpolated replay hub");
+        auto malformed=scene;
+        malformed.wheel_mounts.push_back(malformed.wheel_mounts.front());
+        check(!replay::encode_sample({50000,6,0,camera,malformed}),"duplicate mount rejected in replay");
+        malformed=scene;malformed.wheel_mounts.front().hub.y+=0.1;
+        check(!replay::encode_sample({50000,6,0,camera,malformed}),"detached mount rejected in replay");
+    }
     // Use a reversed scene and multiple player keys, plus a rod and grip
     // state, to test canonical ordering and bounded metadata parsing.
     r::Scene visual;

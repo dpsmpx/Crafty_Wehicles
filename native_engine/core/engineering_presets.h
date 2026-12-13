@@ -15,9 +15,16 @@ inline std::optional<frame::Design> preset(std::string_view key){
         return domain::add_part(b,kind,at,yaw)==domain::Fault::none;
     };
     const int rear=key=="compact"?0:key=="heavy_hauler"?-2:-1;
-    for(int x=-1;x<=1;++x)for(int z=rear;z<=1;++z)if(!add("block",{x,0,z}))return std::nullopt;
+    // Package the standard offroad motor inside the center of the chassis.
+    // Swap it with an existing structural block: same occupied cells, mass,
+    // power and wheelbase, but lower and more central center of gravity.
+    // Other recipes have equipment layouts that must remain unchanged.
+    const bool low_motor=key=="offroad";
+    for(int x=-1;x<=1;++x)for(int z=rear;z<=1;++z){
+        if(!add(low_motor&&x==0&&z==0?"motor_heavy":"block",{x,0,z}))return std::nullopt;
+    }
     const char* motor=key=="compact"?"motor_light":key=="electric"?"electric_motor":key=="rover"?"motor":"motor_heavy";
-    if(!add("cab",{0,1,0})||!add(motor,{0,1,1}))return std::nullopt;
+    if(!add("cab",{0,1,0})||!add(low_motor?"block":motor,{0,1,1}))return std::nullopt;
     const bool offroad=key=="offroad"||key=="heavy_hauler"||key=="patrol_rover";
     for(int x:{-2,2}){
         for(int z=rear;z<1;++z)if(!add(offroad?"wheel_offroad_drive":"wheel_drive",{x,0,z}))return std::nullopt;

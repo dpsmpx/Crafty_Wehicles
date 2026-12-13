@@ -20,7 +20,10 @@ inline constexpr std::uint32_t frame_detail_magic=0x39465243u; // CRF9
 inline constexpr std::uint32_t frame_ai_layout_magic=0x41465243u; // CRFA: explicit offline arena layout
 inline constexpr std::uint32_t archive_magic=0x31505243u; // CRP1
 inline constexpr std::uint64_t interval_us=50000, duration_limit_us=1800ull*1000000;
-inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u, legacy_frame_limit=scene_frame_limit+512u, frame_limit=scene_frame_limit+1024u;
+// WMS1: eight-byte header plus two uint32 IDs and three float3 endpoints
+// per wheel. Keep the existing 32 MiB total archive limit.
+inline constexpr std::size_t wheel_mount_frame_limit=8u+2048u*44u;
+inline constexpr std::size_t archive_limit=32u*1024u*1024u, scene_frame_limit=net::max_snapshot+64u+2048u*75u+256u*24u+8u+wheel_mount_frame_limit, legacy_frame_limit=scene_frame_limit+512u, frame_limit=scene_frame_limit+1024u;
 inline constexpr std::size_t count_limit=36001;
 using net::Bytes;
 // Same IEEE CRC32 wire value as the original bitwise implementation.
