@@ -27,6 +27,8 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         const auto gear=transmission_.step(command.throttle,signed_speed,dt,command.brake);
         const auto connected=attached_groups();
         const bool cab_alive=energy_.alive(cab_);
+        const bool rotational=transmission_.rotational(),differential=transmission_.differential();
+        const double motor_demand=std::min(1.0,std::abs(gear.demand));
         // Each motor powers its own rigid group. Electrical circuits remain
         // independent across flexible mechanical links.
         std::map<BodyId,double> power;
@@ -35,7 +37,7 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             const auto owner=owners_.at(m.id);
             if(owner!=root_&&!hybrid_)continue;
             const double thermal=heat_.factor(m.id);
-            const double demand=std::min(1.0,std::abs(gear.demand));
+            const double demand=motor_demand;
             const double fraction=m.electric?energy_.consume(m.id,m.draw*demand*thermal*dt):1;
             const double force=m.force*fraction*energy_.health(m.id)*thermal;
             heat_.load(m.id,thermal>0?demand*fraction:0);
@@ -92,20 +94,21 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         std::map<BodyId,std::pair<double,double>> driven_span;
         for(const auto& w:wheels_)if(w.driven&&energy_.alive(w.id)&&power.contains(w.owner)){
             ++driven_count[w.owner];
-            if(transmission_.differential()){
+            if(differential){
                 auto [it,inserted]=driven_span.try_emplace(w.owner,w.mount.x,w.mount.x);
                 if(!inserted){it->second.first=std::min(it->second.first,w.mount.x);it->second.second=std::max(it->second.second,w.mount.x);}
             }
         }
         const auto wheel_angle=[&](const WheelState& w){
-            return !transmission_.differential()&&w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
+            return !differential&&w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
         };
         // In a private world all tire contacts on each external body are
         // known before accumulating forces. Count only live wheels whose
         // chosen supporting geometry belongs to that body; retain geometric
         // zero-load contacts as a conservative bound. Shared worlds still
         // use the previous per-vehicle bound until a global contact pass exists.
-        const bool cache_contacts=transmission_.rotational()&&!shared_&&(!supports.empty()||!world_->obstacles().empty());
+        const bool cache_contacts=rotational&&!shared_&&(!supports.empty()||!world_->obstacles().empty());
+        auto& frames=scratch_.frames;frames.clear();
         auto& cached_contacts=scratch_.contacts;cached_contacts.clear();
         auto& cached_sides=scratch_.sides;cached_sides.clear();
         std::map<BodyId,std::size_t> support_counts,side_counts;
@@ -118,17 +121,16 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             if(std::count_if(wheels_.begin(),wheels_.end(),[&](const auto& wheel){return energy_.alive(wheel.id);})>1){
                 scratch_.geometry.rebuild(*world_,supports);geometry=&scratch_.geometry;
             }
+            frames.resize(wheels_.size());
             cached_contacts.resize(wheels_.size());
             cached_sides.resize(wheels_.size());
             for(std::size_t k=0;k<wheels_.size();++k){
                 const auto& w=wheels_[k];
                 if(!energy_.alive(w.id))continue;
                 const auto& chassis=*world_->body(w.owner);
-                const auto orientation=chassis.pose().rotation;
-                const auto angle=wheel_angle(w);
-                const auto up=rotate(orientation,{0,1,0});
-                const auto forward=rotate(orientation,{std::sin(angle),0,std::cos(angle)});
-                const auto mount=chassis.world_point(w.mount);
+                frames[k]=wheel_contact_frame(chassis,w.mount,wheel_angle(w));
+                const auto& [mount,up,forward,angle]=frames[k];
+                (void)angle;
                 cached_contacts[k]=finite_tire_contact(*world_,ground,mount,up,forward,w.radius,w.rest+w.travel,supports,geometry);
                 if(cached_contacts[k]&&cached_contacts[k]->dynamic_body)++support_counts[cached_contacts[k]->dynamic_body];
                 const auto length=cached_contacts[k]?std::clamp(cached_contacts[k]->hit.length,w.rest-w.travel,w.rest+w.travel):w.rest+w.travel;
@@ -146,24 +148,31 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         for(std::size_t k=0;k<wheels_.size();++k){
             auto& w=wheels_[k];
             auto& chassis=*world_->body(w.owner);
-            const auto orientation=chassis.pose().rotation;
-            const auto up=rotate(orientation,{0,1,0});
+            const bool alive=energy_.alive(w.id);
+            const auto angle=wheel_angle(w);
+            // Prepass frames remain valid because add_force changes neither
+            // pose nor momentum. Dead wheels still get presentation updates.
+            const auto frame=cache_contacts&&alive?frames[k]:wheel_contact_frame(chassis,w.mount,angle);
+            const auto& up=frame.up;
             const double share=w.mass_share;
             w.contact=w.side_contact=false;w.side_penetration=w.side_load=0;w.support_body=0;
             w.load=w.compression=w.longitudinal=w.lateral=w.drive_request=0;
             w.longitudinal_speed=w.lateral_speed=w.friction_utilization=w.bump_penetration=w.slip_speed=w.slip_ratio=0;w.grip_limited=false;
             w.previous_length=w.suspension_length;w.previous_angle=w.angle;w.previous_rotation=w.rotation;
             w.suspension_length=w.rest;
-            w.angle=wheel_angle(w);
-            auto mount=chassis.world_point(w.mount);
+            w.angle=frame.angle;
+            const auto mount=frame.mount;
             w.center=mount-up*w.rest;
-            if(!energy_.alive(w.id)){w.angular_speed=0;continue;}
-            const bool rotational=transmission_.rotational();
+            if(!alive){w.angular_speed=0;continue;}
             const auto request=[&](){
                 double drive=0;
-                if(w.driven&&!gear.brake&&driven_count.contains(w.owner))drive=power.at(w.owner)*gear.demand*gear.multiplier*w.drive/double(driven_count.at(w.owner));
-                if(transmission_.differential()&&driven_span.contains(w.owner)){
-                    const auto [low,high]=driven_span.at(w.owner);
+                if(w.driven&&!gear.brake){
+                    const auto count=driven_count.find(w.owner);
+                    if(count!=driven_count.end())drive=power.at(w.owner)*gear.demand*gear.multiplier*w.drive/double(count->second);
+                }
+                const auto span=driven_span.find(w.owner);
+                if(differential&&span!=driven_span.end()){
+                    const auto [low,high]=span->second;
                     drive*=Transmission::differential_share(w.mount.x,low,high,steer_/0.48);
                 }
                 return drive;
@@ -177,8 +186,7 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
                 w.angular_speed=tire_apply_brake(w.angular_speed,w.inertia,brake_budget);
             }
             const auto free_roll=[&](){if(rotational)w.rotation=std::remainder(w.rotation+w.angular_speed*dt,2*std::acos(-1.0));};
-            const Vec3 local{std::sin(w.angle),0,std::cos(w.angle)};
-            const auto forward=rotate(orientation,local);
+            const auto forward=frame.forward;
             const auto scene=cache_contacts?cached_contacts[k]:finite_tire_contact(*world_,ground,mount,up,forward,w.radius,w.rest+w.travel,supports);
             // Sidewall/curb collision at the mechanically reachable pose,
             // independent of whether the suspension has ground support.
@@ -252,7 +260,7 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             // Bounded per-wheel slip correction; force model (not full
             // rotating tire dynamics). Normalize combined force to friction circle.
             const double resist=(0.04+profile.drag)*share*long_speed;
-            w.drive_request=request();
+            if(!rotational)w.drive_request=request();
             double longitudinal=w.drive_request-resist;
             double side=-lat_speed*share*0.22/dt;
             if(rotational){

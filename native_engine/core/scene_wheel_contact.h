@@ -45,7 +45,11 @@ inline double proximity(const World& world,const Ground& ground,Vec3 start,Vec3 
     double nearest=range;
     auto cast=[&](const Box& box){if(auto h=ray_box(box,start,direction,nearest))nearest=h->distance;};
     for(const auto& [id,box]:world.obstacles()){(void)id;cast(box);}
-    for(const auto& [id,b]:world.bodies()){(void)id;for(const auto& box:collider(b).boxes)cast(box);}
+    Compound shape;
+    for(const auto& [id,b]:world.bodies()){
+        (void)id;collider_into(shape,b,b.pose());
+        for(const auto& box:shape.boxes)cast(box);
+    }
     if(auto fraction=terrain_contact_fraction(ground,start,start+direction*nearest))
         nearest*=*fraction;
     return std::clamp(1-nearest/range,0.0,1.0);
@@ -78,11 +82,13 @@ inline std::optional<SceneWheelHit> dynamic_wheel_contact(const World& world,con
         const double length=hit->distance-radius;
         if(!best||length<best->hit.length)best=SceneWheelHit{{length,hit->point,hit->normal,Surface::asphalt},0,world.kinematic_velocity(id).value_or(Vec3{})};
     }
+    Compound shape;
     for(auto id:props){
         auto* body=world.body(id);if(!body)continue;
         // Map props currently have one convex primitive. Compound vehicle raycasts are not
         // performed here.
-        for(const auto& box:collider(*body).boxes){
+        collider_into(shape,*body,body->pose());
+        for(const auto& box:shape.boxes){
             auto hit=ray_box(box,origin,up*(-1),max_length+radius);
             if(!hit||hit->normal.y<0.15)continue;
             const auto length=hit->distance-radius;
@@ -120,7 +126,7 @@ inline std::optional<WheelHit> tire_ground_contact(const Ground& ground,const Bo
     const auto probe=[&](Vec3 p){
         double hi=best?best->length:max_length,lo=min_length;
         if(vertical){
-            hi=std::max(min_length,(p.y-ground.sample(p).height)/up.y);
+            hi=std::max(min_length,(p.y-ground.height_at(p))/up.y);
             if(hi>(best?best->length:max_length))return;
         }else{
             const auto fraction=terrain_contact_fraction(ground,p-up*lo,p-up*hi);
@@ -133,9 +139,14 @@ inline std::optional<WheelHit> tire_ground_contact(const Ground& ground,const Bo
         const auto q=p-up*hi;const auto sample=ground.sample(q);
         best=WheelHit{hi,{q.x,sample.height,q.z},sample.normal,sample.surface};
     };
-    for(double lane:{0.0,-1.0,1.0})for(const auto v:prism_ring()){
-        if(v.z>1e-8)continue;
-        probe(tire.center+tire.axes[1]*(lane*tire.half.y)+radial_world(tire,v)*tire.half.x);
+    // The radial offset does not depend on tread lane. Preserve the
+    // center/left/right probe order and original floating-point grouping.
+    std::array<Vec3,24> radial{};
+    std::size_t count=0;
+    for(const auto v:prism_ring())if(v.z<=1e-8)radial[count++]=radial_world(tire,v)*tire.half.x;
+    for(double lane:{0.0,-1.0,1.0}){
+        const auto center=tire.center+tire.axes[1]*(lane*tire.half.y);
+        for(std::size_t i=0;i<count;++i)probe(center+radial[i]);
     }
     return best;
 }
@@ -188,8 +199,9 @@ inline void visit_tire_obstacles(const World& world,const std::vector<BodyId>& p
     }
     for(const auto& [id,box]:world.obstacles())if(overlaps(area,bounds(box)))
         visit(box,BodyId{},world.kinematic_velocity(id).value_or(Vec3{}));
+    Compound shape;
     for(auto id:props)if(const auto* body=world.body(id)){
-        const auto shape=collider(*body);
+        collider_into(shape,*body,body->pose());
         if(!overlaps(area,shape.bounds))continue;
         for(const auto& box:shape.boxes)if(overlaps(area,bounds(box)))visit(box,id,Vec3{});
     }
@@ -318,8 +330,9 @@ inline std::optional<TireSideHit> tire_side_sweep(const World& world,const Box& 
             for(const auto& box:row.shape.boxes)visit(box,row.id,body->point_velocity(box.center),body,0);
     }else{
         for(const auto& [id,box]:world.obstacles())visit(box,0,world.kinematic_velocity(id).value_or(Vec3{}),nullptr,id);
+        Compound shape;
         for(auto id:props)if(const auto* body=world.body(id)){
-            const auto shape=collider(*body);
+            collider_into(shape,*body,body->pose());
             for(const auto& box:shape.boxes)visit(box,id,body->point_velocity(box.center),body,0);
         }
     }

@@ -98,3 +98,5 @@ CV-OPT-14 CI 49138562666 success (4/4). CV-OPT-15 optimizes TCP/TLS receive copi
 CV-OPT-15 CI 49140347772 success (4/4). CV-OPT-16 optimizes blueprint footprint/adjacency and BVH query, adds parity tests. CI pending, main unchanged, no release.
 
 CV-OPT-16 CI 49142016326 success (4/4). CV-OPT-17 optimizes terrain sampling and mesh style reuse, adds parity checks. CI pending, main unchanged, no release.
+
+CV-OPT-17 CI 49143188791 success. CV-OPT-18 reduces repeated wheel geometry, terrain, drive lookup and compound allocation work; parity tests added. CI pending, main unchanged, no release.

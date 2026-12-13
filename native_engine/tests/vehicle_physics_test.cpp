@@ -374,8 +374,22 @@ int main(){
         World world;
         auto body=Body::box({0,1,0},{0.5,0.5,0.5},20);
         check(body&&world.add_body(7,std::move(*body))&&world.add_obstacle(9,{3,1,0},{1,1,1}),"scratch geometry fixture");
+        const auto& carrier=*world.body(7);
+        const Vec3 local_mount{0.25,0.5,-0.75};
+        for(double angle:{-0.48,0.0,0.48}){
+            const auto frame=wheel_contact_frame(carrier,local_mount,angle);
+            check(norm(frame.mount-carrier.world_point(local_mount))==0&&
+                  norm(frame.up-rotate(carrier.pose().rotation,{0,1,0}))==0&&
+                  norm(frame.forward-rotate(carrier.pose().rotation,{std::sin(angle),0,std::cos(angle)}))==0&&frame.angle==angle,
+                  "wheel frame exact parity");
+        }
         TireObstacleCache cache(world,{7,7,999});
         check(cache.dynamic.size()==2&&cache.obstacles.size()==1,"cache preserves valid duplicate prop order");
+        const auto uncached=finite_tire_contact(world,Ground{}, {0,2.5,0},{0,1,0},{0,0,1},0.49,1,{7,7,999});
+        const auto cached=finite_tire_contact(world,Ground{}, {0,2.5,0},{0,1,0},{0,0,1},0.49,1,{7,7,999},&cache);
+        check(uncached&&cached&&cached->dynamic_body==7&&uncached->dynamic_body==cached->dynamic_body&&
+              uncached->hit.length==cached->hit.length&&norm(uncached->hit.point-cached->hit.point)==0&&
+              norm(uncached->hit.normal-cached->hit.normal)==0,"cached and direct support parity");
         const auto capacity=cache.dynamic.front().shape.boxes.capacity();
         check(world.body(7)->reset({{2,1,0},{}},{}),"move scratch support");
         cache.rebuild(world,{7});
