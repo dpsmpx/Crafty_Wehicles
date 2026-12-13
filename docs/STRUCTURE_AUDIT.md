@@ -1,0 +1,16 @@
+# Структурный аудит CV-OPT-21
+
+База: f562f4c, CI 49152529029 (4/4). Main 44ffdd3 — предок, рабочая линия +36/-0 до OPT-21. Проверены конечные ветки cl-r08-crf6-fix, cl-r08-video-hud, sus-04b-spread-anchors, ux-s13-page-layout, w03h-map-history, world-expansion-01, feature/native-engine и release/native-preview-2026-12-09: behind=0 для рабочей линии. Открытых PR нет. Это проверка перечисленных вершин, не утверждение о каждом старом ref.
+
+## Размер исходников
+
+Размеры до изменения — Git blob bytes; после — UTF-8 исходник. Не метрика FPS.
+- NativeActivity.java: 512427 → 507645; выделен LibraryBrowserDialog, Activity сохраняет storage, gates, callbacks, JNI и lifecycle.
+- workbench.h: 63752 → 14177; 49 определений в пяти inline-модулях, прежний публичный include.
+- Остались крупные render_scene_test.cpp (157047), lan_test.cpp (123853), UiLanguage.java (69890), contract_test.cpp (60633), map_editor_test.cpp (51667), vehicle_physics_test.cpp (51405), GLES renderer (45853).
+- Дальнейшее разделение Activity: настройки/меню, диагностика, редакторские диалоги, LAN и replay UI. Перед переносом определить границы UI/GL/worker и ownership; не расширять видимость полей ради механического разреза.
+- Тестовые монолиты разделять по самостоятельным fixture, сохраняя исходные CTest цели/регрессии. Статистика не заменяет тестирование.
+
+## Приёмка и документация
+
+TODO — текущая очередь, STATUS — подтверждённая история и текущая база, OPTIMIZATION — история оптимизации и зависимости, ROADMAP/SPECIFICATION — требования. История сохранена. CI обязательно полностью зелёный до интеграции; устройство, LAN и замеры CPU/GPU/RAM/APK остаются открыты. Релиз не выпускать.

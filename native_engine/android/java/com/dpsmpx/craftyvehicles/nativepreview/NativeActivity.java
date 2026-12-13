@@ -5528,9 +5528,7 @@ public final class NativeActivity extends Activity {
     private static boolean libraryRequest(int request){return request>=LIB_IMPORT_VEHICLE&&request<=LIB_BACKUP_EXPORT_MAP;}
     private int libraryPicker,libraryExportId;
     private String libraryImportName;
-    private final String[] librarySearch={"",""};
-    private final boolean[] libraryFavorites={false,false};
-    private final int[] librarySort={0,0};
+    private final LibraryBrowserDialog.State libraryBrowserState=new LibraryBrowserDialog.State();
     private boolean libraryAllowed(boolean maps){
         return editing&&(maps||!mapEditing)&&!paused&&!modePending&&handle!=0&&!isFinishing()&&!isDestroyed()&&!libraryBusy;
     }
@@ -5544,58 +5542,8 @@ public final class NativeActivity extends Activity {
         final NamedLibrary data;
         try{data=libraryStore(maps).read();}catch(java.io.IOException ex){libraryFailure();return;}
         clearInput();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
-        final int kind=maps?1:0;
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search saved designs"));search.setText(librarySearch[kind]);form.addView(search);
-        LinearLayout filters=new LinearLayout(this);filters.setGravity(Gravity.CENTER_VERTICAL);
-        CheckBox favorites=new CheckBox(this);favorites.setText(tr("Favorites"));favorites.setChecked(libraryFavorites[kind]);filters.addView(favorites,new LinearLayout.LayoutParams(0,-2,1));
-        Spinner order=new Spinner(this);order.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Newest first","Oldest first","Name A–Z","Largest first"})));
-        order.setSelection(librarySort[kind]);order.setContentDescription(tr("Sort designs"));filters.addView(order,new LinearLayout.LayoutParams(0,-2,1));form.addView(filters);
-        TextView count=new TextView(this);count.setTextColor(CvPalette.MUTED);form.addView(count);
-        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        final LibraryBrowserModel browser=new LibraryBrowserModel(data,java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT));
-        android.widget.BaseAdapter rows=new android.widget.BaseAdapter(){
-            public int getCount(){return browser.size();}
-            public Object getItem(int i){return browser.entry(i);}
-            public long getItemId(int i){return browser.entry(i).id;}
-            public boolean hasStableIds(){return true;}
-            public View getView(int i,View old,android.view.ViewGroup parent){
-                View row=old!=null?old:getLayoutInflater().inflate(android.R.layout.simple_list_item_1,parent,false);
-                ((TextView)row.findViewById(android.R.id.text1)).setText(browser.label(i));return row;
-            }
-        };list.setAdapter(rows);
-        TextView empty=new TextView(this);empty.setTextColor(CvPalette.MUTED);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(8),dp(8),dp(8),dp(8));
-        form.addView(empty,new LinearLayout.LayoutParams(-1,-2));list.setEmptyView(empty);
-        empty.setText(tr(data.entries().isEmpty()?"No saved designs":"No matching designs"));
-        final String countSuffix=" / "+data.entries().size()+" · "+NamedLibrary.MAX_ENTRIES+" "+tr("maximum entries")+"\n"+tr("Saved JSON payload")+": "+browser.payloadBytes+" B";
-        Runnable refresh=()->{
-            librarySearch[kind]=search.getText().toString();libraryFavorites[kind]=favorites.isChecked();librarySort[kind]=Math.max(0,order.getSelectedItemPosition());
-            if(browser.refresh(librarySearch[kind],libraryFavorites[kind],librarySort[kind]))rows.notifyDataSetChanged();
-            String summary=browser.size()+countSuffix;
-            if(!summary.contentEquals(count.getText()))count.setText(summary);
-        };
-        search.addTextChangedListener(new android.text.TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
-            public void afterTextChanged(android.text.Editable e){}
-        });
-        favorites.setOnCheckedChangeListener((b,checked)->refresh.run());
-        order.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            @Override public void onItemSelected(AdapterView<?> parent,View child,int position,long id){refresh.run();}
-            @Override public void onNothingSelected(AdapterView<?> parent){}
-        });
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(maps?"Map library":"Vehicle library")).setView(form).setNegativeButton(tr("Close"),null).create();
-        list.setOnItemClickListener((parent,v,position,id)->{
-            if(position<0||position>=browser.size())return;
-            int entry=browser.entry(position).id;dialog.dismiss();libraryEntryMenu(maps,entry);
-        });
-        LinearLayout actions=new LinearLayout(this);
-        Button save=menuButton(maps?"Save map as":"Save blueprint as",()->{dialog.dismiss();saveNamedDialog(maps);},true);
-        Button more=menuButton("Library tools",()->{dialog.dismiss();libraryTools(maps);},false);
-        Button importFile=menuButton("Import file",()->{dialog.dismiss();importLibraryFile(maps);},false);
-        actions.addView(save,new LinearLayout.LayoutParams(0,-2,1));actions.addView(importFile,new LinearLayout.LayoutParams(0,-2,1));actions.addView(more,new LinearLayout.LayoutParams(0,-2,1));form.addView(actions);
-        refresh.run();dialog.show();
-        if(dialog.getWindow()!=null){dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
+        LibraryBrowserDialog.show(this,maps,data,libraryBrowserState,this::tr,this::tr,this::menuButton,
+            id->libraryEntryMenu(maps,id),()->saveNamedDialog(maps),()->importLibraryFile(maps),()->libraryTools(maps));
     }
     private void libraryTools(boolean maps){
         if(!libraryAllowed(maps))return;

@@ -21,7 +21,8 @@
 - [x] CV-OPT-17: height-only выборки, повторное использование bed, кеш стилей рельефа при сборке, parity-тесты; CI 49143188791 success.
 - [x] CV-OPT-18: переиспользование wheel contact frame, tread offsets, облегчённые запросы высоты, compound scratch и drive lookup; CI 49144286501 success.
 - [x] CV-OPT-19: node-local circuit membership/power, generator lists, cached capacity, logic lookup, heat summaries; CI 49148002872 success.
-- [ ] CV-OPT-20: компактное состояние прочности, индексы геометрии фрагментов, обход гибридных связей, parity-тесты; CI.
+- [x] CV-OPT-20: компактное состояние прочности, индексы геометрии фрагментов, обход гибридных связей, parity-тесты; CI 49152529029 success.
+- [ ] CV-OPT-21: разделение Workbench по областям, Android library dialog, структурная инвентаризация и проверка веток; CI.
 - [ ] Разделить NativeActivity по жизненному циклу, HUD, библиотекам, редактору, LAN и повторам; сохранять JNI и UI-контракты.
 - [ ] Разделить Workbench, JNI, vehicle_physics, render_mesh, physics_world и сетевые модули по ответственности.
 - [ ] Измерить CPU/GPU/RAM, время сборки, APK и производительность на одинаковом сценарии; оптимизировать только по измерениям.
