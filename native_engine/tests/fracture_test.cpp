@@ -18,10 +18,28 @@ int main(){
     check(body->reset(pose,{3,2,1},{5,40,9}),"moving body");
     auto d=Damage::create(b);check(bool(d),"damage");
     check(d->hit(bridge,1)&&d->health(bridge)<1&&d->health(bridge)>0,"partial hit");
+    auto repaired=*d;
+    check(near(repaired.repairable(bridge),1)&&near(repaired.repair(bridge,0.25),0.25)&&
+          near(repaired.repairable(bridge),0.75)&&near(repaired.repair(bridge,10),0.75)&&
+          repaired.health(bridge)==1&&near(d->repairable(bridge),1),"repair and copy parity");
+    check(repaired.repair(999,1)==0&&repaired.repair(bridge,-1)==0&&repaired.repair(bridge,NAN)==0,"invalid repair");
     check(d->hit(bridge,10000)&&d->destroyed().contains(bridge)&&!d->hit(bridge,1),"destroyed once");
     check(!d->hit(a,-1)&&!d->hit(999,1),"invalid hit");
+    check(d->repairable(bridge)==0&&d->repair(bridge,100)==0&&d->health(bridge)==0,"destroyed remains destroyed");
     auto pieces=fracture(b,cluster,*body,d->destroyed(),d->broken());
     check(pieces&&pieces->size()==3,"separate front rear and debris");
+    auto reversed=cluster;std::reverse(reversed.parts.begin(),reversed.parts.end());
+    const auto ordered=fracture(b,reversed,*body,d->destroyed(),d->broken());
+    check(ordered&&ordered->size()==pieces->size(),"fragment permutation count");
+    for(std::size_t k=0;k<pieces->size();++k){
+        const auto& lhs=(*pieces)[k];const auto& rhs=(*ordered)[k];
+        check(lhs.cluster.parts==rhs.cluster.parts&&lhs.cluster.wheels==rhs.cluster.wheels&&
+              lhs.cluster.shapes.size()==rhs.cluster.shapes.size()&&lhs.cluster.properties.mass==rhs.cluster.properties.mass&&
+              norm(lhs.body.pose().center-rhs.body.pose().center)==0&&norm(lhs.body.velocity()-rhs.body.velocity())==0,
+              "fragment permutation parity");
+    }
+    auto invalid=cluster;invalid.shapes.front().mass=0;
+    check(!fracture(b,invalid,*body,d->destroyed(),d->broken()),"invalid cell rejected");
     double total=0;Vec3 linear{},angular{};
     bool cab=false,rear=false,debris=false;
     for(const auto& p:*pieces){

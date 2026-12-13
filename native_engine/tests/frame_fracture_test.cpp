@@ -23,6 +23,15 @@ int main(){
     fr::FrameDamage broken;broken.nodes.insert(1);
     auto pieces=fr::split(d,{1,2,3,4,5,6},{1,2,3},*body,*damage,broken);
     check(pieces&&pieces->size()==2,"node separates cab");
+    const auto permuted=fr::split(d,{6,5,4,3,2,1},{3,2,1},*body,*damage,broken);
+    check(permuted&&permuted->size()==pieces->size(),"hybrid permutation count");
+    for(std::size_t k=0;k<pieces->size();++k){
+        const auto& lhs=(*pieces)[k];const auto& rhs=(*permuted)[k];
+        check(lhs.cluster.parts==rhs.cluster.parts&&lhs.beams==rhs.beams&&lhs.cluster.wheels==rhs.cluster.wheels&&
+              lhs.cluster.properties.mass==rhs.cluster.properties.mass&&norm(lhs.body.pose().center-rhs.body.pose().center)==0&&
+              norm(lhs.body.angular_momentum()-rhs.body.angular_momentum())==0,"hybrid permutation parity");
+    }
+    check(!fr::split(d,{1,1},{1},*body,*damage,broken),"duplicate parts rejected");
     double total=0;Vec3 linear{},angular{};
     for(const auto& p:*pieces){
         const double mass=p.cluster.properties.mass;total+=mass;

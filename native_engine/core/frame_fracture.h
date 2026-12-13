@@ -30,7 +30,7 @@ inline std::optional<std::vector<Piece>> split(
     const auto join=[&](Key a,Key b){graph[a].insert(b);graph[b].insert(a);};
     for(auto id:parts)if(alive(id)&&!domain::is_wheel(get(id)))
         for(auto other:index.blocks.neighbors.at(id))
-            if(parts.contains(other)&&alive(other)&&!damage.broken().contains(physics::bond(id,other))&&domain::edge(get(id),get(other))==domain::Edge::rigid)join({part,id},{part,other});
+            if(id<other&&parts.contains(other)&&alive(other)&&!damage.broken().contains(physics::bond(id,other))&&domain::edge(get(id),get(other))==domain::Edge::rigid)join({part,id},{part,other});
     for(auto id:beams)if(!broken.beams.contains(id)){
         const auto& b=design.beams[index.beams.at(id)];
         for(auto n:{b.a,b.b})if(!broken.nodes.contains(n))join({beam,id},{node,n});
@@ -52,6 +52,9 @@ inline std::optional<std::vector<Piece>> split(
     }
     std::set<Key> visited;
     std::vector<Piece> result;
+    const auto q=current.pose().rotation;
+    const auto omega=current.angular_velocity();
+    const auto local_omega=rotate(conjugate(q),omega);
     for(const auto& [key,neighbors]:graph){
         (void)neighbors;
         if(!visited.insert(key).second)continue;
@@ -76,12 +79,13 @@ inline std::optional<std::vector<Piece>> split(
                 if(spec.has(domain::Flag::drive))++g.driven;
                 if(supported.contains(id))g.wheels.push_back(id);
             }
-            const auto cells=domain::footprint(spec,p.anchor,p.yaw);
-            for(auto cell:cells){
+            const auto mass=spec.mass/double(domain::footprint_count(spec));
+            const bool collision=!supported.contains(id);
+            domain::for_each_footprint(spec,p.anchor,p.yaw,[&](auto cell){
                 MassBox s;s.center={double(cell.x),double(cell.y),double(cell.z)};s.half={0.5,0.5,0.5};
-                s.mass=spec.mass/double(cells.size());s.collision=!supported.contains(id);
+                s.mass=mass;s.collision=collision;
                 shapes.push_back(s);
-            }
+            });
         }
         if(shapes.empty())continue; // isolated massless nodes
         if(result.size()>=limit)return std::nullopt;
@@ -90,11 +94,11 @@ inline std::optional<std::vector<Piece>> split(
         if(!body)return std::nullopt;
         const auto center=body->pose().center;
         const auto world=current.world_point(center);
-        const auto q=current.pose().rotation;
-        const auto angular=rotate(q,inertia.apply(rotate(conjugate(q),current.angular_velocity())));
+        const auto angular=rotate(q,inertia.apply(local_omega));
         g.properties.mass=1/body->inverse_mass();g.properties.center=center;
         g.properties.inertia={inertia.xx,inertia.yy,inertia.zz,inertia.xy,inertia.xz,inertia.yz};
-        if(!body->reset({world,q},current.point_velocity(world),angular))return std::nullopt;
+        const auto velocity=current.velocity()+cross(omega,world-current.pose().center);
+        if(!body->reset({world,q},velocity,angular))return std::nullopt;
         result.push_back({std::move(g),std::move(group_beams),std::move(*body)});
     }
     if(result.empty())return std::nullopt;

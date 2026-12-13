@@ -35,7 +35,7 @@ inline bool Vehicle::apply_hybrid_fracture(BodyId old,Damage next_damage,runtime
             if(std::find((*fragments)[i].cluster.parts.begin(),(*fragments)[i].cluster.parts.end(),cab_)!=(*fragments)[i].cluster.parts.end())keep=i;
         auto owners=owners_;auto beam_owners=beam_owners_;auto clusters=clusters_;
         clusters.erase(old);
-        std::vector<std::pair<BodyId,Body>> pieces;
+        std::vector<std::pair<BodyId,Body>> pieces;pieces.reserve(fragments->size());
         BodyId next=1;
         for(std::size_t i=0;i<fragments->size();++i){
             BodyId id=old;
@@ -70,11 +70,16 @@ inline bool Vehicle::apply_hybrid_fracture(BodyId old,Damage next_damage,runtime
         // Ambiguous or destroyed nodes release the constraint, never guess.
         const auto node_owner=[&](frame::Id id)->std::optional<BodyId>{
             if(next_frame.nodes.contains(id))return std::nullopt;
-            std::set<BodyId> candidates;
-            for(const auto& n:hybrid_->nodes)if(n.id==id&&n.port&&next_energy.alive(n.port->part))candidates.insert(owners.at(n.port->part));
-            for(const auto& beam:hybrid_->beams)if((beam.a==id||beam.b==id)&&!next_frame.beams.contains(beam.id))candidates.insert(beam_owners.at(beam.id));
-            if(candidates.size()!=1)return std::nullopt;
-            return *candidates.begin();
+            std::optional<BodyId> candidate;
+            const auto add=[&](BodyId owner){
+                if(candidate&&*candidate!=owner)return false;
+                candidate=owner;return true;
+            };
+            for(const auto& n:hybrid_->nodes)if(n.id==id&&n.port&&next_energy.alive(n.port->part))
+                if(!add(owners.at(n.port->part)))return std::nullopt;
+            for(const auto& beam:hybrid_->beams)if((beam.a==id||beam.b==id)&&!next_frame.beams.contains(beam.id))
+                if(!add(beam_owners.at(beam.id)))return std::nullopt;
+            return candidate;
         };
         std::vector<FlexBinding> bindings;
         for(const auto& p:flex_ports_){
@@ -106,7 +111,7 @@ inline bool Vehicle::apply_fracture(BodyId old,Damage next_damage,runtime::Energ
         auto owners=owners_;
         auto clusters=clusters_;
         clusters.erase(old);
-        std::vector<std::pair<BodyId,Body>> pieces;
+        std::vector<std::pair<BodyId,Body>> pieces;pieces.reserve(fragments->size());
         BodyId next=1;
         for(std::size_t i=0;i<fragments->size();++i){
             BodyId id=old;

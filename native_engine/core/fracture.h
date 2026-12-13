@@ -40,10 +40,13 @@ inline std::optional<std::vector<Fragment>> fracture(
     for(auto id:members)if(!index.rows.contains(id))return std::nullopt;
     for(auto id:destroyed)if(!members.contains(id))return std::nullopt;
     const auto get=[&](PartId id)->const domain::Part&{return design.parts[index.rows.at(id)];};
-    std::map<PartId,std::vector<vehicle::CellShape>> shapes;
-    for(const auto& s:source.shapes){
+    // Borrow original cells rather than copying all geometry into a
+    // second set of per-part vectors. Preserve source order within a part.
+    std::map<PartId,std::vector<std::size_t>> shapes;
+    for(std::size_t k=0;k<source.shapes.size();++k){
+        const auto& s=source.shapes[k];
         if(!members.contains(s.part)||!vehicle::inside(s.cell)||!std::isfinite(s.mass)||s.mass<=0)return std::nullopt;
-        shapes[s.part].push_back(s);
+        shapes[s.part].push_back(k);
     }
     for(auto id:members)if(!shapes.contains(id))return std::nullopt;
     std::vector<std::vector<PartId>> groups;
@@ -61,23 +64,31 @@ inline std::optional<std::vector<Fragment>> fracture(
     std::map<PartId,std::size_t> owners;
     for(std::size_t i=0;i<groups.size();++i)for(auto id:groups[i])owners.emplace(id,i);
     for(auto id:members)if(!visited.contains(id)){
-        std::set<std::size_t> candidates;
+        std::optional<std::size_t> owner;
+        bool ambiguous=false;
         if(!destroyed.contains(id)&&domain::is_wheel(get(id))){
             for(auto n:index.neighbors.at(id)){
                 auto i=owners.find(n);
-                if(i!=owners.end()&&!broken.contains(bond(id,n))&&domain::wheel_neighbor_allowed(design,index,get(id),n))candidates.insert(i->second);
+                if(i!=owners.end()&&!broken.contains(bond(id,n))&&domain::wheel_neighbor_allowed(design,index,get(id),n)){
+                    if(owner&&*owner!=i->second){ambiguous=true;break;}
+                    owner=i->second;
+                }
             }
         }
-        if(candidates.size()==1)groups[*candidates.begin()].push_back(id);
+        if(owner&&!ambiguous)groups[*owner].push_back(id);
         else groups.push_back({id});
     }
     if(groups.size()>limit)return std::nullopt;
     std::vector<Fragment> result;result.reserve(groups.size());
     const auto rotation=current.pose().rotation;
     const auto omega=current.angular_velocity();
+    const auto local_omega=rotate(conjugate(rotation),omega);
     for(auto& ids:groups){
         std::sort(ids.begin(),ids.end());
-        domain::Cluster g;g.parts=ids;
+        domain::Cluster g;
+        std::size_t cell_count=0;
+        for(auto id:ids)cell_count+=shapes.at(id).size();
+        g.shapes.reserve(cell_count);
         const bool solid=std::any_of(ids.begin(),ids.end(),[&](auto id){return !destroyed.contains(id)&&!domain::is_wheel(get(id));});
         for(auto id:ids){
             const auto& s=*domain::find_spec(get(id).kind);
@@ -86,17 +97,18 @@ inline std::optional<std::vector<Fragment>> fracture(
                 if(s.has(domain::Flag::drive))++g.driven;
                 if(s.has(domain::Flag::wheel)&&solid)g.wheels.push_back(id);
             }
-            const auto& cells=shapes.at(id);
-            g.shapes.insert(g.shapes.end(),cells.begin(),cells.end());
+            for(auto k:shapes.at(id))g.shapes.push_back(source.shapes[k]);
         }
+        g.parts=std::move(ids);
         recalculate(g);
         auto body=Body::create(g,{},wheel_contacts);
         if(!body)return std::nullopt;
         const auto center=current.world_point(g.properties.center);
         const auto& i=g.properties.inertia;
         Tensor inertia{i[0],i[1],i[2],i[3],i[4],i[5]};
-        const auto angular=rotate(rotation,inertia.apply(rotate(conjugate(rotation),omega)));
-        if(!body->reset({center,rotation},current.point_velocity(center),angular))return std::nullopt;
+        const auto angular=rotate(rotation,inertia.apply(local_omega));
+        const auto velocity=current.velocity()+cross(omega,center-current.pose().center);
+        if(!body->reset({center,rotation},velocity,angular))return std::nullopt;
         result.push_back({std::move(g),std::move(*body)});
     }
     return result;
@@ -104,7 +116,8 @@ inline std::optional<std::vector<Fragment>> fracture(
 // Independent health bookkeeping; the original blueprint is immutable.
 // A failed fracture request must not be committed to the world.
 class Damage {
-    std::map<PartId,double> hp_,maximum_;
+    struct Health {double hp,maximum;};
+    std::map<PartId,Health> health_;
     std::set<PartId> destroyed_;
     std::set<Bond> broken_;
 public:
@@ -113,33 +126,33 @@ public:
         Damage d;
         for(const auto& p:b.parts){
             double hp=domain::find_spec(p.kind)->durability;
-            d.hp_[p.id]=d.maximum_[p.id]=hp;
+            d.health_.emplace(p.id,Health{hp,hp});
         }
         return d;
     }
     bool hit(PartId id,double damage){
-        auto it=hp_.find(id);
-        if(it==hp_.end()||!std::isfinite(damage)||damage<=0||destroyed_.contains(id))return false;
-        it->second=std::max(0.0,it->second-damage);
-        if(it->second==0)destroyed_.insert(id);
+        auto it=health_.find(id);
+        if(it==health_.end()||!std::isfinite(damage)||damage<=0||it->second.hp==0)return false;
+        it->second.hp=std::max(0.0,it->second.hp-damage);
+        if(it->second.hp==0)destroyed_.insert(id);
         return true;
     }
     // Exact durability deficit, shared by service quotes and repair debit.
     double repairable(PartId id)const{
-        const auto it=hp_.find(id);
-        if(it==hp_.end()||destroyed_.contains(id))return 0;
-        return std::max(0.0,maximum_.at(id)-it->second);
+        const auto it=health_.find(id);
+        if(it==health_.end()||it->second.hp==0)return 0;
+        return std::max(0.0,it->second.maximum-it->second.hp);
     }
     double repair(PartId id,double amount){
-        auto it=hp_.find(id);
-        if(it==hp_.end()||destroyed_.contains(id)||!std::isfinite(amount)||amount<=0)return 0;
-        const double restored=std::min(amount,repairable(id));
-        it->second+=restored;return restored;
+        auto it=health_.find(id);
+        if(it==health_.end()||it->second.hp==0||!std::isfinite(amount)||amount<=0)return 0;
+        const double restored=std::min(amount,std::max(0.0,it->second.maximum-it->second.hp));
+        it->second.hp+=restored;return restored;
     }
     bool break_bond(PartId a,PartId b){
-        return a!=b&&hp_.contains(a)&&hp_.contains(b)&&broken_.insert(bond(a,b)).second;
+        return a!=b&&health_.contains(a)&&health_.contains(b)&&broken_.insert(bond(a,b)).second;
     }
-    double health(PartId id)const{auto it=hp_.find(id);return it==hp_.end()?0:it->second/maximum_.at(id);}
+    double health(PartId id)const{auto it=health_.find(id);return it==health_.end()?0:it->second.hp/it->second.maximum;}
     const std::set<PartId>& destroyed()const{return destroyed_;}
     const std::set<Bond>& broken()const{return broken_;}
 };
