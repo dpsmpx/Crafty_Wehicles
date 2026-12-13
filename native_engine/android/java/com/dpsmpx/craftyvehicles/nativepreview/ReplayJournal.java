@@ -12,6 +12,8 @@ final class ReplayJournal {
     static final int CHUNK_LIMIT=1024*1024,MAX_RUNS=4,MAX_SEGMENTS=1024;
     private static final long JOURNAL_LIMIT=ReplayStore.MAX_ARCHIVE+64L*1024;
     private static final Pattern RUN=Pattern.compile("([0-9a-f]{32})_([1-9][0-9]{0,18})_([am])");
+    private static final Pattern SEGMENT=Pattern.compile("[0-9]{5}\\.seg");
+    private static final Pattern SEGMENT_OR_PART=Pattern.compile("[0-9]{5}\\.seg(?:\\.part)?");
     private static final Set<String> LIVE_SESSIONS=new HashSet<>();
     private final File root;
     ReplayJournal(File root,String session){
@@ -22,7 +24,10 @@ final class ReplayJournal {
     private static void put32(OutputStream out,long n)throws IOException{for(int i=0;i<4;i++)out.write((int)(n>>(8*i))&255);}
     private static long crc(byte[] bytes,int size){CRC32 c=new CRC32();c.update(bytes,0,size);return c.getValue();}
     private static String name(String session,long serial,boolean automatic){return session+"_"+serial+"_"+(automatic?"a":"m");}
-    private static String segmentName(int first){return String.format(Locale.ROOT,"%05d.seg",first);}
+    private static String segmentName(int first){
+        String digits=Integer.toString(first);
+        return "00000".substring(0,5-digits.length())+digits+".seg";
+    }
     private static final class Chunk {
         final int first,count,ground,framesAt;
         Chunk(byte[] data,int size)throws IOException{
@@ -51,23 +56,28 @@ final class ReplayJournal {
                 File[] runs=root.listFiles(f->f.isDirectory()&&RUN.matcher(f.getName()).matches());
                 if(first!=0||runs==null||runs.length>=MAX_RUNS||!dir.mkdir())throw new IOException("Journal capacity");
             }
-            File target=new File(dir,segmentName(first));
+            String filename=segmentName(first);
+            File target=new File(dir,filename);
             if(target.exists()){
                 byte[] stored=readSegment(target);
-                if(stored.length!=bytes.length+4||!Arrays.equals(Arrays.copyOf(stored,bytes.length),bytes))throw new IOException("Chunk conflict");
+                if(stored.length!=bytes.length+4||!samePrefix(stored,bytes))throw new IOException("Chunk conflict");
                 return first+chunk.count;
             }
             File[] files=dir.listFiles();if(files==null)throw new IOException("Journal files");
             long used=0;int segments=0;
-            for(File f:files)if(f.isFile()&&f.getName().matches("[0-9]{5}\\.seg")){used+=f.length();segments++;}
+            for(File f:files)if(SEGMENT.matcher(f.getName()).matches()&&f.isFile()){used+=f.length();segments++;}
             if(segments>=MAX_SEGMENTS||used+bytes.length+4>JOURNAL_LIMIT||dir.getUsableSpace()<bytes.length+1024L*1024)throw new IOException("Journal quota");
-            File temp=new File(dir,segmentName(first)+".part");
+            File temp=new File(dir,filename+".part");
             try{
                 try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);put32(out,crc(bytes,bytes.length));out.getFD().sync();}
                 if(temp.length()!=bytes.length+4||!temp.renameTo(target))throw new IOException("Chunk commit");
                 return first+chunk.count;
             }finally{if(temp.exists())temp.delete();}
         }
+    }
+    private static boolean samePrefix(byte[] stored,byte[] bytes){
+        for(int i=0;i<bytes.length;i++)if(stored[i]!=bytes[i])return false;
+        return true;
     }
     private static byte[] readSegment(File file)throws IOException{
         long n=file.length();if(n<20||n>CHUNK_LIMIT+4)throw new IOException("Segment size");
@@ -113,7 +123,7 @@ final class ReplayJournal {
     }
     private static void clear(File dir){
         File[] files=dir.listFiles();if(files!=null)for(File f:files)
-            if(f.isFile()&&f.getName().matches("[0-9]{5}\\.seg(?:\\.part)?"))f.delete();
+            if(SEGMENT_OR_PART.matcher(f.getName()).matches()&&f.isFile())f.delete();
         dir.delete();
     }
     void discard(String session,long serial,boolean automatic){

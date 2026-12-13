@@ -55,6 +55,24 @@ public final class NamedLibraryTest {
         check(Arrays.equals(empty.encode(),legacyEncoding(empty,false,0,1)),"empty format unchanged");
         NamedLibrary maps=new NamedLibrary(true).migrate(2,"Карта 🚙",new byte[]{1,2,3},4).favorite(1,5);
         check(Arrays.equals(maps.encode(),legacyEncoding(maps,true,4,2)),"unicode map format unchanged");
+        NamedLibrary utf=empty.add("A~\u00a0\u07ff\u0800🚙",new byte[]{9},0);
+        check(Arrays.equals(utf.encode(),legacyEncoding(utf,false,0,2)),"modified UTF width boundaries");
+        byte[] encodedUtf=utf.encode();encodedUtf[0]^=1;
+        check(Arrays.equals(utf.encode(),legacyEncoding(utf,false,0,2)),"returned encoding independent");
+        byte[] input={4,5,6};
+        NamedLibrary original=empty.add("Source",input,1);
+        input[0]=99;
+        NamedLibrary duplicate=original.duplicate(1,"Copy",2);
+        NamedLibrary merged=empty.mergeBackup(duplicate);
+        byte[] external=merged.find(2).bytes();external[0]=88;
+        check(original.find(1).bytes()[0]==4&&duplicate.find(2).bytes()[0]==4&&merged.find(2).bytes()[0]==4,"immutable ownership across copy and merge");
+        check(original.payloadBytes()==3&&duplicate.payloadBytes()==6&&merged.payloadBytes()==6&&merged.remove(1).payloadBytes()==3,"logical byte totals despite shared arrays");
+        NamedLibrary decoded=NamedLibrary.decode(duplicate.encode(),false);
+        byte[] serialized=duplicate.encode();
+        NamedLibrary isolated=NamedLibrary.decode(serialized,false);
+        Arrays.fill(serialized,(byte)0);
+        check(Arrays.equals(decoded.encode(),isolated.encode()),"decode does not retain external envelope");
+
         check(maps.matchesKind(true)&&!maps.matchesKind(false)&&empty.matchesKind(false),"store kind identity");
         NamedLibrary large=empty;
         byte[] payload=new byte[NamedLibrary.MAX_PAYLOAD];

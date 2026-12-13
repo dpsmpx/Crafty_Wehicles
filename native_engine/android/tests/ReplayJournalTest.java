@@ -34,6 +34,16 @@ public final class ReplayJournalTest {
         try{
             check(journal.append(writer,1,false,0,chunk(0,2))==2,"first segment");
             check(journal.append(writer,1,false,0,chunk(0,2))==2,"retry idempotent");
+            File firstFile=new File(run,"00000.seg");
+            byte[] firstSegment=Files.readAllBytes(firstFile.toPath());
+            byte[] invalidCrc=firstSegment.clone();invalidCrc[invalidCrc.length-1]^=1;
+            Files.write(firstFile.toPath(),invalidCrc);
+            try{journal.append(writer,1,false,0,chunk(0,2));throw new AssertionError("retry with corrupt CRC");}catch(IOException expected){}
+            Files.write(firstFile.toPath(),firstSegment);
+            check(journal.append(writer,1,false,0,chunk(0,2))==2,"retry after restoring valid CRC");
+            journal.append(writer,1,false,36000,chunk(36000,1));
+            File upper=new File(run,"36000.seg");
+            check(upper.isFile()&&upper.delete(),"five digit segment name boundary");
             check(journal.append(writer,1,false,2,chunk(2,1))==3,"incremental segment");
             byte[] assembled=ReplayJournal.assemble(run);
             check(ReplayStore.hasTerrain(assembled)&&ReplayStore.validArchive(assembled,3),"assembled envelope");
@@ -42,6 +52,9 @@ public final class ReplayJournalTest {
             byte[] conflict=chunk(0,2);conflict[24+4]^=1;
             try{journal.append(writer,1,false,0,conflict);throw new AssertionError("conflicting retry");}catch(IOException expected){}
             check(Arrays.equals(assembled,ReplayJournal.assemble(run)),"conflicting retry preserves archive");
+            try{journal.append(writer,1,false,0,chunk(0,1));throw new AssertionError("short conflicting retry");}catch(IOException expected){}
+            try{journal.append(writer,1,false,0,chunk(0,3));throw new AssertionError("long conflicting retry");}catch(IOException expected){}
+            check(Arrays.equals(assembled,ReplayJournal.assemble(run)),"different lengths preserve archive");
             File second=new File(run,"00002.seg");byte[] segment=Files.readAllBytes(second.toPath());
             byte[] corrupt=segment.clone();corrupt[20]^=1;Files.write(second.toPath(),corrupt);
             byte[] prefix=ReplayJournal.assemble(run);

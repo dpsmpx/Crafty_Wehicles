@@ -29,10 +29,13 @@ final class NamedLibrary {
     private final boolean maps;
     private final int migrated,nextId;
     private final List<Entry> entries;
+    private final long payloadTotal;
     NamedLibrary(boolean maps){this(maps,0,1,Collections.emptyList());}
     private NamedLibrary(boolean maps,int migrated,int nextId,List<Entry> rows){
         this.maps=maps;this.migrated=migrated;this.nextId=nextId;
         this.entries=Collections.unmodifiableList(new ArrayList<>(rows));
+        long total=0;for(Entry e:this.entries)total+=e.size();
+        this.payloadTotal=total;
     }
     static String cleanName(String name){
         if(name==null)return null;
@@ -55,9 +58,12 @@ final class NamedLibrary {
     private static String requireName(String n){String clean=cleanName(n);if(clean==null)throw new IllegalArgumentException("Invalid name");return clean;}
     private static void requirePayload(byte[] bytes){if(bytes==null||bytes.length==0||bytes.length>MAX_PAYLOAD)throw new IllegalArgumentException("Invalid payload size");}
     private NamedLibrary checked(int mask,int next,List<Entry> rows){
+        validateLimits(next,rows);
+        return new NamedLibrary(maps,mask,next,rows);
+    }
+    private static void validateLimits(int next,List<Entry> rows){
         if(rows.size()>MAX_ENTRIES||next<=0||next>100000001)throw new IllegalArgumentException("Library limit");
         if(encodedSizeUpperBound(rows)>MAX_BYTES)throw new IllegalArgumentException("Library storage limit");
-        return new NamedLibrary(maps,mask,next,rows);
     }
     // Modified UTF-8 needs at most three bytes per UTF-16 code unit.
     // Keep the existing conservative storage limit for admission.
@@ -66,11 +72,12 @@ final class NamedLibrary {
         for(Entry e:rows)size+=4+2+3L*e.name.length()+1+8+4+e.size();
         return size;
     }
-    NamedLibrary add(String name,byte[] bytes,long now){
+    NamedLibrary add(String name,byte[] bytes,long now){return addOwned(name,bytes,now,true);}
+    private NamedLibrary addOwned(String name,byte[] bytes,long now,boolean copy){
         requirePayload(bytes);name=requireName(name);
         if(nextId>100000000||now<0)throw new IllegalArgumentException("Library limit");
         List<Entry> rows=new ArrayList<>(entries);
-        rows.add(new Entry(nextId,name,false,now,bytes));
+        rows.add(new Entry(nextId,name,false,now,bytes,copy));
         return checked(migrated,nextId+1,rows);
     }
     NamedLibrary migrate(int slot,String name,byte[] bytes,long now){
@@ -87,7 +94,7 @@ final class NamedLibrary {
     NamedLibrary favorite(int id,long now){
         Entry e=require(id);return update(e.metadata(e.name,!e.favorite,now));
     }
-    NamedLibrary duplicate(int id,String name,long now){return add(name,require(id).payload,now);}
+    NamedLibrary duplicate(int id,String name,long now){return addOwned(name,require(id).payload,now,false);}
     // Variants are separate immutable entries, not mutable links to a parent.
     // Suggest a unique bounded name; preserve surrogate pairs at the cutoff.
     String variantName(int id){
@@ -128,7 +135,8 @@ final class NamedLibrary {
             }
             if(duplicate)continue;
             if(rows.size()>=MAX_ENTRIES||next>100000000)throw new IllegalArgumentException("Library limit");
-            rows.add(new Entry(next++,incoming.name,incoming.favorite,incoming.modified,incoming.payload));
+            // The incoming collection already owns immutable payloads.
+            rows.add(new Entry(next++,incoming.name,incoming.favorite,incoming.modified,incoming.payload,false));
         }
         return checked(migrated,next,rows);
     }
@@ -290,7 +298,7 @@ final class NamedLibrary {
         return add(token,record,now);
     }
     enum Sort {NEWEST,OLDEST,NAME,SIZE}
-    long payloadBytes(){long total=0;for(Entry e:entries)total+=e.size();return total;}
+    long payloadBytes(){return payloadTotal;}
     List<Entry> search(String query,boolean favorites){return search(query,favorites,Sort.NEWEST);}
     List<Entry> search(String query,boolean favorites,Sort sort){
         String q=query==null?"":query.trim().toLowerCase(Locale.ROOT);
@@ -312,10 +320,40 @@ final class NamedLibrary {
         if(clean.isEmpty())clean=maps?"map":"vehicle";
         return clean+(maps?".cvmap.json":".cvvehicle.json");
     }
+    // DataOutputStream.writeUTF uses modified UTF-8 (including separate
+    // surrogate code units). Exact sizing is for allocation only; admission
+    // still uses the original conservative upper bound.
+    private static int modifiedUtfSize(String value){
+        int size=0;
+        for(int i=0;i<value.length();i++){
+            char ch=value.charAt(i);
+            size+=ch>=1&&ch<=127?1:ch<=2047?2:3;
+        }
+        return size;
+    }
+    private static final class ExactOutput extends OutputStream {
+        final byte[] bytes;
+        int offset;
+        ExactOutput(int size){bytes=new byte[size];}
+        @Override public void write(int value)throws IOException{
+            if(offset==bytes.length)throw new IOException("Library encoding overflow");
+            bytes[offset++]=(byte)value;
+        }
+        @Override public void write(byte[] source,int start,int length)throws IOException{
+            if(length<0||length>bytes.length-offset)throw new IOException("Library encoding overflow");
+            System.arraycopy(source,start,bytes,offset,length);offset+=length;
+        }
+        byte[] finish()throws IOException{
+            if(offset!=bytes.length)throw new IOException("Library encoding length");
+            return bytes;
+        }
+    }
     byte[] encode()throws IOException{
         long capacity=encodedSizeUpperBound(entries);
         if(capacity>MAX_BYTES)throw new IOException("Library storage limit");
-        ByteArrayOutputStream bytes=new ByteArrayOutputStream((int)capacity);
+        int exact=21;
+        for(Entry e:entries)exact+=19+modifiedUtfSize(e.name)+e.size();
+        ExactOutput bytes=new ExactOutput(exact);
         CRC32 crc=new CRC32();
         DataOutputStream out=new DataOutputStream(new CheckedOutputStream(bytes,crc));
         out.writeInt(MAGIC);out.writeBoolean(maps);out.writeInt(migrated);out.writeInt(nextId);out.writeInt(entries.size());
@@ -328,8 +366,7 @@ final class NamedLibrary {
         // temporary array solely to compute the checksum.
         DataOutputStream footer=new DataOutputStream(bytes);
         footer.writeInt((int)crc.getValue());footer.flush();
-        if(bytes.size()>MAX_BYTES)throw new IOException("Library storage limit");
-        return bytes.toByteArray();
+        return bytes.finish();
     }
     static NamedLibrary decode(byte[] bytes,boolean maps)throws IOException{
         if(bytes==null||bytes.length<21||bytes.length>MAX_BYTES)throw new IOException("Invalid library length");
@@ -344,10 +381,10 @@ final class NamedLibrary {
         for(int i=0;i<count;i++){
             int id=in.readInt();String name=in.readUTF();int flag=in.readUnsignedByte();long modified=in.readLong();int n=in.readInt();
             if(id<1||id>=next||!ids.add(id)||!name.equals(cleanName(name))||flag>1||modified<0||n<1||n>MAX_PAYLOAD||n>in.available())throw new IOException("Invalid library entry");
-            byte[] data=new byte[n];in.readFully(data);rows.add(new Entry(id,name,flag==1,modified,data));
+            byte[] data=new byte[n];in.readFully(data);rows.add(new Entry(id,name,flag==1,modified,data,false));
         }
         if(in.available()!=0)throw new IOException("Trailing library data");
-        try{return new NamedLibrary(maps,mask,next,rows).checked(mask,next,rows);}
+        try{validateLimits(next,rows);return new NamedLibrary(maps,mask,next,rows);}
         catch(IllegalArgumentException ex){throw new IOException("Library limit",ex);}
     }
     // Compare persisted data without allocating a second library-sized buffer.
