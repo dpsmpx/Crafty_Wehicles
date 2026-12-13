@@ -42,6 +42,12 @@ public:
         if(u32()!=magic||u8()!=static_cast<std::uint8_t>(k))return std::nullopt;
         auto e=u64();if(!ok_||!e)return std::nullopt;return e;
     }
+    // Borrow only within the lifetime of the input packet. Invalid lengths
+    // fail closed; no temporary allocation or unaligned integer access.
+    std::span<const std::uint8_t> take(std::size_t count){
+        if(!ok_||count>in_.size()-pos_){ok_=false;return {};}
+        const auto result=in_.subspan(pos_,count);pos_+=count;return result;
+    }
     bool good()const{return ok_;}
     bool done()const{return ok_&&pos_==in_.size();}
 };
@@ -54,7 +60,7 @@ inline bool valid(const Input& i){
 }
 inline std::optional<Bytes> encode(const Input& i){
     if(!valid(i))return std::nullopt;
-    Writer w;w.header(Kind::input,i.epoch);w.u64(i.sequence);w.u64(i.tick);
+    Writer w;w.reserve(38);w.header(Kind::input,i.epoch);w.u64(i.sequence);w.u64(i.tick);
     w.f32(i.drive.throttle);w.f32(i.drive.steer);w.u8(i.drive.brake?1:0);return w.finish();
 }
 inline std::optional<Input> decode_input(std::span<const std::uint8_t> data){

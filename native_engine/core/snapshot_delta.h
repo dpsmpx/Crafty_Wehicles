@@ -15,21 +15,32 @@ struct Baseline {std::uint64_t tick{},digest{};Bytes bytes;};
 inline std::optional<Bytes> make_delta(const Baseline& base,std::span<const std::uint8_t> target,std::optional<std::uint64_t> target_digest={}){
     if(target.size()!=base.bytes.size()||target.size()<33||target.size()>max_snapshot)return std::nullopt;
     const auto blocks=(target.size()+delta_block-1)/delta_block;
-    Bytes bitmap((blocks+7)/8,0),changes;
-    if(28+bitmap.size()>=target.size())return std::nullopt;
-    const auto budget=target.size()-28-bitmap.size();
+    // At most 2048 bytes of bitmap scratch for a 256 KiB snapshot.
+    // Count changed bytes before allocating the exact output; copy each
+    // changed block only once. Keep the original strict full fallback.
+    std::array<std::uint8_t,((max_snapshot+delta_block-1)/delta_block+7)/8> bitmap{};
+    const auto bitmap_size=(blocks+7)/8;
+    if(28+bitmap_size>=target.size())return std::nullopt;
+    const auto budget=target.size()-28-bitmap_size;
+    std::size_t changed=0;
     for(std::size_t i=0;i<blocks;++i){
         const auto start=i*delta_block,count=std::min(delta_block,target.size()-start);
         auto part=target.subspan(start,count);
         if(std::equal(part.begin(),part.end(),base.bytes.begin()+static_cast<std::ptrdiff_t>(start)))continue;
         bitmap[i/8]|=static_cast<std::uint8_t>(1u<<(i%8));
-        if(count>=budget-changes.size())return std::nullopt;
-        changes.insert(changes.end(),part.begin(),part.end());
+        if(count>=budget-changed)return std::nullopt;
+        changed+=count;
     }
-    Writer w;w.u64(base.tick);w.u64(base.digest);w.u64(target_digest?*target_digest:snapshot_digest(target));w.u32(static_cast<std::uint32_t>(target.size()));
+    Writer w;w.reserve(28+bitmap_size+changed);
+    w.u64(base.tick);w.u64(base.digest);w.u64(target_digest?*target_digest:snapshot_digest(target));w.u32(static_cast<std::uint32_t>(target.size()));
     auto out=w.finish();
-    if(out.size()+bitmap.size()+changes.size()>=target.size())return std::nullopt;
-    out.insert(out.end(),bitmap.begin(),bitmap.end());out.insert(out.end(),changes.begin(),changes.end());return out;
+    out.insert(out.end(),bitmap.begin(),bitmap.begin()+static_cast<std::ptrdiff_t>(bitmap_size));
+    for(std::size_t i=0;i<blocks;++i)if(bitmap[i/8]&(1u<<(i%8))){
+        const auto start=i*delta_block,count=std::min(delta_block,target.size()-start);
+        auto part=target.subspan(start,count);
+        out.insert(out.end(),part.begin(),part.end());
+    }
+    return out;
 }
 // One cache per authoritative publication. A baseline tick identifies a
 // unique snapshot within the room; digest also distinguishes other fixtures.
@@ -89,9 +100,9 @@ inline std::optional<Bytes> encode_bundle(const StateBundle& b){
     if(!b.epoch||static_cast<unsigned>(b.encoding)>2||b.world.empty()||b.modules.empty()||b.roster.empty())return std::nullopt;
     std::size_t size=38;
     for(auto part:{b.world,b.modules,b.roster,b.cargo}){if(part.size()>max_snapshot-size)return std::nullopt;size+=part.size();}
-    Writer w;w.header(Kind::state_bundle,b.epoch);w.u64(b.tick);w.u8(static_cast<std::uint8_t>(b.encoding));
+    Writer w;w.reserve(size);w.header(Kind::state_bundle,b.epoch);w.u64(b.tick);w.u8(static_cast<std::uint8_t>(b.encoding));
     for(auto part:{b.world,b.modules,b.roster,b.cargo})w.u32(static_cast<std::uint32_t>(part.size()));
-    auto out=w.finish();out.reserve(size);
+    auto out=w.finish();
     for(auto part:{b.world,b.modules,b.roster,b.cargo})out.insert(out.end(),part.begin(),part.end());
     return out;
 }
@@ -111,7 +122,7 @@ inline std::optional<StateBundle> decode_bundle(std::span<const std::uint8_t> da
 }
 inline std::optional<Bytes> encode_resync(std::uint64_t epoch,std::uint64_t serial){
     if(!epoch||!serial)return std::nullopt;
-    Writer w;w.header(Kind::resync,epoch);w.u64(serial);return w.finish();
+    Writer w;w.reserve(21);w.header(Kind::resync,epoch);w.u64(serial);return w.finish();
 }
 inline std::optional<Echo> decode_resync(std::span<const std::uint8_t> data){
     if(data.size()!=21)return std::nullopt;

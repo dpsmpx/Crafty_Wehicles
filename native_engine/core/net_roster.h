@@ -71,7 +71,10 @@ inline bool valid(const Roster& r){
 }
 inline std::optional<Bytes> encode(const Roster& r){
     if(!valid(r))return std::nullopt;
-    Writer w;w.header(Kind::roster,r.epoch);w.u64(r.tick);w.u8(static_cast<std::uint8_t>(r.capacity));
+    const auto size=41+(r.players.size()+r.detached.size()+r.ready.size())*4+
+        r.members.size()*(is_race(r.competition)?25u:20u)+(is_capture(r.competition)?9u:0u)+
+        (is_race(r.competition)?4u:0u)+(r.sounds.empty()?0u:1+r.sounds.size()*20);
+    Writer w;w.reserve(size);w.header(Kind::roster,r.epoch);w.u64(r.tick);w.u8(static_cast<std::uint8_t>(r.capacity));
     w.u8(r.cooperative?1:0);w.u8(static_cast<std::uint8_t>(r.players.size()));
     w.u8(static_cast<std::uint8_t>(r.detached.size()));w.u8(static_cast<std::uint8_t>(r.competition));
     w.u8(static_cast<std::uint8_t>(r.phase));w.u64(r.elapsed);w.u8(static_cast<std::uint8_t>(r.members.size()));w.u32(r.round);w.u8(static_cast<std::uint8_t>(r.ready.size()));
@@ -95,6 +98,7 @@ inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
     const auto base=41+std::size_t(count+detached+ready)*4+std::size_t(members)*(is_race(out.competition)?25u:20u)+(is_capture(out.competition)?9u:0u)+(is_race(out.competition)?4u:0u);
     if(mode>1||count>8||detached>count||ready>count||members>4||(data.size()!=base&&(!count||data.size()!=base+1+std::size_t(count)*20)))return std::nullopt;
     out.cooperative=mode!=0;
+    out.players.reserve(count);out.detached.reserve(detached);out.ready.reserve(ready);out.members.reserve(members);
     for(unsigned i=0;i<count;++i)out.players.push_back(r.u32());
     for(unsigned i=0;i<detached;++i)out.detached.push_back(r.u32());
     for(unsigned i=0;i<ready;++i)out.ready.push_back(r.u32());
@@ -106,6 +110,7 @@ inline std::optional<Roster> decode_roster(std::span<const std::uint8_t> data){
     if(is_capture(out.competition)){out.capture.first=r.u32();out.capture.second=r.u32();out.capture.occupancy=r.u8();}
     if(data.size()!=base){
         if(r.u8()!=count)return std::nullopt;
+        out.sounds.reserve(count);
         for(unsigned i=0;i<count;++i)out.sounds.push_back({r.u32(),r.u32(),r.u32(),r.u32(),r.u32()});
     }
     return r.done()&&valid(out)?std::optional<Roster>(std::move(out)):std::nullopt;
@@ -141,7 +146,7 @@ inline bool advances(const Roster& before,const Roster& after){
 struct LobbyVote {std::uint64_t epoch{},serial{};std::uint32_t round{};bool rematch{},ready{};};
 inline std::optional<Bytes> encode_vote(const LobbyVote& v){
     if(!v.epoch||!v.serial||!v.round)return std::nullopt;
-    Writer w;w.header(Kind::lobby_vote,v.epoch);w.u64(v.serial);w.u32(v.round);w.u8(v.rematch?1:0);w.u8(v.ready?1:0);return w.finish();
+    Writer w;w.reserve(27);w.header(Kind::lobby_vote,v.epoch);w.u64(v.serial);w.u32(v.round);w.u8(v.rematch?1:0);w.u8(v.ready?1:0);return w.finish();
 }
 inline std::optional<LobbyVote> decode_vote(std::span<const std::uint8_t> data){
     if(data.size()!=27)return std::nullopt;
@@ -154,7 +159,7 @@ inline Vec3 service_station(unsigned team){return {0,1,team==1?-12.0:12.0};}
 struct Echo {std::uint64_t epoch{},serial{};};
 inline std::optional<Bytes> encode_echo(Kind kind,Echo e){
     if((kind!=Kind::ping&&kind!=Kind::pong)||!e.epoch||!e.serial)return std::nullopt;
-    Writer w;w.header(kind,e.epoch);w.u64(e.serial);return w.finish();
+    Writer w;w.reserve(21);w.header(kind,e.epoch);w.u64(e.serial);return w.finish();
 }
 inline std::optional<Echo> decode_echo(Kind kind,std::span<const std::uint8_t> data){
     if((kind!=Kind::ping&&kind!=Kind::pong)||data.size()!=21)return std::nullopt;

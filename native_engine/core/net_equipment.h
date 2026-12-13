@@ -16,7 +16,7 @@ inline bool valid(const EquipmentCommand& c){
 }
 inline std::optional<Bytes> encode(const EquipmentCommand& c){
     if(!valid(c))return std::nullopt;
-    Writer w;w.header(Kind::equipment,c.epoch);w.u64(c.sequence);w.u64(c.tick);w.u8(static_cast<std::uint8_t>(c.action));w.u32(c.part);return w.finish();
+    Writer w;w.reserve(34);w.header(Kind::equipment,c.epoch);w.u64(c.sequence);w.u64(c.tick);w.u8(static_cast<std::uint8_t>(c.action));w.u32(c.part);return w.finish();
 }
 inline std::optional<EquipmentCommand> decode_equipment(std::span<const std::uint8_t> data){
     if(data.size()!=34)return std::nullopt;
@@ -26,7 +26,7 @@ inline std::optional<EquipmentCommand> decode_equipment(std::span<const std::uin
 }
 struct Receipt {std::uint64_t epoch{},sequence{};bool accepted{};};
 inline Bytes encode_receipt(Receipt r){
-    Writer w;w.header(Kind::receipt,r.epoch);w.u64(r.sequence);w.u8(r.accepted?1:0);return w.finish();
+    Writer w;w.reserve(22);w.header(Kind::receipt,r.epoch);w.u64(r.sequence);w.u8(r.accepted?1:0);return w.finish();
 }
 inline std::optional<Receipt> decode_receipt(std::span<const std::uint8_t> data){
     if(data.size()!=22)return std::nullopt;
@@ -38,7 +38,7 @@ inline std::optional<Receipt> decode_receipt(std::span<const std::uint8_t> data)
 // prevents queued requests from crossing a revoke/re-enable boundary.
 struct BuildPolicy {std::uint64_t epoch{},revision{};bool allowed{};};
 inline Bytes encode_build_policy(BuildPolicy p){
-    Writer w;w.header(Kind::build_policy,p.epoch);w.u64(p.revision);w.u8(p.allowed?1:0);return w.finish();
+    Writer w;w.reserve(22);w.header(Kind::build_policy,p.epoch);w.u64(p.revision);w.u8(p.allowed?1:0);return w.finish();
 }
 inline std::optional<BuildPolicy> decode_build_policy(std::span<const std::uint8_t> data){
     if(data.size()!=22)return std::nullopt;
@@ -54,7 +54,7 @@ inline bool valid(const BuildRequest& p){
 }
 inline std::optional<Bytes> encode_build_request(const BuildRequest& p){
     if(!valid(p))return std::nullopt;
-    Writer w;w.header(Kind::build_request,p.epoch);w.u64(p.revision);w.u64(p.serial);
+    Writer w;w.reserve(29+p.placement.size());w.header(Kind::build_request,p.epoch);w.u64(p.revision);w.u64(p.serial);
     for(char x:p.placement)w.u8(static_cast<std::uint8_t>(x));
     return w.finish();
 }
@@ -62,11 +62,12 @@ inline std::optional<BuildRequest> decode_build_request(std::span<const std::uin
     if(data.size()<30||data.size()>93)return std::nullopt;
     Reader r(data);auto epoch=r.header(Kind::build_request);if(!epoch)return std::nullopt;
     BuildRequest p{*epoch,r.u64(),r.u64(),{}};
+    p.placement.reserve(data.size()-29);
     for(std::size_t i=29;i<data.size();++i)p.placement.push_back(static_cast<char>(r.u8()));
     return r.done()&&valid(p)?std::optional<BuildRequest>(std::move(p)):std::nullopt;
 }
 inline Bytes encode_build_receipt(Receipt p){
-    Writer w;w.header(Kind::build_receipt,p.epoch);w.u64(p.sequence);w.u8(p.accepted?1:0);return w.finish();
+    Writer w;w.reserve(22);w.header(Kind::build_receipt,p.epoch);w.u64(p.sequence);w.u8(p.accepted?1:0);return w.finish();
 }
 inline std::optional<Receipt> decode_build_receipt(std::span<const std::uint8_t> data){
     if(data.size()!=22)return std::nullopt;
@@ -91,7 +92,7 @@ inline bool valid(const Modules& m){
 }
 inline std::optional<Bytes> encode(const Modules& m){
     if(!valid(m))return std::nullopt;
-    Writer w;w.header(Kind::modules,m.epoch);w.u64(m.tick);w.u32(static_cast<std::uint32_t>(m.entries.size()));
+    Writer w;w.reserve(25+m.entries.size()*18);w.header(Kind::modules,m.epoch);w.u64(m.tick);w.u32(static_cast<std::uint32_t>(m.entries.size()));
     for(const auto& e:m.entries){w.u32(e.part);w.u8(static_cast<std::uint8_t>(e.kind));w.u8(e.flags);w.u32(e.cargo);w.f32(e.position);w.f32(e.target);}
     return w.finish();
 }
@@ -100,6 +101,7 @@ inline std::optional<Modules> decode_modules(std::span<const std::uint8_t> data)
     Reader r(data);auto epoch=r.header(Kind::modules);if(!epoch)return std::nullopt;
     Modules out{*epoch,r.u64(),{}};const auto count=r.u32();
     if(count>128||data.size()!=25+std::size_t(count)*18)return std::nullopt;
+    out.entries.reserve(count);
     for(unsigned i=0;i<count;++i)out.entries.push_back({r.u32(),static_cast<ModuleKind>(r.u8()),r.u8(),r.u32(),r.f32(),r.f32()});
     return r.done()&&valid(out)?std::optional<Modules>(std::move(out)):std::nullopt;
 }
@@ -116,7 +118,7 @@ inline bool valid(const CargoProgress& p){
 }
 inline std::optional<Bytes> encode(const CargoProgress& p){
     if(!valid(p))return std::nullopt;
-    Writer w;w.header(Kind::cargo_progress,p.epoch);w.u64(p.tick);w.u64(p.elapsed_ticks);w.u64(p.hold_ticks);
+    Writer w;w.reserve(46);w.header(Kind::cargo_progress,p.epoch);w.u64(p.tick);w.u64(p.elapsed_ticks);w.u64(p.hold_ticks);
     w.u32(p.completed);w.u32(p.total);w.u8(static_cast<std::uint8_t>(p.result));return w.finish();
 }
 inline std::optional<CargoProgress> decode_cargo_progress(std::span<const std::uint8_t> data){

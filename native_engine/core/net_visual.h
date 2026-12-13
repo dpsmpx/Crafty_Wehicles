@@ -82,9 +82,14 @@ inline bool valid_wheel_mounts(const render::Scene& scene){
 }
 inline std::optional<Bytes> encode_visual(const render::Scene& scene,bool electrical=false){
     if(scene.instances.size()>2048||scene.actuator_rods.size()>256||!valid_wheel_mounts(scene))return std::nullopt;
-    net::Writer w;w.u32(static_cast<std::uint32_t>(scene.instances.size()));
+    std::size_t size=8+scene.actuator_rods.size()*24;
+    if(!scene.wheel_mounts.empty())size+=8+scene.wheel_mounts.size()*44;
     for(const auto& i:scene.instances){
         if(!valid_visual(i)||(!electrical&&has_state(i)))return std::nullopt;
+        size+=6+(electrical?1u:0u)+i.visual_id.size()+(i.visual_id.empty()?0u:36u);
+    }
+    net::Writer w;w.reserve(size);w.u32(static_cast<std::uint32_t>(scene.instances.size()));
+    for(const auto& i:scene.instances){
         w.u8(static_cast<std::uint8_t>(i.visual_id.size()));
         for(char ch:i.visual_id)w.u8(static_cast<std::uint8_t>(ch));
         if(!i.visual_id.empty())for(auto axis:i.visual_axes)w.vec(axis);
@@ -115,9 +120,9 @@ inline bool decode_visual(std::span<const std::uint8_t> bytes,render::Scene& sce
     for(auto& i:scene.instances){
         const auto size=r.u8();if(size>32||!r.good())return false;
         if(size){
-            std::string id;id.reserve(size);
-            for(unsigned k=0;k<size;++k)id.push_back(static_cast<char>(r.u8()));
+            const auto raw=r.take(size);
             if(!r.good())return false;
+            const std::string_view id(reinterpret_cast<const char*>(raw.data()),raw.size());
             if(id==render::rock_visual)i.visual_id=render::rock_visual;
             else{
                 const auto* spec=domain::find_spec(id);if(!spec)return false;
