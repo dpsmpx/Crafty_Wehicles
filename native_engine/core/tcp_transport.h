@@ -81,7 +81,9 @@ class TcpSocket {
     static std::optional<sockaddr_in> address(std::string_view ip,std::uint16_t port){
         if(ip.empty()||ip.size()>15||ip.find('\0')!=std::string_view::npos)return std::nullopt;
         sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(port);
-        if(inet_pton(AF_INET,std::string(ip).c_str(),&a.sin_addr)!=1)return std::nullopt;
+        std::array<char,16> address_text{};
+        std::copy(ip.begin(),ip.end(),address_text.begin());
+        if(inet_pton(AF_INET,address_text.data(),&a.sin_addr)!=1)return std::nullopt;
         return a;
     }
     bool tune(){
@@ -242,14 +244,19 @@ class FramedSocket {
         return true;
     }
     bool receive_wire(){
-        std::array<std::uint8_t,8192> bytes{};
         std::size_t budget=65536;
         while(budget){
-            const auto n=std::min({bytes.size(),budget,static_cast<std::size_t>(BIO_ctrl_get_write_guarantee(network_.get()))});
-            if(!n)break;
-            const auto got=socket_.read(std::span<std::uint8_t>(bytes).first(n));
+            if(!BIO_ctrl_get_write_guarantee(network_.get()))break;
+            // Direct BIO pair ring-buffer access (BIO_nwrite0/nwrite).
+            // Reserve a contiguous span and commit only actual recv bytes.
+            // No SSL/BIO operation may intervene before the commit.
+            char* bytes=nullptr;const int writable=BIO_nwrite0(network_.get(),&bytes);
+            if(writable<=0||!bytes)return false;
+            const auto n=std::min({std::size_t(8192),budget,static_cast<std::size_t>(writable)});
+            const auto got=socket_.read(std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(bytes),n));
             if(got.status==IoStatus::again)break;
-            if(got.status!=IoStatus::progress||BIO_write(network_.get(),bytes.data(),static_cast<int>(got.count))!=static_cast<int>(got.count))return false;
+            if(got.status!=IoStatus::progress||!got.count||got.count>n||
+               BIO_nwrite(network_.get(),&bytes,static_cast<int>(got.count))!=static_cast<int>(got.count))return false;
             budget-=got.count;wire_received_+=got.count;
         }
         return true;
@@ -320,7 +327,8 @@ public:
         }
         while((writer_.pending()||staged_size_)&&staged_work<65536){
             if(!staged_size_){
-                const auto part=writer_.front().first(std::min({writer_.front().size(),staged_.size(),std::size_t(65536)-staged_work}));
+                const auto front=writer_.front();
+                const auto part=front.first(std::min({front.size(),staged_.size(),std::size_t(65536)-staged_work}));
                 staged_size_=part.size();std::copy(part.begin(),part.end(),staged_.begin());
                 if(!writer_.consume(staged_size_)){close();return false;}
             }

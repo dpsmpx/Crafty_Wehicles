@@ -92,3 +92,5 @@ CV-OPT-11 CI 49125021933 success (4/4). CV-OPT-12 optimizes LAN directory and au
 CV-OPT-12 CI 49130369257 success (4/4). CV-OPT-13 reduces library serialization/payload copying and replay retry allocations; byte-format and ownership regressions added. CI pending, main unchanged, no release.
 
 CV-OPT-13 CI 49133695676 success (4/4). CV-OPT-14 optimizes native packet allocation and delta serialization, bounded visual ID lookup and codec regressions. CI pending, main unchanged, no release.
+
+CV-OPT-14 CI 49138562666 success (4/4). CV-OPT-15 optimizes TCP/TLS receive copies and replaceable transport queue allocations, with framing regressions. CI pending, main unchanged, no release.

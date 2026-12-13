@@ -48,8 +48,49 @@ static void delta_regression(){
     check(r.take(1).empty()&&!r.good());
     n::Reader exact(raw);check(exact.take(raw.size()).size()==raw.size()&&exact.done());
 }
+static void frame_regression(){
+    n::FrameWriter writer;n::FrameReader reader;
+    const n::Bytes old(200,7),next(100,8),control{9};
+    check(writer.push(old,n::QueueClass::snapshot));
+    check(writer.push(control)&&writer.push(next,n::QueueClass::snapshot));
+    check(writer.replaced()==1&&writer.reused_buffers()==0);
+    check(writer.push(old,n::QueueClass::snapshot)&&writer.reused_buffers()==1&&writer.replaced()==2);
+    const auto drain=[&](){
+        while(writer.pending()){
+            const auto part=writer.front();check(reader.feed(part)&&writer.consume(part.size()));
+        }
+    };
+    drain();check(reader.pop()==control&&reader.pop()==old&&!reader.pop());
+    // An input view can alias the queued entry until serialization finishes.
+    check(writer.push(next,n::QueueClass::input));
+    const auto view=writer.front().subspan(4);
+    check(writer.push(view,n::QueueClass::input));
+    drain();check(reader.pop()==next&&!reader.pop());
+    check(writer.push(old,n::QueueClass::snapshot));
+    check(reader.feed(writer.front().first(3))&&writer.consume(3));
+    check(writer.push(next,n::QueueClass::snapshot)&&writer.push(control,n::QueueClass::snapshot));
+    drain();check(reader.pop()==old&&reader.pop()==control&&!reader.pop());
+    const auto reuses=writer.reused_buffers();
+    writer.release();check(writer.push(next,n::QueueClass::input)&&writer.reused_buffers()==reuses);
+    writer.release();reader.release();
+    // Reliable frames never seed the reuse cache; oversized retired
+    // replaceable groups do not increase its per-writer allocation budget.
+    check(writer.push(old));drain();check(reader.pop()==old);
+    check(writer.push(next,n::QueueClass::input)&&writer.reused_buffers()==reuses);
+    writer.release();
+    const n::Bytes large(n::max_frame,17);
+    check(writer.push(large,n::QueueClass::snapshot));drain();check(reader.pop()==large);
+    check(writer.push(next,n::QueueClass::input)&&writer.reused_buffers()==reuses);
+    writer.release();
+    check(writer.push(large)&&writer.push(large)&&writer.pending()==n::max_pending);
+    drain();check(reader.available()==0&&reader.pop()==large&&reader.pop()==large&&reader.available()==n::max_pending);
+    // Exercise compacting an occupied reader before filling the budget.
+    check(writer.push(large)&&writer.push(large));drain();check(reader.pop()==large);
+    check(writer.push(large));drain();check(reader.pop()==large&&reader.pop()==large&&!reader.pop());
+}
 int main(){
     delta_regression();
+    frame_regression();
     const n::Input input{7,9,11,{0.25,-0.5,true}};
     const auto bytes=n::encode(input);check(bytes&&bytes->size()==38);
     check((*bytes)[0]==0x43&&(*bytes)[1]==0x4e&&(*bytes)[2]==0x56&&(*bytes)[3]==0x31);
