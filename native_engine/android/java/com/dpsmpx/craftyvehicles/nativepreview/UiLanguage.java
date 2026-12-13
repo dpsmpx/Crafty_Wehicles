@@ -831,6 +831,8 @@ final class UiLanguage {
         RU.put("Blocked wheel strokes","Колёса с препятствием на ходе подвески");
         RU.put("Stroke note","Примечание о ходе подвески");
         RU.put("Neutral steering; geometry only","Прямое положение руля; только геометрия");
+        RU.put("Blocked steering strokes","Поворотные колёса с ограниченным ходом");
+        RU.put("Nine steering samples; geometry only","Девять положений руля; только геометрия");
         RU.put("Clearance note","Примечание о клиренсе");
         RU.put("Suspension guidance","Рекомендации по подвеске");
         RU.put("Linear estimate; recompute after tuning","Линейная оценка; пересчитайте после настройки");

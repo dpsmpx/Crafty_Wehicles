@@ -53,6 +53,19 @@ int main(){
         const std::vector<Box> blocked{{wheel.mount-Vec3{0,0.6,0},{0.12,0.1,0.1}}};
         const auto free=en::wheel_stroke_blocked(wheel,clear),hit=en::wheel_stroke_blocked(wheel,blocked);
         check(free&&!*free&&hit&&*hit,"full stroke geometry detects interference");
+        const std::vector<Box> turning{{wheel.mount+Vec3{0.30,-0.6,0.25},{0.035,0.08,0.035}}};
+        const auto neutral=en::wheel_stroke_blocked(wheel,turning);
+        const auto left_right=en::sampled_steering_stroke_blocked(wheel,turning,0.72);
+        check(neutral&&!*neutral&&left_right&&*left_right,"steering lock reveals obstruction absent at neutral");
+        const auto clear_turn=en::sampled_steering_stroke_blocked(wheel,clear,0.72);
+        check(clear_turn&&!*clear_turn,"clear sampled steering");
+        check(!en::sampled_steering_stroke_blocked(wheel,clear,-0.1),"invalid steering range rejected");
+        check(s->blocked_steering_strokes.has_value(),"steering report available");
+        check(cv::editor::design_report(*rover).find("Blocked steering strokes:")!=std::string::npos,"steering report exposed");
+        auto differential=*rover;
+        for(auto& p:differential.blocks.parts)if(p.kind=="cab")p.settings["transmission"]["steering_mode"]=std::string("differential");
+        auto diff=Vehicle::create_hybrid(differential);check(bool(diff),"differential steering fixture");
+        for(const auto& w:diff->wheels())check(diff->wheel_steering_limit(w)==0,"differential no hub steering");
         wheel.travel=-1;check(!en::wheel_stroke_blocked(wheel,blocked),"invalid stroke rejected");
     }
     {

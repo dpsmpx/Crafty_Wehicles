@@ -626,9 +626,10 @@ inline std::optional<ClearanceEnvelope> clearance_envelope(const std::vector<Whe
 // rigid bodies, no per-tick cost. Solid geometry is in design space.
 // Report only interference (including a hit during the stroke), not
 // mechanical linkage clearance or an all-steering-angle guarantee.
-inline std::optional<bool> wheel_stroke_blocked(const WheelState& w,const std::vector<Box>& solids){
+inline std::optional<bool> wheel_stroke_blocked(const WheelState& w,const std::vector<Box>& solids,double angle=0){
     if(!finite(w.mount)||!std::isfinite(w.rest)||!std::isfinite(w.travel)||w.travel<0||w.rest<w.travel)return std::nullopt;
-    auto first=tire_shape(w.mount-Vec3{0,w.rest-w.travel,0},{0,1,0},{0,0,1},w.radius);
+    if(!std::isfinite(angle)||std::abs(angle)>0.72+1e-9)return std::nullopt;
+    auto first=tire_shape(w.mount-Vec3{0,w.rest-w.travel,0},{0,1,0},{std::sin(angle),0,std::cos(angle)},w.radius);
     if(!first)return std::nullopt;
     const Vec3 delta{0,-2*w.travel,0};
     auto last=*first;last.center=last.center+delta;
@@ -637,6 +638,19 @@ inline std::optional<bool> wheel_stroke_blocked(const WheelState& w,const std::v
         if(!overlaps(area,bounds(solid)))continue;
         if(intersect_narrow(*first,solid)||intersect_narrow(last,solid))return true;
         if(w.travel>0&&sweep(*first,solid,delta,{}))return true;
+    }
+    return false;
+}
+// Nine evenly spaced steering poses, including both locks and center.
+// Every pose is swept through the full compression/extension stroke.
+// This is sampled steering, not proof of continuous rotational clearance.
+inline std::optional<bool> sampled_steering_stroke_blocked(const WheelState& w,const std::vector<Box>& solids,double limit){
+    if(!std::isfinite(limit)||limit<0||limit>0.72+1e-9)return std::nullopt;
+    if(limit==0)return wheel_stroke_blocked(w,solids);
+    for(int k=-4;k<=4;++k){
+        const auto blocked=wheel_stroke_blocked(w,solids,limit*double(k)/4);
+        if(!blocked)return std::nullopt;
+        if(*blocked)return true;
     }
     return false;
 }
@@ -650,7 +664,7 @@ struct Diagnostics {
     std::optional<std::vector<StaticAxle>> axle_estimate;
     std::optional<ClearanceEnvelope> clearance;
     std::vector<SuspensionAdvice> suspension;
-    std::optional<std::vector<PartId>> blocked_wheel_strokes;
+    std::optional<std::vector<PartId>> blocked_wheel_strokes,blocked_steering_strokes;
     std::size_t heat_modules{},radiators{},heat_without_radiator{};
     double radiator_draw{};
 };
@@ -715,11 +729,17 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
         if(s.groups==1){
             s.axle_estimate=static_axles(v->wheels(),s.center,s.mass);
             s.clearance=clearance_envelope(v->wheels(),solids);
-            s.blocked_wheel_strokes.emplace();
+            s.blocked_wheel_strokes.emplace();s.blocked_steering_strokes.emplace();
             for(const auto& w:v->wheels()){
                 const auto blocked=wheel_stroke_blocked(w,stroke_solids);
-                if(!blocked){s.blocked_wheel_strokes.reset();break;}
+                if(!blocked){s.blocked_wheel_strokes.reset();s.blocked_steering_strokes.reset();break;}
                 if(*blocked)s.blocked_wheel_strokes->push_back(w.id);
+                const auto limit=v->wheel_steering_limit(w);
+                if(limit>0&&s.blocked_steering_strokes){
+                    const auto turning=sampled_steering_stroke_blocked(w,stroke_solids,limit);
+                    if(!turning)s.blocked_steering_strokes.reset();
+                    else if(*turning)s.blocked_steering_strokes->push_back(w.id);
+                }
             }
             if(auto loads=static_wheels(v->wheels(),s.center,s.mass)){
                 for(std::size_t i=0;i<loads->size();++i){

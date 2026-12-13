@@ -1152,6 +1152,11 @@ public:
         return false;
     }
     std::optional<double> actuator_position(runtime::Id id)const{for(const auto& m:mechanisms_)if(m.id==id&&!world_->actuators()[m.joint].broken)return world_->actuator_position(m.joint);return std::nullopt;}
+    // Same steering range as the live input path; differential steering
+    // turns by drive allocation, not by rotating the tire proxy.
+    double wheel_steering_limit(const WheelState& w)const{
+        return !transmission_.differential()&&w.steering?0.48*std::abs(w.steer_factor):0;
+    }
     bool shift(int direction){return transmission_.shift(direction);}
     std::set<BodyId> owned_bodies()const{
         std::set<BodyId> out;for(const auto& [id,g]:clusters_){(void)g;out.insert(id);}return out;
