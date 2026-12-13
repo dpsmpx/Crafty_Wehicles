@@ -335,7 +335,7 @@ inline render::Scene preview(const Design& design){
         const auto& spec=*domain::find_spec(p.kind);
         if(spec.has(domain::Flag::wheel)){
             const Vec3 mount{double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)};
-            const auto g=domain::suspension_geometry(spec,p.settings);
+            const auto g=domain::mounted_suspension_geometry(design.blocks,index.blocks,p);
             const auto center=mount-Vec3{0,g.rest,0};
             const auto a=render::part_visual_axes(p.yaw);
             result.instances.push_back({{render::Kind::wheel,p.id,0},0,{center,{domain::wheel_radius,tire_half_width,domain::wheel_radius},{a[2],a[0],a[1]},ShapeKind::prism24},domain::paint_color(spec.color,p.settings),spec.id,a});

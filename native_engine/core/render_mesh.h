@@ -490,6 +490,16 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         emit(Box{place(p),{r,half,r},{a[1],a[2],a[0]},ShapeKind::prism24},c,material);
     };
     const Vec3 metal{0.46,0.49,0.52},dark{0.10,0.12,0.15},glass{0.14,0.30,0.40},rubber{0.09,0.10,0.12};
+    if(spec->has(domain::Flag::wheel_mount)){
+        box({},{0.40,0.45,0.45},i.color,Material::metal);
+        for(double sign:{-1.0,1.0}){
+            box({sign*0.45,0,0},{0.05,0.38,0.38},metal);
+            axle({sign*0.49,0,0},0.24,0.01,dark);
+        }
+        if(spec->id=="suspension_mount")top({0,0.43,0},0.20,0.07,{0.72,0.48,0.16});
+        else box({0,0.465,0},{0.32,0.035,0.25},dark);
+        return true;
+    }
     if(spec->has(domain::Flag::wheel)){
         const double r=i.key.kind==Kind::wheel?i.shape.half.x:0.49;
         const double width=i.key.kind==Kind::wheel?i.shape.half.y:tire_half_width;

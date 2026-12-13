@@ -22,3 +22,6 @@ No wheel-radius increase, no disabling body collision, no artificial upward impu
 
 ## CV-SUS-02A (CI pending)
 Fix S01 MSVC shadow warning, floating-point comparison at nominal +15 cm, and missing replay mount geometry. WMS1 optional visual suffix stores bounded wheel mount endpoints and stable wheel/player IDs; decoder validates correspondence to actual hub, duplicates and range. LAN/replay blend matching endpoints and old visual archives without the suffix remain readable. Old clients cannot decode the new suffix. Separate axle components and obstacle tests remain next.
+
+## CV-SUS-02B (CI pending)
+First standalone axle components: drop axle mount adds 15 cm and independent suspension mount adds 30 cm to physical hub drop. Both retain existing wheel spring/damper and actual block mass/strength/full-cell conservative collision geometry. Lateral ports along X only; normal chassis faces remain valid, incorrect mount orientation rejected in block/hybrid/flexible assembly. Shared physical and editor geometry; two RU/EN catalog entries, models and tests. Combined offset can reach 90 cm. These are independent support modules, not yet a rigid transverse axle or a multi-link mechanism. Next: paired tuning and crossmember, loaded obstacle trials. No release.

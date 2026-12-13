@@ -11,7 +11,7 @@ Blueprint car(){
     return b;
 }
 int main(){
-    check(specs.size()==69,"catalog count");
+    check(specs.size()==71,"catalog count");
     std::set<std::string_view> ids;
     for(const auto& s:specs)check(ids.insert(s.id).second&&s.mass>0&&s.durability>0&&s.size.x%2==1,"catalog invariants");
     check(find_spec("motor_heavy")->power==1250&&find_spec("battery_large")->capacity==300,"legacy balance");
@@ -22,6 +22,7 @@ int main(){
     check(cells.size()==6&&std::find(cells.begin(),cells.end(),Cell{-1,0,1})!=cells.end(),"centered platform");
     auto rotated=footprint(*find_spec("beam_5"),{0,0,0},1);
     check(rotated.size()==5&&rotated.back()==Cell{4,0,0},"rotated beam");
+    check(find_spec("axle_mount")->has(Flag::wheel_mount)&&find_spec("suspension_mount")->has(Flag::wheel_mount),"standalone mounts");
     auto b=car(); Plan p;
     check(plan(b,p)==Fault::none&&p.clusters.size()==1&&p.clusters[0].wheels.size()==6,"six wheel");
     check(std::abs(p.clusters[0].properties.mass-156)<1e-9,"actual legacy masses");

@@ -38,3 +38,5 @@ S12 fully green (49070111280), main advanced to fa16547. Signed candidate artifa
 UX-S13 green (49072162916), main advanced to 44ffdd3. User confirmed comfortable HUD and reported chassis/bridge clearance issue. CV-SUS-01 adds height tuning, raised demo/presets, visible suspension support and tests. Bridge traversal and phone acceptance still pending. No release.
 
 S01 host 73/75; Android passed; Windows failed C4456. S02A fixes the three observed causes, pending CI. Main remains green at 44ffdd3. No release.
+
+CV-SUS-02B adds first standalone mounts on top of S02A. Tests and integration pending. No release.

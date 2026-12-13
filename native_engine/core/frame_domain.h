@@ -173,7 +173,7 @@ inline Fault compile(const Design& d,Assembly& out){
         const auto& p=d.blocks.parts[k];const auto& spec=*domain::find_spec(p.kind);
         if(p.kind=="cab"){a.cab=p.id;++cabs;}
         if(domain::is_wheel(p)){
-            for(auto id:i.blocks.neighbors.at(p.id))if(!domain::is_wheel(d.blocks.parts[i.blocks.rows.at(id)]))join(k,i.blocks.rows.at(id));
+            for(auto id:i.blocks.neighbors.at(p.id))if(domain::wheel_neighbor_allowed(d.blocks,i.blocks,p,id))join(k,i.blocks.rows.at(id));
             // Wheels are leaves, not structural bridges.
             if(graph[k].size()!=1)return Fault::disconnected;
             a.wheels.push_back(p.id);

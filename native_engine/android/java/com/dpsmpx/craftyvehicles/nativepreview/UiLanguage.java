@@ -1329,6 +1329,8 @@ final class UiLanguage {
         RU.put("Reinforced block","Усиленный блок");
         RU.put("Beam 5","Балка 5");
         RU.put("Crossbeam 3","Поперечина 3");
+        RU.put("Drop axle mount","Кронштейн опущенной оси");
+        RU.put("Independent suspension mount","Крепление независимой подвески");
         RU.put("Light motor","Лёгкий двигатель");
         RU.put("Heavy motor","Тяжёлый двигатель");
         RU.put("Off-road drive wheel","Ведущее внедорожное колесо");

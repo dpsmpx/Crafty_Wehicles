@@ -31,7 +31,7 @@ inline Fault compile_multi(const Design& d,MultiAssembly& output){
     }
     for(const auto& b:d.beams)join({node,b.a},{node,b.b});
     for(const auto& p:d.blocks.parts)if(domain::is_wheel(p)){
-        for(auto id:ix.blocks.neighbors.at(p.id))if(!domain::is_wheel(get(id)))join({part,p.id},{part,id});
+        for(auto id:ix.blocks.neighbors.at(p.id))if(domain::wheel_neighbor_allowed(d.blocks,ix.blocks,p,id))join({part,p.id},{part,id});
         if(graph.at({part,p.id}).size()!=1)return Fault::disconnected;
     }
     MultiAssembly result;

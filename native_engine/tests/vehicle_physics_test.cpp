@@ -480,6 +480,18 @@ int main(){
         const auto lift=b->body().world_point({0,0,0}).y-a->body().world_point({0,0,0}).y;
         check(lift>0.25&&lift<0.35,"measured clearance gain on flat ground");
     }
+    {
+        auto design_with_mounts=car();
+        for(auto& part:design_with_mounts.parts)if(part.kind=="block"&&std::abs(part.anchor.x)==1)part.kind=part.anchor.z==1?"axle_mount":"suspension_mount";
+        auto mounted=Vehicle::create(design_with_mounts);check(bool(mounted),"standalone mounts connected");
+        for(const auto& wheel:mounted->wheels()){
+            const double expected=wheel.mount.z==1?0.45:0.60;
+            check(wheel.attached&&std::abs(wheel.rest-expected)<1e-9&&wheel.radius==cv::domain::wheel_radius,"mount type contributes actual hub drop");
+        }
+        auto rotated=design_with_mounts;
+        for(auto& part:rotated.parts)if(part.kind=="axle_mount"||part.kind=="suspension_mount")part.yaw=1;
+        check(!Vehicle::create(rotated),"reject unsupported mount orientation");
+    }
     auto design=car();auto v=Vehicle::create(design);check(bool(v)&&v->wheels().size()==6,"six wheel setup");
     auto r=run(*v,360);
     check(r.grounded==6&&norm(v->body().velocity())<0.15,"suspension equilibrium");

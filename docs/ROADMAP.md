@@ -41,3 +41,5 @@ UX-S13: integrate green S12, cross-page layout editing and direct page chooser, 
 
 ## CV-SUS — suspension and axle system
 HUD accepted by user in play. Shift development to [suspension roadmap](SUSPENSION_ROADMAP.md). CV-SUS-01 implements adjustable hub drop and physical/editor mount geometry; CV-SUS-02 standalone axle/hub parts and paired tuning; CV-SUS-03 advanced optional suspension and obstacle acceptance. No content unrelated to running gear. CI pending.
+
+CV-SUS-02A/B: fix S01 CI and add keyed LAN/replay mount visuals plus two standalone hub mount parts with lateral ports. Next: paired axle tuning, crossmember and bridge tests. CI pending.

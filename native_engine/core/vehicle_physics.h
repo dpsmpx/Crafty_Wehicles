@@ -696,7 +696,7 @@ private:
             w.id=p.id;w.owner=owner;w.mass_share=share;w.mount={double(p.anchor.x),double(p.anchor.y),double(p.anchor.z)};
             w.inertia=std::max(0.1,0.5*s.mass*w.radius*w.radius);
             w.offroad=s.has(domain::Flag::offroad);w.driven=s.has(domain::Flag::drive);w.steering=s.has(domain::Flag::steer);
-            const auto geometry=domain::suspension_geometry(s,p.settings);
+            const auto geometry=domain::mounted_suspension_geometry(b,wheel_index,p);
             w.rest=geometry.rest;w.travel=geometry.travel;
             if(auto support_direction=domain::wheel_support_direction(b,wheel_index,p)){
                 w.attachment=w.mount+Vec3{double(support_direction->x),double(support_direction->y),double(support_direction->z)}*0.5;

@@ -72,15 +72,39 @@ inline bool erase_part(Blueprint& b,std::uint32_t id) {
 }
 enum class Edge { rigid, wheel, hitch, servo, piston };
 inline bool is_wheel(const Part& p){return find_spec(p.kind)->has(Flag::wheel);}
-// Prefer a real lateral chassis face, then a vertical or longitudinal face.
-// A wheel-only neighbor never counts as a mechanical attachment.
+// Explicit mounts expose lateral hub ports along the wheel's supported
+// X axis; standard chassis faces remain available for simple designs.
+inline bool wheel_face_allowed(const Part& support,Cell d){
+    if(is_wheel(support))return false;
+    const auto* spec=find_spec(support.kind);
+    if(!spec->has(Flag::wheel_mount))return true;
+    const auto& basis=bases[support.yaw];
+    return std::abs(d.x)==1&&d.y==0&&d.z==0&&std::abs(vehicle::dot(basis.x,d))==1&&basis.y.y==1;
+}
+inline const Part* wheel_face_support(const Blueprint& b,const Index& i,const Part& p,Cell d){
+    auto at=i.occupancy.find(vehicle::add(p.anchor,d));
+    if(at==i.occupancy.end()||at->second==p.id)return nullptr;
+    const auto& support=b.parts[i.rows.at(at->second)];
+    return wheel_face_allowed(support,d)?&support:nullptr;
+}
+inline bool wheel_neighbor_allowed(const Blueprint& b,const Index& i,const Part& p,std::uint32_t neighbor){
+    for(auto d:vehicle::axes)if(auto support=wheel_face_support(b,i,p,d);support&&support->id==neighbor)return true;
+    return false;
+}
 inline std::optional<Cell> wheel_support_direction(const Blueprint& b,const Index& i,const Part& p){
     const int inward=p.anchor.x<0?1:-1;
-    for(Cell d:std::array<Cell,6>{{{inward,0,0},{-inward,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}}}){
-        auto at=i.occupancy.find(vehicle::add(p.anchor,d));
-        if(at!=i.occupancy.end()&&at->second!=p.id&&!is_wheel(b.parts[i.rows.at(at->second)]))return d;
-    }
+    const std::array<Cell,6> dirs{{{inward,0,0},{-inward,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}}};
+    for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&find_spec(support->kind)->has(Flag::wheel_mount))return d;
+    for(auto d:dirs)if(wheel_face_support(b,i,p,d))return d;
     return std::nullopt;
+}
+inline SuspensionGeometry mounted_suspension_geometry(const Blueprint& b,const Index& i,const Part& p){
+    auto result=suspension_geometry(*find_spec(p.kind),p.settings);
+    if(auto dir=wheel_support_direction(b,i,p)){
+        const auto* support=wheel_face_support(b,i,p,*dir);
+        result.rest+=support->kind=="axle_mount"?0.15:support->kind=="suspension_mount"?0.30:0.0;
+    }
+    return result;
 }
 inline bool actuator_base(const Part& p){return !find_spec(p.kind)->actuator.empty();}
 inline Edge edge(const Part& a,const Part& b) {
@@ -139,7 +163,7 @@ inline Fault plan(const Blueprint& b,Plan& out) {
         (void)row;
         if(!is_wheel(get(id)))continue;
         std::set<std::size_t> candidates;
-        for(auto q:i.neighbors.at(id))if(!is_wheel(get(q)))candidates.insert(p.owner.at(q));
+        for(auto q:i.neighbors.at(id))if(wheel_neighbor_allowed(b,i,get(id),q))candidates.insert(p.owner.at(q));
         if(candidates.size()!=1)return Fault::wheel_attachment;
         const auto n=*candidates.begin();
         p.owner.emplace(id,n);
