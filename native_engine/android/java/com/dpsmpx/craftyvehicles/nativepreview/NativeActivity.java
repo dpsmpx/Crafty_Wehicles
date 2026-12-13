@@ -4857,6 +4857,8 @@ public final class NativeActivity extends Activity {
         closeInspector();clearInput();
         if(cachedParts==null||cachedParts.parts.isEmpty())cachedParts=PartCatalog.parse(catalog());
         final PartCatalog parts=cachedParts;
+        final PartCatalog.SearchIndex partIndex=parts.prepare(this::tr);
+        final java.text.DecimalFormat partMass=new java.text.DecimalFormat("0.##");
         final java.util.Set<String> favorites=parts.validFavorites(prefs.getStringSet("construction_favorites",java.util.Collections.emptySet()));
         final java.util.List<String> recent=parts.recent(prefs.getString("construction_recent",""));
         final boolean docked=partWidth()>0;
@@ -4905,10 +4907,10 @@ public final class NativeActivity extends Activity {
                     star=new Button(NativeActivity.this);star.setTextSize(23);star.setMinWidth(0);star.setMinimumWidth(dp(48));star.setMinimumHeight(dp(48));
                     row.addView(star,new LinearLayout.LayoutParams(dp(48),-2));row.setTag(new View[]{details,star});
                 }else{row=(LinearLayout)convert;View[] views=(View[])row.getTag();details=(TextView)views[0];star=(Button)views[1];}
-                details.setText(tr(part.name)+"\n"+part.dimensions+" · "+new java.text.DecimalFormat("0.##").format(part.mass)+" kg");
-                details.setContentDescription(tr(part.name)+" · "+tr(part.category)+" · "+part.dimensions+" · "+part.mass+" kg");
+                details.setText(partIndex.label(part)+"\n"+part.dimensions+" · "+partMass.format(part.mass)+" kg");
+                details.setContentDescription(partIndex.label(part)+" · "+partIndex.categoryLabel(part)+" · "+part.dimensions+" · "+part.mass+" kg");
                 details.setOnClickListener(v->choose.accept(part));
-                boolean favorite=favorites.contains(part.id);star.setText(favorite?"★":"☆");star.setContentDescription(tr(favorite?"Remove from favorites":"Add to favorites")+" — "+tr(part.name));
+                boolean favorite=favorites.contains(part.id);star.setText(favorite?"★":"☆");star.setContentDescription(tr(favorite?"Remove from favorites":"Add to favorites")+" — "+partIndex.label(part));
                 CvUiStyle.button(star,dp(8),dp(1),255,favorite,false);
                 star.setOnClickListener(v->{
                     if(!favorites.remove(part.id))favorites.add(part.id);
@@ -4922,7 +4924,7 @@ public final class NativeActivity extends Activity {
             partSearch=search.getText().toString();
             int active=SelectionInspector.filterCount(partCategory,partSort,partFavoritesOnly);
             filterButton.setText(tr("Filters")+(active>0?" ("+active+")":""));
-            visible.clear();visible.addAll(parts.filter(partCategory,partSearch,favorites,recent,this::tr,partFavoritesOnly,partSort));adapter.notifyDataSetChanged();
+            visible.clear();visible.addAll(partIndex.filter(partCategory,partSearch,favorites,recent,partFavoritesOnly,partSort));adapter.notifyDataSetChanged();
             hint.setText(visible.isEmpty()?tr("No matching parts"):tr(PartCatalog.CATEGORIES[Math.max(0,Math.min(partCategory,PartCatalog.CATEGORIES.length-1))])+" · "+visible.size()+"/"+parts.parts.size());
         };
         search.addTextChangedListener(new android.text.TextWatcher(){
@@ -5557,19 +5559,26 @@ public final class NativeActivity extends Activity {
         order.setSelection(librarySort[kind]);order.setContentDescription(tr("Sort designs"));filters.addView(order,new LinearLayout.LayoutParams(0,-2,1));form.addView(filters);
         TextView count=new TextView(this);count.setTextColor(CvPalette.MUTED);form.addView(count);
         ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.ArrayList<NamedLibrary.Entry> visible=new java.util.ArrayList<>();
-        ArrayAdapter<String> rows=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new java.util.ArrayList<String>());list.setAdapter(rows);
+        final LibraryBrowserModel browser=new LibraryBrowserModel(data,java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT));
+        android.widget.BaseAdapter rows=new android.widget.BaseAdapter(){
+            public int getCount(){return browser.size();}
+            public Object getItem(int i){return browser.entry(i);}
+            public long getItemId(int i){return browser.entry(i).id;}
+            public boolean hasStableIds(){return true;}
+            public View getView(int i,View old,android.view.ViewGroup parent){
+                View row=old!=null?old:getLayoutInflater().inflate(android.R.layout.simple_list_item_1,parent,false);
+                ((TextView)row.findViewById(android.R.id.text1)).setText(browser.label(i));return row;
+            }
+        };list.setAdapter(rows);
         TextView empty=new TextView(this);empty.setTextColor(CvPalette.MUTED);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(8),dp(8),dp(8),dp(8));
         form.addView(empty,new LinearLayout.LayoutParams(-1,-2));list.setEmptyView(empty);
-        java.text.DateFormat date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT);
+        empty.setText(tr(data.entries().isEmpty()?"No saved designs":"No matching designs"));
+        final String countSuffix=" / "+data.entries().size()+" · "+NamedLibrary.MAX_ENTRIES+" "+tr("maximum entries")+"\n"+tr("Saved JSON payload")+": "+browser.payloadBytes+" B";
         Runnable refresh=()->{
             librarySearch[kind]=search.getText().toString();libraryFavorites[kind]=favorites.isChecked();librarySort[kind]=Math.max(0,order.getSelectedItemPosition());
-            visible.clear();visible.addAll(data.search(librarySearch[kind],libraryFavorites[kind],NamedLibrary.Sort.values()[librarySort[kind]]));
-            rows.setNotifyOnChange(false);rows.clear();
-            for(NamedLibrary.Entry e:visible)rows.add((e.favorite?"★ ":"")+e.name+"  #"+e.id+"\n"+date.format(new java.util.Date(e.modified))+" · "+e.size()+" B");
-            rows.notifyDataSetChanged();
-            empty.setText(tr(data.entries().isEmpty()?"No saved designs":"No matching designs"));
-            count.setText(visible.size()+" / "+data.entries().size()+" · "+NamedLibrary.MAX_ENTRIES+" "+tr("maximum entries")+"\n"+tr("Saved JSON payload")+": "+data.payloadBytes()+" B");
+            if(browser.refresh(librarySearch[kind],libraryFavorites[kind],librarySort[kind]))rows.notifyDataSetChanged();
+            String summary=browser.size()+countSuffix;
+            if(!summary.contentEquals(count.getText()))count.setText(summary);
         };
         search.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -5583,8 +5592,8 @@ public final class NativeActivity extends Activity {
         });
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(maps?"Map library":"Vehicle library")).setView(form).setNegativeButton(tr("Close"),null).create();
         list.setOnItemClickListener((parent,v,position,id)->{
-            if(position>=visible.size())return;
-            int entry=visible.get(position).id;dialog.dismiss();libraryEntryMenu(maps,entry);
+            if(position<0||position>=browser.size())return;
+            int entry=browser.entry(position).id;dialog.dismiss();libraryEntryMenu(maps,entry);
         });
         LinearLayout actions=new LinearLayout(this);
         Button save=menuButton(maps?"Save map as":"Save blueprint as",()->{dialog.dismiss();saveNamedDialog(maps);},true);
@@ -5637,6 +5646,7 @@ public final class NativeActivity extends Activity {
         TextView count=new TextView(this);form.addView(count);
         ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         java.util.ArrayList<Integer> visible=new java.util.ArrayList<>();
+        final VehicleTemplates.SearchIndex templateIndex=new VehicleTemplates.SearchIndex(russian);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Vehicle templates")).setView(form).setNegativeButton(tr("Back"),(d,w)->showLibrary(false)).create();
         android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
             public int getCount(){return visible.size();}
@@ -5645,17 +5655,17 @@ public final class NativeActivity extends Activity {
             public View getView(int i,View old,android.view.ViewGroup parent){
                 TextView text=old instanceof TextView?(TextView)old:new TextView(NativeActivity.this);
                 int index=visible.get(i);
-                text.setText(tr(VehicleTemplates.TEMPLATE_NAMES[index])+"  ·  "+tr(VehicleTemplates.TEMPLATE_CATEGORIES[VehicleTemplates.TEMPLATE_GROUPS[index]]));
+                text.setText(templateIndex.label(index));
                 text.setTextSize(15);text.setTextColor(CvPalette.TEXT);text.setPadding(dp(8),dp(6),dp(8),dp(6));text.setMinHeight(dp(48));return text;
             }
         };
         list.setAdapter(adapter);
         Runnable refresh=()->{
             templateCategory=Math.max(0,category.getSelectedItemPosition());templateSearch=search.getText().toString();
-            visible.clear();
-            visible.addAll(VehicleTemplates.matching(templateCategory,templateSearch,russian));
-            count.setText(tr("Matching templates")+": "+visible.size()+" / "+VehicleTemplates.TEMPLATE_IDS.length);
-            adapter.notifyDataSetChanged();
+            java.util.List<Integer> next=templateIndex.matching(templateCategory,templateSearch);
+            if(!visible.equals(next)){visible.clear();visible.addAll(next);adapter.notifyDataSetChanged();}
+            String summary=tr("Matching templates")+": "+visible.size()+" / "+VehicleTemplates.TEMPLATE_IDS.length;
+            if(!summary.contentEquals(count.getText()))count.setText(summary);
         };
         category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){refresh.run();}

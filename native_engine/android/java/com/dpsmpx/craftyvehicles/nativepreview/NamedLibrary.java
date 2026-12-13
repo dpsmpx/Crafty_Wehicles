@@ -13,9 +13,16 @@ final class NamedLibrary {
     static final class Entry {
         final int id; final String name; final boolean favorite; final long modified;
         private final byte[] payload;
-        Entry(int id,String name,boolean favorite,long modified,byte[] bytes){
-            this.id=id;this.name=name;this.favorite=favorite;this.modified=modified;this.payload=bytes.clone();
+        private final String searchName;
+        Entry(int id,String name,boolean favorite,long modified,byte[] bytes){this(id,name,favorite,modified,bytes,true);}
+        private Entry(int id,String name,boolean favorite,long modified,byte[] bytes,boolean copy){
+            this.id=id;this.name=name;this.favorite=favorite;this.modified=modified;
+            this.payload=copy?bytes.clone():bytes;
+            this.searchName=name.toLowerCase(Locale.ROOT);
         }
+        // Only share an already-owned immutable payload. External inputs
+        // and bytes() retain defensive copying.
+        private Entry metadata(String name,boolean favorite,long modified){return new Entry(id,name,favorite,modified,payload,false);}
         byte[] bytes(){return payload.clone();}
         int size(){return payload.length;}
     }
@@ -75,10 +82,10 @@ final class NamedLibrary {
         requirePayload(bytes);Entry e=require(id);return update(new Entry(id,e.name,e.favorite,now,bytes));
     }
     NamedLibrary rename(int id,String name,long now){
-        Entry e=require(id);return update(new Entry(id,requireName(name),e.favorite,now,e.payload));
+        Entry e=require(id);return update(e.metadata(requireName(name),e.favorite,now));
     }
     NamedLibrary favorite(int id,long now){
-        Entry e=require(id);return update(new Entry(id,e.name,!e.favorite,now,e.payload));
+        Entry e=require(id);return update(e.metadata(e.name,!e.favorite,now));
     }
     NamedLibrary duplicate(int id,String name,long now){return add(name,require(id).payload,now);}
     // Variants are separate immutable entries, not mutable links to a parent.
@@ -288,11 +295,11 @@ final class NamedLibrary {
     List<Entry> search(String query,boolean favorites,Sort sort){
         String q=query==null?"":query.trim().toLowerCase(Locale.ROOT);
         List<Entry> rows=new ArrayList<>();
-        for(Entry e:entries)if((!favorites||e.favorite)&&e.name.toLowerCase(Locale.ROOT).contains(q))rows.add(e);
+        for(Entry e:entries)if((!favorites||e.favorite)&&e.searchName.contains(q))rows.add(e);
         Comparator<Entry> order;
         switch(sort){
             case OLDEST:order=Comparator.comparingLong(e->e.modified);break;
-            case NAME:order=Comparator.comparing((Entry e)->e.name.toLowerCase(Locale.ROOT));break;
+            case NAME:order=Comparator.comparing((Entry e)->e.searchName);break;
             case SIZE:order=Comparator.comparingInt(Entry::size).reversed();break;
             default:order=Comparator.comparingLong((Entry e)->e.modified).reversed();break;
         }

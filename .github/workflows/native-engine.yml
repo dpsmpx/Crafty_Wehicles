@@ -170,6 +170,8 @@ jobs:
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.NamedLibraryTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/SelectionInspector.java native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/PartCatalog.java native_engine/android/tests/EditorInspectorTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.EditorInspectorTest
+          javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/LibraryBrowserModel.java native_engine/android/tests/BrowserModelsTest.java
+          java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.BrowserModelsTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ModelReview.java native_engine/android/tests/ModelReviewTest.java
           java -cp build/native-android/input-tests com.dpsmpx.craftyvehicles.nativepreview.ModelReviewTest
           javac --release 8 -encoding UTF-8 -cp build/native-android/input-tests -d build/native-android/input-tests native_engine/android/java/com/dpsmpx/craftyvehicles/nativepreview/ModelRecognition.java native_engine/android/tests/ModelRecognitionTest.java

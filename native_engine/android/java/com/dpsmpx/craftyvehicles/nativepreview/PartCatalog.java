@@ -49,37 +49,56 @@ final class PartCatalog {
         for(String old:previous)if(index.containsKey(old)&&!result.contains(old)&&result.size()<RECENT_LIMIT)result.add(old);
         return result;
     }
+    SearchIndex prepare(Translate translate){return new SearchIndex(translate);}
     List<Part> filter(int category,String query,Set<String> favorites,List<String> recent,Translate translate){
         return filter(category,query,favorites,recent,translate,false,0);
     }
     List<Part> filter(int category,String query,Set<String> favorites,List<String> recent,Translate translate,boolean favoritesOnly,int sort){
-        if(category<0||category>=CATEGORIES.length)category=0;
-        String q=query==null?"":query.trim().toLowerCase(Locale.ROOT).replace('ё','е');
-        String[] terms=q.isEmpty()?new String[0]:q.split("\\s+");
-        List<Part> source=parts;
-        if(category==2){
-            source=new ArrayList<>();
-            for(String id:recent){Part p=index.get(id);if(p!=null&&!source.contains(p))source.add(p);}
+        return prepare(translate).filter(category,query,favorites,recent,favoritesOnly,sort);
+    }
+    // A prepared index is scoped to the open browser and its language.
+    // Favorites/recent are mutable inputs, not cached search criteria.
+    final class SearchIndex {
+        private final Map<String,String> labels=new HashMap<>(),haystacks=new HashMap<>(),categories=new HashMap<>();
+        private final java.text.Collator collator=java.text.Collator.getInstance(Locale.ROOT);
+        SearchIndex(Translate translate){
+            for(Part p:parts){
+                String name=translate.label(p.name);
+                String group=categories.get(p.category);
+                if(group==null){group=translate.label(p.category);categories.put(p.category,group);}
+                labels.put(p.id,name);
+                haystacks.put(p.id,(p.id+" "+p.name+" "+name+" "+p.category+" "+group+" "+p.dimensions).toLowerCase(Locale.ROOT).replace('ё','е'));
+            }
         }
-        List<Part> result=new ArrayList<>();
-        for(Part p:source){
-            if((category==1||favoritesOnly)&&!favorites.contains(p.id))continue;
-            if(category>=3&&!CATEGORIES[category].equals(p.category))continue;
-            String hay=(p.id+" "+p.name+" "+translate.label(p.name)+" "+p.category+" "+translate.label(p.category)+" "+p.dimensions).toLowerCase(Locale.ROOT).replace('ё','е');
-            boolean match=true;
-            for(String term:terms)if(!hay.contains(term)){match=false;break;}
-            if(match)result.add(p);
+        String label(Part p){return labels.get(p.id);}
+        String categoryLabel(Part p){return categories.get(p.category);}
+        List<Part> filter(int category,String query,Set<String> favorites,List<String> recent,boolean favoritesOnly,int sort){
+            if(category<0||category>=CATEGORIES.length)category=0;
+            String q=query==null?"":query.trim().toLowerCase(Locale.ROOT).replace('ё','е');
+            String[] terms=q.isEmpty()?new String[0]:q.split("\\s+");
+            List<Part> source=parts;
+            if(category==2){
+                source=new ArrayList<>();
+                for(String id:recent){Part p=index.get(id);if(p!=null&&!source.contains(p))source.add(p);}
+            }
+            List<Part> result=new ArrayList<>();
+            for(Part p:source){
+                if((category==1||favoritesOnly)&&!favorites.contains(p.id))continue;
+                if(category>=3&&!CATEGORIES[category].equals(p.category))continue;
+                String hay=haystacks.get(p.id);
+                boolean match=true;
+                for(String term:terms)if(!hay.contains(term)){match=false;break;}
+                if(match)result.add(p);
+            }
+            Comparator<Part> order;
+            switch(normalizeSort(sort)){
+                case 1:order=(a,b)->collator.compare(label(a),label(b));break;
+                case 2:order=Comparator.comparingDouble(p->p.mass);break;
+                case 3:order=Comparator.comparingDouble((Part p)->p.mass).reversed();break;
+                default:return result;
+            }
+            result.sort(order.thenComparing(p->p.id));
+            return result;
         }
-        Comparator<Part> order;
-        switch(normalizeSort(sort)){
-            case 1:
-                java.text.Collator collator=java.text.Collator.getInstance(Locale.ROOT);
-                order=(a,b)->collator.compare(translate.label(a.name),translate.label(b.name));break;
-            case 2:order=Comparator.comparingDouble(p->p.mass);break;
-            case 3:order=Comparator.comparingDouble((Part p)->p.mass).reversed();break;
-            default:return result;
-        }
-        result.sort(order.thenComparing(p->p.id));
-        return result;
     }
 }
