@@ -18,3 +18,5 @@
 
 ## Модульность
 `engineering_presets.h` — фасад; рецепты машин, карты, карьера и инженерная диагностика разделены на `engineering_vehicle_presets.h`, `engineering_map_presets.h`, `engineering_career.h`, `engineering_diagnostics.h`. `editor_geometry.h` отвечает за проекцию и привязку, `editor_report.h` — за отчёты. `UiLanguageBase1–4` — последовательные части исходного словаря, `UiLanguage` сохраняет API и порядок перекрытий. [План оптимизации](OPTIMIZATION.md).
+
+Workbench command routing: `workbench_commands_active.h`, `sessions.h`, `maps.h`, `launch.h`, `construction.h` (all prefixed workbench_commands_); original ordered dispatch with optional unhandled result. Android: VehicleTemplates, AndroidInputRules, ReportText, ModelComparisonImage; Activity owns lifecycle/JNI and thread coordination.

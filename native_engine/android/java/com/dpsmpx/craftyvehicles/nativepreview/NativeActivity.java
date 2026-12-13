@@ -163,23 +163,10 @@ public final class NativeActivity extends Activity {
         public void onInputDeviceChanged(int id){controls.removeDevice(id);}
         public void onInputDeviceRemoved(int id){controls.removeDevice(id);}
     };
-    private static final String[] ACTION_NAMES={"Turn left","Turn right","Forward","Reverse","Brake","Fire pulse","Reload pulse","Shift up","Shift down","Equipment menu","Pulse group menu","Zoom in","Zoom out"};
-    private static final int[] KEY_CHOICES={
-        KeyEvent.KEYCODE_A,KeyEvent.KEYCODE_B,KeyEvent.KEYCODE_C,KeyEvent.KEYCODE_D,KeyEvent.KEYCODE_E,KeyEvent.KEYCODE_F,KeyEvent.KEYCODE_G,KeyEvent.KEYCODE_H,KeyEvent.KEYCODE_I,KeyEvent.KEYCODE_J,KeyEvent.KEYCODE_K,KeyEvent.KEYCODE_L,KeyEvent.KEYCODE_M,KeyEvent.KEYCODE_N,KeyEvent.KEYCODE_O,KeyEvent.KEYCODE_P,KeyEvent.KEYCODE_Q,KeyEvent.KEYCODE_R,KeyEvent.KEYCODE_S,KeyEvent.KEYCODE_T,KeyEvent.KEYCODE_U,KeyEvent.KEYCODE_V,KeyEvent.KEYCODE_W,KeyEvent.KEYCODE_X,KeyEvent.KEYCODE_Y,KeyEvent.KEYCODE_Z,
-        KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN,KeyEvent.KEYCODE_SPACE,KeyEvent.KEYCODE_PLUS,KeyEvent.KEYCODE_MINUS,KeyEvent.KEYCODE_PAGE_UP,KeyEvent.KEYCODE_PAGE_DOWN};
-    private static final int[] PAD_CHOICES={KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_L1,KeyEvent.KEYCODE_BUTTON_R1,KeyEvent.KEYCODE_BUTTON_L2,KeyEvent.KEYCODE_BUTTON_R2,KeyEvent.KEYCODE_BUTTON_THUMBL,KeyEvent.KEYCODE_BUTTON_THUMBR,KeyEvent.KEYCODE_BUTTON_START,KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN};
-    private final KeyBindings keyboard=new KeyBindings(new int[]{KeyEvent.KEYCODE_A,KeyEvent.KEYCODE_D,KeyEvent.KEYCODE_W,KeyEvent.KEYCODE_S,KeyEvent.KEYCODE_SPACE,KeyEvent.KEYCODE_F,KeyEvent.KEYCODE_R,KeyEvent.KEYCODE_E,KeyEvent.KEYCODE_Q,KeyEvent.KEYCODE_T,KeyEvent.KEYCODE_G,KeyEvent.KEYCODE_PLUS,KeyEvent.KEYCODE_MINUS},KEY_CHOICES);
-    private final KeyBindings gamepad=new KeyBindings(new int[]{KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN,KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_R1,KeyEvent.KEYCODE_BUTTON_L1,KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_BUTTON_THUMBR,KeyEvent.KEYCODE_BUTTON_THUMBL},PAD_CHOICES);
+    private final KeyBindings keyboard=AndroidInputRules.keyboard();
+    private final KeyBindings gamepad=AndroidInputRules.gamepad();
     private boolean acceptsKeys(){return !layoutEditing&&externalEnabled&&!paused&&!modePending&&!menuVisible()&&handle!=0&&hasWindowFocus()&&(partSearchField==null||!partSearchField.hasFocus());}
     private boolean acceptsExternal(){return acceptsKeys()&&!editing;}
-    private static boolean padKey(KeyEvent event){return (event.getSource()&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD||(event.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK;}
-    private static int drivingAction(int action){
-        switch(action){
-            case KeyBindings.LEFT:return ControlState.LEFT;case KeyBindings.RIGHT:return ControlState.RIGHT;
-            case KeyBindings.FORWARD:return ControlState.DRIVE;case KeyBindings.REVERSE:return ControlState.REVERSE;
-            case KeyBindings.BRAKE:return ControlState.BRAKE;default:return 0;
-        }
-    }
     private void zoomStep(boolean in){synchronized(cameraLock){zoom*=in?0.85f:1.18f;}}
     private void inputAction(int action){
         switch(action){
@@ -194,24 +181,14 @@ public final class NativeActivity extends Activity {
             default:break;
         }
     }
-    private String editorShortcut(KeyEvent event){
-        int key=event.getKeyCode();
-        if(event.isCtrlPressed())return key==KeyEvent.KEYCODE_Z?(event.isShiftPressed()?"redo":"undo"):key==KeyEvent.KEYCODE_Y?"redo":null;
-        if(!event.hasNoModifiers())return null;
-        switch(key){
-            case KeyEvent.KEYCODE_R:return "rotate";case KeyEvent.KEYCODE_G:return "grid";
-            case KeyEvent.KEYCODE_PAGE_UP:return "layer_up";case KeyEvent.KEYCODE_PAGE_DOWN:return "layer_down";
-            case KeyEvent.KEYCODE_FORWARD_DEL:return "erase";default:return null;
-        }
-    }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
         boolean down=event.getAction()==KeyEvent.ACTION_DOWN,up=event.getAction()==KeyEvent.ACTION_UP;
         if(acceptsKeys()&&(down||up)){
-            if(editing&&!padKey(event)){
-                String command=editorShortcut(event);
+            if(editing&&!AndroidInputRules.padKey(event)){
+                String command=AndroidInputRules.editorShortcut(event);
                 if(command!=null){if(down&&!event.isCanceled()&&event.getRepeatCount()==0)editCommand(command,"");return true;}
             }else if(!editing){
-                int code=event.getKeyCode();boolean pad=padKey(event);
+                int code=event.getKeyCode();boolean pad=AndroidInputRules.padKey(event);
                 int action=(pad?gamepad:keyboard).action(code);
                 if(action<0&&!pad){
                     // Arrow aliases are used only if not explicitly rebound.
@@ -224,7 +201,7 @@ public final class NativeActivity extends Activity {
                     }
                 }
                 if(action>=0){
-                    int bit=drivingAction(action);
+                    int bit=AndroidInputRules.drivingAction(action);
                     if(bit!=0)controls.externalKey(event.getDeviceId(),code,bit,down&&!event.isCanceled(),event.getRepeatCount()!=0);
                     else if(down&&!event.isCanceled()&&event.getRepeatCount()==0)inputAction(action);
                     return true;
@@ -235,7 +212,7 @@ public final class NativeActivity extends Activity {
     }
     private void settingsBindings(LinearLayout form,SettingsDraft transaction,boolean pad){
         KeyBindings draft=pad?transaction.gamepad:transaction.keyboard;
-        int[] choices=pad?PAD_CHOICES:KEY_CHOICES;
+        int[] choices=pad?AndroidInputRules.PAD_CHOICES:AndroidInputRules.KEY_CHOICES;
         String[] values=new String[choices.length+1];values[0]=tr("Unbound");
         for(int i=0;i<choices.length;i++)values[i+1]=KeyEvent.keyCodeToString(choices[i]).replace("KEYCODE_","");
         TextView note=new TextView(this);note.setText(tr("Assign buttons to actions. A conflicting key swaps assignments. Keyboard arrows remain fallback movement keys."));form.addView(note);
@@ -250,7 +227,7 @@ public final class NativeActivity extends Activity {
             syncing[0]=false;
         };
         for(int i=0;i<rows.length;i++){
-            TextView label=new TextView(this);label.setText(tr(ACTION_NAMES[i]));form.addView(label);
+            TextView label=new TextView(this);label.setText(tr(AndroidInputRules.ACTION_NAMES[i]));form.addView(label);
             rows[i]=new Spinner(this);rows[i].setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,values));form.addView(rows[i]);
         }
         refresh.run();
@@ -267,33 +244,20 @@ public final class NativeActivity extends Activity {
         }
         captureSettings=()->{};
     }
-    private static InputDevice.MotionRange axisRange(MotionEvent event,int axis){
-        InputDevice device=event.getDevice();
-        return device==null?null:device.getMotionRange(axis,event.getSource());
-    }
-    private static boolean centeredAxis(MotionEvent event,int axis){
-        InputDevice.MotionRange range=axisRange(event,axis);
-        return range!=null&&AxisProfile.centered(range.getMin(),range.getMax());
-    }
-    private static float axis(MotionEvent event,int axis,boolean pedal,boolean signed){
-        InputDevice.MotionRange range=axisRange(event,axis);
-        return range==null?0:AxisProfile.normalize(event.getAxisValue(axis),range.getMin(),range.getMax(),range.getFlat(),pedal,signed);
-    }
-    private static float axis(MotionEvent event,int axis){return axis(event,axis,false,false);}
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
         if(acceptsKeys()&&event.getActionMasked()==MotionEvent.ACTION_MOVE&&
             (event.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK){
             int pair=cameraStick?AxisProfile.select(cameraAxes,
-                centeredAxis(event,MotionEvent.AXIS_Z)&&centeredAxis(event,MotionEvent.AXIS_RZ),
-                centeredAxis(event,MotionEvent.AXIS_RX)&&centeredAxis(event,MotionEvent.AXIS_RY)):0;
-            float cx=pair==0?0:AxisProfile.invert(axis(event,pair==AxisProfile.Z_RZ?MotionEvent.AXIS_Z:MotionEvent.AXIS_RX),invertCameraX);
-            float cy=pair==0?0:AxisProfile.invert(axis(event,pair==AxisProfile.Z_RZ?MotionEvent.AXIS_RZ:MotionEvent.AXIS_RY),invertCameraY);
+                AndroidInputRules.centeredAxis(event,MotionEvent.AXIS_Z)&&AndroidInputRules.centeredAxis(event,MotionEvent.AXIS_RZ),
+                AndroidInputRules.centeredAxis(event,MotionEvent.AXIS_RX)&&AndroidInputRules.centeredAxis(event,MotionEvent.AXIS_RY)):0;
+            float cx=pair==0?0:AxisProfile.invert(AndroidInputRules.axis(event,pair==AxisProfile.Z_RZ?MotionEvent.AXIS_Z:MotionEvent.AXIS_RX),invertCameraX);
+            float cy=pair==0?0:AxisProfile.invert(AndroidInputRules.axis(event,pair==AxisProfile.Z_RZ?MotionEvent.AXIS_RZ:MotionEvent.AXIS_RY),invertCameraY);
             // The editor never forwards driving axes to the native simulation.
             if(editing){controls.externalAxes(event.getDeviceId(),0,0,0,0,0,0,cx,cy);return true;}
-            controls.externalAxes(event.getDeviceId(),axis(event,MotionEvent.AXIS_X),axis(event,MotionEvent.AXIS_Y),
-                Math.max(axis(event,MotionEvent.AXIS_RTRIGGER,true,signedTriggers),axis(event,MotionEvent.AXIS_GAS,true,signedTriggers)),
-                Math.max(axis(event,MotionEvent.AXIS_LTRIGGER,true,signedTriggers),axis(event,MotionEvent.AXIS_BRAKE,true,signedTriggers)),
-                axis(event,MotionEvent.AXIS_HAT_X),axis(event,MotionEvent.AXIS_HAT_Y),cx,cy);
+            controls.externalAxes(event.getDeviceId(),AndroidInputRules.axis(event,MotionEvent.AXIS_X),AndroidInputRules.axis(event,MotionEvent.AXIS_Y),
+                Math.max(AndroidInputRules.axis(event,MotionEvent.AXIS_RTRIGGER,true,signedTriggers),AndroidInputRules.axis(event,MotionEvent.AXIS_GAS,true,signedTriggers)),
+                Math.max(AndroidInputRules.axis(event,MotionEvent.AXIS_LTRIGGER,true,signedTriggers),AndroidInputRules.axis(event,MotionEvent.AXIS_BRAKE,true,signedTriggers)),
+                AndroidInputRules.axis(event,MotionEvent.AXIS_HAT_X),AndroidInputRules.axis(event,MotionEvent.AXIS_HAT_Y),cx,cy);
             return true;
         }
         return super.dispatchGenericMotionEvent(event);
@@ -423,34 +387,8 @@ public final class NativeActivity extends Activity {
         }
         new Thread(()->{
             boolean saved=false;
-            AtomicFile file=modelImageFile();FileOutputStream stream=null;
-            android.graphics.Bitmap sheet=null;
-            try{
-                // Stacked square views preserve every pixel, including at
-                // the maximum 512x512. Plain labels identify both modes.
-                final int header=76,label=30;
-                sheet=android.graphics.Bitmap.createBitmap(side,2*side+header+2*label,android.graphics.Bitmap.Config.ARGB_8888);
-                sheet.eraseColor(0xff202a36);
-                sheet.setPixels(pixels,0,side,0,header+label,side,side);
-                sheet.setPixels(pixels,side*side,side,0,header+2*label+side,side,side);
-                android.graphics.Canvas canvas=new android.graphics.Canvas(sheet);
-                android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                paint.setColor(Color.WHITE);paint.setTextSize(13);
-                canvas.drawText(shot.id,8,17,paint);
-                canvas.drawText("Orientation="+(shot.orientation+1)+" health="+shot.health+"% state="+shot.state,8,34,paint);
-                canvas.drawText("Texture="+shot.texture+" | "+side+"x"+side+" | fixed camera",8,51,paint);
-                paint.setTextSize(10);
-                String stamp=ModelReview.clean(shot.build,256);
-                int fits=paint.breakText(stamp,true,Math.max(1,side-16),null);
-                canvas.drawText(stamp.substring(0,fits),8,67,paint);
-                paint.setTextSize(18);
-                canvas.drawText("Legacy",8,header+22,paint);
-                canvas.drawText("Detailed",8,header+label+side+22,paint);
-                stream=file.startWrite();
-                if(!sheet.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream))throw new java.io.IOException();
-                file.finishWrite(stream);stream=null;saved=true;
-            }catch(java.io.IOException|RuntimeException ex){if(stream!=null)file.failWrite(stream);}
-            finally{if(sheet!=null)sheet.recycle();galleryShotBusy.set(false);}
+            try{saved=ModelComparisonImage.save(modelImageFile(),pixels,side,shot.id,shot.orientation,shot.health,shot.state,shot.texture,shot.build);}
+            finally{galleryShotBusy.set(false);}
             final boolean ok=saved;
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())Toast.makeText(this,tr(ok?"Model comparison saved":"Model comparison capture failed"),Toast.LENGTH_SHORT).show();});
         },"CV-model-capture").start();
@@ -4128,7 +4066,7 @@ public final class NativeActivity extends Activity {
         String[] h=rows[0].split("\\t",-1);
         if(h.length!=8&&h.length!=10)return;
         final String suggested=h.length==10?h[8]:"";
-        final int suggestedIndex=java.util.Arrays.asList(TEMPLATE_IDS).indexOf(suggested);
+        final int suggestedIndex=VehicleTemplates.index(suggested);
         try{
             int goals=Integer.parseInt(h[6]),targets=Integer.parseInt(h[7]);
             if(goals<0||goals>64||targets<0||targets>32||rows.length!=goals+2)return;
@@ -4141,7 +4079,7 @@ public final class NativeActivity extends Activity {
                 .append("\n").append(tr("Design contract limits")).append(": ").append(tr(rows[rows.length-1]))
                 .append("\n").append(tr("Training targets")).append(": ").append(targets);
             if(suggestedIndex>=0){
-                details.append("\n\n").append(tr("Recommended vehicle")).append(": ").append(tr(TEMPLATE_NAMES[suggestedIndex]));
+                details.append("\n\n").append(tr("Recommended vehicle")).append(": ").append(tr(VehicleTemplates.TEMPLATE_NAMES[suggestedIndex]));
                 if(!h[9].isEmpty())details.append("\n").append(tr(h[9]));
                 details.append("\n").append(tr("Your own vehicle is still allowed."));
             }
@@ -4168,11 +4106,7 @@ public final class NativeActivity extends Activity {
             dialog.show();
         }catch(NumberFormatException ignored){}
     }
-    private static String briefNumber(String number){
-        double value=Double.parseDouble(number);
-        if(Double.isNaN(value)||Double.isInfinite(value))throw new NumberFormatException();
-        return String.format(java.util.Locale.US,"%.2f",value);
-    }
+    private static String briefNumber(String number){return ReportText.briefNumber(number);}
     private void convoyWorkshopQuote(String raw){
         String[] parts=raw.split("\\t",-1);if(parts.length!=4)return;
         int id,count,cost;try{id=Integer.parseInt(parts[0]);count=Integer.parseInt(parts[1]);cost=Integer.parseInt(parts[2]);}catch(NumberFormatException e){return;}
@@ -5685,28 +5619,15 @@ public final class NativeActivity extends Activity {
             else if(action==5&&maps)recoveryMenu(true);
         }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
     }
-    private static final String[] TEMPLATE_NAMES={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Compact four-wheel car","Off-road rover","Cooled electric rover","Eight-wheel heavy hauler","Patrol rover","Experimental sprung bogie"};
-    private static final String[] TEMPLATE_IDS={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler","patrol_rover","sprung_bogie"};
-    private static final String[] TEMPLATE_CATEGORIES={"All templates","Road and off-road","Freight and recovery","Combat and armor","Power and electricity"};
-    private static final int[] TEMPLATE_GROUPS={1,2,2,2,3,3,3,1,1,4,2,3,1};
     private int templateCategory;
     private String templateSearch="";
-    private String localizedDesignReport(String raw){
-        StringBuilder report=new StringBuilder();
-        for(String row:raw.split("\n")){
-            int colon=row.indexOf(": ");
-            if(report.length()>0)report.append('\n');
-            if(colon<0)report.append(tr(row));
-            else report.append(tr(row.substring(0,colon))).append(": ").append(tr(row.substring(colon+2)));
-        }
-        return report.toString();
-    }
+    private String localizedDesignReport(String raw){return ReportText.localizedDesignReport(raw,russian);}
     private void templatePreview(String raw){
         int split=raw.indexOf('\n');if(split<0)return;
         String id=raw.substring(0,split);
-        int index=java.util.Arrays.asList(TEMPLATE_IDS).indexOf(id);
+        int index=VehicleTemplates.index(id);
         if(index<0)return;
-        String name=TEMPLATE_NAMES[index];
+        String name=VehicleTemplates.TEMPLATE_NAMES[index];
         new AlertDialog.Builder(this).setTitle(tr(name)).setMessage(localizedDesignReport(raw.substring(split+1)))
             .setPositiveButton(tr("Use template"),(d,w)->{
                 if(libraryAllowed(false))guardDraftReplacement(false,true,name,()->editCommandConfirmed("preset",id));
@@ -5716,7 +5637,7 @@ public final class NativeActivity extends Activity {
         if(!libraryAllowed(false))return;
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
         LinearLayout filters=new LinearLayout(this);
-        Spinner category=new Spinner(this);category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(TEMPLATE_CATEGORIES)));
+        Spinner category=new Spinner(this);category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(VehicleTemplates.TEMPLATE_CATEGORIES)));
         category.setSelection(templateCategory);category.setContentDescription(tr("Template category"));filters.addView(category,new LinearLayout.LayoutParams(0,-2,1));
         EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search templates"));search.setText(templateSearch);
         search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
@@ -5733,21 +5654,16 @@ public final class NativeActivity extends Activity {
             public View getView(int i,View old,android.view.ViewGroup parent){
                 TextView text=old instanceof TextView?(TextView)old:new TextView(NativeActivity.this);
                 int index=visible.get(i);
-                text.setText(tr(TEMPLATE_NAMES[index])+"  ·  "+tr(TEMPLATE_CATEGORIES[TEMPLATE_GROUPS[index]]));
+                text.setText(tr(VehicleTemplates.TEMPLATE_NAMES[index])+"  ·  "+tr(VehicleTemplates.TEMPLATE_CATEGORIES[VehicleTemplates.TEMPLATE_GROUPS[index]]));
                 text.setTextSize(15);text.setTextColor(CvPalette.TEXT);text.setPadding(dp(8),dp(6),dp(8),dp(6));text.setMinHeight(dp(48));return text;
             }
         };
         list.setAdapter(adapter);
         Runnable refresh=()->{
             templateCategory=Math.max(0,category.getSelectedItemPosition());templateSearch=search.getText().toString();
-            String query=templateSearch.trim().toLowerCase(java.util.Locale.ROOT);
             visible.clear();
-            for(int i=0;i<TEMPLATE_IDS.length;i++){
-                if(templateCategory!=0&&TEMPLATE_GROUPS[i]!=templateCategory)continue;
-                String haystack=(TEMPLATE_IDS[i]+" "+TEMPLATE_NAMES[i]+" "+tr(TEMPLATE_NAMES[i])).toLowerCase(java.util.Locale.ROOT);
-                if(haystack.contains(query))visible.add(i);
-            }
-            count.setText(tr("Matching templates")+": "+visible.size()+" / "+TEMPLATE_IDS.length);
+            visible.addAll(VehicleTemplates.matching(templateCategory,templateSearch,russian));
+            count.setText(tr("Matching templates")+": "+visible.size()+" / "+VehicleTemplates.TEMPLATE_IDS.length);
             adapter.notifyDataSetChanged();
         };
         category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
@@ -5761,7 +5677,7 @@ public final class NativeActivity extends Activity {
         });
         list.setOnItemClickListener((parent,v,i,id)->{
             if(!libraryAllowed(false)||i<0||i>=visible.size())return;
-            String selected=TEMPLATE_IDS[visible.get(i)];dialog.dismiss();editCommand("preset_inspect",selected);
+            String selected=VehicleTemplates.TEMPLATE_IDS[visible.get(i)];dialog.dismiss();editCommand("preset_inspect",selected);
         });
         refresh.run();dialog.show();
         if(dialog.getWindow()!=null){

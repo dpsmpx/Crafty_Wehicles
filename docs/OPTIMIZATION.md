@@ -28,3 +28,6 @@
 
 ## Приёмка
 Полный Linux/Windows/Android CI, прежние тесты и signing verification; сравнение APK/серверных размеров и времени сборки с той же конфигурацией. Отдельно реальные замеры на устройствах. Не публиковать релиз. Не ослаблять проверку или удалять функциональность.
+
+## CV-OPT-02
+CV-OPT-01 CI 49106024552 success (all four required jobs). Workbench dispatcher now delegates to five ordered inline command modules; guards and original return values retained. Android extracts template catalog/filter, input rules, report formatting and model comparison bitmap writer, preserving JNI names, Activity lifecycle and GL/worker boundaries. Adds JVM model regression. No new dependency or protocol. Source split alone does not establish runtime acceleration; next isolate remaining Activity controllers and profile compile/runtime. CI pending.

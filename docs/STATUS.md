@@ -68,3 +68,5 @@ S03F CI 49097480710 success. S04A optional sprung bogie template with real exist
 S04A 49098819564 failed the bogie motion gate, Linux 74/75; Android/Windows green. S04B separates attachment points, preserves original travel threshold and logs wheel forces, body orientation and contacts. CI pending.
 
 CV-SUS-04B CI 49101815962 success; experimental bogie motion gate passed. Suspension development paused by owner. CV-OPT-01: preserve behavior, split engineering/editor/localization modules and simplify CMake test registration; CI pending. See root TODO.md and docs/OPTIMIZATION.md.
+
+CV-OPT-01 CI 49106024552 success. CV-OPT-02: Workbench command decomposition, Android template/input/report/image modules and JVM checks; CI pending. Suspension paused; no release.
