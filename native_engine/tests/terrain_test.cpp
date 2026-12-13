@@ -6,6 +6,21 @@ void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1
 bool near(double a,double b,double e=1e-8){return std::abs(a-b)<e;}
 int main(){
     {
+        Ground terrain;terrain.height=1.25;terrain.base=Surface::grass;terrain.boundary=2;terrain.beyond=Surface::mud;
+        terrain.field=std::make_shared<const Heightfield>(*Heightfield::create(3,3,-1,-1,1.5,{0,2,1,-1,3,2,0,1,-2},
+            {Surface::ice,Surface::sand,Surface::gravel,Surface::grass}));
+        terrain.water={{-1,-1,2,2,3}};
+        for(int z=-16;z<=16;++z)for(int x=-16;x<=16;++x){
+            const Vec3 point{double(x)/4,0,double(z)/4};
+            const auto sample=terrain.sample(point);
+            check(terrain.height_at(point)==sample.height,"height-only parity");
+            const auto wet=terrain.water_at(point),known=terrain.water_at_bed(point,sample.height);
+            check(bool(wet)==bool(known)&&(!wet||(wet->level==known->level&&wet->depth==known->depth)),"water bed parity");
+        }
+        check(terrain.height_at({NAN,0,0})==terrain.sample({NAN,0,0}).height,"invalid height fallback");
+        check(Ground{}.height_at({1,2,3})==0,"flat height");
+    }
+    {
         Ground wet;wet.field=std::make_shared<Heightfield>(*Heightfield::create(3,3,0,0,2,{0,0,2,0,-2,2,0,0,2}));
         wet.water={{0,0,4,4,1}};
         check(wet.valid(),"bounded water");

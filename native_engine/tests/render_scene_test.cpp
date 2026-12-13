@@ -9,7 +9,36 @@ using namespace cv::physics;
 namespace r=cv::render;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 bool near(double a,double b,double e=1e-6){return std::abs(a-b)<e;}
+static void terrain_cache_regression(){
+    using namespace cv::physics;
+    Ground g;g.height=0.25;g.base=Surface::grass;g.boundary=1;g.beyond=Surface::sand;
+    std::vector<double> heights;for(int z=0;z<19;++z)for(int x=0;x<19;++x)heights.push_back(double((x+z)%4)*0.1);
+    g.field=std::make_shared<const Heightfield>(*Heightfield::create(19,19,-2,-2,0.5,heights));
+    g.water={{-2,-2,2,2,0.5}};
+    const auto same=[](const r::Mesh& a,const r::Mesh& b){
+        check(a.indices==b.indices&&a.vertices.size()==b.vertices.size(),"terrain cache mesh shape");
+        for(std::size_t i=0;i<a.vertices.size();++i){
+            const auto& v=a.vertices[i];const auto& w=b.vertices[i];
+            check(norm(v.position-w.position)==0&&norm(v.normal-w.normal)==0&&norm(v.color-w.color)==0&&v.uv==w.uv&&v.chart==w.chart&&v.texture_strength==w.texture_strength,"terrain cache exact vertex parity");
+        }
+    };
+    r::Mesh reference;
+    for(std::size_t z=0;z<18;++z)for(std::size_t x=0;x<18;++x)r::append_terrain_grid_cell(reference,g,x,z);
+    auto mesh=r::terrain_mesh(g);check(bool(mesh),"cached mesh");same(*mesh,reference);
+    auto chunks=r::terrain_chunks(g);check(chunks&&chunks->size()==4,"cached chunks");
+    std::size_t k=0;
+    for(std::size_t z=0;z<18;z+=16)for(std::size_t x=0;x<18;x+=16){
+        r::Mesh direct;
+        for(auto iz=z;iz<std::min(z+16,std::size_t(18));++iz)for(auto ix=x;ix<std::min(x+16,std::size_t(18));++ix)r::append_terrain_grid_cell(direct,g,ix,iz);
+        same((*chunks)[k++].mesh,direct);
+    }
+    for(std::size_t z=0;z<18;++z)for(std::size_t x=0;x<18;++x){
+        const auto& f=*g.field;
+        check(r::terrain_cell_surface(g,x,z)==g.sample({f.x_origin()+(double(x)+0.5)*f.spacing(),0,f.z_origin()+(double(z)+0.5)*f.spacing()}).surface,"cell surface parity");
+    }
+}
 int main(){
+    terrain_cache_regression();
     {
         std::vector<r::PlantInstance> plants{{PlantKind::tree,{}},{PlantKind::solid_tree,{}},{PlantKind::bush,{}},{PlantKind::grass,{}}};
         const auto counts=r::plant_batch_counts(plants);

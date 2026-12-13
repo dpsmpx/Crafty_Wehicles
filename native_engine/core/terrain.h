@@ -35,8 +35,10 @@ public:
         for(auto s:materials)if(!valid_surface(s))return std::nullopt;
         Heightfield f;f.nx_=nx;f.nz_=nz;f.x0_=x0;f.z0_=z0;f.spacing_=spacing;f.heights_=std::move(heights);f.materials_=std::move(materials);return f;
     }
-    GroundSample sample(double x,double z,Surface fallback)const{
-        if(!std::isfinite(x)||!std::isfinite(z)||heights_.empty())return {0,{0,1,0},fallback};
+private:
+    struct TriangleSample {double height{},dx{},dz{};std::size_t cell{};};
+    bool sample_triangle(double x,double z,TriangleSample& out)const{
+        if(!std::isfinite(x)||!std::isfinite(z)||heights_.empty())return false;
         const double raw_x=(x-x0_)/spacing_,raw_z=(z-z0_)/spacing_;
         const double u=std::clamp(raw_x,0.0,double(nx_-1)),v=std::clamp(raw_z,0.0,double(nz_-1));
         const auto ix=std::min(static_cast<std::size_t>(u),nx_-2),iz=std::min(static_cast<std::size_t>(v),nz_-2);
@@ -49,10 +51,18 @@ public:
         else{dx=h11-h01;dz=h11-h10;height=h11+(a-1)*dx+(b-1)*dz;}
         if(raw_x<0||raw_x>double(nx_-1))dx=0;
         if(raw_z<0||raw_z>double(nz_-1))dz=0;
-        Vec3 normal{-dx/spacing_,1,-dz/spacing_};
+        out={height,dx,dz,iz*(nx_-1)+ix};return true;
+    }
+public:
+    double height_at(double x,double z)const{
+        TriangleSample s;return sample_triangle(x,z,s)?s.height:0;
+    }
+    GroundSample sample(double x,double z,Surface fallback)const{
+        TriangleSample s;
+        if(!sample_triangle(x,z,s))return {0,{0,1,0},fallback};
+        Vec3 normal{-s.dx/spacing_,1,-s.dz/spacing_};
         normal=normal/norm(normal);
-        const auto material=materials_.empty()?fallback:materials_[iz*(nx_-1)+ix];
-        return {height,normal,material};
+        return {s.height,normal,materials_.empty()?fallback:materials_[s.cell]};
     }
     std::size_t width()const{return nx_;}
     std::size_t depth()const{return nz_;}
@@ -130,11 +140,11 @@ struct Ground {
         if(!field)return {height,{0,1,0},at(p)};
         auto s=field->sample(p.x,p.z,at(p));s.height+=height;return s;
     }
-    std::optional<WaterSample> water_at(Vec3 p)const{
+    double height_at(Vec3 p)const{return field?field->height_at(p.x,p.z)+height:height;}
+    std::optional<WaterSample> water_at_bed(Vec3 p,double bed)const{
         if(water.empty()||!finite(p)||!field)return std::nullopt;
         // The highest level wins on shared rectangle edges only.
         std::optional<WaterSample> out;
-        const double bed=sample(p).height;
         for(const auto& w:water){
             if(p.x<w.x_min||p.x>w.x_max||p.z<w.z_min||p.z>w.z_max)continue;
             const double depth=w.level-bed;
@@ -142,19 +152,26 @@ struct Ground {
         }
         return out;
     }
+    std::optional<WaterSample> water_at(Vec3 p)const{
+        if(water.empty()||!finite(p)||!field)return std::nullopt;
+        // Avoid terrain sampling entirely outside all water footprints.
+        for(const auto& w:water)
+            if(!(p.x<w.x_min||p.x>w.x_max||p.z<w.z_min||p.z>w.z_max))return water_at_bed(p,height_at(p));
+        return std::nullopt;
+    }
 };
 inline Vec3 plant_position(const Ground& g,const Plant& p){
     if(!g.field)return {};
     const auto& f=*g.field;
     Vec3 at{f.x_origin()+f.spacing()*double(f.width()-1)*p.u/plant_coordinate_max,0,
             f.z_origin()+f.spacing()*double(f.depth()-1)*p.v/plant_coordinate_max};
-    at.y=g.sample(at).height;return at;
+    at.y=g.height_at(at);return at;
 }
 // Sculpting or flooding does not delete the authored placement, but hides
 // its cosmetic mesh if the current terrain no longer supports it.
 inline bool plant_visible_on_ground(const Ground& g,Vec3 p){
     const auto s=g.sample(p);
-    return s.surface==Surface::grass&&s.normal.y>=0.86&&!g.water_at(p);
+    return s.surface==Surface::grass&&s.normal.y>=0.86&&!g.water_at_bed(p,s.height);
 }
 // First intersection of a point segment with the piecewise planar terrain,
 // including the continuously extended edges. Returns a fraction in [0,1];
@@ -163,7 +180,7 @@ inline bool plant_visible_on_ground(const Ground& g,Vec3 p){
 inline std::optional<double> terrain_contact_fraction(const Ground& ground,Vec3 start,Vec3 end){
     if(!ground.valid()||!finite(start)||!finite(end)||!finite(end-start))return std::nullopt;
     const auto delta=end-start;
-    const auto gap=[&](double t){const auto p=start+delta*t;return p.y-ground.sample(p).height;};
+    const auto gap=[&](double t){const auto p=start+delta*t;return p.y-ground.height_at(p);};
     double previous_gap=gap(0);
     if(previous_gap<=0)return 0.0;
     if(!ground.field||(delta.x==0&&delta.z==0)){
@@ -236,7 +253,7 @@ inline std::optional<WheelHit> wheel_contact(const Ground& ground,Vec3 mount,Vec
         return hit(t);
     }
     const auto start=mount+up*radius-Vec3{0,radius,0};
-    if(start.y<ground.sample(start).height)return std::nullopt;
+    if(start.y<ground.height_at(start))return std::nullopt;
     if(auto fraction=terrain_contact_fraction(ground,start,mount-up*max_length-Vec3{0,radius,0}))
         return hit(-radius+(max_length+radius)*(*fraction));
     return std::nullopt;

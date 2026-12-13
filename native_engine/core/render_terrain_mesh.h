@@ -7,7 +7,7 @@ inline void terrain_triangle(Mesh& m,Vec3 a,Vec3 b,Vec3 c,Vec3 color,UvChart cha
 }
 // Terrain geometry uses the exact heightfield diagonal and per-cell material.
 inline void append_terrain_cell(Mesh& m,const Ground& g,double x,double z,double s){
-    const auto point=[&](double px,double pz){return Vec3{px,g.sample({px,0,pz}).height,pz};};
+    const auto point=[&](double px,double pz){return Vec3{px,g.height_at({px,0,pz}),pz};};
     const auto a=point(x,z),b=point(x+s,z),c=point(x,z+s),d=point(x+s,z+s);
     const auto surface=g.sample({x+s*0.5,0,z+s*0.5}).surface;
     const auto color=surface_color(surface);const auto chart=terrain_chart(surface);
@@ -35,7 +35,7 @@ inline double terrain_wetness(const Ground& g,Vec3 p){
         const auto probe=[&](double px,double pz){
             px=std::clamp(px,w.x_min,w.x_max);pz=std::clamp(pz,w.z_min,w.z_max);
             const double d=std::hypot(p.x-px,p.z-pz);
-            if(d<distance&&g.sample({px,0,pz}).height<w.level-min_water_depth)distance=d;
+            if(d<distance&&g.height_at({px,0,pz})<w.level-min_water_depth)distance=d;
         };
         probe(x,z);
         if(distance>horizontal){
@@ -67,6 +67,11 @@ struct TerrainVertexStyle {Vec3 color{};float texture_strength=1.0f;};
 // result depends on the global grid, not the current chunk/triangle.
 // The chart still comes from the actual physical cell. Fade its texture
 // contrast to zero at a mixed vertex, so different tiles meet seamlessly.
+inline Surface terrain_cell_surface(const Ground& g,std::size_t x,std::size_t z){
+    const auto& f=*g.field;
+    if(!f.materials().empty())return f.materials()[z*(f.width()-1)+x];
+    return g.at({f.x_origin()+(double(x)+0.5)*f.spacing(),0,f.z_origin()+(double(z)+0.5)*f.spacing()});
+}
 inline TerrainVertexStyle terrain_grid_style(const Ground& g,std::size_t x,std::size_t z){
     const auto& f=*g.field;
     const auto p=terrain_grid_vertex(g,x,z);
@@ -74,14 +79,26 @@ inline TerrainVertexStyle terrain_grid_style(const Ground& g,std::size_t x,std::
     Vec3 sum{};unsigned count=0;unsigned mask=0;
     for(std::size_t iz=z?z-1:0;iz<=z&&iz+1<f.depth();++iz)
         for(std::size_t ix=x?x-1:0;ix<=x&&ix+1<f.width();++ix){
-            const auto s=f.materials().empty()?g.sample({f.x_origin()+(double(ix)+0.5)*f.spacing(),0,f.z_origin()+(double(iz)+0.5)*f.spacing()}).surface:
-                f.materials()[iz*(f.width()-1)+ix];
+            const auto s=terrain_cell_surface(g,ix,iz);
             sum=sum+surface_color(s)*(1-wet*wet_darkening(s));
             mask|=1u<<static_cast<unsigned>(s);++count;
         }
     if(!count)return {surface_color(g.sample(p).surface),1.0f};
     return {sum/double(count),(mask&(mask-1u))?0.0f:1.0f};
 }
+// A build-local cache: only two rows for a flat mesh, or one chunk
+// plus its shared border. Never kept after the mesh build.
+class TerrainStyleGrid {
+    std::size_t x_{},z_{},width_{};
+    std::vector<TerrainVertexStyle> styles_;
+public:
+    void reset(const Ground& g,std::size_t x,std::size_t z,std::size_t ex,std::size_t ez){
+        x_=x;z_=z;width_=ex-x+1;styles_.clear();
+        styles_.reserve(width_*(ez-z+1));
+        for(auto iz=z;iz<=ez;++iz)for(auto ix=x;ix<=ex;++ix)styles_.push_back(terrain_grid_style(g,ix,iz));
+    }
+    TerrainVertexStyle at(std::size_t x,std::size_t z)const{return styles_[(z-z_)*width_+x-x_];}
+};
 inline void styled_terrain_triangle(Mesh& m,Vec3 a,Vec3 b,Vec3 c,
     TerrainVertexStyle sa,TerrainVertexStyle sb,TerrainVertexStyle sc,UvChart chart){
     const auto first=m.vertices.size();
@@ -130,14 +147,13 @@ inline void append_water_triangle(Mesh& m,const WaterRegion& w,Vec3 a,Vec3 b,Vec
         if(m.vertices.size()==first+3){m.vertices[first+1].color=color(polygon[i]);m.vertices[first+2].color=color(polygon[i+1]);}
     }
 }
-inline void append_terrain_grid_cell(Mesh& m,const Ground& g,std::size_t x,std::size_t z){
-    const auto& f=*g.field;
+inline void append_terrain_grid_cell(Mesh& m,const Ground& g,std::size_t x,std::size_t z,const TerrainStyleGrid* styles=nullptr){
     const auto a=terrain_grid_vertex(g,x,z),b=terrain_grid_vertex(g,x+1,z),
         c=terrain_grid_vertex(g,x,z+1),d=terrain_grid_vertex(g,x+1,z+1);
-    const auto surface=g.sample({f.x_origin()+(double(x)+0.5)*f.spacing(),0,f.z_origin()+(double(z)+0.5)*f.spacing()}).surface;
+    const auto surface=terrain_cell_surface(g,x,z);
     const auto chart=terrain_chart(surface);
-    const auto sa=terrain_grid_style(g,x,z),sb=terrain_grid_style(g,x+1,z),
-        sc=terrain_grid_style(g,x,z+1),sd=terrain_grid_style(g,x+1,z+1);
+    const auto style=[&](std::size_t ix,std::size_t iz){return styles?styles->at(ix,iz):terrain_grid_style(g,ix,iz);};
+    const auto sa=style(x,z),sb=style(x+1,z),sc=style(x,z+1),sd=style(x+1,z+1);
     styled_terrain_triangle(m,a,c,b,sa,sc,sb,chart);
     styled_terrain_triangle(m,d,b,c,sd,sb,sc,chart);
     for(const auto& w:g.water){
@@ -151,8 +167,13 @@ inline std::optional<Mesh> terrain_mesh(const Ground& g,double flat_half_extent=
     Mesh m;
     if(g.field){
         if(g.field->width()<2||g.field->depth()<2)return std::nullopt;
-        for(std::size_t z=0;z+1<g.field->depth();++z)for(std::size_t x=0;x+1<g.field->width();++x)
-            append_terrain_grid_cell(m,g,x,z);
+        const auto nx=g.field->width()-1,nz=g.field->depth()-1;
+        m.vertices.reserve(nx*nz*6);m.indices.reserve(nx*nz*6);
+        TerrainStyleGrid styles;
+        for(std::size_t z=0;z<nz;++z){
+            styles.reset(g,0,z,nx,z+1);
+            for(std::size_t x=0;x<nx;++x)append_terrain_grid_cell(m,g,x,z,&styles);
+        }
     }else append_terrain_cell(m,g,-flat_half_extent,-flat_half_extent,2*flat_half_extent);
     return m;
 }
@@ -377,7 +398,7 @@ inline bool terrain_lod_allowed(const TerrainBounds& b,const std::array<float,16
 // center sample and shares every boundary segment with full-resolution
 // neighbors. Coarse and fine surfaces lie within a common planar slab;
 // their vertical difference anywhere is bounded by twice its half-width.
-inline bool append_coarse_terrain_patch(Mesh& m,const Ground& g,std::size_t x,std::size_t z,double& max_error){
+inline bool append_coarse_terrain_patch(Mesh& m,const Ground& g,std::size_t x,std::size_t z,double& max_error,const TerrainStyleGrid* styles=nullptr){
     constexpr std::size_t n=4;
     if(!g.water.empty())return false; // exact shoreline mesh; no water LOD yet
     if(!g.field||!g.valid()||g.field->width()<=n||g.field->depth()<=n||
@@ -386,14 +407,14 @@ inline bool append_coarse_terrain_patch(Mesh& m,const Ground& g,std::size_t x,st
     const auto spacing=f.spacing();
     const auto p=[&](std::size_t i,std::size_t j){return terrain_grid_vertex(g,x+i,z+j);};
     const auto material=[&](std::size_t i,std::size_t j){
-        return g.sample({f.x_origin()+(double(x+i)+0.5)*spacing,0,f.z_origin()+(double(z+j)+0.5)*spacing}).surface;
+        return terrain_cell_surface(g,x+i,z+j);
     };
     const auto surface=material(0,0);
     for(std::size_t j=0;j<n;++j)for(std::size_t i=0;i<n;++i)if(material(i,j)!=surface)return false;
     // Keep fine triangles wherever a neighboring material contributes
     // vertex color/texture fade. Uniform patches preserve the prior LOD.
     for(std::size_t j=0;j<=n;++j)for(std::size_t i=0;i<=n;++i)
-        if(terrain_grid_style(g,x+i,z+j).texture_strength<1.0f)return false;
+        if((styles?styles->at(x+i,z+j):terrain_grid_style(g,x+i,z+j)).texture_strength<1.0f)return false;
     const auto origin=p(0,0);
     const double dx=(p(n,0).y-origin.y)/(n*spacing),dz=(p(0,n).y-origin.y)/(n*spacing);
     const Vec3 reference_normal=Vec3{-dx,1,-dz}/norm(Vec3{-dx,1,-dz});
@@ -440,12 +461,14 @@ inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,d
     const auto count=((nx+terrain_chunk_cells-1)/terrain_chunk_cells)*((nz+terrain_chunk_cells-1)/terrain_chunk_cells);
     if(count>max_terrain_chunks)return std::nullopt;
     chunks.reserve(count);
+    TerrainStyleGrid styles;
     for(std::size_t z=0;z<nz;z+=terrain_chunk_cells)for(std::size_t x=0;x<nx;x+=terrain_chunk_cells){
         const auto end_x=std::min(nx,x+terrain_chunk_cells),end_z=std::min(nz,z+terrain_chunk_cells);
         Mesh m;const auto vertices=(end_x-x)*(end_z-z)*6;
         m.vertices.reserve(vertices);m.indices.reserve(vertices);
+        styles.reset(g,x,z,end_x,end_z);
         for(std::size_t iz=z;iz<end_z;++iz)for(std::size_t ix=x;ix<end_x;++ix)
-            append_terrain_grid_cell(m,g,ix,iz);
+            append_terrain_grid_cell(m,g,ix,iz,&styles);
         if(m.vertices.empty())return std::nullopt;
         const auto bounds=terrain_bounds(m);
         TerrainChunk chunk{std::move(m),bounds};
@@ -456,9 +479,9 @@ inline std::optional<std::vector<TerrainChunk>> terrain_chunks(const Ground& g,d
         Mesh coarse;double error=0;
         for(std::size_t iz=z;iz<end_z;iz+=4)for(std::size_t ix=x;ix<end_x;ix+=4){
             const auto ex=std::min(end_x,ix+4),ez=std::min(end_z,iz+4);
-            if(ex-ix==4&&ez-iz==4&&append_coarse_terrain_patch(coarse,g,ix,iz,error))continue;
+            if(ex-ix==4&&ez-iz==4&&append_coarse_terrain_patch(coarse,g,ix,iz,error,&styles))continue;
             for(std::size_t j=iz;j<ez;++j)for(std::size_t i=ix;i<ex;++i)
-                append_terrain_grid_cell(coarse,g,i,j);
+                append_terrain_grid_cell(coarse,g,i,j,&styles);
         }
         if(coarse.indices.size()*8<=chunk.mesh.indices.size()*7){
             chunk.coarse=std::move(coarse);chunk.lod_error=error;
