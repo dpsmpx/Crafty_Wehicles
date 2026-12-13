@@ -261,26 +261,28 @@ final class UiLanguage {
     }
     // Only the rendered copy of the native HUD: preserve unknown tokens, IDs,
     // units, numbers and delimiters. Never call this on serialized data.
+    private static String hudSegment(String segment){
+        String translated=HUD_STATE.get(segment);
+        if(translated==null)translated=RU.get(segment);
+        if(translated!=null)return translated;
+        for(String[] prefix:HUD_PREFIX)if(segment.startsWith(prefix[0]))
+            return prefix[1]+segment.substring(prefix[0].length());
+        return segment;
+    }
     static String hud(String value,boolean russian){
         if(!russian||value==null||value.isEmpty())return value;
         StringBuilder out=new StringBuilder(value.length()+64);
-        String[] lines=value.split("\\n",-1);
-        for(int i=0;i<lines.length;i++){
-            if(i>0)out.append('\n');
-            String[] segments=lines[i].split(" \\| ",-1);
-            for(int j=0;j<segments.length;j++){
-                if(j>0)out.append(" | ");
-                String segment=segments[j],translated=HUD_STATE.get(segment);
-                if(translated==null)translated=RU.get(segment);
-                if(translated==null){
-                    translated=segment;
-                    for(String[] prefix:HUD_PREFIX)if(segment.startsWith(prefix[0])){
-                        translated=prefix[1]+segment.substring(prefix[0].length());break;
-                    }
-                }
-                out.append(translated);
-            }
+        // Same delimiters and empty segments as the old two regex splits.
+        // Scan once without arrays for every line and every field.
+        int start=0;
+        for(int i=0;i<value.length();){
+            int separator=value.charAt(i)=='\n'?1:value.startsWith(" | ",i)?3:0;
+            if(separator==0){++i;continue;}
+            out.append(hudSegment(value.substring(start,i)));
+            out.append(value,i,i+separator);
+            i+=separator;start=i;
         }
+        out.append(hudSegment(value.substring(start)));
         return out.toString();
     }
     static {

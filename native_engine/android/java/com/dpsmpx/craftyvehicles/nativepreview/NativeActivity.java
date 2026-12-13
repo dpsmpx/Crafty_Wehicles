@@ -734,31 +734,22 @@ public final class NativeActivity extends Activity {
     private int cameraPointer=-1;
     private boolean reset=true;
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
-    private final java.util.concurrent.atomic.AtomicReference<String> pendingHud=new java.util.concurrent.atomic.AtomicReference<>();
-    private final java.util.concurrent.atomic.AtomicBoolean hudQueued=new java.util.concurrent.atomic.AtomicBoolean();
-    private void update(String s){
-        if(s==null)return;
-        pendingHud.set(s);
-        scheduleHud();
-    }
-    private void scheduleHud(){
-        if(!hudQueued.compareAndSet(false,true))return;
-        runOnUiThread(()->{
-            try{
-            String s=pendingHud.getAndSet(null);
-            if(s==null)return;
-            if(isFinishing()||isDestroyed())return;
-            HudState parsed=HudState.parse(s);
-            if(parsed!=null){
-                // Ignore a queued report from the previous editor/drive mode.
-                if(HudState.has(parsed.flags,HudState.DRIVING)==editing)return;
-                currentHud=parsed;renderGameHud(parsed);refreshQuickActions(false);
-            }else{
-                currentHud=null;if(metricStrip!=null)metricStrip.clear();latestFps="FPS --";refreshHudChrome();status.setText(tr(s));
-                detailsScroll.setCompact(false);detailsScroll.setDocked(false);detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
-            }
-            }finally{hudQueued.set(false);if(pendingHud.get()!=null)scheduleHud();}
-        });
+    private final HudTextCache hudText=new HudTextCache();
+    private final LatestUiValue<String> hudReports=new LatestUiValue<>(this::runOnUiThread,this::acceptHudReport);
+    private void update(String s){hudReports.publish(s);}
+    private void acceptHudReport(String s){
+        if(isFinishing()||isDestroyed())return;
+        HudState parsed=HudState.parse(s);
+        if(parsed!=null){
+            // Ignore a queued report from the previous editor/drive mode.
+            if(HudState.has(parsed.flags,HudState.DRIVING)==editing)return;
+            currentHud=parsed;renderGameHud(parsed);refreshQuickActions(false);
+        }else{
+            currentHud=null;hudText.clear();if(metricStrip!=null)metricStrip.clear();latestFps="FPS --";refreshHudChrome();
+            String translated=tr(s);
+            if(!translated.contentEquals(status.getText()))status.setText(translated);
+            detailsScroll.setCompact(false);detailsScroll.setDocked(false);detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
+        }
     }
     private void refreshHudChrome(){
         if(fps==null)return;
@@ -782,7 +773,7 @@ public final class NativeActivity extends Activity {
         if(metricStrip!=null)metricStrip.render(editing?null:state.metrics,this::tr);
         detailsScroll.setCompact(!editing);
         detailsScroll.setDocked(true);
-        String game=UiLanguage.hud(state.gameplay(),russian);
+        String game=hudText.render(state,russian);
         if(!game.contentEquals(status.getText()))status.setText(game);
         int visibility=game.isEmpty()||(!editing&&liveReportHidden)?View.GONE:View.VISIBLE;
         if(detailsScroll.getVisibility()!=visibility)detailsScroll.setVisibility(visibility);
@@ -1547,7 +1538,7 @@ public final class NativeActivity extends Activity {
             finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";equipmentPage=0;
             ++runUiGeneration;closeBluetoothInvitation();closeInvitationQr();closeEquipmentPanel();closeActiveRoomPanel();
             closePartBrowser();closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
-            currentHud=null;if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
+            currentHud=null;hudText.clear();if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
             latestFps="FPS --";refreshHudChrome();
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);applyPanelAnchors();applyTouchLayout();
             layoutButton.setVisibility(View.VISIBLE);

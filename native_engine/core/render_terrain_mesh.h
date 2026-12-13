@@ -268,7 +268,8 @@ inline unsigned plant_triangles(PlantKind kind,bool reduced){
     return 0;
 }
 // Immutable per-chunk counters. Exact same primitive counts as submission.
-enum class PlantSelection : std::uint8_t { hidden,near,reduced };
+// Windows SDK defines the legacy near macro; use unambiguous enumerators.
+enum class PlantSelection : std::uint8_t { hidden,full_detail,reduced };
 struct PlantBatchCounts {
     std::size_t full_triangles{},reduced_triangles{},full_records{},reduced_records{};
 };

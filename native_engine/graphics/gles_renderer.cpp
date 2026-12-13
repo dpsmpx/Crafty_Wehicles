@@ -739,7 +739,7 @@ std::optional<DrawStats> GlesRenderer::render(const Batches& b,const Matrix& vp,
                     ++stats.vegetation_chunks;
                     if(terrain_outside_frustum(chunk.vegetation_bounds,planes)){++stats.vegetation_culled_chunks;continue;}
                     const bool reduced=vegetation_quality_==1&&vegetation_far_allowed(chunk.vegetation_bounds,vp);
-                    next_plant_selection_[k]=reduced?PlantSelection::reduced:PlantSelection::near;
+                    next_plant_selection_[k]=reduced?PlantSelection::reduced:PlantSelection::full_detail;
                     const auto& counts=chunk.plant_counts;
                     const auto triangles=reduced?counts.reduced_triangles:counts.full_triangles;
                     stats.vegetation_lod_saved+=counts.full_triangles-triangles;
