@@ -8,7 +8,9 @@ out="$root/build/native-server"
 work="$(mktemp -d "$RUNNER_TEMP/cv-server.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$out" "$work/dex" "$work/lib/arm64-v8a"
-cp build/native-android/libcv_server.so "$work/lib/arm64-v8a/"
+bash native_engine/tools/stage_android_library.sh \
+    "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy" \
+    build/native-android/libcv_server.so "$work/lib/arm64-v8a/libcv_server.so"
 mapfile -t classes < <(find build/native-android/server-classes -name '*.class')
 (( ${#classes[@]} > 0 ))
 "$sdk/d8" --min-api 24 --lib "$jar" --output "$work/dex" "${classes[@]}"

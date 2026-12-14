@@ -44,3 +44,10 @@ unzip -p "$server" lib/arm64-v8a/libcv_server.so > "$work/libcv_server.so"
     printf '\nScope: declared build dependencies and observed dynamic imports; not a complete SBOM or asset license audit.\n'
 } > "$candidate/BINARY-AUDIT.txt"
 test -s "$candidate/BINARY-AUDIT.txt"
+# Print the measured values and imports in CI, avoiding a download just to read them.
+sed -n '/^Raw distribution sizes/,/^ELF dynamic sections/p' "$candidate/BINARY-AUDIT.txt"
+grep -E '^(--- |.*\(NEEDED\)|[[:space:]]*DLL Name:)' "$candidate/BINARY-AUDIT.txt"
+# All four distributions intentionally link OpenSSL statically.
+if grep -Ei '\(NEEDED\).*\[(libssl|libcrypto)[^]]*\]|DLL Name:[[:space:]]*(libssl|libcrypto)' "$candidate/BINARY-AUDIT.txt"; then
+    echo 'Unexpected dynamic OpenSSL dependency' >&2; exit 1
+fi

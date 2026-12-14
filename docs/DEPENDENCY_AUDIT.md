@@ -23,3 +23,25 @@
 - Уточнить версии host/Windows OpenSSL по фактическим сборкам, security advisories, транзитивные статические библиотеки, notices NDK libc++/compiler runtime и ресурсы.
 - Исторический Godot, native_bridge/native_probe и ассеты — отдельная инвентаризация; не удалять и не считать частью активной сборки без проверки.
 - Не менять TLS, протокол и линковку только ради уменьшения размера без измерений и сетевых регрессий.
+
+## OPT-31: фактическая проверка OPT-30
+
+CI 49241495615, artifact 16729997351: ZIP скачан, все 12 SHA256SUMS entries совпали. CI Linux нашёл libcrypto.a версии 3.0.13, Ubuntu package libssl-dev 3.0.13-0ubuntu3.18; Windows vcpkg openssl:x64-windows-static-md@3.5.10, CMake libcrypto.lib. Android pinned 3.5.9. У всех четырёх бинарников нет динамического импорта libssl/libcrypto в проверенном отчёте; Android ELF содержат определённые SSL_new, SSL_accept, SSL_connect, OpenSSL_version (readelf -Ws). Не утверждать, что версии полностью эквивалентны или проверены все CVE.
+
+| Бинарник | Наблюдаемые импорты |
+|---|---|
+| Linux server | libstdc++.so.6, libm.so.6, libgcc_s.so.1, libc.so.6 |
+| Android game | libEGL.so, libGLESv3.so, liblog.so, libdl.so, libm.so, libc.so |
+| Android server | liblog.so, libdl.so, libm.so, libc.so |
+| Windows server | CRYPT32, WS2_32, KERNEL32, USER32, ADVAPI32, MSVCP140, VCRUNTIME140, VCRUNTIME140_1, api-ms-win-crt-* |
+
+Windows требует соответствующий MSVC runtime; не обещать полностью автономный EXE. Android не импортирует libc++_shared. Проверка notices статических runtime/ассетов остаётся открытой.
+
+### Измерение и исправление упаковки
+
+| Библиотека | Исходный ELF, B | Локальная копия без DWARF, B | Удалено, B |
+|---|---:|---:|---:|
+| libcv_native.so | 43230864 | 11937208 | 31293656 |
+| libcv_server.so | 25307464 | 10107032 | 15200432 |
+
+Суммарно 46494088 B. Прямое измерение на файлах из кандидата, не оценка APK. Локально llvm-objcopy --strip-debug, проверка readelf -W -l -d --dyn-syms (полное совпадение), проверка отсутствия debug/zdebug секций, bash -n и запуск staging script на обеих копиях. Сравнение ZIP entry с локальным raw deflate level 6: game 11480050 → 4717462 B, server 7212745 → 3905982 B; это лабораторный результат сжатия, не размер нового подписанного APK. OPT-31 применяет тот же режим NDK llvm-objcopy только к staging copy, исходный ELF остаётся в build directory в рамках runner job. Не обещать постоянное хранение debug artifacts. Фактические подписанные APK и Android runtime ещё не проверены.
