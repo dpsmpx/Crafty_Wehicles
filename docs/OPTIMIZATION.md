@@ -108,3 +108,6 @@ OPT-24 CI 49213469809 success (4/4). Extend MapEditorDialogs with vegetation, wa
 
 ## CV-OPT-26
 OPT-25 CI 49218089851: Linux provisioning failed on packages.microsoft.com Ubuntu noble InRelease HTTP 403, apt exit 100; Android and Windows success, candidate skipped. Limit host APT to stock signed Ubuntu sources (strict update failures, bounded retries), unchanged packages, CMake and tests. Extract PartBrowserPanel, OrientationControl and HudDetailsDialogs with live guards and original UI behavior. No release. Full CI pending; no claim of performance improvement.
+
+## CV-OPT-27
+OPT-26 CI 49219532479: Linux host (including signed Ubuntu APT fix) and Windows success, Android compile failure at OrientationControl.java:58 due to duplicate parameter/local buttons, candidate skipped. Fix name collision without changing widget behavior. Extract inspector dock, vehicle forms (position, transform, tuning, connection, placement), HUD layout helpers. Keep original checked payloads and distinct position predicate, GL/JNI, UI guards and input ownership. No test or dependency changes. Full CI pending.

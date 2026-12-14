@@ -55,13 +55,13 @@ final class OrientationControl extends LinearLayout {
         preview.addView(axes,new LinearLayout.LayoutParams(0,dp(128),1));preview.addView(index,new LinearLayout.LayoutParams(-2,-2));addView(preview);addView(description);
         index.setOnValueChangedListener((picker,old,value)->refresh.run());
         for(int i=0;i<3;i++){
-            final int axis=i;LinearLayout buttons=new LinearLayout(activity);
+            final int axis=i;LinearLayout axisButtons=new LinearLayout(activity);
             for(int dir:new int[]{-1,1}){
                 final int direction=dir;String caption=new String[]{"X","Y","Z"}[i]+(dir<0?" −90°":" +90°");
                 Button button=menuButton(caption,()->{index.clearFocus();index.setValue(table.turn(index.getValue(),axis,direction));refresh.run();},false);
-                buttons.addView(button,new LinearLayout.LayoutParams(0,-2,1));
+                axisButtons.addView(button,new LinearLayout.LayoutParams(0,-2,1));
             }
-            addView(buttons);
+            addView(axisButtons);
         }
         addView(menuButton("Reset orientation",()->{index.clearFocus();index.setValue(0);refresh.run();},false));refresh.run();
     }

@@ -123,7 +123,7 @@ public final class NativeActivity extends Activity {
     private String lastMapHudOnGl=""; // GL thread only
     private LinearLayout hudTop,hudBottomInfo;
     private boolean metricsBottom,reportBottom,originalMetricsBottom,originalReportBottom;
-    private View inspectorDock;
+
 
     private volatile int editorStateBits; // immutable bit snapshot, written on UI thread
     private int renderedEditorBits=-1;
@@ -1091,12 +1091,7 @@ public final class NativeActivity extends Activity {
         reportDock.setDock(r,value->{if(layoutEditing&&!editing){reportBottom=value;applyPanelAnchors();applyTouchLayout();}});
         hud.requestLayout();
     }
-    private void moveInfoDock(HudDockRow row,LinearLayout target,boolean first){
-        if(row.getParent()==target)return;
-        if(row.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)row.getParent()).removeView(row);
-        int index=first?(target==hudTop?1:0):target.getChildCount();
-        target.addView(row,Math.min(index,target.getChildCount()),new LinearLayout.LayoutParams(-1,-2));
-    }
+    private void moveInfoDock(HudDockRow row,LinearLayout target,boolean first){HudLayoutViews.moveInfoDock(row,target,hudTop,first);}
     private void toggleControlLayout(){
         if(paused||modePending||menuVisible())return;
         if(layoutEditing){finishControlLayout(true);return;}
@@ -1380,7 +1375,7 @@ public final class NativeActivity extends Activity {
         if(replayViewing||replayLoading){exitReplayViewer();return;}
         if(modePending)return;
         if(partsPanel.docked()){closePartBrowser();return;}
-        if(inspectorDock!=null){closeInspector();return;}
+        if(inspectorPanel.docked()){closeInspector();return;}
         if(menuVisible())menuBack();else openMainMenu();
     }
     private void editorMessage(String message){
@@ -1612,24 +1607,11 @@ public final class NativeActivity extends Activity {
     private void elementGroupDialog(String raw){
         constructionDialogs.elementGroupDialog(raw);
     }
+    private final VehicleEditorDialogs vehicleDialogs=new VehicleEditorDialogs(this,this::tr,this::tr,
+        this::inspectorContext,()->editing&&!mapEditing&&!paused&&!modePending,this::editCommand,
+        this::editorMessage,this::clearInput,this::menuButton,this::orientationControl);
     private void elementPositionDialog(String raw){
-        String[] p=raw.split("\t",-1);if(p.length!=6)return;
-        int[] old=new int[6];try{for(int i=0;i<6;i++)old[i]=Integer.parseInt(p[i]);}catch(NumberFormatException e){return;}
-        if(old[0]<0||old[0]>1||old[1]<1||old[5]<0||old[5]>23)return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView units=new TextView(this);units.setText(tr(old[0]==1?"Quarter-grid units":"Grid coordinates"));form.addView(units);
-        EditText[] fields=new EditText[3];
-        for(int i=0;i<3;i++){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(new String[]{"X","Y","Z"}[i]);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);field.setText(Integer.toString(old[i+2]));form.addView(field);fields[i]=field;}
-        OrientationControl yaw=orientationControl(old[5]);
-        if(old[0]==0)form.addView(yaw);
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        new AlertDialog.Builder(this).setTitle(tr("Edit selected position")+" #"+old[1]).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
-            if(!editing||mapEditing||paused||modePending)return;
-            try{
-                int x=Integer.parseInt(fields[0].getText().toString()),y=Integer.parseInt(fields[1].getText().toString()),z=Integer.parseInt(fields[2].getText().toString());
-                editCommand("element_move","["+old[0]+","+old[1]+","+old[2]+","+old[3]+","+old[4]+","+old[5]+","+x+","+y+","+z+","+(old[0]==0?yaw.getValue():0)+"]");
-            }catch(NumberFormatException e){editorMessage("Invalid element position");}
-        }).setNegativeButton(tr("Cancel"),null).show();
+        vehicleDialogs.elementPositionDialog(raw);
     }
     private void paintDialog(String raw){
         constructionDialogs.paintDialog(raw);
@@ -1641,107 +1623,10 @@ public final class NativeActivity extends Activity {
         constructionDialogs.groupScopeDialog(raw);
     }
     private void transformSelection(){
-        if(!inspectorContext())return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
-        Spinner mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Move selection","Copy selection","Rotate selection"})));
-        mode.setContentDescription(tr("Transform selection"));form.addView(mode);
-        LinearLayout rotate=new LinearLayout(this);rotate.setOrientation(LinearLayout.VERTICAL);
-        TextView axisLabel=new TextView(this);axisLabel.setText(tr("Rotation axis"));rotate.addView(axisLabel);
-        Spinner axis=new Spinner(this);axis.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"X","Y","Z"}));axis.setSelection(1);rotate.addView(axis);
-        TextView turnLabel=new TextView(this);turnLabel.setText(tr("Rotation angle"));rotate.addView(turnLabel);
-        Spinner angle=new Spinner(this);angle.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"90°","180°","270°"}));rotate.addView(angle);
-        form.addView(rotate);
-        TextView coords=new TextView(this);form.addView(coords);
-        LinearLayout row=new LinearLayout(this);EditText[] fields=new EditText[3];String[] axes={"X","Y","Z"};
-        for(int i=0;i<3;i++){
-            EditText field=new EditText(this);field.setSingleLine(true);field.setHint(axes[i]);field.setContentDescription(axes[i]);
-            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-            field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
-            field.setText(i==0?"3":"0");fields[i]=field;row.addView(field,new LinearLayout.LayoutParams(0,-2,1));
-        }
-        form.addView(row);
-        int[] prior={-1};
-        mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
-                rotate.setVisibility(position==2?View.VISIBLE:View.GONE);
-                coords.setText(tr(position==2?"Pivot (grid coordinates)":"Translation (grid cells)"));
-                if(prior[0]!=position){for(int i=0;i<3;i++){fields[i].setText(position!=2&&i==0?"3":"0");fields[i].setError(null);}prior[0]=position;}
-            }
-            public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        });
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Transform selection")).setView(scroll).setPositiveButton(tr("Preview"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!inspectorContext()){dialog.dismiss();return;}
-            int kind=mode.getSelectedItemPosition();
-            int[] at=new int[3];boolean valid=true;
-            for(int i=0;i<3;i++)try{at[i]=Integer.parseInt(fields[i].getText().toString().trim());}
-                catch(NumberFormatException ex){fields[i].setError(tr("Invalid offset"));valid=false;}
-            if(!valid)return;
-            if(!EditorUiState.transformCoordinates(kind,at[0],at[1],at[2])){
-                coords.setText(tr("Coordinates outside allowed range"));return;
-            }
-            String xyz=at[0]+","+at[1]+","+at[2];
-            dialog.dismiss();
-            if(kind==2)editCommand("group_rotate_preview","["+axis.getSelectedItemPosition()+","+(angle.getSelectedItemPosition()+1)+","+xyz+"]");
-            else editCommand(kind==1?"group_copy_preview":"group_move_preview","["+xyz+"]");
-        });
+        vehicleDialogs.transformSelection();
     }
     private void tuningDialog(String message){
-        if(!inspectorContext())return;
-        String[] rows=message.substring("TUNING\n".length()).split("\n",-1);
-        String[] header=rows[0].split("\t",-1);if((header.length!=2&&header.length!=3)||rows.length<2||rows.length>12)return;
-        final int id,partner;
-        try{id=Integer.parseInt(header[0]);partner=header.length==3?Integer.parseInt(header[2]):0;
-            if(id<1||id>100000000||partner<0||partner>100000000||partner==id||(header.length==3&&(partner==0||!"wheel_config".equals(header[1]))))return;
-        }catch(NumberFormatException ex){return;}
-        final String kind=header[1];
-        ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));scroll.addView(form);
-        java.util.ArrayList<String> keys=new java.util.ArrayList<>();
-        java.util.ArrayList<View> inputs=new java.util.ArrayList<>();
-        org.json.JSONObject original=new org.json.JSONObject();
-        for(int i=1;i<rows.length;i++){
-            String[] pair=rows[i].split("\t",-1);if(pair.length!=2||keys.contains(pair[0])||!SelectionInspector.tuningValue(kind,pair[0],pair[1])){editorMessage("Invalid tuning");return;}
-            String key=pair[0],value=pair[1];keys.add(key);
-            TextView label=new TextView(this);int[] range=SelectionInspector.tuningBounds(kind,key);
-            label.setText(tr("tuning_"+key)+(range==null?"":" ("+range[0]+"…"+range[1]+")"));form.addView(label);
-            String[] choices=SelectionInspector.tuningChoices(kind,key);
-            try{
-                if(choices!=null){
-                    Spinner spin=new Spinner(this);spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(choices)));
-                    spin.setSelection(java.util.Arrays.asList(choices).indexOf(value));spin.setContentDescription(tr("tuning_"+key));
-                    form.addView(spin);inputs.add(spin);original.put(key,value);
-                }else if(SelectionInspector.tuningBoolean(kind,key)){
-                    CheckBox box=new CheckBox(this);box.setChecked(Boolean.parseBoolean(value));box.setContentDescription(tr("tuning_"+key));
-                    form.addView(box);inputs.add(box);original.put(key,Boolean.parseBoolean(value));
-                }else{
-                    EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-                    int n=(int)Double.parseDouble(value);field.setText(Integer.toString(n));form.addView(field);inputs.add(field);original.put(key,n);
-                }
-            }catch(org.json.JSONException ex){editorMessage("Invalid tuning");return;}
-        }
-        final CheckBox pair=new CheckBox(this);
-        if(partner!=0){pair.setText(tr("Apply suspension settings to axle pair")+" #"+partner);form.addView(pair);}
-        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr("tuning_note_"+kind));form.addView(note);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("tuning_"+kind)+" #"+id).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!inspectorContext()){dialog.dismiss();return;}
-            try{
-                org.json.JSONObject obj=new org.json.JSONObject();
-                for(int i=0;i<keys.size();i++){
-                    String key=keys.get(i);View input=inputs.get(i);Object value;
-                    if(input instanceof Spinner)value=SelectionInspector.tuningChoices(kind,key)[((Spinner)input).getSelectedItemPosition()];
-                    else if(input instanceof CheckBox)value=((CheckBox)input).isChecked();
-                    else{
-                        EditText field=(EditText)input;String raw=field.getText().toString().trim();
-                        if(!SelectionInspector.tuningValue(kind,key,raw)){field.setError(tr("Invalid tuning"));return;}
-                        value=(int)Double.parseDouble(raw);
-                    }
-                    obj.put(key,value);
-                }
-                dialog.dismiss();editCommand("tune_set_checked","["+id+","+org.json.JSONObject.quote(kind)+","+original.toString()+","+obj.toString()+(partner!=0&&pair.isChecked()?","+partner:"")+"]");
-            }catch(org.json.JSONException|NumberFormatException ex){note.setText(tr("Invalid tuning"));}
-        });
+        vehicleDialogs.tuningDialog(message);
     }
     private void showRunResult(String title,String outcome,int color,String[] labels,String[] values,String saveStatus,boolean saved,int done,int total){
         careerDialogs.showRunResult(title,outcome,color,labels,values,saveStatus,saved,done,total);
@@ -2613,80 +2498,11 @@ public final class NativeActivity extends Activity {
         CvUiStyle.button(b,dp(9),dp(1),230,primary,false);
         b.setOnClickListener(v->{if(!layoutEditing&&!paused&&!modePending)action.run();});return b;
     }
-    private LinearLayout.LayoutParams compactHudParams(String key){
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(HudGlyph.forKey(key)==null?-2:dp(HudGlyph.TARGET_DP),-2);
-        // Icon-only buttons have a guaranteed exact touch height. Text
-        // fallbacks can grow with font scale and translation.
-        if(HudGlyph.forKey(key)!=null)lp.height=dp(HudGlyph.TARGET_DP);
-        lp.setMargins(dp(HudGlyph.GAP_DP),dp(HudGlyph.GAP_DP),dp(HudGlyph.GAP_DP),dp(HudGlyph.GAP_DP));return lp;
-    }
-    private HorizontalScrollView compactHudScroll(LinearLayout row){
-        HorizontalScrollView scroll=new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);scroll.setFillViewport(false);
-        scroll.addView(row,new HorizontalScrollView.LayoutParams(-2,-2));return scroll;
-    }
+    private LinearLayout.LayoutParams compactHudParams(String key){return HudLayoutViews.compactHudParams(key,this::dp);}
+    private HorizontalScrollView compactHudScroll(LinearLayout row){return HudLayoutViews.compactHudScroll(row,this);}
     private Button hudAction(String key,Runnable action){return compactHudButton(key,action,false);}
     private void connectionProfile(SelectionInspector existing){
-        if(!inspectorContext())return;
-        final boolean edit=existing!=null;
-        final boolean flexEdit=edit&&existing.has(SelectionInspector.FLEX_PROFILE);
-        if(edit&&!flexEdit&&!existing.has(SelectionInspector.BEAM_PROFILE))return;
-        String[] names={"Beam","Spring","Rope","Damper"},commands={"beam","spring","rope","damper"};
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
-        Spinner type=new Spinner(this);type.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(names)));
-        type.setSelection(flexEdit?SelectionInspector.flexKind(existing.name)+1:0);type.setEnabled(!edit);
-        type.setContentDescription(tr("Connection type"));form.addView(type);
-        LinearLayout beam=new LinearLayout(this);beam.setOrientation(LinearLayout.VERTICAL);
-        String[] materials={"Steel","Aluminium","Composite"},sections={"Light","Standard","Heavy"};
-        Spinner mat=new Spinner(this),sec=new Spinner(this);
-        mat.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(materials)));
-        sec.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(sections)));
-        if(edit&&!flexEdit){mat.setSelection(Integer.parseInt(existing.properties.get("Material")));sec.setSelection(Integer.parseInt(existing.properties.get("Section")));}else sec.setSelection(1);
-        TextView ml=new TextView(this);ml.setText(tr("Material"));beam.addView(ml);beam.addView(mat);
-        TextView sl=new TextView(this);sl.setText(tr("Section"));beam.addView(sl);beam.addView(sec);form.addView(beam);
-        LinearLayout flex=new LinearLayout(this);flex.setOrientation(LinearLayout.VERTICAL);
-        String[] labels={"Free length (m)","Stiffness (N/m)","Damping (N s/m)","Maximum force (N)","Break force (N)"};
-        EditText[] fields=new EditText[5];
-        for(int i=0;i<fields.length;i++){
-            TextView label=new TextView(this);label.setText(tr(labels[i]));flex.addView(label);
-            fields[i]=new EditText(this);fields[i].setSingleLine(true);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-            fields[i].setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(32)});flex.addView(fields[i]);
-        }
-        form.addView(flex);
-        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr(edit?"Connection endpoints are preserved.":"Choose two nodes after applying the profile."));form.addView(note);
-        int[] previous={-1};
-        Runnable refresh=()->{
-            int mode=type.getSelectedItemPosition();
-            beam.setVisibility(mode==0?View.VISIBLE:View.GONE);flex.setVisibility(mode==0?View.GONE:View.VISIBLE);
-            if(mode>0&&previous[0]!=mode){
-                double[] values=flexEdit?existing.flexValues():new double[]{1,mode==1?800:0,mode==2?0:80,4000,8000};
-                for(int i=0;i<5;i++){fields[i].setText(java.math.BigDecimal.valueOf(values[i]).stripTrailingZeros().toPlainString());fields[i].setError(null);}
-                fields[1].setEnabled(mode==1);fields[2].setEnabled(mode!=2);
-            }
-            previous[0]=mode;
-        };
-        type.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){refresh.run();}
-            public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        });
-        refresh.run();ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(edit?"Connection profile":"New connection")).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!inspectorContext()){dialog.dismiss();return;}
-            int mode=type.getSelectedItemPosition();String command,payload;
-            if(mode==0){
-                command=edit?"beam_profile_checked":"beam";
-                payload="["+(edit?existing.id+",":"")+mat.getSelectedItemPosition()+","+sec.getSelectedItemPosition()+"]";
-            }else{
-                double[] values=new double[5];
-                for(int i=0;i<5;i++)try{values[i]=Double.parseDouble(fields[i].getText().toString().trim().replace(',','.'));}
-                catch(NumberFormatException ex){fields[i].setError(tr("Invalid number"));return;}
-                if(!SelectionInspector.validFlex(mode-1,values)){note.setText(tr("Invalid link limits or parameters"));return;}
-                command=edit?"flex_profile_checked":commands[mode];
-                payload=edit?existing.flexPayload(values):"["+SelectionInspector.numbers(values)+"]";
-            }
-            dialog.dismiss();editCommand(command,payload);
-        });
+        vehicleDialogs.connectionProfile(existing);
     }
     private void pasteJson(String command){
         ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -3151,7 +2967,7 @@ public final class NativeActivity extends Activity {
         mapStatus.setVisibility(View.VISIBLE);
     }
     private void applyEditorState(int bits){
-        if(bits!=editorStateBits&&inspectorDock!=null)closeInspector();
+        if(bits!=editorStateBits&&inspectorPanel.docked())closeInspector();
         editorStateBits=bits;refreshEditorToolbar(false);
     }
     private void refreshEditorToolbar(boolean force){
@@ -3229,7 +3045,7 @@ public final class NativeActivity extends Activity {
         // Keep the bottom row reserved even if every tool floats, preventing
         // a measure/visibility feedback loop when a fallback tool appears.
         int h=Math.max(0,safeHeight-top-Math.max(dp(52),editorPanel.getMeasuredHeight()));
-        boolean active=editing&&!partsPanel.open()&&inspectorDock==null&&w>=dp(320)&&h>=dp(100);
+        boolean active=editing&&!partsPanel.open()&&!inspectorPanel.docked()&&w>=dp(320)&&h>=dp(100);
         editorFloatActive=active;
         editorFloating.setVisibility(active?View.VISIBLE:View.GONE);
         if(!active){for(Button b:editorRailButtons.values())b.setVisibility(View.VISIBLE);if(editing&&layoutEditing){selectedControl=null;updateLayoutSizeButtons();}return;}
@@ -3267,92 +3083,24 @@ public final class NativeActivity extends Activity {
         editorChoices("Connections",new String[]{"Node / face port","New connection"},
             new Runnable[]{()->editCommand("node",""),()->connectionProfile(null)},false);
     }
+    private final InspectorPanel inspectorPanel=new InspectorPanel(this,this::tr,this::tr,this::inspectorContext,
+        this::editCommand,this::editorMessage,this::clearInput,this::menuButton,()->hud,()->hudTop,()->editorPanel,
+        this::fitEditorControls,this::closePartBrowser,this::connectionProfile);
     private void closeInspector(){
-        if(inspectorDock!=null&&hud!=null)hud.removeView(inspectorDock);
-        inspectorDock=null;fitEditorControls();
+        inspectorPanel.closeInspector();
     }
     private boolean inspectorContext(){return editing&&!mapEditing&&!paused&&!modePending&&!menuVisible()&&handle!=0;}
-    private int inspectorWidth(){
-        if(hud==null||hudTop==null||editorPanel==null)return 0;
-        int width=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight();
-        int height=SelectionInspector.dockHeight(hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom(),hudTop.getMeasuredHeight(),editorPanel.getMeasuredHeight(),dp(4));
-        float density=getResources().getDisplayMetrics().density;
-        return SelectionInspector.dockWidth((int)(width/density),(int)(height/density));
-    }
+
     private void layoutInspector(){
-        if(inspectorDock==null)return;
-        int width=inspectorWidth();if(width==0){closeInspector();return;}
-        int top=hudTop.getMeasuredHeight()+dp(4);
-        int height=SelectionInspector.dockHeight(hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom(),hudTop.getMeasuredHeight(),editorPanel.getMeasuredHeight(),dp(4));
-        if(height<=0){closeInspector();return;}
-        FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)inspectorDock.getLayoutParams();
-        if(old.width!=dp(width)||old.height!=height||old.topMargin!=top){
-            FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(width),height,Gravity.TOP|Gravity.RIGHT);p.topMargin=top;
-            inspectorDock.setLayoutParams(p);
-        }
+        inspectorPanel.layoutInspector();
     }
     private void selectionPanel(){
-        if(!inspectorContext())return;
-        if(inspectorDock!=null){closeInspector();return;}
-        closePartBrowser();clearInput();editCommand("editor_inspect","");
+        inspectorPanel.selectionPanel();
     }
-    private void inspectorAction(LinearLayout body,String key,Runnable action,boolean primary,Runnable dismiss){
-        Button button=menuButton(key,()->{if(!inspectorContext())return;dismiss.run();action.run();},primary);
-        button.setTextSize(14);button.setMinHeight(dp(48));button.setMinimumHeight(dp(48));button.setPadding(dp(6),dp(3),dp(6),dp(3));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(2),dp(1),dp(2),dp(1));body.addView(button,lp);
-    }
-    private String inspectorValue(String key,String value){
-        try{
-            if("Material".equals(key)){int i=Integer.parseInt(value);if(i>=0&&i<3)return tr(new String[]{"Steel","Aluminium","Composite"}[i]);}
-            if("Section".equals(key)){int i=Integer.parseInt(value);if(i>=0&&i<3)return tr(new String[]{"Light","Standard","Heavy"}[i]);}
-            if("Mass (kg)".equals(key)||"Free length (m)".equals(key)||"Stiffness".equals(key)||"Damping".equals(key)||"Force limit (N)".equals(key)||"Break force (N)".equals(key))
-                return new java.text.DecimalFormat("0.##").format(Double.parseDouble(value));
-        }catch(NumberFormatException ignored){}
-        return value;
-    }
+
+
     private void showSelectionInspector(String raw){
-        SelectionInspector info=SelectionInspector.parse(raw);
-        if(info==null||!inspectorContext())return;
-        closeInspector();
-        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(CvPalette.PANEL);shell.setPadding(dp(8),dp(6),dp(8),dp(6));shell.setClickable(true);
-        boolean docked=inspectorWidth()>0;
-        AlertDialog[] dialog=new AlertDialog[1];
-        Runnable dismiss=()->{if(docked)closeInspector();else if(dialog[0]!=null)dialog[0].dismiss();};
-        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title=new TextView(this);title.setText(tr("Properties"));title.setTextColor(CvPalette.TEXT);title.setTextSize(16);title.setTypeface(null,Typeface.BOLD);
-        head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        Button close=menuButton("Close",dismiss,false);close.setTextSize(13);close.setMinimumHeight(dp(48));close.setMinHeight(dp(48));close.setPadding(dp(6),dp(2),dp(6),dp(2));head.addView(close);shell.addView(head);
-        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
-        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        TextView name=new TextView(this);name.setText(tr(info.name)+(info.id>0?" #"+info.id:info.count>0?" · "+info.count:""));
-        name.setTextColor(CvPalette.ACCENT);name.setTextSize(16);name.setPadding(dp(2),dp(2),dp(2),dp(3));body.addView(name);
-        for(java.util.Map.Entry<String,String> field:info.properties.entrySet()){
-            TextView detail=new TextView(this);detail.setText(tr(field.getKey())+": "+inspectorValue(field.getKey(),field.getValue()));
-            detail.setTextColor(CvPalette.TEXT);detail.setTextSize(13);detail.setPadding(dp(2),dp(1),dp(2),dp(1));body.addView(detail);
-        }
-        if(info.kind!=SelectionInspector.Kind.NONE){
-            if(info.has(SelectionInspector.POSITION))inspectorAction(body,"Edit selected position",()->editCommand("element_position",""),true,dismiss);
-            if(info.has(SelectionInspector.BEAM_PROFILE)||info.has(SelectionInspector.FLEX_PROFILE))inspectorAction(body,"Connection profile",()->connectionProfile(info),true,dismiss);
-            if(info.has(SelectionInspector.LOGIC))inspectorAction(body,"Logic settings",()->editCommand("logic_get",""),false,dismiss);
-            if(info.has(SelectionInspector.TUNING))inspectorAction(body,"Part tuning",()->editCommand("tune_get",""),false,dismiss);
-            if(info.kind==SelectionInspector.Kind.PART||info.kind==SelectionInspector.Kind.GROUP)inspectorAction(body,"Paint parts",()->editCommand("paint_ui",""),false,dismiss);
-            inspectorAction(body,"Transform selection",()->editCommand("group_scope_ui",""),false,dismiss);
-            inspectorAction(body,"Delete selection",()->editCommand("erase_preview",""),false,dismiss);
-            inspectorAction(body,"Clear selection",()->editCommand("group_clear",""),false,dismiss);
-        }
-        inspectorAction(body,"Select",()->editCommand("select",""),false,dismiss);
-        inspectorAction(body,"Toggle group selection",()->editCommand("group",""),false,dismiss);
-        inspectorAction(body,"Select entire design",()->editCommand("group_select_all",""),false,dismiss);
-        inspectorAction(body,"Construction elements",()->editCommand("element_list",""),false,dismiss);
-        inspectorAction(body,"Edit group selection",()->editCommand("group_list",""),false,dismiss);
-        inspectorAction(body,"Check construction",()->editCommand("design_stats",""),false,dismiss);
-        inspectorAction(body,"Toggle engineering overlay",()->editCommand("engineering_overlay",""),false,dismiss);
-        if(docked){
-            inspectorDock=shell;hud.addView(shell,new FrameLayout.LayoutParams(dp(inspectorWidth()),dp(180),Gravity.TOP|Gravity.RIGHT));layoutInspector();fitEditorControls();
-        }else{
-            dialog[0]=new AlertDialog.Builder(this).setView(shell).create();dialog[0].show();
-            if(dialog[0].getWindow()!=null)dialog[0].getWindow().setLayout(Math.min(hud.getWidth(),dp(480)),Math.max(dp(180),hud.getHeight()-dp(40)));
-        }
+        inspectorPanel.showSelectionInspector(raw);
     }
     private final String trialHistoryEpoch=java.util.UUID.randomUUID().toString().replace("-","").substring(0,24);
     private void persistTrial(String archive,byte[] blueprint){
@@ -3586,55 +3334,7 @@ public final class NativeActivity extends Activity {
         return new OrientationControl(this,initial,orientationTable,this::tr,this::menuButton);
     }
     private void placementDialog(String raw){
-        EditorUiState.Placement state=EditorUiState.Placement.parse(raw);
-        if(state==null){editorMessage("Invalid placement settings");return;}
-        if(!inspectorContext())return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
-        OrientationControl angles=orientationControl(state.orientation);form.addView(angles);
-        NumberPicker layers=new NumberPicker(this);layers.setMinValue(0);layers.setMaxValue(16);layers.setValue(state.layer);layers.setWrapSelectorWheel(false);
-        LinearLayout layerRow=new LinearLayout(this);layerRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView layerLabel=new TextView(this);layerLabel.setText(tr("Placement layer"));layerLabel.setTextColor(CvPalette.TEXT);layerRow.addView(layerLabel,new LinearLayout.LayoutParams(0,-2,1));
-        layers.setContentDescription(tr("Placement layer"));layerRow.addView(layers);form.addView(layerRow);
-        CheckBox grid=new CheckBox(this);grid.setText(tr("Show construction grid"));grid.setChecked(state.grid);
-        CheckBox mirror=new CheckBox(this);mirror.setText(tr("Mirror placement on X"));mirror.setChecked(state.mirror);
-        CheckBox precise=new CheckBox(this);precise.setText(tr("Require placement preview"));precise.setChecked(state.precise);
-        form.addView(grid);form.addView(mirror);form.addView(precise);
-        TextView coords=new TextView(this);coords.setText(tr("Grid coordinates")+" (X/Z: −16…16; Y: 0…16)");coords.setTextColor(CvPalette.TEXT);form.addView(coords);
-        LinearLayout row=new LinearLayout(this);EditText[] fields=new EditText[3];
-        int[] positions={state.x,state.y,state.z};String[] axes={"X","Y","Z"};
-        for(int i=0;i<3;i++){
-            EditText field=new EditText(this);field.setSingleLine(true);field.setHint(axes[i]);field.setContentDescription(axes[i]);
-            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-            field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
-            field.setText(Integer.toString(positions[i]));field.setEnabled(state.part);fields[i]=field;row.addView(field,new LinearLayout.LayoutParams(0,-2,1));
-        }
-        form.addView(row);
-        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);
-        note.setText(tr(state.part?"Preview coordinates stages a part without placing it.":"Choose a part first"));form.addView(note);
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr("Placement settings")).setView(scroll)
-            .setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null);
-        if(state.part)builder.setNeutralButton(tr("Preview coordinates"),null);
-        AlertDialog dialog=builder.create();dialog.show();
-        java.util.function.Consumer<Boolean> submit=stage->{
-            if(!inspectorContext()){dialog.dismiss();return;}
-            layers.clearFocus();int x=0,y=0,z=0;
-            if(stage){
-                int[] v=new int[3];boolean valid=true;
-                for(int i=0;i<3;i++){
-                    try{
-                        v[i]=Integer.parseInt(fields[i].getText().toString().trim());
-                        if(v[i]<(i==1?0:-16)||v[i]>16)throw new NumberFormatException();
-                    }catch(NumberFormatException ex){fields[i].setError(tr("Invalid placement coordinates"));valid=false;}
-                }
-                if(!valid)return;
-                x=v[0];y=v[1];z=v[2];
-            }
-            String payload=EditorUiState.Placement.payload(angles.getValue(),layers.getValue(),grid.isChecked(),mirror.isChecked(),precise.isChecked(),stage,x,y,z);
-            dialog.dismiss();editCommand("placement_apply",payload);
-        };
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->submit.accept(false));
-        if(state.part)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->submit.accept(true));
+        vehicleDialogs.placementDialog(raw);
     }
     private void sharedEditorMenu(){
         if(!editing||mapEditing||modePending||paused)return;

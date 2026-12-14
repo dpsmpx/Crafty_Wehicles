@@ -27,7 +27,8 @@
 - [x] CV-OPT-23: диалоги конструкции, карт и диагностики колёс; карта интеграционной приёмки; CI 49211145474 success.
 - [x] CV-OPT-24: формы LAN и shared editor, диалоги записи, библиотеки, видео и камеры повторов; CI 49213469809 success.
 - [ ] CV-OPT-25: формы карт (объекты, мосты, рельеф, вода), меню/результаты карьеры, выбор бенчмарка; CI 49218089851: Android/Windows success, Host blocked by Microsoft APT HTTP 403, candidate skipped; повторная полная проверка в OPT-26.
-- [ ] CV-OPT-26: исправление источников APT в CI, каталог деталей, виджет ориентации, диалоги HUD; CI.
+- [ ] CV-OPT-26: исправление источников APT в CI, каталог деталей, виджет ориентации, диалоги HUD; CI 49219532479: Host/Windows success, Android compile failure (OrientationControl duplicate buttons), candidate skipped.
+- [ ] CV-OPT-27: исправление конфликта имён, инспектор, формы конструкции и общие HUD layout helpers; полный CI накопленных изменений.
 - [ ] Разделить NativeActivity по жизненному циклу, HUD, библиотекам, редактору, LAN и повторам; сохранять JNI и UI-контракты.
 - [ ] Разделить Workbench, JNI, vehicle_physics, render_mesh, physics_world и сетевые модули по ответственности.
 - [ ] Измерить CPU/GPU/RAM, время сборки, APK и производительность на одинаковом сценарии; оптимизировать только по измерениям.
