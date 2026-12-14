@@ -544,22 +544,14 @@ public final class NativeActivity extends Activity {
     private boolean benchmarkMeasuring;
     private LinearLayout benchmarkOverlay;
     private TextView benchmarkProgress;
+    private final BenchmarkDialogs benchmarkDialogs=new BenchmarkDialogs(this,this::tr);
     private void startBenchmark(){
         if(paused||modePending||benchmarkRunning||handle==0)return;
-        new AlertDialog.Builder(this).setTitle(tr("Automatic benchmark"))
-            .setItems(new String[]{
-                tr("Model comparison (ABBA) — 12 cases, about 2.5 minutes"),
-                tr("Full graphics benchmark — 72 cases, about 15 minutes"),
-                tr("Sustained models ABBA — 4 phases, about 12 minutes")
-            },(d,which)->confirmBenchmark(which))
-            .setNegativeButton(tr("Cancel"),null).show();
+        benchmarkDialogs.choose(this::confirmBenchmark);
     }
     private void confirmBenchmark(int suite){
         if(paused||modePending||benchmarkRunning||handle==0)return;
-        new AlertDialog.Builder(this).setTitle(tr(suite==BenchmarkPlan.SUITE_SUSTAINED?"Sustained models ABBA":suite==BenchmarkPlan.SUITE_MODELS?"Model comparison (ABBA)":"Automatic benchmark"))
-            .setMessage(tr("Your settings and saved vehicles are not changed. Exit multiplayer first. Allow extra time for setup.")+
-                (suite==BenchmarkPlan.SUITE_SUSTAINED?"\n\n"+tr("Continuous stress test. Stop if the device gets too hot. Android critical thermal status stops the test when available."):""))
-            .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Start"),(d,w)->{
+        benchmarkDialogs.confirm(suite,()->{
                 if(paused||modePending||benchmarkRunning||handle==0)return;
                 clearInput();modePending=true;benchmarkStop=false;
                 benchmarkSuite=suite;benchmarkCases=BenchmarkPlan.suite(suite);
@@ -570,7 +562,7 @@ public final class NativeActivity extends Activity {
                 benchmarkProgress.setText(tr("Automatic benchmark"));benchmarkOverlay.setVisibility(View.VISIBLE);
                 ++audioGeneration;if(audio!=null)audio.accept(0);
                 benchmarkRunning=true;
-            }).show();
+        });
     }
     private int benchmarkThermalStatus(){
         if(Build.VERSION.SDK_INT>=29){
@@ -1207,7 +1199,7 @@ public final class NativeActivity extends Activity {
             case MULTIPLAYER:return "Multiplayer";
             case HOST:return "Create room";
             case CAREER:return "Career and lessons";
-            case CAREER_BRANCH:return careerBranch.name();
+            case CAREER_BRANCH:return careerDialogs.branchName();
             case SETTINGS:return "Settings";
             case DIAGNOSTICS:return "Diagnostics";
             default:return "CRAFTY VEHICLES";
@@ -1781,51 +1773,10 @@ public final class NativeActivity extends Activity {
         });
     }
     private void showRunResult(String title,String outcome,int color,String[] labels,String[] values,String saveStatus,boolean saved,int done,int total){
-        if(editing||paused||modePending||isFinishing()||isDestroyed()||labels.length!=values.length)return;
-        clearInput();
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(16),dp(8),dp(16),dp(12));
-        TextView heading=new TextView(this);heading.setText(tr(outcome));heading.setTextSize(26);heading.setTextColor(color);heading.setTypeface(null,Typeface.BOLD);body.addView(heading);
-        if(total>0){
-            android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-            bar.setMax(total);bar.setProgress(done);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(CvPalette.ACCENT));
-            body.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));
-        }
-        StringBuilder report=new StringBuilder(tr(title)).append("\n").append(tr(outcome));
-        for(int i=0;i<labels.length;i++){
-            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(6),0,dp(6));
-            TextView label=new TextView(this);label.setText(tr(labels[i]));label.setTextColor(CvPalette.MUTED);label.setTextSize(14);
-            TextView value=new TextView(this);value.setText(values[i]);value.setTextColor(CvPalette.TEXT);value.setTextSize(16);value.setTypeface(null,Typeface.BOLD);
-            row.addView(label,new LinearLayout.LayoutParams(0,-2,1));row.addView(value);body.addView(row);
-            report.append("\n").append(tr(labels[i])).append(": ").append(values[i]);
-        }
-        TextView savedText=new TextView(this);savedText.setText(saveStatus);savedText.setTextColor(saved?CvPalette.SUCCESS:CvPalette.WARNING);savedText.setPadding(0,dp(8),0,0);body.addView(savedText);
-        report.append("\n").append(saveStatus);
-        ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        new AlertDialog.Builder(this).setTitle(tr(title)).setView(scroll).setPositiveButton(tr("Continue"),null)
-            .setNegativeButton(tr("Garage"),(d,w)->menuGarage(()->{}))
-            .setNeutralButton(tr("Copy"),(d,w)->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Crafty Vehicles result",report.toString()))).show();
+        careerDialogs.showRunResult(title,outcome,color,labels,values,saveStatus,saved,done,total);
     }
     private void showMatchResult(MatchRecord record,String status,boolean saved){
-        String outcome=record.outcome.equals("WIN")?"Victory":record.outcome.equals("LOSS")?"Defeat":"Draw";
-        if(record.racing()){
-            if(record.circuit()){
-                showRunResult("Race result",outcome,record.outcome.equals("WIN")?CvPalette.SUCCESS:record.outcome.equals("LOSS")?CvPalette.ERROR:CvPalette.WARNING,
-                    new String[]{"Mode","Time","Your laps","Rival laps","Your checkpoints","Rival checkpoints","Your finish time","Rival finish time"},
-                    new String[]{tr(MatchRecord.raceLabel(record.race)),CareerProgress.time(record.ticks),record.laps()+" / 3",record.rivalLaps()+" / 3",
-                        record.checkpoints+" / "+record.gates,record.rivalCheckpoints+" / "+record.gates,
-                        CareerProgress.time(record.finish),CareerProgress.time(record.rivalFinish)},status,saved,record.checkpoints,record.gates);
-                return;
-            }
-            showRunResult("Race result",outcome,record.outcome.equals("WIN")?CvPalette.SUCCESS:record.outcome.equals("LOSS")?CvPalette.ERROR:CvPalette.WARNING,
-                new String[]{"Mode","Time","Your checkpoints","Rival checkpoints","Your finish time","Rival finish time"},
-                new String[]{tr(MatchRecord.raceLabel(record.race)),CareerProgress.time(record.ticks),
-                    record.checkpoints+" / "+record.gates,record.rivalCheckpoints+" / "+record.gates,
-                    CareerProgress.time(record.finish),CareerProgress.time(record.rivalFinish)},status,saved,record.checkpoints,record.gates);
-            return;
-        }
-        showRunResult("Match result",outcome,record.outcome.equals("WIN")?CvPalette.SUCCESS:record.outcome.equals("LOSS")?CvPalette.ERROR:CvPalette.WARNING,
-            new String[]{"Time","Activations","Contacts","Service actions"},
-            new String[]{CareerProgress.time(record.ticks),Long.toString(record.activations),Long.toString(record.contacts),Long.toString(record.services)},status,saved,0,0);
+        careerDialogs.showMatchResult(record,status,saved);
     }
     private String resultReceipt(RunResult result){return careerSession+":"+result.id;}
     private int existingReceipt(SharedPreferences prefs,String receipt){
@@ -1914,13 +1865,7 @@ public final class NativeActivity extends Activity {
         return ok;
     }
     private void showObjectiveResult(CareerRecord record,String status,boolean saved){
-        boolean success=record.outcome.equals("SUCCESS"),training=record.category.equals("TRAINING");
-        String outcome=success?"Complete":record.outcome.equals("TIMEOUT")?"Timeout":"Failed";
-        String[] medals={"None","Bronze","Silver","Gold"};
-        showRunResult("Objective result",outcome,success?CvPalette.SUCCESS:record.outcome.equals("TIMEOUT")?CvPalette.WARNING:CvPalette.ERROR,
-            new String[]{"Mode","Time","Objectives",training?"Score":"Medal"},
-            new String[]{tr(record.category),CareerProgress.time(record.ticks),record.done+" / "+record.total,training?Long.toString(record.score):tr(medals[record.medal])},
-            status,saved,record.done,record.total);
+        careerDialogs.showObjectiveResult(record,status,saved);
     }
     private boolean recordObjective(String row,String receipt,boolean show){
         CareerRecord record=CareerRecord.parse(row);
@@ -1979,46 +1924,23 @@ public final class NativeActivity extends Activity {
         return ok;
     }
     private void lessonMenu(){
-        if(!editing||mapEditing||modePending||paused){Toast.makeText(this,tr("Open vehicle editor first"),Toast.LENGTH_SHORT).show();return;}
-        SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
-        CareerProgress.Lesson[] specs=CareerProgress.Lesson.values();
-        String[] labels=new String[specs.length];
-        for(int i=0;i<specs.length;i++)labels[i]=tr(specs[i].label)+tr(lessons.getBoolean(specs[i].key,false)?" — completed":" — not completed");
-        new AlertDialog.Builder(this).setTitle(tr("Interactive lessons")).setItems(labels,(d,i)->lessonBriefing(specs[i]))
-            .setNegativeButton(tr("Close"),null).show();
+        careerDialogs.lessonMenu();
     }
     private void lessonBriefing(CareerProgress.Lesson spec){
-        if(!editing||mapEditing||modePending||paused)return;
-        new AlertDialog.Builder(this).setTitle(tr(spec.label)).setMessage(tr(spec.instructions)+"\n\n"+tr("A temporary training vehicle is supplied. Your draft and selected map are kept. Successful lessons are recorded automatically."))
-            .setPositiveButton(tr("Start"),(a,b)->{
-                if(!editing||mapEditing||modePending||paused)return;
-                clearInput();modePending=true;editCommand("lesson_start",spec.key);
-            }).setNegativeButton(tr("Cancel"),null).show();
+        careerDialogs.lessonBriefing(spec);
     }
-    private String careerProgress(long completed,boolean challenge){
-        int level=CareerProgress.level(completed);
-        String rank=level==3?tr("Max rank"):Math.max(0,completed)+"/"+(level==2?10:level==1?3:1)+" "+tr("to next rank");
-        return challenge?rank+" | "+tr(CareerProgress.challengeUnlocked(completed)?"Challenge available":"Challenge unlock: 3"):rank;
-    }
-    private String careerCount(String label,long count){return tr(label)+": "+Math.max(0,count);}
-    private String careerTime(String label,long ticks){return tr(label)+": "+CareerProgress.time(ticks);}
-    private CareerBranch.Kind careerBranch=CareerBranch.Kind.COMBAT;
-    private CareerBranch careerSnapshot(CareerBranch.Kind kind){
-        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
-        return new CareerBranch(kind,key->c.getLong(key,0));
-    }
-    private void careerMetric(LinearLayout body,String key,String value){
-        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(6),dp(6),dp(6),dp(6));
-        TextView label=new TextView(this);label.setText(tr(key));label.setTextColor(CvPalette.MUTED);label.setTextSize(15);
-        TextView number=new TextView(this);number.setText(value);number.setTextColor(CvPalette.TEXT);number.setTextSize(16);number.setTypeface(null,Typeface.BOLD);
-        row.addView(label,new LinearLayout.LayoutParams(0,-2,1));row.addView(number);body.addView(row);
-    }
-    private void careerRankBar(LinearLayout body,CareerBranch branch){
-        menuNote(body,tr(CareerProgress.rank(branch.success))+" · "+careerProgress(branch.success,branch.challenge()));
-        android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(branch.target());bar.setProgress(branch.progress());bar.setProgressTintList(android.content.res.ColorStateList.valueOf(CvPalette.ACCENT));
-        body.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));
-    }
+
+
+
+    private final CareerDialogs careerDialogs=new CareerDialogs(this,this::tr,this::tr,
+        ()->!editing&&!paused&&!modePending&&!isFinishing()&&!isDestroyed(),
+        ()->editing&&!mapEditing&&!modePending&&!paused,this::clearInput,this::menuGarage,
+        key->{clearInput();modePending=true;editCommand("lesson_start",key);},
+        key->editCommand("map_career_challenge",key),this::menuNote,this::menuAction,this::menuRow,
+        ()->openPage(Page.CAREER_BRANCH),this::showReplayLibrary,this::buildMainMenu);
+
+
+
     private void pollReplayOnGl(long owner){
         if(owner==0)return;
         long ack=replayAcknowledged.getAndSet(0);
@@ -2390,184 +2312,24 @@ public final class NativeActivity extends Activity {
         });
     }
     private void careerOverview(LinearLayout body){
-        menuNote(body,"Personal results across maps; not a leaderboard. Best times and scores start with new recorded results.");
-        SharedPreferences lessons=getSharedPreferences("native_lessons",MODE_PRIVATE);
-        int completed=CareerProgress.Lesson.completed(key->lessons.getBoolean(key,false));
-        menuAction(body,tr("Interactive lessons")+" · "+completed+"/"+CareerProgress.Lesson.values().length,()->menuGarage(()->lessonMenu()),true);
-        CareerProgress.Lesson next=CareerProgress.Lesson.next(key->lessons.getBoolean(key,false));
-        if(next!=null)menuAction(body,tr("Recommended lesson")+": "+tr(next.label),()->menuGarage(()->lessonBriefing(next)),false);
-        else menuNote(body,"All interactive lessons completed");
-        menuRow(body,"Challenges",()->menuGarage(()->careerChallenges()),"Map records",()->mapRecords());
-        menuAction(body,"Replay library",()->showReplayLibrary(),false);
-        CareerProgress.Milestones milestones=careerMilestones();
-        menuAction(body,tr("Local achievements")+" · "+milestones.earned()+"/"+CareerProgress.Milestone.values().length,()->showCareerMilestones(),false);
-        for(CareerBranch.Kind kind:CareerBranch.Kind.values()){
-            CareerBranch branch=careerSnapshot(kind);
-            LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(10),dp(6),dp(10),dp(8));
-            panel.setBackgroundColor(CvPalette.PANEL);
-            menuAction(panel,kind.name(),()->{careerBranch=kind;openPage(Page.CAREER_BRANCH);},false);
-            careerRankBar(panel,branch);
-            careerMetric(panel,kind==CareerBranch.Kind.COMBAT?"Wins":"Complete",branch.success+" / "+branch.attempts());
-            careerMetric(panel,kind==CareerBranch.Kind.COMBAT?"Fastest win":"Fastest completion",CareerProgress.time(branch.bestTicks));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(4),dp(4),dp(4),dp(4));body.addView(panel,lp);
-        }
+        careerDialogs.careerOverview(body);
     }
-    private CareerProgress.Milestones careerMilestones(){
-        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE),l=getSharedPreferences("native_lessons",MODE_PRIVATE);
-        return new CareerProgress.Milestones(key->c.getLong(key,0),CareerMapIndex.parse(c.getString(CareerMapIndex.KEY,"")),
-            CareerProgress.Lesson.completed(key->l.getBoolean(key,false)));
-    }
+
     private void showCareerMilestones(){
-        CareerProgress.Milestones snapshot=careerMilestones();
-        StringBuilder text=new StringBuilder(tr("Recognition only. No gameplay or multiplayer advantage. Map achievements follow current saved map records."));
-        for(CareerProgress.Milestone m:CareerProgress.Milestone.values()){
-            int progress=snapshot.progress(m);
-            text.append("\n\n").append(progress==m.target?"✓ ":"○ ").append(tr(m.label)).append(" · ").append(progress).append("/").append(m.target);
-        }
-        new AlertDialog.Builder(this).setTitle(tr("Local achievements")+" ("+snapshot.earned()+"/"+CareerProgress.Milestone.values().length+")")
-            .setMessage(text.toString()).setPositiveButton(tr("Close"),null).show();
+        careerDialogs.showCareerMilestones();
     }
     private void careerBranchDetails(LinearLayout body){
-        CareerBranch b=careerSnapshot(careerBranch);
-        careerRankBar(body,b);careerMetric(body,"Attempts",Long.toString(b.attempts()));
-        boolean combat=b.kind==CareerBranch.Kind.COMBAT;
-        careerMetric(body,combat?"Wins":"Complete",Long.toString(b.success));
-        careerMetric(body,combat?"Losses":"Failed",Long.toString(b.failed));
-        careerMetric(body,combat?"Draws":"Timeout",Long.toString(b.other));
-        careerMetric(body,combat?"Fastest win":"Fastest completion",CareerProgress.time(b.bestTicks));
-        careerMetric(body,combat?"Play time":"Time",CareerProgress.time(b.ticks));
-        if(combat){
-            careerMetric(body,"Activations",Long.toString(b.activations));careerMetric(body,"Contacts",Long.toString(b.contacts));careerMetric(body,"Service actions",Long.toString(b.services));
-        }else if(b.kind==CareerBranch.Kind.TRAINING){
-            careerMetric(body,"Score",Long.toString(b.score));careerMetric(body,"Best successful score",Long.toString(b.bestScore));
-        }else{
-            careerMetric(body,"Best medal",tr(new String[]{"—","Bronze","Silver","Gold"}[b.medal()]));
-            careerMetric(body,"Gold",Long.toString(b.gold));careerMetric(body,"Silver",Long.toString(b.silver));careerMetric(body,"Bronze",Long.toString(b.bronze));
-        }
-        if(b.challenge())menuAction(body,"Challenges",()->menuGarage(()->careerChallenges()),false);
-        if(!combat)menuAction(body,"Map records",()->mapRecords(),false);
-        menuAction(body,"Refresh",()->buildMainMenu(),false);
+        careerDialogs.careerBranchDetails(body);
     }
-    private String mapRecordName(String entry){
-        String key=CareerMapIndex.label(entry);
-        String label;
-        switch(key){
-            case "bridge":label="Official bridge proving ground";break;
-            case "delivery":label="Cargo delivery yard";break;
-            case "crane":label="Crane loading yard";break;
-            case "pulse":label="Pulse training yard";break;
-            case "mixed_surface":label="Mixed-surface contract";break;
-            case "parking":label="Precision parking contract";break;
-            case "ridge_crossing":label="Uneven ridge crossing";break;
-            case "switchback_yard":label="Switchback obstacle yard";break;
-            case "two_cargo":label="Two-cargo delivery contract";break;
-            case "hill_haul":label="Hill freight contract";break;
-            case "recovery":label="Lowland cargo recovery";break;
-            case "bridge_freight":label="Bridge freight contract";break;
-            case "high_transfer":label="Elevated cargo transfer";break;
-            case "combined_patrol":label="Combined patrol exercise";break;
-            case "combined_freight":label="Combined freight exercise";break;
-            case "combat_patrol":label="Combat patrol";break;
-            case "combat_freight":label="Contested freight";break;
-            case "challenge_engineering":label="Bridge precision";break;
-            case "challenge_freight":label="Crane integrity";break;
-            case "challenge_training":label="Target endurance";break;
-            case "challenge_engineering_precision":label="Precision engineering";break;
-            case "challenge_freight_precision":label="Mixed-grip freight";break;
-            case "challenge_training_precision":label="Protected target course";break;
-            case "race_sprint":label="Sprint time trial";break;
-            case "race_slalom":label="Slalom time trial";break;
-            case "race_endurance":label="Mixed-surface endurance trial";break;
-            case "highland_basin":label="Highland basin — free exploration";break;
-            case "forest_course":label="Forest course — free exploration";break;
-            case "forest_range":label="Forest target range";break;
-            case "forest_patrol":label="Forest patrol — combined mission";break;
-            case "crossing_basin":label="Crossing basin — free exploration";break;
-            case "crossing_trial":label="Bridge and ford expedition";break;
-            case "quarry_terraces":label="Quarry terraces — free exploration";break;
-            case "quarry_haul":label="Quarry uphill freight";break;
-            case "desert_basin":label="Desert basin — free exploration";break;
-            case "race_desert_circuit":label="Desert circuit — long course";break;
-            case "alpine_pass":label="Alpine pass — free exploration";break;
-            case "alpine_ascent":label="Alpine ascent challenge";break;
-            case "river_valley":label="River valley — free exploration";break;
-            case "river_valley_freight":label="River valley freight";break;
-            case "ridge_expedition":label="Mountain ridge expedition";break;
-            case "race_dune_rally":label="Dune rally — long course";break;
-            case "ravine_freight":label="Ravine freight expedition";break;
-            case "quarry_range":label="Quarry target range";break;
-            case "combined_outpost":label="Outpost patrol — combined mission";break;
-            case "convoy_peaceful":label="Peaceful convoy";break;
-            case "convoy_route":label="Convoy freight and service route";break;
-            case "convoy_supply":label="Convoy supply route";break;
-            case "convoy_recovery":label="Disabled vehicle recovery";break;
-            case "convoy_maintenance":label="Repair and freight convoy";break;
-            case "convoy_overhaul":label="Workshop reconstruction convoy";break;
-            case "convoy_funded_repair":label="Supply-funded repair convoy";break;
-            case "convoy_funded_workshop":label="Supply-funded workshop convoy";break;
-            case "convoy_relay":label="Two-vehicle cargo relay";break;
-            default:label="Custom map";break;
-        }
-        return tr(label)+" ["+CareerMapIndex.fingerprint(entry)+"]";
-    }
+
     private void showRaceRecords(){
-        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
-        StringBuilder report=new StringBuilder();
-        for(String mode:new String[]{"sprint","slalom","mixed","circuit"}){
-            String prefix="ai_race_"+mode+"_";
-            if(report.length()>0)report.append("\n\n");
-            long wins=c.getLong(prefix+"WIN",0),losses=c.getLong(prefix+"LOSS",0),draws=c.getLong(prefix+"DRAW",0);
-            report.append(tr(MatchRecord.raceLabel(mode))).append("\n")
-                .append(careerCount("Attempts",CareerProgress.attempts(wins,losses,draws))).append("\n")
-                .append(careerCount("Victory",wins)).append(" | ").append(careerCount("Defeat",losses)).append(" | ").append(careerCount("Draw",draws)).append("\n")
-                .append(careerCount("Complete",c.getLong(prefix+"completed",0))).append("\n")
-                .append(careerTime("Fastest completion",c.getLong(prefix+"best_ticks",0)));
-        }
-        new AlertDialog.Builder(this).setTitle(tr("AI race records")).setMessage(report.toString()).setPositiveButton(tr("Close"),null).show();
+        careerDialogs.showRaceRecords();
     }
     private void mapRecords(){
-        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
-        java.util.List<String> index=CareerMapIndex.parse(c.getString(CareerMapIndex.KEY,""));
-        String[] names=new String[index.size()];
-        for(int i=0;i<names.length;i++)names[i]=mapRecordName(index.get(i));
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(tr("Map records")+" ("+index.size()+"/"+CareerMapIndex.LIMIT+")")
-            .setNegativeButton(tr("Close"),null);
-        if(index.isEmpty())dialog.setMessage(tr("No recorded maps yet"));
-        else dialog.setItems(names,(d,i)->{
-            String entry=index.get(i),mp=CareerMapIndex.prefix(entry);
-            long wins=c.getLong(mp+"SUCCESS",0),failed=c.getLong(mp+"FAILED",0),timeout=c.getLong(mp+"TIMEOUT",0);
-            String message=careerCount("Attempts",CareerProgress.attempts(wins,failed,timeout))+"\n"+careerCount("Complete",wins)+"\n"+careerCount("Failed",failed)+"\n"+careerCount("Timeout",timeout)
-                +"\n"+careerTime("Fastest completion",c.getLong(mp+"best_ticks",0));
-            if(entry.startsWith("TRAINING:"))message+="\n"+careerCount("Best successful score",c.getLong(mp+"best_score",0));
-            else message+="\n"+careerCount("Gold",c.getLong(mp+"medal_3",0))+" | "+careerCount("Silver",c.getLong(mp+"medal_2",0))+" | "+careerCount("Bronze",c.getLong(mp+"medal_1",0));
-            new AlertDialog.Builder(this).setTitle(mapRecordName(entry)).setMessage(message).setPositiveButton(tr("OK"),null)
-                .setNeutralButton(tr("Delete map record"),(x,y)->new AlertDialog.Builder(this).setMessage(tr("Delete this map's personal record? Branch totals are retained."))
-                    .setPositiveButton(tr("Delete"),(z,q)->{
-                        java.util.List<String> fresh=CareerMapIndex.parse(c.getString(CareerMapIndex.KEY,""));
-                        if(!fresh.remove(entry))return;
-                        SharedPreferences.Editor edit=c.edit().putString(CareerMapIndex.KEY,CareerMapIndex.encode(fresh));
-                        for(String key:new String[]{"SUCCESS","FAILED","TIMEOUT","best_ticks","best_score","medal_1","medal_2","medal_3"})edit.remove(mp+key);
-                        if(!edit.commit())Toast.makeText(this,tr("Could not save result"),Toast.LENGTH_SHORT).show();
-                    }).setNegativeButton(tr("Cancel"),null).show()).show();
-        });
-        dialog.show();
+        careerDialogs.mapRecords();
     }
     private void careerChallenges(){
-        if(!editing||mapEditing||modePending||paused){Toast.makeText(this,tr("Open vehicle editor first"),Toast.LENGTH_SHORT).show();return;}
-        SharedPreferences c=getSharedPreferences("native_career",MODE_PRIVATE);
-        String[] categories={"ENGINEERING","ENGINEERING","FREIGHT","FREIGHT","TRAINING","TRAINING","RACING"};
-        String[] keys={"engineering","engineering_precision","freight","freight_precision","training","training_precision","racing"};
-        String[] names={"Bridge precision","Precision engineering","Crane integrity","Mixed-grip freight","Target endurance","Protected target course","Mixed-surface endurance trial"};
-        String[] labels=new String[categories.length];
-        for(int i=0;i<categories.length;i++){
-            long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);
-            labels[i]=tr(names[i])+(CareerProgress.challengeUnlocked(completed)?tr(" — available"):" — "+Math.max(0,Math.min(completed,3))+"/3"+tr(" completions"));
-        }
-        new AlertDialog.Builder(this).setTitle(tr("Optional career challenges")).setItems(tr(labels),(d,i)->{
-            long completed=c.getLong("objective_"+categories[i]+"_SUCCESS",0);
-            if(!CareerProgress.challengeUnlocked(completed)){Toast.makeText(this,tr("Complete three local objectives in this branch"),Toast.LENGTH_SHORT).show();return;}
-            new AlertDialog.Builder(this).setMessage(tr("Select challenge map? Your vehicle draft is kept. Ordinary maps and parts remain available.")).setPositiveButton(tr("Select"),(a,b)->editCommand("map_career_challenge",keys[i])).setNegativeButton(tr("Cancel"),null).show();
-        }).setNegativeButton(tr("Close"),null).show();
+        careerDialogs.careerChallenges();
     }
     private void lanKickDialog(){
         if(editing||paused||modePending)return;
@@ -3819,242 +3581,28 @@ public final class NativeActivity extends Activity {
                 ()->editCommand("map_refine_get",""),()->editCommand("map_water_get",""),()->editCommand("map_plants_get","")},true);
     }
     private void clearVegetationDialog(String raw){
-        String[] parts=raw.split("\\t",-1);
-        if(parts.length!=2||!parts[0].matches("[0-9]{1,20}"))return;
-        try{
-            int count=Integer.parseInt(parts[1]);if(count<0||count>384)return;
-            new AlertDialog.Builder(this).setTitle(tr("Clear vegetation"))
-                .setMessage(tr("Remove all plant placements? Undo is available.")+" ("+count+")")
-                .setPositiveButton(tr("Apply"),(d,w)->{
-                    if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_plants_clear",parts[0]);
-                }).setNegativeButton(tr("Cancel"),null).show();
-        }catch(NumberFormatException ignored){}
+        mapDialogs.clearVegetationDialog(raw);
     }
     private void waterRegionDialog(String raw){
-        String[] rows=raw.split("\\n",-1);
-        if(rows.length<1||rows.length>5||!rows[0].matches("[0-9]{1,20}"))return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        TextView help=new TextView(this);
-        help.setText(tr("Up to four regions. One line: minimum X, minimum Z, maximum X, maximum Z, water level (m), separated by spaces. Use decimal points. Empty text removes water. Water applies approximate buoyancy and drag to solid collision shapes."));
-        form.addView(help);
-        EditText regions=new EditText(this);regions.setSingleLine(false);
-        regions.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        regions.setMinLines(4);
-        regions.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2048)});
-        StringBuilder initial=new StringBuilder();
-        for(int i=1;i<rows.length;i++){
-            if(rows[i].split("\\t",-1).length!=5)return;
-            if(i>1)initial.append('\n');
-            initial.append(rows[i].replace('\t',' '));
-        }
-        regions.setText(initial.toString());form.addView(regions);
-        TextView note=new TextView(this);form.addView(note);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Water regions")).setView(form)
-            .setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
-            try{
-                org.json.JSONArray payload=new org.json.JSONArray().put(rows[0]);
-                String input=regions.getText().toString().trim();
-                if(!input.isEmpty())for(String row:input.split("\\n",-1)){
-                    String line=row.trim();if(line.isEmpty())continue;
-                    String[] values=line.split("\\s+");
-                    if(values.length!=5||payload.length()>=5)throw new NumberFormatException();
-                    org.json.JSONArray region=new org.json.JSONArray();
-                    for(String value:values){
-                        double n=Double.parseDouble(value);
-                        if(!Double.isFinite(n))throw new NumberFormatException();
-                        region.put(n);
-                    }
-                    payload.put(region);
-                }
-                dialog.dismiss();editCommand("map_water_checked",payload.toString());
-            }catch(NumberFormatException|org.json.JSONException ex){note.setText(tr("Invalid water regions"));}
-        });
+        mapDialogs.waterRegionDialog(raw);
     }
     private void terrainRefinementDialog(String raw){
-        String[] parts=raw.split("\\t",-1);
-        if(parts.length!=4||!parts[0].matches("[0-9]{1,20}"))return;
-        try{
-            int nx=Integer.parseInt(parts[1]),nz=Integer.parseInt(parts[2]);
-            double spacing=Double.parseDouble(parts[3]);
-            if(nx<2||nx>33||nz<2||nz>33||!Double.isFinite(spacing)||spacing<0.5||spacing>10)return;
-            String summary=nx+" × "+nz+" → "+(2*nx-1)+" × "+(2*nz-1)+"\n"+
-                Double.toString(spacing)+" → "+Double.toString(spacing/2)+" m\n\n"+
-                tr("Keeps the existing terrain shape and objects. Enables finer sculpting and painting. Uses more memory; edited official maps become custom maps. Undo is available.");
-            new AlertDialog.Builder(this).setTitle(tr("Refine terrain grid")).setMessage(summary)
-                .setPositiveButton(tr("Apply"),(d,w)->{
-                    if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_refine_checked",parts[0]);
-                }).setNegativeButton(tr("Cancel"),null).show();
-        }catch(NumberFormatException ignored){}
+        mapDialogs.terrainRefinementDialog(raw);
     }
     private void mapTransformDialog(String raw){
-        EditorUiState.MapTransform model=EditorUiState.MapTransform.parse(raw);
-        if(model==null){editorMessage("Invalid map transform");return;}
-        clearInput();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        TextView help=new TextView(this);help.setText(tr(model.mask==8?"Linked object: only copying is available":"Choose a transform, then tap a destination or enter coordinates."));form.addView(help);
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Transform selection")+" #"+model.id).setView(scroll).setNegativeButton(tr("Cancel"),null).create();
-        for(int i=0;i<4;i++){
-            final int mode=i;
-            Button action=menuButton(model.label(mode),()->{
-                if(!editing||!mapEditing||modePending||paused||!model.enabled(mode)){dialog.dismiss();return;}
-                dialog.dismiss();editCommand("map_transform_checked",model.payload(mode));
-            },false);
-            action.setEnabled(model.enabled(mode));form.addView(action,new LinearLayout.LayoutParams(-1,-2));
-        }
-        dialog.show();
+        mapDialogs.mapTransformDialog(raw);
     }
     private void mapPlacementCoordinates(boolean brush){
-        if(!editing||!mapEditing||modePending||paused)return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        final boolean linkAnchor=!brush&&mapStatusModel!=null&&EditorUiState.MapHud.linkTool(mapStatusModel.tool);
-        final boolean moving=!brush&&mapStatusModel!=null&&"move_object".equals(mapStatusModel.tool);
-        final boolean rotating=!brush&&mapStatusModel!=null&&"rotate_object".equals(mapStatusModel.tool);
-        final boolean scaling=!brush&&mapStatusModel!=null&&"scale_object".equals(mapStatusModel.tool);
-        final boolean copying=!brush&&mapStatusModel!=null&&"copy_object".equals(mapStatusModel.tool);
-        TextView help=new TextView(this);help.setText(tr(brush?"Choose a terrain brush first. Set X and Z to apply one stroke.":linkAnchor?"Tap the first body, then set X and Z for a fixed terrain anchor.":moving?"Tap a map object, then set destination X and Z (0.5 m snap).":rotating?"Tap a map object, then set a direction point X and Z (15 degree snap).":scaling?"Tap a map object, then set a radius point X and Z. Mass and center stay fixed.":copying?"Tap a map object, then set copy X and Z. External links are not copied.":"Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
-        EditText[] fields=new EditText[2];
-        for(int i=0;i<2;i++){
-            TextView label=new TextView(this);label.setText(tr(i==0?"X (m)":"Z (m)"));form.addView(label);
-            fields[i]=new EditText(this);fields[i].setSingleLine(true);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-            EditorUiState.MapHud current=mapStatusModel;
-            fields[i].setText(!brush&&current!=null&&current.stage!=0?java.math.BigDecimal.valueOf(i==0?current.x:current.z).toPlainString():"0");form.addView(fields[i]);
-        }
-        TextView note=new TextView(this);form.addView(note);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(brush?"Brush coordinates":"Placement coordinates")).setView(form).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
-            try{
-                double x=Double.parseDouble(fields[0].getText().toString().trim()),z=Double.parseDouble(fields[1].getText().toString().trim());
-                if(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>1000||Math.abs(z)>1000)throw new NumberFormatException();
-                dialog.dismiss();editCommand(brush?"map_brush_at":"map_stage_at","["+x+","+z+"]");
-            }catch(NumberFormatException ex){note.setText(tr("Invalid map placement coordinates"));}
-        });
+        mapDialogs.mapPlacementCoordinates(brush,()->mapStatusModel);
     }
     private void mapBridgesDialog(String message,int selectedId){
-        SelectionInspector.MapBridges model=SelectionInspector.MapBridges.parse(message);
-        if(model==null){editorMessage("Invalid bridge settings");return;}
-        clearInput();
-        if(selectedId!=0){
-            for(SelectionInspector.MapBridges.Item item:model.items)if(item.id==selectedId){mapBridgeSettings(model,item);return;}
-            editorMessage("Invalid map selection");return;
-        }
-        String[] names=new String[model.items.size()];
-        for(int i=0;i<names.length;i++){
-            SelectionInspector.MapBridges.Item item=model.items.get(i);double[] v=item.values;
-            names[i]=(item.has(SelectionInspector.MapBridges.SELECTED)?"● ":"")+tr("Bridge")+" #"+item.id+" · "+
-                tr("Bridge segments")+": "+(int)v[6]+" · "+tr("Bridge span (m)")+": "+briefNumber(Double.toString(Math.hypot(v[3]-v[0],v[5]-v[2])));
-        }
-        AlertDialog.Builder list=new AlertDialog.Builder(this).setTitle(tr("Bridge inspector")).setNegativeButton(tr("Close"),null)
-            .setNeutralButton(tr("Refresh"),(d,w)->editCommand("map_bridges_ui",""));
-        if(names.length==0)list.setMessage(tr("No bridges"));
-        else list.setItems(names,(d,i)->mapBridgeSettings(model,model.items.get(i)));
-        list.show();
+        mapDialogs.mapBridgesDialog(message,selectedId);
     }
-    private void mapBridgeSettings(SelectionInspector.MapBridges model,SelectionInspector.MapBridges.Item item){
-        if(!editing||!mapEditing||modePending||paused)return;
-        String[] labels={"Start X (m)","Start Y (m)","Start Z (m)","End X (m)","End Y (m)","End Z (m)",
-            "Bridge segments","Deck width (m)","Deck thickness (m)","Segment mass (kg)","Pin break impulse",
-            "Cable height (m)","Cable slack ratio","Cable break impulse"};
-        String[] bounds={"−1000 … 1000","−100 … 100","−1000 … 1000","−1000 … 1000","−100 … 100","−1000 … 1000",
-            "2 … 32","0.2 … 10","0.1 … 2","0.1 … 100000","> 0","0 … 10","1 … 1.5","> 0"};
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        TextView help=new TextView(this);help.setText(tr("Bridge ends must be level; zero cable height disables cables."));form.addView(help);
-        if(item.has(SelectionInspector.MapBridges.REFERENCED)){
-            TextView warning=new TextView(this);warning.setText(tr("Referenced bridge: geometry and segment count are locked"));form.addView(warning);
-        }
-        EditText[] fields=new EditText[14];
-        for(int i=0;i<fields.length;i++){
-            TextView label=new TextView(this);label.setText(tr(labels[i])+" ("+bounds[i]+")");form.addView(label);
-            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|
-                (i==6?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)|(i<6?android.text.InputType.TYPE_NUMBER_FLAG_SIGNED:0));
-            field.setText(i==6?Integer.toString((int)item.values[i]):Double.toString(item.values[i]));field.setEnabled(item.editable(i));form.addView(field);fields[i]=field;
-        }
-        TextView note=new TextView(this);form.addView(note);
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Bridge inspector")+" #"+item.id).setView(scroll)
-            .setPositiveButton(tr("Apply"),null).setNeutralButton(tr("Select on map"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
-            dialog.dismiss();if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_bridge_select",model.selection(item));
-        });
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
-            try{
-                double[] next=item.values.clone();
-                for(int i=0;i<next.length;i++)if(item.editable(i))next[i]=Double.parseDouble(fields[i].getText().toString().trim());
-                String payload=model.payload(item,next);dialog.dismiss();editCommand("map_bridge_checked",payload);
-            }catch(IllegalArgumentException ex){note.setText(tr("Invalid bridge settings"));}
-        });
-    }
+
     private void mapObjectsDialog(String message,int selectedId){
-        SelectionInspector.MapObjects model=SelectionInspector.MapObjects.parse(message);
-        if(model==null){editorMessage("Invalid map object settings");return;}
-        clearInput();
-        if(selectedId!=0){
-            for(SelectionInspector.MapObjects.Item item:model.items)if(item.id==selectedId){mapObjectSettings(model,item);return;}
-            editorMessage("Invalid map selection");return;
-        }
-        String[] names=new String[model.items.size()];
-        for(int i=0;i<names.length;i++){
-            SelectionInspector.MapObjects.Item item=model.items.get(i);
-            String kind=item.has(SelectionInspector.MapObjects.TARGET)?"Training target":item.has(SelectionInspector.MapObjects.MOVING)?"Moving platform":SelectionInspector.MapObjects.NAMES[item.kind];
-            names[i]=(item.has(SelectionInspector.MapObjects.SELECTED)?"● ":"")+tr(kind)+" #"+item.id+"  ("+
-                briefNumber(Double.toString(item.values[0]))+", "+briefNumber(Double.toString(item.values[1]))+", "+briefNumber(Double.toString(item.values[2]))+")";
-        }
-        AlertDialog.Builder list=new AlertDialog.Builder(this).setTitle(tr("Object inspector")).setNegativeButton(tr("Close"),null)
-            .setNeutralButton(tr("Refresh"),(d,w)->editCommand("map_objects_ui",""));
-        if(names.length==0)list.setMessage(tr("No map objects"));
-        else list.setItems(names,(d,i)->mapObjectSettings(model,model.items.get(i)));
-        list.show();
+        mapDialogs.mapObjectsDialog(message,selectedId);
     }
-    private void mapObjectSettings(SelectionInspector.MapObjects model,SelectionInspector.MapObjects.Item item){
-        if(!editing||!mapEditing||modePending||paused)return;
-        String[] labels={"X (m)","Y (m)","Z (m)","Half extent X (m)","Half extent Y (m)","Half extent Z (m)","Mass (kg)",
-            "Travel X (m)","Travel Y (m)","Travel Z (m)","Motion period (s)","Target health","Target points"};
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        if(item.has(SelectionInspector.MapObjects.LINKED)){
-            TextView warning=new TextView(this);warning.setText(tr("Linked object: position, size and rotation are locked"));form.addView(warning);
-        }
-        EditText[] fields=new EditText[13];
-        for(int i=0;i<fields.length;i++){
-            if(i>=7&&i<=10&&!item.has(SelectionInspector.MapObjects.MOVING)||i>=11&&!item.has(SelectionInspector.MapObjects.TARGET))continue;
-            TextView label=new TextView(this);label.setText(tr(labels[i]));form.addView(label);
-            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|
-                (i==12?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)|(i<3||i>=7&&i<=9?android.text.InputType.TYPE_NUMBER_FLAG_SIGNED:0));
-            field.setText(Double.toString(item.values[i]));field.setEnabled(item.editable(i));form.addView(field);fields[i]=field;
-        }
-        EditText[] turns=new EditText[3];
-        if(!item.has(SelectionInspector.MapObjects.LINKED)){
-            TextView hint=new TextView(this);hint.setText(tr("Relative world-axis rotation: X then Y then Z. Each angle: -180 to 180 degrees."));form.addView(hint);
-            String[] axes={"Turn X (deg)","Turn Y (deg)","Turn Z (deg)"};
-            for(int i=0;i<turns.length;i++){
-                TextView label=new TextView(this);label.setText(tr(axes[i]));form.addView(label);
-                EditText angle=new EditText(this);angle.setSingleLine(true);angle.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-                angle.setText("0");form.addView(angle);turns[i]=angle;
-            }
-        }
-        TextView note=new TextView(this);form.addView(note);
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Object inspector")+" #"+item.id).setView(scroll)
-            .setPositiveButton(tr("Apply"),null).setNeutralButton(tr("Select on map"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
-            dialog.dismiss();if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_object_select",model.selection(item));
-        });
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
-            try{
-                double[] next=item.values.clone();
-                for(int i=0;i<fields.length;i++)if(fields[i]!=null&&item.editable(i))next[i]=Double.parseDouble(fields[i].getText().toString().trim());
-                double[] rotation=new double[3];
-                for(int i=0;i<turns.length;i++)if(turns[i]!=null)rotation[i]=Double.parseDouble(turns[i].getText().toString().trim());
-                String payload=model.payload(item,next,rotation);dialog.dismiss();editCommand("map_object_checked",payload);
-            }catch(IllegalArgumentException ex){note.setText(tr("Invalid map object settings"));}
-        });
-    }
+
     private void closePartBrowser(){
         if(partDock!=null&&hud!=null)hud.removeView(partDock);
         partDock=null;partSearchField=null;partExpandButton=null;partExpanded=false;

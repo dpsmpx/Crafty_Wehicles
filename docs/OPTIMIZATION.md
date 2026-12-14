@@ -102,3 +102,6 @@ OPT-22 CI 49209358527 success (4/4). Extract construction/logic, map editor and 
 
 ## CV-OPT-24
 OPT-23 CI 49211145474 success (4/4). Extract LAN/shared editor forms, protected clipboard/secure dialogs, replay recording/library/video/director presentation. Keep live guards and original Activity command, document picker, GL and worker ownership. Existing tests retained; CI pending. No new dependencies or release.
+
+## CV-OPT-25
+OPT-24 CI 49213469809 success (4/4). Extend MapEditorDialogs with vegetation, water, refinement, transforms, coordinate placement, bridge/object inspectors and editors. Extract CareerDialogs (results, lessons, branch metrics, milestones, map/race records, challenges), BenchmarkDialogs (selection and confirmation). Keep receipt persistence, JNI, launch guards and GL/worker state in Activity. Preserve confirmation, localization and validation. No dependency or release changes. CI pending.

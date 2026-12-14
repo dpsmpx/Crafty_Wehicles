@@ -23,3 +23,6 @@ OPT-22 CI 49209358527 success (4/4). NativeActivity.java 492352 → 445603 B; 18
 
 ## CV-OPT-24
 OPT-23 CI 49211145474 success (4/4). NativeActivity.java 445603 → 420890 B. Extract LanConnectionDialogs (18863 B) for four connection/host forms and sensitive invitation helpers; retain actual LAN runtime, active invitation generation and GL guards. ReplayDialogs (13091 B) owns recording menu, replay library, video setup and director menu; Activity retains storage mutations, playback/recording, codec export launch, workers, JNI and lifecycle. Existing UI gates and codec validation retained. CI pending; no claim of runtime acceleration.
+
+## CV-OPT-25
+OPT-24 CI 49213469809 success (4/4). NativeActivity.java 420890 → 380699 B; 9 additional map dialog methods moved to MapEditorDialogs (40562 B), 19 career/lesson/result presentation methods to CareerDialogs (26214 B), benchmark selection and confirmation to BenchmarkDialogs (1781 B). Preserve live mode checks, revision-bearing payloads, result receipt ownership, fresh map-record deletion read/commit and benchmark launch guard/state. CI pending. Remaining Activity ownership and broad tests still require work.

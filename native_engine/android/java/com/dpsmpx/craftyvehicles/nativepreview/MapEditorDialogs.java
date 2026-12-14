@@ -268,4 +268,250 @@ final class MapEditorDialogs extends EditorDialogUi {
             }catch(org.json.JSONException|NumberFormatException e){note.setText(tr("Invalid rules (objectives required, check bounds and medal times)"));}
         });
     }
+
+    void clearVegetationDialog(String raw){
+        String[] parts=raw.split("\\t",-1);
+        if(parts.length!=2||!parts[0].matches("[0-9]{1,20}"))return;
+        try{
+            int count=Integer.parseInt(parts[1]);if(count<0||count>384)return;
+            new AlertDialog.Builder(host).setTitle(tr("Clear vegetation"))
+                .setMessage(tr("Remove all plant placements? Undo is available.")+" ("+count+")")
+                .setPositiveButton(tr("Apply"),(d,w)->{
+                    if(allowed.getAsBoolean())editCommand("map_plants_clear",parts[0]);
+                }).setNegativeButton(tr("Cancel"),null).show();
+        }catch(NumberFormatException ignored){}
+    }
+
+    void waterRegionDialog(String raw){
+        String[] rows=raw.split("\\n",-1);
+        if(rows.length<1||rows.length>5||!rows[0].matches("[0-9]{1,20}"))return;
+        LinearLayout form=new LinearLayout(host);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        TextView help=new TextView(host);
+        help.setText(tr("Up to four regions. One line: minimum X, minimum Z, maximum X, maximum Z, water level (m), separated by spaces. Use decimal points. Empty text removes water. Water applies approximate buoyancy and drag to solid collision shapes."));
+        form.addView(help);
+        EditText regions=new EditText(host);regions.setSingleLine(false);
+        regions.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        regions.setMinLines(4);
+        regions.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2048)});
+        StringBuilder initial=new StringBuilder();
+        for(int i=1;i<rows.length;i++){
+            if(rows[i].split("\\t",-1).length!=5)return;
+            if(i>1)initial.append('\n');
+            initial.append(rows[i].replace('\t',' '));
+        }
+        regions.setText(initial.toString());form.addView(regions);
+        TextView note=new TextView(host);form.addView(note);
+        AlertDialog dialog=new AlertDialog.Builder(host).setTitle(tr("Water regions")).setView(form)
+            .setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!allowed.getAsBoolean()){dialog.dismiss();return;}
+            try{
+                org.json.JSONArray payload=new org.json.JSONArray().put(rows[0]);
+                String input=regions.getText().toString().trim();
+                if(!input.isEmpty())for(String row:input.split("\\n",-1)){
+                    String line=row.trim();if(line.isEmpty())continue;
+                    String[] values=line.split("\\s+");
+                    if(values.length!=5||payload.length()>=5)throw new NumberFormatException();
+                    org.json.JSONArray region=new org.json.JSONArray();
+                    for(String value:values){
+                        double n=Double.parseDouble(value);
+                        if(!Double.isFinite(n))throw new NumberFormatException();
+                        region.put(n);
+                    }
+                    payload.put(region);
+                }
+                dialog.dismiss();editCommand("map_water_checked",payload.toString());
+            }catch(NumberFormatException|org.json.JSONException ex){note.setText(tr("Invalid water regions"));}
+        });
+    }
+
+    void terrainRefinementDialog(String raw){
+        String[] parts=raw.split("\\t",-1);
+        if(parts.length!=4||!parts[0].matches("[0-9]{1,20}"))return;
+        try{
+            int nx=Integer.parseInt(parts[1]),nz=Integer.parseInt(parts[2]);
+            double spacing=Double.parseDouble(parts[3]);
+            if(nx<2||nx>33||nz<2||nz>33||!Double.isFinite(spacing)||spacing<0.5||spacing>10)return;
+            String summary=nx+" × "+nz+" → "+(2*nx-1)+" × "+(2*nz-1)+"\n"+
+                Double.toString(spacing)+" → "+Double.toString(spacing/2)+" m\n\n"+
+                tr("Keeps the existing terrain shape and objects. Enables finer sculpting and painting. Uses more memory; edited official maps become custom maps. Undo is available.");
+            new AlertDialog.Builder(host).setTitle(tr("Refine terrain grid")).setMessage(summary)
+                .setPositiveButton(tr("Apply"),(d,w)->{
+                    if(allowed.getAsBoolean())editCommand("map_refine_checked",parts[0]);
+                }).setNegativeButton(tr("Cancel"),null).show();
+        }catch(NumberFormatException ignored){}
+    }
+
+    void mapTransformDialog(String raw){
+        EditorUiState.MapTransform model=EditorUiState.MapTransform.parse(raw);
+        if(model==null){editorMessage("Invalid map transform");return;}
+        clearInput();
+        LinearLayout form=new LinearLayout(host);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        TextView help=new TextView(host);help.setText(tr(model.mask==8?"Linked object: only copying is available":"Choose a transform, then tap a destination or enter coordinates."));form.addView(help);
+        ScrollView scroll=new ScrollView(host);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(host).setTitle(tr("Transform selection")+" #"+model.id).setView(scroll).setNegativeButton(tr("Cancel"),null).create();
+        for(int i=0;i<4;i++){
+            final int mode=i;
+            Button action=menuButton(model.label(mode),()->{
+                if(!allowed.getAsBoolean()||!model.enabled(mode)){dialog.dismiss();return;}
+                dialog.dismiss();editCommand("map_transform_checked",model.payload(mode));
+            },false);
+            action.setEnabled(model.enabled(mode));form.addView(action,new LinearLayout.LayoutParams(-1,-2));
+        }
+        dialog.show();
+    }
+
+    void mapPlacementCoordinates(boolean brush,Supplier<EditorUiState.MapHud> mapHud){
+        if(!allowed.getAsBoolean())return;
+        LinearLayout form=new LinearLayout(host);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        final boolean linkAnchor=!brush&&mapHud.get()!=null&&EditorUiState.MapHud.linkTool(mapHud.get().tool);
+        final boolean moving=!brush&&mapHud.get()!=null&&"move_object".equals(mapHud.get().tool);
+        final boolean rotating=!brush&&mapHud.get()!=null&&"rotate_object".equals(mapHud.get().tool);
+        final boolean scaling=!brush&&mapHud.get()!=null&&"scale_object".equals(mapHud.get().tool);
+        final boolean copying=!brush&&mapHud.get()!=null&&"copy_object".equals(mapHud.get().tool);
+        TextView help=new TextView(host);help.setText(tr(brush?"Choose a terrain brush first. Set X and Z to apply one stroke.":linkAnchor?"Tap the first body, then set X and Z for a fixed terrain anchor.":moving?"Tap a map object, then set destination X and Z (0.5 m snap).":rotating?"Tap a map object, then set a direction point X and Z (15 degree snap).":scaling?"Tap a map object, then set a radius point X and Z. Mass and center stay fixed.":copying?"Tap a map object, then set copy X and Z. External links are not copied.":"Choose an object or objective tool first. Set X and Z on terrain, then confirm placement."));form.addView(help);
+        EditText[] fields=new EditText[2];
+        for(int i=0;i<2;i++){
+            TextView label=new TextView(host);label.setText(tr(i==0?"X (m)":"Z (m)"));form.addView(label);
+            fields[i]=new EditText(host);fields[i].setSingleLine(true);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+            EditorUiState.MapHud current=mapHud.get();
+            fields[i].setText(!brush&&current!=null&&current.stage!=0?java.math.BigDecimal.valueOf(i==0?current.x:current.z).toPlainString():"0");form.addView(fields[i]);
+        }
+        TextView note=new TextView(host);form.addView(note);
+        AlertDialog dialog=new AlertDialog.Builder(host).setTitle(tr(brush?"Brush coordinates":"Placement coordinates")).setView(form).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!allowed.getAsBoolean()){dialog.dismiss();return;}
+            try{
+                double x=Double.parseDouble(fields[0].getText().toString().trim()),z=Double.parseDouble(fields[1].getText().toString().trim());
+                if(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>1000||Math.abs(z)>1000)throw new NumberFormatException();
+                dialog.dismiss();editCommand(brush?"map_brush_at":"map_stage_at","["+x+","+z+"]");
+            }catch(NumberFormatException ex){note.setText(tr("Invalid map placement coordinates"));}
+        });
+    }
+
+    void mapBridgesDialog(String message,int selectedId){
+        SelectionInspector.MapBridges model=SelectionInspector.MapBridges.parse(message);
+        if(model==null){editorMessage("Invalid bridge settings");return;}
+        clearInput();
+        if(selectedId!=0){
+            for(SelectionInspector.MapBridges.Item item:model.items)if(item.id==selectedId){mapBridgeSettings(model,item);return;}
+            editorMessage("Invalid map selection");return;
+        }
+        String[] names=new String[model.items.size()];
+        for(int i=0;i<names.length;i++){
+            SelectionInspector.MapBridges.Item item=model.items.get(i);double[] v=item.values;
+            names[i]=(item.has(SelectionInspector.MapBridges.SELECTED)?"● ":"")+tr("Bridge")+" #"+item.id+" · "+
+                tr("Bridge segments")+": "+(int)v[6]+" · "+tr("Bridge span (m)")+": "+briefNumber(Double.toString(Math.hypot(v[3]-v[0],v[5]-v[2])));
+        }
+        AlertDialog.Builder list=new AlertDialog.Builder(host).setTitle(tr("Bridge inspector")).setNegativeButton(tr("Close"),null)
+            .setNeutralButton(tr("Refresh"),(d,w)->editCommand("map_bridges_ui",""));
+        if(names.length==0)list.setMessage(tr("No bridges"));
+        else list.setItems(names,(d,i)->mapBridgeSettings(model,model.items.get(i)));
+        list.show();
+    }
+
+    private void mapBridgeSettings(SelectionInspector.MapBridges model,SelectionInspector.MapBridges.Item item){
+        if(!allowed.getAsBoolean())return;
+        String[] labels={"Start X (m)","Start Y (m)","Start Z (m)","End X (m)","End Y (m)","End Z (m)",
+            "Bridge segments","Deck width (m)","Deck thickness (m)","Segment mass (kg)","Pin break impulse",
+            "Cable height (m)","Cable slack ratio","Cable break impulse"};
+        String[] bounds={"−1000 … 1000","−100 … 100","−1000 … 1000","−1000 … 1000","−100 … 100","−1000 … 1000",
+            "2 … 32","0.2 … 10","0.1 … 2","0.1 … 100000","> 0","0 … 10","1 … 1.5","> 0"};
+        LinearLayout form=new LinearLayout(host);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        TextView help=new TextView(host);help.setText(tr("Bridge ends must be level; zero cable height disables cables."));form.addView(help);
+        if(item.has(SelectionInspector.MapBridges.REFERENCED)){
+            TextView warning=new TextView(host);warning.setText(tr("Referenced bridge: geometry and segment count are locked"));form.addView(warning);
+        }
+        EditText[] fields=new EditText[14];
+        for(int i=0;i<fields.length;i++){
+            TextView label=new TextView(host);label.setText(tr(labels[i])+" ("+bounds[i]+")");form.addView(label);
+            EditText field=new EditText(host);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|
+                (i==6?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)|(i<6?android.text.InputType.TYPE_NUMBER_FLAG_SIGNED:0));
+            field.setText(i==6?Integer.toString((int)item.values[i]):Double.toString(item.values[i]));field.setEnabled(item.editable(i));form.addView(field);fields[i]=field;
+        }
+        TextView note=new TextView(host);form.addView(note);
+        ScrollView scroll=new ScrollView(host);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(host).setTitle(tr("Bridge inspector")+" #"+item.id).setView(scroll)
+            .setPositiveButton(tr("Apply"),null).setNeutralButton(tr("Select on map"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            dialog.dismiss();if(allowed.getAsBoolean())editCommand("map_bridge_select",model.selection(item));
+        });
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!allowed.getAsBoolean()){dialog.dismiss();return;}
+            try{
+                double[] next=item.values.clone();
+                for(int i=0;i<next.length;i++)if(item.editable(i))next[i]=Double.parseDouble(fields[i].getText().toString().trim());
+                String payload=model.payload(item,next);dialog.dismiss();editCommand("map_bridge_checked",payload);
+            }catch(IllegalArgumentException ex){note.setText(tr("Invalid bridge settings"));}
+        });
+    }
+
+    void mapObjectsDialog(String message,int selectedId){
+        SelectionInspector.MapObjects model=SelectionInspector.MapObjects.parse(message);
+        if(model==null){editorMessage("Invalid map object settings");return;}
+        clearInput();
+        if(selectedId!=0){
+            for(SelectionInspector.MapObjects.Item item:model.items)if(item.id==selectedId){mapObjectSettings(model,item);return;}
+            editorMessage("Invalid map selection");return;
+        }
+        String[] names=new String[model.items.size()];
+        for(int i=0;i<names.length;i++){
+            SelectionInspector.MapObjects.Item item=model.items.get(i);
+            String kind=item.has(SelectionInspector.MapObjects.TARGET)?"Training target":item.has(SelectionInspector.MapObjects.MOVING)?"Moving platform":SelectionInspector.MapObjects.NAMES[item.kind];
+            names[i]=(item.has(SelectionInspector.MapObjects.SELECTED)?"● ":"")+tr(kind)+" #"+item.id+"  ("+
+                briefNumber(Double.toString(item.values[0]))+", "+briefNumber(Double.toString(item.values[1]))+", "+briefNumber(Double.toString(item.values[2]))+")";
+        }
+        AlertDialog.Builder list=new AlertDialog.Builder(host).setTitle(tr("Object inspector")).setNegativeButton(tr("Close"),null)
+            .setNeutralButton(tr("Refresh"),(d,w)->editCommand("map_objects_ui",""));
+        if(names.length==0)list.setMessage(tr("No map objects"));
+        else list.setItems(names,(d,i)->mapObjectSettings(model,model.items.get(i)));
+        list.show();
+    }
+
+    private void mapObjectSettings(SelectionInspector.MapObjects model,SelectionInspector.MapObjects.Item item){
+        if(!allowed.getAsBoolean())return;
+        String[] labels={"X (m)","Y (m)","Z (m)","Half extent X (m)","Half extent Y (m)","Half extent Z (m)","Mass (kg)",
+            "Travel X (m)","Travel Y (m)","Travel Z (m)","Motion period (s)","Target health","Target points"};
+        LinearLayout form=new LinearLayout(host);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
+        if(item.has(SelectionInspector.MapObjects.LINKED)){
+            TextView warning=new TextView(host);warning.setText(tr("Linked object: position, size and rotation are locked"));form.addView(warning);
+        }
+        EditText[] fields=new EditText[13];
+        for(int i=0;i<fields.length;i++){
+            if(i>=7&&i<=10&&!item.has(SelectionInspector.MapObjects.MOVING)||i>=11&&!item.has(SelectionInspector.MapObjects.TARGET))continue;
+            TextView label=new TextView(host);label.setText(tr(labels[i]));form.addView(label);
+            EditText field=new EditText(host);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|
+                (i==12?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)|(i<3||i>=7&&i<=9?android.text.InputType.TYPE_NUMBER_FLAG_SIGNED:0));
+            field.setText(Double.toString(item.values[i]));field.setEnabled(item.editable(i));form.addView(field);fields[i]=field;
+        }
+        EditText[] turns=new EditText[3];
+        if(!item.has(SelectionInspector.MapObjects.LINKED)){
+            TextView hint=new TextView(host);hint.setText(tr("Relative world-axis rotation: X then Y then Z. Each angle: -180 to 180 degrees."));form.addView(hint);
+            String[] axes={"Turn X (deg)","Turn Y (deg)","Turn Z (deg)"};
+            for(int i=0;i<turns.length;i++){
+                TextView label=new TextView(host);label.setText(tr(axes[i]));form.addView(label);
+                EditText angle=new EditText(host);angle.setSingleLine(true);angle.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+                angle.setText("0");form.addView(angle);turns[i]=angle;
+            }
+        }
+        TextView note=new TextView(host);form.addView(note);
+        ScrollView scroll=new ScrollView(host);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(host).setTitle(tr("Object inspector")+" #"+item.id).setView(scroll)
+            .setPositiveButton(tr("Apply"),null).setNeutralButton(tr("Select on map"),null).setNegativeButton(tr("Cancel"),null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            dialog.dismiss();if(allowed.getAsBoolean())editCommand("map_object_select",model.selection(item));
+        });
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!allowed.getAsBoolean()){dialog.dismiss();return;}
+            try{
+                double[] next=item.values.clone();
+                for(int i=0;i<fields.length;i++)if(fields[i]!=null&&item.editable(i))next[i]=Double.parseDouble(fields[i].getText().toString().trim());
+                double[] rotation=new double[3];
+                for(int i=0;i<turns.length;i++)if(turns[i]!=null)rotation[i]=Double.parseDouble(turns[i].getText().toString().trim());
+                String payload=model.payload(item,next,rotation);dialog.dismiss();editCommand("map_object_checked",payload);
+            }catch(IllegalArgumentException ex){note.setText(tr("Invalid map object settings"));}
+        });
+    }
 }
