@@ -99,3 +99,6 @@ OPT-21 CI 49156369112 success (4/4). Extract graphics, touch, controller, audio/
 
 ## CV-OPT-23
 OPT-22 CI 49209358527 success (4/4). Extract construction/logic, map editor and wheel reports into separate UI classes; retain live Activity predicates, commands, callbacks, parsing, confirmation dialogs and JNI. Add [integration checklist](OPT_INTEGRATION.md) with actual candidate ZIP sizes and remaining acceptance gates. No test removal or release; CI pending.
+
+## CV-OPT-24
+OPT-23 CI 49211145474 success (4/4). Extract LAN/shared editor forms, protected clipboard/secure dialogs, replay recording/library/video/director presentation. Keep live guards and original Activity command, document picker, GL and worker ownership. Existing tests retained; CI pending. No new dependencies or release.

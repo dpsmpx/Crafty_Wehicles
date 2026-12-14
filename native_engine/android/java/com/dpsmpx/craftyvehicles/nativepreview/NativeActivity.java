@@ -2071,50 +2071,17 @@ public final class NativeActivity extends Activity {
             }finally{replaySaving.set(false);}
         },"CV-Replay-checkpoint").start();
     }
+    private final ReplayDialogs replayDialogs=new ReplayDialogs(this,this::tr,this::menuNote,this::menuRow,this::menuAction);
     private void replayMenu(){
         if(editing||paused||modePending||handle==0)return;
-        ReplayStatus s=replayStatus;
-        String message=s==null?tr("Waiting for game status"):s.active()?"REC "+ReplayStatus.clock(s.duration)+" · "+s.count+" "+tr("Scene samples"):s.pending()?tr("Replay awaiting save"):tr("Recording stopped");
-        if(!replaySaveError.isEmpty())message+="\n"+tr(replaySaveError);
-        if(s!=null&&s.active())message+="\n"+tr("Checkpoint samples")+": "+checkpointFrames+" / "+s.count;
-        if(!checkpointError.isEmpty())message+="\n"+tr(checkpointError);
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(tr("Replay recording")).setMessage(message).setNegativeButton(tr("Close"),null);
-        if(s!=null&&s.active())dialog.setPositiveButton(tr("Stop recording"),(d,w)->editCommand("replay_stop",""));
-        else if(s!=null&&s.pending())dialog.setPositiveButton(tr("Retry save"),(d,w)->{replayRetryAfter=0;long owner=handle;view.queueEvent(()->{if(owner==handle)pollReplayOnGl(owner);});});
-        else dialog.setPositiveButton(tr("Start fragment recording"),(d,w)->editCommand("replay_start",""));
-        dialog.show();
+        replayDialogs.recording(replayStatus,replaySaveError,checkpointFrames,checkpointError,
+            ()->editCommand("replay_start",""),()->editCommand("replay_stop",""),
+            ()->{replayRetryAfter=0;long owner=handle;view.queueEvent(()->{if(owner==handle)pollReplayOnGl(owner);});});
     }
     private void showReplayLibrary(){
         if(paused||isDestroyed()||replayStore==null)return;
-        ReplayLibraryModel model=new ReplayLibraryModel(replayStore.entries(),java.util.Locale.getDefault(),java.util.TimeZone.getDefault());
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
-        menuNote(body,tr("Replay library")+" · "+model.count+" · "+ReplayLibraryModel.size(model.totalBytes));
-        menuNote(body,"Recorded scenes, terrain, synthesized sound and available objective state. Older recordings may lack terrain or objectives.");
-        if(model.count==0)menuNote(body,"No saved replays");
-        AlertDialog[] holder={null};
-        menuRow(body,"Import replay file",()->{holder[0].dismiss();chooseReplayDocument(null);},
-            "Recover completed replays",()->{holder[0].dismiss();recoverReplayFiles();});
-        for(boolean favorite:new boolean[]{true,false}){
-            java.util.List<ReplayStore.Entry> group=model.group(favorite);
-            if(!group.isEmpty())menuNote(body,favorite?"Favorites":"Recent replays");
-            for(ReplayStore.Entry e:group){
-                menuNote(body,model.metadata(e));
-                menuNote(body,tr(e.automatic?"Automatic run":"Manual fragment")+" · "+e.count+" "+tr("Scene samples")+" · "+tr("Missed sample intervals")+": "+e.missed);
-                menuRow(body,"Watch replay",()->{holder[0].dismiss();openReplayViewer(e);},
-                    "Export replay file",()->{holder[0].dismiss();chooseReplayDocument(e.id);});
-                menuRow(body,"Share replay file",()->{holder[0].dismiss();shareReplayFile(e.id);},
-                    "Export replay video",()->{holder[0].dismiss();configureReplayVideo(e);});
-                menuRow(body,e.favorite?"Remove from favorites":"Add to favorites",()->{
-                    boolean ok=replayStore.favorite(e.id,!e.favorite);if(!ok)Toast.makeText(this,tr("Could not save replay"),Toast.LENGTH_SHORT).show();
-                    holder[0].dismiss();showReplayLibrary();
-                },"Delete",()->new AlertDialog.Builder(this).setMessage(tr(e.favorite?"Delete this favorite replay permanently?":"Delete this replay permanently?"))
-                    .setPositiveButton(tr("Delete"),(d,w)->{if(!replayStore.remove(e.id))Toast.makeText(this,tr("Could not delete replay"),Toast.LENGTH_SHORT).show();holder[0].dismiss();showReplayLibrary();})
-                    .setNegativeButton(tr("Cancel"),null).show());
-            }
-        }
-        ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        holder[0]=new AlertDialog.Builder(this).setTitle(tr("Replay library")).setView(scroll).setPositiveButton(tr("Close"),null).create();
-        holder[0].show();
+        replayDialogs.library(replayStore,this::chooseReplayDocument,this::recoverReplayFiles,this::openReplayViewer,
+            this::shareReplayFile,this::configureReplayVideo,e->replayStore.favorite(e.id,!e.favorite),id->replayStore.remove(id),this::showReplayLibrary);
     }
     private void recoverReplayFiles(){
         if(!libraryAllowed(false)||replayStore==null)return;
@@ -2157,20 +2124,9 @@ public final class NativeActivity extends Activity {
             });
         },"CV-Replay-share").start();
     }
-    private Spinner videoChoice(LinearLayout body,String label,String[] values,int selected){
-        menuNote(body,label);Spinner choice=new Spinner(this);
-        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        choice.setAdapter(adapter);choice.setSelection(selected);body.addView(choice);return choice;
-    }
-    private CheckBox videoFlag(LinearLayout body,String label,boolean checked){
-        CheckBox flag=new CheckBox(this);flag.setText(tr(label));flag.setChecked(checked);body.addView(flag);return flag;
-    }
+
     private void configureReplayVideo(ReplayStore.Entry entry){
         if(!libraryAllowed(false)||entry.duration<=0)return;
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
-        menuNote(body,"Maximum clip: 120 seconds. Optional recorded objective HUD.");
-        CheckBox includeHud=videoFlag(body,"Include recorded objective HUD",false);
         if(directorSaving){Toast.makeText(this,tr("Camera path save in progress"),Toast.LENGTH_SHORT).show();return;}
         ReplayCameraPath loaded;
         try{loaded=replayStore.readCamera(entry.id);}
@@ -2179,61 +2135,13 @@ public final class NativeActivity extends Activity {
             Toast.makeText(this,tr("Saved camera path unavailable. Original camera will be used."),Toast.LENGTH_LONG).show();
         }
         final ReplayCameraPath cameraDraft=loaded;
-        CheckBox useDirector=videoFlag(body,tr("Director camera path")+" ("+cameraDraft.size()+")",false);
-        useDirector.setEnabled(cameraDraft.size()>0);
-        Spinner container=videoChoice(body,"Video format",new String[]{"MP4 / H.264","MP4 / HEVC","WebM / VP8"},0);
-        CheckBox includeAudio=videoFlag(body,"Include recorded sound (AAC / Opus)",true);
-        menuNote(body,"HEVC and WebM with Opus require Android 10 or later.");
-        container.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
-                boolean unsupported=position==ReplayVideoPlan.WEBM&&android.os.Build.VERSION.SDK_INT<29;
-                if(unsupported)includeAudio.setChecked(false);
-                includeAudio.setEnabled(!unsupported);
-                includeAudio.setText(tr(position==ReplayVideoPlan.WEBM?"Include recorded sound (Opus)":"Include recorded sound (AAC)"));
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        });
-        Spinner resolution=videoChoice(body,"Resolution",new String[]{"640 × 360","1280 × 720","1920 × 1080"},1);
-        Spinner rate=videoChoice(body,"Video FPS",new String[]{"24","30","60"},1);
-        Spinner quality=videoChoice(body,"Video bitrate",new String[]{"2 Mbps","4 Mbps","8 Mbps"},1);
-        GraphicsSettings current=graphics;
-        menuNote(body,"Export graphics — independent of game settings");
-        CheckBox models=videoFlag(body,"Detailed export models",current.models);
-        CheckBox material=videoFlag(body,"Export material detail",current.material);
-        CheckBox texture=videoFlag(body,"Export textures",current.texture);
-        CheckBox coil=videoFlag(body,"Export coil springs",current.coil);
-        CheckBox fxaa=videoFlag(body,"FXAA anti-aliasing",current.fxaa);
-        Spinner msaa=videoChoice(body,"Export MSAA",new String[]{"Off","2×","4×"},current.msaa==4?2:current.msaa==2?1:0);
-        menuNote(body,"Export brightness (80–120%)");
-        SeekBar brightness=new SeekBar(this);brightness.setMax(40);brightness.setProgress(current.brightness-80);body.addView(brightness);
-        menuNote(body,"Start time (seconds)");EditText start=new EditText(this);
-        start.setSingleLine(true);start.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);start.setText("0");body.addView(start);
-        menuNote(body,"End time (seconds)");EditText end=new EditText(this);
-        end.setSingleLine(true);end.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        end.setText(ReplayVideoPlan.seconds(Math.min(entry.duration,ReplayVideoPlan.MAX_DURATION)));body.addView(end);
-        ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Export replay video")).setView(scroll).setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Export"),null).create();
-        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            ReplayVideoPlan plan;
-            try{plan=new ReplayVideoPlan(resolution.getSelectedItemPosition(),rate.getSelectedItemPosition(),quality.getSelectedItemPosition(),
-                ReplayVideoPlan.parseSeconds(start.getText().toString()),ReplayVideoPlan.parseSeconds(end.getText().toString()),entry.duration,includeAudio.isChecked(),
-                container.getSelectedItemPosition(),new int[]{0,2,4}[msaa.getSelectedItemPosition()],80+brightness.getProgress(),
-                fxaa.isChecked(),material.isChecked(),texture.isChecked(),models.isChecked(),coil.isChecked(),useDirector.isChecked()?cameraDraft:ReplayCameraPath.EMPTY,includeHud.isChecked(),russian);}
-            catch(RuntimeException ex){Toast.makeText(this,tr("Invalid video range or settings"),Toast.LENGTH_LONG).show();return;}
-            if(!libraryAllowed(false))return;
-            if(ReplayVideoExporter.encoder(plan)==null){
-                Toast.makeText(this,tr("Selected video codec or settings are unavailable"),Toast.LENGTH_LONG).show();return;
-            }
-            if(plan.audio&&ReplayAudioExport.encoder(plan)==null){
-                Toast.makeText(this,tr("Selected audio codec unavailable. Disable sound or change format."),Toast.LENGTH_LONG).show();return;
-            }
+        replayDialogs.video(entry,cameraDraft,graphics,()->russian,()->libraryAllowed(false),(plan,dialog)->{
             videoPlan=plan;videoEntry=entry.id;libraryBusy=true;dialog.dismiss();
             android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(plan.documentMime()).putExtra(android.content.Intent.EXTRA_TITLE,"crafty-vehicles-replay"+plan.extension());
             try{startActivityForResult(intent,REPLAY_VIDEO);}
             catch(RuntimeException ex){videoPlan=null;videoEntry=null;libraryBusy=false;libraryFailure();}
-        }));
-        dialog.show();
+        });
     }
     private void replayVideoResult(int result,android.content.Intent data){
         final ReplayVideoPlan plan=videoPlan;final String id=videoEntry;
@@ -2415,27 +2323,9 @@ public final class NativeActivity extends Activity {
         if(!replayViewing)return;
         if(directorSaving){Toast.makeText(this,tr("Camera path save in progress"),Toast.LENGTH_SHORT).show();return;}
         playbackClock.pause(replayNow());resetReplayAudio();
-        final ReplayCameraPath snapshot=directorPath;
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(8),dp(8),dp(8));
-        menuNote(body,"Set free camera, seek, then capture keys. Paths are saved automatically for this replay.");
-        AlertDialog[] holder={null};
-        if(!directorPreview)menuAction(body,"Capture camera key",()->{holder[0].dismiss();captureDirectorKey();},true);
-        if(snapshot.size()>0){
-            menuAction(body,directorPreview?"Stop director preview":"Preview director path",()->{
-                directorPreview=!directorPreview;updateDirectorButton();holder[0].dismiss();
-            },true);
-            for(int i=0;i<snapshot.size();i++){
-                final int key=i;final long time=snapshot.time(i);
-                menuRow(body,ReplayStatus.clock(time),()->{playbackClock.seek(time,replayNow());resetReplayAudio();holder[0].dismiss();},
-                    "Delete",()->{holder[0].dismiss();saveDirectorPath(snapshot.remove(key),()->directorMenu());});
-            }
-            menuAction(body,"Clear camera path",()->new AlertDialog.Builder(this).setMessage(tr("Clear camera path?"))
-                .setPositiveButton(tr("Delete"),(d,w)->{holder[0].dismiss();saveDirectorPath(ReplayCameraPath.EMPTY,null);})
-                .setNegativeButton(tr("Cancel"),null).show(),false);
-        }
-        ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        holder[0]=new AlertDialog.Builder(this).setTitle(tr("Director camera path")).setView(scroll).setPositiveButton(tr("Close"),null).create();
-        holder[0].show();
+        replayDialogs.director(directorPath,directorPreview,this::captureDirectorKey,
+            ()->{directorPreview=!directorPreview;updateDirectorButton();},time->{playbackClock.seek(time,replayNow());resetReplayAudio();},
+            this::saveDirectorPath,this::directorMenu);
     }
     private void resetReplayAudio(){
         ++audioGeneration;
@@ -3101,61 +2991,18 @@ public final class NativeActivity extends Activity {
         mapDialogs.mapRulesDialog(row);
     }
     private void mapLibrary(){showLibrary(true);}
-    private static String invitationKey(){
-        byte[] bytes=new byte[32];new java.security.SecureRandom().nextBytes(bytes);
-        StringBuilder text=new StringBuilder(64);
-        for(byte b:bytes){int n=b&255;text.append("0123456789abcdef".charAt(n>>>4)).append("0123456789abcdef".charAt(n&15));}
-        return text.toString();
-    }
-    private void copySensitive(String label,String value){
-        ClipData clip=ClipData.newPlainText(label,value);
-        if(Build.VERSION.SDK_INT>=24){
-            android.os.PersistableBundle extras=new android.os.PersistableBundle();
-            extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
-            clip.getDescription().setExtras(extras);
-        }
-        getSystemService(ClipboardManager.class).setPrimaryClip(clip);
-    }
-    private void secureDialog(AlertDialog dialog){
-        dialog.show();
-        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    }
+    private final LanConnectionDialogs lanDialogs=new LanConnectionDialogs(this,this::tr,this::tr,
+        ()->!modePending&&!paused&&!isDestroyed()&&!isFinishing(),()->!modePending&&!paused,
+        ()->editing&&!mapEditing&&!modePending&&!paused,this::menuGarage,this::editCommand,this::editorMessage,
+        ()->{clearInput();modePending=true;},(port,key)->offerLanInvitation(port,key,false),
+        (port,key)->offerInvitation(port,key,false,true,null),this::loadSharedRoom,this::menuNote);
+    private static String invitationKey(){return LanConnectionDialogs.invitationKey();}
+    private void copySensitive(String label,String value){lanDialogs.copySensitive(label,value);}
+    private void secureDialog(AlertDialog dialog){LanConnectionDialogs.secureDialog(dialog);}
     private void joinInvitationDialog(){joinInvitationDialog(false);}
     private void joinInvitationDialog(boolean sharedOnly){joinInvitationDialog(sharedOnly,null);}
     private void joinInvitationDialog(boolean sharedOnly,LanInvitation received){
-        if(modePending||paused||isDestroyed()||isFinishing())return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView note=new TextView(this);note.setText(tr("Paste an invitation from a trusted host. Nothing connects until you confirm."));form.addView(note);
-        EditText token=new EditText(this);token.setSingleLine(true);token.setSaveEnabled(false);
-        token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        token.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(LanInvitation.MAX_LENGTH)});
-        token.setHint(sharedOnly?"CVEDIT1|…":"CVLAN1 / CVEDIT1");form.addView(token);
-        if(received!=null&&(!sharedOnly||received.sharedEditor))token.setText(received.encode());
-        Button paste=new Button(this);paste.setText(tr("Paste invitation"));form.addView(paste);
-        paste.setOnClickListener(v->{
-            ClipData clip=getSystemService(ClipboardManager.class).getPrimaryClip();
-            CharSequence raw=clip==null||clip.getItemCount()!=1?null:clip.getItemAt(0).getText();
-            if(raw==null||raw.length()>LanInvitation.MAX_LENGTH||(sharedOnly?LanInvitation.parseShared(raw.toString()):LanInvitation.parseAny(raw.toString()))==null){
-                token.setError(tr("Invalid or unsupported invitation"));return;
-            }
-            token.setText(raw);
-        });
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Join from invitation")).setView(form)
-            .setPositiveButton(tr("Review invitation"),null).setNegativeButton(tr("Cancel"),null).create();
-        secureDialog(dialog);
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            LanInvitation invite=sharedOnly?LanInvitation.parseShared(token.getText().toString()):LanInvitation.parseAny(token.getText().toString());
-            if(invite==null){token.setError(tr("Invalid or unsupported invitation"));return;}
-            token.setText("");dialog.dismiss();
-            String summary=tr(invite.sharedEditor?"Shared vehicle editor":"LAN driving session")+"\n"+invite.endpoint()+"\n"+tr(invite.protectedRoom()?"Private room (invitation key)":"Open room (not authenticated)")+
-                "\n"+tr("Trusted local network only. Do not expose the port to the Internet.");
-            AlertDialog confirm=new AlertDialog.Builder(this).setTitle(tr("Confirm LAN connection")).setMessage(summary)
-                .setPositiveButton(tr("Join"),(d,w)->{
-                    if(modePending||paused)return;
-                    menuGarage(()->editCommand(invite.sharedEditor?"shared_join":"lan_join",new org.json.JSONArray().put(invite.address).put(invite.port).put(invite.code).toString()));
-                }).setNegativeButton(tr("Cancel"),null).create();
-            secureDialog(confirm);
-        });
+        lanDialogs.joinInvitationDialog(sharedOnly,received);
     }
     private void showLanInvitation(String message){
         String[] fields=message.split("\n",-1);
@@ -3266,62 +3113,7 @@ public final class NativeActivity extends Activity {
         secureDialog(pick);
     }
     private void lanDialog(boolean host,boolean cooperative,int competition){
-        if(!host){directRoomDialog(false,"",27851,false);return;}
-        final boolean match=competition!=0;
-        if(!editing||mapEditing||modePending||paused)return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView warning=new TextView(this);warning.setText("Trusted local network only. TLS 1.3. Open rooms are not authenticated; use a random invitation key for private rooms. Do not forward this port to the Internet. Returning to EDIT or leaving the app disconnects.");
-        form.addView(warning);
-        EditText address=new EditText(this);address.setSingleLine(true);address.setHint("Host IPv4 address");
-        if(!host)form.addView(address);
-        TextView label=new TextView(this);label.setText(tr("TCP port (1024–65535)"));form.addView(label);
-        EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27851");form.addView(port);
-        EditText capacity=new EditText(this);capacity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);capacity.setText((competition==2||competition==5)?"4":match?"2":"8");capacity.setEnabled(!match);
-        final boolean highlandAvailable=!cooperative&&(competition==1||competition==2||competition==5);
-        CheckBox selectedMap=new CheckBox(this);selectedMap.setText(tr(highlandAvailable?"Highland battlefield (256 × 256 m)":"Use selected / imported map"));selectedMap.setEnabled(!match||highlandAvailable);
-        final Spinner cargoRoute=new Spinner(this);
-        if(cooperative){
-            cargoRoute.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
-                tr(new String[]{"Basic cargo delivery","Mixed-surface two-cargo route","Three-cargo logistics route","Two-player cargo relay (change carrier at exchange)","Use selected / imported map"})));
-        }
-        CheckBox advertise=new CheckBox(this);advertise.setText(tr("Advertise room on local network"));advertise.setChecked(true);
-        EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Optional invitation key (64 hex characters)");
-        code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setSaveEnabled(false);form.addView(code);
-        if(host){Button generate=new Button(this);generate.setText(tr("Generate and copy private invitation key"));generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);copySensitive("Room invitation",key);});form.addView(generate);}
-        if(host){
-            Button prepare=new Button(this);prepare.setText(tr("Prepare invitation before hosting"));form.addView(prepare);
-            prepare.setOnClickListener(v->{
-                try{
-                    int selectedPort=Integer.parseInt(port.getText().toString());
-                    String access=code.getText().toString();
-                    if(selectedPort<1024||selectedPort>65535){port.setError(tr("Invalid port"));return;}
-                    if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")){code.setError(tr("Invalid room code"));return;}
-                    offerLanInvitation(selectedPort,access,false);
-                }catch(NumberFormatException ex){port.setError(tr("Invalid port"));}
-            });
-            TextView capacityLabel=new TextView(this);capacityLabel.setText(tr("Maximum players including host (1–8)"));
-            form.addView(capacityLabel);form.addView(capacity);
-            if(cooperative){
-                TextView routeLabel=new TextView(this);routeLabel.setText(tr("Cooperative contract"));form.addView(routeLabel);form.addView(cargoRoute);
-            }else form.addView(selectedMap);
-            form.addView(advertise);
-            TextView note=new TextView(this);note.setText(tr(cooperative?"Selected map must have cargo-only goals.":match?"All players confirm ready in Game actions > Current room. 180 second limit. Service duel has repair credits.":"Sandbox uses map physics, not mission scoring."));form.addView(note);
-        }
-        ScrollView hostScroll=new ScrollView(this);hostScroll.addView(form);
-        secureDialog(new AlertDialog.Builder(this).setTitle(tr(host?(cooperative?"Host LAN cargo co-op":match?"Host LAN match":"Host LAN driving session"):"Join LAN session")).setView(hostScroll).setPositiveButton(tr(host?"Host":"Join"),(d,w)->{
-            try{
-                int p=Integer.parseInt(port.getText().toString());
-                if(p<1024||p>65535){editorMessage("Invalid port");return;}
-                int maxPlayers=host?Integer.parseInt(capacity.getText().toString()):8;
-                if(maxPlayers<1||maxPlayers>8){editorMessage("Invalid player limit");return;}
-                String access=code.getText().toString();
-                if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")){editorMessage("Invalid room code");return;}
-                clearInput();modePending=true;
-                int mapChoice=cooperative?new int[]{0,2,3,4,1}[cargoRoute.getSelectedItemPosition()]:selectedMap.isChecked()?(highlandAvailable?5:1):0;
-                if(host)editCommand(cooperative?"lan_host_coop":competition==1?"lan_host_duel":competition==2?"lan_host_teams":competition==3?"lan_host_service":competition==4?"lan_host_race":competition==5?"lan_host_capture":competition==6?"lan_host_slalom":"lan_host",new org.json.JSONArray().put(p).put(maxPlayers).put(mapChoice).put(advertise.isChecked()?1:0).put(access).toString());
-                else editCommand("lan_join",new org.json.JSONArray().put(address.getText().toString().trim()).put(p).put(access).toString());
-            }catch(NumberFormatException e){editorMessage("Invalid room settings");}
-        }).setNegativeButton(tr("Cancel"),null).create());
+        lanDialogs.lanDialog(host,cooperative,competition);
     }
     private RoomDirectory readRoomDirectory(){
         return RoomDirectory.parse(getSharedPreferences("native_room_directory",MODE_PRIVATE).getString("endpoints",""));
@@ -3485,38 +3277,7 @@ public final class NativeActivity extends Activity {
         });
     }
     private void directRoomDialog(boolean shared,String initialAddress,int initialPort,boolean codeRequired){
-        if(paused||modePending||isFinishing()||isDestroyed())return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
-        menuNote(form,"Trusted local network only. Do not expose the port to the Internet.");
-        menuNote(form,shared?"Shared vehicle editor":"LAN driving session");
-        EditText address=new EditText(this);address.setSingleLine(true);address.setHint(tr("Host IPv4 address"));address.setText(initialAddress);
-        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        address.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(15)});form.addView(address);
-        EditText port=new EditText(this);port.setSingleLine(true);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText(Integer.toString(initialPort));
-        port.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(5)});form.addView(port);
-        EditText code=new EditText(this);code.setSingleLine(true);code.setSaveEnabled(false);code.setHint(tr("Optional invitation key (64 hex characters)"));
-        code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(64)});form.addView(code);
-        if(codeRequired)menuNote(form,"This discovered room reports that an invitation key is required.");
-        menuNote(form,"Invitation keys are never saved in connection history.");
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(shared?"Join shared editor":"Join LAN session")).setView(scroll)
-            .setPositiveButton(tr("Review connection"),null).setNegativeButton(tr("Cancel"),null).create();
-        secureDialog(dialog);
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            String ip=address.getText().toString().trim(),access=code.getText().toString();
-            if(!RoomDirectory.validAddress(ip)){address.setError(tr("Invalid IPv4 address"));return;}
-            int p;try{p=Integer.parseInt(port.getText().toString());}catch(NumberFormatException ex){port.setError(tr("Invalid port"));return;}
-            if(p<1024||p>65535){port.setError(tr("Invalid port"));return;}
-            if((codeRequired&&access.isEmpty())||(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}"))){code.setError(tr("Invalid room code"));return;}
-            code.setText("");dialog.dismiss();
-            String summary=tr(shared?"Shared vehicle editor":"LAN driving session")+"\n"+ip+":"+p+"\n"+
-                tr(access.isEmpty()?"Open room (not authenticated)":"Private room (invitation key)")+"\n"+tr("Trusted local network only. Do not expose the port to the Internet.");
-            secureDialog(new AlertDialog.Builder(this).setTitle(tr("Confirm LAN connection")).setMessage(summary).setPositiveButton(tr("Join"),(d,w)->{
-                if(paused||modePending)return;
-                menuGarage(()->editCommand(shared?"shared_join":"lan_join",new org.json.JSONArray().put(ip).put(p).put(access).toString()));
-            }).setNegativeButton(tr("Cancel"),null).create());
-        });
+        lanDialogs.directRoomDialog(shared,initialAddress,initialPort,codeRequired);
     }
     private void mapBriefing(String raw){
         String[] rows=raw.split("\\n",-1);
@@ -4741,32 +4502,7 @@ public final class NativeActivity extends Activity {
     }
     private void sharedEditorDialog(boolean host,boolean restore){sharedEditorDialog(host,restore,false);}
     private void sharedEditorDialog(boolean host,boolean restore,boolean automatic){
-        if(!host){directRoomDialog(true,"",27853,false);return;}
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView note=new TextView(this);note.setText("Trusted LAN only. Separate editing room. Edits are published explicitly. Merge independent changes by element ID, or preserve your draft before pulling a conflicting revision. The original private draft is kept until you choose to leave and keep the workspace.");form.addView(note);
-        EditText ip=new EditText(this);ip.setSingleLine(true);ip.setHint("Host IPv4");if(!host)form.addView(ip);
-        EditText port=new EditText(this);port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);port.setText("27853");form.addView(port);
-        EditText code=new EditText(this);code.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);code.setHint("Optional 64-hex invitation key");code.setSaveEnabled(false);form.addView(code);
-        if(host){
-            Button generate=new Button(this);generate.setText(tr("Generate and copy invitation"));generate.setOnClickListener(v->{String key=invitationKey();code.setText(key);copySensitive("Editor invitation",key);});form.addView(generate);
-            Button prepare=new Button(this);prepare.setText(tr("Prepare invitation before hosting"));form.addView(prepare);
-            prepare.setOnClickListener(v->{
-                try{
-                    int p=Integer.parseInt(port.getText().toString());String access=code.getText().toString();
-                    if(p<1024||p>65535){port.setError(tr("Invalid port"));return;}
-                    if(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")){code.setError(tr("Invalid room code"));return;}
-                    offerInvitation(p,access,false,true,null);
-                }catch(NumberFormatException ex){port.setError(tr("Invalid port"));}
-            });
-        }
-        secureDialog(new AlertDialog.Builder(this).setTitle(tr(restore?"Restore checkpoint as new room":host?"Host shared editor":"Join shared editor")).setView(form).setPositiveButton(tr(host?"Host":"Join"),(dialog,which)->{
-            try{
-                int p=Integer.parseInt(port.getText().toString());String access=code.getText().toString();
-                if(p<1024||p>65535||(!access.isEmpty()&&!access.matches("[0-9a-fA-F]{64}")))throw new IllegalArgumentException();
-                if(restore)loadSharedRoom(p,access,automatic);
-                else editCommand(host?"shared_host":"shared_join",new org.json.JSONArray().put(host?"":ip.getText().toString().trim()).put(p).put(access).toString());
-            }catch(IllegalArgumentException e){editorMessage("Invalid shared editor settings");}
-        }).setNegativeButton(tr("Cancel"),null).create());
+        lanDialogs.sharedEditorDialog(host,restore,automatic);
     }
     private boolean libraryBusy;
     private long replacementGeneration;
