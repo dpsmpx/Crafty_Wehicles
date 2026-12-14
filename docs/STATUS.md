@@ -108,3 +108,5 @@ CV-OPT-17 CI 49143188791 success. CV-OPT-18 reduces repeated wheel geometry, ter
 CV-OPT-18 CI 49144286501 success (4/4). CV-OPT-19 optimizes energy topology/telemetry, logic lookup and thermal summaries; tests added. CI pending, main unchanged, no release.
 
 CV-OPT-19 CI 49148002872 success (4/4). CV-OPT-20 optimizes durability and fracture geometry/ownership, extends conservation and parity tests. CI pending, main unchanged, no release.
+
+OPT-31 CI 49244238812 success (4/4), candidate ZIP 14,263,419 B; publish skipped. OPT-32 integrates S14 with OPT-31 (already includes SUS-04B), adds semantic equipment refresh and drag deferral, pending combined CI. Main remains 44ffdd3. See OPT_INTEGRATION and UI_REDESIGN. No physical acceptance or release.

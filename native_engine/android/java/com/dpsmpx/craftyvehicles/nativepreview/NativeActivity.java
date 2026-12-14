@@ -97,6 +97,7 @@ public final class NativeActivity extends Activity {
     private int layoutBaseSide;
     private EquipmentPanelModel liveEquipment;
     private int equipmentPage;
+    private boolean equipmentRefreshPending;
     private String liveEquipmentWire="";
     private HudState currentHud;
     private boolean liveReportHidden; // opt-in for this session; errors and editor reports remain visible
@@ -766,6 +767,7 @@ public final class NativeActivity extends Activity {
         int flags=editing?0:currentHud==null?HudState.DRIVING:currentHud.flags;
         if(!force&&flags==renderedGameFlags)return;
         renderedGameFlags=flags;
+        equipmentRefreshPending=false;
         // The five drive views remain attached: a capability update must not cancel held pedals.
         for(String id:new java.util.ArrayList<>(controlButtons.keySet()))if(!id.startsWith("drive:")){
             driveRow.removeView(controlButtons.remove(id));
@@ -845,11 +847,18 @@ public final class NativeActivity extends Activity {
         Button b=hold(key,bit);controlButtons.put("drive:"+key,b);driveRow.addView(b);
     }
     private void acceptEquipment(String wire,long generation){
-        if(!equipmentContext(generation)||wire.equals(liveEquipmentWire))return;
+        if(!equipmentContext(generation))return;
+        if(wire==null)wire="";
+        if(wire.equals(liveEquipmentWire))return;
         EquipmentPanelModel previous=liveEquipment;
-        liveEquipmentWire=wire;liveEquipment=EquipmentPanelModel.parse(wire);
-        equipmentPage=liveEquipment==null?0:liveEquipment.preservePage(previous,equipmentPage);
-        if(layoutEditing&&!editing&&dragButton==null)refreshQuickActions(true,true);else refreshQuickActions(true);
+        liveEquipmentWire=wire;
+        EquipmentPanelModel next=EquipmentPanelModel.parse(wire);
+        if(previous==null?next==null:previous.sameInventory(next))return;
+        liveEquipment=next;
+        equipmentPage=next==null?0:next.preservePage(previous,equipmentPage);
+        // Keep the tracked pointer's view attached until the drag ends.
+        if(layoutEditing&&!editing&&dragButton!=null){equipmentRefreshPending=true;return;}
+        if(layoutEditing&&!editing)refreshQuickActions(true,true);else refreshQuickActions(true);
         updateLayoutPageButton();
     }
     private void clearInput(){
@@ -1002,7 +1011,13 @@ public final class NativeActivity extends Activity {
                 else Toast.makeText(this,tr("Control overlaps another button"),Toast.LENGTH_SHORT).show();
             }
             if(editing&&editorStateBits!=renderedEditorBits)refreshEditorToolbar(false);
-            else if(!editing&&layoutEditing&&liveEquipment!=null)updateLayoutPageButton();
+            else if(!editing&&layoutEditing){
+                if(equipmentRefreshPending){
+                    refreshQuickActions(true,true);
+                    if(selectedControl!=null&&!controlButtons.containsKey(selectedControl))selectedControl=null;
+                    updateLayoutSizeButtons();
+                }else updateLayoutPageButton();
+            }
         }
         return true;
     }
@@ -1438,7 +1453,7 @@ public final class NativeActivity extends Activity {
             editorHint.setText(tr("JSON copied"));return;
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
-            finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";equipmentPage=0;
+            finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";equipmentPage=0;equipmentRefreshPending=false;
             ++runUiGeneration;closeBluetoothInvitation();closeInvitationQr();closeEquipmentPanel();closeActiveRoomPanel();
             closePartBrowser();closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
             currentHud=null;hudText.clear();if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
@@ -4358,7 +4373,7 @@ public final class NativeActivity extends Activity {
         super.onResume();synchronized(cameraLock){reset=true;}paused=false;view.onResume();applyAudioSettings();
     }
     @Override protected void onPause(){
-        finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";equipmentPage=0;
+        finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";equipmentPage=0;equipmentRefreshPending=false;
         if(videoCancel!=null)videoCancel.set(true);
         closeBluetoothInvitation();closeWifiDirect();closeInvitationQr();
         cancelReplacement();
