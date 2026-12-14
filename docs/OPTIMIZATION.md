@@ -114,3 +114,6 @@ OPT-26 CI 49219532479: Linux host (including signed Ubuntu APT fix) and Windows 
 
 ## CV-OPT-28
 OPT-27 CI 49228886303 success (4/4), Linux APT and Android compile fixes verified. Extract equipment dialog/page presentation, game/map HUD renderer, overflow rail, camera/controller dialogs. Keep live generation/mode guards, original source buttons, camera lock, input and native ownership in Activity. Update integration evidence for five ZIP artifacts. No release or runtime performance claim. Full CI pending.
+
+## CV-OPT-29
+OPT-28 CI 49232528533 success (4/4). Extract room browser/discovery presentation, active game/shared workspace panel, secure invitation QR. Keep process-wide scan and per-panel stale-result guards, native proof validation, confirmation, fresh history read/write, Activity lifecycle and JNI ownership. Refresh structural inventory. Full CI pending; no new dependencies, no release or measured performance claim.

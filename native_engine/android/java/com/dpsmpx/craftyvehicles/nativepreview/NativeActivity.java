@@ -257,16 +257,10 @@ public final class NativeActivity extends Activity {
     private final java.util.Map<Button,Integer> driveBits=new java.util.HashMap<>();
     private final java.util.ArrayList<Button> hiddenDirectActions=new java.util.ArrayList<>();
     private volatile boolean paused=true;
-    private boolean discovering;
-    private static final RoomDirectory.Scan roomScan=new RoomDirectory.Scan();
-    private RoomDirectory.Filter roomFilter=RoomDirectory.Filter.ALL;
-    private int discoveryGeneration;
-    private AlertDialog roomBrowser;
-    private AlertDialog activeRoomPanel;
+
+
     private RoomDirectory.Endpoint pendingRoom;
-    private java.util.List<RoomDirectory.Found> discoveredRooms=java.util.Collections.emptyList();
-    private boolean roomScanDone;
-    private String roomScanStatus="";
+
     private volatile int joinGeneration;
     private boolean joinActive;
     private AlertDialog joinProgress;
@@ -2505,10 +2499,8 @@ public final class NativeActivity extends Activity {
             });
         });
     }
-    private AlertDialog invitationQrDialog;
-    private void closeInvitationQr(){
-        if(invitationQrDialog!=null){AlertDialog old=invitationQrDialog;invitationQrDialog=null;old.dismiss();}
-    }
+    private final InvitationQrDialog invitationQr=new InvitationQrDialog(this,this::tr,this::menuNote);
+    private void closeInvitationQr(){invitationQr.closeInvitationQr();}
     private void showInvitationQr(LanInvitation invite,boolean active,boolean shared,String proof,int generation,long run){
         withCurrentInvitation(invite,active,shared,proof,generation,run,()->displayInvitationQr(invite));
     }
@@ -2526,20 +2518,7 @@ public final class NativeActivity extends Activity {
             });
         });
     }
-    private void displayInvitationQr(LanInvitation invite){
-        closeInvitationQr();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        menuNote(form,invite.endpoint());
-        menuNote(form,"Scan with another device, copy the text, then review the invitation in Crafty Vehicles.");
-        if(invite.protectedRoom())menuNote(form,"Invitation includes the private room key. Share only with intended players.");
-        form.addView(new com.dpsmpx.craftyvehicles.ui.InvitationQrView(this,invite,tr("Invitation QR code")));
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Invitation QR code")).setView(scroll).setPositiveButton(tr("Close"),null).create();
-        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        invitationQrDialog=dialog;
-        dialog.setOnDismissListener(d->{if(invitationQrDialog==dialog)invitationQrDialog=null;});
-        dialog.show();
-    }
+    private void displayInvitationQr(LanInvitation invite){invitationQr.displayInvitationQr(invite);}
     private void offerInvitation(int actualPort,String key,boolean active,boolean shared,String proof){
         final int generation=sharedInvitationGeneration;
         final long run=runUiGeneration;
@@ -2590,12 +2569,12 @@ public final class NativeActivity extends Activity {
     private void saveRoomDirectory(RoomDirectory directory){
         getSharedPreferences("native_room_directory",MODE_PRIVATE).edit().putString("endpoints",directory.encode()).apply();
     }
-    private void cancelRoomScan(){roomScan.cancel();++discoveryGeneration;discovering=false;}
-    private void closeRoomBrowser(){
-        cancelRoomScan();
-        if(roomBrowser!=null){AlertDialog old=roomBrowser;roomBrowser=null;old.dismiss();}
-        discoveredRooms=java.util.Collections.emptyList();roomScanDone=false;roomScanStatus="";
-    }
+    private final RoomBrowserPanel roomsPanel=new RoomBrowserPanel(this,this::tr,()->hud,
+        ()->!paused&&!modePending&&!isFinishing()&&!isDestroyed(),()->!paused&&!modePending,()->!paused&&!isFinishing()&&!isDestroyed(),
+        this::clearInput,this::joinInvitationDialog,()->openBluetoothInvitation(null),this::openWifiDirect,this::directRoomDialog,
+        this::readRoomDirectory,this::saveRoomDirectory,token->discoverLan(RoomDirectory.broadcastTargets(),token),
+        this::menuButton,this::menuAction,this::menuRow,this::menuNote);
+    private void closeRoomBrowser(){roomsPanel.closeRoomBrowser();}
     private BluetoothInvitationPanel bluetoothInvitationPanel;
     private void closeBluetoothInvitation(){
         if(bluetoothInvitationPanel!=null){BluetoothInvitationPanel old=bluetoothInvitationPanel;bluetoothInvitationPanel=null;old.close();}
@@ -2658,93 +2637,7 @@ public final class NativeActivity extends Activity {
         else Toast.makeText(this,tr("Open Wi-Fi Direct again after granting permission. Normal LAN remains available."),Toast.LENGTH_LONG).show();
     }
     private void findLanRooms(){showRoomBrowser(true);}
-    private void showRoomBrowser(boolean scan){
-        if(paused||modePending||isFinishing()||isDestroyed())return;
-        closeRoomBrowser();clearInput();roomFilter=RoomDirectory.Filter.ALL;
-        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setPadding(dp(8),dp(6),dp(8),dp(6));
-        shell.setBackgroundColor(CvPalette.BACKGROUND);
-        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(body);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Join room")).setView(shell).setNegativeButton(tr("Close"),null).create();
-        roomBrowser=dialog;
-        dialog.setOnDismissListener(d->{if(roomBrowser==dialog){roomBrowser=null;cancelRoomScan();discoveredRooms=java.util.Collections.emptyList();}});
-        renderRoomBrowser(body,dialog);dialog.show();
-        if(dialog.getWindow()!=null){
-            int available=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
-            dialog.getWindow().setLayout(-1,Math.max(dp(180),available));
-        }
-        if(scan)scanRoomBrowser(body,dialog);
-    }
-    private void renderRoomBrowser(LinearLayout body,AlertDialog owner){
-        if(roomBrowser!=owner)return;
-        body.removeAllViews();
-        menuNote(body,"Trusted local network only. Do not expose the port to the Internet.");
-        menuAction(body,"Join from invitation",()->{closeRoomBrowser();joinInvitationDialog();},true);
-        menuAction(body,"Receive Bluetooth invitation",()->openBluetoothInvitation(null),false);
-        menuAction(body,"Wi-Fi Direct (experimental)",()->openWifiDirect(),false);
-        menuRow(body,"Direct game IP",()->{closeRoomBrowser();directRoomDialog(false,"",27851,false);},
-            "Direct shared editor IP",()->{closeRoomBrowser();directRoomDialog(true,"",27853,false);});
-        if(discovering){
-            menuNote(body,"Searching local IPv4 network…");
-            menuAction(body,"Cancel search",()->{cancelRoomScan();roomScanDone=false;renderRoomBrowser(body,owner);},false);
-        }else menuAction(body,"Find LAN rooms",()->scanRoomBrowser(body,owner),false);
-        menuRow(body,"All rooms",()->{roomFilter=RoomDirectory.Filter.ALL;renderRoomBrowser(body,owner);},
-            "Game rooms",()->{roomFilter=RoomDirectory.Filter.GAME;renderRoomBrowser(body,owner);});
-        menuAction(body,"Shared editor rooms",()->{roomFilter=RoomDirectory.Filter.EDITOR;renderRoomBrowser(body,owner);},false);
-        if(roomScanDone){
-            menuNote(body,"Discovered LAN rooms (unverified)");
-            if(discoveredRooms.isEmpty())menuNote(body,roomScanStatus.isEmpty()?"No rooms found. Check local network or use direct IP.":roomScanStatus);
-            java.util.List<RoomDirectory.Found> visible=RoomDirectory.filtered(discoveredRooms,roomFilter);
-            if(!discoveredRooms.isEmpty()&&visible.isEmpty())menuNote(body,"No rooms match the filter");
-            for(RoomDirectory.Found room:visible){
-                RoomDirectory.Endpoint e=room.endpoint;
-                menuNote(body,e.display()+" · "+tr(room.mode)+" · "+room.players+"/"+room.capacity+
-                    (room.players==room.capacity?" · "+tr("Room reports full"):""));
-                menuAction(body,tr("Join")+" · "+tr(e.protectedRoom?"Private room (invitation key)":"Open room (not authenticated)"),()->{
-                    closeRoomBrowser();directRoomDialog(e.shared,e.ip,e.port,e.protectedRoom);
-                },false);
-            }
-        }
-        RoomDirectory.HistoryGroups history=new RoomDirectory.HistoryGroups(readRoomDirectory().entries);
-        menuNote(body,"Saved endpoints — last successful connection, not current availability");
-        if(history.isEmpty())menuNote(body,"No successful connections recorded");
-        for(boolean favorite:new boolean[]{true,false}){
-            java.util.List<RoomDirectory.Recent> group=history.group(favorite);
-            if(!group.isEmpty())menuNote(body,favorite?"Favorites":"Recent connections");
-            for(RoomDirectory.Recent item:group){
-                RoomDirectory.Endpoint e=item.endpoint;
-                menuNote(body,e.display()+" · "+tr(e.shared?"Shared vehicle editor":"LAN driving session"));
-                menuNote(body,tr(e.protectedRoom?"Last connection was private":"Last connection was open"));
-                LinearLayout row=new LinearLayout(this);
-                Button join=menuButton("Join",()->{closeRoomBrowser();directRoomDialog(e.shared,e.ip,e.port,false);},false);
-                row.addView(join,new LinearLayout.LayoutParams(0,-2,1));
-                Button star=menuButton(item.favorite?"Remove from favorites":"Add to favorites",()->{
-                    RoomDirectory latest=readRoomDirectory();latest.toggle(e.id());saveRoomDirectory(latest);renderRoomBrowser(body,owner);
-                },false);row.addView(star,new LinearLayout.LayoutParams(0,-2,2));
-                Button remove=menuButton("Remove",()->{
-                    RoomDirectory latest=readRoomDirectory();latest.remove(e.id());saveRoomDirectory(latest);renderRoomBrowser(body,owner);
-                },false);row.addView(remove,new LinearLayout.LayoutParams(0,-2,1));body.addView(row);
-            }
-        }
-        if(!history.isEmpty())menuAction(body,"Clear non-favorite history",()->new AlertDialog.Builder(this)
-            .setMessage(tr("Clear recent connections while keeping favorites?")).setPositiveButton(tr("Clear"),(d,w)->{
-                RoomDirectory latest=readRoomDirectory();latest.clearRecent();saveRoomDirectory(latest);renderRoomBrowser(body,owner);
-            }).setNegativeButton(tr("Cancel"),null).show(),false);
-    }
-    private void scanRoomBrowser(LinearLayout body,AlertDialog owner){
-        if(roomBrowser!=owner||paused||discovering||modePending)return;
-        discovering=true;roomScanDone=false;roomScanStatus="";discoveredRooms=java.util.Collections.emptyList();
-        final int generation=++discoveryGeneration;renderRoomBrowser(body,owner);
-        roomScan.start(token->discoverLan(RoomDirectory.broadcastTargets(),token),result->{
-            java.util.List<RoomDirectory.Found> rows=RoomDirectory.discovery(result);
-            runOnUiThread(()->{
-                if(generation!=discoveryGeneration||roomBrowser!=owner||paused||isFinishing()||isDestroyed())return;
-                discovering=false;roomScanDone=true;discoveredRooms=rows;
-                if(result!=null&&result.startsWith("ERROR:"))roomScanStatus="LAN discovery unavailable";
-                renderRoomBrowser(body,owner);
-            });
-        });
-    }
+    private void showRoomBrowser(boolean scan){roomsPanel.showRoomBrowser(scan);}
     private void directRoomDialog(boolean shared,String initialAddress,int initialPort,boolean codeRequired){
         lanDialogs.directRoomDialog(shared,initialAddress,initialPort,codeRequired);
     }
@@ -3230,124 +3123,15 @@ public final class NativeActivity extends Activity {
         if(!editing||mapEditing||modePending||paused)return;
         clearInput();editCommand("shared_ui","");
     }
-    private void closeActiveRoomPanel(){
-        if(activeRoomPanel!=null){AlertDialog old=activeRoomPanel;activeRoomPanel=null;old.dismiss();}
-    }
-    private void panelAction(LinearLayout body,String label,Runnable action,boolean primary,boolean enabled){
-        Button b=menuButton(label,()->{closeActiveRoomPanel();action.run();},primary);b.setEnabled(enabled);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(4),dp(3),dp(4),dp(3));body.addView(b,lp);
-    }
-    private LinearLayout createRoomPanel(String title){
-        closeActiveRoomPanel();clearInput();
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(8),dp(4),dp(8),dp(8));
-        ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(title)).setView(scroll).setNegativeButton(tr("Close"),null).create();
-        activeRoomPanel=dialog;dialog.setOnDismissListener(d->{if(activeRoomPanel==dialog)activeRoomPanel=null;});
-        dialog.show();return body;
-    }
-    private void sharedConfirm(String message,String command){
-        new AlertDialog.Builder(this).setMessage(tr(message)).setPositiveButton(tr("Continue"),(d,w)->{
-            if(editing&&!mapEditing&&!paused&&!modePending)editCommand(command,"");
-        }).setNegativeButton(tr("Cancel"),null).show();
-    }
-    private void showSharedWorkspace(String raw){
-        ActiveRoom.Shared room=ActiveRoom.Shared.parse(raw);if(room==null)return;
-        LinearLayout body=createRoomPanel("Shared vehicle editor");
-        if(!room.active()){
-            menuNote(body,"Private workspace — not connected");
-            panelAction(body,"Host shared draft",()->sharedEditorDialog(true),true,true);
-            panelAction(body,"Join shared draft",()->directRoomDialog(true,"",27853,false),false,true);
-            panelAction(body,"Join shared editor from invitation",()->joinInvitationDialog(true),false,true);
-            menuNote(body,"Room checkpoints");
-            panelAction(body,"Host: restore saved room",()->sharedEditorDialog(true,true),false,true);
-            panelAction(body,"Host: restore automatic checkpoint",()->sharedEditorDialog(true,true,true),false,true);
-            return;
-        }
-        menuNote(body,tr(room.host()?"Host":"Guest")+" · "+tr(room.ready?"Connected":room.reconnecting?"Reconnecting":"Not connected"));
-        menuNote(body,tr("Room revision")+": "+room.revision+" | "+tr("Local base")+": "+room.base);
-        if(room.host())menuNote(body,tr("Participants")+": "+room.participants);
-        if(room.pending)menuNote(body,"Waiting for room acknowledgment");
-        if(room.pull)menuNote(body,"Pull required — preserve unpublished work");
-        menuNote(body,room.status);
-        panelAction(body,"Refresh room status",()->sharedEditorMenu(),false,true);
-        menuNote(body,"Synchronization");
-        panelAction(body,"Publish local edits",()->editCommand("shared_publish",""),true,room.publish());
-        panelAction(body,"Merge independent edits",()->editCommand("shared_merge",""),false,room.publish());
-        panelAction(body,"Pull latest (replace workspace)",()->sharedConfirm("Replace local workspace with the latest room revision? Unpublished changes will be lost.","shared_pull"),false,room.pullLatest());
-        panelAction(body,room.automatic?"Disable automatic sync":"Enable automatic sync",()->editCommand("shared_auto",""),false,room.automatic||room.publish());
-        if(room.host()){
-            menuNote(body,"Host controls");
-            panelAction(body,"Share shared editor invitation",()->editCommand("shared_invitation",""),false,room.ready);
-            panelAction(body,"Host: undo published revision",()->sharedConfirm("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.","shared_undo"),false,room.ready);
-            panelAction(body,"Host: redo published revision",()->sharedConfirm("Change the shared room history? All participants receive a new revision. Local workspaces remain unchanged until pulled.","shared_redo"),false,room.ready);
-            panelAction(body,"Host: save room checkpoint",()->new AlertDialog.Builder(this)
-                .setMessage(tr("Save the published room draft? This replaces the previous room checkpoint, not your personal blueprints. Unpublished edits are excluded."))
-                .setPositiveButton(tr("Save"),(d,w)->saveSharedRoom()).setNegativeButton(tr("Cancel"),null).show(),false,room.ready);
-            panelAction(body,"Host: toggle automatic checkpoint",()->toggleAutoCheckpoint(),false,room.ready);
-        }
-        menuNote(body,"Leave room");
-        panelAction(body,"Leave and keep local draft",()->sharedConfirm("Disconnect and keep this local workspace as your draft?","shared_keep"),false,true);
-        panelAction(body,"Leave and restore original draft",()->sharedConfirm("Disconnect and discard workspace changes? Your original private draft will be restored.","shared_leave"),false,true);
-    }
-    private void showActiveGameRoom(String raw){
-        ActiveRoom.Game room=ActiveRoom.Game.parse(raw);if(room==null)return;
-        LinearLayout body=createRoomPanel("Current room");
-        menuNote(body,tr(room.host?"Host":"Guest")+" · "+tr(room.status)+" · "+tr(room.mode()));
-        if(room.capacity>0)menuNote(body,tr("Players")+": "+room.players.size()+"/"+room.capacity);
-        else menuNote(body,"Waiting for room roster");
-        if(room.competition>0){
-            menuNote(body,tr("Round")+" "+room.round+" · "+tr(room.phaseLabel()));
-            if(room.countdown>0)menuNote(body,tr("Start in")+" "+((room.countdown+119)/120)+" s");
-            panelAction(body,room.voted()?"LAN cancel ready":"LAN ready / rematch",()->editCommand(room.voted()?"lan_unready":"lan_ready",""),true,room.canVote());
-            panelAction(body,"LAN scoreboard",()->editCommand("lan_results",""),false,room.connected);
-            panelAction(body,"LAN match history",()->editCommand("lan_history",""),false,room.connected);
-        }
-        panelAction(body,"Refresh room status",()->editCommand("lan_room_ui",""),false,true);
-        if(room.competition==0&&!room.cooperative){
-            menuNote(body,"Room layout");
-            panelAction(body,"Save room layout as map",()->saveLanRoomLayout(),false,room.connected);
-            panelAction(body,"Copy room layout JSON",()->captureRoomLayout(null,true),false,room.connected);
-            if(room.host){
-                panelAction(body,"Host world objects",()->lanSandboxMenu(true),false,room.connected);
-                panelAction(body,"Disable guest building",()->editCommand("lan_build_deny",""),false,room.connected);
-                panelAction(body,"Allow guest building",()->{
-                    new AlertDialog.Builder(this).setMessage(tr("Allow all connected and future guests to place temporary world objects? Only the host can remove them."))
-                        .setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Apply"),(d,w)->editCommand("lan_build_allow","")).show();
-                },false,room.connected);
-                panelAction(body,"Save constructed room layout",()->saveLanRoomLayout(true),false,room.connected);
-                panelAction(body,"Copy constructed room JSON",()->captureRoomLayout(null,true,true),false,room.connected);
-            }else{
-                menuNote(body,room.guestBuild?"Guest building allowed":"Guest building disabled");
-                if(room.buildStatus>0)menuNote(body,new String[]{"","Build request pending","Build request accepted","Build request refused"}[room.buildStatus]);
-                panelAction(body,"Guest world objects",()->lanSandboxMenu(false),false,room.connected&&room.guestBuild&&room.buildStatus!=1);
-                panelAction(body,"Synchronize constructed room layout",()->editCommand("lan_layout_sync",""),false,room.connected);
-                panelAction(body,"Save constructed room layout",()->saveLanRoomLayout(true),false,room.connected);
-                panelAction(body,"Copy constructed room JSON",()->captureRoomLayout(null,true,true),false,room.connected);
-            }
-        }
-        menuNote(body,"Players");
-        for(ActiveRoom.Player player:room.players){
-            String name="#"+player.id+(player.id==room.local?" · "+tr("You"):"")+(player.team>0?" · "+tr("Team")+" "+player.team:"");
-            String state=player.detached?"Reconnecting":player.ready?"Ready":"Not ready";
-            menuNote(body,name+" | "+tr(state));
-            if(room.admin()&&room.competition==0&&!room.cooperative&&player.id!=room.local){
-                panelAction(body,tr(player.canBuild?"Disable player building":"Allow player building")+" #"+player.id,()->{
-                    if(!editing&&!paused&&!modePending)editCommand(player.canBuild?"lan_build_player_deny":"lan_build_player_allow",Integer.toString(player.id));
-                },false,true);
-            }
-            if(room.canKick(player))panelAction(body,tr("Remove player")+" #"+player.id,()->new AlertDialog.Builder(this)
-                .setMessage(tr("Remove player without reconnect reservation?")+" #"+player.id)
-                .setPositiveButton(tr("Remove"),(d,w)->{if(!editing&&!paused&&!modePending)editCommand("lan_kick",Integer.toString(player.id));})
-                .setNegativeButton(tr("Cancel"),null).show(),false,true);
-        }
-        if(room.admin()){
-            menuNote(body,"Host controls");
-            panelAction(body,room.lock==1?"Unlock admission":"Lock admission",()->editCommand(room.lock==1?"lan_unlock":"lan_lock",""),false,true);
-            panelAction(body,"Share LAN invitation",()->editCommand("lan_invitation",""),false,room.lock==0);
-            panelAction(body,"Local room administration",()->editCommand("lan_admin",""),false,true);
-        }
-        panelAction(body,"Leave room",()->menuGarage(()->{}),false,true);
-    }
+    private final ActiveRoomPanel activeRooms=new ActiveRoomPanel(this,this::tr,
+        ()->editing&&!mapEditing&&!paused&&!modePending,()->!editing&&!paused&&!modePending,
+        this::clearInput,mode->sharedEditorDialog(true,mode!=0,mode==2),()->directRoomDialog(true,"",27853,false),
+        ()->joinInvitationDialog(true),this::sharedEditorMenu,this::saveSharedRoom,this::toggleAutoCheckpoint,
+        this::saveLanRoomLayout,live->captureRoomLayout(null,true,live),this::lanSandboxMenu,()->menuGarage(()->{}),
+        this::editCommand,this::menuButton,this::menuNote);
+    private void closeActiveRoomPanel(){activeRooms.closeActiveRoomPanel();}
+    private void showSharedWorkspace(String raw){activeRooms.showSharedWorkspace(raw);}
+    private void showActiveGameRoom(String raw){activeRooms.showActiveGameRoom(raw);}
     private void sharedEditorDialog(boolean host){sharedEditorDialog(host,false);}
     private AtomicFile sharedRoomFile(){return new AtomicFile(new File(getFilesDir(),"native-shared-room.json"));}
     private AtomicFile autoRoomFile(){return new AtomicFile(new File(getFilesDir(),"native-shared-room-auto.bin"));}
