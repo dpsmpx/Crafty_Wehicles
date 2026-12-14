@@ -92,9 +92,7 @@ public final class NativeActivity extends Activity {
     private Button layoutButton,layoutMinus,layoutPlus,layoutPageButton;
     private String selectedControl;
     private int controlOverflow;
-    private HorizontalScrollView overflowRail;
-    private LinearLayout overflowActions;
-    private final java.util.List<Button> overflowSources=new java.util.ArrayList<>();
+
 
     private int layoutBaseSide;
     private EquipmentPanelModel liveEquipment;
@@ -102,7 +100,7 @@ public final class NativeActivity extends Activity {
     private String liveEquipmentWire="";
     private HudState currentHud;
     private boolean liveReportHidden; // opt-in for this session; errors and editor reports remain visible
-    private AlertDialog equipmentPanel;
+
     private volatile long runUiGeneration;
     private GameMetricStrip metricStrip;
     private HudDockRow metricsDock,reportDock;
@@ -736,32 +734,16 @@ public final class NativeActivity extends Activity {
             detailsScroll.setCompact(false);detailsScroll.setDocked(false);detailsScroll.setVisibility(View.VISIBLE);refreshQuickActions(false);
         }
     }
+    private final GameHudPresenter hudPresenter=new GameHudPresenter(this::tr,this::applyButtonLabel);
     private void refreshHudChrome(){
         if(fps==null)return;
-        int flags=currentHud==null?0:currentHud.flags;
-        ReplayStatus recording=replayStatus;
-        String rec=recording!=null&&recording.active()?ReplayStatus.clock(recording.duration):"";
-        String label=HudState.header(tr(HudState.workspace(editing,mapEditing,flags)),latestFps,showFps,rec);
-        if(editing){
-            int kind=mapEditing?1:0;
-            label+="\n"+tr(draftStatus[kind]);
-            if(draftBackedUp[kind])label+=" · "+tr("Recovery current");
-        }
-        if(!label.contentEquals(fps.getText()))fps.setText(label);
-        if(modeButton!=null){
-            String key=HudState.modeAction(editing,mapEditing);
-            if(!key.equals(modeButton.getTag()))applyButtonLabel(modeButton,key);
-        }
+        int kind=mapEditing?1:0;
+        hudPresenter.chrome(fps,modeButton,currentHud,replayStatus,editing,mapEditing,latestFps,showFps,
+            editing?draftStatus[kind]:"",editing&&draftBackedUp[kind]);
     }
     private void renderGameHud(HudState state){
         latestFps=state.fps;refreshHudChrome();
-        if(metricStrip!=null)metricStrip.render(editing?null:state.metrics,this::tr);
-        detailsScroll.setCompact(!editing);
-        detailsScroll.setDocked(true);
-        String game=hudText.render(state,russian);
-        if(!game.contentEquals(status.getText()))status.setText(game);
-        int visibility=game.isEmpty()||(!editing&&liveReportHidden)?View.GONE:View.VISIBLE;
-        if(detailsScroll.getVisibility()!=visibility)detailsScroll.setVisibility(visibility);
+        hudPresenter.game(state,metricStrip,detailsScroll,status,hudText,editing,russian,liveReportHidden);
     }
     private final HudDetailsDialogs hudDialogs=new HudDetailsDialogs(this,this::tr,this::tr);
     private void showHudDetails(){
@@ -850,12 +832,8 @@ public final class NativeActivity extends Activity {
     private void showEquipmentPages(){
         if(editing||paused||modePending||dragButton!=null||liveEquipment==null||liveEquipment.pageCount()<2)return;
         final EquipmentPanelModel model=liveEquipment;final long generation=runUiGeneration;
-        String[] pages=new String[model.pageCount()];
-        for(int i=0;i<pages.length;i++){String ids=model.pageModules(i);pages[i]=(i+1)+"/"+pages.length+(ids.isEmpty()?"":" · #"+ids);}
         if(!layoutEditing)clearInput();
-        new AlertDialog.Builder(this).setTitle(tr("Equipment pages")).setSingleChoiceItems(pages,equipmentPage,(d,i)->{
-            d.dismiss();if(equipmentContext(generation)&&liveEquipment==model)selectEquipmentPage(model,i);
-        }).setNegativeButton(tr("Cancel"),null).show();
+        equipmentDialogs.pages(model,equipmentPage,i->{if(equipmentContext(generation)&&liveEquipment==model)selectEquipmentPage(model,i);});
     }
     private void addControl(String id,String label,String detail,Runnable action){
         HudIconButton button=new HudIconButton(this);
@@ -984,20 +962,11 @@ public final class NativeActivity extends Activity {
         renderOverflow(plan.rail?missing:java.util.Collections.emptyList());
         updateLayoutSizeButtons();
     }
+    private final HudOverflowPanel overflowPanel=new HudOverflowPanel(this,this::tr);
     private void renderOverflow(java.util.List<Button> missing){
-        if(overflowRail==null)return;
-        overflowRail.setVisibility(missing.isEmpty()?View.GONE:View.VISIBLE);
-        if(overflowSources.equals(missing))return;
-        overflowSources.clear();overflowSources.addAll(missing);overflowActions.removeAllViews();
-        for(Button original:missing){
-            HudIconButton copy=new HudIconButton(this);((HudIconButton)original).copyPresentation(copy);
-            copy.setMinimumWidth(dp(48));copy.setMinWidth(0);copy.setMinimumHeight(dp(48));copy.setTextSize(11);copy.setMaxLines(2);copy.setPadding(dp(2),0,dp(2),0);
-            CvUiStyle.button(copy,dp(24),dp(1),touchLayout.alpha(),false,false);
-            copy.setOnClickListener(v->{if(!layoutEditing&&equipmentContext(runUiGeneration)&&controlButtons.containsValue(original))original.performClick();});
-            if(original.isLongClickable())copy.setOnLongClickListener(v->!layoutEditing&&controlButtons.containsValue(original)&&original.performLongClick());
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(64),dp(48));lp.setMargins(dp(2),dp(2),dp(2),dp(2));overflowActions.addView(copy,lp);
-        }
-        overflowRail.setContentDescription(tr("Additional direct controls")+" · "+missing.size());
+        overflowPanel.render(missing,touchLayout.alpha(),original->{
+            if(!layoutEditing&&equipmentContext(runUiGeneration)&&controlButtons.containsValue(original))original.performClick();
+        },original->!layoutEditing&&controlButtons.containsValue(original)&&original.performLongClick());
     }
     private FrameLayout controlSurface(){return editing?editorFloating:driveRow;}
     private java.util.Map<String,Button> activeControlButtons(){return editing?editorFloatButtons:controlButtons;}
@@ -2413,9 +2382,9 @@ public final class NativeActivity extends Activity {
         if(editing||modePending||paused)return;
         clearInput();editCommand("equipment_ui","");
     }
-    private void closeEquipmentPanel(){
-        if(equipmentPanel!=null){AlertDialog old=equipmentPanel;equipmentPanel=null;old.dismiss();}
-    }
+    private final EquipmentDialogs equipmentDialogs=new EquipmentDialogs(this,this::tr,()->hud,
+        this::clearInput,payload->editCommand("equipment_ui_apply",payload),this::menuButton,this::menuAction,this::menuNote);
+    private void closeEquipmentPanel(){equipmentDialogs.closeEquipmentPanel();}
     private boolean equipmentContext(long generation){
         return generation==runUiGeneration&&!editing&&!paused&&!modePending&&!menuVisible()&&handle!=0&&!isDestroyed()&&!isFinishing();
     }
@@ -2423,52 +2392,7 @@ public final class NativeActivity extends Activity {
         final EquipmentPanelModel data=EquipmentPanelModel.parse(message);
         final long generation=runUiGeneration;
         if(data==null||!equipmentContext(generation))return;
-        closeEquipmentPanel();clearInput();
-        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setPadding(dp(8),dp(6),dp(8),dp(6));
-        shell.setBackgroundColor(CvPalette.BACKGROUND);
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title=new TextView(this);title.setTextColor(CvPalette.TEXT);title.setTextSize(20);title.setTypeface(null,Typeface.BOLD);
-        header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
-        final Runnable[] overview=new Runnable[1];
-        Button back=menuButton("Back",()->overview[0].run(),false);header.addView(back);shell.addView(header);
-        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.function.Consumer<EquipmentPanelModel.Action> execute=action->{
-            if(!equipmentContext(generation))return;
-            closeEquipmentPanel();editCommand("equipment_ui_apply",data.payload(action));
-        };
-        java.util.function.Consumer<EquipmentPanelModel.Module> openModule=module->{
-            if(!equipmentContext(generation))return;
-            body.removeAllViews();title.setText(tr(module.kind.label)+" #"+module.id);back.setVisibility(View.VISIBLE);
-            for(EquipmentPanelModel.Action action:module.actions())menuAction(body,action.label,()->execute.accept(action),false);
-            scroll.scrollTo(0,0);
-        };
-        overview[0]=()->{
-            body.removeAllViews();title.setText(tr("Vehicle equipment"));back.setVisibility(View.GONE);
-            if(data.modules.isEmpty())menuNote(body,"No installed controllable modules");
-            String[] categories={"Cargo equipment","Mechanisms","Armament","Vehicle systems"};
-            EquipmentPanelModel.Group[] groups=EquipmentPanelModel.Group.values();
-            for(int i=0;i<3;i++){
-                java.util.List<EquipmentPanelModel.Module> list=data.group(groups[i]);
-                if(list.isEmpty())continue;
-                menuNote(body,tr(categories[i])+" · "+list.size());
-                for(EquipmentPanelModel.Module module:list)menuAction(body,tr(module.kind.label)+" #"+module.id,()->openModule.accept(module),false);
-            }
-            java.util.List<EquipmentPanelModel.Action> auxiliary=data.auxiliary();
-            if(!auxiliary.isEmpty()){
-                menuNote(body,categories[3]);
-                for(EquipmentPanelModel.Action action:auxiliary)menuAction(body,action.label,()->execute.accept(action),false);
-            }
-            scroll.scrollTo(0,0);
-        };
-        AlertDialog dialog=new AlertDialog.Builder(this).setView(shell).setNegativeButton(tr("Close"),null).create();
-        equipmentPanel=dialog;
-        dialog.setOnDismissListener(d->{if(equipmentPanel==dialog)equipmentPanel=null;});
-        overview[0].run();dialog.show();
-        if(dialog.getWindow()!=null){
-            int width=hud.getWidth()-hud.getPaddingLeft()-hud.getPaddingRight(),height=hud.getHeight()-hud.getPaddingTop()-hud.getPaddingBottom();
-            dialog.getWindow().setLayout(width>=dp(720)?dp(420):-1,Math.max(dp(180),height));
-        }
+        equipmentDialogs.show(data,()->equipmentContext(generation));
     }
     private void wheelDetails(String raw){
         wheelDialogs.wheelDetails(raw);
@@ -2485,11 +2409,7 @@ public final class NativeActivity extends Activity {
     private void cameraControls(){
         if(paused||modePending)return;
         clearInput();
-        new AlertDialog.Builder(this).setTitle(tr("Camera"))
-            .setMessage(tr("Drag to orbit and pinch to zoom. Buttons are available as an alternative."))
-            .setPositiveButton(tr("Zoom in"),(d,w)->{synchronized(cameraLock){zoom*=0.85f;}})
-            .setNeutralButton(tr("Zoom out"),(d,w)->{synchronized(cameraLock){zoom*=1.18f;}})
-            .setNegativeButton(tr("Close"),null).show();
+        hudDialogs.camera(()->{synchronized(cameraLock){zoom*=0.85f;}},()->{synchronized(cameraLock){zoom*=1.18f;}});
     }
     private Button compactHudButton(String key,Runnable action,boolean primary){
         HudIconButton b=new HudIconButton(this);labelButton(b,key);
@@ -2935,37 +2855,7 @@ public final class NativeActivity extends Activity {
         mapStatusModel=editing&&mapEditing?EditorUiState.MapHud.parse(raw):null;
         renderMapStatus();
     }
-    private void renderMapStatus(){
-        if(mapStatus==null)return;
-        EditorUiState.MapHud m=mapStatusModel;
-        if(!editing||!mapEditing||m==null){mapStatus.setVisibility(View.GONE);return;}
-        StringBuilder label=new StringBuilder(tr("Active tool")).append(": ").append(tr(m.toolName()));
-        if(m.tool.equals("paint")){
-            label.append(" · ").append(tr(new String[]{"Asphalt","Grass","Gravel","Mud","Ice","Sand"}[m.material]));
-        }
-        if(m.tool.equals("paint")||m.tool.equals("raise")||m.tool.equals("lower")||m.tool.equals("level")){
-            int diameter=m.radius*2+1;
-            label.append(" · ").append(diameter).append("×").append(diameter);
-            if(!m.tool.equals("paint"))label.append(" · ").append(briefNumber(Double.toString(m.tool.equals("level")?m.level:m.step))).append(" m");
-        }
-        label.append(" · ").append(tr(m.grid?"Grid on":"Grid off"));
-        if(m.stage!=0){
-            label.append("\n").append(tr(m.stage==3?"Placement ready":m.stage==1?(EditorUiState.MapHud.linkTool(m.tool)?"Tap second body or terrain anchor":EditorUiState.MapHud.transformTool(m.tool)?m.transformDestination():"Choose or adjust bridge endpoint"):"Invalid placement"));
-        }else if(EditorUiState.MapHud.transformTool(m.tool)){
-            label.append("\n").append(tr(m.transformSource()));
-        }else if(m.id!=0){
-            label.append("\n").append(tr(m.selectionName())).append(" #").append(m.id);
-        }else{
-            label.append("\n").append(tr("Objects")).append(": ").append(m.objects).append(" · ").append(tr("Bridges")).append(": ").append(m.bridges)
-                .append(" · ").append(tr("Checkpoints")).append(": ").append(m.goals);
-        }
-        if(m.stage!=0||m.id!=0)label.append(" · X ").append(briefNumber(Double.toString(m.x)))
-            .append(" / Y ").append(briefNumber(Double.toString(m.y))).append(" / Z ").append(briefNumber(Double.toString(m.z)));
-        String text=label.toString();
-        if(!text.contentEquals(mapStatus.getText()))mapStatus.setText(text);
-        mapStatus.setTextColor(m.stage==2?0xffffa3a3:m.stage==3?0xffa4efbb:CvPalette.TEXT);
-        mapStatus.setVisibility(View.VISIBLE);
-    }
+    private void renderMapStatus(){hudPresenter.map(mapStatus,mapStatusModel,editing,mapEditing);}
     private void applyEditorState(int bits){
         if(bits!=editorStateBits&&inspectorPanel.docked())closeInspector();
         editorStateBits=bits;refreshEditorToolbar(false);
@@ -4292,31 +4182,7 @@ public final class NativeActivity extends Activity {
 
     private void showConnectedControllers(){
         clearInput();
-        StringBuilder report=new StringBuilder();int count=0;
-        for(int id:InputDevice.getDeviceIds()){
-            InputDevice device=InputDevice.getDevice(id);
-            if(device==null||device.isVirtual())continue;
-            int sources=device.getSources();
-            boolean joystick=(sources&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK;
-            boolean pad=(sources&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD;
-            boolean keys=(sources&InputDevice.SOURCE_KEYBOARD)==InputDevice.SOURCE_KEYBOARD&&device.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC;
-            if(!joystick&&!pad&&!keys)continue;
-            if(++count>32)break;
-            if(report.length()>0)report.append("\n\n");
-            report.append(device.getName());
-            if(pad||joystick)report.append(" · ").append(tr("Gamepad"));
-            if(keys)report.append(" · ").append(tr("Keyboard"));
-            if(joystick)for(InputDevice.MotionRange range:device.getMotionRanges()){
-                if((range.getSource()&InputDevice.SOURCE_JOYSTICK)!=InputDevice.SOURCE_JOYSTICK)continue;
-                report.append("\n").append(MotionEvent.axisToString(range.getAxis())).append(": ").append(range.getMin()).append(" … ").append(range.getMax())
-                    .append(" · ").append(tr("Hardware dead zone")).append(" ").append(range.getFlat());
-            }
-        }
-        if(report.length()==0)report.append(tr("No physical keyboard or gamepad detected"));
-        TextView info=new TextView(this);info.setText(report.toString());info.setTextColor(CvPalette.TEXT);info.setTextSize(14);info.setPadding(dp(16),dp(8),dp(16),dp(8));
-        ScrollView scroll=new ScrollView(this);scroll.addView(info);
-        new AlertDialog.Builder(this).setTitle(tr("Connected controllers")).setView(scroll).setPositiveButton(tr("Close"),null)
-            .setNeutralButton(tr("Refresh"),(dialog,which)->{if(!paused&&!isDestroyed())showConnectedControllers();}).show();
+        hudDialogs.controllers(()->{if(!paused&&!isDestroyed())showConnectedControllers();});
     }
     private void settingsControllers(LinearLayout body,SettingsDraft d){
         captureSettings=settingsPanels.settingsControllers(body,d,this::showConnectedControllers);
@@ -4585,9 +4451,7 @@ public final class NativeActivity extends Activity {
         drivingHud=new FrameLayout(this);drivingHud.setMotionEventSplittingEnabled(true);
         driveRow=new FrameLayout(this);driveRow.setMotionEventSplittingEnabled(true);
         drivingHud.addView(driveRow,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
-        overflowActions=new LinearLayout(this);overflowActions.setMotionEventSplittingEnabled(true);
-        overflowRail=compactHudScroll(overflowActions);overflowRail.setHorizontalScrollBarEnabled(true);overflowRail.setVisibility(View.GONE);
-        drivingHud.addView(overflowRail,new FrameLayout.LayoutParams(-1,dp(52),Gravity.BOTTOM));
+        drivingHud.addView(overflowPanel.create(),new FrameLayout.LayoutParams(-1,dp(52),Gravity.BOTTOM));
         hud.addView(drivingHud,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
         hudBottomInfo=new LinearLayout(this);hudBottomInfo.setOrientation(LinearLayout.VERTICAL);
         hud.addView(hudBottomInfo,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));applyPanelAnchors();

@@ -32,3 +32,6 @@ OPT-25 CI 49218089851: Android/Windows success; host failed during APT update (M
 
 ## CV-OPT-27
 OPT-26 CI 49219532479: Host and Windows success; signed Ubuntu APT source fix confirmed. Android javac failed at OrientationControl.java:58 (duplicate local variable buttons); candidate skipped. Rename local axis button row, preserve widget behavior. NativeActivity.java 362842 → 336549 B; InspectorPanel (8705 B) owns dock and selection presentation; VehicleEditorDialogs (20736 B) owns position, transform, tuning, connection and placement forms. HudLayoutViews isolates compact parameters, scroll and docking layout. Live predicates, native command path, original position-specific guard, orientation table cache and UI control refitting remain in Activity. Full CI pending; no runtime speed claim.
+
+## CV-OPT-28
+OPT-27 CI 49228886303 success (4/4), accumulated OPT-25–27 validated. NativeActivity.java 336549 → 326689 B. EquipmentDialogs owns dialog and pages; GameHudPresenter owns chrome/game/map view rendering; HudOverflowPanel owns overflow view/list identity; HudDetailsDialogs gains camera/controller dialogs. Native state, generation gates, touch ownership, camera lock, HUD state parsing and mode changes remain in Activity. No new dependencies or tests removed; CI pending.

@@ -111,3 +111,6 @@ OPT-25 CI 49218089851: Linux provisioning failed on packages.microsoft.com Ubunt
 
 ## CV-OPT-27
 OPT-26 CI 49219532479: Linux host (including signed Ubuntu APT fix) and Windows success, Android compile failure at OrientationControl.java:58 due to duplicate parameter/local buttons, candidate skipped. Fix name collision without changing widget behavior. Extract inspector dock, vehicle forms (position, transform, tuning, connection, placement), HUD layout helpers. Keep original checked payloads and distinct position predicate, GL/JNI, UI guards and input ownership. No test or dependency changes. Full CI pending.
+
+## CV-OPT-28
+OPT-27 CI 49228886303 success (4/4), Linux APT and Android compile fixes verified. Extract equipment dialog/page presentation, game/map HUD renderer, overflow rail, camera/controller dialogs. Keep live generation/mode guards, original source buttons, camera lock, input and native ownership in Activity. Update integration evidence for five ZIP artifacts. No release or runtime performance claim. Full CI pending.

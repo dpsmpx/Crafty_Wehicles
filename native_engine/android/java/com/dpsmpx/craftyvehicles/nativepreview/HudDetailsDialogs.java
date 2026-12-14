@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.widget.*;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import com.dpsmpx.craftyvehicles.ui.CvPalette;
 import java.util.function.*;
 
@@ -50,5 +52,40 @@ final class HudDetailsDialogs {
             if(i<0||i>=available.size())return;
             activate.accept(available.get(i));
         }).setNegativeButton(tr("Cancel"),null).show();
+    }
+
+    void camera(Runnable zoomIn,Runnable zoomOut){
+        new AlertDialog.Builder(activity).setTitle(tr("Camera"))
+            .setMessage(tr("Drag to orbit and pinch to zoom. Buttons are available as an alternative."))
+            .setPositiveButton(tr("Zoom in"),(d,w)->zoomIn.run())
+            .setNeutralButton(tr("Zoom out"),(d,w)->zoomOut.run())
+            .setNegativeButton(tr("Close"),null).show();
+    }
+    void controllers(Runnable refresh){
+        StringBuilder report=new StringBuilder();int count=0;
+        for(int id:InputDevice.getDeviceIds()){
+            InputDevice device=InputDevice.getDevice(id);
+            if(device==null||device.isVirtual())continue;
+            int sources=device.getSources();
+            boolean joystick=(sources&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK;
+            boolean pad=(sources&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD;
+            boolean keys=(sources&InputDevice.SOURCE_KEYBOARD)==InputDevice.SOURCE_KEYBOARD&&device.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+            if(!joystick&&!pad&&!keys)continue;
+            if(++count>32)break;
+            if(report.length()>0)report.append("\n\n");
+            report.append(device.getName());
+            if(pad||joystick)report.append(" · ").append(tr("Gamepad"));
+            if(keys)report.append(" · ").append(tr("Keyboard"));
+            if(joystick)for(InputDevice.MotionRange range:device.getMotionRanges()){
+                if((range.getSource()&InputDevice.SOURCE_JOYSTICK)!=InputDevice.SOURCE_JOYSTICK)continue;
+                report.append("\n").append(MotionEvent.axisToString(range.getAxis())).append(": ").append(range.getMin()).append(" … ").append(range.getMax())
+                    .append(" · ").append(tr("Hardware dead zone")).append(" ").append(range.getFlat());
+            }
+        }
+        if(report.length()==0)report.append(tr("No physical keyboard or gamepad detected"));
+        TextView info=new TextView(activity);info.setText(report.toString());info.setTextColor(CvPalette.TEXT);info.setTextSize(14);info.setPadding(dp(16),dp(8),dp(16),dp(8));
+        ScrollView scroll=new ScrollView(activity);scroll.addView(info);
+        new AlertDialog.Builder(activity).setTitle(tr("Connected controllers")).setView(scroll).setPositiveButton(tr("Close"),null)
+            .setNeutralButton(tr("Refresh"),(dialog,which)->{refresh.run();}).show();
     }
 }
