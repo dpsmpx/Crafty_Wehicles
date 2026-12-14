@@ -96,3 +96,6 @@ OPT-20 CI 49152529029 success (4 required jobs; publish skipped). Linux build 67
 
 ## CV-OPT-22
 OPT-21 CI 49156369112 success (4/4). Extract graphics, touch, controller, audio/language, replay and diagnostics settings panels into SettingsPanels with existing draft callback semantics. Extract five render test groups and four LAN scenario modules; same executable, CTest registration, scenario options, checks and ordering. See STRUCTURE_AUDIT. CI pending; no new dependencies or release.
+
+## CV-OPT-23
+OPT-22 CI 49209358527 success (4/4). Extract construction/logic, map editor and wheel reports into separate UI classes; retain live Activity predicates, commands, callbacks, parsing, confirmation dialogs and JNI. Add [integration checklist](OPT_INTEGRATION.md) with actual candidate ZIP sizes and remaining acceptance gates. No test removal or release; CI pending.

@@ -1630,217 +1630,24 @@ public final class NativeActivity extends Activity {
             runOnUiThread(()->{if(h==handle&&!isDestroyed()){editorMessage(message);applyEditorState(state);applyMapStatus(mapSnapshot);}});
         });
     }
-    private int logicGraphChannel;
-    private String logicGraphSearch="";
+    private final ConstructionDialogs constructionDialogs=new ConstructionDialogs(this,this::tr,this::tr,this::inspectorContext,this::editCommand,this::editorMessage,this::clearInput,this::menuButton,this::closePartBrowser,this::closeInspector,this::transformSelection,()->hud);
+    private final MapEditorDialogs mapDialogs=new MapEditorDialogs(this,this::tr,this::tr,()->editing&&mapEditing&&!modePending&&!paused,this::editCommand,this::editorMessage,this::clearInput,this::menuButton);
+    private final WheelReportDialogs wheelDialogs=new WheelReportDialogs(this,this::tr);
     private void logicGraphDialog(String message){
-        SelectionInspector.LogicGraph graph=SelectionInspector.LogicGraph.parse(message);
-        if(graph==null){editorMessage("Invalid logic overview");return;}
-        if(!inspectorContext())return;
-        closePartBrowser();closeInspector();clearInput();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        String[] channels=new String[18];channels[0]=tr("All logic components");
-        for(int i=1;i<=16;i++)channels[i]=tr("Channel")+" "+i;
-        channels[17]=tr("Not configured");
-        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,channels));
-        filter.setSelection(Math.max(0,Math.min(17,logicGraphChannel)));filter.setContentDescription(tr("Channel filter"));
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search logic components"));search.setText(logicGraphSearch);
-        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        LinearLayout filters=new LinearLayout(this);filters.addView(filter,new LinearLayout.LayoutParams(0,-2,1));filters.addView(search,new LinearLayout.LayoutParams(0,-2,1));form.addView(filters);
-        TextView summary=new TextView(this);summary.setTextColor(CvPalette.TEXT);form.addView(summary);
-        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr("Configured signals only. Power, damage and live values are not evaluated."));form.addView(note);
-        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.ArrayList<SelectionInspector.LogicGraph.Node> visible=new java.util.ArrayList<>();
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Logic connections")).setView(form).setNegativeButton(tr("Close"),null)
-            .setNeutralButton(tr("Refresh"),(d,w)->{if(inspectorContext())editCommand("logic_graph","");}).create();
-        android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
-            public int getCount(){return visible.size();}
-            public Object getItem(int i){return visible.get(i);}
-            public long getItemId(int i){return visible.get(i).id;}
-            public View getView(int i,View old,android.view.ViewGroup parent){
-                TextView text=old instanceof TextView?(TextView)old:new TextView(NativeActivity.this);
-                SelectionInspector.LogicGraph.Node n=visible.get(i);
-                StringBuilder details=new StringBuilder(tr(n.name)+" #"+n.id);
-                if(!n.configured)details.append(" · ").append(tr("Not configured"));
-                else{
-                    if(n.has(SelectionInspector.LogicGraph.INPUT_A))details.append("\n").append(tr("Input A")).append(" ← ").append(n.a==0?tr("None"):tr("Channel")+" "+n.a);
-                    if(n.has(SelectionInspector.LogicGraph.INPUT_B))details.append(" · ").append(tr("Input B")).append(" ← ").append(n.b==0?tr("None"):tr("Channel")+" "+n.b);
-                    if(n.has(SelectionInspector.LogicGraph.OUTPUT))details.append("\n").append(tr("Output")).append(" → ").append(n.out==0?tr("None"):tr("Channel")+" "+n.out);
-                    if(n.has(SelectionInspector.LogicGraph.MANUAL))details.append("\n").append(tr("Manual input slot")).append(": ").append(n.a==0?tr("None"):n.a);
-                    if(n.has(SelectionInspector.LogicGraph.POSITION_BINDING))details.append("\n").append(tr("Position sensor binding")).append(": ").append(n.a==0?tr("None"):n.a);
-                }
-                text.setText(details);text.setTextColor(CvPalette.TEXT);text.setTextSize(15);text.setPadding(dp(8),dp(6),dp(8),dp(6));text.setMinHeight(dp(48));return text;
-            }
-        };
-        list.setAdapter(adapter);
-        Runnable refresh=()->{
-            logicGraphChannel=Math.max(0,filter.getSelectedItemPosition());logicGraphSearch=search.getText().toString();
-            visible.clear();visible.addAll(graph.filter(logicGraphChannel,logicGraphSearch,this::tr));adapter.notifyDataSetChanged();
-            String heading=tr("Configured components")+": "+graph.configured()+"/"+graph.nodes.size()+" · "+tr("Shown")+": "+visible.size();
-            if(logicGraphChannel>0&&logicGraphChannel<=16){
-                int[] c=graph.counts(logicGraphChannel);
-                heading+="\n"+tr("Signal sources")+": "+c[0]+" → "+tr("Channel")+" "+logicGraphChannel+" → "+tr("Signal consumers")+": "+c[1]+
-                    "\n"+tr("Manual input slot")+": "+c[2]+" · "+tr("Position sensor binding")+": "+c[3];
-                if(c[0]==0&&c[1]>0)heading+="\n"+tr("No configured signal source");
-            }
-            summary.setText(heading);
-        };
-        filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){refresh.run();}
-            public void onNothingSelected(android.widget.AdapterView<?> p){}
-        });
-        search.addTextChangedListener(new android.text.TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
-            public void afterTextChanged(android.text.Editable e){}
-        });
-        list.setOnItemClickListener((parent,v,i,id)->{
-            if(!inspectorContext()||i>=visible.size())return;
-            int part=visible.get(i).id;dialog.dismiss();editCommand("logic_graph_edit",Integer.toString(part));
-        });
-        refresh.run();dialog.show();
-        if(dialog.getWindow()!=null){
-            dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(640)),Math.max(dp(180),hud.getHeight()-dp(24)));
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
+        constructionDialogs.logicGraphDialog(message);
     }
     private void logicConfigDialog(String message){
-        if(!inspectorContext())return;
-        SelectionInspector.Logic state=SelectionInspector.Logic.parse(message.substring("LOGIC CONFIG\n".length()));
-        if(state==null){editorMessage("Invalid logic settings");return;}
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(12),dp(8),dp(12),dp(8));
-        String[] choices=new String[17];choices[0]=tr("None");for(int i=1;i<=16;i++)choices[i]=tr("Channel")+" "+i;
-        Spinner[] channels=new Spinner[3];String[] captions={"Input A","Input B","Output"};int[] values={state.a,state.b,state.out};
-        for(int i=0;i<3;i++){
-            TextView label=new TextView(this);label.setText(tr(captions[i]));form.addView(label);
-            Spinner spin=new Spinner(this);spin.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,choices));
-            spin.setSelection(values[i]);spin.setContentDescription(tr(captions[i]));form.addView(spin);channels[i]=spin;
-        }
-        TextView label=new TextView(this);label.setText(tr("Threshold (0–1)"));form.addView(label);
-        EditText threshold=new EditText(this);threshold.setSingleLine(true);threshold.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        threshold.setText(java.math.BigDecimal.valueOf(state.threshold).stripTrailingZeros().toPlainString());form.addView(threshold);
-        TextView note=new TextView(this);note.setTextColor(CvPalette.MUTED);note.setText(tr("Channel 0 means no connection. Matching channel numbers share signals."));form.addView(note);
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Logic settings")+" #"+state.id).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null)
-            .setNeutralButton(tr("Logic connections"),(d,w)->{if(inspectorContext())editCommand("logic_graph","");}).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!inspectorContext()){dialog.dismiss();return;}
-            try{
-                double t=Double.parseDouble(threshold.getText().toString().trim().replace(',','.'));
-                if(!SelectionInspector.Logic.validThreshold(t))throw new NumberFormatException();
-                String payload=state.payload(channels[0].getSelectedItemPosition(),channels[1].getSelectedItemPosition(),channels[2].getSelectedItemPosition(),t);
-                dialog.dismiss();editCommand("logic_set_checked",payload);
-            }catch(NumberFormatException ex){threshold.setError(tr("Threshold must be 0–1"));}
-        });
+        constructionDialogs.logicConfigDialog(message);
     }
     private void logicChannelsDialog(String message){
-        java.util.ArrayList<String> labels=new java.util.ArrayList<>(),ids=new java.util.ArrayList<>();
-        for(String row:message.substring("LOGIC CHANNELS\n".length()).split("\n")){
-            String[] fields=row.split("\t");if(fields.length!=3)continue;
-            ids.add(fields[0]);labels.add("CH "+fields[0]+"  input "+fields[1]+"  output "+fields[2]);
-        }
-        labels.add("Enable automatic driving");labels.add("Disable automatic driving");
-        new AlertDialog.Builder(this).setTitle(tr("Logic signals")).setItems(tr(labels.toArray(new String[0])),(d,n)->{
-            if(n>=ids.size()){editCommand("logic_drive",n==ids.size()?"true":"false");return;}
-            String[] levels={"0 (off)","0.5","1 (on)"},values={"0","0.5","1"};
-            new AlertDialog.Builder(this).setTitle("Manual CH "+ids.get(n)).setItems(tr(levels),(dialog,i)->editCommand("logic_manual","["+ids.get(n)+","+values[i]+"]")).show();
-        }).show();
+        constructionDialogs.logicChannelsDialog(message);
     }
     // Group commands now share the structured selection inspector.
     private void elementListDialog(String raw){
-        if(!inspectorContext())return;
-        SelectionInspector.ElementList model=SelectionInspector.ElementList.parse(raw);
-        if(model==null){editorMessage("Invalid element list");return;}
-        clearInput();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search elements by name or #ID"));
-        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);form.addView(search);
-        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(SelectionInspector.ElementList.CATEGORIES)));
-        filter.setContentDescription(tr("Element category"));form.addView(filter);
-        CheckBox focus=new CheckBox(this);focus.setText(tr("Focus camera on selection"));focus.setChecked(true);form.addView(focus);
-        TextView count=new TextView(this);count.setTextColor(CvPalette.MUTED);form.addView(count);
-        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.ArrayList<SelectionInspector.ElementList.Item> visible=new java.util.ArrayList<>();
-        ArrayAdapter<String> rows=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1);list.setAdapter(rows);
-        Runnable refresh=()->{
-            visible.clear();visible.addAll(model.filter(filter.getSelectedItemPosition(),search.getText().toString(),this::tr));
-            rows.setNotifyOnChange(false);rows.clear();
-            for(SelectionInspector.ElementList.Item item:visible)rows.add(item.label(this::tr));
-            rows.notifyDataSetChanged();
-            count.setText(visible.isEmpty()?tr("No matching elements"):visible.size()+" / "+model.items.size());
-        };
-        search.addTextChangedListener(new android.text.TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
-            public void afterTextChanged(android.text.Editable e){}
-        });
-        filter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> parent,View child,int position,long id){refresh.run();}
-            public void onNothingSelected(AdapterView<?> parent){}
-        });
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Construction elements")).setView(form).setNeutralButton(tr("Refresh"),(d,w)->{
-            if(inspectorContext())editCommand("element_list","");
-        }).setNegativeButton(tr("Close"),null).create();
-        list.setOnItemClickListener((parent,view,position,id)->{
-            if(!inspectorContext()||position<0||position>=visible.size())return;
-            String payload=visible.get(position).payload();dialog.dismiss();
-            editCommand(focus.isChecked()?"element_locate":"element_select",payload);
-        });
-        form.setFocusableInTouchMode(true);form.requestFocus();
-        refresh.run();dialog.show();
-        if(dialog.getWindow()!=null){dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(520)),Math.max(dp(180),hud.getHeight()-dp(32)));}
+        constructionDialogs.elementListDialog(raw);
     }
     private void elementGroupDialog(String raw){
-        if(!inspectorContext())return;
-        SelectionInspector.ElementGroup group=SelectionInspector.ElementGroup.parse(raw);
-        if(group==null){editorMessage("Invalid element list");return;}
-        clearInput();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search elements by name or #ID"));
-        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);form.addView(search);
-        Spinner filter=new Spinner(this);filter.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(SelectionInspector.ElementList.CATEGORIES)));
-        filter.setContentDescription(tr("Element category"));form.addView(filter);
-        TextView count=new TextView(this);count.setTextColor(CvPalette.MUTED);form.addView(count);
-        CheckBox selectedOnly=new CheckBox(this);selectedOnly.setText(tr("Selected elements only"));form.addView(selectedOnly);
-        ListView list=new ListView(this);list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.ArrayList<SelectionInspector.ElementList.Item> visible=new java.util.ArrayList<>();
-        ArrayAdapter<String> rows=new ArrayAdapter<>(this,android.R.layout.simple_list_item_multiple_choice);list.setAdapter(rows);
-        Runnable refresh=()->{
-            visible.clear();visible.addAll(group.list.filter(filter.getSelectedItemPosition(),search.getText().toString(),this::tr));
-            if(selectedOnly.isChecked())visible.removeIf(item->!group.contains(item));
-            rows.setNotifyOnChange(false);rows.clear();list.clearChoices();
-            for(SelectionInspector.ElementList.Item item:visible)rows.add(item.label(this::tr));
-            rows.notifyDataSetChanged();
-            for(int i=0;i<visible.size();i++)list.setItemChecked(i,group.contains(visible.get(i)));
-            count.setText(tr("Selected elements")+": "+group.count()+" / "+group.list.items.size()+" · "+tr("Matching elements")+": "+visible.size());
-        };
-        LinearLayout actions=new LinearLayout(this);
-        Button add=menuButton("Select matching",()->{group.setVisible(visible,true);refresh.run();},false);
-        Button remove=menuButton("Deselect matching",()->{group.setVisible(visible,false);refresh.run();},false);
-        Button clear=menuButton("Clear selection",()->{group.clear();refresh.run();},false);
-        for(Button b:new Button[]{add,remove,clear}){b.setTextSize(12);actions.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
-        form.addView(actions);
-        search.addTextChangedListener(new android.text.TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
-            public void afterTextChanged(android.text.Editable e){}
-        });
-        filter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> parent,View child,int position,long id){refresh.run();}
-            public void onNothingSelected(AdapterView<?> parent){}
-        });
-        selectedOnly.setOnCheckedChangeListener((b,checked)->refresh.run());
-        list.setOnItemClickListener((parent,view,position,id)->{
-            if(position<0||position>=visible.size())return;
-            group.toggle(visible.get(position));refresh.run();
-        });
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Edit group selection")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
-            if(inspectorContext())editCommand("group_set",group.payload());
-        }).setNegativeButton(tr("Cancel"),null).create();
-        form.setFocusableInTouchMode(true);form.requestFocus();refresh.run();dialog.show();
-        if(dialog.getWindow()!=null){dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(560)),Math.max(dp(180),hud.getHeight()-dp(32)));}
+        constructionDialogs.elementGroupDialog(raw);
     }
     private void elementPositionDialog(String raw){
         String[] p=raw.split("\t",-1);if(p.length!=6)return;
@@ -1862,59 +1669,13 @@ public final class NativeActivity extends Activity {
         }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void paintDialog(String raw){
-        SelectionInspector.Paint paint=SelectionInspector.Paint.parse(raw);
-        if(paint==null){editorMessage("Invalid paint selection");return;}
-        clearInput();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        menuNote(form,tr("Affected parts")+": "+paint.count+" · "+tr(paint.common<0?"Mixed paint colors":SelectionInspector.Paint.NAMES[paint.common]));
-        menuNote(form,"Only explicitly selected parts are painted.");
-        RadioGroup choices=new RadioGroup(this);choices.setOrientation(RadioGroup.VERTICAL);
-        for(int i=0;i<SelectionInspector.Paint.NAMES.length;i++){
-            RadioButton radio=new RadioButton(this);radio.setId(100+i);radio.setText(tr(SelectionInspector.Paint.NAMES[i]));radio.setTextColor(CvPalette.TEXT);
-            if(i>0){android.graphics.drawable.GradientDrawable swatch=new android.graphics.drawable.GradientDrawable();swatch.setColor(SelectionInspector.Paint.COLORS[i]);swatch.setSize(dp(26),dp(26));swatch.setCornerRadius(dp(4));radio.setCompoundDrawablesWithIntrinsicBounds(null,null,swatch,null);}
-            choices.addView(radio);
-        }
-        if(paint.common>=0)choices.check(100+paint.common);
-        form.addView(choices);
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Paint parts")).setView(scroll).setPositiveButton(tr("Apply"),(d,w)->{
-            String payload=paint.payload(choices.getCheckedRadioButtonId()-100);if(payload!=null&&inspectorContext())editCommand("paint_checked",payload);
-        }).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(paint.common>=0);
-        choices.setOnCheckedChangeListener((g,id)->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(id>=100&&id<109));
+        constructionDialogs.paintDialog(raw);
     }
     private void erasePreviewDialog(String raw){
-        SelectionInspector.ErasePreview preview=SelectionInspector.ErasePreview.parse(raw);
-        if(preview==null){editCommand("placement_cancel","");editorMessage("Invalid group selection");return;}
-        clearInput();
-        String summary=tr("Affected parts")+": "+preview.parts+"\n"+tr("Affected nodes and ports")+": "+preview.nodes+"\n"+
-            tr("Rigid connections")+": "+preview.beams+"\n"+tr("Flexible connections")+": "+preview.flex+"\n\n"+
-            (preview.cab?tr("The cab will also be deleted. A cab is required for driving.")+"\n\n":"")+
-            tr("Red elements will be deleted only after confirmation in the toolbar.");
-        new AlertDialog.Builder(this).setTitle(tr("Deletion preview")).setMessage(summary)
-            .setPositiveButton(tr("View preview"),null).setNegativeButton(tr("Cancel"),(d,w)->{
-                if(inspectorContext())editCommand("placement_cancel","");
-            }).setOnCancelListener(d->{if(inspectorContext())editCommand("placement_cancel","");}).show();
+        constructionDialogs.erasePreviewDialog(raw);
     }
     private void groupScopeDialog(String raw){
-        if(!inspectorContext())return;
-        SelectionInspector.GroupScope scope=SelectionInspector.GroupScope.parse(raw);
-        if(scope==null){editorMessage("Invalid group selection");return;}
-        clearInput();
-        String summary=tr("Selected elements")+": "+scope.selected+"\n"+tr("Affected parts")+": "+scope.parts+"\n"+
-            tr("Affected nodes and ports")+": "+scope.nodes+"\n"+tr("Internal rigid connections")+": "+scope.beams+"\n"+
-            tr("Internal flexible connections")+": "+scope.flex+"\n"+tr("Boundary rigid connections")+": "+scope.boundaryBeams+"\n"+
-            tr("Boundary flexible connections")+": "+scope.boundaryFlex+"\n\n"+
-            tr(scope.canMove()?"No boundary connection blocks movement or rotation.":"Movement and rotation require all boundary connections to be included.")+"\n"+
-            tr(scope.canCopy()?"Copy includes internal connections only.":"Copy is unavailable because the selection includes a cab.")+"\n"+
-            tr("Geometry and budget are checked separately in the preview.");
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(tr("Selection dependencies")).setMessage(summary)
-            .setNegativeButton(tr("Close"),null).setPositiveButton(tr("Transform selection"),(d,w)->{if(inspectorContext())transformSelection();});
-        if(!scope.canMove())dialog.setNeutralButton(tr("Include connected elements"),(d,w)->{
-            if(inspectorContext())new AlertDialog.Builder(this).setMessage(tr("Expand selection across all connected frame links? This may select more of the vehicle."))
-                .setPositiveButton(tr("Apply"),(a,b)->{if(inspectorContext())editCommand("group_expand","");}).setNegativeButton(tr("Cancel"),null).show();
-        });
-        dialog.show();
+        constructionDialogs.groupScopeDialog(raw);
     }
     private void transformSelection(){
         if(!inspectorContext())return;
@@ -3202,53 +2963,10 @@ public final class NativeActivity extends Activity {
         }
     }
     private void wheelDetails(String raw){
-        java.text.DecimalFormat number=new java.text.DecimalFormat("0.##");
-        StringBuilder out=new StringBuilder();
-        String[] surfaces={"Asphalt","Grass","Gravel","Mud","Ice"};
-        try{
-            for(String line:raw.split("\n")){
-                String[] p=line.split("\t",-1);if(p.length!=11&&p.length!=15)return;
-                int surface=Integer.parseInt(p[10]);if(surface<0||surface>=surfaces.length)return;
-                boolean contact=p[2].equals("1");if(!contact&&!p[2].equals("0"))return;
-                double[] values=new double[7];
-                for(int i=0;i<values.length;i++){values[i]=Double.parseDouble(p[i+3]);if(!Double.isFinite(values[i]))return;}
-                long support=0;boolean sideContact=false;double sideDepth=0,sideLoad=0;
-                if(p.length==15){
-                    support=Long.parseLong(p[11]);if(support<0||support>0xffffffffL||(!contact&&support!=0))return;
-                    sideContact=p[12].equals("1");if(!sideContact&&!p[12].equals("0"))return;
-                    sideDepth=Double.parseDouble(p[13]);sideLoad=Double.parseDouble(p[14]);
-                    if(!Double.isFinite(sideDepth)||!Double.isFinite(sideLoad)||sideDepth<0||sideLoad<0||
-                            (!sideContact&&(sideDepth!=0||sideLoad!=0)))return;
-                }
-                out.append(tr("Wheel")).append(" #").append(p[0]).append(" · ").append(tr("Physical group")).append(" #").append(p[1]).append("\n");
-                out.append(contact?tr(surfaces[surface]):tr("Airborne")).append(" · ").append(number.format(values[0])).append(" ").append(tr("rpm")).append("\n");
-                out.append(tr("Requested drive")).append(": ").append(number.format(values[4])).append(" N\n");
-                if(contact){
-                    out.append(tr("Slip speed")).append(": ").append(number.format(values[1])).append(" m/s · ").append(number.format(values[2]*100)).append("%\n");
-                    out.append(tr("Wheel load")).append(": ").append(number.format(values[3])).append(" N\n");
-                    out.append(tr("Longitudinal contact force")).append(": ").append(number.format(values[5])).append(" N · ").append(tr("Grip utilization")).append(": ").append(number.format(values[6]*100)).append("%\n");
-                }
-                if(support!=0)out.append(tr("Dynamic support")).append(" #").append(support).append("\n");
-                if(sideContact)out.append(tr("Side contact depth")).append(": ").append(number.format(sideDepth)).append(" m · ")
-                        .append(tr("Side contact load")).append(": ").append(number.format(sideLoad)).append(" N\n");
-                out.append("\n");
-            }
-        }catch(NumberFormatException e){return;}
-        new AlertDialog.Builder(this).setTitle(tr("Individual wheels")).setMessage(out.toString()).setPositiveButton(tr("OK"),null).show();
+        wheelDialogs.wheelDetails(raw);
     }
     private void wheelDiagnostics(String raw){
-        StringBuilder out=new StringBuilder();java.text.DecimalFormat number=new java.text.DecimalFormat("0.##");
-        try{
-            for(String line:raw.split("\n")){
-                String[] p=line.split("\t",-1);if(p.length!=10)return;
-                out.append(tr("Physical group")).append(" #").append(p[0]).append(" · Z=").append(number.format(Double.parseDouble(p[1]))).append("\n");
-                out.append(tr("Axle load")).append(": ").append(number.format(Double.parseDouble(p[2]))).append(" N\n");
-                out.append(tr("Left / right / center")).append(": ").append(number.format(Double.parseDouble(p[3]))).append(" / ").append(number.format(Double.parseDouble(p[4]))).append(" / ").append(number.format(Double.parseDouble(p[5]))).append(" N\n");
-                out.append(tr("Grounded wheels")).append(": ").append(p[6]).append("/").append(p[7]).append("\n");
-                out.append(tr("At suspension limit")).append(": ").append(p[8]).append(" · ").append(tr("Grip limited")).append(": ").append(p[9]).append("\n\n");
-            }
-        }catch(NumberFormatException e){return;}
-        new AlertDialog.Builder(this).setTitle(tr("Wheel diagnostics")).setMessage(out.toString()).setPositiveButton(tr("OK"),null).show();
+        wheelDialogs.wheelDiagnostics(raw);
     }
     private void switchMode(){
         if(modePending||handle==0||paused)return;
@@ -3356,116 +3074,11 @@ public final class NativeActivity extends Activity {
         editCommand(command,value.toString());
     }
     private void mapLinksDialog(String raw,int selectedIndex){
-        SelectionInspector.MapLinks model=SelectionInspector.MapLinks.parse(raw);
-        if(model==null){editorMessage("Invalid map links");return;}
-        clearInput();
-        if(selectedIndex!=0){
-            if(selectedIndex<=model.items.size())mapLinkSettings(model,model.items.get(selectedIndex-1));
-            else editorMessage("Invalid map links");
-            return;
-        }
-        String[] rows=new String[model.items.size()+1];rows[0]=tr("New map link");
-        for(int i=0;i<model.items.size();i++){
-            SelectionInspector.MapLinks.Item item=model.items.get(i);
-            rows[i+1]="#"+item.index+" · "+tr(SelectionInspector.MapLinks.KINDS[item.kind])+" · #"+item.a+" ↔ "+(item.b==0?tr("World anchor"):"#"+item.b);
-        }
-        new AlertDialog.Builder(this).setTitle(tr("Map link inspector")).setItems(rows,(d,i)->{
-            if(!editing||!mapEditing||modePending||paused)return;
-            if(i==0&&model.bodies.isEmpty()){editorMessage("Add a dynamic map object first");return;}
-            mapLinkSettings(model,i==0?null:model.items.get(i-1));
-        }).setNegativeButton(tr("Close"),null).setNeutralButton(tr("Refresh"),(d,w)->editCommand("map_links_ui","")).show();
+        mapDialogs.mapLinksDialog(raw,selectedIndex);
     }
-    private void mapLinkSettings(SelectionInspector.MapLinks model,SelectionInspector.MapLinks.Item item){
-        if(!editing||!mapEditing||modePending||paused||model.bodies.isEmpty())return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        TextView help=new TextView(this);help.setText(tr("Anchors are world coordinates. Only dynamic bodies and a fixed world anchor are supported."));form.addView(help);
-        String[] aNames=new String[model.bodies.size()],bNames=new String[model.bodies.size()+1];bNames[0]=tr("World anchor");
-        int aIndex=0,bIndex=model.bodies.size()>1?2:0;
-        for(int i=0;i<model.bodies.size();i++){
-            int id=model.bodies.get(i).id;aNames[i]="#"+id;bNames[i+1]="#"+id;
-            if(item!=null&&item.a==id)aIndex=i;if(item!=null&&item.b==id)bIndex=i+1;
-        }
-        if(item!=null&&item.b==0)bIndex=0;
-        TextView aLabel=new TextView(this);aLabel.setText(tr("Body A"));form.addView(aLabel);
-        Spinner a=new Spinner(this);a.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,aNames));a.setSelection(aIndex);form.addView(a);
-        TextView bLabel=new TextView(this);bLabel.setText(tr("Body B"));form.addView(bLabel);
-        Spinner b=new Spinner(this);b.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,bNames));b.setSelection(bIndex);form.addView(b);
-        Spinner kind=new Spinner(this);kind.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(SelectionInspector.MapLinks.KINDS)));kind.setSelection(item==null?1:item.kind);form.addView(kind);
-        String[] labels={"Anchor A X (m)","Anchor A Y (m)","Anchor A Z (m)","Anchor B X (m)","Anchor B Y (m)","Anchor B Z (m)",
-            "Rest length (m)","Stiffness","Damping","Maximum force","Break force"};
-        double[] initial=new double[11];
-        if(item!=null){System.arraycopy(item.anchors,0,initial,0,6);System.arraycopy(item.profile,0,initial,6,5);}
-        else{
-            double[] p=model.bodies.get(aIndex).center,q=bIndex==0?new double[]{Math.max(-1000,Math.min(1000,p[0]+1)),p[1],p[2]}:model.bodies.get(bIndex-1).center;
-            System.arraycopy(p,0,initial,0,3);System.arraycopy(q,0,initial,3,3);
-            initial[6]=Math.max(0.05,Math.min(100,Math.hypot(Math.hypot(p[0]-q[0],p[1]-q[1]),p[2]-q[2])));initial[9]=4000;initial[10]=8000;
-        }
-        EditText[] fields=new EditText[11];
-        Button centers=menuButton("Use body centers",()->{
-            double[] p=model.bodies.get(a.getSelectedItemPosition()).center;
-            for(int j=0;j<3;j++)fields[j].setText(java.math.BigDecimal.valueOf(p[j]).stripTrailingZeros().toPlainString());
-            int at=b.getSelectedItemPosition();
-            if(at>0){double[] q=model.bodies.get(at-1).center;for(int j=0;j<3;j++)fields[j+3].setText(java.math.BigDecimal.valueOf(q[j]).stripTrailingZeros().toPlainString());}
-        },false);form.addView(centers);
-        for(int i=0;i<fields.length;i++){
-            TextView label=new TextView(this);label.setText(tr(labels[i]));form.addView(label);
-            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|(i<6?android.text.InputType.TYPE_NUMBER_FLAG_SIGNED:0));
-            field.setText(java.math.BigDecimal.valueOf(initial[i]).stripTrailingZeros().toPlainString());form.addView(field);fields[i]=field;
-        }
-        kind.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int i,long id){fields[7].setEnabled(i==0);fields[8].setEnabled(i!=1);}
-            public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        });
-        TextView note=new TextView(this);form.addView(note);ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr(item==null?"New map link":"Map link inspector")).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null);
-        if(item!=null)builder.setNeutralButton(tr("Delete"),null);
-        AlertDialog dialog=builder.create();dialog.show();
-        if(item!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
-            new AlertDialog.Builder(this).setTitle(tr("Delete map link?")).setPositiveButton(tr("Delete"),(d,w)->{
-                dialog.dismiss();if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_link_delete",model.deletion(item));
-            }).setNegativeButton(tr("Cancel"),null).show();
-        });
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
-            try{
-                int type=kind.getSelectedItemPosition(),target=b.getSelectedItemPosition();
-                double[] p=new double[6],f=new double[5];
-                for(int i=0;i<6;i++)p[i]=Double.parseDouble(fields[i].getText().toString().trim());
-                for(int i=0;i<5;i++)f[i]=i==1&&type!=0||i==2&&type==1?0:Double.parseDouble(fields[i+6].getText().toString().trim());
-                String payload=model.payload(item==null?0:item.index,model.bodies.get(a.getSelectedItemPosition()).id,target==0?0:model.bodies.get(target-1).id,type,p,f);
-                dialog.dismiss();editCommand("map_link_checked",payload);
-            }catch(IllegalArgumentException ex){note.setText(tr("Invalid map links"));}
-        });
-    }
+
     private void mapOperationDialog(String raw){
-        EditorUiState.MapOperation m=EditorUiState.MapOperation.parse(raw);
-        if(m==null){editorMessage("Invalid map operation");return;}
-        clearInput();
-        String kind=tr(new String[]{"Object","Bridge","Checkpoint"}[m.kind])+" #"+m.id;
-        String dependencies=tr("Dependent links")+": "+m.links+" · "+tr("Dependent checkpoints")+": "+m.goals+" · "+tr("Targets")+": "+m.targets;
-        if(m.operation.equals("erase")){
-            new AlertDialog.Builder(this).setTitle(tr("Delete selection")).setMessage(kind+"\n"+dependencies+"\n"+tr("Delete this element and its dependent references? Undo is available."))
-                .setPositiveButton(tr("Delete"),(d,w)->{if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_operation_checked",m.payload(0,0,0));})
-                .setNegativeButton(tr("Cancel"),null).show();return;
-        }
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        TextView help=new TextView(this);help.setText(kind+"\n"+dependencies+"\n"+tr("Copy preserves element properties. External links and dependent checkpoints are not copied. Checkpoint copies keep their cargo binding."));form.addView(help);
-        EditText[] fields=new EditText[3];
-        for(int i=0;i<3;i++){
-            TextView label=new TextView(this);label.setText(tr(new String[]{"Offset X (m)","Offset Y (m)","Offset Z (m)"}[i]));form.addView(label);
-            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-            field.setText(i==0?"5":"0");form.addView(field);fields[i]=field;
-        }
-        TextView note=new TextView(this);form.addView(note);
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Duplicate map element")).setView(scroll).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
-            try{
-                double[] offset=new double[3];for(int i=0;i<3;i++)offset[i]=Double.parseDouble(fields[i].getText().toString().trim());
-                String payload=m.payload(offset[0],offset[1],offset[2]);dialog.dismiss();editCommand("map_operation_checked",payload);
-            }catch(IllegalArgumentException ex){note.setText(tr("Invalid map operation"));}
-        });
+        mapDialogs.mapOperationDialog(raw);
     }
     private void mapSelectedProperties(String raw){
         EditorUiState.MapSelection s=EditorUiState.MapSelection.parse(raw);
@@ -3475,140 +3088,17 @@ public final class NativeActivity extends Activity {
         else mapGoalsDialog(s.snapshot.substring("MAP GOALS\n".length()),s.id);
     }
     private void mapGoalsDialog(String raw,int selectedId){
-        String[] rows=raw.split("\\n",-1),header=rows[0].split("\\t",-1);
-        if(header.length!=2)return;
-        try{
-            int count=Integer.parseInt(header[1]);if(count<0||count>64||rows.length!=count+2)return;
-            String[] names=new String[count];String[][] values=new String[count][];
-            for(int i=0;i<count;i++){
-                values[i]=rows[i+1].split("\\t",-1);if(values[i].length!=9)return;
-                String[] g=values[i];
-                names[i]=(i+1)+" — "+("0".equals(g[0])?tr("Vehicle"):tr("Cargo / object")+" #"+g[0])+" ("+briefNumber(g[1])+", "+briefNumber(g[3])+")";
-            }
-            String[] cargo=rows[count+1].split("\\t",-1);
-            if(cargo.length<1||cargo.length>129)return;
-            if(selectedId!=0){
-                if(selectedId<=count)goalSettings(header[0],count,selectedId-1,values[selectedId-1],cargo);
-                else editorMessage("Invalid map selection");
-                return;
-            }
-            AlertDialog.Builder list=new AlertDialog.Builder(this).setTitle(tr("Edit checkpoints")).setNegativeButton(tr("Close"),null);
-            if(count==0)list.setMessage(tr("Add a checkpoint using the map tool first"));
-            else list.setItems(names,(d,i)->goalSettings(header[0],count,i,values[i],cargo));
-            list.show();
-        }catch(NumberFormatException ignored){}
+        mapDialogs.mapGoalsDialog(raw,selectedId);
     }
-    private void goalSettings(String revision,int count,int index,String[] g,String[] cargo){
-        if(!editing||!mapEditing||modePending||paused)return;
-        java.util.ArrayList<String> ids=new java.util.ArrayList<>(java.util.Arrays.asList(cargo));
-        if(!ids.contains(g[0]))ids.add(g[0]); // preserve existing imported object/bridge goals
-        String[] choices=new String[ids.size()];
-        for(int i=0;i<choices.length;i++)choices[i]="0".equals(ids.get(i))?tr("Vehicle"):tr("Cargo / object")+" #"+ids.get(i);
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        TextView bodyLabel=new TextView(this);bodyLabel.setText(tr("Goal object"));form.addView(bodyLabel);
-        Spinner body=new Spinner(this);body.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,choices));body.setSelection(ids.indexOf(g[0]));form.addView(body);
-        TextView condLabel=new TextView(this);condLabel.setText(tr("Attachment condition"));form.addView(condLabel);
-        Spinner condition=new Spinner(this);condition.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Any attachment state","Must be attached","Must be released"})));
-        condition.setSelection(Math.max(0,Math.min(2,Integer.parseInt(g[8]))));form.addView(condition);
-        String[] positions=new String[count];for(int i=0;i<count;i++)positions[i]=Integer.toString(i+1);
-        TextView orderLabel=new TextView(this);orderLabel.setText(tr("Checkpoint order"));form.addView(orderLabel);
-        Spinner order=new Spinner(this);order.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,positions));order.setSelection(index);form.addView(order);
-        String[] labels={"X (m)","Y (m)","Z (m)","Goal radius","Vertical tolerance","Maximum goal speed","Hold duration"};
-        EditText[] fields=new EditText[labels.length];
-        for(int i=0;i<labels.length;i++){
-            TextView label=new TextView(this);label.setText(tr(labels[i]));form.addView(label);
-            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-            field.setText(g[i+1]);form.addView(field);fields[i]=field;
-        }
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        TextView note=new TextView(this);form.addView(note);
-        double[] minimum={-1000,-100,-1000,0.1,0.1,0,0},maximum={1000,100,1000,100,100,100,60};
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Checkpoint settings")).setView(scroll)
-            .setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
-            try{
-                long selectedId=Long.parseLong(ids.get(body.getSelectedItemPosition()));
-                int cond=condition.getSelectedItemPosition();
-                if(selectedId==0&&cond!=0)throw new NumberFormatException();
-                org.json.JSONArray args=new org.json.JSONArray().put(revision).put(index+1).put(order.getSelectedItemPosition()+1).put(selectedId);
-                for(int i=0;i<fields.length;i++){
-                    double n=Double.parseDouble(fields[i].getText().toString().trim());
-                    if(!Double.isFinite(n)||n<minimum[i]||n>maximum[i])throw new NumberFormatException();
-                    args.put(n);
-                }
-                args.put(cond);dialog.dismiss();editCommand("map_goal_set",args.toString());
-            }catch(org.json.JSONException|NumberFormatException ex){note.setText(tr("Invalid goal settings"));}
-        });
-    }
+
     private void heightBrush(String raw){
-        if(!editing||!mapEditing||modePending||paused)return;
-        EditorUiState.HeightBrush data=EditorUiState.HeightBrush.parse(raw);if(data==null)return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        Spinner mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Raise terrain","Lower terrain","Level terrain"})));mode.setSelection(data.mode);form.addView(mode);
-        Spinner radius=new Spinner(this);radius.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"1 × 1","3 × 3","5 × 5","7 × 7"}));radius.setSelection(data.radius);form.addView(radius);
-        TextView stepLabel=new TextView(this);stepLabel.setText(tr("Height step (m)")+ " (0.1 … 2)");form.addView(stepLabel);
-        EditText step=new EditText(this);step.setSingleLine(true);step.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);step.setText(Double.toString(data.step));form.addView(step);
-        TextView levelLabel=new TextView(this);levelLabel.setText(tr("Level height (m)")+" (−20 … 20)");form.addView(levelLabel);
-        EditText level=new EditText(this);level.setSingleLine(true);level.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);level.setText(Double.toString(data.level));form.addView(level);
-        TextView note=new TextView(this);form.addView(note);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Height brush settings")).setView(form).setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
-            try{
-                String payload=EditorUiState.HeightBrush.payload(mode.getSelectedItemPosition(),radius.getSelectedItemPosition(),
-                    Double.parseDouble(step.getText().toString().trim()),Double.parseDouble(level.getText().toString().trim()));
-                dialog.dismiss();editCommand("map_height_config",payload);
-            }catch(IllegalArgumentException ex){note.setText(tr("Invalid height brush"));}
-        });
+        mapDialogs.heightBrush(raw);
     }
     private void surfaceBrush(String raw){
-        if(!editing||!mapEditing||modePending||paused)return;
-        String[] parts=raw.split("\\t",-1);if(parts.length!=2)return;
-        final int material,brush;try{material=Integer.parseInt(parts[0]);brush=Integer.parseInt(parts[1]);}catch(NumberFormatException ex){return;}
-        if(material<0||material>5||brush<0||brush>3)return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        Spinner surface=new Spinner(this);surface.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"Asphalt","Grass","Gravel","Mud","Ice","Sand"})));surface.setSelection(material);form.addView(surface);
-        Spinner radius=new Spinner(this);radius.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"1 × 1","3 × 3","5 × 5","7 × 7"}));radius.setSelection(brush);form.addView(radius);
-        new AlertDialog.Builder(this).setTitle(tr("Surface brush")).setView(form).setPositiveButton(tr("Apply"),(d,w)->{
-            if(editing&&mapEditing&&!modePending&&!paused)editCommand("map_paint_config",new org.json.JSONArray().put(surface.getSelectedItemPosition()).put(radius.getSelectedItemPosition()).toString());
-        }).setNegativeButton(tr("Cancel"),null).show();
+        mapDialogs.surfaceBrush(raw);
     }
     private void mapRulesDialog(String row){
-        if(!editing||!mapEditing||modePending||paused)return;
-        String[] snapshot=row.split("\\t",-1);if(snapshot.length!=8||!snapshot[0].matches("[0-9]{1,20}"))return;
-        final int goals;try{goals=Integer.parseInt(snapshot[1]);}catch(NumberFormatException ex){return;}
-        if(goals<0||goals>64)return;
-        String[] labels={"Time limit (seconds; 0 unlimited)","Max blocks + beams (0 unlimited)","Max mass (kg; 0 unlimited)",
-            "Minimum block integrity (0 to 1)","Gold time (0 disabled)","Silver time (0 disabled)"};
-        String[] bounds={"0 … 3600","0 … 1024","0 … 100000","0 … 1","0 … 3600","0 … 3600"};
-        double[] maximum={3600,1024,100000,1,3600,3600};
-        ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);scroll.addView(form);
-        EditText[] fields=new EditText[6];
-        for(int i=0;i<6;i++){
-            TextView label=new TextView(this);label.setText(tr(labels[i])+"  ("+bounds[i]+")");form.addView(label);
-            EditText field=new EditText(this);field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|(i==1?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL));
-            field.setText(snapshot[i+2]);form.addView(field);fields[i]=field;
-        }
-        TextView note=new TextView(this);form.addView(note);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Contract rules")).setView(scroll)
-            .setPositiveButton(tr("Apply"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing||!mapEditing||modePending||paused){dialog.dismiss();return;}
-            try{
-                double[] next=new double[6];boolean enabled=false;
-                for(int i=0;i<next.length;i++){
-                    next[i]=Double.parseDouble(fields[i].getText().toString().trim());
-                    if(!Double.isFinite(next[i])||next[i]<0||next[i]>maximum[i])throw new NumberFormatException();
-                    if(i>0&&next[i]!=0)enabled=true;
-                }
-                if(next[1]!=Math.floor(next[1])||(next[4]==0)!=(next[5]==0)||next[4]>next[5]||
-                    next[0]>0&&next[5]>next[0]||goals==0&&enabled)throw new NumberFormatException();
-                org.json.JSONArray a=new org.json.JSONArray().put(snapshot[0]);
-                for(double n:next)a.put(n);
-                dialog.dismiss();editCommand("map_rules_checked",a.toString());
-            }catch(org.json.JSONException|NumberFormatException e){note.setText(tr("Invalid rules (objectives required, check bounds and medal times)"));}
-        });
+        mapDialogs.mapRulesDialog(row);
     }
     private void mapLibrary(){showLibrary(true);}
     private static String invitationKey(){

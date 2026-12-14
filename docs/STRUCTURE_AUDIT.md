@@ -17,3 +17,6 @@ TODO — текущая очередь, STATUS — подтверждённая 
 
 ## CV-OPT-22
 OPT-21 CI 49156369112 success (4/4). NativeActivity.java 507645 → 492352 B; SettingsPanels.java 17816 B. Six panels return their capture callback; Activity retains apply/save, navigation, input and lifecycle. render_scene_test.cpp 157047 → 129740 B; five independent groups, same invocation order. lan_test.cpp 123853 → 56904 B; four scenario headers, unchanged CLI dispatcher and shared regression. Tests remain in original translation units/CTest targets to avoid duplicated engine parsing and preserve coverage. CI pending. Remaining Activity and broad regression files are still large; no claim of completed decomposition or runtime speedup.
+
+## CV-OPT-23
+OPT-22 CI 49209358527 success (4/4). NativeActivity.java 492352 → 445603 B; 18 dialog methods extracted (construction/logic, map editing, wheel reports). Commands still pass through Activity editCommand and existing dynamic guards; UI translation and button gates remain shared, no JNI or lifecycle moves. Remaining Activity is still a large file; continue LAN/replay/editor UI decomposition before calling it complete.
