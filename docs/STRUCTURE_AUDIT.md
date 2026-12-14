@@ -26,3 +26,6 @@ OPT-23 CI 49211145474 success (4/4). NativeActivity.java 445603 → 420890 B. Ex
 
 ## CV-OPT-25
 OPT-24 CI 49213469809 success (4/4). NativeActivity.java 420890 → 380699 B; 9 additional map dialog methods moved to MapEditorDialogs (40562 B), 19 career/lesson/result presentation methods to CareerDialogs (26214 B), benchmark selection and confirmation to BenchmarkDialogs (1781 B). Preserve live mode checks, revision-bearing payloads, result receipt ownership, fresh map-record deletion read/commit and benchmark launch guard/state. CI pending. Remaining Activity ownership and broad tests still require work.
+
+## CV-OPT-26
+OPT-25 CI 49218089851: Android/Windows success; host failed during APT update (Microsoft optional repository returned 403), candidate skipped. NativeActivity.java 380699 → 362842 B. PartBrowserPanel owns palette dock, dialogs, query/filter state, adapter, favorites/recent and focus; Activity keeps catalog JNI, guards, refitting and native actions. OrientationControl is a standalone widget; native table cache remains in Activity. HudDetailsDialogs owns details/overflow UI; generation guards remain in Activity. No new dependencies. Full CI pending.

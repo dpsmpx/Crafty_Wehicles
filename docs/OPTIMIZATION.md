@@ -105,3 +105,6 @@ OPT-23 CI 49211145474 success (4/4). Extract LAN/shared editor forms, protected 
 
 ## CV-OPT-25
 OPT-24 CI 49213469809 success (4/4). Extend MapEditorDialogs with vegetation, water, refinement, transforms, coordinate placement, bridge/object inspectors and editors. Extract CareerDialogs (results, lessons, branch metrics, milestones, map/race records, challenges), BenchmarkDialogs (selection and confirmation). Keep receipt persistence, JNI, launch guards and GL/worker state in Activity. Preserve confirmation, localization and validation. No dependency or release changes. CI pending.
+
+## CV-OPT-26
+OPT-25 CI 49218089851: Linux provisioning failed on packages.microsoft.com Ubuntu noble InRelease HTTP 403, apt exit 100; Android and Windows success, candidate skipped. Limit host APT to stock signed Ubuntu sources (strict update failures, bounded retries), unchanged packages, CMake and tests. Extract PartBrowserPanel, OrientationControl and HudDetailsDialogs with live guards and original UI behavior. No release. Full CI pending; no claim of performance improvement.

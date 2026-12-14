@@ -20,7 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install EGL and GLES development libraries
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri libssl-dev
+        shell: bash
+        run: |
+          # These packages come from Ubuntu, not the runner's optional vendor feeds.
+          # Keep signature verification and fail on any official source error.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${sources[@]}" -o APT::Update::Error-Mode=any update -qq
+          sudo apt-get "${sources[@]}" install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri libssl-dev
       - run: cmake -S native_engine -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCV_ENABLE_GLES=ON
       - run: cmake --build build/native
       - run: ctest --test-dir build/native -LE load --output-on-failure

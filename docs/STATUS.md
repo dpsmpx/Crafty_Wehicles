@@ -1,6 +1,6 @@
 # Текущее состояние
 
-**Актуальная рабочая линия 14.12.2026:** CV-OPT-24 `519faa8`, CI [49213469809](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49213469809) 4/4; main `44ffdd3`, +40/-0 до OPT-25. CV-OPT-25 — карты, карьера и бенчмарк, CI ожидается. [Структурный аудит](STRUCTURE_AUDIT.md). [Интеграционная приёмка](OPT_INTEGRATION.md). Физическая приёмка и измерения не завершены; релиз не запрошен.
+**Актуальная рабочая линия 14.12.2026:** CV-OPT-25 `23ab8a4`, CI [49218089851](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49218089851) Android/Windows success, Host blocked by APT HTTP 403, candidate skipped; последний полный зелёный CV-OPT-24 `519faa8`, [49213469809](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49213469809). main `44ffdd3`, +41/-0 до OPT-26. CV-OPT-26 — APT, HUD и каталог деталей, CI ожидается. [Структурный аудит](STRUCTURE_AUDIT.md). [Интеграционная приёмка](OPT_INTEGRATION.md). Физическая приёмка и измерения не завершены; релиз не запрошен.
 
 ## История
 Актуализация: 12 декабря 2026. Интегрированная база S02 (`bf5cf5e`), CI [48946176857](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/48946176857) — 4/4. Релиз 0.1.6 опубликован, 0.1.7 готовится; факт публикации определяется GitHub Releases и заданием publish-stable. Native — единственная активная реализация. Физическая приёмка Android/LAN не завершена.
