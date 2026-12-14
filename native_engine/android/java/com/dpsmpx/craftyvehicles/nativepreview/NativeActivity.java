@@ -140,6 +140,7 @@ public final class NativeActivity extends Activity {
     private SettingsDraft settingsDraft;
     private SettingsDraft.Category settingsCategory=SettingsDraft.Category.OVERVIEW;
     private Runnable captureSettings=()->{};
+    private final SettingsPanels settingsPanels=new SettingsPanels(this,this::tr,this::tr,this::menuAction);
     private int lastTouchWidth=-1,lastTouchRaise=-1,lastTouchTop=-1;
     private boolean menuVisible(){return mainMenu!=null&&mainMenu.getVisibility()==View.VISIBLE;}
     private volatile boolean editing,modePending,mapEditing;
@@ -1172,26 +1173,7 @@ public final class NativeActivity extends Activity {
         selectedEditorTool=null;editorToolDraft.clear();refreshEditorToolbar(true);refreshQuickActions(true);
     }
     private void settingsTouch(LinearLayout form,SettingsDraft transaction){
-        TouchLayout[] draft={transaction.touch};
-        TextView sizeLabel=new TextView(this),opacityLabel=new TextView(this);sizeLabel.setTextColor(CvPalette.MUTED);opacityLabel.setTextColor(CvPalette.MUTED);
-        SeekBar size=new SeekBar(this);size.setMax(65);size.setProgress(draft[0].size-85);size.setMinimumHeight(dp(48));
-        SeekBar opacity=new SeekBar(this);opacity.setMax(65);opacity.setProgress(draft[0].opacity-35);opacity.setMinimumHeight(dp(48));
-        form.addView(sizeLabel);form.addView(size);form.addView(opacityLabel);form.addView(opacity);
-        CheckBox mirror=settingsCheck(form,"Swap steering and pedals",draft[0].mirrored);
-        menuNote(form,"Edit control layout in the game to move individual buttons.");
-        Runnable refresh=()->{
-            draft[0]=new TouchLayout(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());transaction.touch=draft[0];
-            sizeLabel.setText(tr("Control size")+": "+draft[0].size+"%");opacityLabel.setText(tr("Control opacity")+": "+draft[0].opacity+"%");
-        };
-        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int v,boolean user){refresh.run();size.setContentDescription(tr("Control size")+" "+(v+85)+"%");}
-            public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
-        });
-        opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int v,boolean user){refresh.run();opacity.setContentDescription(tr("Control opacity")+" "+(v+35)+"%");}
-            public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
-        });
-        mirror.setOnCheckedChangeListener((b,v)->refresh.run());refresh.run();captureSettings=refresh;
+        captureSettings=settingsPanels.settingsTouch(form,transaction);
     }
     private Button menuButton(String key,Runnable action,boolean primary){
         Button b=new Button(this);b.setText(tr(key));b.setTextSize(16);b.setMinimumHeight(dp(CvPalette.PRIMARY_DP));b.setPadding(dp(12),dp(8),dp(12),dp(8));
@@ -5991,85 +5973,7 @@ public final class NativeActivity extends Activity {
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
-        GraphicsSettings current=transaction.graphics;
-        menuNote(form,"Last measured rendering configuration (applied settings)");
-        RenderActual actual=currentHud==null?null:currentHud.render;
-        if(actual==null)menuNote(form,"Waiting for game status");
-        else{
-            menuNote(form,tr("Render resolution")+": "+actual.width+" × "+actual.height+" | "+tr("Requested scale")+": "+actual.scale+"%");
-            menuNote(form,"MSAA "+actual.samples+" / "+actual.requestedSamples+" | FXAA "+tr(actual.fxaa?"On":"Off")+" | "+tr("Surface texture")+" "+tr(actual.texture?"On":"Off"));
-            menuNote(form,tr("Display refresh rate")+": "+(actual.displayHz>0?actual.displayHz+" Hz":"—")+" | "+tr("Scene brightness")+": "+actual.brightness+"%");
-            menuNote(form,tr("VSync request")+": "+tr(actual.swapAccepted?"Accepted":"Unavailable")+" | "+tr(actual.fallback()?"Rendering fallback active":"No rendering fallback reported"));
-        }
-        final int[] caps={0,30,60,90,120,144};
-        Spinner limit=settingsSpinner(form,"FPS limit",new String[]{"Unlimited","30","60","90","120","144"},indexOf(caps,transaction.fpsCap));
-        CheckBox sync=settingsCheck(form,"Request VSync",transaction.vsync);
-        String[] names={"Economy","Balanced","Base quality","High quality","Maximum quality","Custom quality"};
-        Spinner preset=new Spinner(this);preset.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(names)));
-        int match=current.matchingPreset();preset.setSelection(match<0?GraphicsSettings.CUSTOM:match);form.addView(preset);
-        TextView scaleLabel=new TextView(this);form.addView(scaleLabel);
-        SeekBar scale=new SeekBar(this);scale.setMax(50);scale.setProgress(current.scale-50);form.addView(scale);
-        CheckBox linear=new CheckBox(this);linear.setText(tr("Linear upscaling"));linear.setChecked(current.linear);form.addView(linear);
-        CheckBox material=new CheckBox(this);material.setText(tr("Procedural material detail"));material.setChecked(current.material);form.addView(material);
-        CheckBox spring=new CheckBox(this);spring.setText(tr("Detailed coil springs"));spring.setChecked(current.coil);form.addView(spring);
-        CheckBox fxaa=new CheckBox(this);fxaa.setText(tr("FXAA anti-aliasing"));fxaa.setChecked(current.fxaa);form.addView(fxaa);
-        CheckBox texture=new CheckBox(this);texture.setText(tr("Surface texture"));texture.setChecked(current.texture);form.addView(texture);
-        TextView vegetationLabel=new TextView(this);vegetationLabel.setText(tr("Vegetation quality"));form.addView(vegetationLabel);
-        Spinner vegetation=new Spinner(this);vegetation.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
-            tr(new String[]{"Vegetation off","Vegetation automatic","Vegetation full"})));
-        vegetation.setSelection(current.vegetation);form.addView(vegetation);
-        menuNote(form,"Map editor always shows vegetation. Video exports use automatic vegetation.");
-        CheckBox models=settingsCheck(form,"Detailed part models (experimental)",current.models);
-        menuNote(form,"Detailed models: local garage, driving, LAN and new replays. Old replays use legacy geometry.");
-        TextView msaaLabel=new TextView(this);msaaLabel.setText(tr("Multisample anti-aliasing"));form.addView(msaaLabel);
-        Spinner msaa=new Spinner(this);msaa.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(new String[]{"MSAA off","MSAA 2x","MSAA 4x"})));
-        msaa.setSelection(current.msaa==4?2:current.msaa==2?1:0);form.addView(msaa);
-        TextView msaaHelp=new TextView(this);msaaHelp.setText(tr("MSAA depends on GPU support. Actual samples are shown in diagnostics."));form.addView(msaaHelp);
-        final int[] samples={0,2,4};
-        TextView brightnessLabel=new TextView(this);form.addView(brightnessLabel);
-        SeekBar brightness=new SeekBar(this);brightness.setMax(40);brightness.setProgress(current.brightness-80);form.addView(brightness);
-        brightnessLabel.setText(tr("Scene brightness")+": "+current.brightness+"%");
-        brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int progress,boolean user){brightnessLabel.setText(tr("Scene brightness")+": "+(progress+80)+"%");}
-            public void onStartTrackingTouch(SeekBar bar){}
-            public void onStopTrackingTouch(SeekBar bar){}
-        });
-        final boolean[] loading={false};
-        Runnable refresh=()->{
-            scaleLabel.setText(tr("3D resolution scale")+": "+(scale.getProgress()+50)+"%");
-            if(!loading[0]){
-                int m=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80,samples[msaa.getSelectedItemPosition()]).matchingPreset();
-                preset.setSelection(m<0?GraphicsSettings.CUSTOM:m);
-            }
-        };
-        scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int progress,boolean user){if(user)refresh.run();else scaleLabel.setText(tr("3D resolution scale")+": "+(progress+50)+"%");}
-            public void onStartTrackingTouch(SeekBar bar){}
-            public void onStopTrackingTouch(SeekBar bar){}
-        });
-        linear.setOnCheckedChangeListener((b,v)->refresh.run());material.setOnCheckedChangeListener((b,v)->refresh.run());spring.setOnCheckedChangeListener((b,v)->refresh.run());fxaa.setOnCheckedChangeListener((b,v)->refresh.run());texture.setOnCheckedChangeListener((b,v)->refresh.run());
-        msaa.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> parent,View item,int position,long id){refresh.run();}
-            public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        });
-        // Preset selection is staged. Explicit load avoids overwriting manual controls.
-        Button load=new Button(this);load.setText(tr("Load graphics preset"));CvUiStyle.button(load,dp(8),dp(1),255,false,false);
-        form.addView(load);load.setOnClickListener(v->{
-            int i=preset.getSelectedItemPosition();if(i<0||i>GraphicsSettings.MAXIMUM)return;
-            Runnable applyPreset=()->{
-                GraphicsSettings q=GraphicsSettings.preset(i);loading[0]=true;
-                scale.setProgress(q.scale-50);linear.setChecked(q.linear);material.setChecked(q.material);spring.setChecked(q.coil);fxaa.setChecked(q.fxaa);texture.setChecked(q.texture);msaa.setSelection(q.msaa==4?2:q.msaa==2?1:0);
-                loading[0]=false;refresh.run();
-            };
-            if(i==GraphicsSettings.MAXIMUM)new AlertDialog.Builder(this).setTitle(tr("Maximum quality")).setMessage(tr("Maximum quality adds GPU work and may reduce FPS. Load this preset?")).setPositiveButton(tr("Apply"),(d,w)->applyPreset.run()).setNegativeButton(tr("Cancel"),(d,w)->refresh.run()).show();
-            else applyPreset.run();
-        });
-        TextView help=new TextView(this);help.setText(tr("Graphics changes affect the 3D view only; physics and touch UI stay unchanged. Choose a preset and load it, or adjust settings manually."));form.addView(help);
-        refresh.run();
-        captureSettings=()->{
-            transaction.graphics=new GraphicsSettings(scale.getProgress()+50,linear.isChecked(),material.isChecked(),spring.isChecked(),fxaa.isChecked(),texture.isChecked(),brightness.getProgress()+80,samples[msaa.getSelectedItemPosition()],models.isChecked(),vegetation.getSelectedItemPosition());
-            transaction.fpsCap=caps[limit.getSelectedItemPosition()];transaction.vsync=sync.isChecked();
-        };
+        captureSettings=settingsPanels.settingsGraphics(form,transaction,currentHud==null?null:currentHud.render);
     }
     private SettingsDraft snapshotSettings(){
         SettingsDraft d=new SettingsDraft(graphics,touchLayout,keyboard,gamepad);
@@ -6130,24 +6034,7 @@ public final class NativeActivity extends Activity {
             default:return "Settings";
         }
     }
-    private CheckBox settingsCheck(LinearLayout body,String key,boolean checked){
-        CheckBox field=new CheckBox(this);field.setText(tr(key));field.setChecked(checked);field.setMinHeight(dp(48));body.addView(field);return field;
-    }
-    private Spinner settingsSpinner(LinearLayout body,String key,String[] labels,int selected){
-        menuNote(body,key);Spinner field=new Spinner(this);field.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(labels)));
-        field.setMinimumHeight(dp(48));field.setSelection(Math.max(0,Math.min(selected,labels.length-1)));body.addView(field);return field;
-    }
-    private static int indexOf(int[] values,int target){for(int i=0;i<values.length;i++)if(values[i]==target)return i;return 0;}
-    private SeekBar settingsSlider(LinearLayout body,String key,int min,int max,int value){
-        TextView label=new TextView(this);label.setTextColor(CvPalette.MUTED);body.addView(label);
-        SeekBar field=new SeekBar(this);field.setMax(max-min);field.setProgress(value-min);field.setMinimumHeight(dp(48));body.addView(field);
-        label.setText(tr(key)+": "+(field.getProgress()+min)+"%");
-        field.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean user){label.setText(tr(key)+": "+(v+min)+"%");}
-            public void onStartTrackingTouch(SeekBar b){}
-            public void onStopTrackingTouch(SeekBar b){}
-        });return field;
-    }
+
     private void showConnectedControllers(){
         clearInput();
         StringBuilder report=new StringBuilder();int count=0;
@@ -6177,58 +6064,16 @@ public final class NativeActivity extends Activity {
             .setNeutralButton(tr("Refresh"),(dialog,which)->{if(!paused&&!isDestroyed())showConnectedControllers();}).show();
     }
     private void settingsControllers(LinearLayout body,SettingsDraft d){
-        CheckBox external=settingsCheck(body,"Keyboard and gamepad",d.external),stick=settingsCheck(body,"Left stick controls throttle",d.stickThrottle);
-        SeekBar dead=settingsSlider(body,"Gamepad dead zone",0,40,d.deadzone);
-        String[] curves={"Linear response","Precise response","Strong response"};
-        Spinner steering=settingsSpinner(body,"Steering response",curves,d.steeringCurve),throttle=settingsSpinner(body,"Throttle response",curves,d.throttleCurve);
-        CheckBox invert=settingsCheck(body,"Invert analog steering",d.invertSteering);
-        menuNote(body,"Response curves change analog inputs only. Digital controls retain full travel.");
-        menuAction(body,"Connected controllers",()->showConnectedControllers(),false);
-        CheckBox camera=settingsCheck(body,"Right stick camera",d.cameraStick);
-        SeekBar sensitivity=settingsSlider(body,"Camera sensitivity",25,200,d.cameraSensitivity);
-        Spinner axes=settingsSpinner(body,"Right stick axes",new String[]{"Automatic axis pair","Z / RZ","RX / RY"},d.cameraAxes);
-        CheckBox ix=settingsCheck(body,"Invert camera horizontal",d.invertX),iy=settingsCheck(body,"Invert camera vertical",d.invertY);
-        CheckBox signed=settingsCheck(body,"Signed trigger range (only if resting at minimum)",d.signedTriggers);
-        menuNote(body,"Default keys: WASD / arrows, Space brake, F/R pulse, E/Q gears. Editor: R rotate, G grid, Page Up/Down layers, Delete erase, Ctrl+Z/Y undo/redo.");
-        captureSettings=()->{
-            d.external=external.isChecked();d.stickThrottle=stick.isChecked();d.deadzone=dead.getProgress();
-            d.steeringCurve=AxisProfile.sanitizeCurve(steering.getSelectedItemPosition());d.throttleCurve=AxisProfile.sanitizeCurve(throttle.getSelectedItemPosition());d.invertSteering=invert.isChecked();
-            d.cameraStick=camera.isChecked();d.cameraSensitivity=sensitivity.getProgress()+25;d.cameraAxes=AxisProfile.sanitize(axes.getSelectedItemPosition());
-            d.invertX=ix.isChecked();d.invertY=iy.isChecked();d.signedTriggers=signed.isChecked();
-        };
+        captureSettings=settingsPanels.settingsControllers(body,d,this::showConnectedControllers);
     }
     private void settingsAudio(LinearLayout body,SettingsDraft d){
-        CheckBox sound=settingsCheck(body,"Game sound",d.sound);
-        SeekBar volume=settingsSlider(body,"Sound volume",0,100,d.volume);
-        String[] languages={"system","en","ru"};
-        Spinner lang=settingsSpinner(body,"Language",new String[]{"System language","English","Русский"},"en".equals(d.language)?1:"ru".equals(d.language)?2:0);
-        menuNote(body,"Language and sound change when settings are applied.");
-        captureSettings=()->{d.sound=sound.isChecked();d.volume=volume.getProgress();d.language=languages[lang.getSelectedItemPosition()];};
+        captureSettings=settingsPanels.settingsAudio(body,d);
     }
     private void settingsReplays(LinearLayout body,SettingsDraft d){
-        CheckBox automatic=settingsCheck(body,"Automatically record local runs",d.replayAuto);
-        CheckBox lanAutomatic=settingsCheck(body,"Automatically record LAN matches",d.replayLanAuto);
-        menuNote(body,"LAN recordings are stored locally. One automatic fragment per round; unfinished fragments are retained.");
-        TextView label=new TextView(this);body.addView(label);
-        SeekBar count=new SeekBar(this);count.setMax(ReplayStore.MAX_LIMIT-1);count.setProgress(d.replayLimit-1);count.setMinimumHeight(dp(48));body.addView(count);
-        label.setText(tr("Recent replay limit")+": "+d.replayLimit);
-        count.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int v,boolean user){label.setText(tr("Recent replay limit")+": "+(v+1));}
-            public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
-        });
-        menuNote(body,"A lower limit removes oldest ordinary recordings only after the next successful save. Favorites are protected.");
-        menuNote(body,"Recorded scenes, terrain, synthesized sound and available objective state. Older recordings may lack terrain or objectives.");
-        captureSettings=()->{d.replayAuto=automatic.isChecked();d.replayLanAuto=lanAutomatic.isChecked();d.replayLimit=count.getProgress()+1;};
+        captureSettings=settingsPanels.settingsReplays(body,d);
     }
     private void settingsDiagnostics(LinearLayout body,SettingsDraft d){
-        CheckBox detail=settingsCheck(body,"Extended diagnostics",d.extended);
-        CheckBox counter=settingsCheck(body,"Show FPS overlay",d.showFps);
-        menuNote(body,"Actual GPU samples and rendering fallback are shown in the diagnostic report.");
-        menuNote(body,"Recording and game status remain visible when FPS is hidden.");
-        captureSettings=()->{d.extended=detail.isChecked();d.showFps=counter.isChecked();};
-        menuAction(body,"Diagnostics and benchmark",()->confirmDiscardSettings(()->{
-            clearSettingsDraft();openPage(Page.DIAGNOSTICS);
-        }),false);
+        captureSettings=settingsPanels.settingsDiagnostics(body,d,()->confirmDiscardSettings(()->{clearSettingsDraft();openPage(Page.DIAGNOSTICS);}));
     }
     private void buildSettingsPage(){
         if(settingsDraft==null){settingsDraft=snapshotSettings();settingsCategory=SettingsDraft.Category.OVERVIEW;}

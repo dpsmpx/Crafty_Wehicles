@@ -14,3 +14,6 @@
 ## Приёмка и документация
 
 TODO — текущая очередь, STATUS — подтверждённая история и текущая база, OPTIMIZATION — история оптимизации и зависимости, ROADMAP/SPECIFICATION — требования. История сохранена. CI обязательно полностью зелёный до интеграции; устройство, LAN и замеры CPU/GPU/RAM/APK остаются открыты. Релиз не выпускать.
+
+## CV-OPT-22
+OPT-21 CI 49156369112 success (4/4). NativeActivity.java 507645 → 492352 B; SettingsPanels.java 17816 B. Six panels return their capture callback; Activity retains apply/save, navigation, input and lifecycle. render_scene_test.cpp 157047 → 129740 B; five independent groups, same invocation order. lan_test.cpp 123853 → 56904 B; four scenario headers, unchanged CLI dispatcher and shared regression. Tests remain in original translation units/CTest targets to avoid duplicated engine parsing and preserve coverage. CI pending. Remaining Activity and broad regression files are still large; no claim of completed decomposition or runtime speedup.

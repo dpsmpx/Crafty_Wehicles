@@ -93,3 +93,6 @@ OPT-19 CI 49148002872 success (4 required jobs; publish skipped). Linux build 54
 
 ## CV-OPT-21
 OPT-20 CI 49152529029 success (4 required jobs; publish skipped). Linux build 676 s, Windows selected build 205 s, Android job 133 s. Extract 49 inline Workbench methods into map tools, network runtime, editor rendering/tap, UI reports and placement modules; retain declaration defaults, access, public include and original method bodies. Android library browser dialog now owns filter/list presentation only; Activity retains storage reads, gates and callbacks. See [structural audit](STRUCTURE_AUDIT.md). No new dependencies, test removal or release; CI pending. Physical measurements and remaining Activity decomposition open.
+
+## CV-OPT-22
+OPT-21 CI 49156369112 success (4/4). Extract graphics, touch, controller, audio/language, replay and diagnostics settings panels into SettingsPanels with existing draft callback semantics. Extract five render test groups and four LAN scenario modules; same executable, CTest registration, scenario options, checks and ordering. See STRUCTURE_AUDIT. CI pending; no new dependencies or release.
