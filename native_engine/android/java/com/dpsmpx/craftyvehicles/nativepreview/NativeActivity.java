@@ -2795,73 +2795,17 @@ public final class NativeActivity extends Activity {
             });
         });
     }
-    private String trialLabel(NamedLibrary.Entry entry,NamedLibrary.Trial trial){
-        return java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(entry.modified))+" · "+trial.digest.substring(0,12)+"\n"+
-            tr(trial.standard?"Standard test":"Free drive")+(trial.standard?" · "+tr(trial.surface):"")+" · "+tr("Peak longitudinal speed (km/h)")+": "+String.format(java.util.Locale.ROOT,"%.2f",trial.metrics[2]);
-    }
-    private void trialHistoryDialog(String digest){
+    private final TrialHistoryDialogs trialDialogs=new TrialHistoryDialogs(this,this::tr,this::localizedDesignReport,
+        ()->libraryAllowed(false),()->LibraryStore.trialHistory(getFilesDir()).read(),
+        this::showTrialHistory,this::deleteTrialHistoryEntry,this::libraryFailure);
+    private void trialHistoryDialog(String digest){trialDialogs.show(digest);}
+    private void deleteTrialHistoryEntry(NamedLibrary.Entry entry,String digest){
         if(!libraryAllowed(false))return;
         try{
-            NamedLibrary history=LibraryStore.trialHistory(getFilesDir()).read();
-            java.util.ArrayList<NamedLibrary.Entry> entries=new java.util.ArrayList<>();
-            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
-            for(NamedLibrary.Entry e:history.search("",false)){
-                NamedLibrary.Trial trial=NamedLibrary.Trial.parse(e.bytes());
-                if(trial==null)throw new java.io.IOException("Invalid trial history");
-                if(digest==null||digest.equals(trial.digest)){entries.add(e);labels.add(trialLabel(e,trial));}
-            }
-            AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr("Draft test history")+" ("+entries.size()+")")
-                .setNegativeButton(tr("Close"),null).setNeutralButton(tr(digest==null?"Current construction only":"All test results"),(x,y)->showTrialHistory(digest==null));
-            if(entries.isEmpty())builder.setMessage(tr("No matching test results"));
-            else builder.setItems(labels.toArray(new String[0]),(x,i)->trialHistoryDetail(entries.get(i),digest));
-            builder.show();
-        }catch(java.io.IOException ex){libraryFailure();}
-    }
-    private void trialHistoryDetail(NamedLibrary.Entry entry,String digest){
-        if(!libraryAllowed(false))return;
-        NamedLibrary.Trial trial=NamedLibrary.Trial.parse(entry.bytes());
-        if(trial==null){libraryFailure();return;}
-        new AlertDialog.Builder(this).setTitle(tr("Draft test result"))
-            .setMessage(trialLabel(entry,trial)+"\n\n"+localizedDesignReport(trial.report.substring("DRAFT TRIAL1\n".length())))
-            .setPositiveButton(tr("Compare test results"),(x,y)->trialComparePicker(entry))
-            .setNegativeButton(tr("Back"),(x,y)->trialHistoryDialog(digest))
-            .setNeutralButton(tr("Delete"),(x,y)->new AlertDialog.Builder(this).setMessage(tr("Delete this test result?"))
-                .setPositiveButton(tr("Delete"),(a,b)->{
-                    if(!libraryAllowed(false))return;
-                    try{
-                        LibraryStore store=LibraryStore.trialHistory(getFilesDir());NamedLibrary latest=store.read();
-                        if(!NamedLibrary.sameSavedPayload(latest.find(entry.id),entry.bytes()))throw new java.io.IOException("Changed result");
-                        store.write(latest.remove(entry.id));trialHistoryDialog(digest);
-                    }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
-                }).setNegativeButton(tr("Cancel"),null).show()).show();
-    }
-    private void trialComparePicker(NamedLibrary.Entry reference){
-        if(!libraryAllowed(false))return;
-        try{
-            NamedLibrary history=LibraryStore.trialHistory(getFilesDir()).read();
-            NamedLibrary.Trial first=NamedLibrary.Trial.parse(reference.bytes());
-            if(first==null)throw new java.io.IOException("Invalid result");
-            java.util.ArrayList<NamedLibrary.Trial> trials=new java.util.ArrayList<>();
-            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
-            for(NamedLibrary.Entry e:history.search("",false)){
-                if(e.id==reference.id)continue;
-                NamedLibrary.Trial other=NamedLibrary.Trial.parse(e.bytes());
-                if(other==null)throw new java.io.IOException("Invalid result");
-                if(!first.comparable(other))continue;
-                trials.add(other);labels.add(trialLabel(e,other));
-            }
-            AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr("Compare test results")).setNegativeButton(tr("Cancel"),null);
-            if(trials.isEmpty())builder.setMessage(tr("No other test results"));
-            else builder.setItems(labels.toArray(new String[0]),(x,i)->{
-                NamedLibrary.Trial second=trials.get(i);
-                new AlertDialog.Builder(this).setTitle(tr("Compare test results"))
-                    .setMessage(tr(first.digest.equals(second.digest)?"Same construction":"Different constructions")+"\n"+
-                        tr(first.standard?"Standard drive v1 complete":"Free-drive test, not a standardized performance benchmark")+"\n\n"+
-                        trialLabel(reference,first)+"\n→ "+labels.get(i)+"\n\n"+localizedDesignReport(first.compare(second)))
-                    .setPositiveButton(tr("OK"),null).show();
-            });
-            builder.show();
-        }catch(java.io.IOException ex){libraryFailure();}
+            LibraryStore store=LibraryStore.trialHistory(getFilesDir());NamedLibrary latest=store.read();
+            if(!NamedLibrary.sameSavedPayload(latest.find(entry.id),entry.bytes()))throw new java.io.IOException("Changed result");
+            store.write(latest.remove(entry.id));trialHistoryDialog(digest);
+        }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
     }
     private void startDraftTrial(){editorBrowsers.startDraftTrial();}
     private void chooseStandardSurface(){editorBrowsers.chooseStandardSurface();}

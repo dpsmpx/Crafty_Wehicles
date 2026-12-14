@@ -2,6 +2,7 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 
 import java.io.*;
 import java.util.Arrays;
+import java.util.List;
 
 public final class NamedLibraryTest {
     private static void check(boolean ok,String name){if(!ok)throw new AssertionError(name);}
@@ -149,6 +150,24 @@ public final class NamedLibraryTest {
         try{NamedLibrary.Trial.encode(payload,extended.replace("15.00","181.00"));throw new AssertionError("invalid tilt");}catch(IllegalArgumentException expected){}
         try{NamedLibrary.Trial.encode(payload,extended.replace("3.00","11.00"));throw new AssertionError("invalid brake path");}catch(IllegalArgumentException expected){}
         try{automated.compare(firstTrial);throw new AssertionError("mixed profiles");}catch(IllegalArgumentException expected){}
+        NamedLibrary trialRowsFixture=history.addTrial("run-2",record2,20)
+            .addTrial("run-3",NamedLibrary.Trial.encode(payload,standard),30)
+            .addTrial("run-4",NamedLibrary.Trial.encode(other,tagged),30);
+        List<NamedLibrary.TrialRow> allTrialRows=trialRowsFixture.trialRows(null,null);
+        check(allTrialRows.size()==4&&allTrialRows.get(0).entry.id==3&&allTrialRows.get(1).entry.id==4&&allTrialRows.get(3).entry.id==1,"trial rows newest order and id tie break");
+        check(trialRowsFixture.trialRows(firstTrial.digest,null).size()==2,"trial rows digest filter");
+        check(trialRowsFixture.trialRows("unknown",null).isEmpty(),"unknown digest");
+        NamedLibrary.TrialRow trialReference=allTrialRows.get(3);
+        List<NamedLibrary.TrialRow> comparableRows=trialRowsFixture.trialRows(null,trialReference);
+        check(comparableRows.size()==1&&comparableRows.get(0).entry.id==2,"exclude self and incompatible profile");
+        check(trialReference.trial.compare(comparableRows.get(0).trial).contains("(+4.00)"),"parsed row comparison parity");
+        check(trialRowsFixture.trialRows(null,allTrialRows.get(0)).isEmpty(),"incompatible standard surface and vehicle");
+        check(trialRowsFixture.trialRows(firstTrial.digest,trialReference).isEmpty(),"combined digest and compatibility filter");
+        try{allTrialRows.clear();throw new AssertionError("mutable trial rows");}catch(UnsupportedOperationException expected){}
+        check(new NamedLibrary(false).trialRows(null,null).isEmpty(),"empty trial history");
+        try{new NamedLibrary(true).trialRows(null,null);throw new AssertionError("map history accepted");}catch(IOException expected){}
+        try{trialRowsFixture.add("malformed",new byte[]{1,2},40).trialRows("unknown",null);throw new AssertionError("malformed hidden by filter");}catch(IOException expected){}
+        check(Arrays.equals(trialRowsFixture.find(1).bytes(),record),"trial projection retains original bytes");
         try{NamedLibrary.Trial.encode(payload,standard.replace("720","719"));throw new AssertionError("incomplete standard");}catch(IllegalArgumentException expected){}
         NamedLibrary variants=new NamedLibrary(false).add("Rover",payload,1).add("rover (2)",other,2);
         check(variants.variantName(1).equals("Rover (3)"),"case insensitive variant name");

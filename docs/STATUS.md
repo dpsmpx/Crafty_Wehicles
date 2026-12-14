@@ -114,3 +114,5 @@ OPT-31 CI 49244238812 success (4/4), candidate ZIP 14,263,419 B; publish skipped
 OPT-32 and S14 passed all four required jobs (49282438243, 49281812129). All 77 branch tips verified, main fast-forwarded to 670f1fe; main CI 49285438309 running at inspection. OPT-33 extracts gameplay/convoy dialogs; pending CI. No release or physical acceptance.
 
 CV-OPT-33 CI [49285665246](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49285665246) success (4/4); 78 branch tips verified, main fast-forwarded to 1c2c62c. CV-OPT-34 editor dialogs and map search index pending CI. No release or physical performance claims.
+
+CV-OPT-34 CI [49292513778](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49292513778) success (4/4); all 79 branch tips checked, main fast-forwarded to 237381f. Candidate 16754770907 available, ZIP 14,265,472 B. OPT-35 trial history module pending CI. No release or device measurements.

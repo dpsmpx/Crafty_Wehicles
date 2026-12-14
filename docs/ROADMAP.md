@@ -65,3 +65,5 @@ CV-OPT-31 CI 49244238812 fully green. CV-OPT-32 / UX-S15: combine the OPT and S1
 CV-OPT-32 integrated into main after full CI and 77-branch ancestry audit. CV-OPT-33: extract gameplay and mission/convoy dialog presentation while retaining Activity command/lifecycle ownership; pending CI. Continue structural and measured optimization; suspension and store adaptation remain deferred.
 
 CV-OPT-34: OPT-33 green and integrated; extract editor browser, template, library name and draft trial dialogs, cache map-tool search keys and retain native/lifecycle ownership. CI pending. No release or store adaptation.
+
+CV-OPT-35: OPT-34 green and integrated; extract trial history presentation, reuse parsed rows within dialog lifetime and preserve checked delete transaction in Activity. CI pending. No release or store adaptation.

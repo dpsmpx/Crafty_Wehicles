@@ -289,6 +289,25 @@ final class NamedLibrary {
             return out.toString();
         }
     }
+    // Dialog-scoped parsed rows retain immutable entry identity without copying its payload.
+    static final class TrialRow {
+        final Entry entry;
+        final Trial trial;
+        private TrialRow(Entry entry,Trial trial){this.entry=entry;this.trial=trial;}
+    }
+    List<TrialRow> trialRows(String digest,TrialRow reference)throws IOException{
+        if(maps)throw new IOException("Invalid trial history kind");
+        ArrayList<TrialRow> rows=new ArrayList<>();
+        for(Entry entry:search("",false)){
+            if(reference!=null&&entry.id==reference.entry.id)continue;
+            Trial trial=Trial.parse(entry.payload);
+            if(trial==null)throw new IOException("Invalid trial history");
+            if(digest!=null&&!digest.equals(trial.digest))continue;
+            if(reference!=null&&!reference.trial.comparable(trial))continue;
+            rows.add(new TrialRow(entry,trial));
+        }
+        return Collections.unmodifiableList(rows);
+    }
     NamedLibrary addTrial(String token,byte[] record,long now){
         if(maps||Trial.parse(record)==null)throw new IllegalArgumentException("Invalid trial");
         for(Entry entry:entries)if(entry.name.equals(token)){

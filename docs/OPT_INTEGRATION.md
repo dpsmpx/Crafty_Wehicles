@@ -55,7 +55,8 @@
 - [x] OPT-31: полный CI staging ELF, физических сценариев и импортов — [49244238812](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49244238812), 4/4; publish-stable skipped.
 - [x] OPT-32: merge OPT-31 and S14, equipment refresh stability; [combined CI 49282438243](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49282438243) 4/4; main fast-forwarded to 670f1fe.
 - [x] OPT-33: gameplay/convoy dialog extraction; [CI 49285665246](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49285665246) 4/4; main fast-forward 1c2c62c.
-- [ ] OPT-34: editor browser/dialog extraction and cached search; full CI.
+- [x] OPT-34: editor browser/dialog extraction and cached search; [CI 49292513778](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49292513778) 4/4; main fast-forward 237381f.
+- [ ] OPT-35: trial history presentation/model; full CI.
 - [ ] Дальнейшая декомпозиция Activity: LAN, replay UI, крупные редакторские диалоги, сохранение ownership GL/worker/UI; оставшиеся тестовые монолиты.
 - [ ] Перед продвижением main повторно сравнить все актуальные ветки/PR, подтвердить отсутствие потерянных изменений, не форсировать push.
 - [ ] Сверить размеры сырых APK/серверов, фактические зависимости и лицензии, профили сборки.
@@ -69,3 +70,5 @@
 S14 CI 49281812129 and combined CI 49282438243 both passed all four required jobs. At integration 77 branch tips checked: 76 in first 300 commits, remaining feature/native-engine compare +329/-0. No open PR. Main fast-forwarded from 44ffdd3 to 670f1fe without force; repeat main CI 49285438309 running at inspection. Candidate artifact [16750940016](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49282438243/artifacts/16750940016), ZIP 14,263,629 B, all five artifacts present and non-expired. No release or physical acceptance.
 
 OPT-33 integration: all 78 branch tips confirmed ancestors or identical (62 found in 100 recent commits, 16 verified by compare), no open PR at inspection. Main advanced without force, no publication. Physical acceptance pending.
+
+OPT-34 integration: all 79 branch tips confirmed (63 in 100 recent commits, 16 compare), no open PR; main advanced without force. [Candidate 16754770907](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49292513778/artifacts/16754770907) ZIP 14,265,472 B; all five artifacts present and non-expired. No physical acceptance.
