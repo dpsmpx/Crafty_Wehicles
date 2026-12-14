@@ -291,6 +291,7 @@ jobs:
           cp candidate-input/android-server/badging.txt candidate/server-badging.txt
           cp docs/releases/v0.1.7.md candidate/TESTING.md
           printf 'Source SHA: %s\nCI run: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > candidate/BUILD.txt
+          bash native_engine/tools/audit_candidate.sh candidate
           (cd candidate && sha256sum * > SHA256SUMS.txt.tmp && mv SHA256SUMS.txt.tmp SHA256SUMS.txt && sha256sum --strict -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:

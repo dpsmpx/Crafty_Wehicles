@@ -117,3 +117,6 @@ OPT-27 CI 49228886303 success (4/4), Linux APT and Android compile fixes verifie
 
 ## CV-OPT-29
 OPT-28 CI 49232528533 success (4/4). Extract room browser/discovery presentation, active game/shared workspace panel, secure invitation QR. Keep process-wide scan and per-panel stale-result guards, native proof validation, confirmation, fresh history read/write, Activity lifecycle and JNI ownership. Refresh structural inventory. Full CI pending; no new dependencies, no release or measured performance claim.
+
+## CV-OPT-30
+OPT-29 CI 49238807250 success (4/4). Split contract regions, routes, terrain/objects, vegetation/water, history/identity and map-editor terrain fixtures into named functions within original translation units. Preserve original execution order, all assertions and Workbench state. Candidate assembly now emits checksummed BINARY-AUDIT.txt from actual raw APK/server sizes, Android library sizes, ELF dynamic sections, PE DLL imports, and verifies packaged OpenSSL notices. No extra package downloads, dependencies, release or changed signing gates. See [dependency audit](DEPENDENCY_AUDIT.md). CI pending.
