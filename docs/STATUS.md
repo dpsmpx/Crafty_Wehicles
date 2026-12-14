@@ -110,3 +110,5 @@ CV-OPT-18 CI 49144286501 success (4/4). CV-OPT-19 optimizes energy topology/tele
 CV-OPT-19 CI 49148002872 success (4/4). CV-OPT-20 optimizes durability and fracture geometry/ownership, extends conservation and parity tests. CI pending, main unchanged, no release.
 
 OPT-31 CI 49244238812 success (4/4), candidate ZIP 14,263,419 B; publish skipped. OPT-32 integrates S14 with OPT-31 (already includes SUS-04B), adds semantic equipment refresh and drag deferral, pending combined CI. Main remains 44ffdd3. See OPT_INTEGRATION and UI_REDESIGN. No physical acceptance or release.
+
+OPT-32 and S14 passed all four required jobs (49282438243, 49281812129). All 77 branch tips verified, main fast-forwarded to 670f1fe; main CI 49285438309 running at inspection. OPT-33 extracts gameplay/convoy dialogs; pending CI. No release or physical acceptance.

@@ -44,3 +44,6 @@ OPT-29 CI 49238807250 success (4/4). Split 19 independent contract/map editor sc
 
 ## CV-OPT-31
 OPT-30 CI 49241495615 success (4/4); Linux 78 non-load + 22 load, Windows 29 selected + 22 load tests passed. Split 19 vehicle physics scenarios into five headers, retaining shared fixture functions, same translation unit/CTest, sequence and 128 moved check() call sites. Exact reconstruction verified. vehicle_physics_test.cpp 51405 → 17400 B. Branch audit: 73 of 74 branch tips present in first 300 commits of OPT-30 history; remaining feature/native-engine compare +326/-0. No unique branch work found at check time; no main promotion. Stage only debug-stripped Android ELF copies before packaging; original build outputs untouched. See DEPENDENCY_AUDIT.md for measured experiment. CI pending.
+
+## CV-OPT-33
+NativeActivity.java 310353 → 296205 B; GameplayDialogs.java 17017 B. Eight dialog methods moved, including current HUD action validation and fleet/waypoint/mission/maintenance presentation. Live state, translation, clear input, replay/sandbox routing and command ownership remain injected from Activity. Full CI pending; no runtime performance claim.

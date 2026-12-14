@@ -53,7 +53,8 @@
 - [x] OPT-29: CI 49238807250 success, 4/4.
 - [x] OPT-30: CI 49241495615 success, 4/4; отчёт скачан и проверен.
 - [x] OPT-31: полный CI staging ELF, физических сценариев и импортов — [49244238812](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49244238812), 4/4; publish-stable skipped.
-- [ ] OPT-32: merge OPT-31 and S14, equipment refresh stability; full combined CI before main.
+- [x] OPT-32: merge OPT-31 and S14, equipment refresh stability; [combined CI 49282438243](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49282438243) 4/4; main fast-forwarded to 670f1fe.
+- [ ] OPT-33: gameplay/convoy dialog extraction; full CI.
 - [ ] Дальнейшая декомпозиция Activity: LAN, replay UI, крупные редакторские диалоги, сохранение ownership GL/worker/UI; оставшиеся тестовые монолиты.
 - [ ] Перед продвижением main повторно сравнить все актуальные ветки/PR, подтвердить отсутствие потерянных изменений, не форсировать push.
 - [ ] Сверить размеры сырых APK/серверов, фактические зависимости и лицензии, профили сборки.
@@ -62,3 +63,6 @@
 
 ## Проверенные артефакты OPT-31
 Все пять ZIP доступны, expired=false. Кандидат [16731720967](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49244238812/artifacts/16731720967) 14,263,419 B (OPT-30 24,258,807 B); preview ZIP 5,196,499 B; Android server ZIP 3,962,649 B; Linux ZIP 2,738,902 B; Windows ZIP 2,438,875 B. Это метаданные ZIP, не измерения сырых APK/RAM. На момент интеграции OPT-31 является потомком SUS-04B (+31/-0), S13 main (+47/-0). S14 (+1/-0 от S13) меняет три непересекающихся с OPT-31 файла. Открытых PR нет. S14 отдельный CI ещё выполняется; комбинированная ветка сохраняет обе линии как родителей, основной ref не продвигается до полного зелёного CI. Физическая приёмка не проводилась.
+
+## OPT-32 integration confirmed
+S14 CI 49281812129 and combined CI 49282438243 both passed all four required jobs. At integration 77 branch tips checked: 76 in first 300 commits, remaining feature/native-engine compare +329/-0. No open PR. Main fast-forwarded from 44ffdd3 to 670f1fe without force; repeat main CI 49285438309 running at inspection. Candidate artifact [16750940016](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49282438243/artifacts/16750940016), ZIP 14,263,629 B, all five artifacts present and non-expired. No release or physical acceptance.

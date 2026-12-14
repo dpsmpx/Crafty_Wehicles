@@ -126,3 +126,6 @@ OPT-30 CI 49241495615 success (4/4). Downloaded candidate artifact 16729997351 a
 
 ## CV-OPT-32 / UX-S15
 OPT-31 CI 49244238812 success (4/4); signed candidate ZIP 14,263,419 B, about 41.2% smaller than OPT-30. Combined OPT-31 and S14 ancestry, no unrelated content changes. Equipment models compare stable semantic inventories instead of rebuilding HUD for wire-order differences; defer a real change while dragging until pointer completion, retaining generation and native ownership checks. See UI_REDESIGN and OPT_INTEGRATION. Additional JVM model regressions; combined CI pending. No device performance claim or release.
+
+## CV-OPT-33
+OPT-32 CI 49282438243 fully green, 77 branch tips verified, main fast-forwarded to 670f1fe. Extract eight game action, fleet, waypoint, mission briefing and convoy report/quote presentation methods into GameplayDialogs. Keep separate live mode predicates, current HUD revalidation, command dispatch, start/preview conditions and confirmation payloads in the Activity contract; no native, gameplay, dependency or release changes. Combined CI pending.

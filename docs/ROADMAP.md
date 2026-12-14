@@ -61,3 +61,5 @@ CV-SUS-04B: fix collinear compliant axle attachment geometry and diagnose low-sp
 Подвеска SUS-04B зелёная, продолжение отложено в [TODO.md](../TODO.md). Оптимизация, модульность и аудит зависимостей без потери функциональности. [OPTIMIZATION.md](OPTIMIZATION.md). RuStore по-прежнему отложен.
 
 CV-OPT-31 CI 49244238812 fully green. CV-OPT-32 / UX-S15: combine the OPT and S14 lines, eliminate unnecessary equipment HUD rebuilds, defer updates while dragging; pending combined CI. After full checks and branch revalidation, fast-forward main and continue the owner-priority optimization backlog in TODO.md. Store adaptation and suspension expansion remain deferred.
+
+CV-OPT-32 integrated into main after full CI and 77-branch ancestry audit. CV-OPT-33: extract gameplay and mission/convoy dialog presentation while retaining Activity command/lifecycle ownership; pending CI. Continue structural and measured optimization; suspension and store adaptation remain deferred.
