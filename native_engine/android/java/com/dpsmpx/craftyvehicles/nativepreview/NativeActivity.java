@@ -2316,6 +2316,16 @@ public final class NativeActivity extends Activity {
     private boolean sandboxActionsAvailable(){
         return !editing&&!paused&&!modePending&&!menuVisible()&&currentHud!=null&&HudState.has(currentHud.flags,HudState.SANDBOX);
     }
+    private final EditorBrowserDialogs editorBrowsers=new EditorBrowserDialogs(this,this::tr,this::tr,
+        this::dp,()->hud,()->editing&&mapEditing&&!modePending&&!paused,()->mapStatusModel,
+        ()->{closePartBrowser();closeInspector();clearInput();},tool->{
+            if(tool.command.equals("coordinates"))mapPlacementCoordinates(false);
+            else if(tool.command.equals("brush_coordinates"))mapPlacementCoordinates(true);
+            else if(tool.command.equals("view"))mapViewTools();
+            else editCommand(tool.command,tool.payload);
+        },()->libraryAllowed(false),()->russian,()->showLibrary(false),id->editCommand("preset_inspect",id),
+        this::localizedDesignReport,(name,id)->guardDraftReplacement(false,true,name,()->editCommandConfirmed("preset",id)),
+        this::inspectorContext,this::clearInput,profile->{modePending=true;editCommand("draft_trial_start",profile);});
     private final GameplayDialogs gameplayDialogs=new GameplayDialogs(this,this::tr,this::tr,
         ()->!editing&&!paused&&!modePending&&!menuVisible(),()->!editing&&!paused&&!modePending,
         ()->mapEditing,()->editing&&!mapEditing&&!paused&&!modePending&&!menuVisible(),
@@ -2853,86 +2863,15 @@ public final class NativeActivity extends Activity {
             builder.show();
         }catch(java.io.IOException ex){libraryFailure();}
     }
-    private void startDraftTrial(){
-        if(!inspectorContext())return;
-        clearInput();
-        new AlertDialog.Builder(this).setTitle(tr("Test current draft"))
-            .setMessage(tr("Drive a disposable copy on the test yard. Your construction and selected map stay unchanged. Return to Garage to view the result or save."))
-            .setPositiveButton(tr("Start run"),(d,w)->{
-                if(!inspectorContext())return;
-                modePending=true;editCommand("draft_trial_start","");
-            }).setNeutralButton(tr("Standard test"),(d,w)->{
-                if(!inspectorContext())return;
-                chooseStandardSurface();
-            }).setNegativeButton(tr("Cancel"),null).show();
-    }
-    private void chooseStandardSurface(){
-        if(!inspectorContext())return;
-        String[] names={"Asphalt","Grass","Gravel","Mud","Ice"};
-        String[] profiles={"standard_v1","standard_v1_grass","standard_v1_gravel","standard_v1_mud","standard_v1_ice"};
-        new AlertDialog.Builder(this).setTitle(tr("Standard test surface"))
-            .setItems(tr(names),(d,i)->{
-                if(!inspectorContext())return;
-                modePending=true;editCommand("draft_trial_start",profiles[i]);
-            }).setNegativeButton(tr("Cancel"),null).show();
-    }
+    private void startDraftTrial(){editorBrowsers.startDraftTrial();}
+    private void chooseStandardSurface(){editorBrowsers.chooseStandardSurface();}
     private void workspaceMenu(){
         editorChoices("Workspace",new String[]{"Vehicle library","Quick save","Save blueprint as","Test current draft","View draft test result","Draft test history","Archive completed test","Recover draft","Clear construction","Construction diagnostics","Logic connections","Mission briefing","Map studio","Interactive lessons","Shared editor"},
             new Runnable[]{()->libraryMenu(),()->quickSaveVehicle(),()->saveNamedDialog(false),()->startDraftTrial(),()->editCommand("draft_trial_result",""),()->showTrialHistory(false),()->archiveCompletedTrial(),()->recoveryMenu(),
                 ()->editCommand("clear",""),
                 ()->editCommand("design_stats",""),()->editCommand("logic_graph",""),()->editCommand("map_briefing",""),()->openMapStudio(),()->lessonMenu(),()->sharedEditorMenu()},false);
     }
-    private void mapToolMenu(){
-        if(!editing||!mapEditing||modePending||paused)return;
-        closePartBrowser();closeInspector();clearInput();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        LinearLayout filters=new LinearLayout(this);
-        Spinner category=new Spinner(this);category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(EditorUiState.MapTool.CATEGORIES)));
-        category.setContentDescription(tr("Map tool category"));filters.addView(category,new LinearLayout.LayoutParams(0,-2,1));
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search map tools"));
-        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);filters.addView(search,new LinearLayout.LayoutParams(0,-2,1));
-        form.addView(filters);
-        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.ArrayList<EditorUiState.MapTool> visible=new java.util.ArrayList<>();
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Map tools")).setView(form).setNegativeButton(tr("Close"),null).create();
-        android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
-            public int getCount(){return visible.size();}
-            public Object getItem(int i){return visible.get(i);}
-            public long getItemId(int i){return i;}
-            public View getView(int i,View old,android.view.ViewGroup parent){
-                TextView text=old instanceof TextView?(TextView)old:new TextView(NativeActivity.this);
-                EditorUiState.MapTool tool=visible.get(i);
-                boolean active=mapStatusModel!=null&&tool.active(mapStatusModel.tool);
-                text.setText((active?"● ":"")+tr(tool.label)+"  ·  "+tr(EditorUiState.MapTool.CATEGORIES[tool.category]));
-                text.setTextColor(active?0xffa4efbb:CvPalette.TEXT);text.setTextSize(15);text.setPadding(dp(8),dp(6),dp(8),dp(6));text.setMinHeight(dp(48));return text;
-            }
-        };
-        list.setAdapter(adapter);
-        Runnable refresh=()->{visible.clear();visible.addAll(EditorUiState.MapTool.filter(category.getSelectedItemPosition(),search.getText().toString(),this::tr));adapter.notifyDataSetChanged();};
-        category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){refresh.run();}
-            public void onNothingSelected(android.widget.AdapterView<?> p){}
-        });
-        search.addTextChangedListener(new android.text.TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
-            public void afterTextChanged(android.text.Editable e){}
-        });
-        list.setOnItemClickListener((parent,v,i,id)->{
-            if(!editing||!mapEditing||modePending||paused||i>=visible.size())return;
-            EditorUiState.MapTool tool=visible.get(i);dialog.dismiss();
-            if(tool.command.equals("coordinates"))mapPlacementCoordinates(false);
-            else if(tool.command.equals("brush_coordinates"))mapPlacementCoordinates(true);
-            else if(tool.command.equals("view"))mapViewTools();
-            else editCommand(tool.command,tool.payload);
-        });
-        refresh.run();dialog.show();
-        if(dialog.getWindow()!=null){
-            dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(640)),Math.max(dp(180),hud.getHeight()-dp(24)));
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
-    }
+    private void mapToolMenu(){editorBrowsers.mapToolMenu();}
     private void mapViewTools(){
         editorChoices("Map camera and grid",new String[]{"Fit map","Top view","Focus spawn","Focus selection","Pan west","Pan east","Pan north","Pan south","Toggle terrain grid","Refine terrain grid","Water regions","Clear vegetation"},
             new Runnable[]{()->editCommand("map_view","fit"),()->editCommand("map_view","top"),()->editCommand("map_view","spawn"),
@@ -3330,84 +3269,11 @@ public final class NativeActivity extends Activity {
             else if(action==5&&maps)recoveryMenu(true);
         }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
     }
-    private int templateCategory;
-    private String templateSearch="";
     private String localizedDesignReport(String raw){return ReportText.localizedDesignReport(raw,russian);}
-    private void templatePreview(String raw){
-        int split=raw.indexOf('\n');if(split<0)return;
-        String id=raw.substring(0,split);
-        int index=VehicleTemplates.index(id);
-        if(index<0)return;
-        String name=VehicleTemplates.TEMPLATE_NAMES[index];
-        new AlertDialog.Builder(this).setTitle(tr(name)).setMessage(localizedDesignReport(raw.substring(split+1)))
-            .setPositiveButton(tr("Use template"),(d,w)->{
-                if(libraryAllowed(false))guardDraftReplacement(false,true,name,()->editCommandConfirmed("preset",id));
-            }).setNegativeButton(tr("Back"),(d,w)->vehicleTemplates()).show();
-    }
-    private void vehicleTemplates(){
-        if(!libraryAllowed(false))return;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(8),dp(4),dp(8),dp(4));
-        LinearLayout filters=new LinearLayout(this);
-        Spinner category=new Spinner(this);category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,tr(VehicleTemplates.TEMPLATE_CATEGORIES)));
-        category.setSelection(templateCategory);category.setContentDescription(tr("Template category"));filters.addView(category,new LinearLayout.LayoutParams(0,-2,1));
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(tr("Search templates"));search.setText(templateSearch);
-        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);filters.addView(search,new LinearLayout.LayoutParams(0,-2,1));
-        form.addView(filters);
-        TextView count=new TextView(this);form.addView(count);
-        ListView list=new ListView(this);form.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.ArrayList<Integer> visible=new java.util.ArrayList<>();
-        final VehicleTemplates.SearchIndex templateIndex=new VehicleTemplates.SearchIndex(russian);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Vehicle templates")).setView(form).setNegativeButton(tr("Back"),(d,w)->showLibrary(false)).create();
-        android.widget.BaseAdapter adapter=new android.widget.BaseAdapter(){
-            public int getCount(){return visible.size();}
-            public Object getItem(int i){return visible.get(i);}
-            public long getItemId(int i){return visible.get(i);}
-            public View getView(int i,View old,android.view.ViewGroup parent){
-                TextView text=old instanceof TextView?(TextView)old:new TextView(NativeActivity.this);
-                int index=visible.get(i);
-                text.setText(templateIndex.label(index));
-                text.setTextSize(15);text.setTextColor(CvPalette.TEXT);text.setPadding(dp(8),dp(6),dp(8),dp(6));text.setMinHeight(dp(48));return text;
-            }
-        };
-        list.setAdapter(adapter);
-        Runnable refresh=()->{
-            templateCategory=Math.max(0,category.getSelectedItemPosition());templateSearch=search.getText().toString();
-            java.util.List<Integer> next=templateIndex.matching(templateCategory,templateSearch);
-            if(!visible.equals(next)){visible.clear();visible.addAll(next);adapter.notifyDataSetChanged();}
-            String summary=tr("Matching templates")+": "+visible.size()+" / "+VehicleTemplates.TEMPLATE_IDS.length;
-            if(!summary.contentEquals(count.getText()))count.setText(summary);
-        };
-        category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){refresh.run();}
-            public void onNothingSelected(android.widget.AdapterView<?> p){}
-        });
-        search.addTextChangedListener(new android.text.TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
-            public void afterTextChanged(android.text.Editable e){}
-        });
-        list.setOnItemClickListener((parent,v,i,id)->{
-            if(!libraryAllowed(false)||i<0||i>=visible.size())return;
-            String selected=VehicleTemplates.TEMPLATE_IDS[visible.get(i)];dialog.dismiss();editCommand("preset_inspect",selected);
-        });
-        refresh.run();dialog.show();
-        if(dialog.getWindow()!=null){
-            dialog.getWindow().setLayout(Math.min(hud.getWidth(),dp(640)),Math.max(dp(180),hud.getHeight()-dp(24)));
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
-    }
+    private void templatePreview(String raw){editorBrowsers.templatePreview(raw);}
+    private void vehicleTemplates(){editorBrowsers.vehicleTemplates();}
     private interface NameAction {void accept(String name);}
-    private void libraryName(String title,String initial,NameAction action){
-        EditText name=new EditText(this);name.setSingleLine(true);name.setText(initial);
-        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(48)});
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr(title)).setView(name).setPositiveButton(tr("Save"),null).setNegativeButton(tr("Cancel"),null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            String clean=NamedLibrary.cleanName(name.getText().toString());
-            if(clean==null){name.setError(tr("Enter a name (1–48 characters)"));return;}
-            dialog.dismiss();action.accept(clean);
-        });
-    }
+    private void libraryName(String title,String initial,NameAction action){editorBrowsers.libraryName(title,initial,action::accept);}
     private void saveNamedDialog(boolean maps){
         if(!libraryAllowed(maps))return;
         libraryName(maps?"Save map as":"Save blueprint as","",name->captureLibrary(maps,0,name));

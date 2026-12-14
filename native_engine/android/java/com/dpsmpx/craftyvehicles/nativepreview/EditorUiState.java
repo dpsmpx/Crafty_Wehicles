@@ -184,13 +184,28 @@ final class EditorUiState {
             new MapTool(5,"Duplicate map element","map_operation_ui","duplicate"),action(5,"Map link inspector","map_links_ui"),tool(5,"Place rope visually","link_create"),tool(5,"Place spring visually","link_spring"),tool(5,"Place damper visually","link_damper"),tool(5,"Select map link","link_pick"),
             action(5,"Placement coordinates","coordinates"),action(5,"Map camera and grid","view"));
         boolean active(String tool){return command.equals("map_tool")&&payload.equals(tool)||command.equals("map_paint_get")&&"paint".equals(tool);}
+        static final class SearchIndex {
+            private final String[] english=new String[ALL.size()],localized=new String[ALL.size()],payloads=new String[ALL.size()];
+            SearchIndex(java.util.function.Function<String,String> translate){
+                for(int i=0;i<ALL.size();i++){
+                    MapTool tool=ALL.get(i);
+                    english[i]=tool.label.toLowerCase(java.util.Locale.ROOT);
+                    localized[i]=translate.apply(tool.label).toLowerCase(java.util.Locale.ROOT);
+                    payloads[i]=tool.payload.toLowerCase(java.util.Locale.ROOT);
+                }
+            }
+            List<MapTool> matching(int category,String search){
+                String q=search==null?"":search.trim().toLowerCase(java.util.Locale.ROOT);
+                java.util.ArrayList<MapTool> result=new java.util.ArrayList<>();
+                for(int i=0;i<ALL.size();i++){
+                    MapTool tool=ALL.get(i);
+                    if((category<=0||category==tool.category)&&(english[i].contains(q)||localized[i].contains(q)||payloads[i].contains(q)))result.add(tool);
+                }
+                return result;
+            }
+        }
         static List<MapTool> filter(int category,String search,java.util.function.Function<String,String> translate){
-            String q=search==null?"":search.trim().toLowerCase(java.util.Locale.ROOT);
-            java.util.ArrayList<MapTool> result=new java.util.ArrayList<>();
-            for(MapTool t:ALL)if((category<=0||category==t.category)&&
-                (t.label.toLowerCase(java.util.Locale.ROOT).contains(q)||translate.apply(t.label).toLowerCase(java.util.Locale.ROOT).contains(q)||
-                t.payload.toLowerCase(java.util.Locale.ROOT).contains(q)))result.add(t);
-            return result;
+            return new SearchIndex(translate).matching(category,search);
         }
     }
     static final class MapHud {

@@ -129,3 +129,6 @@ OPT-31 CI 49244238812 success (4/4); signed candidate ZIP 14,263,419 B, about 41
 
 ## CV-OPT-33
 OPT-32 CI 49282438243 fully green, 77 branch tips verified, main fast-forwarded to 670f1fe. Extract eight game action, fleet, waypoint, mission briefing and convoy report/quote presentation methods into GameplayDialogs. Keep separate live mode predicates, current HUD revalidation, command dispatch, start/preview conditions and confirmation payloads in the Activity contract; no native, gameplay, dependency or release changes. Combined CI pending.
+
+## CV-OPT-34
+OPT-33 CI 49285665246 success (4/4). Extract map tool browser, vehicle template browser/preview, library name entry and two draft trial dialogs to EditorBrowserDialogs. Retain live Activity mode guards, draft replacement, native dispatch and storage; keep template filter state scoped to Activity lifetime. Map-tool search builds translated/English/payload keys once per open dialog and only notifies adapter if results change; stable order, categories, localized labels and commands preserved. JVM regression covers query parity and translation count. CI pending; no performance measurement or release.

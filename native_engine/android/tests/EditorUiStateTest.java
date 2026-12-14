@@ -38,6 +38,18 @@ public final class EditorUiStateTest {
         try{locked.payload(0);throw new AssertionError("locked transform accepted");}catch(IllegalArgumentException expected){}
         check(MapTransform.parse("MAP TRANSFORM1\t42\t1000\t7")==null&&MapTransform.parse("MAP TRANSFORM1\t42\t999\t15")==null,"reject malformed transform snapshot");
         check(MapTool.filter(0,"",x->x).size()==43,"complete map palette");
+        int[] translations={0};
+        MapTool.SearchIndex index=new MapTool.SearchIndex(x->{translations[0]++;return x.equals("Container")?"Контейнер":x;});
+        check(translations[0]==43,"index translates each map tool once");
+        check(index.matching(0,null).size()==43,"null map query");
+        check(index.matching(0,"  КОНТЕЙНЕР ").size()==1,"case and whitespace localized query");
+        check(index.matching(1,"container").size()==1&&index.matching(2,"container").isEmpty(),"category bounds search");
+        check(index.matching(3,"plant_solid_tree").size()==1,"payload query");
+        check(index.matching(-1,"").size()==43&&index.matching(99,"").isEmpty(),"category compatibility");
+        check(index.matching(0,"not-a-tool").isEmpty(),"no results");
+        check(index.matching(0,"").equals(MapTool.filter(0,"",x->x)),"stable original order");
+        index.matching(0,"").clear();
+        check(index.matching(0,"").size()==43&&translations[0]==43,"independent result lists and no retranslation");
         MapOperation op=MapOperation.parse("MAP OP1\tduplicate\t42\t1\t1100\t8\t2\t1\t0");
         check(op!=null&&op.bodies==8&&op.links==2&&op.payload(5,0,0).equals("[\"duplicate\",\"42\",1,1100,5.0,0.0,0.0]"),"copy operation");
         check(MapOperation.parse("MAP OP1\terase\t42\t2\t65\t0\t0\t0\t0")==null,"invalid goal operation");
