@@ -57,7 +57,8 @@
 - [x] OPT-33: gameplay/convoy dialog extraction; [CI 49285665246](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49285665246) 4/4; main fast-forward 1c2c62c.
 - [x] OPT-34: editor browser/dialog extraction and cached search; [CI 49292513778](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49292513778) 4/4; main fast-forward 237381f.
 - [x] OPT-35: trial history presentation/model; [CI 49306523185](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49306523185) 4/4; main fast-forward 2421215.
-- [ ] OPT-36: exact library snapshots and guarded deletion; full CI.
+- [x] OPT-36: exact library snapshots and guarded deletion; [CI 49343044709](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49343044709) 4/4; main fast-forward 54f4c34.
+- [ ] OPT-37: bounded local library streaming and canonical readback; full CI.
 - [ ] Дальнейшая декомпозиция Activity: LAN, replay UI, крупные редакторские диалоги, сохранение ownership GL/worker/UI; оставшиеся тестовые монолиты.
 - [ ] Перед продвижением main повторно сравнить все актуальные ветки/PR, подтвердить отсутствие потерянных изменений, не форсировать push.
 - [ ] Сверить размеры сырых APK/серверов, фактические зависимости и лицензии, профили сборки.
@@ -75,3 +76,5 @@ OPT-33 integration: all 78 branch tips confirmed ancestors or identical (62 foun
 OPT-34 integration: all 79 branch tips confirmed (63 in 100 recent commits, 16 compare), no open PR; main advanced without force. [Candidate 16754770907](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49292513778/artifacts/16754770907) ZIP 14,265,472 B; all five artifacts present and non-expired. No physical acceptance.
 
 OPT-35 integration: all 80 branch tips confirmed (64 in 100 recent commits, 16 compare), no open PR; main advanced without force. [Candidate 16763007484](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49306523185/artifacts/16763007484) ZIP 14,267,069 B; all five artifacts present and non-expired. No physical acceptance.
+
+OPT-36 integration: all 81 branch tips confirmed (65 in 100 recent commits, 16 compare), no open PR; main advanced without force. [Candidate 16785683273](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49343044709/artifacts/16785683273) ZIP 14,267,320 B; all five artifacts present and non-expired. No physical acceptance.

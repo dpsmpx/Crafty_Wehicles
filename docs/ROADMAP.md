@@ -69,3 +69,5 @@ CV-OPT-34: OPT-33 green and integrated; extract editor browser, template, librar
 CV-OPT-35: OPT-34 green and integrated; extract trial history presentation, reuse parsed rows within dialog lifetime and preserve checked delete transaction in Activity. CI pending. No release or store adaptation.
 
 CV-OPT-36: OPT-35 green and integrated; eliminate redundant CVL1 envelopes during backup confirmation, preserve exact snapshot checks and guard library deletion against changed entries. CI pending. No release or store adaptation.
+
+CV-OPT-37: OPT-36 green and integrated; local CVL1 file read/write/verification use bounded streams, keep exact wire format and validation. CI pending. No release or store adaptation.

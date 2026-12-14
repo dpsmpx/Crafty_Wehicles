@@ -118,3 +118,5 @@ CV-OPT-33 CI [49285665246](https://github.com/dpsmpx/Crafty_Wehicles/actions/run
 CV-OPT-34 CI [49292513778](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49292513778) success (4/4); all 79 branch tips checked, main fast-forwarded to 237381f. Candidate 16754770907 available, ZIP 14,265,472 B. OPT-35 trial history module pending CI. No release or device measurements.
 
 CV-OPT-35 CI [49306523185](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49306523185) success (4/4); all 80 branch tips checked, main fast-forwarded to 2421215. Candidate 16763007484 available, ZIP 14,267,069 B. OPT-36 library snapshot and deletion safeguards pending CI. No release or device measurements.
+
+CV-OPT-36 CI [49343044709](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49343044709) success (4/4); all 81 branch tips checked, main fast-forwarded to 54f4c34. Candidate 16785683273 available, ZIP 14,267,320 B. OPT-37 bounded streaming local library I/O pending CI. No release or device measurements.

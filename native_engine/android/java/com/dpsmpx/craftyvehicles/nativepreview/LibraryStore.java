@@ -19,18 +19,24 @@ final class LibraryStore {
     NamedLibrary read()throws IOException{
         File base=file.getBaseFile();
         if(!base.exists()&&!new File(base.getPath()+".bak").exists()&&!new File(base.getPath()+".new").exists())return new NamedLibrary(maps);
-        try(FileInputStream in=file.openRead()){return NamedLibrary.decode(NamedLibrary.readBounded(in,NamedLibrary.MAX_BYTES),maps);}
+        try(FileInputStream in=file.openRead()){
+            return NamedLibrary.decodeStream(new BufferedInputStream(in,8192),in.getChannel().size(),maps);
+        }
     }
     void write(NamedLibrary library)throws IOException{
         // Reject accidental map/vehicle cross-writes before opening AtomicFile.
         if(library==null||!library.matchesKind(maps))throw new IOException("Library kind");
-        byte[] bytes=library.encode();FileOutputStream stream=null;
-        try{stream=file.startWrite();stream.write(bytes);file.finishWrite(stream);}
+        library.encodedLength();FileOutputStream stream=null;
+        try{
+            stream=file.startWrite();
+            library.writeEncoded(new BufferedOutputStream(stream,8192));
+            file.finishWrite(stream);
+        }
         catch(IOException|RuntimeException ex){if(stream!=null)file.failWrite(stream);throw ex;}
         // AtomicFile.finishWrite may log rather than throw on some OS releases.
         // Verify persisted bytes before reporting the operation as successful.
         try(FileInputStream in=file.openRead()){
-            if(!NamedLibrary.matchesStream(in,bytes))throw new IOException("Library write verification");
+            if(!library.matchesEncoding(new BufferedInputStream(in,8192)))throw new IOException("Library write verification");
         }
     }
     static AtomicFile legacy(File directory,boolean maps,int slot){

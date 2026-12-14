@@ -50,8 +50,63 @@ public final class NamedLibraryTest {
             @Override public int read()throws IOException{throw new IOException("read failure");}
         },expected);throw new AssertionError("provider failure");}catch(IOException ok){}
     }
+    private static void streamRejects(InputStream in,long length,boolean maps)throws Exception{
+        try{NamedLibrary.decodeStream(in,length,maps);throw new AssertionError("accepted corrupt stream");}
+        catch(IOException expected){}
+    }
+    private static void streamCodecRegression()throws Exception{
+        NamedLibrary empty=new NamedLibrary(false);
+        NamedLibrary sample=new NamedLibrary(true).migrate(2,"Карта 🚙",new byte[8193],1).favorite(1,2);
+        byte[] expected=legacyEncoding(sample,true,4,2);
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        sample.writeEncoded(out);
+        check(sample.encodedLength()==expected.length&&Arrays.equals(out.toByteArray(),expected),"stream encoding canonical bytes");
+        check(sample.sameSnapshot(NamedLibrary.decodeStream(new ByteArrayInputStream(expected),expected.length,true)),"stream snapshot parity");
+        check(empty.sameSnapshot(NamedLibrary.decodeStream(new ByteArrayInputStream(empty.encode()),empty.encodedLength(),false)),"stream empty");
+        check(sample.matchesEncoding(new ByteArrayInputStream(expected)),"stream canonical verification");
+        check(sample.sameSnapshot(NamedLibrary.decodeStream(new ByteArrayInputStream(expected){
+            @Override public int available(){return 0;}
+            @Override public synchronized int read(byte[] b,int off,int len){return super.read(b,off,Math.min(3,len));}
+        },expected.length,true)),"stream short reads and unavailable provider");
+        check(sample.sameSnapshot(NamedLibrary.decodeStream(new ByteArrayInputStream(expected){
+            @Override public synchronized int read(byte[] b,int off,int len){return 0;}
+        },expected.length,true)),"stream zero bulk fallback");
+        check(sample.matchesEncoding(new ByteArrayInputStream(expected){
+            @Override public synchronized int read(byte[] b,int off,int len){return 0;}
+        }),"verification zero bulk fallback");
+        byte[] corrupted=expected.clone();corrupted[corrupted.length-5]^=1;
+        check(!sample.matchesEncoding(new ByteArrayInputStream(corrupted)),"stream verification payload mismatch");
+        streamRejects(new ByteArrayInputStream(corrupted),corrupted.length,true);
+        byte[] crc=expected.clone();crc[crc.length-1]^=1;
+        streamRejects(new ByteArrayInputStream(crc),crc.length,true);
+        check(!sample.matchesEncoding(new ByteArrayInputStream(crc)),"stream verification checksum mismatch");
+        byte[] shortBytes=Arrays.copyOf(expected,expected.length-1),longBytes=Arrays.copyOf(expected,expected.length+1);
+        streamRejects(new ByteArrayInputStream(shortBytes),expected.length,true);
+        streamRejects(new ByteArrayInputStream(longBytes),expected.length,true);
+        check(!sample.matchesEncoding(new ByteArrayInputStream(shortBytes))&&!sample.matchesEncoding(new ByteArrayInputStream(longBytes)),"verify exact EOF");
+        streamRejects(new ByteArrayInputStream(expected),expected.length,false);
+        streamRejects(new ByteArrayInputStream(expected),20,true);
+        streamRejects(new ByteArrayInputStream(expected),(long)NamedLibrary.MAX_BYTES+1,true);
+        streamRejects(new ByteArrayInputStream(expected){
+            @Override public synchronized int read(byte[] b,int off,int len){return len+1;}
+        },expected.length,true);
+        // Caller streams may retain or mutate the supplied scratch; the source
+        // collection must keep its own payload immutable.
+        sample.writeEncoded(new OutputStream(){
+            @Override public void write(int value){}
+            @Override public void write(byte[] b,int off,int len){Arrays.fill(b,off,off+len,(byte)7);}
+        });
+        check(Arrays.equals(sample.encode(),expected),"stream output cannot mutate owned payload");
+        try{sample.writeEncoded(new OutputStream(){
+            @Override public void write(int value)throws IOException{throw new IOException("disk failure");}
+        });throw new AssertionError("write failure ignored");}catch(IOException ok){}
+        try{sample.matchesEncoding(new InputStream(){
+            @Override public int read()throws IOException{throw new IOException("read failure");}
+        });throw new AssertionError("verify read failure ignored");}catch(IOException ok){}
+    }
     private static void storageRegression()throws Exception{
         verificationRegression();
+        streamCodecRegression();
         NamedLibrary empty=new NamedLibrary(false);
         check(Arrays.equals(empty.encode(),legacyEncoding(empty,false,0,1)),"empty format unchanged");
         NamedLibrary maps=new NamedLibrary(true).migrate(2,"Карта 🚙",new byte[]{1,2,3},4).favorite(1,5);
@@ -81,6 +136,8 @@ public final class NamedLibraryTest {
         byte[] encoded=large.encode();
         check(Arrays.equals(encoded,legacyEncoding(large,false,0,32)),"large library byte exact encoding");
         check(Arrays.equals(encoded,NamedLibrary.decode(encoded,false).encode()),"large round trip");
+        check(large.sameSnapshot(NamedLibrary.decodeStream(new ByteArrayInputStream(encoded),encoded.length,false)),"large streaming round trip");
+        check(large.matchesEncoding(new ByteArrayInputStream(encoded)),"large streaming verification");
         check(Arrays.equals(encoded,NamedLibrary.readBounded(new ByteArrayInputStream(encoded),NamedLibrary.MAX_BYTES)),"large bounded read");
         check(NamedLibrary.readBounded(new ByteArrayInputStream(new byte[0]),0).length==0,"zero budget empty");
         check(Arrays.equals(NamedLibrary.readBounded(new ByteArrayInputStream(new byte[]{1,2,3}),3),new byte[]{1,2,3}),"exact budget");

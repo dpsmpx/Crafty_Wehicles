@@ -4,6 +4,7 @@ import java.io.*;
 import java.util.*;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedOutputStream;
+import java.util.zip.CheckedInputStream;
 
 // Versioned private collection. The payload is the original native JSON,
 // not a new blueprint/map schema. A damaged collection is never reset.
@@ -388,32 +389,104 @@ final class NamedLibrary {
             return bytes;
         }
     }
-    byte[] encode()throws IOException{
-        long capacity=encodedSizeUpperBound(entries);
-        if(capacity>MAX_BYTES)throw new IOException("Library storage limit");
+    int encodedLength()throws IOException{
+        if(encodedSizeUpperBound(entries)>MAX_BYTES)throw new IOException("Library storage limit");
         int exact=21;
         for(Entry e:entries)exact+=19+modifiedUtfSize(e.name)+e.size();
-        ExactOutput bytes=new ExactOutput(exact);
+        return exact;
+    }
+    byte[] encode()throws IOException{
+        ExactOutput bytes=new ExactOutput(encodedLength());
+        writeEnvelope(bytes,null);
+        return bytes.finish();
+    }
+    // The caller owns the stream. Copy payload chunks before handing them
+    // to an external OutputStream so private immutable arrays never escape.
+    void writeEncoded(OutputStream target)throws IOException{
+        if(target==null)throw new IOException("Missing library output");
+        encodedLength();
+        writeEnvelope(target,new byte[4096]);
+    }
+    private void writeEnvelope(OutputStream target,byte[] scratch)throws IOException{
         CRC32 crc=new CRC32();
-        DataOutputStream out=new DataOutputStream(new CheckedOutputStream(bytes,crc));
+        DataOutputStream out=new DataOutputStream(new CheckedOutputStream(target,crc));
         out.writeInt(MAGIC);out.writeBoolean(maps);out.writeInt(migrated);out.writeInt(nextId);out.writeInt(entries.size());
         for(Entry e:entries){
             out.writeInt(e.id);out.writeUTF(e.name);out.writeBoolean(e.favorite);out.writeLong(e.modified);
-            out.writeInt(e.size());out.write(e.payload);
+            out.writeInt(e.size());
+            if(scratch==null)out.write(e.payload);
+            else for(int offset=0;offset<e.size();){
+                int n=Math.min(scratch.length,e.size()-offset);
+                System.arraycopy(e.payload,offset,scratch,0,n);
+                out.write(scratch,0,n);offset+=n;
+            }
         }
-        out.flush();
-        // Footer is outside the checked stream. Avoid a second full-size
-        // temporary array solely to compute the checksum.
-        DataOutputStream footer=new DataOutputStream(bytes);
+        // DataOutputStream is unbuffered; the footer bypasses the checksum.
+        DataOutputStream footer=new DataOutputStream(target);
         footer.writeInt((int)crc.getValue());footer.flush();
-        return bytes.finish();
     }
     static NamedLibrary decode(byte[] bytes,boolean maps)throws IOException{
         if(bytes==null||bytes.length<21||bytes.length>MAX_BYTES)throw new IOException("Invalid library length");
         CRC32 crc=new CRC32();crc.update(bytes,0,bytes.length-4);
         DataInputStream footer=new DataInputStream(new ByteArrayInputStream(bytes,bytes.length-4,4));
         if((int)crc.getValue()!=footer.readInt())throw new IOException("Library checksum");
-        DataInputStream in=new DataInputStream(new ByteArrayInputStream(bytes,0,bytes.length-4));
+        return readBody(new DataInputStream(new ByteArrayInputStream(bytes,0,bytes.length-4)),maps);
+    }
+    private static int checkedByte(InputStream source)throws IOException{
+        int value=source.read();
+        if(value< -1||value>255)throw new IOException("Invalid read byte");
+        return value;
+    }
+    private static int readSome(InputStream source,byte[] buffer,int length)throws IOException{
+        int n=source.read(buffer,0,length);
+        if(n< -1||n>length)throw new IOException("Invalid read length");
+        if(n==0){
+            int value=checkedByte(source);
+            if(value==-1)return -1;
+            buffer[0]=(byte)value;return 1;
+        }
+        return n;
+    }
+    // Exact body boundary, independent of provider available(). The private
+    // scratch also prevents an InputStream from retaining owned payload arrays.
+    private static final class LimitedBody extends InputStream {
+        private final InputStream source;
+        private final byte[] scratch=new byte[4096];
+        private int remaining;
+        LimitedBody(InputStream source,int remaining){this.source=source;this.remaining=remaining;}
+        @Override public int available(){return remaining;}
+        @Override public int read()throws IOException{
+            if(remaining==0)return -1;
+            int value=checkedByte(source);
+            if(value==-1)throw new EOFException("Truncated library");
+            --remaining;return value;
+        }
+        @Override public int read(byte[] b,int offset,int length)throws IOException{
+            if(length==0)return 0;
+            if(remaining==0)return -1;
+            int n=readSome(source,scratch,Math.min(Math.min(length,remaining),scratch.length));
+            if(n==-1)throw new EOFException("Truncated library");
+            System.arraycopy(scratch,0,b,offset,n);remaining-=n;return n;
+        }
+    }
+    // Known-length local file path; never allocate a complete CVL1 envelope.
+    // Structural bounds apply before allocation, CRC and exact EOF before return.
+    static NamedLibrary decodeStream(InputStream source,long length,boolean maps)throws IOException{
+        if(source==null||length<21||length>MAX_BYTES)throw new IOException("Invalid library length");
+        CRC32 crc=new CRC32();
+        LimitedBody body=new LimitedBody(source,(int)length-4);
+        NamedLibrary result=readBody(new DataInputStream(new CheckedInputStream(body,crc)),maps);
+        int expected=0;
+        for(int i=0;i<4;i++){
+            int b=checkedByte(source);
+            if(b==-1)throw new EOFException("Truncated library checksum");
+            expected=(expected<<8)|b;
+        }
+        if((int)crc.getValue()!=expected)throw new IOException("Library checksum");
+        if(checkedByte(source)!=-1)throw new IOException("Trailing library data");
+        return result;
+    }
+    private static NamedLibrary readBody(DataInputStream in,boolean maps)throws IOException{
         if(in.readInt()!=MAGIC||in.readUnsignedByte()!=(maps?1:0))throw new IOException("Library kind or version");
         int mask=in.readInt(),next=in.readInt(),count=in.readInt();
         if((mask&~15)!=0||next<1||next>100000001||count<0||count>MAX_ENTRIES)throw new IOException("Invalid library header");
@@ -426,6 +499,33 @@ final class NamedLibrary {
         if(in.available()!=0)throw new IOException("Trailing library data");
         try{validateLimits(next,rows);return new NamedLibrary(maps,mask,next,rows);}
         catch(IllegalArgumentException ex){throw new IOException("Library limit",ex);}
+    }
+    // Byte-for-byte verification against the canonical encoder without retaining
+    // the encoded envelope or a second decoded collection.
+    private static final class EncodingMismatch extends IOException {}
+    private static final class CompareOutput extends OutputStream {
+        private final InputStream source;
+        private final byte[] scratch=new byte[4096];
+        CompareOutput(InputStream source){this.source=source;}
+        @Override public void write(int value)throws IOException{
+            if(checkedByte(source)!=(value&255))throw new EncodingMismatch();
+        }
+        @Override public void write(byte[] bytes,int offset,int length)throws IOException{
+            while(length>0){
+                int n=readSome(source,scratch,Math.min(length,scratch.length));
+                if(n==-1)throw new EncodingMismatch();
+                for(int i=0;i<n;i++)if(scratch[i]!=bytes[offset+i])throw new EncodingMismatch();
+                offset+=n;length-=n;
+            }
+        }
+    }
+    boolean matchesEncoding(InputStream source)throws IOException{
+        if(source==null)throw new IOException("Missing library input");
+        encodedLength();
+        try{
+            writeEnvelope(new CompareOutput(source),null);
+            return checkedByte(source)==-1;
+        }catch(EncodingMismatch ex){return false;}
     }
     // Compare persisted data without allocating a second library-sized buffer.
     static boolean matchesStream(InputStream in,byte[] expected)throws IOException{
