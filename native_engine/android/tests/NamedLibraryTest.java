@@ -107,6 +107,24 @@ public final class NamedLibraryTest {
     private static void storageRegression()throws Exception{
         verificationRegression();
         streamCodecRegression();
+        NamedLibrary documentFixture=new NamedLibrary(false).add("Документ",new byte[]{1,2,3},10);
+        byte[] documentBytes=documentFixture.encode();
+        check(documentFixture.sameSnapshot(NamedLibrary.decodeDocument(new ByteArrayInputStream(documentBytes),false)),"document stream parity");
+        check(new NamedLibrary(false).sameSnapshot(NamedLibrary.decodeDocument(new ByteArrayInputStream(new NamedLibrary(false).encode()),false)),"empty document");
+        check(documentFixture.sameSnapshot(NamedLibrary.decodeDocument(new ByteArrayInputStream(documentBytes){
+            @Override public int available(){return 0;}
+            @Override public synchronized int read(byte[] b,int off,int len){return super.read(b,off,Math.min(1,len));}
+        },false)),"unknown length short reads");
+        for(int n=0;n<documentBytes.length;n++){
+            try{NamedLibrary.decodeDocument(new ByteArrayInputStream(Arrays.copyOf(documentBytes,n)),false);throw new AssertionError("truncated document");}catch(IOException expected){}
+        }
+        byte[] documentCorrupt=documentBytes.clone();documentCorrupt[documentCorrupt.length-1]^=1;
+        try{NamedLibrary.decodeDocument(new ByteArrayInputStream(documentCorrupt),false);throw new AssertionError("bad document CRC");}catch(IOException expected){}
+        try{NamedLibrary.decodeDocument(new ByteArrayInputStream(Arrays.copyOf(documentBytes,documentBytes.length+1)),false);throw new AssertionError("trailing document");}catch(IOException expected){}
+        try{NamedLibrary.decodeDocument(new ByteArrayInputStream(documentBytes),true);throw new AssertionError("wrong document kind");}catch(IOException expected){}
+        try{NamedLibrary.decodeDocument(null,false);throw new AssertionError("null document");}catch(IOException expected){}
+        ByteArrayOutputStream documentOut=new ByteArrayOutputStream();documentFixture.writeEncoded(documentOut);
+        check(Arrays.equals(documentBytes,documentOut.toByteArray()),"document export parity");
         NamedLibrary empty=new NamedLibrary(false);
         check(Arrays.equals(empty.encode(),legacyEncoding(empty,false,0,1)),"empty format unchanged");
         NamedLibrary maps=new NamedLibrary(true).migrate(2,"Карта 🚙",new byte[]{1,2,3},4).favorite(1,5);

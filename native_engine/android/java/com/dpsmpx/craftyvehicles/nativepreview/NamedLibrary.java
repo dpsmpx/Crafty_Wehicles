@@ -486,7 +486,23 @@ final class NamedLibrary {
         if(checkedByte(source)!=-1)throw new IOException("Trailing library data");
         return result;
     }
+    // Unknown-length document provider: bound the entire body before allocating
+    // each payload, then verify the footer and exact EOF. No reliance on available().
+    static NamedLibrary decodeDocument(InputStream source,boolean maps)throws IOException{
+        if(source==null)throw new IOException("Missing library input");
+        CRC32 crc=new CRC32();
+        LimitedBody body=new LimitedBody(source,MAX_BYTES-4);
+        NamedLibrary result=readBody(new DataInputStream(new CheckedInputStream(body,crc)),maps,false);
+        int expected=0;
+        for(int i=0;i<4;i++){int b=checkedByte(source);if(b==-1)throw new EOFException("Truncated library checksum");expected=(expected<<8)|b;}
+        if((int)crc.getValue()!=expected)throw new IOException("Library checksum");
+        if(checkedByte(source)!=-1)throw new IOException("Trailing library data");
+        return result;
+    }
     private static NamedLibrary readBody(DataInputStream in,boolean maps)throws IOException{
+        return readBody(in,maps,true);
+    }
+    private static NamedLibrary readBody(DataInputStream in,boolean maps,boolean exactLength)throws IOException{
         if(in.readInt()!=MAGIC||in.readUnsignedByte()!=(maps?1:0))throw new IOException("Library kind or version");
         int mask=in.readInt(),next=in.readInt(),count=in.readInt();
         if((mask&~15)!=0||next<1||next>100000001||count<0||count>MAX_ENTRIES)throw new IOException("Invalid library header");
@@ -496,7 +512,7 @@ final class NamedLibrary {
             if(id<1||id>=next||!ids.add(id)||!name.equals(cleanName(name))||flag>1||modified<0||n<1||n>MAX_PAYLOAD||n>in.available())throw new IOException("Invalid library entry");
             byte[] data=new byte[n];in.readFully(data);rows.add(new Entry(id,name,flag==1,modified,data,false));
         }
-        if(in.available()!=0)throw new IOException("Trailing library data");
+        if(exactLength&&in.available()!=0)throw new IOException("Trailing library data");
         try{validateLimits(next,rows);return new NamedLibrary(maps,mask,next,rows);}
         catch(IllegalArgumentException ex){throw new IOException("Library limit",ex);}
     }

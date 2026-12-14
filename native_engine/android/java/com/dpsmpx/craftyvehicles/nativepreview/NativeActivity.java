@@ -3395,7 +3395,7 @@ public final class NativeActivity extends Activity {
             NamedLibrary validated=null;
             try(java.io.InputStream input=getContentResolver().openInputStream(uri)){
                 if(input==null)throw new java.io.IOException();
-                NamedLibrary candidate=NamedLibrary.decode(NamedLibrary.readBounded(input,NamedLibrary.MAX_BYTES),maps);
+                NamedLibrary candidate=NamedLibrary.decodeDocument(input,maps);
                 boolean valid=true;
                 for(NamedLibrary.Entry entry:candidate.entries()){
                     if(!validateLibraryPayload(maps,entry.bytes())){valid=false;break;}
@@ -3415,10 +3415,10 @@ public final class NativeActivity extends Activity {
         new Thread(()->{
             boolean ok=false;
             try{
-                byte[] snapshot=libraryStore(maps).read().encode();
+                NamedLibrary snapshot=libraryStore(maps).read();
                 try(java.io.OutputStream output=getContentResolver().openOutputStream(uri,"wt")){
                     if(output==null)throw new java.io.IOException();
-                    output.write(snapshot);output.flush();
+                    snapshot.writeEncoded(output);output.flush();
                 }
                 ok=true;
             }catch(java.io.IOException|RuntimeException ex){/* provider may leave a partial file */}

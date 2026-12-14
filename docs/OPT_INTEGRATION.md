@@ -78,3 +78,5 @@ OPT-34 integration: all 79 branch tips confirmed (63 in 100 recent commits, 16 c
 OPT-35 integration: all 80 branch tips confirmed (64 in 100 recent commits, 16 compare), no open PR; main advanced without force. [Candidate 16763007484](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49306523185/artifacts/16763007484) ZIP 14,267,069 B; all five artifacts present and non-expired. No physical acceptance.
 
 OPT-36 integration: all 81 branch tips confirmed (65 in 100 recent commits, 16 compare), no open PR; main advanced without force. [Candidate 16785683273](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49343044709/artifacts/16785683273) ZIP 14,267,320 B; all five artifacts present and non-expired. No physical acceptance.
+
+OPT-37 integrated by fast-forward d40090c after CI 49349657283 (4/4). OPT-38 SAF streaming pending CI.
