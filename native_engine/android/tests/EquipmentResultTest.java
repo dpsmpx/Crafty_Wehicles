@@ -36,6 +36,30 @@ public final class EquipmentResultTest {
         check(latePage==dense.pageCount()-1&&reordered.preservePage(dense,latePage)==latePage,"preserve active module page");
         check(dense.pageForAction("missing","512",2)==2,"missing anchor fallback");
         check(all.preservePage(dense,latePage)==0,"reduced inventory clamps page");
+        check(dense.pageForAction("shift_up","",latePage)==0,"repeated gear identity resolves to first page");
+        check(dense.pageForAction(null,"1",2)==2&&dense.pageForAction("winch_in",null,2)==2,"null lookup uses fallback");
+        StringBuilder trimmedWire=new StringBuilder("EQUIPMENT_UI1\nlocal\t2\n");
+        for(int i=8;i<=512;i++)trimmedWire.append(i).append("\twinch\n");
+        EquipmentPanelModel trimmed=EquipmentPanelModel.parse(trimmedWire.toString());
+        check(trimmed!=null&&trimmed.pageForAction("winch_in","8",1)==0,"surviving module shifted to previous page");
+        check(trimmed.preservePage(dense,1)==0,"preserve surviving action after first module removal");
+        check(trimmed.preservePage(null,3)==0,"new inventory starts at first page");
+        EquipmentPanelModel changedContext=EquipmentPanelModel.parse(trimmedWire.toString().replace("local\t","match\t"));
+        check(changedContext!=null&&changedContext.preservePage(dense,3)==0,"context changes reset page");
+        EquipmentPanelModel smallReorder=EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t7\n6\tpulse turret\n5\tpulse\n4\tpiston\n3\tservo\n2\tgripper\n1\twinch\n");
+        check(smallReorder!=null&&smallReorder.directPage(0).size()==all.directPage(0).size(),"small inventory stable count");
+        for(int i=0;i<all.directPage(0).size();i++){
+            EquipmentPanelModel.Action expected=all.directPage(0).get(i),actual=smallReorder.directPage(0).get(i);
+            check(expected.command.equals(actual.command)&&expected.id.equals(actual.id),"stable single-page control order");
+        }
+        check(EquipmentPanelModel.parse(denseWire.toString().trim())!=null,"512 modules accepted without terminal newline");
+        check(EquipmentPanelModel.parse(denseWire.toString()+"513\twinch")==null,"513 modules rejected without terminal newline");
+        check(EquipmentPanelModel.parse(denseWire.toString()+"513\twinch\n")==null,"513 modules rejected with terminal newline");
+        try{dense.directPage(0).clear();throw new AssertionError("mutable direct page");}catch(UnsupportedOperationException expected){}
+        try{all.modules.clear();throw new AssertionError("mutable module inventory");}catch(UnsupportedOperationException expected){}
+        EquipmentPanelModel empty=EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t0\n");
+        check(empty!=null&&empty.pageCount()==1&&empty.directPage(0).isEmpty(),"empty inventory has one empty page");
+        check(empty.preservePage(dense,latePage)==0&&empty.pageForAction("winch_in","1",99)==0,"empty inventory clamps page and lookup");
         EquipmentPanelModel sameId=EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t0\n1\tservo\n1\tpiston\n");
         check(sameId!=null&&sameId.directPage(0).size()==4,"deduplicate identical native action identities");
         check(all.group(EquipmentPanelModel.Group.CARGO).size()==2&&all.group(EquipmentPanelModel.Group.MECHANISMS).size()==2&&all.group(EquipmentPanelModel.Group.ARMAMENT).size()==2,"grouping");

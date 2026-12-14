@@ -5,7 +5,7 @@ import java.util.*;
 // A bounded, typed view of the current native equipment list.
 final class EquipmentPanelModel {
     static final int LOGIC=1,GEARS=2,WHEELS=4;
-    static final int DIRECT_PAGE_LIMIT=32;
+    static final int DIRECT_PAGE_LIMIT=32, MAX_MODULES=512;
     enum Group {CARGO,MECHANISMS,ARMAMENT,VEHICLE}
     enum Kind {
         WINCH("winch","Winch",Group.CARGO),GRIPPER("gripper","Gripper",Group.CARGO),
@@ -38,12 +38,15 @@ final class EquipmentPanelModel {
     }
     final String context;final int caps;final List<Module> modules;
     private EquipmentPanelModel(String context,int caps,List<Module> modules){
-        this.context=context;this.caps=caps;this.modules=Collections.unmodifiableList(new ArrayList<>(modules));
+        this.context=context;this.caps=caps;
+        ArrayList<Module> stable=new ArrayList<>(modules);
+        stable.sort(Comparator.comparingInt((Module m)->m.id).thenComparing(m->m.kind.name()));
+        this.modules=Collections.unmodifiableList(stable);
     }
     static EquipmentPanelModel parse(String text){
         if(text==null||text.length()>32768||!text.startsWith("EQUIPMENT_UI1\n"))return null;
         String[] rows=text.split("\n",-1);
-        if(rows.length<3||rows.length>515)return null;
+        if(rows.length<3||rows.length>MAX_MODULES+3)return null;
         String[] h=rows[1].split("\t",-1);
         if(h.length!=2||!h[0].matches("local|match|convoy:[1-3]|lan:[0-9]{1,10}"))return null;
         try{
@@ -54,6 +57,7 @@ final class EquipmentPanelModel {
                 String[] row=rows[i].split("\t",-1);if(row.length!=2)return null;
                 int id=Integer.parseInt(row[0]);Kind kind=Kind.parse(row[1]);
                 if(id<1||id>100000000||kind==null||!seen.add(id+":"+kind.name()))return null;
+                if(modules.size()>=MAX_MODULES)return null;
                 modules.add(new Module(id,kind));
             }
             return new EquipmentPanelModel(h[0],caps,modules);
@@ -94,9 +98,7 @@ final class EquipmentPanelModel {
         Set<String> seen=new HashSet<>();
         // Keep all actions of one module together. Global selected-group fire/reload
         // remain in the game HUD, so do not allocate duplicates here.
-        ArrayList<Module> stableModules=new ArrayList<>(modules);
-        stableModules.sort(Comparator.comparingInt((Module m)->m.id).thenComparing(m->m.kind.name()));
-        for(Module module:stableModules){
+        for(Module module:modules){
             ArrayList<Action> group=new ArrayList<>();
             for(Action action:module.actions())if(!action.command.equals("weapon_fire")&&!action.command.equals("weapon_reload")&&seen.add(action.command+":"+action.id))group.add(action);
             if(group.isEmpty())continue;
@@ -116,13 +118,27 @@ final class EquipmentPanelModel {
         for(Action a:directPage(page))if(!a.id.isEmpty())ids.add(a.id);
         return String.join(", #",ids);
     }
+    private Map<String,Integer> pageByAction;
+    private Integer findPage(String command,String id){
+        if(command==null||id==null)return null;
+        if(pageByAction==null){
+            Map<String,Integer> index=new HashMap<>();
+            for(int i=0;i<pageCount();i++)for(Action a:directPage(i))index.putIfAbsent(a.command+":"+a.id,i);
+            pageByAction=index;
+        }
+        return pageByAction.get(command+":"+id);
+    }
     int pageForAction(String command,String id,int fallback){
-        for(int i=0;i<pageCount();i++)for(Action a:directPage(i))if(a.command.equals(command)&&a.id.equals(id))return i;
-        return clampPage(fallback);
+        Integer found=findPage(command,id);
+        return found==null?clampPage(fallback):found;
     }
     int preservePage(EquipmentPanelModel previous,int page){
         if(previous==null||!context.equals(previous.context))return 0;
-        for(Action action:previous.directPage(page))if(!action.id.isEmpty())return pageForAction(action.command,action.id,page);
+        // A removed first module must not discard the other surviving controls on this page.
+        for(Action action:previous.directPage(page))if(!action.id.isEmpty()){
+            Integer found=findPage(action.command,action.id);
+            if(found!=null)return found;
+        }
         return clampPage(page);
     }
     String payload(Action action){return context+"\t"+action.command+"\t"+action.id;}
