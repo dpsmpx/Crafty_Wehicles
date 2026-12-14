@@ -210,6 +210,27 @@ public final class NamedLibraryTest {
         check(merged.find(3).name.equals("Same")&&merged.find(3).favorite&&merged.find(3).modified==23,"same name distinct payload and preserved incoming metadata");
         check(merged.find(4).name.equals("New")&&merged.migrated(1)&&!merged.migrated(0),"foreign IDs and migration markers not trusted");
         check(Arrays.equals(merged.encode(),merged.mergeBackup(backup).encode()),"idempotent backup merge");
+        check(local.sameSnapshot(local)&&!local.sameSnapshot(null),"snapshot identity and null");
+        check(local.sameSnapshot(NamedLibrary.decode(local.encode(),false)),"canonical snapshot roundtrip");
+        check(!local.sameSnapshot(merged)&&!local.sameSnapshot(new NamedLibrary(true)),"snapshot count and kind");
+        check(!local.sameSnapshot(local.rename(1,"Renamed",10)),"snapshot name");
+        check(!local.sameSnapshot(local.rename(1,"Same",99)),"snapshot timestamp");
+        check(!local.sameSnapshot(local.favorite(1,10)),"snapshot favorite");
+        check(!local.sameSnapshot(local.replace(1,new byte[]{9,9,9},10)),"snapshot payload same length");
+        NamedLibrary plain=new NamedLibrary(false);
+        check(!plain.sameSnapshot(plain.add("Temporary",payload,0).remove(1)),"snapshot next id");
+        check(!plain.add("Same",payload,10).sameSnapshot(plain.migrate(0,"Same",payload,10)),"snapshot migration mask");
+        check(!plain.add("A",payload,10).add("B",other,11).sameSnapshot(plain.add("B",other,11).add("A",payload,10)),"snapshot order and ids");
+        NamedLibrary.Entry selected=local.find(1);
+        check(NamedLibrary.sameEntry(selected,NamedLibrary.decode(local.encode(),false).find(1)),"entry identity after reload");
+        check(NamedLibrary.sameEntryPayload(selected,local.favorite(1,10).find(1))&&!NamedLibrary.sameEntry(selected,local.favorite(1,10).find(1)),"payload equality distinct from metadata");
+        check(!NamedLibrary.sameEntry(null,selected)&&!NamedLibrary.sameEntryPayload(selected,null),"missing entry comparison");
+        check(local.removeUnchanged(selected).find(1)==null&&local.find(1)!=null,"guarded delete immutable source");
+        try{local.replace(1,other,10).removeUnchanged(selected);throw new AssertionError("changed payload deleted");}catch(IllegalArgumentException expected){}
+        try{local.rename(1,"Renamed",10).removeUnchanged(selected);throw new AssertionError("changed metadata deleted");}catch(IllegalArgumentException expected){}
+        try{local.remove(1).removeUnchanged(selected);throw new AssertionError("missing entry deleted");}catch(IllegalArgumentException expected){}
+        try{local.removeUnchanged(null);throw new AssertionError("null entry deleted");}catch(IllegalArgumentException expected){}
+        check(merged.sameSnapshot(merged.mergeBackup(backup)),"snapshot idempotent merge parity");
         try{local.mergeBackup(new NamedLibrary(true));throw new AssertionError("wrong merge kind");}catch(IllegalArgumentException expected){}
         try{full.mergeBackup(new NamedLibrary(true).add("New",payload,0));throw new AssertionError("merge count limit");}catch(IllegalArgumentException expected){}
         check(full.entries().size()==NamedLibrary.MAX_ENTRIES,"failed merge retains local");

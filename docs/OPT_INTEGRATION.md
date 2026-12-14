@@ -56,7 +56,8 @@
 - [x] OPT-32: merge OPT-31 and S14, equipment refresh stability; [combined CI 49282438243](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49282438243) 4/4; main fast-forwarded to 670f1fe.
 - [x] OPT-33: gameplay/convoy dialog extraction; [CI 49285665246](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49285665246) 4/4; main fast-forward 1c2c62c.
 - [x] OPT-34: editor browser/dialog extraction and cached search; [CI 49292513778](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49292513778) 4/4; main fast-forward 237381f.
-- [ ] OPT-35: trial history presentation/model; full CI.
+- [x] OPT-35: trial history presentation/model; [CI 49306523185](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49306523185) 4/4; main fast-forward 2421215.
+- [ ] OPT-36: exact library snapshots and guarded deletion; full CI.
 - [ ] Дальнейшая декомпозиция Activity: LAN, replay UI, крупные редакторские диалоги, сохранение ownership GL/worker/UI; оставшиеся тестовые монолиты.
 - [ ] Перед продвижением main повторно сравнить все актуальные ветки/PR, подтвердить отсутствие потерянных изменений, не форсировать push.
 - [ ] Сверить размеры сырых APK/серверов, фактические зависимости и лицензии, профили сборки.
@@ -72,3 +73,5 @@ S14 CI 49281812129 and combined CI 49282438243 both passed all four required job
 OPT-33 integration: all 78 branch tips confirmed ancestors or identical (62 found in 100 recent commits, 16 verified by compare), no open PR at inspection. Main advanced without force, no publication. Physical acceptance pending.
 
 OPT-34 integration: all 79 branch tips confirmed (63 in 100 recent commits, 16 compare), no open PR; main advanced without force. [Candidate 16754770907](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49292513778/artifacts/16754770907) ZIP 14,265,472 B; all five artifacts present and non-expired. No physical acceptance.
+
+OPT-35 integration: all 80 branch tips confirmed (64 in 100 recent commits, 16 compare), no open PR; main advanced without force. [Candidate 16763007484](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49306523185/artifacts/16763007484) ZIP 14,267,069 B; all five artifacts present and non-expired. No physical acceptance.

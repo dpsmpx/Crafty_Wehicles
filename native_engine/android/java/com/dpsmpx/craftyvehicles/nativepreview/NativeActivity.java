@@ -2803,7 +2803,7 @@ public final class NativeActivity extends Activity {
         if(!libraryAllowed(false))return;
         try{
             LibraryStore store=LibraryStore.trialHistory(getFilesDir());NamedLibrary latest=store.read();
-            if(!NamedLibrary.sameSavedPayload(latest.find(entry.id),entry.bytes()))throw new java.io.IOException("Changed result");
+            if(!NamedLibrary.sameEntryPayload(latest.find(entry.id),entry))throw new java.io.IOException("Changed result");
             store.write(latest.remove(entry.id));trialHistoryDialog(digest);
         }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
     }
@@ -3267,7 +3267,7 @@ public final class NativeActivity extends Activity {
                     .setPositiveButton(tr(i==7?"Delete":"Save"),(a,b)->{
                         if(!libraryAllowed(maps))return;
                         if(i==1)captureLibrary(maps,id,null,entry.bytes(),true);
-                        else mutateLibrary(maps,id,3,null);
+                        else deleteLibraryEntry(maps,entry);
                     }).setNegativeButton(tr("Cancel"),null).show();
             }else if(i==2||i==3)libraryName(i==2?"Rename":"Duplicate",entry.name,n->mutateLibrary(maps,id,i==2?0:1,n));
             else if(i==4)mutateLibrary(maps,id,2,null);
@@ -3308,6 +3308,16 @@ public final class NativeActivity extends Activity {
             });
         }catch(java.io.IOException ex){libraryFailure();}
     }
+    private void deleteLibraryEntry(boolean maps,NamedLibrary.Entry expected){
+        if(!libraryAllowed(maps))return;
+        try{
+            LibraryStore store=libraryStore(maps);
+            NamedLibrary updated=store.read().removeUnchanged(expected);
+            store.write(updated);
+            if(activeDraftId[maps?1:0]==expected.id)clearActiveDraft(maps);
+            showLibrary(maps);
+        }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
+    }
     private void mutateLibrary(boolean maps,int id,int action,String name){
         if(!libraryAllowed(maps))return;
         try{
@@ -3316,10 +3326,9 @@ public final class NativeActivity extends Activity {
                 case 0:data=data.rename(id,name,now);break;
                 case 1:data=data.duplicate(id,name,now);break;
                 case 2:data=data.favorite(id,now);break;
-                default:data=data.remove(id);break;
+                default:throw new IllegalArgumentException("Unknown library mutation");
             }
             store.write(data);
-            if(action==3&&activeDraftId[maps?1:0]==id)clearActiveDraft(maps);
             showLibrary(maps);
         }catch(java.io.IOException|IllegalArgumentException ex){libraryFailure();}
     }
@@ -3355,7 +3364,7 @@ public final class NativeActivity extends Activity {
         try{
             LibraryStore store=libraryStore(maps);
             NamedLibrary current=store.read(),merged=current.mergeBackup(backup);
-            final byte[] expected=current.encode();
+            final NamedLibrary expected=current;
             int added=merged.entries().size()-current.entries().size();
             int skipped=backup.entries().size()-added;
             String message=tr("New designs: ")+added+"\n"+tr("Identical designs skipped: ")+skipped+"\n"+
@@ -3366,7 +3375,7 @@ public final class NativeActivity extends Activity {
                 if(!libraryAllowed(maps))return;
                 try{
                     LibraryStore latest=libraryStore(maps);
-                    if(!java.util.Arrays.equals(expected,latest.read().encode())){
+                    if(!expected.sameSnapshot(latest.read())){
                         Toast.makeText(this,tr("Library changed. Review the backup again."),Toast.LENGTH_LONG).show();
                         mergeBackupPreview(maps,backup);return;
                     }

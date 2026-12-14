@@ -52,6 +52,20 @@ final class NamedLibrary {
     }
     List<Entry> entries(){return entries;}
     boolean matchesKind(boolean expectedMaps){return maps==expectedMaps;}
+    // Equality of every field written by the canonical CVL1 encoder, without
+    // allocating an encoded envelope or using a collision-prone digest.
+    boolean sameSnapshot(NamedLibrary other){
+        if(this==other)return true;
+        if(other==null||maps!=other.maps||migrated!=other.migrated||nextId!=other.nextId
+            ||entries.size()!=other.entries.size()||payloadTotal!=other.payloadTotal)return false;
+        for(int i=0;i<entries.size();i++)if(!sameEntry(entries.get(i),other.entries.get(i)))return false;
+        return true;
+    }
+    static boolean sameEntry(Entry first,Entry second){
+        return first!=null&&second!=null&&(first==second||
+            (first.id==second.id&&first.favorite==second.favorite&&first.modified==second.modified
+            &&first.name.equals(second.name)&&Arrays.equals(first.payload,second.payload)));
+    }
     Entry find(int id){for(Entry e:entries)if(e.id==id)return e;return null;}
     boolean migrated(int slot){checkSlot(slot);return (migrated&(1<<slot))!=0;}
     private void checkSlot(int slot){if(slot<0||slot>3)throw new IllegalArgumentException("Invalid legacy slot");}
@@ -159,6 +173,13 @@ final class NamedLibrary {
     }
     static boolean sameSavedPayload(Entry entry,byte[] expected){
         return entry!=null&&expected!=null&&Arrays.equals(entry.payload,expected);
+    }
+    static boolean sameEntryPayload(Entry entry,Entry expected){
+        return entry!=null&&expected!=null&&Arrays.equals(entry.payload,expected.payload);
+    }
+    NamedLibrary removeUnchanged(Entry expected){
+        if(expected==null||!sameEntry(find(expected.id),expected))throw new IllegalArgumentException("Changed entry");
+        return remove(expected.id);
     }
     // A named save is distinct from a recovery checkpoint. Canonical live
     // payload is captured after loading, since older JSON may normalize.

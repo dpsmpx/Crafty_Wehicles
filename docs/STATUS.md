@@ -116,3 +116,5 @@ OPT-32 and S14 passed all four required jobs (49282438243, 49281812129). All 77 
 CV-OPT-33 CI [49285665246](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49285665246) success (4/4); 78 branch tips verified, main fast-forwarded to 1c2c62c. CV-OPT-34 editor dialogs and map search index pending CI. No release or physical performance claims.
 
 CV-OPT-34 CI [49292513778](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49292513778) success (4/4); all 79 branch tips checked, main fast-forwarded to 237381f. Candidate 16754770907 available, ZIP 14,265,472 B. OPT-35 trial history module pending CI. No release or device measurements.
+
+CV-OPT-35 CI [49306523185](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49306523185) success (4/4); all 80 branch tips checked, main fast-forwarded to 2421215. Candidate 16763007484 available, ZIP 14,267,069 B. OPT-36 library snapshot and deletion safeguards pending CI. No release or device measurements.
