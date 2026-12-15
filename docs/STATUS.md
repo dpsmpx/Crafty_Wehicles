@@ -136,3 +136,5 @@ OPT-42 CI 49488139715 success (4/4), main 74427a7; all 87 branch tips checked, n
 OPT-43 CI 49493222506 success (4/4), main 48403a8; all 88 branch tips checked, no open PR. Candidate 16857645736 ZIP 14,271,873 B. OPT-44 navigation optimization pending CI; physical acceptance pending.
 
 OPT-45 based on parallel OPT-44 301a9c8 (CI 49498797443 in progress); main remains 48403a8. Avoided publishing overlapping obstacle changes. OPT-45 terrain sampling and 1152 legacy-ray comparisons pending CI. No device performance claims.
+
+OPT-44 CI 49498797443 and OPT-45 CI 49499017784 success (4/4 each), main fast-forward d506b8e; all 90 branch tips checked, no open PR. Candidate 16859726977 ZIP 14,273,227 B. OPT-46 support/merge geometry allocation changes pending CI; physical acceptance pending.

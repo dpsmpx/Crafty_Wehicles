@@ -45,8 +45,9 @@
 - [x] CV-OPT-41: preflight автосохранения и ссылки на неизменяемые сохранения; CI 49476121941 success, main 8309fd7.
 - [x] CV-OPT-42: упаковка CRP2 без промежуточного CRP1; CI 49488139715 success, main 74427a7.
 - [x] CV-OPT-43: точное резервирование рельефа, проверка длины и аудиотрек; CI 49493222506 success, main 48403a8.
-- [ ] CV-OPT-44: переиспользование буферов препятствий, обход ownership без временных наборов, NavSegment и parity-тесты; CI 49498797443 pending.
-- [ ] CV-OPT-45: общая выборка slope/bed, height-only для воды, константы сетки, parity лучей; CI pending, stacked on OPT-44.
+- [x] CV-OPT-44: переиспользование буферов препятствий и NavSegment; CI 49498797443 success.
+- [x] CV-OPT-45: общая выборка рельефа и parity лучей; CI 49499017784 success, main d506b8e.
+- [ ] CV-OPT-46: прямой collider cell для опор, переиспользование compound при absorb и parity-тесты; CI pending.
 - [ ] Разделить NativeActivity по жизненному циклу, HUD, библиотекам, редактору, LAN и повторам; сохранять JNI и UI-контракты.
 - [ ] Разделить Workbench, JNI, vehicle_physics, render_mesh, physics_world и сетевые модули по ответственности.
 - [ ] Измерить CPU/GPU/RAM, время сборки, APK и производительность на одинаковом сценарии; оптимизировать только по измерениям.

@@ -85,3 +85,5 @@ CV-OPT-43: bounded terrain decoding and audio export allocation; OPT-42 green an
 CV-OPT-44: navigation ray and obstacle allocation improvements, stable ownership traversal. OPT-43 green and integrated; OPT-44 pending CI.
 
 CV-OPT-45: native terrain ray sampling and exact legacy parity; stacked on parallel OPT-44 pending CI. No release or RuStore changes.
+
+CV-OPT-46: direct support shape access and spawn-validation scratch; OPT-44/45 green and integrated, OPT-46 pending CI.

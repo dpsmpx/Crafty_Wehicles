@@ -31,7 +31,7 @@ class World {
         const auto* u=body(upper);const auto* l=body(lower);
         if(!u||!l||u->local_cells().size()!=1||l->local_cells().size()!=1||
            u->shape_kind()!=ShapeKind::box||l->shape_kind()!=ShapeKind::box)return false;
-        const auto a=collider(*u).boxes.front(),b=collider(*l).boxes.front();
+        const auto a=*collider_cell_at(*u,u->pose(),0),b=*collider_cell_at(*l,l->pose(),0);
         if(a.center.y<=b.center.y||a.axes[1].y<0.9999||b.axes[1].y<0.9999)return false;
         const auto bottom=a.center-a.axes[1]*a.half.y,top=b.center+b.axes[1]*b.half.y;
         for(double x:{-1.0,1.0})for(double z:{-1.0,1.0}){
@@ -58,11 +58,11 @@ class World {
     // stationary box. Never treat a stopped kinematic platform as static.
     bool static_support(const Body& body)const{
         if(body.local_cells().size()!=1||body.shape_kind()!=ShapeKind::box||obstacles_.empty())return false;
-        const auto shape=collider(body).boxes.front();
+        const auto shape=*collider_cell_at(body,body.pose(),0);
         if(std::abs(shape.axes[1].y-1)>1e-5)return false;
+        const auto bottom=shape.center-shape.axes[1]*shape.half.y;
         for(const auto& [id,base]:obstacles_){
             if(kinematic_velocity_.contains(id)||base.kind!=ShapeKind::box||std::abs(base.axes[1].y-1)>1e-5)continue;
-            const auto bottom=shape.center-shape.axes[1]*shape.half.y;
             const auto top=base.center+base.axes[1]*base.half.y;
             bool inside=true;
             for(double x:{-1.0,1.0})for(double z:{-1.0,1.0}){
@@ -97,10 +97,12 @@ public:
             m.ids.emplace(id,next++);
         }
         // Reject intersecting spawns before mutating the shared world.
+        // Reuse query-local storage; no pointers or geometry survive absorb.
+        Compound incoming,existing;
         for(const auto& [id,b]:source.bodies_){
-            (void)id;const auto incoming=collider(b);
+            (void)id;collider_into(incoming,b,b.pose());
             for(const auto& [other,p]:bodies_){
-                (void)other;const auto existing=collider(p);
+                (void)other;collider_into(existing,p,p.pose());
                 if(!overlaps(incoming.bounds,existing.bounds))continue;
                 for(const auto& a:incoming.boxes)for(const auto& z:existing.boxes)
                     if(auto hit=intersect(a,z);hit&&hit->depth>0.02)return std::nullopt;

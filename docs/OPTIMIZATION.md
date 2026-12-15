@@ -165,3 +165,6 @@ Compute slab ray extents and deltas once per segment. Preserve inclusive boundar
 
 ## CV-OPT-45
 Stack on parallel OPT-44 rather than duplicate its obstacle/ownership changes. Reuse endpoint slope sample for water bed, skip full normal/material calculation at clipped water interval endpoints, compute shared-edge bed once per interval, hoist immutable grid bounds and spacing, reuse grid step and heading norm. Preserve arithmetic grouping, directed cache and route tie order. Independent previous terrain ray implementation compares 8 terrain fixtures × 12 × 12 ordered endpoints (1152 comparisons), plus finite guards and flat ground. CI pending; no measured CPU or device improvement claim.
+
+## CV-OPT-46
+Share the exact cell transform with compound construction; checked direct cell access avoids allocating a compound and computing unused AABB in single-box stack/static support queries. Hoist invariant support bottom. Reuse local incoming/existing compound storage for spawn validation in World::absorb; retain original order, overlap threshold and transaction boundary. Regression covers box/prism/oriented compound, current and alternate poses, per-cell bounds, invalid index, scratch shrink, rejected dynamic/static overlap with rollback, successful stable remap and poses. No changes to solver, thresholds or dependencies; CI pending, device measurements pending.

@@ -8,6 +8,49 @@ Body box(Vec3 p,Vec3 half,Vec3 speed={}){
 }
 int main(){
     constexpr double dt=1.0/120;
+    {
+        const auto equal_vec=[](Vec3 a,Vec3 b){return a.x==b.x&&a.y==b.y&&a.z==b.z;};
+        const auto equal_box=[&](const Box& a,const Box& b){
+            return equal_vec(a.center,b.center)&&equal_vec(a.half,b.half)&&a.kind==b.kind&&
+                std::equal(a.axes.begin(),a.axes.end(),b.axes.begin(),equal_vec);
+        };
+        MassBox one;one.center={-1,0,0};one.half={0.2,0.3,0.4};one.mass=2;
+        MassBox two=one;two.center={1,0,0};two.axes={{{0,0,-1},{0,1,0},{1,0,0}}};
+        auto compound=Body::compound({one,two});
+        auto cylinder=Body::cylinder({2,3,4},0.5,0.7,2);
+        auto single=Body::box({1,2,3},{0.5,0.6,0.7},2);
+        check(compound&&cylinder&&single,"shape fixtures");
+        Compound reused;std::vector<Aabb> aabbs;
+        for(const auto* body:{&*compound,&*cylinder,&*single})for(const auto pose:{body->pose(),Pose{{3,4,5},rotation_delta({0,1,0},0.37)}}){
+            collider_into(reused,*body,pose,&aabbs);
+            check(reused.boxes.size()==body->local_cells().size()&&aabbs.size()==reused.boxes.size(),"compound scratch active length");
+            const auto q=pose.rotation;
+            const std::array<Vec3,3> axes{rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};
+            for(std::size_t i=0;i<body->local_cells().size();++i){
+                auto orientation=axes;
+                if(!body->local_axes().empty())for(std::size_t k=0;k<3;++k)orientation[k]=rotate(q,body->local_axes()[i][k]);
+                const Box reference{pose.center+rotate(q,body->local_cells()[i]),body->local_half_extents()[i],orientation,body->shape_kind()};
+                const auto direct=collider_cell_at(*body,pose,i);
+                check(direct&&equal_box(*direct,reference)&&equal_box(reused.boxes[i],reference),"direct collider exact legacy parity");
+                const auto bb=bounds(reference);
+                check(equal_vec(aabbs[i].low,bb.low)&&equal_vec(aabbs[i].high,bb.high),"scratch bounds parity");
+            }
+            check(!collider_cell_at(*body,pose,body->local_cells().size()),"out of range cell rejected");
+        }
+        World target;
+        check(target.add_body(1,box({0,2,0},{0.5,0.5,0.5}))&&target.add_obstacle(100,{8,2,0},{0.5,0.5,0.5}),"merge target");
+        World collision_source;
+        check(collision_source.add_body(7,box({0,2,0},{0.5,0.5,0.5})),"overlap source");
+        check(!target.absorb(std::move(collision_source))&&target.bodies().size()==1&&collision_source.bodies().size()==1,"overlap rollback");
+        World blocked_source;
+        check(blocked_source.add_body(8,box({8,2,0},{0.5,0.5,0.5})),"static overlap source");
+        check(!target.absorb(std::move(blocked_source))&&target.bodies().size()==1&&blocked_source.bodies().size()==1,"static overlap rollback");
+        World clear_source;
+        check(clear_source.add_body(7,box({3,2,0},{0.5,0.5,0.5}))&&clear_source.add_body(8,box({5,2,0},{0.25,0.25,0.25})),"clear source");
+        auto merged=target.absorb(std::move(clear_source));
+        check(merged&&merged->ids.at(7)==2&&merged->ids.at(8)==3&&target.bodies().size()==3&&clear_source.bodies().empty(),"clear merge and stable remap");
+        check(target.body(2)->pose().center.x==3&&target.body(3)->pose().center.x==5,"merge preserves poses");
+    }
     auto a=make_box({0,2,0},{0.1,0.1,0.1}),b=make_box({1,2,0},{0.05,1,1});
     auto h=sweep(*a,*b,{2,0,0},{});
     check(h&&std::abs(h->fraction-0.425)<1e-8&&h->normal.x>0.99,"linear TOI");

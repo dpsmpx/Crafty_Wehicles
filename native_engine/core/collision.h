@@ -324,6 +324,20 @@ struct Compound {
     std::vector<Box> boxes;
     Aabb bounds{};
 };
+// Shared transform for a single cell; caller supplies valid local index.
+inline Box collider_cell(const Body& body,const Pose& pose,std::size_t i,const std::array<Vec3,3>& axes){
+    const auto q=pose.rotation;
+    auto orientation=axes;
+    if(!body.local_axes().empty())for(std::size_t k=0;k<3;++k)orientation[k]=rotate(q,body.local_axes()[i][k]);
+    return {pose.center+rotate(q,body.local_cells()[i]),body.local_half_extents()[i],orientation,body.shape_kind()};
+}
+// Checked direct shape access for support queries; no vector or AABB.
+inline std::optional<Box> collider_cell_at(const Body& body,const Pose& pose,std::size_t i){
+    if(i>=body.local_cells().size())return std::nullopt;
+    const auto q=pose.rotation;
+    const std::array<Vec3,3> axes{rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};
+    return collider_cell(body,pose,i,axes);
+}
 // Build the compound and optionally retain the exact per-shape bounds
 // already computed for its union. Reuse caller-owned storage on CCD clips.
 inline void collider_into(Compound& result,const Body& body,const Pose& pose,std::vector<Aabb>* shape_bounds=nullptr){
@@ -333,9 +347,7 @@ inline void collider_into(Compound& result,const Body& body,const Pose& pose,std
     const auto q=pose.rotation;
     const std::array<Vec3,3> axes{rotate(q,{1,0,0}),rotate(q,{0,1,0}),rotate(q,{0,0,1})};
     for(std::size_t i=0;i<body.local_cells().size();++i){
-        auto orientation=axes;
-        if(!body.local_axes().empty())for(std::size_t k=0;k<3;++k)orientation[k]=rotate(q,body.local_axes()[i][k]);
-        Box b{pose.center+rotate(q,body.local_cells()[i]),body.local_half_extents()[i],orientation,body.shape_kind()};
+        const auto b=collider_cell(body,pose,i,axes);
         const auto bb=bounds(b);
         result.bounds=result.boxes.empty()?bb:unite(result.bounds,bb);
         result.boxes.push_back(b);
