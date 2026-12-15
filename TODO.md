@@ -47,7 +47,8 @@
 - [x] CV-OPT-43: точное резервирование рельефа, проверка длины и аудиотрек; CI 49493222506 success, main 48403a8.
 - [x] CV-OPT-44: переиспользование буферов препятствий и NavSegment; CI 49498797443 success.
 - [x] CV-OPT-45: общая выборка рельефа и parity лучей; CI 49499017784 success, main d506b8e.
-- [ ] CV-OPT-46: прямой collider cell для опор, переиспользование compound при absorb и parity-тесты; CI pending.
+- [x] CV-OPT-46: прямой collider cell для опор и scratch absorb; CI 49511108447 success, main 32cfb98.
+- [ ] CV-OPT-47: scratch движения, событий, swept BVH и пар CCD; проверки повторных тиков, смены топологии и отключения индекса; CI pending.
 - [ ] Разделить NativeActivity по жизненному циклу, HUD, библиотекам, редактору, LAN и повторам; сохранять JNI и UI-контракты.
 - [ ] Разделить Workbench, JNI, vehicle_physics, render_mesh, physics_world и сетевые модули по ответственности.
 - [ ] Измерить CPU/GPU/RAM, время сборки, APK и производительность на одинаковом сценарии; оптимизировать только по измерениям.

@@ -96,3 +96,5 @@ OPT-43 integrated at 48403a8 after CI 49493222506 (4/4). All 88 branch tips incl
 Parallel OPT-44 301a9c8 discovered before publishing overlapping work; CI 49498797443 running. OPT-45 is a direct descendant, no duplicate branch published. Main remains green OPT-43 until mandatory exact-SHA checks and ancestry review. OPT-45 pending CI.
 
 OPT-44/45 integrated at d506b8e after CI 49498797443 and 49499017784 (4/4 each). All 90 branch tips included (74 recent, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49499017784/artifacts/16859726977) 14,273,227 B, five non-expired artifacts. OPT-46 pending CI.
+
+OPT-46 integrated at 32cfb98 after CI 49511108447 (4/4). All 91 branch tips included (75 recent, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49511108447/artifacts/16864572961) 14,273,355 B; five non-expired artifacts. OPT-47 pending CI.

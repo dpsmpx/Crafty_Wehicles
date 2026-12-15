@@ -87,3 +87,5 @@ CV-OPT-44: navigation ray and obstacle allocation improvements, stable ownership
 CV-OPT-45: native terrain ray sampling and exact legacy parity; stacked on parallel OPT-44 pending CI. No release or RuStore changes.
 
 CV-OPT-46: direct support shape access and spawn-validation scratch; OPT-44/45 green and integrated, OPT-46 pending CI.
+
+CV-OPT-47: value-only CCD scratch and exact stale-index/event regression. OPT-46 green and integrated; OPT-47 pending CI.

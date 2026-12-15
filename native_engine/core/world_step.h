@@ -105,10 +105,11 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         contacts_.clear();
         auto& candidates=scratch_.candidates;candidates.clear();
         auto& shape_candidates=scratch_.shape_candidates;shape_candidates.clear();
-        std::set<std::pair<BodyId,BodyId>> swept_pairs;
+        auto& swept_pairs=scratch_.swept_pairs;swept_pairs.clear();
         if(ccd_enabled_){
-            struct Motion {Vec3 delta{};bool linear=true,angular=false;Pose from{},to{};};
-            std::vector<Motion> motion(proxies.size());
+            // Reset every active value, including angular/linear flags when
+            // an obstacle replaces a dynamic proxy at the same slot.
+            auto& motion=scratch_.motion;motion.assign(proxies.size(),WorldStepScratch::Motion{});
             bool fast=!wheel_sweeps.empty();
             for(std::size_t k=0;k<proxies.size();++k)if(auto* b=proxies[k].body){
                 const auto& a=b->previous_pose();const auto& z=b->pose();
@@ -131,8 +132,9 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                 auto& starts=scratch_.starts;starts.resize(proxies.size());
                 auto& swept=scratch_.swept;swept.clear();
                 auto& swept_boxes=scratch_.swept_boxes;swept_boxes.resize(proxies.size());
-                std::vector<BoxIndex> swept_indices(proxies.size());
-                std::vector<bool> swept_index_ready(proxies.size(),false);
+                auto& swept_indices=scratch_.swept_indices;swept_indices.resize(proxies.size());
+                auto& swept_index_ready=scratch_.swept_index_ready;swept_index_ready.assign(proxies.size(),false);
+                const BoxIndex swept_reference;
                 swept.reserve(proxies.size());
                 for(std::size_t k=0;k<proxies.size();++k){
                     const auto& p=proxies[k];
@@ -163,10 +165,13 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                         swept_indices[b].reset(swept_boxes[b]);
                         swept_index_ready[b]=true;++report.swept_index_builds;
                     }
-                    swept_indices[b].query(swept_boxes[a][u],swept_boxes[b],shape_candidates,report.swept_shape_checks);
+                    // An index from a prior tick is never queried until
+                    // rebuilt for the current swept bounds. The linear path
+                    // also stays linear after disabling shape indexing.
+                    const auto& index=swept_index_ready[b]?swept_indices[b]:swept_reference;
+                    index.query(swept_boxes[a][u],swept_boxes[b],shape_candidates,report.swept_shape_checks);
                 };
-                struct Event {std::size_t a,b;SweepHit hit;bool angular=false,wheel=false;};
-                std::vector<Event> events;
+                auto& events=scratch_.events;events.clear();
                 // Stable sweep-and-prune over swept bounds, rather than a
                 // quadratic scan of all static and dynamic proxies.
                 auto& order=scratch_.order;order.clear();
@@ -294,7 +299,7 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                     // A wheel proxy must not suppress a genuine chassis
                     // overlap in the subsequent discrete pass. It supplies
                     // only a normal, inelastic impulse, without side traction.
-                    if(!e.wheel)swept_pairs.insert(std::minmax(a->id,b->id));
+                    if(!e.wheel)swept_pairs.emplace_back(std::min(a->id,b->id),std::max(a->id,b->id));
                     contacts_.push_back({a->body,b->body,{hit.normal,hit.point,0},e.wheel?CollisionMaterial{0,0}:material_,0,0,{},b->velocity});
                     contacts_.back().prepare();++report.ccd_contacts;if(e.angular)++report.angular_ccd;
                     const double closing=-dot(contacts_.back().relative_velocity(),hit.normal);
@@ -302,6 +307,8 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                 }
             }
         }
+        std::sort(swept_pairs.begin(),swept_pairs.end());
+        swept_pairs.erase(std::unique(swept_pairs.begin(),swept_pairs.end()),swept_pairs.end());
         const auto swept_end=Clock::now();report.ccd_ms=ms(integrated,swept_end);
         // Keep only live compound indices. Rebuild periodically to recover
         // spatial quality after large orientation/topology changes.
@@ -328,7 +335,7 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         for(std::size_t i=0;i<proxies.size();++i)for(std::size_t j=i+1;j<proxies.size();++j){
             auto& x=proxies[i];auto& y=proxies[j];
             if(y.shape.bounds.low.x>x.shape.bounds.high.x)break;
-            if((!x.body&&!y.body)||!overlaps(x.shape.bounds,y.shape.bounds)||tick_excluded(x.id,y.id)||swept_pairs.contains(std::minmax(x.id,y.id)))continue;
+            if((!x.body&&!y.body)||!overlaps(x.shape.bounds,y.shape.bounds)||tick_excluded(x.id,y.id)||std::binary_search(swept_pairs.begin(),swept_pairs.end(),std::pair{std::min(x.id,y.id),std::max(x.id,y.id)}))continue;
             const auto inactive=[](const Proxy& p){return p.body?p.body->sleeping():norm(p.velocity)<1e-12;};
             if(inactive(x)&&inactive(y))continue;
             ++report.broad_pairs;

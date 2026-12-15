@@ -200,5 +200,46 @@ int main(){
     check(rb->reset(start,{}, {0,-inertia*std::acos(-1.0)*0.5/dt,0})&&rotor_world.add_body(1,std::move(*rb))&&rotor_world.add_obstacle(100,peg->center,peg->half),"rotor fixture");
     r=rotor_world.step(dt,{});
     check(r&&r->angular_ccd==1&&r->angular_probes>0&&rotation_distance(start.rotation,rotor_world.body(1)->pose().rotation)<1.4,"world angular clipping");
+    // Repeated fast/idle ticks, changed topology and indexing toggles
+    // must not expose any prior tick's sweep events or BVH bounds.
+    {
+        World reused;
+        std::vector<MassBox> cells;
+        for(int i=0;i<12;++i){
+            MassBox cell;cell.center={0,0,double(i)*0.4};cell.half={0.05,0.2,0.15};cell.mass=1;
+            cells.push_back(cell);
+        }
+        const auto configure=[&](World& w,double target_x,double speed,bool index,bool ccd){
+            w.enable_shape_index(index);w.enable_ccd(ccd);w.enable_sleep(false);
+            check(w.add_body(1,box({0,2,0},{0.1,0.1,0.1},{speed,0,0})),"scratch carrier");
+            auto target=Body::compound(cells,{target_x,2,0});
+            check(target&&w.add_body(2,std::move(*target)),"scratch compound");
+            check(w.add_obstacle(100,{30,2,0},{0.5,0.5,0.5}),"scratch static obstacle");
+        };
+        bool built=false;
+        for(unsigned pass=0;pass<8;++pass){
+            const bool index=pass%3!=1,ccd=pass!=3;
+            const double speed=pass==2?0:240;
+            const double target_x=pass==4?10:1;
+            World fresh;configure(fresh,target_x,speed,index,ccd);configure(reused,target_x,speed,index,ccd);
+            auto actual=reused.step(dt,{}),expected=fresh.step(dt,{});
+            check(actual&&expected,"scratch repeat step");
+            built|=actual->swept_index_builds>0;
+            check(actual->ccd_contacts==expected->ccd_contacts&&actual->contacts==expected->contacts&&
+                actual->sweep_tests==expected->sweep_tests&&actual->swept_shape_checks==expected->swept_shape_checks&&
+                actual->swept_index_builds==expected->swept_index_builds&&actual->normal_impulse==expected->normal_impulse&&
+                actual->impacts.size()==expected->impacts.size(),"scratch report parity");
+            if(!index)check(actual->swept_index_builds==0,"disabled index never reused");
+            if(!ccd||speed==0)check(actual->ccd_contacts==0,"idle or disabled CCD no stale event");
+            for(BodyId id:{1u,2u}){
+                const auto* a=reused.body(id);const auto* b=fresh.body(id);
+                const auto p=a->pose().center,q=b->pose().center,v=a->velocity(),z=b->velocity();
+                check(p.x==q.x&&p.y==q.y&&p.z==q.z&&v.x==z.x&&v.y==z.y&&v.z==z.z,"scratch trajectory parity");
+            }
+            check(reused.remove_bodies({1,2})&&reused.remove_obstacle(100),"scratch topology removal");
+            check(reused.step(dt,{}).has_value(),"empty world scratch reset");
+        }
+        check(built,"swept compound BVH exercised");
+    }
     std::cout<<"sleep, stack and CCD checks passed\n";
 }
