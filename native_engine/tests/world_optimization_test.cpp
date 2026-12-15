@@ -271,5 +271,60 @@ int main(){
             check(reused.remove_bodies({1,2})&&reused.step(dt,{}).has_value(),"empty solver after topology removal");
         }
     }
+    // Geometry slots survive ordinary ticks but every active shape and
+    // AABB must be rebuilt when body counts, types or IDs change.
+    {
+        World reused;
+        const auto configure=[](World& w,unsigned mode){
+            w.enable_ccd(mode!=2);w.enable_shape_index(mode!=1);w.enable_sleep(false);
+            check(w.add_body(40,box({0,2,0},{0.1,0.1,0.1},{mode==2?0.0:240.0,0,0})),"geometry carrier");
+            if(mode==0||mode==3){
+                std::vector<MassBox> cells;
+                for(int i=0;i<12;++i){
+                    MassBox cell;cell.center={0,0,double(i)*0.4};cell.half={0.05,0.2,0.15};cell.mass=1;
+                    cells.push_back(cell);
+                }
+                auto target=Body::compound(cells,{1,2,0});
+                check(target&&w.add_body(70,std::move(*target)),"geometry compound");
+                check(w.add_obstacle(5,{30,2,0},{0.5,0.5,0.5}),"geometry distant obstacle");
+            }else{
+                check(w.add_obstacle(5,{1,2,0},{0.05,1,1}),"geometry static target");
+                if(mode==2)check(w.add_obstacle(70,{20,2,0},{0.2,0.2,0.2}),"geometry former dynamic ID");
+            }
+        };
+        for(unsigned mode:{0u,1u,2u,3u,1u,0u}){
+            World fresh;configure(fresh,mode);configure(reused,mode);
+            for(unsigned tick=0;tick<3;++tick){
+                auto actual=reused.step(dt,{}),expected=fresh.step(dt,{});
+                check(actual&&expected&&actual->contacts==expected->contacts&&
+                    actual->broad_pairs==expected->broad_pairs&&actual->box_tests==expected->box_tests&&
+                    actual->ccd_contacts==expected->ccd_contacts&&actual->sweep_tests==expected->sweep_tests&&
+                    actual->shape_aabb_checks==expected->shape_aabb_checks&&
+                    actual->normal_impulse==expected->normal_impulse,"geometry report parity");
+                for(const auto& [id,b]:fresh.bodies()){
+                    const auto* c=reused.body(id);check(c!=nullptr,"geometry live ID");
+                    const auto p=b.pose().center,q=c->pose().center,v=b.velocity(),z=c->velocity();
+                    check(p.x==q.x&&p.y==q.y&&p.z==q.z&&v.x==z.x&&v.y==z.y&&v.z==z.z,"geometry trajectory parity");
+                }
+            }
+            check(reused.remove_bodies(mode==0||mode==3?std::set<BodyId>{40,70}:std::set<BodyId>{40}),"geometry body removal");
+            check(reused.remove_obstacle(5),"geometry obstacle removal");
+            if(mode==2)check(reused.remove_obstacle(70),"geometry former dynamic removal");
+            // Do not step the empty world: retain the previous slots for
+            // the next configuration and exercise their reassignment.
+        }
+        check(reused.step(dt,{}).has_value(),"geometry empty world");
+    }
+    {
+        // IDs in the dynamic and static ranges are intentionally interleaved.
+        // A wheel-only sweep hits a wall outside the chassis path.
+        World wheels;
+        check(wheels.add_body(40,box({0,2,0},{0.1,0.1,0.1},{240,0,0}))&&
+              wheels.add_obstacle(5,{1,2,2},{0.05,0.5,0.5}),"wheel lookup fixture");
+        auto wheel=make_box({0,2,2},{0.1,0.1,0.1});check(wheel.has_value(),"wheel lookup geometry");
+        const std::vector<WheelSideSweep> requests{{5,40,*wheel},{40,999,*wheel},{40,5,*wheel}};
+        auto report=wheels.step(dt,{},nullptr,requests);
+        check(report&&report->ccd_contacts==1&&wheels.body(40)->pose().center.x<1,"wheel lookup skips invalid IDs and finds static target");
+    }
     std::cout<<"sleep, stack and CCD checks passed\n";
 }

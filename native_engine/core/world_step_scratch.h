@@ -4,6 +4,8 @@ namespace cv::physics {
 // Per-world value storage only: no retained Body*, joint pointers or
 // report references. Every consumer clears/overwrites the active range.
 struct WorldStepScratch {
+    struct ProxyGeometry {Compound shape;std::vector<Aabb> boxes;};
+    std::vector<ProxyGeometry> geometry;
     struct Motion {Vec3 delta{};bool linear=true,angular=false;Pose from{},to{};};
     struct SweepEvent {std::size_t a,b;SweepHit hit;bool angular=false,wheel=false;};
     std::vector<Motion> motion;

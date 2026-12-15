@@ -86,13 +86,19 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
             report.ground_reports.emplace(id,*r);
             if(r->impact_speed>4)impact({id,0,r->impact_point,r->impact_speed,r->impact_impulse});
         }
-        struct Proxy {BodyId id;Body* body;Compound shape;std::vector<Aabb> boxes;Vec3 velocity{};const BoxIndex* index{};};
+        // Scratch owns values only. Bind tick-local references after resize,
+        // and never resize geometry again while these proxies are in use.
+        struct Proxy {BodyId id;Body* body;Compound& shape;std::vector<Aabb>& boxes;Vec3 velocity{};const BoxIndex* index{};};
+        auto& geometry=scratch_.geometry;
+        geometry.resize(bodies_.size()+obstacles_.size());
         std::vector<Proxy> proxies;
-        proxies.reserve(bodies_.size()+obstacles_.size());
+        proxies.reserve(geometry.size());
         for(auto& [id,b]:bodies_){
-            auto& proxy=proxies.emplace_back(Proxy{id,&b,{},{}});
+            auto& slot=geometry[proxies.size()];
+            auto& proxy=proxies.emplace_back(Proxy{id,&b,slot.shape,slot.boxes});
             collider_into(proxy.shape,b,b.pose(),&proxy.boxes);
         }
+        const auto dynamic_count=proxies.size();
         for(auto& [id,b]:obstacles_){
             const auto v=kinematic_velocity(id).value_or(Vec3{});
             b.center=b.center+v*dt;
@@ -102,7 +108,9 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                 if(it==static_bounds_.end()){bb=bounds(b);static_bounds_.emplace(id,bb);++report.static_cache_misses;}
                 else{bb=it->second;++report.static_cache_hits;}
             }else bb=bounds(b);
-            proxies.push_back({id,nullptr,Compound{{b},bb},{bb},v});
+            auto& slot=geometry[proxies.size()];
+            slot.shape.boxes.assign(1,b);slot.shape.bounds=bb;slot.boxes.assign(1,bb);
+            proxies.push_back({id,nullptr,slot.shape,slot.boxes,v});
         }
         const auto integrated=Clock::now();
         report.integrate_ms=ms(started,integrated);
@@ -234,12 +242,21 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                 // targets share a bounded shape scan and angular probe
                 // budget; preserve the earliest known valid side event.
                 std::size_t wheel_probes=0,wheel_shape_checks=0;
+                // The two ID-ordered ranges are still in construction order.
+                // IDs cannot occur in both maps; preserve dynamic-only owner lookup.
+                const auto dynamic_end=proxies.begin()+static_cast<std::ptrdiff_t>(dynamic_count);
+                const auto lookup=[](auto first,auto last,BodyId id){
+                    const auto it=std::lower_bound(first,last,id,[](const Proxy& p,BodyId key){return p.id<key;});
+                    return it!=last&&it->id==id?it:last;
+                };
                 for(std::size_t k=0;k<std::min<std::size_t>(wheel_sweeps.size(),256);++k){
                     const auto& wheel=wheel_sweeps[k];
                     if(wheel.owner==wheel.obstacle||linked.contains(wheel.owner)||linked.contains(wheel.obstacle))continue;
-                    const auto ai=std::find_if(proxies.begin(),proxies.end(),[&](const auto& x){return x.id==wheel.owner&&x.body;});
-                    const auto bi=std::find_if(proxies.begin(),proxies.end(),[&](const auto& x){return x.id==wheel.obstacle;});
-                    if(ai==proxies.end()||bi==proxies.end()||tick_excluded(ai->id,bi->id))continue;
+                    const auto ai=lookup(proxies.begin(),dynamic_end,wheel.owner);
+                    if(ai==dynamic_end)continue;
+                    auto bi=lookup(proxies.begin(),dynamic_end,wheel.obstacle);
+                    if(bi==dynamic_end)bi=lookup(dynamic_end,proxies.end(),wheel.obstacle);
+                    if(bi==proxies.end()||tick_excluded(ai->id,bi->id))continue;
                     const auto a=static_cast<std::size_t>(ai-proxies.begin()),b=static_cast<std::size_t>(bi-proxies.begin());
                     const ShapeMotion carrier{wheel.initial,motion[a].from,motion[a].to};
                     const double angle=carrier.angle();
@@ -335,9 +352,17 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         // One bounded contact buffer reused across ticks and pairs.
         // Solver constraints own their geometry before scratch is reused.
         auto& best=scratch_.best;best.clear();best.reserve(8);
-        std::sort(proxies.begin(),proxies.end(),[](const auto& a,const auto& b){return a.shape.bounds.low.x==b.shape.bounds.low.x?a.id<b.id:a.shape.bounds.low.x<b.shape.bounds.low.x;});
-        for(std::size_t i=0;i<proxies.size();++i)for(std::size_t j=i+1;j<proxies.size();++j){
-            auto& x=proxies[i];auto& y=proxies[j];
+        // Sort indices, not geometry owners or reference-bearing proxies.
+        // Match the exact prior sweep order after CCD corrections.
+        auto& discrete_order=scratch_.order;discrete_order.clear();
+        discrete_order.reserve(proxies.size());
+        for(std::size_t k=0;k<proxies.size();++k)discrete_order.push_back(k);
+        std::sort(discrete_order.begin(),discrete_order.end(),[&](auto i,auto j){
+            const auto& a=proxies[i];const auto& b=proxies[j];
+            return a.shape.bounds.low.x==b.shape.bounds.low.x?a.id<b.id:a.shape.bounds.low.x<b.shape.bounds.low.x;
+        });
+        for(std::size_t i=0;i<discrete_order.size();++i)for(std::size_t j=i+1;j<discrete_order.size();++j){
+            auto& x=proxies[discrete_order[i]];auto& y=proxies[discrete_order[j]];
             if(y.shape.bounds.low.x>x.shape.bounds.high.x)break;
             if((!x.body&&!y.body)||!overlaps(x.shape.bounds,y.shape.bounds)||tick_excluded(x.id,y.id)||std::binary_search(swept_pairs.begin(),swept_pairs.end(),std::pair{std::min(x.id,y.id),std::max(x.id,y.id)}))continue;
             const auto inactive=[](const Proxy& p){return p.body?p.body->sleeping():norm(p.velocity)<1e-12;};

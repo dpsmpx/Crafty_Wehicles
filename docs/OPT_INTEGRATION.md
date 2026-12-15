@@ -100,3 +100,5 @@ OPT-44/45 integrated at d506b8e after CI 49498797443 and 49499017784 (4/4 each).
 OPT-46 integrated at 32cfb98 after CI 49511108447 (4/4). All 91 branch tips included (75 recent, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49511108447/artifacts/16864572961) 14,273,355 B; five non-expired artifacts. OPT-47 pending CI.
 
 OPT-47 integrated at e8efb73 after CI 49526131938 (4/4). All 92 branch tips included (76 recent, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49526131938/artifacts/16870963709) 14,280,653 B; five non-expired artifacts. OPT-48 pending CI.
+
+OPT-48 integrated at 9167952 after CI 49539653349 (4/4). All 93 branch tips included (77 recent, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49539653349/artifacts/16878214630) 14,283,896 B; five non-expired artifacts. OPT-49 pending CI.

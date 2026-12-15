@@ -91,3 +91,5 @@ CV-OPT-46: direct support shape access and spawn-validation scratch; OPT-44/45 g
 CV-OPT-47: value-only CCD scratch and exact stale-index/event regression. OPT-46 green and integrated; OPT-47 pending CI.
 
 CV-OPT-48: solver bindings and sleep scratch; OPT-47 green and integrated, OPT-48 pending CI.
+
+CV-OPT-49: reuse per-slot collision geometry, sort indices and bound wheel lookup; OPT-48 green and integrated, OPT-49 pending CI.
