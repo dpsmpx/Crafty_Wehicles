@@ -6,8 +6,110 @@ void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1
 Body box(Vec3 p,Vec3 half,Vec3 speed={}){
     auto b=Body::box(p,half,10);check(bool(b),"body");check(b->reset({p,{}},speed),"reset");return std::move(*b);
 }
+template<class Check>
+static bool reference_axes(const Box& a,const Box& b,Check check){
+    if(a.kind==ShapeKind::box&&b.kind==ShapeKind::box){
+        for(auto axis:a.axes)if(!check(axis))return false;
+        for(auto axis:b.axes)if(!check(axis))return false;
+        for(auto x:a.axes)for(auto y:b.axes)if(!check(cross(x,y)))return false;
+    }else{
+        // SAT for two centrally symmetric convex polyhedra: face normals
+        // and cross products of unique edge directions (opposites omitted).
+        struct Directions {std::array<Vec3,13> faces{},edges{};std::size_t count{};};
+        const auto directions=[](const Box& s){
+            Directions d;
+            if(s.kind==ShapeKind::box){d.count=3;for(std::size_t i=0;i<3;++i)d.faces[i]=d.edges[i]=s.axes[i];}
+            else{
+                d.count=13;d.faces[0]=d.edges[0]=s.axes[1];
+                for(std::size_t i=0;i<12;++i){
+                    auto n=prism_normals()[i];d.faces[i+1]=radial_world(s,n);
+                    d.edges[i+1]=radial_world(s,{-n.z,0,n.x});
+                }
+            }
+            return d;
+        };
+        auto x=directions(a),y=directions(b);
+        for(std::size_t i=0;i<x.count;++i)if(!check(x.faces[i]))return false;
+        for(std::size_t j=0;j<y.count;++j)if(!check(y.faces[j]))return false;
+        for(std::size_t i=0;i<x.count;++i)for(std::size_t j=0;j<y.count;++j)if(!check(cross(x.edges[i],y.edges[j])))return false;
+    }
+    return true;
+}
+inline std::optional<BoxContact> reference_narrow(const Box& a,const Box& b){
+    const auto delta=b.center-a.center;
+    double depth=1e100;Vec3 normal{};
+    const auto check=[&](Vec3 axis){
+        double length=norm(axis);if(length<1e-9)return true;
+        axis=axis/length;
+        const double signed_distance=dot(delta,axis);
+        const double overlap=radius(a,axis)+radius(b,axis)-std::abs(signed_distance);
+        if(overlap<=0)return false;
+        if(overlap<depth){depth=overlap;normal=axis*(signed_distance<0?-1:1);}
+        return true;
+    };
+    if(!reference_axes(a,b,check))return std::nullopt;
+    return BoxContact{normal,(support(a,normal)+support(b,normal*(-1)))*0.5,depth};
+}
+inline std::optional<SweepHit> reference_sweep(const Box& a,const Box& b,Vec3 da,Vec3 db){
+    const auto relative=db-da,delta=b.center-a.center;
+    double enter=-1e100,exit=1;Vec3 normal{};
+    const auto check=[&](Vec3 axis){
+        const double len=norm(axis);if(len<1e-9)return true;
+        axis=axis/len;
+        const double p=dot(delta,axis),v=dot(relative,axis),r=radius(a,axis)+radius(b,axis);
+        if(std::abs(v)<1e-12)return std::abs(p)<=r;
+        double lo=(-r-p)/v,hi=(r-p)/v;
+        if(lo>hi)std::swap(lo,hi);
+        if(lo>enter){enter=lo;normal=axis*(v>0?-1:1);}
+        exit=std::min(exit,hi);return enter<=exit;
+    };
+    if(!reference_axes(a,b,check)||enter<-1e-9||enter>1||exit<0||norm(normal)<0.5||dot(relative,normal)>=0)return std::nullopt;
+    const double t=std::max(0.0,enter);
+    auto aa=a,bb=b;aa.center=aa.center+da*t;bb.center=bb.center+db*t;
+    return SweepHit{t,normal,(support(aa,normal)+support(bb,normal*(-1)))*0.5};
+}
 int main(){
     constexpr double dt=1.0/120;
+    {
+        const auto equal=[](Vec3 a,Vec3 b){return a.x==b.x&&a.y==b.y&&a.z==b.z;};
+        std::vector<Box> shapes;
+        for(auto kind:{ShapeKind::box,ShapeKind::prism24})for(double angle:{0.0,0.17,0.71}){
+            const auto q=rotation_delta({0.3,1,0.2},angle);
+            auto shape=kind==ShapeKind::box?make_box({0,2,0},{0.6,0.8,0.4},q):make_cylinder({0,2,0},0.6,0.8,q);
+            check(shape.has_value(),"SAT fixture");shapes.push_back(*shape);
+        }
+        unsigned contacts=0,misses=0,sweeps=0;
+        for(const auto& a:shapes)for(auto b:shapes){
+            std::vector<Vec3> old_axes,new_axes;
+            reference_axes(a,b,[&](Vec3 axis){old_axes.push_back(axis);return true;});
+            separating_axes(a,b,[&](Vec3 axis){new_axes.push_back(axis);return true;});
+            check(std::equal(old_axes.begin(),old_axes.end(),new_axes.begin(),new_axes.end(),equal),"SAT axis exact order");
+            for(std::size_t stop:{std::size_t(1),std::size_t(3),old_axes.size()}){
+                std::size_t count=0;
+                check(!separating_axes(a,b,[&](Vec3 axis){
+                    check(count<old_axes.size()&&equal(axis,old_axes[count]),"SAT early axis parity");return ++count<stop;
+                })&&count==stop,"SAT early exit count");
+            }
+            for(Vec3 offset:std::array<Vec3,6>{{{0,0,0},{0.5,0.1,0.2},{1.1,0,0},{2,0,0},{0,1.7,0},{-0.8,0.3,-0.6}}}){
+                b.center=a.center+offset;
+                const auto expected=reference_narrow(a,b),actual=intersect_narrow(a,b);
+                check(bool(expected)==bool(actual),"SAT overlap parity");
+                if(actual){
+                    ++contacts;
+                    check(actual->depth==expected->depth&&equal(actual->normal,expected->normal)&&equal(actual->point,expected->point),"SAT contact exact parity");
+                }else ++misses;
+                for(Vec3 travel:std::array<Vec3,3>{{{2,0,0},{-2,0,0},{0,1,0.5}}}){
+                    const auto old=reference_sweep(a,b,travel,{}),now=sweep(a,b,travel,{});
+                    check(bool(old)==bool(now),"linear sweep parity");
+                    if(now){
+                        ++sweeps;
+                        check(now->fraction==old->fraction&&equal(now->normal,old->normal)&&equal(now->point,old->point),"linear sweep exact contact");
+                    }
+                }
+            }
+        }
+        check(contacts&&misses&&sweeps,"SAT fixture exercises hits and misses");
+    }
     {
         const auto equal_vec=[](Vec3 a,Vec3 b){return a.x==b.x&&a.y==b.y&&a.z==b.z;};
         const auto equal_box=[&](const Box& a,const Box& b){

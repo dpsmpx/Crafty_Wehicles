@@ -69,22 +69,31 @@ inline bool separating_axes(const Box& a,const Box& b,Check check){
     }else{
         // SAT for two centrally symmetric convex polyhedra: face normals
         // and cross products of unique edge directions (opposites omitted).
-        struct Directions {std::array<Vec3,13> faces{},edges{};std::size_t count{};};
-        const auto directions=[](const Box& s){
+        // A separating face can terminate before any edge directions
+        // are constructed. Keep the same axis values and visitation order.
+        const auto faces=[&](const Box& s){
+            if(s.kind==ShapeKind::box){
+                for(auto axis:s.axes)if(!check(axis))return false;
+            }else{
+                if(!check(s.axes[1]))return false;
+                const auto& normals=prism_normals();
+                for(std::size_t i=0;i<12;++i)if(!check(radial_world(s,normals[i])))return false;
+            }
+            return true;
+        };
+        if(!faces(a)||!faces(b))return false;
+        struct Directions {std::array<Vec3,13> edges{};std::size_t count{};};
+        const auto edges=[](const Box& s){
             Directions d;
-            if(s.kind==ShapeKind::box){d.count=3;for(std::size_t i=0;i<3;++i)d.faces[i]=d.edges[i]=s.axes[i];}
+            if(s.kind==ShapeKind::box){d.count=3;for(std::size_t i=0;i<3;++i)d.edges[i]=s.axes[i];}
             else{
-                d.count=13;d.faces[0]=d.edges[0]=s.axes[1];
-                for(std::size_t i=0;i<12;++i){
-                    auto n=prism_normals()[i];d.faces[i+1]=radial_world(s,n);
-                    d.edges[i+1]=radial_world(s,{-n.z,0,n.x});
-                }
+                d.count=13;d.edges[0]=s.axes[1];
+                const auto& normals=prism_normals();
+                for(std::size_t i=0;i<12;++i){const auto n=normals[i];d.edges[i+1]=radial_world(s,{-n.z,0,n.x});}
             }
             return d;
         };
-        auto x=directions(a),y=directions(b);
-        for(std::size_t i=0;i<x.count;++i)if(!check(x.faces[i]))return false;
-        for(std::size_t j=0;j<y.count;++j)if(!check(y.faces[j]))return false;
+        const auto x=edges(a),y=edges(b);
         for(std::size_t i=0;i<x.count;++i)for(std::size_t j=0;j<y.count;++j)if(!check(cross(x.edges[i],y.edges[j])))return false;
     }
     return true;
@@ -124,8 +133,11 @@ inline const std::vector<BoxContact>& face_manifold_into(FaceManifoldScratch& sc
     if(a.kind!=ShapeKind::box||b.kind!=ShapeKind::box){result.push_back(hit);return result;}
     const auto face_axis=[](const Box& s,Vec3 n){
         std::size_t best=0;
-        for(std::size_t i=1;i<3;++i)
-            if(std::abs(dot(s.axes[i],n))>std::abs(dot(s.axes[best],n)))best=i;
+        double alignment=std::abs(dot(s.axes[0],n));
+        for(std::size_t i=1;i<3;++i){
+            const auto candidate=std::abs(dot(s.axes[i],n));
+            if(candidate>alignment){best=i;alignment=candidate;}
+        }
         return best;
     };
     const auto ai=face_axis(a,hit.normal),bi=face_axis(b,hit.normal);
@@ -231,10 +243,11 @@ inline std::optional<SweepHit> angular_sweep(const ShapeMotion& a,const ShapeMot
     double t=0;
     for(unsigned iteration=0;iteration<std::min(64u,budget);++iteration){
         const auto x=a.at(t),y=b.at(t);double gap=-1e100;Vec3 normal{};
+        const auto delta=y.center-x.center;
         ++probes;
         separating_axes(x,y,[&](Vec3 axis){
             const auto n=norm(axis);if(n<1e-9)return true;
-            axis=axis/n;const auto d=dot(y.center-x.center,axis);
+            axis=axis/n;const auto d=dot(delta,axis);
             const auto g=std::abs(d)-radius(x,axis)-radius(y,axis);
             if(g>gap){gap=g;normal=axis*(d<0?-1:1);}
             return true;

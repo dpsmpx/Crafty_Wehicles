@@ -144,3 +144,5 @@ OPT-46 CI 49511108447 success (4/4); main 32cfb98, all 91 branch tips checked, n
 OPT-47 CI 49526131938 success (4/4), main e8efb73, all 92 branch tips checked, no open PR. Candidate 16870963709 ZIP 14,280,653 B. OPT-48 solver preparation and sleep scratch pending CI; device acceptance pending.
 
 OPT-48 CI 49539653349 success (4/4), main 9167952, all 93 branch tips checked, no open PR. Candidate 16878214630 ZIP 14,283,896 B. OPT-49 geometry and broad phase changes pending CI; device acceptance pending.
+
+OPT-49 CI 49544718488 success (4/4), main 192ae50, all 94 branch tips checked, no open PR. Candidate 16882327574 ZIP 14,272,573 B. OPT-50 SAT and contact geometry changes pending CI; physical acceptance pending.

@@ -93,3 +93,5 @@ CV-OPT-47: value-only CCD scratch and exact stale-index/event regression. OPT-46
 CV-OPT-48: solver bindings and sleep scratch; OPT-47 green and integrated, OPT-48 pending CI.
 
 CV-OPT-49: reuse per-slot collision geometry, sort indices and bound wheel lookup; OPT-48 green and integrated, OPT-49 pending CI.
+
+CV-OPT-50: lazy SAT face/edge construction and exact geometry parity; OPT-49 green and integrated, OPT-50 pending CI.
