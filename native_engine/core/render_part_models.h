@@ -353,7 +353,7 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
             axle({0,0,0.37},0.12,0.42,dark);
         }else{
             box({0,0,0.20},{0.20,0.23,0.28},metal);
-            axle({0,0,0.37},0.18,0.22,metal);
+            axle({0,0,0.32},0.18,0.22,metal);
         }
         return true;
     }

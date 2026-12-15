@@ -27,7 +27,7 @@ inline const char* fault_text(Fault fault){
 // Use the same compiler selected by Vehicle::create_hybrid. These are
 // construction admission diagnostics, not a guarantee of road performance.
 inline const char* design_admission(const Design& d){
-    if(!d.flex.empty()){frame::MultiAssembly p;return fault_text(frame::compile_multi(d,p));}
+    if(frame::uses_multi(d)){frame::MultiAssembly p;return fault_text(frame::compile_multi(d,p));}
     if(!d.nodes.empty()||!d.beams.empty()){frame::Assembly p;return fault_text(frame::compile(d,p));}
     domain::Plan p;
     switch(domain::plan(d.blocks,p)){

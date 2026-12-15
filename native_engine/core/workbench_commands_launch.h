@@ -16,7 +16,7 @@ inline std::optional<std::string> Workbench::command_launch(std::string_view act
         }
         if(action=="play"){
             if(map_editing_&&map_stage_point_)return "Confirm or cancel map placement first";
-            if(!editor_.design().flex.empty()){
+            if(frame::uses_multi(editor_.design())){
                 frame::MultiAssembly plan;const auto fault=frame::compile_multi(editor_.design(),plan);
                 if(fault!=Fault::none)return fault_text(fault);
             }

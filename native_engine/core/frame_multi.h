@@ -9,9 +9,15 @@ struct MultiAssembly {
     std::map<Id,std::size_t> beams,nodes;
     std::vector<BeamGeometry> geometry;
 };
+// Pure block designs retain the legacy articulation and drive rules.
+inline bool uses_multi(const Design& d){
+    return !d.flex.empty()||((!d.nodes.empty()||!d.beams.empty())&&
+        std::any_of(d.blocks.parts.begin(),d.blocks.parts.end(),domain::passive_part));
+}
 inline Fault compile_multi(const Design& d,MultiAssembly& output){
     Index ix;auto error=inspect(d,ix);if(error!=Fault::none)return error;
-    if(d.flex.empty())return Fault::reference;
+    if(!uses_multi(d))return Fault::reference;
+    if(!domain::valid_passive_pairs(d.blocks,ix.blocks))return Fault::articulation;
     using Key=std::pair<unsigned,Id>;
     constexpr unsigned part=0,node=1;
     std::map<Key,std::set<Key>> graph;
@@ -22,7 +28,7 @@ inline Fault compile_multi(const Design& d,MultiAssembly& output){
         for(auto id:ix.blocks.neighbors.at(p.id)){
             auto edge=domain::edge(p,get(id));
             if(edge==domain::Edge::rigid)join({part,p.id},{part,id});
-            else if(edge!=domain::Edge::wheel)return Fault::articulation;
+            else if(edge!=domain::Edge::wheel&&edge!=domain::Edge::passive_hinge)return Fault::articulation;
         }
     }
     for(const auto& n:d.nodes){
@@ -82,6 +88,26 @@ inline Fault compile_multi(const Design& d,MultiAssembly& output){
     }
     if(!powered)return Fault::drive;
     std::vector<std::set<std::size_t>> links(result.shapes.size());
+    // Passive hinges are real non-rigid connections. Reject a welded
+    // bypass or a cycle of hard constraints; flexible links may close loops.
+    std::vector<std::size_t> parents(result.shapes.size());
+    for(std::size_t k=0;k<parents.size();++k)parents[k]=k;
+    const auto representative=[&](std::size_t k){while(parents[k]!=k)k=parents[k];return k;};
+    for(const auto& [id,row]:ix.blocks.rows){
+        const auto& a=d.blocks.parts[row];
+        if(a.kind!="suspension_hinge")continue;
+        for(auto other:ix.blocks.neighbors.at(id)){
+            const auto& b=get(other);
+            if(domain::edge(a,b)!=domain::Edge::passive_hinge)continue;
+            const auto ga=result.plan.owner.at(id),gb=result.plan.owner.at(other);
+            const auto ra=representative(ga),rb=representative(gb);
+            if(ra==rb)return Fault::articulation;
+            parents[rb]=ra;
+            result.plan.links.push_back({ga,gb,id,other,domain::Edge::passive_hinge,
+                {(a.anchor.x+b.anchor.x)*0.5,(a.anchor.y+b.anchor.y)*0.5,(a.anchor.z+b.anchor.z)*0.5},domain::bases[a.yaw]});
+            links[ga].insert(gb);links[gb].insert(ga);
+        }
+    }
     for(const auto& f:d.flex){
         auto a=result.nodes.at(f.a),b=result.nodes.at(f.b);
         if(a==b)return Fault::articulation; // never silently ignore a redundant compliant link

@@ -90,7 +90,16 @@ inline bool Vehicle::apply_hybrid_fracture(BodyId old,Damage next_damage,runtime
             };
             if(p.rope)collect(world_->ropes().at(p.index));else collect(world_->springs().at(p.index));
         }
-        if(!world_->replace_body(old,std::move(pieces),{},bindings))return false;
+        // Preserve surviving authored hinge endpoints exactly as in the
+        // block-only fracture path. Destroyed mating parts release the joint.
+        std::vector<JointBinding> links;
+        for(const auto& p:link_ports_){
+            if(p.actuator?world_->actuators().at(p.index).broken:world_->pins().at(p.index).broken)continue;
+            if(owners_.at(p.a)!=old&&owners_.at(p.b)!=old)continue;
+            const bool broken=!next_energy.alive(p.a)||!next_energy.alive(p.b)||next_damage.broken().contains(bond(p.a,p.b));
+            links.push_back({p.actuator,p.index,owners.at(p.a),owners.at(p.b),broken});
+        }
+        if(!world_->replace_body(old,std::move(pieces),links,bindings))return false;
         owners_=std::move(owners);beam_owners_=std::move(beam_owners);clusters_=std::move(clusters);wheels_=std::move(wheels);
         damage_=std::move(next_damage);energy_=std::move(next_energy);frame_damage_=std::move(next_frame);
         for(auto& [id,owner]:speed_sensors_)owner=owners_.at(id);

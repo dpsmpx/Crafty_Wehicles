@@ -487,8 +487,10 @@ int main(){
                             p.model[2]*x.x+p.model[6]*x.y+p.model[10]*x.z+p.model[14]};
                         const auto& axes=instance.visual_axes;
                         const Vec3 q{dot(point,axes[0]),dot(point,axes[1]),dot(point,axes[2])};
-                        check(q.x>=-0.500001&&q.y>=-0.500001&&q.z>=-0.500001&&
-                              q.x<=spec.size.x-0.499999&&q.y<=spec.size.y-0.499999&&q.z<=spec.size.z-0.499999,"model inside footprint envelope");
+                        const bool inside=q.x>=-0.500001&&q.y>=-0.500001&&q.z>=-0.500001&&
+                              q.x<=spec.size.x-0.499999&&q.y<=spec.size.y-0.499999&&q.z<=spec.size.z-0.499999;
+                        if(!inside)std::cerr<<"model "<<spec.id<<" outside footprint: "<<q.x<<", "<<q.y<<", "<<q.z<<'\n';
+                        check(inside,"model inside footprint envelope");
                     }
                 }
             }

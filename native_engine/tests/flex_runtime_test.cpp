@@ -19,7 +19,58 @@ fr::Design fixture(fr::FlexKind kind){
     if(kind==fr::FlexKind::rope)f.damping=0;
     d.flex.push_back(f);return d;
 }
+static void guided_suspension(){
+    fr::Design d;auto& b=d.blocks;
+    const auto add=[&](const char* kind,dm::Cell at,unsigned yaw=0){
+        const auto id=b.next_id;
+        check(dm::add_part(b,kind,at,yaw)==dm::Fault::none,"guided part");
+        return id;
+    };
+    add("cab",{0,1,0});const auto motor=add("motor",{0,1,1});
+    const auto spare=add("block",{0,1,-1});
+    for(int x:{-1,1})for(int z:{-1,1})add("wheel_drive",{x,1,z});
+    const auto hinge=add("suspension_hinge",{0,1,2});
+    const auto carrier=add("suspension_carrier",{0,1,3},2);
+    add("wheel_free",{-1,1,3});add("wheel_free",{1,1,3});
+    d.nodes={{1,{0,6,4},fr::Port{motor,{0,1,1},{0,1,0}}},
+             {2,{0,6,12},fr::Port{carrier,{0,1,3},{0,1,0}}}};
+    fr::Flex spring;spring.id=1;spring.a=1;spring.b=2;spring.rest=1.8;spring.stiffness=1800;
+    spring.damping=0;spring.max_force=10000;spring.break_force=100000;
+    fr::Flex damper=spring;damper.id=2;damper.kind=fr::FlexKind::damper;damper.stiffness=0;damper.damping=180;
+    d.flex={spring,damper};
+    fr::MultiAssembly plan;
+    check(fr::uses_multi(d)&&fr::compile_multi(d,plan)==fr::Fault::none&&plan.plan.clusters.size()==2&&
+          plan.plan.links.size()==1&&plan.plan.owner.at(hinge)!=plan.plan.owner.at(carrier),"guided spring and damper compile");
+    auto saved=fr::encode_json(d);fr::Design loaded;
+    check(saved&&fr::decode_json(*saved,loaded),"guided save/load");
+    for(bool reverse:{false,true}){
+        auto v=Vehicle::create_hybrid(loaded,{0,3,0},reverse);
+        check(v&&v->world().body_count()==2&&v->world().actuators().size()==1&&v->world().springs().size()==2,"guided runtime");
+        check(v->world().actuators().front().force==0&&v->mechanism_states().empty(),"no powered pivot");
+        check(v->world().springs()[0].stiffness==1800&&v->world().springs()[1].stiffness==0&&
+              v->world().springs()[1].damping==180,"independent spring and damper parameters");
+        check(bool(v->step(1.0/120))&&v->world().springs()[0].force!=0,"actual spring force");
+        const auto scene=cv::render::capture(*v);
+        check(scene.springs.size()==2,"both physical links captured");
+        check(v->hit_part(spare,10000),"unrelated fracture");
+        const auto& joint=v->world().actuators().front();
+        check(!joint.broken&&v->part_owner(hinge)==joint.a&&v->part_owner(carrier)==joint.b,"surviving hinge ports retained");
+        check(!v->world().springs()[0].broken&&!v->world().springs()[1].broken,"surviving flex ports retained");
+        check(v->hit_part(carrier,10000),"carrier destruction");
+        check(v->world().actuators().front().broken&&v->world().springs()[0].broken&&v->world().springs()[1].broken,"destroyed endpoint releases all links");
+    }
+    auto no_flex=d;no_flex.flex.clear();
+    check(fr::uses_multi(no_flex)&&Vehicle::create_hybrid(no_flex).has_value(),"hinge and free ports without flex");
+    auto bad=d;bad.blocks.parts[carrier-1].yaw=0;
+    check(fr::compile_multi(bad,plan)==fr::Fault::articulation,"reject wrong mating face");
+    bad=d;
+    check(dm::add_part(bad.blocks,"block",{0,0,2})==dm::Fault::none&&dm::add_part(bad.blocks,"block",{0,0,3})==dm::Fault::none,"rigid bypass fixture");
+    check(fr::compile_multi(bad,plan)==fr::Fault::articulation,"reject rigid bypass");
+    auto wb=cv::editor::Workbench::create();
+    check(wb&&wb->command("edit")=="OK EDIT"&&wb->load(*saved)&&wb->command("play")=="OK PLAY","guided editor test drive");
+}
 int main(){
+    guided_suspension();
     for(auto kind:{fr::FlexKind::spring,fr::FlexKind::rope,fr::FlexKind::damper}){
         auto d=fixture(kind);fr::MultiAssembly plan;
         check(fr::compile_multi(d,plan)==fr::Fault::none&&plan.plan.clusters.size()==2,"two rigid components");

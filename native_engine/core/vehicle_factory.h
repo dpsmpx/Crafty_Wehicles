@@ -7,7 +7,7 @@ inline std::optional<Vehicle> Vehicle::create_impl(const domain::Blueprint& inpu
         domain::Plan plan;
         frame::Assembly assembly;
         frame::MultiAssembly multi;
-        const bool flexible=hybrid&&!hybrid->flex.empty();
+        const bool flexible=hybrid&&frame::uses_multi(*hybrid);
         if(flexible){
             if(frame::compile_multi(*hybrid,multi)!=frame::Fault::none)return std::nullopt;
             plan=multi.plan;

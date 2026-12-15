@@ -135,6 +135,7 @@ inline std::optional<std::uint32_t> paired_wheel(const Blueprint& b,const Index&
     if(!opposite||wheel_face_support(b,i,candidate,*opposite)!=support)return std::nullopt;
     return candidate.id;
 }
+inline bool passive_part(const Part& p){return p.kind=="suspension_hinge"||p.kind=="suspension_carrier";}
 inline bool actuator_base(const Part& p){return !find_spec(p.kind)->actuator.empty();}
 inline Edge edge(const Part& a,const Part& b) {
     if(is_wheel(a)||is_wheel(b)) return Edge::wheel;
@@ -148,6 +149,17 @@ inline Edge edge(const Part& a,const Part& b) {
         return type=="servo"?Edge::servo:Edge::piston;
     }
     return Edge::rigid;
+}
+// Match only the designated opposite face, independent of input order.
+inline bool valid_passive_pairs(const Blueprint& b,const Index& i){
+    for(const auto& part:b.parts){
+        if(!passive_part(part))continue;
+        unsigned mates=0;
+        for(auto q:i.neighbors.at(part.id))
+            if(edge(part,b.parts[i.rows.at(q)])==Edge::passive_hinge)++mates;
+        if(mates!=1)return false;
+    }
+    return true;
 }
 struct Cluster {
     std::vector<std::uint32_t> parts,wheels;
@@ -208,13 +220,7 @@ inline Fault plan(const Blueprint& b,Plan& out) {
         p.clusters[n].wheels.push_back(id);
     }
     // Incomplete designs can be saved but cannot silently weld a joint.
-    for(const auto& [id,row]:i.rows){
-        const auto& part=b.parts[row];
-        if(part.kind!="suspension_hinge"&&part.kind!="suspension_carrier")continue;
-        unsigned mates=0;
-        for(auto q:i.neighbors.at(id))if(edge(part,get(q))==Edge::passive_hinge)++mates;
-        if(mates!=1)return Fault::actuator_direction;
-    }
+    if(!valid_passive_pairs(b,i))return Fault::actuator_direction;
     unsigned hitches=0;
     for(const auto& [id,row]:i.rows) {
         (void)row;
