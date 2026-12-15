@@ -20,7 +20,7 @@ struct Spec {
 };
 // Snapshot of scripts/domain/catalog.gd at the native migration base.
 // Stable string identifiers are part of the persisted schema; array position is not.
-inline constexpr std::array<Spec,72> specs{{
+inline constexpr std::array<Spec,74> specs{{
     {"block", "Block", {1,1,1}, 22.0, 60, {0.23, 0.53, 0.65}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"cab", "Cab", {1,1,1}, 35.0, 140, {0.95, 0.68, 0.22}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"motor", "Motor", {1,1,1}, 45.0, 67.5, {0.67, 0.32, 0.19}, 0, 650.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
@@ -93,6 +93,8 @@ inline constexpr std::array<Spec,72> specs{{
     {"axle_mount", "Drop axle mount", {1,1,1}, 14.0, 100, {0.43,0.47,0.52}, Flag::wheel_mount, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"suspension_mount", "Independent suspension mount", {1,1,1}, 18.0, 110, {0.48,0.51,0.56}, Flag::wheel_mount, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
     {"paired_axle", "Paired axle crossmember", {3,1,1}, 48.0, 160, {0.42,0.48,0.54}, Flag::wheel_mount, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
+    {"suspension_hinge", "Passive suspension hinge", {1,1,1}, 18.0, 120, {0.38,0.48,0.57}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
+    {"suspension_carrier", "Suspension arm carrier", {1,1,1}, 12.0, 100, {0.49,0.57,0.63}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", "", 1, 1, 1},
 }};
 // Build a sorted index at compile time. Keep the canonical array in
 // its original order, including pointer identity used by model recipes.

@@ -190,6 +190,49 @@ int main(){
                 check(!joint.broken&&std::abs(joint.motor_impulse)<=joint.force*joint.power*h+1e-10,"motor retains independent impulse budget");
                 check(sign*speed()<=0.01/h+1e-8,"powered stop bounds outward speed");
             }
+    {
+        World passive;
+        check(passive.add_body(1,cube({0,4,0}))&&passive.add_body(2,cube({0,4,1})),"passive bodies");
+        auto id=passive.passive_hinge(1,2,{0,4,0.5},{1,0,0},0.4,1e6);
+        check(id&&!passive.command_actuator(*id,0.3,1),"passive joint refuses motor");
+        check(!passive.passive_hinge(1,2,{0,4,0.5},{1,0,0},2,1e6),"passive joint bound");
+        const auto& joint=passive.actuators().at(*id);
+        check(joint.force==0&&joint.power==0&&joint.low==-0.4&&joint.high==0.4,"passive joint limits");
+        check(passive.body(2)->add_angular_impulse({4,0,0}),"passive external angular load");
+        double moved=0;
+        for(int tick=0;tick<120;++tick){
+            check(bool(passive.step(dt,{})),"passive solver step");
+            const auto position=passive.actuator_position(*id);
+            moved=std::max(moved,std::abs(position));
+            check(std::abs(position)<0.48&&!joint.broken&&joint.motor_work==0&&joint.brake_work==0,"passive travel and zero motor work");
+        }
+        check(moved>0.02,"passive hinge really moves");
+    }
+    {
+        cv::frame::Design draft;
+        auto& b=draft.blocks;
+        const auto add=[&](const char* kind,cv::vehicle::Cell c,unsigned yaw=0){
+            check(cv::domain::add_part(b,kind,c,yaw)==cv::domain::Fault::none,"suspension part");
+        };
+        add("cab",{0,1,0});add("motor",{0,1,1});add("block",{0,1,-1});
+        for(int x:{-1,1})for(int z:{-1,1})add("wheel_drive",{x,1,z});
+        const auto hinge=b.next_id;add("suspension_hinge",{0,1,2});
+        b.parts.back().settings["suspension_joint"]={{"angle_deg",20.0},{"joint_strength",150.0}};
+        const auto carrier=b.next_id;add("suspension_carrier",{0,1,3},2);
+        add("wheel_free",{-1,1,3});add("wheel_free",{1,1,3});
+        auto encoded=cv::frame::encode_json(draft);cv::frame::Design loaded;
+        check(encoded&&cv::frame::decode_json(*encoded,loaded),"passive suspension persistence");
+        for(bool reverse:{false,true}){
+            auto v=Vehicle::create_hybrid(loaded,{0,2,0},reverse);
+            check(v&&v->world().body_count()==2&&v->world().actuators().size()==1&&v->wheels().size()==6,"authored passive axle runtime");
+            check(v->part_owner(hinge)!=v->part_owner(carrier)&&v->mechanism_states().empty()&&!v->set_actuator_target(hinge,0.2),"passive not powered equipment");
+            const auto& j=v->world().actuators().front();
+            check(j.force==0&&std::abs(j.high-std::acos(-1.0)/9)<1e-9&&j.break_impulse==2250,"authored tuning in solver");
+            check(bool(v->step(dt))&&!j.broken,"authored axle initial tick");
+            auto scene=cv::render::capture(*v);
+            check(cv::render::scene_batches(scene,cv::render::SpringStyle::simple,true).cylinders.size()>0,"authored axle visible");
+        }
+    }
     World off;check(off.add_body(1,cube({0,2,0}))&&off.add_body(2,cube({0,2,1})),"unpowered bodies");
     auto j=off.actuator(1,2,JointKind::slider,{0,2,0.5},{0,0,1},0,1,1,1000);
     check(j&&off.command_actuator(*j,1,0),"unpowered");

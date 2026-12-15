@@ -345,6 +345,18 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         if(longer)box({0,-0.36,-0.03},{0.22,0.06,0.25},dark,Material::metal);
         return true;
     }
+    if(id=="suspension_hinge"||id=="suspension_carrier"){
+        const bool base=id=="suspension_hinge";
+        box({0,0,-0.27},{0.40,0.35,0.22},i.color,Material::painted);
+        if(base){
+            for(double sign:{-1.0,1.0})box({sign*0.32,0,0.18},{0.09,0.26,0.30},metal);
+            axle({0,0,0.37},0.12,0.42,dark);
+        }else{
+            box({0,0,0.20},{0.20,0.23,0.28},metal);
+            axle({0,0,0.37},0.18,0.22,metal);
+        }
+        return true;
+    }
     if(id=="actuator_head"){
         front({0,0,0.33},0.19,0.16,metal);
         front({0,0,0.13},0.33,0.07,metal);

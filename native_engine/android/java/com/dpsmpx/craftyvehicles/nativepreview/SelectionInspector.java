@@ -389,6 +389,10 @@ final class SelectionInspector {
                     case "range":return new int[]{25,100};case "speed":case "force":return new int[]{50,150};
                     case "initial":return new int[]{0,100};
                 }break;
+            case "suspension_joint":
+                if(key.equals("angle_deg"))return new int[]{5,60};
+                if(key.equals("joint_strength"))return new int[]{25,200};
+                break;
             case "weapon_config":if(key.equals("group"))return new int[]{1,4};break;
         }
         return null;

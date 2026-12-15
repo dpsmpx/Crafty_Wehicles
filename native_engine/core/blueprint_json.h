@@ -38,7 +38,7 @@ inline bool decode_value(const json::Value& root,Blueprint& target){
         if(!a||a->size()!=3||!integer(&(*a)[0],-16,16,cell.x)||!integer(&(*a)[1],0,16,cell.y)||!integer(&(*a)[2],-16,16,cell.z))return false;
         Part p{static_cast<unsigned>(id),*kind,cell,static_cast<unsigned>(yaw)};
         if(auto* paint=json::get(*r,"paint")){int color=0;if(!integer(paint,0,8,color))return false;p.settings["paint"]["value"]=static_cast<double>(color);}
-        for(auto name:{"logic","wheel_config","transmission","weapon_config","actuator_config"}){
+        for(auto name:{"logic","wheel_config","transmission","weapon_config","actuator_config","suspension_joint"}){
             auto* val=json::get(*r,name);if(!val)continue;
             auto* object=val->as<json::Value::Object>();if(!object)return false;
             Config cfg;

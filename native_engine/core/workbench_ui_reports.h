@@ -146,7 +146,7 @@ inline std::string Workbench::selection_inspector()const{
                     const auto* spec=domain::find_spec(p.kind);if(!spec)break;
                     unsigned caps=pos;
                     if(editor_.logic_config(id))caps|=logic;
-                    for(const auto* k:{"wheel_config","transmission","actuator_config","weapon_config"})
+                    for(const auto* k:{"wheel_config","transmission","actuator_config","weapon_config","suspension_joint"})
                         if(editor_.tuning(id,k)){caps|=tune;break;}
                     return header("PART",id,1,caps,spec->name)+"\nPosition\t"+cell(p.anchor)+
                         "\nOrientation\t"+std::to_string(p.yaw)+"\nDimensions\t"+std::to_string(spec->size.x)+"x"+std::to_string(spec->size.y)+"x"+std::to_string(spec->size.z)+

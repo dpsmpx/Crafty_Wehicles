@@ -285,7 +285,7 @@ inline std::optional<std::string> Workbench::command_construction(std::string_vi
             if(!selected_||selected_->kind!=ObjectKind::part)return "Select wheel, cab or actuator";
             const auto id=selected_->id;
             std::string kind;std::optional<domain::Config> config;
-            for(const char* k:{"wheel_config","transmission","actuator_config","weapon_config"})if(auto c=editor_.tuning(id,k)){kind=k;config=std::move(c);break;}
+            for(const char* k:{"wheel_config","transmission","actuator_config","weapon_config","suspension_joint"})if(auto c=editor_.tuning(id,k)){kind=k;config=std::move(c);break;}
             if(!config)return "No tuning for selected part";
             if(action=="tune_get"){
                 std::string out="TUNING\n"+std::to_string(id)+"\t"+kind;

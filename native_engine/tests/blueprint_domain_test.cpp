@@ -47,7 +47,7 @@ static void footprint_and_index_regression(){
 }
 int main(){
     footprint_and_index_regression();
-    check(specs.size()==72,"catalog count");
+    check(specs.size()==74,"catalog count");
     std::set<std::string_view> ids;
     for(const auto& s:specs)check(ids.insert(s.id).second&&s.mass>0&&s.durability>0&&s.size.x%2==1,"catalog invariants");
     check(find_spec("motor_heavy")->power==1250&&find_spec("battery_large")->capacity==300,"legacy balance");
@@ -82,6 +82,24 @@ int main(){
     b.parts.back().yaw=static_cast<unsigned>(base-bases.begin());
     add(b,"actuator_head",{0,3,0},static_cast<unsigned>(head-bases.begin()));
     check(plan(b,p)==Fault::none&&p.links.size()==1&&p.links[0].type==Edge::servo,"servo cluster");
+    {
+        auto draft=car();const auto hinge=draft.next_id;
+        add(draft,"suspension_hinge",{0,1,2});
+        const auto carrier=draft.next_id;
+        add(draft,"suspension_carrier",{0,1,3},2);
+        add(draft,"wheel_free",{-1,1,3});add(draft,"wheel_free",{1,1,3});
+        check(plan(draft,p)==Fault::none&&p.links.size()==1&&p.links.front().type==Edge::passive_hinge&&
+            p.owner.at(hinge)!=p.owner.at(carrier)&&p.clusters[p.owner.at(carrier)].wheels.size()==2,"passive articulated axle");
+        auto invalid=draft;invalid.parts[carrier-1].yaw=0;
+        check(plan(invalid,p)==Fault::actuator_direction,"mismatched passive ports rejected");
+        invalid=draft;check(erase_part(invalid,carrier)&&plan(invalid,p)!=Fault::none,"missing carrier rejected");
+        invalid=draft;invalid.parts.back().kind="wheel_drive";
+        check(plan(invalid,p)==Fault::trailer_drive,"no implicit drivetrain through passive joint");
+        Settings settings{{"suspension_joint",{{"angle_deg",45.0},{"joint_strength",150.0}}}};
+        check(normalize_settings("suspension_hinge",settings)&&!normalize_settings("block",settings),"typed hinge settings");
+        settings["suspension_joint"]["angle_deg"]=61.0;
+        check(!normalize_settings("suspension_hinge",settings),"bounded angle");
+    }
     b=car();add(b,"block",{8,0,8});check(plan(b,p)==Fault::link_tree,"disconnected");
     b=car();add(b,"wheel_free",{9,0,9});check(plan(b,p)==Fault::wheel_attachment,"orphan wheel");
     b=car(); auto next=b.next_id; check(erase_part(b,2)&&b.next_id==next&&plan(b,p)==Fault::wheel_attachment,"motor removal leaves orphan wheels");

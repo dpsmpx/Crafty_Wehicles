@@ -50,6 +50,16 @@ inline std::optional<Vehicle> Vehicle::create_impl(const domain::Blueprint& inpu
             if(link.type==domain::Edge::hitch){const auto index=world.pins().size();if(!world.pin(a,d,world_point(link.pivot)))return std::nullopt;ports.push_back({false,index,link.part_a,link.part_b});continue;}
             const auto p=std::find_if(b.parts.begin(),b.parts.end(),[&](const auto& part){return part.id==link.part_a;});
             if(p==b.parts.end())return std::nullopt;
+            if(link.type==domain::Edge::passive_hinge){
+                const auto cell=link.basis.x;
+                const Vec3 axis{double(cell.x),double(cell.y),double(cell.z)};
+                const double limit=runtime::number(p->settings,"suspension_joint","angle_deg",30)*std::acos(-1.0)/180;
+                const double strength=1500*runtime::number(p->settings,"suspension_joint","joint_strength",100)/100;
+                auto joint=world.passive_hinge(a,d,world_point(link.pivot),direction(axis),limit,strength);
+                if(!joint)return std::nullopt;
+                ports.push_back({true,*joint,link.part_a,link.part_b});
+                continue;
+            }
             const auto& spec=*domain::find_spec(p->kind);
             const auto factor=[&](const char* key,double fallback){return runtime::number(p->settings,"actuator_config",key,fallback)/100;};
             const double limit=spec.actuator_range*factor("range",100);

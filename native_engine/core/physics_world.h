@@ -273,7 +273,7 @@ public:
     }
     const std::vector<Spring>& springs()const{return springs_;}
     std::optional<std::size_t> actuator(BodyId a,BodyId b,JointKind kind,Vec3 anchor,Vec3 axis,double low,double high,double speed,double force,double break_impulse=1e6){
-        if((kind!=JointKind::hinge&&kind!=JointKind::slider)||a==b||!body(a)||!body(b)||excluded(a,b)||actuators_.size()>=128||!finite(anchor)||!finite(axis)||std::abs(norm(axis)-1)>1e-6||!std::isfinite(low)||!std::isfinite(high)||low>0||high<=0||low>=high||!std::isfinite(speed)||speed<=0||!std::isfinite(force)||force<=0||!std::isfinite(break_impulse)||break_impulse<=0)return std::nullopt;
+        if((kind!=JointKind::hinge&&kind!=JointKind::slider)||a==b||!body(a)||!body(b)||excluded(a,b)||actuators_.size()>=128||!finite(anchor)||!finite(axis)||std::abs(norm(axis)-1)>1e-6||!std::isfinite(low)||!std::isfinite(high)||low>0||high<=0||low>=high||!std::isfinite(speed)||speed<=0||!std::isfinite(force)||force<0||!std::isfinite(break_impulse)||break_impulse<=0)return std::nullopt;
         auto& aa=*body(a);auto& bb=*body(b);
         Actuator j;
         j.a=a;j.b=b;j.kind=kind;j.local_a=aa.local_point(anchor);j.local_b=bb.local_point(anchor);
@@ -282,6 +282,11 @@ public:
         j.side_a=side/norm(side);j.rest=conjugate(aa.pose().rotation)*bb.pose().rotation;
         j.low=low;j.high=high;j.speed=speed;j.force=force;j.break_impulse=break_impulse;
         actuators_.push_back(j);return actuators_.size()-1;
+    }
+    // Unpowered mechanical joint with projected limit rows on both stops.
+    std::optional<std::size_t> passive_hinge(BodyId a,BodyId b,Vec3 anchor,Vec3 axis,double limit,double break_impulse){
+        if(!std::isfinite(limit)||limit<=0||limit>std::acos(-1.0)*0.5)return std::nullopt;
+        return actuator(a,b,JointKind::hinge,anchor,axis,-limit,limit,1,0,break_impulse);
     }
     // A fixed cargo grip holds all six relative degrees of freedom without
     // changing either pose or mass. Reuse only a released fixed-joint slot.
@@ -308,7 +313,7 @@ public:
         actuators_[i].break_impulse=impulse;return true;
     }
     bool command_actuator(std::size_t i,double target,double power,double work_budget=std::numeric_limits<double>::infinity()){
-        if(i>=actuators_.size()||actuators_[i].broken||actuators_[i].kind==JointKind::fixed||!std::isfinite(target)||!std::isfinite(power)||power<0||power>1||std::isnan(work_budget)||work_budget<0)return false;
+        if(i>=actuators_.size()||actuators_[i].broken||actuators_[i].kind==JointKind::fixed||actuators_[i].force==0||!std::isfinite(target)||!std::isfinite(power)||power<0||power>1||std::isnan(work_budget)||work_budget<0)return false;
         auto& j=actuators_[i];j.target=std::clamp(target,j.low,j.high);j.power=power;j.work_budget=work_budget;return true;
     }
     double actuator_position(std::size_t i)const{

@@ -80,6 +80,8 @@ public final class EditorInspectorTest {
         check(logic!=null&&logic.payload(1,2,3,0.75).equals("[7,0,1,16,0.123456789012345,1,2,3,0.75]"),"logic precise snapshot");
         check(SelectionInspector.Logic.parse("7\t0.5\t1\t16\t0.5")==null,"reject fractional channel");
         check(SelectionInspector.Logic.parse("7\t0\t1\t16\tNaN")==null,"reject nonfinite threshold");
+        check(SelectionInspector.tuningValue("suspension_joint","angle_deg","5")&&SelectionInspector.tuningValue("suspension_joint","angle_deg","60")&&!SelectionInspector.tuningValue("suspension_joint","angle_deg","61"),"passive angle bounds");
+        check(SelectionInspector.tuningValue("suspension_joint","joint_strength","200")&&!SelectionInspector.tuningValue("suspension_joint","joint_strength","24"),"passive strength bounds");
         check(SelectionInspector.tuningValue("wheel_config","steering","-100")&&!SelectionInspector.tuningValue("wheel_config","steering","-101"),"signed steering bounds");
         check(SelectionInspector.tuningValue("wheel_config","spring","150")&&!SelectionInspector.tuningValue("wheel_config","spring","150.5"),"spring bounds");
         check(SelectionInspector.tuningValue("actuator_config","range","25")&&!SelectionInspector.tuningValue("actuator_config","range","24"),"actuator bounds");
