@@ -140,3 +140,5 @@ OPT-45 based on parallel OPT-44 301a9c8 (CI 49498797443 in progress); main remai
 OPT-44 CI 49498797443 and OPT-45 CI 49499017784 success (4/4 each), main fast-forward d506b8e; all 90 branch tips checked, no open PR. Candidate 16859726977 ZIP 14,273,227 B. OPT-46 support/merge geometry allocation changes pending CI; physical acceptance pending.
 
 OPT-46 CI 49511108447 success (4/4); main 32cfb98, all 91 branch tips checked, no open PR. Candidate 16864572961 ZIP 14,273,355 B. OPT-47 CCD scratch pending CI; device acceptance pending.
+
+OPT-47 CI 49526131938 success (4/4), main e8efb73, all 92 branch tips checked, no open PR. Candidate 16870963709 ZIP 14,280,653 B. OPT-48 solver preparation and sleep scratch pending CI; device acceptance pending.

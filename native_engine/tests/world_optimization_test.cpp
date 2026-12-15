@@ -241,5 +241,35 @@ int main(){
         }
         check(built,"swept compound BVH exercised");
     }
+    // Joint ranges must preserve type order, tolerate empty ranges and
+    // skip broken historical slots after removing and reusing body IDs.
+    {
+        World reused;
+        const auto configure=[](World& w,unsigned mode){
+            w.enable_ccd(false);w.enable_sleep(false);
+            check(w.add_body(1,box({0,3,0},{0.2,0.2,0.2},{0.25,0,0}))&&
+                  w.add_body(2,box({2,3,0},{0.2,0.2,0.2})),"solver range bodies");
+            if(mode&1)check(w.anchor(1,{0,3,0}),"solver pin");
+            if(mode&2)check(w.rope(1,2,{0,3,0},{2,3,0},1.5).has_value(),"solver rope");
+            if(mode&4)check(w.spring(1,2,{0,3,0},{2,3,0},1.5,100,2,1000,10000).has_value(),"solver spring");
+            if(mode&8)check(w.actuator(1,2,JointKind::hinge,{1,3,0},{0,1,0},-1,1,1,100).has_value(),"solver actuator");
+        };
+        for(unsigned mode:{15u,0u,1u,2u,4u,8u,10u,5u,15u}){
+            World fresh;configure(fresh,mode);configure(reused,mode);
+            for(unsigned tick=0;tick<5;++tick){
+                auto actual=reused.step(dt,{}),expected=fresh.step(dt,{});
+                check(actual&&expected&&actual->solver_passes==expected->solver_passes&&
+                    actual->contacts==expected->contacts&&actual->normal_impulse==expected->normal_impulse,"joint range report parity");
+                for(BodyId id:{1u,2u}){
+                    const auto* a=reused.body(id);const auto* b=fresh.body(id);
+                    const auto p=a->pose().center,q=b->pose().center,v=a->velocity(),z=b->velocity();
+                    const auto ar=a->pose().rotation,br=b->pose().rotation;
+                    check(p.x==q.x&&p.y==q.y&&p.z==q.z&&v.x==z.x&&v.y==z.y&&v.z==z.z&&
+                          ar.w==br.w&&ar.x==br.x&&ar.y==br.y&&ar.z==br.z,"joint range trajectory parity");
+                }
+            }
+            check(reused.remove_bodies({1,2})&&reused.step(dt,{}).has_value(),"empty solver after topology removal");
+        }
+    }
     std::cout<<"sleep, stack and CCD checks passed\n";
 }

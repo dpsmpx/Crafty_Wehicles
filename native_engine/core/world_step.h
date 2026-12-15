@@ -1,4 +1,5 @@
 #pragma once
+#include <span>
 // Inline definitions included after World is declared.
 namespace cv::physics {
 inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Ground* ground,
@@ -24,8 +25,11 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
             if(!inserted&&event.severity()>it->second.severity())it->second=event;
         };
         std::set<BodyId> linked,touched,disturbed;
-        std::map<BodyId,double> quiet_before;
-        std::set<std::pair<BodyId,BodyId>> stack_pairs;
+        // Body topology is unchanged throughout step(); the map's stable
+        // iteration order also identifies the quiet-time snapshot.
+        auto& quiet_before=scratch_.quiet_before;quiet_before.clear();
+        quiet_before.reserve(bodies_.size());
+        auto& stack_pairs=scratch_.stack_pairs;stack_pairs.clear();
         std::set<BodyId> stack_blocked;
         bool stack_contact=false;
         std::set<BodyId> stack_ground;
@@ -72,7 +76,7 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
             for(const auto& group:sleeping_stacks_)if(group.contains(id)){wake_stack(group);break;}
         };
         for(auto& [id,b]:bodies_){
-            quiet_before.emplace(id,b.quiet_seconds());
+            quiet_before.push_back(b.quiet_seconds());
             if(b.sleeping()&&can_sleep&&!linked.contains(id)&&(grouped.contains(id)||b.flat_support(*ground)||static_support(b))){
                 b.rest_tick();++report.skipped_integrations;report.ground_reports.emplace(id,StepReport{});continue;
             }
@@ -390,7 +394,7 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                 if(!stationary_support)disturbed.insert(a->id);
                 if(b->body){
                     disturbed.insert(b->id);
-                    stack_pairs.emplace(std::minmax(a->id,b->id));
+                    if(can_sleep)stack_pairs.emplace_back(std::min(a->id,b->id),std::max(a->id,b->id));
                     const bool calm=material_.restitution==0&&std::all_of(best.begin(),best.end(),[&](const auto& h){
                         return std::abs(h.normal.y)>0.98&&norm(b->body->point_velocity(h.point)-a->body->point_velocity(h.point))<0.25;
                     });
@@ -422,17 +426,28 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         // Keep original constraint order and check broken flags each pass;
         // never retain these pointers across ticks or topology changes.
         struct JointBodies {std::size_t index;Body* first;Body* second;};
+        // One allocation for all live joint bindings; ranges preserve the
+        // original type and index order. Pointers remain strictly tick-local.
+        std::vector<JointBodies> rows;
+        const auto live=[](const auto& links){
+            return static_cast<std::size_t>(std::count_if(links.begin(),links.end(),[](const auto& link){return !link.broken;}));
+        };
+        rows.reserve(live(pins_)+live(ropes_)+live(springs_)+live(actuators_));
         const auto bind_joints=[&](const auto& links){
-            std::vector<JointBodies> rows;
-            rows.reserve(links.size());
+            const auto first=rows.size();
             for(std::size_t i=0;i<links.size();++i){
                 const auto& link=links[i];
                 if(!link.broken)rows.push_back({i,&bodies_.at(link.a),link.b?&bodies_.at(link.b):nullptr});
             }
-            return rows;
+            return std::pair{first,rows.size()-first};
         };
-        const auto pin_rows=bind_joints(pins_),rope_rows=bind_joints(ropes_),
-            spring_rows=bind_joints(springs_),actuator_rows=bind_joints(actuators_);
+        const auto pin_range=bind_joints(pins_),rope_range=bind_joints(ropes_),
+            spring_range=bind_joints(springs_),actuator_range=bind_joints(actuators_);
+        const std::span<const JointBodies> bindings(rows);
+        const auto pin_rows=bindings.subspan(pin_range.first,pin_range.second);
+        const auto rope_rows=bindings.subspan(rope_range.first,rope_range.second);
+        const auto spring_rows=bindings.subspan(spring_range.first,spring_range.second);
+        const auto actuator_rows=bindings.subspan(actuator_range.first,actuator_range.second);
         std::vector<Body*> ground_rows;
         ground_rows.reserve(grounded_stack.size());
         for(auto id:grounded_stack)ground_rows.push_back(&bodies_.at(id));
@@ -445,8 +460,9 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
                 solve_actuator(*row.first,*row.second,actuators_[row.index],dt);
             for(auto* ground_body:ground_rows)ground_body->solve_ground_pass();
         }
-        for(auto id:grounded_stack){
-            auto& g=report.ground_reports.at(id);bodies_.at(id).refresh_ground_report(g);
+        for(std::size_t i=0;i<grounded_stack.size();++i){
+            const auto id=grounded_stack[i];
+            auto& g=report.ground_reports.at(id);ground_rows[i]->refresh_ground_report(g);
             if(g.impact_speed>4)impact({id,0,g.impact_point,g.impact_speed,g.impact_impulse});
         }
         report.solve_ms=ms(contacts_end,Clock::now());
@@ -470,13 +486,16 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         // of this tick. Side contacts, external loads, moving supports and
         // live constraints prevent qualification; do not guess an island
         // merely from AABB overlap.
-        if(can_sleep){
+        if(can_sleep&&!stack_pairs.empty()){
+            std::sort(stack_pairs.begin(),stack_pairs.end());
+            stack_pairs.erase(std::unique(stack_pairs.begin(),stack_pairs.end()),stack_pairs.end());
             std::map<BodyId,std::set<BodyId>> graph;
             for(const auto& [a,b]:stack_pairs){graph[a].insert(b);graph[b].insert(a);}
             std::set<BodyId> visited;
+            auto& component=scratch_.stack_component;
             for(const auto& [first,neighbors]:graph){
                 (void)neighbors;if(!visited.insert(first).second)continue;
-                std::vector<BodyId> component{first};
+                component.clear();component.push_back(first);
                 for(std::size_t k=0;k<component.size();++k)for(auto id:graph.at(component[k]))
                     if(visited.insert(id).second)component.push_back(id);
                 Stack group;bool safe=true;
@@ -505,11 +524,13 @@ inline std::optional<WorldReport> World::step(double dt,Vec3 gravity,const Groun
         sleeping_stacks_=std::move(next_sleeping);stack_quiet_=std::move(next_quiet);
         report.sleeping_groups=sleeping_stacks_.size();
         for(const auto& group:sleeping_stacks_)report.group_sleeping+=group.size();
+        std::size_t quiet_index=0;
         for(auto& [id,b]:bodies_){
+            const auto prior_quiet=quiet_before[quiet_index++];
             if(handled.contains(id)){if(b.sleeping())++report.sleeping;continue;}
             const bool ground_rest=can_sleep&&!touched.contains(id)&&b.flat_support(*ground);
             const bool platform_rest=can_sleep&&!disturbed.contains(id)&&static_support(b);
-            b.rest_update(dt,!linked.contains(id)&&(ground_rest||platform_rest),quiet_before.at(id));
+            b.rest_update(dt,!linked.contains(id)&&(ground_rest||platform_rest),prior_quiet);
             if(b.sleeping()){++report.sleeping;if(platform_rest&&!ground_rest)++report.static_sleeping;}
         }
         for(const auto& pin:pins_)if(pin.broken)++report.broken_pins;

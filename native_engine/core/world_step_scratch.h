@@ -14,7 +14,9 @@ struct WorldStepScratch {
     std::vector<std::pair<std::size_t,Impact>> candidates;
     std::vector<std::size_t> shape_candidates,order;
     std::vector<BoxContact> best;
-    std::vector<BodyId> grounded_stack;
+    std::vector<BodyId> grounded_stack,stack_component;
+    std::vector<double> quiet_before;
+    std::vector<std::pair<BodyId,BodyId>> stack_pairs;
     std::vector<Compound> starts;
     std::vector<Aabb> swept;
     std::vector<std::vector<Aabb>> swept_boxes;
