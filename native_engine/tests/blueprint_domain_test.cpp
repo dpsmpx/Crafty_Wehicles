@@ -47,7 +47,7 @@ static void footprint_and_index_regression(){
 }
 int main(){
     footprint_and_index_regression();
-    check(specs.size()==76,"catalog count");
+    check(specs.size()==78,"catalog count");
     std::set<std::string_view> ids;
     for(const auto& s:specs)check(ids.insert(s.id).second&&s.mass>0&&s.durability>0&&s.size.x%2==1,"catalog invariants");
     check(find_spec("motor_heavy")->power==1250&&find_spec("battery_large")->capacity==300,"legacy balance");
@@ -108,10 +108,28 @@ int main(){
         invalid=draft;check(erase_part(invalid,carrier)&&plan(invalid,p)!=Fault::none,"missing carrier rejected");
         invalid=draft;invalid.parts.back().kind="wheel_drive";
         check(plan(invalid,p)==Fault::trailer_drive,"no implicit drivetrain through passive joint");
+        add(invalid,"motor",{0,2,3});
+        check(plan(invalid,p)==Fault::none,"explicit local motor on passive group");
         Settings settings{{"suspension_joint",{{"angle_deg",45.0},{"joint_strength",150.0}}}};
         check(normalize_settings("suspension_hinge",settings)&&!normalize_settings("block",settings),"typed hinge settings");
         settings["suspension_joint"]["angle_deg"]=61.0;
         check(!normalize_settings("suspension_hinge",settings),"bounded angle");
+    }
+    {
+        auto d=car();
+        const auto pivot=d.next_id;add(d,"steering_pivot",{0,1,2});
+        const auto knuckle=d.next_id;add(d,"steering_knuckle",{0,1,3},2);
+        add(d,"wheel_free",{1,1,3});
+        check(plan(d,p)==Fault::none&&p.links.size()==1&&p.links.front().type==Edge::steering,"steering topology");
+        check(p.owner.at(pivot)!=p.owner.at(knuckle),"steering independent body");
+        auto invalid=d;invalid.parts[knuckle-1].yaw=0;
+        check(plan(invalid,p)==Fault::actuator_direction,"wrong steering mating face");
+        invalid=d;add(invalid,"wheel_free",{-1,1,3});
+        check(plan(invalid,p)==Fault::mechanism_wheels,"one wheel per knuckle");
+        invalid=d;invalid.parts.back().kind="wheel_drive";
+        check(plan(invalid,p)==Fault::trailer_drive,"steering no implicit drive");
+        add(invalid,"motor",{0,1,4});
+        check(plan(invalid,p)==Fault::none,"steering local drive");
     }
     b=car();add(b,"block",{8,0,8});check(plan(b,p)==Fault::link_tree,"disconnected");
     b=car();add(b,"wheel_free",{9,0,9});check(plan(b,p)==Fault::wheel_attachment,"orphan wheel");

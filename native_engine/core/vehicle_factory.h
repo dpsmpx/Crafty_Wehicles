@@ -50,14 +50,20 @@ inline std::optional<Vehicle> Vehicle::create_impl(const domain::Blueprint& inpu
             if(link.type==domain::Edge::hitch){const auto index=world.pins().size();if(!world.pin(a,d,world_point(link.pivot)))return std::nullopt;ports.push_back({false,index,link.part_a,link.part_b});continue;}
             const auto p=std::find_if(b.parts.begin(),b.parts.end(),[&](const auto& part){return part.id==link.part_a;});
             if(p==b.parts.end())return std::nullopt;
-            if(link.type==domain::Edge::passive_hinge){
-                const auto cell=link.basis.x;
+            if(domain::authored_joint_edge(link.type)){
+                const bool steering=link.type==domain::Edge::steering;
+                const auto cell=steering?link.basis.y:link.basis.x;
                 const Vec3 axis{double(cell.x),double(cell.y),double(cell.z)};
                 const double limit=runtime::number(p->settings,"suspension_joint","angle_deg",30)*std::acos(-1.0)/180;
                 const double strength=1500*runtime::number(p->settings,"suspension_joint","joint_strength",100)/100;
-                auto joint=world.passive_hinge(a,d,world_point(link.pivot),direction(axis),limit,strength);
+                auto joint=steering?world.actuator(a,d,JointKind::hinge,world_point(link.pivot),direction(axis),-limit,limit,2.0,1200,strength):
+                    world.passive_hinge(a,d,world_point(link.pivot),direction(axis),limit,strength);
                 if(!joint)return std::nullopt;
                 ports.push_back({true,*joint,link.part_a,link.part_b});
+                if(steering){
+                    Mechanism m{p->id,*joint,0,limit,domain::find_spec(p->kind)->draw,0};
+                    m.driver_steering=true;mechanisms.push_back(m);
+                }
                 continue;
             }
             const auto& spec=*domain::find_spec(p->kind);
@@ -139,7 +145,10 @@ inline std::optional<Vehicle> Vehicle::create_impl(const domain::Blueprint& inpu
             if(auto support_direction=domain::wheel_support_direction(b,wheel_index,p)){
                 w.attachment=w.mount+Vec3{double(support_direction->x),double(support_direction->y),double(support_direction->z)}*0.5;
                 w.attached=true;
-                w.explicit_hub=domain::wheel_face_support(b,wheel_index,p,*support_direction)->kind=="suspension_hub";
+                const auto& support=*domain::wheel_face_support(b,wheel_index,p,*support_direction);
+                w.explicit_hub=domain::explicit_hub(support);
+                w.physical_steering=support.kind=="steering_knuckle";
+                w.steering=w.steering||w.physical_steering;
             }
             w.suspension_length=w.previous_length=w.rest;
             // Native spring uses N/m and a share of chassis mass. Legacy

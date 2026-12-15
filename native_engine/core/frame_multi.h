@@ -12,12 +12,12 @@ struct MultiAssembly {
 // Pure block designs retain the legacy articulation and drive rules.
 inline bool uses_multi(const Design& d){
     return !d.flex.empty()||((!d.nodes.empty()||!d.beams.empty())&&
-        std::any_of(d.blocks.parts.begin(),d.blocks.parts.end(),domain::passive_part));
+        std::any_of(d.blocks.parts.begin(),d.blocks.parts.end(),domain::authored_joint_part));
 }
 inline Fault compile_multi(const Design& d,MultiAssembly& output){
     Index ix;auto error=inspect(d,ix);if(error!=Fault::none)return error;
     if(!uses_multi(d))return Fault::reference;
-    if(!domain::valid_passive_pairs(d.blocks,ix.blocks))return Fault::articulation;
+    if(!domain::valid_authored_pairs(d.blocks,ix.blocks))return Fault::articulation;
     using Key=std::pair<unsigned,Id>;
     constexpr unsigned part=0,node=1;
     std::map<Key,std::set<Key>> graph;
@@ -28,7 +28,7 @@ inline Fault compile_multi(const Design& d,MultiAssembly& output){
         for(auto id:ix.blocks.neighbors.at(p.id)){
             auto edge=domain::edge(p,get(id));
             if(edge==domain::Edge::rigid)join({part,p.id},{part,id});
-            else if(edge!=domain::Edge::wheel&&edge!=domain::Edge::passive_hinge)return Fault::articulation;
+            else if(edge!=domain::Edge::wheel&&!domain::authored_joint_edge(edge))return Fault::articulation;
         }
     }
     for(const auto& n:d.nodes){
@@ -95,15 +95,16 @@ inline Fault compile_multi(const Design& d,MultiAssembly& output){
     const auto representative=[&](std::size_t k){while(parents[k]!=k)k=parents[k];return k;};
     for(const auto& [id,row]:ix.blocks.rows){
         const auto& a=d.blocks.parts[row];
-        if(a.kind!="suspension_hinge")continue;
+        if(!domain::authored_joint_base(a))continue;
         for(auto other:ix.blocks.neighbors.at(id)){
             const auto& b=get(other);
-            if(domain::edge(a,b)!=domain::Edge::passive_hinge)continue;
+            const auto type=domain::edge(a,b);
+            if(!domain::authored_joint_edge(type))continue;
             const auto ga=result.plan.owner.at(id),gb=result.plan.owner.at(other);
             const auto ra=representative(ga),rb=representative(gb);
             if(ra==rb)return Fault::articulation;
             parents[rb]=ra;
-            result.plan.links.push_back({ga,gb,id,other,domain::Edge::passive_hinge,
+            result.plan.links.push_back({ga,gb,id,other,type,
                 {(a.anchor.x+b.anchor.x)*0.5,(a.anchor.y+b.anchor.y)*0.5,(a.anchor.z+b.anchor.z)*0.5},domain::bases[a.yaw]});
             links[ga].insert(gb);links[gb].insert(ga);
         }
@@ -116,6 +117,7 @@ inline Fault compile_multi(const Design& d,MultiAssembly& output){
     std::set<std::size_t> visited{root};std::vector<std::size_t> queue{root};
     for(std::size_t i=0;i<queue.size();++i)for(auto n:links[queue[i]])if(visited.insert(n).second)queue.push_back(n);
     if(visited.size()!=result.shapes.size())return Fault::disconnected;
+    if(!domain::valid_steering_groups(d.blocks,ix.blocks,result.plan))return Fault::articulation;
     result.geometry=std::move(ix.geometry);output=std::move(result);return Fault::none;
 }
 }

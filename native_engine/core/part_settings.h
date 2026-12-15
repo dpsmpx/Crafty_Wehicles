@@ -78,7 +78,7 @@ inline bool normalize_settings(std::string_view kind,Settings& settings) {
             cfg.emplace("powered",powered);
             defaults={{"group",1.0},{"powered",false}};
         }else if(name=="suspension_joint"){
-            if(kind!="suspension_hinge"||!fields(cfg,{{"angle_deg",5,60,30},{"joint_strength",25,200,100}}))return false;
+            if((kind!="suspension_hinge"&&kind!="steering_pivot")||!fields(cfg,{{"angle_deg",5,60,30},{"joint_strength",25,200,100}}))return false;
             defaults={{"angle_deg",30.0},{"joint_strength",100.0}};
         }else if(name=="actuator_config"){
             if(s->actuator.empty())return false;

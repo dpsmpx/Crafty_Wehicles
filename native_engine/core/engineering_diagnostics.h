@@ -281,6 +281,7 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
     }
     if(auto v=Vehicle::create_hybrid(d)){
         s.playable=true;s.groups=v->owned_bodies().size();s.mechanisms=v->mechanism_states().size()+v->winch_ids().size()+v->gripper_ids().size();
+        s.steering=std::count_if(v->wheels().begin(),v->wheels().end(),[](const auto& w){return w.steering;});
         if(!d.flex.empty()){
             frame::MultiAssembly assembly;
             if(frame::compile_multi(d,assembly)==frame::Fault::none){

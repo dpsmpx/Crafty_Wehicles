@@ -160,6 +160,20 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
         box({0,0.16,0},{0.18,0.06,0.18},metal);
         return true;
     }
+    if(id=="steering_pivot"){
+        box({0,0,-0.23},{0.40,0.35,0.26},i.color);
+        box({0,0,0.25},{0.28,0.15,0.24},metal,Material::metal);
+        top({0,0,0.32},0.16,0.43,dark);
+        for(double y:{-0.39,0.39})top({0,y,0.32},0.17,0.055,metal);
+        return true;
+    }
+    if(id=="steering_knuckle"){
+        box({0,0,0.25},{0.22,0.30,0.24},i.color,Material::metal);
+        top({0,0,0.32},0.16,0.39,metal);
+        box({0,0,-0.12},{0.30,0.26,0.26},i.color,Material::metal);
+        for(double x:{-0.37,0.37})axle({x,0,0},0.21,0.12,metal);
+        return true;
+    }
     if(id=="suspension_hub"){
         box({},{0.30,0.27,0.29},i.color,Material::metal);
         for(double x:{-0.37,0.37}){

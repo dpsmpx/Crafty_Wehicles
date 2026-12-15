@@ -35,7 +35,7 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         double available=0;
         for(const auto& m:motors_)if(cab_alive&&energy_.alive(m.id)&&connected.contains(owners_.at(m.id))){
             const auto owner=owners_.at(m.id);
-            if(owner!=root_&&!hybrid_)continue;
+            // Validated authored groups may have their own local motor.
             const double thermal=heat_.factor(m.id);
             const double demand=motor_demand;
             const double fraction=m.electric?energy_.consume(m.id,m.draw*demand*thermal*dt):1;
@@ -48,9 +48,13 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             m.last_energy=0;
             const auto& joint=world_->actuators()[m.joint];
             if(joint.broken){m.last_load=0;continue;}
-            if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
+            if(m.driver_steering){
+                // The wheel's body follows the actual hinge, not the command.
+                // No double steering and no work if the local circuit is empty.
+                m.target=cab_alive&&!differential?std::clamp(input.steer,-1.0,1.0)*m.limit:0;
+            }else if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
             const double thermal=heat_.factor(m.id);
-            const bool enabled=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))&&thermal>0;
+            const bool enabled=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))&&thermal>0&&(!m.driver_steering||cab_alive);
             const double demand=actuator_demand(world_->actuator_position(m.joint),m.target,joint.speed,m.last_load);
             const double requested=enabled?m.draw*dt*demand*thermal:0;
             const double supplied=requested>0?energy_.consume(m.id,requested):0;
@@ -100,7 +104,7 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             }
         }
         const auto wheel_angle=[&](const WheelState& w){
-            return !differential&&w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
+            return !differential&&w.steering&&!w.physical_steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
         };
         // In a private world all tire contacts on each external body are
         // known before accumulating forces. Count only live wheels whose

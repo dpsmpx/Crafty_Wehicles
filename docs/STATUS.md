@@ -150,3 +150,6 @@ SUS-05B1 CI 49574127594: host 77/78 (carrier mesh envelope), Android Native and 
 
 
 SUS-05B2a CI 49579303254 success 4/4; integrated main ef0c87d. SUS-05B2b adds independent trailing arms, explicit hub bearing with short tire compliance, one-pin render route and experimental two-arm rear template. Regression suite extended; exact-SHA CI pending, not integrated. No release.
+
+
+SUS-05B2b CI 49583877978 success 4/4; main f979f58. SUS-05B3a adds two authored steering parts, upright powered hinge, automatic steering with local electric work budget, local propulsion for authored child groups, RU/EN and regression coverage. CI pending, not integrated. No release.

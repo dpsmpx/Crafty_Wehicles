@@ -9,7 +9,7 @@ struct WheelState {
     BodyId owner{},support_body{};
     double mass_share{};
     Vec3 mount{},center{},attachment{};
-    bool attached{},explicit_hub{};
+    bool attached{},explicit_hub{},physical_steering{};
     double radius=domain::wheel_radius,rest{},travel{},spring{},damping{},max_force{},grip{},steer_factor{},drive{},brake{};
     bool offroad{},steering{},driven{},contact{};
     double angle{},compression{},load{},longitudinal{},lateral{},rotation{};

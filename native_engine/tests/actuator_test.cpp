@@ -9,7 +9,68 @@ Body cube(Vec3 position){
     auto b=Body::create(c,position);check(bool(b),"cube");return std::move(*b);
 }
 constexpr double dt=1.0/120;
+static void physical_steering(){
+    cv::frame::Design draft;auto& b=draft.blocks;
+    const auto add=[&](const char* kind,cv::vehicle::Cell c,unsigned yaw=0){
+        const auto id=b.next_id;
+        check(cv::domain::add_part(b,kind,c,yaw)==cv::domain::Fault::none,"steering fixture part");
+        return id;
+    };
+    add("cab",{0,1,0});b.parts.back().settings["transmission"]["tire_model"]=std::string("rotational");
+    add("motor",{0,1,1});add("block",{0,1,-1});
+    for(int x:{-1,1})for(int z:{-1,1})add("wheel_drive",{x,1,z});
+    const auto pivot=add("steering_pivot",{0,1,2});
+    b.parts.back().settings["suspension_joint"]={{"angle_deg",25.0},{"joint_strength",150.0}};
+    const auto knuckle=add("steering_knuckle",{0,1,3},2);
+    const auto wheel=add("wheel_drive",{1,1,3});
+    const auto local_motor=add("motor",{0,1,4});
+    const auto battery=add("battery_large",{0,2,2});
+    auto bytes=cv::frame::encode_json(draft);cv::frame::Design loaded;
+    check(bytes&&cv::frame::decode_json(*bytes,loaded)&&loaded==draft,"steering roundtrip");
+    for(bool reverse:{false,true}){
+        auto v=Vehicle::create_hybrid(loaded,{0,12,0},reverse);
+        check(v&&v->world().body_count()==2&&v->world().actuators().size()==1,"physical knuckle runtime");
+        v->collision_damage(false);
+        check(v->part_owner(knuckle)==v->part_owner(wheel)&&v->part_owner(wheel)==v->part_owner(local_motor)&&
+              v->part_owner(pivot)!=v->part_owner(wheel),"local motor ownership");
+        const auto find_wheel=[&]()->const WheelState&{
+            return *std::find_if(v->wheels().begin(),v->wheels().end(),[&](const auto& w){return w.id==wheel;});
+        };
+        check(find_wheel().explicit_hub&&find_wheel().physical_steering&&find_wheel().steering&&
+              v->wheel_steering_limit(find_wheel())==0,"no double steering");
+        check(v->mechanism_states().size()==1&&v->mechanism_states()[0].automatic&&!v->set_actuator_target(pivot,0.1),"driver only steering");
+        const double initial=v->energy().charge(battery);
+        double work=0;
+        for(int tick=0;tick<60;++tick){
+            const auto report=v->step(dt,{0.25,1,false});check(bool(report),"powered steering tick");
+            const auto states=v->mechanism_states();
+            check(states.size()==1,"steering intact");
+            const auto& state=states.front();
+            check(state.work<=state.energy*actuator_joules_per_energy+1e-7,"steering work funded");
+            check(find_wheel().angle==0&&find_wheel().drive_request>0&&report->motor_force>650,"local drive no proxy yaw");
+            work+=state.work;
+        }
+        check(work>0&&v->energy().charge(battery)<initial&&v->world().actuator_position(0)>0.05,"real powered steering motion");
+        check(v->world().actuator_position(0)<=25*std::acos(-1.0)/180+0.03,"physical steering stop");
+        for(int tick=0;tick<70;++tick)check(bool(v->step(dt,{0,-1,false})),"steering reversal");
+        check(!v->world().actuators()[0].broken&&v->world().actuator_position(0)<-0.05,"physical steering reverses");
+        check(v->hit_part(knuckle,10000)&&v->world().actuators()[0].broken,"knuckle destruction releases pivot");
+    }
+    auto unpowered=loaded;
+    check(cv::domain::erase_part(unpowered.blocks,battery),"remove battery");
+    auto v=Vehicle::create_hybrid(unpowered,{0,12,0});
+    check(bool(v),"unpowered mechanical steering fixture");
+    for(int tick=0;tick<20;++tick){
+        check(bool(v->step(dt,{0,1,false})),"starved steering tick");
+        const auto& j=v->world().actuators()[0];
+        check(j.power==0&&j.motor_work==0,"starved steering cannot do work");
+    }
+    auto hybrid=loaded;
+    hybrid.nodes.push_back({1,{0,6,16},cv::frame::Port{local_motor,{0,1,4},{0,1,0}}});
+    check(Vehicle::create_hybrid(hybrid).has_value(),"hybrid physical steering");
+}
 int main(){
+    physical_steering();
     check(std::abs(actuator_demand(0,0,1,0)-0.1)<1e-12,"idle draw");
     check(std::abs(actuator_demand(0,0,1,0.5)-0.55)<1e-12,"holding load");
     check(actuator_demand(0,0,1,1)==1&&actuator_demand(0,0.1,1,0)==1,"full demand");
