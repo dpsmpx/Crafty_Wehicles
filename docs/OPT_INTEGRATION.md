@@ -82,3 +82,5 @@ OPT-36 integration: all 81 branch tips confirmed (65 in 100 recent commits, 16 c
 OPT-37 integrated by fast-forward d40090c after CI 49349657283 (4/4). OPT-38 SAF streaming pending CI.
 
 OPT-38 integrated at 300fd02 after CI 49375859686 (4/4). All 83 branch tips included (67 in recent commits, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49375859686/artifacts/16801934622) 14,269,896 B; five artifacts present. OPT-39 pending CI.
+
+OPT-39 integrated at 2e8bf17 after CI 49467899628 (4/4). All 84 branch tips included (68 in recent commits, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49467899628/artifacts/16846321073) 14,270,682 B; five artifacts present. OPT-40 pending CI.

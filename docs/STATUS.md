@@ -124,3 +124,5 @@ CV-OPT-36 CI [49343044709](https://github.com/dpsmpx/Crafty_Wehicles/actions/run
 OPT-37 CI 49349657283 success (4/4), main d40090c. OPT-38 streams external backup documents; CI pending. Physical acceptance pending.
 
 OPT-38 CI [49375859686](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49375859686) success (4/4); main 300fd02, all 83 branch tips verified. Candidate 16801934622 ZIP 14,269,896 B. OPT-39 entry read/export and library tools UI pending CI; device acceptance pending.
+
+OPT-39 CI [49467899628](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49467899628) success (4/4); main 2e8bf17, all 84 branch tips verified. Candidate 16846321073 ZIP 14,270,682 B. OPT-40 recovery dialog and exact checkpoint guard pending CI; device acceptance pending.

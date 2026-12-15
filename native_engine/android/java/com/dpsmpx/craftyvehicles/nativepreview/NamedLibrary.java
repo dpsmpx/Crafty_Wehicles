@@ -189,6 +189,12 @@ final class NamedLibrary {
         byte[] previous=recovery.entries.get(0).payload;
         return owned!=null&&Arrays.equals(previous,owned)&&!Arrays.equals(previous,snapshot);
     }
+    // A recovery dialog refers to exactly one checkpoint of the selected kind.
+    // Compare metadata as well as payload: a newly written identical draft is
+    // not the checkpoint that the user originally confirmed.
+    boolean matchesRecoveryEntry(boolean expectedMaps,Entry expected){
+        return maps==expectedMaps&&entries.size()==1&&sameEntry(entries.get(0),expected);
+    }
     static boolean sameSavedPayload(Entry entry,byte[] expected){
         return entry!=null&&expected!=null&&Arrays.equals(entry.payload,expected);
     }

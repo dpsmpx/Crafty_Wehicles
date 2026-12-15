@@ -147,3 +147,6 @@ Extend CVL1 streaming to SAF backup import/export. Unknown-length parser bounds 
 
 ## CV-OPT-39
 Use strict UTF-8 decoding and SHA-256 directly on owned immutable entry payload, avoiding clones for read-only operations. Stream individual JSON export from the selected immutable entry with a bounded 4096-byte scratch buffer; external provider cannot alter owned bytes. Existing JNI copies, transaction guards and provider failure handling retained. Extract LibraryToolsDialog with paired labels/actions, live mode guards and bounds checks. JVM tests cover Unicode, malformed UTF-8, SHA parity, maximum/tail blocks, hostile provider and exceptions. No measured RAM/device claims; CI pending.
+
+## CV-OPT-40
+Extract RecoveryDraftDialog presentation; opening/cancelling a recovery dialog no longer clones the saved JSON. Confirmed restore/discard checks the selected immutable entry against the fresh recovery store under the existing lock before cloning. A changed timestamp, name, flag, payload, kind or entry count is rejected; generation invalidation, native validation, draft replacement warning, AtomicFile persistence and ownership bookkeeping are retained. Live mode guards on each dialog callback. Twelve JVM checks exercise exact checkpoint selection and stale/malformed recovery state. No device performance claim; CI pending.

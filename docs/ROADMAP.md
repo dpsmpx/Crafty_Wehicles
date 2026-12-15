@@ -73,3 +73,5 @@ CV-OPT-36: OPT-35 green and integrated; eliminate redundant CVL1 envelopes durin
 CV-OPT-37: OPT-36 green and integrated; local CVL1 file read/write/verification use bounded streams, keep exact wire format and validation. CI pending. No release or store adaptation.
 
 CV-OPT-39: bounded single-design export and no-copy trusted reads, library tools presentation extraction. OPT-38 green and integrated; OPT-39 pending CI. No release or RuStore changes.
+
+CV-OPT-40: modular recovery dialog and exact stale checkpoint protection; defer payload copy until confirmation. OPT-39 green and integrated; OPT-40 pending CI. No release or RuStore changes.

@@ -40,7 +40,8 @@
 - [x] CV-OPT-36: сравнение снимков и защита удаления; CI 49343044709 success, main fast-forward 54f4c34.
 - [x] CV-OPT-37: потоковый CVL1 AtomicFile; CI 49349657283 success, main d40090c.
 - [x] CV-OPT-38: потоковый импорт/экспорт CVL1 через SAF; CI 49375859686 success, main 300fd02.
-- [ ] CV-OPT-39: чтение JSON/SHA-256 без клонирования, блочный экспорт сохранений, модуль LibraryToolsDialog; CI pending.
+- [x] CV-OPT-39: чтение JSON/SHA-256 без клонирования, блочный экспорт и LibraryToolsDialog; CI 49467899628 success, main 2e8bf17.
+- [ ] CV-OPT-40: RecoveryDraftDialog, отложенное копирование JSON и точная проверка выбранного checkpoint; CI pending.
 - [ ] Разделить NativeActivity по жизненному циклу, HUD, библиотекам, редактору, LAN и повторам; сохранять JNI и UI-контракты.
 - [ ] Разделить Workbench, JNI, vehicle_physics, render_mesh, physics_world и сетевые модули по ответственности.
 - [ ] Измерить CPU/GPU/RAM, время сборки, APK и производительность на одинаковом сценарии; оптимизировать только по измерениям.

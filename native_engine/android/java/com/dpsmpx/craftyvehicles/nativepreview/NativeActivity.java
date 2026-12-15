@@ -3112,47 +3112,37 @@ public final class NativeActivity extends Activity {
         try{
             final NamedLibrary data;
             synchronized(recoveryLock){data=recoveryStore(maps).read();}
-            String title=maps?"Recover map draft":"Recover draft";
-            if(data.entries().isEmpty()){
-                new AlertDialog.Builder(this).setTitle(tr(title)).setMessage(tr("No recovery draft saved")).setPositiveButton(tr("OK"),null).show();return;
-            }
-            if(data.entries().size()!=1){libraryFailure();return;}
-            NamedLibrary.Entry entry=data.entries().get(0);
-            final byte[] snapshot=entry.bytes();
-            String date=java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(entry.modified));
-            new AlertDialog.Builder(this).setTitle(tr(title))
-                .setMessage(date+" · "+entry.size()+" B\n"+tr(maps?"Restore the map draft? Named maps are unchanged.":"Restore the recovery draft in the garage? Your named designs are unchanged."))
-                .setPositiveButton(tr("Restore"),(d,w)->restoreRecovery(maps,snapshot))
-                .setNeutralButton(tr("Discard"),(d,w)->new AlertDialog.Builder(this)
-                    .setMessage(tr("Discard the recovery draft? Named designs are unchanged."))
-                    .setPositiveButton(tr("Discard"),(a,b)->discardRecovery(maps,snapshot)).setNegativeButton(tr("Cancel"),null).show())
-                .setNegativeButton(tr("Cancel"),null).show();
+            RecoveryDraftDialog.show(this,maps,data,this::tr,()->libraryAllowed(maps),
+                entry->restoreRecovery(maps,entry),entry->discardRecovery(maps,entry),this::libraryFailure);
         }catch(java.io.IOException ex){libraryFailure();}
     }
-    private void discardRecovery(boolean maps,byte[] expected){
+    private void discardRecovery(boolean maps,NamedLibrary.Entry expected){
         if(!libraryAllowed(maps))return;
         int kind=maps?1:0;
         synchronized(recoveryLock){
             try{
                 LibraryStore store=recoveryStore(maps);NamedLibrary current=store.read();
-                if(current.entries().size()!=1||!NamedLibrary.sameSavedPayload(current.entries().get(0),expected)){libraryFailure();return;}
+                if(!current.matchesRecoveryEntry(maps,expected)){libraryFailure();return;}
+                byte[] discarded=expected.bytes();
                 recoveryGeneration.incrementAndGet(kind);
-                store.write(new NamedLibrary(maps));ownedRecovery[kind]=null;discardedRecovery[kind]=expected;
+                store.write(new NamedLibrary(maps));ownedRecovery[kind]=null;discardedRecovery[kind]=discarded;
                 durableRecovery.set(kind,null);draftGeneration.incrementAndGet(kind);draftBackedUp[kind]=false;refreshHudChrome();
                 Toast.makeText(this,tr("Recovery draft discarded"),Toast.LENGTH_SHORT).show();
             }catch(java.io.IOException|RuntimeException ex){libraryFailure();}
         }
     }
-    private void restoreRecovery(boolean maps,byte[] snapshot){
-        guardDraftReplacement(maps,false,maps?"Recover map draft":"Recover draft",()->restoreRecoveryConfirmed(maps,snapshot));
+    private void restoreRecovery(boolean maps,NamedLibrary.Entry expected){
+        guardDraftReplacement(maps,false,maps?"Recover map draft":"Recover draft",()->restoreRecoveryConfirmed(maps,expected));
     }
-    private void restoreRecoveryConfirmed(boolean maps,byte[] snapshot){
+    private void restoreRecoveryConfirmed(boolean maps,NamedLibrary.Entry expected){
         if(!libraryAllowed(maps))return;
         int kind=maps?1:0;
+        final byte[] snapshot;
         synchronized(recoveryLock){
             try{
                 NamedLibrary current=recoveryStore(maps).read();
-                if(current.entries().size()!=1||!NamedLibrary.sameSavedPayload(current.entries().get(0),snapshot)){libraryFailure();return;}
+                if(!current.matchesRecoveryEntry(maps,expected)){libraryFailure();return;}
+                snapshot=expected.bytes();
                 recoveryGeneration.incrementAndGet(kind);ownedRecovery[kind]=null;
             }catch(java.io.IOException ex){libraryFailure();return;}
         }
