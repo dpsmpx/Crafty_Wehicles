@@ -114,6 +114,10 @@ inline std::string design_report(const Design& design){
                 report+="\nContinuous unresolved wheels: "+std::to_string(proof.unresolved_wheels.size());
                 for(auto id:proof.unresolved_wheels)report+=" #"+std::to_string(id);
                 if(proof.budget_limited||proof.depth_limited)report+="\nArticulation warning: Interval refinement limit reached";
+                report+="\nUnresolved part pairs: "+std::to_string(proof.unresolved_parts.size());
+                for(auto [a,b]:proof.unresolved_parts)report+=" #"+std::to_string(a)+"/#"+std::to_string(b);
+                report+="\nUnresolved wheel / part pairs: "+std::to_string(proof.unresolved_wheel_parts.size());
+                for(auto [a,b]:proof.unresolved_wheel_parts)report+=" #"+std::to_string(a)+"/#"+std::to_string(b);
                 report+="\nContinuous clearance note: Conservative pair proof; unresolved is not clear";
             }
             report+="\nSuspension guidance: "+std::string(s->suspension.empty()?"Unavailable for this geometry":"Linear estimate; recompute after tuning");

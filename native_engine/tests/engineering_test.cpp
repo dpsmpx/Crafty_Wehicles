@@ -21,7 +21,7 @@ int main(){
         check(proof&&proof->clear_pairs==1&&proof->unresolved_pairs==0,"distant shape continuously clear");
         g.solids.front().shape.center={q,0,-q};
         proof=en::scan_articulation_clearance(g,50000,0);
-        check(proof&&proof->unresolved_pairs==1&&proof->depth_limited,"limited refinement never claims clear");
+        check(proof&&proof->unresolved_pairs==1&&proof->depth_limited&&proof->unresolved_parts.contains({10,11}),"limited refinement identifies unresolved parts");
         proof=en::scan_articulation_clearance(g,0);
         check(proof&&proof->unresolved_pairs==1&&proof->budget_limited&&proof->evaluations==0,"limited budget never claims clear");
         g.solids.front().part=1;g.solids.back().part=2;
@@ -273,6 +273,11 @@ int main(){
                  <<" unresolved="<<proof.unresolved_pairs<<" evaluations="<<proof.evaluations<<'\n';
         for(auto [a,b]:proof.blocked_parts)std::cout<<"SUS-PART "<<key<<" #"<<a<<" "<<name(a)<<" / #"<<b<<" "<<name(b)<<'\n';
         for(auto [a,b]:proof.blocked_wheel_parts)std::cout<<"SUS-WHEEL "<<key<<" #"<<a<<" "<<name(a)<<" / #"<<b<<" "<<name(b)<<'\n';
+        for(auto [a,b]:proof.unresolved_parts)std::cout<<"SUS-UNCERTAIN-PART "<<key<<" #"<<a<<" "<<name(a)<<" / #"<<b<<" "<<name(b)<<'\n';
+        for(auto [a,b]:proof.unresolved_wheel_parts)std::cout<<"SUS-UNCERTAIN-WHEEL "<<key<<" #"<<a<<" "<<name(a)<<" / #"<<b<<" "<<name(b)<<'\n';
+        // Do not admit a known interfering stock recipe. Unresolved pairs
+        // stay visible separately; they are not counted as proven clear.
+        check(proof.blocked_pairs==0,"stock suspension must have no detected interference");
         auto v=Vehicle::create_hybrid(*d);check(bool(v),"road runtime");
         Ground gravel;gravel.base=Surface::gravel;
         unsigned loaded_ticks=0,all_contact_ticks=0,broken_ticks=0;
@@ -301,6 +306,44 @@ int main(){
                  <<" all_contact_ticks="<<all_contact_ticks<<" broken_ticks="<<broken_ticks
                  <<" max_speed_mps="<<max_speed<<" min_up="<<min_up<<" rear_angle_rad="<<max_rear_angle
                  <<" final_speed_mps="<<norm(v->body().velocity())<<'\n';
+        check(broken_ticks==0&&all_contact_ticks>=600&&min_up>0.9&&max_speed>0.3,"stock flat gravel load baseline");
+        // Terrain under the entire chassis: a shallow staggered pair of
+        // ridges, not a teleported vehicle or a synthetic wheel force.
+        std::vector<double> heights;
+        for(int z=0;z<33;++z)for(int x=0;x<17;++x){
+            const double px=double(x)-8,pz=double(z)-16;
+            const double ridge=std::max(0.0,1.0-std::abs(pz-2.0)/2.0);
+            const double rear=std::max(0.0,1.0-std::abs(pz+4.0)/2.0);
+            heights.push_back(0.18*(px>=0?ridge:rear));
+        }
+        auto field=Heightfield::create(17,33,-8,-16,1,std::move(heights));
+        check(bool(field),"staggered ridge heightfield");
+        Ground uneven;uneven.base=Surface::gravel;uneven.field=std::make_shared<Heightfield>(std::move(*field));
+        auto obstacle=Vehicle::create_hybrid(*d);check(bool(obstacle),"uneven ground runtime");
+        unsigned support_ticks=0,damaged_ticks=0;
+        double minimum_up=1,peak_articulation=0,peak_speed=0;
+        const auto start=obstacle->body().pose().center;
+        for(int i=0;i<960;++i){
+            const DriverInput input=i<240?DriverInput{}:(i<840?DriverInput{0.65,0,false}:DriverInput{0,0,true});
+            const auto report=obstacle->step(1.0/120,input,uneven);
+            check(bool(report)&&std::isfinite(report->speed)&&finite(obstacle->body().pose().center),"finite uneven terrain tick");
+            minimum_up=std::min(minimum_up,rotate(obstacle->body().pose().rotation,{0,1,0}).y);
+            peak_speed=std::max(peak_speed,std::abs(report->speed));
+            if(std::any_of(obstacle->wheels().begin(),obstacle->wheels().end(),[](const auto& w){return w.explicit_hub&&w.contact;}))++support_ticks;
+            bool broken=false;
+            for(std::size_t k=0;k<obstacle->world().actuators().size();++k){
+                const auto& joint=obstacle->world().actuators()[k];
+                broken=broken||joint.broken;
+                if(!joint.broken&&joint.force==0)peak_articulation=std::max(peak_articulation,std::abs(obstacle->world().actuator_position(k)));
+            }
+            for(const auto& link:obstacle->world().springs())broken=broken||link.broken;
+            if(broken)++damaged_ticks;
+        }
+        std::cout<<"SUS-UNEVEN "<<key<<" ticks=960 support_ticks="<<support_ticks<<" broken_ticks="<<damaged_ticks
+                 <<" max_speed_mps="<<peak_speed<<" min_up="<<minimum_up<<" passive_angle_rad="<<peak_articulation
+                 <<" displacement_m="<<norm(obstacle->body().pose().center-start)<<'\n';
+        // Exploratory obstacle results are recorded before setting strict
+        // acceptance thresholds; no claim that the full course is crossed.
     }
     for(auto key:{"rover","tow","carrier","crane"}){
         auto d=en::preset(key);check(bool(d),key);

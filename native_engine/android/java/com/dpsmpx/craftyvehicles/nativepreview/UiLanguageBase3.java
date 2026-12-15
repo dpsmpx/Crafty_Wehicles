@@ -202,6 +202,8 @@ final class UiLanguageBase3 {
         RU.put("Interval evaluations","Проверено интервалов");
         RU.put("Blocked part pairs","Пары пересекающихся деталей");
         RU.put("Blocked wheel / part pairs","Пары пересекающихся колёс и деталей");
+        RU.put("Unresolved part pairs","Пары деталей с неподтверждённым ходом");
+        RU.put("Unresolved wheel / part pairs","Пары колёс и деталей с неподтверждённым ходом");
         RU.put("Continuous blocked wheels","Колёса с обнаруженными пересечениями");
         RU.put("Continuous unresolved wheels","Колёса с неподтверждённым ходом");
         RU.put("Interval refinement limit reached","Достигнут предел уточнения интервалов");

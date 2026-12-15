@@ -102,8 +102,8 @@ public final class AboutDialog {
         button(host,body,label(ru,"OpenSSL license","Лицензия OpenSSL"),()->notice(host,ru,"OpenSSL",AboutContent.OPENSSL));
         text(host,body,"LLVM / Android NDK "+AboutContent.version(meta,"ndk",ru),false);
         text(host,body,label(ru,
-            "Native C++ runtime and compiler support (libc++, libc++abi, compiler-rt and related runtime notices). Apache-2.0 WITH LLVM-exception; legacy and additional licenses are in the original notices.",
-            "Нативная среда C++ и поддержка компилятора (libc++, libc++abi, compiler-rt и сопутствующие уведомления). Apache-2.0 WITH LLVM-exception; прежние и дополнительные лицензии приведены в оригинальных уведомлениях."),false);
+            "Native C++ runtime and compiler support: libc++, libc++abi, compiler-rt. Apache-2.0 WITH LLVM-exception; legacy dual MIT / University of Illinois (NCSA-style) terms and other third-party notices are included in the original NDK files.",
+            "Нативная среда C++ и поддержка компилятора: libc++, libc++abi, compiler-rt. Apache-2.0 WITH LLVM-exception; прежние двойные условия MIT / University of Illinois (NCSA-style) и другие сторонние уведомления включены в оригинальные файлы NDK."),false);
         button(host,body,label(ru,"Full NDK toolchain notices","Полные лицензии инструментальной цепочки NDK"),()->notice(host,ru,"NDK toolchain",AboutContent.TOOLCHAIN));
         button(host,body,label(ru,"Full NDK notices","Полные уведомления NDK"),()->notice(host,ru,"Android NDK",AboutContent.NDK));
         text(host,body,label(ru,

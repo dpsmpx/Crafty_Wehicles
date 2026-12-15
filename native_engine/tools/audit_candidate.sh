@@ -25,6 +25,17 @@ grep -E '^openssl=[0-9]+\.[0-9]+\.[0-9]+$' "$work/game-components.properties"
 grep -Fx 'ndk=27.2.12479018' "$work/game-components.properties"
 test -s "$candidate/OpenSSL-linux-notice.txt"
 test -s "$candidate/OpenSSL-windows-notice.txt"
+# Inspect the actual signed APK contents and full desktop notices.
+grep -Fq 'END OF TERMS AND CONDITIONS' "$work/game-license.txt"
+grep -Fq 'LLVM Exceptions' "$work/game-NDK-toolchain.txt"
+grep -Fq 'The libc++abi library' "$work/game-NDK-toolchain.txt"
+grep -Fq 'The compiler_rt library' "$work/game-NDK-toolchain.txt"
+grep -Fq 'The Android Open Source Project' "$work/game-NDK.txt"
+for license in Apache-2.0 Artistic GPL-1; do
+    grep -Fq "===== $license (complete text) =====" "$candidate/OpenSSL-linux-notice.txt"
+done
+grep -Fq 'END OF TERMS AND CONDITIONS' "$candidate/OpenSSL-linux-notice.txt"
+grep -Fq 'END OF TERMS AND CONDITIONS' "$candidate/OpenSSL-windows-notice.txt"
 unzip -p "$game" lib/arm64-v8a/libcv_native.so > "$work/libcv_native.so"
 unzip -p "$server" lib/arm64-v8a/libcv_server.so > "$work/libcv_server.so"
 
@@ -54,12 +65,18 @@ unzip -p "$server" lib/arm64-v8a/libcv_server.so > "$work/libcv_server.so"
         printf '%s %s\n' "$(sha256sum "$work/game-$asset" | cut -d ' ' -f1)" "$asset"
     done
     cat "$work/game-components.properties"
+    printf '\nVerified notice sizes (bytes):\n'
+    for asset in license.txt NDK-toolchain.txt NDK.txt components.properties; do
+        printf '%s %s\n' "$(stat -c %s "$work/game-$asset")" "$asset"
+    done
+    printf 'Android notice content markers and complete Linux referenced license texts: PASS\n'
     printf '\nScope: declared build dependencies and observed dynamic imports; not a complete SBOM or asset license audit.\n'
 } > "$candidate/BINARY-AUDIT.txt"
 test -s "$candidate/BINARY-AUDIT.txt"
 # Print the measured values and imports in CI, avoiding a download just to read them.
 sed -n '/^Raw distribution sizes/,/^ELF dynamic sections/p' "$candidate/BINARY-AUDIT.txt"
 grep -E '^(--- |.*\(NEEDED\)|[[:space:]]*DLL Name:)' "$candidate/BINARY-AUDIT.txt"
+sed -n '/^OpenSSL notice SHA-256/,/^Scope:/p' "$candidate/BINARY-AUDIT.txt"
 # All four distributions intentionally link OpenSSL statically.
 if grep -Ei '\(NEEDED\).*\[(libssl|libcrypto)[^]]*\]|DLL Name:[[:space:]]*(libssl|libcrypto)' "$candidate/BINARY-AUDIT.txt"; then
     echo 'Unexpected dynamic OpenSSL dependency' >&2; exit 1

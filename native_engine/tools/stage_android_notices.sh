@@ -13,6 +13,13 @@ ndk_version="$(sed -nE 's/^Pkg.Revision[[:space:]]*=[[:space:]]*([^[:space:]]+).
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [[ "$ndk_version" == 27.2.12479018 ]]
 printf 'openssl=%s\nndk=%s\n' "$version" "$ndk_version" > "$out/components.properties"
+# Check that the source notices contain the runtime license sections,
+# not just an arbitrary nonempty file. Preserve bytes without edits.
+grep -Fq 'END OF TERMS AND CONDITIONS' "$out/OpenSSL.txt"
+grep -Fq 'LLVM Exceptions' "$out/NDK-toolchain.txt"
+grep -Fq 'The libc++abi library' "$out/NDK-toolchain.txt"
+grep -Fq 'The compiler_rt library' "$out/NDK-toolchain.txt"
+grep -Fq 'The Android Open Source Project' "$out/NDK.txt"
 for asset in OpenSSL.txt NDK-toolchain.txt NDK.txt components.properties; do
     test -s "$out/$asset"
     test "$(stat -c %s "$out/$asset")" -le 8388608

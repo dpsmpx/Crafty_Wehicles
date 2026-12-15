@@ -39,6 +39,12 @@ jobs:
           mkdir -p build/linux-server-dist
           install -m 755 build/native/cv_lan_server build/linux-server-dist/cv_lan_server
           cp /usr/share/doc/libssl-dev/copyright build/linux-server-dist/OpenSSL-notice.txt
+          # Debian copyright refers to system files; distribute the full
+          # referenced license texts alongside the copyright attribution.
+          for license in Apache-2.0 Artistic GPL-1; do
+            printf '\n\n===== %s (complete text) =====\n' "$license" >> build/linux-server-dist/OpenSSL-notice.txt
+            cat "/usr/share/common-licenses/$license" >> build/linux-server-dist/OpenSSL-notice.txt
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: CraftyVehicles-LAN-server-linux-x64

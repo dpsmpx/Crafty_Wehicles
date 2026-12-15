@@ -27,9 +27,13 @@ inline std::optional<frame::Design> preset(std::string_view key){
             if(hub==b.parts.end())return std::nullopt;
             hub->kind="steering_pivot";hub->yaw=2;
             hub->settings["suspension_joint"]={{"angle_deg",20.0},{"joint_strength",150.0}};
-            if(domain::add_part(b,"battery_light",{x,1,-4})!=domain::Fault::none||
+            // Keep motors close to each steering axis, on top of the
+            // knuckles instead of the inward-sweeping trailing cantilevers.
+            // Battery stays on the arm, away from the motor's mating face
+            // and the spring attachment on the arm at z=-3.
+            if(domain::add_part(b,"battery_light",{x,1,-2})!=domain::Fault::none||
                domain::add_part(b,"steering_knuckle",{x,0,-5})!=domain::Fault::none||
-               domain::add_part(b,"motor_light",{x,0,-6})!=domain::Fault::none||
+               domain::add_part(b,"motor_light",{x,1,-5})!=domain::Fault::none||
                domain::add_part(b,"wheel_drive",{x*2,0,-5})!=domain::Fault::none)return std::nullopt;
             b.parts.back().settings["wheel_config"]["steering"]=-100.0;
         }

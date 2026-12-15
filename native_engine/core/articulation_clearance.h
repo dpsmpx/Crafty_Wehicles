@@ -9,7 +9,7 @@ struct ArticulationClearance {
     std::size_t clear_pairs{},blocked_pairs{},unresolved_pairs{},evaluations{};
     bool budget_limited{},depth_limited{};
     std::set<PartId> blocked_wheels,unresolved_wheels;
-    std::set<std::pair<PartId,PartId>> blocked_parts,blocked_wheel_parts;
+    std::set<std::pair<PartId,PartId>> blocked_parts,blocked_wheel_parts,unresolved_parts,unresolved_wheel_parts;
     std::set<std::pair<std::size_t,std::size_t>> blocked_groups,unresolved_groups;
 };
 struct ClearanceShape {
@@ -137,7 +137,10 @@ inline std::optional<ArticulationClearance> scan_articulation_clearance(const Ar
         if(result==ClearanceResult::blocked){
             report.blocked_groups.emplace(group.first,group.second);
             if(a.part&&b.part)report.blocked_parts.emplace(std::min(a.part,b.part),std::max(a.part,b.part));
-        }else if(result==ClearanceResult::unresolved)report.unresolved_groups.emplace(group.first,group.second);
+        }else if(result==ClearanceResult::unresolved){
+            report.unresolved_groups.emplace(group.first,group.second);
+            if(a.part&&b.part)report.unresolved_parts.emplace(std::min(a.part,b.part),std::max(a.part,b.part));
+        }
     }
     for(const auto& item:g.wheels){
         const auto& w=item.wheel;
@@ -148,7 +151,10 @@ inline std::optional<ArticulationClearance> scan_articulation_clearance(const Ar
                 report.blocked_wheels.insert(w.id);
                 if(solid.part)report.blocked_wheel_parts.emplace(w.id,solid.part);
             }
-            else if(result==ClearanceResult::unresolved)report.unresolved_wheels.insert(w.id);
+            else if(result==ClearanceResult::unresolved){
+                report.unresolved_wheels.insert(w.id);
+                if(solid.part)report.unresolved_wheel_parts.emplace(w.id,solid.part);
+            }
         }
     }
     return report;

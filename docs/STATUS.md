@@ -165,3 +165,6 @@ SUS-05B3b2a exact SHA c6cda6a CI 49598976276 success 4/4; integrated main. B3b2b
 
 
 SUS-05B3b2b1 exact SHA adcbdb8 CI 49603737170 success 4/4; integrated main. UX-ABOUT plus SUS-05B3b2b2a: offline About in game/server, original OpenSSL/NDK notices and version metadata checked after signing, measured conflict inventory and flat-gravel load baseline, CI pending. No release.
+
+
+UX-ABOUT / SUS-05B3b2b2a exact SHA 1d80950 CI 49610517997 success 4/4; integrated main. Signed candidate actual notices checked, Linux missing full referenced license texts corrected in pending UX-ABOUT2. Guided steering detected motor #27/#31 overlap; B3b2b2b changes stock motor and battery placement, adds conflict regression, unresolved pair IDs and uneven-ground telemetry. CI pending.
