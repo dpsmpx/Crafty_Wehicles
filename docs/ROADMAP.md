@@ -77,3 +77,5 @@ CV-OPT-39: bounded single-design export and no-copy trusted reads, library tools
 CV-OPT-40: modular recovery dialog and exact stale checkpoint protection; defer payload copy until confirmation. OPT-39 green and integrated; OPT-40 pending CI. No release or RuStore changes.
 
 CV-OPT-41: recovery preflight and failure-safe polling, reduce named-save payload copies. Stacked branch pending exact-SHA CI; OPT-40 not yet integrated at time of preparation.
+
+CV-OPT-42: native replay archive packing and frame allocation improvements. OPT-40/41 green and integrated; OPT-42 pending CI. No release or RuStore changes.

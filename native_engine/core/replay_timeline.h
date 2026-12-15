@@ -42,6 +42,14 @@ inline std::uint32_t crc32(std::span<const std::uint8_t> bytes){
     for(auto byte:bytes)crc=(crc>>8)^crc32_table[(crc^byte)&255u];
     return ~crc;
 }
+// Append little-endian fields directly to an already owned output buffer.
+inline void append_replay_u32(Bytes& out,std::uint32_t value){
+    for(unsigned i=0;i<4;++i)out.push_back(static_cast<std::uint8_t>(value>>(8*i)));
+}
+inline void append_replay_crc(Bytes& out,std::size_t start=0){
+    const auto checksum=crc32(std::span<const std::uint8_t>(out).subspan(start));
+    append_replay_u32(out,checksum);
+}
 inline bool valid_camera(const render::OrbitCamera& c){
     return net::bounded(c.target,10000)&&std::isfinite(c.yaw)&&std::abs(c.yaw)<=3.142&&
         std::isfinite(c.pitch)&&std::abs(c.pitch)<=1.451&&std::isfinite(c.distance)&&c.distance>=2&&c.distance<=80&&
@@ -176,10 +184,12 @@ inline std::optional<Bytes> encode_scene_sample(const Sample& sample){
     net::Writer w;w.u32(electrical?frame_state_magic:visual?frame_visual_magic:frame_magic);w.u64(sample.time_us);w.u64(sample.audio);
     w.vec(sample.camera.target);w.f32(sample.camera.yaw);w.f32(sample.camera.pitch);w.f32(sample.camera.distance);w.f32(sample.camera.fov);
     w.u32(static_cast<std::uint32_t>(scene->size()));
-    auto out=w.finish();out.insert(out.end(),scene->begin(),scene->end());
+    auto out=w.finish();
+    const auto total=out.size()+scene->size()+extension->size()+4;
+    if(total>scene_frame_limit)return std::nullopt;
+    out.reserve(total);out.insert(out.end(),scene->begin(),scene->end());
     out.insert(out.end(),extension->begin(),extension->end());
-    if(out.size()+4>scene_frame_limit)return std::nullopt;
-    net::Writer checksum;checksum.u32(crc32(out));auto tail=checksum.finish();out.insert(out.end(),tail.begin(),tail.end());
+    append_replay_crc(out);
     return out;
 }
 inline std::optional<Sample> decode_scene_sample(std::span<const std::uint8_t> bytes){
@@ -211,8 +221,9 @@ inline std::optional<Bytes> encode_base_sample(const Sample& sample){
         for(const auto value:{a.mode,a.result,a.ticks,a.friendly,a.enemy,a.progress,a.opponent_progress,a.gates,a.finish,a.opponent_finish,a.countdown,a.first_score,a.second_score,a.occupancy,a.done,a.total,a.credits,a.services})w.u32(value);
         w.u32(a.marker?1u:0u);const auto m=a.marker.value_or(render::CargoMarker{});w.f32(m.x);w.f32(m.z);w.f32(m.radius);
         w.u32(a.layout);
-        auto out=w.finish();out.insert(out.end(),base->begin(),base->end());if(out.size()+4>frame_limit)return std::nullopt;
-        net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
+        auto out=w.finish();const auto total=out.size()+base->size()+4;if(total>frame_limit)return std::nullopt;
+        out.reserve(total);out.insert(out.end(),base->begin(),base->end());
+        append_replay_crc(out);return out;
     }
     if(sample.local){
         if(sample.roster||sample.cargo||sample.viewer||sample.cargo_marker||!valid_local(*sample.local))return std::nullopt;
@@ -227,9 +238,9 @@ inline std::optional<Bytes> encode_base_sample(const Sample& sample){
                 w.u32(point?1u:0u);const auto p=point.value_or(ConvoyPoint{});w.f32(p.x);w.f32(p.z);
             }
         }
-        auto out=w.finish();out.insert(out.end(),base->begin(),base->end());
-        if(out.size()+4>frame_limit)return std::nullopt;
-        net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
+        auto out=w.finish();const auto total=out.size()+base->size()+4;if(total>frame_limit)return std::nullopt;
+        out.reserve(total);out.insert(out.end(),base->begin(),base->end());
+        append_replay_crc(out);return out;
     }
     if(!sample.roster&&!sample.cargo)return base;
     const bool extended=sample.viewer.has_value()||sample.cargo_marker.has_value();
@@ -241,9 +252,10 @@ inline std::optional<Bytes> encode_base_sample(const Sample& sample){
         w.u32(sample.viewer.value_or(0));w.u32(sample.cargo_marker?1u:0u);
         const auto marker=sample.cargo_marker.value_or(render::CargoMarker{});w.f32(marker.x);w.f32(marker.z);w.f32(marker.radius);
     }
-    auto out=w.finish();out.insert(out.end(),base->begin(),base->end());out.insert(out.end(),roster.begin(),roster.end());out.insert(out.end(),cargo.begin(),cargo.end());
-    if(out.size()+4>frame_limit)return std::nullopt;
-    net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
+    auto out=w.finish();const auto total=out.size()+base->size()+roster.size()+cargo.size()+4;
+    if(total>frame_limit)return std::nullopt;
+    out.reserve(total);out.insert(out.end(),base->begin(),base->end());out.insert(out.end(),roster.begin(),roster.end());out.insert(out.end(),cargo.begin(),cargo.end());
+    append_replay_crc(out);return out;
 }
 inline std::optional<Sample> decode_base_sample(std::span<const std::uint8_t> bytes){
     if(bytes.size()<4||bytes.size()>frame_limit)return std::nullopt;
@@ -316,8 +328,9 @@ inline std::optional<Bytes> encode_sample(const Sample& sample){
     w.u32(static_cast<std::uint32_t>(d.targets.size()));w.u32(d.condition?1u:0u);
     for(const auto& bar:d.targets){w.vec(bar.left);w.f32(bar.health);}
     if(d.condition){for(double value:d.condition->integrity)w.f32(value);w.f32(d.condition->maintenance_damage);w.u32(d.condition->overhaul_price);}
-    auto out=w.finish();out.insert(out.end(),inner->begin(),inner->end());if(out.size()+4>frame_limit)return std::nullopt;
-    net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
+    auto out=w.finish();const auto total=out.size()+inner->size()+4;if(total>frame_limit)return std::nullopt;
+    out.reserve(total);out.insert(out.end(),inner->begin(),inner->end());
+    append_replay_crc(out);return out;
 }
 inline std::optional<Sample> decode_sample(std::span<const std::uint8_t> bytes){
     if(bytes.size()<4||bytes.size()>frame_limit)return std::nullopt;
@@ -404,22 +417,26 @@ public:
         for(std::size_t i=first;i<entries_.size();++i){
             const auto& frame=entries_[i].bytes;
             if(frame.size()+4>limit-out.size())break;
-            net::Writer length;length.u32(static_cast<std::uint32_t>(frame.size()));
-            const auto size=length.finish();out.insert(out.end(),size.begin(),size.end());
+            append_replay_u32(out,static_cast<std::uint32_t>(frame.size()));
             out.insert(out.end(),frame.begin(),frame.end());++count;
         }
         return count;
     }
-    std::optional<Bytes> finish()const{
-        if(state_==State::recording||entries_.empty()||bytes_>limit_)return std::nullopt;
-        net::Writer header;header.u32(archive_magic);header.u32(static_cast<std::uint32_t>(entries_.size()));
-        auto out=header.finish();out.reserve(bytes_);
+    bool can_finish()const{return state_!=State::recording&&!entries_.empty()&&bytes_<=limit_;}
+    // Append a complete CRP1 envelope to a caller's output. Its checksum
+    // excludes any existing prefix. On rejection leave the prefix untouched.
+    bool append_archive(Bytes& out,std::size_t limit=archive_limit)const{
+        if(!can_finish()||out.size()>limit||bytes_>limit-out.size())return false;
+        const auto start=out.size();out.reserve(start+bytes_);
+        append_replay_u32(out,archive_magic);append_replay_u32(out,static_cast<std::uint32_t>(entries_.size()));
         for(const auto& entry:entries_){
-            net::Writer size;size.u32(static_cast<std::uint32_t>(entry.bytes.size()));auto n=size.finish();
-            out.insert(out.end(),n.begin(),n.end());out.insert(out.end(),entry.bytes.begin(),entry.bytes.end());
+            append_replay_u32(out,static_cast<std::uint32_t>(entry.bytes.size()));
+            out.insert(out.end(),entry.bytes.begin(),entry.bytes.end());
         }
-        net::Writer checksum;checksum.u32(crc32(out));auto tail=checksum.finish();out.insert(out.end(),tail.begin(),tail.end());
-        return out;
+        append_replay_crc(out,start);return true;
+    }
+    std::optional<Bytes> finish()const{
+        Bytes out;if(!append_archive(out))return std::nullopt;return out;
     }
     static std::optional<Timeline> decode(std::span<const std::uint8_t> bytes){
         if(bytes.size()<12||bytes.size()>archive_limit)return std::nullopt;
@@ -427,7 +444,7 @@ public:
         if(head.u32()!=archive_magic)return std::nullopt;
         const auto count=head.u32();
         if(count==0||count>count_limit||count>(bytes.size()-12)/93||checksum.u32()!=crc32(bytes.first(bytes.size()-4)))return std::nullopt;
-        Timeline result;std::size_t pos=8;const auto end=bytes.size()-4;
+        Timeline result;result.entries_.reserve(count);std::size_t pos=8;const auto end=bytes.size()-4;
         for(std::uint32_t n=0;n<count;++n){
             if(pos>end||end-pos<4)return std::nullopt;
             net::Reader size(bytes.subspan(pos,4));const auto length=size.u32();pos+=4;

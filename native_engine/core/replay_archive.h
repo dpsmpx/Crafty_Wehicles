@@ -89,11 +89,12 @@ inline std::optional<physics::Ground> decode_ground(std::span<const std::uint8_t
     return g;
 }
 inline std::optional<Bytes> pack_archive(const Timeline& timeline,std::span<const std::uint8_t> ground){
-    auto inner=timeline.finish();if(!inner||ground.empty()||ground.size()>ground_limit||inner->size()+ground.size()+16>archive_limit)return std::nullopt;
-    net::Writer w;w.u32(archive_v2_magic);w.u32(static_cast<std::uint32_t>(timeline.count()));w.u32(static_cast<std::uint32_t>(ground.size()));
-    auto out=w.finish();out.reserve(inner->size()+ground.size()+16);
-    out.insert(out.end(),ground.begin(),ground.end());out.insert(out.end(),inner->begin(),inner->end());
-    net::Writer crc;crc.u32(crc32(out));auto tail=crc.finish();out.insert(out.end(),tail.begin(),tail.end());return out;
+    if(!timeline.can_finish()||ground.empty()||ground.size()>ground_limit||timeline.bytes()+ground.size()+16>archive_limit)return std::nullopt;
+    Bytes out;out.reserve(timeline.bytes()+ground.size()+16);
+    append_replay_u32(out,archive_v2_magic);append_replay_u32(out,static_cast<std::uint32_t>(timeline.count()));append_replay_u32(out,static_cast<std::uint32_t>(ground.size()));
+    out.insert(out.end(),ground.begin(),ground.end());
+    if(!timeline.append_archive(out,archive_limit-4))return std::nullopt;
+    append_replay_crc(out);return out;
 }
 struct Archive {
     Timeline timeline;

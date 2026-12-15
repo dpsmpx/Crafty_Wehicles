@@ -1391,6 +1391,31 @@ int main(){
     check(early&&late&&early->scene.ropes.size()==1&&late->scene.ropes.empty()&&late->audio==(cv::play::AudioFrame::impact|cv::play::AudioFrame::pulse),"seek across fracture and accumulated cues");
     check(!timeline.finish(),"cannot export active timeline");timeline.stop();
     auto archive=timeline.finish();check(archive&&archive->size()==timeline.bytes(),"exact archive byte count");
+    {
+        cv::net::Bytes prefix{17,23,42},appended=prefix;
+        check(timeline.can_finish()&&timeline.append_archive(appended,prefix.size()+timeline.bytes()),"append archive exact budget");
+        check(std::equal(prefix.begin(),prefix.end(),appended.begin())&&
+            std::equal(archive->begin(),archive->end(),appended.begin()+3),"archive prefix and inner CRC parity");
+        auto rejected=prefix;
+        check(!timeline.append_archive(rejected,prefix.size()+timeline.bytes()-1)&&rejected==prefix,"archive budget rejection is atomic");
+        check(!timeline.append_archive(rejected,2)&&rejected==prefix,"archive prefix exceeds budget");
+        replay::Timeline active;active.start(0);
+        check(!active.can_finish()&&!active.append_archive(rejected)&&rejected==prefix,"active archive rejected without mutation");
+        active.stop();check(!active.append_archive(rejected)&&rejected==prefix,"empty archive rejected");
+        cv::net::Bytes frames;
+        check(timeline.append_checkpoint(frames,0,timeline.bytes()-12)==timeline.count(),"checkpoint exact budget");
+        check(std::equal(frames.begin(),frames.end(),archive->begin()+8)&&frames.size()==archive->size()-12,"checkpoint frame byte parity");
+        cv::net::Bytes insufficient;
+        check(timeline.append_checkpoint(insufficient,0,3)==0&&insufficient.empty(),"checkpoint short budget");
+        check(timeline.append_checkpoint(insufficient,timeline.count(),100)==0,"checkpoint out of range");
+        auto ground=replay::encode_ground(cv::physics::Ground{});check(ground.has_value(),"archive ground fixture");
+        auto packed=replay::pack_archive(timeline,*ground);check(packed.has_value(),"direct archive packing");
+        cv::net::Writer reference;reference.u32(replay::archive_v2_magic);reference.u32(static_cast<std::uint32_t>(timeline.count()));reference.u32(static_cast<std::uint32_t>(ground->size()));
+        auto old=reference.finish();old.insert(old.end(),ground->begin(),ground->end());old.insert(old.end(),archive->begin(),archive->end());
+        cv::net::Writer checksum;checksum.u32(replay::crc32(old));auto tail=checksum.finish();old.insert(old.end(),tail.begin(),tail.end());
+        check(*packed==old&&replay::Archive::decode(*packed).has_value(),"CRP2 byte parity with previous packer");
+        check(!replay::pack_archive(timeline,{})&&!replay::pack_archive(active,*ground),"invalid archive rejected");
+    }
     auto imported=replay::Timeline::decode(*archive);check(imported&&imported->count()==2&&imported->duration()==150000&&imported->missed()==2,"archive roundtrip");
     replay::Playback playback(std::move(*imported));
     check(playback.audio_between(-1,0)==0&&playback.audio_between(0,149999)==0,"replay cues do not precede timestamp");
