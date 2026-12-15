@@ -26,6 +26,23 @@ final class NamedLibrary {
         private Entry metadata(String name,boolean favorite,long modified){return new Entry(id,name,favorite,modified,payload,false);}
         byte[] bytes(){return payload.clone();}
         int size(){return payload.length;}
+        // Trusted JDK readers can access the owned array without exposing it.
+        String jsonText()throws java.nio.charset.CharacterCodingException{
+            return java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                .decode(java.nio.ByteBuffer.wrap(payload)).toString();
+        }
+        String blueprintDigest(){return NamedLibrary.trialDigest(payload);}
+        // External providers are not trusted to leave a write buffer intact.
+        // Copy bounded blocks rather than the whole immutable entry.
+        void writePayload(OutputStream target)throws IOException{
+            if(target==null)throw new IOException("Missing design output");
+            byte[] scratch=new byte[Math.min(4096,payload.length)];
+            for(int offset=0;offset<payload.length;){
+                int n=Math.min(scratch.length,payload.length-offset);
+                System.arraycopy(payload,offset,scratch,0,n);
+                target.write(scratch,0,n);offset+=n;
+            }
+        }
     }
     private final boolean maps;
     private final int migrated,nextId;

@@ -26,6 +26,39 @@ public final class NamedLibraryTest {
         out.flush();java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(bytes.toByteArray());
         out.writeInt((int)crc.getValue());out.flush();return bytes.toByteArray();
     }
+    private static void entryReadRegression()throws Exception{
+        byte[] json="{\"name\":\"Ровер 🚙\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        NamedLibrary.Entry entry=new NamedLibrary(false).add("JSON",json,0).find(1);
+        check(entry.jsonText().equals(new String(json,java.nio.charset.StandardCharsets.UTF_8)),"strict entry JSON parity");
+        check(entry.blueprintDigest().equals(NamedLibrary.trialDigest(json)),"entry digest parity");
+        byte[] copy=entry.bytes();copy[0]=0;
+        check(entry.jsonText().startsWith("{")&&entry.blueprintDigest().equals(NamedLibrary.trialDigest(json)),"entry remains immutable");
+        NamedLibrary.Entry malformed=new NamedLibrary(false).add("Invalid",new byte[]{(byte)0xc3,0x28},0).find(1);
+        try{malformed.jsonText();throw new AssertionError("invalid UTF-8 accepted");}catch(java.nio.charset.CharacterCodingException expected){}
+        byte[] large=new byte[NamedLibrary.MAX_PAYLOAD];
+        for(int i=0;i<large.length;i++)large[i]=(byte)(i*17);
+        NamedLibrary.Entry big=new NamedLibrary(false).add("Large",large,0).find(1);
+        ByteArrayOutputStream out=new ByteArrayOutputStream();big.writePayload(out);
+        check(Arrays.equals(large,out.toByteArray()),"maximum payload export parity");
+        byte[] uneven=Arrays.copyOf(large,4097);
+        NamedLibrary.Entry partial=new NamedLibrary(false).add("Partial",uneven,0).find(1);
+        ByteArrayOutputStream tail=new ByteArrayOutputStream();partial.writePayload(tail);
+        check(Arrays.equals(uneven,tail.toByteArray()),"partial final block");
+        final int[] blocks={0};
+        big.writePayload(new OutputStream(){
+            @Override public void write(int value){throw new AssertionError("unexpected single byte write");}
+            @Override public void write(byte[] b,int off,int len){
+                check(len<=4096,"bounded export block");blocks[0]++;
+                Arrays.fill(b,(byte)0);
+            }
+        });
+        check(blocks[0]==64&&Arrays.equals(big.bytes(),large),"provider cannot mutate entry");
+        try{big.writePayload(null);throw new AssertionError("null output accepted");}catch(IOException expected){}
+        try{big.writePayload(new OutputStream(){
+            @Override public void write(int value)throws IOException{throw new IOException("provider failure");}
+        });throw new AssertionError("output failure ignored");}catch(IOException expected){}
+        check(big.blueprintDigest().equals(NamedLibrary.trialDigest(large)),"digest unchanged after export failure");
+    }
     private static void verificationRegression()throws Exception{
         byte[] expected=new byte[8193];
         for(int i=0;i<expected.length;i++)expected[i]=(byte)i;
@@ -107,6 +140,7 @@ public final class NamedLibraryTest {
     private static void storageRegression()throws Exception{
         verificationRegression();
         streamCodecRegression();
+        entryReadRegression();
         NamedLibrary documentFixture=new NamedLibrary(false).add("Документ",new byte[]{1,2,3},10);
         byte[] documentBytes=documentFixture.encode();
         check(documentFixture.sameSnapshot(NamedLibrary.decodeDocument(new ByteArrayInputStream(documentBytes),false)),"document stream parity");

@@ -3199,19 +3199,11 @@ public final class NativeActivity extends Activity {
     }
     private void libraryTools(boolean maps){
         if(!libraryAllowed(maps))return;
-        String[] names=maps?new String[]{"Import map JSON","Export map JSON","Migrate old saves","Export library backup","Merge library backup","Recover map draft"}:
-            new String[]{"Vehicle templates","Import blueprint JSON","Export blueprint JSON","Migrate old saves","Export library backup","Merge library backup"};
-        new AlertDialog.Builder(this).setTitle(tr("Library tools")).setItems(tr(names),(d,i)->{
-            if(!libraryAllowed(maps))return;
-            if(!maps&&i==0){vehicleTemplates();return;}
-            int action=maps?i:i-1;
-            if(action==0)pasteJson(maps?"map_import":"blueprint_import");
-            else if(action==1)editCommand(maps?"map_export":"blueprint_export","");
-            else if(action==2)previewMigration(maps);
-            else if(action==3)libraryBackupPicker(maps,false);
-            else if(action==4)libraryBackupPicker(maps,true);
-            else if(action==5&&maps)recoveryMenu(true);
-        }).setNegativeButton(tr("Back"),(d,w)->showLibrary(maps)).show();
+        LibraryToolsDialog.show(this,maps,this::tr,()->libraryAllowed(maps),
+            this::vehicleTemplates,()->pasteJson(maps?"map_import":"blueprint_import"),
+            ()->editCommand(maps?"map_export":"blueprint_export",""),()->previewMigration(maps),
+            ()->libraryBackupPicker(maps,false),()->libraryBackupPicker(maps,true),
+            ()->recoveryMenu(true),()->showLibrary(maps));
     }
     private String localizedDesignReport(String raw){return ReportText.localizedDesignReport(raw,russian);}
     private void templatePreview(String raw){editorBrowsers.templatePreview(raw);}
@@ -3260,7 +3252,7 @@ public final class NativeActivity extends Activity {
             if(i==0){loadNamed(maps,id);return;}
             if(!maps&&i==8){compareSavedVehicle(id);return;}
             if(!maps&&i==9){saveVehicleVariant(id);return;}
-            if(!maps&&i==10){trialHistoryDialog(NamedLibrary.trialDigest(entry.bytes()));return;}
+            if(!maps&&i==10){trialHistoryDialog(entry.blueprintDigest());return;}
             if(i==1||i==7){
                 String question=i==1?"Replace this saved design with the current draft?":"Delete this saved design?";
                 new AlertDialog.Builder(this).setTitle(entry.name).setMessage(tr(question))
@@ -3289,7 +3281,7 @@ public final class NativeActivity extends Activity {
         try{
             NamedLibrary.Entry entry=libraryStore(false).read().find(id);
             if(entry==null)throw new java.io.IOException();
-            String json=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(entry.bytes())).toString();
+            String json=entry.jsonText();
             clearInput();closePartBrowser();closeInspector();
             final long h=handle,generation=draftGeneration.get(0);
             libraryBusy=true;
@@ -3481,15 +3473,14 @@ public final class NativeActivity extends Activity {
                 });
             },"CV-library-import").start();
         }else{
-            final byte[] payload;
+            final NamedLibrary.Entry entry;
             try{
-                NamedLibrary.Entry entry=libraryStore(maps).read().find(entryId);
+                entry=libraryStore(maps).read().find(entryId);
                 if(entry==null)throw new java.io.IOException();
-                payload=entry.bytes();
             }catch(java.io.IOException|RuntimeException ex){libraryBusy=false;libraryFailure();return;}
             new Thread(()->{
                 try(java.io.OutputStream output=getContentResolver().openOutputStream(uri,"wt")){
-                    if(output==null)throw new java.io.IOException();output.write(payload);output.flush();
+                    if(output==null)throw new java.io.IOException();entry.writePayload(output);output.flush();
                 }catch(java.io.IOException|RuntimeException ex){
                     runOnUiThread(()->{libraryBusy=false;if(!isDestroyed()&&!isFinishing())Toast.makeText(this,tr("Export failed. Destination may contain an incomplete file."),Toast.LENGTH_LONG).show();});return;
                 }
@@ -3500,7 +3491,7 @@ public final class NativeActivity extends Activity {
     private void copyLibraryEntry(boolean maps,int id){
         try{
             NamedLibrary.Entry entry=libraryStore(maps).read().find(id);if(entry==null)throw new java.io.IOException();
-            String json=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(entry.bytes())).toString();
+            String json=entry.jsonText();
             getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Crafty Vehicles JSON",json));editorMessage("JSON copied");
         }catch(java.io.IOException ex){libraryFailure();}
     }

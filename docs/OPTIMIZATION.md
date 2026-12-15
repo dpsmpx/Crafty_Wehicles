@@ -144,3 +144,6 @@ OPT-36 CI 49343044709 success (4/4). Shared canonical CVL1 writer supports exact
 
 ## CV-OPT-38
 Extend CVL1 streaming to SAF backup import/export. Unknown-length parser bounds body to MAX_BYTES minus footer, validates CRC and exact EOF, retains native payload validation and existing provider error handling. Regression tests cover truncation at every byte, short reads, unknown length, CRC, kind, null and canonical export. CI pending; no device measurements.
+
+## CV-OPT-39
+Use strict UTF-8 decoding and SHA-256 directly on owned immutable entry payload, avoiding clones for read-only operations. Stream individual JSON export from the selected immutable entry with a bounded 4096-byte scratch buffer; external provider cannot alter owned bytes. Existing JNI copies, transaction guards and provider failure handling retained. Extract LibraryToolsDialog with paired labels/actions, live mode guards and bounds checks. JVM tests cover Unicode, malformed UTF-8, SHA parity, maximum/tail blocks, hostile provider and exceptions. No measured RAM/device claims; CI pending.
