@@ -47,7 +47,7 @@ static void footprint_and_index_regression(){
 }
 int main(){
     footprint_and_index_regression();
-    check(specs.size()==74,"catalog count");
+    check(specs.size()==76,"catalog count");
     std::set<std::string_view> ids;
     for(const auto& s:specs)check(ids.insert(s.id).second&&s.mass>0&&s.durability>0&&s.size.x%2==1,"catalog invariants");
     check(find_spec("motor_heavy")->power==1250&&find_spec("battery_large")->capacity==300,"legacy balance");
@@ -61,6 +61,19 @@ int main(){
     check(find_spec("axle_mount")->has(Flag::wheel_mount)&&find_spec("suspension_mount")->has(Flag::wheel_mount),"standalone mounts");
     const auto* paired=find_spec("paired_axle");
     check(paired&&paired->has(Flag::wheel_mount)&&paired->size==Cell{3,1,1}&&footprint(*paired,{0,0,0},0).size()==3,"paired axle catalog footprint");
+    {
+        Blueprint hub;add(hub,"suspension_hub",{0,1,0});
+        add(hub,"wheel_free",{1,1,0});
+        hub.parts.back().settings["wheel_config"]={{"ride_height",60.0},{"travel",125.0}};
+        Index ix;check(index(hub,ix)==Fault::none,"explicit hub index");
+        auto g=mounted_suspension_geometry(hub,ix,hub.parts.back());
+        check(g.rest==hub_compliance.rest&&g.travel==hub_compliance.travel,"hub uses fixed short compliance");
+        hub.parts.front().kind="block";check(index(hub,ix)==Fault::none,"legacy fixture");
+        g=mounted_suspension_geometry(hub,ix,hub.parts.back());
+        check(g.rest>0.9&&g.travel>0.2,"legacy wheel adjustment preserved");
+        hub.parts.front().kind="suspension_hub";hub.parts.front().yaw=1;
+        check(index(hub,ix)==Fault::none&&!wheel_support_direction(hub,ix,hub.parts.back()),"hub lateral face only");
+    }
     auto b=car(); Plan p;
     check(plan(b,p)==Fault::none&&p.clusters.size()==1&&p.clusters[0].wheels.size()==6,"six wheel");
     check(std::abs(p.clusters[0].properties.mass-156)<1e-9,"actual legacy masses");

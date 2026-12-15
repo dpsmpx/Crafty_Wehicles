@@ -119,6 +119,34 @@ int main(){
         auto bytes=cv::frame::encode_json(*d);cv::frame::Design copy;
         check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*d,"bogie canonical roundtrip");
     }
+    {
+        auto d=en::preset("independent_rear");check(bool(d),"independent rear recipe");
+        auto bytes=cv::frame::encode_json(*d);cv::frame::Design copy;
+        check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*d,"independent rear roundtrip");
+        auto v=Vehicle::create_hybrid(copy,{0,5,0});
+        check(v&&v->owned_bodies().size()==3&&v->wheels().size()==6,"two independent arm bodies");
+        check(v->world().actuators().size()==2&&v->world().springs().size()==4,"two pivots and four flexible links");
+        std::set<BodyId> hubs;
+        unsigned legacy=0;
+        for(const auto& w:v->wheels()){
+            if(w.explicit_hub){
+                hubs.insert(w.owner);
+                check(w.attached&&!w.driven&&w.rest==cv::domain::hub_compliance.rest&&w.travel==cv::domain::hub_compliance.travel,"hub fixed contact range");
+                check(std::abs(w.spring-w.mass_share*400)<1e-8,"hub contact stiffness");
+            }else ++legacy;
+        }
+        check(hubs.size()==2&&legacy==4&&!hubs.contains(v->root_id()),"independent wheel ownership");
+        for(const auto& j:v->world().actuators())check(j.force==0&&j.a==v->root_id()&&hubs.contains(j.b),"unpowered hinge topology");
+        for(int k=0;k<4;++k){
+            const auto& link=v->world().springs()[k];
+            check(link.a==v->root_id()&&hubs.contains(link.b),"spring damper topology");
+            check(k%2==0?link.stiffness==2600&&link.damping==0:link.stiffness==0&&link.damping==240,"independent settings");
+        }
+        for(int tick=0;tick<30;++tick)check(bool(v->step(1.0/120)),"independent suspension tick");
+        for(const auto& j:v->world().actuators())check(!j.broken&&j.motor_work==0,"passive hinges intact");
+        for(const auto& s:v->world().springs())check(!s.broken&&std::isfinite(s.force),"flex links finite");
+        auto diag=en::inspect(copy);check(diag&&diag->playable&&diag->groups==3,"independent design diagnostics");
+    }
     for(auto key:{"rover","tow","carrier","crane"}){
         auto d=en::preset(key);check(bool(d),key);
         auto s=en::inspect(*d);check(s&&s->playable&&s->mass>0&&s->wheels==6&&s->driven==4&&s->steering==2,"diagnostics");

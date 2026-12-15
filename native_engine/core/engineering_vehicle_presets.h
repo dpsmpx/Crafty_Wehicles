@@ -9,6 +9,40 @@ namespace cv::engineering {
 using namespace cv::physics;
 // Built-in recipes use the same validated catalog and blueprint as user cars.
 inline std::optional<frame::Design> preset(std::string_view key){
+    if(key=="independent_rear"){
+        // Two separate trailing-arm groups: real pivot, rigid arm and hub,
+        // spring and damper between distinct authored face ports.
+        auto draft=preset("compact");if(!draft)return std::nullopt;
+        auto& d=*draft;auto& b=d.blocks;
+        for(auto& p:b.parts)if(domain::is_wheel(p))p.settings.erase("wheel_config");
+        const auto add=[&](const char* kind,domain::Cell at,unsigned yaw=0){
+            return domain::add_part(b,kind,at,yaw)==domain::Fault::none;
+        };
+        for(int x:{-1,1}){
+            const auto tower=b.next_id;
+            if(!add("reinforced_block",{x,1,0}))return std::nullopt;
+            if(!add("suspension_hinge",{x,0,-1},2))return std::nullopt;
+            b.parts.back().settings["suspension_joint"]={{"angle_deg",20.0},{"joint_strength",150.0}};
+            if(!add("suspension_carrier",{x,0,-2}))return std::nullopt;
+            const auto arm=b.next_id;
+            if(!add("suspension_arm",{x,0,-3})||!add("suspension_hub",{x,0,-4})||
+               !add("wheel_free",{x*2,0,-4}))return std::nullopt;
+            const auto first=static_cast<frame::Id>(d.nodes.size()+1);
+            d.nodes.push_back({first,{x*4,4,-2},frame::Port{tower,{x,1,0},{0,0,-1}}});
+            d.nodes.push_back({first+1,{x*4,2,-12},frame::Port{arm,{x,0,-3},{0,1,0}}});
+            const double length=norm(frame::position(d.nodes[d.nodes.size()-2].quarter)-frame::position(d.nodes.back().quarter));
+            frame::Flex spring;spring.id=static_cast<frame::Id>(d.flex.size()+1);
+            spring.a=first;spring.b=first+1;spring.rest=length+0.12;
+            spring.stiffness=2600;spring.damping=0;spring.max_force=5000;spring.break_force=12000;
+            d.flex.push_back(spring);
+            auto damper=spring;damper.id++;damper.kind=frame::FlexKind::damper;
+            damper.rest=length;damper.stiffness=0;damper.damping=240;
+            d.flex.push_back(damper);
+        }
+        frame::Design canonical;
+        if(frame::replace(canonical,std::move(d))!=frame::Fault::none||!Vehicle::create_hybrid(canonical))return std::nullopt;
+        return canonical;
+    }
     if(key=="sprung_bogie"){
         // Optional compliant rear module; ordinary cars retain their
         // original wheel suspension. Eight axial springs and two tensile

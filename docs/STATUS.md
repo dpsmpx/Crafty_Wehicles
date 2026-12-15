@@ -147,3 +147,6 @@ OPT-48 CI 49539653349 success (4/4), main 9167952, all 93 branch tips checked, n
 
 
 SUS-05B1 CI 49574127594: host 77/78 (carrier mesh envelope), Android Native and Windows LAN pass; candidate skipped. SUS-05B2a fixes carrier envelope and adds hybrid passive/flex compilation plus fracture binding and regressions. Exact-SHA CI pending, not integrated.
+
+
+SUS-05B2a CI 49579303254 success 4/4; integrated main ef0c87d. SUS-05B2b adds independent trailing arms, explicit hub bearing with short tire compliance, one-pin render route and experimental two-arm rear template. Regression suite extended; exact-SHA CI pending, not integrated. No release.

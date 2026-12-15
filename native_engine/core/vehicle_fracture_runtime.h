@@ -12,13 +12,14 @@ inline void Vehicle::refresh_wheel_mount(WheelState& w,const domain::Index& ix,
             return owner!=owners.end()&&owner->second==w.owner&&!damage.destroyed().contains(support.id)&&
                 !damage.broken().contains(bond(w.id,support.id));
         });
-        auto geometry=domain::suspension_geometry(*domain::find_spec(p.kind),p.settings);
-        w.attached=dir.has_value();
+        const auto* support=dir?domain::wheel_face_support(design_,ix,p,*dir):nullptr;
+        const auto geometry=domain::supported_suspension_geometry(p,support);
+        const bool hub=support&&support->kind=="suspension_hub";
+        const double ratio=domain::wheel_spring_per_mass(w.offroad,hub)/domain::wheel_spring_per_mass(w.offroad,w.explicit_hub);
+        w.spring*=ratio;w.damping*=std::sqrt(ratio);
+        w.explicit_hub=hub;w.attached=dir.has_value();
         w.attachment=w.mount;
-        if(dir){
-            geometry.rest+=domain::mount_drop(*domain::wheel_face_support(design_,ix,p,*dir));
-            w.attachment=w.mount+Vec3{double(dir->x),double(dir->y),double(dir->z)}*0.5;
-        }
+        if(dir)w.attachment=w.mount+Vec3{double(dir->x),double(dir->y),double(dir->z)}*0.5;
         w.rest=geometry.rest;w.travel=geometry.travel;
         w.suspension_length=std::clamp(w.suspension_length,w.rest-w.travel,w.rest+w.travel);
         w.previous_length=w.suspension_length;

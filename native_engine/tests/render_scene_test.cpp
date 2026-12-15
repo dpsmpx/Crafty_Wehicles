@@ -74,6 +74,14 @@ int main(){
                 r::append_wheel_mount(detailed,mount,tire,true);
                 check(simple.boxes.size()==4&&detailed.cylinders.size()==4,"both mount render paths");
             }
+            const r::WheelMountVisual hub{center+axle*(sign*0.5)+Vec3{0,0.1,0},center+Vec3{0,0.1,0},center};
+            r::Batches short_low,short_high;
+            r::append_wheel_mount(short_low,hub,tire,false);
+            r::append_wheel_mount(short_high,hub,tire,true);
+            check(short_low.boxes.size()==1&&short_high.cylinders.size()==1,"short hub uses one pin, not strut");
+            const auto& pin=short_high.cylinders.front().model;
+            const Vec3 mid{pin[12],pin[13],pin[14]},half{pin[4],pin[5],pin[6]};
+            check(norm(mid-half-hub.attachment)<1e-6&&norm(mid+half-(center+axle*(sign*0.16)))<1e-6,"short pin ends at hub face");
             const r::WheelMountVisual blocked{center+Vec3{0,0.1,0},center+Vec3{0,0.2,0},center};
             check(!r::wheel_mount_path(blocked,tire),"no fabricated route from inside tire");
         }

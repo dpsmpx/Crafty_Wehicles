@@ -66,7 +66,7 @@ inline std::optional<SuspensionAdvice> suspension_advice(const WheelState& w,dou
     if(!std::isfinite(kg)||kg<=0||!std::isfinite(w.mass_share)||w.mass_share<=0||
        !std::isfinite(w.spring)||w.spring<=0||!std::isfinite(w.travel)||w.travel<=0||
        !std::isfinite(w.max_force)||w.max_force<=0)return std::nullopt;
-    const double base=w.mass_share*(w.offroad?92.0:120.0);
+    const double base=w.mass_share*domain::wheel_spring_per_mass(w.offroad,w.explicit_hub);
     const double force=kg*9.81,target=w.travel*0.30;
     const double desired_spring=100*force/(target*base);
     const double spring=std::round(std::clamp(desired_spring,60.0,150.0));

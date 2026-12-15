@@ -104,6 +104,7 @@ template<class Eligible>
 inline std::optional<Cell> wheel_support_direction_if(const Blueprint& b,const Index& i,const Part& p,Eligible eligible){
     const int inward=p.anchor.x<0?1:-1;
     const std::array<Cell,6> dirs{{{inward,0,0},{-inward,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}}};
+    for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&eligible(*support)&&support->kind=="suspension_hub")return d;
     for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&eligible(*support)&&find_spec(support->kind)->has(Flag::wheel_mount))return d;
     for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&eligible(*support))return d;
     return std::nullopt;
@@ -114,10 +115,15 @@ inline std::optional<Cell> wheel_support_direction(const Blueprint& b,const Inde
 inline double mount_drop(const Part& support){
     return (support.kind=="axle_mount"||support.kind=="paired_axle")?0.15:support.kind=="suspension_mount"?0.30:0.0;
 }
-inline SuspensionGeometry mounted_suspension_geometry(const Blueprint& b,const Index& i,const Part& p){
+inline SuspensionGeometry supported_suspension_geometry(const Part& p,const Part* support){
+    if(support&&support->kind=="suspension_hub")return hub_compliance;
     auto result=suspension_geometry(*find_spec(p.kind),p.settings);
-    if(auto dir=wheel_support_direction(b,i,p))result.rest+=mount_drop(*wheel_face_support(b,i,p,*dir));
+    if(support)result.rest+=mount_drop(*support);
     return result;
+}
+inline SuspensionGeometry mounted_suspension_geometry(const Blueprint& b,const Index& i,const Part& p){
+    const auto dir=wheel_support_direction(b,i,p);
+    return supported_suspension_geometry(p,dir?wheel_face_support(b,i,p,*dir):nullptr);
 }
 // Identify the opposite wheel on the same explicit crossmember.
 inline std::optional<std::uint32_t> paired_wheel(const Blueprint& b,const Index& i,const Part& p){

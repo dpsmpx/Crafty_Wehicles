@@ -63,6 +63,8 @@ final class UiLanguage {
         RU.put("Paired axle crossmember","Поперечина парной оси");
         RU.put("Passive suspension hinge","Пассивный шарнир подвески");
         RU.put("Suspension arm carrier","Опора рычага подвески");
+        RU.put("Trailing suspension arm","Продольный рычаг подвески");
+        RU.put("Wheel hub bearing","Ступица колеса");
         RU.put("Apply suspension settings to axle pair","Применить настройки подвески к обоим колёсам оси");
         RU.put("Light motor","Лёгкий двигатель");
         RU.put("Heavy motor","Тяжёлый двигатель");
@@ -818,7 +820,7 @@ final class UiLanguage {
         RU.put("differential","Дифференциальное");
         RU.put("force","Силовая");
         RU.put("rotational","Вращательная");
-        RU.put("tuning_note_wheel_config","Высота подвески добавляет дорожный просвет без увеличения колёс. 100% — базовое значение других параметров; отрицательное руление меняет направление.");
+        RU.put("tuning_note_wheel_config","Высота подвески добавляет дорожный просвет без увеличения колёс. 100% — базовое значение других параметров; отрицательное руление меняет направление. Явная ступица использует фиксированный малый ход контакта шины вместо обычной подвески.");
         RU.put("tuning_note_transmission","Прямой привод использует дорожный профиль.");
         RU.put("tuning_note_actuator_config","Двухполярный режим доступен только для сервопривода.");
         RU.put("tuning_note_weapon_config","Группа определяет совместное управление оружием.");
@@ -853,7 +855,7 @@ final class UiLanguage {
         TUNING_EN.put("tuning_profile","Gear profile");
         TUNING_EN.put("tuning_steering_mode","Steering model");
         TUNING_EN.put("tuning_tire_model","Tire model");
-        TUNING_EN.put("tuning_note_wheel_config","Ride height adds clearance without enlarging tires. 100% is the base value for the other settings; negative steering reverses the direction.");
+        TUNING_EN.put("tuning_note_wheel_config","Ride height adds clearance without enlarging tires. 100% is the base value for the other settings; negative steering reverses the direction. An explicit hub uses fixed short tire contact compliance instead of ordinary suspension.");
         TUNING_EN.put("tuning_note_transmission","Direct drive uses the road profile.");
         TUNING_EN.put("tuning_note_actuator_config","Bipolar mode is available only for servos.");
         TUNING_EN.put("tuning_note_weapon_config","The group controls which weapons operate together.");

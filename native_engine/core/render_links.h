@@ -213,6 +213,13 @@ inline void append_wheel_mount(Batches& out,const WheelMountVisual& wheel,const 
         if(detailed)append_round_link(out,a,b,radius,color,Material::metal);
         else append_link(out,a,b,radius,color);
     };
+    // Short, nearly rigid hub installations only need an axial pin, not
+    // a duplicate telescopic strut. This uses geometry already in WMS1.
+    const auto axial=std::abs(dot(wheel.attachment-wheel.hub,tire.axes[1]));
+    if(norm(wheel.mount-wheel.hub)<=0.13&&axial>=tire.half.y+0.065){
+        link(path->attachment,path->face,0.075,{0.48,0.51,0.55});
+        return;
+    }
     link(path->attachment,path->tower,0.06,{0.38,0.42,0.46});
     link(path->tower,path->knuckle,0.045,{0.65,0.68,0.71});
     link(path->tower,path->tower+(path->knuckle-path->tower)*0.58,0.09,{0.32,0.36,0.40});

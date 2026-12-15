@@ -116,6 +116,12 @@ inline bool normalize_settings(std::string_view kind,Settings& settings) {
 // not depend on ride height or the off-road profile.
 inline constexpr double wheel_radius=0.49;
 struct SuspensionGeometry {double rest,travel;};
+ // Fixed bearing installation: short tire/contact compliance, not a second
+ // long-travel suspension. Physical wheel center remains a contact proxy.
+inline constexpr SuspensionGeometry hub_compliance{0.10,0.025};
+inline constexpr double wheel_spring_per_mass(bool offroad,bool explicit_hub){
+    return explicit_hub?(offroad?320.0:400.0):(offroad?92.0:120.0);
+}
 inline SuspensionGeometry suspension_geometry(const Spec& spec,const Settings& settings){
     const auto number=[&](const char* key,double fallback){
         auto cfg=settings.find("wheel_config");if(cfg==settings.end())return fallback;

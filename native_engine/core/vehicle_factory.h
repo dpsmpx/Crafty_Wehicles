@@ -139,11 +139,12 @@ inline std::optional<Vehicle> Vehicle::create_impl(const domain::Blueprint& inpu
             if(auto support_direction=domain::wheel_support_direction(b,wheel_index,p)){
                 w.attachment=w.mount+Vec3{double(support_direction->x),double(support_direction->y),double(support_direction->z)}*0.5;
                 w.attached=true;
+                w.explicit_hub=domain::wheel_face_support(b,wheel_index,p,*support_direction)->kind=="suspension_hub";
             }
             w.suspension_length=w.previous_length=w.rest;
             // Native spring uses N/m and a share of chassis mass. Legacy
             // stiffness is dimensionless in its backend, so retune explicitly.
-            w.spring=share*(w.offroad?92.0:120.0)*factor("spring");
+            w.spring=share*domain::wheel_spring_per_mass(w.offroad,w.explicit_hub)*factor("spring");
             w.damping=2*std::sqrt(w.spring*share)*(w.offroad?0.95:0.85)*factor("damping");
             w.max_force=w.offroad?9000:8000;
             w.grip=factor("grip");w.steer_factor=factor("steering");
