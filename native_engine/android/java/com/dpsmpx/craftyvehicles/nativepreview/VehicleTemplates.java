@@ -8,10 +8,10 @@ import java.util.Arrays;
 // Data and filtering independent of Activity and Android widgets.
 final class VehicleTemplates {
     private VehicleTemplates() {}
-    static final String[] TEMPLATE_NAMES={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Compact four-wheel car","Off-road rover","Cooled electric rover","Eight-wheel heavy hauler","Patrol rover","Experimental sprung bogie","Experimental independent rear suspension"};
-    static final String[] TEMPLATE_IDS={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler","patrol_rover","sprung_bogie","independent_rear"};
+    static final String[] TEMPLATE_NAMES={"Six-wheel rover","Tow truck","Cargo carrier","Mobile lifting crane","Pulse rover","Orb rover","Armed tow truck","Compact four-wheel car","Off-road rover","Cooled electric rover","Eight-wheel heavy hauler","Patrol rover","Experimental sprung bogie","Experimental independent rear suspension","Experimental guided steering"};
+    static final String[] TEMPLATE_IDS={"rover","tow","carrier","crane","pulse_rover","orb_rover","armed_tow","compact","offroad","electric","heavy_hauler","patrol_rover","sprung_bogie","independent_rear","guided_steering"};
     static final String[] TEMPLATE_CATEGORIES={"All templates","Road and off-road","Freight and recovery","Combat and armor","Power and electricity"};
-    static final int[] TEMPLATE_GROUPS={1,2,2,2,3,3,3,1,1,4,2,3,1,1};
+    static final int[] TEMPLATE_GROUPS={1,2,2,2,3,3,3,1,1,4,2,3,1,1,1};
     static int index(String id){return Arrays.asList(TEMPLATE_IDS).indexOf(id);}
     static List<Integer> matching(int category,String search,boolean russian){return new SearchIndex(russian).matching(category,search);}
     static final class SearchIndex {

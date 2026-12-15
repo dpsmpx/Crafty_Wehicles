@@ -85,7 +85,8 @@ inline bool explicit_hub(const Part& p){return p.kind=="suspension_hub"||p.kind=
 // Explicit mounts expose lateral hub ports along the wheel's supported
 // X axis; standard chassis faces remain available for simple designs.
 inline bool wheel_face_allowed(const Part& support,Cell d){
-    if(is_wheel(support))return false;
+    // A powered pivot is the fixed half, never a wheel bearing.
+    if(is_wheel(support)||support.kind=="steering_pivot")return false;
     const auto* spec=find_spec(support.kind);
     if(!spec->has(Flag::wheel_mount))return true;
     const auto& basis=bases[support.yaw];
@@ -195,7 +196,7 @@ inline bool valid_steering_groups(const Blueprint& b,const Index& i,const Plan& 
     for(const auto& l:p.links)if(l.type==Edge::steering){
         if(l.b==p.root||!children.insert(l.b).second)return false;
         const auto& g=p.clusters.at(l.b);
-        if(g.wheels.size()!=1||(g.driven>0&&g.power<=0))return false;
+        if(g.wheels.size()!=1||((g.power>0)!=(g.driven>0)))return false;
         const auto& wheel=b.parts[i.rows.at(g.wheels.front())];
         const auto dir=wheel_support_direction(b,i,wheel);
         if(!dir||wheel_face_support(b,i,wheel,*dir)->id!=l.part_b)return false;

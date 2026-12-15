@@ -88,7 +88,7 @@ inline Fault compile_multi(const Design& d,MultiAssembly& output){
     }
     if(!powered)return Fault::drive;
     std::vector<std::set<std::size_t>> links(result.shapes.size());
-    // Passive hinges are real non-rigid connections. Reject a welded
+    // Authored hinges are real non-rigid connections. Reject a welded
     // bypass or a cycle of hard constraints; flexible links may close loops.
     std::vector<std::size_t> parents(result.shapes.size());
     for(std::size_t k=0;k<parents.size();++k)parents[k]=k;

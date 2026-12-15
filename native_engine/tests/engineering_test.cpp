@@ -147,6 +147,37 @@ int main(){
         for(const auto& s:v->world().springs())check(!s.broken&&std::isfinite(s.force),"flex links finite");
         auto diag=en::inspect(copy);check(diag&&diag->playable&&diag->groups==3,"independent design diagnostics");
     }
+    {
+        auto d=en::preset("guided_steering");check(bool(d),"guided steering recipe");
+        auto bytes=cv::frame::encode_json(*d);cv::frame::Design copy;
+        check(bytes&&cv::frame::decode_json(*bytes,copy)&&copy==*d,"guided steering roundtrip");
+        auto v=Vehicle::create_hybrid(copy,{0,8,0});
+        check(v&&v->owned_bodies().size()==5&&v->wheels().size()==6,"guided steering five bodies");
+        check(v->world().actuators().size()==4&&v->world().springs().size()==4,"two suspension and two steering joints");
+        std::set<BodyId> arms,knuckles;
+        for(const auto& joint:v->world().actuators()){
+            if(joint.force==0){check(joint.a==v->root_id(),"root passive pivot");arms.insert(joint.b);}
+            else knuckles.insert(joint.b);
+        }
+        check(arms.size()==2&&knuckles.size()==2,"independent arms and knuckles");
+        for(const auto& joint:v->world().actuators())if(joint.force>0)
+            check(arms.contains(joint.a)&&knuckles.contains(joint.b),"knuckle follows arm");
+        unsigned guided=0;
+        for(const auto& wheel:v->wheels())if(wheel.physical_steering){
+            ++guided;check(wheel.driven&&wheel.explicit_hub&&wheel.steer_factor==-1&&knuckles.contains(wheel.owner),"local driven rear steering wheel");
+        }
+        check(guided==2,"two guided wheels");
+        for(int tick=0;tick<30;++tick){
+            auto report=v->step(1.0/120,{0.25,0.5,false});
+            check(report&&report->motor_force>0,"guided steering runtime");
+            for(const auto& wheel:v->wheels())if(wheel.physical_steering)
+                check(wheel.angle==0&&wheel.drive_request>0,"real wheel group propulsion without proxy yaw");
+        }
+        for(const auto& m:v->mechanism_states())check(m.automatic&&m.target<0&&m.work<=m.energy*actuator_joules_per_energy+1e-7,"rear opposite funded steering");
+        check(v->mechanism_states().size()==2,"both steering joints survive");
+        for(const auto& joint:v->world().actuators())check(!joint.broken,"guided joint intact");
+        auto diag=en::inspect(copy);check(diag&&diag->playable&&diag->groups==5&&diag->steering==4,"guided diagnostics");
+    }
     for(auto key:{"rover","tow","carrier","crane"}){
         auto d=en::preset(key);check(bool(d),key);
         auto s=en::inspect(*d);check(s&&s->playable&&s->mass>0&&s->wheels==6&&s->driven==4&&s->steering==2,"diagnostics");

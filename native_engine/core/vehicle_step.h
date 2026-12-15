@@ -51,7 +51,7 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             if(m.driver_steering){
                 // The wheel's body follows the actual hinge, not the command.
                 // No double steering and no work if the local circuit is empty.
-                m.target=cab_alive&&!differential?std::clamp(input.steer,-1.0,1.0)*m.limit:0;
+                m.target=cab_alive&&!differential?std::clamp(input.steer*m.driver_gain,-1.0,1.0)*m.limit:0;
             }else if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
             const double thermal=heat_.factor(m.id);
             const bool enabled=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))&&thermal>0&&(!m.driver_steering||cab_alive);

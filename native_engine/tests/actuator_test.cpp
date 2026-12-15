@@ -54,6 +54,12 @@ static void physical_steering(){
         check(v->world().actuator_position(0)<=25*std::acos(-1.0)/180+0.03,"physical steering stop");
         for(int tick=0;tick<70;++tick)check(bool(v->step(dt,{0,-1,false})),"steering reversal");
         check(!v->world().actuators()[0].broken&&v->world().actuator_position(0)<-0.05,"physical steering reverses");
+        // The second parallel implementation covered loss of the fixed
+        // half and detached propulsion. Exercise both endpoints.
+        auto detached=Vehicle::create_hybrid(loaded,{0,12,0},reverse);
+        check(detached&&detached->hit_part(pivot,10000)&&detached->world().actuators()[0].broken,"pivot destruction releases joint");
+        auto detached_report=detached->step(dt,{1,1,false});
+        check(detached_report&&detached_report->motor_force<=650,"detached local motor disabled");
         check(v->hit_part(knuckle,10000)&&v->world().actuators()[0].broken,"knuckle destruction releases pivot");
     }
     auto unpowered=loaded;
@@ -65,9 +71,23 @@ static void physical_steering(){
         const auto& j=v->world().actuators()[0];
         check(j.power==0&&j.motor_work==0,"starved steering cannot do work");
     }
+    check(std::abs(v->world().actuator_position(0))<1e-6&&v->mechanism_states().front().energy==0,"starved steering stays neutral");
+    auto inverted=loaded;
+    inverted.blocks.parts[wheel-1].settings["wheel_config"]["steering"]=-100.0;
+    auto inverse=Vehicle::create_hybrid(inverted,{0,12,0});
+    check(bool(inverse),"inverted physical steering fixture");
+    for(int tick=0;tick<60;++tick)check(bool(inverse->step(dt,{0,1,false})),"inverted steering tick");
+    check(inverse->world().actuator_position(0)<-0.05,"physical wheel steering factor reverses hinge");
+    auto neutral=loaded;
+    neutral.blocks.parts.front().settings["transmission"]["steering_mode"]=std::string("differential");
+    auto diff=Vehicle::create_hybrid(neutral,{0,12,0});
+    check(bool(diff),"differential steering fixture");
+    check(bool(diff->step(dt,{0,1,false}))&&diff->mechanism_states().front().target==0,"differential mode centers physical steering");
     auto hybrid=loaded;
     hybrid.nodes.push_back({1,{0,6,16},cv::frame::Port{local_motor,{0,1,4},{0,1,0}}});
     check(Vehicle::create_hybrid(hybrid).has_value(),"hybrid physical steering");
+    auto invalid=loaded;
+    check(cv::domain::erase_part(invalid.blocks,local_motor)&&!Vehicle::create_hybrid(invalid),"no implicit root drive through knuckle");
 }
 int main(){
     physical_steering();

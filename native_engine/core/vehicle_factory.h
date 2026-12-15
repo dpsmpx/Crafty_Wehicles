@@ -62,7 +62,12 @@ inline std::optional<Vehicle> Vehicle::create_impl(const domain::Blueprint& inpu
                 ports.push_back({true,*joint,link.part_a,link.part_b});
                 if(steering){
                     Mechanism m{p->id,*joint,0,limit,domain::find_spec(p->kind)->draw,0};
-                    m.driver_steering=true;mechanisms.push_back(m);
+                    m.driver_steering=true;
+                    const auto wheel_id=plan.clusters.at(link.b).wheels.front();
+                    const auto wheel=std::find_if(b.parts.begin(),b.parts.end(),[&](const auto& part){return part.id==wheel_id;});
+                    if(wheel==b.parts.end())return std::nullopt;
+                    m.driver_gain=runtime::number(wheel->settings,"wheel_config","steering",100)/100;
+                    mechanisms.push_back(m);
                 }
                 continue;
             }

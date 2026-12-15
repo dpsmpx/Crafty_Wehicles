@@ -9,6 +9,36 @@ namespace cv::engineering {
 using namespace cv::physics;
 // Built-in recipes use the same validated catalog and blueprint as user cars.
 inline std::optional<frame::Design> preset(std::string_view key){
+    if(key=="guided_steering"){
+        // Extend the verified two-arm recipe with separate powered knuckles
+        // and local motors. Rear steering is opposite to the front axle.
+        auto draft=preset("independent_rear");if(!draft)return std::nullopt;
+        auto& d=*draft;auto& b=d.blocks;
+        for(int x:{-1,1}){
+            const auto wheel=std::find_if(b.parts.begin(),b.parts.end(),[&](const auto& p){
+                return p.anchor==domain::Cell{x*2,0,-4}&&domain::is_wheel(p);
+            });
+            if(wheel==b.parts.end())return std::nullopt;
+            const auto old_id=wheel->id;
+            if(!domain::erase_part(b,old_id))return std::nullopt;
+            const auto hub=std::find_if(b.parts.begin(),b.parts.end(),[&](const auto& p){
+                return p.anchor==domain::Cell{x,0,-4}&&p.kind=="suspension_hub";
+            });
+            if(hub==b.parts.end())return std::nullopt;
+            hub->kind="steering_pivot";hub->yaw=2;
+            hub->settings["suspension_joint"]={{"angle_deg",20.0},{"joint_strength",150.0}};
+            if(domain::add_part(b,"battery_light",{x,1,-4})!=domain::Fault::none||
+               domain::add_part(b,"steering_knuckle",{x,0,-5})!=domain::Fault::none||
+               domain::add_part(b,"motor_light",{x,0,-6})!=domain::Fault::none||
+               domain::add_part(b,"wheel_drive",{x*2,0,-5})!=domain::Fault::none)return std::nullopt;
+            b.parts.back().settings["wheel_config"]["steering"]=-100.0;
+        }
+        // Rotational wheel mode exposes local torque requests even off ground.
+        for(auto& p:b.parts)if(p.kind=="cab")p.settings["transmission"]["tire_model"]=std::string("rotational");
+        frame::Design canonical;
+        if(frame::replace(canonical,std::move(d))!=frame::Fault::none||!Vehicle::create_hybrid(canonical))return std::nullopt;
+        return canonical;
+    }
     if(key=="independent_rear"){
         // Two separate trailing-arm groups: real pivot, rigid arm and hub,
         // spring and damper between distinct authored face ports.

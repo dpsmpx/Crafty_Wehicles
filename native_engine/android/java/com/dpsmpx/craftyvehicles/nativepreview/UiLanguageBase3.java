@@ -148,6 +148,7 @@ final class UiLanguageBase3 {
         RU.put("Patrol rover","Патрульный вездеход");
         RU.put("Experimental sprung bogie","Экспериментальная подрессоренная тележка");
         RU.put("Experimental independent rear suspension","Экспериментальная независимая задняя подвеска");
+        RU.put("Experimental guided steering","Экспериментальная управляемая независимая подвеска");
         RU.put("Flexible link note","Примечание о гибких связях");
         RU.put("Wheel groups with collinear link anchors","Колёсные группы с точками крепления на одной линии");
         RU.put("Check pitch and roll leverage","Проверьте плечи сил относительно тангажа и крена");

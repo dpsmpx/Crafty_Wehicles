@@ -153,3 +153,6 @@ SUS-05B2a CI 49579303254 success 4/4; integrated main ef0c87d. SUS-05B2b adds in
 
 
 SUS-05B2b CI 49583877978 success 4/4; main f979f58. SUS-05B3a adds two authored steering parts, upright powered hinge, automatic steering with local electric work budget, local propulsion for authored child groups, RU/EN and regression coverage. CI pending, not integrated. No release.
+
+
+SUS-05B3a exact SHA b7373f0 CI 49591058335 success 4/4; integrated main. Parallel 4e0be28 CI 49590655079 success 4/4; same feature, alternate branch preserved. B3b1 consolidates unique safeguards/tests, physical steering gain and guided steering template; CI pending. No release.

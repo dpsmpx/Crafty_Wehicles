@@ -122,6 +122,8 @@ int main(){
         add(d,"wheel_free",{1,1,3});
         check(plan(d,p)==Fault::none&&p.links.size()==1&&p.links.front().type==Edge::steering,"steering topology");
         check(p.owner.at(pivot)!=p.owner.at(knuckle),"steering independent body");
+        Index steering_index;check(index(d,steering_index)==Fault::none,"steering index");
+        check(!wheel_face_allowed(d.parts[pivot-1],{1,0,0}),"fixed steering pivot is not a hub");
         auto invalid=d;invalid.parts[knuckle-1].yaw=0;
         check(plan(invalid,p)==Fault::actuator_direction,"wrong steering mating face");
         invalid=d;add(invalid,"wheel_free",{-1,1,3});

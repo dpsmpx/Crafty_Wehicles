@@ -245,7 +245,7 @@ class Vehicle {
     struct DistanceSensor {PartId id;Vec3 mount,forward;};
     std::vector<DistanceSensor> distance_sensors_;
     runtime::SensorFrame last_sensors_;
-    struct Mechanism {runtime::Id id;std::size_t joint;unsigned channel;double limit,draw,target;double last_load{},last_energy{};bool driver_steering{};};
+    struct Mechanism {runtime::Id id;std::size_t joint;unsigned channel;double limit,draw,target;double last_load{},last_energy{};bool driver_steering{};double driver_gain=1;};
     std::vector<Mechanism> mechanisms_;
     std::vector<std::pair<runtime::Id,unsigned>> position_sensors_;
     double steer_{};
