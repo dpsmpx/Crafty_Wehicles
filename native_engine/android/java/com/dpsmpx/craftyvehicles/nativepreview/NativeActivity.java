@@ -2993,7 +2993,7 @@ public final class NativeActivity extends Activity {
         });
     }
     private final int[] activeDraftId=new int[2];
-    private final byte[][] activeSavedPayload=new byte[2][];
+    private final NamedLibrary.Entry[] activeSavedEntry=new NamedLibrary.Entry[2];
     private final java.util.concurrent.atomic.AtomicReferenceArray<byte[]> activeBaseline=new java.util.concurrent.atomic.AtomicReferenceArray<>(2);
     private final java.util.concurrent.atomic.AtomicReferenceArray<byte[]> durableRecovery=new java.util.concurrent.atomic.AtomicReferenceArray<>(2);
     private final java.util.concurrent.atomic.AtomicLongArray draftGeneration=new java.util.concurrent.atomic.AtomicLongArray(2);
@@ -3010,14 +3010,14 @@ public final class NativeActivity extends Activity {
     private LibraryStore recoveryStore(boolean maps){return new LibraryStore(getFilesDir(),maps,true);}
     private void clearActiveDraft(boolean maps){
         int kind=maps?1:0;
-        activeDraftId[kind]=0;activeSavedPayload[kind]=null;activeBaseline.set(kind,null);
+        activeDraftId[kind]=0;activeSavedEntry[kind]=null;activeBaseline.set(kind,null);
         draftGeneration.incrementAndGet(kind);draftStatus[kind]="Checking draft";draftBackedUp[kind]=false;
         refreshHudChrome();
     }
     private void bindActiveDraft(boolean maps,NamedLibrary.Entry entry,byte[] canonical){
         if(entry==null){clearActiveDraft(maps);return;}
         int kind=maps?1:0;
-        activeDraftId[kind]=entry.id;activeSavedPayload[kind]=entry.bytes();activeBaseline.set(kind,canonical);
+        activeDraftId[kind]=entry.id;activeSavedEntry[kind]=entry;activeBaseline.set(kind,canonical);
         draftGeneration.incrementAndGet(kind);draftStatus[kind]="Checking draft";draftBackedUp[kind]=false;
         refreshHudChrome();
     }
@@ -3033,11 +3033,11 @@ public final class NativeActivity extends Activity {
         if(activeDraftId[kind]==0){saveNamedDialog(maps);return;}
         try{
             NamedLibrary.Entry entry=libraryStore(maps).read().find(activeDraftId[kind]);
-            if(!NamedLibrary.sameSavedPayload(entry,activeSavedPayload[kind])){
+            if(!NamedLibrary.sameEntryPayload(entry,activeSavedEntry[kind])){
                 clearActiveDraft(maps);Toast.makeText(this,tr("Active saved design changed. Save as a new design."),Toast.LENGTH_LONG).show();
                 saveNamedDialog(maps);return;
             }
-            final int id=entry.id;final byte[] expected=entry.bytes();
+            final int id=entry.id;final NamedLibrary.Entry expected=entry;
             new AlertDialog.Builder(this).setTitle(tr(maps?"Quick save map":"Quick save")).setMessage(tr("Update this saved design?")+"\n"+entry.name)
                 .setPositiveButton(tr("Save"),(d,w)->captureLibrary(maps,id,null,expected,false))
                 .setNegativeButton(tr("Cancel"),null).show();
@@ -3047,20 +3047,25 @@ public final class NativeActivity extends Activity {
     private void pollDraftStatus(long owner,long now){
         if(owner==0||now<draftStatusDue||!draftStatusQueued.compareAndSet(false,true))return;
         draftStatusDue=now+2000;
-        int bits=editorUiState(owner);
-        if(!EditorUiState.has(bits,EditorUiState.EDIT)){draftStatusQueued.set(false);return;}
-        boolean maps=EditorUiState.has(bits,EditorUiState.MAP);int kind=maps?1:0;
-        long generation=draftGeneration.get(kind);
-        byte[] live=exportRecoveryDraft(owner,maps);
-        byte[] baseline=activeBaseline.get(kind);
-        boolean backedUp=NamedLibrary.recoveryMatches(live,durableRecovery.get(kind));
-        runOnUiThread(()->{
-            try{
-                if(owner!=handle||isDestroyed()||paused||!editing||mapEditing!=maps||generation!=draftGeneration.get(kind))return;
-                draftStatus[kind]=NamedLibrary.draftState(live,baseline,activeDraftId[kind]!=0);
-                draftBackedUp[kind]=backedUp;refreshHudChrome();
-            }finally{draftStatusQueued.set(false);}
-        });
+        boolean posted=false;
+        try{
+            int bits=editorUiState(owner);
+            if(!EditorUiState.has(bits,EditorUiState.EDIT))return;
+            boolean maps=EditorUiState.has(bits,EditorUiState.MAP);int kind=maps?1:0;
+            long generation=draftGeneration.get(kind);
+            byte[] live=exportRecoveryDraft(owner,maps);
+            byte[] baseline=activeBaseline.get(kind);
+            boolean backedUp=NamedLibrary.recoveryMatches(live,durableRecovery.get(kind));
+            runOnUiThread(()->{
+                try{
+                    if(owner!=handle||isDestroyed()||paused||!editing||mapEditing!=maps||generation!=draftGeneration.get(kind))return;
+                    draftStatus[kind]=NamedLibrary.draftState(live,baseline,activeDraftId[kind]!=0);
+                    draftBackedUp[kind]=backedUp;refreshHudChrome();
+                }finally{draftStatusQueued.set(false);}
+            });
+            posted=true;
+        }catch(RuntimeException ex){android.util.Log.w("CV","Draft status capture failed",ex);}
+        finally{if(!posted)draftStatusQueued.set(false);}
     }
     // A worker never touches the live native handle. All recovery store
     // transactions (including restore/discard) share the same lock.
@@ -3068,6 +3073,7 @@ public final class NativeActivity extends Activity {
         int kind=maps?1:0;
         synchronized(recoveryLock){
             if(recoveryGeneration.get(kind)!=generation)return;
+            if(!NamedLibrary.checkpointCandidate(initialDraft[kind],bytes,discardedRecovery[kind]))return;
             try{
                 LibraryStore store=recoveryStore(maps);NamedLibrary old=store.read();
                 if(!NamedLibrary.mayCheckpoint(maps,initialDraft[kind],bytes,old,ownedRecovery[kind],discardedRecovery[kind]))return;
@@ -3093,18 +3099,26 @@ public final class NativeActivity extends Activity {
         boolean maps=EditorUiState.has(bits,EditorUiState.MAP);int kind=maps?1:0;
         if(force){
             long generation=recoveryGeneration.incrementAndGet(kind);
-            byte[] bytes=exportRecoveryDraft(owner,maps);
-            if(bytes!=null)persistRecovery(maps,bytes,generation);
+            try{
+                byte[] bytes=exportRecoveryDraft(owner,maps);
+                if(bytes!=null)persistRecovery(maps,bytes,generation);
+            }catch(RuntimeException ex){android.util.Log.w("CV","Private draft capture failed",ex);}
             return;
         }
         if(!recoveryWriting.compareAndSet(false,true))return;
-        long generation=recoveryGeneration.get(kind);
-        byte[] bytes=exportRecoveryDraft(owner,maps);
-        if(bytes==null||java.util.Arrays.equals(initialDraft[kind],bytes)){recoveryWriting.set(false);return;}
-        new Thread(()->{
-            try{persistRecovery(maps,bytes,generation);}
-            finally{recoveryWriting.set(false);}
-        },"CV-private-recovery").start();
+        boolean started=false;
+        try{
+            long generation=recoveryGeneration.get(kind);
+            byte[] bytes=exportRecoveryDraft(owner,maps);
+            // Discard state is checked under recoveryLock in persistRecovery.
+            if(!NamedLibrary.checkpointCandidate(initialDraft[kind],bytes,null))return;
+            new Thread(()->{
+                try{persistRecovery(maps,bytes,generation);}
+                finally{recoveryWriting.set(false);}
+            },"CV-private-recovery").start();
+            started=true;
+        }catch(RuntimeException ex){android.util.Log.w("CV","Private draft capture or scheduling failed",ex);}
+        finally{if(!started)recoveryWriting.set(false);}
     }
     private void recoveryMenu(){recoveryMenu(false);}
     private void recoveryMenu(boolean maps){
@@ -3207,7 +3221,7 @@ public final class NativeActivity extends Activity {
     private void captureLibrary(boolean maps,int id,String name){
         captureLibrary(maps,id,name,null,true);
     }
-    private void captureLibrary(boolean maps,int id,String name,byte[] expected,boolean reopen){
+    private void captureLibrary(boolean maps,int id,String name,NamedLibrary.Entry expected,boolean reopen){
         if(!libraryAllowed(maps))return;
         libraryBusy=true;long h=handle;int kind=maps?1:0;long generation=draftGeneration.get(kind);
         view.queueEvent(()->{
@@ -3217,7 +3231,7 @@ public final class NativeActivity extends Activity {
                 if(h!=handle||isDestroyed()||isFinishing())return;
                 try{
                     LibraryStore store=libraryStore(maps);NamedLibrary current=store.read();
-                    if(expected!=null&&!NamedLibrary.sameSavedPayload(current.find(id),expected)){
+                    if(expected!=null&&!NamedLibrary.sameEntryPayload(current.find(id),expected)){
                         clearActiveDraft(maps);Toast.makeText(this,tr("Active saved design changed. Save as a new design."),Toast.LENGTH_LONG).show();return;
                     }
                     NamedLibrary changed=id==0?current.add(name,snapshot,System.currentTimeMillis()):current.replace(id,snapshot,System.currentTimeMillis());
@@ -3248,7 +3262,7 @@ public final class NativeActivity extends Activity {
                 new AlertDialog.Builder(this).setTitle(entry.name).setMessage(tr(question))
                     .setPositiveButton(tr(i==7?"Delete":"Save"),(a,b)->{
                         if(!libraryAllowed(maps))return;
-                        if(i==1)captureLibrary(maps,id,null,entry.bytes(),true);
+                        if(i==1)captureLibrary(maps,id,null,entry,true);
                         else deleteLibraryEntry(maps,entry);
                     }).setNegativeButton(tr("Cancel"),null).show();
             }else if(i==2||i==3)libraryName(i==2?"Rename":"Duplicate",entry.name,n->mutateLibrary(maps,id,i==2?0:1,n));

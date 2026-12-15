@@ -182,9 +182,14 @@ final class NamedLibrary {
     static boolean mayCheckpoint(byte[] initial,byte[] snapshot,NamedLibrary recovery,byte[] owned){
         return mayCheckpoint(false,initial,snapshot,recovery,owned,null);
     }
+    // Cheap rejection before opening a recovery file or starting a worker.
+    static boolean checkpointCandidate(byte[] initial,byte[] snapshot,byte[] discarded){
+        return snapshot!=null&&snapshot.length>0&&snapshot.length<=MAX_PAYLOAD
+            &&!Arrays.equals(initial,snapshot)&&!Arrays.equals(discarded,snapshot);
+    }
     static boolean mayCheckpoint(boolean maps,byte[] initial,byte[] snapshot,NamedLibrary recovery,byte[] owned,byte[] discarded){
-        if(snapshot==null||snapshot.length==0||snapshot.length>MAX_PAYLOAD||Arrays.equals(initial,snapshot)||Arrays.equals(discarded,snapshot))return false;
-        if(recovery.maps!=maps||recovery.entries.size()>1)return false;
+        if(!checkpointCandidate(initial,snapshot,discarded))return false;
+        if(recovery==null||recovery.maps!=maps||recovery.entries.size()>1)return false;
         if(recovery.entries.isEmpty())return true;
         byte[] previous=recovery.entries.get(0).payload;
         return owned!=null&&Arrays.equals(previous,owned)&&!Arrays.equals(previous,snapshot);
