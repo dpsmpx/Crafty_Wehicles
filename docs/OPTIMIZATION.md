@@ -156,3 +156,6 @@ Preflight recovery snapshots before starting a worker and before opening AtomicF
 
 ## CV-OPT-42
 OPT-40 and OPT-41 exact-SHA CI success (4/4). Pack CRP2 directly into final buffer via bounded CRP1 append; avoid an additional archive-sized allocation (archive limit 32 MiB). Prefix-independent inner CRC, outer CRC, existing frame and archive limits and exact wire bytes retained. Append little-endian lengths/checksums directly; reserve known final size for scene, AI, local, LAN and detail envelopes, reserve validated entry count on decode. Tests compare old CRP2 packing, exact budget, prefix/CRC, invalid/active/empty archive and checkpoint parity. No protocol, physics, dependency or release changes. CI pending, device RAM/FPS/energy unmeasured.
+
+## CV-OPT-43
+Reserve exact replay ground envelope and reject oversize before writing. Reader remaining() exposes bounded unread size; reject truncated height/material/water/plant fields before allocating their vectors, reserve known counts. Audio export reserves the exact selected interval (including preceding state), preserving exclusive end and existing gap policy. Regression checks cover wire remaining, exact lengths, maximum truncated field, truncation at each byte, water and audio parity. Existing CRC, formats, limits and numerical values unchanged. CI pending; no device performance claim or release.

@@ -1439,6 +1439,9 @@ int main(){
         check(audio_clip==std::vector<std::uint64_t>{0,motor|cv::play::AudioFrame::pulse,50000,motor|cv::play::AudioFrame::impact},"offline audio exact timestamps and preceding state");
         check(sound_player.audio_track(50000,400000)==std::vector<std::uint64_t>{50000,motor|cv::play::AudioFrame::impact},"exclusive end and exact start");
         check(sound_player.audio_track(400000,400000).empty(),"empty audio range");
+        check(sound_player.audio_track(0,1)==std::vector<std::uint64_t>{0,motor|cv::play::AudioFrame::pulse},"one audio frame range");
+        check(sound_player.audio_track(50001,50002)==std::vector<std::uint64_t>{50000,motor|cv::play::AudioFrame::impact},"preceding audio in gap");
+        check(sound_player.audio_track(0,400001).empty(),"audio range beyond duration");
     }
     check(playback.count()==2&&playback.duration()==150000,"playback metadata");
     check(playback.step(0,1)==150000&&playback.step(150000,-1)==0&&playback.step(149999,-1)==0,"exact sample stepping");
@@ -1538,6 +1541,31 @@ int main(){
     auto flat_bytes=replay::encode_ground(flat);check(flat_bytes.has_value(),"flat terrain encode");
     auto flat_decoded=replay::decode_ground(*flat_bytes);
     check(flat_decoded&&flat_decoded->height==2.5&&flat_decoded->at({0,0,5})==Surface::mud&&flat_decoded->at({0,0,0})==Surface::ice,"flat material boundary");
+    check(flat_bytes->size()==12,"exact flat terrain size");
+    {
+        cv::net::Reader reader(*flat_bytes);
+        check(reader.remaining()==12,"reader initial remaining");
+        reader.u32();check(reader.remaining()==8,"reader remaining after field");
+        check(reader.take(8).size()==8&&reader.remaining()==0&&reader.done(),"reader exact remaining");
+        reader.u8();check(!reader.good()&&reader.remaining()==0,"reader failure remaining");
+        cv::net::Writer field;
+        field.f32(0);field.u8(static_cast<std::uint8_t>(Surface::asphalt));field.u8(static_cast<std::uint8_t>(Surface::asphalt));
+        field.u8(0);field.u8(1);field.u32(129);field.u32(129);field.f32(0);field.f32(0);field.f32(1);
+        check(!replay::decode_ground(field.finish()),"reject short maximum heightfield before allocation");
+        Ground small;
+        auto heightfield=cv::physics::Heightfield::create(2,2,0,0,1,{0,1,2,3},{Surface::ice});
+        check(heightfield.has_value(),"heightfield fixture");
+        small.field=std::make_shared<cv::physics::Heightfield>(std::move(*heightfield));
+        auto encoded=replay::encode_ground(small);check(encoded&&encoded->size()==46,"exact material field size");
+        auto decoded=replay::decode_ground(*encoded);
+        check(decoded&&decoded->field&&decoded->field->materials()==small.field->materials()&&decoded->field->heights()==small.field->heights(),"material field parity");
+        for(std::size_t n=8;n<encoded->size();++n)
+            check(!replay::decode_ground(std::span<const std::uint8_t>(*encoded).first(n)),"reject truncated material field");
+        small.water.push_back({0,0,1,1,0.5});
+        auto wet=replay::encode_ground(small);check(wet&&wet->size()==encoded->size()+45,"exact water extension size");
+        check(replay::decode_ground(*wet)->water==small.water,"water extension parity");
+        wet->pop_back();check(!replay::decode_ground(*wet),"short water extension");
+    }
     flat_bytes->pop_back();check(!replay::decode_ground(*flat_bytes),"reject truncated terrain");
     std::cout<<"render scene and replay timeline checks passed\n";
 }

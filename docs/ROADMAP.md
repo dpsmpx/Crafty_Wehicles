@@ -79,3 +79,5 @@ CV-OPT-40: modular recovery dialog and exact stale checkpoint protection; defer 
 CV-OPT-41: recovery preflight and failure-safe polling, reduce named-save payload copies. Stacked branch pending exact-SHA CI; OPT-40 not yet integrated at time of preparation.
 
 CV-OPT-42: native replay archive packing and frame allocation improvements. OPT-40/41 green and integrated; OPT-42 pending CI. No release or RuStore changes.
+
+CV-OPT-43: bounded terrain decoding and audio export allocation; OPT-42 green and integrated, OPT-43 pending CI.

@@ -130,3 +130,5 @@ OPT-39 CI [49467899628](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/4
 OPT-40 CI 49474976489: Android Native and Windows LAN success, Host pending at preparation of OPT-41. Main remains OPT-39 (2e8bf17). OPT-41 is a dependent branch; no integration until exact-SHA required checks pass. No device acceptance.
 
 OPT-40 CI 49474976489 and OPT-41 CI 49476121941 success (4/4 each), main fast-forward 8309fd7; 86 branch tips checked, no open PR. Candidate 16848968342 ZIP 14,271,920 B. OPT-42 native replay allocation changes pending CI; physical acceptance pending.
+
+OPT-42 CI 49488139715 success (4/4), main 74427a7; all 87 branch tips checked, no open PR. Candidate 16855640637 ZIP 14,271,268 B. OPT-43 terrain and audio decode/encode allocations pending CI; physical acceptance pending.

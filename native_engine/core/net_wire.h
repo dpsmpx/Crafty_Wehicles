@@ -48,6 +48,7 @@ public:
         if(!ok_||count>in_.size()-pos_){ok_=false;return {};}
         const auto result=in_.subspan(pos_,count);pos_+=count;return result;
     }
+    std::size_t remaining()const{return ok_?in_.size()-pos_:0;}
     bool good()const{return ok_;}
     bool done()const{return ok_&&pos_==in_.size();}
 };

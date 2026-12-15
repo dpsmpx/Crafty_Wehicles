@@ -43,7 +43,8 @@
 - [x] CV-OPT-39: чтение JSON/SHA-256 без клонирования, блочный экспорт и LibraryToolsDialog; CI 49467899628 success, main 2e8bf17.
 - [x] CV-OPT-40: RecoveryDraftDialog и точная проверка checkpoint; CI 49474976489 success.
 - [x] CV-OPT-41: preflight автосохранения и ссылки на неизменяемые сохранения; CI 49476121941 success, main 8309fd7.
-- [ ] CV-OPT-42: упаковка CRP2 без промежуточного CRP1, точное резервирование кадров и CRC parity; CI pending.
+- [x] CV-OPT-42: упаковка CRP2 без промежуточного CRP1; CI 49488139715 success, main 74427a7.
+- [ ] CV-OPT-43: точное резервирование рельефа, проверка длины до выделения памяти, аудиотрек; CI pending.
 - [ ] Разделить NativeActivity по жизненному циклу, HUD, библиотекам, редактору, LAN и повторам; сохранять JNI и UI-контракты.
 - [ ] Разделить Workbench, JNI, vehicle_physics, render_mesh, physics_world и сетевые модули по ответственности.
 - [ ] Измерить CPU/GPU/RAM, время сборки, APK и производительность на одинаковом сценарии; оптимизировать только по измерениям.

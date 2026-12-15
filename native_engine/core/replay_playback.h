@@ -183,7 +183,11 @@ public:
     std::vector<std::uint64_t> audio_track(std::uint64_t start,std::uint64_t end)const{
         std::vector<std::uint64_t> rows;
         if(!count()||start>=end||end>duration()||end-start>120000000)return rows;
-        for(auto i=timeline_.index_at(start);i<count();++i){
+        const auto first=timeline_.index_at(start);
+        const auto last=timeline_.index_at(end-1);
+        if(timeline_.time_at(first)>=end)return rows;
+        rows.reserve(2*(last-first+1));
+        for(auto i=first;i<count();++i){
             const auto time=timeline_.time_at(i);
             if(time>=end)break;
             rows.push_back(time);rows.push_back(timeline_.audio_at(i));
