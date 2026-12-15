@@ -185,6 +185,17 @@ final class UiLanguageBase3 {
         RU.put("Blocked steering strokes","Поворотные колёса с ограниченным ходом");
         RU.put("Nine steering samples; geometry only","Девять положений руля; только геометрия");
         RU.put("Uncertified steering strokes","Колёса с неподтверждённым свободным ходом");
+        RU.put("Authored joint poses checked","Проверено положений физических шарниров");
+        RU.put("Articulated wheel stroke conflicts","Колёса с пересечениями на ходе шарниров");
+        RU.put("Articulated group overlaps","Пересечения подвижных групп");
+        RU.put("Articulation warning","Предупреждение о шарнирах");
+        RU.put("Single-joint extremes only","Только крайние положения каждого шарнира отдельно");
+        RU.put("Diagnostic work budget reached","Достигнут лимит вычислений диагностики");
+        RU.put("Diagnostic coverage incomplete","Неполный охват диагностики");
+        RU.put("Articulation note","Примечание о шарнирах");
+        RU.put("Sampled hinge poses and wheel strokes; no continuous clearance guarantee","Дискретные положения шарниров и ход колёс; непрерывный свободный ход не гарантирован");
+        RU.put("Articulation scope","Границы проверки");
+        RU.put("Excludes mating parts, tire pairs and legacy proxy steering angles","Исключены сопряжённые детали, пары шин и виртуальные углы руления старых колёс");
         RU.put("Clear envelope or nine samples; uncertain is not clear","Свободный габарит или девять проб; неопределённость не означает свободный ход");
         RU.put("Clearance note","Примечание о клиренсе");
         RU.put("Suspension guidance","Рекомендации по подвеске");

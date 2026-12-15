@@ -87,6 +87,18 @@ inline std::string design_report(const Design& design){
                 for(auto id:*s->uncertified_steering_strokes)report+=" #"+std::to_string(id);
             }
             report+="\nStroke note: Clear envelope or nine samples; uncertain is not clear";
+            if(s->articulation_travel){
+                const auto& travel=*s->articulation_travel;
+                report+="\nAuthored joint poses checked: "+std::to_string(travel.poses)+" / "+std::to_string(travel.planned_poses);
+                report+="\nArticulated wheel stroke conflicts: "+std::to_string(travel.blocked_wheels.size());
+                for(auto id:travel.blocked_wheels)report+=" #"+std::to_string(id);
+                report+="\nArticulated group overlaps: "+std::to_string(travel.blocked_groups.size());
+                for(auto [a,b]:travel.blocked_groups)report+=" "+std::to_string(a+1)+"/"+std::to_string(b+1);
+                if(travel.single_axis_only)report+="\nArticulation warning: Single-joint extremes only";
+                if(travel.budget_limited)report+="\nArticulation warning: Diagnostic work budget reached";
+                report+="\nArticulation note: Sampled hinge poses and wheel strokes; no continuous clearance guarantee";
+                report+="\nArticulation scope: Excludes mating parts, tire pairs and legacy proxy steering angles";
+            }
             report+="\nSuspension guidance: "+std::string(s->suspension.empty()?"Unavailable for this geometry":"Linear estimate; recompute after tuning");
             for(const auto& w:s->suspension){
                 report+="\nWheel / load (kg) / sag (cm): #"+std::to_string(w.id)+" / "+std::to_string(w.kg)+" / "+std::to_string(w.sag*100);
@@ -160,6 +172,14 @@ inline std::string compare_designs(const Design& saved,const Design& current){
     if(a->uncertified_steering_strokes&&b->uncertified_steering_strokes)
         row("Uncertified steering strokes",static_cast<double>(a->uncertified_steering_strokes->size()),static_cast<double>(b->uncertified_steering_strokes->size()));
     else report+="\nUncertified steering strokes: N/A";
+    if(a->articulation_travel&&b->articulation_travel){
+        const auto& x=*a->articulation_travel;const auto& y=*b->articulation_travel;
+        if(!x.budget_limited&&!y.budget_limited&&!x.single_axis_only&&!y.single_axis_only){
+            row("Articulated wheel stroke conflicts",static_cast<double>(x.blocked_wheels.size()),static_cast<double>(y.blocked_wheels.size()));
+            row("Articulated group overlaps",static_cast<double>(x.blocked_groups.size()),static_cast<double>(y.blocked_groups.size()));
+        }else report+="\nArticulation warning: Diagnostic coverage incomplete";
+        report+="\nArticulation note: Sampled hinge poses and wheel strokes; no continuous clearance guarantee";
+    }
     if(a->playable&&b->playable){
         row("Powered radiators",static_cast<double>(a->radiators),static_cast<double>(b->radiators));
         row("Heat modules without same-body radiator",static_cast<double>(a->heat_without_radiator),static_cast<double>(b->heat_without_radiator));

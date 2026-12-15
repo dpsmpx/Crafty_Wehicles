@@ -8,6 +8,38 @@ namespace maps=cv::maps;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
 int main(){
     {
+        const double half_pi=std::acos(-1.0)*0.5;
+        const std::vector<en::TravelJoint> chain{
+            {0,1,1,2,{0,0,0},{0,1,0},half_pi},
+            {1,2,3,4,{1,0,0},{1,0,0},half_pi}};
+        check(en::travel_samples(1).size()==3&&en::travel_samples(2).size()==9&&
+              en::travel_samples(4).size()==81&&en::travel_samples(5).size()==11,"bounded joint pose coverage");
+        const auto pose=en::travel_pose(3,0,chain,{1,1});
+        check(pose&&norm((*pose)[1].point({1,0,0})-Vec3{0,0,-1})<1e-8,"parent hinge transforms pivot");
+        check(norm((*pose)[2].point({1,0,0})-(*pose)[1].point({1,0,0}))<1e-8,"child pivot remains attached");
+        check(norm((*pose)[2].point({1,1,0})-Vec3{1,0,-1})<1e-8,"nested rotations compose");
+        check(!en::travel_pose(3,0,{chain[1],chain[0]},{1,1}),"reject invalid parent order");
+        const std::vector<en::TravelJoint> joint{chain.front()};
+        WheelState w;w.id=99;w.mount={2,0,0};w.rest=0.1;w.travel=0.025;
+        const std::vector<en::TravelWheel> tires{{1,w}};
+        const std::vector<en::TravelSolid> fixture{
+            {0,10,{{0,0,-1},{0.1,0.1,0.1}}},
+            {1,11,{{1,0,0},{0.1,0.1,0.1}}},
+            {0,12,{{0,-0.1,-2},{0.1,0.1,0.1}}}};
+        auto scan=en::scan_articulation_travel(2,0,joint,fixture,tires);
+        check(scan&&scan->poses==3&&scan->blocked_groups.contains({0,1})&&scan->blocked_wheels.contains(99),"lock pose detects group and tire conflicts");
+        auto clear=fixture;clear[0].shape.center={5,0,0};clear[2].shape.center={6,0,0};
+        scan=en::scan_articulation_travel(2,0,joint,clear,tires);
+        check(scan&&scan->poses==3&&scan->blocked_groups.empty()&&scan->blocked_wheels.empty(),"sampled clear fixture");
+        auto mating=fixture;mating[0].part=1;mating[1].part=2;
+        scan=en::scan_articulation_travel(2,0,joint,mating,tires);
+        check(scan&&scan->blocked_groups.empty()&&scan->blocked_wheels.contains(99),"exclude only mating solids");
+        scan=en::scan_articulation_travel(2,0,joint,fixture,tires,6);
+        check(scan&&scan->poses==1&&scan->budget_limited&&scan->candidate_checks==6,"budget stops between complete poses");
+        scan=en::scan_articulation_travel(2,0,joint,fixture,tires,0);
+        check(scan&&scan->poses==0&&scan->budget_limited,"no false coverage on exhausted budget");
+    }
+    {
         std::vector<WheelState> wheels;
         for(double z:{-1.,0.,1.})for(double x:{-2.,2.}){
             WheelState w;w.owner=1;w.mount={x,0,z};w.spring=100;wheels.push_back(w);
@@ -97,7 +129,7 @@ int main(){
         auto d=en::preset("sprung_bogie");check(bool(d),"sprung bogie recipe");
         const auto s=en::inspect(*d);
         check(s&&s->playable&&s->groups==2&&s->wheels==6&&s->links==10,"sprung bogie diagnostics");
-        check(!s->clearance&&!s->axle_estimate&&s->suspension.empty(),"no single-body estimate for compliant bogie");
+        check(!s->clearance&&!s->axle_estimate&&s->suspension.empty()&&!s->articulation_travel,"no invented kinematics for flex-only bogie");
         check(s->flex_geometry_rows.size()==10,"all flexible links reported");
         check(s->narrow_flex_groups&&*s->narrow_flex_groups==0,"both axle groups have non-collinear anchors");
         check(!en::spread_flex_anchors({{0,0,0},{1,0,0},{2,0,0},{1,0,0}}),"collinear repeated anchors");
@@ -146,6 +178,7 @@ int main(){
         for(const auto& j:v->world().actuators())check(!j.broken&&j.motor_work==0,"passive hinges intact");
         for(const auto& s:v->world().springs())check(!s.broken&&std::isfinite(s.force),"flex links finite");
         auto diag=en::inspect(copy);check(diag&&diag->playable&&diag->groups==3,"independent design diagnostics");
+        check(diag->articulation_travel&&diag->articulation_travel->joints==2&&diag->articulation_travel->poses==9,"independent arm travel diagnostics");
     }
     {
         auto d=en::preset("guided_steering");check(bool(d),"guided steering recipe");
@@ -177,6 +210,13 @@ int main(){
         check(v->mechanism_states().size()==2,"both steering joints survive");
         for(const auto& joint:v->world().actuators())check(!joint.broken,"guided joint intact");
         auto diag=en::inspect(copy);check(diag&&diag->playable&&diag->groups==5&&diag->steering==4,"guided diagnostics");
+        check(diag->articulation_travel&&diag->articulation_travel->joints==4&&diag->articulation_travel->poses==81&&
+            !diag->articulation_travel->budget_limited&&!diag->articulation_travel->single_axis_only,"guided combined physical poses");
+        const auto report=cv::editor::design_report(copy);
+        check(report.find("Authored joint poses checked: 81 / 81")!=std::string::npos&&
+              report.find("no continuous clearance guarantee")!=std::string::npos,"honest travel report");
+        check(cv::editor::compare_designs(copy,copy).find("Articulated group overlaps")!=std::string::npos,"travel comparison");
+        check(copy==*d,"travel inspection leaves draft unchanged");
     }
     for(auto key:{"rover","tow","carrier","crane"}){
         auto d=en::preset(key);check(bool(d),key);
@@ -190,7 +230,7 @@ int main(){
         check(s->heat_modules>0&&s->radiators==0&&s->heat_without_radiator==s->heat_modules,"uncooled module diagnostic");
         if(std::string_view(key)=="rover")check(s->axle_estimate&&s->axle_estimate->size()==3,"rover static axles");
         if(std::string_view(key)=="crane"){
-            check(!s->axle_estimate,"articulated static estimate unavailable");
+            check(!s->axle_estimate&&!s->articulation_travel,"legacy articulated static estimate unavailable");
             check(s->groups==2&&s->mechanisms==3,"crane equipment");
             auto m=v->mechanism_states();check(m.size()==1&&v->mechanism_fraction(m[0].part,0.6),"lift");
             for(int i=0;i<240;++i)check(bool(v->step(1.0/120)),"lift tick");

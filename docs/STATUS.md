@@ -156,3 +156,6 @@ SUS-05B2b CI 49583877978 success 4/4; main f979f58. SUS-05B3a adds two authored 
 
 
 SUS-05B3a exact SHA b7373f0 CI 49591058335 success 4/4; integrated main. Parallel 4e0be28 CI 49590655079 success 4/4; same feature, alternate branch preserved. B3b1 consolidates unique safeguards/tests, physical steering gain and guided steering template; CI pending. No release.
+
+
+SUS-05B3b1 exact SHA ec98700 CI 49595093881 success 4/4; integrated main. B3b2a adds sampled authored hinge travel, rotated wheel stroke and group overlap diagnostics with bounded work and RU/EN reports; CI pending. No release.
