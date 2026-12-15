@@ -33,9 +33,16 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         // independent across flexible mechanical links.
         std::map<BodyId,double> power;
         double available=0;
+        // A block-only steering group may carry its own motor; do not
+        // transmit root power across a bearing or broken joint.
+        std::set<BodyId> steering_drive_groups;
+        if(!hybrid_)for(const auto& m:mechanisms_)if(m.driver_steering){
+            const auto& joint=world_->actuators()[m.joint];
+            if(!joint.broken&&energy_.alive(m.id))steering_drive_groups.insert(joint.b);
+        }
         for(const auto& m:motors_)if(cab_alive&&energy_.alive(m.id)&&connected.contains(owners_.at(m.id))){
             const auto owner=owners_.at(m.id);
-            if(owner!=root_&&!hybrid_)continue;
+            if(owner!=root_&&!hybrid_&&!steering_drive_groups.contains(owner))continue;
             const double thermal=heat_.factor(m.id);
             const double demand=motor_demand;
             const double fraction=m.electric?energy_.consume(m.id,m.draw*demand*thermal*dt):1;
@@ -48,9 +55,10 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             m.last_energy=0;
             const auto& joint=world_->actuators()[m.joint];
             if(joint.broken){m.last_load=0;continue;}
-            if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
+            if(m.driver_steering)m.target=cab_alive&&!differential?std::clamp(input.steer,-1.0,1.0)*m.limit:0;
+            else if(auto target=logic_.actuator_target(m.id,energy_))m.target=*target;
             const double thermal=heat_.factor(m.id);
-            const bool enabled=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))&&thermal>0;
+            const bool enabled=energy_.alive(m.id)&&connected.contains(owners_.at(m.id))&&thermal>0&&(!m.driver_steering||cab_alive);
             const double demand=actuator_demand(world_->actuator_position(m.joint),m.target,joint.speed,m.last_load);
             const double requested=enabled?m.draw*dt*demand*thermal:0;
             const double supplied=requested>0?energy_.consume(m.id,requested):0;
@@ -100,7 +108,7 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             }
         }
         const auto wheel_angle=[&](const WheelState& w){
-            return !differential&&w.steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
+            return !differential&&w.steering&&!w.physical_steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
         };
         // In a private world all tire contacts on each external body are
         // known before accumulating forces. Count only live wheels whose

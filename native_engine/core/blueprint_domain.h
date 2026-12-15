@@ -79,12 +79,13 @@ inline bool erase_part(Blueprint& b,std::uint32_t id) {
     if(!std::erase_if(candidate.parts,[id](const Part& p){return p.id==id;}))return false;
     return replace(b,std::move(candidate))==Fault::none;
 }
-enum class Edge { rigid, wheel, hitch, servo, piston, passive_hinge };
+enum class Edge { rigid, wheel, hitch, servo, piston, passive_hinge, steering_hinge };
 inline bool is_wheel(const Part& p){return find_spec(p.kind)->has(Flag::wheel);}
+inline bool explicit_hub(const Part& p){return p.kind=="suspension_hub"||p.kind=="steering_knuckle";}
 // Explicit mounts expose lateral hub ports along the wheel's supported
 // X axis; standard chassis faces remain available for simple designs.
 inline bool wheel_face_allowed(const Part& support,Cell d){
-    if(is_wheel(support))return false;
+    if(is_wheel(support)||support.kind=="steering_base")return false;
     const auto* spec=find_spec(support.kind);
     if(!spec->has(Flag::wheel_mount))return true;
     const auto& basis=bases[support.yaw];
@@ -104,7 +105,7 @@ template<class Eligible>
 inline std::optional<Cell> wheel_support_direction_if(const Blueprint& b,const Index& i,const Part& p,Eligible eligible){
     const int inward=p.anchor.x<0?1:-1;
     const std::array<Cell,6> dirs{{{inward,0,0},{-inward,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}}};
-    for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&eligible(*support)&&support->kind=="suspension_hub")return d;
+    for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&eligible(*support)&&explicit_hub(*support))return d;
     for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&eligible(*support)&&find_spec(support->kind)->has(Flag::wheel_mount))return d;
     for(auto d:dirs)if(auto support=wheel_face_support(b,i,p,d);support&&eligible(*support))return d;
     return std::nullopt;
@@ -116,7 +117,7 @@ inline double mount_drop(const Part& support){
     return (support.kind=="axle_mount"||support.kind=="paired_axle")?0.15:support.kind=="suspension_mount"?0.30:0.0;
 }
 inline SuspensionGeometry supported_suspension_geometry(const Part& p,const Part* support){
-    if(support&&support->kind=="suspension_hub")return hub_compliance;
+    if(support&&explicit_hub(*support))return hub_compliance;
     auto result=suspension_geometry(*find_spec(p.kind),p.settings);
     if(support)result.rest+=mount_drop(*support);
     return result;
@@ -141,7 +142,9 @@ inline std::optional<std::uint32_t> paired_wheel(const Blueprint& b,const Index&
     if(!opposite||wheel_face_support(b,i,candidate,*opposite)!=support)return std::nullopt;
     return candidate.id;
 }
-inline bool passive_part(const Part& p){return p.kind=="suspension_hinge"||p.kind=="suspension_carrier";}
+inline bool joint_pair_part(const Part& p){return p.kind=="suspension_hinge"||p.kind=="suspension_carrier"||p.kind=="steering_base"||p.kind=="steering_knuckle";}
+inline bool joint_pair_base(const Part& p){return p.kind=="suspension_hinge"||p.kind=="steering_base";}
+inline bool authored_joint(Edge e){return e==Edge::passive_hinge||e==Edge::steering_hinge;}
 inline bool actuator_base(const Part& p){return !find_spec(p.kind)->actuator.empty();}
 inline Edge edge(const Part& a,const Part& b) {
     if(is_wheel(a)||is_wheel(b)) return Edge::wheel;
@@ -149,6 +152,9 @@ inline Edge edge(const Part& a,const Part& b) {
     if(!opposing) return Edge::rigid;
     if((a.kind=="suspension_hinge"&&b.kind=="suspension_carrier")||
        (b.kind=="suspension_hinge"&&a.kind=="suspension_carrier"))return Edge::passive_hinge;
+    if(((a.kind=="steering_base"&&b.kind=="steering_knuckle")||
+        (b.kind=="steering_base"&&a.kind=="steering_knuckle"))&&bases[a.yaw].y.y==1&&bases[b.yaw].y.y==1)
+        return Edge::steering_hinge;
     if((a.kind=="coupler"&&b.kind=="trailer_hitch")||(b.kind=="coupler"&&a.kind=="trailer_hitch")) return Edge::hitch;
     if((actuator_base(a)&&b.kind=="actuator_head")||(actuator_base(b)&&a.kind=="actuator_head")) {
         const auto type=find_spec(actuator_base(a)?a.kind:b.kind)->actuator;
@@ -157,12 +163,12 @@ inline Edge edge(const Part& a,const Part& b) {
     return Edge::rigid;
 }
 // Match only the designated opposite face, independent of input order.
-inline bool valid_passive_pairs(const Blueprint& b,const Index& i){
+inline bool valid_joint_pairs(const Blueprint& b,const Index& i){
     for(const auto& part:b.parts){
-        if(!passive_part(part))continue;
+        if(!joint_pair_part(part))continue;
         unsigned mates=0;
         for(auto q:i.neighbors.at(part.id))
-            if(edge(part,b.parts[i.rows.at(q)])==Edge::passive_hinge)++mates;
+            if(authored_joint(edge(part,b.parts[i.rows.at(q)])))++mates;
         if(mates!=1)return false;
     }
     return true;
@@ -226,16 +232,16 @@ inline Fault plan(const Blueprint& b,Plan& out) {
         p.clusters[n].wheels.push_back(id);
     }
     // Incomplete designs can be saved but cannot silently weld a joint.
-    if(!valid_passive_pairs(b,i))return Fault::actuator_direction;
+    if(!valid_joint_pairs(b,i))return Fault::actuator_direction;
     unsigned hitches=0;
     for(const auto& [id,row]:i.rows) {
         (void)row;
         const auto& a=get(id);
-        if(a.kind!="coupler"&&a.kind!="suspension_hinge"&&!actuator_base(a))continue;
+        if(a.kind!="coupler"&&!joint_pair_base(a)&&!actuator_base(a))continue;
         for(auto q:i.neighbors.at(id)) {
             const auto& d=get(q);
             const auto type=edge(a,d);
-            if(type!=Edge::hitch&&type!=Edge::servo&&type!=Edge::piston&&type!=Edge::passive_hinge)continue;
+            if(type!=Edge::hitch&&type!=Edge::servo&&type!=Edge::piston&&!authored_joint(type))continue;
             const auto g=p.owner.at(id),h=p.owner.at(q);
             if(g==h)return Fault::bypass;
             if(type==Edge::hitch)++hitches;
@@ -288,8 +294,11 @@ inline Fault plan(const Blueprint& b,Plan& out) {
             if(g.power<=0||g.driven==0||g.wheels.size()<2)return Fault::root_drive;
         } else {
             if(incoming.at(n)==Edge::hitch&&g.wheels.size()<2)return Fault::trailer_wheels;
-            if(incoming.at(n)!=Edge::hitch&&incoming.at(n)!=Edge::passive_hinge&&!g.wheels.empty())return Fault::mechanism_wheels;
-            if(g.power>0||g.driven>0)return Fault::trailer_drive;
+            if(incoming.at(n)!=Edge::hitch&&!authored_joint(incoming.at(n))&&!g.wheels.empty())return Fault::mechanism_wheels;
+            if(incoming.at(n)==Edge::steering_hinge){
+                // Local motor only; neither pivot nor bearing conducts drive.
+                if(g.wheels.empty()||((g.power>0)!=(g.driven>0)))return Fault::trailer_drive;
+            }else if(g.power>0||g.driven>0)return Fault::trailer_drive;
         }
     }
     out=std::move(p);

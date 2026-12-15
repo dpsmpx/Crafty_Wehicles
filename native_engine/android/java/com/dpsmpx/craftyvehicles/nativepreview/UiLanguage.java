@@ -65,6 +65,8 @@ final class UiLanguage {
         RU.put("Suspension arm carrier","Опора рычага подвески");
         RU.put("Trailing suspension arm","Продольный рычаг подвески");
         RU.put("Wheel hub bearing","Ступица колеса");
+        RU.put("Powered steering pivot","Электрический рулевой шарнир");
+        RU.put("Steering knuckle","Поворотный кулак");
         RU.put("Apply suspension settings to axle pair","Применить настройки подвески к обоим колёсам оси");
         RU.put("Light motor","Лёгкий двигатель");
         RU.put("Heavy motor","Тяжёлый двигатель");
@@ -824,14 +826,14 @@ final class UiLanguage {
         RU.put("tuning_note_transmission","Прямой привод использует дорожный профиль.");
         RU.put("tuning_note_actuator_config","Двухполярный режим доступен только для сервопривода.");
         RU.put("tuning_note_weapon_config","Группа определяет совместное управление оружием.");
-        RU.put("tuning_suspension_joint","Настройка пассивного шарнира");
+        RU.put("tuning_suspension_joint","Настройка шарнира");
         RU.put("tuning_angle_deg","Угол хода ± (°)");
         RU.put("tuning_joint_strength","Прочность соединения (%)");
-        RU.put("tuning_note_suspension_joint","Без привода: ось X детали, симметричные механические упоры.");
-        TUNING_EN.put("tuning_suspension_joint","Passive hinge tuning");
+        RU.put("tuning_note_suspension_joint","Пассивный шарнир: ось X, без привода. Рулевой шарнир: ось Y, электрический привод от управления машиной. Оба имеют симметричные упоры.");
+        TUNING_EN.put("tuning_suspension_joint","Joint tuning");
         TUNING_EN.put("tuning_angle_deg","Travel angle ± (°)");
         TUNING_EN.put("tuning_joint_strength","Joint strength (%)");
-        TUNING_EN.put("tuning_note_suspension_joint","Unpowered: local X axis and symmetric mechanical stops.");
+        TUNING_EN.put("tuning_note_suspension_joint","Passive hinge: local X, no drive. Steering pivot: local Y, electric driver control. Both have symmetric mechanical stops.");
         TUNING_EN.put("tuning_wheel_config","Wheel tuning");
         TUNING_EN.put("tuning_transmission","Transmission");
         TUNING_EN.put("tuning_actuator_config","Actuator tuning");

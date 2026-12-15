@@ -245,7 +245,7 @@ class Vehicle {
     struct DistanceSensor {PartId id;Vec3 mount,forward;};
     std::vector<DistanceSensor> distance_sensors_;
     runtime::SensorFrame last_sensors_;
-    struct Mechanism {runtime::Id id;std::size_t joint;unsigned channel;double limit,draw,target;double last_load{},last_energy{};};
+    struct Mechanism {runtime::Id id;std::size_t joint;unsigned channel;double limit,draw,target;double last_load{},last_energy{};bool driver_steering{};};
     std::vector<Mechanism> mechanisms_;
     std::vector<std::pair<runtime::Id,unsigned>> position_sensors_;
     double steer_{};
@@ -570,7 +570,7 @@ public:
         std::vector<MechanismTelemetry> out;
         for(const auto& m:mechanisms_)if(energy_.alive(m.id)){
             const auto& j=world_->actuators().at(m.joint);
-            if(!j.broken)out.push_back({m.id,j.kind,j.low,j.high,world_->actuator_position(m.joint),m.target,m.channel!=0,m.last_load,j.motor_work,j.brake_work,m.last_energy});
+            if(!j.broken)out.push_back({m.id,j.kind,j.low,j.high,world_->actuator_position(m.joint),m.target,m.channel!=0||m.driver_steering,m.last_load,j.motor_work,j.brake_work,m.last_energy});
         }
         return out;
     }
@@ -673,14 +673,14 @@ public:
     const runtime::SensorFrame& sensor_values()const{return last_sensors_;}
     bool set_actuator_target(runtime::Id id,double target){
         if(!std::isfinite(target))return false;
-        for(auto& m:mechanisms_)if(m.id==id){const auto& j=world_->actuators()[m.joint];if(j.broken)return false;m.target=std::clamp(target,j.low,j.high);return true;}
+        for(auto& m:mechanisms_)if(m.id==id){const auto& j=world_->actuators()[m.joint];if(j.broken||m.driver_steering)return false;m.target=std::clamp(target,j.low,j.high);return true;}
         return false;
     }
     std::optional<double> actuator_position(runtime::Id id)const{for(const auto& m:mechanisms_)if(m.id==id&&!world_->actuators()[m.joint].broken)return world_->actuator_position(m.joint);return std::nullopt;}
     // Same steering range as the live input path; differential steering
     // turns by drive allocation, not by rotating the tire proxy.
     double wheel_steering_limit(const WheelState& w)const{
-        return !transmission_.differential()&&w.steering?0.48*std::abs(w.steer_factor):0;
+        return !transmission_.differential()&&w.steering&&!w.physical_steering?0.48*std::abs(w.steer_factor):0;
     }
     bool shift(int direction){return transmission_.shift(direction);}
     bool owns_body(BodyId id)const{return clusters_.contains(id);}

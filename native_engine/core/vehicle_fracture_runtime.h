@@ -14,7 +14,8 @@ inline void Vehicle::refresh_wheel_mount(WheelState& w,const domain::Index& ix,
         });
         const auto* support=dir?domain::wheel_face_support(design_,ix,p,*dir):nullptr;
         const auto geometry=domain::supported_suspension_geometry(p,support);
-        const bool hub=support&&support->kind=="suspension_hub";
+        const bool hub=support&&domain::explicit_hub(*support);
+        w.physical_steering=support&&support->kind=="steering_knuckle";
         const double ratio=domain::wheel_spring_per_mass(w.offroad,hub)/domain::wheel_spring_per_mass(w.offroad,w.explicit_hub);
         w.spring*=ratio;w.damping*=std::sqrt(ratio);
         w.explicit_hub=hub;w.attached=dir.has_value();

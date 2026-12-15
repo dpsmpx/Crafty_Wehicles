@@ -47,7 +47,7 @@ static void footprint_and_index_regression(){
 }
 int main(){
     footprint_and_index_regression();
-    check(specs.size()==76,"catalog count");
+    check(specs.size()==78,"catalog count");
     std::set<std::string_view> ids;
     for(const auto& s:specs)check(ids.insert(s.id).second&&s.mass>0&&s.durability>0&&s.size.x%2==1,"catalog invariants");
     check(find_spec("motor_heavy")->power==1250&&find_spec("battery_large")->capacity==300,"legacy balance");

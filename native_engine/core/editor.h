@@ -220,7 +220,7 @@ public:
                 cfg["ride_height"]=0.0;
             }else if(kind=="transmission"&&p.kind=="cab")cfg={{"mode",std::string("direct")},{"profile",std::string("road")},{"steering_mode",std::string("axle")},{"tire_model",std::string("force")}};
             else if(kind=="weapon_config"&&spec->has(domain::Flag::weapon))cfg={{"group",1.0},{"powered",false}};
-            else if(kind=="suspension_joint"&&p.kind=="suspension_hinge")cfg={{"angle_deg",30.0},{"joint_strength",100.0}};
+            else if(kind=="suspension_joint"&&(p.kind=="suspension_hinge"||p.kind=="steering_base"))cfg={{"angle_deg",30.0},{"joint_strength",100.0}};
             else if(kind=="actuator_config"&&!spec->actuator.empty())cfg={{"range",100.0},{"speed",100.0},{"force",100.0},{"initial",0.0},{"bipolar",false}};
             else return std::nullopt;
             if(auto it=p.settings.find(std::string(kind));it!=p.settings.end())for(const auto& [key,value]:it->second)cfg[key]=value;

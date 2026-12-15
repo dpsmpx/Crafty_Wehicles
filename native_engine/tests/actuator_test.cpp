@@ -234,6 +234,60 @@ int main(){
             check(cv::render::scene_batches(scene,cv::render::SpringStyle::simple,true).cylinders.size()>0,"authored axle visible");
         }
     }
+    {
+        cv::frame::Design draft;auto& b=draft.blocks;
+        const auto add=[&](const char* kind,cv::vehicle::Cell c,unsigned yaw=0){
+            const auto id=b.next_id;
+            check(cv::domain::add_part(b,kind,c,yaw)==cv::domain::Fault::none,"steering part");return id;
+        };
+        add("cab",{0,1,0});add("motor",{0,1,1});add("block",{0,1,-1});
+        for(int x:{-1,1})for(int z:{-1,1})add("wheel_drive",{x,1,z});
+        const auto pivot=add("steering_base",{0,1,2});
+        b.parts.back().settings["suspension_joint"]={{"angle_deg",20.0},{"joint_strength",150.0}};
+        const auto knuckle=add("steering_knuckle",{0,1,3},2);
+        add("wheel_steer",{-1,1,3});
+        add("wheel_drive",{1,1,3});
+        const auto motor=add("motor_light",{0,1,4});
+        const auto battery=add("battery_light",{0,2,2});
+        cv::domain::Plan plan;
+        check(cv::domain::plan(b,plan)==cv::domain::Fault::none&&plan.links.size()==1&&plan.links[0].type==cv::domain::Edge::steering_hinge,"steering typed pair and local drive");
+        auto encoded=cv::frame::encode_json(draft);cv::frame::Design loaded;
+        check(encoded&&cv::frame::decode_json(*encoded,loaded),"steering persistence");
+        for(bool reverse:{false,true}){
+            auto v=Vehicle::create_hybrid(loaded,{0,20,0},reverse);
+            check(v&&v->world().body_count()==2&&v->world().actuators().size()==1,"physical knuckle runtime");
+            check(v->part_owner(knuckle)==v->part_owner(motor)&&v->part_owner(knuckle)!=v->root_id(),"local motor ownership");
+            check(v->mechanism_states().size()==1&&v->mechanism_states().front().automatic&&!v->set_actuator_target(pivot,0.2),"driver-controlled pivot");
+            const auto& j=v->world().actuators().front();
+            check(j.force==1400&&std::abs(j.high-std::acos(-1.0)/9)<1e-9&&j.break_impulse==2250,"steering settings");
+            for(const auto& w:v->wheels())if(w.owner!=v->root_id())check(w.physical_steering&&w.explicit_hub&&v->wheel_steering_limit(w)==0,"no duplicate tire steering");
+            double work=0;
+            for(int i=0;i<60;++i){
+                auto report=v->step(dt,{0.4,1,false});check(report&&report->motor_force>650,"root plus local motor");
+                check(!j.broken,"intact steering joint");
+                const auto s=v->mechanism_states().front();
+                check(s.work<=s.energy*actuator_joules_per_energy+1e-7,"funded steering work");
+                work+=s.work;
+                for(const auto& w:v->wheels())if(w.physical_steering)check(w.angle==0,"tire uses body orientation only");
+            }
+            auto position=v->actuator_position(pivot);
+            check(position&&*position>0.08&&*position<0.44&&work>0&&v->energy().charge(battery)<50,"actual powered knuckle motion");
+            for(int i=0;i<90;++i)check(bool(v->step(dt,{0,-1,false})),"reverse steering tick");
+            position=v->actuator_position(pivot);check(position&&*position< -0.05,"physical steering reversal");
+            check(v->hit_part(pivot,10000)&&v->world().actuators().front().broken,"destroyed pivot releases joint");
+            auto report=v->step(dt,{1,1,false});check(report&&report->motor_force<=650,"detached local motor disabled");
+        }
+        auto unpowered=loaded;check(cv::domain::erase_part(unpowered.blocks,battery),"remove steering battery");
+        auto v=Vehicle::create_hybrid(unpowered,{0,20,0});
+        check(bool(v),"unpowered steering fixture");
+        for(int i=0;i<20;++i)check(bool(v->step(dt,{0,1,false})),"unpowered steering tick");
+        check(std::abs(*v->actuator_position(pivot))<1e-6&&v->mechanism_states().front().energy==0,"no free steering energy");
+        auto invalid=loaded;check(cv::domain::erase_part(invalid.blocks,motor),"remove local motor");
+        check(!Vehicle::create_hybrid(invalid),"no implicit root drive through knuckle");
+        auto hybrid=loaded;
+        hybrid.nodes={{1,{0,6,16},cv::frame::Port{motor,{0,1,4},{0,1,0}}}};
+        check(Vehicle::create_hybrid(hybrid).has_value(),"hybrid steering compiler parity");
+    }
     World off;check(off.add_body(1,cube({0,2,0}))&&off.add_body(2,cube({0,2,1})),"unpowered bodies");
     auto j=off.actuator(1,2,JointKind::slider,{0,2,0.5},{0,0,1},0,1,1,1000);
     check(j&&off.command_actuator(*j,1,0),"unpowered");
