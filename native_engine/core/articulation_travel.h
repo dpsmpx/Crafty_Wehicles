@@ -50,8 +50,8 @@ inline std::vector<std::vector<int>> travel_samples(std::size_t n){
 }
 // Parent transform is applied before the child's local rotation. This is
 // the same pivot convention as the runtime authored hinge at neutral.
-inline std::optional<std::vector<TravelTransform>> travel_pose(std::size_t groups,std::size_t root,
-        const std::vector<TravelJoint>& joints,const std::vector<int>& sample){
+inline std::optional<std::vector<TravelTransform>> travel_pose_fraction(std::size_t groups,std::size_t root,
+        const std::vector<TravelJoint>& joints,const std::vector<double>& sample){
     if(root>=groups||joints.size()+1!=groups||sample.size()!=joints.size())return std::nullopt;
     std::vector<TravelTransform> result(groups);
     std::vector<bool> known(groups);known[root]=true;
@@ -60,7 +60,7 @@ inline std::optional<std::vector<TravelTransform>> travel_pose(std::size_t group
         if(j.parent>=groups||j.child>=groups||!known[j.parent]||known[j.child]||
            !finite(j.pivot)||!finite(j.axis)||std::abs(norm(j.axis)-1)>1e-6||
            !std::isfinite(j.limit)||j.limit<=0||j.limit>std::acos(-1.0)*0.5||
-           sample[i]<-1||sample[i]>1)return std::nullopt;
+           !std::isfinite(sample[i])||sample[i]<-1||sample[i]>1)return std::nullopt;
         const auto& parent=result[j.parent];
         auto& child=result[j.child];
         child.rotation=parent.rotation*rotation_delta(j.axis,j.limit*sample[i]);
@@ -68,6 +68,10 @@ inline std::optional<std::vector<TravelTransform>> travel_pose(std::size_t group
         known[j.child]=true;
     }
     return result;
+}
+inline std::optional<std::vector<TravelTransform>> travel_pose(std::size_t groups,std::size_t root,
+        const std::vector<TravelJoint>& joints,const std::vector<int>& sample){
+    return travel_pose_fraction(groups,root,joints,std::vector<double>(sample.begin(),sample.end()));
 }
 inline std::optional<ArticulationTravel> scan_articulation_travel(std::size_t groups,std::size_t root,
         const std::vector<TravelJoint>& joints,const std::vector<TravelSolid>& solids,
@@ -135,7 +139,13 @@ inline std::optional<ArticulationTravel> scan_articulation_travel(std::size_t gr
 }
 // Only directed trees of authored mechanical hinges have known kinematics.
 // Flex-only bodies, hitches and legacy servos are not silently approximated.
-inline std::optional<ArticulationTravel> inspect_articulation_travel(const frame::Design& d,const Vehicle& v){
+struct ArticulationGeometry {
+    std::size_t groups{},root{};
+    std::vector<TravelJoint> joints;
+    std::vector<TravelSolid> solids;
+    std::vector<TravelWheel> wheels;
+};
+inline std::optional<ArticulationGeometry> articulation_geometry(const frame::Design& d,const Vehicle& v){
     if(v.owned_bodies().size()<2||
        std::none_of(d.blocks.parts.begin(),d.blocks.parts.end(),domain::authored_joint_part))return std::nullopt;
     domain::Plan plan;
@@ -172,6 +182,11 @@ inline std::optional<ArticulationTravel> inspect_articulation_travel(const frame
         {beam.shape.center,beam.shape.half,beam.shape.axes}});
     std::vector<TravelWheel> wheels;
     for(const auto& w:v.wheels())wheels.push_back({plan.owner.at(w.id),w});
-    return scan_articulation_travel(groups,plan.root,joints,solids,wheels);
+    return ArticulationGeometry{groups,plan.root,std::move(joints),std::move(solids),std::move(wheels)};
+}
+inline std::optional<ArticulationTravel> inspect_articulation_travel(const frame::Design& d,const Vehicle& v){
+    const auto g=articulation_geometry(d,v);
+    if(!g)return std::nullopt;
+    return scan_articulation_travel(g->groups,g->root,g->joints,g->solids,g->wheels);
 }
 }

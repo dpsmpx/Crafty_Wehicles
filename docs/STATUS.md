@@ -159,3 +159,6 @@ SUS-05B3a exact SHA b7373f0 CI 49591058335 success 4/4; integrated main. Paralle
 
 
 SUS-05B3b1 exact SHA ec98700 CI 49595093881 success 4/4; integrated main. B3b2a adds sampled authored hinge travel, rotated wheel stroke and group overlap diagnostics with bounded work and RU/EN reports; CI pending. No release.
+
+
+SUS-05B3b2a exact SHA c6cda6a CI 49598976276 success 4/4; integrated main. B3b2b1 adds bounded continuous interval clearance, explicit unresolved results and conflict IDs; CI pending. No release.

@@ -99,6 +99,21 @@ inline std::string design_report(const Design& design){
                 report+="\nArticulation note: Sampled hinge poses and wheel strokes; no continuous clearance guarantee";
                 report+="\nArticulation scope: Excludes mating parts, tire pairs and legacy proxy steering angles";
             }
+            if(s->articulation_clearance){
+                const auto& proof=*s->articulation_clearance;
+                report+="\nContinuous clear pairs: "+std::to_string(proof.clear_pairs);
+                report+="\nContinuous blocked pairs: "+std::to_string(proof.blocked_pairs);
+                report+="\nContinuous unresolved pairs: "+std::to_string(proof.unresolved_pairs);
+                report+="\nInterval evaluations: "+std::to_string(proof.evaluations);
+                report+="\nBlocked part pairs: "+std::to_string(proof.blocked_parts.size());
+                for(auto [a,b]:proof.blocked_parts)report+=" #"+std::to_string(a)+"/#"+std::to_string(b);
+                report+="\nContinuous blocked wheels: "+std::to_string(proof.blocked_wheels.size());
+                for(auto id:proof.blocked_wheels)report+=" #"+std::to_string(id);
+                report+="\nContinuous unresolved wheels: "+std::to_string(proof.unresolved_wheels.size());
+                for(auto id:proof.unresolved_wheels)report+=" #"+std::to_string(id);
+                if(proof.budget_limited||proof.depth_limited)report+="\nArticulation warning: Interval refinement limit reached";
+                report+="\nContinuous clearance note: Conservative pair proof; unresolved is not clear";
+            }
             report+="\nSuspension guidance: "+std::string(s->suspension.empty()?"Unavailable for this geometry":"Linear estimate; recompute after tuning");
             for(const auto& w:s->suspension){
                 report+="\nWheel / load (kg) / sag (cm): #"+std::to_string(w.id)+" / "+std::to_string(w.kg)+" / "+std::to_string(w.sag*100);
@@ -179,6 +194,13 @@ inline std::string compare_designs(const Design& saved,const Design& current){
             row("Articulated group overlaps",static_cast<double>(x.blocked_groups.size()),static_cast<double>(y.blocked_groups.size()));
         }else report+="\nArticulation warning: Diagnostic coverage incomplete";
         report+="\nArticulation note: Sampled hinge poses and wheel strokes; no continuous clearance guarantee";
+    }
+    if(a->articulation_clearance&&b->articulation_clearance){
+        const auto& x=*a->articulation_clearance;const auto& y=*b->articulation_clearance;
+        row("Continuous clear pairs",static_cast<double>(x.clear_pairs),static_cast<double>(y.clear_pairs));
+        row("Continuous blocked pairs",static_cast<double>(x.blocked_pairs),static_cast<double>(y.blocked_pairs));
+        row("Continuous unresolved pairs",static_cast<double>(x.unresolved_pairs),static_cast<double>(y.unresolved_pairs));
+        report+="\nContinuous clearance note: Conservative pair proof; unresolved is not clear";
     }
     if(a->playable&&b->playable){
         row("Powered radiators",static_cast<double>(a->radiators),static_cast<double>(b->radiators));

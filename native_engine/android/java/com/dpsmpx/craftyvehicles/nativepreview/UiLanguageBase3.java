@@ -195,6 +195,16 @@ final class UiLanguageBase3 {
         RU.put("Articulation note","Примечание о шарнирах");
         RU.put("Sampled hinge poses and wheel strokes; no continuous clearance guarantee","Дискретные положения шарниров и ход колёс; непрерывный свободный ход не гарантирован");
         RU.put("Articulation scope","Границы проверки");
+        RU.put("Continuous clear pairs","Пары с подтверждённым непрерывным свободным ходом");
+        RU.put("Continuous blocked pairs","Пары с обнаруженными пересечениями");
+        RU.put("Continuous unresolved pairs","Пары без полного подтверждения свободного хода");
+        RU.put("Interval evaluations","Проверено интервалов");
+        RU.put("Blocked part pairs","Пары пересекающихся деталей");
+        RU.put("Continuous blocked wheels","Колёса с обнаруженными пересечениями");
+        RU.put("Continuous unresolved wheels","Колёса с неподтверждённым ходом");
+        RU.put("Interval refinement limit reached","Достигнут предел уточнения интервалов");
+        RU.put("Continuous clearance note","Примечание о непрерывном ходе");
+        RU.put("Conservative pair proof; unresolved is not clear","Консервативная проверка пар; неподтверждённый ход не считается свободным");
         RU.put("Excludes mating parts, tire pairs and legacy proxy steering angles","Исключены сопряжённые детали, пары шин и виртуальные углы руления старых колёс");
         RU.put("Clear envelope or nine samples; uncertain is not clear","Свободный габарит или девять проб; неопределённость не означает свободный ход");
         RU.put("Clearance note","Примечание о клиренсе");

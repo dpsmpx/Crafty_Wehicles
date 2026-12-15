@@ -1,7 +1,7 @@
 #pragma once
 #include "map_json.h"
 #include "expedition_maps.h"
-#include "articulation_travel.h"
+#include "articulation_clearance.h"
 #include <cstdint>
 #include <array>
 #include <iterator>
@@ -213,6 +213,7 @@ struct Diagnostics {
     std::optional<std::vector<StaticAxle>> axle_estimate;
     std::optional<ClearanceEnvelope> clearance;
     std::optional<ArticulationTravel> articulation_travel;
+    std::optional<ArticulationClearance> articulation_clearance;
     std::vector<SuspensionAdvice> suspension;
     std::vector<FlexGeometry> flex_geometry_rows;
     std::optional<std::size_t> narrow_flex_groups;
@@ -295,7 +296,10 @@ inline std::optional<Diagnostics> inspect(const frame::Design& d){
                     if(!assembly.plan.clusters.at(group).wheels.empty()&&!spread_flex_anchors(points))++*s.narrow_flex_groups;
             }
         }
-        if(s.groups>1)s.articulation_travel=inspect_articulation_travel(d,*v);
+        if(s.groups>1)if(const auto g=articulation_geometry(d,*v)){
+            s.articulation_travel=scan_articulation_travel(g->groups,g->root,g->joints,g->solids,g->wheels);
+            s.articulation_clearance=scan_articulation_clearance(*g);
+        }
         if(s.groups==1){
             s.axle_estimate=static_axles(v->wheels(),s.center,s.mass);
             s.clearance=clearance_envelope(v->wheels(),solids);

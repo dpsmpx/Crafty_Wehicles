@@ -9,6 +9,43 @@ void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1
 int main(){
     {
         const double half_pi=std::acos(-1.0)*0.5;
+        const double q=std::sqrt(0.5);
+        en::ArticulationGeometry g{2,0,{{0,1,1,2,{},{0,1,0},half_pi}},
+            {{0,10,{{q,0,-q},{0.035,0.035,0.035}}},{1,11,{{1,0,0},{0.035,0.035,0.035}}}},{}};
+        const auto samples=en::scan_articulation_travel(g.groups,g.root,g.joints,g.solids,g.wheels);
+        check(samples&&samples->blocked_groups.empty(),"three poses miss intermediate overlap");
+        auto proof=en::scan_articulation_clearance(g);
+        check(proof&&proof->blocked_pairs==1&&proof->blocked_parts.contains({10,11}),"interval finds intermediate overlap");
+        g.solids.front().shape.center={4,0,0};
+        proof=en::scan_articulation_clearance(g);
+        check(proof&&proof->clear_pairs==1&&proof->unresolved_pairs==0,"distant shape continuously clear");
+        g.solids.front().shape.center={q,0,-q};
+        proof=en::scan_articulation_clearance(g,50000,0);
+        check(proof&&proof->unresolved_pairs==1&&proof->depth_limited,"limited refinement never claims clear");
+        proof=en::scan_articulation_clearance(g,0);
+        check(proof&&proof->unresolved_pairs==1&&proof->budget_limited&&proof->evaluations==0,"limited budget never claims clear");
+        g.solids.front().part=1;g.solids.back().part=2;
+        proof=en::scan_articulation_clearance(g);
+        check(proof&&proof->evaluations==0&&proof->clear_pairs==0,"intentional mating pair excluded");
+        g.solids.resize(1);g.solids[0]={0,10,{{2*q,-0.1,-2*q},{0.04,0.04,0.04}}};
+        WheelState w;w.id=99;w.mount={2,0,0};w.rest=0.1;w.travel=0.025;
+        g.wheels={{1,w}};
+        proof=en::scan_articulation_clearance(g);
+        check(proof&&proof->blocked_wheels.contains(99),"intermediate wheel stroke overlap");
+        // Common ancestor motion cannot change a pair's separation.
+        g.groups=3;g.joints.push_back({1,2,3,4,{1,0,0},{1,0,0},half_pi});
+        g.wheels.clear();g.solids={{1,10,{{1,0,0},{0.1,0.1,0.1}}},
+            {2,11,{{1,3,0},{0.1,0.1,0.1}}}};
+        proof=en::scan_articulation_clearance(g);
+        check(proof&&proof->clear_pairs==1&&proof->blocked_pairs==0,"shared ancestor cancels");
+        const auto pose=en::travel_pose_fraction(3,0,g.joints,{0.5,-0.5});
+        check(pose&&norm((*pose)[1].point({1,0,0})-(*pose)[2].point({1,0,0}))<1e-8,"fractional nested pivot");
+        check(!en::travel_pose_fraction(3,0,g.joints,{0.5,2}),"fraction beyond stop rejected");
+        g.solids.front().shape.half.x=-1;
+        check(!en::scan_articulation_clearance(g),"invalid envelope rejected");
+    }
+    {
+        const double half_pi=std::acos(-1.0)*0.5;
         const std::vector<en::TravelJoint> chain{
             {0,1,1,2,{0,0,0},{0,1,0},half_pi},
             {1,2,3,4,{1,0,0},{1,0,0},half_pi}};
@@ -179,6 +216,7 @@ int main(){
         for(const auto& s:v->world().springs())check(!s.broken&&std::isfinite(s.force),"flex links finite");
         auto diag=en::inspect(copy);check(diag&&diag->playable&&diag->groups==3,"independent design diagnostics");
         check(diag->articulation_travel&&diag->articulation_travel->joints==2&&diag->articulation_travel->poses==9,"independent arm travel diagnostics");
+        check(diag->articulation_clearance&&diag->articulation_clearance->clear_pairs>0,"independent continuous diagnostics");
     }
     {
         auto d=en::preset("guided_steering");check(bool(d),"guided steering recipe");
@@ -212,7 +250,10 @@ int main(){
         auto diag=en::inspect(copy);check(diag&&diag->playable&&diag->groups==5&&diag->steering==4,"guided diagnostics");
         check(diag->articulation_travel&&diag->articulation_travel->joints==4&&diag->articulation_travel->poses==81&&
             !diag->articulation_travel->budget_limited&&!diag->articulation_travel->single_axis_only,"guided combined physical poses");
+        check(diag->articulation_clearance&&diag->articulation_clearance->clear_pairs>0&&
+            diag->articulation_clearance->evaluations<=50000,"guided bounded continuous diagnostics");
         const auto report=cv::editor::design_report(copy);
+        check(report.find("Continuous unresolved pairs: ")!=std::string::npos,"continuous report exposes uncertainty");
         check(report.find("Authored joint poses checked: 81 / 81")!=std::string::npos&&
               report.find("no continuous clearance guarantee")!=std::string::npos,"honest travel report");
         check(cv::editor::compare_designs(copy,copy).find("Articulated group overlaps")!=std::string::npos,"travel comparison");
