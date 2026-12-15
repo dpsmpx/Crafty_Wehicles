@@ -25,16 +25,20 @@ inline std::optional<frame::Design> preset(std::string_view key){
                 return p.anchor==domain::Cell{x,0,-4}&&p.kind=="suspension_hub";
             });
             if(hub==b.parts.end())return std::nullopt;
-            hub->kind="steering_pivot";hub->yaw=2;
+            // Insert a battery in-line between the existing arm and pivot.
+            // The battery must touch the electric pivot in its own body:
+            // a non-electric structural arm does not conduct electricity.
+            // Keep the spring port on z=-3 and avoid the suspension stop
+            // interference caused by a battery above the carrier at z=-2.
+            hub->kind="steering_pivot";hub->yaw=2;hub->anchor.z=-5;
             hub->settings["suspension_joint"]={{"angle_deg",20.0},{"joint_strength",150.0}};
-            // Keep motors close to each steering axis, on top of the
-            // knuckles instead of the inward-sweeping trailing cantilevers.
-            // Battery stays on the arm, away from the motor's mating face
-            // and the spring attachment on the arm at z=-3.
-            if(domain::add_part(b,"battery_light",{x,1,-2})!=domain::Fault::none||
-               domain::add_part(b,"steering_knuckle",{x,0,-5})!=domain::Fault::none||
-               domain::add_part(b,"motor_light",{x,1,-5})!=domain::Fault::none||
-               domain::add_part(b,"wheel_drive",{x*2,0,-5})!=domain::Fault::none)return std::nullopt;
+            // Motors stay on top of the knuckles instead of trailing
+            // cantilevers. One additional longitudinal cell, no reduced
+            // steering limits or cross-body welds.
+            if(domain::add_part(b,"battery_light",{x,0,-4})!=domain::Fault::none||
+               domain::add_part(b,"steering_knuckle",{x,0,-6})!=domain::Fault::none||
+               domain::add_part(b,"motor_light",{x,1,-6})!=domain::Fault::none||
+               domain::add_part(b,"wheel_drive",{x*2,0,-6})!=domain::Fault::none)return std::nullopt;
             b.parts.back().settings["wheel_config"]["steering"]=-100.0;
         }
         // Rotational wheel mode exposes local torque requests even off ground.

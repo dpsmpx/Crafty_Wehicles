@@ -34,13 +34,39 @@ inline std::vector<double> travel_motion_radii(const std::vector<TravelJoint>& j
 // Fixed separating axis at midpoint remains separating if its gap exceeds
 // the sum of the two maximum point displacements. SAT with enclosing boxes
 // is conservative for the entire swept prism, including tire compression.
-inline bool interval_separated(const Box& a,const Box& b,double movement){
+template<class Movement>
+inline bool interval_separated_projected(const Box& a,const Box& b,Movement movement){
     const auto delta=b.center-a.center;
     return !separating_axes(a,b,[&](Vec3 axis){
         const auto length=norm(axis);if(length<1e-9)return true;
         axis=axis/length;
-        return std::abs(dot(delta,axis))-radius(a,axis)-radius(b,axis)<=movement+1e-8;
+        return std::abs(dot(delta,axis))-radius(a,axis)-radius(b,axis)<=movement(axis)+1e-8;
     });
+}
+inline bool interval_separated(const Box& a,const Box& b,double movement){
+    return interval_separated_projected(a,b,[&](Vec3){return movement;});
+}
+// Shared ancestors are fixed at neutral for this relative-motion proof.
+// A joint axis is invariant if all remaining ancestors on its path have
+// exactly parallel axes. Rotation displaces points only perpendicular to
+// such a fixed axis. The other joints keep the full isotropic bound.
+inline void travel_invariant_axes(const std::vector<TravelJoint>& joints,const std::vector<std::size_t>& path,
+        std::size_t shared,std::vector<bool>& invariant){
+    for(std::size_t i=shared;i<path.size();++i){
+        const auto k=path[i];
+        invariant[k]=true;
+        for(std::size_t j=shared;j<i;++j)
+            if(norm(cross(joints[k].axis,joints[path[j]].axis))!=0){invariant[k]=false;break;}
+    }
+}
+inline double projected_travel_motion(Vec3 axis,const std::vector<TravelJoint>& joints,
+        const std::vector<double>& weights,const std::vector<double>& half,const std::vector<bool>& invariant){
+    double movement=0;
+    for(std::size_t i=0;i<joints.size();++i){
+        const auto factor=invariant[i]?std::min(1.0,norm(cross(axis,joints[i].axis))+1e-12):1.0;
+        movement+=weights[i]*half[i]*factor;
+    }
+    return movement;
 }
 inline bool exact_travel_overlap(const ClearanceShape& a,const ClearanceShape& b,
         const std::vector<TravelTransform>& pose){
@@ -95,6 +121,9 @@ inline std::optional<ArticulationClearance> scan_articulation_clearance(const Ar
         auto weights=travel_motion_radii(g.joints,ap,a.envelope,shared);
         const auto other=travel_motion_radii(g.joints,bp,b.envelope,shared);
         std::vector<double> center(n),half(n);
+        std::vector<bool> invariant(n);
+        travel_invariant_axes(g.joints,ap,shared,invariant);
+        travel_invariant_axes(g.joints,bp,shared,invariant);
         for(std::size_t i=0;i<n;++i){weights[i]+=other[i];if(weights[i]>0)half[i]=1;}
         const auto visit=[&](auto&& self,unsigned depth)->ClearanceResult{
             if(report.evaluations>=budget){report.budget_limited=true;return ClearanceResult::unresolved;}
@@ -102,13 +131,14 @@ inline std::optional<ArticulationClearance> scan_articulation_clearance(const Ar
             const auto pose=travel_pose_fraction(g.groups,g.root,g.joints,center);
             if(!pose)return ClearanceResult::unresolved;
             if(exact_travel_overlap(a,b,*pose))return ClearanceResult::blocked;
-            double movement=0,largest=0;std::size_t split=0;
+            double largest=0;std::size_t split=0;
             for(std::size_t i=0;i<n;++i){
-                const auto term=weights[i]*half[i];movement+=term;
+                const auto term=weights[i]*half[i];
                 if(term>largest){largest=term;split=i;}
             }
             if(largest==0)return ClearanceResult::clear; // constant relative pose
-            if(interval_separated((*pose)[a.group].shape(a.envelope),(*pose)[b.group].shape(b.envelope),movement))
+            if(interval_separated_projected((*pose)[a.group].shape(a.envelope),(*pose)[b.group].shape(b.envelope),
+                [&](Vec3 axis){return projected_travel_motion(axis,g.joints,weights,half,invariant);}))
                 return ClearanceResult::clear;
             if(depth==max_depth){report.depth_limited=true;return ClearanceResult::unresolved;}
             const auto old_center=center[split],old_half=half[split];

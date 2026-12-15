@@ -43,6 +43,22 @@ int main(){
         check(!en::travel_pose_fraction(3,0,g.joints,{0.5,2}),"fraction beyond stop rejected");
         g.solids.front().shape.half.x=-1;
         check(!en::scan_articulation_clearance(g),"invalid envelope rejected");
+        // Wide rotations around parallel X axes leave the X projection
+        // fixed, even with long arms. Certify the lateral gap at depth zero.
+        en::ArticulationGeometry parallel{3,0,
+            {{0,1,1,2,{-1,0,0},{1,0,0},half_pi},{0,2,3,4,{1,0,0},{-1,0,0},half_pi}},
+            {{1,10,{{-1,0,10},{0.5,0.5,0.5}}},{2,11,{{1,0,10},{0.5,0.5,0.5}}}},{}};
+        proof=en::scan_articulation_clearance(parallel,50000,0);
+        check(proof&&proof->clear_pairs==1&&proof->evaluations==1,"parallel axes preserve lateral gap");
+        parallel.joints[1].axis={0,1,0};
+        proof=en::scan_articulation_clearance(parallel,50000,0);
+        check(proof&&proof->unresolved_pairs==1,"nonparallel motion cannot claim fixed lateral gap");
+        std::vector<bool> invariant(2);
+        en::travel_invariant_axes(g.joints,{0,1},0,invariant);
+        check(invariant[0]&&!invariant[1],"nonparallel ancestor rotates descendant axis");
+        invariant.assign(2,false);
+        en::travel_invariant_axes(g.joints,{0,1},1,invariant);
+        check(!invariant[0]&&invariant[1],"fixed common ancestor removed from bound");
     }
     {
         const double half_pi=std::acos(-1.0)*0.5;
@@ -238,12 +254,25 @@ int main(){
             ++guided;check(wheel.driven&&wheel.explicit_hub&&wheel.steer_factor==-1&&knuckles.contains(wheel.owner),"local driven rear steering wheel");
         }
         check(guided==2,"two guided wheels");
+        unsigned batteries=0;
+        for(const auto& part:copy.blocks.parts)if(part.kind=="battery_light"){
+            ++batteries;
+            check(part.anchor.y==0&&part.anchor.z==-4,"in-line battery clears passive pivot");
+            auto pivot=std::find_if(copy.blocks.parts.begin(),copy.blocks.parts.end(),[&](const auto& p){
+                return p.kind=="steering_pivot"&&p.anchor==cv::domain::Cell{part.anchor.x,0,-5};
+            });
+            check(pivot!=copy.blocks.parts.end()&&v->part_owner(part.id)==v->part_owner(pivot->id),"battery directly powers pivot on arm");
+        }
+        check(batteries==2,"two local steering batteries");
+        double steering_energy=0,steering_work=0;
         for(int tick=0;tick<30;++tick){
             auto report=v->step(1.0/120,{0.25,0.5,false});
             check(report&&report->motor_force>0,"guided steering runtime");
             for(const auto& wheel:v->wheels())if(wheel.physical_steering)
                 check(wheel.angle==0&&wheel.drive_request>0,"real wheel group propulsion without proxy yaw");
+            for(const auto& m:v->mechanism_states()){steering_energy+=m.energy;steering_work+=m.work;}
         }
+        check(steering_energy>0&&steering_work>0,"both energy and mechanical work required for steering");
         for(const auto& m:v->mechanism_states())check(m.automatic&&m.target<0&&m.work<=m.energy*actuator_joules_per_energy+1e-7,"rear opposite funded steering");
         check(v->mechanism_states().size()==2,"both steering joints survive");
         for(const auto& joint:v->world().actuators())check(!joint.broken,"guided joint intact");
@@ -307,6 +336,7 @@ int main(){
                  <<" max_speed_mps="<<max_speed<<" min_up="<<min_up<<" rear_angle_rad="<<max_rear_angle
                  <<" final_speed_mps="<<norm(v->body().velocity())<<'\n';
         check(broken_ticks==0&&all_contact_ticks>=600&&min_up>0.9&&max_speed>0.3,"stock flat gravel load baseline");
+        if(std::string_view(key)=="guided_steering")check(max_rear_angle>0.04,"loaded steering actually moves");
         // Terrain under the entire chassis: a shallow staggered pair of
         // ridges, not a teleported vehicle or a synthetic wheel force.
         std::vector<double> heights;

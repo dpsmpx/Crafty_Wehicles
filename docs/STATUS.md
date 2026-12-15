@@ -168,3 +168,6 @@ SUS-05B3b2b1 exact SHA adcbdb8 CI 49603737170 success 4/4; integrated main. UX-A
 
 
 UX-ABOUT / SUS-05B3b2b2a exact SHA 1d80950 CI 49610517997 success 4/4; integrated main. Signed candidate actual notices checked, Linux missing full referenced license texts corrected in pending UX-ABOUT2. Guided steering detected motor #27/#31 overlap; B3b2b2b changes stock motor and battery placement, adds conflict regression, unresolved pair IDs and uneven-ground telemetry. CI pending.
+
+
+CI 49620777248 / e4e86db failed engineering on battery/hinge conflicts; Android/Windows passed, candidate skipped, main remains 1d80950. Corrected inline battery placement with direct pivot power, preserved strict interference gate, added steering energy/work regression and projected interval bounds for invariant axes. Independent rear uneven baseline measured (939/960 support, no breaks). New CI pending.
