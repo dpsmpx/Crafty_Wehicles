@@ -4,6 +4,75 @@
 using namespace cv::physics;
 using namespace cv::play;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
+// Independent pre-OPT-45 ray implementation for exact pass/fail parity.
+static bool reference_terrain_clear(const Ground& ground,Vec3 a,Vec3 b){
+    if(!finite(a)||!finite(b)||!finite(b-a))return false;
+    if(!ground.field)return true;
+    const auto& f=*ground.field;
+    const auto delta=b-a;
+    const auto within=[&](Vec3 p){
+        return p.x>=f.x_origin()&&p.z>=f.z_origin()&&
+            p.x<=f.x_origin()+double(f.width()-1)*f.spacing()&&
+            p.z<=f.z_origin()+double(f.depth()-1)*f.spacing();
+    };
+    if(!within(a)||!within(b)||ground.water.size()>max_water_regions)return false;
+    const auto acceptable=[&](Vec3 p){
+        const auto water=ground.water_at(p);
+        return ground.sample(p).normal.y>=nav_min_normal_y&&(!water||water->depth<=nav_max_water_depth);
+    };
+    if(!acceptable(a)||!acceptable(b))return false;
+    std::array<double,2*Heightfield::max_dimension+4*max_water_regions+2> cuts;
+    std::size_t count=0;cuts[count++]=0;cuts[count++]=1;
+    const auto cut=[&](double start,double d,double value){
+        if(d==0)return;
+        const double t=(value-start)/d;
+        if(t>0&&t<1)cuts[count++]=t;
+    };
+    const auto grid=[&](double start,double d,double origin,std::size_t n){
+        if(d==0)return;
+        const double spacing=f.spacing();
+        const auto first=static_cast<std::size_t>(std::ceil(std::clamp((std::min(start,start+d)-origin)/spacing,0.0,double(n-1))));
+        const auto last=static_cast<std::size_t>(std::floor(std::clamp((std::max(start,start+d)-origin)/spacing,0.0,double(n-1))));
+        for(auto i=first;i<=last;++i)cut(start,d,origin+double(i)*spacing);
+    };
+    grid(a.x,delta.x,f.x_origin(),f.width());
+    grid(a.z,delta.z,f.z_origin(),f.depth());
+    for(const auto& w:ground.water){
+        cut(a.x,delta.x,w.x_min);cut(a.x,delta.x,w.x_max);
+        cut(a.z,delta.z,w.z_min);cut(a.z,delta.z,w.z_max);
+    }
+    std::sort(cuts.begin(),cuts.begin()+static_cast<std::ptrdiff_t>(count));
+    const auto point=[&](double t){return a+delta*t;};
+    const auto u=[&](Vec3 p){return (p.x-f.x_origin())/f.spacing();};
+    const auto v=[&](Vec3 p){return (p.z-f.z_origin())/f.spacing();};
+    const auto interval=[&](double lo,double hi){
+        if(hi<=lo)return true;
+        const auto mid=point((lo+hi)*0.5);
+        if(ground.sample(mid).normal.y<nav_min_normal_y)return false;
+        // Bed height is linear on this triangle, so its minimum over
+        // the water-clipped segment is at an endpoint.
+        for(const auto& w:ground.water){
+            if(mid.x<w.x_min||mid.x>w.x_max||mid.z<w.z_min||mid.z>w.z_max)continue;
+            const double bed=std::min(ground.sample(point(lo)).height,ground.sample(point(hi)).height);
+            if(w.level-bed>nav_max_water_depth)return false;
+        }
+        return true;
+    };
+    for(std::size_t i=1;i<count;++i){
+        const double lo=cuts[i-1],hi=cuts[i];
+        if(hi<=lo)continue;
+        const auto mid=point((lo+hi)*0.5);
+        const auto ix=std::min(std::floor(std::max(0.0,u(mid))),double(f.width()-2));
+        const auto iz=std::min(std::floor(std::max(0.0,v(mid))),double(f.depth()-2));
+        const auto diagonal=[&](double t){const auto p=point(t);return u(p)+v(p)-ix-iz-1;};
+        const double da=diagonal(lo),db=diagonal(hi);
+        if((da<0&&db>0)||(da>0&&db<0)){
+            const double split=lo+(hi-lo)*(-da/(db-da));
+            if(!interval(lo,split)||!interval(split,hi))return false;
+        }else if(!interval(lo,hi))return false;
+    }
+    return true;
+}
 int main(){
     check(match_result(1,0,false)==MatchResult::win&&match_result(0,1,false)==MatchResult::loss&&
           match_result(0,0,false)==MatchResult::draw&&match_result(1,1,true)==MatchResult::draw&&
@@ -190,6 +259,27 @@ int main(){
     check(!nav_terrain_clear(ridge,{-12,0,0},{12,0,0}),"steep slopes block crossing");
     check(nav_terrain_clear(ridge,{-20,0,-10},{-20,0,10}),"level route allowed");
     check(!navigation_waypoint({-12,0,0},{12,0,0},{},navigation_area(ridge),&ridge),"sealed ridge barrier");
+    {
+        const std::array<Vec3,12> points{{{-128,0,-128},{128,0,128},{-12,0,0},{12,0,0},
+            {0,0,-12},{0,0,12},{-8,0,-0.1},{8,0,0.15},{0,0,0},{0,0,129},
+            {-4,2,4},{4,-2,-4}}};
+        Ground shared_edge=lake;
+        shared_edge.water={{-8,-8,0,8,0.35},{0,-8,8,8,0.36}};
+        Ground raised=shared_edge;raised.height=0.01;
+        Ground dry=lake;dry.water.clear();
+        Ground shallow=lake;shallow.water.front().level=0.2;
+        Ground narrow=lake;narrow.water={{-8,-0.1,8,0.15,1}};
+        Ground sloped=ridge;sloped.water={{-8,-8,8,8,1}};
+        check(shared_edge.valid()&&raised.valid()&&sloped.valid(),"terrain parity fixtures valid");
+        const std::array<const Ground*,8> grounds{{&lake,&ridge,&shared_edge,&raised,&dry,&shallow,&narrow,&sloped}};
+        for(const auto* ground:grounds)for(auto from:points)for(auto to:points)
+            check(nav_terrain_clear(*ground,from,to)==reference_terrain_clear(*ground,from,to),"terrain ray legacy parity");
+        const auto nan=std::numeric_limits<double>::quiet_NaN();
+        check(!nav_terrain_clear(lake,{nan,0,0},{0,0,0}),"nonfinite terrain endpoint rejected");
+        const auto huge=std::numeric_limits<double>::max();
+        check(!nav_terrain_clear(Ground{}, {huge,0,0},{-huge,0,0}),"nonfinite delta rejected on flat ground");
+        check(nav_terrain_clear(Ground{},{0,0,0},{1,0,1}),"flat ground unchanged");
+    }
     auto direct=navigation_waypoint({0,0,0},{4,0,4},{});
     check(direct&&direct->x==4&&direct->z==4,"direct route");
     check(nav_escape_clear({2,0,0},{6,0,0},wall),"escape expanded obstacle");

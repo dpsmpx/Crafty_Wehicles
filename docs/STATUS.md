@@ -134,3 +134,5 @@ OPT-40 CI 49474976489 and OPT-41 CI 49476121941 success (4/4 each), main fast-fo
 OPT-42 CI 49488139715 success (4/4), main 74427a7; all 87 branch tips checked, no open PR. Candidate 16855640637 ZIP 14,271,268 B. OPT-43 terrain and audio decode/encode allocations pending CI; physical acceptance pending.
 
 OPT-43 CI 49493222506 success (4/4), main 48403a8; all 88 branch tips checked, no open PR. Candidate 16857645736 ZIP 14,271,873 B. OPT-44 navigation optimization pending CI; physical acceptance pending.
+
+OPT-45 based on parallel OPT-44 301a9c8 (CI 49498797443 in progress); main remains 48403a8. Avoided publishing overlapping obstacle changes. OPT-45 terrain sampling and 1152 legacy-ray comparisons pending CI. No device performance claims.

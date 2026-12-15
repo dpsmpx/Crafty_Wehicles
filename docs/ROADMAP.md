@@ -83,3 +83,5 @@ CV-OPT-42: native replay archive packing and frame allocation improvements. OPT-
 CV-OPT-43: bounded terrain decoding and audio export allocation; OPT-42 green and integrated, OPT-43 pending CI.
 
 CV-OPT-44: navigation ray and obstacle allocation improvements, stable ownership traversal. OPT-43 green and integrated; OPT-44 pending CI.
+
+CV-OPT-45: native terrain ray sampling and exact legacy parity; stacked on parallel OPT-44 pending CI. No release or RuStore changes.

@@ -62,19 +62,24 @@ inline bool navigation_uses_terrain(const Ground& ground){
 // model. Test each crossed planar triangle and finite water rectangle.
 inline constexpr double nav_min_normal_y=0.82,nav_max_water_depth=0.35;
 inline bool nav_terrain_clear(const Ground& ground,Vec3 a,Vec3 b){
-    if(!finite(a)||!finite(b)||!finite(b-a))return false;
+    if(!finite(a)||!finite(b))return false;
+    const auto delta=b-a;
+    if(!finite(delta))return false;
     if(!ground.field)return true;
     const auto& f=*ground.field;
-    const auto delta=b-a;
+    const auto x0=f.x_origin(),z0=f.z_origin(),spacing=f.spacing();
+    const auto nx=f.width(),nz=f.depth();
+    const auto x1=x0+double(nx-1)*spacing,z1=z0+double(nz-1)*spacing;
     const auto within=[&](Vec3 p){
-        return p.x>=f.x_origin()&&p.z>=f.z_origin()&&
-            p.x<=f.x_origin()+double(f.width()-1)*f.spacing()&&
-            p.z<=f.z_origin()+double(f.depth()-1)*f.spacing();
+        return p.x>=x0&&p.z>=z0&&p.x<=x1&&p.z<=z1;
     };
     if(!within(a)||!within(b)||ground.water.size()>max_water_regions)return false;
     const auto acceptable=[&](Vec3 p){
-        const auto water=ground.water_at(p);
-        return ground.sample(p).normal.y>=nav_min_normal_y&&(!water||water->depth<=nav_max_water_depth);
+        // One triangle sample supplies both slope and bed elevation.
+        const auto sample=ground.sample(p);
+        if(sample.normal.y<nav_min_normal_y)return false;
+        const auto water=ground.water_at_bed(p,sample.height);
+        return sample.normal.y>=nav_min_normal_y&&(!water||water->depth<=nav_max_water_depth);
     };
     if(!acceptable(a)||!acceptable(b))return false;
     std::array<double,2*Heightfield::max_dimension+4*max_water_regions+2> cuts;
@@ -86,31 +91,31 @@ inline bool nav_terrain_clear(const Ground& ground,Vec3 a,Vec3 b){
     };
     const auto grid=[&](double start,double d,double origin,std::size_t n){
         if(d==0)return;
-        const double spacing=f.spacing();
         const auto first=static_cast<std::size_t>(std::ceil(std::clamp((std::min(start,start+d)-origin)/spacing,0.0,double(n-1))));
         const auto last=static_cast<std::size_t>(std::floor(std::clamp((std::max(start,start+d)-origin)/spacing,0.0,double(n-1))));
         for(auto i=first;i<=last;++i)cut(start,d,origin+double(i)*spacing);
     };
-    grid(a.x,delta.x,f.x_origin(),f.width());
-    grid(a.z,delta.z,f.z_origin(),f.depth());
+    grid(a.x,delta.x,x0,nx);
+    grid(a.z,delta.z,z0,nz);
     for(const auto& w:ground.water){
         cut(a.x,delta.x,w.x_min);cut(a.x,delta.x,w.x_max);
         cut(a.z,delta.z,w.z_min);cut(a.z,delta.z,w.z_max);
     }
     std::sort(cuts.begin(),cuts.begin()+static_cast<std::ptrdiff_t>(count));
     const auto point=[&](double t){return a+delta*t;};
-    const auto u=[&](Vec3 p){return (p.x-f.x_origin())/f.spacing();};
-    const auto v=[&](Vec3 p){return (p.z-f.z_origin())/f.spacing();};
+    const auto u=[&](Vec3 p){return (p.x-x0)/spacing;};
+    const auto v=[&](Vec3 p){return (p.z-z0)/spacing;};
     const auto interval=[&](double lo,double hi){
         if(hi<=lo)return true;
         const auto mid=point((lo+hi)*0.5);
         if(ground.sample(mid).normal.y<nav_min_normal_y)return false;
         // Bed height is linear on this triangle, so its minimum over
         // the water-clipped segment is at an endpoint.
+        std::optional<double> bed;
         for(const auto& w:ground.water){
             if(mid.x<w.x_min||mid.x>w.x_max||mid.z<w.z_min||mid.z>w.z_max)continue;
-            const double bed=std::min(ground.sample(point(lo)).height,ground.sample(point(hi)).height);
-            if(w.level-bed>nav_max_water_depth)return false;
+            if(!bed)bed=std::min(ground.height_at(point(lo)),ground.height_at(point(hi)));
+            if(w.level-*bed>nav_max_water_depth)return false;
         }
         return true;
     };
@@ -118,8 +123,8 @@ inline bool nav_terrain_clear(const Ground& ground,Vec3 a,Vec3 b){
         const double lo=cuts[i-1],hi=cuts[i];
         if(hi<=lo)continue;
         const auto mid=point((lo+hi)*0.5);
-        const auto ix=std::min(std::floor(std::max(0.0,u(mid))),double(f.width()-2));
-        const auto iz=std::min(std::floor(std::max(0.0,v(mid))),double(f.depth()-2));
+        const auto ix=std::min(std::floor(std::max(0.0,u(mid))),double(nx-2));
+        const auto iz=std::min(std::floor(std::max(0.0,v(mid))),double(nz-2));
         const auto diagonal=[&](double t){const auto p=point(t);return u(p)+v(p)-ix-iz-1;};
         const double da=diagonal(lo),db=diagonal(hi);
         if((da<0&&db>0)||(da>0&&db<0)){
@@ -191,7 +196,8 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
     std::fill_n(parent.begin(),count,-1);
     // Find a reachable start cell near the actual continuous position.
     int start=-1;double distance=1e30;
-    const double radius=1.5*std::max(dx,dz);
+    const double grid_step=std::max(dx,dz);
+    const double radius=1.5*grid_step;
     // Only the local index rectangle can contain an admissible start.
     // A one-cell cushion retains boundary candidates despite rounding.
     // Iterate in original row-major order to preserve exact tie breaking.
@@ -215,7 +221,7 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
         if(stats)++stats->visited_nodes;
         const int i=queue[read++];const auto p=point(i);
         // Avoid testing thousands of long terrain rays during BFS.
-        if((!terrain||std::hypot(p.x-to.x,p.z-to.z)<=3*std::max(dx,dz))&&clear(p,to)){finish=i;break;}
+        if((!terrain||std::hypot(p.x-to.x,p.z-to.z)<=3*grid_step)&&clear(p,to)){finish=i;break;}
         for(unsigned direction=0;direction<steps.size();++direction){
             const auto& s=steps[direction];
             const int x=i%nx+s[0],z=i/nx+s[1];
@@ -392,8 +398,9 @@ struct BotNavigation {
         if(tick%10==0||!recovery.tracking){
             auto heading=rotate(v.body().pose().rotation,{0,0,1});heading.y=0;
             rear_clear=false;
-            if(norm(heading)>1e-6){
-                const auto rear=center-heading*(4.0/norm(heading));
+            const auto length=norm(heading);
+            if(length>1e-6){
+                const auto rear=center-heading*(4.0/length);
                 const auto& ground=arena.ground();
                 rear_clear=nav_escape_clear(center,rear,navigation_obstacles(arena,v))&&
                     (!navigation_uses_terrain(ground)||(navigation_area(ground).contains(rear)&&nav_terrain_clear(ground,center,rear)));
