@@ -63,6 +63,7 @@ final class UiLanguageBase3 {
         RU.put("Apply","Применить");
         RU.put("Cancel","Отмена");
         RU.put("Close","Закрыть");
+        RU.put("About","О программе");
         RU.put("OK","ОК");
         RU.put("Copy","Копировать");
         RU.put("Save","Сохранить");
@@ -200,6 +201,7 @@ final class UiLanguageBase3 {
         RU.put("Continuous unresolved pairs","Пары без полного подтверждения свободного хода");
         RU.put("Interval evaluations","Проверено интервалов");
         RU.put("Blocked part pairs","Пары пересекающихся деталей");
+        RU.put("Blocked wheel / part pairs","Пары пересекающихся колёс и деталей");
         RU.put("Continuous blocked wheels","Колёса с обнаруженными пересечениями");
         RU.put("Continuous unresolved wheels","Колёса с неподтверждённым ходом");
         RU.put("Interval refinement limit reached","Достигнут предел уточнения интервалов");

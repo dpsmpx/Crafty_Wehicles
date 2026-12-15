@@ -109,6 +109,8 @@ inline std::string design_report(const Design& design){
                 for(auto [a,b]:proof.blocked_parts)report+=" #"+std::to_string(a)+"/#"+std::to_string(b);
                 report+="\nContinuous blocked wheels: "+std::to_string(proof.blocked_wheels.size());
                 for(auto id:proof.blocked_wheels)report+=" #"+std::to_string(id);
+                report+="\nBlocked wheel / part pairs: "+std::to_string(proof.blocked_wheel_parts.size());
+                for(auto [wheel,part]:proof.blocked_wheel_parts)report+=" #"+std::to_string(wheel)+"/#"+std::to_string(part);
                 report+="\nContinuous unresolved wheels: "+std::to_string(proof.unresolved_wheels.size());
                 for(auto id:proof.unresolved_wheels)report+=" #"+std::to_string(id);
                 if(proof.budget_limited||proof.depth_limited)report+="\nArticulation warning: Interval refinement limit reached";

@@ -18,6 +18,7 @@ final class ServerLanguage {
         RU.put("Players","Игроки");
         RU.put("History","История");
         RU.put("Settings","Настройки");
+        RU.put("About","О программе");
         RU.put("Selected","Выбрано");
         RU.put("Running","Работает");
         RU.put("Room configuration","Настройки комнаты");

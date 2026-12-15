@@ -16,9 +16,8 @@ mapfile -t classes < <(find build/native-android/server-classes -name '*.class')
 "$sdk/d8" --min-api 24 --lib "$jar" --output "$work/dex" "${classes[@]}"
 "$sdk/aapt2" link -I "$jar" --manifest native_engine/android-server/AndroidManifest.xml -o "$work/unsigned.apk"
 (cd "$work/dex" && zip -q "$work/unsigned.apk" classes.dex)
-mkdir -p "$work/assets/licenses"
-cp build/openssl-android/LICENSE.txt "$work/assets/licenses/OpenSSL.txt"
-(cd "$work" && zip -q "$work/unsigned.apk" assets/licenses/OpenSSL.txt)
+bash native_engine/tools/stage_android_notices.sh "$work/assets/licenses"
+(cd "$work" && zip -q "$work/unsigned.apk" assets/licenses/OpenSSL.txt assets/licenses/NDK-toolchain.txt assets/licenses/NDK.txt assets/licenses/components.properties)
 (cd "$work" && zip -q "$work/unsigned.apk" lib/arm64-v8a/libcv_server.so)
 "$sdk/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
 for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
@@ -37,6 +36,9 @@ actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$work/verify.tx
 "$sdk/aapt" dump badging "$out/CraftyVehicles-native-server.apk" > "$out/badging.txt"
 grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.server' versionCode='5' versionName='0\.1\.4'" "$out/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$out/badging.txt"
+for asset in OpenSSL.txt NDK-toolchain.txt NDK.txt components.properties; do
+    unzip -p "$out/CraftyVehicles-native-server.apk" "assets/licenses/$asset" | cmp - "$work/assets/licenses/$asset"
+done
 printf 'Certificate SHA-256: %s\n' "$actual" > "$out/signing-certificate.txt"
 (cd "$out" && sha256sum CraftyVehicles-native-server.apk > SHA256SUMS.txt)
 echo "Standalone Android server signed and verified."

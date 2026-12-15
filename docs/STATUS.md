@@ -162,3 +162,6 @@ SUS-05B3b1 exact SHA ec98700 CI 49595093881 success 4/4; integrated main. B3b2a 
 
 
 SUS-05B3b2a exact SHA c6cda6a CI 49598976276 success 4/4; integrated main. B3b2b1 adds bounded continuous interval clearance, explicit unresolved results and conflict IDs; CI pending. No release.
+
+
+SUS-05B3b2b1 exact SHA adcbdb8 CI 49603737170 success 4/4; integrated main. UX-ABOUT plus SUS-05B3b2b2a: offline About in game/server, original OpenSSL/NDK notices and version metadata checked after signing, measured conflict inventory and flat-gravel load baseline, CI pending. No release.

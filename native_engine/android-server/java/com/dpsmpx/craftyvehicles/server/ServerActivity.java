@@ -334,6 +334,8 @@ public final class ServerActivity extends Activity {
         });
         LinearLayout settings=pages[3];heading(settings,"General");
         button(settings,"Language",v->languageDialog());
+        button(settings,"About",v->com.dpsmpx.craftyvehicles.ui.AboutDialog.show(this,
+            ServerLanguage.russian(ServerLanguage.effective(ServerLanguage.choice(),java.util.Locale.getDefault())),true));
         permissionSummary=note(settings,null);
         if(Build.VERSION.SDK_INT>=33)button(settings,"Request notification permission",v->{if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},75);});
         heading(settings,"Diagnostics");

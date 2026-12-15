@@ -16,10 +16,9 @@ mapfile -t classes < <(find build/native-android/classes -name '*.class')
 "$sdk/d8" --release --min-api 24 --lib "$jar" --output "$work/dex" "${classes[@]}"
 "$sdk/aapt2" link -I "$jar" --manifest native_engine/android/AndroidManifest.xml -o "$work/unsigned.apk"
 (cd "$work/dex" && zip -q "$work/unsigned.apk" classes.dex)
-mkdir -p "$work/assets/licenses"
-cp build/openssl-android/LICENSE.txt "$work/assets/licenses/OpenSSL.txt"
+bash native_engine/tools/stage_android_notices.sh "$work/assets/licenses"
 printf 'source=%s ci_run=%s channel=native-preview native_build=Release dex=release\n' "${GITHUB_SHA:-unknown}" "${GITHUB_RUN_ID:-local}" > "$work/assets/build-info.txt"
-(cd "$work" && zip -q "$work/unsigned.apk" assets/licenses/OpenSSL.txt assets/build-info.txt)
+(cd "$work" && zip -q "$work/unsigned.apk" assets/licenses/OpenSSL.txt assets/licenses/NDK-toolchain.txt assets/licenses/NDK.txt assets/licenses/components.properties assets/build-info.txt)
 (cd "$work" && zip -q "$work/unsigned.apk" lib/arm64-v8a/libcv_native.so)
 "$sdk/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
 for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
@@ -40,6 +39,9 @@ grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.nativepreview' versionCode
 grep -Fx "native-code: 'arm64-v8a'" "$out/badging.txt"
 if grep -q "^application-debuggable" "$out/badging.txt"; then echo "::error::Preview must not be debuggable"; exit 1; fi
 unzip -p "$out/CraftyVehicles-native-preview.apk" assets/build-info.txt | cmp - "$work/assets/build-info.txt"
+for asset in OpenSSL.txt NDK-toolchain.txt NDK.txt components.properties; do
+    unzip -p "$out/CraftyVehicles-native-preview.apk" "assets/licenses/$asset" | cmp - "$work/assets/licenses/$asset"
+done
 printf 'Certificate SHA-256: %s\n' "$actual" > "$out/signing-certificate.txt"
 (cd "$out" && sha256sum CraftyVehicles-native-preview.apk > SHA256SUMS.txt)
 echo "Standalone native preview signed and verified."

@@ -31,7 +31,7 @@ int main(){
         WheelState w;w.id=99;w.mount={2,0,0};w.rest=0.1;w.travel=0.025;
         g.wheels={{1,w}};
         proof=en::scan_articulation_clearance(g);
-        check(proof&&proof->blocked_wheels.contains(99),"intermediate wheel stroke overlap");
+        check(proof&&proof->blocked_wheels.contains(99)&&proof->blocked_wheel_parts.contains({99,10}),"intermediate wheel stroke overlap with part identity");
         // Common ancestor motion cannot change a pair's separation.
         g.groups=3;g.joints.push_back({1,2,3,4,{1,0,0},{1,0,0},half_pi});
         g.wheels.clear();g.solids={{1,10,{{1,0,0},{0.1,0.1,0.1}}},
@@ -258,6 +258,49 @@ int main(){
               report.find("no continuous clearance guarantee")!=std::string::npos,"honest travel report");
         check(cv::editor::compare_designs(copy,copy).find("Articulated group overlaps")!=std::string::npos,"travel comparison");
         check(copy==*d,"travel inspection leaves draft unchanged");
+    }
+    // Measured exploratory acceptance, not a declaration of road readiness.
+    // Preserve actual failures in the output instead of tuning limits blindly.
+    for(auto key:{"independent_rear","guided_steering"}){
+        auto d=en::preset(key);check(bool(d),"suspension road fixture");
+        const auto diag=en::inspect(*d);check(diag&&diag->articulation_clearance,"suspension conflict inventory");
+        const auto& proof=*diag->articulation_clearance;
+        const auto name=[&](auto id){
+            for(const auto& p:d->blocks.parts)if(p.id==id)return p.kind;
+            return std::string("unknown");
+        };
+        std::cout<<"SUS-CLEARANCE "<<key<<" clear="<<proof.clear_pairs<<" blocked="<<proof.blocked_pairs
+                 <<" unresolved="<<proof.unresolved_pairs<<" evaluations="<<proof.evaluations<<'\n';
+        for(auto [a,b]:proof.blocked_parts)std::cout<<"SUS-PART "<<key<<" #"<<a<<" "<<name(a)<<" / #"<<b<<" "<<name(b)<<'\n';
+        for(auto [a,b]:proof.blocked_wheel_parts)std::cout<<"SUS-WHEEL "<<key<<" #"<<a<<" "<<name(a)<<" / #"<<b<<" "<<name(b)<<'\n';
+        auto v=Vehicle::create_hybrid(*d);check(bool(v),"road runtime");
+        Ground gravel;gravel.base=Surface::gravel;
+        unsigned loaded_ticks=0,all_contact_ticks=0,broken_ticks=0;
+        double max_speed=0,min_up=1,max_rear_angle=0;
+        for(int i=0;i<720;++i){
+            const DriverInput input=i<240?DriverInput{}:(i<600?DriverInput{0.35,i<420?0.35:-0.35,false}:DriverInput{0,0,true});
+            const auto report=v->step(1.0/120,input,gravel);
+            check(bool(report)&&std::isfinite(report->speed),"finite loaded suspension tick");
+            const double up=rotate(v->body().pose().rotation,{0,1,0}).y;
+            check(std::isfinite(up)&&finite(v->body().pose().center),"finite loaded chassis pose");
+            min_up=std::min(min_up,up);max_speed=std::max(max_speed,std::abs(report->speed));
+            unsigned contacts=0,explicit_contacts=0;
+            for(const auto& w:v->wheels())if(w.contact){++contacts;if(w.explicit_hub)++explicit_contacts;}
+            if(explicit_contacts)++loaded_ticks;
+            if(contacts==6)++all_contact_ticks;
+            bool broken=false;
+            for(const auto& joint:v->world().actuators())broken=broken||joint.broken;
+            for(const auto& link:v->world().springs())broken=broken||link.broken;
+            if(broken)++broken_ticks;
+            for(const auto& m:v->mechanism_states()){
+                check(std::isfinite(m.position),"finite loaded steering position");
+                max_rear_angle=std::max(max_rear_angle,std::abs(m.position));
+            }
+        }
+        std::cout<<"SUS-ROAD "<<key<<" ticks=720 explicit_contact_ticks="<<loaded_ticks
+                 <<" all_contact_ticks="<<all_contact_ticks<<" broken_ticks="<<broken_ticks
+                 <<" max_speed_mps="<<max_speed<<" min_up="<<min_up<<" rear_angle_rad="<<max_rear_angle
+                 <<" final_speed_mps="<<norm(v->body().velocity())<<'\n';
     }
     for(auto key:{"rover","tow","carrier","crane"}){
         auto d=en::preset(key);check(bool(d),key);

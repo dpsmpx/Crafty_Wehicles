@@ -1196,6 +1196,7 @@ public final class NativeActivity extends Activity {
                 menuAction(body,"Continue",()->closeMainMenu(),true);
                 menuRow(body,"Garage",()->menuGarage(()->{}),"Play",()->openPage(Page.PLAY));
                 menuRow(body,"Multiplayer",()->openPage(Page.MULTIPLAYER),"Career and lessons",()->openPage(Page.CAREER));
+                menuAction(body,"About",()->com.dpsmpx.craftyvehicles.ui.AboutDialog.show(this,russian,false),false);
                 menuNote(body,"Menu blocks driving input, not the live simulation. Returning to the garage ends the current run or connection.");
                 break;
             case PLAY:
@@ -3675,6 +3676,7 @@ public final class NativeActivity extends Activity {
                 menuNote(body,"Changes are staged until Apply. Back from a category keeps the draft.");
                 for(SettingsDraft.Category c:SettingsDraft.Category.values())if(c!=SettingsDraft.Category.OVERVIEW)
                     menuAction(body,settingsTitle(c),()->openSettingsCategory(c),false);
+                menuAction(body,"About",()->com.dpsmpx.craftyvehicles.ui.AboutDialog.show(this,russian,false),false);
                 break;
         }
         scroll.addView(body,new ScrollView.LayoutParams(-1,-2));shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));

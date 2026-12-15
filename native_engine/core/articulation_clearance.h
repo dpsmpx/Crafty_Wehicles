@@ -9,7 +9,7 @@ struct ArticulationClearance {
     std::size_t clear_pairs{},blocked_pairs{},unresolved_pairs{},evaluations{};
     bool budget_limited{},depth_limited{};
     std::set<PartId> blocked_wheels,unresolved_wheels;
-    std::set<std::pair<PartId,PartId>> blocked_parts;
+    std::set<std::pair<PartId,PartId>> blocked_parts,blocked_wheel_parts;
     std::set<std::pair<std::size_t,std::size_t>> blocked_groups,unresolved_groups;
 };
 struct ClearanceShape {
@@ -144,7 +144,10 @@ inline std::optional<ArticulationClearance> scan_articulation_clearance(const Ar
         const Box envelope{w.mount-Vec3{0,w.rest,0},{tire_half_width,w.radius+w.travel,w.radius}};
         for(const auto& solid:g.solids){
             const auto result=check_pair({item.group,envelope,&w},{solid.group,solid.shape,nullptr});count(result);
-            if(result==ClearanceResult::blocked)report.blocked_wheels.insert(w.id);
+            if(result==ClearanceResult::blocked){
+                report.blocked_wheels.insert(w.id);
+                if(solid.part)report.blocked_wheel_parts.emplace(w.id,solid.part);
+            }
             else if(result==ClearanceResult::unresolved)report.unresolved_wheels.insert(w.id);
         }
     }
