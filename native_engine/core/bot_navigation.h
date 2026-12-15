@@ -8,20 +8,28 @@ using namespace cv::physics;
 // obstacle bounds are expanded by the vehicle's conservative footprint.
 // No collision response, position update, or network authority here.
 struct NavRect {double x0{},z0{},x1{},z1{};};
-inline bool nav_intersects(Vec3 a,Vec3 b,const NavRect& r){
-    // Reject disjoint bounding boxes before the divisions in the slab test.
-    if(std::max(a.x,b.x)<r.x0||std::min(a.x,b.x)>r.x1||std::max(a.z,b.z)<r.z0||std::min(a.z,b.z)>r.z1)return false;
-    double lo=0,hi=1;
-    const auto clip=[&](double p,double q,double mn,double mx){
-        if(std::abs(q-p)<1e-9)return p>=mn&&p<=mx;
-        double u=(mn-p)/(q-p),v=(mx-p)/(q-p);
-        if(u>v)std::swap(u,v);
-        lo=std::max(lo,u);hi=std::min(hi,v);return lo<=hi;
-    };
-    return clip(a.x,b.x,r.x0,r.x1)&&clip(a.z,b.z,r.z0,r.z1);
-}
+struct NavSegment {
+    Vec3 a;
+    double dx,dz,x0,z0,x1,z1;
+    NavSegment(Vec3 from,Vec3 to):a(from),dx(to.x-from.x),dz(to.z-from.z),
+        x0(std::min(from.x,to.x)),z0(std::min(from.z,to.z)),x1(std::max(from.x,to.x)),z1(std::max(from.z,to.z)){}
+    bool intersects(const NavRect& r)const{
+        // Compute the segment bounds and differences once per ray, not once per rectangle.
+        if(x1<r.x0||x0>r.x1||z1<r.z0||z0>r.z1)return false;
+        double lo=0,hi=1;
+        const auto clip=[&](double p,double d,double mn,double mx){
+            if(std::abs(d)<1e-9)return p>=mn&&p<=mx;
+            double u=(mn-p)/d,v=(mx-p)/d;
+            if(u>v)std::swap(u,v);
+            lo=std::max(lo,u);hi=std::min(hi,v);return lo<=hi;
+        };
+        return clip(a.x,dx,r.x0,r.x1)&&clip(a.z,dz,r.z0,r.z1);
+    }
+};
+inline bool nav_intersects(Vec3 a,Vec3 b,const NavRect& r){return NavSegment(a,b).intersects(r);}
 inline bool nav_clear(Vec3 a,Vec3 b,const std::vector<NavRect>& obstacles){
-    for(const auto& r:obstacles)if(nav_intersects(a,b,r))return false;
+    const NavSegment segment(a,b);
+    for(const auto& r:obstacles)if(segment.intersects(r))return false;
     return true;
 }
 // Preserve the legacy 2 m grid and its tie order. Larger authored maps
@@ -231,17 +239,20 @@ inline std::optional<Vec3> navigation_waypoint(Vec3 from,Vec3 to,const std::vect
     }
     return std::nullopt;
 }
-inline std::vector<NavRect> navigation_obstacles(const Arena& arena,const Vehicle& vehicle,PlayerId ignore_target=0){
+inline void navigation_obstacles_into(std::vector<NavRect>& out,const Arena& arena,const Vehicle& vehicle,PlayerId ignore_target=0){
     const auto center=vehicle.body().pose().center;
     double clearance=2.2;
-    const auto own=vehicle.owned_bodies();
-    for(auto id:own)if(const auto* body=arena.world().body(id))
-        for(const auto& box:collider(*body).boxes){
-            const auto b=bounds(box);
-            clearance=std::max(clearance,std::hypot(std::max(std::abs(b.low.x-center.x),std::abs(b.high.x-center.x)),
-                std::max(std::abs(b.low.z-center.z),std::abs(b.high.z-center.z)))+0.3);
+    Compound shape;
+    std::vector<Aabb> shape_bounds;
+    vehicle.visit_owned_bodies([&](BodyId id){
+        if(const auto* body=arena.world().body(id)){
+            collider_into(shape,*body,body->pose(),&shape_bounds);
+            for(const auto& b:shape_bounds)
+                clearance=std::max(clearance,std::hypot(std::max(std::abs(b.low.x-center.x),std::abs(b.high.x-center.x)),
+                    std::max(std::abs(b.low.z-center.z),std::abs(b.high.z-center.z)))+0.3);
         }
-    std::vector<NavRect> out;
+    });
+    out.clear();
     const bool terrain_aware=navigation_uses_terrain(arena.ground());
     for(const auto& [id,box]:arena.world().obstacles()){
         (void)id;const auto b=bounds(box);
@@ -252,31 +263,32 @@ inline std::vector<NavRect> navigation_obstacles(const Arena& arena,const Vehicl
     // normal planning cadence. The pursuit target alone is exempt from
     // route blocking; the local stop policy still applies near that car.
     const auto* target=ignore_target?arena.vehicle(ignore_target):nullptr;
-    const auto ignored=target?target->owned_bodies():std::set<BodyId>{};
     for(const auto& [id,body]:arena.world().bodies()){
-        if(own.contains(id)||ignored.contains(id))continue;
-        const auto shape=collider(body);
+        if(vehicle.owns_body(id)||(target&&target->owns_body(id)))continue;
+        collider_into(shape,body,body.pose());
         if(shape.boxes.empty())continue;
-        auto b=bounds(shape.boxes.front());
-        for(const auto& box:shape.boxes)b=unite(b,bounds(box));
+        const auto& b=shape.bounds;
         if(!terrain_aware&&(b.high.y<0.25||b.low.y>center.y+2.5))continue;
         // Short lookahead expands the occupied rectangle along motion.
         const auto motion=body.velocity()*0.25;
         out.push_back({b.low.x-clearance+std::min(0.0,motion.x),b.low.z-clearance+std::min(0.0,motion.z),
             b.high.x+clearance+std::max(0.0,motion.x),b.high.z+clearance+std::max(0.0,motion.z)});
     }
-    return out;
+}
+inline std::vector<NavRect> navigation_obstacles(const Arena& arena,const Vehicle& vehicle,PlayerId ignore_target=0){
+    std::vector<NavRect> out;navigation_obstacles_into(out,arena,vehicle,ignore_target);return out;
 }
 inline bool nav_inside(Vec3 p,const NavRect& r){return p.x>=r.x0&&p.x<=r.x1&&p.z>=r.z0&&p.z<=r.z1;}
 // A conservative escape can leave an expanded clearance rectangle when
 // moving away from its center. It cannot enter any new rectangle.
 inline bool nav_escape_clear(Vec3 from,Vec3 to,const std::vector<NavRect>& obstacles){
+    const NavSegment segment(from,to);
     for(const auto& r:obstacles){
         if(nav_inside(from,r)){
             const Vec3 center{(r.x0+r.x1)*0.5,0,(r.z0+r.z1)*0.5};
             const Vec3 a{from.x-center.x,0,from.z-center.z},d{to.x-from.x,0,to.z-from.z};
             if(dot(a,d)<=0||nav_inside(to,r))return false;
-        }else if(nav_intersects(from,to,r))return false;
+        }else if(segment.intersects(r))return false;
     }
     return true;
 }
@@ -365,7 +377,7 @@ struct BotNavigation {
         if(tick>=next_plan||std::hypot(target.x-destination.x,target.z-destination.z)>3||
             (detour()&&std::hypot(waypoint->x-v.body().pose().center.x,waypoint->z-v.body().pose().center.z)<1.5)){
             destination=target;next_plan=tick+30;++plans;
-            obstacles=navigation_obstacles(arena,v,ignore_target);
+            navigation_obstacles_into(obstacles,arena,v,ignore_target);
             const auto& ground=arena.ground();
             NavSearchStats search;
             waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(ground),navigation_uses_terrain(ground)?&ground:nullptr,&search,cache);

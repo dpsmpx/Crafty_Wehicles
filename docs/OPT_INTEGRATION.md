@@ -90,3 +90,5 @@ OPT-41 prepared on OPT-40 c76ce59; OPT-40 CI 49474976489 still running, main 2e8
 OPT-40/41 integrated at 8309fd7 after CI 49474976489 and 49476121941 (4/4 each). All 86 branch tips included (70 recent, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49476121941/artifacts/16848968342) 14,271,920 B, five non-expired artifacts. OPT-42 pending CI.
 
 OPT-42 integrated at 74427a7 after CI 49488139715 (4/4). All 87 branch tips included (71 recent, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49488139715/artifacts/16855640637) 14,271,268 B; five non-expired artifacts. OPT-43 pending CI.
+
+OPT-43 integrated at 48403a8 after CI 49493222506 (4/4). All 88 branch tips included (72 recent, 16 compare), no open PR; non-force fast-forward. [Candidate](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/49493222506/artifacts/16857645736) 14,271,873 B; five non-expired artifacts. OPT-44 pending CI.

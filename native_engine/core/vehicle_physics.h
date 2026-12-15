@@ -683,8 +683,13 @@ public:
         return !transmission_.differential()&&w.steering?0.48*std::abs(w.steer_factor):0;
     }
     bool shift(int direction){return transmission_.shift(direction);}
+    bool owns_body(BodyId id)const{return clusters_.contains(id);}
+    // Visit stable cluster IDs without constructing a separate owning set.
+    template<class Visitor> void visit_owned_bodies(Visitor&& visit)const{
+        for(const auto& [id,g]:clusters_){(void)g;visit(id);}
+    }
     std::set<BodyId> owned_bodies()const{
-        std::set<BodyId> out;for(const auto& [id,g]:clusters_){(void)g;out.insert(id);}return out;
+        std::set<BodyId> out;visit_owned_bodies([&](BodyId id){out.insert(id);});return out;
     }
 private:
     bool join_world(const std::shared_ptr<World>& target){

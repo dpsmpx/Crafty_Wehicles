@@ -224,6 +224,67 @@ int main(){
     check(occupied.size()>ignored.size(),"other physical car is a navigation obstacle");
     check(!nav_clear(duel->vehicle().body().pose().center,enemy.body().pose().center,occupied),"dynamic destination occupied");
     check(nav_clear(duel->vehicle().body().pose().center,enemy.body().pose().center,ignored),"pursuit target exclusion");
+    {
+        const auto& arena=duel->arena();const auto& own=duel->vehicle();
+        const auto ids=own.owned_bodies();std::vector<BodyId> visited;
+        own.visit_owned_bodies([&](BodyId id){visited.push_back(id);});
+        check(visited==std::vector<BodyId>(ids.begin(),ids.end()),"owned visit stable order");
+        for(const auto& [id,body]:arena.world().bodies()){
+            (void)body;check(own.owns_body(id)==ids.contains(id),"owned membership parity");
+        }
+        // Independent legacy obstacle builder: exact original traversal and arithmetic.
+        const auto reference=[&](PlayerId excluded){
+            const auto center=own.body().pose().center;double clearance=2.2;
+            for(auto id:ids)if(const auto* body=arena.world().body(id))
+                for(const auto& box:collider(*body).boxes){
+                    const auto b=bounds(box);
+                    clearance=std::max(clearance,std::hypot(std::max(std::abs(b.low.x-center.x),std::abs(b.high.x-center.x)),
+                        std::max(std::abs(b.low.z-center.z),std::abs(b.high.z-center.z)))+0.3);
+                }
+            std::vector<NavRect> out;const bool terrain=navigation_uses_terrain(arena.ground());
+            for(const auto& [id,box]:arena.world().obstacles()){
+                (void)id;const auto b=bounds(box);
+                if(!terrain&&(b.high.y<0.25||b.low.y>center.y+2.5))continue;
+                out.push_back({b.low.x-clearance,b.low.z-clearance,b.high.x+clearance,b.high.z+clearance});
+            }
+            const auto* target=excluded?arena.vehicle(excluded):nullptr;
+            const auto skip=target?target->owned_bodies():std::set<BodyId>{};
+            for(const auto& [id,body]:arena.world().bodies()){
+                if(ids.contains(id)||skip.contains(id))continue;
+                const auto shape=collider(body);if(shape.boxes.empty())continue;
+                auto b=bounds(shape.boxes.front());for(const auto& box:shape.boxes)b=unite(b,bounds(box));
+                if(!terrain&&(b.high.y<0.25||b.low.y>center.y+2.5))continue;
+                const auto motion=body.velocity()*0.25;
+                out.push_back({b.low.x-clearance+std::min(0.0,motion.x),b.low.z-clearance+std::min(0.0,motion.z),
+                    b.high.x+clearance+std::max(0.0,motion.x),b.high.z+clearance+std::max(0.0,motion.z)});
+            }
+            return out;
+        };
+        const auto equal_rects=[](const std::vector<NavRect>& a,const std::vector<NavRect>& b){
+            return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](const NavRect& x,const NavRect& y){
+                return x.x0==y.x0&&x.z0==y.z0&&x.x1==y.x1&&x.z1==y.z1;
+            });
+        };
+        std::vector<NavRect> reused(1,NavRect{999,999,999,999});
+        navigation_obstacles_into(reused,arena,own);
+        check(equal_rects(reused,reference(0))&&equal_rects(reused,occupied),"reused obstacles match legacy");
+        const auto capacity=reused.capacity();
+        navigation_obstacles_into(reused,arena,own,2);
+        check(equal_rects(reused,reference(2))&&equal_rects(reused,ignored),"reused target exclusion");
+        check(reused.capacity()==capacity,"obstacle buffer retained");
+        navigation_obstacles_into(reused,arena,own,99);
+        check(equal_rects(reused,reference(99))&&equal_rects(reused,occupied),"unknown target does not exclude");
+        navigation_obstacles_into(reused,arena,own,1);
+        check(equal_rects(reused,occupied),"self target does not change obstacles");
+        check(reused.capacity()==capacity,"obstacle capacity after refill");
+        const NavRect unit{0,0,1,1};
+        check(NavSegment({0.5,0,-1},{0.5,0,2}).intersects(unit),"vertical slab");
+        check(!NavSegment({-0.1,0,-1},{-0.1,0,2}).intersects(unit),"parallel outside slab");
+        check(NavSegment({0,0,0},{0,0,0}).intersects(unit),"zero ray on corner");
+        check(!NavSegment({2,0,2},{2,0,2}).intersects(unit),"zero ray outside");
+        check(NavSegment({2,0,0.5},{-1,0,0.5}).intersects(unit),"reverse slab");
+        check(NavSegment({-1,0,1},{0,0,1}).intersects(unit),"inclusive endpoint");
+    }
     auto drive=bot_drive(duel->vehicle(),{0,1,0});check(drive.throttle>0&&std::abs(drive.steer)<0.1,"forward waypoint");
     check(duel->command("weapon_selected")=="Pulse requested","player activation");
     for(int i=0;i<120;++i)check(duel->tick({0,0,true}),"match tick");

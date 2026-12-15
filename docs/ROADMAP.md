@@ -81,3 +81,5 @@ CV-OPT-41: recovery preflight and failure-safe polling, reduce named-save payloa
 CV-OPT-42: native replay archive packing and frame allocation improvements. OPT-40/41 green and integrated; OPT-42 pending CI. No release or RuStore changes.
 
 CV-OPT-43: bounded terrain decoding and audio export allocation; OPT-42 green and integrated, OPT-43 pending CI.
+
+CV-OPT-44: navigation ray and obstacle allocation improvements, stable ownership traversal. OPT-43 green and integrated; OPT-44 pending CI.
