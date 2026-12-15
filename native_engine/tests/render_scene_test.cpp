@@ -50,6 +50,34 @@ int main(){
     render_culling_tests();
     render_gallery_tests();
     render_batch_tests();
+    {
+        // Side attachment, top attachment, mirrored and rotated wheel.
+        // The entire strut stays outside the axial tire slab, and the pin
+        // stops at the near hub face instead of entering the tread.
+        for(double sign:{-1.0,1.0})for(double angle:{0.0,0.6}){
+            const auto rotation=rotation_delta({0,1,0},angle);
+            const auto axle=rotate(rotation,{1,0,0});
+            const auto forward=rotate(rotation,{0,0,1});
+            const Vec3 center{2,3,4};
+            const Box tire{center,{0.49,0.16,0.49},{forward,axle,{0,1,0}},ShapeKind::prism24};
+            for(bool top:{false,true}){
+                const auto attachment=center+(top?Vec3{0,0.8,0}:axle*(sign*0.5)+Vec3{0,0.3,0});
+                const r::WheelMountVisual mount{attachment,center+Vec3{0,0.3,0},center};
+                const auto path=r::wheel_mount_path(mount,tire);
+                check(bool(path),"valid outside-tire route");
+                const auto projected=[&](Vec3 p){return std::abs(dot(p-center,axle));};
+                check(near(projected(path->tower),0.30)&&near(projected(path->knuckle),0.30)&&
+                      near(projected(path->face),0.16),"strut outside sidewall and pin ends at face");
+                if(!top)check(dot(path->knuckle-center,axle)*sign>0,"mirrored attachment stays on support side");
+                r::Batches simple,detailed;
+                r::append_wheel_mount(simple,mount,tire,false);
+                r::append_wheel_mount(detailed,mount,tire,true);
+                check(simple.boxes.size()==4&&detailed.cylinders.size()==4,"both mount render paths");
+            }
+            const r::WheelMountVisual blocked{center+Vec3{0,0.1,0},center+Vec3{0,0.2,0},center};
+            check(!r::wheel_mount_path(blocked,tire),"no fabricated route from inside tire");
+        }
+    }
     Ground g;auto f=Heightfield::create(2,2,10,-3,2,{0,1,2,4},{Surface::mud});
     check(bool(f),"heightfield");g.field=std::make_shared<Heightfield>(*f);g.height=1;
     auto mesh=r::terrain_mesh(g);check(mesh&&mesh->indices.size()==6,"terrain triangles");

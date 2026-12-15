@@ -184,16 +184,39 @@ inline const std::array<CoilSample,coil_steps+1>& coil_samples(){
     }();
     return samples;
 }
-inline void append_wheel_mount(Batches& out,const WheelMountVisual& wheel,bool detailed){
+// Compatibility mount for existing blueprints, not an authored suspension.
+// Route the strut outside the tire slab; the only axial pin ends at the hub face.
+// Use the actual steered wheel axis (unchanged by spin), not world X.
+struct WheelMountPath {Vec3 attachment,tower,knuckle,face;};
+inline std::optional<WheelMountPath> wheel_mount_path(const WheelMountVisual& wheel,const Box& tire){
+    if(!finite(wheel.attachment)||!finite(wheel.hub)||!finite(tire.axes[1])||
+       !finite(tire.half)||tire.half.x<=0||tire.half.y<=0||tire.half.z<=0)return std::nullopt;
+    const auto length=norm(tire.axes[1]);
+    if(std::abs(length-1)>1e-4)return std::nullopt;
+    const auto axle=tire.axes[1]/length;
+    const auto offset=wheel.attachment-wheel.hub;
+    const double axial=dot(offset,axle);
+    const auto radial=offset-axle*axial;
+    const double radius=std::max(tire.half.x,tire.half.z);
+    const double width=tire.half.y;
+    // A mounting face inside the inflated tire envelope cannot be connected
+    // honestly by this compatibility route. Do not draw a pipe through it.
+    if(std::abs(axial)<width+0.065&&norm(radial)<radius+0.065)return std::nullopt;
+    const auto side=axle*(axial<0?-1.0:1.0);
+    const auto knuckle=wheel.hub+side*(width+0.14);
+    return WheelMountPath{wheel.attachment,knuckle+radial,knuckle,wheel.hub+side*width};
+}
+inline void append_wheel_mount(Batches& out,const WheelMountVisual& wheel,const Box& tire,bool detailed){
+    const auto path=wheel_mount_path(wheel,tire);
+    if(!path)return;
     const auto link=[&](Vec3 a,Vec3 b,double radius,Vec3 color){
         if(detailed)append_round_link(out,a,b,radius,color,Material::metal);
         else append_link(out,a,b,radius,color);
     };
-    // A visible half-axle/support bracket plus telescopic strut. The
-    // thicker sleeve and inner shaft follow compression, not tire spin.
-    link(wheel.attachment,wheel.mount,0.105,{0.38,0.42,0.46});
-    link(wheel.mount,wheel.hub,0.052,{0.65,0.68,0.71});
-    link(wheel.mount,wheel.mount+(wheel.hub-wheel.mount)*0.58,0.095,{0.32,0.36,0.40});
+    link(path->attachment,path->tower,0.06,{0.38,0.42,0.46});
+    link(path->tower,path->knuckle,0.045,{0.65,0.68,0.71});
+    link(path->tower,path->tower+(path->knuckle-path->tower)*0.58,0.09,{0.32,0.36,0.40});
+    link(path->knuckle,path->face,0.075,{0.48,0.51,0.55});
 }
 inline void scene_batches_into(Batches& out,const Scene& scene,SpringStyle style=SpringStyle::simple,bool detailed=false){
     // Mechanical ends and ropes are cylinders in Detailed mode, while
@@ -201,11 +224,19 @@ inline void scene_batches_into(Batches& out,const Scene& scene,SpringStyle style
     const auto springs=scene.springs.size();
     const auto ropes=scene.ropes.size();
     const bool coil=style==SpringStyle::coil;
-    const auto wheel_links=scene.wheel_mounts.size()*3;
+    const auto wheel_links=scene.wheel_mounts.size()*4;
     const auto extra_boxes=detailed?(coil?springs*coil_steps:0):ropes+springs*(coil?coil_steps+2:3)+wheel_links;
     const auto extra_cylinders=detailed?ropes+scene.actuator_rods.size()+springs*(coil?2:3)+wheel_links:0;
     batches_into(out,scene,extra_boxes,detailed,extra_cylinders);
-    for(const auto& wheel:scene.wheel_mounts)append_wheel_mount(out,wheel,detailed);
+    const auto key_less=[](const Instance& a,const Instance& b){return a.key<b.key;};
+    const bool sorted=std::is_sorted(scene.instances.begin(),scene.instances.end(),key_less);
+    for(const auto& wheel:scene.wheel_mounts){
+        const auto found=sorted?std::lower_bound(scene.instances.begin(),scene.instances.end(),wheel.key,
+            [](const Instance& i,const Key& key){return i.key<key;}):
+            std::find_if(scene.instances.begin(),scene.instances.end(),[&](const Instance& i){return i.key==wheel.key;});
+        if(found!=scene.instances.end()&&found->key==wheel.key&&found->key.kind==Kind::wheel)
+            append_wheel_mount(out,wheel,found->shape,detailed);
+    }
     for(const auto& r:scene.ropes){
         if(detailed)append_round_link(out,r.a,r.b,0.025,{0.35,0.28,0.16},Material::cable);
         else append_link(out,r.a,r.b,0.025,{0.35,0.28,0.16});
