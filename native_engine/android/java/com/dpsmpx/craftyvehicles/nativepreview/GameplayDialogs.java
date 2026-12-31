@@ -82,12 +82,13 @@ final class GameplayDialogs {
             if(profile==UiActionCatalog.BotProfile.STANDARD)choices.check(row.getId());
         }
         form.addView(choices);
-        if(!hint.isEmpty()){
-            TextView description=new TextView(activity);
-            description.setText(hint);
-            description.setPadding(0,pad/2,0,0);
-            form.addView(description);
-        }
+        TextView description=new TextView(activity);
+        String memory=tr(corner?
+            "The guard remembers your last position for 4 seconds. Try a quick second peek, then a delayed one.":
+            "Bots remember your last position for 4 seconds. A visible shot can prompt a push.");
+        description.setText(hint.isEmpty()?memory:hint+"\n\n"+memory);
+        description.setPadding(0,pad/2,0,0);
+        form.addView(description);
         ScrollView scroll=new ScrollView(activity);
         scroll.addView(form);
         new AlertDialog.Builder(activity).setTitle(title).setView(scroll)

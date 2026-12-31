@@ -3,8 +3,10 @@
 namespace cv::physics {
 // Fictional arcade pulse: finite-range game ray, no real-world ballistic model.
 struct PulseTrace {Vec3 start{},end{};BodyId target{};bool blocked{};double damage{},life{};};
-inline PulseTrace trace_pulse(const World& world,const Ground& ground,Vec3 start,Vec3 direction,double range,double damage){
-    PulseTrace result{start,start,0,false,damage,0.12};
+// Shared first-contact query. An observer can look out of its own chassis.
+// Actual pulses always include every body in the scene.
+inline PulseTrace trace_scene(const World& world,const Ground& ground,Vec3 start,Vec3 direction,double range,BodyId observer){
+    PulseTrace result{start,start,0,false,0,0.12};
     if(!finite(start)||!finite(direction)||std::abs(norm(direction)-1)>1e-6||!std::isfinite(range)||range<=0||range>100)return result;
     double nearest=range;
     auto cast=[&](BodyId id,const Box& box){
@@ -14,6 +16,7 @@ inline PulseTrace trace_pulse(const World& world,const Ground& ground,Vec3 start
     };
     for(const auto& [id,box]:world.obstacles())cast(id,box);
     for(const auto& [id,body]:world.bodies()){
+        if(id==observer)continue;
         auto shape=collider(body);
         const Vec3 end=start+direction*nearest;
         const Aabb ray{{std::min(start.x,end.x),std::min(start.y,end.y),std::min(start.z,end.z)},
@@ -35,6 +38,11 @@ inline PulseTrace trace_pulse(const World& world,const Ground& ground,Vec3 start
         }
     }
     result.end=start+direction*nearest;return result;
+}
+inline PulseTrace trace_pulse(const World& world,const Ground& ground,Vec3 start,Vec3 direction,double range,double damage){
+    auto trace=trace_scene(world,ground,start,direction,range,0);
+    trace.damage=damage;
+    return trace;
 }
 // Visible fictional energy packet with abstract game travel, independent
 // of the physical body solver. Resolves at most one contact per packet.

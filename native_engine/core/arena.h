@@ -330,6 +330,27 @@ public:
     bool reload_group(PlayerId player,unsigned group){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.reload_group(group);
     }
+    // A sighting is separate from a firing solution. The observation ray
+    // starts above the cab and ends at the other cab, including on custom builds.
+    std::optional<Vec3> sighting(PlayerId from,PlayerId to)const{
+        const auto* observer=vehicle(from);
+        const auto* target=vehicle(to);
+        if(!observer||!target||from==to||!observer->cab_operational()||!target->cab_operational())return std::nullopt;
+        const auto cab=[](const Vehicle& v){
+            for(const auto& part:v.design_.parts)if(part.id==v.cab_){
+                const auto p=part.anchor;
+                return v.body().world_point({double(p.x),double(p.y),double(p.z)});
+            }
+            return v.body().pose().center;
+        };
+        const auto eye=cab(*observer)+rotate(observer->body().pose().rotation,{0,0.75,0});
+        const auto delta=cab(*target)-eye;
+        const double distance=norm(delta);
+        if(distance<1e-6||distance>64)return std::nullopt;
+        const auto ray=trace_scene(*world_,ground_,eye,delta/distance,distance,observer->root_);
+        if(owner(ray.target)!=to)return std::nullopt;
+        return target->body().pose().center;
+    }
     // Group zero probes every turret, just like request_traverse.
     bool clear_turret_lane(PlayerId from,PlayerId to,unsigned group)const{
         const auto* shooter=vehicle(from);

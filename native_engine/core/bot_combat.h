@@ -1,5 +1,5 @@
 #pragma once
-#include "bot_navigation.h"
+#include "bot_memory.h"
 
 namespace cv::play {
 using namespace cv::physics;
@@ -67,19 +67,22 @@ struct BotCombat {
     std::uint64_t next_look{};
     TurretAim aim{};
     BotReaction reaction{};
-    bool open_lane{};
+    BotMemory memory;
+    bool open_lane{},advancing{};
     std::uint64_t last_chance{},focus_until{};
 
     // In a melee a nearer hull can be a poor target (e.g. a gun masked by
     // our own armor). After three seconds without a shot, try another
     // visible rival. Keep the new focus long enough for traverse and reaction.
-    PlayerId select(const Arena& arena,PlayerId id,std::uint64_t tick){
-        const auto* prior=arena.vehicle(opponent);
-        if(prior&&prior->cab_operational()&&!arena.allies(id,opponent)){
+    PlayerId select(const Arena& arena,PlayerId id,std::uint64_t tick,bool reconsider=true){
+        memory.scan(arena,id,tick);
+        const auto* prior=memory.find(opponent);
+        if(reconsider&&prior&&prior->visible){
             if(tick<focus_until)return opponent;
             if(tick>=last_chance+360&&(tick+id*13)%60==0){
                 for(const auto& [other,v]:arena.vehicles()){
-                    if(other==opponent||other==id||!v.cab_operational())continue;
+                    const auto* candidate=memory.find(other);
+                    if(other==opponent||!candidate||!candidate->visible||!v.cab_operational())continue;
                     if(arena.clear_turret_lane(id,other,0)){
                         focus_until=tick+600;
                         return other;
@@ -88,12 +91,19 @@ struct BotCombat {
             }
         }
         focus_until=0;
-        return bot_opponent(arena,id,opponent);
+        return memory.choose(arena.vehicle(id)->body().pose().center,opponent);
+    }
+    void lose_target(){
+        opponent=0;
+        reaction={};
+        advancing=open_lane=false;
+        focus_until=0;
     }
     DriverInput drive(const Arena& arena,const Vehicle& vehicle,BotNavigation& nav,Vec3 goal,
                       std::optional<Vec3> next,std::uint64_t tick,bool objective,const BotProfile& profile)const{
         const bool hold=open_lane&&!nav.detour()&&!objective;
-        const double pursuit=profile.retreat_distance>0&&!hold?6.0:profile.stop_distance;
+        const double pursuit=profile.retreat_distance>0&&!hold?6.0:
+            advancing?std::min(10.0,profile.stop_distance):profile.stop_distance;
         const double stop=objective?2.5:pursuit;
         if(nav.recover(arena,vehicle,goal,tick,stop))return {-0.35,0,false};
         constexpr DriverInput brake{0,0,true};
@@ -115,22 +125,29 @@ struct BotCombat {
         }
         if(hold){
             // Only reverse into a clear corridor with the hull facing the rival.
-            if(range<profile.retreat_distance&&nav.rear_clear&&dot(forward,delta)>0.8*range)
+            if(!advancing&&range<profile.retreat_distance&&nav.rear_clear&&dot(forward,delta)>0.8*range)
                 return speed<3?DriverInput{-0.35,0,false}:brake;
             if(range<stop)return brake;
         }
-        return pursuit_drive(vehicle,*next,stop);
+        auto input=pursuit_drive(vehicle,*next,stop);
+        if(advancing&&input.throttle>0&&std::abs(input.steer)<0.3)input.throttle=0.9;
+        return input;
     }
-    void update(Arena& arena,PlayerId id,PlayerId target,std::uint64_t tick,const BotProfile& profile){
+    void update(Arena& arena,PlayerId id,PlayerId target,std::uint64_t tick,const BotProfile& profile,const BotContact& contact){
         if(opponent!=target){
             opponent=target;
             last_chance=tick;
             next_look=0;
             reaction={};
-            open_lane=false;
+            advancing=open_lane=false;
         }
         const auto& vehicle=*arena.vehicle(id);
-        const auto center=arena.vehicle(target)->body().pose().center;
+        const auto center=contact.position;
+        // Never start or continue a reaction against a remembered point.
+        if(!contact.visible){
+            reaction={};
+            advancing=open_lane=false;
+        }
         if(tick>=next_look){
             if(profile.classic&&profile.look_ticks){
                 const auto delta=center-vehicle.body().pose().center;
@@ -139,13 +156,16 @@ struct BotCombat {
             next_look=tick+profile.look_ticks;
             // Keep a firing position only when a turret can see the target,
             // even while reloading. Let navigation work around obstructions.
-            if(profile.retreat_distance>0)open_lane=arena.clear_turret_lane(id,target,0);
+            if(contact.visible&&profile.retreat_distance>0)open_lane=arena.clear_turret_lane(id,target,0);
         }
         arena.request_traverse(id,0,aim);
         // Keep the staggered preview budget and opportunistic fire of legacy
         // matches. Delayed profiles require the selected opponent in the ray.
         if(profile.reaction_ticks?tick%6!=0:(tick+id*31)%30!=0)return;
-        const auto choice=bot_pulse_choice(arena,id,profile.reaction_ticks?target:0);
+        const auto choice=bot_pulse_choice(arena,id,profile.reaction_ticks?target:0,contact.visible);
+        // Only press when our actual shot preview agrees. An estimated gap
+        // changes the driver's input, never the fire deadline or cooldown.
+        advancing=!profile.classic&&choice.fire&&contact.opening(tick,profile.reaction_ticks+6);
         if(choice.fire)last_chance=tick;
         const auto fire=reaction.update(choice.fire,tick,profile);
         for(unsigned group=1;group<=4;++group){

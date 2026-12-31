@@ -14,6 +14,8 @@ final class UiLanguage {
         UiLanguageBase4.populate(RU);
     }
     static {
+        RU.put("The guard remembers your last position for 4 seconds. Try a quick second peek, then a delayed one.","Соперник помнит вашу последнюю позицию 4 секунды. Попробуйте выехать повторно сразу, а затем после паузы.");
+        RU.put("Bots remember your last position for 4 seconds. A visible shot can prompt a push.","Боты помнят последнюю видимую позицию 4 секунды. Заметив выстрел, они могут пойти на сближение.");
         RU.put("Bot behavior","Поведение ботов");
         RU.put("Standard bots","Стандартное");
         RU.put("Learner • slow response","Новичок • медленно реагирует");

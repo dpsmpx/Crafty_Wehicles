@@ -8,6 +8,8 @@ public final class UiLanguageTest {
         check(UiLanguage.russian("ru",Locale.US));
         check(!UiLanguage.russian("system",Locale.US));
         check(UiLanguage.hud("Tanks / Close duel | WIN",true).startsWith("Танки / Ближняя дуэль | "));
+        check(UiLanguage.text("The guard remembers your last position for 4 seconds. Try a quick second peek, then a delayed one.",true).contains("4 секунды"));
+        check(UiLanguage.text("Bots remember your last position for 4 seconds. A visible shot can prompt a push.",true).contains("4 секунды"));
         check(UiLanguage.text("Fast • 0.25 s",true).equals("Быстрая • 0,25 с"));
         check(UiLanguage.text("Ranged • keeps distance",true).equals("Стрелок • держит дистанцию"));
         check(UiLanguage.text("Lock target",true).equals("Захватить цель"));

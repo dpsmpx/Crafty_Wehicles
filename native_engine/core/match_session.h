@@ -284,6 +284,9 @@ class MatchSession {
         stats_.credits=supply_.balance(1);
         return true;
     }
+    bool uses_sightings()const{
+        return !highland_&&(mode_==MatchMode::duel||mode_==MatchMode::free_for_all);
+    }
     void count_alive(){
         stats_.friendly_alive=stats_.enemy_alive=0;
         for(const auto& [id,v]:arena_.vehicles())if(v.cab_operational()){
@@ -350,6 +353,10 @@ public:
         return m;
     }
     BotStyle style()const{return bot_style_;}
+    const BotContact* bot_contact(PlayerId observer,PlayerId target)const{
+        const auto it=combat_.find(observer);
+        return it==combat_.end()?nullptr:it->second.memory.find(target);
+    }
     const std::optional<TankTraining>& tanks()const{return tanks_;}
     const Arena& arena()const{return arena_;}
     const Vehicle& vehicle()const{return *arena_.vehicle(1);}
@@ -429,19 +436,41 @@ public:
                 }else input.emplace(id,DriverInput{0,0,true});
                 continue;
             }
+            if(!v.cab_operational()){input.emplace(id,DriverInput{0,0,true});continue;}
             auto& controller=combat_[id];
-            nav.set_opponent(free_for_all()&&bot_style_!=BotStyle::standard?
-                controller.select(arena_,id,stats_.ticks):bot_opponent(arena_,id,nav.opponent));
-            const auto* opponent=arena_.vehicle(nav.opponent);
-            if(!v.cab_operational()||!opponent){input.emplace(id,DriverInput{0,0,true});continue;}
             const bool stationary=tanks_&&tanks_->drill==TankDrill::corner;
             const auto profile=BotProfile::choose(bot_style_,id,tanks_.has_value(),stationary);
-            controller.update(arena_,id,nav.opponent,stats_.ticks,profile);
+            nav.set_opponent(uses_sightings()?controller.select(arena_,id,stats_.ticks,free_for_all()&&!profile.classic):
+                bot_opponent(arena_,id,nav.opponent));
+            if(!nav.opponent){
+                controller.lose_target();
+                // Search a public landmark after losing contact, never a hidden pose.
+                DriverInput search{0,0,true};
+                if(uses_sightings()){
+                    const auto forward=rotate(v.body().pose().rotation,{0,0,1});
+                    arena_.request_traverse(id,0,{forward,false});
+                }
+                if(uses_sightings()&&!stationary){
+                    const Vec3 center{0,1,0};
+                    const auto next=nav.update(arena_,v,center,stats_.ticks,0,&terrain_navigation_cache_);
+                    search=controller.drive(arena_,v,nav,center,next,stats_.ticks,true,profile);
+                }
+                input.emplace(id,search);
+                continue;
+            }
+            BotContact direct;
+            const auto* contact=controller.memory.find(nav.opponent);
+            if(!uses_sightings()){
+                direct.position=arena_.vehicle(nav.opponent)->body().pose().center;
+                direct.visible=true;
+                contact=&direct;
+            }
+            controller.update(arena_,id,nav.opponent,stats_.ticks,profile,*contact);
             if(stationary){
                 input.emplace(id,DriverInput{0,0,true});
                 continue;
             }
-            auto goal=capture_enabled()?(highland_?highland_capture_goal(arena_,id):capture_bot_goal(id)):opponent->body().pose().center;
+            auto goal=capture_enabled()?(highland_?highland_capture_goal(arena_,id):capture_bot_goal(id)):contact->position;
             bool objective=capture_enabled();
             if(resource_enabled()&&v.repairable_damage()>=10){
                 if(supply_.balance(id)){goal=resource_station(id);objective=true;}
@@ -449,9 +478,13 @@ public:
                     if(supply_.available(slot)&&MatchSupply::owner(slot)==id){goal=MatchSupply::positions[slot];objective=true;break;}
             }
             const auto next=nav.update(arena_,v,goal,stats_.ticks,objective?0:nav.opponent,&terrain_navigation_cache_);
-            input.emplace(id,controller.drive(arena_,v,nav,goal,next,stats_.ticks,objective,profile));
+            input.emplace(id,controller.drive(arena_,v,nav,goal,next,stats_.ticks,objective||!contact->visible,profile));
         }
         auto r=arena_.step(input);if(!r)return false;
+        if(uses_sightings()){
+            const auto known=tanks_?static_cast<unsigned>(std::lround(TankTraining::interval*120)):0u;
+            for(auto& [id,controller]:combat_)controller.memory.shots(arena_,id,*r,known);
+        }
         if(metrics)metrics->observe(r->world);
         ++stats_.ticks;
         report_=std::move(r->vehicles.at(1));report_->world=std::move(r->world);

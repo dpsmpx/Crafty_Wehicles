@@ -16,10 +16,11 @@ static void bot_profile_tests(){
     check(yard&&chassis&&yard->spawn(1,*chassis,{0,1,18})&&yard->spawn(2,*chassis,{0,1,0})&&
           yard->spawn(3,*chassis,{8,1,0}),"alternative target fixture");
     BotCombat controller;
-    controller.update(*yard,2,3,0,fast);
+    check(controller.select(*yard,2,0)==3,"nearest visible rival");
+    controller.update(*yard,2,3,0,fast,*controller.memory.find(3));
     check(controller.select(*yard,2,334)==3,"no premature target change");
     check(controller.select(*yard,2,394)==1,"switch to clear lane after three seconds");
-    controller.update(*yard,2,1,394,fast);
+    controller.update(*yard,2,1,394,fast,*controller.memory.find(1));
     check(controller.select(*yard,2,395)==1,"retain new target through traverse");
     check(yard->disable_recovery_cab(1)&&controller.select(*yard,2,396)==3,"do not retain destroyed target");
     check(yard->set_team(2,1)&&yard->set_team(3,1)&&!controller.select(*yard,2,397),"exclude allies");
