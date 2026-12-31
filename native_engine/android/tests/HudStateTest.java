@@ -69,6 +69,10 @@ public final class HudStateTest {
         check(HudState.quick(host).size()==3,"bounded actions");
         check(command(local|HudState.LESSON|HudState.MISSION,"lesson_record")&&!command(local|HudState.LESSON|HudState.MISSION,"mission_record"),"lesson record precedence");
         check(command(local|HudState.MATCH|HudState.MISSION,"match_result"),"match results");
+        int tanks=HudState.DRIVING|HudState.MATCH|HudState.PULSE|HudState.GUIDE|HudState.TANKS;
+        check(HudState.parse("HUD3\nFPS 120.0\n"+tanks+"\n12.50\t20.00\t0\t4\t0\t3\t2\t119.0\t75.00\t1\t9\t40\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nTanks\nHUD_GAME\nHUD_DIAG")!=null,"tank HUD wire");
+        check(command(tanks,"match_tanks_retry")&&!command(tanks,"weapon_select")&&command(tanks,"weapon_reload_selected")&&
+            !command(local|HudState.MATCH,"match_tanks_retry")&&command(tanks,"match_result"),"tank-only retry and fixed group");
         check(command(local|HudState.TRAINING,"training_record"),"training result");
         int trial=local|HudState.DRAFT_TRIAL;
         check(HudState.workspace(false,false,trial).equals("Draft test drive")&&command(trial,"draft_trial_result")&&!command(trial,"replay_menu")&&!command(trial,"mission_record"),"isolated test drive actions");

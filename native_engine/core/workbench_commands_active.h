@@ -157,7 +157,14 @@ inline std::optional<std::string> Workbench::command_active(std::string_view act
         }
         if(!editing_&&lan_)return lan_->command(action,payload);
         if(!editing_&&convoy_)return convoy_->command(action,payload);
-        if(!editing_&&match_)return match_->command(action,payload);
+        if(!editing_&&match_){
+            if(action=="match_tanks_retry"&&payload.empty()&&match_->tanks()){
+                auto next=play::MatchSession::create_tanks(match_->tanks()->drill);
+                if(!next)return "Tank training unavailable";
+                match_=std::move(*next);++terrain_revision_;return "OK PLAY";
+            }
+            return match_->command(action,payload);
+        }
         if(!editing_&&action.starts_with("weapon_"))return session_.weapon_command(action,payload);
         if(!editing_&&(action=="shift_up"||action=="shift_down"))return session_.shift(action=="shift_up"?1:-1);
         if(!editing_&&(action=="logic_list"||action=="logic_manual"||action=="logic_drive"))return session_.logic_command(action,payload);

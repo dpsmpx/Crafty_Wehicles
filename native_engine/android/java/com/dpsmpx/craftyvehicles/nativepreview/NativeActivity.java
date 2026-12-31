@@ -1258,6 +1258,14 @@ public final class NativeActivity extends Activity {
         Runnable execute=()->{
             switch(action.kind){
                 case COMMAND:
+                    if(action.command.equals("match_tanks")){
+                        final long owner=handle;
+                        gameplayDialogs.tankTraining(key->{
+                            if(paused||modePending||handle!=owner||!editing||mapEditing)return;
+                            clearInput();modePending=true;editCommand("match_tanks",key);
+                        });
+                        break;
+                    }
                     if(action.command.equals("match_free")){chooseFreeMatchDuration();break;}
                     if(action.startsRun()){clearInput();modePending=true;}
                     if(action.selectsMap())selectCatalogMap(action);
@@ -1542,6 +1550,10 @@ public final class NativeActivity extends Activity {
             String title=maps?"Replace current map":"Replace current vehicle";
             guardDraftReplacement(maps,NamedLibrary.replacesVehicle(command)||command.equals("map_new")||command.equals("map_import"),title,
                 ()->editCommandConfirmed(command,payload));return;
+        }
+        if(command.equals("match_tanks_retry")){
+            if(modePending||editing||currentHud==null||!HudState.has(currentHud.flags,HudState.TANKS))return;
+            clearInput();modePending=true;
         }
         editCommandConfirmed(command,payload);
     }

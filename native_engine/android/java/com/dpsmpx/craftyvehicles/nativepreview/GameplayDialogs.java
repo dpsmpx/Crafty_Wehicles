@@ -28,6 +28,24 @@ final class GameplayDialogs {
     private String tr(String s){return translate.apply(s);}
     private String[] tr(String[] s){return labels.apply(s);}
 
+    void tankTraining(Consumer<String> launch){
+        if(!startAllowed.getAsBoolean())return;
+        String[] keys={"corner","duel","ffa"};
+        String[] titles=tr(new String[]{"Tanks / Peek from cover","Tanks / Close duel","Tanks / Last survivor"});
+        String[] goals=tr(new String[]{"Drive forward past the wall, fire and reverse into cover.",
+            "Outmaneuver a pursuing rival at close range.","Three independent rivals. Be the last vehicle standing."});
+        new AlertDialog.Builder(activity).setTitle(tr("Tank training")).setItems(titles,(dialog,index)->{
+            if(!startAllowed.getAsBoolean())return;
+            new AlertDialog.Builder(activity).setTitle(titles[index])
+                .setMessage(goals[index]+"\n\n"+tr("Rotate the camera to aim. Fire when the guide turns green. Amber means the turret is not ready.")+
+                    "\n\n"+tr("Four hits to win a duel. Two minutes. Loaner vehicles only. Your draft stays in the garage."))
+                .setNegativeButton(tr("Cancel"),null)
+                .setPositiveButton(tr("Start run"),(d,which)->{
+                    if(startAllowed.getAsBoolean())launch.accept(keys[index]);
+                }).show();
+        }).setNegativeButton(tr("Cancel"),null).show();
+    }
+
     void gameActionsMenu(){
         if(!gameAllowed.getAsBoolean())return;
         clear.run();

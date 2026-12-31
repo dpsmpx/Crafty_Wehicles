@@ -3,8 +3,8 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 import java.util.*;
 
 final class HudState {
-    static final int DRIVING=1,LAN=2,HOST=4,COMPETITIVE=8,PULSE=16,FLEET=32,MATCH=64,SERVICE=128,MISSION=256,TRAINING=512,LESSON=1024,GUIDE=2048,DRAFT_TRIAL=4096,AUTO_TRIAL=8192,SANDBOX=16384;
-    static final int ALL_FLAGS=32767;
+    static final int DRIVING=1,LAN=2,HOST=4,COMPETITIVE=8,PULSE=16,FLEET=32,MATCH=64,SERVICE=128,MISSION=256,TRAINING=512,LESSON=1024,GUIDE=2048,DRAFT_TRIAL=4096,AUTO_TRIAL=8192,SANDBOX=16384,TANKS=32768;
+    static final int ALL_FLAGS=65535;
     enum Quick {
         EQUIPMENT("Equipment"),FIRE("Fire pulse"),FLEET("Fleet"),ACTIONS("Game actions");
         final String label;
@@ -12,6 +12,7 @@ final class HudState {
     }
     static String workspace(boolean editing,boolean map,int flags){
         if(editing)return map?"Map studio":"Garage";
+        if(has(flags,TANKS))return "Tank training";
         return has(flags,AUTO_TRIAL)?"Standard draft test":has(flags,DRAFT_TRIAL)?"Draft test drive":has(flags,LAN)?"LAN session":has(flags,FLEET)?"Convoy":has(flags,LESSON)?"Interactive lesson":has(flags,MATCH)?"Combat":has(flags,MISSION)?"Mission":has(flags,TRAINING)?"Training":has(flags,SANDBOX)?"Sandbox":"Driving";
     }
     static String modeAction(boolean editing,boolean map){return editing?(map?"Vehicle editor":"Start run"):"Garage";}
@@ -93,8 +94,9 @@ final class HudState {
     static List<Action> actions(int flags){
         List<Action> rows=new ArrayList<>();
         if(!has(flags,DRIVING))return rows;
+        if(has(flags,TANKS)&&has(flags,MATCH))add(rows,"Retry tank drill","match_tanks_retry");
         if(has(flags,PULSE)){
-            for(int i=1;i<=4;i++)rows.add(new Action("Group "+i,"weapon_select",Integer.toString(i)));
+            if(!has(flags,TANKS))for(int i=1;i<=4;i++)rows.add(new Action("Group "+i,"weapon_select",Integer.toString(i)));
             add(rows,"Reload selected group","weapon_reload_selected");
         }
         if(has(flags,GUIDE))add(rows,"Toggle direction guide","weapon_guide");

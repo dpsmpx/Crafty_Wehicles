@@ -49,7 +49,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         else{
             a->collect_results();a->finish_automatic();
             if(action=="career_pending")result=a->results.pending();
-            else if(action=="edit"&&!previous&&a->results.backpressure())result="Save pending results before starting another run";
+            else if((action=="edit"||action=="match_tanks_retry")&&!previous&&a->results.backpressure())result="Save pending results before starting another run";
             else{
                 result=a->session.command(cmd,data);
                 if(result=="OK PLAY"){

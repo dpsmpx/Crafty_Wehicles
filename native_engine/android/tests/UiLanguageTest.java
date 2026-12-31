@@ -7,6 +7,8 @@ public final class UiLanguageTest {
         check(!UiLanguage.russian("en",new Locale("ru","RU")));
         check(UiLanguage.russian("ru",Locale.US));
         check(!UiLanguage.russian("system",Locale.US));
+        check(UiLanguage.hud("Tanks / Close duel | WIN",true).startsWith("Танки / Ближняя дуэль | "));
+        check(UiLanguage.text("Retry tank drill",true).equals("Повторить тренировку"));
         check(UiLanguage.normalize("unknown").equals("system"));
         check(UiLanguage.normalize(null).equals("system"));
         String[] original={"EDIT","Host LAN","map_contract",""};

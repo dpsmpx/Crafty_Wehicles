@@ -14,6 +14,20 @@ final class UiLanguage {
         UiLanguageBase4.populate(RU);
     }
     static {
+        RU.put("Tank training","Танковая тренировка");
+        RU.put("Tanks / Peek from cover","Танки / Выезд из-за укрытия");
+        RU.put("Tanks / Close duel","Танки / Ближняя дуэль");
+        RU.put("Tanks / Last survivor","Танки / Каждый за себя");
+        RU.put("Retry tank drill","Повторить тренировку");
+        RU.put("Drive forward past the wall, fire and reverse into cover.","Выезжайте вперёд из-за стены, стреляйте и сдавайте назад в укрытие.");
+        RU.put("Outmaneuver a pursuing rival at close range.","Оторвитесь от преследователя и обойдите его в ближнем бою.");
+        RU.put("Three independent rivals. Be the last vehicle standing.","Три соперника сражаются каждый за себя. Останьтесь последним в бою.");
+        RU.put("Rotate the camera to aim. Fire when the guide turns green. Amber means the turret is not ready.","Поворачивайте камеру для наведения. Когда линия станет зелёной, нажмите «Импульс». Жёлтая линия означает, что орудие ещё не готово.");
+        RU.put("Four hits to win a duel. Two minutes. Loaner vehicles only. Your draft stays in the garage.","На бой даётся две минуты. Каждая машина выдерживает три попадания, четвёртое выводит её из строя. Все получают одинаковую технику. Ваш чертёж остаётся в гараже.");
+        RU.put("Aim by rotating the camera","Поворачивайте камеру для наведения");
+        RU.put("Only group 1 is installed","Установлена только первая группа");
+        RU.put("Tank training unavailable","Танковая тренировка недоступна");
+        RU.put("Unknown tank drill","Неизвестная танковая тренировка");
         RU.put("Block","Блок");
         RU.put("Cab","Кабина");
         RU.put("Motor","Двигатель");

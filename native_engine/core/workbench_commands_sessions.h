@@ -94,6 +94,14 @@ inline std::optional<std::string> Workbench::command_sessions(std::string_view a
             auto c=play::ConvoySession::create(editor_.design(),action=="convoy_route",action=="convoy_supply",action=="convoy_recovery",action=="convoy_maintenance",action=="convoy_workshop"||action=="convoy_funded_workshop",action=="convoy_funded_repair"||action=="convoy_funded_workshop",action=="convoy_relay");if(!c)return "Convoy spawn invalid or body budget exceeded";
             convoy_=std::move(*c);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
+        if(action=="match_tanks"){
+            if(map_editing_||placement_pending_)return "Open the private vehicle editor without pending previews";
+            auto drill=play::tank_drill(payload);
+            if(!drill)return "Unknown tank drill";
+            auto next=play::MatchSession::create_tanks(*drill);
+            if(!next)return "Tank training unavailable";
+            match_=std::move(*next);editing_=false;++terrain_revision_;return "OK PLAY";
+        }
         if(action=="match_highland_capture"||action=="match_highland_duel"||action=="match_highland_teams"||action=="match_duel"||action=="match_teams"||action=="match_service_duel"||action=="match_patrol"||action=="match_freight"||action=="match_free"||action=="match_capture"||action=="match_resource"||action=="match_race_sprint"||action=="match_race_slalom"||action=="match_race_mixed"||action=="match_race_circuit"){
             if(map_editing_)return "Return to vehicle editor first";
             unsigned seconds=180;

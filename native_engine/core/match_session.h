@@ -3,6 +3,7 @@
 #include "arena_scene.h"
 #include "engineering_presets.h"
 #include "bot_navigation.h"
+#include "tank_training.h"
 #include "highland_arena.h"
 #include "net_protocol.h"
 #include "render_match_markers.h"
@@ -264,6 +265,7 @@ class MatchSession {
     render::CaptureScratch capture_storage_;
     std::optional<VehicleReport> report_;
     MatchStats stats_;
+    std::optional<TankTraining> tanks_;
     net::CaptureState capture_{};
     std::array<net::MatchMember,2> racers_{};
     unsigned countdown_{};
@@ -339,6 +341,28 @@ public:
         m.camera.distance=14;m.camera.pitch=0.48;m.camera.yaw=std::acos(-1.0);
         return m;
     }
+    static std::optional<MatchSession> create_tanks(TankDrill drill){
+        auto map=match_yard();
+        TankTraining::layout(map,drill);
+        auto arena=Arena::create(map);
+        const auto design=training_tank();
+        if(!arena||!design||!TankTraining::spawn(*arena,*design,drill)||
+           !arena->configure_training_hulls(TankTraining::lives,TankTraining::interval))return std::nullopt;
+        MatchSession m(std::move(*arena),drill==TankDrill::melee?MatchMode::free_for_all:MatchMode::duel);
+        const auto weapons=m.vehicle().weapon_states();
+        if(weapons.size()!=1||!weapons.front().turret)return std::nullopt;
+        m.tanks_=TankTraining{drill,weapons.front().part};
+        for(const auto& [id,v]:m.arena_.vehicles()){
+            (void)v;
+            if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;
+        }
+        m.limit_ticks_=TankTraining::duration*120;
+        m.count_alive();
+        m.camera.distance=11;m.camera.pitch=0.36;
+        m.camera.yaw=drill==TankDrill::corner?-TankTraining::pi+std::atan2(22.0,11.0):TankTraining::pi;
+        return m;
+    }
+    const std::optional<TankTraining>& tanks()const{return tanks_;}
     const Arena& arena()const{return arena_;}
     const Vehicle& vehicle()const{return *arena_.vehicle(1);}
     const Ground& ground()const{return arena_.ground();}
@@ -377,6 +401,7 @@ public:
     bool capture_enabled()const{return mode_==MatchMode::capture;}
     const net::CaptureState& capture_state()const{return capture_;}
     const char* mode_name()const{
+        if(tanks_)return tank_title(tanks_->drill);
         if(highland_)return mode_==MatchMode::capture?"Highland capture 2 vs 2":mode_==MatchMode::teams?"Highland battle 2 vs 2":"Highland duel";
         switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";case MatchMode::resource_duel:return "Resource duel";case MatchMode::race_sprint:return "Sprint race vs AI";case MatchMode::race_slalom:return "Slalom race vs AI";case MatchMode::race_mixed:return "Mixed-surface race vs AI";case MatchMode::race_circuit:return "Circuit race vs AI";default:return "Duel";}
     }
@@ -389,6 +414,7 @@ public:
         std::array<Vec3,2> previous{};
         if(racing())for(unsigned i=0;i<2;++i)previous[i]=arena_.vehicle(i+1)->body().pose().center;
         std::map<PlayerId,DriverInput> input{{1,vehicle().cab_operational()?human:DriverInput{0,0,true}}};
+        if(tanks_)tanks_->turn(arena_,1,{-std::sin(camera.yaw),0,-std::cos(camera.yaw)});
         // Match NPCs use ordinary driver and equipment requests. Replan
         // on opponent changes, otherwise retain the bounded navigation cadence.
         for(const auto& [id,v]:arena_.vehicles())if(id!=1){
@@ -412,6 +438,13 @@ public:
             nav.set_opponent(bot_opponent(arena_,id,nav.opponent));
             const auto* opponent=arena_.vehicle(nav.opponent);
             if(!v.cab_operational()||!opponent){input.emplace(id,DriverInput{0,0,true});continue;}
+            if(tanks_){
+                tanks_->control_bot(arena_,id,nav.opponent,stats_.ticks);
+                if(tanks_->drill==TankDrill::corner){
+                    input.emplace(id,DriverInput{0,0,true});
+                    continue;
+                }
+            }
             auto goal=capture_enabled()?(highland_?highland_capture_goal(arena_,id):capture_bot_goal(id)):opponent->body().pose().center;
             bool objective=capture_enabled();
             if(resource_enabled()&&v.repairable_damage()>=10){
@@ -424,7 +457,7 @@ public:
             else input.emplace(id,next?(nav.detour()?(norm(v.body().velocity())>7?DriverInput{0,0,true}:bot_drive(v,*next,0.8)):objective?bot_drive(v,*next,2.5):pursuit_drive(v,*next)):DriverInput{0,0,true});
             // Stagger bounded, read-only scene previews. The real runtime
             // still decides ammo, charge, cooldown, damage and collisions.
-            if((stats_.ticks+id*31)%30==0){
+            if(!tanks_&&(stats_.ticks+id*31)%30==0){
                 const auto choice=bot_pulse_choice(arena_,id);
                 for(unsigned group=1;group<=4;++group){
                     const unsigned bit=1u<<(group-1);
@@ -483,7 +516,7 @@ public:
             std::string out="EQUIPMENT\n";
             if(mode_==MatchMode::freight)for(auto id:vehicle().winch_ids())out+=std::to_string(id)+"\twinch\n";
             for(const auto& w:vehicle().weapon_states())if(w.available)
-                out+=std::to_string(w.part)+"\t"+(w.turret?"pulse turret":"pulse")+"\n";
+                out+=std::to_string(w.part)+"\t"+(w.turret&&!tanks_?"pulse turret":"pulse")+"\n";
             return out;
         }
         if(action=="weapon_guide"){guide_=!guide_;return guide_?"Direction guide ON":"Direction guide OFF";}
@@ -514,6 +547,10 @@ public:
             if(action!="winch_in"&&action!="winch_out"&&action!="winch_stop")return "Unavailable";
             const auto target=action=="winch_stop"?state->length:state->target+(action=="winch_in"?-1:1);
             return arena_.winch_target(1,part,std::clamp(target,0.6,8.0))?"Winch target updated":"Unavailable";
+        }
+        if(tanks_){
+            if(action=="weapon_left"||action=="weapon_right"||action=="weapon_center")return "Aim by rotating the camera";
+            if((action=="weapon_select"||action=="weapon_group")&&payload!="1")return "Only group 1 is installed";
         }
         if(action=="weapon_selected")return arena_.fire_group(1,group_)?"Pulse requested":"No available group";
         if(action=="weapon_reload_selected")return arena_.reload_group(1,group_)?"Reload requested":"No charges needed or remaining";
@@ -577,7 +614,8 @@ public:
             (void)id;
             render::append_pulse_effects(batches,v,alpha,pulse_budget);
         }
-        if(guide_&&!racing())for(const auto& [a,b]:vehicle().pulse_guides(group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
+        if(tanks_)tanks_->render(batches,arena_,alpha,guide_);
+        else if(guide_&&!racing())for(const auto& [a,b]:vehicle().pulse_guides(group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
         return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics};
     }
 };

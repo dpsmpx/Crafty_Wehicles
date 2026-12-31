@@ -16,6 +16,7 @@ class Arena {
     BodyId sandbox_next_=900000;
     std::vector<play::SandboxObject> sandbox_objects_;
     std::vector<std::pair<PlayerId,PulseTrace>> shot_scratch_;
+    bool shared_hull_=false;
     PlayerId sandbox_operator_{};
     std::size_t sandbox_base_bridges_{},sandbox_base_objects_{};
     Arena(World w,Ground g):world_(std::make_shared<World>(std::move(w))),ground_(std::move(g)){}
@@ -37,6 +38,25 @@ public:
         auto v=Vehicle::create_hybrid(d,origin,reverse_heading);
         if(!v||!v->join_world(world_))return false;
         v->towable_=towable_;vehicles_.emplace(player,std::move(*v));return true;
+    }
+    // Opt-in rules for a fixed offline roster. Reuse cab health for the
+    // entire vehicle, including the usual knockout and fracture path.
+    bool configure_training_hulls(unsigned hits,double cooldown){
+        if(tick_||vehicles_.empty()||!hits||!std::isfinite(cooldown)||cooldown<=0)return false;
+        for(auto& [id,v]:vehicles_){
+            (void)id;
+            v.collision_damage(false);
+            for(auto& w:v.weapons_){
+                w.interval=cooldown;
+                w.damage=domain::find_spec("cab")->durability/hits;
+            }
+        }
+        shared_hull_=true;
+        return true;
+    }
+    double cab_health(PlayerId id)const{
+        const auto* v=vehicle(id);
+        return v?v->damage().health(v->cab_):0;
     }
     bool remove(PlayerId player){
         auto it=vehicles_.find(player);if(it==vehicles_.end())return false;
@@ -342,8 +362,12 @@ public:
             if(target_team&&allies(id,*target_team))continue;
             if(!source.apply_pulse(shot))continue;
             ++out.vehicles.at(id).pulse_hits;
-            if(auto target=owner(shot.target);target&&*target!=id)
-                if(vehicles_.at(*target).hit_at(shot.target,shot.end,shot.damage))++out.vehicles.at(*target).damage_events;
+            if(auto target=owner(shot.target);target&&*target!=id){
+                auto& victim=vehicles_.at(*target);
+                const bool damaged=shared_hull_?victim.hit_part(victim.cab_,shot.damage):
+                    victim.hit_at(shot.target,shot.end,shot.damage);
+                if(damaged)++out.vehicles.at(*target).damage_events;
+            }
         }
         out.world=std::move(*report);out.tick=++tick_;return out;
     }

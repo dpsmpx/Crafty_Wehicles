@@ -1,0 +1,62 @@
+#pragma once
+// Included by match_test.cpp. Use the actual workbench dispatch, arena,
+// reports and physics tick, without teleportation or direct damage hooks.
+static void tank_training_tests(){
+    using W=cv::editor::Workbench;
+    auto bench=W::create();
+    check(bench&&bench->command("edit")=="OK EDIT","tank garage");
+    const auto original=bench->design();
+    check(bench->command("match_tanks","bogus")=="Unknown tank drill"&&bench->editing(),"invalid drill stays in garage");
+    check(bench->command("match_tanks","corner")=="OK PLAY"&&bench->match()->tanks(),"start from garage");
+    const auto flags=bench->game_ui_flags();
+    check((flags&W::hud_tanks)&&(flags&W::hud_match)&&(flags&W::hud_pulse)&&!(flags&W::hud_mission),"tank HUD");
+    const auto spawn=bench->vehicle().body().pose().center;
+    const auto yaw=bench->camera().yaw;
+    const auto revision=bench->terrain_revision();
+    auto frame=bench->advance(std::chrono::nanoseconds(8333334),{0,0,true},true);
+    check(frame&&frame->replay_scene&&!frame->batches.boxes.empty(),"native tank scene");
+    const auto w=bench->vehicle().weapon_states().front();
+    check(w.turret&&w.group==1&&w.aim>0&&w.aim<0.012,"camera requests limited traverse");
+    check(bench->command("weapon_select","2")=="Only group 1 is installed"&&
+          bench->command("weapon_left",std::to_string(w.part))=="Aim by rotating the camera","no bypass through tools");
+    bench->camera().orbit(0.7,0.1);
+    check(bench->command("weapon_selected")=="Pulse requested","player input");
+    check(bench->advance(std::chrono::milliseconds(25),{1,0,false}).has_value(),"advance before retry");
+    check(bench->command("match_tanks_retry")=="OK PLAY"&&bench->terrain_revision()>revision,"retry in place");
+    check(!bench->match()->stats().ticks&&bench->match()->tanks()->drill==TankDrill::corner&&
+          bench->vehicle().weapon_states().front().loaded==w.loaded&&bench->camera().yaw==yaw&&
+          norm(bench->vehicle().body().pose().center-spawn)<1e-8,"repeat all initial conditions");
+    check(bench->command("edit")=="OK EDIT"&&bench->design()==original,"preserve private draft");
+    check(bench->command("match_duel")=="OK PLAY"&&!(bench->game_ui_flags()&W::hud_tanks)&&
+          bench->command("match_tanks_retry")!="OK PLAY","no tank actions in ordinary matches");
+
+    auto cover=MatchSession::create_tanks(TankDrill::corner);
+    check(cover&&cover->remaining()==120,"corner setup");
+    for(int tick=0;tick<300;++tick){
+        if(tick==160)cover->command("weapon_selected");
+        check(cover->tick({0,0,true}),"guard behind cover");
+    }
+    check(cover->stats().activations==1&&!cover->stats().contacts&&!cover->stats().damage_received&&
+          cover->arena().vehicle(2)->weapon_states().front().loaded==w.loaded,"wall stops both fire and bot lock");
+    for(int tick=0;tick<640&&!cover->stats().damage_received;++tick)
+        check(cover->tick({tick<275?1.0:0.0,0,tick>=275}),"drive out of cover");
+    check(cover->stats().damage_received==1&&cover->arena().cab_health(1)==0.75,"guard responds to exposure");
+
+    auto duel=MatchSession::create_tanks(TankDrill::duel);
+    check(duel&&!duel->free_for_all(),"duel setup");
+    for(int tick=0;tick<900&&duel->stats().result==MatchResult::running;++tick){
+        if(tick%12==0)duel->command("weapon_selected");
+        check(duel->tick({0,0,true}),"duel tick");
+        if(tick==60)check(duel->stats().activations==1&&duel->arena().cab_health(2)==0.75&&
+            duel->arena().cab_health(1)==1,"one hit, real cooldown and delayed bot");
+    }
+    check(duel->stats().result==MatchResult::win&&duel->stats().contacts==4&&
+          duel->command("match_result").starts_with("MATCH RESULT\nWIN\t"),"four hits and standard result");
+    const auto terminal=duel->stats().ticks;
+    check(duel->tick({})&&terminal==duel->stats().ticks,"terminal state frozen");
+    auto melee=MatchSession::create_tanks(TankDrill::melee);
+    check(melee&&melee->free_for_all()&&melee->stats().enemy_alive==3,"three independent rivals");
+    for(int tick=0;tick<1000&&melee->stats().enemy_alive==3;++tick)
+        check(melee->tick({0,0,true}),"melee tick");
+    check(melee->stats().enemy_alive<3&&!melee->stats().activations,"bots can eliminate one another");
+}
