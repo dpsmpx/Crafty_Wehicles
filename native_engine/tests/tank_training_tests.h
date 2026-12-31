@@ -66,8 +66,18 @@ static void tank_training_tests(){
     for(int tick=0;tick<900&&duel->stats().result==MatchResult::running;++tick){
         if(tick%12==0)duel->command("weapon_selected");
         check(duel->tick({0,0,true}),"duel tick");
-        if(tick==60)check(duel->stats().activations==1&&duel->arena().cab_health(2)==0.75&&
-            duel->arena().cab_health(1)==1,"one hit, real cooldown and delayed bot");
+        if(tick==60){
+            check(duel->stats().activations==1&&duel->arena().cab_health(2)==0.75&&
+                  duel->arena().cab_health(1)==1,"one hit, real cooldown and delayed bot");
+            const auto sights=duel->vehicle().turret_sights(1,duel->ground());
+            check(sights.size()==1&&!sights.front().ready&&sights.front().remaining>1&&
+                  duel->arena().owner(sights.front().ray.target)==2,"cooldown retains actual trace");
+            cv::render::Batches full,damaged;
+            const auto center=duel->arena().vehicle(2)->body().pose().center;
+            cv::render::append_target_lock(full,duel->camera,center,1,TankTraining::lives);
+            cv::render::append_target_lock(damaged,duel->camera,center,duel->arena().cab_health(2),TankTraining::lives);
+            check(full.boxes.size()==damaged.boxes.size()+1,"one missing health segment");
+        }
     }
     check(duel->stats().result==MatchResult::win&&duel->stats().contacts==4&&!duel->locked_target()&&
           duel->command("match_result").starts_with("MATCH RESULT\nWIN\t"),"four hits and standard result");

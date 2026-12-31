@@ -654,11 +654,11 @@ public:
                 return id&&*id!=1&&!arena_.allies(1,*id)&&arena_.vehicle(*id)->cab_operational();
             });
             if(locked_target()){
-                const auto center=render::interpolated(arena_.vehicle(locked_target())->body(),alpha).center;
-                const Vec3 right{std::cos(camera.yaw),0,-std::sin(camera.yaw)};
-                for(double side:{-1.0,1.0})
-                    render::append_link(batches,center+Vec3{0,2.35,0}+right*(side*0.42),
-                        center+Vec3{0,2.0,0},0.065,{1,0.84,0.22});
+                const auto& target=*arena_.vehicle(locked_target());
+                auto top=render::interpolated(target.body(),alpha).center;
+                for(const auto& part:scene.instances)if(part.key.player==locked_target()&&part.owner==target.root_id())
+                    top.y=std::max(top.y,bounds(part.shape).high.y);
+                render::append_target_lock(batches,camera,top,arena_.cab_health(locked_target()),tanks_?TankTraining::lives:1u);
             }
         }
         return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics};
