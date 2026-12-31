@@ -330,6 +330,10 @@ public:
     bool reload_group(PlayerId player,unsigned group){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.reload_group(group);
     }
+    void request_traverse(PlayerId player,unsigned group,TurretAim aim){
+        auto it=vehicles_.find(player);
+        if(it!=vehicles_.end())it->second.request_traverse(group,aim);
+    }
     bool aim_weapon(PlayerId player,PartId part,double yaw){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.aim_weapon(part,yaw);
     }

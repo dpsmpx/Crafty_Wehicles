@@ -1,7 +1,7 @@
 #pragma once
 #include "fixed_step.h"
 #include "performance_monitor.h"
-#include "render_links.h"
+#include "render_weapon_guides.h"
 #include "render_training_markers.h"
 #include "render_camera.h"
 #include "map_json.h"
@@ -105,6 +105,7 @@ class Session {
     std::optional<CombinedObjective> combined_;
     unsigned selected_group_=1;
     bool guide_=true;
+    bool camera_aim_=false;
     bool sandbox_=true;
     BodyId sandbox_next_=900000;
     std::vector<SandboxObject> sandbox_objects_;
@@ -134,6 +135,7 @@ public:
     const std::optional<DraftTrial>& draft_trial()const{return draft_trial_;}
     const std::optional<Training>& training()const{return training_;}
     const std::optional<CombinedObjective>& combined()const{return combined_;}
+    bool camera_aim()const{return camera_aim_;}
     unsigned selected_group()const{return selected_group_;}
     std::string winch_command(std::string_view action,std::optional<PartId> selected={}){
         auto id=selected?selected:vehicle_.first_winch();if(!id)return "Install a winch part first";
@@ -150,6 +152,11 @@ public:
     }
     std::string shift(int direction){return vehicle_.shift(direction)?"Gear shifted":"Shift unavailable or automatic transmission";}
     std::string weapon_command(std::string_view action,std::string_view payload){
+        if(action=="weapon_camera"){
+            if(!vehicle_.has_turret(selected_group_))return "Select a turret group";
+            camera_aim_=!camera_aim_;
+            return camera_aim_?"Camera aim ON":"Camera aim OFF";
+        }
         if(action=="weapon_selected")return vehicle_.fire_group(selected_group_)?"Pulse requested":"No available group";
         if(action=="weapon_reload_selected")return vehicle_.reload_group(selected_group_)?"Reload requested":"No charges needed or remaining";
         if(action=="weapon_guide"){guide_=!guide_;return guide_?"Direction guide ON":"Direction guide OFF";}
@@ -169,6 +176,7 @@ public:
             else if(action=="weapon_right")yaw-=step;
             else if(action=="weapon_center")yaw=0;
             else return "Unknown weapon command";
+            if(w.turret&&w.group==selected_group_)camera_aim_=false;
             return vehicle_.aim_weapon(w.part,std::clamp(yaw,-std::acos(-1.0),std::acos(-1.0)))?"Aim updated":"Fixed module";
         }
         return "Module unavailable";
@@ -275,6 +283,7 @@ public:
             const bool measure=draft_trial_&&draft_trial_->automatic;
             const auto before_position=measure?vehicle_.body().pose().center:Vec3{};
             const auto before_velocity=measure?vehicle_.body().velocity():Vec3{};
+            if(camera_aim_&&!measure)vehicle_.request_traverse(selected_group_,TurretAim::camera(camera.yaw));
             auto report=vehicle_.step(clock_.step_seconds(),controls,ground_);if(!report)return std::nullopt;
             world_metrics.observe(report->world);
             if(measure)draft_trial_->observe_motion(before_position,vehicle_.body().pose().center,before_velocity,
@@ -317,7 +326,7 @@ public:
         render::scene_batches_into(batches,scene,spring_style,detailed_models);
         render::PulseEffectBudget pulse_budget;
         render::append_pulse_effects(batches,vehicle_,alpha,pulse_budget);
-        if(guide_)for(const auto& [a,b]:vehicle_.pulse_guides(selected_group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
+        if(guide_)render::append_weapon_guides(batches,vehicle_,selected_group_,ground_,camera,[](BodyId){return false;});
         std::vector<render::TargetBar> replay_bars;
         if(record_scene&&training_)replay_bars.reserve(training_->targets().size());
         if(training_)for(const auto& [id,t]:training_->targets()){

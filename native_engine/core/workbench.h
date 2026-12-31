@@ -194,7 +194,8 @@ public:
     enum GameUiFlag : std::uint32_t {
         hud_driving=1u,hud_lan=2u,hud_host=4u,hud_competitive=8u,hud_pulse=16u,
         hud_fleet=32u,hud_match=64u,hud_service=128u,hud_mission=256u,
-        hud_training=512u,hud_lesson=1024u,hud_guide=2048u,hud_draft_trial=4096u,hud_auto_trial=8192u,hud_sandbox=16384u,hud_tanks=32768u
+        hud_training=512u,hud_lesson=1024u,hud_guide=2048u,hud_draft_trial=4096u,hud_auto_trial=8192u,hud_sandbox=16384u,hud_tanks=32768u,
+        hud_turret=65536u,hud_camera_aim=131072u,hud_target_lock=262144u
     };
     std::uint32_t game_ui_flags()const;
     void resume(){if(lan_)lan_->resume();else if(convoy_)convoy_->resume();else if(match_)match_->resume();else session_.resume();}

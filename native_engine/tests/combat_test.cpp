@@ -5,7 +5,60 @@
 #include <cstdlib>
 using namespace cv::physics;
 void check(bool pass,const char* msg){if(!pass){std::cerr<<msg<<'\n';std::exit(1);}}
+static void turret_controls(){
+    constexpr double dt=1.0/120;
+    const auto pi=std::acos(-1.0),step=75*pi/180*dt;
+    auto d=cv::engineering::tracked_rover();
+    check(bool(d),"turret fixture");
+    auto rotated=*d;
+    for(auto& p:rotated.blocks.parts)if(p.kind=="turret")p.yaw=1;
+    auto v=Vehicle::create_hybrid(rotated);
+    check(bool(v)&&v->has_turret(1)&&!v->has_turret(2),"rotated turret");
+    const auto id=v->weapon_states().front().part;
+    for(int i=0;i<20;++i)v->request_traverse(1,TurretAim::camera(pi));
+    check(v->turret_angle(id)==0&&v->step(dt)&&std::abs(*v->turret_angle(id)+step)<1e-8,
+          "one traverse budget per physics tick in mount coordinates");
+    v->request_traverse(2,TurretAim::camera(0));
+    check(v->step(dt)&&std::abs(*v->turret_angle(id)+step)<1e-8,"inactive group unchanged");
+    check(v->aim_weapon(id,pi-step/2),"start near seam");
+    v->request_traverse(1,{{-1,0,0.03},false});
+    check(v->step(dt)&&*v->turret_angle(id)<-3.1,"shortest path across seam");
+    auto arena=Arena::create();
+    check(arena&&arena->spawn(1,*d,{0,1,0})&&arena->spawn(2,*d,{0,1,18}),"lock arena");
+    cv::play::TargetLock lock;
+    check(lock.acquire(*arena,1,pi)&&lock.target()==2,"visible rival in range");
+    check(arena->set_team(1,1)&&arena->set_team(2,1),"assign ally");
+    lock.update(*arena,1,6);
+    check(!lock.target()&&!lock.acquire(*arena,1,pi),"never lock ally");
+    check(arena->set_team(2,2)&&lock.acquire(*arena,1,pi)&&arena->spawn(3,*d,{0,1,9}),"intervening vehicle");
+    lock.update(*arena,1,12);
+    check(!lock.target(),"occlusion cancels instead of switching");
+    check(lock.acquire(*arena,1,pi)&&lock.target()==3&&arena->disable_recovery_cab(3),"knockout");
+    lock.update(*arena,1,13);
+    check(!lock.target(),"disabled rival released immediately");
+    check(arena->remove(2)&&arena->remove(3)&&arena->spawn(4,*d,{0,1,50})&&
+          !lock.acquire(*arena,1,pi),"beyond range");
+
+    auto ordinary=cv::play::MatchSession::create(*d,cv::play::MatchMode::duel);
+    check(ordinary&&ordinary->command("weapon_lock")=="Target locked"&&
+          ordinary->command("weapon_select","2")=="Pulse group 2"&&!ordinary->locked_target(),
+          "ordinary match lock is group scoped");
+    check(ordinary->command("weapon_lock")=="Select a turret group","no empty group lock");
+    auto rover=Vehicle::create_hybrid(*cv::engineering::preset("pulse_rover"));
+    check(bool(rover),"sandbox fixture");
+    cv::play::Session session(std::move(*rover));
+    session.camera.yaw=pi/2;
+    check(!session.camera_aim()&&session.weapon_command("weapon_camera","")=="Select a turret group"&&
+          session.weapon_command("weapon_select","2")=="Pulse group 2"&&
+          session.weapon_command("weapon_camera","")=="Camera aim ON","opt in on turret group");
+    check(bool(session.advance(std::chrono::nanoseconds(8333334),{})),"sandbox tick");
+    const auto weapons=session.vehicle().weapon_states();
+    check(!weapons[0].aim&&std::abs(weapons[1].aim+step)<1e-8,"fixed gun unaffected");
+    check(session.weapon_command("weapon_center",std::to_string(weapons[1].part))=="Aim updated"&&
+          !session.camera_aim(),"manual control takes over");
+}
 int main(){
+    turret_controls();
     constexpr double dt=1.0/120;
     World wall;Ground ground;
     check(wall.add_obstacle(100,{0,2,4},{1,1,0.5}),"occluder");
@@ -28,6 +81,7 @@ int main(){
     auto powered=*draft;
     for(auto& p:powered.blocks.parts)if(p.kind=="pulse")p.settings["weapon_config"]={{"group",1.0},{"powered",true}};
     auto p=Vehicle::create_hybrid(powered);check(p&&p->fire_group(1)&&p->step(dt)&&p->weapon_states()[0].loaded==8,"no energy no pulse");
+    check(p->ready_pulse_previews(ground).size()==1,"unpowered preview excludes empty circuit");
     check(cv::domain::add_part(powered.blocks,"battery_large",{0,2,0})==cv::domain::Fault::none,"battery");
     p=Vehicle::create_hybrid(powered);check(p&&p->fire_group(1)&&p->step(dt)&&p->weapon_states()[0].loaded==7,"powered pulse");
     auto target=cv::engineering::preset("rover");check(bool(target),"target blueprint");

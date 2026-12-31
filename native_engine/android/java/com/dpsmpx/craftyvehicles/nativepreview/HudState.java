@@ -3,8 +3,9 @@ package com.dpsmpx.craftyvehicles.nativepreview;
 import java.util.*;
 
 final class HudState {
-    static final int DRIVING=1,LAN=2,HOST=4,COMPETITIVE=8,PULSE=16,FLEET=32,MATCH=64,SERVICE=128,MISSION=256,TRAINING=512,LESSON=1024,GUIDE=2048,DRAFT_TRIAL=4096,AUTO_TRIAL=8192,SANDBOX=16384,TANKS=32768;
-    static final int ALL_FLAGS=65535;
+    static final int DRIVING=1,LAN=2,HOST=4,COMPETITIVE=8,PULSE=16,FLEET=32,MATCH=64,SERVICE=128,MISSION=256,TRAINING=512,LESSON=1024,GUIDE=2048,DRAFT_TRIAL=4096,AUTO_TRIAL=8192,SANDBOX=16384,TANKS=32768,
+        TURRET=65536,CAMERA_AIM=131072,TARGET_LOCK=262144;
+    static final int ALL_FLAGS=524287;
     enum Quick {
         EQUIPMENT("Equipment"),FIRE("Fire pulse"),FLEET("Fleet"),ACTIONS("Game actions");
         final String label;
@@ -84,7 +85,7 @@ final class HudState {
     static List<Action> direct(int flags){
         ArrayList<Action> rows=new ArrayList<>();
         if(!has(flags,DRIVING)||has(flags,AUTO_TRIAL))return rows;
-        for(Action a:actions(flags))if(a.command.equals("weapon_reload_selected")||a.command.equals("weapon_select")||a.command.equals("weapon_guide")||a.command.equals("match_service"))rows.add(a);
+        for(Action a:actions(flags))if(a.command.equals("weapon_lock")||a.command.equals("weapon_unlock")||a.command.equals("weapon_camera")||a.command.equals("weapon_reload_selected")||a.command.equals("weapon_select")||a.command.equals("weapon_guide")||a.command.equals("match_service"))rows.add(a);
         if(has(flags,FLEET)){
             rows.add(new Action("Custom vehicle","convoy_select","1"));rows.add(new Action("Tow truck","convoy_select","2"));rows.add(new Action("Support vehicle","convoy_select","3"));
             add(rows,"Follow selected","convoy_follow");add(rows,"Hold other vehicles","convoy_hold");
@@ -95,6 +96,13 @@ final class HudState {
         List<Action> rows=new ArrayList<>();
         if(!has(flags,DRIVING))return rows;
         if(has(flags,TANKS)&&has(flags,MATCH))add(rows,"Retry tank drill","match_tanks_retry");
+        if(has(flags,PULSE)&&has(flags,TURRET)&&!has(flags,LAN|FLEET|AUTO_TRIAL)){
+            if(has(flags,MATCH)){
+                if(has(flags,TARGET_LOCK))add(rows,"Release target","weapon_unlock");
+                else add(rows,"Lock target","weapon_lock");
+            }
+            if(!has(flags,TANKS))add(rows,has(flags,CAMERA_AIM)?"Use manual aim":"Aim with camera","weapon_camera");
+        }
         if(has(flags,PULSE)){
             if(!has(flags,TANKS))for(int i=1;i<=4;i++)rows.add(new Action("Group "+i,"weapon_select",Integer.toString(i)));
             add(rows,"Reload selected group","weapon_reload_selected");

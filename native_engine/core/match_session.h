@@ -4,6 +4,7 @@
 #include "engineering_presets.h"
 #include "bot_navigation.h"
 #include "tank_training.h"
+#include "turret_control.h"
 #include "highland_arena.h"
 #include "net_protocol.h"
 #include "render_match_markers.h"
@@ -282,6 +283,8 @@ class MatchSession {
     unsigned group_=1;
     static constexpr Vec3 station_{0,1,-12};
     bool guide_=true;
+    bool camera_aim_=true;
+    TargetLock lock_;
     bool highland_=false;
     std::uint64_t limit_ticks_=120*180;
     explicit MatchSession(Arena arena,MatchMode mode):arena_(std::move(arena)),mode_(mode){}
@@ -383,6 +386,8 @@ public:
         const auto done=win?objective_total():std::min(recorded_done_,objective_total()-1);
         return std::string("COMBINED\t")+(win?"SUCCESS":timeout?"TIMEOUT":"FAILED")+"\t"+std::to_string(stats_.ticks)+"\t"+std::to_string(medal)+"\t"+std::to_string(done)+"\t"+std::to_string(objective_total())+"\t0\t"+(mode_==MatchMode::patrol?"combat_patrol_0000000000000001":"combat_freight_0000000000000001");
     }
+    bool camera_aim()const{return camera_aim_;}
+    PlayerId locked_target()const{return lock_.target();}
     unsigned selected_group()const{return group_;}
     double remaining()const{return double(limit_ticks_-std::min(limit_ticks_,stats_.ticks))/120;}
     const char* status()const{
@@ -415,7 +420,11 @@ public:
         std::array<Vec3,2> previous{};
         if(racing())for(unsigned i=0;i<2;++i)previous[i]=arena_.vehicle(i+1)->body().pose().center;
         std::map<PlayerId,DriverInput> input{{1,vehicle().cab_operational()?human:DriverInput{0,0,true}}};
-        if(tanks_)tanks_->turn(arena_,1,{-std::sin(camera.yaw),0,-std::cos(camera.yaw)});
+        if(!racing()&&camera_aim_){
+            const auto aim=locked_target()?TurretAim::at(arena_.vehicle(locked_target())->body().pose().center):
+                TurretAim::camera(camera.yaw);
+            arena_.request_traverse(1,group_,aim);
+        }
         // Match NPCs use ordinary driver and equipment requests. Replan
         // on opponent changes, otherwise retain the bounded navigation cadence.
         for(const auto& [id,v]:arena_.vehicles())if(id!=1){
@@ -446,6 +455,7 @@ public:
                     continue;
                 }
             }
+            else arena_.request_traverse(id,0,TurretAim::at(opponent->body().pose().center));
             auto goal=capture_enabled()?(highland_?highland_capture_goal(arena_,id):capture_bot_goal(id)):opponent->body().pose().center;
             bool objective=capture_enabled();
             if(resource_enabled()&&v.repairable_damage()>=10){
@@ -498,6 +508,8 @@ public:
             stats_.result=offline_capture_result(capture_,stats_.friendly_alive,stats_.enemy_alive,stats_.ticks,limit_ticks_);
         }else if(free_for_all())stats_.result=free_match_result(vehicle().cab_operational(),stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         else stats_.result=match_result(stats_.friendly_alive,stats_.enemy_alive,stats_.ticks>=limit_ticks_);
+        if(stats_.result!=MatchResult::running)lock_.clear();
+        else lock_.update(arena_,group_,stats_.ticks);
         return true;
     }
     std::string command(std::string_view action,std::string_view payload={}){
@@ -522,6 +534,21 @@ public:
         }
         if(action=="weapon_guide"){guide_=!guide_;return guide_?"Direction guide ON":"Direction guide OFF";}
         if(stats_.result!=MatchResult::running)return "Match finished; return to EDIT to restart";
+        if(action=="weapon_unlock"){lock_.clear();return "Target released";}
+        if(action=="weapon_lock"){
+            if(locked_target())return "Target locked";
+            if(!vehicle().has_turret(group_))return "Select a turret group";
+            if(!lock_.acquire(arena_,group_,camera.yaw))return "No clear target";
+            camera_aim_=true;
+            return "Target locked";
+        }
+        if(action=="weapon_camera"){
+            if(tanks_)return "Aim by rotating the camera";
+            if(!vehicle().has_turret(group_))return "Select a turret group";
+            lock_.clear();
+            camera_aim_=!camera_aim_;
+            return camera_aim_?"Camera aim ON":"Camera aim OFF";
+        }
         if(action=="match_service"){
             if(!service_enabled())return "Service mode not enabled";
             if(resource_enabled()){
@@ -558,15 +585,20 @@ public:
         json::Value value;int n=0;
         if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,n))return "Match: select a pulse group in TOOLS";
         if((action=="weapon_select"||action=="weapon_group")&&n>4)return "Match: select a pulse group in TOOLS";
-        if(action=="weapon_select"){group_=static_cast<unsigned>(n);return "Pulse group "+std::to_string(n);}
+        if(action=="weapon_select"){
+            if(group_!=static_cast<unsigned>(n))lock_.clear();
+            group_=static_cast<unsigned>(n);return "Pulse group "+std::to_string(n);
+        }
         if(action=="weapon_group")return arena_.fire_group(1,static_cast<unsigned>(n))?"Pulse requested":"No available group";
         for(const auto& w:vehicle().weapon_states())if(w.part==static_cast<PartId>(n)&&w.available){
             if(action=="weapon_fire")return arena_.fire_group(1,w.group)?"Pulse requested":"Unavailable group";
             if(action=="weapon_reload")return arena_.reload_group(1,w.group)?"Reload requested":"No charges needed or remaining";
             const double step=std::acos(-1.0)/12;
             const double angle=action=="weapon_left"?w.aim+step:action=="weapon_right"?w.aim-step:0;
-            if(action=="weapon_left"||action=="weapon_right"||action=="weapon_center")
+            if(action=="weapon_left"||action=="weapon_right"||action=="weapon_center"){
+                if(w.turret&&w.group==group_){lock_.clear();camera_aim_=false;}
                 return arena_.aim_weapon(1,w.part,std::clamp(angle,-std::acos(-1.0),std::acos(-1.0)))?"Aim updated":"Fixed module";
+            }
         }
         return "Unavailable in this match prototype";
     }
@@ -615,8 +647,20 @@ public:
             (void)id;
             render::append_pulse_effects(batches,v,alpha,pulse_budget);
         }
-        if(tanks_)tanks_->render(batches,arena_,alpha,guide_);
-        else if(guide_&&!racing())for(const auto& [a,b]:vehicle().pulse_guides(group_))render::append_link(batches,a,b,0.018,{0.25,0.9,0.9});
+        if(tanks_)tanks_->render(batches,arena_,alpha);
+        if(guide_&&!racing()){
+            render::append_weapon_guides(batches,vehicle(),group_,ground(),camera,[&](BodyId body){
+                const auto id=arena_.owner(body);
+                return id&&*id!=1&&!arena_.allies(1,*id)&&arena_.vehicle(*id)->cab_operational();
+            });
+            if(locked_target()){
+                const auto center=render::interpolated(arena_.vehicle(locked_target())->body(),alpha).center;
+                const Vec3 right{std::cos(camera.yaw),0,-std::sin(camera.yaw)};
+                for(double side:{-1.0,1.0})
+                    render::append_link(batches,center+Vec3{0,2.35,0}+right*(side*0.42),
+                        center+Vec3{0,2.0,0},0.065,{1,0.84,0.22});
+            }
+        }
         return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics};
     }
 };

@@ -38,6 +38,7 @@ final class GameplayDialogs {
             if(!startAllowed.getAsBoolean())return;
             new AlertDialog.Builder(activity).setTitle(titles[index])
                 .setMessage(goals[index]+"\n\n"+tr("Rotate the camera to aim. Fire when the guide turns green. Amber means the turret is not ready.")+
+                    "\n\n"+tr("Tap Lock target to track a visible rival. The yellow marker shows the target. You still fire manually.")+
                     "\n\n"+tr("Four hits to win a duel. Two minutes. Loaner vehicles only. Your draft stays in the garage."))
                 .setNegativeButton(tr("Cancel"),null)
                 .setPositiveButton(tr("Start run"),(d,which)->{

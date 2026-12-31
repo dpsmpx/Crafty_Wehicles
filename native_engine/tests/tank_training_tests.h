@@ -12,6 +12,8 @@ static void tank_training_tests(){
           "training uses the shared garage chassis");
     const auto flags=bench->game_ui_flags();
     check((flags&W::hud_tanks)&&(flags&W::hud_match)&&(flags&W::hud_pulse)&&!(flags&W::hud_mission),"tank HUD");
+    check((flags&W::hud_turret)&&(flags&W::hud_camera_aim)&&!(flags&W::hud_target_lock)&&
+          bench->command("weapon_lock")=="No clear target","cover blocks player lock");
     const auto spawn=bench->vehicle().body().pose().center;
     const auto yaw=bench->camera().yaw;
     const auto revision=bench->terrain_revision();
@@ -32,6 +34,10 @@ static void tank_training_tests(){
     check(bench->command("match_duel")=="OK PLAY"&&!(bench->game_ui_flags()&W::hud_tanks)&&
           bench->command("match_tanks_retry")!="OK PLAY","no tank actions in ordinary matches");
 
+    check(bench->command("edit")=="OK EDIT"&&bench->command("match_tanks","duel")=="OK PLAY"&&
+          bench->command("weapon_lock")=="Target locked"&&(bench->game_ui_flags()&W::hud_target_lock),"HUD lock");
+    check(bench->command("match_tanks_retry")=="OK PLAY"&&!(bench->game_ui_flags()&W::hud_target_lock),"retry clears lock");
+
     auto cover=MatchSession::create_tanks(TankDrill::corner);
     check(cover&&cover->remaining()==120,"corner setup");
     for(int tick=0;tick<300;++tick){
@@ -46,13 +52,24 @@ static void tank_training_tests(){
 
     auto duel=MatchSession::create_tanks(TankDrill::duel);
     check(duel&&!duel->free_for_all(),"duel setup");
+    duel->camera.orbit(0.5,0);
+    check(duel->command("weapon_lock")=="No clear target","outside acquisition cone");
+    duel->camera.orbit(-0.5,0);
+    check(duel->command("weapon_lock")=="Target locked"&&duel->locked_target()==2,"acquire visible rival");
+    duel->camera.orbit(1.2,0);
+    for(int i=0;i<24;++i)check(duel->tick({0,0,true}),"look around");
+    check(duel->locked_target()==2&&std::abs(duel->vehicle().weapon_states().front().aim)<0.02&&
+          !duel->stats().activations,"lock independent from camera and trigger");
+    check(duel->command("weapon_unlock")=="Target released"&&!duel->locked_target(),"tap to release");
+    duel->camera.orbit(-1.2,0);
+    check(duel->command("weapon_lock")=="Target locked","reacquire");
     for(int tick=0;tick<900&&duel->stats().result==MatchResult::running;++tick){
         if(tick%12==0)duel->command("weapon_selected");
         check(duel->tick({0,0,true}),"duel tick");
         if(tick==60)check(duel->stats().activations==1&&duel->arena().cab_health(2)==0.75&&
             duel->arena().cab_health(1)==1,"one hit, real cooldown and delayed bot");
     }
-    check(duel->stats().result==MatchResult::win&&duel->stats().contacts==4&&
+    check(duel->stats().result==MatchResult::win&&duel->stats().contacts==4&&!duel->locked_target()&&
           duel->command("match_result").starts_with("MATCH RESULT\nWIN\t"),"four hits and standard result");
     const auto terminal=duel->stats().ticks;
     check(duel->tick({})&&terminal==duel->stats().ticks,"terminal state frozen");

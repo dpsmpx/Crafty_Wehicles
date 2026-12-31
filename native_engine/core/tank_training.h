@@ -55,18 +55,6 @@ struct TankTraining {
         if(!arena.spawn(1,d,{0,1,-spacing})||!arena.spawn(2,d,{0,1,spacing},true))return false;
         return drill!=TankDrill::melee||(arena.spawn(3,d,{-18,1,0})&&arena.spawn(4,d,{18,1,0},true));
     }
-    // Both camera and NPCs request a horizontal world bearing. Only the
-    // authoritative 120 Hz tick may slew the turret (75 degrees/second).
-    void turn(Arena& arena,PlayerId id,Vec3 bearing)const{
-        const auto* v=arena.vehicle(id);
-        if(!v||!v->cab_operational()||!finite(bearing)||std::hypot(bearing.x,bearing.z)<1e-6)return;
-        const auto angle=v->turret_angle(turret);
-        if(!angle)return;
-        const auto local=rotate(conjugate(v->body().pose().rotation),{bearing.x,0,bearing.z});
-        const auto error=std::remainder(std::atan2(local.x,local.z)-*angle,2*pi);
-        constexpr auto step=75*pi/(180*120);
-        arena.aim_weapon(id,turret,std::remainder(*angle+std::clamp(error,-step,step),2*pi));
-    }
     void control_bot(Arena& arena,PlayerId id,PlayerId opponent,std::uint64_t tick){
         auto& bot=bots.at(id-2);
         const auto& v=*arena.vehicle(id);
@@ -74,7 +62,7 @@ struct TankTraining {
             bot.bearing=arena.vehicle(opponent)->body().pose().center-v.body().pose().center;
             bot.next_look=tick+24;
         }
-        turn(arena,id,bot.bearing);
+        arena.request_traverse(id,1,{{bot.bearing.x,0,bot.bearing.z},false});
         // Only a real unobstructed shot preview starts the reaction timer.
         // Losing the firing lane or switching target cancels the old lock.
         if(tick%6!=0)return;
@@ -94,7 +82,7 @@ struct TankTraining {
         }
     }
     // Reuse the game's instanced boxes. The barrel is visual only.
-    void render(render::Batches& batches,const Arena& arena,double alpha,bool guide)const{
+    void render(render::Batches& batches,const Arena& arena,double alpha)const{
         for(const auto& [id,v]:arena.vehicles()){
             if(!v.cab_operational())continue;
             const auto pose=render::interpolated(v.body(),alpha);
@@ -110,15 +98,6 @@ struct TankTraining {
             box(top+aim[2]*1.36,{0.115,0.115,0.95},aim,dark);
             box(top+aim[2]*2.33,{0.16,0.16,0.21},aim,hull);
             box(top+aim[2]*2.55,{0.105,0.105,0.02},aim,dark);
-            if(!guide||id!=1)continue;
-            // Clip the guide to the first solid surface even while reloading.
-            const auto ray=trace_pulse(arena.world(),arena.ground(),top,aim[2],domain::find_spec("turret")->range,0);
-            const auto target=arena.owner(ray.target);
-            const auto state=v.weapon_states().front();
-            const auto tint=(state.cooldown>0||state.reload>0||!state.loaded)?Vec3{1,0.63,0.1}:
-                target&&*target!=1?Vec3{0.45,1,0.22}:Vec3{0.2,0.88,1};
-            render::append_link(batches,top,ray.end,0.028,tint);
-            render::append_link(batches,ray.end,ray.end+Vec3{0,0.45,0},0.055,tint);
         }
     }
 };

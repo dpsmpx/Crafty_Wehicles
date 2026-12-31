@@ -24,6 +24,17 @@ final class UiLanguage {
         RU.put("Three independent rivals. Be the last vehicle standing.","Три соперника сражаются каждый за себя. Останьтесь последним в бою.");
         RU.put("Rotate the camera to aim. Fire when the guide turns green. Amber means the turret is not ready.","Поворачивайте камеру для наведения. Когда линия станет зелёной, нажмите «Импульс». Жёлтая линия означает, что орудие ещё не готово.");
         RU.put("Four hits to win a duel. Two minutes. Loaner vehicles only. Your draft stays in the garage.","На бой даётся две минуты. Каждая машина выдерживает три попадания, четвёртое выводит её из строя. Все получают одинаковую технику. Ваш чертёж остаётся в гараже.");
+        RU.put("Lock target","Захватить цель");
+        RU.put("Release target","Сбросить цель");
+        RU.put("Target locked","Цель захвачена");
+        RU.put("Target released","Цель сброшена");
+        RU.put("No clear target","Нет открытой цели по направлению камеры");
+        RU.put("Select a turret group","Выберите группу с башней");
+        RU.put("Use manual aim","Наводить вручную");
+        RU.put("Aim with camera","Наводить камерой");
+        RU.put("Camera aim ON","Наведение камерой включено");
+        RU.put("Camera aim OFF","Наведение камерой выключено");
+        RU.put("Tap Lock target to track a visible rival. The yellow marker shows the target. You still fire manually.","Направьте камеру на открытого соперника и нажмите «Захватить цель». Башня будет следить за ним. Жёлтая метка показывает цель. Стреляйте вручную.");
         RU.put("Aim by rotating the camera","Поворачивайте камеру для наведения");
         RU.put("Only group 1 is installed","Установлена только первая группа");
         RU.put("Tank training unavailable","Танковая тренировка недоступна");
