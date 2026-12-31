@@ -29,6 +29,7 @@ inline std::optional<BotStyle> bot_style(std::string_view key){
 struct BotProfile {
     unsigned look_ticks,reaction_ticks,opening_ticks;
     double stop_distance,retreat_distance;
+    bool classic=false;
     static BotProfile choose(BotStyle style,PlayerId id,bool drill,bool stationary){
         if(style==BotStyle::mixed){
             constexpr BotStyle roster[]{BotStyle::pressure,BotStyle::distance,BotStyle::learner};
@@ -38,7 +39,7 @@ struct BotProfile {
             case BotStyle::learner:return {48,144,240,8,0};
             case BotStyle::pressure:return {12,30,90,5,0};
             case BotStyle::distance:return {18,60,120,14,10};
-            default:return drill?BotProfile{24,stationary?96u:48u,180,6,0}:BotProfile{0,0,0,6,0};
+            default:return drill?BotProfile{24,stationary?96u:48u,180,6,0,true}:BotProfile{0,0,0,6,0,true};
         }
     }
 };
@@ -67,6 +68,28 @@ struct BotCombat {
     TurretAim aim{};
     BotReaction reaction{};
     bool open_lane{};
+    std::uint64_t last_chance{},focus_until{};
+
+    // In a melee a nearer hull can be a poor target (e.g. a gun masked by
+    // our own armor). After three seconds without a shot, try another
+    // visible rival. Keep the new focus long enough for traverse and reaction.
+    PlayerId select(const Arena& arena,PlayerId id,std::uint64_t tick){
+        const auto* prior=arena.vehicle(opponent);
+        if(prior&&prior->cab_operational()&&!arena.allies(id,opponent)){
+            if(tick<focus_until)return opponent;
+            if(tick>=last_chance+360&&(tick+id*13)%60==0){
+                for(const auto& [other,v]:arena.vehicles()){
+                    if(other==opponent||other==id||!v.cab_operational())continue;
+                    if(arena.clear_turret_lane(id,other,0)){
+                        focus_until=tick+600;
+                        return other;
+                    }
+                }
+            }
+        }
+        focus_until=0;
+        return bot_opponent(arena,id,opponent);
+    }
     DriverInput drive(const Arena& arena,const Vehicle& vehicle,BotNavigation& nav,Vec3 goal,
                       std::optional<Vec3> next,std::uint64_t tick,bool objective,const BotProfile& profile)const{
         const bool hold=open_lane&&!nav.detour()&&!objective;
@@ -79,10 +102,18 @@ struct BotCombat {
         const double speed=norm(body.velocity());
         if(nav.detour())return speed>7?brake:bot_drive(vehicle,*next,0.8);
         if(objective)return bot_drive(vehicle,*next,stop);
+        const auto delta=goal-body.pose().center;
+        const double range=std::hypot(delta.x,delta.z);
+        const auto forward=rotate(body.pose().rotation,{0,0,1});
+        if(!profile.classic){
+            // A steering axle needs space to turn. Brake on approach before
+            // the two hulls meet and back away if the opponent closes in.
+            if(range<4.8&&nav.rear_clear&&dot(forward,delta)>0.1*range)
+                return speed<3?DriverInput{-0.45,0,false}:brake;
+            const double closing=dot(body.velocity(),delta)/std::max(range,0.01);
+            if(closing>0&&range<stop+closing*closing/10)return brake;
+        }
         if(hold){
-            const auto delta=goal-body.pose().center;
-            const double range=std::hypot(delta.x,delta.z);
-            const auto forward=rotate(body.pose().rotation,{0,0,1});
             // Only reverse into a clear corridor with the hull facing the rival.
             if(range<profile.retreat_distance&&nav.rear_clear&&dot(forward,delta)>0.8*range)
                 return speed<3?DriverInput{-0.35,0,false}:brake;
@@ -93,6 +124,7 @@ struct BotCombat {
     void update(Arena& arena,PlayerId id,PlayerId target,std::uint64_t tick,const BotProfile& profile){
         if(opponent!=target){
             opponent=target;
+            last_chance=tick;
             next_look=0;
             reaction={};
             open_lane=false;
@@ -100,7 +132,7 @@ struct BotCombat {
         const auto& vehicle=*arena.vehicle(id);
         const auto center=arena.vehicle(target)->body().pose().center;
         if(tick>=next_look){
-            if(profile.look_ticks){
+            if(profile.classic&&profile.look_ticks){
                 const auto delta=center-vehicle.body().pose().center;
                 aim={{delta.x,0,delta.z},false};
             }else aim=TurretAim::at(center);
@@ -114,6 +146,7 @@ struct BotCombat {
         // matches. Delayed profiles require the selected opponent in the ray.
         if(profile.reaction_ticks?tick%6!=0:(tick+id*31)%30!=0)return;
         const auto choice=bot_pulse_choice(arena,id,profile.reaction_ticks?target:0);
+        if(choice.fire)last_chance=tick;
         const auto fire=reaction.update(choice.fire,tick,profile);
         for(unsigned group=1;group<=4;++group){
             const auto bit=1u<<(group-1);

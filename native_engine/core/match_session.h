@@ -429,12 +429,13 @@ public:
                 }else input.emplace(id,DriverInput{0,0,true});
                 continue;
             }
-            nav.set_opponent(bot_opponent(arena_,id,nav.opponent));
+            auto& controller=combat_[id];
+            nav.set_opponent(free_for_all()&&bot_style_!=BotStyle::standard?
+                controller.select(arena_,id,stats_.ticks):bot_opponent(arena_,id,nav.opponent));
             const auto* opponent=arena_.vehicle(nav.opponent);
             if(!v.cab_operational()||!opponent){input.emplace(id,DriverInput{0,0,true});continue;}
             const bool stationary=tanks_&&tanks_->drill==TankDrill::corner;
             const auto profile=BotProfile::choose(bot_style_,id,tanks_.has_value(),stationary);
-            auto& controller=combat_[id];
             controller.update(arena_,id,nav.opponent,stats_.ticks,profile);
             if(stationary){
                 input.emplace(id,DriverInput{0,0,true});
