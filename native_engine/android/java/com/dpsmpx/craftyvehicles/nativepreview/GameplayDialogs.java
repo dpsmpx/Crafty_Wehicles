@@ -36,15 +36,71 @@ final class GameplayDialogs {
             "Outmaneuver a pursuing rival at close range.","Three independent rivals. Be the last vehicle standing."});
         new AlertDialog.Builder(activity).setTitle(tr("Tank training")).setItems(titles,(dialog,index)->{
             if(!startAllowed.getAsBoolean())return;
-            new AlertDialog.Builder(activity).setTitle(titles[index])
-                .setMessage(goals[index]+"\n\n"+tr("Rotate the camera to aim. Fire when the guide turns green. Amber means the turret is not ready.")+
-                    "\n\n"+tr("Tap Lock target to track a visible rival. The yellow marker shows the target. You still fire manually.")+
-                    "\n\n"+tr("Four hits to win a duel. Two minutes. Loaner vehicles only. Your draft stays in the garage."))
-                .setNegativeButton(tr("Cancel"),null)
-                .setPositiveButton(tr("Start run"),(d,which)->{
-                    if(startAllowed.getAsBoolean())launch.accept(keys[index]);
-                }).show();
+            String hint=goals[index]+"\n\n"+tr("Rotate the camera to aim. Fire when the guide turns green. Amber means the turret is not ready.")+
+                "\n\n"+tr("Tap Lock target to track a visible rival. The yellow marker shows the target. You still fire manually.")+
+                "\n\n"+tr("Four hits to win a duel. Two minutes. Loaner vehicles only. Your draft stays in the garage.");
+            battleSetup(titles[index],keys[index],hint,launch);
         }).setNegativeButton(tr("Cancel"),null).show();
+    }
+
+    void battleSetup(String title,String base,String hint,Consumer<String> launch){
+        if(!startAllowed.getAsBoolean())return;
+        final boolean timed=base.equals("free"),corner=base.equals("corner");
+        final int[] seconds={60,180,300};
+        LinearLayout form=new LinearLayout(activity);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad=Math.round(20*activity.getResources().getDisplayMetrics().density);
+        form.setPadding(pad,pad/2,pad,pad/2);
+        Spinner duration=new Spinner(activity);
+        if(timed){
+            duration.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_spinner_dropdown_item,
+                tr(new String[]{"1 minute","3 minutes","5 minutes"})));
+            duration.setSelection(1);
+            form.addView(duration);
+        }
+        TextView heading=new TextView(activity);
+        heading.setText(tr(corner?"Stationary guard • reaction time":"Bot behavior"));
+        form.addView(heading);
+        RadioGroup choices=new RadioGroup(activity);
+        for(UiActionCatalog.BotProfile profile:UiActionCatalog.BotProfile.values()){
+            if(!profile.available(timed||base.equals("ffa")))continue;
+            RadioButton row=new RadioButton(activity);
+            row.setId(android.view.View.generateViewId());
+            row.setTag(profile);
+            String label=profile.label;
+            if(corner){
+                switch(profile){
+                    case STANDARD:label="Standard • 0.8 s";break;
+                    case LEARNER:label="Slow • 1.2 s";break;
+                    case PRESSURE:label="Fast • 0.25 s";break;
+                    case DISTANCE:label="Medium • 0.5 s";break;
+                    default:break;
+                }
+            }
+            row.setText(tr(label));
+            choices.addView(row);
+            if(profile==UiActionCatalog.BotProfile.STANDARD)choices.check(row.getId());
+        }
+        form.addView(choices);
+        if(!hint.isEmpty()){
+            TextView description=new TextView(activity);
+            description.setText(hint);
+            description.setPadding(0,pad/2,0,0);
+            form.addView(description);
+        }
+        ScrollView scroll=new ScrollView(activity);
+        scroll.addView(form);
+        new AlertDialog.Builder(activity).setTitle(title).setView(scroll)
+            .setNegativeButton(tr("Cancel"),null)
+            .setPositiveButton(tr("Start run"),(d,which)->{
+                if(!startAllowed.getAsBoolean())return;
+                RadioButton checked=choices.findViewById(choices.getCheckedRadioButtonId());
+                if(checked==null)return;
+                int index=duration.getSelectedItemPosition();
+                if(timed&&(index<0||index>=seconds.length))return;
+                String value=timed?Integer.toString(seconds[index]):base;
+                launch.accept(((UiActionCatalog.BotProfile)checked.getTag()).payload(value));
+            }).show();
     }
 
     void gameActionsMenu(){

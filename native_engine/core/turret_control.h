@@ -8,14 +8,6 @@ using namespace cv::physics;
 // rotates the camera, issues a fire request or changes a shot's destination.
 class TargetLock {
     PlayerId target_{};
-    static bool clear_lane(const Arena& arena,unsigned group,PlayerId id){
-        const auto* target=arena.vehicle(id);
-        if(!target||id==1||arena.allies(1,id)||!target->cab_operational())return false;
-        const auto goal=TurretAim::at(target->body().pose().center);
-        for(const auto& sight:arena.vehicle(1)->turret_sights(group,arena.ground(),goal))
-            if(arena.owner(sight.ray.target)==id)return true;
-        return false;
-    }
 public:
     PlayerId target()const{return target_;}
     void clear(){target_=0;}
@@ -29,7 +21,7 @@ public:
             const auto distance=std::hypot(offset.x,offset.z);
             if(distance<1e-6)continue;
             const auto alignment=dot(offset,view)/distance;
-            if(alignment>best&&clear_lane(arena,group,id)){
+            if(alignment>best&&arena.clear_turret_lane(1,id,group)){
                 best=alignment;
                 target_=id;
             }
@@ -42,7 +34,7 @@ public:
         if(!target_)return;
         const auto* v=arena.vehicle(target_);
         if(!v||!v->cab_operational()||!arena.vehicle(1)->cab_operational()||
-           (tick%6==0&&!clear_lane(arena,group,target_)))clear();
+           (tick%6==0&&!arena.clear_turret_lane(1,target_,group)))clear();
     }
 };
 }

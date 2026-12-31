@@ -8,6 +8,8 @@ public final class UiLanguageTest {
         check(UiLanguage.russian("ru",Locale.US));
         check(!UiLanguage.russian("system",Locale.US));
         check(UiLanguage.hud("Tanks / Close duel | WIN",true).startsWith("Танки / Ближняя дуэль | "));
+        check(UiLanguage.text("Fast • 0.25 s",true).equals("Быстрая • 0,25 с"));
+        check(UiLanguage.text("Ranged • keeps distance",true).equals("Стрелок • держит дистанцию"));
         check(UiLanguage.text("Lock target",true).equals("Захватить цель"));
         check(UiLanguage.text("Release target",true).equals("Сбросить цель"));
         check(UiLanguage.text("Aim with camera",true).equals("Наводить камерой"));

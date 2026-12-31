@@ -9,6 +9,17 @@ import java.util.List;
 final class UiActionCatalog {
     enum Group {SANDBOX,RACE,COMBAT,ENGINEERING,CONVOY,MAP_STUDIO,VEHICLE_LIBRARY,NETWORK,HOST}
     enum Kind {COMMAND,PASTE,SAVE_MAP,LOAD_MAP,HOST,JOIN,DISCOVER}
+    enum BotProfile {
+        STANDARD("", "Standard bots"),
+        LEARNER("learner", "Learner • slow response"),
+        PRESSURE("pressure", "Brawler • closes in"),
+        DISTANCE("distance", "Ranged • keeps distance"),
+        MIXED("mixed", "Mixed • one of each style");
+        final String key,label;
+        BotProfile(String key,String label){this.key=key;this.label=label;}
+        boolean available(boolean melee){return this!=MIXED||melee;}
+        String payload(String base){return this==STANDARD?base:base+":"+key;}
+    }
     static final class Action {
         final String id,label,command,payload;
         final Group group;

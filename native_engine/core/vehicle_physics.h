@@ -558,7 +558,7 @@ public:
         if(!cab_operational())return out;
         const auto connected=attached_groups();
         for(const auto& w:weapons_){
-            if(!w.turret||w.group!=group||!energy_.alive(w.id)||!connected.contains(owners_.at(w.id)))continue;
+            if(!w.turret||(group&&w.group!=group)||!energy_.alive(w.id)||!connected.contains(owners_.at(w.id)))continue;
             const auto* b=world_->body(owners_.at(w.id));if(!b)continue;
             const auto yaw=goal?mount_angle(w,*b,*goal):std::optional<double>{w.aim};
             if(!yaw)continue;

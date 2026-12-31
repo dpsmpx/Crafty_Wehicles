@@ -330,6 +330,16 @@ public:
     bool reload_group(PlayerId player,unsigned group){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.reload_group(group);
     }
+    // Group zero probes every turret, just like request_traverse.
+    bool clear_turret_lane(PlayerId from,PlayerId to,unsigned group)const{
+        const auto* shooter=vehicle(from);
+        const auto* target=vehicle(to);
+        if(!shooter||!target||from==to||allies(from,to)||!target->cab_operational())return false;
+        const auto goal=TurretAim::at(target->body().pose().center);
+        for(const auto& sight:shooter->turret_sights(group,ground(),goal))
+            if(owner(sight.ray.target)==to)return true;
+        return false;
+    }
     void request_traverse(PlayerId player,unsigned group,TurretAim aim){
         auto it=vehicles_.find(player);
         if(it!=vehicles_.end())it->second.request_traverse(group,aim);

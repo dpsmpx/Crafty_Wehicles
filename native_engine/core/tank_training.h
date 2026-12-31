@@ -27,13 +27,6 @@ inline const char* tank_title(TankDrill drill){
 struct TankTraining {
     TankDrill drill;
     PartId turret;
-    struct Bot {
-        Vec3 bearing{};
-        std::uint64_t next_look{};
-        PlayerId sighted{};
-        std::uint64_t ready_at{};
-    };
-    std::array<Bot,3> bots{};
     static constexpr double pi=3.14159265358979323846;
     static constexpr unsigned lives=4;
     static constexpr double interval=1.8;
@@ -54,32 +47,6 @@ struct TankTraining {
         const double spacing=drill==TankDrill::melee?18.0:8.0;
         if(!arena.spawn(1,d,{0,1,-spacing})||!arena.spawn(2,d,{0,1,spacing},true))return false;
         return drill!=TankDrill::melee||(arena.spawn(3,d,{-18,1,0})&&arena.spawn(4,d,{18,1,0},true));
-    }
-    void control_bot(Arena& arena,PlayerId id,PlayerId opponent,std::uint64_t tick){
-        auto& bot=bots.at(id-2);
-        const auto& v=*arena.vehicle(id);
-        if(tick>=bot.next_look){
-            bot.bearing=arena.vehicle(opponent)->body().pose().center-v.body().pose().center;
-            bot.next_look=tick+24;
-        }
-        arena.request_traverse(id,1,{{bot.bearing.x,0,bot.bearing.z},false});
-        // Only a real unobstructed shot preview starts the reaction timer.
-        // Losing the firing lane or switching target cancels the old lock.
-        if(tick%6!=0)return;
-        const auto weapon=v.weapon_states().front();
-        if(!weapon.loaded&&weapon.reserve&&!weapon.reload)arena.reload_group(id,1);
-        const auto preview=v.ready_pulse_previews(arena.ground());
-        if(preview.empty()||arena.owner(preview.front().second.target)!=opponent){
-            bot.sighted=0;
-            return;
-        }
-        if(bot.sighted!=opponent){
-            bot.sighted=opponent;
-            bot.ready_at=std::max<std::uint64_t>(180,tick+(drill==TankDrill::corner?96:48));
-        }else if(tick>=bot.ready_at){
-            arena.fire_group(id,1);
-            bot.sighted=0;
-        }
     }
     // Reuse the game's instanced boxes. The barrel is visual only.
     void render(render::Batches& batches,const Arena& arena,double alpha)const{

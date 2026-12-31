@@ -94,11 +94,25 @@ inline std::optional<std::string> Workbench::command_sessions(std::string_view a
             auto c=play::ConvoySession::create(editor_.design(),action=="convoy_route",action=="convoy_supply",action=="convoy_recovery",action=="convoy_maintenance",action=="convoy_workshop"||action=="convoy_funded_workshop",action=="convoy_funded_repair"||action=="convoy_funded_workshop",action=="convoy_relay");if(!c)return "Convoy spawn invalid or body budget exceeded";
             convoy_=std::move(*c);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }
+        // Preserve the original drill and duration payloads. An optional
+        // suffix selects match-local behavior without modifying the draft.
+        auto style=play::BotStyle::standard;
+        if(action=="match_tanks"||action=="match_duel"||action=="match_free"){
+            const auto split=payload.find(':');
+            if(split!=std::string_view::npos){
+                const auto parsed=play::bot_style(payload.substr(split+1));
+                if(!parsed)return "Unknown bot profile";
+                style=*parsed;
+                payload=payload.substr(0,split);
+            }
+            if(action=="match_duel"&&!payload.empty())return "Unknown bot profile";
+            if(style==play::BotStyle::mixed&&action!="match_free"&&payload!="ffa")return "Unknown bot profile";
+        }
         if(action=="match_tanks"){
             if(map_editing_||placement_pending_)return "Open the private vehicle editor without pending previews";
             auto drill=play::tank_drill(payload);
             if(!drill)return "Unknown tank drill";
-            auto next=play::MatchSession::create_tanks(*drill);
+            auto next=play::MatchSession::create_tanks(*drill,style);
             if(!next)return "Tank training unavailable";
             match_=std::move(*next);editing_=false;++terrain_revision_;return "OK PLAY";
         }
@@ -110,7 +124,7 @@ inline std::optional<std::string> Workbench::command_sessions(std::string_view a
                 if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,600,duration))return "Invalid match duration";
                 seconds=static_cast<unsigned>(duration);
             }
-            auto m=play::MatchSession::create(editor_.design(),(action=="match_duel"||action=="match_highland_duel")?play::MatchMode::duel:(action=="match_teams"||action=="match_highland_teams")?play::MatchMode::teams:action=="match_patrol"?play::MatchMode::patrol:action=="match_freight"?play::MatchMode::freight:action=="match_free"?play::MatchMode::free_for_all:(action=="match_capture"||action=="match_highland_capture")?play::MatchMode::capture:action=="match_resource"?play::MatchMode::resource_duel:action=="match_race_sprint"?play::MatchMode::race_sprint:action=="match_race_slalom"?play::MatchMode::race_slalom:action=="match_race_mixed"?play::MatchMode::race_mixed:action=="match_race_circuit"?play::MatchMode::race_circuit:play::MatchMode::service_duel,seconds,action=="match_highland_duel"||action=="match_highland_teams"||action=="match_highland_capture");
+            auto m=play::MatchSession::create(editor_.design(),(action=="match_duel"||action=="match_highland_duel")?play::MatchMode::duel:(action=="match_teams"||action=="match_highland_teams")?play::MatchMode::teams:action=="match_patrol"?play::MatchMode::patrol:action=="match_freight"?play::MatchMode::freight:action=="match_free"?play::MatchMode::free_for_all:(action=="match_capture"||action=="match_highland_capture")?play::MatchMode::capture:action=="match_resource"?play::MatchMode::resource_duel:action=="match_race_sprint"?play::MatchMode::race_sprint:action=="match_race_slalom"?play::MatchMode::race_slalom:action=="match_race_mixed"?play::MatchMode::race_mixed:action=="match_race_circuit"?play::MatchMode::race_circuit:play::MatchMode::service_duel,seconds,action=="match_highland_duel"||action=="match_highland_teams"||action=="match_highland_capture",style);
             if(!m)return "Match spawn invalid; check design and body budget";
             match_=std::move(*m);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
         }

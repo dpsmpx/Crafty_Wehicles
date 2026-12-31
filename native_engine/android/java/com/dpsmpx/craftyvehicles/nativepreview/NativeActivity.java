@@ -1258,15 +1258,16 @@ public final class NativeActivity extends Activity {
         Runnable execute=()->{
             switch(action.kind){
                 case COMMAND:
-                    if(action.command.equals("match_tanks")){
+                    if(action.command.equals("match_tanks")||action.command.equals("match_free")||action.command.equals("match_duel")){
                         final long owner=handle;
-                        gameplayDialogs.tankTraining(key->{
+                        java.util.function.Consumer<String> launch=payload->{
                             if(paused||modePending||handle!=owner||!editing||mapEditing)return;
-                            clearInput();modePending=true;editCommand("match_tanks",key);
-                        });
+                            clearInput();modePending=true;editCommand(action.command,payload);
+                        };
+                        if(action.command.equals("match_tanks"))gameplayDialogs.tankTraining(launch);
+                        else gameplayDialogs.battleSetup(tr(action.label),action.command.equals("match_free")?"free":"","",launch);
                         break;
                     }
-                    if(action.command.equals("match_free")){chooseFreeMatchDuration();break;}
                     if(action.startsRun()){clearInput();modePending=true;}
                     if(action.selectsMap())selectCatalogMap(action);
                     else editCommand(action.command,action.payload);
@@ -1284,21 +1285,6 @@ public final class NativeActivity extends Activity {
         if(action.kind==UiActionCatalog.Kind.JOIN||action.kind==UiActionCatalog.Kind.DISCOVER)execute.run();
         else if(action.group==UiActionCatalog.Group.MAP_STUDIO&&editing){closeMainMenu();execute.run();}
         else menuGarage(execute);
-    }
-    private void chooseFreeMatchDuration(){
-        if(paused||modePending||handle==0||!editing||mapEditing)return;
-        final int[] seconds={60,180,300};
-        String[] options={tr("1 minute"),tr("3 minutes"),tr("5 minutes")};
-        final long owner=handle;
-        new AlertDialog.Builder(this).setTitle(tr("Free for all"))
-            .setSingleChoiceItems(options,1,null)
-            .setNegativeButton(tr("Cancel"),null)
-            .setPositiveButton(tr("Start run"),(dialog,which)->{
-                if(paused||modePending||handle!=owner||!editing||mapEditing)return;
-                int selected=((AlertDialog)dialog).getListView().getCheckedItemPosition();
-                if(selected<0||selected>=seconds.length)return;
-                clearInput();modePending=true;editCommand("match_free",Integer.toString(seconds[selected]));
-            }).show();
     }
     private void selectCatalogMap(UiActionCatalog.Action action){
         if(!editing||mapEditing||modePending||paused||handle==0)return;

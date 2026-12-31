@@ -14,6 +14,18 @@ final class UiLanguage {
         UiLanguageBase4.populate(RU);
     }
     static {
+        RU.put("Bot behavior","Поведение ботов");
+        RU.put("Standard bots","Стандартное");
+        RU.put("Learner • slow response","Новичок • медленно реагирует");
+        RU.put("Brawler • closes in","Агрессор • идёт на сближение");
+        RU.put("Ranged • keeps distance","Стрелок • держит дистанцию");
+        RU.put("Mixed • one of each style","Разные соперники • по одному каждого типа");
+        RU.put("Stationary guard • reaction time","Неподвижный соперник • время реакции");
+        RU.put("Standard • 0.8 s","Стандартная • 0,8 с");
+        RU.put("Slow • 1.2 s","Медленная • 1,2 с");
+        RU.put("Fast • 0.25 s","Быстрая • 0,25 с");
+        RU.put("Medium • 0.5 s","Средняя • 0,5 с");
+        RU.put("Unknown bot profile","Неизвестный профиль бота");
         RU.put("Tank training","Танковая тренировка");
         RU.put("Tanks / Peek from cover","Танки / Выезд из-за укрытия");
         RU.put("Tanks / Close duel","Танки / Ближняя дуэль");
