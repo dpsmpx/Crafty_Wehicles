@@ -24,8 +24,8 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         if(!logic_.tick(energy_,sensors)){energy_.end();return std::nullopt;}
         last_sensors_=std::move(sensors);
         const auto command=energy_.alive(cab_)?logic_.drive_command(input.throttle,input.brake,energy_):runtime::DriveCommand{0,false};
-        const double target=std::clamp(input.steer,-1.0,1.0)*0.48;
-        steer_+=std::clamp(target-steer_,-3.3*dt,3.3*dt);
+        const double steering_target=std::clamp(input.steer,-1.0,1.0)*0.48;
+        steer_+=std::clamp(steering_target-steer_,-3.3*dt,3.3*dt);
         const auto turn=steer_/0.48;
         const double yaw_rate=tracked()?dot(root.angular_velocity(),rotate(root.pose().rotation,{0,1,0})):0;
         const TrackInput tracks{command.throttle,TrackInput::governed_turn(turn,yaw_rate)};
