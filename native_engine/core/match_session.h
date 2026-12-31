@@ -245,6 +245,7 @@ inline DriverInput bot_drive(const Vehicle& v,Vec3 destination,double stop_radiu
     f=f/norm(f);delta=delta/length;
     const Vec3 right{f.z,0,-f.x};
     const double turn=std::atan2(dot(delta,right),dot(delta,f));
+    if(v.tracked()&&std::abs(turn)>1.2)return {0,std::copysign(1.0,turn),false};
     const auto throttle=std::abs(turn)>1.2?0.35:0.65;
     return {throttle,std::clamp(turn*1.5,-1.0,1.0),false};
 }
@@ -345,7 +346,7 @@ public:
         auto map=match_yard();
         TankTraining::layout(map,drill);
         auto arena=Arena::create(map);
-        const auto design=training_tank();
+        const auto design=engineering::preset("tracked_rover");
         if(!arena||!design||!TankTraining::spawn(*arena,*design,drill)||
            !arena->configure_training_hulls(TankTraining::lives,TankTraining::interval))return std::nullopt;
         MatchSession m(std::move(*arena),drill==TankDrill::melee?MatchMode::free_for_all:MatchMode::duel);

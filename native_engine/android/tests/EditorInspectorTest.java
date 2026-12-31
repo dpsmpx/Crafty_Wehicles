@@ -85,6 +85,8 @@ public final class EditorInspectorTest {
         check(SelectionInspector.tuningValue("wheel_config","steering","-100")&&!SelectionInspector.tuningValue("wheel_config","steering","-101"),"signed steering bounds");
         check(SelectionInspector.tuningValue("wheel_config","spring","150")&&!SelectionInspector.tuningValue("wheel_config","spring","150.5"),"spring bounds");
         check(SelectionInspector.tuningValue("actuator_config","range","25")&&!SelectionInspector.tuningValue("actuator_config","range","24"),"actuator bounds");
+        check(SelectionInspector.tuningValue("transmission","steering_mode","tracked")&&
+            !SelectionInspector.tuningValue("transmission","steering_mode","tracks"),"tracked steering setting");
         check(SelectionInspector.tuningValue("transmission","mode","manual")&&!SelectionInspector.tuningValue("transmission","mode","Manual"),"canonical enum");
         check(SelectionInspector.tuningValue("weapon_config","powered","true")&&!SelectionInspector.tuningValue("weapon_config","group","5"),"weapon settings");
         SelectionInspector.LogicGraph graph=SelectionInspector.LogicGraph.parse("LOGIC GRAPH1\n1\tInput controller\t12\t1\t1\t0\t3\t0.5\n2\tAND gate\t7\t1\t3\t3\t4\t0.5\n3\tPosition sensor\t20\t1\t3\t0\t5\t0.5\n4\tLamp\t1\t0\t0\t0\t0\t0.5");

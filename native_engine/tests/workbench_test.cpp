@@ -45,6 +45,20 @@ int main(){
         check(fixture->command("undo")=="OK"&&fixture->design()==precise,"undo checked tuning");
         check(fixture->command("redo")=="OK"&&fixture->design()==tuned,"redo checked tuning");
     }
+    {
+        auto garage=e::Workbench::create();
+        check(garage&&garage->command("edit")=="OK EDIT"&&garage->command("preset","tracked_rover")=="OK","garage track preset");
+        const auto original=garage->design();
+        const auto bytes=garage->save();
+        check(bytes&&garage->command("clear")=="OK"&&garage->load(*bytes)&&garage->design()==original,"track settings roundtrip");
+        check(garage->command("play")=="OK PLAY"&&garage->vehicle().tracked()&&!garage->match(),"tracked sandbox");
+        auto frame=garage->advance(std::chrono::milliseconds(25),{0,1,false},true);
+        check(frame&&frame->replay_scene&&!frame->replay_scene->track_links.empty(),"sandbox belts");
+        check(garage->command("edit")=="OK EDIT"&&garage->command("preset","rover")=="OK"&&
+              garage->command("play")=="OK PLAY"&&!garage->vehicle().tracked(),"ordinary steering restored");
+        auto next=garage->advance(std::chrono::milliseconds(25),{},true);
+        check(next&&next->replay_scene&&next->replay_scene->track_links.empty(),"no stale belt geometry");
+    }
     // Every rotated catalog footprint must meet the chosen face at
     // exactly one cell distance, without any footprint crossing it.
     for(const auto& spec:cv::domain::specs)for(unsigned orientation=0;orientation<24;++orientation)for(const auto normal:cv::vehicle::axes){

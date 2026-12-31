@@ -1,6 +1,7 @@
 #pragma once
 #include "vehicle_physics.h"
 #include "render_scene_values.h"
+#include "render_tracks.h"
 namespace cv::render {
 using namespace cv::physics;
 inline Pose interpolated(const Body& body,double alpha){
@@ -140,6 +141,13 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const Poses& poses,dou
             const auto health=v.beam_health(g.id);
             scene.instances.push_back({{Kind::beam,g.id,0,player},*id,{center,g.shape.half,a},health_color({0.65,0.7,0.74},health),{},a,false,health});
         }
+    }
+    if(v.tracked()){
+        std::erase_if(wheels,[&](const auto* w){return !v.energy().alive(w->id);});
+        for_track_rows(wheels,[&](auto row){
+            if(select_body(row.front()->owner))
+                append_track_row(scene,*body,*body_pose,row,t);
+        });
     }
     // Do not retain pointers to wheel state across ticks.
     wheels.clear();

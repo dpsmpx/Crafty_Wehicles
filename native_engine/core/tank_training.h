@@ -24,28 +24,6 @@ inline const char* tank_title(TankDrill drill){
     return "Tank training";
 }
 
-// A low, symmetric six-wheel loaner. All pieces are real catalog parts.
-// Keep the turret alone on the top deck so its ray has full traverse.
-inline std::optional<frame::Design> training_tank(){
-    frame::Design design;
-    auto& b=design.blocks;
-    const auto add=[&](const char* kind,domain::Cell at){
-        return domain::add_part(b,kind,at,0)==domain::Fault::none;
-    };
-    for(int z=-2;z<=2;++z)for(int x=-1;x<=1;++x){
-        const char* kind=x==0&&z==0?"cab":x==0&&z==-1?"motor_heavy":"block";
-        if(!add(kind,{x,0,z}))return std::nullopt;
-    }
-    for(int x:{-2,2})for(int z:{-2,0,2}){
-        if(!add(z==2?"wheel_offroad_steer":"wheel_offroad_drive",{x,0,z}))return std::nullopt;
-        b.parts.back().settings["wheel_config"]["ride_height"]=20.0;
-    }
-    if(!add("turret",{0,1,0}))return std::nullopt;
-    frame::Design canonical;
-    if(frame::replace(canonical,std::move(design))!=frame::Fault::none)return std::nullopt;
-    return canonical;
-}
-
 struct TankTraining {
     TankDrill drill;
     PartId turret;
@@ -115,22 +93,17 @@ struct TankTraining {
             bot.sighted=0;
         }
     }
-    // Reuse the game's instanced boxes. Skirts and barrel are visual only.
+    // Reuse the game's instanced boxes. The barrel is visual only.
     void render(render::Batches& batches,const Arena& arena,double alpha,bool guide)const{
         for(const auto& [id,v]:arena.vehicles()){
             if(!v.cab_operational())continue;
             const auto pose=render::interpolated(v.body(),alpha);
-            const auto basis=render::axes(pose.rotation);
             const auto at=[&](Vec3 p){return render::at_design(v.body(),pose,p);};
             const auto hull=id==1?Vec3{0.12,0.44,0.40}:Vec3{0.67,0.22,0.10};
             const Vec3 dark{0.12,0.15,0.17};
             const auto box=[&](Vec3 center,Vec3 half,auto axes,Vec3 tint){
                 batches.boxes.push_back(render::pack(render::Instance{{},0,{center,half,axes},tint}));
             };
-            for(double x:{-1.91,1.91}){
-                box(at({x,0.46,0}),{0.42,0.12,2.52},basis,dark);
-                for(double z:{-1.65,0.0,1.65})box(at({x,0.62,z}),{0.44,0.06,0.78},basis,hull);
-            }
             const auto top=at({0,1,0});
             const auto aim=render::axes(pose.rotation*rotation_delta({0,1,0},v.turret_angle(turret).value_or(0)));
             box(top-aim[2]*0.1,{0.74,0.36,0.61},aim,hull);

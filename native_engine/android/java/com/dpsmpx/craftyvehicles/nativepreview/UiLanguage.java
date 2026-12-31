@@ -833,11 +833,14 @@ final class UiLanguage {
         RU.put("crawl","Тяговый");
         RU.put("sport","Спортивный");
         RU.put("axle","Осевое");
+        RU.put("tracked","Гусеничное");
+        RU.put("Tracked rover","Гусеничный вездеход");
+        TUNING_EN.put("tracked","Tracked");
         RU.put("differential","Дифференциальное");
         RU.put("force","Силовая");
         RU.put("rotational","Вращательная");
         RU.put("tuning_note_wheel_config","Высота подвески добавляет дорожный просвет без увеличения колёс. 100% — базовое значение других параметров; отрицательное руление меняет направление. Явная ступица использует фиксированный малый ход контакта шины вместо обычной подвески. На поворотном кулаке коэффициент руления масштабирует или инвертирует целевой угол в пределах упоров.");
-        RU.put("tuning_note_transmission","Прямой привод использует дорожный профиль.");
+        RU.put("tuning_note_transmission","Прямой привод использует дорожный профиль. Для гусеничного руления установите ведущие колёса на обоих бортах одного корпуса. Чтобы развернуться на месте, отпустите газ и тормоз и удерживайте поворот.");
         RU.put("tuning_note_actuator_config","Двухполярный режим доступен только для сервопривода.");
         RU.put("tuning_note_weapon_config","Группа определяет совместное управление оружием.");
         RU.put("tuning_suspension_joint","Настройка шарнира");
@@ -872,7 +875,7 @@ final class UiLanguage {
         TUNING_EN.put("tuning_steering_mode","Steering model");
         TUNING_EN.put("tuning_tire_model","Tire model");
         TUNING_EN.put("tuning_note_wheel_config","Ride height adds clearance without enlarging tires. 100% is the base value for the other settings; negative steering reverses the direction. An explicit hub uses fixed short tire contact compliance instead of ordinary suspension. On a powered knuckle the steering factor scales or reverses the physical hinge target within its stops.");
-        TUNING_EN.put("tuning_note_transmission","Direct drive uses the road profile.");
+        TUNING_EN.put("tuning_note_transmission","Direct drive uses the road profile. Tracked steering needs drive wheels on both sides of the same body. Release throttle and brake, then steer to pivot.");
         TUNING_EN.put("tuning_note_actuator_config","Bipolar mode is available only for servos.");
         TUNING_EN.put("tuning_note_weapon_config","The group controls which weapons operate together.");
     }

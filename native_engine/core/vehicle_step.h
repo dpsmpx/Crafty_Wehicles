@@ -24,11 +24,40 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         if(!logic_.tick(energy_,sensors)){energy_.end();return std::nullopt;}
         last_sensors_=std::move(sensors);
         const auto command=energy_.alive(cab_)?logic_.drive_command(input.throttle,input.brake,energy_):runtime::DriveCommand{0,false};
-        const auto gear=transmission_.step(command.throttle,signed_speed,dt,command.brake);
+        const double target=std::clamp(input.steer,-1.0,1.0)*0.48;
+        steer_+=std::clamp(target-steer_,-3.3*dt,3.3*dt);
+        const auto turn=steer_/0.48;
+        const double yaw_rate=tracked()?dot(root.angular_velocity(),rotate(root.pose().rotation,{0,1,0})):0;
+        const TrackInput tracks{command.throttle,TrackInput::governed_turn(turn,yaw_rate)};
+        const auto gear=transmission_.step(tracked()?tracks.peak():command.throttle,
+            tracked()&&command.throttle==0?0:signed_speed,dt,command.brake);
         const auto connected=attached_groups();
         const bool cab_alive=energy_.alive(cab_);
         const bool rotational=transmission_.rotational(),differential=transmission_.differential();
         const double motor_demand=std::min(1.0,std::abs(gear.demand));
+        // A motor's catalog force is the budget for its rigid group,
+        // not an independent force source for every wheel. Allocate equal
+        // shares across intact driven wheels; the individual drive setting
+        // limits its share. Airborne wheels do not donate unused force.
+        std::map<BodyId,unsigned> driven_count;
+        std::map<BodyId,std::pair<double,double>> driven_span;
+        for(const auto& w:wheels_)if(w.driven&&energy_.alive(w.id)){
+            ++driven_count[w.owner];
+            if(differential&&(!tracked()||w.drive>0)){
+                auto [it,inserted]=driven_span.try_emplace(w.owner,w.mount.x,w.mount.x);
+                if(!inserted){it->second.first=std::min(it->second.first,w.mount.x);it->second.second=std::max(it->second.second,w.mount.x);}
+            }
+        }
+        // Electric consumption and heat follow the absolute signed requests,
+        // never their cancelling sum. A disconnected group cannot donate power.
+        const auto track_share=[&](const WheelState& w){
+            const auto span=driven_span.find(w.owner);
+            if(span==driven_span.end())return 0.0;
+            return tracks.share(w.mount.x,span->second.first,span->second.second);
+        };
+        std::map<BodyId,double> effort;
+        if(tracked())for(const auto& w:wheels_)if(w.driven&&energy_.alive(w.id))
+            effort[w.owner]+=std::abs(track_share(w))*w.drive/double(driven_count.at(w.owner));
         // Each motor powers its own rigid group. Electrical circuits remain
         // independent across flexible mechanical links.
         std::map<BodyId,double> power;
@@ -37,7 +66,7 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             const auto owner=owners_.at(m.id);
             // Validated authored groups may have their own local motor.
             const double thermal=heat_.factor(m.id);
-            const double demand=motor_demand;
+            const double demand=motor_demand*(tracked()?std::min(1.0,effort[owner]):1.0);
             const double fraction=m.electric?energy_.consume(m.id,m.draw*demand*thermal*dt):1;
             const double force=m.force*fraction*energy_.health(m.id)*thermal;
             heat_.load(m.id,thermal>0?demand*fraction:0);
@@ -80,8 +109,6 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             if(const auto it=cooling.find(group);it!=cooling.end())cooling_by_module.emplace(id,std::min(1.0,it->second));
         }
         if(!heat_.tick(dt,cooling_by_module))return std::nullopt;
-        const double target=std::clamp(input.steer,-1.0,1.0)*0.48;
-        steer_+=std::clamp(target-steer_,-3.3*dt,3.3*dt);
         VehicleReport report;
         report.motor_force=available;report.requested_energy=energy_.requested();report.delivered_energy=energy_.delivered();report.gear=gear.gear;
         auto& supports=scratch_.supports;supports.assign(props_.begin(),props_.end());
@@ -90,19 +117,15 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
         }
         std::sort(supports.begin(),supports.end());
         supports.erase(std::unique(supports.begin(),supports.end()),supports.end());
-        // A motor's catalog force is the budget for its rigid group,
-        // not an independent force source for every wheel. Allocate equal
-        // shares across intact driven wheels; the individual drive setting
-        // limits its share. Airborne wheels do not donate unused force.
-        std::map<BodyId,unsigned> driven_count;
-        std::map<BodyId,std::pair<double,double>> driven_span;
-        for(const auto& w:wheels_)if(w.driven&&energy_.alive(w.id)&&power.contains(w.owner)){
-            ++driven_count[w.owner];
-            if(differential){
-                auto [it,inserted]=driven_span.try_emplace(w.owner,w.mount.x,w.mount.x);
-                if(!inserted){it->second.first=std::min(it->second.first,w.mount.x);it->second.second=std::max(it->second.second,w.mount.x);}
-            }
-        }
+        // Skid turns require lateral scrub. Relax only the lateral contact
+        // solve during steering, preserving the normal load and friction cap.
+        const auto lateral_response=[&](BodyId owner){
+            constexpr double normal=0.22;
+            if(!tracked()||gear.brake||gear.gear==0||!power.contains(owner)||power.at(owner)<=0)return normal;
+            const auto span=driven_span.find(owner);
+            if(span==driven_span.end()||span->second.first==span->second.second)return normal;
+            return normal/(1+22*std::abs(turn));
+        };
         const auto wheel_angle=[&](const WheelState& w){
             return !differential&&w.steering&&!w.physical_steering&&cab_alive&&connected.contains(w.owner)&&(w.owner==root_||hybrid_)?steer_*w.steer_factor:0;
         };
@@ -172,8 +195,9 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
                 double drive=0;
                 if(w.driven&&!gear.brake){
                     const auto count=driven_count.find(w.owner);
-                    if(count!=driven_count.end())drive=power.at(w.owner)*gear.demand*gear.multiplier*w.drive/double(count->second);
+                    if(count!=driven_count.end()&&power.contains(w.owner))drive=power.at(w.owner)*gear.demand*gear.multiplier*w.drive/double(count->second);
                 }
+                if(tracked())return drive*track_share(w);
                 const auto span=driven_span.find(w.owner);
                 if(differential&&span!=driven_span.end()){
                     const auto [low,high]=span->second;
@@ -266,7 +290,8 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             const double resist=(0.04+profile.drag)*share*long_speed;
             if(!rotational)w.drive_request=request();
             double longitudinal=w.drive_request-resist;
-            double side=-lat_speed*share*0.22/dt;
+            const double lateral_gain=lateral_response(w.owner);
+            double side=-lat_speed*share*lateral_gain/dt;
             if(rotational){
                 w.slip_speed=w.angular_speed*w.radius-long_speed;
                 w.slip_ratio=w.slip_speed/std::max({1.0,std::abs(long_speed),std::abs(w.angular_speed*w.radius)});
@@ -275,8 +300,8 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
                 const auto lateral_inverse=tire_point_inverse_mass(chassis,support_body,point,lateral,share,contacts);
                 const auto coupled=tire_cross_inverse_mass(chassis,support_body,point,heading,lateral,share,contacts,inverse,lateral_inverse);
                 const auto requested=brake_budget>0&&w.angular_speed==0
-                    ?tire_locked_tangent_request(w.slip_speed,lat_speed,inverse,lateral_inverse,coupled,w.radius,w.inertia,brake_budget,dt)
-                    :tire_tangent_request(w.slip_speed,lat_speed,inverse+w.radius*w.radius/w.inertia,lateral_inverse,coupled,dt);
+                    ?tire_locked_tangent_request(w.slip_speed,lat_speed,inverse,lateral_inverse,coupled,w.radius,w.inertia,brake_budget,dt,lateral_gain)
+                    :tire_tangent_request(w.slip_speed,lat_speed,inverse+w.radius*w.radius/w.inertia,lateral_inverse,coupled,dt,lateral_gain);
                 longitudinal=requested.longitudinal;side=requested.lateral;
             }else if(gear.brake&&connected.contains(w.owner)){
                 // Brake supplements rolling resistance but cannot reverse
@@ -299,6 +324,12 @@ inline std::optional<VehicleReport> Vehicle::prepare_step(double dt,DriverInput 
             const auto force=normal*w.load+heading*longitudinal+lateral*side;
             if(!chassis.add_force(force,point))return std::nullopt;
             if(support_body&&!support_body->add_force(force*(-1),point))return std::nullopt;
+        }
+        if(tracked()){
+            auto& rollers=scratch_.track_rollers;
+            for(auto& w:wheels_)if(energy_.alive(w.id))rollers.push_back(&w);
+            for_track_rows(rollers,[&](auto row){couple_track_row(row,dt);});
+            rollers.clear();
         }
         return report;
     }

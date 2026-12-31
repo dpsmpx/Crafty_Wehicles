@@ -682,6 +682,7 @@ public:
     double wheel_steering_limit(const WheelState& w)const{
         return !transmission_.differential()&&w.steering&&!w.physical_steering?0.48*std::abs(w.steer_factor):0;
     }
+    bool tracked()const{return transmission_.tracked();}
     bool shift(int direction){return transmission_.shift(direction);}
     bool owns_body(BodyId id)const{return clusters_.contains(id);}
     // Visit stable cluster IDs without constructing a separate owning set.

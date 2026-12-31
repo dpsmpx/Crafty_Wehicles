@@ -7,7 +7,10 @@ public final class VehicleTemplatesTest {
         check(VehicleTemplates.TEMPLATE_IDS.length==VehicleTemplates.TEMPLATE_GROUPS.length);
         check(new java.util.HashSet<>(java.util.Arrays.asList(VehicleTemplates.TEMPLATE_IDS)).size()==VehicleTemplates.TEMPLATE_IDS.length);
         for(int group:VehicleTemplates.TEMPLATE_GROUPS)check(group>0&&group<VehicleTemplates.TEMPLATE_CATEGORIES.length);
-        check(VehicleTemplates.matching(0,"",false).size()==15);
+        check(VehicleTemplates.matching(0,"",false).size()==16);
+        int tracked=VehicleTemplates.index("tracked_rover");
+        check(tracked>=0&&VehicleTemplates.matching(1,"гусенич",true).contains(tracked));
+        check(VehicleTemplates.matching(1,"tracked rover",false).contains(tracked));
         int bogie=VehicleTemplates.index("sprung_bogie");check(bogie>=0);
         check(VehicleTemplates.matching(1,"  SPRUNG_BOGIE ",false).contains(bogie));
         check(VehicleTemplates.matching(1,"тележка",true).contains(bogie));

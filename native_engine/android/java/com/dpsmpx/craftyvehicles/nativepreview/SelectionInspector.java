@@ -402,7 +402,7 @@ final class SelectionInspector {
         switch(key){
             case "mode":return new String[]{"direct","auto","manual"};
             case "profile":return new String[]{"road","crawl","sport"};
-            case "steering_mode":return new String[]{"axle","differential"};
+            case "steering_mode":return new String[]{"axle","differential","tracked"};
             case "tire_model":return new String[]{"force","rotational"};
             default:return null;
         }
