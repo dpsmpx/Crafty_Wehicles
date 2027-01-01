@@ -14,6 +14,21 @@ final class UiLanguage {
         UiLanguageBase4.populate(RU);
     }
     static {
+        RU.put("Touch scheme","Схема управления");
+        RU.put("Two sticks","Два джойстика");
+        RU.put("Movement stick and swipe","Джойстик и свайп");
+        RU.put("Classic buttons","Классические кнопки");
+        RU.put("Movement stick","Джойстик движения");
+        RU.put("Camera stick","Джойстик камеры");
+        RU.put("Mirror touch layout","Отразить раскладку по горизонтали");
+        RU.put("Touch target size","Размер элементов управления");
+        RU.put("Touch opacity","Непрозрачность элементов управления");
+        RU.put("Stick dead zone","Мёртвая зона джойстиков");
+        RU.put("Touch camera sensitivity","Чувствительность камеры при касании");
+        RU.put("Move and resize sticks and buttons with Edit control layout during a run.","В заезде нажмите «Переместить кнопки», чтобы передвинуть джойстики и кнопки или изменить их размер.");
+        RU.put("Use buttons to drive and swipe to look around.","Управляйте движением кнопками. Проведите пальцем по экрану, чтобы осмотреться.");
+        RU.put("Try both sticks here. Blue drives, gold aims. Drag from Fire to adjust aim, release to shoot.","Попробуйте оба джойстика здесь. Синий управляет движением, золотой — камерой. В бою ведите пальцем от кнопки огня для доводки и отпустите для выстрела.");
+        RU.put("Try the blue stick here. Swipe to aim in play. Drag from Fire to adjust aim, release to shoot.","Попробуйте синий джойстик здесь. В бою наводитесь свайпом. Ведите пальцем от кнопки огня для доводки и отпустите для выстрела.");
         RU.put("The guard remembers your last position for 4 seconds. Try a quick second peek, then a delayed one.","Соперник помнит вашу последнюю позицию 4 секунды. Попробуйте выехать повторно сразу, а затем после паузы.");
         RU.put("Bots remember your last position for 4 seconds. A visible shot can prompt a push.","Боты помнят последнюю видимую позицию 4 секунды. Заметив выстрел, они могут пойти на сближение.");
         RU.put("Bot behavior","Поведение ботов");

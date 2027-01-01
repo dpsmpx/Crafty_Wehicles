@@ -10,6 +10,15 @@ public final class SettingsDraftTest {
         SettingsDraft d=new SettingsDraft(GraphicsSettings.defaults(),TouchLayout.defaults(),keyboard,gamepad);
         d.reset(SettingsDraft.Category.OVERVIEW,true);
         check(d.same(baseline),"same defaults");
+        d.touch=d.touch.withInput(TouchLayout.SWIPE,20,75);
+        check(!d.same(baseline)&&baseline.touch.scheme==TouchLayout.DUAL,"isolated touch scheme");
+        d.touch=d.touch.withPosition(true,15,30).withStyle(120,50,true);
+        d.reset(SettingsDraft.Category.CONTROLLERS,true);
+        check(d.touch.scheme==TouchLayout.SWIPE&&d.touch.deadzone==20&&d.touch.sensitivity==75,"style and gamepad reset preserve sticks");
+        d.touch=d.touch.withInput(-1,60,0);
+        check(d.touch.scheme==TouchLayout.DUAL&&d.touch.deadzone==40&&d.touch.sensitivity==25,"touch preference bounds");
+        d.reset(SettingsDraft.Category.TOUCH,true);
+        check(d.same(baseline)&&d.touch.deadzone==12&&d.touch.sensitivity==100,"touch defaults");
         d.replayLanAuto=true;check(!d.same(baseline)&&!d.replayAuto,"LAN opt-in independent of local recording");
         d.reset(SettingsDraft.Category.REPLAYS,true);check(d.same(baseline)&&!d.replayLanAuto,"replay reset disables LAN auto");
         d.steeringCurve=AxisProfile.PRECISE;d.throttleCurve=AxisProfile.STRONG;d.invertSteering=true;

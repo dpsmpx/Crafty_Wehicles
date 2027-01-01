@@ -127,7 +127,8 @@ public final class NativeActivity extends Activity {
     private volatile int editorStateBits; // immutable bit snapshot, written on UI thread
     private int renderedEditorBits=-1;
     private final UiNavigation navigation=new UiNavigation();
-    private TouchLayout touchLayout=TouchLayout.defaults();
+    private HudStick movementStick,lookStick;
+    private volatile TouchLayout touchLayout=TouchLayout.defaults();
     private SettingsDraft settingsDraft;
     private SettingsDraft.Category settingsCategory=SettingsDraft.Category.OVERVIEW;
     private Runnable captureSettings=()->{};
@@ -768,14 +769,16 @@ public final class NativeActivity extends Activity {
         if(!force&&flags==renderedGameFlags)return;
         renderedGameFlags=flags;
         equipmentRefreshPending=false;
-        // The five drive views remain attached: a capability update must not cancel held pedals.
-        for(String id:new java.util.ArrayList<>(controlButtons.keySet()))if(!id.startsWith("drive:")){
+        // Keep held drive views and in-progress aiming attached during HUD updates.
+        boolean keepFire=controls.fire.pointer()>=0&&HudState.has(flags,HudState.DRIVING)&&HudState.has(flags,HudState.PULSE);
+        if(!keepFire)controls.fire.cancel();
+        for(String id:new java.util.ArrayList<>(controlButtons.keySet()))if(!id.startsWith("drive:")&&!(keepFire&&id.equals("fire"))){
             driveRow.removeView(controlButtons.remove(id));
         }
         if(HudState.has(flags,HudState.DRIVING)){
             // Keep the full equipment and action routes available for unusually dense vehicles.
             // Keep at least one route to every secondary function even on crowded screens.
-            if(HudState.has(flags,HudState.PULSE))addControl("fire","Fire pulse","",()->{
+            if(!keepFire&&HudState.has(flags,HudState.PULSE))addControl("fire","Fire pulse","",()->{
                 if(currentHud!=null&&HudState.has(currentHud.flags,HudState.PULSE))editCommand("weapon_selected","");
             });
             for(HudState.Action action:HudState.direct(flags)){
@@ -840,8 +843,45 @@ public final class NativeActivity extends Activity {
         if(Build.VERSION.SDK_INT>=26)button.setTooltipText(button.getContentDescription());
         final long generation=runUiGeneration;
         button.setOnClickListener(v->{if(!layoutEditing&&equipmentContext(generation)&&controlButtons.get(id)==button)action.run();});
-        button.setOnTouchListener((v,e)->layoutEditing&&dragControl(id,button,e));
+        button.setOnTouchListener((v,e)->{
+            if(layoutEditing)return dragControl(id,button,e);
+            if(!id.equals("fire")||touchLayout.scheme==TouchLayout.BUTTONS)return false;
+            return aimAndFire(button,e,generation);
+        });
         controlButtons.put(id,button);driveRow.addView(button);
+    }
+    private void panCamera(float dx,float dy,float gain){
+        synchronized(cameraLock){yaw-=dx*.006f*gain;pitch+=dy*.004f*gain;}
+    }
+    private boolean aimAndFire(Button button,MotionEvent event,long generation){
+        ControlState.FireDrag fire=controls.fire;
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN||
+           !equipmentContext(generation)||button!=controlButtons.get("fire")||!button.isShown()){
+            fire.cancel();button.setPressed(false);return true;
+        }
+        if(action==MotionEvent.ACTION_DOWN){
+            fire.start(event.getPointerId(0),event.getX(),event.getY());button.setPressed(true);
+        }else if(action==MotionEvent.ACTION_MOVE){
+            int id=fire.pointer(),i=event.findPointerIndex(id);
+            if(i<0){fire.cancel();button.setPressed(false);}
+            else if(fire.move(id,event.getX(i),event.getY(i),dp(3)))
+                panCamera(fire.dx,fire.dy,touchLayout.sensitivity/160f);
+        }else if(action==MotionEvent.ACTION_UP){
+            button.setPressed(false);
+            if(fire.end(event.getPointerId(0)))button.performClick();
+        }
+        return true;
+    }
+    private HudStick addStick(String key,ControlState.Stick axis,boolean aim){
+        HudStick stick=new HudStick(this,axis,aim);
+        stick.setOnTouchListener((v,e)->{
+            if(layoutEditing)return dragControl(key,stick,e);
+            if(!equipmentContext(runUiGeneration)){stick.release();return true;}
+            return false;
+        });
+        controlButtons.put(key,stick);driveRow.addView(stick);
+        return stick;
     }
     private void addDriveControl(String key,int bit){
         Button b=hold(key,bit);controlButtons.put("drive:"+key,b);driveRow.addView(b);
@@ -863,6 +903,9 @@ public final class NativeActivity extends Activity {
     }
     private void clearInput(){
         controls.clear();for(Button b:driveButtons)b.setPressed(false);
+        if(movementStick!=null)movementStick.release();
+        if(lookStick!=null)lookStick.release();
+        Button fire=controlButtons.get("fire");if(fire!=null)fire.setPressed(false);
         cameraPointer=-1;
         synchronized(cameraLock){yaw=pitch=0;zoom=1;}
     }
@@ -930,7 +973,7 @@ public final class NativeActivity extends Activity {
         hiddenDirectActions.clear();
         if(height<=0){
             clearInput();drivingHud.setVisibility(View.GONE);renderOverflow(java.util.Collections.emptyList());
-            for(Button b:controlButtons.values())if(!driveBits.containsKey(b))hiddenDirectActions.add(b);
+            for(Button b:controlButtons.values())if(!driveBits.containsKey(b)&&!(b instanceof HudStick))hiddenDirectActions.add(b);
             return;
         }
         drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);
@@ -938,25 +981,52 @@ public final class NativeActivity extends Activity {
         if(host.topMargin!=top||host.height!=height){host.topMargin=top;host.height=height;drivingHud.setLayoutParams(host);}
         int minimum=dp(48),gap=dp(3),railHeight=dp(52);
         int preferred=Math.max(minimum,Math.min(dp(84),touchLayout.preferredWidth(dp(56))));
+        java.util.ArrayList<String> order=new java.util.ArrayList<>();
         java.util.ArrayList<ControlPlacement.Position> savedPositions=new java.util.ArrayList<>();
-        for(String id:controlButtons.keySet())savedPositions.add(savedControl(id));
-        ControlPlacement.Plan plan=ControlPlacement.plan(savedPositions,width,height,preferred,minimum,dp(120),gap,railHeight,touchLayout.mirrored);
+        ControlPlacement.Plan plan=null;
+        if(touchLayout.scheme!=TouchLayout.BUTTONS){
+            boolean dual=touchLayout.scheme==TouchLayout.DUAL;
+            order.add("drive:moveStick");
+            if(dual)order.add("drive:lookStick");
+            order.add("drive:BRAKE");
+            for(String id:controlButtons.keySet())if(!id.startsWith("drive:"))order.add(id);
+            for(String id:order)savedPositions.add(savedControl(id));
+            plan=ControlPlacement.sticks(savedPositions,dual,width,height,preferred,minimum,dp(120),gap,railHeight,touchLayout.mirrored);
+        }
+        if(plan==null){
+            order.clear();savedPositions.clear();
+            for(String id:controlButtons.keySet())if(!(controlButtons.get(id) instanceof HudStick)){
+                order.add(id);savedPositions.add(savedControl(id));
+            }
+            plan=ControlPlacement.plan(savedPositions,width,height,preferred,minimum,dp(120),gap,railHeight,touchLayout.mirrored);
+        }
         layoutBaseSide=plan.base;controlOverflow=plan.overflow;
         FrameLayout.LayoutParams area=(FrameLayout.LayoutParams)driveRow.getLayoutParams();
         if(area.height!=plan.height){area.height=plan.height;driveRow.setLayoutParams(area);}
         java.util.ArrayList<Button> missing=new java.util.ArrayList<>();
-        int index=0;
         for(java.util.Map.Entry<String,Button> entry:controlButtons.entrySet()){
             Button b=entry.getValue();
-            ControlPlacement.Box box=plan.boxes.get(index++);
+            int index=order.indexOf(entry.getKey());
+            ControlPlacement.Box box=index<0?null:plan.boxes.get(index);
             if(box==null){
-                Integer bit=driveBits.get(b);if(bit!=null){controls.cancel(bit);b.setPressed(false);}else missing.add(b);
+                Integer bit=driveBits.get(b);
+                if(b instanceof HudStick)((HudStick)b).release();
+                else if(bit!=null){controls.cancel(bit);b.setPressed(false);}
+                else{
+                    if(entry.getKey().equals("fire")){controls.fire.cancel();b.setPressed(false);}
+                    missing.add(b);
+                }
                 b.setVisibility(View.GONE);continue;
             }
             int side=box.side;b.setVisibility(View.VISIBLE);
             FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)b.getLayoutParams();
             if(lp.width!=side||lp.height!=side||lp.leftMargin!=box.x||lp.topMargin!=box.y||lp.gravity!=(Gravity.TOP|Gravity.LEFT)){
                 lp=new FrameLayout.LayoutParams(side,side,Gravity.TOP|Gravity.LEFT);lp.leftMargin=box.x;lp.topMargin=box.y;b.setLayoutParams(lp);
+            }
+            if(b instanceof HudStick){
+                b.setContentDescription(tr(b==movementStick?"Movement stick":"Camera stick"));
+                ((HudStick)b).style(touchLayout,layoutEditing&&entry.getKey().equals(selectedControl));
+                continue;
             }
             b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(dp(2),0,dp(2),0);
             CvUiStyle.button(b,side/2,dp(1),touchLayout.alpha(),layoutEditing&&entry.getKey().equals(selectedControl),"BRAKE".equals(b.getTag()));
@@ -982,6 +1052,10 @@ public final class NativeActivity extends Activity {
         if(action==MotionEvent.ACTION_DOWN){
             if(dragButton!=null)return true;
             selectedControl=id;selectedEditorTool=null;
+            if(!editing){
+                movementStick.setSelected(b==movementStick);
+                lookStick.setSelected(b==lookStick);
+            }
             if(editing){applyButtonLabel(layoutMinus,"Decrease selected control size");applyButtonLabel(layoutPlus,"Increase selected control size");}
             updateLayoutSizeButtons();
             dragButton=b;dragPointer=e.getPointerId(0);dragStartX=e.getRawX();dragStartY=e.getRawY();
@@ -1050,6 +1124,8 @@ public final class NativeActivity extends Activity {
         int scale=previous==null?100:previous.scale;
         int next=ControlPlacement.clamp(scale+delta,75,150);
         int side=ControlPlacement.clamp(Math.round((editing?editorBaseSide:layoutBaseSide)*next/100f),dp(48),dp(editing?78:120));
+        if(b instanceof HudStick)side=ControlPlacement.clamp(Math.round(ControlPlacement.stickBase(layoutBaseSide)*next/100f),
+            ControlPlacement.stickMin(dp(48)),ControlPlacement.stickMax(dp(120)));
         int w=controlSurface().getWidth(),h=controlSurface().getHeight();if(side>w||side>h)return;
         int x=ControlPlacement.clamp(lp.leftMargin+(b.getWidth()-side)/2,0,w-side),y=ControlPlacement.clamp(lp.topMargin+(b.getHeight()-side)/2,0,h-side);
         ControlPlacement.Box proposed=new ControlPlacement.Box(x,y,side);
@@ -1449,9 +1525,9 @@ public final class NativeActivity extends Activity {
         }
         if(message.equals("OK EDIT")||message.equals("OK PLAY")||message.equals("OK MAP")){
             finishControlLayout(false);liveEquipment=null;liveEquipmentWire="";equipmentPage=0;equipmentRefreshPending=false;
-            ++runUiGeneration;closeBluetoothInvitation();closeInvitationQr();closeEquipmentPanel();closeActiveRoomPanel();
+            clearInput();++runUiGeneration;closeBluetoothInvitation();closeInvitationQr();closeEquipmentPanel();closeActiveRoomPanel();
             closePartBrowser();closeInspector();editing=!message.equals("OK PLAY");mapEditing=message.equals("OK MAP");modePending=false;
-            currentHud=null;hudText.clear();if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(false);
+            currentHud=null;hudText.clear();if(metricStrip!=null)metricStrip.clear();status.setText("");detailsScroll.setCompact(false);detailsScroll.setVisibility(View.GONE);refreshQuickActions(true);
             latestFps="FPS --";refreshHudChrome();
             drivingHud.setVisibility(editing?View.GONE:View.VISIBLE);applyPanelAnchors();applyTouchLayout();
             layoutButton.setVisibility(View.VISIBLE);
@@ -3569,7 +3645,9 @@ public final class NativeActivity extends Activity {
             }).setNegativeButton(tr("Cancel"),null).show();
     }
     private void saveSettings(){
-        prefs.edit() .putBoolean("replayAuto",replayAuto).putBoolean("replayLanAuto",replayLanAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored).putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("detailedModels",graphics.models).putInt("vegetationQuality",graphics.vegetation).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putInt("steeringCurve",steeringCurve).putInt("throttleCurve",throttleCurve).putBoolean("invertSteering",invertSteering).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
+        prefs.edit() .putBoolean("replayAuto",replayAuto).putBoolean("replayLanAuto",replayLanAuto).putInt("replayLimit",replayLimit).putInt("touchSize",touchLayout.size).putInt("touchOpacity",touchLayout.opacity).putBoolean("touchMirrored",touchLayout.mirrored)
+            .putInt("touchScheme",touchLayout.scheme).putInt("touchDeadzone",touchLayout.deadzone).putInt("touchSensitivity",touchLayout.sensitivity)
+            .putInt("steerInset",touchLayout.steerInset).putInt("pedalInset",touchLayout.pedalInset).putInt("steerRaise",touchLayout.steerRaise).putInt("pedalRaise",touchLayout.pedalRaise).putBoolean("coil",graphics.coil).putInt("renderScale",graphics.scale).putBoolean("linearUpscale",graphics.linear).putBoolean("materialDetail",graphics.material).putBoolean("fxaa",graphics.fxaa).putBoolean("textureDetail",graphics.texture).putInt("brightness",graphics.brightness).putInt("msaa",graphics.msaa).putBoolean("detailedModels",graphics.models).putInt("vegetationQuality",graphics.vegetation).putBoolean("extended",extended).putBoolean("showFps",showFps).putBoolean("vsync",vsync).putInt("fpsCap",fpsCap).putBoolean("soundEnabled",soundEnabled).putInt("soundVolume",soundVolume).putString("language",language).putBoolean("externalEnabled",externalEnabled).putBoolean("stickThrottle",stickThrottle).putInt("inputDeadzone",inputDeadzone).putInt("steeringCurve",steeringCurve).putInt("throttleCurve",throttleCurve).putBoolean("invertSteering",invertSteering).putBoolean("cameraStick",cameraStick).putInt("cameraSensitivity",cameraSensitivity).putInt("cameraAxes",cameraAxes).putBoolean("invertCameraX",invertCameraX).putBoolean("invertCameraY",invertCameraY).putBoolean("signedTriggers",signedTriggers).putString("keyboardBindings",keyboard.save()).putString("gamepadBindings",gamepad.save()).apply();
     }
     private void resetTiming(){synchronized(cameraLock){reset=true;}}
     private void settingsGraphics(LinearLayout form,SettingsDraft transaction){
@@ -3736,7 +3814,8 @@ public final class NativeActivity extends Activity {
         replayStore=new ReplayStore(new File(getFilesDir(),"native-replays"));
         replayJournal=new ReplayJournal(new File(getFilesDir(),"native-replay-journals"),careerSession);
         language=UiLanguage.normalize(prefs.getString("language","system"));russian=UiLanguage.russian(language,java.util.Locale.getDefault());
-        touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false),prefs.getInt("steerInset",0),prefs.getInt("pedalInset",0),prefs.getInt("steerRaise",0),prefs.getInt("pedalRaise",0));
+        touchLayout=new TouchLayout(prefs.getInt("touchSize",TouchLayout.DEFAULT_SIZE),prefs.getInt("touchOpacity",TouchLayout.DEFAULT_OPACITY),prefs.getBoolean("touchMirrored",false),prefs.getInt("steerInset",0),prefs.getInt("pedalInset",0),prefs.getInt("steerRaise",0),prefs.getInt("pedalRaise",0))
+            .withInput(prefs.getInt("touchScheme",TouchLayout.DUAL),prefs.getInt("touchDeadzone",TouchLayout.DEFAULT_DEADZONE),prefs.getInt("touchSensitivity",100));
         graphics=new GraphicsSettings(prefs.getInt("renderScale",100),prefs.getBoolean("linearUpscale",true),prefs.getBoolean("materialDetail",false),prefs.getBoolean("coil",false),prefs.getBoolean("fxaa",false),prefs.getBoolean("textureDetail",false),prefs.getInt("brightness",100),prefs.getInt("msaa",0),prefs.getBoolean("detailedModels",false),prefs.getInt("vegetationQuality",GraphicsSettings.VEGETATION_AUTO));extended=prefs.getBoolean("extended",prerelease);showFps=prefs.getBoolean("showFps",prerelease);
         vsync=prefs.getBoolean("vsync",!prerelease);fpsCap=prefs.getInt("fpsCap",prerelease?0:120);
         soundEnabled=prefs.getBoolean("soundEnabled",true);soundVolume=AudioSamples.clamp(prefs.getInt("soundVolume",60),0,100);
@@ -3803,7 +3882,7 @@ public final class NativeActivity extends Activity {
                 previousInput=input;
                 float dt=restart||lastCameraSample==0?0:Math.min(50,Math.max(0,displayNow-lastCameraSample))/1000f;
                 lastCameraSample=displayNow;
-                float scale=dt*cameraSensitivity/100f;
+                float scale=dt*(input.touchCamera?touchLayout.sensitivity:cameraSensitivity)/100f;
                 y-=input.cameraX*2.4f*scale;p+=input.cameraY*1.6f*scale;
                 GraphicsSettings quality=graphics;
                 String s=frame(handle,width,height,input.throttle,input.steer,input.brake,y,p,z,quality.coil,restart,extended,fpsCap,vsync,displayHz,quality.scale,quality.linear,quality.material,quality.fxaa,quality.texture,quality.brightness,quality.msaa,quality.models,mapEditing?GraphicsSettings.VEGETATION_FULL:quality.vegetation,inputAge);
@@ -3859,7 +3938,8 @@ public final class NativeActivity extends Activity {
                 int i=e.findPointerIndex(cameraPointer);
                 if(i>=0){float x=e.getX(i),y=e.getY(i);
                     if(Math.hypot(x-downX,y-downY)>dp(8))moved=true;
-                    if(!pinchSeen&&(replayViewing||galleryViewing||!editing||moved)){synchronized(cameraLock){yaw+=(lastX-x)*0.006f;pitch+=(y-lastY)*0.004f;}}
+                    if(!pinchSeen&&(replayViewing||galleryViewing||!editing||moved))
+                        panCamera(x-lastX,y-lastY,replayViewing||galleryViewing||editing?1f:touchLayout.sensitivity/100f);
                     lastX=x;lastY=y;
                 }
             }
@@ -3913,6 +3993,8 @@ public final class NativeActivity extends Activity {
         hud.addView(hudBottomInfo,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));applyPanelAnchors();
         addDriveControl("LEFT",ControlState.LEFT);addDriveControl("RIGHT",ControlState.RIGHT);
         addDriveControl("REV",ControlState.REVERSE);addDriveControl("BRAKE",ControlState.BRAKE);addDriveControl("DRIVE",ControlState.DRIVE);
+        movementStick=addStick("drive:moveStick",controls.movement,false);
+        lookStick=addStick("drive:lookStick",controls.look,true);
         refreshQuickActions(true);
         editorPanel=new LinearLayout(this);editorPanel.setOrientation(LinearLayout.VERTICAL);
         editorHint=new TextView(this);editorHint.setTextColor(Color.WHITE);editorHint.setBackgroundColor(0xd920313e);editorHint.setTextSize(13);

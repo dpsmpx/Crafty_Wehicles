@@ -12,6 +12,9 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Bots remember your last position for 4 seconds. A visible shot can prompt a push.",true).contains("4 секунды"));
         check(UiLanguage.text("Fast • 0.25 s",true).equals("Быстрая • 0,25 с"));
         check(UiLanguage.text("Ranged • keeps distance",true).equals("Стрелок • держит дистанцию"));
+        check(UiLanguage.text("Two sticks",true).equals("Два джойстика"));
+        check(UiLanguage.text("Movement stick and swipe",true).equals("Джойстик и свайп"));
+        check(UiLanguage.text("Classic buttons",true).equals("Классические кнопки"));
         check(UiLanguage.text("Lock target",true).equals("Захватить цель"));
         check(UiLanguage.text("Release target",true).equals("Сбросить цель"));
         check(UiLanguage.text("Aim with camera",true).equals("Наводить камерой"));
