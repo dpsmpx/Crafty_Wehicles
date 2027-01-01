@@ -2,10 +2,33 @@
 #include "part_settings.h"
 namespace cv::physics {
 struct GearOutput {double demand{},multiplier=1;bool brake{},blocked{};int gear=5;};
+// Normalize the two signed requests together before the gearbox. A turn
+// consumes the same motor/gear budget as driving. Positive yaw drives -X
+// forward, even in reverse. A single driven line cannot produce a pivot.
+struct TrackInput {
+    double throttle,turn;
+    // Progressive governor on the turning request only. Opposite input
+    // remains available to arrest a spin. Never write the chassis velocity.
+    static double governed_turn(double steer,double yaw_rate){
+        constexpr double full_rate=1.15;
+        if(steer==0)return 0;
+        const double ratio=yaw_rate/(full_rate*steer);
+        return steer*std::clamp((1-ratio)/0.4,0.0,1.0);
+    }
+    double peak()const{
+        return std::copysign(std::min(1.0,std::abs(throttle)+std::abs(turn)),throttle<0?-1.0:1.0);
+    }
+    double share(double x,double low,double high)const{
+        const double sum=std::abs(throttle)+std::abs(turn);
+        if(sum<1e-10)return 0;
+        const double side=high-low<1e-8?0:std::clamp((2*x-low-high)/(high-low),-1.0,1.0);
+        return (throttle-side*turn)/(throttle<0?-sum:sum);
+    }
+};
 class Transmission {
     enum class Mode {direct,automatic,manual};
     Mode mode_=Mode::direct;
-    bool differential_=false,rotational_=false;
+    bool differential_=false,rotational_=false,tracked_=false;
     std::array<double,4> force_{1.45,1.15,0.90,0.68},speed_{8,15,24,35};
     int gear_=1;
     double shift_left_=0;
@@ -17,7 +40,9 @@ public:
             auto p=std::get_if<std::string>(&x->second);return p?std::string_view(*p):fallback;
         };
         auto mode=get("mode","direct"),profile=get("profile","road");
-        differential_=get("steering_mode","axle")=="differential";
+        const auto steering=get("steering_mode","axle");
+        tracked_=steering=="tracked";
+        differential_=tracked_||steering=="differential";
         rotational_=get("tire_model","force")=="rotational";
         if(mode=="auto")mode_=Mode::automatic;
         else if(mode=="manual")mode_=Mode::manual;
@@ -25,6 +50,7 @@ public:
         else if(profile=="sport"){force_={1.25,1.05,0.85,0.72};speed_={11,20,31,45};}
     }
     bool differential()const{return differential_;}
+    bool tracked()const{return tracked_;}
     bool rotational()const{return rotational_;}
     // Reduce the inner side only. No turn can create extra motor force,
     // and throttle remains required (no unpowered stationary pivot).

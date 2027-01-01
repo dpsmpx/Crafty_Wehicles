@@ -175,14 +175,21 @@ public:
         }
         open_=false;return true;
     }
+    // Read-only equipment preview. Never rebuild a live graph from the renderer.
+    bool has_stored(Id id,double amount)const{
+        if(dirty_){auto copy=*this;copy.rebuild();return copy.has_stored(id,amount);}
+        const auto node=nodes_.find(id);
+        if(node==nodes_.end()||!node->second.circuit)return false;
+        double total=0;
+        for(auto b:circuits_[*node->second.circuit].batteries)total+=nodes_.at(b).charge;
+        return total>=amount;
+    }
     // Atomic all-or-nothing withdrawal after continuous consumers and recharge.
     bool spend_stored(Id id,double amount){
         if(open_||!std::isfinite(amount)||amount<=0)return false;
         auto node=nodes_.find(id);if(node==nodes_.end()||!node->second.alive)return false;
-        rebuild();if(!node->second.circuit)return false;
-        auto& c=circuits_[*node->second.circuit];double total=0;
-        for(auto b:c.batteries)total+=nodes_.at(b).charge;
-        if(total<amount)return false;
+        rebuild();if(!has_stored(id,amount))return false;
+        auto& c=circuits_[*node->second.circuit];
         double remaining=amount;
         for(auto b:c.batteries){
             if(remaining<=0)break;

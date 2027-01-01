@@ -102,9 +102,9 @@ inline bool normalize_settings(std::string_view kind,Settings& settings) {
             if(mode=="direct")profile="road";
             cfg={{"mode",mode},{"profile",profile}};
             defaults={{"mode",std::string("direct")},{"profile",std::string("road")}};
-            if(steering!="axle"&&steering!="differential")return false;
+            if(steering!="axle"&&steering!="differential"&&steering!="tracked")return false;
             // Keep the canonical representation of existing axle drafts.
-            if(steering=="differential")cfg.emplace("steering_mode",steering);
+            if(steering!="axle")cfg.emplace("steering_mode",steering);
             if(tires!="force"&&tires!="rotational")return false;
             if(tires=="rotational")cfg.emplace("tire_model",tires);
         }else return false;

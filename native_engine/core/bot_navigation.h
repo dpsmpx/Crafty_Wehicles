@@ -317,24 +317,47 @@ struct BotRecovery {
         reverse_until=tick+75;retry_after=tick+300;++attempts;tracking=false;return true;
     }
 };
+// A deliberately simple fictional arcade controller. It only emits normal
+// driver input, cannot teleport, repair, change charge or bypass cooldown.
+inline DriverInput bot_drive(const Vehicle& v,Vec3 destination,double stop_radius=3){
+    if(!v.cab_operational()||!finite(destination))return {0,0,true};
+    const auto& b=v.body();auto delta=destination-b.pose().center;delta.y=0;
+    const auto length=norm(delta);if(length<stop_radius)return {0,0,true};
+    auto f=rotate(b.pose().rotation,{0,0,1});f.y=0;
+    if(norm(f)<1e-6)return {0,0,true};
+    f=f/norm(f);delta=delta/length;
+    const Vec3 right{f.z,0,-f.x};
+    const double turn=std::atan2(dot(delta,right),dot(delta,f));
+    if(v.tracked()&&std::abs(turn)>1.2)return {0,std::copysign(1.0,turn),false};
+    const auto throttle=std::abs(turn)>1.2?0.35:0.65;
+    return {throttle,std::clamp(turn*1.5,-1.0,1.0),false};
+}
 // Match-local opponent selection. Stable ID ordering resolves exact ties;
 // keep the current opponent unless another is at least 20% closer.
-inline PlayerId bot_opponent(const Arena& arena,PlayerId self,PlayerId current=0){
-    const auto* own=arena.vehicle(self);
-    if(!own||!own->cab_operational())return 0;
-    PlayerId best=0;double nearest=std::numeric_limits<double>::infinity(),prior=nearest;
-    const auto origin=own->body().pose().center;
-    for(const auto& [id,v]:arena.vehicles()){
-        if(id==self||arena.allies(self,id)||!v.cab_operational())continue;
-        const auto delta=v.body().pose().center-origin;
+struct BotCandidates {
+    PlayerId best{};
+    double nearest=std::numeric_limits<double>::infinity(),prior=nearest;
+    void consider(PlayerId id,Vec3 delta,PlayerId current){
         const double distance=delta.x*delta.x+delta.z*delta.z;
         if(id==current)prior=distance;
         if(distance<nearest){nearest=distance;best=id;}
     }
-    return std::isfinite(prior)&&nearest>=0.64*prior?current:best;
+    PlayerId choose(PlayerId current)const{
+        return std::isfinite(prior)&&nearest>=0.64*prior?current:best;
+    }
+};
+inline PlayerId bot_opponent(const Arena& arena,PlayerId self,PlayerId current=0){
+    const auto* own=arena.vehicle(self);
+    if(!own||!own->cab_operational())return 0;
+    BotCandidates rivals;
+    for(const auto& [id,v]:arena.vehicles()){
+        if(id==self||arena.allies(self,id)||!v.cab_operational())continue;
+        rivals.consider(id,v.body().pose().center-own->body().pose().center,current);
+    }
+    return rivals.choose(current);
 }
 struct BotPulseChoice {unsigned fire{},reload{};};
-inline BotPulseChoice bot_pulse_choice(const Arena& arena,PlayerId id){
+inline BotPulseChoice bot_pulse_choice(const Arena& arena,PlayerId id,PlayerId focus=0,bool allow_fire=true){
     BotPulseChoice choice;
     const auto* v=arena.vehicle(id);if(!v||!v->cab_operational())return choice;
     unsigned loaded=0,empty=0;
@@ -344,9 +367,10 @@ inline BotPulseChoice bot_pulse_choice(const Arena& arena,PlayerId id){
         else if(w.reserve&&!w.reload)empty|=bit;
     }
     choice.reload=empty&~loaded;
+    if(!allow_fire)return choice;
     for(const auto& [group,trace]:v->ready_pulse_previews(arena.ground())){
         const auto target=arena.owner(trace.target);
-        if(!trace.blocked||!target||*target==id||arena.allies(id,*target))continue;
+        if(!trace.blocked||!target||(focus&&*target!=focus)||*target==id||arena.allies(id,*target))continue;
         const auto* rival=arena.vehicle(*target);
         if(rival&&rival->cab_operational())choice.fire|=1u<<(group-1);
     }

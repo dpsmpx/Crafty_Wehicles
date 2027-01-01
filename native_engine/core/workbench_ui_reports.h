@@ -212,11 +212,22 @@ inline std::uint32_t Workbench::game_ui_flags()const{
         }
         if(convoy_)return flags|hud_fleet|hud_mission;
         flags|=hud_guide;
-        if(!vehicle().weapon_states().empty())flags|=hud_pulse;
+        const auto weapons=vehicle().weapon_states();
+        if(!weapons.empty())flags|=hud_pulse;
+        if(!match_||(!match_->racing()&&match_->stats().result==play::MatchResult::running)){
+            for(const auto& w:weapons)if(w.available&&w.turret&&w.group==selected_group()){
+                flags|=hud_turret;
+                if(match_?match_->camera_aim():session_.camera_aim())flags|=hud_camera_aim;
+                if(match_&&match_->locked_target())flags|=hud_target_lock;
+                break;
+            }
+        }
         if(automatic_draft_trial())return hud_driving|hud_draft_trial|hud_auto_trial;
         if(draft_trial_active())return flags|hud_draft_trial;
         if(match_){
-            flags|=hud_match|hud_mission;
+            flags|=hud_match;
+            if(match_->tanks())flags|=hud_tanks;
+            else flags|=hud_mission;
             if(match_->racing())flags&=~(hud_pulse|hud_guide);
             if(match_->service_enabled())flags|=hud_service;
         }

@@ -9,6 +9,17 @@ import java.util.List;
 final class UiActionCatalog {
     enum Group {SANDBOX,RACE,COMBAT,ENGINEERING,CONVOY,MAP_STUDIO,VEHICLE_LIBRARY,NETWORK,HOST}
     enum Kind {COMMAND,PASTE,SAVE_MAP,LOAD_MAP,HOST,JOIN,DISCOVER}
+    enum BotProfile {
+        STANDARD("", "Standard bots"),
+        LEARNER("learner", "Learner • slow response"),
+        PRESSURE("pressure", "Brawler • closes in"),
+        DISTANCE("distance", "Ranged • keeps distance"),
+        MIXED("mixed", "Mixed • one of each style");
+        final String key,label;
+        BotProfile(String key,String label){this.key=key;this.label=label;}
+        boolean available(boolean melee){return this!=MIXED||melee;}
+        String payload(String base){return this==STANDARD?base:base+":"+key;}
+    }
     static final class Action {
         final String id,label,command,payload;
         final Group group;
@@ -43,6 +54,7 @@ final class UiActionCatalog {
         new Action("map_crane","Crane loading yard",Group.ENGINEERING,Kind.COMMAND,"map_crane","",-1),
         new Action("map_moving","Moving platform yard",Group.SANDBOX,Kind.COMMAND,"map_moving","",-1),
         new Action("map_stress","Physics stress yard",Group.SANDBOX,Kind.COMMAND,"map_stress","",-1),
+        new Action("match_tanks","Tank training",Group.COMBAT,Kind.COMMAND,"match_tanks","",-1),
         new Action("map_pulse","Pulse training yard",Group.COMBAT,Kind.COMMAND,"map_pulse","",-1),
         new Action("match_duel","Arcade duel",Group.COMBAT,Kind.COMMAND,"match_duel","",-1),
         new Action("match_teams","Team match 2 vs 2",Group.COMBAT,Kind.COMMAND,"match_teams","",-1),

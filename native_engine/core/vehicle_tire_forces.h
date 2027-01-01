@@ -97,11 +97,11 @@ struct TireTangentialForce {double longitudinal{},lateral{};};
 // resulting impulse toward zero, preserving that energy bound. This is
 // still a local approximation, not a simultaneous multi-wheel solve.
 inline TireTangentialForce tire_tangent_request(double slip,double lateral_speed,double longitudinal_inverse,
-                                                double lateral_inverse,double cross_inverse,double dt){
+                                                double lateral_inverse,double cross_inverse,double dt,double relaxation=0.22){
     const double bound=0.999*std::sqrt(longitudinal_inverse*lateral_inverse);
     const double coupled=std::clamp(cross_inverse,-bound,bound);
     double longitudinal=slip/longitudinal_inverse;
-    const double lateral=0.22*(-lateral_speed-coupled*longitudinal)/lateral_inverse;
+    const double lateral=relaxation*(-lateral_speed-coupled*longitudinal)/lateral_inverse;
     longitudinal=(slip-coupled*lateral)/longitudinal_inverse;
     return {longitudinal/dt,lateral/dt};
 }
@@ -117,11 +117,11 @@ inline double tire_locked_longitudinal(double rhs,double inverse,double radius,d
 }
 inline TireTangentialForce tire_locked_tangent_request(double slip,double lateral_speed,double longitudinal_inverse,
                                                        double lateral_inverse,double cross_inverse,double radius,
-                                                       double inertia,double brake_budget,double dt){
+                                                       double inertia,double brake_budget,double dt,double relaxation=0.22){
     const double bound=0.999*std::sqrt(longitudinal_inverse*lateral_inverse);
     const double coupled=std::clamp(cross_inverse,-bound,bound);
     double longitudinal=tire_locked_longitudinal(slip,longitudinal_inverse,radius,inertia,brake_budget);
-    const double lateral=0.22*(-lateral_speed-coupled*longitudinal)/lateral_inverse;
+    const double lateral=relaxation*(-lateral_speed-coupled*longitudinal)/lateral_inverse;
     longitudinal=tire_locked_longitudinal(slip-coupled*lateral,longitudinal_inverse,radius,inertia,brake_budget);
     return {longitudinal/dt,lateral/dt};
 }

@@ -24,26 +24,53 @@ final class SettingsPanels {
     private int dp(float v){return Math.round(v*host.getResources().getDisplayMetrics().density);}
     private void menuAction(LinearLayout body,String key,Runnable action,boolean primary){actions.add(body,key,action,primary);}
     Runnable settingsTouch(LinearLayout form,SettingsDraft transaction){
-        TouchLayout[] draft={transaction.touch};
-        TextView sizeLabel=new TextView(host),opacityLabel=new TextView(host);sizeLabel.setTextColor(CvPalette.MUTED);opacityLabel.setTextColor(CvPalette.MUTED);
-        SeekBar size=new SeekBar(host);size.setMax(65);size.setProgress(draft[0].size-85);size.setMinimumHeight(dp(48));
-        SeekBar opacity=new SeekBar(host);opacity.setMax(65);opacity.setProgress(draft[0].opacity-35);opacity.setMinimumHeight(dp(48));
-        form.addView(sizeLabel);form.addView(size);form.addView(opacityLabel);form.addView(opacity);
-        CheckBox mirror=settingsCheck(form,"Swap steering and pedals",draft[0].mirrored);
-        menuNote(form,"Edit control layout in the game to move individual buttons.");
-        Runnable refresh=()->{
-            draft[0]=new TouchLayout(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked());transaction.touch=draft[0];
-            sizeLabel.setText(tr("Control size")+": "+draft[0].size+"%");opacityLabel.setText(tr("Control opacity")+": "+draft[0].opacity+"%");
-        };
-        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int v,boolean user){refresh.run();size.setContentDescription(tr("Control size")+" "+(v+85)+"%");}
-            public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
+        TouchLayout original=transaction.touch;
+        Spinner scheme=settingsSpinner(form,"Touch scheme",new String[]{"Two sticks","Movement stick and swipe","Classic buttons"},original.scheme);
+        TextView help=new TextView(host);help.setTextColor(CvPalette.MUTED);form.addView(help);
+        // Separate state lets the player try both fingers without sending input to the game.
+        ControlState demo=new ControlState();
+        FrameLayout sample=new FrameLayout(host);sample.setBackgroundColor(CvPalette.BACKGROUND);
+        sample.setMotionEventSplittingEnabled(true);
+        HudStick move=new HudStick(host,demo.movement,false),look=new HudStick(host,demo.look,true);
+        move.setContentDescription(tr("Movement stick"));look.setContentDescription(tr("Camera stick"));
+        sample.addView(move);sample.addView(look);form.addView(sample,new LinearLayout.LayoutParams(-1,dp(144)));
+        CheckBox mirror=settingsCheck(form,"Mirror touch layout",original.mirrored);
+        class Preview implements Runnable {
+            SeekBar size,opacity,zone,speed;
+            TouchLayout draft(){
+                return original.withStyle(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked())
+                    .withInput(scheme.getSelectedItemPosition(),zone.getProgress(),speed.getProgress()+25);
+            }
+            public void run(){
+                TouchLayout draft=draft();
+                boolean buttons=draft.scheme==TouchLayout.BUTTONS;
+                zone.setEnabled(!buttons);sample.setVisibility(buttons?View.GONE:View.VISIBLE);
+                look.setVisibility(draft.scheme==TouchLayout.DUAL?View.VISIBLE:View.GONE);
+                help.setText(tr(buttons?"Use buttons to drive and swipe to look around.":
+                    draft.scheme==TouchLayout.DUAL?"Try both sticks here. Blue drives, gold aims. Drag from Fire to adjust aim, release to shoot.":
+                    "Try the blue stick here. Swipe to aim in play. Drag from Fire to adjust aim, release to shoot."));
+                int side=Math.min(dp(144),ControlPlacement.stickBase(draft.preferredWidth(dp(56))));
+                if(sample.getWidth()>0)side=Math.min(side,sample.getWidth()/2);
+                for(HudStick stick:new HudStick[]{move,look}){
+                    int edge=((stick==move)!=draft.mirrored)?android.view.Gravity.LEFT:android.view.Gravity.RIGHT;
+                    stick.setLayoutParams(new FrameLayout.LayoutParams(side,side,android.view.Gravity.CENTER_VERTICAL|edge));
+                    stick.style(draft,false);
+                }
+            }
+        }
+        Preview refresh=new Preview();
+        refresh.size=settingsSlider(form,"Touch target size",85,150,original.size,refresh);
+        refresh.opacity=settingsSlider(form,"Touch opacity",35,100,original.opacity,refresh);
+        refresh.zone=settingsSlider(form,"Stick dead zone",0,40,original.deadzone,refresh);
+        refresh.speed=settingsSlider(form,"Touch camera sensitivity",25,200,original.sensitivity,refresh);
+        menuNote(form,"Move and resize sticks and buttons with Edit control layout during a run.");
+        sample.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)refresh.run();});
+        scheme.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> parent,View v,int position,long id){refresh.run();}
+            public void onNothingSelected(AdapterView<?> parent){}
         });
-        opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int v,boolean user){refresh.run();opacity.setContentDescription(tr("Control opacity")+" "+(v+35)+"%");}
-            public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
-        });
-        mirror.setOnCheckedChangeListener((b,v)->refresh.run());refresh.run();return refresh;
+        mirror.setOnCheckedChangeListener((b,v)->refresh.run());
+        refresh.run();return ()->transaction.touch=refresh.draft();
     }
 
     Runnable settingsGraphics(LinearLayout form,SettingsDraft transaction,RenderActual actual){
@@ -192,11 +219,16 @@ final class SettingsPanels {
     }
     private static int indexOf(int[] values,int target){for(int i=0;i<values.length;i++)if(values[i]==target)return i;return 0;}
     private SeekBar settingsSlider(LinearLayout body,String key,int min,int max,int value){
+        return settingsSlider(body,key,min,max,value,null);
+    }
+    private SeekBar settingsSlider(LinearLayout body,String key,int min,int max,int value,Runnable changed){
         TextView label=new TextView(host);label.setTextColor(CvPalette.MUTED);body.addView(label);
         SeekBar field=new SeekBar(host);field.setMax(max-min);field.setProgress(value-min);field.setMinimumHeight(dp(48));body.addView(field);
         label.setText(tr(key)+": "+(field.getProgress()+min)+"%");
         field.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean user){label.setText(tr(key)+": "+(v+min)+"%");}
+            public void onProgressChanged(SeekBar b,int v,boolean user){label.setText(tr(key)+": "+(v+min)+"%");
+                if(changed!=null)changed.run();
+            }
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
         });return field;

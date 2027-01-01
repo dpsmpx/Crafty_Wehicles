@@ -234,7 +234,9 @@ inline void scene_batches_into(Batches& out,const Scene& scene,SpringStyle style
     const auto wheel_links=scene.wheel_mounts.size()*4;
     const auto extra_boxes=detailed?(coil?springs*coil_steps:0):ropes+springs*(coil?coil_steps+2:3)+wheel_links;
     const auto extra_cylinders=detailed?ropes+scene.actuator_rods.size()+springs*(coil?2:3)+wheel_links:0;
-    batches_into(out,scene,extra_boxes,detailed,extra_cylinders);
+    batches_into(out,scene,extra_boxes+scene.track_links.size(),detailed,extra_cylinders);
+    for(const auto& link:scene.track_links)
+        out.boxes.push_back(pack(Instance{{},0,link,{0.11,0.12,0.13}},Material::metal));
     const auto key_less=[](const Instance& a,const Instance& b){return a.key<b.key;};
     const bool sorted=std::is_sorted(scene.instances.begin(),scene.instances.end(),key_less);
     for(const auto& wheel:scene.wheel_mounts){

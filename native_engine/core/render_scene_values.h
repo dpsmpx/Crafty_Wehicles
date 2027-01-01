@@ -47,6 +47,9 @@ struct Scene {
     // Base snapshots intentionally omit it.
     std::vector<Segment> actuator_rods;
     std::vector<WheelMountVisual> wheel_mounts;
+    // Local presentation only. Never count decorative treads against
+    // authoritative body, network instance or replay frame limits.
+    std::vector<Box> track_links{};
 };
 inline double alpha_value(double a){return std::isfinite(a)?std::clamp(a,0.0,1.0):1.0;}
 inline Quat interpolate(Quat a,Quat b,double t){
@@ -123,6 +126,6 @@ inline void blend_wheel_mounts(Scene& out,const Scene& other,double weight){
     }
 }
 inline void clear_scene(Scene& scene){
-    scene.instances.clear();scene.ropes.clear();scene.springs.clear();scene.actuator_rods.clear();scene.wheel_mounts.clear();
+    scene.instances.clear();scene.ropes.clear();scene.springs.clear();scene.actuator_rods.clear();scene.wheel_mounts.clear();scene.track_links.clear();
 }
 } // namespace cv::render

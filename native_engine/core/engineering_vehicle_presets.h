@@ -7,8 +7,33 @@
 #include <mutex>
 namespace cv::engineering {
 using namespace cv::physics;
+// Common garage and scenario recipe.
+// Keep the turret alone on the top deck so its ray has full traverse.
+inline std::optional<frame::Design> tracked_rover(){
+    frame::Design design;
+    auto& b=design.blocks;
+    const auto add=[&](const char* kind,domain::Cell at){
+        return domain::add_part(b,kind,at,0)==domain::Fault::none;
+    };
+    for(int z=-2;z<=2;++z)for(int x=-1;x<=1;++x){
+        const char* kind=x==0&&z==0?"cab":x==0&&z==-1?"motor_heavy":"block";
+        if(!add(kind,{x,0,z}))return std::nullopt;
+    }
+    for(int x:{-2,2})for(int z:{-2,0,2}){
+        if(!add("wheel_offroad_drive",{x,0,z}))return std::nullopt;
+        b.parts.back().settings["wheel_config"]["ride_height"]=20.0;
+    }
+    for(auto& p:b.parts)if(p.kind=="cab")
+        p.settings["transmission"]={{"steering_mode",std::string("tracked")},{"tire_model",std::string("rotational")}};
+    if(!add("turret",{0,1,0}))return std::nullopt;
+    frame::Design canonical;
+    if(frame::replace(canonical,std::move(design))!=frame::Fault::none)return std::nullopt;
+    return canonical;
+}
+
 // Built-in recipes use the same validated catalog and blueprint as user cars.
 inline std::optional<frame::Design> preset(std::string_view key){
+    if(key=="tracked_rover")return tracked_rover();
     if(key=="guided_steering"){
         // Extend the verified two-arm recipe with separate powered knuckles
         // and local motors. Rear steering is opposite to the front axle.

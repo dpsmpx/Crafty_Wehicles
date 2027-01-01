@@ -37,6 +37,7 @@ public final class UiNavigationTest {
             "map_crane|ENGINEERING|COMMAND|map_crane||-1",
             "map_moving|SANDBOX|COMMAND|map_moving||-1",
             "map_stress|SANDBOX|COMMAND|map_stress||-1",
+            "match_tanks|COMBAT|COMMAND|match_tanks||-1",
             "map_pulse|COMBAT|COMMAND|map_pulse||-1",
             "match_duel|COMBAT|COMMAND|match_duel||-1",
             "match_teams|COMBAT|COMMAND|match_teams||-1",
@@ -124,6 +125,13 @@ public final class UiNavigationTest {
             check(a.group.name().equals(f[1])&&a.kind.name().equals(f[2])&&a.command.equals(f[3])&&a.payload.equals(f[4])&&a.hostMode==Integer.parseInt(f[5]),"action signature "+a.id);
         }
         check(ids.equals(expectedIds),"exact action registry membership");
+        check(UiActionCatalog.BotProfile.STANDARD.payload("60").equals("60")&&
+            UiActionCatalog.BotProfile.PRESSURE.payload("").equals(":pressure")&&
+            UiActionCatalog.BotProfile.LEARNER.payload("corner").equals("corner:learner")&&
+            UiActionCatalog.BotProfile.DISTANCE.payload("duel").equals("duel:distance"),"bot profile commands");
+        check(UiActionCatalog.BotProfile.MIXED.available(true)&&!UiActionCatalog.BotProfile.MIXED.available(false)&&
+            UiActionCatalog.BotProfile.MIXED.payload("180").equals("180:mixed"),"mixed roster only for free matches");
+        check(UiActionCatalog.byId("match_tanks").startsRun()&&!UiActionCatalog.byId("match_tanks").selectsMap(),"tank drill launch");
         check(UiActionCatalog.byId("map_edit").available(false)&&!UiActionCatalog.byId("map_edit").available(true),"map edit visibility");
         check(UiActionCatalog.byId("map_exit").available(true)&&!UiActionCatalog.byId("map_exit").available(false),"map exit visibility");
         check(UiActionCatalog.byId("convoy_start").startsRun()&&UiActionCatalog.byId("match_duel").startsRun()&&UiActionCatalog.byId("match_free").startsRun()&&UiActionCatalog.byId("match_capture").startsRun(),"run actions");

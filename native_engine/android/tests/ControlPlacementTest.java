@@ -55,6 +55,25 @@ public final class ControlPlacementTest {
                 check(first.x==x&&first.y==y,"exact normalized round trip");
             }
         }
+        check(ControlPlacement.sticks(Collections.nCopies(6,null),true,800,65,56,48,120,3,52,false)==null,"short dock falls back to pedals");
+        for(boolean dual:new boolean[]{false,true}){
+            int pads=dual?2:1;
+            List<ControlPlacement.Position> empty=Collections.nCopies(pads+5,null);
+            ControlPlacement.Plan normal=ControlPlacement.sticks(empty,dual,800,220,56,48,120,3,52,false);
+            ControlPlacement.Plan mirrored=ControlPlacement.sticks(empty,dual,800,220,56,48,120,3,52,true);
+            check(normal.overflow==0&&normal.boxes.get(0).side==134&&normal.boxes.get(0).x==0,"comfortable thumb radius");
+            check(normal.boxes.get(pads).x<400&&normal.boxes.get(pads+1).x>400,"brake and fire next to their thumb");
+            for(int i=0;i<empty.size();i++){
+                ControlPlacement.Box l=normal.boxes.get(i),r=mirrored.boxes.get(i);
+                check(l.x+r.x+l.side==800&&l.y==r.y&&l.side==r.side,"mirror all controls");
+            }
+            List<ControlPlacement.Position> moved=new ArrayList<>(empty);
+            moved.set(0,new ControlPlacement.Position(1500,4000,125));
+            ControlPlacement.Plan manual=ControlPlacement.sticks(moved,dual,800,240,56,48,120,3,52,false);
+            check(manual.boxes.get(0).side==168&&manual.boxes.get(0).x==95&&manual.boxes.get(0).y==29,"custom stick position and scale");
+            ControlPlacement.Plan crowd=ControlPlacement.sticks(Collections.nCopies(48,null),dual,640,200,56,48,120,3,52,false);
+            check(crowd.rail&&crowd.overflow>0&&crowd.primaryFits(pads+2),"never put a stick or fire in overflow");
+        }
         // Fixed seed for reproducibility; no device-performance claim.
         Random rng=new Random(11011);
         for(int n=0;n<200;n++){
@@ -64,6 +83,16 @@ public final class ControlPlacementTest {
             ControlPlacement.Plan plan=ControlPlacement.plan(custom,w,h,56,48,120,3,52,rng.nextBoolean());
             ArrayList<ControlPlacement.Box> randomUsed=new ArrayList<>();
             for(ControlPlacement.Box b:plan.boxes)if(b!=null){check(b.side>=48&&b.x>=0&&b.y>=0&&b.x+b.side<=w&&b.y+b.side<=plan.height,"random safe bounds");check(ControlPlacement.free(b,randomUsed),"random disjoint controls");randomUsed.add(b);}
+            for(boolean dual:new boolean[]{false,true}){
+                ControlPlacement.Plan analog=ControlPlacement.sticks(custom,dual,w,h,48+rng.nextInt(37),48,120,3,52,rng.nextBoolean());
+                check(analog!=null&&analog.primaryFits(dual?4:3),"recover primary analog inputs");
+                ArrayList<ControlPlacement.Box> analogUsed=new ArrayList<>();
+                for(ControlPlacement.Box item:analog.boxes)if(item!=null){
+                    check(item.x>=0&&item.y>=0&&item.side>=48&&item.x+item.side<=w&&item.y+item.side<=analog.height,"safe analog bounds");
+                    check(ControlPlacement.free(item,analogUsed),"analog controls do not overlap");analogUsed.add(item);
+                }
+                check(analogUsed.size()+analog.overflow==custom.size(),"all quick actions accounted for");
+            }
             check(randomUsed.size()+plan.overflow==custom.size(),"no unaccounted controls");
         }
         System.out.println("Control placement passed");

@@ -11,6 +11,14 @@
 #include "vehicle_telemetry.h"
 #include "vehicle_step_scratch.h"
 namespace cv::physics {
+// A bearing is parallel for all mounts. A point converges from each mount.
+struct TurretAim {
+    Vec3 world{};
+    bool point{};
+    static TurretAim camera(double yaw){return {{-std::sin(yaw),0,-std::cos(yaw)},false};}
+    static TurretAim at(Vec3 position){return {position,true};}
+};
+struct TurretSight {PulseTrace ray;bool ready;double remaining;};
 class Arena;
 class Vehicle {
     friend class Arena;
@@ -56,6 +64,24 @@ class Vehicle {
         bool powered{},turret{},orb{};
     };
     std::vector<Weapon> weapons_;
+    static constexpr double pulse_cost=2.0;
+    struct Traverse {unsigned group;TurretAim aim;};
+    std::optional<Traverse> traverse_;
+    static Vec3 shot_direction(const Weapon& w,const Body& body,double yaw){
+        const auto local=w.turret?rotate(rotation_delta(w.up,yaw),w.forward):w.forward;
+        return rotate(body.pose().rotation,local);
+    }
+    static std::optional<double> mount_angle(const Weapon& w,const Body& body,TurretAim aim){
+        const auto delta=aim.point?aim.world-body.world_point(w.mount):aim.world;
+        const auto local=rotate(conjugate(body.pose().rotation),delta);
+        const auto x=dot(local,cross(w.up,w.forward)),z=dot(local,w.forward);
+        if(!finite(local)||std::hypot(x,z)<1e-6)return std::nullopt;
+        return std::atan2(x,z);
+    }
+    bool pulse_ready(const Weapon& w)const{
+        return w.loaded&&w.reload<=0&&w.cooldown<=0&&heat_.factor(w.id)>0&&
+               (!w.powered||energy_.has_stored(w.id,pulse_cost));
+    }
     unsigned fire_requests_{},reload_requests_{};
     std::vector<PartId> emitted_;
     std::vector<PulseTrace> traces_;
@@ -72,6 +98,14 @@ class Vehicle {
         for(auto& w:weapons_){
             w.cooldown=std::max(0.0,w.cooldown-dt);
             if(!cab_alive||!energy_.alive(w.id)||!connected.contains(owners_.at(w.id)))continue;
+            if(w.turret&&traverse_&&(!traverse_->group||w.group==traverse_->group)){
+                const auto* mount=world_->body(owners_.at(w.id));
+                if(mount)if(auto goal=mount_angle(w,*mount,traverse_->aim)){
+                    const auto pi=std::acos(-1.0),limit=75*pi/180*dt;
+                    const auto error=std::remainder(*goal-w.aim,2*pi);
+                    w.aim=std::remainder(w.aim+std::clamp(error,-limit,limit),2*pi);
+                }
+            }
             if(w.reload>0){
                 w.reload=std::max(0.0,w.reload-dt);
                 if(w.reload==0){
@@ -89,10 +123,11 @@ class Vehicle {
             if(w.cooldown>0)heat_.load(w.id,0.65);
             if(!(fire_requests_&bit)||w.cooldown>0||w.loaded==0||thermal<=0)continue;
             if(w.orb&&orbs_.size()+emitted_.size()>=64)continue;
-            if(w.powered&&!energy_.spend_stored(w.id,2.0))continue;
+            if(w.powered&&!energy_.spend_stored(w.id,pulse_cost))continue;
             --w.loaded;w.cooldown=w.interval/std::max(0.25,thermal*energy_.health(w.id));
             heat_.load(w.id,1);emitted_.push_back(w.id);
         }
+        traverse_.reset();
         activations_=emitted_.size();
         fire_requests_=reload_requests_=0;
     }
@@ -107,9 +142,7 @@ class Vehicle {
         for(auto id:emitted_){
             auto* w=weapon(id);if(!w||!energy_.alive(id)||!energy_.alive(cab_))continue;
             const auto* b=world_->body(owners_.at(id));if(!b)continue;
-            auto direction=w->forward;
-            if(w->turret)direction=rotate(rotation_delta(w->up,w->aim),direction);
-            direction=rotate(b->pose().rotation,direction);
+            const auto direction=shot_direction(*w,*b,w->aim);
             const auto start=b->world_point(w->mount);
             const auto damage=w->damage*energy_.health(id);
             if(w->orb)orbs_.push_back({start,start,direction,w->range,damage});
@@ -508,6 +541,32 @@ public:
         if(!w||!w->turret||!energy_.alive(id)||!cab_operational()||!std::isfinite(yaw)||std::abs(yaw)>std::acos(-1.0))return false;
         w->aim=yaw;return true;
     }
+    // Last request wins. Only update_weapons spends the tick's traverse budget.
+    // Group zero lets an NPC drive all its turrets with one bearing.
+    void request_traverse(unsigned group,TurretAim aim){
+        if(group<=4&&finite(aim.world))traverse_=Traverse{group,aim};
+    }
+    bool has_turret(unsigned group)const{
+        if(!cab_operational())return false;
+        for(const auto& w:weapons_)if(w.turret&&w.group==group&&energy_.alive(w.id)&&
+            attached_groups().contains(owners_.at(w.id)))return true;
+        return false;
+    }
+    // With a goal, test the firing lane after traverse without moving the barrel.
+    std::vector<TurretSight> turret_sights(unsigned group,const Ground& ground,std::optional<TurretAim> goal={})const{
+        std::vector<TurretSight> out;
+        if(!cab_operational())return out;
+        const auto connected=attached_groups();
+        for(const auto& w:weapons_){
+            if(!w.turret||(group&&w.group!=group)||!energy_.alive(w.id)||!connected.contains(owners_.at(w.id)))continue;
+            const auto* b=world_->body(owners_.at(w.id));if(!b)continue;
+            const auto yaw=goal?mount_angle(w,*b,*goal):std::optional<double>{w.aim};
+            if(!yaw)continue;
+            const auto ray=trace_pulse(*world_,ground,b->world_point(w.mount),shot_direction(w,*b,*yaw),w.range,0);
+            out.push_back({ray,pulse_ready(w),std::max(w.cooldown,w.reload)});
+        }
+        return out;
+    }
     // Read-only arcade preview using the same launch transform and scene
     // trace as the actual pulse. For travelling orbs this is only a
     // snapshot of current geometry, not a future collision prediction.
@@ -516,10 +575,9 @@ public:
         if(!cab_operational())return out;
         const auto connected=attached_groups();
         for(const auto& w:weapons_){
-            if(!energy_.alive(w.id)||!connected.contains(owners_.at(w.id))||!w.loaded||w.reload>0||w.cooldown>0||heat_.factor(w.id)<=0)continue;
+            if(!energy_.alive(w.id)||!connected.contains(owners_.at(w.id))||!pulse_ready(w))continue;
             const auto* body=world_->body(owners_.at(w.id));if(!body)continue;
-            auto direction=w.turret?rotate(rotation_delta(w.up,w.aim),w.forward):w.forward;
-            direction=rotate(body->pose().rotation,direction);
+            const auto direction=shot_direction(w,*body,w.aim);
             out.emplace_back(w.group,trace_pulse(*world_,ground,body->world_point(w.mount),direction,w.range,w.damage*energy_.health(w.id)));
         }
         return out;
@@ -527,14 +585,13 @@ public:
     const std::vector<PulseTrace>& pulse_traces()const{return traces_;}
     const std::vector<PulseOrb>& pulse_orbs()const{return orbs_;}
     // Short, purely graphical direction marker for the selected game group.
-    std::vector<std::pair<Vec3,Vec3>> pulse_guides(unsigned group)const{
+    std::vector<std::pair<Vec3,Vec3>> pulse_guides(unsigned group,bool include_turrets=true)const{
         std::vector<std::pair<Vec3,Vec3>> out;
         const auto connected=attached_groups();
         if(!cab_operational())return out;
-        for(const auto& w:weapons_)if(w.group==group&&energy_.alive(w.id)&&connected.contains(owners_.at(w.id))){
+        for(const auto& w:weapons_)if((include_turrets||!w.turret)&&w.group==group&&energy_.alive(w.id)&&connected.contains(owners_.at(w.id))){
             const auto* b=world_->body(owners_.at(w.id));if(!b)continue;
-            auto direction=w.turret?rotate(rotation_delta(w.up,w.aim),w.forward):w.forward;
-            direction=rotate(b->pose().rotation,direction);
+            const auto direction=shot_direction(w,*b,w.aim);
             const auto start=b->world_point(w.mount);
             out.emplace_back(start+direction*0.6,start+direction*2.0);
         }
@@ -682,6 +739,7 @@ public:
     double wheel_steering_limit(const WheelState& w)const{
         return !transmission_.differential()&&w.steering&&!w.physical_steering?0.48*std::abs(w.steer_factor):0;
     }
+    bool tracked()const{return transmission_.tracked();}
     bool shift(int direction){return transmission_.shift(direction);}
     bool owns_body(BodyId id)const{return clusters_.contains(id);}
     // Visit stable cluster IDs without constructing a separate owning set.

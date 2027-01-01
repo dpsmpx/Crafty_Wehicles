@@ -377,6 +377,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             const auto& m=*a->session.match();const auto& stats=m.stats();
             objective=4;seconds=m.remaining();timer=2;
             if(m.objectives()){completed=m.objective_done();total=m.objective_total();}
+            if(m.tanks()){
+                integrity=100*m.arena().cab_health(1);
+                total=m.free_for_all()?3:1;
+                completed=total-stats.enemy_alive;
+            }
             priority<<"\n"<<m.mode_name()<<" | "<<m.status()<<" | "<<m.remaining()<<" s";
             if(m.racing()){
                 completed=m.racers()[0].checkpoints;total=m.race_gates();

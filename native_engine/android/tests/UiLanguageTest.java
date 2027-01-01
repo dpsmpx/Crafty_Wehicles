@@ -7,6 +7,18 @@ public final class UiLanguageTest {
         check(!UiLanguage.russian("en",new Locale("ru","RU")));
         check(UiLanguage.russian("ru",Locale.US));
         check(!UiLanguage.russian("system",Locale.US));
+        check(UiLanguage.hud("Tanks / Close duel | WIN",true).startsWith("Танки / Ближняя дуэль | "));
+        check(UiLanguage.text("The guard remembers your last position for 4 seconds. Try a quick second peek, then a delayed one.",true).contains("4 секунды"));
+        check(UiLanguage.text("Bots remember your last position for 4 seconds. A visible shot can prompt a push.",true).contains("4 секунды"));
+        check(UiLanguage.text("Fast • 0.25 s",true).equals("Быстрая • 0,25 с"));
+        check(UiLanguage.text("Ranged • keeps distance",true).equals("Стрелок • держит дистанцию"));
+        check(UiLanguage.text("Two sticks",true).equals("Два джойстика"));
+        check(UiLanguage.text("Movement stick and swipe",true).equals("Джойстик и свайп"));
+        check(UiLanguage.text("Classic buttons",true).equals("Классические кнопки"));
+        check(UiLanguage.text("Lock target",true).equals("Захватить цель"));
+        check(UiLanguage.text("Release target",true).equals("Сбросить цель"));
+        check(UiLanguage.text("Aim with camera",true).equals("Наводить камерой"));
+        check(UiLanguage.text("Retry tank drill",true).equals("Повторить тренировку"));
         check(UiLanguage.normalize("unknown").equals("system"));
         check(UiLanguage.normalize(null).equals("system"));
         String[] original={"EDIT","Host LAN","map_contract",""};

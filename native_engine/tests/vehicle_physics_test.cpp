@@ -195,6 +195,7 @@ int main(){
     drive_force_budget();
     individual_drive_share();
     differential_drive();
+    tracked_drive();
     rotational_tire_traction();
     airborne_tire_spin();
     dynamic_tire_deck();

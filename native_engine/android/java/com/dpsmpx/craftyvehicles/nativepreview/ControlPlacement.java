@@ -100,6 +100,74 @@ final class ControlPlacement {
         Plan withRail=planAt(positions,w,h-railHeight,preferred,min,max,gap,mirror,true);
         return withRail.primaryFits(5)?withRail:full;
     }
+    // Analog layout order: movement, optional camera, brake, then quick
+    // actions (fire first when available). Keep two inner columns free
+    // for the brake and first action even on short landscape displays.
+    static int stickBase(int base){return Math.round(base*2.4f);}
+    static int stickMin(int min){return min+min/2;}
+    static int stickMax(int max){return max*2;}
+    static Plan sticks(List<Position> positions,boolean dual,int w,int h,int preferred,int min,int max,int gap,int railHeight,boolean mirror){
+        int count=dual?2:1,primary=Math.min(count+2,positions.size());
+        if(h<stickMin(min)||w<count*(stickMin(min)+gap)+2*min+gap)return null;
+        Plan full=sticksAt(positions,count,w,h,preferred,min,max,gap,mirror,false);
+        if(!full.primaryFits(primary)){
+            // Saved controls may be impossible after a rotation or a dock change.
+            ArrayList<Position> safe=new ArrayList<>(positions);
+            for(int i=0;i<primary;i++)safe.set(i,null);
+            full=sticksAt(safe,count,w,h,min,min,max,gap,mirror,false);
+            if(!full.primaryFits(primary))return null;
+            positions=safe;
+        }
+        if(full.overflow==0||railHeight<=0||h-railHeight<2*min)return full;
+        Plan rail=sticksAt(positions,count,w,h-railHeight,preferred,min,max,gap,mirror,true);
+        return rail.primaryFits(primary)?rail:full;
+    }
+    private static Plan sticksAt(List<Position> positions,int count,int w,int h,int preferred,int min,int max,int gap,boolean mirror,boolean rail){
+        int base=Math.min(preferred,Math.min(h,(w-count*(stickMin(min)+gap)-gap)/2));
+        int limit=Math.min(Math.min(stickMax(max),h),(w-2*base-gap)/count-gap);
+        ArrayList<Box> boxes=new ArrayList<>(),used=new ArrayList<>();
+        for(int i=0;i<count;i++){
+            Position saved=positions.get(i);
+            int side=(saved==null?new Position(0,0):saved).side(stickBase(base),stickMin(min),limit);
+            Box edge=new Box((i==0)==mirror?w-side:0,h-side,side);
+            Box b=place(Collections.singletonList(edge),used,0,saved,w,h,side,mirror);
+            boxes.add(b);if(b!=null)used.add(b);
+        }
+        if(used.size()<count){
+            while(boxes.size()<positions.size())boxes.add(null);
+            return new Plan(boxes,h,base,rail);
+        }
+        int left=boxes.get(0).side+gap,right=count==2?boxes.get(1).side+gap:0;
+        Map<Integer,List<Box>> candidates=new HashMap<>();
+        for(int i=count;i<positions.size();i++){
+            Position saved=positions.get(i);
+            int side=saved==null?base:saved.side(base,min,max);
+            Box b=null;
+            while(b==null){
+                List<Box> slots=candidates.get(side);
+                if(slots==null){
+                    slots=new ArrayList<>();
+                    // Brake beside the thumb, fire beside the camera. Fill
+                    // upwards and along outer edges before using more space.
+                    int pitch=side+gap;
+                    for(int y=h-side;y>=0;y-=pitch){
+                        for(int x:y==h-side?new int[]{left,w-side-right,0,w-side}:new int[]{w-side-right,left,w-side,0}){
+                            if(x>=0&&x+side<=w)slots.add(new Box(mirror?w-side-x:x,y,side));
+                        }
+                    }
+                    for(Box edge:slots(w,h,side,gap,mirror)){
+                        if(edge.x+side<=w*2/5||edge.x>=w*3/5)slots.add(edge);
+                    }
+                    candidates.put(side,slots);
+                }
+                b=place(slots,used,i==count?0:1,saved,w,h,side,mirror);
+                if(side==min)break;
+                side=min;
+            }
+            boxes.add(b);if(b!=null)used.add(b);
+        }
+        return new Plan(boxes,h,base,rail);
+    }
     static Plan editorPlan(List<Position> positions,int w,int h,int preferred,int min,int max,int gap,boolean mirror){
         // Missing tools remain in the editor toolbar, so no additional rail is reserved.
         return planAt(positions,w,h,preferred,min,max,gap,mirror,false);

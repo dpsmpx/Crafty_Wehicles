@@ -16,6 +16,7 @@ class Arena {
     BodyId sandbox_next_=900000;
     std::vector<play::SandboxObject> sandbox_objects_;
     std::vector<std::pair<PlayerId,PulseTrace>> shot_scratch_;
+    bool shared_hull_=false;
     PlayerId sandbox_operator_{};
     std::size_t sandbox_base_bridges_{},sandbox_base_objects_{};
     Arena(World w,Ground g):world_(std::make_shared<World>(std::move(w))),ground_(std::move(g)){}
@@ -37,6 +38,25 @@ public:
         auto v=Vehicle::create_hybrid(d,origin,reverse_heading);
         if(!v||!v->join_world(world_))return false;
         v->towable_=towable_;vehicles_.emplace(player,std::move(*v));return true;
+    }
+    // Opt-in rules for a fixed offline roster. Reuse cab health for the
+    // entire vehicle, including the usual knockout and fracture path.
+    bool configure_training_hulls(unsigned hits,double cooldown){
+        if(tick_||vehicles_.empty()||!hits||!std::isfinite(cooldown)||cooldown<=0)return false;
+        for(auto& [id,v]:vehicles_){
+            (void)id;
+            v.collision_damage(false);
+            for(auto& w:v.weapons_){
+                w.interval=cooldown;
+                w.damage=domain::find_spec("cab")->durability/hits;
+            }
+        }
+        shared_hull_=true;
+        return true;
+    }
+    double cab_health(PlayerId id)const{
+        const auto* v=vehicle(id);
+        return v?v->damage().health(v->cab_):0;
     }
     bool remove(PlayerId player){
         auto it=vehicles_.find(player);if(it==vehicles_.end())return false;
@@ -310,6 +330,41 @@ public:
     bool reload_group(PlayerId player,unsigned group){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.reload_group(group);
     }
+    // A sighting is separate from a firing solution. The observation ray
+    // starts above the cab and ends at the other cab, including on custom builds.
+    std::optional<Vec3> sighting(PlayerId from,PlayerId to)const{
+        const auto* observer=vehicle(from);
+        const auto* target=vehicle(to);
+        if(!observer||!target||from==to||!observer->cab_operational()||!target->cab_operational())return std::nullopt;
+        const auto cab=[](const Vehicle& v){
+            for(const auto& part:v.design_.parts)if(part.id==v.cab_){
+                const auto p=part.anchor;
+                return v.body().world_point({double(p.x),double(p.y),double(p.z)});
+            }
+            return v.body().pose().center;
+        };
+        const auto eye=cab(*observer)+rotate(observer->body().pose().rotation,{0,0.75,0});
+        const auto delta=cab(*target)-eye;
+        const double distance=norm(delta);
+        if(distance<1e-6||distance>64)return std::nullopt;
+        const auto ray=trace_scene(*world_,ground_,eye,delta/distance,distance,observer->root_);
+        if(owner(ray.target)!=to)return std::nullopt;
+        return target->body().pose().center;
+    }
+    // Group zero probes every turret, just like request_traverse.
+    bool clear_turret_lane(PlayerId from,PlayerId to,unsigned group)const{
+        const auto* shooter=vehicle(from);
+        const auto* target=vehicle(to);
+        if(!shooter||!target||from==to||allies(from,to)||!target->cab_operational())return false;
+        const auto goal=TurretAim::at(target->body().pose().center);
+        for(const auto& sight:shooter->turret_sights(group,ground(),goal))
+            if(owner(sight.ray.target)==to)return true;
+        return false;
+    }
+    void request_traverse(PlayerId player,unsigned group,TurretAim aim){
+        auto it=vehicles_.find(player);
+        if(it!=vehicles_.end())it->second.request_traverse(group,aim);
+    }
     bool aim_weapon(PlayerId player,PartId part,double yaw){
         auto it=vehicles_.find(player);return it!=vehicles_.end()&&it->second.aim_weapon(part,yaw);
     }
@@ -342,8 +397,12 @@ public:
             if(target_team&&allies(id,*target_team))continue;
             if(!source.apply_pulse(shot))continue;
             ++out.vehicles.at(id).pulse_hits;
-            if(auto target=owner(shot.target);target&&*target!=id)
-                if(vehicles_.at(*target).hit_at(shot.target,shot.end,shot.damage))++out.vehicles.at(*target).damage_events;
+            if(auto target=owner(shot.target);target&&*target!=id){
+                auto& victim=vehicles_.at(*target);
+                const bool damaged=shared_hull_?victim.hit_part(victim.cab_,shot.damage):
+                    victim.hit_at(shot.target,shot.end,shot.damage);
+                if(damaged)++out.vehicles.at(*target).damage_events;
+            }
         }
         out.world=std::move(*report);out.tick=++tick_;return out;
     }

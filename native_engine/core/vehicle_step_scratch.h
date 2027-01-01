@@ -1,5 +1,6 @@
 #pragma once
 #include "scene_wheel_contact.h"
+#include "vehicle_tracks.h"
 namespace cv::physics {
 // Valid only during one prepare_step: forces do not integrate poses.
 struct WheelContactFrame {
@@ -13,6 +14,7 @@ inline WheelContactFrame wheel_contact_frame(const Body& body,Vec3 local_mount,d
 }
 struct VehicleStepScratch {
     std::vector<BodyId> supports;
+    std::vector<WheelState*> track_rollers;
     std::vector<WheelContactFrame> frames;
     std::vector<std::optional<SceneWheelHit>> contacts;
     std::vector<std::optional<TireSideHit>> sides;
