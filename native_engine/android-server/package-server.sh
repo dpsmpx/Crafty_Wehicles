@@ -34,7 +34,7 @@ unset KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS
 actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$work/verify.txt" | tr '[:upper:]' '[:lower:]')"
 [[ "$expected" == "$actual" && "$(grep -c 'certificate SHA-256 digest:' "$work/verify.txt")" == 1 ]]
 "$sdk/aapt" dump badging "$out/CraftyVehicles-native-server.apk" > "$out/badging.txt"
-grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.server' versionCode='5' versionName='0\.1\.4'" "$out/badging.txt"
+grep -E "^package: name='com\.dpsmpx\.craftyvehicles\.server' versionCode='6' versionName='0\.1\.5-native-preview\.7'" "$out/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$out/badging.txt"
 for asset in OpenSSL.txt NDK-toolchain.txt NDK.txt components.properties; do
     unzip -p "$out/CraftyVehicles-native-server.apk" "assets/licenses/$asset" | cmp - "$work/assets/licenses/$asset"

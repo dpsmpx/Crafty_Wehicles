@@ -1,2 +1,5 @@
 # Releases
-[GitHub Releases](https://github.com/dpsmpx/Crafty_Wehicles/releases) is the authoritative publication record. [0.1.7](v0.1.7.md) is prepared, not confirmed until the release workflow succeeds. [0.1.6](v0.1.6.md) published 2026-12-12, [CI 48935264413](https://github.com/dpsmpx/Crafty_Wehicles/actions/runs/48935264413), 12 assets. Earlier alpha/native-preview notes remain immutable historical records, not current instructions. Install the game APK, optional server APK, or dedicated Linux/Windows executable; verify SHA256SUMS.txt and BUILD.txt. No test claim for real devices without recorded acceptance.
+
+[GitHub Releases](https://github.com/dpsmpx/Crafty_Wehicles/releases) records published builds. [0.1.7](v0.1.7.md) is the stable release. [0.1.8 Native Preview 7](v0.1.8-native-preview.7.md) covers tank training and the new touch controls.
+
+Choose the game APK for Android. The Android, Linux and Windows dedicated servers are optional. Check SHA256SUMS.txt and BUILD.txt for integrity and provenance. Earlier notes describe their original builds. Device acceptance remains separate from automated CI checks.
