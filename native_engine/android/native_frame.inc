@@ -381,7 +381,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             if(m.objectives()){completed=m.objective_done();total=m.objective_total();}
             if(m.tanks()){
                 integrity=100*m.arena().cab_health(1);
-                total=m.free_for_all()?3:1;
+                total=static_cast<int>(m.arena().vehicles().size())-1;
                 completed=total-stats.enemy_alive;
             }
             priority<<"\n"<<m.mode_name()<<" | "<<m.status()<<" | "<<m.remaining()<<" s";
@@ -391,7 +391,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 priority<<"\nYour checkpoints "<<m.racers()[0].checkpoints<<"/"<<m.race_gates()
                     <<" | Rival checkpoints "<<m.racers()[1].checkpoints<<"/"<<m.race_gates();
                 if(m.circuit())priority<<"\nYour laps "<<m.race_laps(0)<<"/"<<play::circuit_laps<<" | Rival laps "<<m.race_laps(1)<<"/"<<play::circuit_laps;
-            }else if(m.free_for_all())priority<<"\nSurvivors "<<stats.friendly_alive+stats.enemy_alive<<"/4 | Rivals "<<stats.enemy_alive;
+            }else if(m.free_for_all())priority<<"\nSurvivors "<<stats.friendly_alive+stats.enemy_alive<<"/"<<m.arena().vehicles().size()<<" | Rivals "<<stats.enemy_alive;
             else priority<<"\nTeam "<<stats.friendly_alive<<" vs "<<stats.enemy_alive;
             if(!m.racing())priority<<" | pulses "<<stats.activations<<" | contacts "<<stats.contacts<<" | damage events "<<stats.damage_received;
             if(m.capture_enabled()){

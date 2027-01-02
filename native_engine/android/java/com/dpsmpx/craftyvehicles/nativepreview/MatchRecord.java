@@ -60,12 +60,14 @@ final class MatchRecord {
         String accuracy(){return shots==0?"—":Math.round(100.0*hits/shots)+"%";}
         String tip(String drill){
             boolean win=outcome.equals("WIN");
+            if(win&&drill.equals("survive"))return "Survived. Try a longer round or a more aggressive rival.";
+            if(win&&drill.equals("eliminate"))return "All rivals eliminated. Try a shorter round.";
             if(drill.equals("corner")&&win&&health==100)return "Clean win. Try a faster opponent reaction.";
             if(drill.equals("ffa")&&win)return "Last survivor. Try a different mix of rivals.";
             if(!win&&shots==0)return "Lock a visible rival and tap Fire when the guide turns green.";
             if(hits<shots)return "Check the barrel marker and wait for a clear shot.";
             if(drill.equals("corner"))return "Reverse behind the wall as soon as you fire.";
-            if(drill.equals("ffa"))return "Use cover to face one rival at a time.";
+            if(drill.equals("ffa")||drill.equals("survive")||drill.equals("eliminate"))return "Use cover to face one rival at a time.";
             return win?"Try to win faster with the same number of shots.":"Keep the target locked and change direction while reloading.";
         }
     }

@@ -13,6 +13,57 @@ final class MapEditorDialogs extends EditorDialogUi {
     }
     private static String briefNumber(String number){return ReportText.briefNumber(number);}
 
+    private static final String[] TANK_GOALS={"Destroy all rivals before time runs out","Survive until time runs out"};
+    private static final String[] TANK_STYLES={UiActionCatalog.BotProfile.STANDARD.label,UiActionCatalog.BotProfile.LEARNER.label,
+        UiActionCatalog.BotProfile.PRESSURE.label,UiActionCatalog.BotProfile.DISTANCE.label};
+
+    void tankScenario(String raw){
+        EditorUiState.TankScenario s=EditorUiState.TankScenario.parse(raw);
+        if(s==null){editorMessage("Invalid tank scenario");return;}
+        clearInput();
+        String[] rows={tr("Play scenario"),tr("Scenario rules"),tr("Vehicle spawn"),
+            tr("Rival start")+"  "+s.rivals+" / 3",tr("Patrol point")+"  "+s.patrol+" / 8",
+            tr("Remove last rival"),tr("Remove last patrol point"),tr("Clear tank scenario")};
+        String summary=tr(TANK_GOALS[s.rule])+" · "+s.seconds+" "+tr("sec")+"\n"+tr(TANK_STYLES[s.profile]);
+        new AlertDialog.Builder(host).setTitle(summary).setItems(rows,(dialog,i)->{
+            if(!allowed.getAsBoolean())return;
+            if(i==0){editCommand("match_tanks","map");return;}
+            if(i==1){tankRules(s);return;}
+            if(i<5){editCommand("map_tool",i==2?"spawn":i==3?"tank_rival":"tank_patrol");return;}
+            if((i==5&&s.rivals==0)||(i==6&&s.patrol==0))return;
+            new AlertDialog.Builder(host).setTitle(rows[i]).setMessage(tr("Undo is available in the map editor."))
+                .setPositiveButton(tr("Delete"),(d,w)->{
+                    if(allowed.getAsBoolean())editCommand("map_tanks_set",s.payload(s.seconds,s.rule,s.profile,i-4));
+                }).setNegativeButton(tr("Cancel"),null).show();
+        }).setNegativeButton(tr("Close"),null).show();
+    }
+    private Spinner tankChoice(LinearLayout form,String[] values,int selected){
+        Spinner picker=new Spinner(host);
+        picker.setAdapter(new ArrayAdapter<String>(host,android.R.layout.simple_spinner_dropdown_item,tr(values)));
+        picker.setSelection(selected);form.addView(picker);return picker;
+    }
+    private void tankRules(EditorUiState.TankScenario s){
+        LinearLayout form=new LinearLayout(host);form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(16),dp(8),dp(16),dp(8));
+        TextView help=new TextView(host);
+        help.setText(tr("Place 1–3 rivals at least 6 m apart. Rivals fight each other and follow the patrol loop while searching."));
+        form.addView(help);
+        Spinner goal=tankChoice(form,TANK_GOALS,s.rule);
+        int[] seconds={30,60,90,120,s.seconds};
+        int selected=4;
+        for(int i=0;i<4;i++)if(seconds[i]==s.seconds)selected=i;
+        String[] times=new String[selected==4?5:4];
+        for(int i=0;i<times.length;i++)times[i]=seconds[i]+" "+tr("sec");
+        Spinner timer=tankChoice(form,times,selected);
+        Spinner style=tankChoice(form,TANK_STYLES,s.profile);
+        ScrollView scroll=new ScrollView(host);scroll.addView(form);
+        new AlertDialog.Builder(host).setTitle(tr("Scenario rules")).setView(scroll)
+            .setPositiveButton(tr("Apply"),(d,w)->{
+                if(allowed.getAsBoolean())editCommand("map_tanks_set",s.payload(seconds[timer.getSelectedItemPosition()],
+                    goal.getSelectedItemPosition(),style.getSelectedItemPosition(),0));
+            }).setNegativeButton(tr("Cancel"),null).show();
+    }
+
     void mapLinksDialog(String raw,int selectedIndex){
         SelectionInspector.MapLinks model=SelectionInspector.MapLinks.parse(raw);
         if(model==null){editorMessage("Invalid map links");return;}

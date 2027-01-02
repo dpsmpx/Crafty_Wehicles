@@ -151,6 +151,26 @@ inline maps::Definition match_yard(){
                {{1003,PropKind::platform,{0,1,32},{31,1,0.5},100,{}},true}};
     return d;
 }
+// Both the drill menu and map studio start from the same editable layout.
+inline std::optional<maps::Definition> tank_scenario_template(std::string_view key){
+    if(key!="flank"&&key!="crossroads")return std::nullopt;
+    auto map=match_yard();
+    auto& setup=map.tanks.emplace();
+    setup.survive=key=="crossroads";
+    setup.seconds=setup.survive?45:90;
+    setup.profile=setup.survive?2:1;
+    map.spawn={0,1,-20};
+    setup.rivals={{0,0,20}};
+    setup.patrol={{15,0,12},{15,0,-13},{-15,0,-13},{-15,0,12}};
+    map.objects.push_back({{1100,PropKind::platform,{0,2,0},{8,2,2},100,{}},true});
+    map.objects.push_back({{1101,PropKind::platform,{8,2,-13},{2,2,4},100,{}},true});
+    map.objects.push_back({{1102,PropKind::platform,{-8,2,13},{2,2,4},100,{}},true});
+    if(setup.survive){
+        setup.rivals.push_back({-22,0,-5});
+        setup.rivals.push_back({22,0,5});
+    }
+    return map;
+}
 inline maps::Definition circuit_race_yard(){
     auto d=match_yard();
     d.objects.push_back({{1100,PropKind::platform,{0,1,0},{8,1,8},100,{}},true});
@@ -336,14 +356,23 @@ public:
         m.camera.distance=14;m.camera.pitch=0.48;m.camera.yaw=std::acos(-1.0);
         return m;
     }
-    static std::optional<MatchSession> create_tanks(TankDrill drill,BotStyle style=BotStyle::standard){
+    static std::optional<MatchSession> create_tanks(TankDrill drill,BotStyle style=BotStyle::standard,
+            std::shared_ptr<const maps::Definition> scenario={}){
+        if(scenario){
+            if(!scenario->tanks||!scenario->tanks->valid()||scenario->tanks->rivals.empty())return std::nullopt;
+            drill=scenario->tanks->rivals.size()==1?TankDrill::duel:TankDrill::melee;
+            constexpr BotStyle profiles[]{BotStyle::standard,BotStyle::learner,BotStyle::pressure,BotStyle::distance};
+            style=profiles[scenario->tanks->profile];
+        }
         if(style==BotStyle::mixed&&drill!=TankDrill::melee)return std::nullopt;
-        auto map=match_yard();
-        TankTraining::layout(map,drill);
-        auto arena=Arena::create(map);
+        maps::Definition map;
+        if(!scenario){map=match_yard();TankTraining::layout(map,drill);}
+        auto arena=Arena::create(scenario?*scenario:map);
         const auto design=engineering::preset("tracked_rover");
-        if(!arena||!design||!TankTraining::spawn(*arena,*design,drill)||
-           !arena->configure_training_hulls(TankTraining::lives,TankTraining::interval))return std::nullopt;
+        if(!arena||!design)return std::nullopt;
+        const bool spawned=scenario?TankTraining::spawn_scenario(*arena,*design,*scenario):TankTraining::spawn(*arena,*design,drill);
+        if(!spawned)return std::nullopt;
+        if(!arena->configure_training_hulls(TankTraining::lives,TankTraining::interval))return std::nullopt;
         MatchSession m(std::move(*arena),drill==TankDrill::melee?MatchMode::free_for_all:MatchMode::duel);
         const auto weapons=m.vehicle().weapon_states();
         if(weapons.size()!=1||!weapons.front().turret)return std::nullopt;
@@ -353,7 +382,8 @@ public:
             (void)v;
             if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;
         }
-        m.limit_ticks_=TankTraining::duration*120;
+        m.tanks_->scenario=scenario;
+        m.limit_ticks_=(scenario?scenario->tanks->seconds:TankTraining::duration)*120;
         m.count_alive();
         m.camera.distance=11;m.camera.pitch=0.36;
         m.camera.yaw=drill==TankDrill::corner?-TankTraining::pi+std::atan2(22.0,11.0):TankTraining::pi;
@@ -367,7 +397,7 @@ public:
     }
     std::optional<MatchSession> retry_tanks()const{
         if(!tanks_)return std::nullopt;
-        auto next=create_tanks(tanks_->drill,bot_style_);
+        auto next=create_tanks(tanks_->drill,bot_style_,tanks_->scenario);
         if(next)next->tanks_->previous=stats_.result==MatchResult::running?tanks_->previous:tank_attempt();
         return next;
     }
@@ -424,6 +454,7 @@ public:
     bool capture_enabled()const{return mode_==MatchMode::capture;}
     const net::CaptureState& capture_state()const{return capture_;}
     const char* mode_name()const{
+        if(tanks_&&tanks_->scenario)return tanks_->scenario->tanks->survive?"Tanks / Survive":"Tanks / Elimination";
         if(tanks_)return tank_title(tanks_->drill);
         if(highland_)return mode_==MatchMode::capture?"Highland capture 2 vs 2":mode_==MatchMode::teams?"Highland battle 2 vs 2":"Highland duel";
         switch(mode_){case MatchMode::teams:return "Team match";case MatchMode::service_duel:return "Service duel";case MatchMode::patrol:return "Combat patrol";case MatchMode::freight:return "Contested freight";case MatchMode::free_for_all:return "Free for all";case MatchMode::capture:return "Zone capture 2 vs 2";case MatchMode::resource_duel:return "Resource duel";case MatchMode::race_sprint:return "Sprint race vs AI";case MatchMode::race_slalom:return "Slalom race vs AI";case MatchMode::race_mixed:return "Mixed-surface race vs AI";case MatchMode::race_circuit:return "Circuit race vs AI";default:return "Duel";}
@@ -460,6 +491,7 @@ public:
             }
             if(!v.cab_operational()){input.emplace(id,DriverInput{0,0,true});continue;}
             auto& controller=combat_[id];
+            nav.authored=tanks_&&tanks_->scenario;
             const bool stationary=tanks_&&tanks_->drill==TankDrill::corner;
             const auto profile=BotProfile::choose(bot_style_,id,tanks_.has_value(),stationary);
             nav.set_opponent(uses_sightings()?controller.select(arena_,id,stats_.ticks,free_for_all()&&!profile.classic):
@@ -473,7 +505,7 @@ public:
                     arena_.request_traverse(id,0,{forward,false});
                 }
                 if(uses_sightings()&&!stationary){
-                    const Vec3 center{0,1,0};
+                    const auto center=tanks_?tanks_->search_goal(id,v.body().pose().center):Vec3{0,1,0};
                     const auto next=nav.update(arena_,v,center,stats_.ticks,0,&terrain_navigation_cache_);
                     search=controller.drive(arena_,v,nav,center,next,stats_.ticks,true,profile);
                 }
@@ -539,6 +571,10 @@ public:
         }else if(capture_enabled()){
             capture_.step(offline_capture_mask(arena_,highland_));
             stats_.result=offline_capture_result(capture_,stats_.friendly_alive,stats_.enemy_alive,stats_.ticks,limit_ticks_);
+        }else if(tanks_&&tanks_->scenario){
+            stats_.result=free_match_result(vehicle().cab_operational(),stats_.enemy_alive,false);
+            if(stats_.result==MatchResult::running&&stats_.ticks>=limit_ticks_)
+                stats_.result=tanks_->scenario->tanks->survive?MatchResult::win:MatchResult::loss;
         }else if(free_for_all())stats_.result=free_match_result(vehicle().cab_operational(),stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         else stats_.result=match_result(stats_.friendly_alive,stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         if(stats_.result!=MatchResult::running){lock_.clear();scope_.close();}
@@ -548,7 +584,8 @@ public:
     std::string command(std::string_view action,std::string_view payload={}){
         if(action=="match_tanks_review"&&tanks_&&payload.empty()){
             if(stats_.result==MatchResult::running)return "Finish the match first";
-            const auto key=tanks_->drill==TankDrill::corner?"corner":free_for_all()?"ffa":"duel";
+            const auto key=tanks_->scenario?(tanks_->scenario->tanks->survive?"survive":"eliminate"):
+                tanks_->drill==TankDrill::corner?"corner":free_for_all()?"ffa":"duel";
             return std::string("TANK_REVIEW1\t")+key+"\n"+tank_attempt()+
                 (tanks_->previous.empty()?"":"\n"+tanks_->previous);
         }

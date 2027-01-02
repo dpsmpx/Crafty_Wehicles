@@ -45,12 +45,12 @@ struct NavArea {
         return finite(p)&&p.x>=x0&&p.x<=x1&&p.z>=z0&&p.z<=z1;
     }
 };
-inline NavArea navigation_area(const Ground& ground){
+inline NavArea navigation_area(const Ground& ground,bool authored=false){
     if(!ground.field)return {};
     const auto& f=*ground.field;
     const double x=f.x_origin(),z=f.z_origin();
     const double width=double(f.width()-1)*f.spacing(),depth=double(f.depth()-1)*f.spacing();
-    if(width<=64&&depth<=64)return {};
+    if(!authored&&width<=64&&depth<=64)return {};
     return {x+2,z+2,x+width-2,z+depth-2};
 }
 inline bool navigation_uses_terrain(const Ground& ground){
@@ -391,6 +391,7 @@ struct NavWorkTotals {
 struct BotNavigation {
     std::optional<Vec3> waypoint;
     Vec3 destination{};
+    bool authored=false;
     std::uint64_t next_plan{};
     PlayerId opponent{};
     void set_opponent(PlayerId id){
@@ -410,7 +411,7 @@ struct BotNavigation {
             navigation_obstacles_into(obstacles,arena,v,ignore_target);
             const auto& ground=arena.ground();
             NavSearchStats search;
-            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(ground),navigation_uses_terrain(ground)?&ground:nullptr,&search,cache);
+            waypoint=navigation_waypoint(v.body().pose().center,target,obstacles,navigation_area(ground,authored),(authored||navigation_uses_terrain(ground))?&ground:nullptr,&search,cache);
             work.observe(search);
             if(!waypoint)++blocked;
         }
@@ -427,7 +428,7 @@ struct BotNavigation {
                 const auto rear=center-heading*(4.0/length);
                 const auto& ground=arena.ground();
                 rear_clear=nav_escape_clear(center,rear,navigation_obstacles(arena,v))&&
-                    (!navigation_uses_terrain(ground)||(navigation_area(ground).contains(rear)&&nav_terrain_clear(ground,center,rear)));
+                    ((!authored&&!navigation_uses_terrain(ground))||(navigation_area(ground,authored).contains(rear)&&nav_terrain_clear(ground,center,rear)));
             }
         }
         const bool prior=reversing;

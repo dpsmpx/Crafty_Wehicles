@@ -32,6 +32,17 @@ struct Rules {
     double max_mass{},min_block_integrity{},gold_seconds{},silver_seconds{};
     bool enabled()const{return max_components||max_mass||min_block_integrity||gold_seconds||silver_seconds;}
 };
+// Ground-relative X/Z coordinates. The ordinary map spawn remains the player start.
+struct TankScenario {
+    unsigned seconds=120,profile=0;
+    bool survive=false;
+    std::vector<Vec3> rivals,patrol;
+    bool valid()const{
+        const auto point=[](Vec3 p){return finite(p)&&p.y==0&&std::abs(p.x)<=1000&&std::abs(p.z)<=1000;};
+        return seconds>=30&&seconds<=120&&profile<=3&&rivals.size()<=3&&patrol.size()<=8&&
+            std::all_of(rivals.begin(),rivals.end(),point)&&std::all_of(patrol.begin(),patrol.end(),point);
+    }
+};
 struct Definition {
     Vec3 spawn{0,1,0};
     Terrain terrain;
@@ -44,6 +55,7 @@ struct Definition {
     Rules rules{};
     std::vector<WaterRegion> water{};
     std::vector<Plant> plants{};
+    std::optional<TankScenario> tanks{};
 };
 inline bool location(Vec3 p){return finite(p)&&std::abs(p.x)<=1000&&std::abs(p.y)<=100&&std::abs(p.z)<=1000;}
 inline bool id(BodyId i){return i>=1000&&i<=1000000;}
@@ -194,7 +206,7 @@ inline bool add_map_tree_obstacles_with_ground(const Definition& d,const Ground&
     return true;
 }
 inline std::optional<World> compile_world_with_ground(const Definition& d,const Ground& terrain_ground){
-    if(!location(d.spawn)||!valid_rules(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||d.targets.size()>32||!range(d.time_limit,0,3600))return std::nullopt;
+    if((d.tanks&&!d.tanks->valid())||!location(d.spawn)||!valid_rules(d)||d.objects.size()>128||d.bridges.size()>8||d.links.size()>128||d.goals.size()>64||d.targets.size()>32||!range(d.time_limit,0,3600))return std::nullopt;
     World w;
     for(const auto& o:d.objects){
         const auto& p=o.prop;

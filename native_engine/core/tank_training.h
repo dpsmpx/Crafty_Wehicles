@@ -29,11 +29,63 @@ struct TankTraining {
     PartId turret;
     std::uint64_t hits{},first_hit{};
     std::string previous{}; // Only the last completed attempt in this retry chain.
+    std::shared_ptr<const maps::Definition> scenario{};
+    std::array<std::size_t,5> patrol_index{};
+    // Only search follows the authored loop. Sight and last known contacts
+    // retain priority and never overwrite the patrol cursor.
+    Vec3 search_goal(PlayerId id,Vec3 position){
+        if(!scenario)return {0,1,0};
+        const auto& route=scenario->tanks->patrol;
+        if(route.empty()){
+            const auto& t=scenario->terrain;
+            return {t.x+0.5*(t.nx-1)*t.spacing,1,t.z+0.5*(t.nz-1)*t.spacing};
+        }
+        auto& i=patrol_index.at(id);
+        if(std::hypot(position.x-route[i].x,position.z-route[i].z)<3)i=(i+1)%route.size();
+        return route[i];
+    }
     static constexpr double pi=3.14159265358979323846;
     static constexpr unsigned lives=4;
     static constexpr double interval=1.8;
     static constexpr unsigned duration=120;
 
+    // Validate the entire roster against the original world before joining
+    // any player. Re-sample height so later terrain edits cannot bury a spawn.
+    static bool spawn_scenario(Arena& arena,const frame::Design& d,const maps::Definition& map){
+        const auto& g=arena.ground();
+        const auto area=navigation_area(g,true);
+        if(!area.valid()||!map.tanks||map.tanks->rivals.empty())return false;
+        const auto clear=[&](Vec3 p){
+            if(!area.contains(p)||!nav_terrain_clear(g,p,p))return false;
+            const auto y=g.sample(p).height;
+            for(double x:{-1.5,1.5})for(double z:{-1.5,1.5}){
+                const auto edge=p+Vec3{x,0,z};
+                if(!nav_terrain_clear(g,p,edge)||std::abs(g.sample(edge).height-y)>0.5)return false;
+            }
+            const auto overlaps=[&](const Aabb& b){
+                return b.high.y>y+0.05&&b.low.y<y+3&&b.low.x<p.x+2&&b.high.x>p.x-2&&b.low.z<p.z+2&&b.high.z>p.z-2;
+            };
+            for(const auto& [id,box]:arena.world().obstacles()){(void)id;if(overlaps(bounds(box)))return false;}
+            for(const auto& [id,body]:arena.world().bodies()){(void)id;if(overlaps(collider(body).bounds))return false;}
+            return true;
+        };
+        std::vector<Vec3> starts{map.spawn};
+        for(auto p:map.tanks->rivals){
+            for(auto other:starts)if(std::hypot(other.x-p.x,other.z-p.z)<6)return false;
+            starts.push_back(p);
+        }
+        for(auto& p:starts){
+            if(!clear(p))return false;
+            p.y=g.sample(p).height+1;
+        }
+        for(auto p:map.tanks->patrol)if(!clear(p))return false;
+        PlayerId id=1;
+        for(auto p:starts){
+            if(!arena.spawn(id,d,p,p.z>map.spawn.z))return false;
+            ++id;
+        }
+        return true;
+    }
     static void layout(maps::Definition& map,TankDrill drill){
         const auto cover=[&](unsigned id,double x,double z,double rx,double rz){
             map.objects.push_back({{id,PropKind::platform,{x,1.75,z},{rx,1.75,rz},100,{}},true});

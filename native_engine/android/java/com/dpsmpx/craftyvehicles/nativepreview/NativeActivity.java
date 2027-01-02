@@ -1443,6 +1443,10 @@ public final class NativeActivity extends Activity {
         if(message.startsWith("CONVOY WORKSHOP\n")){if(!editing&&!paused)convoyWorkshopQuote(message.substring("CONVOY WORKSHOP\n".length()));return;}
         if(message.startsWith("CONVOY SERVICE\n")){if(!editing)convoyServiceQuote(message.substring("CONVOY SERVICE\n".length()));return;}
         if(message.startsWith("CONVOY STATUS\n")){if(!editing)convoyStatus(message.substring("CONVOY STATUS\n".length()));return;}
+        if(message.startsWith("MAP TANKS1\t")){
+            if(editing&&mapEditing&&!modePending&&!paused)mapDialogs.tankScenario(message);
+            return;
+        }
         if(message.startsWith("MAP LINK SELECTED1\n")){
             if(editing&&mapEditing&&!modePending&&!paused){
                 EditorUiState.MapLinkSelection selected=EditorUiState.MapLinkSelection.parse(message);
@@ -1618,8 +1622,12 @@ public final class NativeActivity extends Activity {
         if(NamedLibrary.replacesVehicle(command)||NamedLibrary.replacesMap(command)&&!command.equals("map_demo")){
             boolean maps=NamedLibrary.replacesMap(command);
             String title=maps?"Replace current map":"Replace current vehicle";
-            guardDraftReplacement(maps,NamedLibrary.replacesVehicle(command)||command.equals("map_new")||command.equals("map_import"),title,
+            guardDraftReplacement(maps,NamedLibrary.replacesVehicle(command)||command.equals("map_new")||command.equals("map_import")||command.equals("map_tank_template"),title,
                 ()->editCommandConfirmed(command,payload));return;
+        }
+        if(command.equals("match_tanks")&&mapEditing&&payload.equals("map")){
+            if(modePending||!editing)return;
+            clearInput();modePending=true;
         }
         if(command.equals("match_tanks_retry")){
             if(modePending||editing||currentHud==null||!HudState.has(currentHud.flags,HudState.TANKS))return;

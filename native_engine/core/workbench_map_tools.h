@@ -134,7 +134,8 @@ inline std::string Workbench::stage_map_move(Vec3 p){
 inline bool Workbench::map_place_tool()const{
         return map_tool_=="crate"||map_tool_=="container"||map_tool_=="plank"||map_tool_=="barrel"||map_tool_=="boulder"||map_tool_=="fixed_boulder"||
             map_tool_=="platform"||map_tool_=="lift"||map_tool_=="shuttle"||map_tool_=="target"||
-            map_tool_=="goal"||map_tool_=="spawn"||map_tool_=="bridge";
+            map_tool_=="goal"||map_tool_=="spawn"||map_tool_=="bridge"||
+            map_tool_=="tank_rival"||map_tool_=="tank_patrol";
     }
 
 inline std::string Workbench::stage_map_point(Vec3 p){
@@ -157,6 +158,19 @@ inline std::string Workbench::stage_map_point(Vec3 p){
         else if(map_tool_=="target")ok=candidate.target(p);
         else if(map_tool_=="goal")ok=candidate.goal(p);
         else if(map_tool_=="spawn")ok=candidate.spawn(p);
+        else if(map_tool_=="tank_rival"||map_tool_=="tank_patrol"){
+            auto d=candidate.design();
+            if(!d.tanks)d.tanks.emplace();
+            const bool rival=map_tool_=="tank_rival";
+            auto& points=rival?d.tanks->rivals:d.tanks->patrol;
+            if(points.size()>=(rival?3u:8u))return "Scenario point limit reached";
+            if(rival){
+                const auto near=[&](Vec3 start){return std::hypot(start.x-p.x,start.z-p.z)<6;};
+                if(near(d.spawn)||std::any_of(points.begin(),points.end(),near))return "Keep tank starts at least 6 m apart";
+            }
+            points.push_back({p.x,0,p.z});
+            ok=candidate.replace(std::move(d));
+        }
         else if(map_tool_=="bridge")ok=candidate.bridge(*bridge_start_,p);
         if(ok)map_stage_candidate_=std::move(candidate);
         return ok?"Map placement ready; confirm to apply":"Map edit rejected (geometry or budget)";

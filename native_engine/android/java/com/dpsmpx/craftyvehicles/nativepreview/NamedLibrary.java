@@ -230,7 +230,7 @@ final class NamedLibrary {
     }
     static boolean replacesMap(String command){
         switch(command){
-            case "map_demo":case "map_new":case "map_import":case "map_contract":
+            case "map_demo":case "map_new":case "map_tank_template":case "map_import":case "map_contract":
             case "map_race_trial":case "map_career_challenge":case "map_pulse":
             case "map_stress":case "map_moving":case "map_proving":case "map_delivery":case "map_crane":
                 return true;

@@ -74,11 +74,13 @@ static bool reference_terrain_clear(const Ground& ground,Vec3 a,Vec3 b){
     return true;
 }
 #include "tank_training_tests.h"
+#include "tank_scenario_tests.h"
 #include "bot_profile_tests.h"
 #include "bot_memory_tests.h"
 #include "gunner_scope_tests.h"
 int main(){
     tank_training_tests();
+    tank_scenario_tests();
     gunner_scope_tests();
     bot_profile_tests();
     bot_memory_tests();

@@ -29,6 +29,8 @@ public final class UiNavigationTest {
             "map_edit|MAP_STUDIO|COMMAND|map_edit||-1",
             "map_exit|MAP_STUDIO|COMMAND|map_exit||-1",
             "map_new|MAP_STUDIO|COMMAND|map_new||-1",
+            "map_tank_template:flank|MAP_STUDIO|COMMAND|map_tank_template|flank|-1",
+            "map_tank_template:crossroads|MAP_STUDIO|COMMAND|map_tank_template|crossroads|-1",
             "map_import|MAP_STUDIO|PASTE|map_import||-1",
             "map_export|MAP_STUDIO|COMMAND|map_export||-1",
             "blueprint_import|VEHICLE_LIBRARY|PASTE|blueprint_import||-1",

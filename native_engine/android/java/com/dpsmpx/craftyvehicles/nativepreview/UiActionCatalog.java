@@ -46,6 +46,8 @@ final class UiActionCatalog {
         new Action("map_edit","Edit selected map",Group.MAP_STUDIO,Kind.COMMAND,"map_edit","",-1),
         new Action("map_exit","Return to vehicle editor",Group.MAP_STUDIO,Kind.COMMAND,"map_exit","",-1),
         new Action("map_new","New flat map",Group.MAP_STUDIO,Kind.COMMAND,"map_new","",-1),
+        new Action("map_tank_template:flank","Edit scenario • Flank",Group.MAP_STUDIO,Kind.COMMAND,"map_tank_template","flank",-1),
+        new Action("map_tank_template:crossroads","Edit scenario • Crossroads",Group.MAP_STUDIO,Kind.COMMAND,"map_tank_template","crossroads",-1),
         new Action("map_import","Import map JSON",Group.MAP_STUDIO,Kind.PASTE,"map_import","",-1),
         new Action("map_export","Export map JSON",Group.MAP_STUDIO,Kind.COMMAND,"map_export","",-1),
         new Action("blueprint_import","Import blueprint JSON",Group.VEHICLE_LIBRARY,Kind.PASTE,"blueprint_import","",-1),

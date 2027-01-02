@@ -18,6 +18,8 @@ inline void append_battle_map(Batches& out,const Arena& arena,const OrbitCamera&
     // change so the thin lines and icons stay registered at the screen edge.
     const auto origin=camera.eye();
     const auto scale=144.0/span;
+    const auto cx=terrain.x_origin()+terrain.spacing()*double(terrain.width()-1)*0.5;
+    const auto cz=terrain.z_origin()+terrain.spacing()*double(terrain.depth()-1)*0.5;
     const auto at=[&](double x,double y,double layer){
         return origin+(center-origin+(plane.right*x+plane.up*y)*unit)*(1-layer*unit/0.16);
     };
@@ -34,15 +36,16 @@ inline void append_battle_map(Batches& out,const Arena& arena,const OrbitCamera&
     for(const auto& [id,box]:arena.world().obstacles()){
         (void)id;
         const auto bounds3=bounds(box);
-        const auto half=(bounds3.high-bounds3.low)*0.5;
-        rect(-box.center.x*scale,box.center.z*scale,std::max(2.0,2*half.x*scale),
-             std::max(2.0,2*half.z*scale),3,{0.58,0.77,0.82});
+        const auto left=std::max(-72.0,(cx-bounds3.high.x)*scale),right=std::min(72.0,(cx-bounds3.low.x)*scale);
+        const auto low=std::max(-72.0,(bounds3.low.z-cz)*scale),high=std::min(72.0,(bounds3.high.z-cz)*scale);
+        if(left<right&&low<high)rect((left+right)/2,(low+high)/2,std::max(2.0,right-left),
+             std::max(2.0,high-low),3,{0.58,0.77,0.82});
     }
     for(const auto& [id,v]:arena.vehicles()){
         if(!v.cab_operational())continue;
         const auto& pose=v.body().pose();
-        const auto x=std::clamp(-pose.center.x*scale,-68.0,68.0);
-        const auto y=std::clamp(pose.center.z*scale,-68.0,68.0);
+        const auto x=std::clamp((cx-pose.center.x)*scale,-68.0,68.0);
+        const auto y=std::clamp((pose.center.z-cz)*scale,-68.0,68.0);
         if(id==1){
             const auto forward=rotate(pose.rotation,{0,0,1});
             const Vec3 player{0.3,2.4,1.65};

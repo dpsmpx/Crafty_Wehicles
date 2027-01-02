@@ -54,6 +54,26 @@ inline void Workbench::rebuild(){
                     render::scene_batches_into(cache_,scene,spring_style);
                 }else render::scene_batches_into(cache_,base.scene,spring_style);
             }
+            const auto& preview=map_stage_candidate_?map_stage_candidate_->design():map_editor_.design();
+            if(preview.tanks||map_tool_=="tank_rival"||map_tool_=="tank_patrol"){
+                const auto lift=[&](Vec3 p){p.y=map_ground_.sample(p).height+0.25;return p;};
+                const auto flag=[&](Vec3 p,Vec3 tint){
+                    const auto top=lift(p)+Vec3{0,2.4,0};
+                    render::append_link(cache_,lift(p),top,0.07,tint);
+                    render::append_link(cache_,top,top+Vec3{1.15,0,0},0.22,tint);
+                };
+                flag(preview.spawn,{0.1,1.8,1.3});
+                if(preview.tanks){
+                    for(auto p:preview.tanks->rivals)flag(p,{2.4,0.22,0.1});
+                    const auto& route=preview.tanks->patrol;
+                    const Vec3 gold{2.1,1.4,0.1};
+                    for(std::size_t i=0;i<route.size();++i){
+                        const auto a=lift(route[i]),b=lift(route[(i+1)%route.size()]);
+                        render::append_link(cache_,a,a+Vec3{0,i==0?1.6:0.9,0},0.12,gold);
+                        if(norm(b-a)>0.01)render::append_link(cache_,a,b,0.055,gold);
+                    }
+                }
+            }
             if(map_grid_){
                 const auto& t=map_editor_.design().terrain;
                 const auto node=[&](unsigned x,unsigned z){return Vec3{t.x+x*t.spacing,t.heights[z*t.nx+x]+0.035,t.z+z*t.spacing};};

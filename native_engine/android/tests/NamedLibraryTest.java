@@ -399,7 +399,7 @@ public final class NamedLibraryTest {
         check(NamedLibrary.draftState(null,payload,true).equals("Draft status unavailable"),"unavailable draft");
         check(NamedLibrary.draftState(payload,null,true).equals("Checking draft"),"missing baseline");
         check(NamedLibrary.recoveryMatches(payload,payload.clone())&&!NamedLibrary.recoveryMatches(payload,other)&&!NamedLibrary.recoveryMatches(null,null),"durable recovery match");
-        for(String command:new String[]{"map_demo","map_new","map_import","map_contract","map_race_trial","map_career_challenge","map_pulse","map_stress","map_moving","map_proving","map_delivery","map_crane"})
+        for(String command:new String[]{"map_demo","map_new","map_tank_template","map_import","map_contract","map_race_trial","map_career_challenge","map_pulse","map_stress","map_moving","map_proving","map_delivery","map_crane"})
             check(NamedLibrary.replacesMap(command),"map replacement "+command);
         for(String command:new String[]{"map_edit","map_exit","map_export","map_paint_config","map_goal_set","undo","redo"})
             check(!NamedLibrary.replacesMap(command),"retained map binding "+command);

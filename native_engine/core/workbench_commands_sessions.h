@@ -109,6 +109,22 @@ inline std::optional<std::string> Workbench::command_sessions(std::string_view a
             if(style==play::BotStyle::mixed&&action!="match_free"&&payload!="ffa")return "Unknown bot profile";
         }
         if(action=="match_tanks"){
+            if(payload=="map"||payload=="flank"||payload=="crossroads"){
+                if(style!=play::BotStyle::standard)return "Unknown bot profile";
+                if(map_stage_point_||placement_pending_)return "Confirm or cancel placement first";
+                auto scenario=map_editor_.snapshot();
+                if(payload=="map"){
+                    if(!map_enabled_||!scenario->tanks||scenario->tanks->rivals.empty())
+                        return "Add a rival start in Map objectives first";
+                }else{
+                    auto preset=play::tank_scenario_template(payload);
+                    if(!preset)return "Invalid tank scenario";
+                    scenario=std::make_shared<const maps::Definition>(std::move(*preset));
+                }
+                auto next=play::MatchSession::create_tanks(play::TankDrill::duel,style,scenario);
+                if(!next)return "Check tank starts and patrol points for space, terrain and obstacles";
+                match_=std::move(*next);editing_=false;map_editing_=false;++terrain_revision_;return "OK PLAY";
+            }
             if(map_editing_||placement_pending_)return "Open the private vehicle editor without pending previews";
             auto drill=play::tank_drill(payload);
             if(!drill)return "Unknown tank drill";

@@ -32,6 +32,43 @@ inline std::optional<std::string> Workbench::command_maps(std::string_view actio
         if(action=="map_edit"){map_enabled_=true;map_editing_=true;map_changed();return "OK MAP";}
         if(action=="map_exit"){clear_map_stage();map_editing_=false;++terrain_revision_;invalidate();return "OK EDIT";}
         if(action=="map_import"){if(!map_editor_.import(payload))return "Invalid map";map_enabled_=true;map_changed();return "Map imported";}
+        if(action=="map_tank_template"){
+            auto preset=play::tank_scenario_template(payload);
+            if(!preset||!map_editor_.replace(std::move(*preset)))return "Invalid tank scenario";
+            map_enabled_=true;map_editing_=true;map_tool_="select";map_changed();
+            focus_map({0,0,0},65,1.18);map_camera_.yaw=play::TankTraining::pi;
+            return "OK MAP";
+        }
+        if(action=="map_tanks_ui"||action=="map_tanks_set"){
+            if(!map_editing_)return "Open map editor first";
+            const auto& d=map_editor_.design();
+            const auto setup=d.tanks.value_or(maps::TankScenario{});
+            if(action=="map_tanks_ui"){
+                return "MAP TANKS1\t"+std::to_string(terrain_revision_)+"\t"+std::to_string(setup.seconds)+
+                    "\t"+std::to_string(setup.survive)+"\t"+std::to_string(setup.profile)+
+                    "\t"+std::to_string(setup.rivals.size())+"\t"+std::to_string(setup.patrol.size());
+            }
+            if(map_stage_point_||map_stage_candidate_)return "Confirm or cancel map placement first";
+            json::Value data;
+            if(!json::Parser(payload).parse(data))return "Invalid tank scenario";
+            const auto* a=data.as<json::Value::Array>();
+            if(!a||a->size()!=5)return "Invalid tank scenario";
+            const auto* rev=(*a)[0].as<std::string>();
+            if(!rev||*rev!=std::to_string(terrain_revision_))return "Map changed; reopen tank scenario";
+            auto changed=d;changed.tanks=setup;
+            auto& scenario=*changed.tanks;
+            unsigned rule=0,operation=0;
+            if(!maps::uint((*a)[1],30,120,scenario.seconds)||!maps::uint((*a)[2],0,1,rule)||
+                !maps::uint((*a)[3],0,3,scenario.profile)||!maps::uint((*a)[4],0,3,operation))return "Invalid tank scenario";
+            scenario.survive=rule!=0;
+            if(operation==1||operation==2){
+                auto& points=operation==1?scenario.rivals:scenario.patrol;
+                if(points.empty())return "Invalid tank scenario";
+                points.pop_back();
+            }else if(operation==3)changed.tanks.reset();
+            if(!map_editor_.replace(std::move(changed)))return "Invalid tank scenario";
+            map_changed();return "Tank scenario updated";
+        }
         if(action=="map_briefing"){
             if(!map_enabled_)return "Select or import a map first";
             const auto& d=map_editor_.design();const auto& r=d.rules;
@@ -438,7 +475,7 @@ inline std::optional<std::string> Workbench::command_maps(std::string_view actio
             map_editor_=std::move(*map_stage_candidate_);map_changed();return "Map updated";
         }
         if(action=="map_tool"&&map_editing_){
-            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="boulder"&&payload!="fixed_boulder"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object"&&payload!="rotate_object"&&payload!="scale_object"&&payload!="copy_object"&&payload!="plant_tree"&&payload!="plant_solid_tree"&&payload!="plant_bush"&&payload!="plant_grass"&&payload!="plant_erase"&&payload!="rock_outcrop"&&payload!="rock_ridge")return "Unknown map tool";
+            if(payload!="select"&&payload!="crate"&&payload!="container"&&payload!="plank"&&payload!="barrel"&&payload!="boulder"&&payload!="fixed_boulder"&&payload!="platform"&&payload!="lift"&&payload!="shuttle"&&payload!="bridge"&&payload!="goal"&&payload!="tank_rival"&&payload!="tank_patrol"&&payload!="spawn"&&payload!="raise"&&payload!="lower"&&payload!="level"&&payload!="target"&&payload!="link_create"&&payload!="link_spring"&&payload!="link_damper"&&payload!="link_pick"&&payload!="move_object"&&payload!="rotate_object"&&payload!="scale_object"&&payload!="copy_object"&&payload!="plant_tree"&&payload!="plant_solid_tree"&&payload!="plant_bush"&&payload!="plant_grass"&&payload!="plant_erase"&&payload!="rock_outcrop"&&payload!="rock_ridge")return "Unknown map tool";
             map_tool_=std::string(payload);map_selected_.reset();clear_map_stage();invalidate();return "Map tool: "+map_tool_;
         }
         if(map_editing_&&(action=="undo"||action=="redo"||action=="erase")){

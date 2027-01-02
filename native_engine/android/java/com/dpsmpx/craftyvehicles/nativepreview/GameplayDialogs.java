@@ -30,12 +30,21 @@ final class GameplayDialogs {
 
     void tankTraining(Consumer<String> launch){
         if(!startAllowed.getAsBoolean())return;
-        String[] keys={"corner","duel","ffa"};
-        String[] titles=tr(new String[]{"Tanks / Peek from cover","Tanks / Close duel","Tanks / Last survivor"});
+        String[] keys={"corner","duel","ffa","flank","crossroads","map"};
+        String[] titles=tr(new String[]{"Tanks / Peek from cover","Tanks / Close duel","Tanks / Last survivor","Flank","Crossroads","Scenario on current map"});
         String[] goals=tr(new String[]{"Drive forward past the wall, fire and reverse into cover.",
-            "Outmaneuver a pursuing rival at close range.","Three independent rivals. Be the last vehicle standing."});
+            "Outmaneuver a pursuing rival at close range.","Three independent rivals. Be the last vehicle standing.",
+            "Defeat the patrolling rival in 90 seconds. Choose a side of the central wall and watch the other exit.",
+            "Survive for 45 seconds against three aggressive rivals. Change cover between shots.",
+            "Use starts, rules and patrol points saved in Map tools → Map objectives → Tank scenario."});
         new AlertDialog.Builder(activity).setTitle(tr("Tank training")).setItems(titles,(dialog,index)->{
             if(!startAllowed.getAsBoolean())return;
+            if(keys[index].equals("map")||keys[index].equals("flank")||keys[index].equals("crossroads")){
+                new AlertDialog.Builder(activity).setTitle(titles[index])
+                    .setMessage(goals[index])
+                    .setPositiveButton(tr("Play scenario"),(d,w)->{if(startAllowed.getAsBoolean())launch.accept(keys[index]);})
+                    .setNegativeButton(tr("Cancel"),null).show();return;
+            }
             String hint=goals[index]+"\n\n"+tr("Rotate the camera to aim. Fire when the guide turns green. Amber means the turret is not ready.")+
                 "\n\n"+tr("Tap Lock target to track a visible rival. The yellow marker shows the target. You still fire manually.")+
                 "\n\n"+tr("Use Gunner sight for fine aim. Swipe vertically to adjust the barrel and pinch to zoom (2–5×).")+
@@ -116,13 +125,15 @@ final class GameplayDialogs {
         String[] lines=message.split("\n",-1);
         if(lines.length<2||lines.length>3)return;
         String drill=lines[0].substring("TANK_REVIEW1\t".length());
-        boolean melee=drill.equals("ffa");
+        boolean custom=drill.equals("survive")||drill.equals("eliminate");
+        boolean melee=drill.equals("ffa")||custom;
         if(!melee&&!drill.equals("corner")&&!drill.equals("duel"))return;
         MatchRecord.Attempt now=MatchRecord.Attempt.parse(lines[1],melee?3:1);
         MatchRecord.Attempt prior=lines.length==3?MatchRecord.Attempt.parse(lines[2],melee?3:1):null;
         if(now==null||(lines.length==3&&prior==null))return;
         clear.run();
-        String title=melee?"Tanks / Last survivor":drill.equals("corner")?"Tanks / Peek from cover":"Tanks / Close duel";
+        String title=custom?(drill.equals("survive")?"Tanks / Survive":"Tanks / Elimination"):
+            melee?"Tanks / Last survivor":drill.equals("corner")?"Tanks / Peek from cover":"Tanks / Close duel";
         String summary=attemptText(now,melee)+"\n\n"+tr(now.tip(drill));
         if(prior!=null)summary+="\n\n"+tr("Previous attempt")+"\n"+attemptText(prior,melee);
         new AlertDialog.Builder(activity).setTitle(tr(title)).setMessage(summary)
