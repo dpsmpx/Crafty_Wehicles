@@ -165,8 +165,8 @@ inline std::string Workbench::stage_map_point(Vec3 p){
             auto& points=rival?d.tanks->rivals:d.tanks->patrol;
             if(points.size()>=(rival?3u:8u))return "Scenario point limit reached";
             if(rival){
-                const auto near=[&](Vec3 start){return std::hypot(start.x-p.x,start.z-p.z)<6;};
-                if(near(d.spawn)||std::any_of(points.begin(),points.end(),near))return "Keep tank starts at least 6 m apart";
+                const auto too_close=[&](Vec3 start){return std::hypot(start.x-p.x,start.z-p.z)<6;};
+                if(too_close(d.spawn)||std::any_of(points.begin(),points.end(),too_close))return "Keep tank starts at least 6 m apart";
             }
             points.push_back({p.x,0,p.z});
             ok=candidate.replace(std::move(d));
