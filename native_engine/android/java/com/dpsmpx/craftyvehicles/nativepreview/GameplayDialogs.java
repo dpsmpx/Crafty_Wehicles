@@ -105,6 +105,34 @@ final class GameplayDialogs {
             }).show();
     }
 
+    private String attemptText(MatchRecord.Attempt a,boolean melee){
+        String outcome=a.outcome.equals("WIN")?"Victory":a.outcome.equals("LOSS")?"Defeat":"Draw";
+        return tr(outcome)+"  ·  "+CareerProgress.time(a.ticks)+"  ·  "+tr("Hull integrity")+" "+a.health+"%"+
+            "\n"+tr("Hits / shots")+"  "+a.hits+" / "+a.shots+"  ·  "+tr("Accuracy")+" "+a.accuracy()+
+            "\n"+tr("First hit")+"  "+CareerProgress.time(a.firstHit)+(melee?"  ·  "+tr("Rivals left")+" "+a.rivals:"");
+    }
+    void tankReview(String message){
+        if(!gameAllowed.getAsBoolean()||message.length()>256)return;
+        String[] lines=message.split("\n",-1);
+        if(lines.length<2||lines.length>3)return;
+        String drill=lines[0].substring("TANK_REVIEW1\t".length());
+        boolean melee=drill.equals("ffa");
+        if(!melee&&!drill.equals("corner")&&!drill.equals("duel"))return;
+        MatchRecord.Attempt now=MatchRecord.Attempt.parse(lines[1],melee?3:1);
+        MatchRecord.Attempt prior=lines.length==3?MatchRecord.Attempt.parse(lines[2],melee?3:1):null;
+        if(now==null||(lines.length==3&&prior==null))return;
+        clear.run();
+        String title=melee?"Tanks / Last survivor":drill.equals("corner")?"Tanks / Peek from cover":"Tanks / Close duel";
+        String summary=attemptText(now,melee)+"\n\n"+tr(now.tip(drill));
+        if(prior!=null)summary+="\n\n"+tr("Previous attempt")+"\n"+attemptText(prior,melee);
+        new AlertDialog.Builder(activity).setTitle(tr(title)).setMessage(summary)
+            .setPositiveButton(tr("Retry tank drill"),(d,w)->{
+                HudState latest=hud.get();
+                if(gameAllowed.getAsBoolean()&&latest!=null&&HudState.has(latest.flags,HudState.TANK_REVIEW))
+                    command.accept("match_tanks_retry","");
+            }).setNegativeButton(tr("Close"),null).show();
+    }
+
     void gameActionsMenu(){
         if(!gameAllowed.getAsBoolean())return;
         clear.run();

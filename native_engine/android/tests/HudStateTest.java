@@ -84,6 +84,9 @@ public final class HudStateTest {
         check(command(turret,"weapon_camera")&&!command(turret,"weapon_lock")&&command(turret|HudState.MATCH,"weapon_lock"),"local turret only");
         check(!command(turret|HudState.LAN,"weapon_camera")&&!command(turret&~HudState.TURRET,"weapon_camera"),"no remote or fixed turret actions");
         check(HudState.parse("HUD3\nFPS 120.0\n"+scoped+"\n12.50\t20.00\t0\t4\t0\t3\t2\t119.0\t75.00\t1\t9\t40\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nTanks\nHUD_GAME\nHUD_DIAG")!=null,"tank HUD wire");
+        int finished=tanks|HudState.TANK_REVIEW;
+        check(!command(tanks,"match_tanks_review")&&command(finished,"match_tanks_review")&&command(finished,"match_tanks_retry")&&
+            !command(finished,"weapon_scope")&&!command(local|HudState.MATCH,"match_tanks_review"),"review only after tank drill");
         check(command(tanks,"match_tanks_retry")&&!command(tanks,"weapon_select")&&command(tanks,"weapon_reload_selected")&&
             !command(local|HudState.MATCH,"match_tanks_retry")&&command(tanks,"match_result"),"tank-only retry and fixed group");
         check(command(local|HudState.TRAINING,"training_record"),"training result");

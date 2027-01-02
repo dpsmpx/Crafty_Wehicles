@@ -14,6 +14,7 @@ static void tank_training_tests(){
     check((flags&W::hud_tanks)&&(flags&W::hud_match)&&(flags&W::hud_pulse)&&!(flags&W::hud_mission),"tank HUD");
     check((flags&W::hud_turret)&&(flags&W::hud_camera_aim)&&!(flags&W::hud_target_lock)&&
           bench->command("weapon_lock")=="No clear target","cover blocks player lock");
+    check(!(flags&W::hud_tank_review)&&bench->command("match_tanks_review")=="Finish the match first","review requires finish");
     const auto spawn=bench->vehicle().body().pose().center;
     const auto yaw=bench->camera().yaw;
     const auto revision=bench->terrain_revision();
@@ -46,6 +47,7 @@ static void tank_training_tests(){
     }
     check(cover->stats().activations==1&&!cover->stats().contacts&&!cover->stats().damage_received&&
           cover->arena().vehicle(2)->weapon_states().front().loaded==w.loaded,"wall stops both fire and bot lock");
+    check(!cover->tanks()->hits&&!cover->tanks()->first_hit,"cover contacts do not count as enemy hits");
     for(int tick=0;tick<640&&!cover->stats().damage_received;++tick)
         check(cover->tick({tick<275?1.0:0.0,0,tick>=275}),"drive out of cover");
     check(cover->stats().damage_received==1&&cover->arena().cab_health(1)==0.75,"guard responds to exposure");
@@ -82,6 +84,15 @@ static void tank_training_tests(){
     check(duel->stats().result==MatchResult::win&&duel->stats().contacts==4&&!duel->locked_target()&&
           duel->command("match_result").starts_with("MATCH RESULT\nWIN\t"),"four hits and standard result");
     const auto terminal=duel->stats().ticks;
+    const auto row="WIN\t"+std::to_string(terminal)+"\t4\t4\t25\t"+
+        std::to_string(std::lround(100*duel->arena().cab_health(1)))+"\t0";
+    check(duel->command("match_tanks_review")=="TANK_REVIEW1\tduel\n"+row&&duel->tank_attempt()==row,"duel review includes first hit and real shots");
+    auto retry=duel->retry_tanks();
+    check(retry&&retry->tanks()->previous==row&&!retry->tanks()->hits&&!retry->tanks()->first_hit,"completed attempt retained once");
+    check(retry->tick({})&&retry->retry_tanks()->tanks()->previous==row,"abort does not replace last completed attempt");
+    for(int i=0;i<14400&&retry->stats().result==MatchResult::running;++i)check(retry->tick({0,0,true}),"retry to defeat");
+    check(retry->stats().result==MatchResult::loss&&retry->command("match_tanks_review")==
+        "TANK_REVIEW1\tduel\nLOSS\t"+std::to_string(retry->stats().ticks)+"\t0\t0\t0\t0\t1\n"+row,"no shots and previous win");
     check(duel->tick({})&&terminal==duel->stats().ticks,"terminal state frozen");
     auto melee=MatchSession::create_tanks(TankDrill::melee);
     check(melee&&melee->free_for_all()&&melee->stats().enemy_alive==3,"three independent rivals");

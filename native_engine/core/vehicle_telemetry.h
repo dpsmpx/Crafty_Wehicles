@@ -65,5 +65,6 @@ struct VehicleReport {
     double heat{};
     std::size_t overheated{},damage_events{},pulses{},pulse_hits{},pulse_activations{};
     std::vector<PulseTrace> pulse_events;
+    std::size_t damaging_hits{}; // Outgoing hits accepted by another vehicle, excluding props.
 };
 } // namespace cv::physics

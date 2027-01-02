@@ -159,7 +159,7 @@ inline std::optional<std::string> Workbench::command_active(std::string_view act
         if(!editing_&&convoy_)return convoy_->command(action,payload);
         if(!editing_&&match_){
             if(action=="match_tanks_retry"&&payload.empty()&&match_->tanks()){
-                auto next=play::MatchSession::create_tanks(match_->tanks()->drill,match_->style());
+                auto next=match_->retry_tanks();
                 if(!next)return "Tank training unavailable";
                 match_=std::move(*next);++terrain_revision_;return "OK PLAY";
             }

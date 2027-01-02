@@ -38,6 +38,37 @@ final class MatchRecord {
             return new MatchRecord(p[1],p[2],ticks,done,other,gates,finish,rival);
         }catch(NumberFormatException ex){return null;}
     }
+    // Session-local drill feedback is never parsed as a career receipt.
+    static final class Attempt {
+        final String outcome;
+        final int ticks,shots,hits,firstHit,health,rivals;
+        private Attempt(String[] p){
+            outcome=p[0];ticks=Integer.parseInt(p[1]);shots=Integer.parseInt(p[2]);hits=Integer.parseInt(p[3]);
+            firstHit=Integer.parseInt(p[4]);health=Integer.parseInt(p[5]);rivals=Integer.parseInt(p[6]);
+        }
+        static Attempt parse(String row,int maxRivals){
+            String[] p=row.split("\t",-1);
+            if(p.length!=7||!outcome(p[0]))return null;
+            try{
+                Attempt a=new Attempt(p);
+                if(a.ticks<1||a.ticks>14400||a.shots<0||a.shots>a.ticks||a.hits<0||a.hits>a.shots||
+                    a.firstHit<0||a.firstHit>a.ticks||(a.firstHit==0)!=(a.hits==0)||
+                    a.health<0||a.health>100||a.rivals<0||a.rivals>maxRivals)return null;
+                return a;
+            }catch(NumberFormatException ex){return null;}
+        }
+        String accuracy(){return shots==0?"—":Math.round(100.0*hits/shots)+"%";}
+        String tip(String drill){
+            boolean win=outcome.equals("WIN");
+            if(drill.equals("corner")&&win&&health==100)return "Clean win. Try a faster opponent reaction.";
+            if(drill.equals("ffa")&&win)return "Last survivor. Try a different mix of rivals.";
+            if(!win&&shots==0)return "Lock a visible rival and tap Fire when the guide turns green.";
+            if(hits<shots)return "Check the barrel marker and wait for a clear shot.";
+            if(drill.equals("corner"))return "Reverse behind the wall as soon as you fire.";
+            if(drill.equals("ffa"))return "Use cover to face one rival at a time.";
+            return win?"Try to win faster with the same number of shots.":"Keep the target locked and change direction while reloading.";
+        }
+    }
     static MatchRecord parse(String row){
         if(row==null||row.length()>160)return null;
         String[] p=row.split("\t",-1);

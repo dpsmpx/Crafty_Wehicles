@@ -402,7 +402,10 @@ public:
                 auto& victim=vehicles_.at(*target);
                 const bool damaged=shared_hull_?victim.hit_part(victim.cab_,shot.damage):
                     victim.hit_at(shot.target,shot.end,shot.damage);
-                if(damaged)++out.vehicles.at(*target).damage_events;
+                if(damaged){
+                    ++out.vehicles.at(*target).damage_events;
+                    ++out.vehicles.at(id).damaging_hits;
+                }
             }
         }
         out.world=std::move(*report);out.tick=++tick_;return out;

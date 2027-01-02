@@ -88,6 +88,13 @@ public final class EquipmentResultTest {
         check(EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t8\n")==null,"invalid caps");
         check(EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t7\n1\tunknown\n")==null,"unknown kind rejected");
         check(EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t7\n1\twinch\n1\twinch\n")==null,"duplicate module rejected");
+        MatchRecord.Attempt clean=MatchRecord.Attempt.parse("WIN\t840\t5\t4\t120\t100\t0",1);
+        check(clean!=null&&clean.accuracy().equals("80%")&&clean.tip("corner").startsWith("Clean win")&&clean.tip("duel").contains("marker"),"drill feedback");
+        MatchRecord.Attempt idle=MatchRecord.Attempt.parse("LOSS\t900\t0\t0\t0\t0\t3",3);
+        check(idle!=null&&idle.accuracy().equals("—")&&idle.tip("ffa").startsWith("Lock"),"no shots");
+        check(MatchRecord.Attempt.parse("WIN\t400\t1\t2\t50\t100\t0",1)==null&&
+              MatchRecord.Attempt.parse("LOSS\t400\t2\t1\t401\t0\t1",1)==null&&
+              MatchRecord.Attempt.parse("DRAW\t14400\t0\t0\t0\t100\t3",1)==null,"reject impossible drill feedback");
         MatchRecord win=MatchRecord.parse("WIN\t120\t4\t2\t1");
         check(win!=null&&win.ticks==120&&win.contacts==2&&win.services==1,"result parser");
         check(MatchRecord.parse("running\t0\t0\t0\t0")==null&&MatchRecord.parse("LOSS\t72001\t0\t0\t0")==null&&MatchRecord.parse("DRAW\t120\t-1\t0\t0")==null,"invalid results");

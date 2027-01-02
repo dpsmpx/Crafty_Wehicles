@@ -27,6 +27,8 @@ inline const char* tank_title(TankDrill drill){
 struct TankTraining {
     TankDrill drill;
     PartId turret;
+    std::uint64_t hits{},first_hit{};
+    std::string previous{}; // Only the last completed attempt in this retry chain.
     static constexpr double pi=3.14159265358979323846;
     static constexpr unsigned lives=4;
     static constexpr double interval=1.8;

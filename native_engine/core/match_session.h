@@ -359,6 +359,18 @@ public:
         m.camera.yaw=drill==TankDrill::corner?-TankTraining::pi+std::atan2(22.0,11.0):TankTraining::pi;
         return m;
     }
+    std::string tank_attempt()const{
+        if(!tanks_||stats_.result==MatchResult::running)return {};
+        return std::string(status())+"\t"+std::to_string(stats_.ticks)+"\t"+std::to_string(stats_.activations)+
+            "\t"+std::to_string(tanks_->hits)+"\t"+std::to_string(tanks_->first_hit)+
+            "\t"+std::to_string(std::lround(100*arena_.cab_health(1)))+"\t"+std::to_string(stats_.enemy_alive);
+    }
+    std::optional<MatchSession> retry_tanks()const{
+        if(!tanks_)return std::nullopt;
+        auto next=create_tanks(tanks_->drill,bot_style_);
+        if(next)next->tanks_->previous=stats_.result==MatchResult::running?tanks_->previous:tank_attempt();
+        return next;
+    }
     BotStyle style()const{return bot_style_;}
     const BotContact* bot_contact(PlayerId observer,PlayerId target)const{
         const auto it=combat_.find(observer);
@@ -498,6 +510,10 @@ public:
         if(metrics)metrics->observe(r->world);
         ++stats_.ticks;
         report_=std::move(r->vehicles.at(1));report_->world=std::move(r->world);
+        if(tanks_&&report_->damaging_hits){
+            if(!tanks_->hits)tanks_->first_hit=stats_.ticks;
+            tanks_->hits+=report_->damaging_hits;
+        }
         stats_.activations+=report_->pulse_activations;stats_.contacts+=report_->pulse_hits;stats_.damage_received+=report_->damage_events;
         count_alive();
         if(resource_enabled()){
@@ -530,6 +546,12 @@ public:
         return true;
     }
     std::string command(std::string_view action,std::string_view payload={}){
+        if(action=="match_tanks_review"&&tanks_&&payload.empty()){
+            if(stats_.result==MatchResult::running)return "Finish the match first";
+            const auto key=tanks_->drill==TankDrill::corner?"corner":free_for_all()?"ffa":"duel";
+            return std::string("TANK_REVIEW1\t")+key+"\n"+tank_attempt()+
+                (tanks_->previous.empty()?"":"\n"+tanks_->previous);
+        }
         if(action=="match_result"){
             if(objectives_)return "Record combined result in mission results";
             if(stats_.result==MatchResult::running)return "Finish the match first";

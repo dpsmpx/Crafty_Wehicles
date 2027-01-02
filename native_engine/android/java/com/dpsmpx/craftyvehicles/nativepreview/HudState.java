@@ -4,8 +4,8 @@ import java.util.*;
 
 final class HudState {
     static final int DRIVING=1,LAN=2,HOST=4,COMPETITIVE=8,PULSE=16,FLEET=32,MATCH=64,SERVICE=128,MISSION=256,TRAINING=512,LESSON=1024,GUIDE=2048,DRAFT_TRIAL=4096,AUTO_TRIAL=8192,SANDBOX=16384,TANKS=32768,
-        TURRET=65536,CAMERA_AIM=131072,TARGET_LOCK=262144,SCOPE=524288;
-    static final int ALL_FLAGS=1048575;
+        TURRET=65536,CAMERA_AIM=131072,TARGET_LOCK=262144,SCOPE=524288,TANK_REVIEW=1048576;
+    static final int ALL_FLAGS=2097151;
     enum Quick {
         EQUIPMENT("Equipment"),FIRE("Fire pulse"),FLEET("Fleet"),ACTIONS("Game actions");
         final String label;
@@ -106,7 +106,15 @@ final class HudState {
     static List<Action> actions(int flags){
         List<Action> rows=new ArrayList<>();
         if(!has(flags,DRIVING))return rows;
-        if(has(flags,TANKS)&&has(flags,MATCH))add(rows,"Retry tank drill","match_tanks_retry");
+        if(has(flags,TANKS)&&has(flags,MATCH)){
+            if(has(flags,TANK_REVIEW))add(rows,"Drill review","match_tanks_review");
+            add(rows,"Retry tank drill","match_tanks_retry");
+            if(has(flags,TANK_REVIEW)){
+                add(rows,"Replay recording","replay_menu");
+                add(rows,"View match result","match_result");
+                return rows;
+            }
+        }
         if(has(flags,PULSE)&&has(flags,TURRET)&&!has(flags,LAN|FLEET|AUTO_TRIAL)){
             if(has(flags,MATCH)){
                 if(has(flags,TARGET_LOCK))add(rows,"Release target","weapon_unlock");

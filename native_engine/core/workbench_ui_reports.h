@@ -227,7 +227,10 @@ inline std::uint32_t Workbench::game_ui_flags()const{
         if(draft_trial_active())return flags|hud_draft_trial;
         if(match_){
             flags|=hud_match;
-            if(match_->tanks())flags|=hud_tanks;
+            if(match_->tanks()){
+                flags|=hud_tanks;
+                if(match_->stats().result!=play::MatchResult::running)flags|=hud_tank_review;
+            }
             else flags|=hud_mission;
             if(match_->racing())flags&=~(hud_pulse|hud_guide);
             if(match_->service_enabled())flags|=hud_service;

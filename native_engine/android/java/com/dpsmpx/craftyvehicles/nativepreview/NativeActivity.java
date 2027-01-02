@@ -722,7 +722,10 @@ public final class NativeActivity extends Activity {
         if(parsed!=null){
             // Ignore a queued report from the previous editor/drive mode.
             if(HudState.has(parsed.flags,HudState.DRIVING)==editing)return;
+            boolean finished=HudState.has(parsed.flags,HudState.TANK_REVIEW)&&
+                (currentHud==null||!HudState.has(currentHud.flags,HudState.TANK_REVIEW));
             currentHud=parsed;renderGameHud(parsed);refreshQuickActions(false);
+            if(finished&&!paused&&!modePending&&!menuVisible()&&hasWindowFocus())editCommand("match_tanks_review","");
         }else{
             currentHud=null;hudText.clear();if(metricStrip!=null)metricStrip.clear();latestFps="FPS --";refreshHudChrome();
             String translated=tr(s);
@@ -1430,6 +1433,11 @@ public final class NativeActivity extends Activity {
     private void editorMessage(String message){
         if(message==null||isFinishing()||isDestroyed())return;
         if(message.startsWith("REPLAY1\t")){replayStatus=ReplayStatus.parse(message);refreshHudChrome();return;}
+        if(message.startsWith("TANK_REVIEW1\t")){
+            if(!editing&&!paused&&!modePending&&currentHud!=null&&HudState.has(currentHud.flags,HudState.TANK_REVIEW))
+                gameplayDialogs.tankReview(message);
+            return;
+        }
         if(message.startsWith("INSPECTOR1\n")){if(inspectorContext())showSelectionInspector(message);return;}
         if(message.startsWith("CONVOY COMPONENTS\n")){if(!editing&&!paused)convoyComponentList(message.substring("CONVOY COMPONENTS\n".length()));return;}
         if(message.startsWith("CONVOY WORKSHOP\n")){if(!editing&&!paused)convoyWorkshopQuote(message.substring("CONVOY WORKSHOP\n".length()));return;}
