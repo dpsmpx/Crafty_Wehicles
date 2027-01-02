@@ -4,7 +4,7 @@ static unsigned second_peek(unsigned pause){
     auto m=MatchSession::create_tanks(TankDrill::corner,BotStyle::pressure);
     check(bool(m),"peek fixture");
     unsigned stage=0,stopped=0,exposed=0;
-    bool lost=false,forgot=false;
+    bool lost=false,forgot=false,spotted=false,remembered=false,expired=false;
     Vec3 last{};
     for(unsigned t=0;t<2700;++t){
         const double z=m->vehicle().body().pose().center.z;
@@ -14,6 +14,10 @@ static unsigned second_peek(unsigned pause){
         if(stage==3&&z>=0)stage=4;
         const double throttle=stage==0||stage==3?1:stage==1?-1:0;
         check(m->tick({throttle,0,throttle==0}),"drive past corner and back");
+        const auto* marker=m->player_contact(2);
+        if(marker&&marker->visible)spotted=true;
+        if(spotted&&marker&&!marker->visible)remembered=true;
+        if(remembered&&!marker)expired=true;
         const auto* c=m->bot_contact(2,1);
         if(c&&!c->visible){
             if(!lost){lost=true;last=c->position;}
@@ -25,6 +29,7 @@ static unsigned second_peek(unsigned pause){
             if(!exposed)exposed=t;
             if(m->report()->damage_events){
                 check(lost&&forgot==(pause>BotMemory::lifetime),"only a long absence clears memory");
+                check(spotted&&remembered&&expired==(pause>BotMemory::lifetime),"player sight forgets hidden contacts after four seconds");
                 return t-exposed;
             }
         }

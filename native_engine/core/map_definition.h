@@ -36,10 +36,13 @@ struct Rules {
 struct TankScenario {
     unsigned seconds=120,profile=0;
     bool survive=false;
-    std::vector<Vec3> rivals,patrol;
+    std::vector<Vec3> rivals,patrol,cover;
+    static constexpr double cover_radius=3;
+    static constexpr unsigned cover_limit=6;
     bool valid()const{
         const auto point=[](Vec3 p){return finite(p)&&p.y==0&&std::abs(p.x)<=1000&&std::abs(p.z)<=1000;};
         return seconds>=30&&seconds<=120&&profile<=3&&rivals.size()<=3&&patrol.size()<=8&&
+            cover.size()<=cover_limit&&std::all_of(cover.begin(),cover.end(),point)&&
             std::all_of(rivals.begin(),rivals.end(),point)&&std::all_of(patrol.begin(),patrol.end(),point);
     }
 };

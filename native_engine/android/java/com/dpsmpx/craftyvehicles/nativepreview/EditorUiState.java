@@ -178,7 +178,7 @@ final class EditorUiState {
             tool(3,"Rock outcrop","rock_outcrop"),tool(3,"Rock ridge","rock_ridge"),
             tool(3,"Plant tree","plant_tree"),tool(3,"Plant solid tree","plant_solid_tree"),tool(3,"Plant bush","plant_bush"),tool(3,"Plant grass","plant_grass"),tool(3,"Erase plant","plant_erase"),
             action(3,"Height brush settings","map_height_get"),action(3,"Surface brush","map_paint_get"),action(3,"Brush coordinates","brush_coordinates"),
-            action(4,"Tank scenario","map_tanks_ui"),tool(4,"Rival start","tank_rival"),tool(4,"Patrol point","tank_patrol"),
+            action(4,"Tank scenario","map_tanks_ui"),tool(4,"Rival start","tank_rival"),tool(4,"Patrol point","tank_patrol"),tool(4,"Cover position","tank_cover"),
             tool(4,"Training target","target"),tool(4,"Checkpoint","goal"),tool(4,"Vehicle spawn","spawn"),
             action(4,"Edit checkpoints","map_goals_get"),action(4,"Contract rules","map_rules_ui"),
             action(5,"Object inspector","map_objects_ui"),action(5,"Bridge inspector","map_bridges_ui"),
@@ -211,19 +211,19 @@ final class EditorUiState {
     }
     static final class TankScenario {
         final String revision;
-        final int seconds,rule,profile,rivals,patrol;
+        final int seconds,rule,profile,rivals,patrol,cover;
         private TankScenario(String[] p){
             revision=p[1];seconds=Integer.parseInt(p[2]);rule=Integer.parseInt(p[3]);
-            profile=Integer.parseInt(p[4]);rivals=Integer.parseInt(p[5]);patrol=Integer.parseInt(p[6]);
+            profile=Integer.parseInt(p[4]);rivals=Integer.parseInt(p[5]);patrol=Integer.parseInt(p[6]);cover=Integer.parseInt(p[7]);
         }
         static TankScenario parse(String raw){
             if(raw==null||raw.length()>128)return null;
             String[] p=raw.split("\t",-1);
-            if(p.length!=7||!p[0].equals("MAP TANKS1")||!p[1].matches("[0-9]{1,20}"))return null;
+            if(p.length!=8||!p[0].equals("MAP TANKS1")||!p[1].matches("[0-9]{1,20}"))return null;
             try{
                 TankScenario s=new TankScenario(p);
                 return s.seconds>=30&&s.seconds<=120&&s.rule>=0&&s.rule<=1&&s.profile>=0&&s.profile<=3&&
-                    s.rivals>=0&&s.rivals<=3&&s.patrol>=0&&s.patrol<=8?s:null;
+                    s.rivals>=0&&s.rivals<=3&&s.patrol>=0&&s.patrol<=8&&s.cover>=0&&s.cover<=6?s:null;
             }catch(NumberFormatException e){return null;}
         }
         String payload(int time,int goal,int style,int operation){
@@ -231,8 +231,8 @@ final class EditorUiState {
         }
     }
     static final class MapHud {
-        private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level","link_create","link_spring","link_damper","link_pick","move_object","rotate_object","scale_object","copy_object","plant_tree","plant_bush","plant_grass","plant_erase","plant_solid_tree","rock_outcrop","rock_ridge","boulder","fixed_boulder","tank_rival","tank_patrol"};
-        private static final String[] TOOL_NAMES={"Select","Crate","Container","Plank","Barrel","Static platform","Moving lift","Moving shuttle","Training target","Checkpoint","Vehicle spawn","Bridge","Surface brush","Raise terrain","Lower terrain","Level terrain","Place rope visually","Place spring visually","Place damper visually","Select map link","Move object visually","Rotate object visually","Scale object visually","Copy object visually","Plant tree","Plant bush","Plant grass","Erase plant","Plant solid tree","Rock outcrop","Rock ridge","Boulder","Fixed boulder","Rival start","Patrol point"};
+        private static final String[] TOOLS={"select","crate","container","plank","barrel","platform","lift","shuttle","target","goal","spawn","bridge","paint","raise","lower","level","link_create","link_spring","link_damper","link_pick","move_object","rotate_object","scale_object","copy_object","plant_tree","plant_bush","plant_grass","plant_erase","plant_solid_tree","rock_outcrop","rock_ridge","boulder","fixed_boulder","tank_rival","tank_patrol","tank_cover"};
+        private static final String[] TOOL_NAMES={"Select","Crate","Container","Plank","Barrel","Static platform","Moving lift","Moving shuttle","Training target","Checkpoint","Vehicle spawn","Bridge","Surface brush","Raise terrain","Lower terrain","Level terrain","Place rope visually","Place spring visually","Place damper visually","Select map link","Move object visually","Rotate object visually","Scale object visually","Copy object visually","Plant tree","Plant bush","Plant grass","Erase plant","Plant solid tree","Rock outcrop","Rock ridge","Boulder","Fixed boulder","Rival start","Patrol point","Cover position"};
         private static final String[] KINDS={"none","crate","container","plank","barrel","platform","target","moving","bridge","goal","boulder"};
         private static final String[] KIND_NAMES={"None","Crate","Container","Plank","Barrel","Platform","Training target","Moving platform","Bridge","Checkpoint","Boulder"};
         final String tool,kind;final boolean grid;

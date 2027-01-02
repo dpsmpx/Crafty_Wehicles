@@ -55,7 +55,7 @@ inline void Workbench::rebuild(){
                 }else render::scene_batches_into(cache_,base.scene,spring_style);
             }
             const auto& preview=map_stage_candidate_?map_stage_candidate_->design():map_editor_.design();
-            if(preview.tanks||map_tool_=="tank_rival"||map_tool_=="tank_patrol"){
+            if(preview.tanks||map_tool_=="tank_cover"||map_tool_=="tank_rival"||map_tool_=="tank_patrol"){
                 const auto lift=[&](Vec3 p){p.y=map_ground_.sample(p).height+0.25;return p;};
                 const auto flag=[&](Vec3 p,Vec3 tint){
                     const auto top=lift(p)+Vec3{0,2.4,0};
@@ -65,6 +65,9 @@ inline void Workbench::rebuild(){
                 flag(preview.spawn,{0.1,1.8,1.3});
                 if(preview.tanks){
                     for(auto p:preview.tanks->rivals)flag(p,{2.4,0.22,0.1});
+                    unsigned order=0;
+                    for(auto p:preview.tanks->cover)
+                        render::append_cover_marker(cache_,map_ground_,p,maps::TankScenario::cover_radius,++order);
                     const auto& route=preview.tanks->patrol;
                     const Vec3 gold{2.1,1.4,0.1};
                     for(std::size_t i=0;i<route.size();++i){

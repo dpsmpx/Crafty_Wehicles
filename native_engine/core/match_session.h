@@ -161,6 +161,8 @@ inline std::optional<maps::Definition> tank_scenario_template(std::string_view k
     setup.profile=setup.survive?2:1;
     map.spawn={0,1,-20};
     setup.rivals={{0,0,20}};
+    if(setup.survive)setup.cover={{0,0,-6},{-14,0,8}};
+    else setup.cover={{0,0,6}};
     setup.patrol={{15,0,12},{15,0,-13},{-15,0,-13},{-15,0,12}};
     map.objects.push_back({{1100,PropKind::platform,{0,2,0},{8,2,2},100,{}},true});
     map.objects.push_back({{1101,PropKind::platform,{8,2,-13},{2,2,4},100,{}},true});
@@ -275,6 +277,7 @@ class MatchSession {
     std::optional<maps::Mission> objectives_;
     std::map<PlayerId,BotNavigation> navigation_;
     std::map<PlayerId,BotCombat> combat_;
+    BotMemory player_sight_;
     BotStyle bot_style_=BotStyle::standard;
     NavTerrainCache terrain_navigation_cache_;
     unsigned initial_enemies_{};
@@ -353,6 +356,7 @@ public:
         if(mode==MatchMode::service_duel)m.stats_.credits=100;
         if(mode==MatchMode::resource_duel)m.stats_.credits=MatchSupply::initial;
         if(combined_match(mode)){m.objectives_.emplace(map);m.initial_enemies_=m.stats_.enemy_alive;}
+        if(m.uses_sightings())m.player_sight_.scan(m.arena_,1,0);
         m.camera.distance=14;m.camera.pitch=0.48;m.camera.yaw=std::acos(-1.0);
         return m;
     }
@@ -383,8 +387,16 @@ public:
             if(!m.arena_.set_team(id,m.team(id)))return std::nullopt;
         }
         m.tanks_->scenario=scenario;
+        // Stagger the search along a shared loop instead of piling onto
+        // the first point. Contact pursuit still uses normal visibility.
+        if(scenario&&!scenario->tanks->cover.empty()){
+            const auto& setup=*scenario->tanks;
+            for(std::size_t i=0;i<setup.rivals.size();++i)
+                m.tanks_->patrol_index[i+2]=i*setup.patrol.size()/setup.rivals.size();
+        }
         m.limit_ticks_=(scenario?scenario->tanks->seconds:TankTraining::duration)*120;
         m.count_alive();
+        m.player_sight_.scan(m.arena_,1,0);
         m.camera.distance=11;m.camera.pitch=0.36;
         m.camera.yaw=drill==TankDrill::corner?-TankTraining::pi+std::atan2(22.0,11.0):TankTraining::pi;
         return m;
@@ -393,7 +405,8 @@ public:
         if(!tanks_||stats_.result==MatchResult::running)return {};
         return std::string(status())+"\t"+std::to_string(stats_.ticks)+"\t"+std::to_string(stats_.activations)+
             "\t"+std::to_string(tanks_->hits)+"\t"+std::to_string(tanks_->first_hit)+
-            "\t"+std::to_string(std::lround(100*arena_.cab_health(1)))+"\t"+std::to_string(stats_.enemy_alive);
+            "\t"+std::to_string(std::lround(100*arena_.cab_health(1)))+"\t"+std::to_string(stats_.enemy_alive)+
+            (tanks_->cover_total()?"\t"+std::to_string(tanks_->secured)+"\t"+std::to_string(tanks_->cover_total()):"");
     }
     std::optional<MatchSession> retry_tanks()const{
         if(!tanks_)return std::nullopt;
@@ -402,6 +415,7 @@ public:
         return next;
     }
     BotStyle style()const{return bot_style_;}
+    const BotContact* player_contact(PlayerId id)const{return player_sight_.find(id);}
     const BotContact* bot_contact(PlayerId observer,PlayerId target)const{
         const auto it=combat_.find(observer);
         return it==combat_.end()?nullptr:it->second.memory.find(target);
@@ -430,7 +444,8 @@ public:
     bool scoped()const{return scope_.active();}
     void append_minimap(render::Batches& out,double aspect)const{
         if(minimap_&&!racing()&&!scoped()&&stats_.result==MatchResult::running)
-            render::append_battle_map(out,arena_,camera,aspect,locked_target());
+            render::append_battle_map(out,arena_,camera,aspect,locked_target(),
+                uses_sightings()?&player_sight_:nullptr,tanks_?tanks_->destination():std::nullopt);
     }
     const render::OrbitCamera& view_camera()const{return scope_.view(camera);}
     void camera_input(double yaw,double pitch,double zoom){scope_.input(camera,yaw,pitch,zoom,locked_target()!=0);}
@@ -536,6 +551,8 @@ public:
         }
         auto r=arena_.step(input);if(!r)return false;
         if(uses_sightings()){
+            player_sight_.scan(arena_,1,r->tick);
+            player_sight_.shots(arena_,1,*r,0);
             const auto known=tanks_?static_cast<unsigned>(std::lround(TankTraining::interval*120)):0u;
             for(auto& [id,controller]:combat_)controller.memory.shots(arena_,id,*r,known);
         }
@@ -572,9 +589,20 @@ public:
             capture_.step(offline_capture_mask(arena_,highland_));
             stats_.result=offline_capture_result(capture_,stats_.friendly_alive,stats_.enemy_alive,stats_.ticks,limit_ticks_);
         }else if(tanks_&&tanks_->scenario){
-            stats_.result=free_match_result(vehicle().cab_operational(),stats_.enemy_alive,false);
-            if(stats_.result==MatchResult::running&&stats_.ticks>=limit_ticks_)
-                stats_.result=tanks_->scenario->tanks->survive?MatchResult::win:MatchResult::loss;
+            if(!vehicle().cab_operational()){
+                stats_.result=stats_.enemy_alive?MatchResult::loss:MatchResult::draw;
+            }else{
+                bool seen=false;
+                for(const auto& [id,controller]:combat_){
+                    const auto* contact=controller.memory.find(1);
+                    if(contact&&contact->visible&&arena_.vehicle(id)->cab_operational()){seen=true;break;}
+                }
+                tanks_->update_cover(vehicle().body().pose().center,seen);
+                const bool deadline=stats_.ticks>=limit_ticks_;
+                const bool battle_won=!stats_.enemy_alive||(deadline&&tanks_->scenario->tanks->survive);
+                if(battle_won&&!tanks_->destination())stats_.result=MatchResult::win;
+                else if(deadline)stats_.result=MatchResult::loss;
+            }
         }else if(free_for_all())stats_.result=free_match_result(vehicle().cab_operational(),stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         else stats_.result=match_result(stats_.friendly_alive,stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         if(stats_.result!=MatchResult::running){lock_.clear();scope_.close();}
@@ -724,6 +752,12 @@ public:
         const auto hidden=scope_.prepare(camera,vehicle(),group_,ground(),1,lock_point());
         render::scene_batches_into(batches,scene,spring_style,detailed_models,hidden);
         if(objectives_)if(const auto* goal=objectives_->active_goal())render::append_cargo_marker(batches,ground(),{goal->center.x,goal->center.z,goal->radius});
+        if(tanks_&&!scoped()&&stats_.result==MatchResult::running){
+            if(const auto destination=tanks_->destination()){
+                render::append_cover_marker(batches,ground(),*destination,maps::TankScenario::cover_radius,
+                    tanks_->secured+1,tanks_->exposed,double(tanks_->holding)/TankTraining::hold_ticks);
+            }
+        }
         if(circuit())render::append_circuit_markers(batches,ground(),racers_[0].checkpoints);
         else if(racing())render::append_race_markers(batches,ground(),race_competition(mode_),racers_[0].checkpoints);
         if(service_enabled())render::append_offline_service_markers(batches,resource_enabled());

@@ -16,6 +16,7 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Movement stick and swipe",true).equals("Джойстик и свайп"));
         check(UiLanguage.text("Classic buttons",true).equals("Классические кнопки"));
         check(UiLanguage.hud("Tanks / Survive | WIN",true).startsWith("Танки / Выживание"));
+        check(UiLanguage.hud("Cover positions 1/2 | Out of sight | Holding 50%",true).equals("Позиции 1/2 | Вас не видят | Удержание 50%"));
         check(UiLanguage.text("Tank scenario",true).equals("Танковый сценарий"));
         check(UiLanguage.text("Gunner sight",true).equals("Снайперский режим"));
         check(UiLanguage.text("Exit scope",true).equals("Выйти из прицела"));

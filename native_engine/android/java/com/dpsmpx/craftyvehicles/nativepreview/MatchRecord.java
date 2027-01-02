@@ -41,25 +41,30 @@ final class MatchRecord {
     // Session-local drill feedback is never parsed as a career receipt.
     static final class Attempt {
         final String outcome;
-        final int ticks,shots,hits,firstHit,health,rivals;
+        final int ticks,shots,hits,firstHit,health,rivals,secured,positions;
         private Attempt(String[] p){
             outcome=p[0];ticks=Integer.parseInt(p[1]);shots=Integer.parseInt(p[2]);hits=Integer.parseInt(p[3]);
             firstHit=Integer.parseInt(p[4]);health=Integer.parseInt(p[5]);rivals=Integer.parseInt(p[6]);
+            secured=p.length==9?Integer.parseInt(p[7]):0;
+            positions=p.length==9?Integer.parseInt(p[8]):0;
         }
         static Attempt parse(String row,int maxRivals){
             String[] p=row.split("\t",-1);
-            if(p.length!=7||!outcome(p[0]))return null;
+            if((p.length!=7&&p.length!=9)||!outcome(p[0]))return null;
             try{
                 Attempt a=new Attempt(p);
                 if(a.ticks<1||a.ticks>14400||a.shots<0||a.shots>a.ticks||a.hits<0||a.hits>a.shots||
                     a.firstHit<0||a.firstHit>a.ticks||(a.firstHit==0)!=(a.hits==0)||
-                    a.health<0||a.health>100||a.rivals<0||a.rivals>maxRivals)return null;
+                    a.health<0||a.health>100||a.rivals<0||a.rivals>maxRivals||
+                    a.secured<0||a.secured>a.positions||a.positions>6||(p.length==9&&a.positions<1)||
+                    (a.outcome.equals("WIN")&&a.secured!=a.positions))return null;
                 return a;
             }catch(NumberFormatException ex){return null;}
         }
         String accuracy(){return shots==0?"—":Math.round(100.0*hits/shots)+"%";}
         String tip(String drill){
             boolean win=outcome.equals("WIN");
+            if(secured<positions)return "Reach the marked circle and break line of sight for 0.75 s. An orange ring means you are spotted.";
             if(win&&drill.equals("survive"))return "Survived. Try a longer round or a more aggressive rival.";
             if(win&&drill.equals("eliminate"))return "All rivals eliminated. Try a shorter round.";
             if(drill.equals("corner")&&win&&health==100)return "Clean win. Try a faster opponent reaction.";

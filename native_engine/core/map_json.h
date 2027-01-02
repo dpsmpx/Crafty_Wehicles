@@ -12,7 +12,7 @@ inline bool decode(std::string_view bytes,Definition& target){
     json::Value root;if(!json::Parser(bytes).parse(root))return false;
     const auto* o=root.as<json::Value::Object>();if(!o)return false;
     const auto* tag=json::get(*o,"format");const auto* name=tag?tag->as<std::string>():nullptr;
-    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,10,version))return false;
+    int version=0;if(!name||*name!="cv-map"||!domain::integer(json::get(*o,"version"),1,11,version))return false;
     const auto array=[&](const char* key)->const json::Value::Array*{auto* v=json::get(*o,key);return v?v->as<json::Value::Array>():nullptr;};
     const auto* spawn=array("spawn");const auto* terrain=array("terrain");const auto* heights=array("heights");const auto* materials=array("materials");
     const auto* objects=array("objects");const auto* bridges=array("bridges");const auto* links=array("links");const auto* goals=array("goals");
@@ -91,11 +91,11 @@ inline bool decode(std::string_view bytes,Definition& target){
         if(version==8&&std::none_of(d.plants.begin(),d.plants.end(),solid_tree))return false;
     }else if(json::get(*o,"plants"))return false;
     if(version==9&&std::none_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.prop.kind==PropKind::boulder;}))return false;
-    if(version==10){
+    if(version>=10){
         const auto* a=array("tanks");
         auto& setup=d.tanks.emplace();
         unsigned rule=0;
-        if(!a||a->size()!=5||!uint((*a)[0],30,120,setup.seconds)||!uint((*a)[1],0,1,rule)||
+        if(!a||a->size()!=(version==11?6u:5u)||!uint((*a)[0],30,120,setup.seconds)||!uint((*a)[1],0,1,rule)||
             !uint((*a)[2],0,3,setup.profile))return false;
         setup.survive=rule!=0;
         const auto points=[](const json::Value& v,std::vector<Vec3>& out,std::size_t limit){
@@ -109,6 +109,7 @@ inline bool decode(std::string_view bytes,Definition& target){
             return true;
         };
         if(!points((*a)[3],setup.rivals,3)||!points((*a)[4],setup.patrol,8))return false;
+        if(version==11&&(!points((*a)[5],setup.cover,TankScenario::cover_limit)||setup.cover.empty()))return false;
     }else if(json::get(*o,"tanks"))return false;
     if(!valid(d))return false;
     target=std::move(d);return true;
@@ -122,7 +123,7 @@ inline std::optional<std::string> encode(const Definition& d){
     const bool training=rules||!d.targets.empty();
     const bool moving=training||std::any_of(d.objects.begin(),d.objects.end(),[](const auto& o){return o.motion.has_value();});
     const bool extended=moving||std::any_of(d.goals.begin(),d.goals.end(),[](const auto& g){return g.condition!=CargoCondition::any;});
-    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(d.tanks?10:rocky?9:physical?8:planted?7:wet?6:rules?5:training?4:moving?3:extended?2:1);
+    std::string out="{\"format\":\"cv-map\",\"version\":"+std::to_string(d.tanks?(d.tanks->cover.empty()?10:11):rocky?9:physical?8:planted?7:wet?6:rules?5:training?4:moving?3:extended?2:1);
     // The validated schema bounds each collection. Reserve a modest
     // estimate; actual canonical bytes and final size limit are unchanged.
     out.reserve(std::min<std::size_t>(json::max_bytes,256+d.terrain.heights.size()*8+
@@ -158,7 +159,8 @@ inline std::optional<std::string> encode(const Definition& d){
     if(d.tanks){
         const auto& setup=*d.tanks;
         begin("tanks");out+=std::to_string(setup.seconds)+(setup.survive?",1,":",0,")+std::to_string(setup.profile);
-        for(const auto* points:{&setup.rivals,&setup.patrol}){
+        for(const auto* points:{&setup.rivals,&setup.patrol,&setup.cover}){
+            if(points==&setup.cover&&points->empty())break;
             out+=",[";first=true;
             for(const auto& p:*points){next(first);row({p.x,p.z});}
             out+=']';

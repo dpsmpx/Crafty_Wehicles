@@ -31,6 +31,22 @@ struct TankTraining {
     std::string previous{}; // Only the last completed attempt in this retry chain.
     std::shared_ptr<const maps::Definition> scenario{};
     std::array<std::size_t,5> patrol_index{};
+    static constexpr unsigned hold_ticks=90;
+    unsigned secured{},holding{};
+    bool exposed{};
+    std::size_t cover_total()const{return scenario?scenario->tanks->cover.size():0;}
+    std::optional<Vec3> destination()const{
+        if(secured>=cover_total())return std::nullopt;
+        return scenario->tanks->cover[secured];
+    }
+    void update_cover(Vec3 center,bool seen){
+        exposed=seen;
+        const auto goal=destination();
+        if(!goal||seen||std::hypot(center.x-goal->x,center.z-goal->z)>maps::TankScenario::cover_radius){
+            holding=0;return;
+        }
+        if(++holding==hold_ticks){++secured;holding=0;}
+    }
     // Only search follows the authored loop. Sight and last known contacts
     // retain priority and never overwrite the patrol cursor.
     Vec3 search_goal(PlayerId id,Vec3 position){
@@ -49,9 +65,43 @@ struct TankTraining {
     static constexpr double interval=1.8;
     static constexpr unsigned duration=120;
 
+    // Check connected routes on the same bounded navigation grid as the
+    // drivers. Moving props and vehicles can still block a path during play.
+    static bool routes_clear(const Arena& arena,const maps::Definition& map){
+        if(!map.tanks||!map.tanks->valid()||map.tanks->rivals.empty())return false;
+        const auto& setup=*map.tanks;
+        const auto& g=arena.ground();
+        const auto area=navigation_area(g,true);
+        std::vector<NavRect> walls;
+        for(const auto& [id,shape]:arena.world().obstacles()){
+            (void)id;
+            const auto b=bounds(shape);
+            constexpr double margin=2.2;
+            walls.push_back({b.low.x-margin,b.low.z-margin,b.high.x+margin,b.high.z+margin});
+        }
+        NavTerrainCache cache;
+        const auto connected=[&](Vec3 start,Vec3 end){
+            return navigation_waypoint(start,end,walls,area,&g,nullptr,&cache).has_value();
+        };
+        Vec3 previous=map.spawn;
+        for(auto point:setup.cover){
+            if(std::hypot(point.x-previous.x,point.z-previous.z)<2*maps::TankScenario::cover_radius||
+               !connected(previous,point))return false;
+            previous=point;
+        }
+        if(!setup.patrol.empty()){
+            for(auto start:setup.rivals)if(!connected(start,setup.patrol.front()))return false;
+            previous=setup.patrol.back();
+            for(auto point:setup.patrol){
+                if(!connected(previous,point))return false;
+                previous=point;
+            }
+        }
+        return true;
+    }
     // Validate the entire roster against the original world before joining
     // any player. Re-sample height so later terrain edits cannot bury a spawn.
-    static bool spawn_scenario(Arena& arena,const frame::Design& d,const maps::Definition& map){
+    static bool spawn_scenario(Arena& arena,const frame::Design& d,const maps::Definition& map,bool check_route=true){
         const auto& g=arena.ground();
         const auto area=navigation_area(g,true);
         if(!area.valid()||!map.tanks||map.tanks->rivals.empty())return false;
@@ -79,6 +129,9 @@ struct TankTraining {
             p.y=g.sample(p).height+1;
         }
         for(auto p:map.tanks->patrol)if(!clear(p))return false;
+        for(auto p:map.tanks->cover)if(!clear(p))return false;
+        // Preserve the launch rules of old v10 maps without player positions.
+        if(check_route&&!map.tanks->cover.empty()&&!routes_clear(arena,map))return false;
         PlayerId id=1;
         for(auto p:starts){
             if(!arena.spawn(id,d,p,p.z>map.spawn.z))return false;

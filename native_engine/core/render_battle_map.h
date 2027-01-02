@@ -1,12 +1,13 @@
 #pragma once
-#include "arena.h"
+#include "bot_memory.h"
 #include "render_weapon_guides.h"
 
 namespace cv::render {
 // A fixed overhead view of the offline arena. Screen right is -X when
 // looking along the starting +Z axis. Scale accounts for the larger yard.
 inline void append_battle_map(Batches& out,const Arena& arena,const OrbitCamera& camera,
-                              double aspect,PlayerId locked){
+                              double aspect,PlayerId locked,const play::BotMemory* sightings=nullptr,
+                              std::optional<Vec3> destination={}){
     if(!std::isfinite(aspect)||aspect<1||!arena.ground().field)return;
     const auto& terrain=*arena.ground().field;
     const auto span=terrain.spacing()*double(std::max(terrain.width()-1,terrain.depth()-1));
@@ -41,11 +42,29 @@ inline void append_battle_map(Batches& out,const Arena& arena,const OrbitCamera&
         if(left<right&&low<high)rect((left+right)/2,(low+high)/2,std::max(2.0,right-left),
              std::max(2.0,high-low),3,{0.58,0.77,0.82});
     }
+    if(destination){
+        const auto x=std::clamp((cx-destination->x)*scale,-66.0,66.0);
+        const auto y=std::clamp((destination->z-cz)*scale,-66.0,66.0);
+        for(double sign:{-1.0,1.0}){
+            rect(x+sign*7,y,2,16,4,{0.25,2.25,2.4});
+            rect(x,y+sign*7,16,2,4,{0.25,2.25,2.4});
+        }
+    }
     for(const auto& [id,v]:arena.vehicles()){
         if(!v.cab_operational())continue;
         const auto& pose=v.body().pose();
-        const auto x=std::clamp((cx-pose.center.x)*scale,-68.0,68.0);
-        const auto y=std::clamp((pose.center.z-cz)*scale,-68.0,68.0);
+        const bool observed=sightings&&id!=1&&!arena.allies(1,id);
+        const auto* contact=observed?sightings->find(id):nullptr;
+        if(observed&&!contact)continue;
+        const auto point=contact?contact->position:pose.center;
+        const auto x=std::clamp((cx-point.x)*scale,-68.0,68.0);
+        const auto y=std::clamp((point.z-cz)*scale,-68.0,68.0);
+        if(contact&&!contact->visible){
+            // A hollow box stays at the last observation, never the hidden pose.
+            rect(x,y,10,10,5,{1.9,1.12,0.42});
+            rect(x,y,6,6,6,{0.08,0.13,0.17});
+            continue;
+        }
         if(id==1){
             const auto forward=rotate(pose.rotation,{0,0,1});
             const Vec3 player{0.3,2.4,1.65};

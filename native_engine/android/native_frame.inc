@@ -383,6 +383,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
                 integrity=100*m.arena().cab_health(1);
                 total=static_cast<int>(m.arena().vehicles().size())-1;
                 completed=total-stats.enemy_alive;
+                if(m.tanks()->cover_total()){
+                    total=static_cast<long long>(m.tanks()->cover_total());
+                    completed=m.tanks()->secured;
+                    priority<<"\nCover positions "<<completed<<"/"<<total;
+                    if(m.tanks()->destination()&&stats.result==play::MatchResult::running){
+                        priority<<(m.tanks()->exposed?" | Spotted":" | Out of sight");
+                        if(m.tanks()->holding)priority<<" | Holding "<<100*m.tanks()->holding/play::TankTraining::hold_ticks<<"%";
+                    }
+                }
             }
             priority<<"\n"<<m.mode_name()<<" | "<<m.status()<<" | "<<m.remaining()<<" s";
             if(m.racing()){

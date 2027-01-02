@@ -4,7 +4,7 @@
 | Слой | Исходники и ответственность |
 |---|---|
 | Модель | native_engine/core/blueprint_domain.h, legacy_catalog.h, frame_domain.h, part_settings.h — стабильные ID, каталог деталей, 24 ориентации, проверяемые конструкции |
-| Обмен | blueprint_json.h (schema 1–8, запись 8), frame_json.h (cv-hybrid 1–2), map_json.h (cv-map 1–10), bounded_json.h; валидация до замены |
+| Обмен | blueprint_json.h (schema 1–8, запись 8), frame_json.h (cv-hybrid 1–2), map_json.h (cv-map 1–11), bounded_json.h; валидация до замены |
 | Физика | fixed_step.h, physics_world.h, rigid_body.h, vehicle_physics.h, actuator_joint.h, fracture.h; 120 Гц |
 | Подсистемы | energy_runtime.h, thermal_runtime.h, logic_runtime.h, transmission.h, combat_pulse.h |
 | Игровые правила | play_session.h, training_mode.h, match_session.h, convoy_session.h, coop_cargo.h, expedition_maps.h |

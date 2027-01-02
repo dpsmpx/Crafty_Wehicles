@@ -49,8 +49,8 @@ final class UiLanguage {
         RU.put("Edit scenario • Crossroads","Изменить сценарий «Перекрёсток»");
         RU.put("Flank","Обход");
         RU.put("Crossroads","Перекрёсток");
-        RU.put("Defeat the patrolling rival in 90 seconds. Choose a side of the central wall and watch the other exit.","Уничтожьте патрульного за 90 с. Выберите, с какой стороны объехать центральную стену, и следите за вторым выходом.");
-        RU.put("Survive for 45 seconds against three aggressive rivals. Change cover between shots.","Продержитесь 45 с против трёх агрессивных соперников. Меняйте укрытие между выстрелами.");
+        RU.put("Defeat the patrol and secure the position beyond the central wall in 90 seconds.","За 90 с уничтожьте патрульного и займите позицию за центральной стеной.");
+        RU.put("Secure both positions in order and survive against three rivals for 45 seconds.","Займите обе позиции по порядку и продержитесь 45 с против трёх соперников.");
         RU.put("Scenario on current map","Сценарий на текущей карте");
         RU.put("Use starts, rules and patrol points saved in Map tools → Map objectives → Tank scenario.","Расстановка, условия боя и патруль берутся из раздела «Инструменты карты → Цели карты → Танковый сценарий».");
         RU.put("Tanks / Survive","Танки / Выживание");
@@ -61,6 +61,19 @@ final class UiLanguage {
         RU.put("Play scenario","Запустить сценарий");
         RU.put("Scenario rules","Условия боя");
         RU.put("Rival start","Старт соперника");
+        RU.put("Cover position","Позиция в укрытии");
+        RU.put("Cover positions","Позиции");
+        RU.put("Spotted","Вас видят");
+        RU.put("Out of sight","Вас не видят");
+        RU.put("Check routes","Проверить маршруты");
+        RU.put("Remove last cover position","Убрать последнюю позицию");
+        RU.put("Map tool: tank_cover","Нажмите на карту и подтвердите позицию в укрытии");
+        RU.put("Keep consecutive cover positions at least 6 m apart","Отступите от старта или предыдущей позиции хотя бы на 6 м");
+        RU.put("Route blocked. Check cover positions and patrol paths","Путь перекрыт. Проверьте позиции и маршрут патруля.");
+        RU.put("Starts and routes checked. Moving obstacles may change the path","Старты и маршруты проверены. Подвижные препятствия могут перекрыть путь.");
+        RU.put("Add up to six cover positions. Stay unseen inside each circle for 0.75 s in order.","Добавьте до шести позиций. Занимайте их по порядку. В каждом круге оставайтесь вне поля зрения врага 0,75 с.");
+        RU.put("Reach the marked circle and break line of sight for 0.75 s. An orange ring means you are spotted.","Доберитесь до круга и скройтесь на 0,75 с. Оранжевое кольцо означает, что вас видят.");
+        RU.put("Stay unseen in each marked circle for 0.75 s. Orange means spotted. A hollow square marks a rival’s last known position.","Если есть отмеченные круги, в каждом скройтесь от соперников на 0,75 с. Оранжевый круг означает, что вас видят. Пустой квадрат показывает последнюю известную позицию врага.");
         RU.put("Patrol point","Точка патруля");
         RU.put("Remove last rival","Убрать последнего соперника");
         RU.put("Remove last patrol point","Убрать последнюю точку патруля");
@@ -76,7 +89,7 @@ final class UiLanguage {
         RU.put("Map changed; reopen tank scenario","Карта изменилась. Откройте сценарий снова.");
         RU.put("Tank scenario updated","Танковый сценарий обновлён");
         RU.put("Add a rival start in Map objectives first","Сначала добавьте старт соперника в разделе «Цели карты»");
-        RU.put("Check tank starts and patrol points for space, terrain and obstacles","Проверьте старты и точки патруля. Выберите пологую площадку вдали от границ, препятствий и глубокой воды.");
+        RU.put("Check tank starts and patrol points for space, terrain and obstacles","Проверьте старты и маршрут. Выберите пологую площадку вдали от границ, препятствий и глубокой воды.");
         RU.put("Survived. Try a longer round or a more aggressive rival.","Вы выжили. Увеличьте время боя или выберите более агрессивного соперника.");
         RU.put("All rivals eliminated. Try a shorter round.","Все соперники уничтожены. Попробуйте сократить время боя.");
         RU.put("Tanks / Peek from cover","Танки / Выезд из-за укрытия");
@@ -334,6 +347,8 @@ final class UiLanguage {
         {"gaps ","Пропуски "},
         {"Room ","Комната "},
         {"Team ","Команда "},
+        {"Cover positions ","Позиции "},
+        {"Holding ","Удержание "},
         {"Survivors ","Уцелели "},
         {"Rivals ","Соперники "},
         {"Zone score ","Очки за зоны "},

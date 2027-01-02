@@ -23,17 +23,23 @@ final class MapEditorDialogs extends EditorDialogUi {
         clearInput();
         String[] rows={tr("Play scenario"),tr("Scenario rules"),tr("Vehicle spawn"),
             tr("Rival start")+"  "+s.rivals+" / 3",tr("Patrol point")+"  "+s.patrol+" / 8",
-            tr("Remove last rival"),tr("Remove last patrol point"),tr("Clear tank scenario")};
+            tr("Cover position")+"  "+s.cover+" / 6",tr("Check routes"),
+            tr("Remove last rival"),tr("Remove last patrol point"),tr("Remove last cover position"),tr("Clear tank scenario")};
         String summary=tr(TANK_GOALS[s.rule])+" · "+s.seconds+" "+tr("sec")+"\n"+tr(TANK_STYLES[s.profile]);
         new AlertDialog.Builder(host).setTitle(summary).setItems(rows,(dialog,i)->{
             if(!allowed.getAsBoolean())return;
             if(i==0){editCommand("match_tanks","map");return;}
             if(i==1){tankRules(s);return;}
-            if(i<5){editCommand("map_tool",i==2?"spawn":i==3?"tank_rival":"tank_patrol");return;}
-            if((i==5&&s.rivals==0)||(i==6&&s.patrol==0))return;
+            if(i<6){
+                String[] tools={"spawn","tank_rival","tank_patrol","tank_cover"};
+                editCommand("map_tool",tools[i-2]);return;
+            }
+            if(i==6){editCommand("map_tanks_check","");return;}
+            if((i==7&&s.rivals==0)||(i==8&&s.patrol==0)||(i==9&&s.cover==0))return;
+            final int operation=new int[]{1,2,4,3}[i-7];
             new AlertDialog.Builder(host).setTitle(rows[i]).setMessage(tr("Undo is available in the map editor."))
                 .setPositiveButton(tr("Delete"),(d,w)->{
-                    if(allowed.getAsBoolean())editCommand("map_tanks_set",s.payload(s.seconds,s.rule,s.profile,i-4));
+                    if(allowed.getAsBoolean())editCommand("map_tanks_set",s.payload(s.seconds,s.rule,s.profile,operation));
                 }).setNegativeButton(tr("Cancel"),null).show();
         }).setNegativeButton(tr("Close"),null).show();
     }
@@ -46,7 +52,7 @@ final class MapEditorDialogs extends EditorDialogUi {
         LinearLayout form=new LinearLayout(host);form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(16),dp(8),dp(16),dp(8));
         TextView help=new TextView(host);
-        help.setText(tr("Place 1–3 rivals at least 6 m apart. Rivals fight each other and follow the patrol loop while searching."));
+        help.setText(tr("Place 1–3 rivals at least 6 m apart. Rivals fight each other and follow the patrol loop while searching.")+"\n\n"+tr("Add up to six cover positions. Stay unseen inside each circle for 0.75 s in order."));
         form.addView(help);
         Spinner goal=tankChoice(form,TANK_GOALS,s.rule);
         int[] seconds={30,60,90,120,s.seconds};

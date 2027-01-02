@@ -34,14 +34,14 @@ final class GameplayDialogs {
         String[] titles=tr(new String[]{"Tanks / Peek from cover","Tanks / Close duel","Tanks / Last survivor","Flank","Crossroads","Scenario on current map"});
         String[] goals=tr(new String[]{"Drive forward past the wall, fire and reverse into cover.",
             "Outmaneuver a pursuing rival at close range.","Three independent rivals. Be the last vehicle standing.",
-            "Defeat the patrolling rival in 90 seconds. Choose a side of the central wall and watch the other exit.",
-            "Survive for 45 seconds against three aggressive rivals. Change cover between shots.",
+            "Defeat the patrol and secure the position beyond the central wall in 90 seconds.",
+            "Secure both positions in order and survive against three rivals for 45 seconds.",
             "Use starts, rules and patrol points saved in Map tools → Map objectives → Tank scenario."});
         new AlertDialog.Builder(activity).setTitle(tr("Tank training")).setItems(titles,(dialog,index)->{
             if(!startAllowed.getAsBoolean())return;
             if(keys[index].equals("map")||keys[index].equals("flank")||keys[index].equals("crossroads")){
                 new AlertDialog.Builder(activity).setTitle(titles[index])
-                    .setMessage(goals[index])
+                    .setMessage(goals[index]+"\n\n"+tr("Stay unseen in each marked circle for 0.75 s. Orange means spotted. A hollow square marks a rival’s last known position."))
                     .setPositiveButton(tr("Play scenario"),(d,w)->{if(startAllowed.getAsBoolean())launch.accept(keys[index]);})
                     .setNegativeButton(tr("Cancel"),null).show();return;
             }
@@ -118,7 +118,8 @@ final class GameplayDialogs {
         String outcome=a.outcome.equals("WIN")?"Victory":a.outcome.equals("LOSS")?"Defeat":"Draw";
         return tr(outcome)+"  ·  "+CareerProgress.time(a.ticks)+"  ·  "+tr("Hull integrity")+" "+a.health+"%"+
             "\n"+tr("Hits / shots")+"  "+a.hits+" / "+a.shots+"  ·  "+tr("Accuracy")+" "+a.accuracy()+
-            "\n"+tr("First hit")+"  "+CareerProgress.time(a.firstHit)+(melee?"  ·  "+tr("Rivals left")+" "+a.rivals:"");
+            "\n"+tr("First hit")+"  "+CareerProgress.time(a.firstHit)+(melee?"  ·  "+tr("Rivals left")+" "+a.rivals:"")+
+            (a.positions>0?"\n"+tr("Cover positions")+"  "+a.secured+" / "+a.positions:"");
     }
     void tankReview(String message){
         if(!gameAllowed.getAsBoolean()||message.length()>256)return;

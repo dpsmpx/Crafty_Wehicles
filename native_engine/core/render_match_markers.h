@@ -15,6 +15,28 @@ inline void append_cargo_marker(Batches& batches,const physics::Ground& ground,c
     const std::array<Vec3,4> corners{point+Vec3{-radius,0,-radius},point+Vec3{radius,0,-radius},point+Vec3{radius,0,radius},point+Vec3{-radius,0,radius}};
     for(unsigned k=0;k<4;++k)append_link(batches,corners[k],corners[(k+1)%4],0.04,{0.25,0.85,0.35});
 }
+// The same ground-hugging ring is used in the map studio and live match.
+inline void append_cover_marker(Batches& out,const physics::Ground& g,Vec3 center,double radius,
+                                unsigned order,bool exposed=false,double progress=0){
+    constexpr unsigned count=36;
+    const Vec3 cyan{0.12,2.1,2.5},green{0.18,2.4,0.65},orange{2.6,0.7,0.16};
+    const auto tint=exposed?orange:cyan;
+    const auto at=[&](double x,double z,double lift){
+        auto p=center+Vec3{x,0,z};
+        p.y=g.sample(p).height+lift;return p;
+    };
+    const auto point=[&](unsigned i){
+        const auto angle=6.283185307179586*i/count;
+        return at(radius*std::sin(angle),radius*std::cos(angle),0.12);
+    };
+    for(unsigned i=0;i<count;++i)
+        append_link(out,point(i),point(i+1),0.085,i<progress*count?green:tint);
+    // Ordinal ticks are visible from above as well as in chase view.
+    for(unsigned i=0;i<order;++i){
+        const double x=(double(i)-0.5*(order-1))*0.45;
+        append_link(out,at(x,-0.36,0.16),at(x,0.36,0.16),0.11,tint);
+    }
+}
 inline void append_capture_markers(Batches& batches,const physics::Ground& ground,const net::CaptureState& capture,bool highland=false){
         for(unsigned zone=0;zone<net::capture_x.size();++zone){
             const auto mask=capture.zone(zone);

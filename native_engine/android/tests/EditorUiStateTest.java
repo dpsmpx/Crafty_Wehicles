@@ -37,19 +37,19 @@ public final class EditorUiStateTest {
         check(locked!=null&&!locked.enabled(0)&&!locked.enabled(1)&&!locked.enabled(2)&&locked.enabled(3),"linked transform capabilities");
         try{locked.payload(0);throw new AssertionError("locked transform accepted");}catch(IllegalArgumentException expected){}
         check(MapTransform.parse("MAP TRANSFORM1\t42\t1000\t7")==null&&MapTransform.parse("MAP TRANSFORM1\t42\t999\t15")==null,"reject malformed transform snapshot");
-        check(MapTool.filter(0,"",x->x).size()==46,"complete map palette");
+        check(MapTool.filter(0,"",x->x).size()==47,"complete map palette");
         int[] translations={0};
         MapTool.SearchIndex index=new MapTool.SearchIndex(x->{translations[0]++;return x.equals("Container")?"Контейнер":x;});
-        check(translations[0]==46,"index translates each map tool once");
-        check(index.matching(0,null).size()==46,"null map query");
+        check(translations[0]==47,"index translates each map tool once");
+        check(index.matching(0,null).size()==47,"null map query");
         check(index.matching(0,"  КОНТЕЙНЕР ").size()==1,"case and whitespace localized query");
         check(index.matching(1,"container").size()==1&&index.matching(2,"container").isEmpty(),"category bounds search");
         check(index.matching(3,"plant_solid_tree").size()==1,"payload query");
-        check(index.matching(-1,"").size()==46&&index.matching(99,"").isEmpty(),"category compatibility");
+        check(index.matching(-1,"").size()==47&&index.matching(99,"").isEmpty(),"category compatibility");
         check(index.matching(0,"not-a-tool").isEmpty(),"no results");
         check(index.matching(0,"").equals(MapTool.filter(0,"",x->x)),"stable original order");
         index.matching(0,"").clear();
-        check(index.matching(0,"").size()==46&&translations[0]==46,"independent result lists and no retranslation");
+        check(index.matching(0,"").size()==47&&translations[0]==47,"independent result lists and no retranslation");
         MapOperation op=MapOperation.parse("MAP OP1\tduplicate\t42\t1\t1100\t8\t2\t1\t0");
         check(op!=null&&op.bodies==8&&op.links==2&&op.payload(5,0,0).equals("[\"duplicate\",\"42\",1,1100,5.0,0.0,0.0]"),"copy operation");
         check(MapOperation.parse("MAP OP1\terase\t42\t2\t65\t0\t0\t0\t0")==null,"invalid goal operation");
@@ -59,12 +59,12 @@ public final class EditorUiStateTest {
         check(MapTool.filter(1,"",x->x).size()==6&&MapTool.filter(3,"",x->x).size()==13,"palette categories");
         check(MapTool.filter(3,"plant tree",x->x).size()==1&&MapTool.filter(3,"plant tree",x->x).get(0).active("plant_tree"),"plant brush routing");
         check(MapTool.filter(3,"plant solid tree",x->x).size()==1&&MapTool.filter(3,"plant solid tree",x->x).get(0).active("plant_solid_tree"),"solid tree brush routing");
-        TankScenario scenario=TankScenario.parse("MAP TANKS1\t58\t60\t1\t3\t2\t8");
-        check(scenario!=null&&scenario.rivals==2&&scenario.patrol==8&&scenario.payload(90,0,2,1).equals("[\"58\",90,0,2,1]"),"scenario settings");
-        check(TankScenario.parse("MAP TANKS1\t58\t121\t0\t0\t1\t1")==null&&
-              TankScenario.parse("MAP TANKS1\t58\t30\t1\t1\t4\t1")==null&&
-              TankScenario.parse("MAP TANKS1\t58\t30\t1\t1\t3\t9")==null,"reject invalid scenario");
-        for(String tool:new String[]{"tank_rival","tank_patrol"}){
+        TankScenario scenario=TankScenario.parse("MAP TANKS1\t58\t60\t1\t3\t2\t8\t2");
+        check(scenario!=null&&scenario.rivals==2&&scenario.patrol==8&&scenario.cover==2&&scenario.payload(90,0,2,1).equals("[\"58\",90,0,2,1]"),"scenario settings");
+        check(TankScenario.parse("MAP TANKS1\t58\t121\t0\t0\t1\t1\t2")==null&&
+              TankScenario.parse("MAP TANKS1\t58\t30\t1\t1\t4\t1\t2")==null&&
+              TankScenario.parse("MAP TANKS1\t58\t30\t1\t1\t3\t9\t2")==null,"reject invalid scenario");
+        for(String tool:new String[]{"tank_rival","tank_patrol","tank_cover"}){
             MapHud marker=MapHud.parse("MAP HUD1\t"+tool+"\t0\t3\tnone\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0.5\t0");
             check(marker!=null&&MapTool.filter(4,marker.toolName(),x->x).get(0).active(tool),"scenario placement HUD");
         }

@@ -88,6 +88,9 @@ public final class EquipmentResultTest {
         check(EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t8\n")==null,"invalid caps");
         check(EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t7\n1\tunknown\n")==null,"unknown kind rejected");
         check(EquipmentPanelModel.parse("EQUIPMENT_UI1\nlocal\t7\n1\twinch\n1\twinch\n")==null,"duplicate module rejected");
+        MatchRecord.Attempt attempt=MatchRecord.Attempt.parse("LOSS\t5400\t5\t4\t120\t25\t1\t1\t2",3);
+        check(attempt!=null&&attempt.secured==1&&attempt.positions==2&&attempt.tip("survive").contains("circle"),"position review");
+        check(MatchRecord.Attempt.parse("WIN\t5400\t5\t4\t120\t25\t1\t1\t2",3)==null,"no victory with missing positions");
         MatchRecord.Attempt clean=MatchRecord.Attempt.parse("WIN\t840\t5\t4\t120\t100\t0",1);
         check(clean!=null&&clean.accuracy().equals("80%")&&clean.tip("corner").startsWith("Clean win")&&clean.tip("duel").contains("marker"),"drill feedback");
         MatchRecord.Attempt idle=MatchRecord.Attempt.parse("LOSS\t900\t0\t0\t0\t0\t3",3);

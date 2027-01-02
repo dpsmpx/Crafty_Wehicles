@@ -135,7 +135,7 @@ inline bool Workbench::map_place_tool()const{
         return map_tool_=="crate"||map_tool_=="container"||map_tool_=="plank"||map_tool_=="barrel"||map_tool_=="boulder"||map_tool_=="fixed_boulder"||
             map_tool_=="platform"||map_tool_=="lift"||map_tool_=="shuttle"||map_tool_=="target"||
             map_tool_=="goal"||map_tool_=="spawn"||map_tool_=="bridge"||
-            map_tool_=="tank_rival"||map_tool_=="tank_patrol";
+            map_tool_=="tank_rival"||map_tool_=="tank_patrol"||map_tool_=="tank_cover";
     }
 
 inline std::string Workbench::stage_map_point(Vec3 p){
@@ -158,12 +158,18 @@ inline std::string Workbench::stage_map_point(Vec3 p){
         else if(map_tool_=="target")ok=candidate.target(p);
         else if(map_tool_=="goal")ok=candidate.goal(p);
         else if(map_tool_=="spawn")ok=candidate.spawn(p);
-        else if(map_tool_=="tank_rival"||map_tool_=="tank_patrol"){
+        else if(map_tool_=="tank_rival"||map_tool_=="tank_patrol"||map_tool_=="tank_cover"){
             auto d=candidate.design();
             if(!d.tanks)d.tanks.emplace();
             const bool rival=map_tool_=="tank_rival";
-            auto& points=rival?d.tanks->rivals:d.tanks->patrol;
-            if(points.size()>=(rival?3u:8u))return "Scenario point limit reached";
+            const bool cover=map_tool_=="tank_cover";
+            auto& points=rival?d.tanks->rivals:cover?d.tanks->cover:d.tanks->patrol;
+            if(points.size()>=(rival?3u:cover?maps::TankScenario::cover_limit:8u))return "Scenario point limit reached";
+            if(cover){
+                const auto previous=points.empty()?d.spawn:points.back();
+                if(std::hypot(previous.x-p.x,previous.z-p.z)<2*maps::TankScenario::cover_radius)
+                    return "Keep consecutive cover positions at least 6 m apart";
+            }
             if(rival){
                 const auto too_close=[&](Vec3 start){return std::hypot(start.x-p.x,start.z-p.z)<6;};
                 if(too_close(d.spawn)||std::any_of(points.begin(),points.end(),too_close))return "Keep tank starts at least 6 m apart";
